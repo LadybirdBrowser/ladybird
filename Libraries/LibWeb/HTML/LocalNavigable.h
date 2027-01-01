@@ -270,7 +270,6 @@ public:
     }
     u64 compositor_user_input_scroll_count() const { return m_scrolling_work ? m_scrolling_work->compositor_user_input_scroll_count : 0; }
     void adopt_pending_async_scroll_offsets(Compositing::AsyncScrollUpdateFreshness = Compositing::AsyncScrollUpdateFreshness::Pushed);
-    void run_scrolls_for_rendering_update();
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#rendering-opportunity
     [[nodiscard]] bool has_a_rendering_opportunity() const;

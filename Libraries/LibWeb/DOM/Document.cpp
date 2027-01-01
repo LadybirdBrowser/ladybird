@@ -1183,18 +1183,6 @@ void Document::update_the_visibility_state(HTML::VisibilityState visibility_stat
     RustFFI::rust_html_update_the_visibility_state(this, to_underlying(visibility_state));
 }
 
-// https://drafts.csswg.org/cssom-view-1/#document-run-the-scroll-steps
-void Document::run_the_scroll_steps(double frame_timestamp)
-{
-    // AD-HOC: Process auto-scroll ticks before dispatching scroll events. This is tied to the rendering update to
-    //         ensure exactly one auto-scroll tick per frame.
-    if (auto navigable = this->navigable())
-        navigable->event_handler().process_auto_scroll(frame_timestamp);
-
-    // NB: libweb_rust runs the steps, see Rust/src/dom/cssom_view.rs.
-    RustFFI::rust_dom_run_the_scroll_steps(this);
-}
-
 // https://html.spec.whatwg.org/multipage/interaction.html#has-focus-steps
 bool Document::has_focus() const
 {
@@ -1839,12 +1827,6 @@ double RustFFI::web_dom_document_relative_high_resolution_time(Node* document, d
 
 static_assert(to_underlying(HTML::VisibilityState::Visible) == RustFFI::DOCUMENT_VISIBILITY_STATE_VISIBLE);
 static_assert(to_underlying(HTML::VisibilityState::Hidden) == RustFFI::DOCUMENT_VISIBILITY_STATE_HIDDEN);
-
-// https://fullscreen.spec.whatwg.org/#run-the-fullscreen-steps
-void Document::run_fullscreen_steps()
-{
-    RustFFI::rust_dom_run_the_fullscreen_steps(this);
-}
 
 // https://fullscreen.spec.whatwg.org/#fullscreen-element
 GC::Ptr<Element> Document::fullscreen_element() const

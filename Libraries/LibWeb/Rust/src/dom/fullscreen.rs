@@ -295,7 +295,7 @@ fn append_pending_fullscreen_event(
 }
 
 /// https://fullscreen.spec.whatwg.org/#run-the-fullscreen-steps
-fn run_the_fullscreen_steps(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn run_the_fullscreen_steps(main_thread: &mut MainThread<'_>, document: NodeRef) {
     let Some(events) = pending_fullscreen_events(document) else {
         return;
     };
@@ -719,14 +719,6 @@ pub extern "C" fn rust_dom_unfullscreen_a_descendant_document(document: EntryNod
 pub extern "C" fn rust_dom_fullscreen_element(document: EntryNode<'_>) -> RawNullableNodeRef {
     let (_, document) = document.enter();
     fullscreen_element(document).into()
-}
-
-/// Runs the fullscreen steps for `document`.
-/// https://fullscreen.spec.whatwg.org/#run-the-fullscreen-steps
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_run_the_fullscreen_steps(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
-    run_the_fullscreen_steps(&mut main_thread, document);
 }
 
 /// Fully exits fullscreen `document`.

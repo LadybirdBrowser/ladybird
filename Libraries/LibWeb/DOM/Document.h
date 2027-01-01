@@ -450,8 +450,6 @@ public:
     // https://html.spec.whatwg.org/multipage/interaction.html#update-the-visibility-state
     void update_the_visibility_state(HTML::VisibilityState);
 
-    void run_the_scroll_steps(double frame_timestamp);
-
     bool needs_media_query_list_evaluation() const { return m_document_core.needs_media_query_list_evaluation; }
     void set_needs_media_query_evaluation()
     {
@@ -683,11 +681,8 @@ public:
 
     // AD-HOC: Whether a rendering update has rendered this document.
     [[nodiscard]] bool has_been_rendered() const { return m_document_core.has_been_rendered; }
-    void set_has_been_rendered() { m_document_core.has_been_rendered = true; }
 
     // NB: libweb_rust keeps the fullscreen state of documents and elements, see Rust/src/dom/fullscreen.rs.
-    // https://fullscreen.spec.whatwg.org/#run-the-fullscreen-steps
-    void run_fullscreen_steps();
     GC::Ptr<Element> fullscreen_element() const;
 
     void fully_exit_fullscreen();

@@ -497,14 +497,9 @@ pub unsafe extern "C" fn rust_dom_has_resize_steps_to_run(document: &NodeCell) -
 }
 
 /// Runs the resize steps of `document`. Can run script.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_run_the_resize_steps(document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { visual_viewport_of(document) }.run_the_resize_steps();
+pub(crate) fn run_the_resize_steps(_: &mut MainThread<'_>, document: NodeRef) {
+    // SAFETY: The document is live, and the token shows that this is the main thread.
+    unsafe { visual_viewport_of(document.cell()) }.run_the_resize_steps();
 }
 
 /// Records the sizes of the viewports of `document` as those its resize steps saw last, unless they ran already.

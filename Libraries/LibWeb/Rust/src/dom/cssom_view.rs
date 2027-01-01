@@ -2216,7 +2216,7 @@ pub(super) fn append_pending_scroll_event_at(
 }
 
 /// https://drafts.csswg.org/cssom-view-1/#document-run-the-scroll-steps
-fn run_the_scroll_steps(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn run_the_scroll_steps(main_thread: &mut MainThread<'_>, document: NodeRef) {
     let Some(events) = crate::css::scroll_state::scroll_state(document).map(|state| &state.pending_scroll_events)
     else {
         return;
@@ -2289,21 +2289,6 @@ pub unsafe extern "C" fn rust_dom_append_pending_scroll_event(
         target,
         event_type,
     )
-}
-
-/// Runs the scroll steps of `document`, for C++.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_run_the_scroll_steps(document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(
-        unsafe { crate::dom::bindings::OnMainThreadByContract::new() },
-        document,
-    );
-    run_the_scroll_steps(&mut main_thread, document);
 }
 
 /// How the scrolls of a navigable find the box of a scroll node.

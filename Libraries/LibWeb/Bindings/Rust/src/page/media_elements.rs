@@ -113,8 +113,8 @@ pub extern "C" fn web_html_document_is_playing_audio(document: &LentCppCell<cpp_
     document_is_playing_audio(document.vm(), &CppDocument::from_lent(document))
 }
 
-fn for_each_video_element(document: &LentCppCell<cpp_class::Document>, steps: impl Fn(&NodeCell)) {
-    let elements = PageState::media_elements_of(document.vm(), &CppDocument::from_lent(document));
+fn for_each_video_element(vm: &Vm, document: &CppDocument, steps: impl Fn(&NodeCell)) {
+    let elements = PageState::media_elements_of(vm, document);
     for element in elements.values().iter() {
         if element.class_id() == NodeClassId::HTMLVideoElement {
             steps(element.cell());
@@ -123,22 +123,15 @@ fn for_each_video_element(document: &LentCppCell<cpp_class::Document>, steps: im
 }
 
 /// https://wicg.github.io/video-rvfc/#run-the-video-frame-request-callbacks
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_document_run_the_video_frame_request_callbacks(
-    document: &LentCppCell<cpp_class::Document>,
-    now: f64,
-) {
-    for_each_video_element(document, |element| {
-        dom_bindings::run_the_video_frame_request_callbacks(on_main_thread(document.vm()), element, now);
+pub(crate) fn run_the_video_frame_request_callbacks(vm: &Vm, document: &CppDocument, now: f64) {
+    for_each_video_element(vm, document, |element| {
+        dom_bindings::run_the_video_frame_request_callbacks(on_main_thread(vm), element, now);
     });
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_document_release_video_frames_held_for_callbacks(
-    document: &LentCppCell<cpp_class::Document>,
-) {
-    for_each_video_element(document, |element| {
-        dom_bindings::release_video_frame_held_for_callbacks(on_main_thread(document.vm()), element);
+pub(crate) fn release_video_frames_held_for_callbacks(vm: &Vm, document: &CppDocument) {
+    for_each_video_element(vm, document, |element| {
+        dom_bindings::release_video_frame_held_for_callbacks(on_main_thread(vm), element);
     });
 }
 

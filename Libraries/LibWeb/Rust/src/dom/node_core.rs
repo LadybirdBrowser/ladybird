@@ -1676,6 +1676,10 @@ impl DocumentCore {
         self.has_been_rendered.get()
     }
 
+    pub(crate) fn set_has_been_rendered(&self) {
+        self.has_been_rendered.set(true);
+    }
+
     pub(crate) fn needs_to_call_page_did_load(&self) -> &Cell<bool> {
         &self.needs_to_call_page_did_load
     }

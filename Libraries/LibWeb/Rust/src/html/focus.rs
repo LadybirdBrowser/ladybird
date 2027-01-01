@@ -1800,7 +1800,7 @@ pub(super) fn register_an_autofocus_candidate(main_thread: &mut MainThread<'_>, 
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#flush-autofocus-candidates
-fn flush_autofocus_candidates(main_thread: &mut MainThread<'_>, top_document: NodeRef) {
+pub(crate) fn flush_autofocus_candidates(main_thread: &mut MainThread<'_>, top_document: NodeRef) {
     // NB: A document that never had an autofocus candidate has an empty list of them.
     let Some(focus) = document_focus(top_document) else {
         return;
@@ -1894,13 +1894,6 @@ fn flush_autofocus_candidates(main_thread: &mut MainThread<'_>, top_document: No
             run_focusing_steps_for(main_thread, target);
         }
     }
-}
-
-/// See [`flush_autofocus_candidates`], for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_flush_autofocus_candidates(top_document: EntryNode<'_>) {
-    let (mut main_thread, top_document) = top_document.enter();
-    flush_autofocus_candidates(&mut main_thread, top_document);
 }
 
 pub(crate) fn set_focus_changed_during_ongoing_navigation(

@@ -4,14 +4,16 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Step 16 of updating the rendering, for one doc of docs: its style and layout, and the resize observations they
-//! answer. Then steps 17 to 23, for all of docs.
+//! Steps 6 to 14 of updating the rendering, for all of docs. Step 16, for one doc of docs: its style and layout, and the
+//! resize observations they answer. Then steps 17 to 23, for all of docs.
 //! https://html.spec.whatwg.org/multipage/webappapis.html#update-the-rendering
 
+use crate::animations::animation_frame::update_animations_and_send_events;
 use crate::animations::rendering_update::{EndsRenderingUpdate, run_pending_css_play_tasks};
 use crate::animations::timeline_host::update_stale_timelines;
 use crate::bindings_hooks::bindings_hooks;
 use crate::css::scroll_state::snapshot_post_layout_state;
+use crate::dom::cssom_view::run_the_scroll_steps;
 use crate::dom::document::{
     UpdateLayoutReason, begin_layout_read, is_active, is_fully_active, layout_is_up_to_date,
     relative_high_resolution_time, update_layout,
@@ -20,14 +22,19 @@ use crate::dom::element_visibility::determine_content_visibility;
 use crate::dom::entry_node::{EntryNode, LentNode};
 use crate::dom::event_listeners::request_rendering_update;
 use crate::dom::flown_layout::clamp_viewport_scroll_offset;
+use crate::dom::fullscreen::run_the_fullscreen_steps;
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::DocumentReadyState;
 use crate::dom::node_object_hooks::with_temporary_execution_context;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::scroll_hooks;
 use crate::dom::top_layer::process_top_layer_removals;
+use crate::dom::visual_viewport::run_the_resize_steps;
 use crate::html::content_viewport::report_content_navigable_viewports;
-use crate::html::focus::{focus_fixup_rule_applies, run_focus_fixup_rule};
+use crate::html::focus::{flush_autofocus_candidates, focus_fixup_rule_applies, focused_area, run_focus_fixup_rule};
+use crate::html::marquee::run_marquee_frames;
+use crate::html::navigable_container::node_navigable;
+use crate::html::text_control::{is_text_control, reveal_cursor_if_pending};
 use crate::layout::layout_changes::{
     render_state_record_last_remembered_sizes, render_state_record_last_successful_position_options,
 };
@@ -65,6 +72,15 @@ pub struct RenderingUpdateHooks {
     pub remove_unused_image_resources: fn(document: &NodeCell),
     /// https://drafts.csswg.org/css-font-loading/#fontfaceset-pending-on-the-environment
     pub set_fonts_are_pending_on_the_environment: fn(document: &NodeCell, is_pending: bool),
+    /// https://drafts.csswg.org/cssom-view/#evaluate-media-queries-and-report-changes
+    pub evaluate_media_queries_and_report_changes: fn(document: &NodeCell),
+    /// Run the video frame request callbacks of each video element of the document.
+    /// https://wicg.github.io/video-rvfc/#run-the-video-frame-request-callbacks
+    pub run_the_video_frame_request_callbacks: fn(document: &NodeCell, now: f64),
+    /// Lets go of the frames that the video elements of the document held for these callbacks.
+    pub release_video_frames_held_for_callbacks: fn(document: &NodeCell),
+    /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#run-the-animation-frame-callbacks
+    pub run_the_animation_frame_callbacks: fn(document: &NodeCell, now: f64),
 }
 
 /// Most of the hooks can run script.
@@ -207,10 +223,126 @@ pub enum TakenLayout {
 }
 
 unsafe extern "C" {
+    /// Runs the scrolls of the navigable of the document that wait for a rendering update.
+    fn web_html_run_scrolls_for_rendering_update(document: RawNodeRef);
+    /// Runs the scrolls that a pointer held at an edge, or a press of the middle button, goes on with.
+    fn web_page_run_auto_scrolls(document: RawNodeRef, frame_timestamp: f64);
+    /// Updates the animations of the documents of SVG images that asked for a frame since the last update.
+    fn web_html_update_animations_of_decoded_svg_documents(frame_timestamp: f64);
     /// Follows a style that the update applied to what the pointer is over.
     fn web_page_update_hover_after_rendering_update(document: RawNodeRef);
     /// Presents the next frame of the navigable of the document, if it has anything new to show.
     fn web_html_paint_in_rendering_update(document: RawNodeRef, lays_out_first: bool);
+}
+
+/// `frame_timestamp` relative to the time origin of `document`.
+fn relative_frame_timestamp(document: NodeRef, frame_timestamp: f64) -> f64 {
+    // INTEROP: A compositor timestamp may describe a display tick immediately before a newly created document's
+    //          time origin. Keep document-relative rendering timestamps within the DOMHighResTimeStamp domain.
+    relative_high_resolution_time(document, frame_timestamp).max(0.0)
+}
+
+/// Runs steps 6 to 14 of updating the rendering for `docs`, of which `last_document` is the last, in the update that
+/// renders at `frame_timestamp`. Can run script.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_update_the_rendering_before_style_and_layout(
+    last_document: EntryNode<'_>,
+    docs: ak::Span<'_, &LentNode>,
+    frame_timestamp: f64,
+) {
+    let (mut main_thread, _) = last_document.enter();
+    let main_thread = &mut main_thread;
+    let hooks = rendering_update_hooks(main_thread);
+    // NB: The caller roots the documents.
+    let docs: Vec<NodeRef> = docs.as_slice().iter().map(|doc| doc.hold(main_thread)).collect();
+
+    // AD-HOC: A style sheet link only holds the first rendering of its document, see
+    //         stylesheet_linked_resource_fetch_setup_steps() in html/link.rs.
+    for document in &docs {
+        document.document_core().set_has_been_rendered();
+    }
+
+    // FIXME: 6. For each doc of docs, reveal doc.
+
+    // 7. For each doc of docs, flush autofocus candidates for doc if its node navigable is a top-level traversable.
+    for &document in &docs {
+        if node_navigable(document).is_some_and(|navigable| navigable.is_top_level_traversable()) {
+            flush_autofocus_candidates(main_thread, document);
+        }
+    }
+
+    // 8. For each doc of docs, run the resize steps for doc. [CSSOMVIEW]
+    for &document in &docs {
+        run_the_resize_steps(main_thread, document);
+    }
+
+    // 9. For each doc of docs, run the scroll steps for doc. [CSSOMVIEW]
+    for &document in &docs {
+        // SAFETY: The document is live.
+        unsafe { web_html_run_scrolls_for_rendering_update(document) };
+        // AD-HOC: A text control that script edited reveals its cursor now, once for all of the edits. See the note
+        //         at reveal_cursor_if_pending() in html/text_control.rs.
+        if let Some(text_control) = focused_area(document).filter(is_text_control) {
+            reveal_cursor_if_pending(main_thread, text_control);
+        }
+        // AD-HOC: Process auto-scroll ticks before dispatching scroll events. This is tied to the rendering update to
+        //         ensure exactly one auto-scroll tick per frame.
+        // SAFETY: The document is live.
+        unsafe { web_page_run_auto_scrolls(document, frame_timestamp) };
+        run_the_scroll_steps(main_thread, document);
+    }
+
+    // 10. For each doc of docs, evaluate media queries and report changes for doc. [CSSOMVIEW]
+    for document in &docs {
+        (hooks.evaluate_media_queries_and_report_changes)(document.cell());
+    }
+
+    // 11. For each doc of docs, update animations and send events for doc, passing in relative high resolution time given frameTimestamp and doc's relevant global object as the timestamp [WEBANIMATIONS]
+    for &document in &docs {
+        let now = relative_frame_timestamp(document, frame_timestamp);
+        update_animations_and_send_events(main_thread, document, now);
+    }
+
+    // AD-HOC: The documents of SVG images aren't in docs, but their animations run as the rendering updates. Running
+    //         animations keep asking for frames, so only the documents that asked since the last update need it.
+    // SAFETY: The call is made on the main thread.
+    unsafe { web_html_update_animations_of_decoded_svg_documents(frame_timestamp) };
+
+    // AD-HOC: Marquee elements move their contents in each rendering update, as animations do.
+    for &document in &docs {
+        run_marquee_frames(
+            main_thread,
+            document,
+            relative_frame_timestamp(document, frame_timestamp),
+        );
+    }
+
+    // 12. For each doc of docs, run the fullscreen steps for doc. [FULLSCREEN]
+    for &document in &docs {
+        run_the_fullscreen_steps(main_thread, document);
+    }
+
+    // FIXME: 13. For each doc of docs, if the user agent detects that the backing storage associated with a CanvasRenderingContext2D or an OffscreenCanvasRenderingContext2D, context, has been lost, then it must run the context lost steps for each such context:
+
+    // https://wicg.github.io/video-rvfc/#video-rvfc-rendering-step
+    // For each fully active Document in docs, for each associated video element for that Document, run the video
+    // frame request callbacks passing now as the timestamp.
+    for &document in &docs {
+        let now = relative_frame_timestamp(document, frame_timestamp);
+        (hooks.run_the_video_frame_request_callbacks)(document.cell(), now);
+    }
+
+    // 14. For each doc of docs, run the animation frame callbacks for doc, passing in the relative high resolution time given frameTimestamp and doc's relevant global object as the timestamp.
+    for &document in &docs {
+        let now = relative_frame_timestamp(document, frame_timestamp);
+        (hooks.run_the_animation_frame_callbacks)(document.cell(), now);
+    }
+
+    // AD-HOC: Captures in this update's video frame and animation frame callbacks draw the frame that the video frame
+    //         callbacks' metadata described. Later captures draw whatever frame is presented then.
+    for document in &docs {
+        (hooks.release_video_frames_held_for_callbacks)(document.cell());
+    }
 }
 
 /// Observes the intersections of `document` in the rendering update with the serial number `update_serial`, which
@@ -227,9 +359,7 @@ fn observe_intersections(
     frame_timestamp: f64,
     update_serial: u64,
 ) {
-    // INTEROP: A compositor timestamp may describe a display tick immediately before a newly created document's
-    //          time origin. Keep document-relative rendering timestamps within the DOMHighResTimeStamp domain.
-    let now = relative_high_resolution_time(document, frame_timestamp).max(0.0);
+    let now = relative_frame_timestamp(document, frame_timestamp);
     (rendering_update_hooks(main_thread).run_the_update_intersection_observations_steps)(
         document.cell(),
         now,

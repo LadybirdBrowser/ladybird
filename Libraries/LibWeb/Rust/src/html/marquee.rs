@@ -10,7 +10,6 @@
 //! each frame of its animation here, where it also builds its internal shadow tree and moves its contents. Its document
 //! keeps the frames that its next rendering update runs.
 
-use crate::dom::entry_node::EntryNode;
 use crate::dom::shadow_root::create_user_agent_shadow_root;
 use core::cell::{Cell, RefCell};
 
@@ -541,13 +540,11 @@ pub(crate) fn run_frame(main_thread: &mut MainThread<'_>, marquee: NodeRef, gene
 
 /// Takes the frames of the animations of the marquees in `document` that the rendering update at time `now`, in
 /// milliseconds, runs. A frame schedules the next one, for the rendering update after this one.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_run_marquee_frames(document: EntryNode<'_>, now: f64) {
-    let (mut main_thread, document) = document.enter();
+pub(crate) fn run_marquee_frames(main_thread: &mut MainThread<'_>, document: NodeRef, now: f64) {
     let frames = pending_frames(document).map(RefCell::take).unwrap_or_default();
     for (marquee, generation) in frames {
         if let Some(marquee) = marquee.get() {
-            run_frame(&mut main_thread, marquee, generation, now);
+            run_frame(main_thread, marquee, generation, now);
         }
     }
 }

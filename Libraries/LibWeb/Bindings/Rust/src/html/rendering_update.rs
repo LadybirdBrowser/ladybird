@@ -10,11 +10,15 @@ use libjs_rust::api::Vm;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::rendering_update::RenderingUpdateHooks;
 
+use crate::css::document_media_query_lists::evaluate_media_queries_and_report_changes;
 use crate::css::image_resources::remove_unused_image_resources;
 use crate::dom::document::{CppDocument, document_of};
 use crate::event_timing::event_timing::dispatch_pending_event_timing_entries;
+use crate::html::animation_frame_callbacks::run_the_animation_frame_callbacks;
 use crate::intersection_observer::document_intersection_observers::run_the_update_intersection_observations_steps;
-use crate::page::media_elements::sync_video_sink_ticking;
+use crate::page::media_elements::{
+    release_video_frames_held_for_callbacks, run_the_video_frame_request_callbacks, sync_video_sink_ticking,
+};
 use crate::paint_timing::paint_timing::mark_paint_timing;
 use crate::resize_observer::document_resize_observers::{
     broadcast_active_observations, gather_active_observations_at_depth,
@@ -60,5 +64,19 @@ pub(crate) const HOOKS: RenderingUpdateHooks = RenderingUpdateHooks {
         document(node)
             .font_computer()
             .set_fonts_are_pending_on_the_environment(Vm::of_this_thread(), is_pending);
+    },
+    evaluate_media_queries_and_report_changes: |node| {
+        evaluate_media_queries_and_report_changes(Vm::of_this_thread(), &document(node));
+    },
+    run_the_video_frame_request_callbacks: |node, now| {
+        run_the_video_frame_request_callbacks(Vm::of_this_thread(), &document(node), now);
+    },
+    release_video_frames_held_for_callbacks: |node| {
+        release_video_frames_held_for_callbacks(Vm::of_this_thread(), &document(node));
+    },
+    run_the_animation_frame_callbacks: |node, now| {
+        if let Some(window) = document(node).window() {
+            run_the_animation_frame_callbacks(Vm::of_this_thread(), &window, now);
+        }
     },
 };
