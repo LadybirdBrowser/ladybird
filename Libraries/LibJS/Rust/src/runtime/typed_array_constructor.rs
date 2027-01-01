@@ -10,18 +10,20 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{SYMBOL_SPECIES_GETTER, call_function_object, length_of_array_like};
 use crate::runtime::array::Array;
+use crate::runtime::array_buffer::Order;
+use crate::runtime::array_iterator::makes_builtin_array_iterator;
 use crate::runtime::canonical_index::{CanonicalIndex, CanonicalIndexType};
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
-use crate::runtime::object::ShouldThrowExceptions;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::static_properties::{getter, length, method, prototype, static_property_table, string};
 use crate::runtime::typed_array::{
-    iterable_to_list, set_elements_to_numbers_if_unobservable, typed_array_create, typed_array_set_element,
+    iterable_to_list, typed_array_constructor_kind, typed_array_create, typed_array_length,
+    typed_array_record_if_valid, typed_array_set_element,
 };
 
 // %TypedArray%
@@ -92,7 +94,29 @@ impl TypedArrayConstructor {
         let (elements, length, target_object) = if let Some(using_iterator) = using_iterator {
             // 6. If usingIterator is not undefined, then
             // a. Let values be ? IteratorToList(? GetIteratorFromMethod(source, usingIterator)).
-            let values = iterable_to_list(vm, source, using_iterator)?;
+            let realm = vm.current_realm().expect("a builtin runs in a realm");
+            let values = if source.is_object()
+                && let Some(view) = typed_array_record_if_valid(&source.as_object(), Order::SeqCst)
+                && !view.object.viewed_array_buffer().is_shared_array_buffer()
+                && makes_builtin_array_iterator(vm, realm, &source.as_object(), using_iterator)
+            {
+                // OPTIMIZATION: With the original iterator and a built-in constructor,
+                //               constructing from the source makes exactly this copy.
+                if map_fn.is_none()
+                    && let Some(kind) = typed_array_constructor_kind(&constructor.as_object())
+                    && kind.content_type() == view.object.content_type()
+                {
+                    return Ok(Value::from_object(typed_array_create(
+                        vm,
+                        constructor.as_function(),
+                        &[source],
+                    )?));
+                }
+                // NB: Either a mapper or a custom constructor can mutate the source.
+                view.object.element_list(vm, typed_array_length(&view))
+            } else {
+                iterable_to_list(vm, source, using_iterator)?
+            };
 
             // b. Let length be the number of elements in values.
             let length = values.len() as u64;
@@ -100,12 +124,12 @@ impl TypedArrayConstructor {
             // c. Let targetObj be ? TypedArrayCreateFromConstructor(ctor, « 𝔽(length) »).
             let target_object = typed_array_create(vm, constructor.as_function(), &[Value::from_f64(length as f64)])?;
 
-            if map_fn.is_none() && set_elements_to_numbers_if_unobservable(&target_object, &values.values()) {
+            if map_fn.is_none() {
+                target_object.set_from_list(vm, &values.values())?;
                 return Ok(Value::from_object(target_object));
             }
 
             // NB: An array of the values lets the same loop read them and the elements of an array-like object.
-            let realm = vm.current_realm().expect("a builtin runs in a realm");
             let elements: Gc<Object> = Array::create_from(vm, realm, &values.values()).upcast();
             (elements, length, target_object)
         } else {
@@ -184,10 +208,10 @@ impl TypedArrayConstructor {
             let k_value = vm.argument(k);
 
             // b. Let Pk be ! ToString(𝔽(k)).
-            let property_key = PropertyKey::from_number(k as u64);
+            let index = CanonicalIndex::new(CanonicalIndexType::Index, k as u32);
 
             // c. Perform ? Set(newObj, Pk, kValue, true).
-            new_object.set(vm, &property_key, k_value, ShouldThrowExceptions::Yes)?;
+            typed_array_set_element(vm, &new_object, index, k_value)?;
 
             // d. Set k to k + 1.
         }

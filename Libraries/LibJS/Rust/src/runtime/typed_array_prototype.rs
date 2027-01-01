@@ -32,7 +32,7 @@ use crate::runtime::property_key::{PropertyKey, StringMayBeNumber};
 use crate::runtime::realm::Realm;
 use crate::runtime::static_properties::{alias, getter, intrinsic, method, static_property_table};
 use crate::runtime::typed_array::{
-    ContentType, TypedArrayBase, canonical_index_from_double, initialize_typed_array_from_array_buffer,
+    TypedArrayBase, canonical_index_from_double, initialize_typed_array_from_array_buffer,
     is_typed_array_out_of_bounds, make_typed_array_with_buffer_witness_record, typed_array_byte_length,
     typed_array_create, typed_array_create_same_type, typed_array_from, typed_array_length, typed_array_of_object,
     typed_array_set_element, validate_typed_array,
@@ -91,13 +91,8 @@ fn sort_typed_array(
     let items = sort_items_with_comparator(vm, items, comparefn)?;
 
     // NB: The comparator may have detached or shrunk the buffer.
-    let stride = source.element_size();
-    let offset = target.byte_offset();
     let count = length.min(target.length_or_zero());
-    for (index, value) in items.values()[..count].iter().enumerate() {
-        target.set_value_in_buffer(vm, offset + index * stride, *value, Order::Unordered);
-    }
-    Ok(())
+    target.set_from_list(vm, &items.values()[..count])
 }
 
 fn index_value(index: usize) -> Value {
@@ -402,14 +397,16 @@ fn set_typed_array_from_array_like(
         return error.throw(vm, target, None);
     }
 
-    // 8. Let k be 0.
-    // OPTIMIZATION: The leading elements of a simple packed array that are primitives convert in one pass, without a
-    //               Get of each.
-    let mut k = packed_primitive_count(target, source_object, source_length);
-    set_typed_array_from_packed_primitives(vm, target, target_offset as usize, source_object, k);
+    // OPTIMIZATION: Getting the elements of a packed array cannot run code.
+    if let Some(array) = source_object.downcast::<Array>()
+        && try_set_from_packed_array(vm, target, target_offset as usize, &array, source_length)
+    {
+        return Ok(());
+    }
 
+    // 8. Let k be 0.
     // 9. Repeat, while k < srcLength,
-    while k < source_length {
+    for k in 0..source_length {
         // a. Let Pk be ! ToString(𝔽(k)).
         let property_key = PropertyKey::from_number(k as u64);
 
@@ -424,72 +421,19 @@ fn set_typed_array_from_array_like(
         typed_array_set_element(vm, target, target_index, value)?;
 
         // e. Set k to k + 1.
-        k += 1;
     }
 
     // 10. Return unused.
     Ok(())
 }
 
-/// Whether ToNumber of `value` runs no code and throws nothing: it is a Number, a String, a Boolean, undefined or null.
-fn converts_to_number_without_running_code(value: Value) -> bool {
-    value.is_number() || value.is_string() || value.is_boolean() || value.is_nullish()
-}
-
-/// How many of the leading elements of `source`, a source of SetTypedArrayFromArrayLike with `source_length` elements,
-/// the iterations of its step 9 from k = 0 on take without running code, where `set_typed_array_from_packed_primitives()`
-/// takes them: if the source is a simple packed array and the target an array of Numbers of a buffer that is not
-/// shared, the Gets of the leading elements that are primitives whose ToNumber runs no code, and their conversions, run
-/// no code. This writes nothing.
-fn packed_primitive_count(target: &TypedArrayBase, source: Gc<Object>, source_length: usize) -> usize {
-    let Some(array) = source.downcast::<Array>() else {
-        return 0;
-    };
-    if source_length == 0
-        || target.content_type() != ContentType::Number
-        || target.viewed_array_buffer().is_shared_array_buffer()
-        || !array.is_simple_packed_array()
-        || array.indexed_array_like_size() as usize != source_length
-    {
-        return 0;
+fn try_set_from_packed_array(vm: &Vm, target: &TypedArrayBase, offset: usize, source: &Array, length: usize) -> bool {
+    if !source.is_simple_packed_array() {
+        return false;
     }
-    // SAFETY: Nothing below runs code or allocates, so nothing writes the elements.
+    // SAFETY: try_set_from_list only writes to the typed array and never runs script.
     unsafe {
-        array.with_dense_elements(|elements| {
-            let elements = &elements[..source_length.min(elements.len())];
-            elements
-                .iter()
-                .position(|element| !converts_to_number_without_running_code(*element))
-                .unwrap_or(elements.len())
-        })
-    }
-}
-
-/// The first `count` iterations of step 9 of SetTypedArrayFromArrayLike, which `packed_primitive_count()` found to run
-/// no code, in one pass, where the elements fit in the target from `target_offset` on.
-fn set_typed_array_from_packed_primitives(
-    vm: &Vm,
-    target: &TypedArrayBase,
-    target_offset: usize,
-    source: Gc<Object>,
-    count: usize,
-) {
-    if count == 0 {
-        return;
-    }
-    let element_type = target.kind().element_type();
-    let byte_offset = target.byte_offset() + target_offset * element_type.size();
-    // SAFETY: Nothing below runs code or collects garbage (resolving a rope does not), so nothing writes the elements.
-    unsafe {
-        source.with_dense_elements(|elements| {
-            let numbers = elements[..count].iter().map(|element| {
-                // NB: ToNumber of these values throws nothing.
-                element.to_number(vm).map_or(f64::NAN, Value::as_f64)
-            });
-            target
-                .viewed_array_buffer()
-                .write_number_elements(byte_offset, element_type, numbers);
-        });
+        source.with_dense_elements(|values| values.len() == length && target.try_set_from_list(vm, offset, values))
     }
 }
 
@@ -522,25 +466,10 @@ pub(crate) fn set_typed_array_without_running_code(
         return false;
     };
     let source_length = array.indexed_array_like_size() as usize;
-    let target_fits = || {
-        let target_record = make_typed_array_with_buffer_witness_record(target, Order::SeqCst);
-        !is_typed_array_out_of_bounds(&target_record)
-            && check_set_target_range(target_offset as f64, source_length, typed_array_length(&target_record)).is_ok()
-    };
-    // NB: Steps 2 and 7 throw before any element is read, so the calls they throw for are declined before the scan of
-    //     the elements. A view of a fixed length has that length or is out of bounds, so the range check of that
-    //     length declines them without a witness record.
-    let fits_before_scan = match target.array_length() {
-        crate::runtime::byte_length::ByteLength::Length(array_length) => {
-            check_set_target_range(target_offset as f64, source_length, array_length).is_ok()
-        }
-        _ => target_fits(),
-    };
-    if !fits_before_scan || packed_primitive_count(target, source, source_length) != source_length || !target_fits() {
-        return false;
-    }
-    set_typed_array_from_packed_primitives(vm, target, target_offset, source, source_length);
-    true
+    let record = make_typed_array_with_buffer_witness_record(target, Order::SeqCst);
+    !is_typed_array_out_of_bounds(&record)
+        && check_set_target_range(target_offset as f64, source_length, typed_array_length(&record)).is_ok()
+        && try_set_from_packed_array(vm, target, target_offset, &array, source_length)
 }
 
 /// The argumentsList of the TypedArraySpeciesCreate of %TypedArray%.prototype.subarray.

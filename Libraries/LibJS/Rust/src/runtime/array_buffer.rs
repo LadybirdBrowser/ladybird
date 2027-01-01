@@ -1438,32 +1438,63 @@ impl ArrayBuffer {
         }
     }
 
-    /// SetValueInBuffer of each of `numbers` as an element of `element_type`, unordered and little-endian, one after
-    /// the other from `offset` of this buffer, which is not shared.
-    pub fn write_number_elements(
+    /// Convert a list of primitive values directly into the destination.
+    /// No stores take place if any conversion needs the ordinary path.
+    pub(super) fn try_write_elements(
         &self,
+        vm: &Vm,
         offset: usize,
         element_type: ElementType,
-        numbers: impl ExactSizeIterator<Item = f64>,
-    ) {
-        let count = numbers.len();
-        if count == 0 {
-            return;
+        values: &[Value],
+    ) -> bool {
+        if values.is_empty() {
+            return true;
         }
         let size = element_type.size();
         let block = self.data_block.borrow();
-        let data = block.unshared_bytes(offset, size, count).cast::<u8>();
-        for (index, number) in numbers.enumerate() {
-            // SAFETY: The block has the elements' bytes, which only this thread accesses, and nothing makes a
-            //         reference to them.
-            unsafe {
-                write_element_bits(
-                    data.add(index * size),
-                    size,
-                    number_to_element_bits(element_type, number),
-                );
-            }
+        if block.is_shared == Shared::Yes {
+            return false;
         }
+
+        // OPTIMIZATION: Check the entire slice so the compiler can test
+        //               several tags per instruction.
+        if element_type.is_bigint() {
+            if !values.iter().all(|value| value.is_bigint()) {
+                return false;
+            }
+        } else if !values.iter().fold(true, |valid, value| valid & value.is_number()) {
+            // NB: Other primitive values can be converted without running
+            //     script, except for BigInts and Symbols which would throw.
+            if !values
+                .iter()
+                .all(|value| value.is_number() || value.is_boolean() || value.is_nullish() || value.is_string())
+            {
+                return false;
+            }
+            for (index, value) in values.iter().enumerate() {
+                let bits = numeric_to_raw_bytes(vm, element_type, value.to_number(vm).must(), true);
+                block.store(offset + index * size, size, bits);
+            }
+            return true;
+        }
+
+        // SAFETY: This thread owns the checked target range and the conversions
+        //         below cannot run script or access the same buffer.
+        let bytes = unsafe { &mut *block.unshared_bytes(offset, size, values.len()) };
+        if element_type.is_bigint() {
+            for (slot, &value) in bytemuck::cast_slice_mut(bytes).iter_mut().zip(values) {
+                *slot = crate::runtime::big_int_algorithms::to_u64(value.as_bigint().big_integer());
+            }
+        } else {
+            write_numbers(bytes, element_type, values, Value::as_f64, |value| {
+                if value.is_int32() {
+                    value.as_i32()
+                } else {
+                    value_conversions::to_i32(value.as_f64())
+                }
+            });
+        }
+        true
     }
 
     pub fn is_external(&self) -> bool {
