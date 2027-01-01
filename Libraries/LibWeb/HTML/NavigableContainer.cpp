@@ -128,7 +128,7 @@ void swap_content_navigable_to_remote(Badge<Page>, NavigableContainer& container
     VERIFY(!local_navigable.active_document());
     if (auto window_proxy = local_navigable.window_proxy_after_unload()) {
         remote_navigable->set_window_proxy(*window_proxy);
-        window_proxy->set_window(remote_navigable->active_window());
+        window_proxy->set_window(*remote_navigable);
     }
     set_content_navigable(container, remote_navigable);
     remote_navigable->give_natural_size_to_container();

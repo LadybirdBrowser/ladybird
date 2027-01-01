@@ -12,10 +12,12 @@
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/NavigationParams.h>
+#include <LibWeb/HTML/NavigationSourceSnapshot.h>
 #include <LibWeb/HTML/RemoteNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/WindowEnvironmentSettingsObject.h>
 #include <LibWeb/HTML/SessionHistoryEntry.h>
+#include <LibWeb/HTML/SourceSnapshotParams.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/Page/Page.h>
@@ -35,8 +37,13 @@ void web_html_navigation_params_set_active_service_worker(NavigationParams const
 bool web_html_navigable_container_name_is(Navigable const&, FlatPtr name);
 void web_html_navigable_set_target_name(LocalNavigable&, FlatPtr name);
 void web_html_remote_navigable_request_set_opener(RemoteNavigable&, Navigable const& opener);
-void web_html_navigable_set_closing(LocalNavigable&, bool);
-bool web_html_navigable_is_script_closable(LocalNavigable&);
+bool web_html_navigable_is_closing(Navigable const&);
+void web_html_navigable_set_closing(Navigable&, bool);
+bool web_html_navigable_is_script_closable(Navigable&);
+bool web_html_navigable_active_document_is_completely_loaded(Navigable const&);
+void web_html_remote_navigable_request_close(RemoteNavigable&, DOM::Document& incumbent_document);
+void web_html_remote_navigable_request_window_focus(RemoteNavigable&);
+void web_html_remote_navigable_document_tree_child_navigables(RemoteNavigable const&, void* navigables, void (*on_navigable)(void*, Navigable*));
 void web_html_navigable_definitely_close(LocalNavigable&);
 void web_html_navigable_stop_loading(LocalNavigable&);
 void web_html_navigable_report_opener_browsing_context(LocalNavigable&);
@@ -110,14 +117,44 @@ void web_html_navigable_set_target_name(LocalNavigable& navigable, FlatPtr raw_n
     navigable.page().client().page_did_set_navigable_target_name(navigable.id(), navigable.active_document()->id(), name);
 }
 
-void web_html_navigable_set_closing(LocalNavigable& navigable, bool is_closing)
+bool web_html_navigable_is_closing(Navigable const& navigable)
+{
+    return navigable.is_closing();
+}
+
+void web_html_navigable_set_closing(Navigable& navigable, bool is_closing)
 {
     navigable.set_closing(is_closing);
 }
 
-bool web_html_navigable_is_script_closable(LocalNavigable& navigable)
+bool web_html_navigable_is_script_closable(Navigable& navigable)
 {
     return navigable.is_script_closable();
+}
+
+bool web_html_navigable_active_document_is_completely_loaded(Navigable const& navigable)
+{
+    return navigable.active_document_is_completely_loaded();
+}
+
+void web_html_remote_navigable_request_close(RemoteNavigable& navigable, DOM::Document& incumbent_document)
+{
+    auto source_snapshot = create_navigation_source_snapshot(snapshot_source_snapshot_params(incumbent_document));
+    navigable.page().client().request_close_of_remote_traversable(navigable, *incumbent_document.navigable(), move(source_snapshot));
+}
+
+void web_html_remote_navigable_request_window_focus(RemoteNavigable& navigable)
+{
+    navigable.page().client().request_window_focus_of_remote_navigable(navigable);
+}
+
+void web_html_remote_navigable_document_tree_child_navigables(RemoteNavigable const& navigable, void* navigables, void (*on_navigable)(void*, Navigable*))
+{
+    // NB: The children are in the order the UI process learned of their creation, not in tree order.
+    for (auto const& child : navigable.children()) {
+        if (child->container_is_in_document_tree())
+            on_navigable(navigables, child.ptr());
+    }
 }
 
 void web_html_navigable_definitely_close(LocalNavigable& navigable)

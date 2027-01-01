@@ -25,7 +25,6 @@ use libjs_rust::api::{
     lookup_phase_lent_to_hook, object_from_abi, property_descriptor_for_hook, property_descriptor_lent_to_hook,
     property_key_lent_to_hook,
 };
-use liburl_rust::FfiOrigin;
 use liburl_rust::origin::Origin;
 use libweb_rust::dom::event_target::{EVENT_TARGET_IS_WINDOW, EventTargetCell};
 use libweb_rust::dom::node::NodeCell;
@@ -36,7 +35,6 @@ use crate::bindings::conversions::{
 };
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::dom_event_target::{DomEventTarget, WindowOrRemoteWindow};
-use crate::bindings::environment_settings_object::on_origin;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::realm_data::wrapper_world_if_set_up;
 use crate::bindings::world_boundary::verify_value_is_of_world_of_realm;
@@ -48,25 +46,10 @@ use crate::html::cross_origin::{
     CrossOriginObject, cross_origin_get, cross_origin_get_own_property_helper, cross_origin_own_property_keys,
     cross_origin_property_fallback, cross_origin_security_error, cross_origin_set, is_platform_object_same_origin,
 };
-use crate::html::navigable::{CppNavigable, append_navigable, document_tree_child_navigable_target_name_property_set};
+use crate::html::navigable::{CppNavigable, document_tree_child_navigable_target_name_property_set};
 
 unsafe extern "C" {
     fn web_html_create_window_proxy() -> NonNull<c_void>;
-
-    /// Calls the callback with each document-tree child navigable of the associated Document of the Window that the
-    /// RemoteWindow stands for, in their order.
-    fn web_html_remote_window_document_tree_child_navigables(
-        remote_window: *mut c_void,
-        navigables: *mut c_void,
-        on_navigable: unsafe extern "C" fn(*mut c_void, *mut c_void),
-    );
-
-    /// Calls the callback with the origin of the Window that the RemoteWindow stands for.
-    fn web_html_remote_window_origin(
-        remote_window: *mut c_void,
-        origin: *mut c_void,
-        on_origin: unsafe extern "C" fn(*mut c_void, *const FfiOrigin),
-    );
 }
 
 /// A new HTML::WindowProxy without a [[Window]].
@@ -241,13 +224,17 @@ pub(crate) unsafe fn window_proxy_for(window_proxy: NonNull<c_void>, wrapper_wor
     }
 
     let window_proxy = create_window_proxy();
-    // SAFETY: The new WindowProxy is live, the main world's keeps its Window or RemoteWindow alive, and the bindings run
+    // SAFETY: The new WindowProxy is live, the main world's keeps its [[Window]] alive, and the bindings run
     //         on the main thread.
     unsafe {
         let core = WindowProxyCore::of(window_proxy);
         core.set_main_world_window_proxy(main_world_window_proxy);
-        core.set_window(main_world_core.window());
-        core.set_remote_window(main_world_core.remote_window());
+        core.set_window(
+            main_world_core.window(),
+            main_world_core
+                .remote_navigable()
+                .and_then(|navigable| NonNull::new(navigable.as_ptr())),
+        );
         main_world_core.add_other_world_window_proxy(world, window_proxy);
         window_proxy
     }
@@ -298,22 +285,17 @@ pub(super) fn set_active_window(document: &NodeCell, window: &EventTargetCell) {
 /// # Safety
 ///
 /// `window_proxy` must be a live HTML::WindowProxy, `window` null or the start of the cell of a live Window, and
-/// `remote_window` null or a live HTML::RemoteWindow.
+/// `remote_navigable` null or a live HTML::RemoteNavigable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_html_window_proxy_set_window(
     window_proxy: NonNull<c_void>,
     window: Option<NonNull<c_void>>,
-    remote_window: Option<NonNull<c_void>>,
+    remote_navigable: Option<NonNull<c_void>>,
 ) {
     // SAFETY: Guaranteed by the caller.
     let core = unsafe { WindowProxyCore::of(window_proxy) };
     // SAFETY: As above.
-    unsafe {
-        core.set_window(window);
-        core.set_remote_window(remote_window);
-        // NB: The map is that of the previous [[Window]].
-        core.set_remote_cross_origin_property_descriptor_map(None);
-    }
+    unsafe { core.set_window(window, remote_navigable) };
 
     if let Some(object) = core.object() {
         // SAFETY: The WindowProxy keeps its object and its Window alive.
@@ -329,7 +311,7 @@ pub unsafe extern "C" fn web_html_window_proxy_set_window(
     // SAFETY: The bindings run on the main thread.
     for other_world_window_proxy in unsafe { core.other_world_window_proxies() } {
         // SAFETY: The root keeps the WindowProxy alive, and the rest is guaranteed by the caller.
-        unsafe { web_html_window_proxy_set_window(other_world_window_proxy.cell(), window, remote_window) };
+        unsafe { web_html_window_proxy_set_window(other_world_window_proxy.cell(), window, remote_navigable) };
     }
 }
 
@@ -432,18 +414,8 @@ impl WindowProxy {
     fn document_tree_child_navigables(self, vm: &Vm) -> MarkedVec<'_, CppNavigable> {
         match self.window() {
             WindowOrRemoteWindow::Window(window) => associated_document_of(&window).document_tree_child_navigables(vm),
-            WindowOrRemoteWindow::RemoteWindow(remote_window) => {
-                let children = MarkedVec::<CppNavigable>::new(vm);
-                let list = (&raw const children).cast_mut().cast();
-                // SAFETY: The RemoteWindow is live, and the list outlives the call.
-                unsafe {
-                    web_html_remote_window_document_tree_child_navigables(
-                        remote_window.as_ptr(),
-                        list,
-                        append_navigable,
-                    );
-                }
-                children
+            WindowOrRemoteWindow::RemoteWindow(navigable) => {
+                CppNavigable::from(navigable).remote_document_tree_child_navigables(vm)
             }
         }
     }
@@ -452,14 +424,9 @@ impl WindowProxy {
     fn window_origin(self) -> Origin {
         match self.window() {
             WindowOrRemoteWindow::Window(window) => associated_document_of(&window).origin(),
-            WindowOrRemoteWindow::RemoteWindow(remote_window) => {
-                let mut origin: Option<Origin> = None;
-                // SAFETY: The RemoteWindow is live, and the origin outlives the call.
-                unsafe {
-                    web_html_remote_window_origin(remote_window.as_ptr(), (&raw mut origin).cast(), on_origin);
-                }
-                origin.expect("C++ lends the origin")
-            }
+            WindowOrRemoteWindow::RemoteWindow(navigable) => navigable
+                .active_document_origin()
+                .expect("the origin of the active document is replicated"),
         }
     }
 

@@ -1206,7 +1206,7 @@ void Page::stop_hosting(HTML::LocalNavigable& local_navigable, HTML::ReplicatedN
     // The WindowProxy scripts hold stays theirs.
     if (auto window_proxy = local_navigable.window_proxy_after_unload()) {
         remote_navigable->set_window_proxy(*window_proxy);
-        window_proxy->set_window(remote_navigable->active_window());
+        window_proxy->set_window(*remote_navigable);
     }
     if (parent) {
         as<HTML::RemoteNavigable>(*parent).replace_child(local_navigable, remote_navigable);

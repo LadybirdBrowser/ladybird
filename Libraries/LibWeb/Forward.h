@@ -337,7 +337,6 @@ struct NavigationAPIMethodTracker;
 class NavigationObserver;
 class OffscreenCanvas;
 class RemoteNavigable;
-class RemoteWindow;
 class ScriptRegistry;
 class SessionHistoryEntry;
 class SharedWorkerGlobalScope;

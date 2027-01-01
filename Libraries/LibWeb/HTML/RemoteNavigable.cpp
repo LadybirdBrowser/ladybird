@@ -6,17 +6,18 @@
 
 #include <AK/NeverDestroyed.h>
 #include <LibGC/Heap.h>
+#include <LibURL/RustIntegration.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/HTML/PreparedNavigationDescriptor.h>
 #include <LibWeb/HTML/RemoteNavigable.h>
-#include <LibWeb/HTML/RemoteWindow.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/FetchClient.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWebCommon/HTML/PostedMessageDescriptor.h>
 
 namespace Web::HTML {
 
@@ -64,7 +65,6 @@ void RemoteNavigable::visit_edges(Cell::Visitor& visitor)
     Base::visit_edges(visitor);
     visitor.visit(m_children);
     visitor.visit(m_window_proxy);
-    visitor.visit(m_active_window);
     visitor.visit(m_provisional_navigable);
 }
 
@@ -94,16 +94,9 @@ void RemoteNavigable::replace_child(Navigable& child, GC::Ref<Navigable> replace
 GC::Ptr<WindowProxy> RemoteNavigable::active_window_proxy()
 {
     if (!m_window_proxy) {
-        m_window_proxy = WindowProxy::create(active_window());
+        m_window_proxy = WindowProxy::create(*this);
     }
     return m_window_proxy;
-}
-
-GC::Ptr<WindowProxy> RemoteNavigable::active_browsing_context_opener_window_proxy() const
-{
-    if (auto opener_navigable = active_browsing_context_opener_navigable())
-        return opener_navigable->active_window_proxy();
-    return nullptr;
 }
 
 GC::Ptr<Navigable> RemoteNavigable::active_browsing_context_opener_navigable() const
@@ -120,22 +113,42 @@ GC::Ptr<Navigable> RemoteNavigable::active_browsing_context_one_permitted_sandbo
     return navigable_with_id_in_any_page(page(), *m_replicated_state.one_permitted_sandboxed_navigator_navigable_id);
 }
 
-GC::Ref<RemoteWindow> RemoteNavigable::active_window()
+static Optional<EnvironmentId> environment_of_another_shown_document_same_origin_with(EnvironmentSettingsObject const& settings)
 {
-    if (!m_active_window)
-        m_active_window = RemoteWindow::create(*this);
-    return *m_active_window;
+    for (auto& navigable : all_local_navigables()) {
+        auto document = navigable.active_document();
+        if (!document || navigable.is_in_a_destroyed_subtree() || !document->origin().is_same_origin(settings.origin()))
+            continue;
+        auto const& document_settings = document->relevant_settings_object();
+        if (document_settings.id() != settings.id())
+            return document_settings.id();
+    }
+    return {};
 }
 
-Vector<GC::Root<Navigable>> RemoteNavigable::document_tree_child_navigables()
+extern "C" void web_window_post_message_send_remote(RemoteNavigable* target, EnvironmentSettingsObject* settings, SerializedTransferRecord* record, URL::FFI::FfiOrigin const* target_origin, WindowProxy* source);
+
+void web_window_post_message_send_remote(RemoteNavigable* target, EnvironmentSettingsObject* settings, SerializedTransferRecord* record, URL::FFI::FfiOrigin const* target_origin, WindowProxy* source)
 {
-    // NB: The children are in the order the UI process learned of their creation, not in tree order.
-    Vector<GC::Root<Navigable>> navigables;
-    for (auto& child : m_children) {
-        if (child->container_is_in_document_tree())
-            navigables.append(*child);
+    Optional<CrossProcessId> source_navigable_id;
+    // AD-HOC: The UI process takes the source only from a navigable this process hosts, so a source whose [[Window]] is
+    //         in another process is null.
+    // NB: A navigable in a destroyed subtree is discarded, like it is for the source's window.parent.
+    if (auto window = source->window()) {
+        if (auto source_navigable = window->navigable(); source_navigable && !source_navigable->is_in_a_destroyed_subtree())
+            source_navigable_id = source_navigable->id();
     }
-    return navigables;
+    Variant<Utf16String, URL::Origin> target_origin_value = u"*"_utf16;
+    if (target_origin)
+        target_origin_value = URL::RustIntegration::origin_from_ffi(*target_origin);
+    PostedMessageDescriptor posted_message {
+        .serialize_with_transfer_result = move(*record),
+        .target_origin = move(target_origin_value),
+        .incumbent_settings_id = settings->id(),
+        .same_origin_settings_id = environment_of_another_shown_document_same_origin_with(*settings),
+        .source_navigable_id = source_navigable_id,
+    };
+    target->page().client().request_post_message_to_remote_navigable(*target, move(posted_message));
 }
 
 void RemoteNavigable::set_replicated_state(ReplicatedNavigableState state)
@@ -172,7 +185,7 @@ ReplicatedContainerState RemoteNavigable::container_state() const
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#script-closable
-bool RemoteNavigable::is_script_closable() const
+bool RemoteNavigable::is_script_closable()
 {
     // A navigable is script-closable if it is a top-level traversable, and any of the following are true:
     // - its is created by web content is true; or

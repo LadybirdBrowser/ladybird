@@ -10,9 +10,7 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/LocalNavigable.h>
-#include <LibWeb/HTML/Location.h>
 #include <LibWeb/HTML/NavigableContainer.h>
-#include <LibWeb/HTML/RemoteWindow.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/Page/Page.h>
@@ -32,18 +30,6 @@ extern "C" {
 void web_html_window_page_did_request_alert(DOM::EventTarget*, FlatPtr message);
 bool web_html_window_page_did_request_confirm(DOM::EventTarget*, FlatPtr message);
 bool web_html_window_page_did_request_prompt(DOM::EventTarget*, FlatPtr message, FlatPtr default_, FlatPtr* result);
-WindowProxy* web_html_remote_window_window(RemoteWindow const&);
-Location* web_html_remote_window_location(RemoteWindow*);
-void web_html_remote_window_close(RemoteWindow&);
-bool web_html_remote_window_closed(RemoteWindow const&);
-void web_html_remote_window_focus(RemoteWindow&);
-u32 web_html_remote_window_length(RemoteWindow&);
-WindowProxy* web_html_remote_window_top(RemoteWindow const&);
-WindowProxy* web_html_remote_window_opener(RemoteWindow const&);
-WindowProxy* web_html_remote_window_parent(RemoteWindow const&);
-RemoteNavigable* web_html_remote_window_navigable(RemoteWindow*);
-void web_html_remote_window_document_tree_child_navigables(RemoteWindow&, void* navigables, void (*on_navigable)(void*, Navigable*));
-void web_html_remote_window_origin(RemoteWindow const&, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 void web_html_run_animation_frame_steps(GC::Function<void(double)>&, double now);
 }
 
@@ -68,67 +54,6 @@ bool web_html_window_page_did_request_prompt(DOM::EventTarget* target, FlatPtr m
         return false;
     *result = answer.release_value().to_raw_leaked();
     return true;
-}
-
-Location* web_html_remote_window_location(RemoteWindow* remote_window)
-{
-    return remote_window->location().ptr();
-}
-
-WindowProxy* web_html_remote_window_window(RemoteWindow const& remote_window)
-{
-    return remote_window.window().ptr();
-}
-
-void web_html_remote_window_close(RemoteWindow& remote_window)
-{
-    remote_window.close();
-}
-
-bool web_html_remote_window_closed(RemoteWindow const& remote_window)
-{
-    return remote_window.closed();
-}
-
-void web_html_remote_window_focus(RemoteWindow& remote_window)
-{
-    remote_window.focus();
-}
-
-u32 web_html_remote_window_length(RemoteWindow& remote_window)
-{
-    return remote_window.length();
-}
-
-WindowProxy* web_html_remote_window_top(RemoteWindow const& remote_window)
-{
-    return const_cast<WindowProxy*>(remote_window.top().ptr());
-}
-
-WindowProxy* web_html_remote_window_opener(RemoteWindow const& remote_window)
-{
-    return remote_window.opener().ptr();
-}
-
-WindowProxy* web_html_remote_window_parent(RemoteWindow const& remote_window)
-{
-    return const_cast<WindowProxy*>(remote_window.parent().ptr());
-}
-
-RemoteNavigable* web_html_remote_window_navigable(RemoteWindow* remote_window)
-{
-    return remote_window->post_message_target().ptr();
-}
-
-void web_html_remote_window_document_tree_child_navigables(RemoteWindow& remote_window, void* navigables, void (*on_navigable)(void*, Navigable*))
-{
-    for (auto const& navigable : remote_window.document_tree_child_navigables())
-        on_navigable(navigables, navigable.ptr());
-}
-
-void web_html_remote_window_origin(RemoteWindow const& remote_window, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*))
-{
-    URL::RustIntegration::lend_origin_to_ffi(remote_window.origin(), [&](auto const& ffi_origin) { on_origin(origin, &ffi_origin); });
 }
 
 void web_html_run_animation_frame_steps(GC::Function<void(double)>& steps, double now)

@@ -1889,7 +1889,7 @@ void LocalNavigable::initialize_stand_in(RemoteNavigable& remote_navigable, Sess
     // until the stand-in's document, or the one it populates, activates and makes itself the proxy's [[Window]].
     // The stand-in's window stays the [[Window]] meanwhile, for the tasks the population queues on it.
     remote_navigable.set_window_proxy(*browsing_context->window_proxy());
-    browsing_context->window_proxy()->set_remote_window_over_provisional_window(remote_navigable.active_window());
+    browsing_context->window_proxy()->set_remote_window_over_provisional_window(remote_navigable);
     m_provisional_for = remote_navigable;
     remote_navigable.set_provisional_navigable(*this);
 }

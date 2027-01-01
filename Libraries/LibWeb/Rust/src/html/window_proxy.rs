@@ -16,16 +16,17 @@ use libgc_api::{ForeignCellRoot, Trace, WeakImpl};
 
 use crate::dom::prefix::OpaqueCxx;
 use crate::dom::trace::{ForeignCellMember, WrappableMember};
+use crate::html::navigable::NavigableRef;
 
 /// Laid out as C++'s GC::Member<HTML::Window>.
 #[derive(Trace)]
 #[repr(transparent)]
 pub struct WindowProxyWindowMember(WrappableMember);
 
-/// Laid out as C++'s GC::Member<HTML::RemoteWindow>.
+/// Laid out as C++'s GC::Member<HTML::RemoteNavigable>.
 #[derive(Trace)]
 #[repr(transparent)]
-pub struct RemoteWindowMember(WrappableMember);
+pub struct RemoteNavigableMember(WrappableMember);
 
 /// Laid out as C++'s GC::Member<HTML::WindowProxy>.
 #[derive(Trace)]
@@ -74,9 +75,9 @@ pub struct WindowProxyCore {
     /// The exotic object, or null until a realm hands the WindowProxy to script.
     object: ForeignCellMember,
     /// https://html.spec.whatwg.org/multipage/window-object.html#concept-windowproxy-window
-    // [[Window]], a Window of this process, or the RemoteWindow standing for one hosted by another.
+    // [[Window]], a Window of this process, or else the navigable whose active window another process hosts.
     window: WindowProxyWindowMember,
-    remote_window: RemoteWindowMember,
+    remote_navigable: RemoteNavigableMember,
     /// For the WindowProxy of another world, that of the main world, which keeps it.
     main_world_window_proxy: WindowProxyMember,
     /// The [[CrossOriginPropertyDescriptorMap]] of the exotic object while its [[Window]] is of another process, which
@@ -121,29 +122,31 @@ impl WindowProxyCore {
         self.object.set(object);
     }
 
-    /// The Window of this process that the WindowProxy has, which a remote_window() takes precedence over.
+    /// The Window of this process that the WindowProxy has, which a remote_navigable() takes precedence over.
     #[inline(always)]
     pub fn window(&self) -> Option<NonNull<c_void>> {
         self.window.0.get()
     }
 
-    /// # Safety
-    ///
-    /// `window` must be absent or the start of a live HTML::Window.
-    pub unsafe fn set_window(&self, window: Option<NonNull<c_void>>) {
-        set_member(&self.window.0, window);
-    }
-
     #[inline(always)]
-    pub fn remote_window(&self) -> Option<NonNull<c_void>> {
-        self.remote_window.0.get()
+    pub fn remote_navigable(&self) -> Option<NavigableRef> {
+        // SAFETY: The field keeps its navigable alive, as the WindowProxy is.
+        self.remote_navigable
+            .0
+            .get()
+            .map(|navigable| unsafe { NavigableRef::from_cell(navigable) })
     }
 
+    /// Sets the [[Window]], and forgets what the core holds for the previous one.
+    ///
     /// # Safety
     ///
-    /// `remote_window` must be absent or a live HTML::RemoteWindow.
-    pub unsafe fn set_remote_window(&self, remote_window: Option<NonNull<c_void>>) {
-        set_member(&self.remote_window.0, remote_window);
+    /// `window` must be absent or the start of a live HTML::Window, and `remote_navigable` absent or a live
+    /// HTML::RemoteNavigable.
+    pub unsafe fn set_window(&self, window: Option<NonNull<c_void>>, remote_navigable: Option<NonNull<c_void>>) {
+        set_member(&self.window.0, window);
+        set_member(&self.remote_navigable.0, remote_navigable);
+        self.remote_cross_origin_property_descriptor_map.0.clear();
     }
 
     pub fn main_world_window_proxy(&self) -> Option<NonNull<c_void>> {
@@ -163,9 +166,9 @@ impl WindowProxyCore {
 
     /// # Safety
     ///
-    /// `map` must be absent or a live HTML::CrossOriginPropertyDescriptorMap.
-    pub unsafe fn set_remote_cross_origin_property_descriptor_map(&self, map: Option<NonNull<c_void>>) {
-        set_member(&self.remote_cross_origin_property_descriptor_map.0, map);
+    /// `map` must be a live HTML::CrossOriginPropertyDescriptorMap.
+    pub unsafe fn set_remote_cross_origin_property_descriptor_map(&self, map: NonNull<c_void>) {
+        self.remote_cross_origin_property_descriptor_map.0.set(map);
     }
 
     /// The WindowProxy of the wrapper world, which is not the main one, if it is alive.

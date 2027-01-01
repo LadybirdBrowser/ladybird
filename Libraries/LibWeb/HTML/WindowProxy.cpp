@@ -6,7 +6,6 @@
 
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/RemoteNavigable.h>
-#include <LibWeb/HTML/RemoteWindow.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowProxy.h>
 
@@ -17,7 +16,7 @@ GC_DEFINE_ALLOCATOR(WindowProxy);
 extern "C" {
 // Defined in Libraries/LibWeb/Bindings/Rust/src/html/window_proxy.rs.
 void web_html_create_window_proxy_object_in_no_realm(WindowProxy*);
-void web_html_window_proxy_set_window(WindowProxy*, Window*, RemoteWindow*);
+void web_html_window_proxy_set_window(WindowProxy*, Window*, RemoteNavigable*);
 WindowProxy* web_html_window_proxy_for_wrapper_world(WindowProxy*, GC::ForeignCell&);
 // Called by Libraries/LibWeb/Bindings/Rust/src/html/window_proxy.rs.
 WindowProxy* web_html_create_window_proxy();
@@ -33,11 +32,11 @@ GC::Ref<WindowProxy> WindowProxy::create()
     return GC::Heap::the().allocate<WindowProxy>();
 }
 
-GC::Ref<WindowProxy> WindowProxy::create(GC::Ref<RemoteWindow> window)
+GC::Ref<WindowProxy> WindowProxy::create(RemoteNavigable& navigable)
 {
     auto window_proxy = create();
     web_html_create_window_proxy_object_in_no_realm(window_proxy.ptr());
-    window_proxy->set_window(window);
+    window_proxy->set_window(navigable);
     return window_proxy;
 }
 
@@ -67,14 +66,14 @@ void WindowProxy::set_window(GC::Ref<Window> window)
     web_html_window_proxy_set_window(this, window.ptr(), nullptr);
 }
 
-void WindowProxy::set_window(GC::Ref<RemoteWindow> window)
+void WindowProxy::set_window(RemoteNavigable& navigable)
 {
-    web_html_window_proxy_set_window(this, nullptr, window.ptr());
+    web_html_window_proxy_set_window(this, nullptr, &navigable);
 }
 
-void WindowProxy::set_remote_window_over_provisional_window(GC::Ref<RemoteWindow> window)
+void WindowProxy::set_remote_window_over_provisional_window(RemoteNavigable& navigable)
 {
-    web_html_window_proxy_set_window(this, this->window().ptr(), window.ptr());
+    web_html_window_proxy_set_window(this, this->window().ptr(), &navigable);
 }
 
 GC::Ref<WindowProxy> WindowProxy::window_proxy_for(GC::ForeignCell& wrapper_world)
@@ -92,8 +91,8 @@ GC::Ptr<BrowsingContext> WindowProxy::associated_browsing_context() const
 
 GC::Ptr<Navigable> WindowProxy::navigable() const
 {
-    if (auto remote_window = this->remote_window())
-        return remote_window->navigable();
+    if (auto remote_navigable = GC::Ptr<RemoteNavigable> { m_core.remote_navigable })
+        return remote_navigable->has_been_destroyed() ? nullptr : remote_navigable;
     if (auto window = this->window())
         return window->navigable();
     return nullptr;

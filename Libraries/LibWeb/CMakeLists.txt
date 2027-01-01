@@ -92,7 +92,6 @@ set(SOURCES
     HTML/LinkHeaders.cpp
     HTML/LocalNavigable.cpp
     HTML/LocalTraversableNavigable.cpp
-    HTML/Location.cpp
     HTML/MessagePort.cpp
     HTML/Navigable.cpp
     HTML/NavigableContainer.cpp
@@ -110,7 +109,6 @@ set(SOURCES
     HTML/PolicyContainerFromFetchResponse.cpp
     HTML/PreparedNavigationDescriptor.cpp
     HTML/RemoteNavigable.cpp
-    HTML/RemoteWindow.cpp
     HTML/Scripting/Agent.cpp
     HTML/Scripting/ClassicScript.cpp
     HTML/Scripting/ConsoleInputCompletion.cpp
