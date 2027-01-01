@@ -3456,6 +3456,21 @@ void CanonicalTraversable::request_close_preflight(Function<void(bool)> on_compl
     on_complete(false);
 }
 
+// Ends the checks that only ask whether the tab may close. Their callbacks are destroyed without a call.
+void CanonicalTraversable::drop_close_checks()
+{
+    Vector<PendingBeforeunloadCheck> dropped_checks;
+    Vector<Function<void(bool)>> dropped_preflights;
+    for (auto check_id : m_pending_beforeunload_checks.keys()) {
+        auto& check = *m_pending_beforeunload_checks.get(check_id);
+        // NB: A close can have joined the check of a navigation or a traversal, which goes on without it.
+        if (check.close_preflight)
+            dropped_preflights.append(move(check.close_preflight));
+        if (check.is_for_close())
+            dropped_checks.append(m_pending_beforeunload_checks.take(check_id).release_value());
+    }
+}
+
 void CanonicalTraversable::open_dialog(WebContentPage& origin, Web::PendingDialog kind, Utf16String const& message, DialogReply reply, Optional<Web::HTML::CrossProcessId> check_id)
 {
     // Only a beforeunload prompt takes the place of an open dialog, whose page then goes on without an answer.

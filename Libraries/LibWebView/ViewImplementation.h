@@ -184,6 +184,10 @@ public:
 
     virtual ~ViewImplementation();
 
+    // Destroys the view of a tab that the user closed once its documents are unloaded, or after a while if they aren't.
+    // The browser stops counting it among its views at once.
+    static void destroy_after_unload(NonnullOwnPtr<ViewImplementation>);
+
     static void for_each_view(Function<IterationDecision(ViewImplementation&)>);
     static void for_each_session_storage(BrowsingSession const&, Function<void(StorageJar&)> const&);
     static Optional<ViewImplementation&> find_view_by_id(u64);
@@ -1122,6 +1126,7 @@ protected:
     void handle_resize();
     void send_viewport_to_page(WebContentPage&);
     void cancel_page_requests();
+    void end_requests_after_window_close();
     void set_debugger_paused(bool);
     bool handle_picture_in_picture_controls_mouse_event(Web::MouseEvent const&);
     void set_picture_in_picture_controls_shown(bool);
@@ -1189,6 +1194,7 @@ protected:
     void request_context_menu_dictionary_lookup(Function<void(Optional<DictionaryLookup> const&)> on_complete);
     NonnullRefPtr<Core::Promise<Optional<DictionaryLookup>>> request_dictionary_lookup(Optional<Web::DevicePixelPoint>);
     void finish_closing_browsing_context();
+    void leave_browser();
     void unregister_view();
 
     String m_window_handle;
@@ -1422,6 +1428,7 @@ protected:
     // Tells the processes that host pages of the tab.
     void did_change_activity();
     bool m_was_asked_to_close { false };
+    RefPtr<Core::Timer> m_unload_timer;
 
     bool m_is_loading { false };
     // WebDriver's observation of the top-level navigation completion state. The navigation itself is the

@@ -97,6 +97,7 @@ Application::~Application()
     close_all_extension_sidebars();
     close_all_extension_popups();
     FFI::hub_destroy_browser(m_browser);
+    views_being_unloaded().clear();
 }
 
 View& Application::create_view(View::InitialState initial_state, WebView::CanonicalTraversable& traversable)
@@ -112,12 +113,19 @@ View* Application::create_view_for_new_tab(View::InitialState initial_state)
     return create_view(move(initial_state), nullptr);
 }
 
+static void destroy_closed_view(View* view)
+{
+    auto owned_view = adopt_own(*view);
+    if (view->is_tab())
+        WebView::ViewImplementation::destroy_after_unload(move(owned_view));
+}
+
 View* Application::create_view(View::InitialState initial_state, WebView::CanonicalTraversable* traversable)
 {
     auto* view = new View(move(initial_state));
     FFI::NativeView native {
         .object = view,
-        .destroy = [](View* view) { delete view; },
+        .destroy = destroy_closed_view,
         .is_tab = view->is_tab(),
         .is_private = view->is_private() == WebView::IsPrivate::Yes,
     };

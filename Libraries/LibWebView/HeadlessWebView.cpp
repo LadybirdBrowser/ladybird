@@ -269,9 +269,11 @@ void HeadlessWebView::discard_child_web_view(HeadlessWebView& child_web_view)
     Core::deferred_invoke([weak_this = make_weak_ptr<HeadlessWebView>(), child_web_view_pointer] {
         if (!weak_this)
             return;
-        weak_this->m_child_web_views.remove_first_matching([child_web_view_pointer](auto const& child) {
+        auto index = weak_this->m_child_web_views.find_first_index_if([child_web_view_pointer](auto const& child) {
             return child.ptr() == child_web_view_pointer;
         });
+        if (index.has_value())
+            destroy_after_unload(weak_this->m_child_web_views.take(*index));
     });
 }
 

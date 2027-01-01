@@ -120,6 +120,7 @@ public:
     void definitely_close_top_level_traversable(bool prompt_to_unload);
     Vector<Web::HTML::CrossProcessId> active_document_ids() const;
     void request_close_preflight(Function<void(bool)>);
+    void drop_close_checks();
     void run_webdriver_commands_waiting_for_a_document();
     // The history populations of the navigable whose navigation params the UI process fetches see each change of its
     // ongoing navigation.
