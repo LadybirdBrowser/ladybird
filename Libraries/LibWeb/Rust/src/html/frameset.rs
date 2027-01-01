@@ -13,7 +13,6 @@
 
 use ak::Utf16StringUnits;
 
-use super::body;
 use super::microsyntaxes::code_units;
 use super::microsyntaxes::is_ascii_digit;
 use super::microsyntaxes::parse_integer;
@@ -372,7 +371,7 @@ pub(crate) fn attribute_change_steps(
         return;
     };
     // NB: These match the local name of the attribute, whatever its namespace.
-    if body::WINDOW_EVENT_HANDLER_CONTENT_ATTRIBUTES.contains(&local_name) {
+    if event_handlers::WINDOW_EVENT_HANDLER_CONTENT_ATTRIBUTES.contains(&local_name) {
         let value = changed_attribute_value(main_thread, element, name, |value| value.raw());
         event_handlers::element_event_handler_attribute_changed(
             main_thread,
