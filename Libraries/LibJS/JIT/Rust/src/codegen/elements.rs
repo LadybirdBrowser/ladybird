@@ -82,23 +82,39 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             );
             return;
         }
-        self.branch_on_object_flags(
-            Condition::NonZero,
-            object,
-            layout.object_flag_is_typed_array | layout.object_flag_may_interfere,
-            fail,
-        );
+        let flags = layout.object_flag_is_typed_array | layout.object_flag_may_interfere;
         let storage = Address::new(object, layout.object_indexed_storage_kind as i32);
         let ok = self.masm.new_label();
-        self.masm
-            .branch8_memory_imm(Condition::Equal, &storage, layout.indexed_storage_kind_packed, ok);
+        let allows_holes = matches!(kind, ElementsKind::Holey | ElementsKind::HoleyOrShared);
+
+        // Packed is zero and Holey differs in just one bit. With the low byte of
+        // the flags next to the storage kind, one test checks both requirements.
+        let combined = cfg!(target_endian = "little")
+            && layout.object_indexed_storage_kind + 1 == self.runtime.offsets.object_flags
+            && layout.indexed_storage_kind_packed == 0
+            && layout.indexed_storage_kind_holey.is_power_of_two()
+            && u8::try_from(flags).is_ok();
+        if combined {
+            let ignored = if allows_holes {
+                layout.indexed_storage_kind_holey
+            } else {
+                0
+            };
+            let mask = flags << 8 | u16::from(!ignored);
+            self.masm.branch_test16_memory(Condition::Zero, &storage, mask, ok);
+        }
+        self.branch_on_object_flags(Condition::NonZero, object, flags, fail);
+        if !combined {
+            self.masm
+                .branch8_memory_imm(Condition::Equal, &storage, layout.indexed_storage_kind_packed, ok);
+            if allows_holes {
+                self.masm
+                    .branch8_memory_imm(Condition::Equal, &storage, layout.indexed_storage_kind_holey, ok);
+            }
+        }
         if matches!(kind, ElementsKind::PackedOrShared | ElementsKind::HoleyOrShared) {
             self.masm
                 .branch8_memory_imm(Condition::Equal, &storage, layout.indexed_storage_kind_shared, ok);
-        }
-        if matches!(kind, ElementsKind::Holey | ElementsKind::HoleyOrShared) {
-            self.masm
-                .branch8_memory_imm(Condition::Equal, &storage, layout.indexed_storage_kind_holey, ok);
         }
 
         // A hoisted check can run before the loop tests its length. Treat an empty array as packed

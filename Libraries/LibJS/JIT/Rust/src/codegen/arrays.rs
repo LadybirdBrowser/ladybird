@@ -111,7 +111,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let none = layout.indexed_storage_kind_none;
         let packed = layout.indexed_storage_kind_packed;
         let holey = layout.indexed_storage_kind_holey;
-        if (none, packed, holey) == (0, 1, 2) {
+        if (packed, none, holey) == (0, 1, 2) {
             let storage = Address::new(array, layout.object_indexed_storage_kind as i32);
             self.masm.branch8_memory_imm(Condition::Above, &storage, holey, exit);
         } else {

@@ -1268,8 +1268,8 @@ fn conditional_jumps() {
     }
 }
 
-// Keyed access, on fake objects laid out like this, in words: 1 the flags,
-// 2 the indexed elements, 3 the storage kind (byte 0) and the array-like
+// Keyed access, on fake objects laid out like this, in words: 0 the storage kind
+// (byte 7), 1 the flags, 2 the indexed elements, 3 the array-like
 // size (bytes 4-7), 4 the typed array data offset, 5 the typed array length
 // (bytes 0-3) and kind (byte 4). Strings have their length at byte 16.
 
@@ -1282,16 +1282,17 @@ const FLAG_IS_ECMASCRIPT_FUNCTION: u16 = 1 << 6;
 const FLAG_IS_PLATFORM_OBJECT: u16 = 1 << 9;
 const FLAG_IS_GLOBAL_OBJECT: u16 = 1 << 10;
 const FLAG_HAS_PROPERTIES_BEYOND_SHAPE: u16 = 1 << 15;
-const PACKED: u8 = 1;
+const PACKED: u8 = 0;
+const NO_STORAGE: u8 = 1;
 const HOLEY: u8 = 2;
 
 fn fake_object_layout() -> RuntimeLayout {
     RuntimeLayout {
         object_indexed_elements: 16,
-        object_indexed_storage_kind: 24,
+        object_indexed_storage_kind: 7,
         object_indexed_array_like_size: 28,
         indexed_elements_capacity: -8,
-        indexed_storage_kind_none: 0,
+        indexed_storage_kind_none: NO_STORAGE,
         indexed_storage_kind_dictionary: 3,
         indexed_storage_kind_packed: PACKED,
         indexed_storage_kind_holey: HOLEY,
@@ -1473,9 +1474,10 @@ impl FakeArray {
             object: vec![0; 8],
             buffer,
         };
+        array.object[0] = u64::from(kind) << 56;
         array.object[1] = u64::from(flags);
         array.object[2] = array.buffer.as_ptr().wrapping_add(1) as u64;
-        array.object[3] = u64::from(kind) | u64::from(size) << 32;
+        array.object[3] = u64::from(size) << 32;
         array
     }
 
@@ -1578,6 +1580,39 @@ fn get_by_value_on_arrays() {
 }
 
 #[test]
+fn elements_checks_include_the_object_flags() {
+    use keyed_feedback_bits::{HOLEY as SAW_HOLES, INT32_INDEX, PACKED as SAW_PACKED, SHARED_ELEMENTS};
+
+    let program = assemble_returning_r5(get_element_of_argument(0));
+    for feedback in [
+        SAW_PACKED,
+        SAW_HOLES,
+        SAW_PACKED | SHARED_ELEMENTS,
+        SAW_HOLES | SHARED_ELEMENTS,
+    ] {
+        let (snapshot, compiled) = compile_program(&program, |snapshot| {
+            snapshot.executables[0].feedback.keyed = snapshot.add(&[KeyedFeedbackSnapshot {
+                bits: INT32_INDEX | feedback,
+            }]);
+        });
+        let accepts = |storage, flags| {
+            let array = FakeArray::new(flags, storage, 1, &[value::TRUE], 1);
+            let (result, _) = run_compiled_program(&snapshot, &compiled, &[array.value(), value::int32(0)], |_| {});
+            result.status == RETURNED
+        };
+        let shared = snapshot.runtime.layout.indexed_storage_kind_shared;
+        for storage in [PACKED, HOLEY, shared] {
+            assert!(!accepts(storage, FLAG_MAY_INTERFERE));
+            assert!(!accepts(storage, FLAG_IS_TYPED_ARRAY));
+        }
+        let flags = FLAG_HAS_MAGICAL_LENGTH | FLAG_IS_EXTENSIBLE;
+        assert!(accepts(PACKED, flags));
+        assert_eq!(accepts(HOLEY, flags), feedback & SAW_HOLES != 0);
+        assert_eq!(accepts(shared, flags), feedback & SHARED_ELEMENTS != 0);
+    }
+}
+
+#[test]
 fn arrays_without_storage_pass_the_elements_check_but_have_no_capacity() {
     use crate::code::SiteKind;
 
@@ -1589,7 +1624,7 @@ fn arrays_without_storage_pass_the_elements_check_but_have_no_capacity() {
             }]);
         });
         let exit = |flags| {
-            let mut array = FakeArray::new(flags, 0, 0, &[], 0);
+            let mut array = FakeArray::new(flags, NO_STORAGE, 0, &[], 0);
             array.object[2] = 0;
             let (_, machine) = run_compiled_program(&snapshot, &compiled, &[array.value(), value::int32(0)], |_| {});
             let site = machine.state.borrow().exits_taken[0];

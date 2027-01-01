@@ -4374,7 +4374,7 @@ asm_handler_PutByValue:
     tbnz x3, #3, .Lasm_PutByValue.ssa_block_11
     tbnz x3, #4, .Lasm_PutByValue.ssa_block_1
     ldrb w1, [x2, #14]
-    cmp x1, #1
+    cmp x1, #0
     b.ne .Lasm_PutByValue.ssa_switch_10_after_preferred
     ldr w1, [x2, #16]
     cmp x0, x1
@@ -4952,7 +4952,7 @@ asm_handler_GetByValue:
     tbnz x3, #3, .Lasm_GetByValue.ssa_block_18
     tbnz x3, #4, .Lasm_GetByValue.ssa_block_1
     ldrb w1, [x2, #14]
-    cmp x1, #1
+    cmp x1, #0
     b.ne .Lasm_GetByValue.ssa_switch_19_after_preferred
     ldr w1, [x2, #16]
     cmp x0, x1
@@ -5854,8 +5854,7 @@ asm_handler_ObjectPropertyIteratorNext:
     cmp x4, #2
     b.ne .Lasm_ObjectPropertyIteratorNext.ssa_block_6
     ldrb w9, [x3, #14]
-    cmp x9, #1
-    b.ne .Lasm_ObjectPropertyIteratorNext.ssa_block_1
+    cbnz w9, .Lasm_ObjectPropertyIteratorNext.ssa_block_1
     ldr w1, [x3, #16]
     ldr w9, [x0, #16]
     cmp w9, w1
@@ -5974,7 +5973,7 @@ asm_handler_IteratorNextUnpack:
     br x10
 .Lasm_IteratorNextUnpack.ssa_block_7:
     ldrb w3, [x1, #14]
-    cmp x3, #1
+    cmp x3, #0
     b.eq .Lasm_IteratorNextUnpack.ssa_block_13
     cmp x3, #2
     b.ne .Lasm_IteratorNextUnpack.ssa_block_1
@@ -6064,7 +6063,7 @@ asm_handler_In:
     cmp x0, x2
     b.hs .Lasm_In.ssa_block_1
     ldrb w2, [x1, #14]
-    cmp x2, #1
+    cmp x2, #0
     b.eq .Lasm_In.ssa_block_7
     cmp x2, #2
     b.ne .Lasm_In.ssa_block_1
@@ -6136,8 +6135,7 @@ asm_handler_CreateDataPropertyOrThrow:
     ldrb w9, [x1, #15]
     cbnz w9, .Lasm_CreateDataPropertyOrThrow.ssa_block_1
     ldrb w9, [x1, #14]
-    cmp x9, #1
-    b.ne .Lasm_CreateDataPropertyOrThrow.ssa_block_1
+    cbnz w9, .Lasm_CreateDataPropertyOrThrow.ssa_block_1
     cmp w3, w0
     b.ne .Lasm_CreateDataPropertyOrThrow.ssa_block_1
     ldr x2, [x1, #32]
