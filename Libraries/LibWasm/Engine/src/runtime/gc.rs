@@ -310,14 +310,21 @@ pub struct Exception {
 /// (TRACE_*).
 pub fn allocate_exception(heap: &Heap, tag: TagAddress, payload: &[u64], traces: &[u8]) -> u64 {
     let cell = heap.allocate_cell(CellType::Exception);
-    let kinds: Vec<u8> = traces.to_vec();
+    // SAFETY: The cell was just allocated.
+    unsafe { fill_exception(cell, tag, payload, traces) };
+    cell as u64
+}
+
+/// # Safety
+///
+/// `cell` must be the cell of an exception that has neither a tag nor a payload yet.
+unsafe fn fill_exception(cell: *mut u8, tag: TagAddress, payload: &[u64], traces: &[u8]) {
     unsafe {
         write(cell, EXCEPTION_TAG_OFFSET, tag.as_ptr() as u64);
         write(cell, EXCEPTION_PAYLOAD_OFFSET, leak(payload.to_vec()) as u64);
         write(cell, EXCEPTION_LENGTH_OFFSET, payload.len() as u64);
-        write(cell, EXCEPTION_KINDS_OFFSET, leak(kinds) as u64);
+        write(cell, EXCEPTION_KINDS_OFFSET, leak(traces.to_vec()) as u64);
     }
-    cell as u64
 }
 
 /// The exception an exception reference refers to.
@@ -361,14 +368,7 @@ impl Store {
         if object == 0 {
             return 0;
         }
-        let data = unsafe { read::<*mut u8>(object as *const c_void, OBJECT_DATA_OFFSET) };
-        for (index, value) in fields.iter().enumerate() {
-            unsafe {
-                let offset = *(*rtt).field_offsets.add(index);
-                let kind = *(*rtt).field_kinds.add(index);
-                store_field(data.add(offset as usize), kind, *value);
-            }
-        }
+        unsafe { set_fields(object, &*rtt, fields) };
         object
     }
 
@@ -405,12 +405,7 @@ impl Store {
 
     /// Make an exception with `tag` and the values of `payload` (in operand stack order), and return its reference.
     pub fn allocate_exception(&mut self, tag: TagAddress, payload: &[u64]) -> u64 {
-        let mut traces = Vec::with_capacity(payload.len());
-        // The slots are in operand stack order, the last parameter first.
-        for &param in self.tag(tag).ty.params.iter().rev() {
-            traces.push(trace_of(param, &self.types));
-            traces.extend(std::iter::repeat_n(TRACE_NONE, param.slot_count() as usize - 1));
-        }
+        let traces = self.traces_of_payload(tag);
         // NB: The collector follows the payload and frees it as long as the tag's parameters say it is.
         assert_eq!(
             payload.len(),
@@ -420,9 +415,36 @@ impl Store {
         self.libgc_on_thread_stack(|| allocate_exception(&self.heap, tag, payload, &traces))
     }
 
+    /// How the collector follows each slot of the payload of an exception with `tag` (TRACE_*).
+    fn traces_of_payload(&self, tag: TagAddress) -> Vec<u8> {
+        let params = &self.tag(tag).ty.params;
+        let mut traces = Vec::with_capacity(params.len());
+        // The slots are in operand stack order, the last parameter first.
+        for &param in params.iter().rev() {
+            traces.push(trace_of(param, &self.types));
+            traces.extend(std::iter::repeat_n(TRACE_NONE, param.slot_count() as usize - 1));
+        }
+        traces
+    }
+
     /// The exception an exception reference refers to.
     pub fn exception(&self, reference: u64) -> Exception {
         exception(reference)
+    }
+}
+
+/// Sets the first fields of a struct whose type is `rtt`.
+///
+/// # Safety
+///
+/// `object` must be a live struct reference of the type, which has a field for each of the values.
+unsafe fn set_fields(object: u64, rtt: &Rtt, values: &[Value]) {
+    unsafe {
+        let data: *mut u8 = read(object as *const c_void, OBJECT_DATA_OFFSET);
+        for (index, &value) in values.iter().enumerate() {
+            let offset = *rtt.field_offsets.add(index);
+            store_field(data.add(offset as usize), *rtt.field_kinds.add(index), value);
+        }
     }
 }
 

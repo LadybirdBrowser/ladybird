@@ -321,8 +321,7 @@ pub struct TableInstance {
 }
 
 impl TableInstance {
-    fn new(ty: TableType, initial: u64, trace: u8) -> Self {
-        let mut elements = vec![initial; ty.limits.min as usize];
+    fn new(ty: TableType, mut elements: Vec<u64>, trace: u8) -> Self {
         let data = TableData {
             elements: elements.as_mut_ptr(),
             size: elements.len() as u64,
@@ -658,6 +657,12 @@ impl Store {
         self.rtt(identity).kind == crate::abi::RTT_KIND_FUNCTION
     }
 
+    fn function_type(&self, identity: u32) -> &FuncType {
+        self.types[identity as usize]
+            .as_func()
+            .expect("validation checks the types of functions and tags")
+    }
+
     /// The types of the store, where concrete heap types are identities.
     fn type_context(&self) -> crate::validator::TypeContext<'_> {
         crate::validator::TypeContext {
@@ -667,35 +672,38 @@ impl Store {
     }
 
     pub fn allocate_host_function(&mut self, ty: FuncType, callback: HostCallback) -> FunctionAddress {
-        let type_identity = self.identity_of_function_type(&ty);
-        let function = entity::allocate(
-            &self.heap,
-            FunctionInstance {
-                header: FunctionHeader {
-                    code: std::ptr::null(),
-                    code_end: std::ptr::null(),
-                    side_table: std::ptr::null(),
-                    instance: std::ptr::null(),
-                    kind: FUNCTION_KIND_HOST,
-                    param_slots: ty.params.iter().map(|param| param.slot_count()).sum(),
-                    result_slots: ty.results.iter().map(|result| result.slot_count()).sum(),
-                    local_count: 0,
-                    locals_size: 0,
-                    tier_up_budget: jit::initial_tier_up_budget(),
-                    frame_size: 0,
-                    type_identity,
-                    host: std::ptr::null(),
-                    vector_storage: std::ptr::null(),
-                    native_entry: jit::initial_native_entry(),
-                },
-                ty,
-                vector_storage: Box::new([]),
-                kind: FunctionKind::Host(callback),
-                native_shapes: std::cell::OnceCell::new(),
-            },
-        );
+        let function = self.host_function(ty, callback);
+        let function = entity::allocate(&self.heap, function);
         unsafe { function.get_mut() }.header.host = function.as_ptr().cast_const().cast();
         function
+    }
+
+    /// A host function whose header does not have its address yet.
+    fn host_function(&mut self, ty: FuncType, callback: HostCallback) -> FunctionInstance {
+        let type_identity = self.identity_of_function_type(&ty);
+        FunctionInstance {
+            header: FunctionHeader {
+                code: std::ptr::null(),
+                code_end: std::ptr::null(),
+                side_table: std::ptr::null(),
+                instance: std::ptr::null(),
+                kind: FUNCTION_KIND_HOST,
+                param_slots: ty.params.iter().map(|param| param.slot_count()).sum(),
+                result_slots: ty.results.iter().map(|result| result.slot_count()).sum(),
+                local_count: 0,
+                locals_size: 0,
+                tier_up_budget: jit::initial_tier_up_budget(),
+                frame_size: 0,
+                type_identity,
+                host: std::ptr::null(),
+                vector_storage: std::ptr::null(),
+                native_entry: jit::initial_native_entry(),
+            },
+            ty,
+            vector_storage: Box::new([]),
+            kind: FunctionKind::Host(callback),
+            native_shapes: std::cell::OnceCell::new(),
+        }
     }
 
     pub fn allocate_memory(&mut self, ty: crate::types::MemoryType) -> Option<MemoryAddress> {
@@ -761,7 +769,7 @@ impl Store {
             return None;
         }
         let trace = gc::trace_of(ValType::Ref(ty.element), &self.types);
-        let table = TableInstance::new(ty, initial, trace);
+        let table = TableInstance::new(ty, vec![initial; ty.limits.min as usize], trace);
         let size = table.external_memory_size();
         // NB: Only the cell keeps what the elements refer to alive, so nothing may collect before the table is in it.
         let address = entity::allocate(&self.heap, table);
@@ -838,200 +846,33 @@ impl Store {
         // NB: The embedder usually asked about the module's types while it linked its imports.
         let type_identities = self.module_type_identities_of(&module);
 
-        // Types of the store have identities where the module's types have indices.
-        let canonical = |value: ValType| value.map_type_indices(&|index| type_identities[index as usize]);
-        let canonical_function_type = |ty: &FuncType| FuncType {
-            params: ty.params.iter().map(|&param| canonical(param)).collect(),
-            results: ty.results.iter().map(|&result| canonical(result)).collect(),
-        };
+        let canonical = |value: ValType| canonical_type(value, &type_identities);
         let mut functions = Vec::new();
         let mut tables = Vec::new();
         let mut memories = Vec::new();
         let mut globals = Vec::new();
         let mut tags = Vec::new();
         for (import, value) in module.imports.iter().zip(imports) {
-            match (&import.description, value) {
-                (ImportDescription::Function(type_index), ExternValue::Function(address)) => {
-                    let expected = type_identities[*type_index as usize];
-                    let actual = self.function(*address).header.type_identity;
-                    if !self
-                        .type_context()
-                        .heap_subtype(HeapType::Concrete(actual), HeapType::Concrete(expected))
-                    {
-                        return link_error("incompatible import type");
-                    }
-                    functions.push(*address);
-                }
-                (ImportDescription::Table(ty), ExternValue::Table(address)) => {
-                    let table = self.table(*address);
-                    if !limits_match(table.elements.len() as u64, table.ty.limits.max, &ty.limits)
-                        || table.ty.limits.address_type != ty.limits.address_type
-                        || ValType::Ref(table.ty.element) != canonical(ValType::Ref(ty.element))
-                    {
-                        return link_error("incompatible import type");
-                    }
-                    tables.push(*address);
-                }
-                (ImportDescription::Memory(ty), ExternValue::Memory(address)) => {
-                    let memory = self.memory(*address);
-                    if !limits_match(memory.pages(), memory.ty.limits.max, &ty.limits)
-                        || memory.ty.limits.address_type != ty.limits.address_type
-                        || memory.ty.limits.shared != ty.limits.shared
-                    {
-                        return link_error("incompatible import type");
-                    }
-                    memories.push(*address);
-                }
-                (ImportDescription::Global(ty), ExternValue::Global(address)) => {
-                    let global = self.global(*address);
-                    let expected = canonical(ty.value);
-                    let matches = if ty.mutable {
-                        global.ty.mutable && global.ty.value == expected
-                    } else {
-                        !global.ty.mutable && self.type_context().value_subtype(global.ty.value, expected)
-                    };
-                    if !matches {
-                        return link_error("incompatible import type");
-                    }
-                    globals.push(*address);
-                }
-                (ImportDescription::Tag(ty), ExternValue::Tag(address)) => {
-                    if self.tag(*address).type_identity != type_identities[ty.type_index as usize] {
-                        return link_error("incompatible import type");
-                    }
-                    tags.push(*address);
-                }
-                _ => return link_error("incompatible import type"),
+            if !self.is_of_declared_type(value, &import.description, &type_identities) {
+                return link_error("incompatible import type");
+            }
+            match *value {
+                ExternValue::Function(address) => functions.push(address),
+                ExternValue::Table(address) => tables.push(address),
+                ExternValue::Memory(address) => memories.push(address),
+                ExternValue::Global(address) => globals.push(address),
+                ExternValue::Tag(address) => tags.push(address),
             }
         }
 
         // The instance is allocated before its contents, so that its functions can point at its data.
-        let instance_address = entity::allocate(
-            &self.heap,
-            Instance {
-                data: InstanceData {
-                    memory0_base: std::ptr::null_mut(),
-                    memories: std::ptr::null(),
-                    globals: std::ptr::null(),
-                    functions: std::ptr::null(),
-                    tables: std::ptr::null(),
-                    type_identities: std::ptr::null(),
-                    data_segments: std::ptr::null(),
-                    element_segments: std::ptr::null(),
-                    tags: std::ptr::null(),
-                    function_count: 0,
-                    memory_count: 0,
-                    context: &raw mut *self.context,
-                },
-                module: module.clone(),
-                functions: Vec::new(),
-                tables: Vec::new(),
-                memories: Vec::new(),
-                memory_data: Vec::new(),
-                globals: Vec::new(),
-                exports: HashMap::new(),
-                type_identities: type_identities.clone(),
-                element_storage: Vec::new(),
-                element_traces: Vec::new(),
-                element_segments: Vec::new(),
-                data_segments: module
-                    .data
-                    .iter()
-                    .map(|data| Segment {
-                        contents: module.bytes.as_ptr().wrapping_add(data.bytes.start as usize),
-                        length: u64::from(data.bytes.end - data.bytes.start),
-                    })
-                    .collect(),
-                tags: Vec::new(),
-            },
-        );
+        let instance = self.instance_without_entities(&module, &type_identities);
+        let instance_address = entity::allocate(&self.heap, instance);
         let instance = unsafe { instance_address.get_mut() };
-        let instance_data: *const InstanceData = instance_address.as_ptr().cast_const().cast();
 
-        for (offset, &type_index) in module.functions.iter().enumerate() {
-            let info = &module.function_infos[offset];
-            let body = &module.code[offset];
-            let ty = canonical_function_type(
-                module.types[type_index as usize]
-                    .as_func()
-                    .expect("validation checks function types"),
-            );
-            let local_count = info.local_count;
-            // Each local has an 8-byte slot. A v128 local's slot holds the address of its 16-byte storage, which
-            // follows the slots, 16-byte aligned like fp.
-            let scalar_size = (local_count * 8).next_multiple_of(16);
-            // The locals of legacy exception handlers hold exception references.
-            let local_types = ty
-                .params
-                .iter()
-                .copied()
-                .chain(
-                    body.locals
-                        .iter()
-                        .flat_map(|&(count, local)| std::iter::repeat_n(local, count as usize)),
-                )
-                .chain(std::iter::repeat_n(
-                    ValType::Ref(RefType::EXNREF),
-                    info.exception_local_count as usize,
-                ));
-            let mut vector_storage = Vec::new();
-            let mut locals_size = scalar_size;
-            for local in local_types {
-                if local == ValType::V128 {
-                    vector_storage.push(locals_size);
-                    locals_size += 16;
-                } else {
-                    vector_storage.push(0);
-                }
-            }
-            let has_v128_locals = locals_size != scalar_size;
-            if !has_v128_locals {
-                vector_storage.clear();
-            }
-            let vector_storage = vector_storage.into_boxed_slice();
-            let frame_size =
-                (FRAME_HEADER_SIZE as u32 + info.max_stack_slots * 8 + SPILL_AREA_SIZE as u32).next_multiple_of(16);
-            let code = module.bytes.as_ptr().wrapping_add(body.code.start as usize);
-            let code_end = module.bytes.as_ptr().wrapping_add(body.code.end as usize - 1);
-            let address = entity::allocate(
-                &self.heap,
-                FunctionInstance {
-                    header: FunctionHeader {
-                        code,
-                        code_end,
-                        side_table: info.side_table.as_ptr().cast(),
-                        instance: instance_data,
-                        kind: if has_v128_locals {
-                            FUNCTION_KIND_WASM_VECTOR
-                        } else {
-                            FUNCTION_KIND_WASM
-                        },
-                        param_slots: ty.params.iter().map(|param| param.slot_count()).sum(),
-                        result_slots: ty.results.iter().map(|result| result.slot_count()).sum(),
-                        local_count,
-                        locals_size,
-                        tier_up_budget: jit::initial_tier_up_budget(),
-                        frame_size,
-                        type_identity: instance.type_identities[type_index as usize],
-                        host: std::ptr::null(),
-                        vector_storage: if has_v128_locals {
-                            vector_storage.as_ptr()
-                        } else {
-                            std::ptr::null()
-                        },
-                        native_entry: jit::initial_native_entry(),
-                    },
-                    ty,
-                    vector_storage,
-                    kind: FunctionKind::Wasm {
-                        module: module.clone(),
-                        index: module.imported_function_count + offset as u32,
-                        instance: instance_address,
-                    },
-                    native_shapes: std::cell::OnceCell::new(),
-                },
-            );
-            functions.push(address);
+        for offset in 0..module.functions.len() {
+            let function = self.defined_function(&module, offset, instance_address, &type_identities);
+            functions.push(entity::allocate(&self.heap, function));
         }
         instance.functions = functions;
 
@@ -1091,27 +932,14 @@ impl Store {
         }
         instance.tables = tables;
         for tag in &module.tags {
-            let ty = canonical_function_type(
-                module.types[tag.type_index as usize]
-                    .as_func()
-                    .expect("validation checks tag types"),
-            );
-            let type_identity = instance.type_identities[tag.type_index as usize];
+            let type_identity = type_identities[tag.type_index as usize];
+            let ty = self.function_type(type_identity).clone();
             tags.push(self.allocate_tag_with_identity(ty, type_identity));
         }
         instance.tags = tags;
         refresh_instance_data(instance);
 
-        for export in &module.exports {
-            let value = match export.kind {
-                ExternalKind::Function => ExternValue::Function(instance.functions[export.index as usize]),
-                ExternalKind::Table => ExternValue::Table(instance.tables[export.index as usize]),
-                ExternalKind::Memory => ExternValue::Memory(instance.memories[export.index as usize]),
-                ExternalKind::Global => ExternValue::Global(instance.globals[export.index as usize]),
-                ExternalKind::Tag => ExternValue::Tag(instance.tags[export.index as usize]),
-            };
-            instance.exports.insert(export.name.clone(), value);
-        }
+        instance.exports = exports_of(instance);
 
         // Element segments.
         let mut element_values = Vec::with_capacity(module.elements.len());
@@ -1144,14 +972,7 @@ impl Store {
             element_values.push(values);
         }
         instance.element_storage = element_values;
-        instance.element_traces = module
-            .elements
-            .iter()
-            .map(|element| {
-                let ty = ValType::Ref(element.ty).map_type_indices(&|index| instance.type_identities[index as usize]);
-                gc::trace_of(ty, &self.types)
-            })
-            .collect();
+        instance.element_traces = self.traces_of_element_segments(&module, &type_identities);
         instance.element_segments = instance
             .element_storage
             .iter()
@@ -1204,6 +1025,183 @@ impl Store {
             .start
             .map(|start| self.instance(instance_address).functions[start as usize]);
         Ok((instance_address, start))
+    }
+
+    /// Whether an entity is of the type that a module declares for an import, or for an entity of its own.
+    fn is_of_declared_type(
+        &self,
+        value: &ExternValue,
+        declaration: &ImportDescription,
+        type_identities: &[u32],
+    ) -> bool {
+        match (declaration, value) {
+            (ImportDescription::Function(type_index), ExternValue::Function(address)) => {
+                let expected = type_identities[*type_index as usize];
+                let actual = self.function(*address).header.type_identity;
+                self.type_context()
+                    .heap_subtype(HeapType::Concrete(actual), HeapType::Concrete(expected))
+            }
+            (ImportDescription::Table(ty), ExternValue::Table(address)) => {
+                let table = self.table(*address);
+                limits_match(table.elements.len() as u64, table.ty.limits.max, &ty.limits)
+                    && table.ty.limits.address_type == ty.limits.address_type
+                    && ValType::Ref(table.ty.element) == canonical_type(ValType::Ref(ty.element), type_identities)
+            }
+            (ImportDescription::Memory(ty), ExternValue::Memory(address)) => {
+                let memory = self.memory(*address);
+                limits_match(memory.pages(), memory.ty.limits.max, &ty.limits)
+                    && memory.ty.limits.address_type == ty.limits.address_type
+                    && memory.ty.limits.shared == ty.limits.shared
+            }
+            (ImportDescription::Global(ty), ExternValue::Global(address)) => {
+                let global = self.global(*address);
+                let expected = canonical_type(ty.value, type_identities);
+                if ty.mutable {
+                    global.ty.mutable && global.ty.value == expected
+                } else {
+                    !global.ty.mutable && self.type_context().value_subtype(global.ty.value, expected)
+                }
+            }
+            (ImportDescription::Tag(ty), ExternValue::Tag(address)) => {
+                self.tag(*address).type_identity == type_identities[ty.type_index as usize]
+            }
+            _ => false,
+        }
+    }
+
+    /// An instance of the module that has none of its entities yet.
+    fn instance_without_entities(&mut self, module: &Arc<Module>, type_identities: &Rc<[u32]>) -> Instance {
+        Instance {
+            data: InstanceData {
+                memory0_base: std::ptr::null_mut(),
+                memories: std::ptr::null(),
+                globals: std::ptr::null(),
+                functions: std::ptr::null(),
+                tables: std::ptr::null(),
+                type_identities: std::ptr::null(),
+                data_segments: std::ptr::null(),
+                element_segments: std::ptr::null(),
+                tags: std::ptr::null(),
+                function_count: 0,
+                memory_count: 0,
+                context: &raw mut *self.context,
+            },
+            module: module.clone(),
+            functions: Vec::new(),
+            tables: Vec::new(),
+            memories: Vec::new(),
+            memory_data: Vec::new(),
+            globals: Vec::new(),
+            exports: HashMap::new(),
+            type_identities: type_identities.clone(),
+            element_storage: Vec::new(),
+            element_traces: Vec::new(),
+            element_segments: Vec::new(),
+            data_segments: module
+                .data
+                .iter()
+                .map(|data| Segment {
+                    contents: module.bytes.as_ptr().wrapping_add(data.bytes.start as usize),
+                    length: u64::from(data.bytes.end - data.bytes.start),
+                })
+                .collect(),
+            tags: Vec::new(),
+        }
+    }
+
+    /// The function that the module defines at `offset`, after those that it imports.
+    fn defined_function(
+        &self,
+        module: &Arc<Module>,
+        offset: usize,
+        instance: InstanceAddress,
+        type_identities: &[u32],
+    ) -> FunctionInstance {
+        let info = &module.function_infos[offset];
+        let body = &module.code[offset];
+        let type_identity = type_identities[module.functions[offset] as usize];
+        let ty = self.function_type(type_identity).clone();
+        let local_count = info.local_count;
+        // Each local has an 8-byte slot. A v128 local's slot holds the address of its 16-byte storage, which
+        // follows the slots, 16-byte aligned like fp.
+        let scalar_size = (local_count * 8).next_multiple_of(16);
+        // The locals of legacy exception handlers hold exception references.
+        let local_types = ty
+            .params
+            .iter()
+            .copied()
+            .chain(
+                body.locals
+                    .iter()
+                    .flat_map(|&(count, local)| std::iter::repeat_n(local, count as usize)),
+            )
+            .chain(std::iter::repeat_n(
+                ValType::Ref(RefType::EXNREF),
+                info.exception_local_count as usize,
+            ));
+        let mut vector_storage = Vec::new();
+        let mut locals_size = scalar_size;
+        for local in local_types {
+            if local == ValType::V128 {
+                vector_storage.push(locals_size);
+                locals_size += 16;
+            } else {
+                vector_storage.push(0);
+            }
+        }
+        let has_v128_locals = locals_size != scalar_size;
+        if !has_v128_locals {
+            vector_storage.clear();
+        }
+        let vector_storage = vector_storage.into_boxed_slice();
+        let frame_size =
+            (FRAME_HEADER_SIZE as u32 + info.max_stack_slots * 8 + SPILL_AREA_SIZE as u32).next_multiple_of(16);
+        let code = module.bytes.as_ptr().wrapping_add(body.code.start as usize);
+        let code_end = module.bytes.as_ptr().wrapping_add(body.code.end as usize - 1);
+        FunctionInstance {
+            header: FunctionHeader {
+                code,
+                code_end,
+                side_table: info.side_table.as_ptr().cast(),
+                instance: instance.as_ptr().cast_const().cast(),
+                kind: if has_v128_locals {
+                    FUNCTION_KIND_WASM_VECTOR
+                } else {
+                    FUNCTION_KIND_WASM
+                },
+                param_slots: ty.params.iter().map(|param| param.slot_count()).sum(),
+                result_slots: ty.results.iter().map(|result| result.slot_count()).sum(),
+                local_count,
+                locals_size,
+                tier_up_budget: jit::initial_tier_up_budget(),
+                frame_size,
+                type_identity,
+                host: std::ptr::null(),
+                vector_storage: if has_v128_locals {
+                    vector_storage.as_ptr()
+                } else {
+                    std::ptr::null()
+                },
+                native_entry: jit::initial_native_entry(),
+            },
+            ty,
+            vector_storage,
+            kind: FunctionKind::Wasm {
+                module: module.clone(),
+                index: module.imported_function_count + offset as u32,
+                instance,
+            },
+            native_shapes: std::cell::OnceCell::new(),
+        }
+    }
+
+    /// How the collector follows the references of each element segment of the module (TRACE_*).
+    fn traces_of_element_segments(&self, module: &Module, type_identities: &[u32]) -> Vec<u8> {
+        module
+            .elements
+            .iter()
+            .map(|element| gc::trace_of(canonical_type(ValType::Ref(element.ty), type_identities), &self.types))
+            .collect()
     }
 
     fn evaluate_offset(
@@ -1466,6 +1464,29 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// A type of a module, with the store's identities where the module has type indices.
+fn canonical_type(ty: ValType, type_identities: &[u32]) -> ValType {
+    ty.map_type_indices(&|index| type_identities[index as usize])
+}
+
+/// What an instance that has all of its entities exports.
+fn exports_of(instance: &Instance) -> HashMap<String, ExternValue> {
+    let exports = instance.module.exports.iter();
+    exports
+        .map(|export| {
+            let index = export.index as usize;
+            let value = match export.kind {
+                ExternalKind::Function => ExternValue::Function(instance.functions[index]),
+                ExternalKind::Table => ExternValue::Table(instance.tables[index]),
+                ExternalKind::Memory => ExternValue::Memory(instance.memories[index]),
+                ExternalKind::Global => ExternValue::Global(instance.globals[index]),
+                ExternalKind::Tag => ExternValue::Tag(instance.tags[index]),
+            };
+            (export.name.clone(), value)
+        })
+        .collect()
 }
 
 /// Point the instance's interpreter-visible data at its current contents. The interpreter's view of each entity is at
