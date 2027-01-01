@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    // Deleting an @import rule whose style sheet has loaded loads nothing, so the style element that owns the rule must
+    // not fire another load event. Deleting the last one that is still loading lets the element fire its load event.
+    asyncTest(async done => {
+        const appendStyle = text => {
+            const style = document.createElement("style");
+            const loadEvents = { count: 0 };
+            style.textContent = text;
+            const loaded = new Promise(resolve => {
+                style.onload = () => {
+                    ++loadEvents.count;
+                    resolve();
+                };
+            });
+            document.head.append(style);
+            return { style, loaded, loadEvents };
+        };
+        // A load event that is already queued comes before that of a style element inserted after it.
+        const letQueuedLoadEventsFire = () => appendStyle('@import "data:text/css,";').loaded;
+
+        const imports = `
+            @import "data:text/css,%23target { color: green }";
+            @import "data:text/css,%23target { opacity: 0.5 }";
+        `;
+        const target = document.body.appendChild(document.createElement("div"));
+        target.id = "target";
+        const report = (step, loadEvents) => {
+            const { color, opacity } = getComputedStyle(target);
+            println(`${step}: color ${color}, opacity ${opacity}, load events: ${loadEvents.count}`);
+        };
+
+        const loadedFirst = appendStyle(imports);
+        await loadedFirst.loaded;
+        await letQueuedLoadEventsFire();
+        report("Both sheets loaded", loadedFirst.loadEvents);
+        loadedFirst.style.sheet.deleteRule(1);
+        await letQueuedLoadEventsFire();
+        report("One rule deleted", loadedFirst.loadEvents);
+        loadedFirst.style.sheet.deleteRule(0);
+        await letQueuedLoadEventsFire();
+        report("Both rules deleted", loadedFirst.loadEvents);
+
+        const stillLoading = appendStyle(imports);
+        stillLoading.style.sheet.deleteRule(1);
+        stillLoading.style.sheet.deleteRule(0);
+        await letQueuedLoadEventsFire();
+        report("Both rules deleted while their sheets were loading", stillLoading.loadEvents);
+        done();
+    });
+</script>
