@@ -8,7 +8,7 @@ use core::cell::RefCell;
 
 use ak::Utf16String;
 use ak::time::Duration;
-use libjs_rust::api::{EmbedderCell, GcWeak, MarkedVec, Vm};
+use libjs_rust::api::{EmbedderCell, GcWeak, MarkedVec, Root, Vm};
 
 use super::constants::GL_INVALID_OPERATION;
 use super::exports::create_remote_context;
@@ -40,6 +40,8 @@ impl WeakContext {
 struct ContextsOfThisThread {
     contexts: Vec<WeakContext>,
     live_after_pruning: usize,
+    /// The page asked for these back, and may have nothing but their own listeners left that refers to them.
+    waiting_for_restore_timer: Vec<Root<'static, ContextRef>>,
 }
 
 impl ContextsOfThisThread {
@@ -62,6 +64,7 @@ thread_local! {
         RefCell::new(ContextsOfThisThread {
             contexts: Vec::new(),
             live_after_pruning: 0,
+            waiting_for_restore_timer: Vec::new(),
         })
     };
 }
@@ -74,6 +77,7 @@ pub(crate) fn forget_contexts_of_agent() {
     CONTEXTS_OF_THIS_THREAD.with_borrow_mut(|contexts| {
         contexts.contexts.clear();
         contexts.live_after_pruning = 0;
+        contexts.waiting_for_restore_timer.clear();
     });
 }
 
@@ -201,6 +205,7 @@ fn restore_drawing_buffer_if_wanted(vm: &Vm, context: ContextRef) -> bool {
             .set((delay + delay).min(LONGEST_DELAY_AFTER_FAILED_RESTORE));
         return false;
     }
+    stop_keeping_alive(context);
     state.canvas().did_create_backing_storage();
     true
 }
@@ -214,8 +219,22 @@ fn restore_context_after(vm: &Vm, context: ContextRef, delay: Duration) {
     let timer = CppTimer::create_single_shot(vm, milliseconds, context, |vm, context| {
         *context.state().restore_timer.borrow_mut(vm) = None;
         queue_task_to_restore_context(vm, context);
+        stop_keeping_alive(context);
     });
     *state.restore_timer.borrow_mut(vm) = Some(timer);
+    CONTEXTS_OF_THIS_THREAD.with_borrow_mut(|contexts| {
+        contexts
+            .waiting_for_restore_timer
+            .push(Root::new(Vm::of_this_thread(), context));
+    });
+}
+
+fn stop_keeping_alive(context: ContextRef) {
+    CONTEXTS_OF_THIS_THREAD.with_borrow_mut(|contexts| {
+        contexts
+            .waiting_for_restore_timer
+            .retain(|waiting| !core::ptr::eq(waiting.get().state(), context.state()));
+    });
 }
 
 pub(crate) fn restore_contexts_of_this_thread(vm: &Vm) {
