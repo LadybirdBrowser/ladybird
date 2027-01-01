@@ -2240,18 +2240,8 @@ pub unsafe extern "C" fn rust_html_navigable_active_document_has_cross_site_ance
 
 /// # Safety
 ///
-/// `navigable` and `other` must be live HTML::Navigables, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_navigable_is_ancestor_of(
-    navigable: RawNavigableRef,
-    other: RawNavigableRef,
-) -> bool {
-    navigable.is_ancestor_of(other)
-}
-
-/// # Safety
-///
-/// As for [`rust_html_navigable_is_ancestor_of`], and `navigable` must have an active document.
+/// The navigables must be live HTML::Navigables, `navigable` must have an active document, and the call must be made on
+/// the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_navigable_is_familiar_with(
     navigable: RawNavigableRef,
@@ -2262,7 +2252,7 @@ pub unsafe extern "C" fn rust_html_navigable_is_familiar_with(
 
 /// # Safety
 ///
-/// As for [`rust_html_navigable_is_ancestor_of`].
+/// `navigable` must be a live HTML::Navigable, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_navigable_is_in_a_destroyed_subtree(navigable: RawNavigableRef) -> bool {
     navigable.is_in_a_destroyed_subtree()

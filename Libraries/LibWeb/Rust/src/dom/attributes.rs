@@ -1356,30 +1356,6 @@ pub(super) fn toggle_attribute(
     true
 }
 
-/// "Append an attribute" for an attribute named `name`, whose value is the string `value` gives a reference to, which
-/// passes to the call, and `element`, for the C++ that creates elements with attributes.
-/// https://dom.spec.whatwg.org/#concept-element-attributes-append
-///
-/// # Safety
-///
-/// The element must be live, `name` the parts of a live qualified name, `value` a reference to a string, and the call
-/// must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_append_an_attribute(
-    element: EntryNode<'_>,
-    name: NonNull<QualifiedNameImpl>,
-    value: usize,
-) {
-    let (mut main_thread, element) = element.enter_to_run_script();
-    // SAFETY: The caller passes its reference to the value.
-    let value = unsafe { ak::Utf16String::from_raw_owned(value) };
-    // NB: The name is held for the steps, which can run script that drops the caller's.
-    // SAFETY: The caller keeps the name's parts alive for the call.
-    let name = hold_qualified_name(unsafe { name.as_ref() });
-    append_an_attribute_named(&mut main_thread, element, name, value);
-    release_qualified_name(&mut main_thread, name);
-}
-
 #[derive(Clone, Copy)]
 enum SharedAttributeSteps {
     None,

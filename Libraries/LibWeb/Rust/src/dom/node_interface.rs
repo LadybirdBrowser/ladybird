@@ -15,7 +15,6 @@ use super::attr::set_an_existing_attribute_value;
 use super::bindings::html_uppercased_qualified_name;
 use super::character_data::replace_data;
 use super::hooks::HookException;
-use super::node::NodeCell;
 use super::node::heap_region_base_copy;
 use super::node_core::NodeType;
 use super::node_objects::create_text;
@@ -312,15 +311,6 @@ pub unsafe extern "C" fn rust_dom_set_text_content(
     set_text_content(&mut main_thread, exception, node, value, &mut list)
 }
 
-/// The raw word of a reference to the result of the nodeValue getter on the node, which passes to the caller, or 0 for
-/// null.
-/// https://dom.spec.whatwg.org/#dom-node-nodevalue
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_node_value(node: EntryNode<'_>) -> usize {
-    let (mut main_thread, node) = node.enter();
-    node_value(&mut main_thread, node).map_or(0, ak::Utf16String::into_raw)
-}
-
 /// The nodeValue setter on the node, with the given value, which answers false where it threw, whose exception
 /// `exception` then holds.
 /// https://dom.spec.whatwg.org/#dom-node-nodevalue
@@ -358,21 +348,4 @@ pub(super) fn set_node_value(
 pub extern "C" fn rust_dom_node_length(node: EntryNode<'_>) -> usize {
     let (main_thread, node) = node.enter();
     node.read(&main_thread).length()
-}
-
-/// The result of the ownerDocument getter on the node.
-/// https://dom.spec.whatwg.org/#dom-node-ownerdocument
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_owner_document(node: EntryNode<'_>) -> Option<&NodeCell> {
-    let (_, node) = node.enter();
-    // The ownerDocument getter steps are to return null, if this is a document; otherwise this’s node document.
-    if node.node_type() == NodeType::DOCUMENT_NODE {
-        return None;
-    }
-    // SAFETY: The node document is live as long as the node is.
-    Some(unsafe { &*core::ptr::from_ref(node.document().cell()) })
 }

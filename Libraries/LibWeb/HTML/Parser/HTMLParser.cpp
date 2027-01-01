@@ -39,13 +39,6 @@ HTMLParser* rust_html_parser_create_with_uncertain_encoding(DOM::Document&, Read
 DOM::DocumentFragment* rust_html_parse_html_fragment(DOM::Node& target, RustFfiHtmlUtf16View input, bool allow_declarative_shadow_roots, ParserScriptingMode, bool allow_fast_path);
 void rust_html_parser_run(HTMLParser const*);
 void rust_html_parser_run_and_record_source(HTMLParser const*);
-void rust_html_parser_abort(HTMLParser const*, bool update_readiness);
-// NB: Matches HtmlParserFlag in Rust/src/html/parser.rs.
-enum class HtmlParserFlag : u8 {
-    Aborted,
-    Stopped,
-};
-bool rust_html_parser_flag(HTMLParser const*, HtmlParserFlag);
 }
 
 }
@@ -58,22 +51,6 @@ void HTMLParser::run()
 void HTMLParser::run_and_record_source()
 {
     Parser::rust_html_parser_run_and_record_source(this);
-}
-
-bool HTMLParser::aborted() const
-{
-    return Parser::rust_html_parser_flag(this, Parser::HtmlParserFlag::Aborted);
-}
-
-bool HTMLParser::stopped() const
-{
-    return Parser::rust_html_parser_flag(this, Parser::HtmlParserFlag::Stopped);
-}
-
-// https://html.spec.whatwg.org/multipage/parsing.html#abort-a-parser
-void HTMLParser::abort(UpdateReadiness update_readiness)
-{
-    Parser::rust_html_parser_abort(this, update_readiness == UpdateReadiness::Yes);
 }
 
 // The Document operations of "the end", which Rust/src/html/the_end.rs runs in the order the spec gives.

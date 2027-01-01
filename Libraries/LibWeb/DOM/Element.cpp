@@ -197,12 +197,6 @@ ReferrerPolicy::ReferrerPolicy Element::hyperlink_referrer_policy() const
     return static_cast<ReferrerPolicy::ReferrerPolicy>(RustFFI::rust_html_hyperlink_referrer_policy(this));
 }
 
-// https://dom.spec.whatwg.org/#concept-element-attributes-append
-void Element::append_attribute(QualifiedName name, Utf16String value)
-{
-    RustFFI::rust_dom_append_an_attribute(this, const_cast<QualifiedName::Impl*>(name.identity()), move(value).into_raw());
-}
-
 // https://dom.spec.whatwg.org/#concept-element-attributes-set-value
 void Element::set_attribute_value(Utf16FlyString const& local_name, Utf16View value, Optional<Utf16FlyString> const& prefix, Optional<Utf16FlyString> const& namespace_)
 {
@@ -236,13 +230,6 @@ bool web_rust_dom_element_set_outer_html(Node*, FlatPtr html);
 Optional<Utf16String> Element::inner_html() const
 {
     return serialize_fragment(HTML::RequireWellFormed::No);
-}
-
-// https://dom.spec.whatwg.org/#document-element
-bool Element::is_document_element() const
-{
-    // The document element of a document is the element whose parent is that document, if it exists; otherwise null.
-    return parent() == &document();
 }
 
 bool RustFFI::web_dom_page_listens_for_dom_mutations(Node* document)
@@ -350,14 +337,6 @@ Optional<Utf16FlyString> Element::is_value() const
 {
     auto is = RustFFI::rust_html_is_value(this);
     return is ? Optional<Utf16FlyString> { Utf16FlyString::from_raw(is) } : OptionalNone {};
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#the-lang-and-xml:lang-attributes
-// NB: libweb_rust works out the language, see Rust/src/dom/language.rs.
-Optional<Utf16String> Element::lang() const
-{
-    auto language = RustFFI::rust_dom_element_language(this);
-    return language ? Optional<Utf16String> { Utf16String::from_raw(language) } : OptionalNone {};
 }
 
 // https://dom.spec.whatwg.org/#element-html-uppercased-qualified-name

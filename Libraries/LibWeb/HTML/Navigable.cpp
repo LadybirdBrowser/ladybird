@@ -96,11 +96,6 @@ PermissionsPolicy::PermissionsPolicy Navigable::create_a_permissions_policy_from
     return PermissionsPolicy::create_a_permissions_policy_for_a_navigable_from_response(container, origin, response_header_list);
 }
 
-bool Navigable::is_ancestor_of(Navigable const& other) const
-{
-    return DOM::RustFFI::rust_html_navigable_is_ancestor_of(const_cast<Navigable*>(this), const_cast<Navigable*>(&other));
-}
-
 void append_navigable(void* navigables, Navigable* navigable)
 {
     static_cast<Vector<GC::Root<Navigable>>*>(navigables)->append(*navigable);

@@ -148,11 +148,6 @@ public:
 
     void update_has_mutation_listener();
 
-    // Everything a style input record cannot name by an identity of its own: the viewport moving,
-    // a counter style arriving, or another untracked environment input changing. A record taken under one version
-    // answers for nothing once it moves.
-    u64 style_environment_version() const { return m_document_core.style_environment_version; }
-
     void populate_with_html_head_and_body();
 
     bool has_spelling_markers() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_HAS_SPELLING_MARKERS; }
@@ -212,20 +207,7 @@ public:
 
     // https://www.w3.org/TR/SVG2/struct.html#InterfaceDocumentExtensions
 
-    HTML::HTMLHtmlElement* html_element();
-    GC::Ptr<HTML::HTMLTitleElement> title_element();
-
     HTML::HTMLElement* body();
-
-    HTML::HTMLHtmlElement const* html_element() const
-    {
-        return const_cast<Document*>(this)->html_element();
-    }
-
-    GC::Ptr<HTML::HTMLTitleElement const> title_element() const
-    {
-        return const_cast<Document*>(this)->title_element();
-    }
 
     HTML::HTMLElement const* body() const
     {
@@ -325,8 +307,6 @@ public:
     // https://html.spec.whatwg.org/multipage/interaction.html#focused-area-of-the-document
     GC::Ptr<Node> focused_area() { return m_document_core.focused_area; }
     GC::Ptr<Node const> focused_area() const { return m_document_core.focused_area; }
-
-    GC::Ptr<Node const> target_element() const { return m_document_core.target_element; }
 
     HTML::DocumentReadyState readiness() const { return static_cast<HTML::DocumentReadyState>(m_document_core.readiness); }
 
@@ -536,10 +516,6 @@ public:
     u64 wheel_event_listener_state_generation() const { return m_wheel_event_listener_state_generation; }
     void set_wheel_event_listener_state_generation(u64 generation) { m_wheel_event_listener_state_generation = generation; }
 
-    // Moves on whenever a style sheet may have come or gone for the document or one of its shadow roots, as with a
-    // scope's rule cache or the document's shadow roots.
-    u64 style_sheet_set_generation() const { return m_document_core.style_sheet_set_generation; }
-
     // https://drafts.csswg.org/css-position-4/#document-top-layer
     // NB: libweb_rust keeps the top layer, see Rust/src/dom/top_layer.rs.
     bool has_top_layer_elements() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_HAS_TOP_LAYER_ELEMENTS; }
@@ -585,7 +561,6 @@ public:
 
     RenderingStats* rendering_stats() const { return m_rendering_stats.ptr(); }
     RenderingStats& ensure_rendering_stats() const;
-
 
     bool has_active_view_transition() const;
     void update_view_transition_pseudo_element_styles();
@@ -674,8 +649,8 @@ private:
         m_document_core.loading_flags = static_cast<u8>(value ? (m_document_core.loading_flags | to_underlying(flag)) : (m_document_core.loading_flags & ~to_underlying(flag)));
     }
 
-    // The counters behind Node::dom_tree_version() and of the character data, for the document's tree, whose
-    // layout libweb_rust defines (see Rust/src/dom/tree_version.rs), which reads and moves them in place.
+    // The DOM tree version and the character data version of the document's tree, whose layout libweb_rust defines (see
+    // Rust/src/dom/tree_version.rs), which reads and moves them in place.
     // NB: In a union, so that Document() can leave it as libweb_rust made it.
     union {
         RustFFI::TreeVersions m_tree_versions;

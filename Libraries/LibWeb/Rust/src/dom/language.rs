@@ -15,7 +15,6 @@ use super::qualified_name::XML_NAMESPACE;
 use super::strings::OptionalStringField;
 use super::strings::StringField;
 use super::strings::units_equal_ascii;
-use crate::dom::entry_node::EntryNode;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
 
@@ -143,12 +142,4 @@ pub(crate) fn invalidate_inclusive_ancestors(main_thread: &mut MainThread<'_>, e
         invalidate(main_thread, element);
         current = parent_or_shadow_host_element(element);
     }
-}
-
-/// The language of `element`, as DOM::Element::lang() gives it: the raw word of the string the element caches, which
-/// the caller takes a reference to before it next changes the element, or 0 for none.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_language(element: EntryNode<'_>) -> usize {
-    let (main_thread, element) = element.enter();
-    language(&main_thread, element).map_or(0, StringField::raw)
 }

@@ -2721,29 +2721,3 @@ pub extern "C" fn rust_html_parser_run_and_record_source(parser: &HtmlParser) {
     // SAFETY: C++ calls this on the main thread, while no code holds a read handle to the DOM.
     parser.run_and_record_source(&mut unsafe { may_run_script() });
 }
-
-/// https://html.spec.whatwg.org/multipage/parsing.html#abort-a-parser
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_abort(parser: &HtmlParser, update_readiness: bool) {
-    // SAFETY: C++ calls this on the main thread, while no code holds a read handle to the DOM.
-    parser.abort(&mut unsafe { may_run_script() }, update_readiness);
-}
-
-/// A state of a parser that C++ asks whether it holds, see [`rust_html_parser_flag`].
-/// NB: Laid out as HtmlParserFlag in HTML/Parser/HTMLParser.cpp.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(dead_code, reason = "C++ constructs the variants")]
-pub enum HtmlParserFlag {
-    Aborted,
-    Stopped,
-}
-
-/// Whether the parser holds `flag`.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_flag(parser: &HtmlParser, flag: HtmlParserFlag) -> bool {
-    match flag {
-        HtmlParserFlag::Aborted => parser.aborted.get(),
-        HtmlParserFlag::Stopped => parser.stop_parsing.get(),
-    }
-}

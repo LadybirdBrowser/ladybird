@@ -48,17 +48,6 @@ public:
 
     static WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> parse_html_fragment(Variant<GC::Ref<DOM::Element>, GC::Ref<DOM::DocumentFragment>> target, Utf16View markup,
         AllowDeclarativeShadowRoots = AllowDeclarativeShadowRoots::No, ParserScriptingMode = ParserScriptingMode::Inert, FragmentFastPath = FragmentFastPath::Allow);
-
-    enum class UpdateReadiness {
-        No,
-        Yes,
-    };
-
-    // https://html.spec.whatwg.org/multipage/parsing.html#abort-a-parser
-    void abort(UpdateReadiness = UpdateReadiness::No);
-
-    bool aborted() const;
-    bool stopped() const;
 };
 
 }
