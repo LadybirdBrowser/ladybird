@@ -16,7 +16,7 @@ use crate::runtime::abstract_operations::{checked_js_string_length_sum, clamp_re
 use crate::runtime::array::{Array, sort_items_with_comparator};
 use crate::runtime::array_buffer::{ArrayBuffer, ElementType, Order, clone_array_buffer, numeric_to_raw_bytes};
 use crate::runtime::array_iterator::ArrayIterator;
-use crate::runtime::canonical_index::{CanonicalIndex, CanonicalIndexType};
+use crate::runtime::canonical_index::CanonicalIndexType;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
@@ -153,13 +153,7 @@ fn typed_array_species_create(
 
 /// The steps of %TypedArray%.prototype.fill after it converted its arguments, for a `value` of the content type of the
 /// typed array O, which JIT code also takes: false where they throw, having written nothing.
-pub(crate) fn fill_typed_array(
-    vm: &Vm,
-    typed_array: &TypedArrayBase,
-    value: Value,
-    mut k: usize,
-    final_: usize,
-) -> bool {
+pub(crate) fn fill_typed_array(vm: &Vm, typed_array: &TypedArrayBase, value: Value, k: usize, final_: usize) -> bool {
     // 14. Set taRecord to MakeTypedArrayWithBufferWitnessRecord(O, seq-cst).
     let typed_array_record = make_typed_array_with_buffer_witness_record(typed_array, Order::SeqCst);
 
@@ -174,33 +168,16 @@ pub(crate) fn fill_typed_array(
     // 17. Set final to min(final, len).
     let final_ = final_.min(length);
 
-    // OPTIMIZATION: Every element gets the same bytes, which one pass writes into a buffer that is not shared. A shared
-    //               buffer takes the steps below, which write each element tear-free with a relaxed atomic access.
-    let buffer = typed_array.viewed_array_buffer();
-    if !buffer.is_shared_array_buffer() {
-        if k < final_ {
-            let element_type = typed_array.kind().element_type();
-            let size = element_type.size();
-            let bits = numeric_to_raw_bytes(vm, element_type, value, true);
-            buffer.fill_elements(typed_array.byte_offset() + k * size, size, bits, final_ - k);
-        }
-        return true;
-    }
-
-    // 18. Repeat, while k < final,
-    while k < final_ {
-        // a. Let Pk be ! ToString(𝔽(k)).
-        // b. Perform ! Set(O, Pk, value, true).
-        // NB: A CanonicalIndex holds a u32, which indexes every element except those of a view over a wasm
-        //     memory64 buffer larger than 4 GiB.
-        let Ok(index) = u32::try_from(k) else {
-            break;
-        };
-        let canonical_index = CanonicalIndex::new(CanonicalIndexType::Index, index);
-        let _ = typed_array_set_element(vm, typed_array, canonical_index, value);
-
-        // c. Set k to k + 1.
-        k += 1;
+    // OPTIMIZATION: All stores use the same bytes. Convert once, even when the
+    //               buffer is shared and each element needs an atomic store.
+    if k < final_ {
+        let element_type = typed_array.kind().element_type();
+        let size = element_type.size();
+        let bits = numeric_to_raw_bytes(vm, element_type, value, true);
+        let offset = typed_array.byte_offset() + k * size;
+        typed_array
+            .viewed_array_buffer()
+            .fill_elements(offset, size, bits, final_ - k);
     }
     true
 }
@@ -1163,63 +1140,15 @@ impl TypedArrayPrototype {
             let byte_offset = typed_array.byte_offset();
 
             // j. Let toByteIndex be (targetIndex × elementSize) + byteOffset.
-            let mut to_byte_index = target_index as usize * element_size + byte_offset;
+            let to_byte_index = target_index as usize * element_size + byte_offset;
 
             // k. Let fromByteIndex be (startIndex × elementSize) + byteOffset.
-            let mut from_byte_index = start_index as usize * element_size + byte_offset;
+            let from_byte_index = start_index as usize * element_size + byte_offset;
 
             // l. Let countBytes be count × elementSize.
-            let mut count_bytes = count as usize * element_size;
+            let count_bytes = count as usize * element_size;
 
-            if !buffer.is_shared_array_buffer() {
-                buffer.move_data(to_byte_index, from_byte_index, count_bytes);
-                return Ok(Value::from_object(typed_array));
-            }
-
-            let direction: isize;
-
-            // m. If fromByteIndex < toByteIndex and toByteIndex < fromByteIndex + countBytes, then
-            if from_byte_index < to_byte_index && to_byte_index < from_byte_index + count_bytes {
-                // i. Let direction be -1.
-                direction = -1;
-
-                // ii. Set fromByteIndex to fromByteIndex + countBytes - 1.
-                from_byte_index = from_byte_index + count_bytes - 1;
-
-                // iii. Set toByteIndex to toByteIndex + countBytes - 1.
-                to_byte_index = to_byte_index + count_bytes - 1;
-            }
-            // n. Else,
-            else {
-                // i. Let direction be 1.
-                direction = 1;
-            }
-
-            // o. Repeat, while countBytes > 0,
-            while count_bytes > 0 {
-                // i. Let value be GetValueFromBuffer(buffer, fromByteIndex, UINT8, true, UNORDERED).
-                let value = buffer.get_value(vm, from_byte_index, ElementType::Uint8, true, Order::Unordered, true);
-
-                // ii. Perform SetValueInBuffer(buffer, toByteIndex, UINT8, value, true, UNORDERED).
-                buffer.set_value(
-                    vm,
-                    to_byte_index,
-                    ElementType::Uint8,
-                    value,
-                    true,
-                    Order::Unordered,
-                    true,
-                );
-
-                // iii. Set fromByteIndex to fromByteIndex + direction.
-                from_byte_index = from_byte_index.wrapping_add_signed(direction);
-
-                // iv. Set toByteIndex to toByteIndex + direction.
-                to_byte_index = to_byte_index.wrapping_add_signed(direction);
-
-                // v. Set countBytes to countBytes - 1.
-                count_bytes -= 1;
-            }
+            buffer.move_data(to_byte_index, from_byte_index, count_bytes);
         }
 
         // 18. Return O.

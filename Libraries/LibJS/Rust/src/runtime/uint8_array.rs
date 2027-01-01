@@ -250,7 +250,7 @@ impl Uint8ArrayPrototypeHelpers {
             result
         } else {
             buffer.with_data_block(|block| {
-                let data = ArrayBuffer::unshared_elements(block, into.byte_offset(), 1, byte_length);
+                let data = block.unshared_bytes(into.byte_offset(), 1, byte_length);
                 // SAFETY: This thread owns the storage, the range is checked above and the
                 //         decoder cannot re-enter the VM or move the backing store.
                 let output = unsafe { ak::slice_from_raw_parts_mut(data.cast(), byte_length) };
@@ -349,10 +349,10 @@ impl Uint8ArrayPrototypeHelpers {
             base64::encode(&to_encode, alphabet, omit_padding)
         } else {
             buffer.with_data_block(|block| {
-                let data = ArrayBuffer::unshared_elements(block, byte_offset, 1, length);
+                let data = block.unshared_bytes(byte_offset, 1, length);
                 // SAFETY: The checked range of the unshared backing store stays live and
                 //         unchanged while the encoder runs without re-entering the VM.
-                let to_encode = unsafe { ak::slice_from_raw_parts(data, length) };
+                let to_encode = unsafe { &*data };
                 base64::encode(to_encode, alphabet, omit_padding)
             })
         };
