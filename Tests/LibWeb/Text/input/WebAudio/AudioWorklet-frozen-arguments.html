@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const context = new OfflineAudioContext(1, 4096, 44100);
+        const code = `
+            registerProcessor("check", class extends AudioWorkletProcessor {
+                static get parameterDescriptors() { return [{ name: "gain" }]; }
+                process(inputs, outputs, parameters) {
+                    if (!this.sent) {
+                        this.sent = true;
+                        outputs[0][0][0] = 0.25;
+                        this.port.postMessage([
+                            Object.isFrozen(inputs), inputs.every(Object.isFrozen),
+                            Object.isFrozen(outputs), outputs.every(Object.isFrozen),
+                            Object.isFrozen(parameters), outputs[0][0][0]
+                        ]);
+                    }
+                    return true;
+                }
+            });
+        `;
+        const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
+        await context.audioWorklet.addModule(url);
+        URL.revokeObjectURL(url);
+        const node = new AudioWorkletNode(context, "check", {
+            numberOfInputs: 2, numberOfOutputs: 2, outputChannelCount: [2, 1]
+        });
+        const source = new ConstantSourceNode(context);
+        source.connect(node);
+        node.connect(context.destination);
+        const result = new Promise(resolve => node.port.onmessage = event => resolve(event.data));
+        source.start();
+        await context.startRendering();
+        println((await result).join(" "));
+    });
+</script>
