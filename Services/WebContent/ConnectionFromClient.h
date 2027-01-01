@@ -26,7 +26,6 @@
 #include <LibWeb/IndexedDB/IndexedDBClient.h>
 #include <LibWeb/Loader/FileRequest.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/Platform/Timer.h>
 #include <LibWeb/StorageAPI/StorageAreaMirrorClient.h>
 #include <LibWebCommon/Bindings/Navigation.h>
 #include <LibWebCommon/Bindings/NavigationType.h>

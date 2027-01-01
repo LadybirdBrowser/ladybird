@@ -419,12 +419,6 @@ class PerformanceEntry;
 
 }
 
-namespace Web::Platform {
-
-class Timer;
-
-}
-
 namespace Web::ResourceTiming {
 
 class PerformanceResourceTiming;

@@ -14,19 +14,15 @@ use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::promise::{pending_steps, run_pending_steps};
 
 unsafe extern "C" {
-    fn web_platform_timer_create_single_shot(
-        milliseconds: u64,
-        cell: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void),
-    ) -> *mut c_void;
-    fn web_platform_timer_stop(timer: *mut c_void);
-    fn web_platform_timer_create_restartable(
+    /// A timer that is not started, and runs `steps` with `cell`, which it keeps alive, and `data`.
+    fn web_platform_timer_create(
         cell: *mut c_void,
         steps: unsafe extern "C" fn(*mut c_void, usize),
         data: usize,
         repeating: bool,
     ) -> *mut c_void;
     fn web_platform_timer_restart(timer: *mut c_void, nanoseconds: i64);
+    fn web_platform_timer_stop(timer: *mut c_void);
 }
 
 #[derive(Clone, Trace)]
@@ -39,15 +35,15 @@ impl CppTimer {
         captures: C,
         steps: fn(&Vm, C),
     ) -> Self {
+        unsafe extern "C" fn run(cell: *mut c_void, _data: usize) {
+            // SAFETY: The timer passes the cell it was created with, and keeps it alive.
+            unsafe { run_pending_steps(cell) };
+        }
         let cell = pending_steps(vm, captures, steps);
         // SAFETY: The cell is live, and LibWeb returns a live timer.
-        Self(unsafe {
-            CppCell::from_raw(web_platform_timer_create_single_shot(
-                milliseconds,
-                cell,
-                run_pending_steps,
-            ))
-        })
+        let timer = Self(unsafe { CppCell::from_raw(web_platform_timer_create(cell, run, 0, false)) });
+        timer.restart(Duration::from_milliseconds(milliseconds.cast_signed()));
+        timer
     }
 
     /// A timer that is not started, and runs the steps with the cell each time it times out once restarted. The timer
@@ -80,7 +76,7 @@ impl CppTimer {
         }
         // SAFETY: The cell is live, and LibWeb returns a live timer.
         Self(unsafe {
-            CppCell::from_raw(web_platform_timer_create_restartable(
+            CppCell::from_raw(web_platform_timer_create(
                 cell.as_ptr().cast(),
                 run::<T>,
                 steps as usize,
