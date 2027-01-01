@@ -231,6 +231,11 @@ void TestClientPageProxy::async_page_changed(u32 revision) const
         proxy = generated.split("class TestClientPageProxy {")[1]
         self.assertIn("page_wants_cookie", proxy)
 
+    def test_rust_can_send_a_routed_message(self) -> None:
+        generated = generate(ROUTED_ENDPOINT.replace("page_changed(", "[RustSender] page_changed("))
+        self.assertIn("    virtual void page_changed(u32 revision) = 0;\n", generated)
+        self.assertNotIn("async_page_changed", generated)
+
     def test_a_synchronous_message_returning_values_cannot_be_routed(self) -> None:
         with self.assertRaises(RuntimeError) as raised:
             generate(ROUTED_SYNCHRONOUS_ENDPOINT)

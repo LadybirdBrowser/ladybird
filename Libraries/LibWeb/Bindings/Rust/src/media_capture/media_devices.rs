@@ -145,7 +145,6 @@ unsafe extern "C" {
         on_granted: unsafe extern "C" fn(*mut c_void, u64, SurfaceKind, bool),
         on_denied: unsafe extern "C" fn(*mut c_void, DisplayCaptureDenial),
     );
-    fn web_media_devices_did_fail_to_start_display_capture(window: *mut c_void, session_id: u64);
 }
 
 #[derive(Clone, Copy, Default)]
@@ -2481,8 +2480,8 @@ impl MediaDevices {
 
     // NB: The browser keeps a granted session live until it hears that the page is done with it.
     fn reject_granted_display_capture(&self, vm: &Vm, promise: StoredPromise, session_id: u64, exception: Exception) {
-        // SAFETY: The Window is live.
-        unsafe { web_media_devices_did_fail_to_start_display_capture(self.window.as_ptr(), session_id) };
+        let client = self.window.page_client();
+        client.page_did_fail_to_start_display_capture(session_id);
         reject(vm, promise, exception);
     }
 }

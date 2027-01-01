@@ -49,7 +49,6 @@ void web_rust_gamepad_handle_gamepad_disconnected(HTML::Window*, GamepadHandle);
 void web_gamepad_check_for_connected_gamepads(HTML::Window*);
 void web_gamepad_did_start_using_gamepads(HTML::Window*);
 void web_gamepad_play_effect(HTML::Window*, GamepadHandle, u8 effect_type, u16 first_magnitude, u16 second_magnitude, u32 duration);
-void web_gamepad_stop_effects(HTML::Window*, GamepadHandle);
 double web_gamepad_normalize_axis_value(i16 logical_value, i16 logical_minimum, i16 logical_maximum);
 double web_gamepad_normalize_button_value(i16 logical_value, i16 logical_minimum, i16 logical_maximum);
 bool web_gamepad_is_button_pressed(i16 logical_value, i16 logical_minimum, i16 logical_maximum);
@@ -124,11 +123,6 @@ void web_gamepad_play_effect(HTML::Window* window, GamepadHandle handle, u8 effe
         ? GamepadEffect { GamepadDualRumbleEffect { first_magnitude, second_magnitude, duration } }
         : GamepadEffect { GamepadTriggerRumbleEffect { first_magnitude, second_magnitude, duration } };
     window->page().client().page_did_play_gamepad_effect(handle, effect);
-}
-
-void web_gamepad_stop_effects(HTML::Window* window, GamepadHandle handle)
-{
-    window->page().client().page_did_request_stop_gamepad_effects(handle);
 }
 
 double web_gamepad_normalize_axis_value(i16 logical_value, i16 logical_minimum, i16 logical_maximum)

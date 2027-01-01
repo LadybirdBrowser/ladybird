@@ -52,7 +52,6 @@ unsafe extern "C" {
         screen_y: &mut f64,
     );
     fn web_pointer_lock_request(document: *mut c_void, has_transient_activation: bool);
-    fn web_pointer_lock_release(document: *mut c_void, released_by_document: bool);
     fn web_pointer_lock_did_lock(document: *mut c_void);
     fn web_pointer_lock_did_unlock(document: *mut c_void);
 }
@@ -398,8 +397,7 @@ fn handle_lock_request_response(vm: &Vm, page_id: u64, response: u8) {
         && document == request_document;
     if response != GRANTED || !element_can_lock {
         if response == GRANTED {
-            // SAFETY: The node is a live document.
-            unsafe { web_pointer_lock_release(request_document.as_ptr(), false) };
+            tell_of_release(request_document, false);
         }
         // 1. If the lock request failed:
         //    1. Queue an element task on the user interaction task source, given this, to perform the following steps:
@@ -488,8 +486,7 @@ fn exit_pointer_lock(vm: &Vm, page_id: u64, end: LockEnd) {
     // 1. The system mouse cursor must be displayed again and positioned at cursor position.
     // NB: The chrome shows the cursor again as it lets go of the pointer.
     if end != LockEnd::Lost {
-        // SAFETY: The node is a live document.
-        unsafe { web_pointer_lock_release(document.as_ptr(), end == LockEnd::ReleasedByDocument) };
+        tell_of_release(document, end == LockEnd::ReleasedByDocument);
     }
     // NB: The hover catches up with where the pointer rests, which it did not follow while the pointer was locked.
     // SAFETY: The node is a live document.
@@ -555,12 +552,18 @@ pub(crate) fn unloading_cleanup_steps(vm: &Vm, page_id: u64, document: DomNode) 
     let cx = on_main_thread(vm);
     if pending_request_document(page_id) == Some(document) {
         forget_pending_request(vm, page_id);
-        // SAFETY: The node is a live document.
-        unsafe { web_pointer_lock_release(document.as_ptr(), false) };
+        tell_of_release(document, false);
     }
     if pointer_lock_target(page_id).is_some_and(|target| node_document(target, cx) == document) {
         exit_pointer_lock(vm, page_id, LockEnd::Released);
     }
+}
+
+/// NB: A document that lost its navigable still tells of the end of its lock, so the chrome lets go of the pointer.
+fn tell_of_release(document: DomNode, released_by_document: bool) {
+    let document = document.downcast().expect("it is a document");
+    let client = CppDocument::from(document).page().client();
+    client.page_did_release_pointer_lock(released_by_document);
 }
 
 /// The page ends its pointer lock as it closes, and forgets its pending lock request, so that neither keeps a node of
@@ -569,8 +572,7 @@ fn release_pointer_lock(vm: &Vm, page_id: u64) {
     // NB: The chrome hears that the page let go of the lock it asked for.
     if let Some(document) = pending_request_document(page_id) {
         forget_pending_request(vm, page_id);
-        // SAFETY: The node is a live document.
-        unsafe { web_pointer_lock_release(document.as_ptr(), false) };
+        tell_of_release(document, false);
     }
     exit_pointer_lock(vm, page_id, LockEnd::Released);
 }

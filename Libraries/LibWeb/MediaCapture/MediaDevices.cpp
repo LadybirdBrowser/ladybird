@@ -74,7 +74,6 @@ void web_media_devices_start_audio_capture(TrackMedia*, GC::Cell* opening, OnMic
 void web_media_devices_open_camera(HTML::Window*, FlatPtr platform_device_id, Camera::StreamRequest const*, GC::Cell* opening, OnCameraOpened);
 void web_media_devices_set_camera_source(TrackMedia*, CameraVideoSource*);
 void web_media_devices_request_display_capture(HTML::Window*, bool offer_monitors, bool show_cursor, GC::Cell* selection, OnDisplayGranted, OnDisplayDenied);
-void web_media_devices_did_fail_to_start_display_capture(HTML::Window*, u64 session_id);
 }
 
 HTML::Window& MediaDevices::window() const
@@ -274,11 +273,6 @@ void web_media_devices_request_display_capture(HTML::Window* window, bool offer_
                     on_granted(selection.ptr(), grant.session_id, grant.kind, grant.shows_cursor);
                 });
         }));
-}
-
-void web_media_devices_did_fail_to_start_display_capture(HTML::Window* window, u64 session_id)
-{
-    window->page().client().page_did_fail_to_start_display_capture(session_id);
 }
 
 }

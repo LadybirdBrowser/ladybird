@@ -18,7 +18,6 @@ use libweb_rust::dom::fullscreen::{self, FullscreenRequestType};
 use libweb_rust::dom::node::NodeCell;
 use libwebcommon_rust::html::cross_process_id::CrossProcessId;
 
-use super::page_client::FullscreenClientRequest;
 use super::state::{PageState, PageStateRef};
 use crate::bindings::Exception;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
@@ -307,21 +306,16 @@ impl PageState {
             return true;
         }
         if !self.fullscreen.is_window_changing.replace(true) {
-            self.client.request_fullscreen(if is_fullscreen {
-                FullscreenClientRequest::EnterWindow
-            } else {
-                FullscreenClientRequest::ExitWindow
-            });
+            self.client.request_fullscreen_window(is_fullscreen);
         }
         false
     }
 
     /// Has the operation under way wait for the process that holds the container of the navigable with the ID.
-    fn wait_for_containers(&self, vm: &Vm, hosted_root: CrossProcessId, request: FullscreenClientRequest) {
+    fn wait_for_containers(&self, vm: &Vm, hosted_root: CrossProcessId) {
         if let Some(operation) = self.fullscreen.operations.borrow_mut(vm).front_mut() {
             *operation.container_chain() = ContainerChain::InAnotherProcess(hosted_root);
         }
-        self.client.request_fullscreen(request);
     }
 
     /// The steps that run in parallel of a request to enter fullscreen. Answers whether they are done.
@@ -372,8 +366,9 @@ impl PageState {
             // 11 to 13.
             let hosted_root = fullscreen_element_and_its_containers(vm, enter.element.cell(), enter.request_type, true);
             if let Some(hosted_root) = hosted_root {
-                let request = FullscreenClientRequest::EnterContainer(hosted_root, enter.request_type);
-                self.wait_for_containers(vm, hosted_root, request);
+                self.wait_for_containers(vm, hosted_root);
+                self.client
+                    .request_container_fullscreen(hosted_root, hosted_root, enter.request_type);
                 return false;
             }
         }
@@ -396,8 +391,7 @@ impl PageState {
                 promise.resolve(vm, Value::UNDEFINED);
             }
             if let Some(navigable) = exit.requesting_navigable {
-                self.client
-                    .request_fullscreen(FullscreenClientRequest::DidExitContainer(navigable));
+                self.client.page_did_complete_container_unfullscreen(navigable);
             }
             true
         };
@@ -423,8 +417,8 @@ impl PageState {
                 if last_exit_document.is_simple
                     && let Some(hosted_root) = hosted_root_of(&document_from(last_exit_document.document))
                 {
-                    let request = FullscreenClientRequest::ExitContainer(hosted_root);
-                    self.wait_for_containers(vm, hosted_root, request);
+                    self.wait_for_containers(vm, hosted_root);
+                    self.client.request_container_unfullscreen(hosted_root);
                     return false;
                 }
             }
@@ -509,17 +503,20 @@ pub(super) fn run_remaining_exit_fullscreen_steps(document: &NodeCell, resize: b
 }
 
 /// Makes the container of a navigable that another process holds fullscreen, with the containers above it. Answers whether
-/// yet another process holds one of those, with the ID of the navigable that it contains.
+/// yet another process holds one of those, which is then asked to go on.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_page_fullscreen_container(
     container: &NodeCell,
+    requesting_navigable_id: &CrossProcessId,
     request_type: FullscreenRequestType,
-    hosted_root: &mut CrossProcessId,
 ) -> bool {
     let vm = Vm::of_this_thread();
-    let result = fullscreen_element_and_its_containers(vm, container, request_type, false);
-    *hosted_root = result.unwrap_or_default();
-    result.is_some()
+    let client = document_of(vm, container).page().client();
+    let hosted_root = fullscreen_element_and_its_containers(vm, container, request_type, false);
+    if let Some(hosted_root) = hosted_root {
+        client.request_container_fullscreen(hosted_root, *requesting_navigable_id, request_type);
+    }
+    hosted_root.is_some()
 }
 
 #[unsafe(no_mangle)]

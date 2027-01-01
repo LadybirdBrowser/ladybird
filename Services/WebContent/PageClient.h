@@ -261,20 +261,14 @@ private:
     virtual void page_did_request_restore_window() override;
     virtual void page_did_request_maximize_window(Function<void()> on_complete) override;
     virtual void page_did_request_minimize_window() override;
-    virtual void page_did_request_fullscreen_window() override;
-    virtual void page_did_request_exit_fullscreen() override;
     virtual void page_did_stop_middle_button_scroll(u64 input_event_id) override;
     virtual void page_did_request_pointer_lock(Web::HTML::CrossProcessId document_id, bool has_transient_activation, Function<void(Web::PointerLockResponse)>) override;
-    virtual void page_did_release_pointer_lock(bool released_by_document) override;
-    virtual void page_did_exit_picture_in_picture() override;
-    virtual void page_did_change_picture_in_picture_video_size(Gfx::IntSize) override;
     virtual void page_did_change_picture_in_picture_player_controls_visibility(bool shown) override;
     virtual void page_did_enter_tooltip_area(ByteString const&) override;
     virtual void page_did_leave_tooltip_area() override;
     virtual void page_did_click_link(Web::HTML::PreparedNavigationDescriptor, ByteString const& target, unsigned modifiers) override;
     virtual void page_did_middle_click_link(Web::HTML::PreparedNavigationDescriptor, ByteString const& target, unsigned modifiers) override;
     virtual void page_did_request_context_menu(Web::HTML::CrossProcessId local_root_id, Web::HTML::CrossProcessId navigable_id, Web::CSSPixelPoint, Web::ContextMenuForInputEventsTarget, Optional<Utf16String> misspelled_word, GC::Ptr<Web::DOM::Range> selected_text_range, String extension_options) override;
-    virtual void page_did_request_spelling_menu_action_for_testing(Web::SpellingMenuActionForTesting, u32 guess_index) override;
     virtual void page_did_request_link_context_menu(Web::HTML::CrossProcessId local_root_id, Web::HTML::CrossProcessId navigable_id, Web::CSSPixelPoint, Web::HTML::PreparedNavigationDescriptor, String link_text, unsigned modifiers, Utf16String selected_text, GC::Ptr<Web::DOM::Range> selected_text_range, Optional<ByteString> download_filename, String extension_options) override;
     virtual void page_did_request_image_context_menu(Web::HTML::CrossProcessId local_root_id, Web::HTML::CrossProcessId navigable_id, Web::CSSPixelPoint, Web::HTML::PreparedNavigationDescriptor, String link_text, unsigned modifiers, bool image_can_be_copied, Optional<Web::HTML::PreparedNavigationDescriptor> link_navigation, Optional<ByteString> link_download_filename, Optional<String> image_mime_type, Web::HTML::ResourceRequestSettings const&, String extension_options) override;
     virtual void page_did_request_media_context_menu(Web::HTML::CrossProcessId local_root_id, Web::HTML::CrossProcessId navigable_id, Web::CSSPixelPoint, ByteString const& target, unsigned modifiers, Web::Page::MediaContextMenu const&, Optional<Web::HTML::PreparedNavigationDescriptor>, Web::HTML::ResourceRequestSettings const&, String extension_options) override;
@@ -308,13 +302,10 @@ private:
     virtual void page_did_request_clear_storage_for_testing(Web::StorageAPI::StorageEndpointType, Web::HTML::EnvironmentSettingsObject const&) override;
     virtual ByteString page_did_request_media_device_salt(Web::HTML::EnvironmentId const& environment_id) override;
     virtual u64 page_did_request_storage_usage(Web::HTML::EnvironmentId const& environment_id) override;
-    virtual void page_did_update_indexed_database(String const& update) override;
     virtual NewWebViewResult page_did_request_new_web_view(Web::HTML::ActivateTab, Web::HTML::WebViewHints, Web::HTML::CrossProcessId current_navigable_id, Utf16String const& name, Web::HTML::TokenizedFeature::NoOpener no_opener, Optional<URL::URL> current_document_base_url) override;
     virtual void page_did_close() override;
     virtual void page_did_change_needs_beforeunload_check(bool needs_beforeunload_check) override;
     virtual void page_did_change_had_user_edits(bool had_user_edits) override;
-    virtual void page_did_consume_user_activation(Web::HTML::UserActivationConsumption) override;
-    virtual void page_did_notify_about_user_activation(Web::HTML::CrossProcessId document_id) override;
     virtual void page_did_update_session_history_entry_navigation_api_state(Web::HTML::CrossProcessId navigable_id, Web::HTML::SessionHistoryEntryIdentity const& entry_identity, Web::HTML::StorageSerializationRecord const& navigation_api_state) override;
     virtual void page_did_update_session_history_entry_scroll_restoration_mode(Web::HTML::CrossProcessId navigable_id, Web::HTML::SessionHistoryEntryIdentity const& entry_identity, Web::HTML::ScrollRestorationMode scroll_restoration_mode) override;
     virtual void page_did_set_navigable_target_name(Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId document_id, Utf16String const& navigable_target_name) override;
@@ -327,8 +318,6 @@ private:
     virtual void page_did_request_child_navigable_unload(Web::HTML::CrossProcessId navigable_id) override;
     virtual void page_did_request_remote_document_abort(Web::HTML::CrossProcessId navigable_id) override;
     virtual void page_did_request_remote_document_unfullscreen(Web::HTML::CrossProcessId navigable_id) override;
-    virtual void page_did_request_container_fullscreen(Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId requesting_navigable_id, Web::Fullscreen::RequestType request_type) override;
-    virtual void page_did_request_container_unfullscreen(Web::HTML::CrossProcessId navigable_id) override;
     virtual void page_did_complete_container_unfullscreen(Web::HTML::CrossProcessId requesting_navigable_id) override;
     virtual void page_did_request_fully_exit_fullscreen() override;
     virtual void page_did_request_traversable_close(bool prompt_to_unload) override;
@@ -358,18 +347,12 @@ private:
     virtual void page_did_request_geolocation_position(u64 request_id, Web::HTML::CrossProcessId requesting_document_id) override;
     virtual void page_did_cancel_geolocation_position_request() override;
     virtual void page_did_cancel_screenshot(Compositing::ScreenshotRequestId) override;
-    virtual void page_did_start_geolocation_position_watch(u64 request_id, Web::HTML::CrossProcessId requesting_document_id) override;
-    virtual void page_did_stop_geolocation_position_watch(u64 request_id) override;
     virtual void page_did_request_permission(Web::HTML::CrossProcessId requesting_document_id, Utf16String const& name, bool names_device, PermissionPromptCallback) override;
     virtual void page_did_request_display_capture(Web::HTML::CrossProcessId requesting_document_id, ScreenCapture::SelectionOptions options, bool show_cursor, Web::Page::DisplayCaptureCallback) override;
-    virtual void page_did_fail_to_start_display_capture(u64 session_id) override;
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_request_permission_snapshot(Web::HTML::EnvironmentId const& requesting_environment_id) override;
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_set_permission_for_testing(Web::HTML::CrossProcessId document_id, String const& name, String const& state) override;
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_advance_permission_clock_for_testing(u64 milliseconds) override;
     virtual void page_did_request_show_notification(u64 notification_id, Web::HTML::CrossProcessId document_id, Web::NotificationsAPI::NotificationData const&, RefPtr<Gfx::Bitmap const> icon, GC::Ref<GC::Function<void(bool)>>) override;
-    virtual void page_did_request_close_notification(u64 notification_id) override;
-    virtual void page_did_abandon_notification(u64 notification_id) override;
-    virtual void page_did_handle_notification_click(u64 notification_id, bool into_focus) override;
     virtual String page_did_make_request_for_testing(StringView action, ReadonlySpan<String> arguments) override;
     virtual void page_did_request_extension_change_for_testing(String const& action, String const& argument, GC::Ref<GC::Function<void(String)>> on_answer) override;
     virtual u64 page_did_request_make_credential(Web::HTML::CrossProcessId document_id, Web::WebAuthentication::MakeCredentialRequest const&, MakeCredentialCallback) override;
@@ -388,7 +371,6 @@ private:
     virtual void page_did_set_site_compatibility_data_for_testing(JsonValue const&) override;
     virtual void page_did_request_spell_check(Utf16String const& text, Web::Page::SpellCheckRequest) override;
     virtual void page_did_request_translation(Web::TranslationUnit const&, Web::Page::TranslationCallback) override;
-    virtual void page_did_request_page_translation_for_testing(String const& target_language) override;
     virtual void page_did_request_writing_suggestion(Utf16String const& text, u32 caret_offset, Web::Page::WritingSuggestionRequest) override;
     virtual void page_did_request_text_replacement(Utf16String const& text, Web::Page::TextReplacementRequest) override;
     virtual void page_did_request_primary_paste() override;
@@ -402,7 +384,6 @@ private:
     virtual void page_did_change_screen_wake_lock_state(Web::ScreenWakeLockState) override;
     virtual void page_did_start_using_gamepads() override;
     virtual void page_did_play_gamepad_effect(Web::Gamepad::GamepadHandle, Web::Gamepad::GamepadEffect const&) override;
-    virtual void page_did_request_stop_gamepad_effects(Web::Gamepad::GamepadHandle) override;
     virtual Optional<Web::Gamepad::VirtualGamepad> create_virtual_gamepad() override;
     virtual void set_virtual_gamepad_button(Web::Gamepad::GamepadHandle, i32 button, bool down) override;
     virtual void set_virtual_gamepad_axis(Web::Gamepad::GamepadHandle, i32 axis, i16 value) override;
@@ -440,6 +421,7 @@ private:
 
     void setup_palette();
     ConnectionFromClient& client() const;
+    virtual void post_to_browser(IPC::MessageBuffer&) override;
     void send_dom_mutation(Web::DOM::Node const& target, WebView::Mutation mutation);
     Optional<u64> prepare_text_fragment_generation(GC::Ptr<Web::DOM::Range>);
 

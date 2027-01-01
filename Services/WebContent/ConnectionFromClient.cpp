@@ -978,13 +978,9 @@ void ConnectionFromClient::fullscreen_navigable_container(Web::PageId page_id, W
         if (auto navigable = page->page().navigable_with_id(navigable_id))
             container = navigable->container();
     }
-    if (container) {
-        // 11 to 13, for the part of the chain of containers this process holds.
-        if (auto hosted_root_id = page->page().fullscreen_container(*container, request_type); hosted_root_id.has_value()) {
-            page->page().client().page_did_request_container_fullscreen(*hosted_root_id, requesting_navigable_id, request_type);
-            return;
-        }
-    }
+    // 11 to 13, for the part of the chain of containers this process holds.
+    if (container && page->page().fullscreen_container(*container, requesting_navigable_id, request_type))
+        return;
 
     // The request waits in the process holding the requesting document until the whole chain is fullscreen.
     async_navigable_container_fullscreen_complete(page_id, requesting_navigable_id);

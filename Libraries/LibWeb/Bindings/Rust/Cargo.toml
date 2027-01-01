@@ -58,6 +58,7 @@ libweb_rust = { path = "../../Rust" }
 libweb_webaudio = { path = "../../WebAudio/Rust" }
 
 [build-dependencies]
+ladybird_build_support = { path = "../../../../Meta/RustBuildSupport" }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 
 [dev-dependencies]

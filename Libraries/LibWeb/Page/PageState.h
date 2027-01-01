@@ -50,7 +50,7 @@ void web_page_did_complete_spelling_menu_action_for_testing(GC::ForeignCell&, Fl
 // Defined in Bindings/Rust/src/page/fullscreen.rs.
 void web_page_request_fullscreen_for_webdriver(DOM::Node& element, WebIDL::Promise&);
 void web_page_exit_fullscreen(DOM::Document&, HTML::CrossProcessId const& requesting_navigable_id);
-bool web_page_fullscreen_container(DOM::Node& container, Fullscreen::RequestType, HTML::CrossProcessId* hosted_root_id);
+bool web_page_fullscreen_container(DOM::Node& container, HTML::CrossProcessId const& requesting_navigable_id, Fullscreen::RequestType);
 void web_page_set_viewport_is_fullscreen(GC::ForeignCell&, bool is_fullscreen);
 void web_page_did_deny_fullscreen_window(GC::ForeignCell&);
 void web_page_container_fullscreen_complete(GC::ForeignCell&, HTML::CrossProcessId const* hosted_root_id);

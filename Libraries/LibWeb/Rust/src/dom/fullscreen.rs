@@ -16,6 +16,8 @@
 //! page/fullscreen.rs there. The state of navigables and the event loop are C++'s, which the algorithms here reach
 //! through hooks.
 
+use libipc_rust::wire::{Decode, Encode};
+
 use crate::dom::entry_node::EntryNode;
 use crate::html::media_controls;
 use core::cell::OnceCell;
@@ -55,7 +57,7 @@ use crate::stage::MayRunScript;
 
 /// How fullscreen was requested, laid out as C++'s Fullscreen::RequestType.
 #[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 pub enum FullscreenRequestType {
     Standard,
     /// Through the prefixed API, whose events are the prefixed ones.

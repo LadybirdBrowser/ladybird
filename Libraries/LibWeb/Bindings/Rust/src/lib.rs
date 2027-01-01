@@ -211,6 +211,20 @@ pub(crate) mod xhr;
 #[cfg(not(test))]
 pub(crate) mod web_audio;
 
+/// The messages that this crate sends to the Browser itself.
+#[cfg(not(test))]
+mod ipc_types {
+    include!(concat!(env!("OUT_DIR"), "/WebContentClient.rs"));
+
+    use core::primitive::{u32 as Web_Gamepad_GamepadHandle, u64 as Web_PageId};
+
+    use crate::html::window::UserActivationConsumption as Web_HTML_UserActivationConsumption;
+    use crate::internals::internals::SpellingMenuItem as Web_SpellingMenuActionForTesting;
+    use libgfx_rust::IntSize as Gfx_IntSize;
+    use libweb_rust::dom::fullscreen::FullscreenRequestType as Web_Fullscreen_RequestType;
+    use libwebcommon_rust::html::cross_process_id::CrossProcessId as Web_HTML_CrossProcessId;
+}
+
 // The generators of the build script, whose tests run with those of the crate.
 #[cfg(test)]
 #[path = "../generate/webgl_constants.rs"]

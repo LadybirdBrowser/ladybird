@@ -19,6 +19,7 @@
 #include <LibGfx/ImageFormats/PNGWriter.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
+#include <LibIPC/RawAttachment.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -1927,23 +1928,6 @@ struct FindInPageQueryABI {
     bool dims_page;
 };
 
-// Mirrors FullscreenClientRequest in Bindings/Rust/src/page/page_client.rs.
-enum class FullscreenClientRequest : u8 {
-    EnterWindow,
-    ExitWindow,
-    EnterContainer,
-    ExitContainer,
-    DidExitContainer,
-};
-
-// Mirrors GeolocationClientRequest in Bindings/Rust/src/page/page_client.rs.
-enum class GeolocationClientRequest : u8 {
-    Position,
-    CancelPosition,
-    StartWatch,
-    StopWatch,
-};
-
 // Mirrors LentSuggestion in Bindings/Rust/src/page/text_services.rs.
 struct SuggestionABI {
     u32 start;
@@ -2034,12 +2018,9 @@ void Page::stop_dimming_for_find_in_page()
     web_page_find_in_page_stop_dimming(m_state);
 }
 
-Optional<HTML::CrossProcessId> Page::fullscreen_container(HTML::NavigableContainer& container, Fullscreen::RequestType request_type)
+bool Page::fullscreen_container(HTML::NavigableContainer& container, HTML::CrossProcessId requesting_navigable_id, Fullscreen::RequestType request_type)
 {
-    HTML::CrossProcessId hosted_root_id;
-    if (!web_page_fullscreen_container(container, request_type, &hosted_root_id))
-        return {};
-    return hosted_root_id;
+    return web_page_fullscreen_container(container, requesting_navigable_id, request_type);
 }
 
 void Page::set_viewport_is_fullscreen(ViewportIsFullscreen is_fullscreen)
@@ -2129,6 +2110,7 @@ void web_page_hosted_navigables(Page const&, void* navigables, void (*on_navigab
 // Called by Bindings/Rust/src/page/page_client.rs.
 u64 web_page_client_id(PageClient const&);
 void web_page_client_allocate_cross_process_id(PageClient&, HTML::CrossProcessId&);
+void web_page_client_post_to_browser(PageClient&, ReadonlyBytes message, ReadonlySpan<IPC::RawAttachment>);
 double web_page_client_device_pixels_per_css_pixel(PageClient const&);
 u64 web_page_client_audio_playback_group(PageClient&);
 double web_page_client_maximum_frames_per_second(PageClient const&);
@@ -2138,14 +2120,11 @@ u8 web_page_preferred_color_scheme(Page const&);
 void web_page_client_request_frame(PageClient&);
 bool web_page_client_is_headless(PageClient const&);
 bool web_page_client_has_active_devtools_client(PageClient const&);
-void web_page_client_page_did_update_indexed_database(PageClient&, ReadonlyBytes update);
 void web_page_client_page_did_change_favicon(PageClient&, DOM::Document const&, URL::FFI::RustUrl const*, Gfx::DecodedImageFrame const*, HTML::FaviconChangeCause);
 void web_page_client_page_did_close_shared_worker(PageClient&);
 void web_page_client_page_did_update_session_history_entry_navigation_api_state(PageClient&, HTML::CrossProcessId const& navigable_id, HTML::SessionHistoryEntry const&, ReadonlyBytes navigation_api_state);
 u64 web_page_client_page_did_request_storage_usage(PageClient&, HTML::EnvironmentSettingsObject const&);
 void web_page_client_page_did_update_session_history_entry_scroll_restoration_mode(PageClient&, HTML::CrossProcessId const& navigable_id, HTML::SessionHistoryEntry const&);
-void web_page_client_page_did_consume_user_activation(PageClient&, HTML::UserActivationConsumption);
-void web_page_client_page_did_notify_about_user_activation(PageClient&, DOM::Document const&);
 void web_page_client_page_did_import_service_worker_script(PageClient&, URL::FFI::RustUrl const&, Fetch::Infrastructure::ResponseView const&, Core::ImmutableBytes const& body);
 void web_page_client_page_did_use_service_worker_script(PageClient&, URL::FFI::RustUrl const&);
 void web_page_client_page_did_fetch_imported_service_worker_script_from_network(PageClient&);
@@ -2154,17 +2133,14 @@ void web_page_client_set_virtual_gamepad_axis(PageClient&, Gamepad::GamepadHandl
 void web_page_client_disconnect_virtual_gamepad(PageClient&, Gamepad::GamepadHandle);
 void web_page_client_virtual_gamepad_received_rumble_effects(PageClient&, Gamepad::GamepadHandle, void* context, void (*receive)(void* context, ReadonlySpan<Gamepad::ReceivedDualRumbleEffect>, ReadonlySpan<Gamepad::ReceivedTriggerRumbleEffect>));
 void web_page_client_received_message_from_web_ui(PageClient&, FlatPtr name, void* context, WebDriver::JSONCloneSteps);
-void web_page_client_request_fullscreen(PageClient&, FullscreenClientRequest, HTML::CrossProcessId const*, Fullscreen::RequestType);
-void web_page_client_page_did_exit_picture_in_picture(PageClient&);
-void web_page_client_page_did_change_picture_in_picture_video_size(PageClient&, Gfx::IntSize const&);
-void web_page_client_request_geolocation(PageClient&, GeolocationClientRequest, u64 id, DOM::Document&);
+void web_page_client_page_did_complete_container_unfullscreen(PageClient&, HTML::CrossProcessId const& requesting_navigable_id);
+void web_page_client_page_did_request_geolocation_position(PageClient&, u64 request_id, HTML::CrossProcessId const& document_id);
+void web_page_client_page_did_cancel_geolocation_position_request(PageClient&);
 void web_page_client_request_permission(PageClient&, DOM::Document&, Permissions::PermissionName, bool names_device, GC::Cell& request, void (*on_answer)(GC::Cell*, Permissions::EffectiveState));
 void web_page_client_request_spell_check(PageClient&, FlatPtr text, GC::Cell& request, void (*on_answer)(GC::Cell*, ReadonlySpan<SpellingError>));
 void web_page_client_request_writing_suggestion(PageClient&, FlatPtr text, u32 caret_offset, GC::Cell& request, void (*on_answer)(GC::Cell*, SuggestionABI const*));
 void web_page_client_request_text_replacement(PageClient&, FlatPtr text, GC::Cell& request, void (*on_answer)(GC::Cell*, SuggestionABI const*));
-void web_page_client_request_spelling_menu_action_for_testing(PageClient&, SpellingMenuActionForTesting, u32 guess_index);
 void web_page_client_request_translation(PageClient&, ReadonlySpan<TranslationRunABI>, GC::Cell& unit, void (*on_answer)(GC::Cell*, ReadonlySpan<TranslationRunABI> const*));
-void web_page_client_request_page_translation_for_testing(PageClient&, FlatPtr target_language);
 void web_page_client_close_select_dropdown(DOM::Node&);
 void web_page_client_withdraw_picker(DOM::Node&);
 void web_page_client_request_color_picker(DOM::Node& input, u64 request_id, u32 color);
@@ -2264,6 +2240,12 @@ void web_page_client_allocate_cross_process_id(PageClient& page_client, HTML::Cr
     id = page_client.allocate_cross_process_id();
 }
 
+void web_page_client_post_to_browser(PageClient& page_client, ReadonlyBytes message, ReadonlySpan<IPC::RawAttachment> attachments)
+{
+    auto buffer = IPC::adopt_encoded_message(message, attachments);
+    page_client.post_to_browser(buffer);
+}
+
 double web_page_client_device_pixels_per_css_pixel(PageClient const& page_client)
 {
     return page_client.device_pixels_per_css_pixel();
@@ -2309,11 +2291,6 @@ bool web_page_client_has_active_devtools_client(PageClient const& page_client)
     return page_client.has_active_devtools_client();
 }
 
-void web_page_client_page_did_update_indexed_database(PageClient& page_client, ReadonlyBytes update)
-{
-    page_client.page_did_update_indexed_database(MUST(String::from_utf8(update)));
-}
-
 void web_page_client_page_did_change_favicon(PageClient& page_client, DOM::Document const& document, URL::FFI::RustUrl const* rust_url, Gfx::DecodedImageFrame const* frame, HTML::FaviconChangeCause cause)
 {
     if (!frame) {
@@ -2343,16 +2320,6 @@ u64 web_page_client_page_did_request_storage_usage(PageClient& page_client, HTML
 void web_page_client_page_did_update_session_history_entry_scroll_restoration_mode(PageClient& page_client, HTML::CrossProcessId const& navigable_id, HTML::SessionHistoryEntry const& entry)
 {
     page_client.page_did_update_session_history_entry_scroll_restoration_mode(navigable_id, HTML::session_history_entry_identity(entry), entry.scroll_restoration_mode());
-}
-
-void web_page_client_page_did_consume_user_activation(PageClient& page_client, HTML::UserActivationConsumption consumption)
-{
-    page_client.page_did_consume_user_activation(consumption);
-}
-
-void web_page_client_page_did_notify_about_user_activation(PageClient& page_client, DOM::Document const& document)
-{
-    page_client.page_did_notify_about_user_activation(document.id());
 }
 
 void web_page_client_page_did_import_service_worker_script(PageClient& page_client, URL::FFI::RustUrl const& rust_url, Fetch::Infrastructure::ResponseView const& response, Core::ImmutableBytes const& body)
@@ -2406,46 +2373,19 @@ void web_page_client_received_message_from_web_ui(PageClient& page_client, FlatP
     page_client.received_message_from_web_ui(Utf16String::from_raw(name), data.release_value());
 }
 
-void web_page_client_page_did_exit_picture_in_picture(PageClient& page_client)
+void web_page_client_page_did_complete_container_unfullscreen(PageClient& page_client, HTML::CrossProcessId const& requesting_navigable_id)
 {
-    page_client.page_did_exit_picture_in_picture();
+    page_client.page_did_complete_container_unfullscreen(requesting_navigable_id);
 }
 
-void web_page_client_page_did_change_picture_in_picture_video_size(PageClient& page_client, Gfx::IntSize const& video_size)
+void web_page_client_page_did_request_geolocation_position(PageClient& page_client, u64 request_id, HTML::CrossProcessId const& document_id)
 {
-    page_client.page_did_change_picture_in_picture_video_size(video_size);
+    page_client.page_did_request_geolocation_position(request_id, document_id);
 }
 
-void web_page_client_request_fullscreen(PageClient& page_client, FullscreenClientRequest request, HTML::CrossProcessId const* navigable_id, Fullscreen::RequestType request_type)
+void web_page_client_page_did_cancel_geolocation_position_request(PageClient& page_client)
 {
-    switch (request) {
-    case FullscreenClientRequest::EnterWindow:
-        return page_client.page_did_request_fullscreen_window();
-    case FullscreenClientRequest::ExitWindow:
-        return page_client.page_did_request_exit_fullscreen();
-    case FullscreenClientRequest::EnterContainer:
-        return page_client.page_did_request_container_fullscreen(*navigable_id, *navigable_id, request_type);
-    case FullscreenClientRequest::ExitContainer:
-        return page_client.page_did_request_container_unfullscreen(*navigable_id);
-    case FullscreenClientRequest::DidExitContainer:
-        return page_client.page_did_complete_container_unfullscreen(*navigable_id);
-    }
-    VERIFY_NOT_REACHED();
-}
-
-void web_page_client_request_geolocation(PageClient& page_client, GeolocationClientRequest request, u64 id, DOM::Document& document)
-{
-    switch (request) {
-    case GeolocationClientRequest::Position:
-        return page_client.page_did_request_geolocation_position(id, document.id());
-    case GeolocationClientRequest::CancelPosition:
-        return page_client.page_did_cancel_geolocation_position_request();
-    case GeolocationClientRequest::StartWatch:
-        return page_client.page_did_start_geolocation_position_watch(id, document.id());
-    case GeolocationClientRequest::StopWatch:
-        return page_client.page_did_stop_geolocation_position_watch(id);
-    }
-    VERIFY_NOT_REACHED();
+    page_client.page_did_cancel_geolocation_position_request();
 }
 
 void web_page_client_request_permission(PageClient& page_client, DOM::Document& document, Permissions::PermissionName name, bool names_device, GC::Cell& request, void (*on_answer)(GC::Cell*, Permissions::EffectiveState))
@@ -2503,11 +2443,6 @@ void web_page_client_request_date_picker(DOM::Node& input, FlatPtr input_type, F
     }));
 }
 
-void web_page_client_request_spelling_menu_action_for_testing(PageClient& page_client, SpellingMenuActionForTesting action, u32 guess_index)
-{
-    page_client.page_did_request_spelling_menu_action_for_testing(action, guess_index);
-}
-
 void web_page_client_request_translation(PageClient& page_client, ReadonlySpan<TranslationRunABI> runs, GC::Cell& unit, void (*on_answer)(GC::Cell*, ReadonlySpan<TranslationRunABI> const*))
 {
     TranslationUnit translation_unit;
@@ -2523,11 +2458,6 @@ void web_page_client_request_translation(PageClient& page_client, ReadonlySpan<T
         ReadonlySpan<TranslationRunABI> const_span = span;
         on_answer(unit.ptr(), &const_span);
     }));
-}
-
-void web_page_client_request_page_translation_for_testing(PageClient& page_client, FlatPtr target_language)
-{
-    page_client.page_did_request_page_translation_for_testing(Utf16String::from_raw(target_language).to_utf8_but_should_be_ported_to_utf16());
 }
 
 // Called by Bindings/Rust/src/page/state.rs.

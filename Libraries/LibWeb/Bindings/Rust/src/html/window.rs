@@ -16,6 +16,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 use ak::{Utf16FlyString, Utf16String};
 use indexmap::IndexSet;
+use libipc_rust::wire::{Decode, Encode};
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, GcWeak, MarkedVec, PropertyDescriptor, PropertyKey,
     RecordedCell, Trace, Value, Vm, is_host_instance_of,
@@ -157,7 +158,7 @@ impl EmbedderValue for Window {
 }
 
 /// Laid out as HTML::UserActivationConsumption.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Encode, Decode)]
 #[repr(u8)]
 pub enum UserActivationConsumption {
     // https://html.spec.whatwg.org/multipage/interaction.html#consume-user-activation

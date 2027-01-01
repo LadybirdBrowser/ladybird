@@ -10,6 +10,8 @@ use ak::{Span, Utf16String};
 use libaudio_rust::playback_group_id::PlaybackGroupId;
 use libgfx_rust::IntSize;
 use libgfx_rust::image_frame::ImageFrameHandle;
+use libipc_rust::cpp_connection::RawAttachment;
+use libipc_rust::wire::{EncodedMessage, EndpointMessage};
 use libjs_rust::api::{EmbedderCell, Root, Trace, Value, Vm};
 use liburl_rust::{RustUrl, Url};
 use libweb_rust::dom::fullscreen::FullscreenRequestType;
@@ -27,6 +29,9 @@ use crate::fetch::infrastructure::http::responses::ImmutableBytes;
 use crate::html::favicon::FaviconChangeCause;
 use crate::html::navigable::CppBrowsingContext;
 use crate::html::window::UserActivationConsumption;
+use crate::internals::internals::SpellingMenuItem;
+use crate::ipc_types::web_content_client;
+use crate::ipc_types::web_content_client::messages::*;
 use crate::permissions::permissions::PermissionName;
 use crate::permissions_api::permission_status::PermissionState;
 use crate::permissions_api::permissions::{DeviceIsNamed, PendingDecision, did_answer_permission_request};
@@ -60,6 +65,11 @@ type ReceiveRumbleEffects =
 unsafe extern "C" {
     fn web_page_client_id(page_client: *mut c_void) -> u64;
     fn web_page_client_allocate_cross_process_id(page_client: *mut c_void, id: &mut CrossProcessId);
+    fn web_page_client_post_to_browser(
+        page_client: *mut c_void,
+        message: Span<'_, u8>,
+        attachments: Span<'_, RawAttachment>,
+    );
     fn web_page_client_device_pixels_per_css_pixel(page_client: *mut c_void) -> f64;
     fn web_page_client_audio_playback_group(page_client: *mut c_void) -> u64;
     fn web_page_client_maximum_frames_per_second(page_client: *mut c_void) -> f64;
@@ -71,11 +81,6 @@ unsafe extern "C" {
         lineno: u32,
         colno: u32,
     );
-    fn web_page_client_page_did_consume_user_activation(
-        page_client: *mut c_void,
-        consumption: UserActivationConsumption,
-    );
-    fn web_page_client_page_did_notify_about_user_activation(page_client: *mut c_void, document: *mut c_void);
     fn web_page_client_request_frame(page_client: *mut c_void);
     fn web_page_client_is_headless(page_client: *mut c_void) -> bool;
     fn web_page_client_has_active_devtools_client(page_client: *mut c_void) -> bool;
@@ -93,7 +98,6 @@ unsafe extern "C" {
         navigable_id: &CrossProcessId,
         entry: &SessionHistoryEntry,
     );
-    fn web_page_client_page_did_update_indexed_database(page_client: *mut c_void, update: ak::Span<'_, u8>);
     fn web_page_client_page_did_change_favicon(
         page_client: *mut c_void,
         document: *mut c_void,
@@ -125,20 +129,16 @@ unsafe extern "C" {
         context: *mut c_void,
         steps: JsonCloneSteps,
     );
-    fn web_page_client_request_fullscreen(
+    fn web_page_client_page_did_complete_container_unfullscreen(
         page_client: *mut c_void,
-        request: u8,
-        navigable_id: &CrossProcessId,
-        request_type: FullscreenRequestType,
+        requesting_navigable_id: &CrossProcessId,
     );
-    fn web_page_client_page_did_exit_picture_in_picture(page_client: *mut c_void);
-    fn web_page_client_page_did_change_picture_in_picture_video_size(page_client: *mut c_void, video_size: &IntSize);
-    fn web_page_client_request_geolocation(
+    fn web_page_client_page_did_request_geolocation_position(
         page_client: *mut c_void,
-        request: GeolocationClientRequest,
-        id: u64,
-        document: *mut c_void,
+        request_id: u64,
+        document_id: &CrossProcessId,
     );
+    fn web_page_client_page_did_cancel_geolocation_position_request(page_client: *mut c_void);
     fn web_page_client_request_permission(
         page_client: *mut c_void,
         document: *mut c_void,
@@ -166,35 +166,12 @@ unsafe extern "C" {
         request: *mut c_void,
         on_answer: OnSuggestion,
     );
-    fn web_page_client_request_spelling_menu_action_for_testing(page_client: *mut c_void, action: u8, guess_index: u32);
     fn web_page_client_request_translation(
         page_client: *mut c_void,
         runs: Span<'_, LentRun<'_>>,
         unit: *mut c_void,
         on_answer: unsafe extern "C" fn(&LentUnit, Option<&Span<'_, LentRun<'_>>>),
     );
-    fn web_page_client_request_page_translation_for_testing(page_client: *mut c_void, target_language: usize);
-}
-
-/// What the page asks its client to do for a request to enter or to exit fullscreen.
-pub(super) enum FullscreenClientRequest {
-    EnterWindow,
-    ExitWindow,
-    /// Makes the container of the navigable, which another process holds, fullscreen.
-    EnterContainer(CrossProcessId, FullscreenRequestType),
-    /// Has the document of the container of the navigable, which another process holds, exit fullscreen.
-    ExitContainer(CrossProcessId),
-    /// Tells the process of the navigable that the documents above it have left fullscreen.
-    DidExitContainer(CrossProcessId),
-}
-
-/// What the page asks its client to do for a request for the position of the device.
-#[repr(u8)]
-pub(super) enum GeolocationClientRequest {
-    Position,
-    CancelPosition,
-    StartWatch,
-    StopWatch,
 }
 
 type OnSuggestion = unsafe extern "C" fn(&LentRequest, Option<&LentSuggestion<'_>>);
@@ -218,6 +195,19 @@ impl CppPageClient {
     pub(crate) fn id(&self) -> u64 {
         // SAFETY: The page client is live.
         unsafe { web_page_client_id(self.0.as_ptr()) }
+    }
+
+    /// Posts the message, which is lost once the Browser is gone, and if the client is not that of a page of a tab.
+    fn post_to_browser(&self, message: impl EndpointMessage<Endpoint = web_content_client::Endpoint>) {
+        self.post_encoded_to_browser(message.encode_message().expect("the messages of a page encode"));
+    }
+
+    fn post_encoded_to_browser(&self, (bytes, attachments): EncodedMessage) {
+        let attachments: Vec<_> = attachments.into_iter().map(RawAttachment::from_attachment).collect();
+        // SAFETY: The page client is live, and takes the attachments over. The rest is lent for the call.
+        unsafe {
+            web_page_client_post_to_browser(self.0.as_ptr(), Span::new(&bytes), Span::new(&attachments));
+        }
     }
 
     pub(crate) fn allocate_cross_process_id(&self) -> CrossProcessId {
@@ -268,13 +258,15 @@ impl CppPageClient {
     }
 
     pub(crate) fn page_did_consume_user_activation(&self, consumption: UserActivationConsumption) {
-        // SAFETY: The page client is live.
-        unsafe { web_page_client_page_did_consume_user_activation(self.0.as_ptr(), consumption) };
+        let page_id = self.id();
+        self.post_to_browser(DidConsumeUserActivation { page_id, consumption });
     }
 
     pub(crate) fn page_did_notify_about_user_activation(&self, document: &CppDocument) {
-        // SAFETY: The page client and the document are live.
-        unsafe { web_page_client_page_did_notify_about_user_activation(self.0.as_ptr(), document.as_ptr()) };
+        self.post_to_browser(DidNotifyAboutUserActivation {
+            page_id: self.id(),
+            document_id: document.cross_process_id(),
+        });
     }
 
     /// Has the event loop update the rendering again.
@@ -295,10 +287,10 @@ impl CppPageClient {
 
     /// Sends DevTools the update of what it shows of the databases of the page, which is JSON.
     pub(crate) fn page_did_update_indexed_database(&self, update: &str) {
-        // SAFETY: The page client is live, and the update is lent for the call.
-        unsafe {
-            web_page_client_page_did_update_indexed_database(self.0.as_ptr(), ak::Span::new(update.as_bytes()));
-        }
+        self.post_to_browser(DidUpdateIndexedDatabase {
+            page_id: self.id(),
+            update: update.into(),
+        });
     }
 
     pub(crate) fn page_did_update_session_history_entry_navigation_api_state(
@@ -444,33 +436,124 @@ impl CppPageClient {
         }
     }
 
-    pub(super) fn request_fullscreen(&self, request: FullscreenClientRequest) {
-        let standard = FullscreenRequestType::Standard;
-        let (request, navigable_id, request_type) = match request {
-            FullscreenClientRequest::EnterWindow => (0, CrossProcessId::default(), standard),
-            FullscreenClientRequest::ExitWindow => (1, CrossProcessId::default(), standard),
-            FullscreenClientRequest::EnterContainer(navigable_id, request_type) => (2, navigable_id, request_type),
-            FullscreenClientRequest::ExitContainer(navigable_id) => (3, navigable_id, standard),
-            FullscreenClientRequest::DidExitContainer(navigable_id) => (4, navigable_id, standard),
-        };
-        // SAFETY: The page client is live.
-        unsafe { web_page_client_request_fullscreen(self.0.as_ptr(), request, &navigable_id, request_type) };
+    /// Asks for the window to become fullscreen, or to leave it.
+    pub(super) fn request_fullscreen_window(&self, is_fullscreen: bool) {
+        let page_id = self.id();
+        if is_fullscreen {
+            self.post_to_browser(DidRequestFullscreenWindow { page_id });
+        } else {
+            self.post_to_browser(DidRequestExitFullscreen { page_id });
+        }
+    }
+
+    /// Makes the container of the navigable, which another process holds, fullscreen.
+    pub(super) fn request_container_fullscreen(
+        &self,
+        navigable_id: CrossProcessId,
+        requesting_navigable_id: CrossProcessId,
+        request_type: FullscreenRequestType,
+    ) {
+        self.post_to_browser(RequestNavigableContainerFullscreen {
+            page_id: self.id(),
+            navigable_id,
+            requesting_navigable_id,
+            request_type,
+        });
+    }
+
+    /// Has the document of the container of the navigable, which another process holds, exit fullscreen.
+    pub(super) fn request_container_unfullscreen(&self, navigable_id: CrossProcessId) {
+        let page_id = self.id();
+        self.post_to_browser(RequestNavigableContainerUnfullscreen { page_id, navigable_id });
+    }
+
+    /// Tells the process of the navigable that the documents above it have left fullscreen.
+    pub(super) fn page_did_complete_container_unfullscreen(&self, requesting_navigable_id: CrossProcessId) {
+        // SAFETY: The page client is live, and the ID is lent for the call.
+        unsafe {
+            web_page_client_page_did_complete_container_unfullscreen(self.0.as_ptr(), &requesting_navigable_id);
+        }
     }
 
     /// Closes the Picture-in-Picture window of the page.
     pub(crate) fn page_did_exit_picture_in_picture(&self) {
-        // SAFETY: The page client is live.
-        unsafe { web_page_client_page_did_exit_picture_in_picture(self.0.as_ptr()) };
+        self.post_to_browser(DidExitPictureInPicture { page_id: self.id() });
     }
 
     pub(crate) fn page_did_change_picture_in_picture_video_size(&self, video_size: IntSize) {
-        // SAFETY: The page client is live.
-        unsafe { web_page_client_page_did_change_picture_in_picture_video_size(self.0.as_ptr(), &video_size) };
+        let page_id = self.id();
+        self.post_to_browser(DidChangePictureInPictureVideoSize { page_id, video_size });
     }
 
-    pub(super) fn request_geolocation(&self, request: GeolocationClientRequest, id: u64, document: &CppDocument) {
-        // SAFETY: The page client and the document are live.
-        unsafe { web_page_client_request_geolocation(self.0.as_ptr(), request, id, document.as_ptr()) };
+    pub(crate) fn page_did_release_pointer_lock(&self, released_by_document: bool) {
+        self.post_to_browser(DidReleasePointerLock {
+            page_id: self.id(),
+            released_by_document,
+        });
+    }
+
+    pub(crate) fn page_did_request_close_notification(&self, notification_id: u64) {
+        let page_id = self.id();
+        self.post_to_browser(DidRequestCloseNotification {
+            page_id,
+            notification_id,
+        });
+    }
+
+    pub(crate) fn page_did_abandon_notification(&self, notification_id: u64) {
+        let page_id = self.id();
+        self.post_to_browser(DidAbandonNotification {
+            page_id,
+            notification_id,
+        });
+    }
+
+    pub(crate) fn page_did_handle_notification_click(&self, notification_id: u64, into_focus: bool) {
+        self.post_to_browser(DidHandleNotificationClick {
+            page_id: self.id(),
+            notification_id,
+            into_focus,
+        });
+    }
+
+    /// The page did not start capturing a session that a request of it was granted, and is done with it.
+    pub(crate) fn page_did_fail_to_start_display_capture(&self, session_id: u64) {
+        let page_id = self.id();
+        self.post_to_browser(DidFailToStartDisplayCapture { page_id, session_id });
+    }
+
+    pub(crate) fn stop_gamepad_effects(&self, handle: u32) {
+        self.post_to_browser(GamepadStopEffects { handle });
+    }
+
+    pub(super) fn request_geolocation_position(&self, request_id: u64, document: &CppDocument) {
+        // SAFETY: The page client is live, and the ID is lent for the call.
+        unsafe {
+            web_page_client_page_did_request_geolocation_position(
+                self.0.as_ptr(),
+                request_id,
+                &document.cross_process_id(),
+            );
+        }
+    }
+
+    /// Cancels the one request for a position that the page has at a time.
+    pub(super) fn cancel_geolocation_position_request(&self) {
+        // SAFETY: The page client is live.
+        unsafe { web_page_client_page_did_cancel_geolocation_position_request(self.0.as_ptr()) };
+    }
+
+    pub(super) fn start_geolocation_position_watch(&self, request_id: u64, document: &CppDocument) {
+        self.post_to_browser(DidStartGeolocationPositionWatch {
+            page_id: self.id(),
+            request_id,
+            document_id: document.cross_process_id(),
+        });
+    }
+
+    pub(super) fn stop_geolocation_position_watch(&self, request_id: u64) {
+        let page_id = self.id();
+        self.post_to_browser(DidStopGeolocationPositionWatch { page_id, request_id });
     }
 
     // SAFETY (of each request): The page client is live, the strings are lent for the call, and the function that C++
@@ -546,14 +629,17 @@ impl CppPageClient {
     }
 
     pub(super) fn request_page_translation_for_testing(&self, target_language: &Utf16String) {
-        // SAFETY: The page client is live, and the string is lent for the call.
-        unsafe {
-            web_page_client_request_page_translation_for_testing(self.0.as_ptr(), target_language.raw_identity());
-        }
+        self.post_to_browser(DidRequestPageTranslationForTesting {
+            page_id: self.id(),
+            target_language: target_language.to_utf8().into(),
+        });
     }
 
-    pub(super) fn request_spelling_menu_action_for_testing(&self, action: u8, guess_index: u32) {
-        // SAFETY: The page client is live.
-        unsafe { web_page_client_request_spelling_menu_action_for_testing(self.0.as_ptr(), action, guess_index) };
+    pub(super) fn request_spelling_menu_action_for_testing(&self, action: SpellingMenuItem, guess_index: u32) {
+        self.post_to_browser(DidRequestSpellingMenuActionForTesting {
+            page_id: self.id(),
+            action,
+            guess_index,
+        });
     }
 }
