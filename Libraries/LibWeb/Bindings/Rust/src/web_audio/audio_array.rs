@@ -26,6 +26,9 @@ pub(crate) fn float32_array_length(array: &TypedArrayBase) -> usize {
 // Snapshots the live contents of a Float32Array into an owned buffer.
 pub(crate) fn copy_float32_array(array: &TypedArrayBase) -> Vec<f32> {
     let length = float32_array_length(array);
+    if length == 0 {
+        return Vec::new();
+    }
     let mut values = vec![0.; length];
     let bytes = unsafe { ak::slice_from_raw_parts_mut(values.as_mut_ptr().cast::<u8>(), length * size_of::<f32>()) };
     array.viewed_array_buffer().copy_to(array.byte_offset(), bytes);
@@ -34,6 +37,9 @@ pub(crate) fn copy_float32_array(array: &TypedArrayBase) -> Vec<f32> {
 
 // Overwrites the leading elements of a Float32Array with the given samples.
 pub(crate) fn overwrite_float32_array(array: &TypedArrayBase, values: &[f32]) {
+    if values.is_empty() {
+        return;
+    }
     let bytes = unsafe { ak::slice_from_raw_parts(values.as_ptr().cast::<u8>(), size_of_val(values)) };
     array.viewed_array_buffer().overwrite(array.byte_offset(), bytes);
 }
