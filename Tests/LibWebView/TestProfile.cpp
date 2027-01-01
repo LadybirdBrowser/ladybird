@@ -154,6 +154,38 @@ TEST_CASE(startup_leaves_the_profile_to_a_browser_with_another_executable)
     EXPECT(browser_process.connect({}, WebView::NewWindow::No, runtime.path().string(), "test-profile"sv, {}, {}).is_error());
     EXPECT(FileSystem::exists(pid_path.string()));
 }
+
+TEST_CASE(browser_starts_and_quits_without_unix_sockets)
+{
+    Test::TemporaryDirectory runtime { "TestProfile"sv };
+    Core::EventLoop loop;
+    {
+        WebView::BrowserProcess browser_process;
+        browser_process.do_without_unix_sockets_for_testing();
+        expect_browser_starts(browser_process, runtime.path());
+        EXPECT_EQ(read_file(runtime.path().append(pid_file_name)), ByteString::number(Core::System::getpid()));
+        EXPECT(!FileSystem::exists(runtime.path().append(socket_file_name).string()));
+    }
+    EXPECT(!FileSystem::exists(runtime.path().append(pid_file_name).string()));
+}
+
+TEST_CASE(startup_without_unix_sockets_looks_at_the_process_in_the_pid_file)
+{
+    auto other_program = TRY_OR_FAIL(spawn_program_that_is_not_a_browser());
+    ScopeGuard end_other_program = [&] { MUST(other_program.terminate(Core::Process::TerminationMode::Forceful)); };
+    Test::TemporaryDirectory runtime { "TestProfile"sv };
+    auto pid_path = runtime.path().append(pid_file_name);
+    write_file(pid_path, ByteString::number(other_program.pid()));
+
+    Core::EventLoop loop;
+    WebView::BrowserProcess browser_process;
+    browser_process.do_without_unix_sockets_for_testing();
+    EXPECT(browser_process.connect({}, WebView::NewWindow::No, runtime.path().string(), "test-profile"sv, {}, {}).is_error());
+    EXPECT_EQ(read_file(pid_path), ByteString::number(other_program.pid()));
+
+    TRY_OR_FAIL(FileSystem::set_modification_time(pid_path.string(), UnixDateTime::now() - AK::Duration::from_seconds(60)));
+    expect_browser_starts(browser_process, runtime.path());
+}
 #    endif
 
 TEST_CASE(quitting_removes_the_files_of_the_browser)

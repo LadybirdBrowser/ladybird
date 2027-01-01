@@ -463,8 +463,8 @@ ErrorOr<BrowserProcess::HandoverResult> BrowserProcess::connect_as_client(pid_t 
 static bool nothing_listens_on_socket(Error const& connect_error)
 {
 #    if defined(AK_OS_WINDOWS)
-    // NB: This is the error for a socket that does not exist, too.
-    return connect_error.is_windows_error() && connect_error.code() == WSAECONNREFUSED;
+    // NB: WSAECONNREFUSED is the error for a socket that does not exist, too.
+    return connect_error.is_windows_error() && (connect_error.code() == WSAECONNREFUSED || connect_error.code() == WSAEAFNOSUPPORT);
 #    else
     return connect_error.is_errno() && (connect_error.code() == ECONNREFUSED || connect_error.code() == ENOENT);
 #    endif
@@ -472,7 +472,11 @@ static bool nothing_listens_on_socket(Error const& connect_error)
 
 ErrorOr<BrowserProcess::HandoverResult> BrowserProcess::connect_as_client(ByteString const& socket_path, Vector<ByteString> const& raw_urls, NewWindow new_window, AK::Duration handover_timeout)
 {
+#    if defined(AK_OS_WINDOWS)
+    auto socket = m_has_no_unix_sockets_for_testing ? ErrorOr<NonnullOwnPtr<Core::LocalSocket>> { Error::from_windows_error(WSAEAFNOSUPPORT) } : Core::LocalSocket::connect(socket_path);
+#    else
     auto socket = Core::LocalSocket::connect(socket_path);
+#    endif
     if (socket.is_error()) {
         // Nothing listens on a socket that a browser left behind. A browser makes its socket before its PID file and
         // removes it after, so a PID file without a socket is left behind as well.
@@ -506,7 +510,17 @@ ErrorOr<void> BrowserProcess::connect_as_server()
 #else
 ErrorOr<void> BrowserProcess::connect_as_server(ByteString const& socket_path)
 {
+#    if defined(AK_OS_WINDOWS)
+    auto socket_or_error = m_has_no_unix_sockets_for_testing ? ErrorOr<Core::SocketHandle> { Error::from_windows_error(WSAEAFNOSUPPORT) } : Process::create_ipc_socket(socket_path);
+    // FIXME: Listen on a named pipe instead. Without a socket, a later launch with this profile fails.
+    if (socket_or_error.is_error() && socket_or_error.error().is_windows_error() && socket_or_error.error().code() == WSAEAFNOSUPPORT) {
+        warnln("Windows has no Unix domain sockets here, so another launch cannot open anything in this browser");
+        return {};
+    }
+    auto socket = TRY(move(socket_or_error));
+#    else
     auto socket = TRY(Process::create_ipc_socket(socket_path));
+#    endif
     m_socket_path = socket_path;
     m_local_server = Core::LocalServer::construct();
     TRY(m_local_server->take_over_socket(move(socket)));
