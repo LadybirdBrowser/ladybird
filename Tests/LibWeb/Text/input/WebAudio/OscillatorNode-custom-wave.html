@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        for (const type of ["sine", "square", "sawtooth", "triangle", "custom"]) {
+            const context = new OfflineAudioContext(1, 128, 44100);
+            const periodicWave = context.createPeriodicWave([0, 1], [0, 0]);
+            const node = new OscillatorNode(context, { type, periodicWave });
+            const initialType = node.type;
+            let result = "accepted";
+            try {
+                node.type = "custom";
+            } catch (error) {
+                result = error.name;
+            }
+            node.connect(context.destination);
+            node.start();
+            const buffer = await context.startRendering();
+            println([type, initialType, result, node.type, buffer.getChannelData(0)[0]].join(" "));
+        }
+    });
+</script>

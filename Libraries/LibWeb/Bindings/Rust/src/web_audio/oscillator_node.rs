@@ -74,7 +74,11 @@ impl OscillatorNode {
     ) -> WebIdlResult<Ref<Self>> {
         let node = allocate(cx.vm(), |defer_gc| Self {
             node: AudioScheduledSourceNode::new(defer_gc, context),
-            r#type: Cell::new(options.r#type),
+            r#type: Cell::new(if options.periodic_wave.is_some() {
+                OscillatorType::Custom
+            } else {
+                options.r#type
+            }),
             frequency: AudioParam::create(
                 cx.vm(),
                 context,
@@ -95,15 +99,12 @@ impl OscillatorNode {
                 AutomationRate::ARate,
                 FixedAutomationRate::No,
             ),
-            periodic_wave: RecordedCell::new(None),
+            periodic_wave: RecordedCell::new(options.periodic_wave),
         });
         node.node.set_this(AnyAudioNode::OscillatorNode(node));
         node.node.event_target().set_owner(node);
         node.frequency.set_owner(AnyAudioNode::OscillatorNode(node));
         node.detune.set_owner(AnyAudioNode::OscillatorNode(node));
-        if options.r#type == OscillatorType::Custom {
-            node.set_periodic_wave_value(options.periodic_wave);
-        }
 
         // Default options for channel count and interpretation
         // https://webaudio.github.io/web-audio-api/#OscillatorNode
@@ -147,7 +148,7 @@ impl OscillatorNode {
 
     // https://webaudio.github.io/web-audio-api/#dom-oscillatornode-type
     pub(crate) fn set_type(&self, _: &BrandedCallContext<'_>, r#type: OscillatorType) -> WebIdlResult<()> {
-        if r#type == OscillatorType::Custom && self.r#type.get() != OscillatorType::Custom {
+        if r#type == OscillatorType::Custom {
             return Err(Exception::dom(
                 "InvalidStateError",
                 "Oscillator node type cannot be changed to 'custom'",
@@ -155,7 +156,7 @@ impl OscillatorNode {
         }
 
         // FIXME: An appropriate PeriodicWave should be set here based on the given type.
-        self.set_periodic_wave_value(None);
+        self.periodic_wave.set(None);
         self.r#type.set(r#type);
         self.queue_waveform_update();
         Ok(())
@@ -163,14 +164,10 @@ impl OscillatorNode {
 
     // https://webaudio.github.io/web-audio-api/#dom-oscillatornode-setperiodicwave
     pub(crate) fn set_periodic_wave(&self, _: &BrandedCallContext<'_>, wave: Ref<PeriodicWave>) -> WebIdlResult<()> {
-        self.set_periodic_wave_value(Some(wave));
-        Ok(())
-    }
-
-    fn set_periodic_wave_value(&self, wave: Option<Ref<PeriodicWave>>) {
-        self.periodic_wave.set(wave);
+        self.periodic_wave.set(Some(wave));
         self.r#type.set(OscillatorType::Custom);
         self.queue_waveform_update();
+        Ok(())
     }
 
     pub(crate) fn frequency(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<AudioParam>> {

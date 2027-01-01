@@ -1,0 +1,5 @@
+sine custom InvalidStateError custom 1
+square custom InvalidStateError custom 1
+sawtooth custom InvalidStateError custom 1
+triangle custom InvalidStateError custom 1
+custom custom InvalidStateError custom 1
