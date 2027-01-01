@@ -671,6 +671,15 @@ impl TypedArrayBase {
         }
     }
 
+    pub(super) fn element_list<'vm>(&self, vm: &'vm Vm, length: usize) -> MarkedVec<'vm, Value> {
+        let items = MarkedVec::with_capacity(vm, length);
+        items.resize(length, Value::UNDEFINED);
+        DeferGc::scope(vm, |defer_gc| {
+            self.copy_elements_to_values(vm, defer_gc, &mut items.values_mut());
+        });
+        items
+    }
+
     /// Read all the current elements of a view into new storage. Nothing can resize the buffer between
     /// checking its bounds in length_or_zero() and finishing these reads.
     pub(crate) fn copy_elements_to_values(&self, vm: &Vm, defer_gc: &DeferGc<'_>, values: &mut [Value]) {
