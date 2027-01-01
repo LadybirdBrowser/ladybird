@@ -2580,6 +2580,20 @@ impl<'a> GraphBuilder<'a, '_> {
             }
             HelperCallee::Known => {}
         }
+        if matches!(
+            intrinsic,
+            Intrinsic::ObjectDefineProperty | Intrinsic::ReflectDefineProperty
+        ) && let [target, key, descriptor, ..] = arguments
+            && let Some(target) = self.try_define_literal(*target, *key, *descriptor)?
+        {
+            let result = if intrinsic == Intrinsic::ReflectDefineProperty {
+                self.constant(value::TRUE)
+            } else {
+                target
+            };
+            self.write(*dst, result)?;
+            return Ok(Some(Flow::Continue));
+        }
         // A null prototype needs no transition or prototype bookkeeping.
         // The helper call checks above ensure we have the builtin of this realm.
         if intrinsic == Intrinsic::ObjectCreate

@@ -222,6 +222,19 @@ impl Field {
     }
 }
 
+/// A descriptor literal can omit a field only if Object.prototype does
+/// not supply it. Invalidate compiled code if that assumption changes.
+#[cfg(feature = "jit")]
+pub(crate) fn descriptor_prototype_watchpoint(prototype: &Object) -> Option<Gc<WatchpointSet>> {
+    let shape = prototype.shape();
+    let validity = shape.prototype_chain_validity()?;
+    (validity.is_valid()
+        && prototype.prototype().is_none()
+        && prototype.has_ordinary_lookups_for(&NAMES.enumerable)
+        && Field::ALL.iter().all(|field| shape.lookup(field.key()).is_none()))
+    .then_some(validity)
+}
+
 #[derive(Clone, Copy)]
 enum FieldSlot {
     Absent,

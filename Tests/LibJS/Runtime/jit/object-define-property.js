@@ -258,3 +258,73 @@ test("native accessors whose functions were not made yet", () => {
     expectFastPathKept(reflectDefine);
     expectFastPathKept(objectDefine);
 });
+
+test("literal data descriptors observe fields added to Object.prototype after compilation", () => {
+    function define(value) {
+        return Object.defineProperty({}, "x", { value });
+    }
+    jit.prepare(define);
+    for (let i = 0; i < 10; ++i) define(i);
+    expect(jit.compile(define)).toBe(jit.enabled);
+    expect(define(33).x).toBe(33);
+
+    let error;
+    Object.defineProperty(Object.prototype, "get", { value: getter, configurable: true });
+    try {
+        define(1);
+    } catch (e) {
+        error = e;
+    } finally {
+        delete Object.prototype.get;
+    }
+    expect(error instanceof TypeError).toBeTrue();
+});
+
+test("defining a literal property uses the last values of all descriptor fields", () => {
+    function define(value, writable) {
+        const descriptor = { value: 0, writable: true };
+        descriptor.writable = writable;
+        descriptor.value = value;
+        const object = {};
+        Reflect.defineProperty(object, "__proto__", descriptor);
+        return object;
+    }
+    jit.prepare(define);
+    for (let i = 0; i < 10; ++i) define(i, true);
+    expect(jit.compile(define)).toBe(jit.enabled);
+    for (const writable of [false, true]) {
+        const object = define(123, writable);
+        expect(Object.getPrototypeOf(object)).toBe(Object.prototype);
+        expect(Object.getOwnPropertyDescriptor(object, "__proto__")).toEqual({
+            value: 123,
+            writable,
+            enumerable: false,
+            configurable: false,
+        });
+    }
+});
+
+test("defining a property of a nonempty literal preserves unspecified attributes and values", () => {
+    function define(value) {
+        const updated = Object.defineProperty({ x: 0, y: 1 }, "y", { value });
+        const unchanged = Object.defineProperty({ x: value }, "x", { enumerable: true });
+        const extended = Object.defineProperty({ y: 1 }, "x", { value });
+        return [updated, unchanged, extended];
+    }
+    jit.prepare(define);
+    for (let i = 0; i < 10; ++i) define(i);
+    expect(jit.compile(define)).toBe(jit.enabled);
+    const value = {};
+    const [updated, unchanged, extended] = define(value);
+    const expected = { value, writable: true, enumerable: true, configurable: true };
+    expect(Object.getOwnPropertyDescriptor(updated, "y")).toEqual(expected);
+    expect(updated.x).toBe(0);
+    expect(Object.getOwnPropertyDescriptor(unchanged, "x")).toEqual(expected);
+    expect(Object.getOwnPropertyDescriptor(extended, "x")).toEqual({
+        value,
+        writable: false,
+        enumerable: false,
+        configurable: false,
+    });
+    expect(extended.y).toBe(1);
+});
