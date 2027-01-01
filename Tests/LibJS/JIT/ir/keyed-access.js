@@ -135,8 +135,8 @@ jit.compile(store);
 // CHECK: BranchIndexInBounds
 // CHECK: StoreElementAt TypedArray(Int32)
 
-// Stores to the index of the next element append like push does, where the
-// array has room for it.
+// Appending at the length rules out both an in-bounds store and a gap.
+// Only the capacity check is needed before appending like push.
 
 function append(a, v) {
     a[a.length] = v;
@@ -151,12 +151,17 @@ jit.compile(append);
 // CHECK: [[LENGTH:v[0-9]+]]:int32 = LoadElementsLength
 // CHECK: CheckNonNegativeInt32
 // CHECK: BranchElementsKind Packed
-// CHECK: BranchIndexInBounds ({{v[0-9]+}}, [[LENGTH]])
-// CHECK: BranchInt32StrictlyEquals ({{v[0-9]+}}, [[LENGTH]])
+// CHECK-NOT: BranchIndexInBounds
+// CHECK-NOT: BranchInt32StrictlyEquals
 // CHECK: CheckAppendableArray
 // CHECK: LoadElementsCapacity
 // CHECK-NEXT: BranchIndexInBounds
 // CHECK: AppendElement
+// CHECK-COUNT-0: StoreElementAt
+
+const appended = [1];
+append(appended, 2);
+if (appended.length !== 2 || appended[1] !== 2) throw new Error("expected an append");
 
 // The path that grows the array need not test a constant index for its sign.
 function writeThird(a, v) {
