@@ -18,7 +18,7 @@ use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, CompletionType, ThrowCompletionOr};
 use crate::runtime::promise::{Promise, PromiseState, promise_resolve};
 use crate::runtime::promise_jobs::{PromiseJob, run_as_job_callback};
-use crate::runtime::promise_reaction::{PromiseReactionHandlers, ThenFunctions};
+use crate::runtime::promise_reaction::PromiseReactionHandlers;
 use crate::runtime::realm::Realm;
 use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
 
@@ -154,7 +154,7 @@ impl AsyncFunctionDriverWrapper {
                 // 6. Let onRejected be CreateBuiltinFunction(rejectedClosure, 1, "", « »).
                 // 7. Perform PerformPromiseThen(promise, onFulfilled, onRejected).
                 let handlers = PromiseReactionHandlers::AsyncFunctionAwait(Member::new(on_suspend()));
-                promise.perform_then_with(vm, ThenFunctions::OfAwait(handlers), None);
+                promise.perform_then_with(vm, handlers);
 
                 // NB: The caller pops the context. The job of the reaction resumes it in resume().
                 // 8. Return ? RunCallerContext(empty).

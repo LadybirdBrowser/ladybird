@@ -194,6 +194,34 @@ describe("normal behavior", () => {
         expect(sequence).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     });
 
+    test("a reaction cannot resolve its own result, even after its prototype changes", () => {
+        const { promise, resolve } = Promise.withResolvers();
+        const result = promise.then(() => result);
+        let reason;
+        result.catch(error => {
+            reason = error;
+        });
+        Object.setPrototypeOf(result, null);
+        resolve();
+        runQueuedPromiseJobs();
+        expect(reason).toBeInstanceOf(TypeError);
+    });
+
+    test("pending and queued reactions keep their result promises alive", () => {
+        const { promise, resolve } = Promise.withResolvers();
+        let value;
+        promise
+            .then(x => x + 1)
+            .then(x => {
+                value = x;
+            });
+        gc();
+        resolve(41);
+        gc();
+        runQueuedPromiseJobs();
+        expect(value).toBe(42);
+    });
+
     test("PromiseCapability with throwing resolve function", () => {
         class PromiseLike {
             constructor(executor) {

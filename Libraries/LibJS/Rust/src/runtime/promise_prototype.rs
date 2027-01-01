@@ -19,7 +19,8 @@ use crate::runtime::native_function::{
 };
 use crate::runtime::object::define_prototype;
 use crate::runtime::promise::{FastPathCaller, Promise, as_promise, is_plain_promise_to_then, promise_resolve};
-use crate::runtime::promise_capability::{PromiseCapability, new_promise_capability};
+use crate::runtime::promise_capability::new_promise_capability;
+use crate::runtime::promise_reaction::ReactionCapability;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 use crate::runtime::static_properties::{intrinsic, method, static_property_table, string};
@@ -48,9 +49,14 @@ fn then_with_intrinsic_species(
     on_fulfilled: Value,
     on_rejected: Value,
 ) -> Value {
-    let result_capability =
-        PromiseCapability::create_for_promise_without_resolving_functions(vm, realm, Promise::create(vm, realm));
-    promise.perform_then(vm, on_fulfilled, on_rejected, Some(result_capability))
+    let result = Promise::create(vm, realm);
+    promise.perform_then_with_callbacks(
+        vm,
+        on_fulfilled,
+        on_rejected,
+        Some(ReactionCapability::intrinsic(result)),
+    );
+    Value::from_object(result)
 }
 
 /// Promise.prototype.then of `realm` for a promise that is_plain_promise_to_then() holds for, whose SpeciesConstructor
