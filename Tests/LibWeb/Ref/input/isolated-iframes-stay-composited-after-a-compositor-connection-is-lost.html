@@ -19,6 +19,8 @@
         // context.
         const loseCompositor = async () => {
             const canvas = document.createElement("canvas");
+            // Nothing else keeps the canvas, and this function with it, from being collected before the loss.
+            window.canvasThatLosesItsContext = canvas;
             canvas.getContext("webgl").finish();
             canvas.addEventListener("webglcontextlost", event => event.preventDefault());
             const restored = new Promise(resolve => canvas.addEventListener("webglcontextrestored", resolve));

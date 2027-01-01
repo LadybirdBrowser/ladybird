@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    let canvasUntilItsContextIsLost;
+    let isRestored = false;
+
+    function loseContext() {
+        const canvas = document.createElement("canvas");
+        canvasUntilItsContextIsLost = canvas;
+        canvas.getContext("webgl").finish();
+        const lost = new Promise(resolve =>
+            canvas.addEventListener("webglcontextlost", event => {
+                event.preventDefault();
+                println(event.type);
+                canvasUntilItsContextIsLost = null;
+                resolve();
+            })
+        );
+        canvas.addEventListener("webglcontextrestored", event => {
+            println(event.type);
+            isRestored = true;
+        });
+        internals.disconnectCompositor();
+        return lost;
+    }
+
+    promiseTest(async () => {
+        await loseContext();
+        // From here on only its own listeners refer to the canvas, which waits for another compositor connection.
+        while (!isRestored) await internals.gcAsync();
+    });
+</script>
