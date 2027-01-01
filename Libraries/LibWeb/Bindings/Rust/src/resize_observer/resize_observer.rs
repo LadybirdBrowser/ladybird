@@ -32,8 +32,6 @@ use crate::dom::document::{CppDocument, WeakCppDocument};
 unsafe extern "C" {
     /// The serial number of the first rendering update that gathers the resize observations that are made now.
     fn web_resize_observer_first_rendering_update_to_gather(document: *mut c_void) -> u64;
-    /// Makes the document's next rendering update run, and requests a frame for it.
-    fn web_resize_observer_request_rendering_update(document: *mut c_void);
 }
 
 // https://drafts.csswg.org/resize-observer-1/#enumdef-resizeobserverboxoptions
@@ -182,8 +180,7 @@ impl ResizeObserver {
         register_resize_observer(vm, &document, *this);
         this.is_registered.set(true);
 
-        // SAFETY: The Document is live.
-        unsafe { web_resize_observer_request_rendering_update(document.as_ptr()) };
+        document.request_rendering_update(vm);
         Ok(())
     }
 

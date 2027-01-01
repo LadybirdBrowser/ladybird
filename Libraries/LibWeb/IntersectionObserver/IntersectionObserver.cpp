@@ -5,14 +5,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibWeb/Animations/RustFFI.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/Element.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/IntersectionObserver/IntersectionObserver.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/Page/RenderingStats.h>
 
 // The hooks of the Rust implementation of IntersectionObserver, in Bindings/Rust/src/intersection_observer, for what
 // the observers read from CSS, layout and the event loop.
@@ -21,18 +18,8 @@ namespace Web::IntersectionObserver {
 
 extern "C" {
 // Called by Bindings/Rust/src/intersection_observer.
-void web_intersection_observer_did_observe(DOM::Document* document, DOM::Element* target);
 u64 web_intersection_observer_first_rendering_update(DOM::Document*);
 void web_intersection_observer_observe_layout_in_flight(DOM::Document*);
-}
-
-void web_intersection_observer_did_observe(DOM::Document* document, DOM::Element* target)
-{
-    Animations::RustFFI::animations_flush_throttled_animation_style_update_for_node(target);
-    if (!document)
-        return;
-    set_rendering_pending(*document, RenderingPendingReason::NeedsRenderingUpdate, 1);
-    document->page().client().request_frame();
 }
 
 u64 web_intersection_observer_first_rendering_update(DOM::Document* document)

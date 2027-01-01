@@ -24,8 +24,10 @@ use libgc_api::Trace;
 
 use super::bindings::OnMainThread;
 use super::cssom_view::{document_element, forced_read};
+use super::document::request_rendering_update;
 use super::element_core::ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER;
 use super::element_factory::{CreatedElementName, create_html_element};
+use super::entry_node::EntryNode;
 use super::links::change_associated_animation_count;
 use super::node::NodeCell;
 use super::node_core::NodeMember;
@@ -423,9 +425,18 @@ pub(crate) fn shows_captured_image(element: NodeRef) -> bool {
 /// https://drafts.csswg.org/css-view-transitions-1/#document-rendering-suppression-for-view-transitions
 pub fn set_rendering_suppression_for_view_transitions(cx: impl OnMainThread, document: &NodeCell, is_suppressed: bool) {
     let (mut main_thread, document) = super::bindings::main_thread_and_node(cx, document);
-    ensure_document_view_transition_extras(&mut main_thread, document)
+    let was_suppressed = ensure_document_view_transition_extras(&mut main_thread, document)
         .rendering_is_suppressed
-        .set(is_suppressed);
+        .replace(is_suppressed);
+    if was_suppressed && !is_suppressed {
+        request_rendering_update(document);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_rendering_is_suppressed_for_view_transitions(document: EntryNode<'_>) -> bool {
+    let (_, document) = document.enter();
+    rendering_is_suppressed_for_view_transitions(document)
 }
 
 /// https://drafts.csswg.org/css-view-transitions-1/#document-rendering-suppression-for-view-transitions

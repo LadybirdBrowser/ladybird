@@ -29,7 +29,6 @@ use super::dispatch::EVENT_INIT_BUBBLES;
 use super::dispatch::EVENT_INIT_COMPOSED;
 use super::element_core::ELEMENT_EXTRA_FULLSCREEN;
 use super::element_core::ELEMENT_EXTRA_FULLSCREEN_WEBKIT_REQUEST;
-use super::hooks;
 use super::node::NodeCell;
 use super::node_ref::NodeRef;
 use super::node_ref::RawNullableNodeRef;
@@ -42,7 +41,7 @@ use super::top_layer;
 use super::tree::for_each_shadow_including_inclusive_descendant;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::css::style::input_types::StateFact;
-use crate::dom::document::is_fully_active;
+use crate::dom::document::{is_fully_active, request_rendering_update};
 use crate::dom::node_class::NodeClassId;
 use crate::html::dialog;
 use crate::html::iframe;
@@ -291,7 +290,7 @@ fn append_pending_fullscreen_event(
     events.elements.push(element);
     // SAFETY: Nothing borrows the kinds across a call out of this module.
     unsafe { &mut *events.kinds.get() }.push((event_type, request_type));
-    hooks::request_rendering_update(main_thread, document);
+    request_rendering_update(document);
 }
 
 /// https://fullscreen.spec.whatwg.org/#run-the-fullscreen-steps

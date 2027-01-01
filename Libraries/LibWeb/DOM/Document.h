@@ -645,8 +645,7 @@ public:
 
     bool has_active_view_transition() const;
     void update_view_transition_pseudo_element_styles();
-    bool rendering_suppression_for_view_transitions() const { return m_rendering_suppression_for_view_transitions; }
-    void set_rendering_suppression_for_view_transitions(bool);
+    bool rendering_suppression_for_view_transitions() const { return RustFFI::rust_dom_document_rendering_is_suppressed_for_view_transitions(this); }
 
     GC::Ptr<DOM::Document> container_document() const;
 
@@ -809,9 +808,6 @@ private:
     Core::SharedVersion m_cookie_version { Core::INVALID_SHARED_VERSION };
     Optional<Core::SharedVersionIndex> m_cookie_version_index;
     Utf16String m_cookie;
-
-    // https://drafts.csswg.org/css-view-transitions-1/#document-rendering-suppression-for-view-transitions
-    bool m_rendering_suppression_for_view_transitions { false };
 
     Vector<GC::Ref<GC::Cell>> m_web_extension_contexts;
     ClipboardAccessGrantedByEmbedder m_clipboard_access_granted_by_embedder;

@@ -72,7 +72,6 @@
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/PageState.h>
-#include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/SVG/TagNames.h>
 #include <LibWeb/StyleEngineRustFFI.h>
 #include <LibWeb/WebExtensions/ContentScripts.h>
@@ -937,13 +936,6 @@ public:
         VERIFY_NOT_REACHED();
     }
 
-    static void request_rendering_update(Node* node)
-    {
-        auto& document = as<Document>(*node);
-        set_rendering_pending(document, RenderingPendingReason::NeedsRenderingUpdate, 1);
-        document.page().client().request_frame_for(document);
-    }
-
     static bool select_step(Node* select, RustFFI::SelectStep step)
     {
         auto is_searching_in_select = type_ahead_search().select == select->unique_id();
@@ -1060,7 +1052,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .plan_form_navigation = RustDOMHooks::plan_form_navigation,
         .focus_step = RustDOMHooks::focus_step,
         .focus_action = RustDOMHooks::focus_action,
-        .request_rendering_update = RustDOMHooks::request_rendering_update,
         .keyboard_scroll_editability_changed = HTML::keyboard_scroll_editability_changed,
         .remove_task = RustDOMHooks::remove_task,
         .main_thread_task_generation = [] { return HTML::main_thread_event_loop().task_generation(); },

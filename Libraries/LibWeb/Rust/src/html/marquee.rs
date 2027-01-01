@@ -17,13 +17,13 @@ use libgc_api::Trace;
 
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::cssom_view::{LayoutMetric, offset_size};
+use crate::dom::document::request_rendering_update;
 use crate::dom::element::as_element;
 use crate::dom::element_factory;
 use crate::dom::element_factory::CreatedElementName;
 use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
-use crate::dom::hooks;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_objects::create_text;
@@ -291,7 +291,7 @@ fn schedule_frame_if_needed(main_thread: &mut MainThread<'_>, marquee: NodeRef) 
         .pending_marquee_frames
         .borrow_mut()
         .push((WeakNode::new(marquee), generation));
-    hooks::request_rendering_update(main_thread, document);
+    request_rendering_update(document);
 }
 
 /// The style element of the internal shadow tree of a marquee element. The container fills the content area, and a mover

@@ -18,8 +18,6 @@ use crate::dom::element::CppElement;
 use crate::html::navigable::CppNavigable;
 
 unsafe extern "C" {
-    fn web_dom_document_set_rendering_suppression_for_view_transitions(document: *mut c_void, value: bool);
-    fn web_view_transition_document_request_rendering_update(document: *mut c_void);
     fn web_view_transition_snapshot_containing_block_size(navigable: *mut c_void, size: *mut Size);
     /// `capture` is a `ViewTransitionCapture`.
     fn web_view_transition_element_capture_image(element: *mut c_void, is_document_element: bool, capture: *mut c_void);
@@ -43,14 +41,6 @@ impl CppDocument {
     /// https://drafts.csswg.org/css-view-transitions-1/#document-rendering-suppression-for-view-transitions
     pub(super) fn set_rendering_suppression_for_view_transitions(&self, vm: &Vm, value: bool) {
         view_transition_tree::set_rendering_suppression_for_view_transitions(on_main_thread(vm), self.cell(), value);
-        // SAFETY: The Document is live.
-        unsafe { web_dom_document_set_rendering_suppression_for_view_transitions(self.as_ptr(), value) };
-    }
-
-    /// Asks for a rendering update of the document.
-    pub(super) fn request_rendering_update(&self) {
-        // SAFETY: The Document is live.
-        unsafe { web_view_transition_document_request_rendering_update(self.as_ptr()) };
     }
 
     /// Has the selectors of the named view transition pseudo-elements match their classes against `classes`: each is a

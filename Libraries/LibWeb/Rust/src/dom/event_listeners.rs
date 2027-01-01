@@ -37,6 +37,7 @@ use smallvec::SmallVec;
 use super::blocking_wheel_handlers;
 use super::cssom_view::document_element;
 use super::dispatch;
+use super::document::request_rendering_update;
 use super::event_target::EVENT_TARGET_IS_WINDOW;
 use super::event_target::EventTargetRef;
 use super::event_target::RawEventTargetRef;
@@ -412,13 +413,7 @@ pub(super) fn default_passive_value_of_type(event_type: usize, event_target: Eve
 unsafe extern "C" {
     fn web_page_keyboard_scroll_event_path_changed(document: RawNodeRef, target: RawEventTargetRef);
     fn web_page_invalidate_compositor_wheel_event_listener_state(document: RawNodeRef);
-    fn web_page_request_rendering_update(document: RawNodeRef);
     fn web_page_update_needs_beforeunload_check(document: RawNodeRef);
-}
-
-pub(crate) fn request_rendering_update(_: &mut MainThread<'_>, document: NodeRef) {
-    // SAFETY: The document is live.
-    unsafe { web_page_request_rendering_update(document) };
 }
 
 fn invalidate_compositor_wheel_event_listener_state(
@@ -492,7 +487,7 @@ pub(super) fn event_listener_list_changed(
             if added =>
         {
             prepare_to_observe_css_animation_events(document);
-            request_rendering_update(main_thread, document);
+            request_rendering_update(document);
         }
         fly_string_raw!("beforeunload") if is_window => {
             // SAFETY: The document is live.

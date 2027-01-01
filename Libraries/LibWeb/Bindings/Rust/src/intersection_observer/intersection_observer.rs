@@ -33,13 +33,12 @@ use crate::bindings::world::on_main_thread;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::document::{CppDocument, WeakCppDocument};
 use crate::resize_observer::resize_observation::element_node_cell;
+use libweb_rust::dom::document::did_begin_to_observe_intersections;
 use libweb_rust::{
     IntersectionObserverMargin, parse_an_intersection_observer_margin, serialize_intersection_observer_margins,
 };
 
 unsafe extern "C" {
-    /// What observing a target makes the document, which may be null, and the target's own document do.
-    fn web_intersection_observer_did_observe(document: *mut c_void, target: *mut c_void);
     fn web_intersection_observer_first_rendering_update(document: *mut c_void) -> u64;
     /// Has the rendering update in flight of the document, which may be null, observe intersections in its layout.
     fn web_intersection_observer_observe_layout_in_flight(document: *mut c_void);
@@ -355,8 +354,9 @@ impl IntersectionObserver {
         //     [[RegisteredIntersectionObservers]] only keeps a strong reference to the observer for lifetime
         //     management, while the mutable registration fields live in the observer-side observation target below.
         element_registrations::register_intersection_observer(vm, target, *this);
-        let document = this
-            .document()
+        let document = this.document();
+        let raw_document = document
+            .as_ref()
             .map_or(core::ptr::null_mut(), |document| document.as_ptr());
 
         // 3. Append intersectionObserverRegistration to target’s internal [[RegisteredIntersectionObservers]] slot.
@@ -369,13 +369,16 @@ impl IntersectionObserver {
             previous_threshold_index: None,
             previous_is_intersecting: false,
             // SAFETY: The document is null or live.
-            first_rendering_update: unsafe { web_intersection_observer_first_rendering_update(document) },
+            first_rendering_update: unsafe { web_intersection_observer_first_rendering_update(raw_document) },
         });
 
         // AD-HOC: Registering an observation changes whether transforms can remain compositor driven. Bring any pending
         //         throttled animation state to a point where compositor eligibility can be updated by the requested frame.
-        // SAFETY: The document is null or live, and the cell is a live Element.
-        unsafe { web_intersection_observer_did_observe(document, target.as_ptr()) };
+        did_begin_to_observe_intersections(
+            on_main_thread(vm),
+            document.as_ref().map(CppDocument::cell),
+            element_node_cell(target),
+        );
     }
 
     /// Queues the entries of the rendering update whose layout is in flight, which comes before the running script.
