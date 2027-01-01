@@ -36,16 +36,10 @@ use crate::editing::exec_command::is_mutable;
 use crate::stage::MainThread;
 
 /// The element of `document` that an assistive technology shows its focus ring on, if any.
-fn focus_target(document: NodeRef) -> Option<NodeRef> {
+pub(crate) fn focus_target(document: NodeRef) -> Option<NodeRef> {
     let target = rare_extras(document)?.rarer()?.accessibility_focus_target.get()?;
     // SAFETY: The document keeps the element alive.
     Some(unsafe { NodeRef::from_pointer(target) })
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_accessibility_focus_target(document: EntryNode<'_>) -> RawNullableNodeRef {
-    let (_, document) = document.enter();
-    focus_target(document).into()
 }
 
 /// Runs no script.

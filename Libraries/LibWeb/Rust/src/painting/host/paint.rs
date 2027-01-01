@@ -44,7 +44,6 @@ pub struct FfiRecordingInputs {
     pub document_supports_light_or_dark: bool,
     pub image_fallback_color_scheme: u8,
     pub records_without_visual_contexts: bool,
-    pub accessibility_focus_target: crate::layout::node_data::NodeSlotId,
     pub tooltip_color: Color,
     pub tooltip_text_color: Color,
     pub tooltip_border_color: Color,
@@ -132,8 +131,7 @@ impl FfiRecordingInputs {
             document_supports_light_or_dark: self.document_supports_light_or_dark,
             image_fallback_color_scheme: self.image_fallback_color_scheme,
             records_without_visual_contexts: self.records_without_visual_contexts,
-            accessibility_focus_target: (!self.accessibility_focus_target.is_invalid())
-                .then_some(self.accessibility_focus_target),
+            accessibility_focus_target: document_facts.accessibility_focus_target,
             tooltip_color: self.tooltip_color,
             tooltip_text_color: self.tooltip_text_color,
             tooltip_border_color: self.tooltip_border_color,

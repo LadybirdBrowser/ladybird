@@ -237,19 +237,33 @@ pub extern "C" fn rust_html_report_content_navigable_viewports(document: EntryNo
     for_each_navigable_container_in(&mut main_thread, document, report_content_navigable_viewport);
 }
 
+/// Whether the used color scheme of `container` is dark, as its document last laid it out, or none where it has no box.
+fn used_color_scheme_is_dark(main_thread: &MainThread<'_>, container: NodeRef) -> Option<bool> {
+    let host = document_and_host(main_thread, container.document())?;
+    let slot = layout_node(main_thread, host, container)?;
+    host.read_rows(forced_read(), false, |rows| {
+        Some(rows.node_style_if_live(slot)?.inherited_ui().color_scheme == PREFERRED_COLOR_SCHEME_DARK)
+    })
+}
+
+/// Whether the canvas of the document that `container` shows, in a dark color scheme if `canvas_is_dark`, is opaque, as
+/// the used color scheme of the container is the other one.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_navigable_container_has_opaque_canvas(
+    container: EntryNode<'_>,
+    canvas_is_dark: bool,
+) -> bool {
+    let (main_thread, container) = container.enter();
+    used_color_scheme_is_dark(&main_thread, container).is_some_and(|is_dark| is_dark != canvas_is_dark)
+}
+
 fn report_content_navigable_viewport(main_thread: &mut MainThread<'_>, container: NodeRef) {
     if content_navigable(container).is_none() {
         return;
     }
     let document = container.document();
-    let color_scheme = document_and_host(main_thread, document).and_then(|host| {
-        let slot = layout_node(main_thread, host, container)?;
-        host.read_rows(forced_read(), false, |rows| {
-            Some(rows.node_style_if_live(slot)?.inherited_ui().color_scheme)
-        })
-    });
-    if let Some(color_scheme) = color_scheme {
-        report_used_color_scheme(main_thread, container, color_scheme == PREFERRED_COLOR_SCHEME_DARK);
+    if let Some(is_dark) = used_color_scheme_is_dark(main_thread, container) {
+        report_used_color_scheme(main_thread, container, is_dark);
     }
 
     // The content navigable's viewport keeps its size under the transforms above the container. Those place its origin

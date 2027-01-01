@@ -618,14 +618,14 @@ fn take_recorder_for_recording(
     recording.take_recorder()
 }
 
-/// What freezing the frame of a document's `viewport` for a recording with `inputs` reads.
+/// What freezing the frame of a document, of which `facts` were read, for a recording with `inputs` reads.
 fn frame_inputs(
-    viewport: NodeSlotId,
+    facts: &crate::dom::highlight_states::DocumentRecordingFacts,
     inputs: &crate::painting::host::FfiRecordingInputs,
     recorder: &crate::painting::record::recorder_state::RecorderState,
 ) -> crate::painting::recording_slot::FrameInputs {
     crate::painting::recording_slot::FrameInputs {
-        viewport,
+        viewport: facts.viewport,
         css_viewport_rect: inputs.css_viewport_rect.into(),
         publishes_recording: inputs.publishes_recording,
         published_root_background_canvas_rect: recorder
@@ -647,13 +647,14 @@ pub unsafe extern "C" fn render_state_record_display_list(
     document: &crate::dom::node::NodeCell,
     host: EntryHost<'_>,
     read: &crate::render_state::BegunRead,
-    viewport: NodeSlotId,
     inputs: crate::painting::host::FfiRecordingInputs,
 ) -> FfiRecordingStart {
     let (mut main_thread, host) = host.enter();
+    let document = crate::dom::node_ref::NodeRef::from_cell(document, &main_thread);
     let document_facts = crate::dom::highlight_states::document_recording_facts(&mut main_thread, document, host, read);
     let recorder = take_recorder_for_recording(host, read);
-    let frame_inputs = frame_inputs(viewport, &inputs, &recorder);
+    let viewport = document_facts.viewport;
+    let frame_inputs = frame_inputs(&document_facts, &inputs, &recorder);
     let inputs = inputs.recording_inputs(document_facts);
     let Some(frame) = read_arena(
         host,
@@ -669,6 +670,15 @@ pub unsafe extern "C" fn render_state_record_display_list(
         crate::painting::recording_slot::RecordingJob::new(frame, recorder, viewport, None).run_on_paint_thread(inputs);
     host.recording().accept_recording_answer(answer);
     FfiRecordingStart::Recorded
+}
+
+/// The row of the layout node of `element`, of `host`'s document.
+fn row_of_element(
+    host: &crate::render_state::DocumentHost,
+    read: &crate::render_state::BegunRead,
+    element: crate::dom::node_ref::NodeRef,
+) -> Option<NodeSlotId> {
+    host.row_identities(read).bound_row(element.style_node_id()?)
 }
 
 /// A recording of a box alone, which is not published, and where it lands inside the context around the box.
@@ -753,7 +763,7 @@ fn area_to_capture(bounds: libgfx_rust::FloatRect, viewport: libgfx_rust::FloatR
     libgfx_rust::FloatRect { x, y, width, height }
 }
 
-/// Records the box `subtree` of `host`'s document alone, with `inputs` and the viewport `viewport`, without the
+/// Records the box `subtree` of `host`'s document alone, with `inputs`, without the
 /// transforms around it, and without its own where `ignores_own_transform`. The frames nested in it show `shown_frames`.
 /// None where the box draws nothing and is empty.
 ///
@@ -764,9 +774,8 @@ fn area_to_capture(bounds: libgfx_rust::FloatRect, viewport: libgfx_rust::FloatR
 unsafe fn record_isolated(
     main_thread: &mut crate::stage::MainThread<'_>,
     host: &crate::render_state::DocumentHost,
-    document: &crate::dom::node::NodeCell,
+    document: crate::dom::node_ref::NodeRef,
     read: &crate::render_state::BegunRead,
-    viewport: NodeSlotId,
     inputs: crate::painting::host::FfiRecordingInputs,
     subtree: NodeSlotId,
     ignores_own_transform: bool,
@@ -780,7 +789,8 @@ unsafe fn record_isolated(
 
     let document_facts = crate::dom::highlight_states::document_recording_facts(main_thread, document, host, read);
     let mut recorder = crate::painting::record::recorder_state::RecorderState::default();
-    let frame_inputs = frame_inputs(viewport, &inputs, &recorder);
+    let viewport = document_facts.viewport;
+    let frame_inputs = frame_inputs(&document_facts, &inputs, &recorder);
     let inputs = inputs.recording_inputs(document_facts);
     let frozen = read_arena(
         host,
@@ -824,7 +834,6 @@ unsafe fn record_isolated(
         let (pending, _) = crate::painting::recording_slot::record_frame(frame, &mut recorder, viewport, false, inputs);
         (pending, recorder)
     });
-    let document = crate::dom::node_ref::NodeRef::from_cell(document, main_thread);
     let output =
         crate::painting::record::publish::publish_to_host(pending, &recorder, main_thread, document, host, read);
 
@@ -863,7 +872,7 @@ unsafe fn record_isolated(
     })
 }
 
-/// Records the box `subtree` of `host`'s document alone, with `inputs` and the viewport `viewport`, and has the
+/// Records the box of `element`, of `host`'s document, alone, with `inputs`, and has the
 /// compositor keep a snapshot of it, without the transforms, effects and clips around the box. Answers the token that
 /// names it, or 0 if there is none. The snapshot covers the box and what it draws, scaled down to fit in
 /// `maximum_size`, if given, and in 8192 device pixels on a side. Answers the snapshot's size in `out_size` and where
@@ -876,18 +885,20 @@ unsafe fn record_isolated(
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn render_state_snapshot_element(
     connection: &crate::compositor::connection::CompositorConnection,
-    document: &crate::dom::node::NodeCell,
+    element: &crate::dom::node::NodeCell,
     host: EntryHost<'_>,
     read: &crate::render_state::BegunRead,
-    viewport: NodeSlotId,
     inputs: crate::painting::host::FfiRecordingInputs,
-    subtree: NodeSlotId,
     maximum_size: Option<&crate::layout::used_values::FfiCssPixelSize>,
     point_in_viewport: Option<&crate::layout::used_values::FfiCssPixelPoint>,
     out_size: &mut crate::layout::used_values::FfiCssPixelSize,
     out_point: &mut crate::layout::used_values::FfiCssPixelPoint,
 ) -> u64 {
     let (mut main_thread, host) = host.enter();
+    let element = crate::dom::node_ref::NodeRef::from_cell(element, &main_thread);
+    let Some(subtree) = row_of_element(host, read, element) else {
+        return 0;
+    };
     use crate::painting::rasterize::point_in_space_of_viewport_point;
     use libcompositing_rust::display_list::raster_inside_context::{
         MAXIMUM_SNAPSHOT_LENGTH, RasterInsideContext, geometry_inside_context,
@@ -898,9 +909,8 @@ pub unsafe extern "C" fn render_state_snapshot_element(
         record_isolated(
             &mut main_thread,
             host,
-            document,
+            element.document(),
             read,
-            viewport,
             inputs,
             subtree,
             false,
@@ -1010,8 +1020,8 @@ pub unsafe extern "C" fn view_transition_capture_add_frame(
     core::ptr::from_mut(capture.add_frame(context_id)).cast()
 }
 
-/// Captures the image of an element for a view transition: that of the box `subtree` of `host`'s document alone, or of
-/// the viewport where `subtree` is the box of the document element. Has the compositor rasterize it into a bitmap that
+/// Captures the image of an element for a view transition: that of its box alone, or of
+/// the viewport where it is the document element. Has the compositor rasterize it into a bitmap that
 /// holds it for what is sent to the compositor after this, and leaves it in `capture`, a `ViewTransitionCapture`, or the
 /// image captured before where the element still looks the same. The recording is not published.
 /// https://drafts.csswg.org/css-view-transitions-1/#capture-the-image
@@ -1023,12 +1033,10 @@ pub unsafe extern "C" fn view_transition_capture_add_frame(
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn render_state_capture_view_transition_image(
     connection: &crate::compositor::connection::CompositorConnection,
-    document: &crate::dom::node::NodeCell,
+    element: &crate::dom::node::NodeCell,
     host: EntryHost<'_>,
     read: &crate::render_state::BegunRead,
-    viewport: NodeSlotId,
     inputs: crate::painting::host::FfiRecordingInputs,
-    subtree: NodeSlotId,
     is_document_element: bool,
     capture: *mut core::ffi::c_void,
 ) {
@@ -1036,6 +1044,10 @@ pub unsafe extern "C" fn render_state_capture_view_transition_image(
         CapturedRecording, CapturedStillImages, ViewTransitionCapture, ViewTransitionImage,
     };
     let (mut main_thread, host) = host.enter();
+    let element = crate::dom::node_ref::NodeRef::from_cell(element, &main_thread);
+    let Some(subtree) = row_of_element(host, read, element) else {
+        return;
+    };
     // SAFETY: Guaranteed by the caller.
     let capture = unsafe { &mut *capture.cast::<ViewTransitionCapture>() };
     let frames_inside = capture.take_frames();
@@ -1051,9 +1063,8 @@ pub unsafe extern "C" fn render_state_capture_view_transition_image(
             record_document_element(
                 &mut main_thread,
                 host,
-                document,
+                element.document(),
                 read,
-                viewport,
                 inputs,
                 shows_view_transition,
                 shown_frames,
@@ -1062,9 +1073,8 @@ pub unsafe extern "C" fn render_state_capture_view_transition_image(
             record_isolated(
                 &mut main_thread,
                 host,
-                document,
+                element.document(),
                 read,
-                viewport,
                 inputs,
                 subtree,
                 true,
@@ -1154,7 +1164,7 @@ pub unsafe extern "C" fn render_state_capture_view_transition_image(
     });
 }
 
-/// Records what the viewport of `host`'s document shows, with `inputs` and the viewport `viewport`: up to the
+/// Records what the viewport of `host`'s document shows, with `inputs`: up to the
 /// ::view-transition, or with that where `shows_view_transition`. The frames nested in it show `shown_frames`.
 ///
 /// # Safety
@@ -1164,16 +1174,16 @@ pub unsafe extern "C" fn render_state_capture_view_transition_image(
 unsafe fn record_document_element(
     main_thread: &mut crate::stage::MainThread<'_>,
     host: &crate::render_state::DocumentHost,
-    document: &crate::dom::node::NodeCell,
+    document: crate::dom::node_ref::NodeRef,
     read: &crate::render_state::BegunRead,
-    viewport: NodeSlotId,
     inputs: crate::painting::host::FfiRecordingInputs,
     shows_view_transition: bool,
     shown_frames: std::sync::Arc<crate::painting::record::inputs::ShownFrames>,
 ) -> Option<IsolatedRecording> {
     let document_facts = crate::dom::highlight_states::document_recording_facts(main_thread, document, host, read);
     let mut recorder = crate::painting::record::recorder_state::RecorderState::default();
-    let frame_inputs = frame_inputs(viewport, &inputs, &recorder);
+    let viewport = document_facts.viewport;
+    let frame_inputs = frame_inputs(&document_facts, &inputs, &recorder);
     let inputs = inputs.recording_inputs(document_facts);
     let frozen = read_arena(
         host,
@@ -1194,7 +1204,6 @@ unsafe fn record_document_element(
         let (pending, _) = crate::painting::recording_slot::record_frame(frame, &mut recorder, viewport, false, inputs);
         (pending, recorder)
     });
-    let document = crate::dom::node_ref::NodeRef::from_cell(document, main_thread);
     let output =
         crate::painting::record::publish::publish_to_host(pending, &recorder, main_thread, document, host, read);
     Some(IsolatedRecording {
@@ -1266,16 +1275,16 @@ pub unsafe extern "C" fn render_state_commit_recorded_frame(
     document: &crate::dom::node::NodeCell,
     host: EntryHost<'_>,
     read: &crate::render_state::BegunRead,
-    viewport: NodeSlotId,
     inputs: crate::painting::host::FfiRecordingInputs,
     timestamp: f64,
     seal: &crate::painting::presentation::FfiSeal,
 ) {
     let (mut main_thread, host) = host.enter();
+    let document = crate::dom::node_ref::NodeRef::from_cell(document, &main_thread);
     let document_facts = crate::dom::highlight_states::document_recording_facts(&mut main_thread, document, host, read);
     let recorder = take_recorder_for_recording(host, read);
     let content = crate::render_state::CommittedContent::Recording {
-        frame_inputs: frame_inputs(viewport, &inputs, &recorder),
+        frame_inputs: frame_inputs(&document_facts, &inputs, &recorder),
         inputs: inputs.recording_inputs(document_facts),
     };
     let held_for_testing = crate::painting::recording_slot::take_recording_hold_for_testing();
