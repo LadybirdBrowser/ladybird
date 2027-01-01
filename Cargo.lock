@@ -2344,6 +2344,19 @@ dependencies = [
  "flate2",
  "ladybird_test_links",
  "libcrypto_rust",
+ "libsnapshot_rust_macros",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.12",
+]
+
+[[package]]
+name = "libsnapshot_rust_macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.12",
 ]
 
 [[package]]

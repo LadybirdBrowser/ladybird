@@ -11,7 +11,7 @@ use core::ptr::NonNull;
 use std::sync::Mutex;
 
 use crate::body::check_descriptions;
-use crate::{AnyCell, Cells, DefersCollections, Kind, Loader, Refusal, Rule, Writer};
+use crate::{AnyCell, Cells, DefersCollections, Kind, Loader, Refusal, Rule, SnapshotField, Wire, Writer};
 
 /// Its cells stay forever, as those that have no state can't be dropped. It knows them so that a leak checker does.
 pub struct TestHeap(Mutex<Vec<usize>>);
@@ -91,6 +91,20 @@ impl<T: TestCell> To<T> {
                 T::KIND.name
             ))),
         }
+    }
+}
+
+impl<T: TestCell> SnapshotField for To<T> {
+    fn wire() -> Wire {
+        Wire::Reference
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        To::write(*self, writer);
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        To::read(loader)
     }
 }
 
