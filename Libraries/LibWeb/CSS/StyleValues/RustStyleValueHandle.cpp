@@ -9,8 +9,6 @@
 #include <LibWeb/CSS/SerializationMode.h>
 #include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
 
-extern "C" void ladybird_utf16_fly_string_unref(size_t);
-
 namespace Web::CSS {
 
 Utf16FlyString css_string_from_rust(StyleValueFFI::CssString const* string)
@@ -37,10 +35,4 @@ Utf16String RustStyleValueHandle::to_utf16_string(SerializationMode mode) const
     return Utf16String::adopt_raw(text);
 }
 
-}
-
-// Called when Rust-owned style value data drops a retained Utf16FlyString.
-extern "C" void ladybird_utf16_fly_string_unref(size_t raw)
-{
-    Utf16FlyString::unref_raw(raw);
 }

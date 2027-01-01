@@ -42,7 +42,7 @@ use crate::css::css_pixels::FfiCssPixelRect;
 use crate::css::custom_property_registration::{
     republish_custom_property_environments_if_needed, update_custom_property_registry,
 };
-use crate::css::ffi_stats::{begin_complete_style_update, end_complete_style_update};
+use crate::css::deferred_string_releases::{begin_complete_style_update, end_complete_style_update};
 use crate::css::style::environment_changes::evaluate_media_rules;
 use crate::css::style::sheet_input::host_if_made;
 use crate::dom::abstract_element::AbstractElement;

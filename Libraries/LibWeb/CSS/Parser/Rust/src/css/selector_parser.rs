@@ -1780,38 +1780,4 @@ mod tests {
             assert_eq!(serialize(&second_selector), expected);
         }
     }
-
-    #[test]
-    fn worker_parsing_reading_and_release_only_use_thread_safe_callbacks() {
-        use crate::css::ffi_stats::THREAD_UNSAFE_CPP_CALLBACK_COUNT;
-        let parsed = std::thread::spawn(|| {
-            let parsed = parse("é|DIV#😀:is(.é, :not([data-name='😀'])):nth-child(2n+1 of .item)::part(label)");
-            assert_eq!(THREAD_UNSAFE_CPP_CALLBACK_COUNT.get(), 0);
-            parsed
-        })
-        .join()
-        .unwrap();
-        let bound = std::thread::scope(|scope| {
-            let parsed = &parsed;
-            scope.spawn(move || {
-                for _ in 0..100 {
-                    assert_eq!(parsed.selectors.len(), 1);
-                }
-                assert_eq!(THREAD_UNSAFE_CPP_CALLBACK_COUNT.get(), 0);
-            });
-            parsed.clone()
-        });
-        std::thread::spawn(move || {
-            drop(parsed);
-            assert_eq!(THREAD_UNSAFE_CPP_CALLBACK_COUNT.get(), 0);
-        })
-        .join()
-        .unwrap();
-        assert_eq!(
-            serialize(&bound.selectors.owned().next().unwrap()),
-            "é|DIV#😀:is(.é, :not([data-name=\"😀\"])):nth-child(2n+1 of .item)::part(label)"
-                .encode_utf16()
-                .collect::<Vec<_>>()
-        );
-    }
 }

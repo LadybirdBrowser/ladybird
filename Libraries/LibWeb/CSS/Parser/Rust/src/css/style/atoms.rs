@@ -354,7 +354,9 @@ impl AtomTable {
                 if lifetime == RawAtomLifetime::RetainedFlyString {
                     // SAFETY: acquire_raw retained exactly one global reference for this entry.
                     unsafe {
-                        ak::release_utf16_string_with(key as usize, crate::css::ffi_stats::release_utf16_fly_string);
+                        ak::release_utf16_string_with(key as usize, |raw| {
+                            crate::css::deferred_string_releases::release_utf16_fly_string(raw);
+                        });
                     };
                 }
             }

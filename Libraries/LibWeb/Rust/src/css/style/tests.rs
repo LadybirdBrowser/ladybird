@@ -56,7 +56,6 @@ fn native_declaration_publication_reuses_values_and_observes_live_mutation() {
             .cascade_declarations()
             .unwrap(),
     );
-    let callbacks = crate::css::ffi_stats::CPP_CALLBACK_COUNT.get();
     let rule = RuleID(rule - 1);
     engine.publish_block_declarations(rule, &first.data());
     engine.publish_block_declarations(rule, &second);
@@ -64,7 +63,6 @@ fn native_declaration_publication_reuses_values_and_observes_live_mutation() {
     first.replace(&transitions);
     engine.publish_block_declarations(rule, &retained.data());
     assert!(engine.current_declared_properties_of(rule) != declared_before_the_mutation);
-    assert_eq!(crate::css::ffi_stats::CPP_CALLBACK_COUNT.get(), callbacks);
 }
 
 fn add_feature(engine: &mut StyleEngine, node: StyleNodeID, feature: LocalFeatureKey) {

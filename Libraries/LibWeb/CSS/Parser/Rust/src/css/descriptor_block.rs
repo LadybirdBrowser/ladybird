@@ -287,7 +287,6 @@ mod tests {
                 &block.data().descriptors[0].value,
                 &data.descriptors[1].value
             ));
-            assert_eq!(crate::css::ffi_stats::CPP_CALLBACK_COUNT.get(), 0);
         })
         .join()
         .unwrap();

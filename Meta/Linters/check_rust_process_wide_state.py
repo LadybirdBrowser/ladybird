@@ -187,9 +187,7 @@ RENDER_STATE_ALLOWED = {
     **render_state_entries(
         DIAGNOSTIC,
         [
-            "css/ffi_stats.rs:COMPLETE_STYLE_UPDATE_STATE",
-            "css/ffi_stats.rs:CPP_CALLBACK_COUNT",
-            "css/ffi_stats.rs:THREAD_UNSAFE_CPP_CALLBACK_COUNT",
+            "css/deferred_string_releases.rs:COMPLETE_STYLE_UPDATE_STATE",
             "css/parser/syntax_parser/error_reporter.rs:REPORTED_ERRORS",
         ],
         CSS_PARSER_CRATE,

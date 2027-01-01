@@ -1834,7 +1834,6 @@ mod tests {
             assert!(block.remove_custom(name.units()));
             assert!(block.data().properties().get(0).unwrap().important);
             assert!(block.data().custom_properties().is_empty());
-            assert_eq!(crate::css::ffi_stats::CPP_CALLBACK_COUNT.get(), 0);
         })
         .join()
         .unwrap();

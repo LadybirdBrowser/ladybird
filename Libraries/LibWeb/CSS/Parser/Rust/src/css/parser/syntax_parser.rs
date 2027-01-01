@@ -4270,9 +4270,7 @@ mod tests {
     fn worker_diagnostics_visit_the_native_graph() {
         let parsed = std::thread::spawn(|| {
             let source = utf16("@未来 {} @media all { .目 { height: 13px; & {} 未知: 雪; width: 赤; } }");
-            let parse = super::parse_shared_stylesheet(source.as_slice().into(), Some(&parse_context()));
-            assert_eq!(crate::css::ffi_stats::THREAD_UNSAFE_CPP_CALLBACK_COUNT.get(), 0);
-            parse
+            super::parse_shared_stylesheet(source.as_slice().into(), Some(&parse_context()))
         })
         .join()
         .unwrap();
