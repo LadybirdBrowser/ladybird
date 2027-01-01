@@ -82,7 +82,6 @@ set(SOURCES
     HTML/EventLoop/TaskQueue.cpp
     HTML/FormControlInfrastructure.cpp
     HTML/GlobalScopeBindingsExports.cpp
-    HTML/History.cpp
     HTML/HistoryExecutor.cpp
     HTML/HTMLCanvasElement.cpp
     HTML/HTMLElement.cpp

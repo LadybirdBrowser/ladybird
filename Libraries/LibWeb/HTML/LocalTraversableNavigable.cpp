@@ -12,7 +12,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/DocumentState.h>
-#include <LibWeb/HTML/History.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/HTML/Navigation.h>
@@ -203,8 +202,7 @@ void LocalTraversableNavigable::reset_session_history_for_testing()
 
     auto document = active_document();
     VERIFY(document);
-    document->history()->set_index(0);
-    document->history()->set_length(1);
+    document->set_history_index_and_length(0, 1);
 
     Vector<NonnullRefPtr<SessionHistoryEntry>> entries_for_navigation_api { active_entry };
     active_window()->navigation()->initialize_the_navigation_api_entries_for_reconstructed_session_history(entries_for_navigation_api, active_entry);

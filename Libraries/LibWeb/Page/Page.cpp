@@ -41,6 +41,7 @@
 #include <LibWeb/HTML/RemoteNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
+#include <LibWeb/HTML/SessionHistoryEntry.h>
 #include <LibWeb/HTML/TagNames.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowProxy.h>
@@ -2061,6 +2062,8 @@ bool web_page_client_has_active_devtools_client(PageClient const&);
 void web_page_client_page_did_update_indexed_database(PageClient&, ReadonlyBytes update);
 void web_page_client_page_did_change_favicon(PageClient&, DOM::Document const&, URL::FFI::RustUrl const*, Gfx::DecodedImageFrame const*, HTML::FaviconChangeCause);
 void web_page_client_page_did_close_shared_worker(PageClient&);
+void web_page_client_page_did_update_session_history_entry_navigation_api_state(PageClient&, HTML::CrossProcessId const& navigable_id, HTML::SessionHistoryEntry const&, ReadonlyBytes navigation_api_state);
+void web_page_client_page_did_update_session_history_entry_scroll_restoration_mode(PageClient&, HTML::CrossProcessId const& navigable_id, HTML::SessionHistoryEntry const&);
 void web_page_client_page_did_consume_user_activation(PageClient&, HTML::UserActivationConsumption);
 void web_page_client_page_did_notify_about_user_activation(PageClient&, DOM::Document const&);
 void web_page_client_page_did_import_service_worker_script(PageClient&, URL::FFI::RustUrl const&, Fetch::Infrastructure::ResponseView const&, Core::ImmutableBytes const& body);
@@ -2225,6 +2228,16 @@ void web_page_client_page_did_change_favicon(PageClient& page_client, DOM::Docum
 void web_page_client_page_did_close_shared_worker(PageClient& page_client)
 {
     page_client.page_did_close_shared_worker();
+}
+
+void web_page_client_page_did_update_session_history_entry_navigation_api_state(PageClient& page_client, HTML::CrossProcessId const& navigable_id, HTML::SessionHistoryEntry const& entry, ReadonlyBytes navigation_api_state)
+{
+    page_client.page_did_update_session_history_entry_navigation_api_state(navigable_id, HTML::session_history_entry_identity(entry), HTML::StorageSerializationRecord { MUST(ByteBuffer::copy(navigation_api_state)) });
+}
+
+void web_page_client_page_did_update_session_history_entry_scroll_restoration_mode(PageClient& page_client, HTML::CrossProcessId const& navigable_id, HTML::SessionHistoryEntry const& entry)
+{
+    page_client.page_did_update_session_history_entry_scroll_restoration_mode(navigable_id, HTML::session_history_entry_identity(entry), entry.scroll_restoration_mode());
 }
 
 void web_page_client_page_did_consume_user_activation(PageClient& page_client, HTML::UserActivationConsumption consumption)

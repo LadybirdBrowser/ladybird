@@ -96,12 +96,6 @@ unsafe extern "C" {
         namespace_id: &mut u64,
         local_id: &mut u64,
     );
-    #[expect(improper_ctypes, reason = "C++ reads the entry through its own declaration")]
-    fn web_html_navigation_report_navigation_api_state_update(
-        document: *mut c_void,
-        entry: *const SessionHistoryEntry,
-        navigation_api_state: ak::Span<'_, u8>,
-    );
 }
 
 /// The dictionary NavigationUpdateCurrentEntryOptions of HTML/Navigation.idl.
@@ -450,14 +444,15 @@ impl Navigation {
     // NB: Canonical session history needs to observe state changes of an entry that stays so replacement WebContent
     //     processes can reconstruct Navigation API state.
     fn report_navigation_api_state_to_the_browser_process(&self, nhe: Ref<NavigationHistoryEntry>) {
-        let entry = nhe.session_history_entry();
-        // SAFETY: The Document and the entry are live.
-        unsafe {
-            web_html_navigation_report_navigation_api_state_update(
-                self.document().as_ptr(),
-                Rc::as_ptr(entry),
-                ak::Span::new(&entry.navigation_api_state()),
-            );
+        let document = self.document();
+        if let Some(navigable) = document.navigable() {
+            document
+                .page()
+                .client()
+                .page_did_update_session_history_entry_navigation_api_state(
+                    navigable.id(),
+                    nhe.session_history_entry(),
+                );
         }
     }
 

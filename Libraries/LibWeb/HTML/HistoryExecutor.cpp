@@ -201,6 +201,14 @@ void HistoryExecutor::complete_ui_history_operation(CrossProcessId operation_id,
         on_complete->function()(move(outcome));
 }
 
+extern "C" void web_html_history_traverse_the_history_by_delta(DOM::Document*, i32 delta);
+
+// NB: Called by Bindings/Rust/src/html/history.rs.
+void web_html_history_traverse_the_history_by_delta(DOM::Document* document, i32 delta)
+{
+    document->page().history_executor().traverse_the_history_by_delta(delta, *document);
+}
+
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#traverse-the-history-by-a-delta
 void HistoryExecutor::traverse_the_history_by_delta(int delta, DOM::Document& source_document)
 {

@@ -50,7 +50,6 @@
 #include <LibWeb/HTML/HTMLHtmlElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLParagraphElement.h>
-#include <LibWeb/HTML/History.h>
 #include <LibWeb/HTML/HistoryExecutor.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
@@ -646,10 +645,8 @@ void LocalNavigable::update_nonchanging_navigable_history_step_state(HistoryObje
         }
 
         // 2. Set document's history object's index to scriptHistoryIndex.
-        document->history()->set_index(script_history_index);
-
         // 3. Set document's history object's length to scriptHistoryLength.
-        document->history()->set_length(script_history_length);
+        document->set_history_index_and_length(script_history_index, script_history_length);
 
         // AD-HOC: The UI process caps the session history, and drops its oldest entries when a new one goes beyond that.
         //         See: https://github.com/whatwg/html/issues/8620

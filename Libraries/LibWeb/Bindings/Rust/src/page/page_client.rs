@@ -14,6 +14,7 @@ use libjs_rust::api::{EmbedderCell, Root, Trace, Value, Vm};
 use liburl_rust::{RustUrl, Url};
 use libweb_rust::dom::fullscreen::FullscreenRequestType;
 use libweb_rust::editing::spelling::SpellingError;
+use libweb_rust::html::session_history_entry::SessionHistoryEntry;
 use libwebcommon_rust::html::cross_process_id::CrossProcessId;
 
 use super::text_services::{self, LentRequest, LentSuggestion};
@@ -76,6 +77,19 @@ unsafe extern "C" {
     fn web_page_client_page_did_notify_about_user_activation(page_client: *mut c_void, document: *mut c_void);
     fn web_page_client_is_headless(page_client: *mut c_void) -> bool;
     fn web_page_client_has_active_devtools_client(page_client: *mut c_void) -> bool;
+    #[expect(improper_ctypes, reason = "C++ reads the entry through its own declaration")]
+    fn web_page_client_page_did_update_session_history_entry_navigation_api_state(
+        page_client: *mut c_void,
+        navigable_id: &CrossProcessId,
+        entry: &SessionHistoryEntry,
+        navigation_api_state: Span<'_, u8>,
+    );
+    #[expect(improper_ctypes, reason = "C++ reads the entry through its own declaration")]
+    fn web_page_client_page_did_update_session_history_entry_scroll_restoration_mode(
+        page_client: *mut c_void,
+        navigable_id: &CrossProcessId,
+        entry: &SessionHistoryEntry,
+    );
     fn web_page_client_page_did_update_indexed_database(page_client: *mut c_void, update: ak::Span<'_, u8>);
     fn web_page_client_page_did_change_favicon(
         page_client: *mut c_void,
@@ -275,6 +289,38 @@ impl CppPageClient {
         // SAFETY: The page client is live, and the update is lent for the call.
         unsafe {
             web_page_client_page_did_update_indexed_database(self.0.as_ptr(), ak::Span::new(update.as_bytes()));
+        }
+    }
+
+    pub(crate) fn page_did_update_session_history_entry_navigation_api_state(
+        &self,
+        navigable_id: CrossProcessId,
+        entry: &SessionHistoryEntry,
+    ) {
+        let state = entry.navigation_api_state();
+        // SAFETY: The page client is live, and the rest is lent for the call.
+        unsafe {
+            web_page_client_page_did_update_session_history_entry_navigation_api_state(
+                self.0.as_ptr(),
+                &navigable_id,
+                entry,
+                Span::new(&state),
+            );
+        }
+    }
+
+    pub(crate) fn page_did_update_session_history_entry_scroll_restoration_mode(
+        &self,
+        navigable_id: CrossProcessId,
+        entry: &SessionHistoryEntry,
+    ) {
+        // SAFETY: The page client is live, and the rest is lent for the call.
+        unsafe {
+            web_page_client_page_did_update_session_history_entry_scroll_restoration_mode(
+                self.0.as_ptr(),
+                &navigable_id,
+                entry,
+            );
         }
     }
 

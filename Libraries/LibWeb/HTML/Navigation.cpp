@@ -40,7 +40,6 @@ bool web_html_navigation_navigate(DOM::RustFFI::HookException*, DOM::Document*, 
 void web_html_navigation_request_traversal(void* navigation, DOM::Document*, FlatPtr key, NavigationAPIMethodTracker*);
 void web_html_navigation_revoke_history_operation(Window*, u64 namespace_id, u64 local_id);
 void web_html_navigation_resume_traverse(Window*, u64 check_namespace_id, u64 check_local_id, u64* namespace_id, u64* local_id);
-void web_html_navigation_report_navigation_api_state_update(DOM::Document*, SessionHistoryEntry*, ReadonlyBytes navigation_api_state);
 }
 
 static void* to_abi(Navigation const* navigation)
@@ -169,15 +168,6 @@ void web_html_navigation_resume_traverse(Window* window, u64 check_namespace_id,
         {});
     *namespace_id = operation_id.namespace_id;
     *local_id = operation_id.local_id;
-}
-
-void web_html_navigation_report_navigation_api_state_update(DOM::Document* document, SessionHistoryEntry* entry, ReadonlyBytes navigation_api_state)
-{
-    auto navigable = document->navigable();
-    if (!navigable)
-        return;
-
-    navigable->page().client().page_did_update_session_history_entry_navigation_api_state(navigable->id(), session_history_entry_identity(*entry), storage_serialization_record_from(navigation_api_state));
 }
 
 }
