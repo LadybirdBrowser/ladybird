@@ -341,7 +341,6 @@ public:
     // Whether a tab dragged to a position, in the given widget, lands in the tab strip rather than leaving it.
     bool tab_drop_area_contains(QWidget const&, QPoint position) const;
 
-    void add_tab(Tab* widget, QString const& label);
     void insert_tab(int index, Tab* widget, QString const& label);
     void prepare_hidden_tab_for(Tab&, URL::URL const& destination);
     ScopeGuard<Function<void()>> defer_tab_updates();

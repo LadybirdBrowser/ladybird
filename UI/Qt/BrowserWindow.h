@@ -155,14 +155,16 @@ public:
     private:
         enum class Kind {
             End,
-            AfterCurrentTab,
+            AfterOpener,
             AfterTab,
             AtIndex,
         };
 
     public:
         static TabLocation end() { return { Kind::End, nullptr }; }
-        static TabLocation after_current_tab() { return { Kind::AfterCurrentTab, nullptr }; }
+        static TabLocation after_current_tab() { return after_opener(nullptr); }
+        // Without an opener, the tab is opened from the current one.
+        static TabLocation after_opener(Tab* opener) { return { Kind::AfterOpener, opener }; }
         static TabLocation after_tab(Tab& tab) { return { Kind::AfterTab, &tab }; }
         static TabLocation at_index(int index) { return { Kind::AtIndex, nullptr, index }; }
 
@@ -256,7 +258,7 @@ public:
     void raise_for_close_prompt();
     // The tab showing this view, if it's one of this window's.
     Tab* tab_for_view(RemoteView const&) const;
-    Tab& create_new_tab(Web::HTML::ActivateTab, Optional<u64> hub_view_id);
+    Tab& create_new_tab(Web::HTML::ActivateTab, TabLocation, u64 hub_view_id);
     virtual bool is_window_close_approved() const override;
     void report_activation_to_session_store();
     virtual void cancel_window_close_preflight() override;
@@ -383,6 +385,7 @@ private:
     virtual bool can_request_window_close() const override { return !m_closing_for_hub && !m_window_close_coordinator.is_running(); }
 
     void set_current_tab(Tab* tab);
+    void select_tab_for_close_check(Tab&);
     Qt::Edges resize_edges_for_position(QPoint const&) const;
     Optional<Qt::CursorShape> resize_cursor_for_edges(Qt::Edges) const;
     void update_resize_cursor(QPoint const&);
@@ -439,6 +442,7 @@ private:
     Vector<QShortcut*> m_extension_shortcuts;
     HashTable<String> m_extension_digit_shortcuts;
     Tab* m_current_tab { nullptr };
+    bool m_is_selecting_tab_for_close_check { false };
 
     struct SidebarLayout {
         bool vertical_tabs_enabled { false };
@@ -450,7 +454,6 @@ private:
     bool m_sidebar_expanded { true };
     Array<QPointer<PageCard>, 2> m_page_cards;
     QPointer<WebContentView> m_page_cards_view;
-    Vector<QPointer<Tab>> m_background_tabs_from_current_tab;
     DevToolsBanner* m_devtools_banner { nullptr };
 
     QWidget* m_menu_bar_window_controls { nullptr };

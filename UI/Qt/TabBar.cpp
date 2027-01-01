@@ -3660,11 +3660,6 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
     }
 }
 
-void TabWidget::add_tab(Tab* widget, QString const& label)
-{
-    insert_tab(m_tab_bar->count(), widget, label);
-}
-
 ScopeGuard<Function<void()>> TabWidget::defer_tab_updates()
 {
     VERIFY(!m_tab_updates_deferred);

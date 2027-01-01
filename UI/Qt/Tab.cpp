@@ -294,13 +294,7 @@ void Tab::initialize(Optional<u64> hub_view_id, InitialTabState state)
             m_window->activate_tab(index);
     };
 
-    view().on_activate_tab_and_window = [this] {
-        auto index = tab_index();
-        if (index < 0)
-            return;
-        m_window->activate_tab(index);
-        m_window->bring_to_front();
-    };
+    view().on_activate_tab_and_window = [this] { activate_with_window(); };
 
     view().on_discard = [this](u64 generation) {
         m_window->discard_tab(*this, generation);
@@ -312,10 +306,6 @@ void Tab::initialize(Optional<u64> hub_view_id, InitialTabState state)
         auto index = tab_index();
         if (index < 0)
             return;
-        if (m_tab_to_activate_on_close) {
-            if (auto index_to_activate = m_window->tab_index(m_tab_to_activate_on_close); index_to_activate >= 0)
-                m_window->activate_tab(index_to_activate);
-        }
         if (m_window_is_closing)
             return;
         if (m_window->tab_count() == 1 && m_window->is_deciding_on_downloads()) {
@@ -338,7 +328,7 @@ void Tab::initialize(Optional<u64> hub_view_id, InitialTabState state)
     view().on_request_web_compat_report_review = [this](WebCompatReportCapture capture) {
         auto& tab = m_window->new_tab_from_url(URL::about_blank(), Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_tab(*this));
         tab.view().on_close_web_compat_report_tab = [&tab] {
-            tab.m_tab_to_activate_on_close = nullptr;
+            tab.m_opener = nullptr;
             tab.view().on_close();
         };
         tab.view().review_web_compat_report(AK::move(capture));
@@ -347,13 +337,14 @@ void Tab::initialize(Optional<u64> hub_view_id, InitialTabState state)
 
     // A review takes its screenshot on the page it reports, in the tab it was opened from, and comes back once done.
     view().on_request_web_compat_report_screenshot = [this](Function<void(QImage)> on_selected) {
-        auto* reported_tab = m_tab_to_activate_on_close.data();
+        auto* reported_tab = m_opener.data();
         if (!reported_tab)
             return;
-        m_window->activate_tab(m_window->tab_index(reported_tab));
-        reported_tab->view().select_web_compat_report_screenshot(AK::move(on_selected), [this, review_tab = QPointer { this }] {
+        // NB: Either tab may have moved to another window, and a discarded tab has no view until it is activated.
+        reported_tab->activate_with_window();
+        reported_tab->view().select_web_compat_report_screenshot(AK::move(on_selected), [review_tab = QPointer { this }] {
             if (review_tab)
-                m_window->activate_tab(m_window->tab_index(this));
+                review_tab->activate_with_window();
         });
     };
 
@@ -780,11 +771,28 @@ void Tab::focus_location_editor(FocusRingTransition focus_ring_transition)
     m_location_edit->show_autocomplete();
 }
 
+u64 Tab::next_background_tab_batch()
+{
+    static u64 s_last_batch = 0;
+    return ++s_last_batch;
+}
+
+void Tab::activate_with_window()
+{
+    auto index = tab_index();
+    if (index < 0)
+        return;
+    m_window->activate_tab(index);
+    m_window->bring_to_front();
+}
+
 void Tab::set_window(BrowserWindow& window)
 {
     if (&window == m_window)
         return;
 
+    // Background tab batches belong to a single window.
+    m_background_tab_batch.clear();
     if (auto on_decision = AK::move(m_on_close_decision))
         on_decision(*this, CloseDecision::Interrupted);
     if (!is_loaded()) {
@@ -934,10 +942,10 @@ QString Tab::title() const
 // A tab opened only for a review shows it over a blank page, under the review's own title if it has one, and closing it
 // goes back to the tab it was opened from. That lasts until the user takes the tab somewhere else. The tab starts out
 // loading about:blank, which is not somewhere else, but any page loaded after that is, about:blank included.
-void Tab::enter_report_review(Tab* tab_to_activate_on_close, Optional<QString> title)
+void Tab::enter_report_review(Tab* opener, Optional<QString> title)
 {
     VERIFY(!m_report_review_navigation_listener.has_value());
-    m_tab_to_activate_on_close = tab_to_activate_on_close;
+    m_opener = opener;
     m_fixed_title = AK::move(title);
     update_tab_title();
 
@@ -950,10 +958,19 @@ void Tab::enter_report_review(Tab* tab_to_activate_on_close, Optional<QString> t
     m_report_review_navigation_listener = view().add_navigation_listener(AK::move(listener));
 }
 
+void Tab::forget_opener_if_unrelated_to(Tab const& other)
+{
+    // NB: A report review takes its screenshots in the tab that opened it.
+    if (is_in_report_review())
+        return;
+    if (&other != m_opener && other.opener() != this && other.opener() != m_opener)
+        m_opener = nullptr;
+}
+
 void Tab::did_replace_tab(Tab const& old_tab, Tab& new_tab)
 {
-    if (m_tab_to_activate_on_close == &old_tab)
-        m_tab_to_activate_on_close = &new_tab;
+    if (m_opener == &old_tab)
+        m_opener = &new_tab;
 }
 
 // A report on its way keeps being sent, as it does when the tab closes.
@@ -963,7 +980,7 @@ void Tab::leave_report_review()
         return;
 
     view().leave_report_review();
-    m_tab_to_activate_on_close = nullptr;
+    m_opener = nullptr;
     m_fixed_title.clear();
     update_tab_title();
 

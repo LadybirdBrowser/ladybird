@@ -2789,36 +2789,41 @@ BrowserWindow* Application::window_of_view(u64 view_id) const
 // NB: The window that is active now may not be the one the Hub saw. The new tab belongs with the page that opened it,
 //     and if that window is gone, in a window of the same privacy: a view keeps the cookies and history it was made
 //     with, whatever the window shows, and a URL from a private page must not end up in a normal session.
-BrowserWindow* Application::window_for_new_tab(Optional<u64> source_view_id, WebView::IsPrivate is_private) const
+Application::NewTabTarget Application::target_for_new_tab(Optional<u64> source_view_id, WebView::IsPrivate is_private) const
 {
-    if (source_view_id.has_value()) {
-        if (auto* window = window_of_view(*source_view_id); window && window->is_private() == is_private)
-            return window;
-    }
+    auto* source = source_view_id.has_value() ? RemoteView::find(*source_view_id) : nullptr;
+    BrowserWindow* fallback = nullptr;
     for (auto* window : visible_browser_windows_active_first(m_active_window)) {
-        if (window->is_private() == is_private)
-            return window;
+        if (window->is_private() != is_private)
+            continue;
+        if (!fallback)
+            fallback = window;
+        if (source) {
+            if (auto* opener = window->tab_for_view(*source))
+                return { window, opener };
+        }
     }
-    return nullptr;
+    return { fallback, fallback ? fallback->current_tab() : nullptr };
 }
 
 void Application::open_view_in_new_tab(u64 view_id, Optional<u64> source_view_id, WebView::IsPrivate is_private, Web::HTML::ActivateTab activate_tab)
 {
-    if (auto* window = window_for_new_tab(source_view_id, is_private))
-        window->create_new_tab(activate_tab, view_id);
+    auto [window, opener] = target_for_new_tab(source_view_id, is_private);
+    if (window)
+        window->create_new_tab(activate_tab, BrowserWindow::TabLocation::after_opener(opener), view_id);
     else
         new_window({}, configuration_for_new_window(), BrowserWindow::IsPopupWindow::No, is_private, view_id);
 }
 
 void Application::open_url_in_new_tab(URL::URL const& url, Web::HTML::ActivateTab activate_tab, Optional<u64> source_view_id, WebView::IsPrivate is_private) const
 {
-    auto* window = window_for_new_tab(source_view_id, is_private);
+    auto [window, opener] = target_for_new_tab(source_view_id, is_private);
     if (!window) {
         const_cast<Application&>(*this).new_window({ url }, {}, BrowserWindow::IsPopupWindow::No, is_private);
         return;
     }
 
-    window->new_tab_from_url(url, activate_tab, BrowserWindow::TabLocation::after_current_tab());
+    window->new_tab_from_url(url, activate_tab, BrowserWindow::TabLocation::after_opener(opener));
 }
 
 void Application::open_urls_in_new_tabs(ReadonlySpan<URL::URL> urls) const
@@ -2853,7 +2858,7 @@ void Application::open_url_in_new_window(URL::URL const& url, WebView::IsPrivate
 
 void Application::open_navigation_in_new_tab(Web::HTML::PreparedNavigationDescriptor navigation, Web::HTML::ActivateTab activate_tab, Optional<u64> source_view_id, WebView::IsPrivate is_private) const
 {
-    auto* window = window_for_new_tab(source_view_id, is_private);
+    auto [window, opener] = target_for_new_tab(source_view_id, is_private);
     if (!window) {
         auto url = navigation.url;
         const_cast<Application&>(*this).new_window({ move(url) }, {}, BrowserWindow::IsPopupWindow::No, is_private, {}, ShowWindow::Yes, move(navigation));
@@ -2864,11 +2869,11 @@ void Application::open_navigation_in_new_tab(Web::HTML::PreparedNavigationDescri
     //     document, and a session restore or a duplicated tab could not repeat a POST.
     auto can_wait_to_load = navigation.url.scheme().is_one_of("http"sv, "https"sv) && navigation.document_resource.has<Empty>();
     if (activate_tab == Web::HTML::ActivateTab::No && can_wait_to_load) {
-        background_tab_loader().enqueue(window->create_deferred_tab(move(navigation), BrowserWindow::TabLocation::after_current_tab()));
+        background_tab_loader().enqueue(window->create_deferred_tab(move(navigation), BrowserWindow::TabLocation::after_opener(opener)));
         return;
     }
 
-    auto& tab = window->create_new_tab(activate_tab, BrowserWindow::TabLocation::after_current_tab());
+    auto& tab = window->create_new_tab(activate_tab, BrowserWindow::TabLocation::after_opener(opener));
     window->tab_widget().prepare_hidden_tab_for(tab, navigation.url);
     tab.view().load(move(navigation));
 }

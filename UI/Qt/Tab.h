@@ -187,10 +187,20 @@ public:
     WebView::TabPerformanceStats const& performance_stats() const { return m_performance_stats; }
     Optional<Compositing::CompositorLayersDescription> const& compositor_layers() const { return m_compositor_layers; }
 
+    void activate_with_window();
     void set_window(BrowserWindow&);
     void update_hover_label();
 
-    void enter_report_review(Tab* tab_to_activate_on_close, Optional<QString> title = {});
+    // The tab to return to on close, independent of the page's window.opener.
+    Tab* opener() const { return m_opener; }
+    void set_opener(Tab* opener) { m_opener = opener; }
+    void forget_opener_if_unrelated_to(Tab const&);
+    Optional<u64> background_tab_batch() const { return m_background_tab_batch; }
+    void set_background_tab_batch(Optional<u64> batch) { m_background_tab_batch = batch; }
+    u64 batch_for_opened_tabs() const { return m_batch_for_opened_tabs; }
+    void start_batch_for_opened_tabs() { m_batch_for_opened_tabs = next_background_tab_batch(); }
+
+    void enter_report_review(Tab* opener, Optional<QString> title = {});
     bool is_in_report_review() const { return m_report_review_navigation_listener.has_value(); }
     // Whether the UI lets the tab be discarded, as a tab that reviews a report would lose the report, which only its page
     // holds, and one with an unfinished edit of its address would lose the edit.
@@ -263,6 +273,8 @@ private:
     void describe_display_sharing();
     void show_display_sharing_menu();
 
+    static u64 next_background_tab_batch();
+
     void update_chrome_style();
     void update_tab_title();
     void leave_report_review();
@@ -287,7 +299,10 @@ private:
     QPointer<QMenu> m_translation_menu;
     QPointer<QMenu> m_display_sharing_menu;
     QPointer<BookmarkPopover> m_bookmark_popover;
-    QPointer<Tab> m_tab_to_activate_on_close;
+    QPointer<Tab> m_opener;
+    Optional<u64> m_background_tab_batch;
+    // Selecting the tab or navigating it starts a new batch. Earlier batches still close in order.
+    u64 m_batch_for_opened_tabs { next_background_tab_batch() };
     QPointer<LocationEdit> m_location_edit;
     WebContentView* m_view { nullptr };
     struct SingleWordSearch {

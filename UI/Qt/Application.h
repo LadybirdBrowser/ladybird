@@ -348,7 +348,11 @@ private:
     void activate_or_open_tab_with_url(URL::URL const&);
 
     BrowserWindow* window_of_view(u64 view_id) const;
-    BrowserWindow* window_for_new_tab(Optional<u64> source_view_id, WebView::IsPrivate) const;
+    struct NewTabTarget {
+        BrowserWindow* window;
+        Tab* opener;
+    };
+    NewTabTarget target_for_new_tab(Optional<u64> source_view_id, WebView::IsPrivate) const;
     void open_url_in_new_tab(URL::URL const&, Web::HTML::ActivateTab, Optional<u64> source_view_id, WebView::IsPrivate) const;
     void open_urls_in_new_tabs(ReadonlySpan<URL::URL>) const;
     void open_url_in_new_window(URL::URL const&, WebView::IsPrivate);
