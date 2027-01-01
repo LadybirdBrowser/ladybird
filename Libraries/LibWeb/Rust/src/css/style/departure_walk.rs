@@ -26,6 +26,7 @@ use crate::css::style::arrivals::{
 use crate::dom::element_core::ELEMENT_INITIAL_STYLE_FEATURES_PENDING;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT, NodeType};
+use crate::dom::node_directory::unique_id;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
@@ -131,6 +132,15 @@ fn record_element_disconnecting(
             .borrow_mut()
             .writes()
             .record_departure_with_neighbors(style_node);
+    }
+
+    if host.may_have_last_remembered_sizes() {
+        let element = unique_id(main_thread, element);
+        let change = LayoutChange::KeepLastRememberedSizeOfDepartingElement {
+            node: style_node,
+            element,
+        };
+        layout_changes::queue(host, change);
     }
 
     // Dropping the identity is what makes a second removal a no-op rather than a double retirement.

@@ -62,6 +62,19 @@ pub(crate) enum LayoutChange {
     /// https://drafts.csswg.org/css-anchor-position-1/#record-the-last-successful-position-option
     RecordLastSuccessfulPositionOptions,
     /// https://drafts.csswg.org/css-sizing-4/#last-remembered
+    /// The element of `node`, whose unique ID is `element`, leaves the document. See
+    /// [`LayoutNodeArena::keep_last_remembered_size_of_departing_element`].
+    KeepLastRememberedSizeOfDepartingElement {
+        node: StyleNodeID,
+        element: i64,
+    },
+    /// The element with the unique ID `element` arrives in the document as `node`.
+    TakeBackLastRememberedSize {
+        node: StyleNodeID,
+        element: i64,
+    },
+    /// The element with the unique ID `element`, which left the document, moved to another document.
+    ForgetLastRememberedSizeOfDepartedElement(i64),
     RecordLastRememberedSizes {
         skips_rows_enrolled_since_last_time: bool,
     },
@@ -211,6 +224,9 @@ impl LayoutChange {
             Self::InvalidateSearchableText
             | Self::RecordLastSuccessfulPositionOptions
             | Self::RecordLastRememberedSizes { .. }
+            | Self::KeepLastRememberedSizeOfDepartingElement { .. }
+            | Self::TakeBackLastRememberedSize { .. }
+            | Self::ForgetLastRememberedSizeOfDepartedElement(_)
             | Self::ForgetRowsEnrolledToRememberTheirSize
             | Self::ForceParallelLayout
             | Self::VerifyReusedLayouts => RowWrite::None,
@@ -265,6 +281,9 @@ impl LayoutChange {
             | Self::InvalidateSearchableText
             | Self::RecordLastSuccessfulPositionOptions
             | Self::RecordLastRememberedSizes { .. }
+            | Self::KeepLastRememberedSizeOfDepartingElement { .. }
+            | Self::TakeBackLastRememberedSize { .. }
+            | Self::ForgetLastRememberedSizeOfDepartedElement(_)
             | Self::ForgetRowsEnrolledToRememberTheirSize
             | Self::SetNodeKeepsStyle { .. }
             | Self::BeginLayoutTrace { .. }
@@ -310,6 +329,13 @@ impl LayoutChange {
             Self::ApplyLayoutTreeUpdateMark { node, mark } => arena.apply_layout_tree_update_mark(node, mark),
             Self::RecordPartialRelayoutEscape => arena.record_partial_relayout_escape(),
             Self::RecordLastSuccessfulPositionOptions => arena.record_last_successful_position_options(),
+            Self::KeepLastRememberedSizeOfDepartingElement { node, element } => {
+                arena.keep_last_remembered_size_of_departing_element(node, element);
+            }
+            Self::TakeBackLastRememberedSize { node, element } => arena.take_back_last_remembered_size(node, element),
+            Self::ForgetLastRememberedSizeOfDepartedElement(element) => {
+                arena.forget_last_remembered_size_of_departed_element(element);
+            }
             Self::RecordLastRememberedSizes {
                 skips_rows_enrolled_since_last_time,
             } => arena.record_last_remembered_sizes(skips_rows_enrolled_since_last_time),
@@ -625,6 +651,12 @@ pub extern "C" fn render_state_record_last_remembered_sizes(
     host: &DocumentHost,
     skips_rows_enrolled_since_last_time: bool,
 ) {
+    if host
+        .known_engine_facts()
+        .is_none_or(|facts| facts.may_have_elements_remembering_size)
+    {
+        host.note_may_have_last_remembered_sizes();
+    }
     // NB: The arena's known facts can predate the build of this rendering update, which may have enrolled the first
     //     element with auto in contain-intrinsic-size, so the arena tells whether there is anything to record.
     queue(

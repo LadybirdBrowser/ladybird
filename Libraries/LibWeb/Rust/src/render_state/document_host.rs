@@ -86,6 +86,8 @@ pub struct DocumentHost {
     /// Whether the host scrolled a box since the last layout update, in a document that may have boxes laid out by where
     /// their anchors are scrolled to.
     scrolled_since_layout_update: Cell<bool>,
+    /// Whether an element may have been given a last remembered size.
+    may_have_last_remembered_sizes: Cell<bool>,
     /// The device pixels per CSS pixel the render state was told last.
     published_device_pixels_per_css_pixel: Cell<f64>,
     /// Where the document's boxes are scrolled to, as the host refreshed it last: what its queries map through, and its
@@ -252,6 +254,7 @@ impl DocumentHost {
             compositor_animations: RefCell::default(),
             has_published_compositor_animations: Cell::new(false),
             scrolled_since_layout_update: Cell::new(false),
+            may_have_last_remembered_sizes: Cell::new(false),
             published_device_pixels_per_css_pixel: Cell::new(1.0),
             scroll_state: RefCell::default(),
             viewport_mapping_trees: RefCell::default(),
@@ -1868,6 +1871,14 @@ impl DocumentHost {
             return;
         }
         self.scrolled_since_layout_update.set(true);
+    }
+
+    pub(crate) fn note_may_have_last_remembered_sizes(&self) {
+        self.may_have_last_remembered_sizes.set(true);
+    }
+
+    pub(crate) fn may_have_last_remembered_sizes(&self) -> bool {
+        self.may_have_last_remembered_sizes.get()
     }
 
     pub(crate) fn replace_published_device_pixels_per_css_pixel(&self, scale: f64) -> f64 {

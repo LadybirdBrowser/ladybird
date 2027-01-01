@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<style>
+    #target { width: max-content; height: max-content; contain-intrinsic-size: auto 1px auto 2px; }
+    #contents { width: 100px; height: 50px; }
+    .skip { content-visibility: hidden; }
+</style>
+<div id="parent"><div id="target"><div id="contents"></div></div></div>
+<iframe id="frame"></iframe>
+<script src="../include.js"></script>
+<script>
+    // An element laid out without auto loses its last remembered size, also in another document.
+    asyncTest(async done => {
+        const nextRendering = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const { parent, target, frame } = Object.fromEntries(
+            ["parent", "target", "frame"].map(id => [id, document.getElementById(id)])
+        );
+        await nextRendering();
+        target.className = "skip";
+        println(`remembered: ${target.clientWidth}x${target.clientHeight}`);
+        target.remove();
+        parent.append(target);
+        println(`moved within the document: ${target.clientWidth}x${target.clientHeight}`);
+        frame.contentDocument.body.append(target);
+        target.getBoundingClientRect();
+        parent.append(target);
+        println(`moved through another document: ${target.clientWidth}x${target.clientHeight}`);
+        done();
+    });
+</script>
