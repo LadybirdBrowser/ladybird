@@ -14,7 +14,7 @@ use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::native_function::{NativeClosure, NativeFunction, raw_native};
 use crate::runtime::object::define_prototype;
-use crate::runtime::promise::{Promise, promise_resolve};
+use crate::runtime::promise::intrinsic_promise_resolve;
 use crate::runtime::promise_capability::{new_promise_capability, try_or_reject};
 use crate::runtime::realm::Realm;
 use crate::runtime::static_properties::{method, static_property_table};
@@ -74,11 +74,8 @@ impl AsyncIteratorPrototype {
 
                 // c. Let resultWrapper be Completion(PromiseResolve(%Promise%, result)).
                 // d. IfAbruptRejectPromise(resultWrapper, promiseCapability).
-                let result_wrapper = try_or_reject!(
-                    vm,
-                    promise_capability,
-                    promise_resolve(vm, promise_constructor.upcast(), result)
-                );
+                let result_wrapper =
+                    try_or_reject!(vm, promise_capability, intrinsic_promise_resolve(vm, realm, result));
 
                 // e. Let unwrap be a new Abstract Closure with no parameters that captures nothing and performs the
                 //    following steps when called:
@@ -86,15 +83,12 @@ impl AsyncIteratorPrototype {
                 let on_fulfilled = NativeFunction::create_anonymous_closure(vm, UnwrapDisposed, 1);
 
                 // g. Perform PerformPromiseThen(resultWrapper, onFulfilled, undefined, promiseCapability).
-                result_wrapper
-                    .downcast::<Promise>()
-                    .expect("PromiseResolve of %Promise% returns a Promise")
-                    .perform_then(
-                        vm,
-                        Value::from_object(on_fulfilled),
-                        Value::UNDEFINED,
-                        Some(promise_capability),
-                    );
+                result_wrapper.perform_then(
+                    vm,
+                    Value::from_object(on_fulfilled),
+                    Value::UNDEFINED,
+                    Some(promise_capability),
+                );
             }
         }
 

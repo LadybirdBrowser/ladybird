@@ -18,7 +18,7 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::native_function::{NativeClosure, NativeFunction, raw_native};
 use crate::runtime::object::define_prototype;
-use crate::runtime::promise::{Promise, promise_resolve};
+use crate::runtime::promise::intrinsic_promise_resolve;
 use crate::runtime::promise_capability::{PromiseCapability, new_promise_capability, try_or_reject};
 use crate::runtime::prototype_object::{typed_this_object, typed_this_value};
 use crate::runtime::realm::Realm;
@@ -287,7 +287,7 @@ fn continue_dispose_resources(
     let realm = current_realm(vm);
 
     // 2. Let promise be ? PromiseResolve(%Promise%, value).
-    let promise = match promise_resolve(vm, realm.intrinsics().promise_constructor(vm).upcast(), value) {
+    let promise = match intrinsic_promise_resolve(vm, realm, value) {
         Ok(promise) => promise,
         Err(throw) => {
             // NB: The Await throws, so the next step continues with its throw completion.
@@ -321,15 +321,12 @@ fn continue_dispose_resources(
     );
 
     // 7. Perform PerformPromiseThen(promise, onFulfilled, onRejected).
-    promise
-        .downcast::<Promise>()
-        .expect("PromiseResolve of %Promise% returns a Promise")
-        .perform_then(
-            vm,
-            Value::from_object(on_fulfilled),
-            Value::from_object(on_rejected),
-            None,
-        );
+    promise.perform_then(
+        vm,
+        Value::from_object(on_fulfilled),
+        Value::from_object(on_rejected),
+        None,
+    );
 }
 
 /// AsyncDisposableStack: await fulfilled
