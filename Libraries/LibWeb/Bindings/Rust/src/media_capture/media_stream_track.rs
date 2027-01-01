@@ -54,25 +54,6 @@ pub(crate) enum MediaStreamTrackKind {
     Video,
 }
 
-// The kind of display that a track of getDisplayMedia() captures, as C++ has it in ScreenCapture::SurfaceKind.
-// https://w3c.github.io/mediacapture-screen-share/#dom-displaycapturesurfacetype
-#[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code, reason = "C++ makes the values")]
-pub(crate) enum DisplayCaptureSurface {
-    Monitor,
-    Window,
-}
-
-impl DisplayCaptureSurface {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Monitor => "monitor",
-            Self::Window => "window",
-        }
-    }
-}
-
 // https://w3c.github.io/mediacapture-main/#mediastreamtrack
 #[derive(Trace)]
 pub(crate) struct MediaStreamTrack {
@@ -210,6 +191,10 @@ impl MediaStreamTrack {
 
     pub(crate) fn set_settings(&self, settings: MediaTrackSettings) {
         *self.settings.borrow_mut() = settings;
+    }
+
+    pub(super) fn set_capabilities(&self, capabilities: MediaTrackCapabilities) {
+        *self.capabilities.borrow_mut() = capabilities;
     }
 
     pub(crate) fn media(&self) -> &CppCell {
@@ -586,50 +571,4 @@ pub extern "C" fn web_rust_media_stream_track_stop(track: &InterfaceCell) {
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_media_stream_track_end(track: &InterfaceCell) {
     AnyMediaStreamTrack::from_abi(track).end();
-}
-
-/// The settings and capabilities of a track of a display that the user selected, whose frames are of the size given,
-/// at the rate given, if the track has had one.
-/// https://w3c.github.io/mediacapture-screen-share/#extensions-to-mediatracksettings
-///
-/// # Safety
-///
-/// `device_id` must be a raw AK::Utf16String that the caller hands over.
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn web_rust_media_stream_track_set_display_capture_settings(
-    track: &InterfaceCell,
-    device_id: usize,
-    surface: DisplayCaptureSurface,
-    has_frame_size: bool,
-    width: u32,
-    height: u32,
-    has_frame_rate: bool,
-    frame_rate: f64,
-    shows_cursor: bool,
-) {
-    let track = AnyMediaStreamTrack::from_abi(track);
-    // SAFETY: The caller hands over the ID.
-    let device_id = unsafe { Utf16String::from_raw_owned(device_id) };
-    let display_surface = Utf16String::from_utf8(surface.name());
-    let cursor = Utf16String::from_utf8(if shows_cursor { "always" } else { "never" });
-    let frame_size = (has_frame_size && width > 0 && height > 0).then_some((width, height));
-    track.capabilities.replace(MediaTrackCapabilities {
-        device_id: Some(device_id.clone()),
-        display_surface: Some(display_surface.clone()),
-        logical_surface: Some(true),
-        cursor: Some(vec![Utf16String::from_utf8("never"), Utf16String::from_utf8("always")]),
-        ..Default::default()
-    });
-    track.set_settings(MediaTrackSettings {
-        device_id: Some(device_id),
-        display_surface: Some(display_surface),
-        logical_surface: Some(true),
-        cursor: Some(cursor),
-        width: frame_size.map(|(width, _)| width),
-        height: frame_size.map(|(_, height)| height),
-        aspect_ratio: frame_size.map(|(width, height)| f64::from(width) / f64::from(height)),
-        frame_rate: has_frame_rate.then_some(frame_rate),
-        ..Default::default()
-    });
 }

@@ -17,8 +17,10 @@ use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, GcWeak, MarkedVec, NativeClosure, NativeFunction,
     PropertyKey, ThrowCompletionOr, Trace, Value, Vm,
 };
+use libscreencapture_rust::stream::{OpenFailure, StreamConfiguration, SurfaceKind};
 use libweb_rust::crypto::crypto::generate_random_uuid;
 
+use super::display_capture_source::DisplayCaptureSource;
 use super::display_media_stream_options::{DisplayMediaStreamOptions, MonitorTypeSurfacesEnum};
 use super::media_device_info::{MediaDeviceInfo, MediaDeviceKind};
 use super::media_stream::MediaStream;
@@ -27,7 +29,7 @@ use super::media_stream_constraints::{
     MediaStreamConstraints, MediaTrackConstraintSet, MediaTrackConstraints, MediaTrackSettings,
     MediaTrackSupportedConstraints,
 };
-use super::media_stream_track::{AnyMediaStreamTrack, DisplayCaptureSurface, MediaStreamTrack, MediaStreamTrackKind};
+use super::media_stream_track::{AnyMediaStreamTrack, MediaStreamTrack, MediaStreamTrackKind};
 use crate::bindings::callback::CallbackInterface;
 use crate::bindings::conversions::DOMStringOrDOMStringSequence;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
@@ -66,17 +68,6 @@ struct StreamRequest {
     frame_rate: u32,
 }
 
-/// Web::MediaCapture::DisplayMediaRequest.
-#[repr(C)]
-#[derive(Clone, Copy, Trace)]
-struct DisplayMediaRequest {
-    offers_monitors: bool,
-    shows_cursor: bool,
-    max_width: u32,
-    max_height: u32,
-    max_frame_rate: f64,
-}
-
 /// Web::MediaCapture::DeviceAccess.
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -98,17 +89,6 @@ enum DisplayCaptureDenial {
     NotAvailable,
     AnotherRequestPending,
     Failed,
-}
-
-/// Web::MediaCapture::DisplayCaptureVideoSource::StartFailure.
-#[repr(u8)]
-#[derive(Clone, Copy)]
-#[allow(dead_code, reason = "C++ makes the values")]
-enum DisplayCaptureStartFailure {
-    SessionEnded,
-    TooManyStreams,
-    Failed,
-    ServerGone,
 }
 
 unsafe extern "C" {
@@ -159,22 +139,12 @@ unsafe extern "C" {
 
     fn web_media_devices_request_display_capture(
         window: *mut c_void,
-        request: &DisplayMediaRequest,
+        offer_monitors: bool,
+        show_cursor: bool,
         selection: *mut c_void,
-        on_granted: unsafe extern "C" fn(*mut c_void, u64, DisplayCaptureSurface, bool),
+        on_granted: unsafe extern "C" fn(*mut c_void, u64, SurfaceKind, bool),
         on_denied: unsafe extern "C" fn(*mut c_void, DisplayCaptureDenial),
     );
-    fn web_media_devices_start_display_capture(
-        window: *mut c_void,
-        session_id: u64,
-        surface: DisplayCaptureSurface,
-        request: &DisplayMediaRequest,
-        track_media: *mut c_void,
-        capture: *mut c_void,
-        on_started: unsafe extern "C" fn(*mut c_void, *mut c_void),
-        on_failed: unsafe extern "C" fn(*mut c_void, DisplayCaptureStartFailure),
-    ) -> usize;
-    fn web_media_devices_apply_display_capture_settings(source: *mut c_void, track: *mut c_void);
     fn web_media_devices_did_fail_to_start_display_capture(window: *mut c_void, session_id: u64);
 }
 
@@ -244,14 +214,14 @@ impl ConstrainRange {
         self.min.is_some() || self.exact.is_some()
     }
 
-    // What the frames of a display are scaled down to, but never up, or zero for no limit: the smaller of the maximum
+    // What the frames of a display are scaled down to, but never up, if anything: the smaller of the maximum
     // and the value that the constraint would like, which a bare value is, no lower than the floor value.
-    fn display_capture_limit(self) -> f64 {
+    fn display_capture_limit(self) -> Option<f64> {
         [self.max, self.ideal]
             .into_iter()
             .flatten()
             .reduce(f64::min)
-            .map_or(0.0, |limit| limit.max(DISPLAY_CAPTURE_FLOOR_VALUE))
+            .map(|limit| limit.max(DISPLAY_CAPTURE_FLOOR_VALUE))
     }
 }
 
@@ -566,22 +536,18 @@ fn exception_for_denial(denial: DisplayCaptureDenial) -> Exception {
 }
 
 // https://w3c.github.io/mediacapture-screen-share/#dom-mediadevices-getdisplaymedia
-fn exception_for_start_failure(failure: DisplayCaptureStartFailure) -> Exception {
+fn exception_for_start_failure(failure: OpenFailure) -> Exception {
     match failure {
         // 13.3 If the user grants permission but a hardware error such as an OS/program/webpage lock prevents access,
         //      queue a task on the user interaction task source to reject p with a new DOMException object whose name
         //      attribute has the value NotReadableError, and abort these steps.
-        DisplayCaptureStartFailure::Failed => Exception::dom("NotReadableError", "The display could not be captured"),
+        OpenFailure::Failed => Exception::dom("NotReadableError", "The display could not be captured"),
         // 13.3 If the result is "granted" but device access fails for any reason other than those listed above, queue a
         //      task on the user interaction task source to reject p with a new DOMException object whose name attribute
         //      has the value AbortError, and abort these steps.
-        DisplayCaptureStartFailure::SessionEnded => {
-            Exception::dom("AbortError", "The capture of the display ended before it started")
-        }
-        DisplayCaptureStartFailure::TooManyStreams => {
-            Exception::dom("AbortError", "The display is captured too many times")
-        }
-        DisplayCaptureStartFailure::ServerGone => Exception::dom("AbortError", "The screen capture server went away"),
+        OpenFailure::SessionEnded => Exception::dom("AbortError", "The capture of the display ended before it started"),
+        OpenFailure::TooManyStreams => Exception::dom("AbortError", "The display is captured too many times"),
+        OpenFailure::ServerGone => Exception::dom("AbortError", "The screen capture server went away"),
     }
 }
 
@@ -630,7 +596,8 @@ impl EmbedderValue for CameraOpening {
 struct DisplaySelection {
     media_devices: Ref<MediaDevices>,
     promise: StoredPromise,
-    request: DisplayMediaRequest,
+    #[gc(untraced)]
+    configuration: StreamConfiguration,
 }
 
 static DISPLAY_SELECTION_CLASS: EmbedderClass<DisplaySelection> = EmbedderClass::new("DisplaySelection");
@@ -640,7 +607,7 @@ impl EmbedderValue for DisplaySelection {
 }
 
 #[derive(Trace)]
-struct DisplayOpening {
+pub(super) struct DisplayOpening {
     media_devices: Ref<MediaDevices>,
     promise: StoredPromise,
     session_id: u64,
@@ -682,14 +649,14 @@ unsafe extern "C" fn on_camera_opened(
 unsafe extern "C" fn on_display_granted(
     selection: *mut c_void,
     session_id: u64,
-    surface: DisplayCaptureSurface,
-    shows_cursor: bool,
+    surface: SurfaceKind,
+    show_cursor: bool,
 ) {
     // SAFETY: LibWeb kept the cell alive.
     let selection = unsafe { embedder_cell_from_abi::<DisplaySelection>(selection) };
-    let request = DisplayMediaRequest {
-        shows_cursor,
-        ..selection.request
+    let configuration = StreamConfiguration {
+        show_cursor,
+        ..selection.configuration.clone()
     };
     MediaDevices::start_display_capture(
         selection.media_devices,
@@ -697,7 +664,7 @@ unsafe extern "C" fn on_display_granted(
         selection.promise,
         session_id,
         surface,
-        request,
+        &configuration,
     );
 }
 
@@ -705,18 +672,6 @@ unsafe extern "C" fn on_display_denied(selection: *mut c_void, denial: DisplayCa
     // SAFETY: LibWeb kept the cell alive.
     let selection = unsafe { embedder_cell_from_abi::<DisplaySelection>(selection) };
     reject(Vm::of_this_thread(), selection.promise, exception_for_denial(denial));
-}
-
-unsafe extern "C" fn on_display_capture_started(opening: *mut c_void, source: *mut c_void) {
-    // SAFETY: LibWeb kept the cell alive.
-    let opening = unsafe { embedder_cell_from_abi::<DisplayOpening>(opening) };
-    MediaDevices::finish_display_capture(Vm::of_this_thread(), &opening, Ok(source));
-}
-
-unsafe extern "C" fn on_display_capture_failed(opening: *mut c_void, failure: DisplayCaptureStartFailure) {
-    // SAFETY: LibWeb kept the cell alive.
-    let opening = unsafe { embedder_cell_from_abi::<DisplayOpening>(opening) };
-    MediaDevices::finish_display_capture(Vm::of_this_thread(), &opening, Err(failure));
 }
 
 fn reject(vm: &Vm, promise: StoredPromise, exception: Exception) {
@@ -2319,13 +2274,17 @@ impl MediaDevices {
             BooleanOrMediaTrackConstraints::MediaTrackConstraints(constraints) => &constraints.parent,
             BooleanOrMediaTrackConstraints::Boolean(_) => &no_constraints,
         };
-        let request = DisplayMediaRequest {
-            offers_monitors: options.monitor_type_surfaces != Some(MonitorTypeSurfacesEnum::Exclude),
-            shows_cursor: ideal_values(video.cursor.as_ref())
+        let offer_monitors = options.monitor_type_surfaces != Some(MonitorTypeSurfacesEnum::Exclude);
+        let configuration = StreamConfiguration {
+            show_cursor: ideal_values(video.cursor.as_ref())
                 .next()
                 .is_none_or(|cursor| *cursor != "never"),
-            max_width: constrain_range(video.width.as_ref()).display_capture_limit() as u32,
-            max_height: constrain_range(video.height.as_ref()).display_capture_limit() as u32,
+            max_width: constrain_range(video.width.as_ref())
+                .display_capture_limit()
+                .map(|limit| limit as u32),
+            max_height: constrain_range(video.height.as_ref())
+                .display_capture_limit()
+                .map(|limit| limit as u32),
             max_frame_rate: constrain_range(video.frame_rate.as_ref()).display_capture_limit(),
         };
 
@@ -2333,7 +2292,7 @@ impl MediaDevices {
         let mut preferred_surfaces = ideal_values(video.display_surface.as_ref()).peekable();
         let prefers_only_monitors =
             preferred_surfaces.peek().is_some() && preferred_surfaces.all(|surface| *surface == "monitor");
-        if !request.offers_monitors && prefers_only_monitors {
+        if !offer_monitors && prefers_only_monitors {
             return Err(Exception::type_error(
                 "A request that leaves out monitors cannot prefer one",
             ));
@@ -2380,16 +2339,18 @@ impl MediaDevices {
         //      "display-capture", resulting in a set of provided media.
         // NB: The browser has the user select a display, which is the consent to capture it, and checks again that the
         //     document may capture one.
+        let show_cursor = configuration.show_cursor;
         let selection = DISPLAY_SELECTION_CLASS.allocate(cx.vm(), |_| DisplaySelection {
             media_devices: *this,
             promise,
-            request,
+            configuration,
         });
-        // SAFETY: The Window and the cell are live, and the request is lent for the call.
+        // SAFETY: The Window and the cell are live.
         unsafe {
             web_media_devices_request_display_capture(
                 this.window.as_ptr(),
-                &request,
+                offer_monitors,
+                show_cursor,
                 selection.as_ptr().cast(),
                 on_display_granted,
                 on_display_denied,
@@ -2406,8 +2367,8 @@ impl MediaDevices {
         vm: &Vm,
         promise: StoredPromise,
         session_id: u64,
-        surface: DisplayCaptureSurface,
-        request: DisplayMediaRequest,
+        surface: SurfaceKind,
+        configuration: &StreamConfiguration,
     ) {
         // AD-HOC: The user may have left the document while selecting a display. The browser ends the session as the
         //         document goes away.
@@ -2428,8 +2389,8 @@ impl MediaDevices {
         // NB: The label says what kind of display the track is of, and never what the user selected, such as the title of
         //     a window.
         let label = match surface {
-            DisplayCaptureSurface::Monitor => "Monitor",
-            DisplayCaptureSurface::Window => "Window",
+            SurfaceKind::Monitor => "Monitor",
+            SurfaceKind::Window => "Window",
         };
         let track = MediaStreamTrack::create(vm, MediaStreamTrackKind::Video, Utf16String::from_utf8(label), false);
         Self::tie_track(this, track, CaptureDeviceKind::Display, None);
@@ -2440,31 +2401,25 @@ impl MediaDevices {
             session_id,
             track,
         });
-        // SAFETY: The Window, the track's media and the cell are live, and the request is lent for the call.
-        let error = unsafe {
-            web_media_devices_start_display_capture(
-                this.window.as_ptr(),
+        let opened = DisplayCaptureSource::open(vm, &this.window, session_id, surface, configuration, &track, opening);
+        if opened.is_err() {
+            this.reject_granted_display_capture(
+                vm,
+                promise,
                 session_id,
-                surface,
-                &request,
-                track.media().as_ptr(),
-                opening.as_ptr().cast(),
-                on_display_capture_started,
-                on_display_capture_failed,
-            )
-        };
-        if error != 0 {
-            // SAFETY: LibWeb hands over the message.
-            let message = unsafe { Utf16String::from_raw_owned(error) };
-            this.reject_granted_display_capture(vm, promise, session_id, Exception::Dom("AbortError", message));
+                Exception::dom(
+                    "AbortError",
+                    "The screen capture server would not take the stream configuration",
+                ),
+            );
         }
     }
 
     // https://w3c.github.io/mediacapture-screen-share/#dom-mediadevices-getdisplaymedia
-    fn finish_display_capture(
+    pub(super) fn finish_display_capture(
         vm: &Vm,
         opening: &DisplayOpening,
-        source: Result<*mut c_void, DisplayCaptureStartFailure>,
+        source: Result<&DisplayCaptureSource, OpenFailure>,
     ) {
         let this = opening.media_devices;
         let (promise, session_id, track) = (opening.promise, opening.session_id, opening.track);
@@ -2494,8 +2449,7 @@ impl MediaDevices {
         let stream = MediaStream::create(vm);
 
         // 13.5.2 Add track to stream's track set.
-        // SAFETY: The source and the track are live.
-        unsafe { web_media_devices_apply_display_capture_settings(source, cell_into_abi(track)) };
+        source.apply_settings_to(&track);
         stream.add_track_steps(vm, AnyMediaStreamTrack::MediaStreamTrack(track));
 
         // 13.5.3 Tie track source to MediaDevices with source and mediaDevices.

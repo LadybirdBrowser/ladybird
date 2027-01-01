@@ -11,7 +11,6 @@
 pub mod client;
 mod connection;
 mod event_loop;
-pub mod ffi;
 pub mod ipc_types;
 pub mod stream;
 #[cfg(test)]

@@ -15,13 +15,10 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/MediaCapture/CameraVideoSource.h>
-#include <LibWeb/MediaCapture/DisplayCaptureVideoSource.h>
 #include <LibWeb/MediaCapture/MediaDevices.h>
 #include <LibWeb/MediaCapture/MediaStreamTrack.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWebCommon/Bindings/MediaDeviceInfo.h>
-
-GC_UNTRACED_CAPTURE(ScreenCapture::StreamConfiguration);
 
 namespace Web::MediaCapture {
 
@@ -33,15 +30,6 @@ struct DeviceABI {
     bool is_default;
     u32 sample_rate_hz;
     u32 channel_count;
-};
-
-// A limit of zero is no limit.
-struct DisplayMediaRequest {
-    bool offers_monitors;
-    bool shows_cursor;
-    u32 max_width;
-    u32 max_height;
-    double max_frame_rate;
 };
 
 enum class DeviceAccess : u8 {
@@ -56,8 +44,6 @@ using OnMicrophoneOpened = void (*)(GC::Cell* opening, DeviceAccess);
 using OnCameraOpened = void (*)(GC::Cell* opening, DeviceAccess, CameraVideoSource*, Camera::StreamRequest settings);
 using OnDisplayGranted = void (*)(GC::Cell* selection, u64 session_id, ScreenCapture::SurfaceKind, bool shows_cursor);
 using OnDisplayDenied = void (*)(GC::Cell* selection, ScreenCapture::DisplayCaptureDenial);
-using OnDisplayCaptureStarted = void (*)(GC::Cell* opening, DisplayCaptureVideoSource*);
-using OnDisplayCaptureFailed = void (*)(GC::Cell* opening, DisplayCaptureVideoSource::StartFailure);
 
 extern "C" {
 // Defined in Bindings/Rust/src/media_capture/media_devices.rs.
@@ -87,9 +73,7 @@ FlatPtr web_media_devices_platform_device_id(TrackMedia const*);
 void web_media_devices_start_audio_capture(TrackMedia*, GC::Cell* opening, OnMicrophoneOpened);
 void web_media_devices_open_camera(HTML::Window*, FlatPtr platform_device_id, Camera::StreamRequest const*, GC::Cell* opening, OnCameraOpened);
 void web_media_devices_set_camera_source(TrackMedia*, CameraVideoSource*);
-void web_media_devices_request_display_capture(HTML::Window*, DisplayMediaRequest const*, GC::Cell* selection, OnDisplayGranted, OnDisplayDenied);
-FlatPtr web_media_devices_start_display_capture(HTML::Window*, u64 session_id, ScreenCapture::SurfaceKind, DisplayMediaRequest const*, TrackMedia*, GC::Cell* opening, OnDisplayCaptureStarted, OnDisplayCaptureFailed);
-void web_media_devices_apply_display_capture_settings(DisplayCaptureVideoSource const*, MediaStreamTrack*);
+void web_media_devices_request_display_capture(HTML::Window*, bool offer_monitors, bool show_cursor, GC::Cell* selection, OnDisplayGranted, OnDisplayDenied);
 void web_media_devices_did_fail_to_start_display_capture(HTML::Window*, u64 session_id);
 }
 
@@ -278,22 +262,9 @@ void web_media_devices_set_camera_source(TrackMedia* track_media, CameraVideoSou
     track_media->set_video_picture_source(*source);
 }
 
-static ScreenCapture::StreamConfiguration stream_configuration(DisplayMediaRequest const& request)
+void web_media_devices_request_display_capture(HTML::Window* window, bool offer_monitors, bool show_cursor, GC::Cell* selection, OnDisplayGranted on_granted, OnDisplayDenied on_denied)
 {
-    ScreenCapture::StreamConfiguration configuration;
-    if (request.max_width != 0)
-        configuration.max_width = request.max_width;
-    if (request.max_height != 0)
-        configuration.max_height = request.max_height;
-    if (request.max_frame_rate != 0)
-        configuration.max_frame_rate = request.max_frame_rate;
-    configuration.show_cursor = request.shows_cursor;
-    return configuration;
-}
-
-void web_media_devices_request_display_capture(HTML::Window* window, DisplayMediaRequest const* request, GC::Cell* selection, OnDisplayGranted on_granted, OnDisplayDenied on_denied)
-{
-    window->page().request_display_capture(window->associated_document().id(), { .offer_monitors = request->offers_monitors, .offer_windows = true }, request->shows_cursor,
+    window->page().request_display_capture(window->associated_document().id(), { .offer_monitors = offer_monitors, .offer_windows = true }, show_cursor,
         GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *selection }, on_granted, on_denied), [](auto& selection, auto& on_granted, auto& on_denied, Page::DisplayCaptureOutcome outcome) {
             outcome.visit(
                 [&](ScreenCapture::DisplayCaptureDenial denial) {
@@ -303,27 +274,6 @@ void web_media_devices_request_display_capture(HTML::Window* window, DisplayMedi
                     on_granted(selection.ptr(), grant.session_id, grant.kind, grant.shows_cursor);
                 });
         }));
-}
-
-// Returns the message of the error for a configuration that the server would not take, or 0.
-FlatPtr web_media_devices_start_display_capture(HTML::Window* window, u64 session_id, ScreenCapture::SurfaceKind surface, DisplayMediaRequest const* request, TrackMedia* track_media, GC::Cell* opening, OnDisplayCaptureStarted on_started, OnDisplayCaptureFailed on_failed)
-{
-    auto source = DisplayCaptureVideoSource::create(*window, session_id, surface, stream_configuration(*request),
-        [opening = GC::Root<GC::Cell>(*opening), on_started, on_failed](DisplayCaptureVideoSource& source, ErrorOr<void, DisplayCaptureVideoSource::StartFailure> started) {
-            if (started.is_error())
-                on_failed(opening.ptr(), started.error());
-            else
-                on_started(opening.ptr(), &source);
-        });
-    if (source.is_error())
-        return Utf16String::formatted("{}", source.error()).into_raw();
-    track_media->set_video_picture_source(source.release_value());
-    return 0;
-}
-
-void web_media_devices_apply_display_capture_settings(DisplayCaptureVideoSource const* source, MediaStreamTrack* track)
-{
-    source->apply_settings_to(*track);
 }
 
 void web_media_devices_did_fail_to_start_display_capture(HTML::Window* window, u64 session_id)
