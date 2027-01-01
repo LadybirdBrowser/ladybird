@@ -360,7 +360,6 @@ generate_rust_ffi_headers(
         WebAudio/RustFFI.h
         StyleValueRustFFI.h
         ValueParserRustFFI.h
-        ComputedValuesRustFFI.h
         StyleEngineRustFFI.h
         Layout/TreeBuilderRustFFI.h
         Layout/LayoutRustFFI.h

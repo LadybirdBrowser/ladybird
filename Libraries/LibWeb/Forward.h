@@ -164,7 +164,6 @@ class SubtleCrypto;
 
 namespace Web::CSS {
 
-class Display;
 class PropertyNameAndID;
 class StyleComputer;
 

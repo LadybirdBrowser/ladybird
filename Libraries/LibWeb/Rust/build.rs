@@ -116,19 +116,6 @@ fn declare_animation_effect_id_of_animations_header(config: &mut cbindgen::Confi
         .push_str("\nnamespace Web::Animations::RustFFI { using AnimationEffectId = uint64_t; }");
 }
 
-/// Names the groups of a style record, which are opaque to C++, in the namespace of the computed values that C++ reads
-/// from them, for a header whose entries take them.
-fn declare_style_record_groups_of_computed_values_header(config: &mut cbindgen::Config) {
-    config.export.rename.insert(
-        "StyleRecordGroups".to_string(),
-        "Web::CSS::ComputedValuesFFI::StyleRecordGroups".to_string(),
-    );
-    config
-        .after_includes
-        .get_or_insert_with(String::new)
-        .push_str("\nnamespace Web::CSS::ComputedValuesFFI { struct StyleRecordGroups; }");
-}
-
 /// Names the document host and the begun read as the layout header declares them, for a header whose entries take them.
 fn declare_document_host_of_layout_header(config: &mut cbindgen::Config) {
     for name in ["DocumentHost", "BegunRead"] {
@@ -832,7 +819,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             .insert(rust_name.to_string(), cpp_name.to_string());
     }
     expose_css_pixel_types_as_web_types(&mut dom_config);
-    declare_style_record_groups_of_computed_values_header(&mut dom_config);
     dom_config.after_includes.get_or_insert_with(String::new).push_str(
         "\nnamespace Web { class EventHandler; }\nnamespace Web::Compositor { class CompositorConnection; }\nnamespace Web::DOM { class AbstractRange; class Document; class Element; class Event; class EventTarget; class MutationObserver; class Node; class ShadowRoot; }\nnamespace Web::Bindings { class RustInterfaceCell; }\nnamespace Web::HTML { class CrossOriginPropertyDescriptorMap; class CustomElementRegistry; class DirectiveState; struct BoxedDocumentResource; class DocumentState; class DOMStringList; class LocalNavigable; class Navigable; class RemoteWindow; class SessionHistoryEntry; class Window; class WindowEnvironmentSettingsObject; class WindowProxy; struct PolicyContainer; enum class CrossOriginIsolationMode : uint8_t; enum class SandboxingFlagSet : uint32_t; enum class ScrollRestorationMode; enum class UserAgentInitiated; }\nnamespace HTTP::Cookie { enum class SameSiteStatus : uint8_t; }\nnamespace Web::MediaSourceExtensions { class MediaSource; }\nnamespace Web::NavigationTiming { class PerformanceNavigationTiming; }\nnamespace Web::Layout::RustFFI { struct DocumentHost; struct BegunRead; struct FfiBoxMarks; struct FfiNaturalSize; struct FfiNodeIdentity; struct FfiSnapAreaIdentity; }\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; struct ParsedStyleSheet; }\nnamespace Web::CSS::StyleEngineFFI { struct StyleRuleCache; }",
     );
@@ -1335,8 +1321,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         .after_includes
         .get_or_insert_with(String::new)
         .push_str("\nnamespace Web::CSS::StyleValueFFI { union StyleValueData; }");
-    // So are the groups of a record, which a view of one names.
-    declare_style_record_groups_of_computed_values_header(&mut style_engine_config);
 
     // The effects whose descriptions and samples cross here are named by their identities.
     declare_animation_effect_id_of_animations_header(&mut style_engine_config);
@@ -1391,164 +1375,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         Path::new("StyleEngineRustFFI.h"),
     );
 
-    // Computed values header - namespace Web::CSS::ComputedValuesFFI. Exposes the style groups.
-    let mut computed_values_config = base_config.clone();
-    computed_values_config.namespaces = Some(vec![
-        "Web".to_string(),
-        "CSS".to_string(),
-        "ComputedValuesFFI".to_string(),
-    ]);
-    computed_values_config.export.exclude.extend(
-        [
-            "NUMBER_OF_LONGHAND_PROPERTIES",
-            "VIEWPORT_WIDTH_AXIS",
-            "VIEWPORT_HEIGHT_AXIS",
-            "LOGICAL_ALIAS_BIT",
-            "PHYSICAL_TO_LOGICAL_BIT",
-            "TRANSFORM_PARAMETER_ANGLE",
-            "TRANSFORM_PARAMETER_LENGTH",
-            "TRANSFORM_PARAMETER_LENGTH_NONE",
-            "TRANSFORM_PARAMETER_LENGTH_PERCENTAGE",
-            "TRANSFORM_PARAMETER_NUMBER",
-            "TRANSFORM_PARAMETER_NUMBER_PERCENTAGE",
-        ]
-        .map(String::from),
-    );
-    computed_values_config.export.include = vec![
-        "BoxValues".to_string(),
-        "ComputedVerticalAlign".to_string(),
-        "GridValues".to_string(),
-        "GRID_NO_INDEX".to_string(),
-        "ComputedGridTrackEntryKind".to_string(),
-        "ComputedGridPlacementKind".to_string(),
-        "TransformValues".to_string(),
-        "EffectsValues".to_string(),
-        "ComputedColorOrAuto".to_string(),
-        "ComputedCursor".to_string(),
-        "RetainedComputedCursorList".to_string(),
-        "ComputedScrollbarColor".to_string(),
-        "InheritedUIValues".to_string(),
-        "ComputedSvgPaint".to_string(),
-        "ComputedSvgDash".to_string(),
-        "RetainedComputedSvgDashList".to_string(),
-        "InheritedSVGValues".to_string(),
-        "ComputedTextIndent".to_string(),
-        "ComputedTextUnderlinePosition".to_string(),
-        "ComputedTextUnderlineOffset".to_string(),
-        "InheritedTextValues".to_string(),
-        "InheritedListTableValues".to_string(),
-        "InheritedBits".to_string(),
-        "ResetBits".to_string(),
-        "InheritedSetValues".to_string(),
-        "SizingValues".to_string(),
-        "AlignmentValues".to_string(),
-        "SVGResetValues".to_string(),
-        "SurroundValues".to_string(),
-        "BorderLayoutFacts".to_string(),
-        "AnimationValues".to_string(),
-        "MaskValues".to_string(),
-        "BackgroundValues".to_string(),
-        "BorderValues".to_string(),
-        "ContentValues".to_string(),
-        "ComputedOverflowClipMarginSide".to_string(),
-        "ComputedOverflowClipMargin".to_string(),
-        "MiscLayoutValues".to_string(),
-        "MiscInteractionValues".to_string(),
-        "FontValues".to_string(),
-        "FrozenFontListRef".to_string(),
-        "FfiFontGroupBuildInputs".to_string(),
-        "TextResetValues".to_string(),
-        "AnchorValues".to_string(),
-        "FfiUtf16View".to_string(),
-    ];
-    expose_css_pixel_types_as_web_types(&mut computed_values_config);
-    // An effect the host samples carries its easing as the compositing crate describes one.
-    expose_compositing_types_as_cpp_types(&mut computed_values_config);
-    // The custom property registry and stores and a sample's animated custom properties are opaque to C++, which holds
-    // each by pointer.
-    for name in ["CustomPropertyRegistry", "CustomPropertyStore"] {
-        computed_values_config
-            .export
-            .rename
-            .insert(name.to_string(), "void".to_string());
-        computed_values_config.export.exclude.push(name.to_string());
-    }
-    computed_values_config.export.rename.insert(
-        "DeclarationBlockHeader".to_string(),
-        "Web::CSS::Parser::ValueParserFFI::DeclarationBlockHeader".to_string(),
-    );
-    computed_values_config
-        .after_includes
-        .get_or_insert_with(String::new)
-        .push_str("\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlockHeader; }");
-    // The computations C++ hands a style value take the value as the style value header declares it.
-    computed_values_config.export.rename.insert(
-        "StyleValueData".to_string(),
-        "Web::CSS::StyleValueFFI::StyleValueData".to_string(),
-    );
-    computed_values_config
-        .after_includes
-        .get_or_insert_with(String::new)
-        .push_str("\nnamespace Web::CSS::StyleValueFFI { union StyleValueData; }");
-    // So do the names it hands out as CSS strings.
-    computed_values_config.export.rename.insert(
-        "CssString".to_string(),
-        "Web::CSS::StyleValueFFI::CssString".to_string(),
-    );
-    computed_values_config
-        .after_includes
-        .get_or_insert_with(String::new)
-        .push_str("\nnamespace Web::CSS::StyleValueFFI { struct CssString; }");
-    // An animation sample and plan read the document's style engine, which the document host reaches.
-    declare_document_host_of_layout_header(&mut computed_values_config);
-    computed_values_config.export.rename.insert(
-        "FfiAnimationEffectDescriptions".to_string(),
-        "Web::CSS::StyleEngineFFI::FfiAnimationEffectDescriptions".to_string(),
-    );
-    computed_values_config
-        .after_includes
-        .get_or_insert_with(String::new)
-        .push_str("\nnamespace Web::CSS::StyleEngineFFI { struct FfiAnimationEffectDescriptions; }");
-
-    // LibGfx describes the font cascade that a style holds.
-    computed_values_config.export.rename.insert(
-        "FrozenFontListRef".to_string(),
-        "Gfx::FFI::FrozenFontListRef".to_string(),
-    );
-    computed_values_config.includes.push("LibGfx/RustFFI.h".to_string());
-    computed_values_config
-        .export
-        .rename
-        .insert("Utf16FlyString".to_string(), "AK::Utf16FlyString".to_string());
-
-    // The effects whose descriptions and samples cross here are named by their identities.
-    declare_animation_effect_id_of_animations_header(&mut computed_values_config);
-    generate_ffi_header(
-        computed_values_config,
-        &[
-            parser_dir.join("src/css/computed_values.rs"),
-            manifest_dir.join("src/css/computed_values.rs"),
-            parser_dir.join("src/css/property_metadata.rs"),
-            parser_dir.join("src/css/style_compute.rs"),
-            manifest_dir.join("src/css/style_compute.rs"),
-            manifest_dir.join("src/css/style_compute/adjustments.rs"),
-            manifest_dir.join("src/css/style_compute/working_set.rs"),
-            parser_dir.join("src/css/display.rs"),
-            parser_dir.join("src/css/computed_value_types.rs"),
-            manifest_dir.join("src/css/computed_value_types.rs"),
-            parser_dir.join("src/css/retained_fly_string.rs"),
-            manifest_dir.join("src/css/animated_overlay.rs"),
-            manifest_dir.join("src/css/cascaded_properties.rs"),
-            manifest_dir.join("src/css/computed_longhand_table.rs"),
-            manifest_dir.join("src/css/custom_properties.rs"),
-            parser_dir.join("src/css/ffi_support.rs"),
-            parser_dir.join("src/css/table_group_builder.rs"),
-            manifest_dir.join("src/css/table_group_builder.rs"),
-        ],
-        out_dir,
-        Path::new("ComputedValuesRustFFI.h"),
-    );
-
     // Layout tree-builder header - namespace Web::Layout::RustFFI. The C++ layout tree
     // wrappers drive the node arena through slot ids.
     let mut tree_builder_config = base_config.clone();
@@ -1565,8 +1391,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "NodeFlag".to_string(),
         "NodeKind".to_string(),
     ];
-    // The groups of a style record are opaque to C++, which holds them by pointer.
-    declare_style_record_groups_of_computed_values_header(&mut tree_builder_config);
     expose_css_pixel_types_as_web_types(&mut tree_builder_config);
     expose_compositing_types_as_cpp_types(&mut tree_builder_config);
     generate_ffi_header(
@@ -1631,19 +1455,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         .after_includes
         .get_or_insert_with(String::new)
         .push_str("\nnamespace Web::CSS::StyleValueFFI { enum class FfiCompositeOperation : uint8_t; }");
-    // The definition a style computation applies to a CSS animation is the computed values header's.
-    animations_config
-        .export
-        .exclude
-        .push("FfiComputedAnimation".to_string());
-    animations_config.export.rename.insert(
-        "FfiComputedAnimation".to_string(),
-        "Web::CSS::ComputedValuesFFI::FfiComputedAnimation".to_string(),
-    );
-    animations_config
-        .after_includes
-        .get_or_insert_with(String::new)
-        .push_str("\nnamespace Web::CSS::ComputedValuesFFI { struct FfiComputedAnimation; }");
     // A transition the hover of a clock lane leaves running, and one a style change event reads, are the style value
     // header's.
     for name in ["FfiLaneTransition", "FfiExistingTransition"] {
@@ -1827,8 +1638,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         .push_str("\nnamespace Web::Layout::RustFFI { struct InlineContent; }");
     // The effects whose descriptions and samples cross here are named by their identities.
     declare_animation_effect_id_of_animations_header(&mut layout_config);
-    // The style an SVG element held before its references are published is named by its groups.
-    declare_style_record_groups_of_computed_values_header(&mut layout_config);
     generate_ffi_header(
         layout_config,
         &[

@@ -21,12 +21,6 @@
 // the pens, and the events they fire. An EventHandler makes the cell as the first pointer reaches its navigable.
 // NB: The structs live on the stack, for the call they are passed to or from.
 
-namespace Web::CSS::ComputedValuesFFI {
-
-struct ComputedCursor;
-
-}
-
 namespace Web {
 
 // The page that the mouse is on and the input event being handled.
