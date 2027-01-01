@@ -55,10 +55,6 @@ public:
     // The targetNavigable of the window open steps, or null if they choose none or throw.
     static GC::Ptr<Navigable> open_window(Utf16String const& url, Utf16String const& target, Utf16String const& features);
 
-    // Null if the getter of the attribute throws.
-    GC::Ptr<Storage> local_storage();
-    GC::Ptr<Storage> session_storage();
-
     // https://html.spec.whatwg.org/multipage/interaction.html#sticky-activation
     bool has_sticky_activation() const;
 

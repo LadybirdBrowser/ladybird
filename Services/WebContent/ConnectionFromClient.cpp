@@ -67,7 +67,6 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/SessionHistoryEntry.h>
-#include <LibWeb/HTML/Storage.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WorkerAgentParent.h>
 #include <LibWeb/Layout/ForcedReadScope.h>
@@ -1537,38 +1536,8 @@ void ConnectionFromClient::inspect_dom_tree(Web::PageId page_id, IPC::Reply<Stri
 void ConnectionFromClient::inspect_storage(Web::PageId page_id, Web::StorageAPI::StorageEndpointType storage_endpoint, IPC::Reply<JsonValue> reply)
 {
     auto page = this->page(page_id);
-    if (!page.has_value()) {
-        reply(JsonArray {});
-        return;
-    }
-
-    auto document = page->page().local_top_level_document();
-    if (!document || !document->window()) {
-        reply(JsonArray {});
-        return;
-    }
-
-    auto storage = [&] {
-        if (storage_endpoint == Web::StorageAPI::StorageEndpointType::LocalStorage)
-            return document->window()->local_storage();
-        VERIFY(storage_endpoint == Web::StorageAPI::StorageEndpointType::SessionStorage);
-        return document->window()->session_storage();
-    }();
-
-    if (!storage) {
-        reply(JsonArray {});
-        return;
-    }
-
-    JsonArray storage_items;
-    storage->for_each_item([&](auto const& name, auto const& value) {
-        JsonObject item;
-        item.set("name"sv, name.to_utf8());
-        item.set("value"sv, value.to_utf8());
-        storage_items.must_append(move(item));
-    });
-
-    reply(move(storage_items));
+    auto document = page.has_value() ? page->page().local_top_level_document() : nullptr;
+    reply(document ? Web::inspect_storage(*document, storage_endpoint) : JsonValue { JsonArray {} });
 }
 
 Web::StorageAPI::StorageAreaConnection ConnectionFromClient::connect_to_storage_area(Web::PageId page_id, Web::StorageAPI::StorageEndpointType storage_endpoint, Web::HTML::EnvironmentId const& environment_id)

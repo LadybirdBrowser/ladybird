@@ -895,22 +895,6 @@ pub extern "C" fn web_html_window_focus(window: WindowRef) {
     window.focus();
 }
 
-/// Null if the localStorage getter throws.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_window_local_storage(window: WindowRef) -> *mut c_void {
-    window
-        .local_storage(Vm::of_this_thread())
-        .map_or(core::ptr::null_mut(), cell_into_abi)
-}
-
-/// Null if the sessionStorage getter throws.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_window_session_storage(window: WindowRef) -> *mut c_void {
-    window
-        .session_storage(Vm::of_this_thread())
-        .map_or(core::ptr::null_mut(), cell_into_abi)
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn web_html_window_inner_width(window: WindowRef) -> i32 {
     window.inner_width()

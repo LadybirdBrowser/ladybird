@@ -6,6 +6,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/GenericShorthands.h>
 #include <AK/JsonValue.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -17,6 +18,9 @@ namespace Web {
 
 // NB: Implemented in Libraries/LibWeb/Bindings/Rust/src/css/devtools_inspection.rs.
 extern "C" void web_css_inspect_element(DOM::Node const&, u32 pseudo_element, u32 asked, bool include_inherited_rules, bool include_user_agent_rules, WebDriver::JSONBuilder&);
+
+// NB: Implemented in Libraries/LibWeb/Bindings/Rust/src/html/storage.rs.
+extern "C" void web_html_inspect_storage(DOM::Document const&, bool is_local, WebDriver::JSONBuilder&);
 
 Optional<Utf16String> dump_layout_tree(DOM::Node const& node)
 {
@@ -31,6 +35,14 @@ JsonValue inspect_element(DOM::Element const& element, Optional<CSS::PseudoEleme
     return WebDriver::build_json_value([&](WebDriver::JSONBuilder& builder) {
         web_css_inspect_element(element, pseudo_element.has_value() ? to_underlying(*pseudo_element) : NumericLimits<u8>::max(),
             to_underlying(asked), include_inherited_rules, include_user_agent_rules, builder);
+    });
+}
+
+JsonValue inspect_storage(DOM::Document const& document, StorageAPI::StorageEndpointType storage_endpoint)
+{
+    VERIFY(first_is_one_of(storage_endpoint, StorageAPI::StorageEndpointType::LocalStorage, StorageAPI::StorageEndpointType::SessionStorage));
+    return WebDriver::build_json_value([&](WebDriver::JSONBuilder& builder) {
+        web_html_inspect_storage(document, storage_endpoint == StorageAPI::StorageEndpointType::LocalStorage, builder);
     });
 }
 

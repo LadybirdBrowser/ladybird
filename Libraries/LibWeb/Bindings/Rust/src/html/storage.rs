@@ -9,24 +9,27 @@
 
 //! Storage, https://html.spec.whatwg.org/multipage/webstorage.html#storage-2
 
-use ak::Utf16String;
+use ak::{Utf16String, Utf16View};
 use libgc_api::visitor::EdgeStores;
 use libjs_rust::api::{EmbedderClass, EmbedderValue, Gc, MarkedVec, Realm, Throw, Trace, Value, Visitor, Vm};
 use liburl_rust::url::ExcludeFragment;
 use libweb_rust::dom::event_target::EventTargetCell;
 
 use crate::bindings::conversions::UsvString;
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::{CppWindow, relevant_global_object, window_from_global_object};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::bindings::{Exception, WebIdlResult};
+use crate::dom::document::CppDocument;
 use crate::dom::event::EventInit;
 use crate::html::storage_event::{StorageEvent, StorageEventInit};
 use crate::html::window::active_windows;
 use crate::storage_api::storage_bottle::StorageBottle;
 use crate::storage_api::storage_key::{StorageKey, obtain_a_storage_key};
+use crate::webdriver::json::{Json, JsonBuilder, JsonObject};
 use crate::webidl::quota_exceeded_error;
 
 /// https://html.spec.whatwg.org/multipage/webstorage.html#concept-storage-type
@@ -402,4 +405,35 @@ impl Storage {
         // map.
         self.map.keys()
     }
+}
+
+/// Appends to the builder the items of the local or else the session storage of the document, for DevTools: none where
+/// its script cannot get at the storage.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_inspect_storage(
+    document: &LentCppCell<cpp_class::Document>,
+    is_local: bool,
+    builder: &JsonBuilder,
+) {
+    let vm = document.vm();
+    let storage = CppDocument::from_lent(document).window().and_then(|window| {
+        let window = window.state();
+        if is_local {
+            window.local_storage(vm)
+        } else {
+            window.session_storage(vm)
+        }
+        .ok()
+    });
+    let items = storage.iter().flat_map(|storage| {
+        let map = storage.map();
+        map.keys().into_iter().filter_map(|key| {
+            let value = map.get(&key)?;
+            let mut item = JsonObject::default();
+            item.set("name", Json::String(Utf16View::from(key.as_units()).to_wtf8()));
+            item.set("value", Json::String(Utf16View::from(value.as_units()).to_wtf8()));
+            Some(Json::Object(item))
+        })
+    });
+    Json::Array(items.collect()).append_to(builder);
 }

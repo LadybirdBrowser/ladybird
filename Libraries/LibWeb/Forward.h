@@ -316,7 +316,6 @@ class RemoteNavigable;
 class ScriptRegistry;
 class SessionHistoryEntry;
 class SharedWorkerGlobalScope;
-class Storage;
 class Window;
 class WindowEnvironmentSettingsObject;
 class WindowProxy;
