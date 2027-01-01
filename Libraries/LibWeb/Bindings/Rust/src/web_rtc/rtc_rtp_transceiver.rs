@@ -13,17 +13,18 @@ use core::cell::{Cell, RefCell};
 use ak::Utf16String;
 use libipc_rust::wire::Utf8String;
 use libjs_rust::api::{MarkedVec, Trace, Vm};
+use libwebrtcclient_rust::CodecPreference;
 use libwebrtcclient_rust::webrtc_client_server::messages;
-use libwebrtcclient_rust::{CodecPreference, TransceiverState};
 
-use super::agent::{self, utf8_string_for_helper, utf16_string_from_helper};
+use super::agent::{self, utf8_string_for_helper};
 use super::rtc_peer_connection::RTCPeerConnection;
 use super::rtc_rtp_capabilities::{capabilities_for_receiving, capabilities_for_sending, codec_dictionary_match};
 use super::rtc_rtp_receiver::RTCRtpReceiver;
 use super::rtc_rtp_sender::{RTCRtpCodec, RTCRtpEncodingParameters, RTCRtpSender};
 use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context};
+use crate::bindings::promise::{TaskSource, queue_a_task};
 use crate::bindings::world::BrandedCallContext;
 use crate::media_capture::media_stream::MediaStream;
 use crate::media_capture::media_stream_track::MediaStreamTrackKind;
@@ -195,20 +196,16 @@ impl RTCRtpTransceiver {
         self.receptive.set(receptive);
     }
 
-    /// Takes on where the session description that has been applied leaves the transceiver.
-    pub(super) fn apply_state(&self, state: &TransceiverState) {
-        self.mid.replace(state.mid.as_ref().map(utf16_string_from_helper));
-        let current_direction = state.current_direction.as_ref().and_then(|direction| {
-            [
-                RTCRtpTransceiverDirection::Sendrecv,
-                RTCRtpTransceiverDirection::Sendonly,
-                RTCRtpTransceiverDirection::Recvonly,
-                RTCRtpTransceiverDirection::Inactive,
-            ]
-            .into_iter()
-            .find(|candidate| candidate.as_str().as_bytes() == direction.as_bytes())
-        });
-        self.current_direction.set(current_direction);
+    pub(super) fn is_receptive(&self) -> bool {
+        self.receptive.get() && !self.is_stopping()
+    }
+
+    pub(super) fn set_mid(&self, mid: Utf16String) {
+        self.mid.replace(Some(mid));
+    }
+
+    pub(super) fn set_current_direction(&self, direction: RTCRtpTransceiverDirection) {
+        self.current_direction.set(Some(direction));
     }
 
     /// https://w3c.github.io/webrtc-pc/#dom-rtcrtptransceiver-mid
@@ -408,7 +405,14 @@ impl RTCRtpTransceiver {
 
         // 5. If disappear is false, execute the steps for receiver.[[ReceiverTrack]] to be ended. This fires an event.
         if !disappear {
-            receiver.track_value().end();
+            queue_a_task(
+                Vm::of_this_thread(),
+                TaskSource::Networking,
+                (self.connection, receiver),
+                |_, (connection, receiver)| {
+                    with_temporary_execution_context(connection.realm(), || receiver.track_value().end());
+                },
+            );
         }
 
         // 6. Set transceiver.[[Direction]] to "inactive".

@@ -117,6 +117,13 @@ void TrackMedia::notify_video_sinks_of_output_change()
     }
 }
 
+bool TrackMedia::source_muted() const
+{
+    if (m_encoded_video_source)
+        return m_encoded_video_source->muted();
+    return m_track->muted();
+}
+
 void TrackMedia::leave_source()
 {
     // NB: Every track of a device holds a stream of it, and the process keeps the device's capture open while any does.
@@ -506,6 +513,7 @@ TrackMedia* web_track_media_create();
 void web_track_media_set_track(TrackMedia*, MediaStreamTrack*);
 void web_track_media_set_silenced(TrackMedia*, bool silenced);
 void web_track_media_notify_video_sinks_of_output_change(TrackMedia*);
+bool web_track_media_source_muted(TrackMedia const*);
 void web_track_media_leave_source(TrackMedia*);
 void web_track_media_run_ended_callbacks(TrackMedia*);
 void web_track_media_share_source_with_clone(TrackMedia*, TrackMedia* clone);
@@ -528,6 +536,11 @@ void web_track_media_set_silenced(TrackMedia* media, bool silenced)
 void web_track_media_notify_video_sinks_of_output_change(TrackMedia* media)
 {
     media->notify_video_sinks_of_output_change();
+}
+
+bool web_track_media_source_muted(TrackMedia const* media)
+{
+    return media->source_muted();
 }
 
 void web_track_media_leave_source(TrackMedia* media)

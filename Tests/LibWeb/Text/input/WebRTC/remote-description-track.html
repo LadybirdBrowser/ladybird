@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+asyncTest(async done => {
+    await internals.setPermission("microphone", "granted");
+    internals.grantTransientActivation();
+    const context = new AudioContext({ sampleRate: 48000 });
+    const a = new RTCPeerConnection();
+    const b = new RTCPeerConnection();
+    const candidates = [];
+    let connected = false;
+    const forward = (peer, candidate) => {
+        if (!candidate)
+            return;
+        if (connected)
+            peer.addIceCandidate(candidate);
+        else
+            candidates.push([peer, candidate]);
+    };
+    a.onicecandidate = e => forward(b, e.candidate);
+    b.onicecandidate = e => forward(a, e.candidate);
+    const tones = [330, 550, 770, 990, 1210];
+    const sources = tones.map((frequency, i) => {
+        const oscillator = new OscillatorNode(context, { frequency });
+        const destination = context.createMediaStreamDestination();
+        oscillator.connect(destination);
+        oscillator.start();
+        const stream = destination.stream;
+        if (i < 2)
+            a.addTransceiver(stream.getAudioTracks()[0], { direction: "sendonly", streams: [stream] });
+        else {
+            a.addTransceiver("audio", { direction: "recvonly" });
+            b.addTrack(stream.getAudioTracks()[0], stream);
+        }
+        return { oscillator, stream };
+    });
+    const received = [];
+    const listen = peer => ({ track, receiver, transceiver, streams }) => {
+        const index = a.getTransceivers().findIndex(t => t.mid === transceiver.mid);
+        const analyser = new AnalyserNode(context, { smoothingTimeConstant: 0 });
+        context.createMediaStreamSource(new MediaStream([track])).connect(analyser)
+            .connect(new GainNode(context, { gain: 0 })).connect(context.destination);
+        const entry = { index, track, analyser, stream: streams[0], unmuted: false,
+            valid: transceiver.mid === a.getTransceivers()[index].mid && transceiver.mid !== null
+                && peer.getReceivers().includes(receiver) && receiver === transceiver.receiver
+                && receiver.track === track && track.muted && streams.length === 1
+                && streams[0].id === sources[index].stream.id && streams[0].getTracks().includes(track) };
+        track.addEventListener("unmute", () => entry.unmuted = true, { once: true });
+        received.push(entry);
+    };
+    a.ontrack = listen(a);
+    b.ontrack = listen(b);
+    const negotiate = async () => {
+        await a.setLocalDescription(await a.createOffer());
+        await b.setRemoteDescription(a.localDescription);
+        const afterOffer = received.length;
+        await b.setLocalDescription(await b.createAnswer());
+        await a.setRemoteDescription(b.localDescription);
+        return [afterOffer, received.map(e => e.index)];
+    };
+    try {
+        const [afterOffer, afterAnswer] = await negotiate();
+        println("events at remote offer: " + afterOffer);
+        println("events at remote answer: " + afterAnswer);
+        println("muted tracks on the right receivers and streams: " + (received.length === 5 && received.every(e => e.valid)));
+        if (received.length !== 5)
+            return;
+        connected = true;
+        await Promise.all(candidates.map(([peer, candidate]) => peer.addIceCandidate(candidate)));
+        const bins = new Float32Array(received[0].analyser.frequencyBinCount);
+        const hearsTone = ({ index, analyser, track, unmuted }) => {
+            analyser.getFloatFrequencyData(bins);
+            return unmuted && !track.muted && bins[Math.round(tones[index] * analyser.fftSize / context.sampleRate)] > -35;
+        };
+        println("all five tracks unmuted and play their own tones: " + await waitForCondition(() => received.every(hearsTone), 300));
+        const { track, stream } = received[3];
+        const sender = b.getTransceivers().find(t => t.receiver.track.kind === "audio" && t.mid === a.getTransceivers()[3].mid);
+        sender.direction = "inactive";
+        await negotiate();
+        println("muted, live and removed: " + (track.muted && track.readyState === "live" && !stream.getTracks().includes(track)));
+        sender.direction = "sendonly";
+        await negotiate();
+        println("same track and stream on resumption: " + (received.length === 6 && received[5].track === track
+            && received[5].stream === stream && stream.getTracks().includes(track)));
+        println("audio resumed: " + await waitForCondition(() => hearsTone(received[5]), 300));
+    } catch (error) {
+        println("FAIL: " + error);
+    } finally {
+        sources.forEach(({ oscillator }) => oscillator.stop());
+        a.close();
+        b.close();
+        context.close();
+        done();
+    }
+});
+</script>

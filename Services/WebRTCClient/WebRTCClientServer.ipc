@@ -3,7 +3,6 @@
 struct WebRTCClient::TransceiverState {
     u64 transceiver_id;
     Optional<String> mid;
-    Optional<String> current_direction;
 }
 
 // Codec preference in RTCRtpCapabilities format.

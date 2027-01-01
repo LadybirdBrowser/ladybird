@@ -9,7 +9,7 @@ endpoint WebRTCClientClient
     on_ice_candidate_error(u64 pc_id, Optional<String> address, Optional<u16> port, String url, u16 error_code, String error_text) =|
     on_negotiation_needed(u64 pc_id) =|
 
-    on_track(u64 pc_id, u64 receiver_id, u64 transceiver_id, String kind, Vector<String> stream_ids) =|
+    on_track(u64 pc_id, u64 receiver_id, u64 transceiver_id, String kind) =|
     on_track_ended(u64 pc_id, u64 receiver_id) =|
 
     // A whole frame of a received video track, in the codec's bitstream format. Frames that couldn't be decoded, for

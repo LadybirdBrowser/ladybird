@@ -1,0 +1,23 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+promiseTest(async () => {
+    const a = new RTCPeerConnection();
+    const b = new RTCPeerConnection();
+    try {
+        const local = b.addTransceiver("audio", { direction: "recvonly" });
+        const events = [];
+        b.ontrack = event => events.push(event);
+        a.addTransceiver("audio", { direction: "sendonly" });
+        a.addTransceiver("video", { direction: "recvonly" });
+        await b.setRemoteDescription(await a.createOffer());
+        println("one event: " + (events.length === 1));
+        println("local transceiver unassociated: " + (local.mid === null));
+        println("remote transceivers: " + b.getTransceivers().slice(1).map(t => t.receiver.track.kind));
+        println("remote receiver: " + (events[0]?.transceiver === b.getTransceivers()[1]));
+    } finally {
+        a.close();
+        b.close();
+    }
+});
+</script>

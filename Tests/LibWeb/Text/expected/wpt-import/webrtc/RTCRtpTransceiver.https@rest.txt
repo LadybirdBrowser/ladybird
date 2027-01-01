@@ -1,0 +1,40 @@
+Harness status: Error
+
+Found 34 tests
+
+27 Pass
+7 Fail
+Pass	checkAddTransceiverNoTrack
+Pass	checkAddTransceiverWithTrack
+Pass	checkAddTransceiverWithAddTrack
+Pass	checkAddTransceiverWithDirection
+Pass	checkAddTransceiverWithSetRemoteOfferSending
+Pass	checkAddTransceiverWithSetRemoteOfferNoSend
+Pass	checkAddTransceiverBadKind
+Fail	checkNoMidOffer
+Pass	checkNoMidAnswer
+Pass	checkSetDirection
+Pass	checkSendrecvWithNoSendTrack
+Pass	checkSendrecvWithTracklessStream
+Pass	checkAddTransceiverNoTrackDoesntPair
+Pass	checkAddTransceiverWithTrackDoesntPair
+Pass	checkAddTransceiverThenReplaceTrackDoesntPair
+Pass	checkAddTransceiverThenAddTrackPairs
+Pass	checkAddTrackPairs
+Pass	checkReplaceTrackNullDoesntPreventPairing
+Fail	checkRemoveAndReadd
+Pass	checkAddTrackExistingTransceiverThenRemove
+Fail	checkRemoveTrackNegotiation
+Pass	checkStopAfterClose
+Fail	checkRollbackAndSetRemoteOfferWithDifferentType
+Pass	checkStopAfterCreateOfferWithReusedMsection
+Fail	checkAddIceCandidateToStoppedTransceiver
+Pass	checkBundleTagRejected
+Pass	track with audio is muted after SRD
+Fail	track with audio gets muted when setting the transceiver direction to 'inactive'
+Fail	track with audio gets unmuted when setting the transceiver direction to 'sendrecv' after 'inactive'
+Pass	track with video is muted after SRD
+Pass	track with video gets unmuted when packets flow.
+Pass	track with video gets muted when setting the transceiver direction to 'inactive'
+Pass	track with video gets unmuted when setting the transceiver direction to 'sendrecv' after 'inactive'
+Pass	track with video stays muted when setting the transceiver direction to 'sendrecv' after 'inactive' but no packets flow

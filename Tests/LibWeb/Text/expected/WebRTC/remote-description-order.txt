@@ -1,0 +1,5 @@
+have-remote-offer audio true true true resolved
+have-remote-offer resolved
+have-remote-offer remove audio add video video true true true true resolved
+after stop: live
+ended event: ended

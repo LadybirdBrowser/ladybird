@@ -1,0 +1,50 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+promiseTest(async () => {
+    const a = new RTCPeerConnection();
+    const b = new RTCPeerConnection();
+    const events = [];
+    const first = a.addTransceiver("audio", { direction: "sendonly" });
+    const second = a.addTransceiver("video", { direction: "inactive" });
+    let shared;
+    b.onsignalingstatechange = () => events.push(b.signalingState);
+    b.ontrack = ({ track, streams, receiver, transceiver }) => {
+        events.push(track.kind, track.muted, receiver === transceiver.receiver, streams[0].getTracks().includes(track));
+        if (!shared) {
+            shared = streams[0];
+            shared.onremovetrack = event => events.push("remove", event.track.kind);
+            shared.onaddtrack = event => events.push("add", event.track.kind);
+        } else {
+            events.push(streams[0] === shared);
+        }
+    };
+    const apply = async () => {
+        await a.setLocalDescription(await a.createOffer());
+        const sdp = a.localDescription.sdp.replace(/^a=(msid:|ssrc).*\r\n/gm, "")
+            .replace(/^(a=mid:(.+))\r\n/gm, "$1\r\na=msid:shared track$2\r\n");
+        await b.setRemoteDescription({ type: "offer", sdp });
+        events.push("resolved");
+        println(events.join(" "));
+        await b.setLocalDescription(await b.createAnswer());
+        await a.setRemoteDescription(b.localDescription);
+        events.length = 0;
+    };
+    try {
+        await apply();
+        await apply();
+        first.direction = "inactive";
+        second.direction = "sendonly";
+        await apply();
+        const track = b.getReceivers()[0].track;
+        const ended = new Promise(resolve => track.onended = resolve);
+        b.getTransceivers()[0].stop();
+        println("after stop: " + track.readyState);
+        await ended;
+        println("ended event: " + track.readyState);
+    } finally {
+        a.close();
+        b.close();
+    }
+});
+</script>

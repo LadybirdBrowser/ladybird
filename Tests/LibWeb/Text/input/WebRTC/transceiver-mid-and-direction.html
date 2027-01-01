@@ -40,9 +40,9 @@ asyncTest(async done => {
         await a.setLocalDescription(offer);
         println(`with a local offer: ${describe(sending)}; ${describe(receiving)}`);
 
-        const receivingOnB = b.addTransceiver("audio", { direction: "recvonly" });
-        const sendingOnB = b.addTransceiver(sentByB.stream.getAudioTracks()[0], { direction: "sendonly", streams: [sentByB.stream] });
+        b.addTrack(sentByB.stream.getAudioTracks()[0], sentByB.stream);
         await b.setRemoteDescription(a.localDescription);
+        const [sendingOnB, receivingOnB] = b.getTransceivers();
         const track = receiving.receiver.track;
         const firstTrackEvent = nextEvent(a, "track");
         await b.setLocalDescription(await b.createAnswer());

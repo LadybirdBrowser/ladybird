@@ -1,0 +1,3 @@
+both streams: true
+receiver unmuted: true
+same receiver: true

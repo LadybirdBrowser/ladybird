@@ -1,0 +1,17 @@
+Harness status: OK
+
+Found 12 tests
+
+12 Fail
+Fail	checkCurrentDirection
+Fail	checkLocalRollback
+Fail	checkMsectionReuse
+Fail	checkRemoteRollback
+Fail	checkStop
+Fail	checkStopAfterCreateAnswer
+Fail	checkStopAfterCreateOffer
+Fail	checkStopAfterSetLocalAnswer
+Fail	checkStopAfterSetLocalOffer
+Fail	checkStopAfterSetRemoteOffer
+Fail	track with audio gets unmuted when packets flow.
+Fail	track with audio stays muted when setting the transceiver direction to 'sendrecv' after 'inactive' but no packets flow

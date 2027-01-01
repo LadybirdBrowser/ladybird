@@ -1,0 +1,22 @@
+Harness status: OK
+
+Found 16 tests
+
+12 Pass
+4 Fail
+Pass	addTransceiver() with string argument as invalid kind should throw TypeError
+Fail	addTransceiver('audio') should return an audio transceiver
+Fail	addTransceiver('video') should return a video transceiver
+Pass	addTransceiver() with direction sendonly should have result transceiver.direction be the same
+Pass	addTransceiver() with direction inactive should have result transceiver.direction be the same
+Pass	addTransceiver() with invalid direction should throw TypeError
+Pass	addTransceiver(track) should have result with sender.track be given track
+Pass	addTransceiver(track) multiple times should create multiple transceivers
+Fail	addTransceiver("video") with duplicate rids should throw TypeError
+Pass	addTransceiver("video") with valid rid value should succeed
+Pass	addTransceiver("video") with multiple rid values should succeed
+Pass	addTransceiver("video") with valid sendEncodings should succeed
+Fail	addTransceiver("audio") with duplicate rids should throw TypeError
+Pass	addTransceiver("audio") with valid rid value should succeed
+Pass	addTransceiver("audio") with multiple rid values should succeed
+Pass	addTransceiver("audio") with valid sendEncodings should succeed

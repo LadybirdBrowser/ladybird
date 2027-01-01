@@ -18,9 +18,13 @@ use webrtc::ice::mdns::MulticastDnsMode;
 use webrtc::ice::network_type::NetworkType;
 use webrtc::interceptor::nack::generator::Generator;
 use webrtc::interceptor::nack::responder::Responder;
+use webrtc::interceptor::registry::Registry;
+use webrtc::interceptor::{Interceptor, InterceptorBuilder};
 use webrtc::peer_connection::RTCPeerConnection;
 use webrtc::peer_connection::configuration::RTCConfiguration;
-use webrtc::rtp_transceiver::rtp_codec::{RTCRtpHeaderExtensionCapability, RTPCodecType};
+use webrtc::rtp_transceiver::rtp_codec::{RTCRtpHeaderExtensionCapability, RTCRtpParameters, RTPCodecType};
+use webrtc::rtp_transceiver::rtp_sender::RTCRtpSender;
+use webrtc::track::track_local::TrackLocal;
 
 use crate::retransmissions::RetransmissionReceiverBuilder;
 use crate::video::MAX_LATE_PACKETS;
@@ -153,12 +157,94 @@ const LOG2_OF_MAX_LATE_PACKETS: u8 = MAX_LATE_PACKETS.ilog2() as u8;
 const _: () = assert!(MAX_LATE_PACKETS.is_power_of_two());
 
 pub fn build_api(local_network: LocalNetwork) -> Result<API> {
+    let (builder, registry) = api_builder(local_network)?;
+    Ok(builder.with_interceptor_registry(registry).build())
+}
+
+const SDES_MID_URI: &str = "urn:ietf:params:rtp-hdrext:sdes:mid";
+
+type Interceptors = Arc<dyn Interceptor + Send + Sync>;
+
+struct SharedInterceptors(Interceptors);
+
+impl InterceptorBuilder for SharedInterceptors {
+    fn build(&self, _: &str) -> Result<Interceptors, webrtc::interceptor::Error> {
+        Ok(self.0.clone())
+    }
+}
+
+pub(crate) struct SenderFactory {
+    settings: Arc<SettingEngine>,
+    interceptors: Interceptors,
+}
+
+impl SenderFactory {
+    pub async fn create_peer(
+        local_network: LocalNetwork,
+        config: RTCConfiguration,
+    ) -> Result<(Arc<RTCPeerConnection>, Arc<Self>)> {
+        let (builder, registry) = api_builder(local_network)?;
+        let interceptors = registry.build("")?;
+        let mut shared = Registry::new();
+        shared.add(Box::new(SharedInterceptors(interceptors.clone())));
+        let api = builder.with_interceptor_registry(shared).build();
+        let pc = api.new_peer_connection(config).await?;
+        let factory = Self {
+            settings: api.setting_engine(),
+            interceptors,
+        };
+        Ok((Arc::new(pc), Arc::new(factory)))
+    }
+
+    pub async fn create_sender(
+        &self,
+        sender: &RTCRtpSender,
+        track: Arc<dyn TrackLocal + Send + Sync>,
+        negotiated: &RTCRtpParameters,
+    ) -> Result<Arc<RTCRtpSender>> {
+        let kind = track.kind();
+        let mut media = MediaEngine::default();
+        for codec in &negotiated.codecs {
+            media.register_codec(codec.clone(), kind)?;
+        }
+        // A media engine numbers the extensions that it's given from 1 in order, so placeholders take the numbers below the
+        // one that was negotiated for the MID. It's the only extension that a track adds to its packets.
+        let mid = negotiated
+            .header_extensions
+            .iter()
+            .find(|extension| extension.uri == SDES_MID_URI);
+        if let Some(mid) = mid.filter(|extension| (1..15).contains(&extension.id)) {
+            for id in 1..=mid.id {
+                let uri = if id == mid.id {
+                    mid.uri.clone()
+                } else {
+                    format!("urn:x-unused:{id}")
+                };
+                media.register_header_extension(RTCRtpHeaderExtensionCapability { uri }, kind, None)?;
+            }
+        }
+        Ok(Arc::new(
+            RTCRtpSender::new(
+                Some(track),
+                kind,
+                sender.transport(),
+                Arc::new(media),
+                self.settings.clone(),
+                self.interceptors.clone(),
+                false,
+            )
+            .await,
+        ))
+    }
+}
+
+fn api_builder(local_network: LocalNetwork) -> Result<(APIBuilder, Registry)> {
     let mut media_engine = MediaEngine::default();
     register_codecs(&mut media_engine)?;
     // Required for routing bundled RTP streams to the right transceiver — without these
     // webrtc-rs falls back to "needs simulcast probing" and drops every speech packet.
     for uri in [
-        "urn:ietf:params:rtp-hdrext:sdes:mid",
+        SDES_MID_URI,
         "urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id",
         "urn:ietf:params:rtp-hdrext:sdes:repaired-rtp-stream-id",
     ] {
@@ -207,11 +293,12 @@ pub fn build_api(local_network: LocalNetwork) -> Result<API> {
         LocalNetwork::Obfuscated => MulticastDnsMode::QueryAndGather,
         LocalNetwork::Unavailable => MulticastDnsMode::Disabled,
     });
-    Ok(APIBuilder::new()
-        .with_media_engine(media_engine)
-        .with_interceptor_registry(registry)
-        .with_setting_engine(setting_engine)
-        .build())
+    Ok((
+        APIBuilder::new()
+            .with_media_engine(media_engine)
+            .with_setting_engine(setting_engine),
+        registry,
+    ))
 }
 
 pub async fn new_peer_connection(api: &API, config: RTCConfiguration) -> Result<Arc<RTCPeerConnection>> {

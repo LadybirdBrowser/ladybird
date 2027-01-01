@@ -1,0 +1,4 @@
+both senders reused: true
+tracks in the answer stream: audio, video
+both tracks receive media: true
+media sections in the next offer: 2

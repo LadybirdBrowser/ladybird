@@ -1,0 +1,4 @@
+one event: true
+local transceiver unassociated: true
+remote transceivers: audio,video
+remote receiver: true

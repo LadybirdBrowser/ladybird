@@ -482,23 +482,19 @@ void PeerConnectionMedia::update_route_of_outgoing_audio(RTCRtpSender& sender)
 
 void PeerConnectionMedia::start_receiving(u64 receiver_id, GC::Ref<RTCRtpReceiver> receiver)
 {
+    if (m_receivers_by_id.contains(receiver_id))
+        return;
     m_receivers_by_id.set(receiver_id, receiver);
     if (auto incoming_audio = receiver->incoming_audio())
         route_incoming_audio(m_pc_id, receiver_id, incoming_audio.release_nonnull());
 
-    if (receiver->track()->is_video()) {
+    if (auto source = receiver->encoded_video_source()) {
         // Whatever starts playing the track, or a clone of it, partway through needs a frame to start decoding from.
         auto request_key_frame = [pc_id = m_pc_id, receiver_id] {
             if (auto helper = HelperConnection::existing(); helper.has_value())
                 helper->request_key_frame(pc_id, receiver_id);
         };
-        if (auto source = receiver->encoded_video_source()) {
-            source->set_key_frame_request_handler(move(request_key_frame));
-        } else {
-            auto new_source = MediaCapture::EncodedVideoSource::create(move(request_key_frame));
-            receiver->set_encoded_video_source(new_source);
-            receiver->track()->media().set_encoded_video_source(new_source);
-        }
+        source->set_key_frame_request_handler(move(request_key_frame));
     }
 }
 

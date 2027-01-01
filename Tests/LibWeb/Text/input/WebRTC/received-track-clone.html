@@ -59,15 +59,23 @@ asyncTest(async done => {
     try {
         a.onicecandidate = event => event.candidate && b.addIceCandidate(event.candidate).catch(() => {});
         b.onicecandidate = event => event.candidate && a.addIceCandidate(event.candidate).catch(() => {});
-        const received = new Promise(resolve => b.ontrack = event => resolve(event.track));
+        const received = new Promise(resolve => b.addEventListener("track", ({ track }) => {
+            const first = track.clone();
+            const second = track.clone();
+            println(`clones muted before first packet: ${first.muted && second.muted}`);
+            const firstUnmute = new Promise(resolve => first.addEventListener("unmute", () => resolve(second.clone()), { once: true }));
+            resolve({ remote: track, first, second, firstUnmute });
+        }, { once: true }));
         a.addTrack(canvas.captureStream().getVideoTracks()[0]);
         await a.setLocalDescription(await a.createOffer());
         await b.setRemoteDescription(a.localDescription);
         await b.setLocalDescription(await b.createAnswer());
         await a.setRemoteDescription(b.localDescription);
-        const remote = await within(received, "no track event");
-
-        const clone = remote.clone();
+        const { remote, first, second, firstUnmute } = await within(received, "no track event");
+        const clone = await within(firstUnmute, "no unmute event");
+        first.stop();
+        second.stop();
+        println(`clone made during unmute is unmuted: ${!clone.muted}`);
         const cloneVideo = await play(clone);
         await shows(cloneVideo, "red");
         println("clone of the received track: red");

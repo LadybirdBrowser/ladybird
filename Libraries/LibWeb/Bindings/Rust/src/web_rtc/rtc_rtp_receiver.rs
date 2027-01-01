@@ -39,6 +39,8 @@ unsafe extern "C" {
     fn web_rtc_rtp_receiver_create_incoming_audio(receiver: *mut c_void) -> NonNull<c_void>;
     /// Lets go of a reference to an IncomingAudioReceiver.
     fn web_rtc_rtp_receiver_release_incoming_audio(incoming_audio: NonNull<c_void>);
+    fn web_rtc_rtp_receiver_create_video_source(receiver: *mut c_void);
+    fn web_rtc_rtp_receiver_set_muted(receiver: *mut c_void, muted: bool);
     fn web_rtc_rtp_receiver_transform_changed(receiver: *mut c_void);
 }
 
@@ -126,7 +128,8 @@ impl Wrappable for RTCRtpReceiver {}
 
 impl RTCRtpReceiver {
     pub(super) fn create(vm: &Vm, kind: MediaStreamTrackKind) -> Ref<Self> {
-        let track = MediaStreamTrack::create(vm, kind, Utf16String::default(), false);
+        // https://w3c.github.io/webrtc-pc/#dfn-create-an-rtcrtpreceiver
+        let track = MediaStreamTrack::create(vm, kind, Utf16String::default(), true);
         let receiver = allocate(vm, |_| Self {
             frame_source_log: Arc::default(),
             sources_at_last_query: RefCell::default(),
@@ -143,8 +146,14 @@ impl RTCRtpReceiver {
             receiver
                 .incoming_audio
                 .replace(Some(CppIncomingAudioReceiver(incoming_audio)));
+        } else {
+            unsafe { web_rtc_rtp_receiver_create_video_source(cell_into_abi(receiver)) };
         }
         receiver
+    }
+
+    pub(super) fn set_muted(receiver: Ref<Self>, muted: bool) {
+        unsafe { web_rtc_rtp_receiver_set_muted(cell_into_abi(receiver), muted) };
     }
 
     pub(super) fn associated_remote_streams<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, Ref<MediaStream>> {

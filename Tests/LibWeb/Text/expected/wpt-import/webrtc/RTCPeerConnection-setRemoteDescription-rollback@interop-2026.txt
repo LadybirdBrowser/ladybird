@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Fail
+Fail	rollback of a remote offer should remove a transceiver
+Fail	rollback of a remote offer should remove touched transceiver

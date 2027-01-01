@@ -22,6 +22,8 @@ EncodedVideoSource::EncodedVideoSource(Function<void()> request_key_frame)
 
 void EncodedVideoSource::add_track(MediaStreamTrack& track)
 {
+    if (m_tracks.is_empty())
+        m_muted = track.muted();
     m_tracks.append(track);
 }
 
@@ -42,6 +44,16 @@ void EncodedVideoSource::deliver(EncodedVideoFrame const& frame)
     for (auto const& track : tracks) {
         if (track)
             track->media().deliver_video_frame(frame);
+    }
+}
+
+void EncodedVideoSource::set_muted(bool muted)
+{
+    m_muted = muted;
+    auto tracks = m_tracks;
+    for (auto const& track : tracks) {
+        if (track && track->track_ready_state() == MediaStreamTrackState::Live)
+            track->set_muted(muted);
     }
 }
 

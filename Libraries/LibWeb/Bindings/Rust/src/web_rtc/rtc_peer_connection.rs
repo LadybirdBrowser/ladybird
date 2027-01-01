@@ -22,12 +22,12 @@ use libipc_rust::wire::Utf8String;
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, PropertyKey, Realm, RecordedCell, Trace, Vm,
 };
-use libwebrtcclient_rust::TransceiverState;
 use libwebrtcclient_rust::webrtc_client_server::{self, messages};
 
 use super::agent::{self, utf8_string_for_helper, utf16_string_from_helper};
 use super::peer_connection_events::HeldIceEvent;
 use super::peer_connection_media::CppPeerConnectionMedia;
+use super::remote_tracks::with_offered_mids;
 use super::rtc_data_channel::{RTCDataChannel, RTCDataChannelInit, RTCDataChannelSlots, RTCDataChannelState};
 use super::rtc_ice_candidate::RTCIceCandidateInit;
 use super::rtc_rtp_receiver::RTCRtpReceiver;
@@ -311,9 +311,10 @@ pub(crate) struct RTCPeerConnection {
     pub(super) held_ice_events: RefCell<Vec<HeldIceEvent>>,
     #[gc(untraced)]
     pub(super) held_signaling_state: Cell<Option<RTCSignalingState>>,
-    /// Where the transceivers that a remote description made stand, until their tracks make them known here.
     #[gc(untraced)]
-    pub(super) states_of_unknown_transceivers: RefCell<HashMap<u64, TransceiverState>>,
+    pub(super) default_remote_stream_id: Utf16String,
+    #[gc(untraced)]
+    pub(super) held_tracks: RefCell<Vec<libwebrtcclient_rust::webrtc_client_client::messages::OnTrack>>,
 }
 
 impl Wrappable for RTCPeerConnection {
@@ -423,7 +424,8 @@ impl RTCPeerConnection {
             is_setting_remote_description: Cell::new(false),
             held_ice_events: RefCell::default(),
             held_signaling_state: Cell::new(None),
-            states_of_unknown_transceivers: RefCell::default(),
+            held_tracks: RefCell::default(),
+            default_remote_stream_id: libweb_rust::crypto::crypto::generate_random_uuid(),
         });
         connection.event_target.set_owner(connection);
         agent::register_peer_connection(pc_id, connection);
@@ -550,9 +552,9 @@ impl RTCPeerConnection {
         self.media.close();
         self.last_operation.set(None);
         self.pending_promises.borrow_mut(vm).clear();
+        self.held_tracks.borrow_mut().clear();
         self.held_ice_events.borrow_mut().clear();
         self.held_signaling_state.set(None);
-        self.states_of_unknown_transceivers.borrow_mut().clear();
         agent::unregister_peer_connection(self.pc_id);
         // TODO: 6. If connection.[[SctpTransport]] is not null, tear down the underlying SCTP association by sending an SCTP ABORT chunk and set the [[SctpTransportState]] to "closed".
         // TODO: 7. Set the [[DtlsTransportState]] slot of each of connection's RTCDtlsTransports to "closed".
@@ -819,15 +821,21 @@ impl RTCPeerConnection {
         // 3.2. Return the result of setting the remote session description description.
         // FIXME: https://w3c.github.io/webrtc-pc/#set-remote-description
         self.is_setting_remote_description.set(true);
-        let request = messages::SetRemoteDescription {
-            pc_id: self.pc_id,
-            sdp_type: Utf8String::from(description.r#type.as_str()),
-            sdp: utf8_string_for_helper(&description.sdp),
-        };
         let r#type = description.r#type;
         let sdp = description.sdp.clone();
+        let sdp_with_mids = match self.pending_local_description.get() {
+            Some(offer) if matches!(r#type, RTCSdpType::Answer | RTCSdpType::Pranswer) => {
+                with_offered_mids(&sdp, &offer.sdp)
+            }
+            _ => sdp.clone(),
+        };
+        let request = messages::SetRemoteDescription {
+            pc_id: self.pc_id,
+            sdp_type: Utf8String::from(r#type.as_str()),
+            sdp: utf8_string_for_helper(&sdp_with_mids),
+        };
         self.promise_of_request_to_helper(vm, request, move |connection, vm, promise, answer| {
-            connection.on_remote_description_set(vm, promise, r#type, sdp, answer);
+            connection.on_remote_description_set(vm, promise, r#type, sdp, &sdp_with_mids, answer);
         })
     }
 
@@ -1188,11 +1196,10 @@ impl RTCPeerConnection {
         direction: RTCRtpTransceiverDirection,
         transceiver_id: Option<u64>,
     ) -> Ref<RTCRtpTransceiver> {
-        let sender_id = agent::next_sender_id();
+        let sender_id = transceiver_id.unwrap_or_else(agent::next_sender_id);
         let sender = RTCRtpSender::create(vm, *this, sender_id, agent::next_ssrc());
         let receiver = RTCRtpReceiver::create(vm, kind);
-        let transceiver_id = transceiver_id.unwrap_or(sender_id);
-        RTCRtpTransceiver::create(vm, *this, sender, receiver, direction, kind, transceiver_id)
+        RTCRtpTransceiver::create(vm, *this, sender, receiver, direction, kind, sender_id)
     }
 
     /// https://w3c.github.io/webrtc-pc/#dom-rtcpeerconnection-addtrack

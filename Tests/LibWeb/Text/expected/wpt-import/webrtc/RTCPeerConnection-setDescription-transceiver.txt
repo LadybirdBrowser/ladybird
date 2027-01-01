@@ -1,0 +1,12 @@
+Harness status: OK
+
+Found 6 tests
+
+3 Pass
+3 Fail
+Pass	setLocalDescription(offer) with m= section should assign mid to corresponding transceiver
+Pass	setRemoteDescription(offer) with m= section and no existing transceiver should create corresponding transceiver
+Fail	setLocalDescription(rollback) should unset transceiver.mid
+Fail	setLocalDescription(rollback) should only unset transceiver mids associated with current round
+Fail	setRemoteDescription(rollback) should remove newly created transceiver from transceiver list
+Pass	setRemoteDescription should set transceiver inactive if its corresponding m section is rejected

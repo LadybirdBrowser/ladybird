@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <script src="../include.js"></script>
 <script>
-    test(() => {
+    asyncTest(async done => {
         const describe = transceiver => `mid ${transceiver.mid}, direction ${transceiver.direction}, current direction ${transceiver.currentDirection}`;
         const attempt = (label, steps) => {
             try {
@@ -48,7 +48,9 @@
 
         const other = connection.addTransceiver("video", { direction: "sendonly" });
         println(`other: ${describe(other)}`);
+        const ended = new Promise(resolve => other.receiver.track.onended = resolve);
         attempt("stop", () => `${other.stop()} ${describe(other)}`);
+        await ended;
         println(`receiver track after stop: ${other.receiver.track.readyState}`);
         attempt("stop again", () => `${other.stop()} ${describe(other)}`);
         attempt("set the direction of a stopped transceiver", () => {
@@ -66,5 +68,6 @@
         });
         attempt("stop after close", () => `${third.stop()} ${describe(third)}`);
         connection.close();
+        done();
     });
 </script>

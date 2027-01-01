@@ -9,15 +9,17 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{MarkedVec, Trace, Vm};
+use libwebrtcclient_rust::TransceiverState;
 
 use super::rtc_peer_connection::RTCPeerConnection;
 use super::rtc_rtp_receiver::RTCRtpReceiver;
 use super::rtc_rtp_transceiver::{RTCRtpTransceiver, RTCRtpTransceiverDirection};
+use super::rtc_session_description::RTCSdpType;
 use super::rtc_track_event::RTCTrackEvent;
 use crate::bindings::interface::Ref;
 use crate::dom::event::EventInit;
 use crate::media_capture::media_stream::MediaStream;
-use crate::media_capture::media_stream_track::AnyMediaStreamTrack;
+use crate::media_capture::media_stream_track::{AnyMediaStreamTrack, MediaStreamTrackKind};
 
 /// One of the "(stream, track) pairs" of addList and removeList.
 #[derive(Clone, Copy, Trace)]
@@ -41,7 +43,7 @@ pub(super) struct RemoteTrackChanges<'vm> {
     add_list: MarkedVec<'vm, StreamAndTrack>,
     remove_list: MarkedVec<'vm, StreamAndTrack>,
     track_event_inits: MarkedVec<'vm, TrackEventInit>,
-    mute_tracks: MarkedVec<'vm, AnyMediaStreamTrack>,
+    mute_tracks: MarkedVec<'vm, Ref<RTCRtpReceiver>>,
 }
 
 impl<'vm> RemoteTrackChanges<'vm> {
@@ -55,8 +57,103 @@ impl<'vm> RemoteTrackChanges<'vm> {
         }
     }
 
+    // https://w3c.github.io/webrtc-pc/#set-description
+    pub(super) fn process_description(
+        &self,
+        connection: Ref<RTCPeerConnection>,
+        local: bool,
+        r#type: RTCSdpType,
+        sdp: &Utf16String,
+        states: &[TransceiverState],
+    ) {
+        use RTCRtpTransceiverDirection as Direction;
+        let answer = matches!(r#type, RTCSdpType::Answer | RTCSdpType::Pranswer);
+        let text = String::from_utf16_lossy(&sdp.to_utf16());
+        let lines: Vec<_> = text.lines().collect();
+        for section in media_sections(&lines) {
+            let Some(state) = states.iter().find(|state| {
+                state
+                    .mid
+                    .as_ref()
+                    .is_some_and(|mid| mid.as_bytes() == section.mid.as_bytes())
+            }) else {
+                continue;
+            };
+            let id = state.transceiver_id;
+            let transceiver = if let Some(t) = connection.find_transceiver(|t| t.transceiver_id() == id) {
+                t
+            } else if !local && r#type == RTCSdpType::Offer {
+                // 7. If no suitable transceiver was found (transceiver is unset), run the following steps:
+                let t = RTCPeerConnection::create_transceiver(
+                    &connection,
+                    self.vm,
+                    section.kind,
+                    Direction::Recvonly,
+                    Some(id),
+                );
+                // 4. Add transceiver to the connection's set of transceivers.
+                connection.transceivers.borrow_mut(self.vm).push(t);
+                t
+            } else {
+                continue;
+            };
+            if transceiver.is_stopped() {
+                continue;
+            }
+            // 9. Set transceiver.[[Mid]] to transceiver.[[JsepMid]].
+            transceiver.set_mid(Utf16String::from_utf8(section.mid));
+            if local {
+                // 4. Let direction be an RTCRtpTransceiverDirection value representing the direction from the media
+                //    description.
+                let direction = section.direction;
+                // 5. If direction is "sendrecv" or "recvonly", set transceiver.[[Receptive]] to true, otherwise
+                //    set it to false.
+                transceiver.set_receptive(direction.receives());
+                if answer {
+                    if !direction.receives() && transceiver.fired_direction().is_some_and(Direction::receives) {
+                        self.set_the_associated_remote_streams(connection, transceiver.receiver_value(), &[]);
+                        self.process_the_removal_of_a_remote_track(transceiver);
+                    }
+                    // 4. Set transceiver.[[CurrentDirection]] and transceiver.[[FiredDirection]] to direction.
+                    transceiver.set_current_direction(direction);
+                    transceiver.set_fired_direction(direction);
+                }
+            } else {
+                // 10. Let direction be an RTCRtpTransceiverDirection value representing the direction from the media
+                //     description, but with the send and receive directions reversed to represent this peer's point of
+                //     view. If the media description is rejected, set direction to "inactive".
+                let direction = match section.direction {
+                    Direction::Sendonly => Direction::Recvonly,
+                    Direction::Recvonly => Direction::Sendonly,
+                    other => other,
+                };
+                // 11. If direction is "sendrecv" or "recvonly", let msids be a list of the MSIDs that the media description
+                //     indicates transceiver.[[Receiver]].[[ReceiverTrack]] is to be associated with. Otherwise, let msids be
+                //     an empty list.
+                let msids = if direction.receives() {
+                    section.stream_ids(&connection.default_remote_stream_id)
+                } else {
+                    Vec::new()
+                };
+                // 12. Process remote tracks with transceiver, direction, msids, addList, removeList, and trackEventInits.
+                self.process_remote_tracks(connection, transceiver, direction, &msids);
+                if answer {
+                    // 2. Set transceiver.[[CurrentDirection]] to direction.
+                    transceiver.set_current_direction(direction);
+                }
+            }
+            // 15. If the media description is rejected, and transceiver.[[Stopped]] is false, then stop the
+            //     RTCRtpTransceiver transceiver.
+            // AD-HOC: The spec does this only for a remote description, but a local answer that rejects the media
+            //         description stops the transceiver too. Otherwise, it would never leave the set of transceivers.
+            if section.rejected && !transceiver.is_stopped() {
+                transceiver.stop_the_transceiver(false);
+            }
+        }
+    }
+
     /// https://w3c.github.io/webrtc-pc/#process-remote-tracks
-    pub(super) fn process_remote_tracks(
+    fn process_remote_tracks(
         &self,
         connection: Ref<RTCPeerConnection>,
         transceiver: Ref<RTCRtpTransceiver>,
@@ -163,24 +260,32 @@ impl<'vm> RemoteTrackChanges<'vm> {
         // 2. Let track be receiver.[[ReceiverTrack]].
         let track = transceiver.receiver_value().track_value();
         // 3. If track.muted is false, add track to muteTracks.
-        if !track.is_muted() {
-            self.mute_tracks.push(track);
+        if !track.is_muted() || !track.is_live() {
+            self.mute_tracks.push(transceiver.receiver_value());
         }
     }
 
-    /// Does what applying a remote description follows up with. The current realm must be that of the connection.
+    // https://w3c.github.io/webrtc-pc/#set-description
     pub(super) fn apply(self, connection: Ref<RTCPeerConnection>) {
-        // For each stream and track pair in addList, add the track track to stream, which fires addtrack.
-        for pair in self.add_list.values().iter() {
-            pair.stream.add_a_track(self.vm, pair.track);
+        // 17. For each track in muteTracks, set the muted state of track to the value true.
+        for &receiver in self.mute_tracks.values().iter() {
+            RTCRtpReceiver::set_muted(receiver, true);
         }
 
-        // For each stream and track pair in removeList, remove the track track from stream, which fires removetrack.
+        // 18. For each stream and track pair in removeList, remove the track track from stream.
         for pair in self.remove_list.values().iter() {
             pair.stream.remove_a_track(self.vm, pair.track);
         }
 
-        // For each entry entry in trackEventInits, fire an event named track using RTCTrackEvent at connection.
+        // 19. For each stream and track pair in addList, add the track track to stream.
+        for pair in self.add_list.values().iter() {
+            pair.stream.add_a_track(self.vm, pair.track);
+        }
+
+        // 20. For each entry entry in trackEventInits, fire an event named track using the RTCTrackEvent interface
+        //     with its receiver attribute initialized to entry.receiver, its track attribute initialized to entry.track,
+        //     its streams attribute initialized to entry.streams and its transceiver attribute initialized to
+        //     entry.transceiver at the connection object.
         for init in self.track_event_inits.values().iter() {
             let event = RTCTrackEvent::create(
                 self.vm,
@@ -193,10 +298,118 @@ impl<'vm> RemoteTrackChanges<'vm> {
             );
             connection.dispatch_event(event);
         }
+    }
+}
 
-        // For each track in muteTracks, set the muted state of track to the value true.
-        for track in self.mute_tracks.values().iter() {
-            track.set_muted(true);
+/// The answer with the MIDs of the offer in those of its media descriptions that have none.
+pub(super) fn with_offered_mids(answer: &Utf16String, offer: &Utf16String) -> Utf16String {
+    fn sections<'a>(lines: &'a [&'a str]) -> impl Iterator<Item = &'a [&'a str]> {
+        lines.chunk_by(|_, next| !next.starts_with("m="))
+    }
+    fn mid_of<'a>(section: &[&'a str]) -> Option<&'a str> {
+        section.iter().find_map(|line| line.strip_prefix("a=mid:"))
+    }
+    let (answer, offer) = (
+        String::from_utf16_lossy(&answer.to_utf16()),
+        String::from_utf16_lossy(&offer.to_utf16()),
+    );
+    let (answer_lines, offer_lines): (Vec<_>, Vec<_>) = (answer.lines().collect(), offer.lines().collect());
+    let mut offered_mids = sections(&offer_lines).map(mid_of);
+    let mut result = String::with_capacity(answer.len());
+    for section in sections(&answer_lines) {
+        for line in section {
+            result.push_str(line);
+            result.push_str("\r\n");
         }
+        // https://www.rfc-editor.org/rfc/rfc9429#section-3.4.1
+        // The associated "m=" section is determined using a mapping between transceivers and "m=" section indices,
+        // formed when creating an offer or applying a remote offer.
+        let offered_mid = offered_mids.next().flatten();
+        if mid_of(section).is_none()
+            && let Some(mid) = offered_mid
+        {
+            result.push_str(&format!("a=mid:{mid}\r\n"));
+        }
+    }
+    Utf16String::from_utf8(&result)
+}
+
+struct MediaSection<'a> {
+    lines: &'a [&'a str],
+    mid: &'a str,
+    kind: MediaStreamTrackKind,
+    direction: RTCRtpTransceiverDirection,
+    rejected: bool,
+}
+
+fn direction_of(lines: &[&str]) -> Option<RTCRtpTransceiverDirection> {
+    use RTCRtpTransceiverDirection as Direction;
+    lines.iter().find_map(|line| match *line {
+        "a=sendrecv" => Some(Direction::Sendrecv),
+        "a=sendonly" => Some(Direction::Sendonly),
+        "a=recvonly" => Some(Direction::Recvonly),
+        "a=inactive" => Some(Direction::Inactive),
+        _ => None,
+    })
+}
+
+fn media_sections<'a>(lines: &'a [&'a str]) -> impl Iterator<Item = MediaSection<'a>> {
+    let mut sections = lines.chunk_by(|_, next| !next.starts_with("m="));
+    let session_direction =
+        direction_of(sections.next().unwrap_or_default()).unwrap_or(RTCRtpTransceiverDirection::Sendrecv);
+    sections.filter_map(move |lines| {
+        let mut fields = lines.first()?.split_ascii_whitespace();
+        let kind = match fields.next()? {
+            "m=audio" => MediaStreamTrackKind::Audio,
+            "m=video" => MediaStreamTrackKind::Video,
+            _ => return None,
+        };
+        let rejected = fields.next()? == "0" && !lines.contains(&"a=bundle-only");
+        let mid = lines.iter().find_map(|line| line.strip_prefix("a=mid:"))?;
+        let direction = if rejected {
+            RTCRtpTransceiverDirection::Inactive
+        } else {
+            direction_of(lines).unwrap_or(session_direction)
+        };
+        Some(MediaSection {
+            lines,
+            mid,
+            kind,
+            direction,
+            rejected,
+        })
+    })
+}
+
+impl MediaSection<'_> {
+    // https://www.rfc-editor.org/rfc/rfc9429#section-5.10
+    fn stream_ids(&self, default_id: &Utf16String) -> Vec<Utf16String> {
+        let mut msids: Vec<_> = self
+            .lines
+            .iter()
+            .filter_map(|line| line.strip_prefix("a=msid:"))
+            .collect();
+        if msids.is_empty() {
+            msids.extend(self.lines.iter().filter_map(|line| {
+                line.strip_prefix("a=ssrc:")?
+                    .split_once(" msid:")
+                    .map(|(_, value)| value)
+            }));
+        }
+        if msids.is_empty() {
+            return vec![default_id.clone()];
+        }
+        let mut ids = Vec::new();
+        for msid in msids {
+            if let Some(id) = msid.split_ascii_whitespace().next()
+                && id != "-"
+            {
+                let id = Utf16String::from_utf8(id);
+                if !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+        }
+        ids
     }
 }

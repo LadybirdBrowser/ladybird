@@ -1,0 +1,3 @@
+sendonly: 2 transceivers, audio, video, resolved, unchanged SDP: true
+default: 2 transceivers, audio, video, resolved, unchanged SDP: true
+recvonly: 2 transceivers, resolved, unchanged SDP: true

@@ -163,6 +163,8 @@ public:
     // https://w3c.github.io/mediacapture-main/#track-ended
     void video_source_ended();
 
+    bool source_muted() const;
+
     // Lets go of the source, for a track that ends or is destroyed.
     void leave_source();
     // Has the media of a clone use this track's source.

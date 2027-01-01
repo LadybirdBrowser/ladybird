@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	Remote video track and stream
+Pass	Remote audio track and stream
+Pass	Stream id for video
+Pass	Stream id for audio

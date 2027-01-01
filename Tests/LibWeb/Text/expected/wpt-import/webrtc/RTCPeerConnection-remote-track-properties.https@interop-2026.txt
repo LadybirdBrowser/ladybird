@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 4 tests
+
+2 Pass
+2 Fail
+Fail	Track label for video
+Fail	Track label for audio
+Pass	Remote audio track ID is different on different PCs
+Pass	Remote video track ID is different on different PCs

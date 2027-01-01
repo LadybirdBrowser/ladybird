@@ -30,7 +30,7 @@ use super::rtc_peer_connection::{
     RTCIceConnectionState, RTCIceGatheringState, RTCPeerConnection, RTCPeerConnectionState, RTCSignalingState,
 };
 use super::rtc_peer_connection_ice_event::{RTCPeerConnectionIceEvent, RTCPeerConnectionIceEventInit};
-use super::rtc_rtp_transceiver::RTCRtpTransceiverDirection;
+use super::rtc_rtp_receiver::RTCRtpReceiver;
 use super::rtc_session_description::{
     RTCSdpType, RTCSessionDescription, resolve_promise_with_session_description_init,
 };
@@ -275,82 +275,48 @@ impl RTCPeerConnection {
         with_temporary_execution_context(self.realm(), || self.fire_simple_event("negotiationneeded"));
     }
 
-    pub(super) fn on_remote_track_added(this: &Ref<Self>, vm: &Vm, message: &messages::OnTrack) {
-        with_temporary_execution_context(this.realm(), || {
+    pub(super) fn on_remote_track_added(&self, message: messages::OnTrack) -> Option<Ref<RTCRtpReceiver>> {
+        if self.is_closed() {
+            return None;
+        }
+        if self.is_setting_local_description.get() || self.is_setting_remote_description.get() {
+            self.held_tracks.borrow_mut().push(message);
+            return None;
+        }
+        with_temporary_execution_context(self.realm(), || {
             let kind = if message.kind.as_bytes() == b"video" {
                 MediaStreamTrackKind::Video
             } else {
                 MediaStreamTrackKind::Audio
             };
-            let transceiver_id = message.transceiver_id;
-
-            // The backend tells us which transceiver the track arrived on: one of ours, or one that a remote
-            // description made, which we know by the id the backend gave it from then on. Without an id, match a
-            // transceiver of matching kind whose [[FiredDirection]] hasn't already been set to a receive direction, and
-            // synthesize one if the remote surprised us with a track we never asked for.
-            // (Spec: this matching is normally done by "apply a remote description"; we get a pre-matched track via
-            //  IPC, so we approximate the same selection here.)
-            let transceiver = this.find_transceiver(|transceiver| {
-                if transceiver.kind() != kind || transceiver.is_stopped() {
-                    return false;
-                }
-                if transceiver_id != 0 {
-                    return transceiver.transceiver_id() == transceiver_id;
-                }
-                !transceiver
-                    .fired_direction()
-                    .is_some_and(RTCRtpTransceiverDirection::receives)
-            });
-            let transceiver = transceiver.unwrap_or_else(|| {
-                let direction = RTCRtpTransceiverDirection::Recvonly;
-                let transceiver = Self::create_transceiver(this, vm, kind, direction, Some(transceiver_id));
-                let state = this.states_of_unknown_transceivers.borrow_mut().remove(&transceiver_id);
-                if let Some(state) = state {
-                    transceiver.apply_state(&state);
-                }
-                this.transceivers.borrow_mut(vm).push(transceiver);
-                transceiver
-            });
-
-            let receiver = transceiver.receiver_value();
-            this.media().start_receiving(message.receiver_id, receiver);
-
-            // Drive the spec's "process remote tracks" algorithm. The IPC only signals new tracks here, so direction is
-            // recvonly.
-            let msids: Vec<_> = message.stream_ids.iter().map(utf16_string_from_helper).collect();
-            let changes = RemoteTrackChanges::new(vm);
-            changes.process_remote_tracks(*this, transceiver, RTCRtpTransceiverDirection::Recvonly, &msids);
-            changes.apply(*this);
-
-            // The backend only tells us of a track once media has arrived for it, which is when a receiver's track
-            // stops being muted.
-            receiver.track_value().set_muted(false);
-        });
+            let transceiver = self
+                .find_transceiver(|t| t.transceiver_id() == message.transceiver_id)
+                .or_else(|| {
+                    let transceivers = self.transceivers.borrow();
+                    let mut candidates = transceivers.iter().filter(|t| t.kind() == kind && t.is_receptive());
+                    let candidate = candidates.next()?;
+                    candidates.next().is_none().then_some(*candidate)
+                });
+            let receiver = transceiver
+                .filter(|t| t.kind() == kind && t.is_receptive())?
+                .receiver_value();
+            self.media().start_receiving(message.receiver_id, receiver);
+            RTCRtpReceiver::set_muted(receiver, false);
+            Some(receiver)
+        })
     }
 
-    /// The remote end has stopped sending what a receiver was receiving, as a remote description said it would: the
-    /// receiver's media description is inactive now, or names another source.
-    pub(super) fn on_remote_track_ended(this: &Ref<Self>, vm: &Vm, receiver_id: u64) {
+    pub(super) fn on_remote_track_ended(this: &Ref<Self>, _: &Vm, receiver_id: u64) {
         if this.is_closed() {
             return;
         }
         with_temporary_execution_context(this.realm(), || {
-            let Some(receiver) = this.media().stop_receiving(receiver_id) else {
-                return;
-            };
-            let transceiver = this.find_transceiver(|transceiver| transceiver.receiver_value() == receiver);
-            let Some(transceiver) = transceiver.filter(|transceiver| !transceiver.is_stopped()) else {
-                return;
-            };
-
-            // The track isn't over: its transceiver may be given something else to receive, which the track then
-            // carries. This is what applying the remote description does for a media description that stops sending, in
-            // https://w3c.github.io/webrtc-pc/#set-the-session-description.
-            // FIXME: Do this when the description is applied, going by what it says, rather than when the backend
-            //        notices. A media description that goes inactive without dropping its source isn't noticed at all.
-            let changes = RemoteTrackChanges::new(vm);
-            changes.process_remote_tracks(*this, transceiver, RTCRtpTransceiverDirection::Inactive, &[]);
-            changes.apply(*this);
+            this.held_tracks
+                .borrow_mut()
+                .retain(|track| track.receiver_id != receiver_id);
+            if let Some(receiver) = this.media().stop_receiving(receiver_id) {
+                RTCRtpReceiver::set_muted(receiver, true);
+            }
         });
     }
 
@@ -445,20 +411,6 @@ impl RTCPeerConnection {
         });
     }
 
-    fn update_transceivers(&self, states: Vec<TransceiverState>) {
-        for state in states {
-            match self.find_transceiver(|transceiver| transceiver.transceiver_id() == state.transceiver_id) {
-                None => {
-                    self.states_of_unknown_transceivers
-                        .borrow_mut()
-                        .insert(state.transceiver_id, state);
-                }
-                Some(transceiver) if transceiver.is_stopped() => {}
-                Some(transceiver) => transceiver.apply_state(&state),
-            }
-        }
-    }
-
     pub(super) fn on_local_description_set(
         &self,
         vm: &Vm,
@@ -469,7 +421,7 @@ impl RTCPeerConnection {
     ) {
         self.is_setting_local_description.set(false);
         let transceivers = successful_answer(answer, |answer| answer.error.as_ref()).map(|answer| answer.transceivers);
-        self.settle_description(vm, promise, r#type, sdp, true, transceivers);
+        self.settle_description(vm, promise, r#type, sdp, None, transceivers);
 
         // The page has seen the description by now, along with whatever its promise's reactions did with it, so the
         // candidates gathered for it can follow.
@@ -489,11 +441,12 @@ impl RTCPeerConnection {
         promise: StoredPromise,
         r#type: RTCSdpType,
         sdp: Utf16String,
+        sdp_with_mids: &Utf16String,
         answer: Option<SetRemoteDescriptionResponse>,
     ) {
         self.is_setting_remote_description.set(false);
         let transceivers = successful_answer(answer, |answer| answer.error.as_ref()).map(|answer| answer.transceivers);
-        self.settle_description(vm, promise, r#type, sdp, false, transceivers);
+        self.settle_description(vm, promise, r#type, sdp, Some(sdp_with_mids), transceivers);
     }
 
     fn settle_description(
@@ -502,22 +455,39 @@ impl RTCPeerConnection {
         promise: StoredPromise,
         r#type: RTCSdpType,
         sdp: Utf16String,
-        is_local: bool,
+        remote_sdp_with_mids: Option<&Utf16String>,
         transceivers: Result<Vec<TransceiverState>, Exception>,
     ) {
         with_temporary_execution_context(self.realm(), || match transceivers {
             Err(exception) => {
-                self.apply_held_signaling_state();
+                self.held_signaling_state.take();
                 promise.reject_with_exception(vm, exception);
             }
             Ok(transceivers) => {
-                self.update_transceivers(transceivers);
+                let Some(connection) = agent::peer_connection(self.pc_id()) else {
+                    return;
+                };
+                let changes = RemoteTrackChanges::new(vm);
+                let is_local = remote_sdp_with_mids.is_none();
+                let sdp_to_process = remote_sdp_with_mids.unwrap_or(&sdp);
+                changes.process_description(connection, is_local, r#type, sdp_to_process, &transceivers);
                 let description = RTCSessionDescription::create(vm, r#type, sdp);
                 self.take_on_description(description, r#type, is_local);
+                // https://w3c.github.io/webrtc-pc/#set-description
+                // 15. If connection.[[SignalingState]] changed above, fire an event named signalingstatechange at
+                //     connection.
                 self.apply_held_signaling_state();
+                changes.apply(connection);
+                // 21. Resolve p with undefined.
                 promise.resolve(vm, Value::UNDEFINED);
             }
         });
+        for message in self.held_tracks.take() {
+            // What arrived while the track was held was dropped, maybe along with the key frame to start decoding from.
+            if let Some(receiver) = self.on_remote_track_added(message) {
+                RTCRtpReceiver::request_key_frame(receiver);
+            }
+        }
     }
 
     fn take_on_description(&self, description: Ref<RTCSessionDescription>, r#type: RTCSdpType, is_local: bool) {

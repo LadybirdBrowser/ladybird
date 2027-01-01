@@ -8,6 +8,7 @@
 #include <LibWeb/HTML/EventLoop/Task.h>
 #include <LibWeb/MediaCapture/EncodedVideoSource.h>
 #include <LibWeb/MediaCapture/MediaStreamTrack.h>
+#include <LibWeb/MediaCapture/TrackMedia.h>
 #include <LibWeb/WebRTC/IncomingAudioReceiver.h>
 #include <LibWeb/WebRTC/RTCRtpReceiver.h>
 #include <LibWeb/WebRTC/RTCRtpScriptTransform.h>
@@ -28,6 +29,8 @@ u64 web_rtc_rtp_receiver_currently_running_task();
 void web_rtc_rtp_receiver_release_encoded_video_source(MediaCapture::EncodedVideoSource*);
 IncomingAudioReceiver* web_rtc_rtp_receiver_create_incoming_audio(RTCRtpReceiver*);
 void web_rtc_rtp_receiver_release_incoming_audio(IncomingAudioReceiver*);
+void web_rtc_rtp_receiver_create_video_source(RTCRtpReceiver*);
+void web_rtc_rtp_receiver_set_muted(RTCRtpReceiver*, bool);
 void web_rtc_rtp_receiver_transform_changed(RTCRtpReceiver*);
 }
 
@@ -80,6 +83,21 @@ IncomingAudioReceiver* web_rtc_rtp_receiver_create_incoming_audio(RTCRtpReceiver
 void web_rtc_rtp_receiver_release_incoming_audio(IncomingAudioReceiver* incoming_audio)
 {
     incoming_audio->unref();
+}
+
+void web_rtc_rtp_receiver_create_video_source(RTCRtpReceiver* receiver)
+{
+    auto source = MediaCapture::EncodedVideoSource::create({});
+    receiver->set_encoded_video_source(source);
+    receiver->track()->media().set_encoded_video_source(source);
+}
+
+void web_rtc_rtp_receiver_set_muted(RTCRtpReceiver* receiver, bool muted)
+{
+    if (auto source = receiver->encoded_video_source())
+        source->set_muted(muted);
+    else if (receiver->track()->track_ready_state() == MediaCapture::MediaStreamTrackState::Live)
+        receiver->track()->set_muted(muted);
 }
 
 void web_rtc_rtp_receiver_transform_changed(RTCRtpReceiver* receiver)

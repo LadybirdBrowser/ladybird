@@ -226,8 +226,8 @@ impl Handler for MessagesFromHelper {
     }
 
     fn on_track(&mut self, message: messages::OnTrack) -> Handled {
-        on_peer_connection(message.pc_id, |vm, connection| {
-            RTCPeerConnection::on_remote_track_added(&connection, vm, &message);
+        on_peer_connection(message.pc_id, |_, connection| {
+            connection.on_remote_track_added(message);
         })
     }
 

@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Fail
+Fail	setStreams causes streams to be reported via ontrack on callee
+Fail	setStreams can be used to reconstruct a stream with a track on the remote side
+Fail	Adding streams and changing direction causes new streams to be reported via ontrack on callee
+Fail	Adding streams to an active transceiver causes new streams to be reported via ontrack on callee
+Fail	setStreams() fires InvalidStateError on a closed peer connection.

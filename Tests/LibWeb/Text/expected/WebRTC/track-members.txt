@@ -33,8 +33,8 @@ RTCRtpReceiver.track: getter get track 0, setter none
   getter with a wrong this: TypeError Not an object of type RTCRtpReceiver
 sender tracks: null null
 receiver tracks: true true true
-audio: kind audio, id string 36 true, label "", enabled true, muted false, readyState live
-video: kind video, id string 36 true, label "", enabled true, muted false, readyState live
+audio: kind audio, id string 36 true, label "", enabled true, muted true, readyState live
+video: kind video, id string 36 true, label "", enabled true, muted true, readyState live
 same id: true, distinct ids: true
 set enabled to false: false
 set enabled to 0: false
@@ -46,7 +46,7 @@ set enabled to undefined: false
 set enabled to [object Object]: true
 set kind: audio
 set readyState in strict mode: TypeError Cannot set property 'readyState' of [object MediaStreamTrack] which has only a getter
-clone: kind audio, id string 36 true, label "", enabled true, muted false, readyState live distinct true new id true
-stopped: kind video, id string 36 true, label "", enabled false, muted false, readyState ended
+clone: kind audio, id string 36 true, label "", enabled true, muted true, readyState live distinct true new id true
+stopped: kind video, id string 36 true, label "", enabled false, muted true, readyState ended
 enabled after stop: true
-after close: kind audio, id string 36 true, label "", enabled true, muted false, readyState ended
+after close: kind audio, id string 36 true, label "", enabled true, muted true, readyState ended

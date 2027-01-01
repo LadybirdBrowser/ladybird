@@ -32,6 +32,8 @@ public:
 
     void deliver(EncodedVideoFrame const&);
 
+    bool muted() const { return m_muted; }
+    void set_muted(bool);
     void request_key_frame();
     // For a source whose frames come to it by another way than before, which it asks for key frames by.
     void set_key_frame_request_handler(Function<void()>);
@@ -41,6 +43,7 @@ private:
 
     Vector<GC::Weak<MediaStreamTrack>> m_tracks;
     Function<void()> m_request_key_frame;
+    bool m_muted { false };
 };
 
 }
