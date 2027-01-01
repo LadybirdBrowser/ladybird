@@ -19,6 +19,7 @@ use crate::css::state_invalidation::record_current_state;
 use crate::css::style::computed_style_read::is_in_display_none_subtree;
 use crate::css::style::input_types::StateFact;
 use crate::css::style::replaced_content::record_replaced_content_input;
+use crate::css::style::sheet_input::flush_deferred_style_change_event;
 use crate::dom::pre_insert::append;
 use crate::dom::pseudo_element::set_associated_shadow_host_pseudo_element;
 use crate::dom::shadow_root::create_user_agent_shadow_root;
@@ -1014,21 +1015,38 @@ fn update_slider_shadow_tree_elements(main_thread: &mut MayRunScript<'_>, input:
     }
 
     if let Some(progress) = parts.and_then(|parts| part(&parts.slider_progress_element)) {
-        let fill_color = if !is_native {
-            "transparent"
-        } else if is_disabled_form_control(main_thread, input) {
-            "GrayText"
-        } else {
-            "AccentColor"
-        };
-        let style = format!(
-            "inline-size: calc({position}% + {}px); background-color: {fill_color};",
-            THUMB_WIDTH / 2.0 - thumb_offset
-        );
-        set_style(main_thread, progress, &style);
+        let size = ak::Utf16String::from_utf8(&format!("calc({position}% + {}px)", THUMB_WIDTH / 2.0 - thumb_offset));
+        set_inline_style_property(main_thread, progress, property_id::INLINE_SIZE, Some(&size));
     }
 
+    update_slider_colors(main_thread, input);
     update_slider_ticks(main_thread, input);
+}
+
+fn update_slider_colors(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
+    // NB: Writing an inline style can flush a pending style change. Read the slider's colors after that flush.
+    flush_deferred_style_change_event(main_thread, input.document());
+    let Some(parts) = shadow_parts(input) else {
+        return;
+    };
+    let Some(progress) = part(&parts.slider_progress_element) else {
+        return;
+    };
+
+    let is_native = !computed_appearance_is(main_thread, input, css_enums::appearance::NONE);
+
+    let color = if is_disabled_form_control(main_thread, input) {
+        ak::Utf16String::from_ascii(b"GrayText")
+    } else {
+        ak::Utf16String::from_ascii(b"AccentColor")
+    };
+
+    let fill_color = if is_native {
+        color
+    } else {
+        ak::Utf16String::from_ascii(b"transparent")
+    };
+    set_inline_style_property(main_thread, progress, property_id::BACKGROUND_COLOR, Some(&fill_color));
 }
 
 /// The element that the list attribute of `input` names, where it is a datalist element.
