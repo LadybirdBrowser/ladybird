@@ -13,7 +13,7 @@ use ak::Utf16String;
 use libjs_rust::api::{MarkedVec, Vm};
 use libweb_rust::typed_om::{
     self, CalcNode, CalcNumericValue, NumericType, NumericValue, Reification, ReifiedUnresolvedSegment,
-    RetainedStyleValue, calculation_of, reification_of,
+    RetainedStyleValue, SerializationMode, calculation_of, reification_of,
 };
 pub(crate) use libweb_rust::typed_om::{TypedOmValueType, property_accepts_type};
 
@@ -167,7 +167,12 @@ fn unit_value(vm: &Vm, value: f64, unit: &str) -> AnyCSSStyleValue {
 fn default_reification(vm: &Vm, value: &RetainedStyleValue, property: &Utf16String) -> AnyCSSStyleValue {
     // 1. Return a new CSSStyleValue object representing value whose [[associatedProperty]] internal slot is set to
     //    property.
-    AnyCSSStyleValue::CSSStyleValue(CSSStyleValue::create(vm, property.clone(), value.clone(), 0))
+    AnyCSSStyleValue::CSSStyleValue(CSSStyleValue::create(
+        vm,
+        property.clone(),
+        value.clone(),
+        SerializationMode::Normal,
+    ))
 }
 
 /// https://drafts.css-houdini.org/css-typed-om-1/#reify-stylevalue

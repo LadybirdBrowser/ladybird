@@ -8,7 +8,7 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Vm};
-use libweb_rust::typed_om::RetainedStyleValue;
+use libweb_rust::typed_om::{RetainedStyleValue, SerializationMode};
 
 use super::css_image_value::CSSImageValue;
 use super::css_keyword_value::CSSKeywordValue;
@@ -164,7 +164,7 @@ pub(crate) struct CSSStyleValue {
     #[gc(untraced)]
     source_value: Option<RetainedStyleValue>,
     #[gc(untraced)]
-    serialization_mode: u8,
+    serialization_mode: SerializationMode,
     /// The object that this is the CSSStyleValue part of, by which the steps of CSSStyleValue reach the steps of the
     /// interface of the object.
     object: GcRefCell<Option<AnyCSSStyleValue>>,
@@ -175,18 +175,18 @@ impl Wrappable for CSSStyleValue {}
 impl CSSStyleValue {
     /// The part of an object of an interface that inherits from CSSStyleValue and has no source value.
     pub(crate) fn empty() -> Self {
-        Self::with_source_value(None, None, 0)
+        Self::with_source_value(None, None, SerializationMode::Normal)
     }
 
     /// The part of an object of an interface that inherits from CSSStyleValue and has a source value.
     pub(crate) fn with_source(source_value: RetainedStyleValue) -> Self {
-        Self::with_source_value(None, Some(source_value), 0)
+        Self::with_source_value(None, Some(source_value), SerializationMode::Normal)
     }
 
     fn with_source_value(
         associated_property: Option<Utf16String>,
         source_value: Option<RetainedStyleValue>,
-        serialization_mode: u8,
+        serialization_mode: SerializationMode,
     ) -> Self {
         Self {
             associated_property,
@@ -200,7 +200,7 @@ impl CSSStyleValue {
         vm: &Vm,
         associated_property: Utf16String,
         source_value: RetainedStyleValue,
-        serialization_mode: u8,
+        serialization_mode: SerializationMode,
     ) -> Ref<Self> {
         let object = allocate(vm, |_| {
             Self::with_source_value(Some(associated_property), Some(source_value), serialization_mode)

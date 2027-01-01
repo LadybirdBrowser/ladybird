@@ -10,14 +10,12 @@
 use ak::Utf16String;
 use libjs_rust::api::{MarkedVec, Trace, Vm};
 use libweb_rust::dom::bindings::InterfaceObjectRef;
-use libweb_rust::typed_om::{RetainedStyleValue, property_is_shorthand, property_map_rejects_value};
+use libweb_rust::typed_om::{RetainedStyleValue, SerializationMode, property_is_shorthand, property_map_rejects_value};
 
 use super::css_style_declaration::DeclaredDeclarations;
 use super::css_style_properties::CSSStyleProperties;
 use super::css_style_value::AnyCSSStyleValue;
-use super::style_property_map_read_only::{
-    Property, SERIALIZATION_MODE_NORMAL, SERIALIZATION_MODE_NORMAL_FOR_REPARSE, StylePropertyMapReadOnly,
-};
+use super::style_property_map_read_only::{Property, StylePropertyMapReadOnly};
 use super::typed_om::{comma_separated_style_value_list, parse_values, to_rust_string};
 use crate::bindings::conversions::UsvString;
 use crate::bindings::interface::{Ref, Wrappable, allocate, inherits, interface_cell, interface_object_ref};
@@ -116,7 +114,7 @@ fn create_an_internal_representation(
         // https://drafts.css-houdini.org/css-typed-om-1/#create-an-internal-representation
         // If value does not match the grammar of a list-valued property iteration of property, throw a TypeError.
         // NB: A property's component types do not establish that a numeric value alone matches its whole grammar.
-        let serialized_value = internal_representation.serialize(SERIALIZATION_MODE_NORMAL);
+        let serialized_value = internal_representation.serialize(SerializationMode::Normal);
         if libweb_rust::typed_om::parse_value_for_property(property.id, &serialized_value).is_none() {
             return Err(Exception::type_error(
                 "Numeric value does not match the property's grammar",
@@ -177,7 +175,7 @@ fn stored_iteration(
         && (internal_representation.is_custom_ident()
             || (internal_representation.is_keyword() && !internal_representation.is_css_wide_keyword()))
     {
-        let serialized_value = internal_representation.serialize(SERIALIZATION_MODE_NORMAL);
+        let serialized_value = internal_representation.serialize(SerializationMode::Normal);
         if let Some(parsed_value) = libweb_rust::typed_om::parse_value_for_property(property.id, &serialized_value) {
             return match parsed_value.value_list_items().as_deref() {
                 Some([item]) => item.clone(),
@@ -205,7 +203,7 @@ fn list_of_iterations(property: &Property, values: Vec<RetainedStyleValue>) -> W
     // If value does not match the grammar of a list-valued property iteration of property, throw a TypeError.
     // NB: Each value is one of the property, but some, such as none, may not be in a list.
     if has_several_values && !is_custom_property(property) {
-        let serialized_list = list.serialize(SERIALIZATION_MODE_NORMAL_FOR_REPARSE);
+        let serialized_list = list.serialize(SerializationMode::NormalForReparse);
         if libweb_rust::typed_om::parse_value_for_property(property.id, &serialized_list).is_none() {
             return Err(Exception::type_error(&format!(
                 "Property '{}' does not accept the value '{}'",
@@ -243,7 +241,7 @@ fn normalize_overflow_clip_margin_internal_representation(
     // If value is a CSSStyleValue subclass, if value does not match the grammar of a list-valued property
     // iteration of property, throw a TypeError.
     // NB: The serialization keeps the exact numbers, since it is parsed back into the value.
-    let serialized_value = value.serialize(SERIALIZATION_MODE_NORMAL_FOR_REPARSE);
+    let serialized_value = value.serialize(SerializationMode::NormalForReparse);
     declaration
         .parse_value(property.id, &property.name, &serialized_value)
         .ok_or_else(|| {
@@ -290,7 +288,7 @@ fn parsed_identifier_value(
     declaration.parse_value(
         property.id,
         destination_name,
-        &value.serialize(SERIALIZATION_MODE_NORMAL),
+        &value.serialize(SerializationMode::Normal),
     )
 }
 
@@ -343,7 +341,7 @@ impl StylePropertyMap {
             return Err(Exception::type_error(&format!(
                 "Setting {} to '{}' is not allowed.",
                 to_rust_string(&property.name),
-                to_rust_string(&value.serialize(SERIALIZATION_MODE_NORMAL))
+                to_rust_string(&value.serialize(SerializationMode::Normal))
             )));
         }
 
@@ -355,7 +353,7 @@ impl StylePropertyMap {
             && !value.is_guaranteed_invalid()
             && !value.is_css_wide_keyword()
         {
-            let serialized_value = value.serialize(SERIALIZATION_MODE_NORMAL_FOR_REPARSE);
+            let serialized_value = value.serialize(SerializationMode::NormalForReparse);
             libweb_rust::typed_om::parse_value_for_property(property.id, &serialized_value).ok_or_else(|| {
                 Exception::type_error(&format!(
                     "Property '{}' does not accept the value '{}'",

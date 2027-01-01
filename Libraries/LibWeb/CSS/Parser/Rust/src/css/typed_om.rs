@@ -38,7 +38,8 @@ use crate::css::property_metadata::{
     property_percentages_resolve_to,
 };
 pub use crate::css::property_metadata::{property_is_list_valued, property_is_shorthand};
-use crate::css::serialize::{SerializationMode, TextSink, serialize_style_value};
+pub use crate::css::serialize::SerializationMode;
+use crate::css::serialize::{TextSink, serialize_style_value};
 use crate::css::style_compute::{
     LENGTH_UNIT_CANONICAL_PX_RATIOS, LENGTH_UNIT_NAMES, value_is_computationally_independent,
 };
@@ -360,26 +361,20 @@ pub fn unresolved_style_value(text: &ak::Utf16String) -> Option<RetainedStyleVal
 }
 
 impl RetainedStyleValue {
-    /// The text of the value, in the numeric mode of the C++ enum SerializationMode.
-    pub fn serialize(&self, mode: u8) -> ak::Utf16String {
+    /// The text of the value.
+    pub fn serialize(&self, mode: SerializationMode) -> ak::Utf16String {
         let mut sink = TextSink::new();
-        serialize_style_value(&mut sink, self.data(), SerializationMode::from_ffi(mode));
+        serialize_style_value(&mut sink, self.data(), mode);
         ak::Utf16String::from_utf16(&sink.into_utf16())
     }
 
     /// The text of a declaration read by a possibly prefixed property name.
-    pub fn serialize_for_property(&self, mode: u8, name: &ak::Utf16String) -> ak::Utf16String {
+    pub fn serialize_for_property(&self, mode: SerializationMode, name: &ak::Utf16String) -> ak::Utf16String {
         let StyleValueData::Shorthand(shorthand) = self.data() else {
             return self.serialize(mode);
         };
         let mut sink = TextSink::new();
-        crate::css::serialize::serialize_shorthand(
-            &mut sink,
-            self.data(),
-            shorthand,
-            SerializationMode::from_ffi(mode),
-            Some(name),
-        );
+        crate::css::serialize::serialize_shorthand(&mut sink, self.data(), shorthand, mode, Some(name));
         ak::Utf16String::from_utf16(&sink.into_utf16())
     }
 
@@ -591,10 +586,10 @@ pub fn reification_of(value: &RetainedStyleValue) -> Reification {
         StyleValueData::Keyword { .. } => {
             // https://drafts.css-houdini.org/css-typed-om-1/#reify-ident
             // 1. Return a new CSSKeywordValue with its value internal slot set to the serialization of ident.
-            return Reification::Keyword(value.serialize(0));
+            return Reification::Keyword(value.serialize(SerializationMode::Normal));
         }
         StyleValueData::Shorthand(_) => {
-            let serialized_value = value.serialize(0);
+            let serialized_value = value.serialize(SerializationMode::Normal);
             if keyword_from_ascii_case_insensitive(&serialized_value.to_utf16()).is_some_and(is_css_wide_keyword) {
                 return Reification::Keyword(serialized_value);
             }
@@ -645,7 +640,7 @@ pub fn reification_of(value: &RetainedStyleValue) -> Reification {
             | StyleValueData::ContrastColor { .. }
             | StyleValueData::Shorthand(_)
     ) {
-        let serialized_value = value.serialize(0);
+        let serialized_value = value.serialize(SerializationMode::Normal);
         if keyword_from_ascii_case_insensitive(&serialized_value.to_utf16()).is_some() {
             return Reification::Keyword(serialized_value);
         }
