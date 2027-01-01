@@ -54,7 +54,7 @@ pub(crate) fn node_navigable_changed() {
 
 /// Runs `steps`, which make no document and collect no garbage, for each document, in the order of docs in
 /// https://html.spec.whatwg.org/multipage/webappapis.html#update-the-rendering
-fn for_each_document(_: &MainThread<'_>, mut steps: impl FnMut(NodeRef)) {
+pub(crate) fn for_each_document(_: &MainThread<'_>, mut steps: impl FnMut(NodeRef)) {
     DOCUMENTS.with(|list| {
         if list.needs_sort.take() {
             let documents: Vec<NodeRef> = list.documents.borrow().iter().filter_map(WeakNode::get).collect();

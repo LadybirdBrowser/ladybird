@@ -116,16 +116,6 @@ void web_html_end_image_decode_for_image_bitmap(GC::Cell* token)
     end_rendering_pending_operation(token);
 }
 
-extern "C" {
-// Defined in Bindings/Rust/src/html/window_or_worker_global_scope.rs.
-bool web_html_has_pending_activity(EnvironmentSettingsObject&, DOM::EventTarget const&);
-}
-
-bool has_pending_activity(EnvironmentSettingsObject& global_settings_object, DOM::EventTarget const& event_target)
-{
-    return web_html_has_pending_activity(global_settings_object, event_target);
-}
-
 // Defined in Bindings/Rust/src/html/document_lifecycle.rs.
 extern "C" void web_html_run_closing_steps_of_worker(EnvironmentSettingsObject&);
 

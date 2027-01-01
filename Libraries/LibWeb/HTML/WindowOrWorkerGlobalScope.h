@@ -21,8 +21,6 @@ namespace Web::HTML {
 // Runs the steps that a worker closes with, given the settings object of its global scope.
 WEB_API void run_closing_steps_of_worker(EnvironmentSettingsObject&);
 
-bool has_pending_activity(EnvironmentSettingsObject&, DOM::EventTarget const&);
-
 WEB_API void set_experimental_interfaces_exposed(bool);
 bool expose_experimental_interfaces();
 bool expose_experimental_interface(EnvironmentSettingsObject const&, StringView name);

@@ -26,7 +26,8 @@ use libjs_rust::api::{
     compile_function_now as js_compile_function_now, functions_share_code as js_functions_share_code, wrappable_of,
 };
 use liburl_rust::url::ExcludeFragment;
-use libweb_rust::dom::bindings::{self as dom_bindings, AccessibilityReport, EventCell, HookException, MediaFlag};
+use liburl_rust::{BasicParseOptions, Url, basic_parse};
+use libweb_rust::dom::bindings::{self as dom_bindings, AccessibilityReport, HookException, MediaFlag};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::render_state_testing::{self, FrameHold, StyleRecordsDumpFacts};
 use libweb_rust::html::decoded_image::AnimatedImageFactsForTesting;
@@ -41,6 +42,7 @@ use crate::bindings::conversions::{BufferSource, ByteString, CppInterface, UsvSt
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::dom_node::{DomNode, hook_exception, wrap_node_in_realm, wrap_wrappable, wrapped_cpp_object};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::{
     CppWindow, realm_window_associated_document, window_cell_of_global_object, window_from_global_object,
 };
@@ -267,17 +269,6 @@ unsafe extern "C" {
         source: usize,
     ) -> NonNull<c_void>;
 
-    /// Whether the wrappable is an event target that has pending activity in the window of the document, if it is not
-    /// null, or else in the global object of the settings object of its wrapper's realm.
-    fn web_internals_has_pending_activity(
-        wrappable: NonNull<c_void>,
-        document: *mut c_void,
-        relevant_settings_object: *mut c_void,
-    ) -> bool;
-
-    /// Whether the wrappable, a global object, is a Window whose associated document has been destroyed.
-    fn web_internals_window_has_destroyed_document(global: NonNull<c_void>) -> bool;
-
     /// Lends the scrolling state of the compositor to the steps, and returns the document that it names, if any.
     fn web_internals_compositor_scroll_state(
         window: *mut c_void,
@@ -429,7 +420,6 @@ unsafe extern "C" {
     fn web_internals_is_known_hsts_host(window: *mut c_void, domain: usize) -> *mut c_void;
     fn web_internals_copy_context_menu_image(window: *mut c_void);
     safe fn web_internals_audio_capture_is_pending() -> bool;
-    fn web_internals_media_element_is_fetching(element: *mut c_void) -> bool;
     safe fn web_internals_camera_capture_stream_count() -> u32;
     safe fn web_internals_audio_capture_stream_count() -> u64;
     fn web_internals_tab_audibility_transitions(
@@ -444,7 +434,6 @@ unsafe extern "C" {
     fn web_internals_dump_gc_graph() -> usize;
     fn web_internals_heap_census() -> usize;
     fn web_internals_has_populated_document(window: *mut c_void, iframe: *mut c_void) -> bool;
-    fn web_internals_documents_in_this_process(urls: *mut c_void, append: unsafe extern "C" fn(*mut c_void, usize));
     fn web_internals_flush_session_history_traversal_queue(window: *mut c_void) -> *mut c_void;
     fn web_internals_document_source(document: *mut c_void) -> usize;
     fn web_internals_debugger_sources(
@@ -468,19 +457,12 @@ unsafe extern "C" {
     fn web_internals_synchronize_compositor(window: *mut c_void);
     safe fn web_internals_hold_next_frame(layout: bool);
     fn web_internals_wheel_event_listener_state_generation(window: *mut c_void) -> u64;
-    /// Hands `append` the active document of each local navigable of the document of the window and its descendants.
-    fn web_internals_for_each_active_document_of_frames(
-        window: *mut c_void,
-        context: *mut c_void,
-        append: unsafe extern "C" fn(*mut c_void, NonNull<NodeCell>),
-    );
     fn web_internals_last_frame_presented_by(document: *mut c_void) -> usize;
     fn web_internals_display_list_window_scroll_positions(document: *mut c_void) -> usize;
     fn web_internals_last_frame_keyboard_scroll_state_is_current(window: *mut c_void) -> bool;
     safe fn web_internals_release_held_frame();
     fn web_internals_rendering_update_holds_tasks_of(document: *mut c_void) -> bool;
     fn web_internals_did_finish_test(window: *mut c_void, text: usize);
-    fn web_internals_force_incompatible_visual_context_tree_rebuild(window: *mut c_void);
     fn web_internals_set_force_dark_enabled(window: *mut c_void, enabled: bool);
     fn web_internals_set_show_line_box_borders(window: *mut c_void, enabled: bool);
     fn web_internals_set_force_dark_thresholds(window: *mut c_void, foreground: i32, background: i32);
@@ -497,15 +479,11 @@ unsafe extern "C" {
         finest_runs: bool,
     );
     fn web_internals_resize_window(window: *mut c_void, width: i32, height: i32);
-    fn web_internals_headless(window: *mut c_void) -> bool;
     fn web_internals_screen_wake_lock_active(window: *mut c_void) -> bool;
-    fn web_internals_needs_repaint(window: *mut c_void) -> bool;
-    fn web_internals_needs_display_list_record(window: *mut c_void) -> bool;
     fn web_internals_set_user_style(window: *mut c_void, source: usize);
     fn web_internals_set_preferred_color_scheme(window: *mut c_void, color_scheme: usize);
     fn web_internals_set_page_focus(window: *mut c_void, has_focus: bool);
     safe fn web_internals_task_queue_length() -> u64;
-    fn web_internals_canvas_color_scheme(window: *mut c_void) -> usize;
     fn web_internals_dictionary_lookup_at(window: *mut c_void, x: f64, y: f64) -> usize;
     safe fn web_internals_gc();
     safe fn web_internals_gc_young();
@@ -521,11 +499,8 @@ unsafe extern "C" {
         previous_time_zone: &mut usize,
     ) -> bool;
     fn web_internals_current_caret_rect(window: *mut c_void) -> *mut c_void;
-    fn web_internals_grant_transient_activation(window: *mut c_void);
     fn web_internals_set_blocks_pop_ups(window: *mut c_void, blocks: bool);
     fn web_internals_spoof_current_url(window: *mut c_void, url: usize);
-    fn web_internals_spoof_current_origin_in_this_process(window: *mut c_void, url: usize);
-    fn web_internals_spoof_current_url_in_this_process(window: *mut c_void, url: usize);
     safe fn web_internals_set_navigator_compatibility_mode(mode: InternalsNavigatorCompatibilityMode);
     fn web_internals_load_url(window: *mut c_void, url: usize);
     fn web_internals_has_cookie_for_url(
@@ -536,7 +511,6 @@ unsafe extern "C" {
         value: usize,
         has_cookie: &mut bool,
     ) -> bool;
-    fn web_internals_set_environments_top_level_url(window: *mut c_void, url: usize);
     fn web_internals_set_permission(window: *mut c_void, name: usize, state: usize) -> *mut c_void;
     fn web_internals_request_display_capture(
         exception: *mut HookException,
@@ -546,12 +520,6 @@ unsafe extern "C" {
     ) -> *mut c_void;
     fn web_internals_advance_permission_clock(window: *mut c_void, milliseconds: u64) -> *mut c_void;
     fn web_internals_decoded_image_frame_size(image: *mut c_void) -> usize;
-    fn web_internals_dispatch_user_activated_event(
-        exception: *mut HookException,
-        target: *mut c_void,
-        event: &EventCell,
-        dispatch_result: &mut bool,
-    ) -> bool;
     fn web_internals_dump_display_list(
         window: *mut c_void,
         owners: bool,
@@ -569,7 +537,6 @@ unsafe extern "C" {
         raw_node_indices: bool,
         document_id: &mut i64,
     ) -> usize;
-    fn web_internals_set_highlighted_node(window: *mut c_void, node: *mut c_void);
     /// Lends the JSON value that the text is to the steps, unless it is none.
     fn web_internals_lend_json(text: usize, context: *mut c_void, steps: JsonNodeSteps);
     fn web_internals_deliver_audio_frames(
@@ -1046,6 +1013,11 @@ fn run_internals_steps(
 unsafe fn nullable_string(raw: usize) -> Option<Utf16String> {
     // SAFETY: A raw word other than zero is that of a string whose reference passes to the caller.
     (raw != 0).then(|| unsafe { Utf16String::from_raw_owned(raw) })
+}
+
+/// The URL of a string that the caller of an operation promises to be one.
+fn parsed_url(url: UsvString) -> Url {
+    domurl::parse(Utf16String::from(url).as_units(), None, None).expect("the URL parses")
 }
 
 /// The promise that C++ returns, as the result of an operation.
@@ -1623,14 +1595,22 @@ impl Internals {
         document: Option<CppInterface>,
     ) -> WebIdlResult<bool> {
         let object = object.raw();
-        let Some(wrappable) = wrappable_of(&object) else {
+        // SAFETY: The wrapper keeps its wrappable alive.
+        let Some(target) =
+            wrappable_of(&object).filter(|&target| unsafe { dom_bindings::wrappable_is_event_target(target) })
+        else {
             return Ok(false);
         };
-        let document = document.map_or(core::ptr::null_mut(), |document| document.cell_ptr().as_ptr());
-        let relevant_settings_object = settings_object_of_realm(cx.vm(), object.shape().realm());
-        // SAFETY: The wrapper keeps its wrappable alive, the wrapper of the document its document, and the realm its
-        //         settings object.
-        Ok(unsafe { web_internals_has_pending_activity(wrappable, document, relevant_settings_object.as_ptr()) })
+        let global = match document {
+            Some(document) => match document_of(cx.vm(), node_of(&document)).window() {
+                Some(window) => window.relevant_settings_object(),
+                None => return Ok(false),
+            },
+            None => settings_object_of_realm(cx.vm(), object.shape().realm()),
+        };
+        // SAFETY: The wrapper keeps alive what it wraps, which is an event target.
+        let target = unsafe { CppEventTarget::from_raw(target.as_ptr()) };
+        Ok(target.has_pending_activity(global.realm()))
     }
 
     /// Whether both values are ECMAScript functions that run the same compiled code.
@@ -1673,11 +1653,8 @@ impl Internals {
         if realm == cx.vm().empty_realm() {
             return Ok(false);
         }
-        let Some(global) = wrappable_of(&realm.global_object()) else {
-            return Ok(false);
-        };
-        // SAFETY: The realm keeps its global object alive, and that its wrappable.
-        Ok(unsafe { web_internals_window_has_destroyed_document(global) })
+        Ok(window_from_global_object(realm.global_object())
+            .is_some_and(|window| window.associated_document().has_been_destroyed()))
     }
 
     /// The number of active timers of the window of the object, a WindowProxy or a Window.
@@ -3269,11 +3246,10 @@ impl Internals {
 
     pub(crate) fn media_element_is_fetching(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         element: CppInterface,
     ) -> WebIdlResult<bool> {
-        // SAFETY: The element is live.
-        Ok(unsafe { web_internals_media_element_is_fetching(element.cell().as_ptr()) })
+        Ok(dom_bindings::media_element_is_fetching(cx, node_of(&element)))
     }
 
     pub(crate) fn media_element_is_playing_audio(
@@ -3539,11 +3515,11 @@ impl Internals {
             .get())
     }
 
-    pub(crate) fn documents_in_this_process(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Vec<UsvString>> {
-        let mut urls: Vec<Utf16String> = Vec::new();
-        // SAFETY: The URLs are lent for the call.
-        unsafe { web_internals_documents_in_this_process((&raw mut urls).cast(), append_string) };
-        Ok(urls.into_iter().map(UsvString::from_ascii_string).collect())
+    pub(crate) fn documents_in_this_process(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Vec<UsvString>> {
+        Ok(dom_bindings::serialized_urls_of_documents_of_event_loop(cx)
+            .into_iter()
+            .map(UsvString::from_ascii_string)
+            .collect())
     }
 
     pub(crate) fn flush_session_history_traversal_queue<'w>(
@@ -3898,10 +3874,9 @@ impl Internals {
 
     pub(crate) fn force_incompatible_visual_context_tree_rebuild(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_force_incompatible_visual_context_tree_rebuild(self.window.as_ptr()) };
+        render_state_testing::rebuild_visual_contexts(cx, associated_document(cx));
         Ok(())
     }
 
@@ -4108,8 +4083,7 @@ impl Internals {
     }
 
     pub(crate) fn headless(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-        // SAFETY: The window is live.
-        Ok(unsafe { web_internals_headless(self.window.as_ptr()) })
+        Ok(self.window.page_client().is_headless())
     }
 
     pub(crate) fn screen_wake_lock_active(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
@@ -4117,29 +4091,19 @@ impl Internals {
         Ok(unsafe { web_internals_screen_wake_lock_active(self.window.as_ptr()) })
     }
 
-    pub(crate) fn needs_repaint(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-        // SAFETY: The window is live.
-        Ok(unsafe { web_internals_needs_repaint(self.window.as_ptr()) })
+    pub(crate) fn needs_repaint(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+        Ok(render_state_testing::needs_repaint(cx, associated_document(cx)))
     }
 
-    pub(crate) fn needs_display_list_record(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-        // SAFETY: The window is live.
-        Ok(unsafe { web_internals_needs_display_list_record(self.window.as_ptr()) })
+    pub(crate) fn needs_display_list_record(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+        Ok(render_state_testing::needs_display_list_record(
+            cx,
+            associated_document(cx),
+        ))
     }
 
     pub(crate) fn style_memory_of_frames(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
-        unsafe extern "C" fn append(documents: *mut c_void, document: NonNull<NodeCell>) {
-            // SAFETY: The context is the vector below.
-            unsafe { (*documents.cast::<Vec<NonNull<NodeCell>>>()).push(document) };
-        }
-        let mut documents: Vec<NonNull<NodeCell>> = Vec::new();
-        // SAFETY: The window is live, and the vector outlives the call.
-        unsafe {
-            web_internals_for_each_active_document_of_frames(self.window.as_ptr(), (&raw mut documents).cast(), append);
-        }
-        // SAFETY: The navigables keep their active documents alive, and measuring them runs no script.
-        let documents = documents.iter().map(|document| unsafe { document.as_ref() });
-        Ok(render_state_testing::style_memory_of_documents(cx, documents) as u64)
+        Ok(render_state_testing::style_memory_of_frames(cx, associated_document(cx)) as u64)
     }
 
     pub(crate) fn style_engine_matched_rules(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
@@ -4181,9 +4145,10 @@ impl Internals {
         Ok(web_internals_task_queue_length())
     }
 
-    pub(crate) fn canvas_color_scheme(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        // SAFETY: The window is live, and the callee gives up the string.
-        Ok(unsafe { Utf16String::from_raw_owned(web_internals_canvas_color_scheme(self.window.as_ptr())) })
+    pub(crate) fn canvas_color_scheme(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+        let preferred = document(cx).page().preferred_color_scheme();
+        let scheme = render_state_testing::canvas_color_scheme(cx, associated_document(cx), preferred);
+        Ok(Utf16String::from_utf8(scheme))
     }
 
     pub(crate) fn viewport_overflow_x(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
@@ -4445,8 +4410,7 @@ impl Internals {
     }
 
     pub(crate) fn grant_transient_activation(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_grant_transient_activation(self.window.as_ptr()) };
+        self.window.state().notify_about_user_activation();
         Ok(())
     }
 
@@ -4477,20 +4441,16 @@ impl Internals {
         _: &BrandedCallContext<'_>,
         url: UsvString,
     ) -> WebIdlResult<()> {
-        let url = Utf16String::from(url);
-        // SAFETY: The window is live, and the URL is lent for the call.
-        unsafe { web_internals_spoof_current_origin_in_this_process(self.window.as_ptr(), url.raw_identity()) };
+        self.window.associated_document().set_origin(parsed_url(url).origin());
         Ok(())
     }
 
     pub(crate) fn spoof_current_url_in_this_process(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         url: UsvString,
     ) -> WebIdlResult<()> {
-        let url = Utf16String::from(url);
-        // SAFETY: The window is live, and the URL is lent for the call.
-        unsafe { web_internals_spoof_current_url_in_this_process(self.window.as_ptr(), url.raw_identity()) };
+        dom_bindings::set_the_url(cx, associated_document(cx), parsed_url(url));
         Ok(())
     }
 
@@ -4540,8 +4500,10 @@ impl Internals {
         url: UsvString,
     ) -> WebIdlResult<()> {
         let url = Utf16String::from(url);
-        // SAFETY: The window is live, and the URL is lent for the call.
-        unsafe { web_internals_set_environments_top_level_url(self.window.as_ptr(), url.raw_identity()) };
+        self.window
+            .relevant_settings_object()
+            .core()
+            .set_top_level_creation_url(basic_parse(url.as_units(), BasicParseOptions::new()));
         Ok(())
     }
 
@@ -4686,21 +4648,14 @@ impl Internals {
 
     pub(crate) fn dispatch_user_activated_event(
         &self,
-        cx: &BrandedCallContext<'_>,
+        _: &BrandedCallContext<'_>,
         target: CppInterface,
         event: AnyEvent,
     ) -> WebIdlResult<bool> {
-        let mut dispatch_result = false;
-        // SAFETY: The target and the event are live, and the slot holds no exception.
-        run_internals_steps(cx, |exception| unsafe {
-            web_internals_dispatch_user_activated_event(
-                exception,
-                target.cell().as_ptr(),
-                event.cell(),
-                &mut dispatch_result,
-            )
-        })?;
-        Ok(dispatch_result)
+        event.core().set_is_trusted(true);
+        // SAFETY: The IDL names the interface EventTarget, and the wrapper keeps the target alive.
+        let target = unsafe { CppEventTarget::from_raw(target.cell().as_ptr()) };
+        Ok(target.dispatch_event(event))
     }
 
     pub(crate) fn clear_element(&self, cx: &BrandedCallContext<'_>, element: CppInterface) -> WebIdlResult<()> {
@@ -4828,12 +4783,10 @@ impl Internals {
 
     pub(crate) fn set_highlighted_node(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         node: Option<CppInterface>,
     ) -> WebIdlResult<()> {
-        let node = node.map_or(core::ptr::null_mut(), |node| node.cell().as_ptr());
-        // SAFETY: The window is live, and so is the node, if any.
-        unsafe { web_internals_set_highlighted_node(self.window.as_ptr(), node) };
+        render_state_testing::set_highlighted_node(cx, associated_document(cx), node.as_ref().map(node_of));
         Ok(())
     }
 

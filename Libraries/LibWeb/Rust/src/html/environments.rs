@@ -220,6 +220,11 @@ impl EnvironmentSettingsObjectCore {
         *self.state().creation_url.borrow_mut() = creation_url;
     }
 
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-top-level-creation-url
+    pub fn set_top_level_creation_url(&self, top_level_creation_url: Option<Url>) {
+        *self.state().top_level_creation_url.borrow_mut() = top_level_creation_url;
+    }
+
     /// https://html.spec.whatwg.org/multipage/webappapis.html#is-origin-keyed
     pub fn set_agent_cluster_is_origin_keyed(&self, is_origin_keyed: bool) {
         self.agent_cluster_is_origin_keyed.set(is_origin_keyed);
@@ -399,7 +404,7 @@ pub unsafe extern "C" fn rust_html_environment_settings_object_set_top_level_cre
     top_level_creation_url: Option<&RustUrl>,
 ) {
     // SAFETY: Guaranteed by the caller.
-    *core.state().top_level_creation_url.borrow_mut() = top_level_creation_url.map(|url| unsafe { url.to_url() });
+    core.set_top_level_creation_url(top_level_creation_url.map(|url| unsafe { url.to_url() }));
 }
 
 /// Calls `on_origin` unless the origin is null.

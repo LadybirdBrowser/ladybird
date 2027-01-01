@@ -2717,6 +2717,17 @@ pub fn document_url(cx: impl OnMainThread, this: &NodeCell) -> Rc<Url> {
     node(cx, this).document_core().url.get()
 }
 
+/// The URLs of the documents of the event loop, without those of SVG images.
+pub fn serialized_urls_of_documents_of_event_loop(cx: impl OnMainThread) -> Vec<ak::Utf16String> {
+    let mut urls = Vec::new();
+    crate::html::event_loop::documents::for_each_document(&MainThread::of(cx), |document| {
+        if !document.document_core().is_decoded_svg() {
+            urls.push(document_steps::serialized_document_url(document));
+        }
+    });
+    urls
+}
+
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#set-the-url
 pub fn set_the_url(cx: impl OnMainThread, this: &NodeCell, url: Url) {
     let (mut main_thread, document) = may_run_script_and_node(cx, this);
@@ -6596,6 +6607,10 @@ impl MediaFlag {
 #[inline(always)]
 pub fn media_flag(cx: impl OnMainThread, this: &NodeCell, flag: MediaFlag) -> bool {
     media_core_of(cx, this).has(flag.bit())
+}
+
+pub fn media_element_is_fetching(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    crate::html::media_data::is_fetching(node(cx, this))
 }
 
 pub fn set_media_flag(cx: impl OnMainThread, this: &NodeCell, flag: MediaFlag, value: bool) {

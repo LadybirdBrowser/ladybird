@@ -902,6 +902,14 @@ impl LocalNavigableRef {
         &self.local_core().keyboard_scroll
     }
 
+    pub(crate) fn needs_repaint(self) -> bool {
+        self.local_core().needs_repaint.get()
+    }
+
+    pub(crate) fn needs_to_record_display_list(self) -> bool {
+        self.local_core().needs_to_record_display_list.get()
+    }
+
     pub(crate) fn set_needs_repaint(self) {
         self.local_core().needs_repaint.set(true);
         if let Some(document) = self.active_document() {

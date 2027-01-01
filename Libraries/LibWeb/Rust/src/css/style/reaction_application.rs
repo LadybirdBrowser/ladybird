@@ -179,10 +179,14 @@ pub extern "C" fn rust_css_request_document_repaint(document: EntryNode<'_>, inv
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_css_rebuild_visual_contexts(document: EntryNode<'_>) {
     let (mut main_thread, document) = document.enter();
+    rebuild_visual_contexts(&mut main_thread, document);
+}
+
+pub(crate) fn rebuild_visual_contexts(main_thread: &mut MainThread<'_>, document: NodeRef) {
     if let Some(host) = host_if_made(document) {
         visual_context_request_full_rebuild(host, VisualContextUpdateScope::FreshTree);
     }
-    request_document_repaint(&mut main_thread, document, DisplayListInvalidation::No);
+    request_document_repaint(main_thread, document, DisplayListInvalidation::No);
 }
 
 fn apply_element_style_invalidation_after_style_change(

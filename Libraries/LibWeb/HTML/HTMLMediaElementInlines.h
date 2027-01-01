@@ -27,8 +27,6 @@ namespace Web::HTML {
 void queue_a_media_element_task(HTMLMediaElement&, GC::Ref<GC::Function<void(HTMLMediaElement&)>>, Task::Retention = Task::Retention::DroppedWithDocument);
 Task::Source media_element_event_task_source(HTMLMediaElement const&);
 
-bool is_media_fetching(HTMLMediaElement const&);
-
 Utf16String const& media_current_src(HTMLMediaElement const&);
 Optional<URL::URL> media_fetched_url(HTMLMediaElement const&);
 
