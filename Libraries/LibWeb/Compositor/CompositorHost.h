@@ -58,9 +58,10 @@ enum class ScreenshotResult : u8 {
     Failed,
 };
 
-struct PlaceholderCanvasLink {
-    Compositing::CanvasId canvas_id;
-    u64 secret { 0 };
+// `Compositing_PlaceholderCanvasToken` of LibCompositing/Rust/src/ipc_types.rs.
+struct PlaceholderCanvasToken {
+    u64 high { 0 };
+    u64 low { 0 };
 };
 
 class WEB_API CompositorContextHandle {
@@ -126,7 +127,7 @@ public:
     void flush_canvas_2d_stream();
     void discard_canvas_2d_stream();
 
-    void commit_placeholder_canvas(PlaceholderCanvasLink, Optional<Compositing::CanvasId> source_canvas_id, Gfx::IntSize, bool origin_clean);
+    void commit_placeholder_canvas(PlaceholderCanvasToken, Optional<Compositing::CanvasId> source_canvas_id, Gfx::IntSize, bool origin_clean);
 
     // Has the compositor draw an image into the target, which must be a shareable BGRA8888 bitmap with premultiplied
     // alpha. Returns false if nothing was drawn.

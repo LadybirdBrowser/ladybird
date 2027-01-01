@@ -7,6 +7,7 @@
 //! The stubs of the messages of WebContent and of a presentation that reach the scroll and input logic: what their
 //! sender may ask for, and the answer a synchronous one gets.
 
+use super::placeholder_canvases::PlaceholderCanvasCommit;
 use super::presenting::PresentationCapabilities;
 use super::{CompositorCore, ContextOwnerCheckResult};
 use crate::async_scroll_update_outbox::FIRST_OPERATION_ID_THE_MAIN_THREAD_REQUESTS;
@@ -1080,37 +1081,32 @@ impl compositor_web_content_server::Handler for MessagesFromWebContent<'_> {
         &mut self,
         message: AllocatePlaceholderCanvas,
     ) -> Result<AllocatePlaceholderCanvasResponse, Misbehavior> {
-        let (canvas_id, secret) = self.core.allocate_placeholder_canvas(self.client_id, message.size);
-        Ok(AllocatePlaceholderCanvasResponse { canvas_id, secret })
+        let canvas_id = self
+            .core
+            .allocate_placeholder_canvas(
+                self.client_id,
+                message.token,
+                message.size,
+                message.origin_clean,
+                self.now,
+            )
+            .map_err(Misbehavior)?;
+        Ok(AllocatePlaceholderCanvasResponse { canvas_id })
     }
 
     fn release_placeholder_canvas(&mut self, message: ReleasePlaceholderCanvas) -> Result<(), Misbehavior> {
-        self.core.release_placeholder_canvas(self.client_id, message.canvas_id);
+        self.core.release_placeholder_canvas(self.client_id, message.token);
         Ok(())
     }
 
     fn commit_placeholder_canvas(&mut self, message: CommitPlaceholderCanvas) -> Result<(), Misbehavior> {
-        let frame = match message.source_canvas_id {
-            Some(source_canvas_id) => {
-                let Some(surface) = self
-                    .core
-                    .raster()
-                    .surface_shown_by_canvas(self.client_id, source_canvas_id)
-                else {
-                    return Ok(());
-                };
-                Some(surface)
-            }
-            None => None,
+        let commit = PlaceholderCanvasCommit {
+            client: self.client_id,
+            source_canvas_id: message.source_canvas_id,
+            size: message.size,
+            is_origin_clean: message.origin_clean,
         };
-        self.core.commit_placeholder_canvas(
-            message.canvas_id,
-            message.secret,
-            frame.as_ref(),
-            message.size,
-            message.origin_clean,
-            self.now,
-        );
+        self.core.commit_placeholder_canvas(message.token, commit, self.now);
         Ok(())
     }
 

@@ -12,12 +12,6 @@
 
 namespace Web::HTML {
 
-// `PlaceholderLink` of Bindings/Rust/src/html/offscreen_canvas.rs.
-struct PlaceholderLink {
-    u64 canvas_id { 0 };
-    u64 secret { 0 };
-};
-
 extern "C" {
 
 // Defined in Bindings/Rust/src/html/offscreen_canvas.rs.
@@ -25,7 +19,7 @@ void web_offscreen_canvas_commit_to_placeholder(void const* offscreen_canvas);
 
 // What Bindings/Rust/src/html/offscreen_canvas.rs asks of LibWeb.
 void web_offscreen_canvas_enqueue_placeholder_commit(EnvironmentSettingsObject&, OffscreenCanvas&);
-void web_offscreen_canvas_commit_to_placeholder_canvas(EnvironmentSettingsObject&, PlaceholderLink, bool flush_canvas_2d_stream, bool has_source_canvas_id, u64 source_canvas_id, i32 width, i32 height, bool origin_clean);
+void web_offscreen_canvas_commit_to_placeholder_canvas(EnvironmentSettingsObject&, Compositor::PlaceholderCanvasToken, bool flush_canvas_2d_stream, bool has_source_canvas_id, u64 source_canvas_id, i32 width, i32 height, bool origin_clean);
 }
 
 void OffscreenCanvas::commit_to_placeholder()
@@ -41,7 +35,7 @@ void web_offscreen_canvas_enqueue_placeholder_commit(EnvironmentSettingsObject& 
         page.client().request_frame();
 }
 
-void web_offscreen_canvas_commit_to_placeholder_canvas(EnvironmentSettingsObject& settings_object, PlaceholderLink link, bool flush_canvas_2d_stream, bool has_source_canvas_id, u64 source_canvas_id, i32 width, i32 height, bool origin_clean)
+void web_offscreen_canvas_commit_to_placeholder_canvas(EnvironmentSettingsObject& settings_object, Compositor::PlaceholderCanvasToken token, bool flush_canvas_2d_stream, bool has_source_canvas_id, u64 source_canvas_id, i32 width, i32 height, bool origin_clean)
 {
     auto& page = settings_object.page();
     if (!page.has_compositor_host())
@@ -51,7 +45,7 @@ void web_offscreen_canvas_commit_to_placeholder_canvas(EnvironmentSettingsObject
     Optional<Compositing::CanvasId> source;
     if (has_source_canvas_id)
         source = Compositing::CanvasId { source_canvas_id };
-    page.compositor_host().commit_placeholder_canvas({ Compositing::CanvasId { link.canvas_id }, link.secret }, source, { width, height }, origin_clean);
+    page.compositor_host().commit_placeholder_canvas(token, source, { width, height }, origin_clean);
 }
 
 }

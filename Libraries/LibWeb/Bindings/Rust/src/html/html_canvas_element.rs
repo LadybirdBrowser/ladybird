@@ -48,7 +48,7 @@ use crate::html::canvas_rendering_context2d::CanvasRenderingContext2D;
 use crate::html::canvas_rendering_context2d_settings::CanvasRenderingContext2DSettings;
 use crate::html::image_bitmap_rendering_context::ImageBitmapRenderingContext;
 use crate::html::image_bitmap_rendering_context_settings::ImageBitmapRenderingContextSettings;
-use crate::html::offscreen_canvas::{OffscreenCanvas, PlaceholderLink, serialize_bitmap};
+use crate::html::offscreen_canvas::{OffscreenCanvas, PlaceholderToken, serialize_bitmap};
 use crate::html::predefined_color_space::PredefinedColorSpace;
 use crate::media_capture::media_stream::MediaStream;
 use crate::web_gl::exports::create_context;
@@ -80,8 +80,7 @@ unsafe extern "C" {
 }
 
 thread_local! {
-    /// The placeholder canvas elements, by the ids of their canvases in the Compositor.
-    static PLACEHOLDER_CANVAS_ELEMENTS: RefCell<HashMap<u64, WeakImpl>> = RefCell::default();
+    static PLACEHOLDER_CANVAS_ELEMENTS: RefCell<HashMap<PlaceholderToken, WeakImpl>> = RefCell::default();
 }
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#renderingcontext
@@ -322,22 +321,61 @@ fn placeholder_frame(this: &DomNode, size: IntSize) -> Option<ImageFrameHandle> 
     pixels.into_image_frame(width, height, AlphaType::Premultiplied, ColorSpace::Srgb)
 }
 
-/// Links the placeholder canvas element to a new canvas in the Compositor, if its page has one.
-fn link_placeholder(this: &DomNode) -> Option<PlaceholderLink> {
-    let size = bitmap_size(this);
-    let response = compositor_connection(this)?.request(AllocatePlaceholderCanvas { size })?;
-    let canvas_id = response.canvas_id.0;
-    presentation(this.cell()).placeholder_canvas_id.set(Some(canvas_id));
+/// Makes the token that links an OffscreenCanvas to the placeholder canvas element.
+fn link_placeholder(this: &DomNode) -> PlaceholderToken {
+    let mut bytes = [[0; size_of::<u64>()]; 2];
+    ak::fill_with_random(bytes.as_flattened_mut());
+    let [high, low] = bytes.map(u64::from_ne_bytes);
+    let token = PlaceholderToken { high, low };
+    presentation(this.cell()).placeholder_token.set(Some(token));
     // SAFETY: The node is a live cell.
     let weak = unsafe { WeakImpl::for_cell(NonNull::from(this.cell()).cast()) };
-    PLACEHOLDER_CANVAS_ELEMENTS.with_borrow_mut(|elements| elements.insert(canvas_id, weak));
+    PLACEHOLDER_CANVAS_ELEMENTS.with_borrow_mut(|elements| elements.insert(token, weak));
+    allocate_placeholder(this, token);
+    token
+}
+
+/// Gives the placeholder canvas element a canvas in the Compositor, unless there is none yet or anymore.
+fn allocate_placeholder(this: &DomNode, token: PlaceholderToken) {
+    let presentation = presentation(this.cell());
+    let Some(response) = compositor_connection(this).and_then(|connection| {
+        connection.request(AllocatePlaceholderCanvas {
+            token,
+            size: bitmap_size(this),
+            origin_clean: !presentation.placeholder_frame_is_tainted.get(),
+        })
+    }) else {
+        return;
+    };
+    presentation.placeholder_canvas_id.set(Some(response.canvas_id.0));
     let canvas = Canvas::Element(NonNull::from(this.cell()).cast());
     canvas.did_create_backing_storage();
     canvas.did_change_content();
-    Some(PlaceholderLink {
-        canvas_id,
-        secret: response.secret,
-    })
+}
+
+fn for_each_placeholder(visit: impl Fn(&DomNode, PlaceholderToken)) {
+    let tokens: Vec<_> = PLACEHOLDER_CANVAS_ELEMENTS.with_borrow(|elements| elements.keys().copied().collect());
+    for token in tokens {
+        let cell = PLACEHOLDER_CANVAS_ELEMENTS.with_borrow(|elements| elements.get(&token).and_then(WeakImpl::cell));
+        if let Some(cell) = cell {
+            // SAFETY: The weak reference names a live canvas element.
+            visit(&element_from(unsafe { cell.cast().as_ref() }), token);
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_lose_placeholder_canvases_of_this_thread() {
+    for_each_placeholder(|canvas, _| presentation(canvas.cell()).placeholder_canvas_id.set(None));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_restore_placeholder_canvases_of_this_thread() {
+    for_each_placeholder(|canvas, token| {
+        if presentation(canvas.cell()).placeholder_canvas_id.get().is_none() {
+            allocate_placeholder(canvas, token);
+        }
+    });
 }
 
 fn presentation(canvas: &NodeCell) -> &CanvasPresentation {
@@ -544,23 +582,19 @@ pub(crate) fn finalize_canvas(canvas: &NodeCell) {
     let canvas = element_from(canvas);
     if let Some(context) = context_2d(&canvas) {
         context.finalize_backing_storage();
-    } else if context_of(&canvas).0 == CanvasContextMode::Placeholder
-        && let Some(canvas_id) = presentation(canvas.cell()).placeholder_canvas_id.get()
-    {
-        PLACEHOLDER_CANVAS_ELEMENTS.with_borrow_mut(|elements| elements.remove(&canvas_id));
+    } else if let Some(token) = presentation(canvas.cell()).placeholder_token.get() {
+        PLACEHOLDER_CANVAS_ELEMENTS.with_borrow_mut(|elements| elements.remove(&token));
         if let Some(connection) = compositor_connection(&canvas) {
-            connection.post(ReleasePlaceholderCanvas {
-                canvas_id: CanvasId(canvas_id),
-            });
+            connection.post(ReleasePlaceholderCanvas { token });
         }
     }
 }
 
-/// Tells the canvas element that shows the placeholder canvas with the id, unless it is gone, of a frame that was
-/// committed to it.
+/// Tells the placeholder canvas element with the token, unless it is gone, of a frame that was committed to it.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_html_placeholder_canvas_frame_committed(canvas_id: u64, size: IntSize, origin_clean: bool) {
-    let cell = PLACEHOLDER_CANVAS_ELEMENTS.with_borrow(|elements| elements.get(&canvas_id).and_then(WeakImpl::cell));
+pub extern "C" fn web_html_placeholder_canvas_frame_committed(high: u64, low: u64, size: IntSize, origin_clean: bool) {
+    let token = PlaceholderToken { high, low };
+    let cell = PLACEHOLDER_CANVAS_ELEMENTS.with_borrow(|elements| elements.get(&token).and_then(WeakImpl::cell));
     let Some(cell) = cell else {
         return;
     };
@@ -772,10 +806,10 @@ pub(crate) fn transfer_control_to_offscreen(
     }
 
     // NB: The placeholder canvas element of offscreenCanvas is linked to it through a canvas in the Compositor, which
-    //     is allocated first so that offscreenCanvas is created with the link. Nothing can tell that the context mode
-    //     of this canvas element is set to placeholder before that.
+    //     is allocated first. Nothing can tell that the context mode of this canvas element is set to placeholder before
+    //     that.
     dom_bindings::set_canvas_context(cx, this.cell(), CanvasContextMode::Placeholder, None);
-    let link = link_placeholder(this);
+    let placeholder_token = link_placeholder(this);
 
     // 2. Let offscreenCanvas be a new OffscreenCanvas object with its width and height equal to the values of the
     //    width and height content attributes of this canvas element.
@@ -791,9 +825,7 @@ pub(crate) fn transfer_control_to_offscreen(
     );
 
     // 3. Set the placeholder canvas element of offscreenCanvas to a weak reference to this canvas element.
-    if let Some(link) = link {
-        offscreen_canvas.set_placeholder_link(link);
-    }
+    offscreen_canvas.set_placeholder_token(placeholder_token);
 
     // 4. Set this canvas element's context mode to placeholder.
     // NB: See above.

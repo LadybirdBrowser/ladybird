@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<canvas id="early" width="1" height="1"></canvas>
+<canvas id="late" width="1" height="1"></canvas>
+<canvas id="emptied" width="1" height="1"></canvas>
+<script>
+    function runWorker() {
+        onmessage = ({ data: { canvas, color, colorOnceRestored } }) => {
+            const context = canvas.getContext("2d");
+            if (!color) {
+                canvas.width = 2;
+                canvas.height = 0;
+                return;
+            }
+            const fill = color => {
+                context.fillStyle = color;
+                context.fillRect(0, 0, 1, 1);
+            };
+            fill(color);
+            canvas.addEventListener("contextrestored", () => fill(colorOnceRestored));
+        };
+    }
+
+    promiseTest(async () => {
+        const worker = new Worker(URL.createObjectURL(new Blob([`${runWorker} runWorker();`])));
+        const drawInWorker = (placeholder, colors) => {
+            const canvas = placeholder.transferControlToOffscreen();
+            worker.postMessage({ canvas, ...colors }, [canvas]);
+        };
+        const shows = async (placeholder, red, green, blue) => {
+            const probe = document.createElement("canvas").getContext("2d");
+            let pixel;
+            do {
+                await animationFrame();
+                probe.drawImage(placeholder, 0, 0);
+                pixel = probe.getImageData(0, 0, 1, 1).data.join(",");
+            } while (pixel !== `${red},${green},${blue},255`);
+        };
+
+        drawInWorker(early, { color: "red", colorOnceRestored: "blue" });
+        await shows(early, 255, 0, 0);
+        println("The placeholder shows what the worker drew");
+
+        // The worker keeps its connection and does not draw again.
+        internals.disconnectCompositor(false);
+        drawInWorker(late, { color: "lime", colorOnceRestored: "yellow" });
+        drawInWorker(emptied, {});
+        await shows(early, 255, 0, 0);
+        println("The placeholder shows it again after the page lost the compositor");
+        await shows(late, 0, 255, 0);
+        println("A canvas transferred without a compositor shows what the worker drew");
+        while (emptied.width !== 2 || emptied.height !== 0) await animationFrame();
+        println("A canvas transferred without a compositor takes the size that the worker gave it");
+
+        internals.disconnectCompositor();
+        await shows(early, 0, 0, 255);
+        await shows(late, 255, 255, 0);
+        println("The placeholders show what the worker drew after it lost the compositor too");
+        worker.terminate();
+    });
+</script>

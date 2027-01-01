@@ -12,6 +12,7 @@ use core::ptr::NonNull;
 use std::rc::Rc;
 
 use ak::Utf16String;
+pub(crate) use libcompositing_rust::ipc_types::Compositing_PlaceholderCanvasToken as PlaceholderToken;
 use libgfx_rust::IntSize;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libjs_rust::api::{Gc, Realm, RecordedCell, Trace, Vm};
@@ -44,12 +45,12 @@ unsafe extern "C" {
     /// Has the page of the settings object commit the frame of the OffscreenCanvas to its placeholder canvas element
     /// in its next rendering update, which this requests if the global object of the settings object is a Window.
     fn web_offscreen_canvas_enqueue_placeholder_commit(settings_object: *mut c_void, offscreen_canvas: *mut c_void);
-    /// Commits the frame of the canvas with the source canvas id, if it has one, to the placeholder canvas that the
-    /// link names, in the Compositor of the page of the settings object, after flushing the stream of the commands of
+    /// Commits the frame of the canvas with the source canvas id, if it has one, to the placeholder canvas with the
+    /// token, in the Compositor of the page of the settings object, after flushing the stream of the commands of
     /// 2D canvases if asked to.
     fn web_offscreen_canvas_commit_to_placeholder_canvas(
         settings_object: *mut c_void,
-        link: PlaceholderLink,
+        token: PlaceholderToken,
         flush_canvas_2d_stream: bool,
         has_source_canvas_id: bool,
         source_canvas_id: u64,
@@ -156,15 +157,6 @@ pub(crate) struct ImageEncodeOptions {
     pub(crate) quality: Option<f64>,
 }
 
-/// The link of an OffscreenCanvas to its placeholder canvas element, which is a canvas in the Compositor: its id, and
-/// the secret that commits to it. Web::Compositor::PlaceholderCanvasLink of C++.
-#[derive(Clone, Copy)]
-#[repr(C)]
-pub(crate) struct PlaceholderLink {
-    pub(crate) canvas_id: u64,
-    pub(crate) secret: u64,
-}
-
 /// The rendering context of an OffscreenCanvas, which its context mode names.
 #[derive(Clone, Copy, Trace)]
 enum Context {
@@ -189,9 +181,9 @@ pub(crate) struct OffscreenCanvas {
     width: Cell<u64>,
     #[gc(untraced)]
     height: Cell<u64>,
-    /// The placeholder canvas element, a weak reference that the link to it in the Compositor stands for.
+    /// The placeholder canvas element, a weak reference that the token of its canvas in the Compositor stands for.
     #[gc(untraced)]
-    placeholder_link: Cell<Option<PlaceholderLink>>,
+    placeholder_token: Cell<Option<PlaceholderToken>>,
     #[gc(untraced)]
     placeholder_commit_is_pending: Cell<bool>,
     /// The [[Detached]] internal slot, which is the detached context mode.
@@ -226,7 +218,7 @@ impl OffscreenCanvas {
             context: RecordedCell::new(None),
             width: Cell::new(width),
             height: Cell::new(height),
-            placeholder_link: Cell::new(None),
+            placeholder_token: Cell::new(None),
             placeholder_commit_is_pending: Cell::new(false),
             detached: Cell::new(false),
         });
@@ -264,8 +256,8 @@ impl OffscreenCanvas {
         self.event_target.clone()
     }
 
-    pub(crate) fn set_placeholder_link(&self, link: PlaceholderLink) {
-        self.placeholder_link.set(Some(link));
+    pub(crate) fn set_placeholder_token(&self, token: PlaceholderToken) {
+        self.placeholder_token.set(Some(token));
     }
 
     /// The size of the bitmap, which is empty if it is too large to be a canvas.
@@ -614,7 +606,7 @@ impl OffscreenCanvas {
 
     /// Has the frame of the OffscreenCanvas committed to its placeholder canvas element, as its content changed.
     pub(crate) fn did_change_canvas_content(this: Ref<Self>) {
-        if this.placeholder_link.get().is_none() || this.placeholder_commit_is_pending.get() {
+        if this.placeholder_token.get().is_none() || this.placeholder_commit_is_pending.get() {
             return;
         }
 
@@ -637,7 +629,7 @@ impl OffscreenCanvas {
     /// Commits the frame of the OffscreenCanvas to its placeholder canvas element.
     pub(crate) fn commit_to_placeholder(&self) {
         self.placeholder_commit_is_pending.set(false);
-        let Some(link) = self.placeholder_link.get() else {
+        let Some(token) = self.placeholder_token.get() else {
             return;
         };
 
@@ -680,7 +672,7 @@ impl OffscreenCanvas {
         unsafe {
             web_offscreen_canvas_commit_to_placeholder_canvas(
                 settings_object.as_ptr(),
-                link,
+                token,
                 matches!(context, Some(Context::TwoD(_) | Context::BitmapRenderer(_))),
                 source_canvas_id.is_some(),
                 source_canvas_id.unwrap_or(0),
@@ -765,11 +757,11 @@ impl Transferable for OffscreenCanvas {
 
         // 8. Set dataHolder.[[PlaceholderCanvas]] to be a weak reference to value's placeholder canvas element, if value
         //    has one, or null if it does not.
-        let placeholder_link = this.placeholder_link.take();
-        data_holder.write_bool(placeholder_link.is_some());
-        if let Some(link) = placeholder_link {
-            data_holder.write(&link.canvas_id);
-            data_holder.write(&link.secret);
+        let placeholder_token = this.placeholder_token.take();
+        data_holder.write_bool(placeholder_token.is_some());
+        if let Some(token) = placeholder_token {
+            data_holder.write(&token.high);
+            data_holder.write(&token.low);
         }
         Ok(())
     }
@@ -791,9 +783,9 @@ impl Transferable for OffscreenCanvas {
         // 3. If dataHolder.[[PlaceholderCanvas]] is not null, set value's placeholder canvas element to
         //    dataHolder.[[PlaceholderCanvas]] (while maintaining the weak reference semantics).
         if data_holder.read_bool()? {
-            value.set_placeholder_link(PlaceholderLink {
-                canvas_id: data_holder.read()?,
-                secret: data_holder.read()?,
+            value.set_placeholder_token(PlaceholderToken {
+                high: data_holder.read()?,
+                low: data_holder.read()?,
             });
         }
         Ok(value)
