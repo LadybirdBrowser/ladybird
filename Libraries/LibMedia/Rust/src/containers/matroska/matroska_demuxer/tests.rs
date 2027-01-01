@@ -6,8 +6,10 @@
  */
 
 use super::*;
-use crate::containers::matroska::document::{AudioTrack, VideoTrack};
-use crate::frame_flags::has_flag;
+use crate::containers::matroska::document::{
+    AudioTrack, VideoTrack, codec_id_from_matroska_track_entry, track_has_alpha_in_block_additions,
+};
+use crate::frame_flags::{FrameFlags, has_flag};
 use crate::incrementally_populated_stream::IncrementallyPopulatedStream;
 use crate::test_support::read_test_file;
 use crate::test_support::streams::TransientlyAbortingStream;

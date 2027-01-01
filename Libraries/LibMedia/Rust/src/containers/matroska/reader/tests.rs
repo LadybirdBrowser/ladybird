@@ -7,6 +7,7 @@
 
 use super::*;
 use crate::codecs::hdr10_plus::HDR10_PLUS_MAXIMUM_T35_MESSAGE_SIZE;
+use crate::coded_frame::CodedFrame;
 use crate::color::coding_independent_code_points::{ColorPrimaries, MatrixCoefficients, TransferCharacteristics};
 use crate::containers::matroska::document::{self, Lacing, TrackEntry, TrackType};
 use crate::containers::matroska::matroska_demuxer::MatroskaDemuxer;
@@ -1008,37 +1009,63 @@ fn fixed_size_lacing() {
 
     let mut cursor = stream.create_cursor();
     let mut iterator = matroska_reader.create_sample_iterator(Some(video_track)).unwrap();
+    let mut track = matroska_reader.track_for_track_number(video_track).unwrap();
+    Arc::make_mut(&mut track).set_default_duration(8_000_000);
+    let mut frame_reader = BlockFrameReader::new(track, iterator.timestamp_precision());
 
     // Block 1: 4 frames × 4 bytes
     let block1 = iterator.next_block(&mut *cursor).unwrap();
     assert_eq!(block1.timestamp().unwrap().to_milliseconds(), 0);
     assert!(block1.only_keyframes());
     assert_eq!(block1.lacing(), Lacing::FixedSize);
-    let frames1 = iterator.get_frames(&mut *cursor, block1).unwrap();
+    let frames1 = frame_reader
+        .read_frames(&mut Streamer::new(&mut *cursor), &block1)
+        .unwrap();
     assert_eq!(frames1.len(), 4);
     for frame in &frames1 {
-        assert_eq!(frame.len(), 4);
+        assert_eq!(frame.duration(), Duration::from_milliseconds(8));
+        assert_eq!(frame.data().len(), 4);
     }
 
     // Block 2: 2 frames × 8 bytes
     let block2 = iterator.next_block(&mut *cursor).unwrap();
     assert_eq!(block2.timestamp().unwrap().to_milliseconds(), 33);
     assert_eq!(block2.lacing(), Lacing::FixedSize);
-    let frames2 = iterator.get_frames(&mut *cursor, block2).unwrap();
+    let frames2 = frame_reader
+        .read_frames(&mut Streamer::new(&mut *cursor), &block2)
+        .unwrap();
     assert_eq!(frames2.len(), 2);
     for frame in &frames2 {
-        assert_eq!(frame.len(), 8);
+        assert_eq!(frame.data().len(), 8);
     }
 
     // Block 3: 3 frames × 1 byte
     let block3 = iterator.next_block(&mut *cursor).unwrap();
     assert_eq!(block3.timestamp().unwrap().to_milliseconds(), 66);
     assert_eq!(block3.lacing(), Lacing::FixedSize);
-    let frames3 = iterator.get_frames(&mut *cursor, block3).unwrap();
+    let frames3 = frame_reader
+        .read_frames(&mut Streamer::new(&mut *cursor), &block3)
+        .unwrap();
     assert_eq!(frames3.len(), 3);
     for frame in &frames3 {
-        assert_eq!(frame.len(), 1);
+        assert_eq!(frame.data().len(), 1);
     }
+}
+
+#[test]
+fn a_block_duration_alone_cannot_time_laced_frames() {
+    let mut block = Block::default();
+    block.set_lacing(Lacing::FixedSize);
+    block.set_timestamp(Duration::zero());
+    block.set_duration(Duration::from_milliseconds(40));
+    block.set_data(0, 3);
+    let mut cursor = ReadonlyBytesCursor::new(&[1, 0, 0]);
+    let mut reader = BlockFrameReader::new(Arc::new(TrackEntry::default()), Duration::from_milliseconds(1));
+    let result = reader.read_frames(&mut Streamer::new(&mut cursor), &block);
+    assert_eq!(
+        result.err().map(|error| error.category()),
+        Some(DecoderErrorCategory::NotImplemented)
+    );
 }
 
 #[test]
@@ -1052,11 +1079,17 @@ fn fixed_size_lacing_invalid() {
 
     let mut cursor = stream.create_cursor();
     let mut iterator = matroska_reader.create_sample_iterator(Some(video_track)).unwrap();
+    let mut track = matroska_reader.track_for_track_number(video_track).unwrap();
+    Arc::make_mut(&mut track).set_default_duration(8_000_000);
+    let mut frame_reader = BlockFrameReader::new(track, iterator.timestamp_precision());
 
     let block = iterator.next_block(&mut *cursor).unwrap();
     assert_eq!(block.lacing(), Lacing::FixedSize);
-    let frames_or_error = iterator.get_frames(&mut *cursor, block);
-    assert!(frames_or_error.is_err());
+    let frames_or_error = frame_reader.read_frames(&mut Streamer::new(&mut *cursor), &block);
+    assert_eq!(
+        frames_or_error.err().map(|error| error.category()),
+        Some(DecoderErrorCategory::Corrupted)
+    );
 }
 
 #[test]
@@ -1068,11 +1101,19 @@ fn ebml_lacing() {
 
     let mut cursor = stream.create_cursor();
     let mut iterator = matroska_reader.create_sample_iterator(Some(video_track)).unwrap();
+    let mut track = matroska_reader.track_for_track_number(video_track).unwrap();
+    Arc::make_mut(&mut track).set_default_duration(8_000_000);
+    let mut frame_reader = BlockFrameReader::new(track, iterator.timestamp_precision());
     let mut next_frames = |iterator: &mut SampleIterator| {
         let block = iterator.next_block(&mut *cursor).unwrap();
-        (block.lacing(), iterator.get_frames(&mut *cursor, block).unwrap())
+        (
+            block.lacing(),
+            frame_reader
+                .read_frames(&mut Streamer::new(&mut *cursor), &block)
+                .unwrap(),
+        )
     };
-    let frame_sizes = |frames: &[Box<[u8]>]| frames.iter().map(|frame| frame.len()).collect::<Vec<_>>();
+    let frame_sizes = |frames: &[CodedFrame]| frames.iter().map(|frame| frame.data().len()).collect::<Vec<_>>();
 
     let (lacing1, frames1) = next_frames(&mut iterator);
     assert_eq!(lacing1, Lacing::EBML);
@@ -1094,7 +1135,7 @@ fn ebml_lacing() {
     let (_, frames5) = next_frames(&mut iterator);
     assert_eq!(frames5.len(), 5);
     for frame in &frames5 {
-        assert_eq!(frame.len(), 3);
+        assert_eq!(frame.data().len(), 3);
     }
 
     let (_, frames6) = next_frames(&mut iterator);
@@ -1106,16 +1147,17 @@ fn ebml_lacing() {
     assert_eq!(frame_sizes(&frames7), [10, 1, 8]);
 }
 
-fn read_frames_of_laced_block(lacing: Lacing, block_data: &[u8]) -> DecoderErrorOr<Vec<Box<[u8]>>> {
+fn read_frames_of_laced_block(lacing: Lacing, block_data: &[u8]) -> DecoderErrorOr<Vec<CodedFrame>> {
     // The block is followed by the bytes of whatever element comes next.
     let mut stream_data = block_data.to_vec();
     stream_data.extend_from_slice(&[0x02; 64]);
     let mut cursor = ReadonlyBytesCursor::new(&stream_data);
     let mut block = Block::default();
+    block.set_timestamp(Duration::zero());
+    let mut frame_reader = BlockFrameReader::new(Arc::new(TrackEntry::default()), Duration::zero());
     block.set_lacing(lacing);
     block.set_data(0, block_data.len());
-    let mut iterator = SampleIterator::new(Some(1), TrackBlockContexts::new(), 1_000_000, 0, 0);
-    iterator.get_frames(&mut cursor, block)
+    frame_reader.read_frames(&mut Streamer::new(&mut cursor), &block)
 }
 
 #[test]
@@ -1248,21 +1290,17 @@ fn keeps_its_position_while_reading_the_targets_keyframe_without_cues() {
 #[test]
 fn opus_frame_duration() {
     let stream = IncrementallyPopulatedStream::create_from_data(&read_test_file("./vp9_in_webm.webm"));
-    let matroska_reader = reader_from_stream(&stream).unwrap();
-
-    let audio_track = first_track_number_of_type(&matroska_reader, TrackType::Audio);
-    assert_ne!(audio_track, 0);
-
-    let mut cursor = stream.create_cursor();
-    let mut iterator = matroska_reader.create_sample_iterator(Some(audio_track)).unwrap();
-
-    // WebM files typically don't specify a default frame duration. However, we parse the Opus frame header
-    // to get the duration, so the reader should return durations of 20ms.
-    let expected_duration = Duration::from_milliseconds(20);
+    let demuxer = create_demuxer(&stream).unwrap();
+    let track = demuxer
+        .get_preferred_track_for_type(MediaTrackType::Audio)
+        .unwrap()
+        .unwrap();
+    let mut context = demuxer.create_context_for_track(&track).unwrap();
     for _ in 0..5 {
-        let block = iterator.next_block(&mut *cursor).unwrap();
-        assert!(block.duration().is_some());
-        assert_eq!(block.duration().unwrap(), expected_duration);
+        assert_eq!(
+            context.get_next_sample_for_track().unwrap().duration(),
+            Duration::from_milliseconds(20)
+        );
     }
 }
 
@@ -1332,6 +1370,89 @@ fn damaged_cues_are_not_used() {
     let reader = reader_from_stream(&stream).unwrap();
     reader.load_cues(&mut *stream.create_cursor()).unwrap();
     assert!(reader.cue_points_for_track(1).is_none());
+}
+
+#[test]
+fn declared_vorbis_duration_preserves_the_previous_window() {
+    let data = read_test_file("./master_elements_containing_crc32.mkv");
+    let stream = IncrementallyPopulatedStream::create_from_data(&data);
+    let reader = reader_from_stream(&stream).unwrap();
+    let track = first_track_number_of_type(&reader, TrackType::Audio);
+    let entry = reader.track_for_track_number(track).unwrap();
+    let mut frames = BlockFrameReader::new(entry, Duration::from_milliseconds(1));
+    let mut buffered = frames.clone();
+    // A long window followed by two laced short windows.
+    let mut cursor = ReadonlyBytesCursor::new(&[2, 1, 0, 0]);
+    let mut streamer = Streamer::new(&mut cursor);
+    let mut long = Block::default();
+    long.set_timestamp(Duration::zero());
+    long.set_data(0, 1);
+    let declared = Duration::from_milliseconds(13);
+    long.set_duration(declared);
+
+    let mut short = Block::default();
+    short.set_timestamp(declared);
+    short.set_lacing(Lacing::FixedSize);
+    short.set_data(1, 3);
+
+    assert_eq!(
+        frames.read_frames(&mut streamer, &long).unwrap()[0].duration(),
+        declared
+    );
+    assert_eq!(buffered.buffered_duration(&mut streamer, &long).unwrap(), declared);
+
+    let laced = frames.read_frames(&mut streamer, &short).unwrap();
+    let first_duration = Duration::from_time_units(576, 1, 44100);
+    let second_duration = Duration::from_time_units(128, 1, 44100);
+    assert_eq!(laced[0].duration(), first_duration);
+    assert_eq!(laced[1].presentation_timestamp(), declared + first_duration);
+    assert_eq!(laced[1].duration(), second_duration);
+    assert_eq!(
+        buffered.buffered_duration(&mut streamer, &short).unwrap(),
+        first_duration + second_duration
+    );
+}
+
+#[test]
+fn buffered_vorbis_duration_uses_the_previous_window_across_scans() {
+    let mut data = read_test_file("./master_elements_containing_crc32.mkv");
+    let stream = IncrementallyPopulatedStream::create_from_data(&data);
+    let reader = reader_from_stream(&stream).unwrap();
+    let track = first_track_number_of_type(&reader, TrackType::Audio);
+    let mut iterator = reader.create_sample_iterator(Some(track)).unwrap();
+    let mut cursor = stream.create_cursor();
+    iterator.next_block(&mut *cursor).unwrap();
+    iterator.next_block(&mut *cursor).unwrap();
+    let second_end = iterator.position();
+    let third = iterator.next_block(&mut *cursor).unwrap();
+    let third_end = iterator.position();
+
+    // A short window after a long one contributes (2048 + 256) / 4 samples.
+    data[third.data_position()] = 0;
+    let stream = IncrementallyPopulatedStream::create_from_data(&data);
+    let expected = third.timestamp().unwrap() + Duration::from_time_units(576, 1, 44100);
+    for incremental in [false, true] {
+        let mut reader = reader_from_stream(&stream).unwrap();
+        let mut cursor = stream.create_cursor();
+        if incremental {
+            reader.buffered_time_ranges_by_track(
+                &mut *cursor,
+                &[ByteRange {
+                    start: 0,
+                    end: second_end,
+                }],
+            );
+        }
+        let scans = reader.buffered_time_ranges_by_track(
+            &mut *cursor,
+            &[ByteRange {
+                start: 0,
+                end: third_end,
+            }],
+        );
+        let audio = scans.iter().find(|scan| scan.track_identifier == track).unwrap();
+        assert_eq!(audio.time_ranges[0].end, expected);
+    }
 }
 
 #[test]
@@ -1934,10 +2055,10 @@ fn block_group_without_a_block_is_corrupted() {
     append_ebml_uint(&mut data, BLOCK_DURATION_ID, 33, 0);
     finish_ebml_master(&mut data, block_group);
 
-    let mut contexts = TrackBlockContexts::new();
+    let contexts = TrackBlockContexts::new();
     let result = with_streamer_from_bytes(&data, |streamer| {
         assert_eq!(streamer.read_element_id().unwrap(), BLOCK_GROUP_ID);
-        Reader::parse_block_group(streamer, Duration::zero(), 1_000_000, &mut contexts)
+        Reader::parse_block_group(streamer, Duration::zero(), 1_000_000, &contexts)
     });
     assert_eq!(
         result.err().map(|error| error.category()),
@@ -1959,8 +2080,8 @@ fn simple_block_extending_past_the_representable_size_is_corrupted() {
     let mut streamer = Streamer::new(&mut *cursor);
     streamer.seek_to_position(block_position as usize).unwrap();
 
-    let mut contexts = TrackBlockContexts::new();
-    let result = Reader::parse_simple_block(&mut streamer, Duration::zero(), 1_000_000, &mut contexts);
+    let contexts = TrackBlockContexts::new();
+    let result = Reader::parse_simple_block(&mut streamer, Duration::zero(), 1_000_000, &contexts);
     assert!(result.is_err());
     assert_eq!(result.err().unwrap().category(), DecoderErrorCategory::Corrupted);
 
@@ -2148,18 +2269,40 @@ fn append_simple_block_of_track(data: &mut Vec<u8>, track_number: u8, timestamp:
     append_ebml_binary(data, SIMPLE_BLOCK_ID, &block);
 }
 
-fn next_block_timestamp_and_duration(
-    iterator: &mut SampleIterator,
-    cursor: &mut dyn MediaStreamCursor,
-) -> (Duration, Option<Duration>) {
-    let block = iterator.next_block(cursor).unwrap();
-    (block.timestamp().unwrap(), block.duration())
+#[test]
+fn audio_timestamps_are_corrected_only_within_one_track_tick() {
+    let ns = Duration::from_nanoseconds;
+    for (scale, tick) in [(0.5, 500_000), (1.0, 1_000_000), (2.0, 2_000_000)] {
+        for delta in [-tick, -tick + 1, tick - 1, tick] {
+            let mut entry = TrackEntry::default();
+            entry.set_track_type(TrackType::Audio);
+            entry.set_timestamp_scale(scale);
+            let mut reader = BlockFrameReader::new(Arc::new(entry), Duration::from_milliseconds(1));
+            let mut cursor = ReadonlyBytesCursor::new(&[0]);
+            let mut streamer = Streamer::new(&mut cursor);
+            let mut block = Block::default();
+            block.set_data(0, 1);
+            block.set_timestamp(Duration::zero());
+            let timestamp = ns(20_000_000);
+            let expected = timestamp - ns(delta);
+            block.set_duration(expected);
+            reader.read_frames(&mut streamer, &block).unwrap();
+            block.set_timestamp(timestamp);
+            let frames = reader.read_frames(&mut streamer, &block).unwrap();
+            let corrected = if delta.abs() < tick { expected } else { timestamp };
+            assert_eq!(frames[0].presentation_timestamp(), corrected);
+        }
+    }
 }
 
 #[test]
-fn a_duration_parsed_from_the_packet_takes_precedence_over_the_default_duration() {
+fn unlaced_packets_prefer_the_block_duration_then_the_default_duration() {
     let append_cluster_contents = |data: &mut Vec<u8>| {
         append_simple_block_of_track(data, 1, 0, &OPUS_PACKET_OF_20_MILLISECONDS);
+        let group = begin_ebml_master(data, BLOCK_GROUP_ID);
+        append_ebml_binary(data, BLOCK_ID, &[0x81, 0, 10, 0, 0xf8, 0xff, 0xfe]);
+        append_ebml_uint(data, BLOCK_DURATION_ID, 12, 0);
+        finish_ebml_master(data, group);
     };
     let opus_track_with_default_duration = TestTrack {
         number: 1,
@@ -2173,10 +2316,23 @@ fn a_duration_parsed_from_the_packet_takes_precedence_over_the_default_duration(
     let mut cursor = stream.create_cursor();
     let mut iterator = reader.create_sample_iterator(Some(1)).unwrap();
 
-    assert_eq!(
-        next_block_timestamp_and_duration(&mut iterator, &mut *cursor),
-        (Duration::zero(), Some(Duration::from_milliseconds(20)))
+    let block = iterator.next_block(&mut *cursor).unwrap();
+    assert_eq!(block.duration(), None);
+    let mut frame_reader = BlockFrameReader::new(
+        reader.track_for_track_number(1).unwrap(),
+        iterator.timestamp_precision(),
     );
+    let frames = frame_reader
+        .read_frames(&mut Streamer::new(&mut *cursor), &block)
+        .unwrap();
+    assert_eq!(frames[0].duration(), Duration::from_milliseconds(10));
+
+    let block = iterator.next_block(&mut *cursor).unwrap();
+    assert_eq!(block.duration(), Some(Duration::from_milliseconds(12)));
+    let frames = frame_reader
+        .read_frames(&mut Streamer::new(&mut *cursor), &block)
+        .unwrap();
+    assert_eq!(frames[0].duration(), Duration::from_milliseconds(12));
 }
 
 // The parameter sets of an AVCDecoderConfigurationRecord, with the size of the lengths before NAL units.
@@ -2229,13 +2385,19 @@ fn avc_frames_in_the_format_of_annex_b_without_a_configuration_record_are_handed
 
     let mut original_cursor = original_stream.create_cursor();
     let mut iterator = original_reader.create_sample_iterator(Some(1)).unwrap();
+    let mut frame_reader = BlockFrameReader::new(
+        original_reader.track_for_track_number(1).unwrap(),
+        iterator.timestamp_precision(),
+    );
     let mut annex_b_frames = Vec::new();
     for _ in 0..2 {
         let block = iterator.next_block(&mut *original_cursor).unwrap();
         let is_keyframe = block.only_keyframes();
-        let mut frames = iterator.get_frames(&mut *original_cursor, block).unwrap();
+        let frames = frame_reader
+            .read_frames(&mut Streamer::new(&mut *original_cursor), &block)
+            .unwrap();
         let in_band_parameter_sets = if is_keyframe { parameter_sets.as_slice() } else { &[] };
-        let annex_b_frame = annex_b_frame_from_length_prefixed(in_band_parameter_sets, &frames.remove(0), length_size);
+        let annex_b_frame = annex_b_frame_from_length_prefixed(in_band_parameter_sets, frames[0].data(), length_size);
         annex_b_frames.push((is_keyframe, annex_b_frame));
     }
     assert!(annex_b_frames[0].0);
@@ -2272,4 +2434,70 @@ fn avc_frames_in_the_format_of_annex_b_without_a_configuration_record_are_handed
     let inter_frame = context.get_next_sample_for_track().unwrap();
     assert_eq!(*inter_frame.data(), *annex_b_frames[1].1);
     assert!(inter_frame.new_codec_configuration().is_none());
+}
+
+#[test]
+fn laced_opus_packets_advance_by_their_own_duration() {
+    let stream = IncrementallyPopulatedStream::create_from_data(&read_test_file("./test-webm-xiph-lacing.mka"));
+    let demuxer = create_demuxer(&stream).unwrap();
+    let track = demuxer
+        .get_preferred_track_for_type(MediaTrackType::Audio)
+        .unwrap()
+        .unwrap();
+    let mut context = demuxer.create_context_for_track(&track).unwrap();
+    let first = context.get_next_sample_for_track().unwrap();
+    let duration = Duration::from_milliseconds(20);
+    assert_eq!(first.duration(), duration);
+    let mut expected = first.presentation_timestamp() + duration;
+    const PACKETS_IN_FIRST_BLOCK: usize = 8;
+    for _ in 1..PACKETS_IN_FIRST_BLOCK {
+        let packet = context.get_next_sample_for_track().unwrap();
+        assert_eq!(packet.presentation_timestamp(), expected);
+        assert_eq!(packet.duration(), duration);
+        expected += duration;
+    }
+    assert!(context.get_next_sample_for_track().unwrap().presentation_timestamp() > expected);
+}
+
+#[test]
+fn variable_duration_laces_are_timed_by_packet_in_all_three_encodings() {
+    for (flags, header) in [(0x82, &[1u8, 1][..]), (0x84, &[1][..]), (0x86, &[1, 0x81][..])] {
+        let track = TestTrack {
+            number: 1,
+            track_type: 2,
+            codec_id: "A_OPUS",
+            default_duration: Some(40_000_000),
+        };
+        let bytes = make_matroska_with_tracks(&[track], &|data| {
+            let mut block = vec![0x81, 0, 0, flags];
+            block.extend_from_slice(header);
+            block.extend_from_slice(&[0xf0, 0xf8]); // 10 ms, then 20 ms
+            append_ebml_binary(data, SIMPLE_BLOCK_ID, &block);
+        });
+        let stream = IncrementallyPopulatedStream::create_from_data(&bytes);
+        let mut reader = reader_from_stream(&stream).unwrap();
+        let mut iterator = reader.create_sample_iterator(Some(1)).unwrap();
+        let block = iterator.next_block(&mut *stream.create_cursor()).unwrap();
+        assert_eq!(block.duration(), None);
+        let mut frame_reader = BlockFrameReader::new(
+            reader.track_for_track_number(1).unwrap(),
+            iterator.timestamp_precision(),
+        );
+        let frames = frame_reader
+            .read_frames(&mut Streamer::new(&mut *stream.create_cursor()), &block)
+            .unwrap();
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[0].duration(), Duration::from_milliseconds(10));
+        assert_eq!(frames[1].presentation_timestamp(), Duration::from_milliseconds(10));
+        assert_eq!(frames[1].duration(), Duration::from_milliseconds(20));
+
+        let scans = reader.buffered_time_ranges_by_track(
+            &mut *stream.create_cursor(),
+            &[ByteRange {
+                start: 0,
+                end: bytes.len(),
+            }],
+        );
+        assert_eq!(scans[0].time_ranges[0].end, Duration::from_milliseconds(30));
+    }
 }

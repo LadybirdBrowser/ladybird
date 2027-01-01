@@ -5,12 +5,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use super::document::{
-    Block, TrackEntry, TrackType as MatroskaTrackType, codec_id_from_matroska_track_entry, track_from_track_entry,
-    track_has_alpha_in_block_additions,
-};
+use super::block_frame_reader::BlockFrameReader;
+use super::document::{Block, TrackEntry, TrackType as MatroskaTrackType, track_from_track_entry};
 use super::reader::Reader;
-use super::sample_iterator::{Frames, SampleIterator};
+use super::sample_iterator::SampleIterator;
+use super::streamer::Streamer;
 use super::utilities;
 use crate::codec_id::CodecID;
 use crate::coded_frame::CodedFrame;
@@ -22,7 +21,6 @@ use crate::demuxer::{
 };
 use crate::demuxer_scan_state::DemuxerScanState;
 use crate::demuxer_scan_thread::DemuxerScanThread;
-use crate::frame_flags::FrameFlags;
 use crate::media_stream::{Availability, MediaStream, MediaStreamCursor};
 use crate::seek_mode::SeekMode;
 use crate::track::Track;
@@ -135,6 +133,8 @@ impl Demuxer for MatroskaDemuxer {
     fn create_context_for_track(&self, track: &Track) -> DecoderErrorOr<Box<dyn DemuxerTrackReader>> {
         let cursor = self.stream.create_cursor();
         let iterator = self.reader.create_sample_iterator(Some(track.identifier() as u64))?;
+        let entry = self.reader.track_for_track_number(track.identifier() as u64)?;
+        let frame_reader = BlockFrameReader::new(entry, iterator.timestamp_precision());
         {
             let mut tracks_with_contexts = self.tracks_with_contexts.lock().unwrap();
             assert!(tracks_with_contexts.insert(track.clone()));
@@ -146,7 +146,7 @@ impl Demuxer for MatroskaDemuxer {
             reader: self.reader.clone(),
             track: track.clone(),
             cursor,
-            status: TrackStatus::new(iterator),
+            status: TrackStatus::new(iterator, frame_reader),
             control,
         }))
     }
@@ -230,22 +230,20 @@ impl Demuxer for MatroskaDemuxer {
 
 struct TrackStatus {
     iterator: SampleIterator,
+    frame_reader: BlockFrameReader,
     block: Option<Block>,
-    frames: Frames,
-    frame_index: usize,
+    frames: std::vec::IntoIter<CodedFrame>,
     last_keyframe_timestamp: Option<Duration>,
-    needs_codec_configuration: bool,
 }
 
 impl TrackStatus {
-    fn new(iterator: SampleIterator) -> Self {
+    fn new(iterator: SampleIterator, frame_reader: BlockFrameReader) -> Self {
         Self {
             iterator,
+            frame_reader,
             block: None,
-            frames: Frames::new(),
-            frame_index: 0,
+            frames: Default::default(),
             last_keyframe_timestamp: None,
-            needs_codec_configuration: true,
         }
     }
 }
@@ -266,10 +264,6 @@ impl DemuxerTrackReader for MatroskaTrackReader {
     ) -> DecoderErrorOr<DemuxerSeekResult> {
         let track_status = &mut self.status;
 
-        if has_flag(options, DemuxerSeekOptions::NeedCodecConfiguration) {
-            track_status.needs_codec_configuration = true;
-        }
-
         let seeked_iterator =
             self.reader
                 .seek_to_random_access_point(&mut *self.cursor, track_status.iterator.clone(), timestamp)?;
@@ -280,14 +274,25 @@ impl DemuxerTrackReader for MatroskaTrackReader {
             if let Ok(keyframe) = keyframe
                 && keyframe.timestamp() == track_status.last_keyframe_timestamp
             {
+                if has_flag(options, DemuxerSeekOptions::NeedCodecConfiguration) {
+                    if let Some(frame) = track_status.frames.as_mut_slice().first_mut() {
+                        let entry = self.reader.track_for_track_number(self.track.identifier() as u64)?;
+                        frame.set_new_codec_configuration(try_copy_bytes(entry.codec_private_data())?);
+                    } else {
+                        track_status.frame_reader.request_codec_configuration();
+                    }
+                }
                 return Ok(DemuxerSeekResult::KeptCurrentPosition);
             }
         }
 
         track_status.iterator = seeked_iterator;
+        track_status.frame_reader.reset();
+        if has_flag(options, DemuxerSeekOptions::NeedCodecConfiguration) {
+            track_status.frame_reader.request_codec_configuration();
+        }
         track_status.block = None;
-        track_status.frames = Frames::new();
-        track_status.frame_index = 0;
+        track_status.frames = Default::default();
         track_status.last_keyframe_timestamp = None;
         Ok(DemuxerSeekResult::MovedPosition)
     }
@@ -295,71 +300,22 @@ impl DemuxerTrackReader for MatroskaTrackReader {
     fn get_next_sample_for_track(&mut self) -> DecoderErrorOr<CodedFrame> {
         let status = &mut self.status;
 
-        if status.block.is_none() || (!status.frames.is_empty() && status.frame_index >= status.frames.len()) {
+        if let Some(frame) = status.frames.next() {
+            return Ok(frame);
+        }
+        if status.block.is_none() {
             status.block = Some(status.iterator.next_block(&mut *self.cursor)?);
-            status.frames.clear();
-            status.frame_index = 0;
-            let block = status.block.as_ref().unwrap();
-            // Treat the first frame as a random access point, since the file must begin with one to decode.
-            if block.only_keyframes() || status.last_keyframe_timestamp.is_none() {
-                status.last_keyframe_timestamp = block.timestamp();
-            }
         }
-        if status.frames.is_empty() {
-            status.frames = status
-                .iterator
-                .get_frames(&mut *self.cursor, status.block.clone().unwrap())?;
-            assert!(!status.frames.is_empty());
-        }
-
-        assert!(status.block.is_some());
         let block = status.block.as_ref().unwrap();
-
-        let track_entry = self.reader.track_for_track_number(self.track.identifier() as u64)?;
-        let codec_id = codec_id_from_matroska_track_entry(&track_entry);
-
-        // A block has the alpha of one picture. It is read before anything of the frame is taken, so that a read that
-        // is aborted leaves the frame to be handed out when it is asked for again.
-        let alpha_is_coded_beside_pictures = track_has_alpha_in_block_additions(&track_entry);
-        let mut alpha_data: Option<Box<[u8]>> = None;
-        if status.frame_index == 0 && alpha_is_coded_beside_pictures {
-            alpha_data = status.iterator.get_alpha_data(&mut *self.cursor, block)?;
+        let frames = status
+            .frame_reader
+            .read_frames(&mut Streamer::new(&mut *self.cursor), block)?;
+        if block.only_keyframes() || status.last_keyframe_timestamp.is_none() {
+            status.last_keyframe_timestamp = block.timestamp();
         }
-
-        let mut codec_configuration: Option<Box<[u8]>> = None;
-        if status.needs_codec_configuration {
-            status.needs_codec_configuration = false;
-            codec_configuration = Some(try_copy_bytes(track_entry.codec_private_data())?);
-        }
-
-        let timestamp = block.timestamp().unwrap();
-        let duration = block.duration().unwrap_or(Duration::zero());
-        let mut flags = if block.only_keyframes() {
-            FrameFlags::Keyframe
-        } else {
-            FrameFlags::None
-        };
-        if alpha_is_coded_beside_pictures {
-            flags |= FrameFlags::AlphaIsCodedBesidePictures;
-        }
-
-        let maximum_scene_luminance = block.maximum_scene_luminance();
-        let data = std::mem::take(&mut status.frames[status.frame_index]);
-        status.frame_index = status.frame_index.wrapping_add(1);
-        let mut frame = CodedFrame::new(
-            codec_id,
-            timestamp,
-            timestamp,
-            duration,
-            flags,
-            data,
-            codec_configuration,
-        );
-        frame.set_maximum_scene_luminance(maximum_scene_luminance);
-        if let Some(alpha_data) = alpha_data {
-            frame.set_alpha_data(alpha_data);
-        }
-        Ok(frame)
+        status.block = None;
+        status.frames = frames.into_iter();
+        Ok(status.frames.next().unwrap())
     }
 
     fn control(&self) -> Arc<dyn DemuxerTrackControl> {

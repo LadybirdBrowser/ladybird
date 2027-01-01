@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use super::document::{Block, Cluster, CueTrackPosition, Lacing};
+use super::document::{Block, Cluster, CueTrackPosition};
 use super::element_ids::{BLOCK_GROUP_ID, CLUSTER_ELEMENT_ID, SEGMENT_ELEMENT_ID, SIMPLE_BLOCK_ID};
 use super::reader::Reader;
 use super::streamer::Streamer;
@@ -31,8 +31,6 @@ pub enum CuePointTarget {
     Cluster,
     Block,
 }
-
-pub type Frames = Vec<Box<[u8]>>;
 
 // Every read goes through the cursor passed in, which must be the one the iterator was created with.
 #[derive(Clone, Debug)]
@@ -111,7 +109,7 @@ impl SampleIterator {
                         &mut streamer,
                         current_cluster.timestamp(),
                         self.segment_timestamp_scale,
-                        &mut self.track_block_contexts,
+                        &self.track_block_contexts,
                     )?;
                     maybe_set_block(candidate_block);
                 } else {
@@ -127,7 +125,7 @@ impl SampleIterator {
                         &mut streamer,
                         current_cluster.timestamp(),
                         self.segment_timestamp_scale,
-                        &mut self.track_block_contexts,
+                        &self.track_block_contexts,
                     )?;
                     maybe_set_block(candidate_block);
                 } else {
@@ -152,119 +150,8 @@ impl SampleIterator {
         }
     }
 
-    pub fn get_frames(&mut self, stream_cursor: &mut dyn MediaStreamCursor, block: Block) -> DecoderErrorOr<Frames> {
-        let mut streamer = Streamer::new(stream_cursor);
-        streamer.seek_to_position(block.data_position())?;
-        let mut frames = Frames::new();
-
-        if block.lacing() == Lacing::EBML {
-            let frames_start_position = streamer.position();
-            let frame_count = i32::from(streamer.read_octet()?).wrapping_add(1);
-            let mut frame_sizes: Vec<u64> = Vec::with_capacity(frame_count as usize);
-
-            let mut frame_size_sum: u64 = 0;
-            let mut previous_frame_size: u64;
-            let first_frame_size = streamer.read_variable_size_integer()?;
-            frame_sizes.push(first_frame_size);
-            frame_size_sum = frame_size_sum.wrapping_add(first_frame_size);
-            previous_frame_size = first_frame_size;
-
-            for _ in 0..frame_count.wrapping_sub(2) {
-                let frame_size_difference = streamer.read_variable_size_signed_integer()?;
-                let Some(frame_size) = previous_frame_size.checked_add_signed(frame_size_difference) else {
-                    return Err(DecoderError::corrupted("Laced frame size is negative"));
-                };
-                let Some(new_frame_size_sum) = frame_size_sum.checked_add(frame_size) else {
-                    return Err(DecoderError::corrupted("Laced frame sizes exceed the block size"));
-                };
-                frame_sizes.push(frame_size);
-                frame_size_sum = new_frame_size_sum;
-                previous_frame_size = frame_size;
-            }
-            let lacing_header_size = streamer.position().wrapping_sub(frames_start_position) as u64;
-            let last_frame_size = (block.data_size() as u64)
-                .checked_sub(lacing_header_size)
-                .and_then(|laced_data_size| laced_data_size.checked_sub(frame_size_sum));
-            let Some(last_frame_size) = last_frame_size else {
-                return Err(DecoderError::corrupted("Laced frame sizes exceed the block size"));
-            };
-            frame_sizes.push(last_frame_size);
-
-            for i in 0..frame_count {
-                let current_frame_size = frame_sizes[i as usize];
-                frames.push(streamer.read_raw_octets(current_frame_size as usize)?);
-            }
-        } else if block.lacing() == Lacing::FixedSize {
-            let frame_count = i32::from(streamer.read_octet()?).wrapping_add(1);
-            let Some(frames_data_size) = block.data_size().checked_sub(1) else {
-                return Err(DecoderError::corrupted(
-                    "Block with fixed-size frames has no frame count",
-                ));
-            };
-            if frames_data_size.checked_rem(frame_count as usize).unwrap() != 0 {
-                return Err(DecoderError::corrupted(
-                    "Block with fixed-size frames has non-divisible size",
-                ));
-            }
-            let individual_frame_size = frames_data_size.checked_div(frame_count as usize).unwrap();
-            for _ in 0..frame_count {
-                frames.push(streamer.read_raw_octets(individual_frame_size)?);
-            }
-        } else if block.lacing() == Lacing::XIPH {
-            let frames_start_position = streamer.position();
-
-            let frame_count_minus_one = streamer.read_octet()?;
-            frames.reserve(usize::from(frame_count_minus_one).wrapping_add(1));
-
-            let mut frame_sizes: Vec<usize> = Vec::with_capacity(usize::from(frame_count_minus_one));
-            for _ in 0..frame_count_minus_one {
-                let mut frame_size: usize = 0;
-                loop {
-                    let octet = streamer.read_octet()?;
-                    let Some(new_frame_size) = frame_size.checked_add(usize::from(octet)) else {
-                        return Err(DecoderError::corrupted("Laced frame size is too large"));
-                    };
-                    frame_size = new_frame_size;
-                    if octet < 255 {
-                        break;
-                    }
-                }
-                frame_sizes.push(frame_size);
-            }
-
-            let lacing_header_size = streamer.position().wrapping_sub(frames_start_position);
-            let Some(frame_size_sum) = frame_sizes
-                .iter()
-                .try_fold(0usize, |sum, &frame_size| sum.checked_add(frame_size))
-            else {
-                return Err(DecoderError::corrupted("Laced frame sizes exceed the block size"));
-            };
-            let last_frame_size = block
-                .data_size()
-                .checked_sub(lacing_header_size)
-                .and_then(|laced_data_size| laced_data_size.checked_sub(frame_size_sum));
-            let Some(last_frame_size) = last_frame_size else {
-                return Err(DecoderError::corrupted("Laced frame sizes exceed the block size"));
-            };
-
-            for frame_size in frame_sizes {
-                frames.push(streamer.read_raw_octets(frame_size)?);
-            }
-            frames.push(streamer.read_raw_octets(last_frame_size)?);
-        } else {
-            frames.push(streamer.read_raw_octets(block.data_size())?);
-        }
-
-        Ok(frames)
-    }
-
-    pub fn get_alpha_data(
-        &mut self,
-        stream_cursor: &mut dyn MediaStreamCursor,
-        block: &Block,
-    ) -> DecoderErrorOr<Option<Box<[u8]>>> {
-        let mut streamer = Streamer::new(stream_cursor);
-        Reader::read_alpha_of_block(&mut streamer, block)
+    pub fn timestamp_precision(&self) -> Duration {
+        Duration::from_nanoseconds(i64::try_from(self.segment_timestamp_scale).unwrap_or(i64::MAX))
     }
 
     pub fn last_timestamp(&self) -> Option<Duration> {
@@ -324,9 +211,6 @@ impl SampleIterator {
             self.last_timestamp = Some(cue_point.timestamp);
         }
 
-        for context in self.track_block_contexts.values_mut() {
-            context.packet_duration_parser.reset();
-        }
         Ok(())
     }
 }
