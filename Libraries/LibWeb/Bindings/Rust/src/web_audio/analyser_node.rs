@@ -362,6 +362,9 @@ impl AnalyserNode {
             return Ok(());
         }
         let count = typed_array_length(&record).min(self.fft_size.get() as usize / 2);
+        if count == 0 {
+            return Ok(());
+        }
         array
             .viewed_array_buffer()
             .overwrite(array.byte_offset(), &byte_data[..count]);
@@ -410,6 +413,9 @@ impl AnalyserNode {
             return Ok(());
         }
         let count = typed_array_length(&record).min(self.fft_size.get() as usize);
+        if count == 0 {
+            return Ok(());
+        }
         array
             .viewed_array_buffer()
             .overwrite(array.byte_offset(), &byte_data[..count]);
