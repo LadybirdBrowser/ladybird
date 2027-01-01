@@ -161,3 +161,29 @@ describe("normal behavior", () => {
         expectSameElements(bytes.subarray(0, 8), [1, 0, 2, 0, 3, 0, 4, 0]);
     });
 });
+
+test("integer conversions truncate before wrapping, including outside the i64 range", () => {
+    const source = new Float64Array([
+        NaN,
+        -Infinity,
+        Infinity,
+        -0,
+        -0.75,
+        -1.75,
+        255.5,
+        65537.75,
+        2 ** 32 - 0.5,
+        -(2 ** 32 - 0.5),
+        2 ** 63 + 2048,
+        -(2 ** 83 + 2 ** 31),
+        Number.MAX_VALUE,
+    ]);
+    expect([...new Int32Array(source)]).toEqual([0, 0, 0, 0, 0, -1, 255, 65537, -1, 1, 2048, -(2 ** 31), 0]);
+    expect([...new Uint16Array(source)]).toEqual([0, 0, 0, 0, 0, 65535, 255, 1, 65535, 1, 2048, 0, 0]);
+    expect([...new Int8Array(source)]).toEqual([0, 0, 0, 0, 0, -1, -1, 1, -1, 1, 0, 0, 0]);
+});
+
+test("clamped array conversions round halfway cases to even", () => {
+    const source = new Float64Array([NaN, -Infinity, -0.5, 0.5, 1.5, 2.5, 3.5, 253.5, 254.5, 255.5, Infinity]);
+    expect([...new Uint8ClampedArray(source)]).toEqual([0, 0, 0, 0, 2, 2, 4, 254, 254, 255, 255]);
+});

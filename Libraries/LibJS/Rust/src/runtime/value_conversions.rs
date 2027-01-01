@@ -310,152 +310,53 @@ pub fn string_to_bigint(string: &[u16]) -> Option<BigInt> {
     Some(if result.is_negative { -magnitude } else { magnitude })
 }
 
-/// x modulo y, https://tc39.es/ecma262/#eqn-modulo
-fn modulo(x: f64, y: f64) -> f64 {
-    // The notation “x modulo y” (y must be finite and non-zero) computes a value k of the same sign as y (or zero) such that abs(k) < abs(y) and x - k = q × y for some integer q.
-    assert!(y != 0.0 && y.is_finite());
-    let r = x % y;
-    if r < 0.0 { r + y } else { r }
-}
-
-/// Steps 2-4 shared by ToInt32 and the narrower integer conversions: the integer with the sign of number and the
-/// magnitude floor(abs(ℝ(number))), modulo 2^bits. None stands for the +0𝔽 that step 2 returns.
-fn truncate_modulo_power_of_two(number: f64, modulus: f64) -> Option<f64> {
-    // 2. If number is not finite or number is either +0𝔽 or -0𝔽, return +0𝔽.
-    if !number.is_finite() || number == 0.0 {
-        return None;
-    }
-
-    // 3. Let int be the mathematical value whose sign is the sign of number and whose magnitude is floor(abs(ℝ(number))).
-    let mut int_val = number.abs().floor();
-    if number.is_sign_negative() {
-        int_val = -int_val;
-    }
-
-    // 4. Let intNbit be int modulo 2^N.
-    Some(modulo(int_val, modulus))
-}
-
 /// 7.1.6 ToInt32 ( argument ), https://tc39.es/ecma262/#sec-toint32
+#[inline]
 pub fn to_i32(number: f64) -> i32 {
-    // 1. Let number be ? ToNumber(argument).
-
-    // 2-4.
-    let Some(mut int32bit) = truncate_modulo_power_of_two(number, f64::from(u32::MAX) + 1.0) else {
-        return 0;
-    };
-
-    // 5. If int32bit ≥ 2^31, return 𝔽(int32bit - 2^32); otherwise return 𝔽(int32bit).
-    if int32bit >= 2147483648.0 {
-        int32bit -= 4294967296.0;
-    }
-    int32bit as i32
+    to_u32(number) as i32
 }
 
 /// 7.1.7 ToUint32 ( argument ), https://tc39.es/ecma262/#sec-touint32
+#[inline]
 pub fn to_u32(number: f64) -> u32 {
-    to_i32(number) as u32
+    // OPTIMIZATION: Scaling an integer by a power of two is exact here. Subtract
+    //               the greatest multiple of 2^32 no larger than the integer to get
+    //               its low 32 bits. Non-finite inputs produce NaN, which casts to zero.
+    const MODULUS: f64 = (1u64 << 32) as f64;
+    let integer = number.trunc();
+    let remainder = integer - (integer / MODULUS).floor() * MODULUS;
+    remainder as u32
 }
 
 /// 7.1.8 ToInt16 ( argument ), https://tc39.es/ecma262/#sec-toint16
+#[inline]
 pub fn to_i16(number: f64) -> i16 {
-    // 1. Let number be ? ToNumber(argument).
-
-    // 2-4.
-    let Some(mut int16bit) = truncate_modulo_power_of_two(number, f64::from(u16::MAX) + 1.0) else {
-        return 0;
-    };
-
-    // 5. If int16bit ≥ 2^15, return 𝔽(int16bit - 2^16); otherwise return 𝔽(int16bit).
-    if int16bit >= 32768.0 {
-        int16bit -= 65536.0;
-    }
-    int16bit as i16
+    to_u32(number) as i16
 }
 
 /// 7.1.9 ToUint16 ( argument ), https://tc39.es/ecma262/#sec-touint16
+#[inline]
 pub fn to_u16(number: f64) -> u16 {
-    // 1. Let number be ? ToNumber(argument).
-
-    // 2-4.
-    let Some(int16bit) = truncate_modulo_power_of_two(number, f64::from(u16::MAX) + 1.0) else {
-        return 0;
-    };
-
-    // 5. Return 𝔽(int16bit).
-    int16bit as u16
+    to_u32(number) as u16
 }
 
 /// 7.1.10 ToInt8 ( argument ), https://tc39.es/ecma262/#sec-toint8
+#[inline]
 pub fn to_i8(number: f64) -> i8 {
-    // 1. Let number be ? ToNumber(argument).
-
-    // 2-4.
-    let Some(mut int8bit) = truncate_modulo_power_of_two(number, f64::from(u8::MAX) + 1.0) else {
-        return 0;
-    };
-
-    // 5. If int8bit ≥ 2^7, return 𝔽(int8bit - 2^8); otherwise return 𝔽(int8bit).
-    if int8bit >= 128.0 {
-        int8bit -= 256.0;
-    }
-    int8bit as i8
+    to_u32(number) as i8
 }
 
 /// 7.1.11 ToUint8 ( argument ), https://tc39.es/ecma262/#sec-touint8
+#[inline]
 pub fn to_u8(number: f64) -> u8 {
-    // 1. Let number be ? ToNumber(argument).
-
-    // 2-4.
-    let Some(int8bit) = truncate_modulo_power_of_two(number, f64::from(u8::MAX) + 1.0) else {
-        return 0;
-    };
-
-    // 5. Return 𝔽(int8bit).
-    int8bit as u8
+    to_u32(number) as u8
 }
 
 /// 7.1.12 ToUint8Clamp ( argument ), https://tc39.es/ecma262/#sec-touint8clamp
+#[inline]
 pub fn to_u8_clamp(number: f64) -> u8 {
-    // 1. Let number be ? ToNumber(argument).
-
-    // 2. If number is NaN, return +0𝔽.
-    if number.is_nan() {
-        return 0;
-    }
-
-    let value = number;
-
-    // 3. If ℝ(number) ≤ 0, return +0𝔽.
-    if value <= 0.0 {
-        return 0;
-    }
-
-    // 4. If ℝ(number) ≥ 255, return 255𝔽.
-    if value >= 255.0 {
-        return 255;
-    }
-
-    // 5. Let f be floor(ℝ(number)).
-    let int_val = value.floor();
-
-    // 6. If f + 0.5 < ℝ(number), return 𝔽(f + 1).
-    if int_val + 0.5 < value {
-        return (int_val + 1.0) as u8;
-    }
-
-    // 7. If ℝ(number) < f + 0.5, return 𝔽(f).
-    if value < int_val + 0.5 {
-        return int_val as u8;
-    }
-
-    // 8. If f is odd, return 𝔽(f + 1).
-    if int_val % 2.0 == 1.0 {
-        return (int_val + 1.0) as u8;
-    }
-
-    // 9. Return 𝔽(f).
-    int_val as u8
+    // OPTIMIZATION: Rust's saturating cast clamps to [0, 255] and maps NaN to zero.
+    number.round_ties_even() as u8
 }
 
 /// 7.1.20 ToLength ( argument ), https://tc39.es/ecma262/#sec-tolength
