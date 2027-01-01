@@ -20,6 +20,7 @@
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/HeadlessWebView.h>
+#include <LibWebView/PageHost.h>
 #include <LibWebView/ProcessManager.h>
 #include <LibWebView/Utilities.h>
 #include <LibWebView/WebContentPage.h>
@@ -221,6 +222,49 @@ private:
 };
 
 static constexpr auto s_wait = AK::Duration::from_seconds(30);
+
+TEST_CASE(a_remote_layer_handle_belongs_only_to_the_host_that_requested_it)
+{
+    Test::HeadlessTestEnvironment environment { "TestCompositorRelaunchFailure"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    VERIFY(Test::spin_until([application = app.ptr()] { return application->has_compositor_process(); }, s_wait));
+
+    IGNORE_USE_IN_ESCAPING_LAMBDA unsigned handles_of_destroyed_host = 0;
+    IGNORE_USE_IN_ESCAPING_LAMBDA unsigned handles_of_host = 0;
+    IGNORE_USE_IN_ESCAPING_LAMBDA bool last_handle_arrived = false;
+    WebView::PageHost::create(1, [&](auto) { ++handles_of_destroyed_host; });
+    WebView::PageHost::destroy(1);
+    WebView::PageHost::create(1, [&]([[maybe_unused]] auto handle) {
+#if !defined(AK_OS_MACOS) && !defined(AK_OS_WINDOWS)
+        EXPECT(handle.kind == Compositing::RemoteLayerHostKind::None);
+#endif
+        ++handles_of_host;
+    });
+    EXPECT_EQ(handles_of_host, 0u);
+    // The handles arrive in the order of their requests.
+    WebView::PageHost::create(2, [&](auto) { last_handle_arrived = true; });
+    EXPECT(Test::spin_until([&] { return last_handle_arrived; }, s_wait));
+    EXPECT_EQ(handles_of_destroyed_host, 0u);
+    EXPECT_EQ(handles_of_host, 1u);
+    WebView::PageHost::destroy(1);
+    WebView::PageHost::destroy(2);
+}
+
+TEST_CASE(a_compositor_that_dies_before_sending_a_layer_handle)
+{
+    Test::HeadlessTestEnvironment environment { "TestCompositorRelaunchFailure"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    VERIFY(Test::spin_until([application = app.ptr()] { return application->has_compositor_process(); }, s_wait));
+
+    auto fallback = Core::Promise<Empty>::construct();
+    kill_compositor();
+    WebView::PageHost::create(1, [fallback](auto handle) {
+        EXPECT(handle.kind == Compositing::RemoteLayerHostKind::None);
+        fallback->resolve(Empty {});
+    });
+    EXPECT(Test::spin_until([fallback] { return fallback->is_resolved(); }, s_wait));
+    WebView::PageHost::destroy(1);
+}
 
 static String page_with_frame_of(Test::PageServer const& server, StringView host)
 {

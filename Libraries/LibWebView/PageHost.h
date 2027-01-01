@@ -41,6 +41,9 @@ public:
 
     u64 id() const { return m_id; }
 
+    Optional<u64> remote_layer_id() const { return m_remote_layer_id; }
+    void did_create_remote_layer(Badge<Application>, Compositing::RemoteLayerHostHandle);
+
     void add_view(ViewImplementation&);
     void remove_view(ViewImplementation&);
     // Without a view, the host shows nothing.

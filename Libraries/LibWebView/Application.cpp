@@ -93,6 +93,7 @@
 #include <LibWebView/NoOpDefaultBrowser.h>
 #include <LibWebView/NoOpNotificationBackend.h>
 #include <LibWebView/NotificationManager.h>
+#include <LibWebView/PageHost.h>
 #include <LibWebView/PageTranslation.h>
 #include <LibWebView/PermissionManager.h>
 #include <LibWebView/PictureInPictureManager.h>
@@ -2662,27 +2663,35 @@ ErrorOr<Optional<Web::CompositorContextId>> Application::parent_of_compositor_co
     return response.value().parent_context_id();
 }
 
-Optional<Application::RemoteLayer> Application::create_remote_layer()
+Optional<u64> Application::create_remote_layer(u64 page_host_id)
 {
     if (!m_compositor_presentation_client || !can_send_compositor_process_ipc(m_compositor_client))
         return {};
     VERIFY(m_compositor_client);
 
     auto remote_layer_id = m_next_remote_layer_id++;
-    auto response = m_compositor_client->try_create_remote_layer(m_compositor_presentation_id, remote_layer_id);
-    if (response.is_error())
+    if (m_compositor_client->post_message(Messages::CompositorControlServer::CreateRemoteLayer(m_compositor_presentation_id, remote_layer_id)).is_error())
         return {};
-    auto host_handle = response.release_value();
-    if (host_handle.kind == Compositing::RemoteLayerHostKind::None)
-        return {};
+    m_page_host_for_pending_remote_layer.set(remote_layer_id, page_host_id);
+    return remote_layer_id;
+}
+
+void Application::did_create_remote_layer(u64 remote_layer_id, Compositing::RemoteLayerHostHandle host_handle)
+{
+    auto page_host_id = m_page_host_for_pending_remote_layer.take(remote_layer_id);
+    if (!page_host_id.has_value())
+        return;
+    auto* host = PageHost::find(*page_host_id);
+    if (!host || host->remote_layer_id() != remote_layer_id)
+        return destroy_remote_layer(remote_layer_id);
 #if defined(AK_OS_WINDOWS)
     if (host_handle.kind == Compositing::RemoteLayerHostKind::Win32ChildWindow && !is_window_of_compositor_process(host_handle.id)) {
         dbgln("Ignoring remote layer {}, whose window does not belong to the Compositor", remote_layer_id);
-        m_compositor_client->async_destroy_remote_layer(remote_layer_id);
-        return {};
+        destroy_remote_layer(remote_layer_id);
+        host_handle = {};
     }
 #endif
-    return RemoteLayer { .id = remote_layer_id, .host_handle = host_handle };
+    host->did_create_remote_layer({}, host_handle);
 }
 
 #if defined(AK_OS_WINDOWS)
@@ -2702,6 +2711,7 @@ bool Application::is_window_of_compositor_process(u64 window_handle)
 
 void Application::destroy_remote_layer(u64 remote_layer_id)
 {
+    m_page_host_for_pending_remote_layer.remove(remote_layer_id);
     if (!can_send_compositor_process_ipc(m_compositor_client))
         return;
     VERIFY(m_compositor_client);
@@ -3726,6 +3736,8 @@ void Application::handle_compositor_process_death()
     if (m_compositor_presentation_client)
         m_compositor_presentation_client->on_death = nullptr;
     m_compositor_presentation_client = nullptr;
+    for (auto id : m_page_host_for_pending_remote_layer.keys())
+        did_create_remote_layer(id, {});
 
     // Nothing will forward or hand back the input events the dead compositor still held.
     WebContentClient::for_each_client([this](WebContentClient& client) {

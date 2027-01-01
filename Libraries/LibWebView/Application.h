@@ -478,12 +478,8 @@ public:
     void update_compositor_context_presents_from_cpu_memory(Web::CompositorContextId, bool);
     void update_compositor_context_scales_frames_to_fit(Web::CompositorContextId, bool);
 
-    struct RemoteLayer {
-        u64 id { 0 };
-        Compositing::RemoteLayerHostHandle host_handle;
-    };
-    // None where the Compositor offers no remote layers, or is gone.
-    Optional<RemoteLayer> create_remote_layer();
+    Optional<u64> create_remote_layer(u64 page_host_id);
+    void did_create_remote_layer(u64 remote_layer_id, Compositing::RemoteLayerHostHandle);
     void destroy_remote_layer(u64 remote_layer_id);
     // A remote layer shows one of the contexts that belong to it, and keeps the frame it shows until that context
     // presents one.
@@ -1030,6 +1026,7 @@ private:
     u64 m_compositor_presentation_id { 0 };
     // IDs are never reused, so one from before a Compositor restart names no layer of the new process.
     u64 m_next_remote_layer_id { 1 };
+    HashMap<u64, u64> m_page_host_for_pending_remote_layer;
     // The last GPU a Compositor reported, which outlives that Compositor until its replacement reports.
     Optional<CompositorGpuDevice> m_compositor_gpu_device;
     Vector<CompositorGpuDeviceCallback> m_callbacks_awaiting_compositor_gpu_device;

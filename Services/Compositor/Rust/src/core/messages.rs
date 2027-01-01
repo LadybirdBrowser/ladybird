@@ -37,14 +37,15 @@ use libcompositing_rust::ipc_types::compositor_control_server::messages::{
     AwaitSynchronizedResizeFrame, AwaitSynchronizedResizeFrameResponse, BeginSynchronizedResize,
     CommitSynchronizedResize, CommitSynchronizedResizeResponse, ConnectRenderClock, ConnectVideoPresentation,
     ConnectWebContent, Crash, CreateContext, CreatePresentationConnection, CreatePresentationConnectionResponse,
-    CreateRemoteLayer, CreateRemoteLayerResponse, DestroyRemoteLayer, DidRefreshDisplay, DisconnectWebContent,
-    FinishReconnecting, NestContext, ParentContextForTesting, ParentContextForTestingResponse,
-    SetContextPresentsFromCpuMemory, SetContextScalesFramesToFit, SetContextVisibility, SetDisplayMetadata,
-    SetFontService, SetRemoteLayerFit, SetRemoteLayerOfContext, SetUiOverlays, SetWindowServerMayShowHighDynamicRange,
-    ShowContextInRemoteLayer, TakeScreenshot, TakeScreenshotResponse, WaitForEarlierMessages,
-    WaitForEarlierMessagesResponse,
+    CreateRemoteLayer, DestroyRemoteLayer, DidRefreshDisplay, DisconnectWebContent, FinishReconnecting, NestContext,
+    ParentContextForTesting, ParentContextForTestingResponse, SetContextPresentsFromCpuMemory,
+    SetContextScalesFramesToFit, SetContextVisibility, SetDisplayMetadata, SetFontService, SetRemoteLayerFit,
+    SetRemoteLayerOfContext, SetUiOverlays, SetWindowServerMayShowHighDynamicRange, ShowContextInRemoteLayer,
+    TakeScreenshot, TakeScreenshotResponse, WaitForEarlierMessages, WaitForEarlierMessagesResponse,
 };
-use libcompositing_rust::ipc_types::compositor_presentation_client::messages::DidNotDispatchInputEvent;
+use libcompositing_rust::ipc_types::compositor_presentation_client::messages::{
+    DidCreateRemoteLayer, DidNotDispatchInputEvent,
+};
 use libcompositing_rust::ipc_types::compositor_presentation_server::messages::{
     HandleAndDispatchKeyEvent, HandleAndDispatchMouseEvent, HandleAndDispatchPinchEvent, PresentedBitmapReadyToPaint,
     SetReducesMotion, SetScrollbarTrackPressJumps, SetScrollbarsAlwaysShown, TakeFrameSnapshot,
@@ -1862,7 +1863,7 @@ impl compositor_control_server::Handler for MessagesFromControl<'_> {
         Ok(())
     }
 
-    fn create_remote_layer(&mut self, message: CreateRemoteLayer) -> Result<CreateRemoteLayerResponse, Misbehavior> {
+    fn create_remote_layer(&mut self, message: CreateRemoteLayer) -> Result<(), Misbehavior> {
         let host_handle = self
             .core
             .create_remote_layer(PresentationId(message.presentation_id), message.remote_layer_id)
@@ -1878,7 +1879,14 @@ impl compositor_control_server::Handler for MessagesFromControl<'_> {
                     id: 0,
                 }
             });
-        Ok(CreateRemoteLayerResponse { host_handle })
+        self.core.host.post_to_presentation(
+            PresentationId(message.presentation_id),
+            DidCreateRemoteLayer {
+                remote_layer_id: message.remote_layer_id,
+                host_handle,
+            },
+        );
+        Ok(())
     }
 
     fn destroy_remote_layer(&mut self, message: DestroyRemoteLayer) -> Result<(), Misbehavior> {
