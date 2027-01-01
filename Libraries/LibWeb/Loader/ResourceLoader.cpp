@@ -368,21 +368,32 @@ static void log_request_start(Fetch::Engine::NetworkLoadRequest const& request)
     dbgln_if(SPAM_DEBUG, "ResourceLoader: Starting load of: \"{}\"", url_for_logging);
 }
 
-static void log_success(Fetch::Engine::NetworkLoadRequest const& request)
+static void log_success(URL::URL const& url, Core::ElapsedTimer const& load_timer)
 {
-    auto url_for_logging = sanitized_url_for_logging(*request.url());
-    auto load_time_ms = request.load_time().to_milliseconds();
+    auto url_for_logging = sanitized_url_for_logging(url);
+    auto load_time_ms = load_timer.elapsed_time().to_milliseconds();
 
     dbgln_if(SPAM_DEBUG, "ResourceLoader: Finished load of: \"{}\", Duration: {}ms", url_for_logging, load_time_ms);
+}
+
+static void log_success(Fetch::Engine::NetworkLoadRequest const& request)
+{
+    log_success(*request.url(), request.load_timer());
+}
+
+template<typename ErrorType>
+static void log_failure(URL::URL const& url, Core::ElapsedTimer const& load_timer, ErrorType const& error)
+{
+    auto url_for_logging = sanitized_url_for_logging(url);
+    auto load_time_ms = load_timer.elapsed_time().to_milliseconds();
+
+    dbgln("ResourceLoader: Failed load of: \"{}\", \033[31;1mError: {}\033[0m, Duration: {}ms", url_for_logging, error, load_time_ms);
 }
 
 template<typename ErrorType>
 static void log_failure(Fetch::Engine::NetworkLoadRequest const& request, ErrorType const& error)
 {
-    auto url_for_logging = sanitized_url_for_logging(*request.url());
-    auto load_time_ms = request.load_time().to_milliseconds();
-
-    dbgln("ResourceLoader: Failed load of: \"{}\", \033[31;1mError: {}\033[0m, Duration: {}ms", url_for_logging, error, load_time_ms);
+    log_failure(*request.url(), request.load_timer(), error);
 }
 
 // What kind of resource a blocked request was for, as the browser names it to the user.
@@ -680,7 +691,7 @@ RefPtr<Fetch::Engine::NetworkTransportHandle> ResourceLoader::load(Fetch::Engine
         on_data_received(network_transport.ptr(), move(data));
     };
 
-    auto protocol_complete = [this, on_complete = move(on_complete), request, &protocol_request = *protocol_request, network_transport](u64 total_size, Requests::RequestTimingInfo const& timing_info, Optional<Requests::NetworkError> const& network_error) {
+    auto protocol_complete = [this, on_complete = move(on_complete), url, load_timer = request.load_timer(), &protocol_request = *protocol_request, network_transport](u64 total_size, Requests::RequestTimingInfo const& timing_info, Optional<Requests::NetworkError> const& network_error) {
         finish_network_request(protocol_request);
 
         NetworkRequestEnd network_request_end {
@@ -690,11 +701,11 @@ RefPtr<Fetch::Engine::NetworkTransportHandle> ResourceLoader::load(Fetch::Engine
             .network_error = network_error,
         };
         if (!network_error.has_value()) {
-            log_success(request);
+            log_success(url, load_timer);
             on_complete(true, timing_info, {}, network_request_end);
         } else {
             auto error_description = network_error_description(*network_error);
-            log_failure(request, error_description);
+            log_failure(url, load_timer, error_description);
             on_complete(false, timing_info, error_description, network_request_end);
         }
     };

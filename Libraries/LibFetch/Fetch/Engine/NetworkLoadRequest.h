@@ -104,7 +104,7 @@ public:
     void set_url_that_redirected(Optional<URL::URL> url) { m_url_that_redirected = move(url); }
 
     void start_timer() { m_load_timer.start(); }
-    AK::Duration load_time() const { return m_load_timer.elapsed_time(); }
+    Core::ElapsedTimer const& load_timer() const { return m_load_timer; }
 
     // The Document of the Window that makes the request, if the request's client is one that this process hosts.
     Optional<HTML::CrossProcessId> const& client_document_id() const { return m_client_document_id; }
