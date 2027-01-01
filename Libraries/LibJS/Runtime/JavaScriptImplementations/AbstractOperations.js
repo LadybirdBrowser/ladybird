@@ -165,8 +165,9 @@ function SortItems(items, comparator) {
     // The first run is sorted already.
     let parts = 1;
     while (length > parts * 8) parts *= 2;
-    for (let part = 1, start = 0; part <= parts; ++part) {
-        const end = ((part * length) / parts) >>> 0;
+    for (let part = 1, start = 0; ; ++part) {
+        // For a short array the first part is also the last, whose end we already know.
+        const end = part === parts ? length : ((part * length) / parts) >>> 0;
         for (let i = start < run ? run : start + 1; i < end; ++i) {
             // INTEROP: Pass the later element first and keep the earlier one first unless it compares below it.
             //          Server-rendered pages depend on comparators such as () => 1 preserving the original order.
@@ -178,9 +179,14 @@ function SortItems(items, comparator) {
                 if (+Call(comparator, undefined, item, items[middle]) < 0) high = middle;
                 else low = middle + 1;
             }
-            for (let j = i; j > low; --j) items[j] = items[j - 1];
+            if (low === i) continue;
+            let j = i;
+            do {
+                items[j] = items[j - 1];
+            } while (--j > low);
             items[low] = item;
         }
+        if (part === parts) break;
         start = end;
     }
     if (parts === 1) return items;
@@ -199,15 +205,16 @@ function SortItems(items, comparator) {
             let left = start;
             let right = middle;
             let out = start;
-            for (; left < middle && right < end; ++out) {
+            // Both parts start nonempty. Only the part we take an item from can run out.
+            while (true) {
                 const earlier = items[left];
                 const later = items[right];
                 if (+Call(comparator, undefined, later, earlier) < 0) {
-                    scratch[out] = later;
-                    ++right;
+                    scratch[out++] = later;
+                    if (++right === end) break;
                 } else {
-                    scratch[out] = earlier;
-                    ++left;
+                    scratch[out++] = earlier;
+                    if (++left === middle) break;
                 }
             }
             for (; left < middle; ++left, ++out) scratch[out] = items[left];
