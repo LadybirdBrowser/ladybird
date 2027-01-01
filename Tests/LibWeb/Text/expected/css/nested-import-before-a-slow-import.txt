@@ -1,0 +1,6 @@
+style: load events before the slow import has loaded: 0
+style: slow import applied at the load event: true
+style: load events: 1
+link: load events before the slow import has loaded: 0
+link: slow import applied at the load event: true
+link: load events: 1
