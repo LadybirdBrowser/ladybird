@@ -9,7 +9,7 @@
 use super::NodeSlotId;
 use super::commit::{CommitMessage, CommitMessageKind};
 use super::formatting_context::BuiltScrollContainer;
-use super::shell_reads::read_arena;
+use super::host_reads::read_arena;
 use super::used_values::FfiCssPixelSize;
 use crate::css::scroll_state::{forget_snapped_areas, record_size_container_query_dependents};
 use crate::css::style::document_style::note_size_container_moved_in_stabilization_epoch;

@@ -57,7 +57,7 @@ mod tests {
         host.run(ScriptForcedRead::for_test(), true, |state| {
             state.arena_mut().free_subtree(parent)
         })
-        .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test_with_host(host));
+        .tell_host(&crate::stage::MainThread::for_test_with_host(host));
     }
 }
 
@@ -68,16 +68,16 @@ pub(crate) fn render_state_node_is_live(
     id: NodeSlotId,
 ) -> bool {
     if let Some(identities) = host.known_row_identities() {
-        return identities.shell_facts(id).is_some();
+        return identities.row_facts(id).is_some();
     }
     read_arena(host, read, id, |arena, id| {
         arena.node_kind_if_live(id).is_some_and(|kind| kind != NodeKind::Unset)
     })
 }
 
-/// The anonymous rows below the row inherit its style again, which their layout nodes hear of once the host has its next
+/// The anonymous rows below the row inherit its style again, which the host hears of once the host has its next
 /// job back. A table box, which `is_table_box` says the row's style makes it, may itself take a record the arena derives
-/// as its wrapper inherits its style again, which its layout node hears of before it reads its style again.
+/// as its wrapper inherits its style again, which the host hears of before it goes on.
 pub(crate) fn render_state_reinherit_anonymous_descendants(
     _: &mut MainThread<'_>,
     host: &DocumentHost,
@@ -93,7 +93,7 @@ pub(crate) fn render_state_reinherit_anonymous_descendants(
 }
 
 /// The anonymous boxes that give the text of the `display: contents` element `element` its style take it again, which
-/// their layout nodes hear of once the host has its next job back.
+/// the host hears of once the host has its next job back.
 pub(crate) fn render_state_reinherit_display_contents_text(host: &DocumentHost, element: u32) {
     let Some(element) = StyleNodeID::from_raw(element) else {
         return;
@@ -102,7 +102,7 @@ pub(crate) fn render_state_reinherit_display_contents_text(host: &DocumentHost, 
 }
 
 /// Each `::first-letter` box whose element containing the letter took another style, and the content of each line that
-/// rules for `::first-line` apply to, takes its style again, which the layout nodes hear of once the host has its next
+/// rules for `::first-line` apply to, takes its style again, which the host hears of once the host has its next
 /// job back.
 pub(crate) fn render_state_refresh_line_and_letter_styles(host: &DocumentHost) {
     if host.line_and_letter_styles_may_be_derived() {
@@ -111,7 +111,7 @@ pub(crate) fn render_state_refresh_line_and_letter_styles(host: &DocumentHost) {
 }
 
 /// The viewport and the boxes of the root element and its body take the styles viewport propagation gives them, which
-/// their layout nodes hear of before the host goes on.
+/// the host hears of before it goes on.
 pub(crate) fn render_state_propagate_root_styles_to_viewport(_: &mut MainThread<'_>, host: &DocumentHost) {
     // SAFETY: The caller shows that it is on the main thread.
     unsafe { write_and_pay(host, node_read(), LayoutWrite::PropagateRootStylesToViewport) };

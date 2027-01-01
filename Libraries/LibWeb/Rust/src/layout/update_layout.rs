@@ -325,7 +325,7 @@ fn attach_owed_image_resources(main_thread: &mut MainThread, host: &DocumentHost
     // A later build of the update, or a write of the host, may have freed the row.
     let identities = host.row_identities(read);
     for OwedImage { row, owed } in owed {
-        let Some(facts) = identities.shell_facts(row) else {
+        let Some(facts) = identities.row_facts(row) else {
             continue;
         };
         if owed.owns_provider() {
@@ -381,7 +381,7 @@ fn owned_image<'a>(
         OwedImageResources::GeneratedImage { style_box, image, .. } => (style_box, Some(image)),
     };
     // A later build of the update, or a write of the host, may have freed the box.
-    identities.shell_facts(source)?;
+    identities.row_facts(source)?;
     // SAFETY: The box's style outlives the host's reads of the update.
     let style = unsafe { host.row_styles_of(source, read).style(source)?.view() };
     let content_items = || match style.content_value()? {
@@ -707,10 +707,10 @@ pub(crate) struct FlownRound {
 }
 
 impl FlownRound {
-    /// Takes what the round owes layout nodes of their rows' styles, which the host pays as the frame lands: a layout
-    /// node hears of its row's style with the row, not once the host comes to take the round in.
-    pub(crate) fn take_shell_style_changes(&mut self) -> HostWorkDue {
-        self.answer.work.take_shell_style_changes()
+    /// Takes what the round tells the host of the styles of rows, which the host pays as the frame lands: it hears of
+    /// a row's style with the row, not once it comes to take the round in.
+    pub(crate) fn take_row_style_changes(&mut self) -> HostWorkDue {
+        self.answer.work.take_row_style_changes()
     }
 
     /// Pays what the round owes `host` in `read`, where no layout update goes on from it.
@@ -1510,7 +1510,7 @@ mod tests {
 
         arena
             .free_subtree(viewport)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         assert!(!layout_is_up_to_date(&arena, &facts));
     }
 
@@ -1542,6 +1542,6 @@ mod tests {
         assert!(rendering_preparation_pending(&arena).is_none());
         arena
             .free_subtree(viewport)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
     }
 }

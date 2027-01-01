@@ -832,7 +832,7 @@ mod tests {
     }
 
     #[test]
-    fn mapping_only_publication_invalidates_layout_without_a_cpp_shell() {
+    fn mapping_only_publication_invalidates_layout() {
         let mut arena = LayoutNodeArena::new();
         let parent = arena.allocate_for_test().slot;
         let node = arena.allocate_for_test().slot;
@@ -944,7 +944,7 @@ mod tests {
         arena.finish_text_content_sync(read);
         arena
             .free_subtree(removed)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
 
         crate::layout::layout_node_arena::sync_enrolled_content_for_layout(&mut arena);
         assert!(arena.text_rows_awaiting_sync().iter().copied().eq([detached]));

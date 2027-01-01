@@ -24,7 +24,7 @@ use std::cell::RefCell;
 
 /// A live row and the kind of its box.
 #[derive(Clone, Copy)]
-pub(crate) struct ShellFacts {
+pub(crate) struct RowFacts {
     pub(crate) id: NodeSlotId,
     pub(crate) kind: NodeKind,
 }

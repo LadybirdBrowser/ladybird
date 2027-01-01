@@ -526,7 +526,7 @@ mod tests {
             let line = std::panic::Location::caller().line();
             arena
                 .free_subtree(node)
-                .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+                .tell_host(&crate::stage::MainThread::for_test());
             line
         }
 

@@ -1158,7 +1158,7 @@ mod tests {
     use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
     use crate::layout::run_state::LayoutScratch;
 
-    fn allocate_box_with_a_dummy_shell(arena: &mut LayoutNodeArena) -> NodeAllocation {
+    fn allocate_box(arena: &mut LayoutNodeArena) -> NodeAllocation {
         let allocation = arena.allocate_for_test();
         arena.write_shape(allocation.slot).set_kind(NodeKind::Box);
         allocation
@@ -1167,7 +1167,7 @@ mod tests {
     fn free_node(arena: &mut LayoutNodeArena, allocation: &NodeAllocation) {
         arena
             .free_subtree(allocation.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
     }
 
     #[test]
@@ -1182,7 +1182,7 @@ mod tests {
     #[test]
     fn registering_a_boundary_root_twice_yields_a_single_drained_entry() {
         let mut arena = LayoutNodeArena::new();
-        let allocation = allocate_box_with_a_dummy_shell(&mut arena);
+        let allocation = allocate_box(&mut arena);
         assert!(!arena.has_partial_relayout_boundary_roots());
         arena.register_partial_relayout_boundary_root(allocation.slot);
         arena.register_partial_relayout_boundary_root(allocation.slot);
@@ -1193,13 +1193,13 @@ mod tests {
     }
 
     #[test]
-    fn a_freed_boundary_root_still_counts_as_pending_but_resolves_to_a_dead_shell() {
+    fn a_freed_boundary_root_still_counts_as_pending_but_resolves_to_a_dead_row() {
         let mut arena = LayoutNodeArena::new();
-        let allocation = allocate_box_with_a_dummy_shell(&mut arena);
+        let allocation = allocate_box(&mut arena);
         arena.register_partial_relayout_boundary_root(allocation.slot);
         free_node(&mut arena, &allocation);
         assert!(arena.has_partial_relayout_boundary_roots());
-        let reused = allocate_box_with_a_dummy_shell(&mut arena);
+        let reused = allocate_box(&mut arena);
         let drained = arena.take_partial_relayout_boundary_roots();
         assert_eq!(drained, vec![allocation.slot]);
         assert!(!arena.slot_is_live(allocation.slot));
@@ -1210,10 +1210,10 @@ mod tests {
     #[test]
     fn registering_a_boundary_root_prunes_entries_for_freed_nodes() {
         let mut arena = LayoutNodeArena::new();
-        let first = allocate_box_with_a_dummy_shell(&mut arena);
+        let first = allocate_box(&mut arena);
         arena.register_partial_relayout_boundary_root(first.slot);
         free_node(&mut arena, &first);
-        let second = allocate_box_with_a_dummy_shell(&mut arena);
+        let second = allocate_box(&mut arena);
         arena.register_partial_relayout_boundary_root(second.slot);
         assert_eq!(arena.take_partial_relayout_boundary_roots(), vec![second.slot]);
         free_node(&mut arena, &second);
@@ -1253,8 +1253,8 @@ mod tests {
     fn marking_a_node_marks_clean_ancestors_and_drops_their_intrinsic_sizes() {
         let mut arena = LayoutNodeArena::new();
         let mut scratch = LayoutScratch::default();
-        let parent = allocate_box_with_a_dummy_shell(&mut arena);
-        let child = allocate_box_with_a_dummy_shell(&mut arena);
+        let parent = allocate_box(&mut arena);
+        let child = allocate_box(&mut arena);
         arena.insert_child(parent.slot, child.slot, NodeSlotId::INVALID);
         scratch.apply_memo_invalidations(&mut arena);
         store_intrinsic_sizes(&scratch, &[&parent, &child]);
@@ -1272,9 +1272,9 @@ mod tests {
     #[test]
     fn an_already_dirty_ancestor_stops_the_marking_walk() {
         let mut arena = LayoutNodeArena::new();
-        let grandparent = allocate_box_with_a_dummy_shell(&mut arena);
-        let parent = allocate_box_with_a_dummy_shell(&mut arena);
-        let child = allocate_box_with_a_dummy_shell(&mut arena);
+        let grandparent = allocate_box(&mut arena);
+        let parent = allocate_box(&mut arena);
+        let child = allocate_box(&mut arena);
         arena.insert_child(grandparent.slot, parent.slot, NodeSlotId::INVALID);
         arena.insert_child(parent.slot, child.slot, NodeSlotId::INVALID);
         arena.set_node_flag(parent.slot, NodeFlag::NeedsLayoutUpdate, true);
@@ -1290,8 +1290,8 @@ mod tests {
     fn remarking_a_dirty_non_boundary_node_leaves_its_parent_clean_and_drops_their_intrinsic_sizes() {
         let mut arena = LayoutNodeArena::new();
         let mut scratch = LayoutScratch::default();
-        let parent = allocate_box_with_a_dummy_shell(&mut arena);
-        let child = allocate_box_with_a_dummy_shell(&mut arena);
+        let parent = allocate_box(&mut arena);
+        let child = allocate_box(&mut arena);
         arena.insert_child(parent.slot, child.slot, NodeSlotId::INVALID);
         arena.set_node_flag(child.slot, NodeFlag::NeedsLayoutUpdate, true);
         scratch.apply_memo_invalidations(&mut arena);
@@ -1309,10 +1309,10 @@ mod tests {
     #[test]
     fn only_anonymous_non_table_wrapper_box_children_are_marked_alongside_their_parent() {
         let mut arena = LayoutNodeArena::new();
-        let parent = allocate_box_with_a_dummy_shell(&mut arena);
-        let anonymous_child = allocate_box_with_a_dummy_shell(&mut arena);
-        let anonymous_table_wrapper_child = allocate_box_with_a_dummy_shell(&mut arena);
-        let named_child = allocate_box_with_a_dummy_shell(&mut arena);
+        let parent = allocate_box(&mut arena);
+        let anonymous_child = allocate_box(&mut arena);
+        let anonymous_table_wrapper_child = allocate_box(&mut arena);
+        let named_child = allocate_box(&mut arena);
         arena.set_node_flag(anonymous_child.slot, NodeFlag::Anonymous, true);
         arena.set_node_flag(anonymous_table_wrapper_child.slot, NodeFlag::Anonymous, true);
         arena
@@ -1334,7 +1334,7 @@ mod tests {
     #[test]
     fn collecting_roots_skips_stale_registered_slots_and_reports_no_eligible_roots() {
         let mut arena = LayoutNodeArena::new();
-        let freed = allocate_box_with_a_dummy_shell(&mut arena);
+        let freed = allocate_box(&mut arena);
         let stale_slot = freed.slot;
         free_node(&mut arena, &freed);
         assert_eq!(arena.collect_partial_relayout_roots(&[stale_slot], &[]), None);
@@ -1346,14 +1346,14 @@ mod tests {
     #[test]
     fn a_boundary_relays_out_only_from_a_committed_containing_block_the_tree_still_gives_it() {
         let mut arena = LayoutNodeArena::new();
-        let freed = allocate_box_with_a_dummy_shell(&mut arena);
+        let freed = allocate_box(&mut arena);
         let earlier_tree_box = freed.slot;
         free_node(&mut arena, &freed);
-        let parent = allocate_box_with_a_dummy_shell(&mut arena);
+        let parent = allocate_box(&mut arena);
         arena.write_shape(parent.slot).set_kind(NodeKind::BlockContainer);
         assert_eq!(parent.slot.slot_index(), earlier_tree_box.slot_index());
         assert_ne!(parent.slot, earlier_tree_box);
-        let svg_root = allocate_box_with_a_dummy_shell(&mut arena);
+        let svg_root = allocate_box(&mut arena);
         arena.write_shape(svg_root.slot).set_kind(NodeKind::SVGSVGBox);
         arena.insert_child(parent.slot, svg_root.slot, NodeSlotId::INVALID);
         arena.populate_paintable_row(svg_root.slot);
@@ -1378,8 +1378,8 @@ mod tests {
     #[test]
     fn collecting_roots_fails_for_a_rebuilt_subtree_with_no_containing_boundary() {
         let mut arena = LayoutNodeArena::new();
-        let parent = allocate_box_with_a_dummy_shell(&mut arena);
-        let child = allocate_box_with_a_dummy_shell(&mut arena);
+        let parent = allocate_box(&mut arena);
+        let child = allocate_box(&mut arena);
         arena.insert_child(parent.slot, child.slot, NodeSlotId::INVALID);
         assert_eq!(arena.collect_partial_relayout_roots(&[], &[child.slot]), None);
         free_node(&mut arena, &parent);
@@ -1388,8 +1388,8 @@ mod tests {
     #[test]
     fn layout_tree_update_classification_escapes_for_a_detached_box_only() {
         let mut arena = LayoutNodeArena::new();
-        let parent = allocate_box_with_a_dummy_shell(&mut arena);
-        let child = allocate_box_with_a_dummy_shell(&mut arena);
+        let parent = allocate_box(&mut arena);
+        let child = allocate_box(&mut arena);
         arena.insert_child(parent.slot, child.slot, NodeSlotId::INVALID);
 
         let classification = arena.classify_layout_tree_update(child.slot, false);
@@ -1411,8 +1411,8 @@ mod tests {
     // A parent box with one child registered as a boundary root, drained like a pass would.
     fn arena_with_a_registered_child_root() -> (LayoutNodeArena, NodeAllocation, Vec<NodeSlotId>) {
         let mut arena = LayoutNodeArena::new();
-        let parent = allocate_box_with_a_dummy_shell(&mut arena);
-        let child = allocate_box_with_a_dummy_shell(&mut arena);
+        let parent = allocate_box(&mut arena);
+        let child = allocate_box(&mut arena);
         arena.insert_child(parent.slot, child.slot, NodeSlotId::INVALID);
         arena.set_needs_layout_update(child.slot, false);
         let registered = arena.take_partial_relayout_boundary_roots();
@@ -1480,8 +1480,8 @@ mod tests {
     #[test]
     fn boundary_self_only_marking_records_the_root_and_leaves_the_parent_clean() {
         let mut arena = LayoutNodeArena::new();
-        let parent = allocate_box_with_a_dummy_shell(&mut arena);
-        let child = allocate_box_with_a_dummy_shell(&mut arena);
+        let parent = allocate_box(&mut arena);
+        let child = allocate_box(&mut arena);
         arena.insert_child(parent.slot, child.slot, NodeSlotId::INVALID);
 
         arena.set_needs_layout_update(child.slot, false);

@@ -309,9 +309,9 @@ impl RenderState {
         stop: &crate::stage_thread::StopWord,
     ) -> Option<(crate::layout::FlownRound, crate::layout::row_reads::RowSnapshot)> {
         let mut round = round.run(&mut self.arena, stop)?;
-        let shell_style_changes = round.take_shell_style_changes();
-        if !shell_style_changes.is_empty() {
-            self.owed.push(shell_style_changes);
+        let row_style_changes = round.take_row_style_changes();
+        if !row_style_changes.is_empty() {
+            self.owed.push(row_style_changes);
         }
         let rows = self
             .arena
@@ -1105,8 +1105,8 @@ pub(crate) fn fly(host: &DocumentHost, job: FrameJob, _license: &crate::painting
     });
 }
 
-// A render state lives on the render owner, where nothing of the host may follow it: the shells and the callbacks into
-// the host's DOM are main-thread objects because of what they hold and do, and stay with the host. The state, what a
+// A render state lives on the render owner, where nothing of the host may follow it: the callbacks into the host's
+// DOM are main-thread objects because of what they do, and stay with the host. The state, what a
 // frame brings back, and every write the host sends it may cross, which the compiler checks here.
 const _: () = {
     const fn assert_send<T: Send + ?Sized>() {}
@@ -1371,9 +1371,7 @@ mod tests {
             0
         );
         host.with_arena_for_test(|arena| {
-            arena
-                .free_subtree(row)
-                .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            arena.free_subtree(row).tell_host(&crate::stage::MainThread::for_test());
         });
     }
 
@@ -1397,9 +1395,7 @@ mod tests {
         assert!(host.rows().is_none());
         assert!(host.fresh_rows(ScriptForcedRead::for_test()).node(row).is_some());
         host.with_arena_for_test(|arena| {
-            arena
-                .free_subtree(row)
-                .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            arena.free_subtree(row).tell_host(&crate::stage::MainThread::for_test());
         });
         assert!(host.rows().is_none());
     }
@@ -1463,7 +1459,7 @@ mod tests {
         host.with_arena_for_test(|arena| {
             arena
                 .free_subtree(viewport)
-                .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+                .tell_host(&crate::stage::MainThread::for_test());
         });
     }
 
@@ -1530,13 +1526,11 @@ mod tests {
         );
 
         host.with_arena_for_test(|arena| {
-            arena
-                .free_subtree(row)
-                .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            arena.free_subtree(row).tell_host(&crate::stage::MainThread::for_test());
         });
         assert!(
             host.row_identities(ScriptForcedRead::for_test())
-                .shell_facts(row)
+                .row_facts(row)
                 .is_none()
         );
     }

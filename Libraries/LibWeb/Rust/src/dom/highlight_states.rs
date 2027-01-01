@@ -360,7 +360,7 @@ pub(super) fn paint_custom_highlights(
                     }
                     if reads
                         .identities
-                        .shell_facts(row)
+                        .row_facts(row)
                         .is_some_and(|facts| facts.kind == NodeKind::ImageBox)
                         && render_state_has_paintable_row(reads.host, row)
                         && range_contains_node(reads.main_thread, range, node.read(&*reads.main_thread))
@@ -474,7 +474,7 @@ pub(crate) fn document_recording_facts(
             let Some(text_node) = reads.row_of(node).filter(|&row| {
                 reads
                     .identities
-                    .shell_facts(row)
+                    .row_facts(row)
                     .is_some_and(|facts| matches!(facts.kind, NodeKind::TextNode | NodeKind::GeneratedTextNode))
             }) else {
                 return;

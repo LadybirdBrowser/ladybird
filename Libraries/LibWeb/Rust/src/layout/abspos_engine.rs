@@ -1751,17 +1751,17 @@ fn edge_of_own_alignment(alignment: SelfAlignment) -> AxisEdge {
     }
 }
 
-unsafe extern "C" fn resolve_anchor_non_math_function(context: *mut c_void, shell: *const c_void) -> *const c_void {
+unsafe extern "C" fn resolve_anchor_non_math_function(context: *mut c_void, value: *const c_void) -> *const c_void {
     use crate::css::style_value::StyleValueData;
     // SAFETY: The CSS calc engine calls this only during resolve_anchor_value,
     // whose stack owns this callback context.
     let context = unsafe { &mut *context.cast::<AnchorCalcCallbackContext>() };
     // SAFETY: The engine pointer is live for the enclosing resolution.
     let engine = unsafe { &*context.engine };
-    // SAFETY: `shell` is the live Rust style-value data retained by the CSS
+    // SAFETY: `value` is the live Rust style-value data retained by the CSS
     // calc core's non-math-function node for this synchronous resolution.
     let Some((has_anchor_name, explicit_anchor_name, fallback_value)) =
-        unsafe { &*shell.cast::<StyleValueData>() }.anchor_name_and_fallback()
+        unsafe { &*value.cast::<StyleValueData>() }.anchor_name_and_fallback()
     else {
         return std::ptr::null();
     };
@@ -1782,7 +1782,7 @@ unsafe extern "C" fn resolve_anchor_non_math_function(context: *mut c_void, shel
             context.entry_coordinate_space_box,
         );
         // SAFETY: As above.
-        let resolved = match unsafe { &*shell.cast::<StyleValueData>() } {
+        let resolved = match unsafe { &*value.cast::<StyleValueData>() } {
             StyleValueData::Anchor(anchor_payload) => {
                 let AnchorPayload { anchor_side, .. } = &**anchor_payload;
                 engine
@@ -1820,7 +1820,7 @@ unsafe extern "C" fn resolve_anchor_non_math_function(context: *mut c_void, shel
                     context.is_horizontal_axis,
                 ))
             }
-            _ => unreachable!("the shell was matched as an anchor function above"),
+            _ => unreachable!("the value was matched as an anchor function above"),
         };
         if let Some(resolved) = resolved {
             // SAFETY: The state pointer is live and uniquely used by this synchronous resolver.

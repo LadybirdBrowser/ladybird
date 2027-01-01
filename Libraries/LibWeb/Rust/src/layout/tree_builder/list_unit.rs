@@ -190,7 +190,7 @@ fn take_fresh_box_kind(host_calls: HostCalls<'_>, arena: &mut LayoutNodeArena, r
             "a kept box becomes one of another kind only where just the layout of its children differs"
         );
         arena.write_shape(root).set_kind(fresh_kind);
-        arena.notify_shell_of_style_change(host_calls, root, false);
+        host_calls.row_style_changed(root, false);
     }
 }
 

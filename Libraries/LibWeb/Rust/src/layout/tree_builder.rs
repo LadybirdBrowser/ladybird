@@ -668,8 +668,7 @@ pub(super) fn list_box_of_entry(arena: &LayoutNodeArena, entry: NodeSlotId) -> N
 /// Detaches what is left of the boxes of the node `node` names as the node leaves the document, while its identity
 /// still names them. Its box is read until the parent's rebuild frees it, so its style record is pinned and its
 /// committed box cleared now. Its box's top layer placement is a viewport child rather than part of the parent's box
-/// subtree, so the parent's rebuild never reaches it, and it is detached and freed here. The rows are found by
-/// identity, so this makes no shell.
+/// subtree, so the parent's rebuild never reaches it, and it is detached and freed here.
 pub(crate) fn detach_remaining_rows_for_removal(
     host_calls: HostCalls<'_>,
     arena: &mut LayoutNodeArena,
@@ -2277,9 +2276,7 @@ mod tests {
         assert!(arena.bound_pseudo_element_row(element, 1).is_invalid());
         assert!(arena.data(parent).first_child.get().is_invalid());
         assert!(arena.data(parent).flags.get() & NodeFlag::ChildrenAreInline as u32 == 0);
-        arena
-            .free_subtree(parent)
-            .destroy_shells_and_invoke_callbacks(&main_thread);
+        arena.free_subtree(parent).tell_host(&main_thread);
     }
 
     fn code_point_facts(code_point: u32) -> CodePointCategoryFacts {
@@ -2351,7 +2348,7 @@ mod tests {
             }
             arena
                 .free_subtree(block)
-                .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+                .tell_host(&crate::stage::MainThread::for_test());
         }
     }
 

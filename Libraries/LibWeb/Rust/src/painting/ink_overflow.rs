@@ -1432,7 +1432,7 @@ mod tests {
         assert_eq!(update(&mut arena), (257, rect(0, 0, 355, 100)));
         arena
             .free_subtree(root)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
     }
 
     #[test]
@@ -1467,7 +1467,7 @@ mod tests {
         );
         arena
             .free_subtree(root)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
     }
 
     #[test]
@@ -1514,7 +1514,7 @@ mod tests {
         assert!(!arena.stored_ink_overflow(middle).rect.contains_rect(moved));
         arena
             .free_subtree(root)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
     }
 
     #[test]
@@ -1543,12 +1543,12 @@ mod tests {
         arena.remove_child(root, child);
         arena
             .free_subtree(child)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         arena.settle_ink_overflow();
         assert_eq!(arena.stored_ink_overflow(root).rect, rect(0, 0, 100, 100));
         assert_ne!(arena.ink_overflow_stamp(), stamp);
         arena
             .free_subtree(root)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
     }
 }

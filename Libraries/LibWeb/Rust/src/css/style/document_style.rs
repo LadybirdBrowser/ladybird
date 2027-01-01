@@ -38,7 +38,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::fast_hash::{FastMap, FastSet};
 use crate::html::body::LinkColors;
 use crate::html::navigable_container::is_top_level_document;
-use crate::layout::shell_reads::read_arena;
+use crate::layout::host_reads::read_arena;
 use crate::layout::viewport_propagation::root_background_source;
 use crate::painting::force_dark::canvas_is_already_dark;
 use crate::painting::page_darkness::visible_page_background_is_dark;
