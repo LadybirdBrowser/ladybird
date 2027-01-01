@@ -11,9 +11,9 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::completion::{Completion, CompletionType, ThrowCompletionOr};
-use crate::runtime::generator_object::GeneratorState;
+use crate::runtime::generator_object::{GeneratorBrand, GeneratorState};
 use crate::runtime::iterator::create_iterator_result_object;
-use crate::runtime::iterator_helper::{ITERATOR_HELPER_BRAND, IteratorHelper};
+use crate::runtime::iterator_helper::IteratorHelper;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
 use crate::runtime::prototype_object::typed_this_object;
@@ -44,7 +44,7 @@ impl IteratorHelperPrototype {
         let iterator = typed_this_object::<IteratorHelper>(vm, DISPLAY_NAME)?;
 
         // 1. Return ? GeneratorResume(this value, undefined, "Iterator Helper").
-        let iteration_result = iterator.resume(vm, Value::UNDEFINED, Some(ITERATOR_HELPER_BRAND))?;
+        let iteration_result = iterator.resume(vm, Value::UNDEFINED, GeneratorBrand::IteratorHelper)?;
         Ok(iterator_result_object(
             vm,
             iteration_result.value,
@@ -62,7 +62,7 @@ impl IteratorHelperPrototype {
         // 4. If O.[[GeneratorState]] is suspended-start, then
         if iterator.generator_state() == GeneratorState::SuspendedStart {
             // a. Set O.[[GeneratorState]] to completed.
-            iterator.set_generator_state(GeneratorState::Completed);
+            iterator.complete();
 
             // b. NOTE: Once a generator enters the completed state it never leaves it and its associated execution context is never resumed. Any execution state associated with O can be discarded at this point.
 
@@ -77,7 +77,7 @@ impl IteratorHelperPrototype {
         let completion = Completion::new(CompletionType::Return, Value::UNDEFINED);
 
         // 6. Return ? GeneratorResumeAbrupt(O, C, "Iterator Helper").
-        let iteration_result = iterator.resume_abrupt(vm, completion, Some(ITERATOR_HELPER_BRAND))?;
+        let iteration_result = iterator.resume_abrupt(vm, completion, GeneratorBrand::IteratorHelper)?;
         Ok(iterator_result_object(
             vm,
             iteration_result.value,

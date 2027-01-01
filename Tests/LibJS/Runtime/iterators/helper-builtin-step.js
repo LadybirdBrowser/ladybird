@@ -41,3 +41,19 @@ test("a throwing helper marks the record done before the consumer handles the ex
     expect(closed).toBeFalse();
     expect(helper.next().done).toBeTrue();
 });
+
+test("a suspended helper stays executing through IteratorClose and completes if closing throws", () => {
+    const error = new Error();
+    const source = [1, 2].values();
+    const helper = source.map(x => x);
+    source.return = () => {
+        expect(() => helper.next()).toThrow(TypeError);
+        expect(() => helper.return()).toThrow(TypeError);
+        throw error;
+    };
+
+    expect(helper.next().value).toBe(1);
+    expect(() => helper.return()).toThrow(error);
+    expect(helper.next()).toEqual({ value: undefined, done: true });
+    expect(helper.return()).toEqual({ value: undefined, done: true });
+});

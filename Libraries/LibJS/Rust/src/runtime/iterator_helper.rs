@@ -8,20 +8,18 @@ use core::cell::Cell;
 
 use libgc_api::Trace;
 
-use crate::gc::class::{GcCell, cast_ref, define_cell};
+use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::completion::{Completion, ThrowCompletionOr};
 use crate::runtime::function_object::FunctionObject;
-use crate::runtime::generator_object::{GeneratorObject, GeneratorState, IterationResult};
+use crate::runtime::generator_object::{GeneratorBrand, GeneratorObject, IterationResult};
 use crate::runtime::iterator::{IteratorRecord, iterator_close, iterator_close_all};
 use crate::runtime::iterator_constructor::{ConcatIterator, ZipIterator};
 use crate::runtime::iterator_prototype::{self, FlatMapIterator, WindowsIterator};
 use crate::runtime::realm::Realm;
-
-pub const ITERATOR_HELPER_BRAND: &str = "Iterator Helper";
 
 /// The abstract closure an iterator helper runs, and the one it runs for an abrupt completion, with what they capture.
 /// The closures are functions of the files whose built-ins create them, and the state that changes as the helper runs
@@ -125,8 +123,7 @@ impl IteratorHelper {
                 realm,
                 Some(prototype),
                 execution_context,
-                Some(ITERATOR_HELPER_BRAND),
-                IteratorHelper::execute,
+                GeneratorBrand::IteratorHelper,
             ),
             closure,
             counter: Cell::new(0.0),
@@ -159,14 +156,7 @@ impl IteratorHelper {
         self.counter.set(self.counter.get() + 1.0);
     }
 
-    fn execute(generator: &GeneratorObject, vm: &Vm, completion: Completion) -> ThrowCompletionOr<IterationResult> {
-        let iterator: &IteratorHelper = cast_ref(generator);
-        let result = iterator.execute_closure(vm, completion);
-        vm.pop_execution_context();
-        result
-    }
-
-    fn execute_closure(&self, vm: &Vm, completion: Completion) -> ThrowCompletionOr<IterationResult> {
+    pub(super) fn execute(&self, vm: &Vm, completion: Completion) -> ThrowCompletionOr<IterationResult> {
         if completion.is_abrupt() {
             let abrupt_result = match self.closure {
                 IteratorHelperClosure::Chunks { iterated, .. } | IteratorHelperClosure::Windows { iterated, .. }
@@ -183,26 +173,9 @@ impl IteratorHelper {
                 _ => self.close_underlying_iterators(vm, completion),
             };
 
-            // NB: The helper remains executing while closing its iterators, but completes even if closing throws.
-            self.set_generator_state(GeneratorState::Completed);
             return Ok(IterationResult::new(abrupt_result?, true));
         }
 
-        let result_value = self.closure.call(vm, self);
-
-        let result = match result_value {
-            Err(throw) => {
-                self.set_generator_state(GeneratorState::Completed);
-                return Err(throw);
-            }
-            Ok(result) => result,
-        };
-        self.set_generator_state(if result.done {
-            GeneratorState::Completed
-        } else {
-            GeneratorState::SuspendedYield
-        });
-
-        Ok(result)
+        self.closure.call(vm, self)
     }
 }

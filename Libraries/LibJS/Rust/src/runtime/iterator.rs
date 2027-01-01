@@ -29,8 +29,8 @@ use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
-use crate::runtime::generator_object::GeneratorObject;
-use crate::runtime::iterator_helper::{ITERATOR_HELPER_BRAND, IteratorHelper};
+use crate::runtime::generator_object::{GeneratorBrand, GeneratorObject};
+use crate::runtime::iterator_helper::IteratorHelper;
 use crate::runtime::map_iterator::MapIterator;
 use crate::runtime::native_function::NativeFunction;
 use crate::runtime::object::{
@@ -504,11 +504,11 @@ fn iterator_next_value(
         Some(BuiltinIterator::Set(iterator)) => return Ok(iterator.step(vm)),
         Some(BuiltinIterator::String(iterator)) => return Ok(iterator.step(vm)),
         Some(BuiltinIterator::Helper(helper)) => {
-            let result = helper.resume(vm, Value::UNDEFINED, Some(ITERATOR_HELPER_BRAND))?;
+            let result = helper.resume(vm, Value::UNDEFINED, GeneratorBrand::IteratorHelper)?;
             return Ok((!result.done).then_some(result.value));
         }
         Some(BuiltinIterator::Generator(generator)) => {
-            let result = generator.resume(vm, Value::UNDEFINED, None)?;
+            let result = generator.resume(vm, Value::UNDEFINED, GeneratorBrand::Empty)?;
             // NB: yield* forwards the delegate's result object. Its done and value properties are observable.
             if !result.value_is_iterator_result {
                 return Ok((!result.done).then_some(result.value));
