@@ -250,8 +250,6 @@ define_intrinsics! {
     accessor_property_descriptor_shape: NullableMember<Shape>,
 
     iterator_result_object_shape: NullableMember<Shape>,
-    iterator_result_object_value_offset: Cell<u32>,
-    iterator_result_object_done_offset: Cell<u32>,
 
     normal_function_prototype_shape: NullableMember<Shape>,
     normal_function_prototype_constructor_offset: Cell<u32>,
@@ -577,8 +575,6 @@ created_intrinsics! {
         string_iterator_prototype: Object => "%StringIteratorPrototype%",
     }
     offsets {
-        iterator_result_object_value_offset,
-        iterator_result_object_done_offset,
         normal_function_prototype_constructor_offset,
         generator_function_length_offset,
         generator_function_name_offset,
@@ -1240,9 +1236,7 @@ impl Intrinsics {
         new_object_shape.set_prototype_without_transition(vm, object_prototype);
         self.new_object_shape.set(Some(new_object_shape));
 
-        // OPTIMIZATION: A lot of runtime algorithms create an "iterator result" object.
-        //               We pre-bake a shape for these objects and remember the property offsets.
-        //               This allows us to construct them very quickly.
+        // NB: Keep the slot order in sync with CreateIteratorResultObject.
         let iterator_result_object_shape = Shape::create(vm, realm);
         iterator_result_object_shape.set_prototype_without_transition(vm, object_prototype);
         iterator_result_object_shape.add_property_without_transition(
@@ -1251,10 +1245,8 @@ impl Intrinsics {
             writable_configurable_enumerable,
         );
         iterator_result_object_shape.add_property_without_transition(vm, &names.done, writable_configurable_enumerable);
-        self.iterator_result_object_value_offset
-            .set(offset_of(iterator_result_object_shape, &names.value));
-        self.iterator_result_object_done_offset
-            .set(offset_of(iterator_result_object_shape, &names.done));
+        debug_assert_eq!(offset_of(iterator_result_object_shape, &names.value), 0);
+        debug_assert_eq!(offset_of(iterator_result_object_shape, &names.done), 1);
         self.iterator_result_object_shape
             .set(Some(iterator_result_object_shape));
 
