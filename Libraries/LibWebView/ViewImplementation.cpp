@@ -6514,6 +6514,10 @@ void ViewImplementation::handle_web_content_process_crash(WebContentCrashReason 
             dbgln("\033[31;1mWebContent process crashed!\033[0m Last page loaded: {}", crash_state.failed_url);
     }
 
+    // The user or a script asked for another page while the tab was on its way to the lost one, so it goes on to that.
+    if (traversable().has_waiting_navigation_away_from_lost_document())
+        recovery_mode = RecoveryMode::PrepareForNextNavigation;
+
     reset_page_media_state();
 
     constexpr size_t max_reasonable_crash_count = 5U;
