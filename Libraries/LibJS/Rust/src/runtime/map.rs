@@ -240,6 +240,32 @@ impl<V: StoredValue> Storage<V> {
         (self.entries.capacity() * size_of::<StoredEntry<V>>()).saturating_add(indices_size)
     }
 
+    /// The remaining entries in insertion order while the collection is
+    /// borrowed. Resume by insertion ID so that deletion, reinsertion
+    /// and compaction since the last step have the effects of next().
+    pub(super) fn live_entries_from(
+        &self,
+        insertion_id: u64,
+    ) -> (usize, impl Iterator<Item = (Value, V)> + Clone + '_) {
+        let start = if insertion_id == 0 {
+            0
+        } else {
+            self.index_of_first_entry_not_inserted_before(insertion_id)
+        };
+        let entries = self.entries[start..]
+            .iter()
+            .filter(|entry| !entry.is_removed())
+            .map(|entry| (entry.key, entry.value));
+        let count = if start == 0 {
+            self.len()
+        } else if self.removed_entry_count == 0 {
+            self.entries.len() - start
+        } else {
+            entries.clone().count()
+        };
+        (count, entries)
+    }
+
     pub(crate) fn len(&self) -> usize {
         self.entries.len() - self.removed_entry_count
     }
@@ -429,6 +455,10 @@ impl Position {
         }
     }
 
+    pub(super) fn next_insertion_id(&self) -> u64 {
+        self.next_insertion_id.get()
+    }
+
     pub(crate) fn is_end<V: StoredValue>(&self, storage: &Storage<V>) -> bool {
         self.find_current_entry(storage);
         self.index.get() >= storage.entries.len()
@@ -562,6 +592,11 @@ impl Map {
         Storage::modify(&self.storage, vm, |storage| storage.set(key, value));
     }
 
+    /// Borrow the storage for an operation that neither runs user code nor collects.
+    pub(super) fn borrow_storage(&self, _: &DeferGc<'_>) -> core::cell::Ref<'_, Storage<Value>> {
+        self.storage.borrow()
+    }
+
     pub fn map_size(&self) -> usize {
         self.storage.borrow().len()
     }
@@ -588,6 +623,10 @@ pub struct ConstIterator {
 }
 
 impl ConstIterator {
+    pub(super) fn next_insertion_id(&self) -> u64 {
+        self.position.next_insertion_id()
+    }
+
     pub fn is_end(&self) -> bool {
         self.position.is_end(&self.map.storage.borrow())
     }

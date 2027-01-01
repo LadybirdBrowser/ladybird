@@ -74,6 +74,42 @@ define_object_class!(MapIterator, extends: [Object], methods: {
 });
 
 impl MapIterator {
+    /// Whether GetIterator on the map gets the entries iterator of this realm
+    /// and its builtin next method without calling any user code.
+    fn uses_builtin_entries(vm: &Vm, realm: Gc<Realm>, map: Gc<Map>) -> bool {
+        let map_prototype = realm.intrinsics().map_prototype(vm);
+        let iterator_key = PropertyKey::from(vm.well_known_symbols().iterator);
+        inherits_without_own_properties(map.upcast(), map_prototype, &[&iterator_key])
+            && maps_are_iterated_with_builtin_iterators(vm, realm)
+    }
+
+    /// Consume a Map or an iterator of one without running user code.
+    /// Only commit the visible iterator to its done state on success.
+    pub(super) fn try_consume<R>(
+        vm: &Vm,
+        realm: Gc<Realm>,
+        object: Gc<Object>,
+        collect: impl FnOnce(Gc<Map>, PropertyKind, u64) -> Option<R>,
+    ) -> Option<R> {
+        if let Some(map) = object.downcast::<Map>() {
+            if !Self::uses_builtin_entries(vm, realm, map) {
+                return None;
+            }
+            return collect(map, PropertyKind::KeyAndValue, 0);
+        }
+        let iterator = Self::get_iterator_without_running_code(vm, realm, Value::from_object(object))?;
+        if iterator.done.get() {
+            return None;
+        }
+        let result = collect(
+            iterator.map,
+            iterator.iteration_kind,
+            iterator.iterator.next_insertion_id(),
+        )?;
+        iterator.done.set(true);
+        Some(result)
+    }
+
     /// The Map iterator that GetIterator gets for `value` without running any code, whose next method is the builtin
     /// %MapIteratorPrototype%.next of `realm`: a new iterator of the entries of a Map that inherits from %Map.prototype%
     /// of the realm without an own @@iterator, as %Map.prototype.entries% makes it, or a Map iterator that inherits from
@@ -84,14 +120,12 @@ impl MapIterator {
             return None;
         }
         let object = value.as_object();
-        let iterator_key = PropertyKey::from(vm.well_known_symbols().iterator);
         if let Some(map) = object.downcast::<Map>() {
-            let map_prototype = realm.intrinsics().map_prototype(vm);
-            return (inherits_without_own_properties(object, map_prototype, &[&iterator_key])
-                && maps_are_iterated_with_builtin_iterators(vm, realm))
-            .then(|| MapIterator::create(vm, realm, map, PropertyKind::KeyAndValue));
+            return Self::uses_builtin_entries(vm, realm, map)
+                .then(|| MapIterator::create(vm, realm, map, PropertyKind::KeyAndValue));
         }
         let iterator = object.downcast::<MapIterator>()?;
+        let iterator_key = PropertyKey::from(vm.well_known_symbols().iterator);
         let iterator_prototype = realm.intrinsics().map_iterator_prototype();
         (inherits_without_own_properties(object, iterator_prototype, &[&iterator_key, &NAMES.next])
             && maps_are_iterated_with_builtin_iterators(vm, realm))

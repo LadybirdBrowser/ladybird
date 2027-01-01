@@ -89,6 +89,11 @@ impl Set {
         Storage::modify(&self.storage, vm, |storage| storage.set(key, NoValue));
     }
 
+    /// Borrow the storage for an operation that neither runs user code nor collects.
+    pub(super) fn borrow_storage(&self, _: &DeferGc<'_>) -> core::cell::Ref<'_, Storage<NoValue>> {
+        self.storage.borrow()
+    }
+
     pub fn set_size(&self) -> usize {
         self.storage.borrow().len()
     }
@@ -127,6 +132,10 @@ pub struct ConstIterator {
 }
 
 impl ConstIterator {
+    pub(super) fn next_insertion_id(&self) -> u64 {
+        self.position.next_insertion_id()
+    }
+
     pub fn is_end(&self) -> bool {
         self.position.is_end(&self.set.storage.borrow())
     }

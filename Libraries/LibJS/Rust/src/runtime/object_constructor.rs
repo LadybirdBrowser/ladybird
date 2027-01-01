@@ -25,6 +25,7 @@ use crate::runtime::function_object::FunctionObject;
 use crate::runtime::indexed_properties::ValueAndAttributes;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::iterator::add_entries_from_iterable;
+use crate::runtime::map_iterator::MapIterator;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::object::{
     CopyPropertiesWith, IndexedStorageKind, IntegrityLevel, MAX_PLAIN_OBJECT_INLINE_CAPACITY, NewElements,
@@ -36,6 +37,7 @@ use crate::runtime::property_descriptor::{DescriptorObjects, from_property_descr
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
+use crate::runtime::set_iterator::SetIterator;
 use crate::runtime::shape::ShapeKey;
 use crate::runtime::static_properties::{length, method, prototype, static_property_table, string};
 use crate::runtime::typed_array::{TypedArrayBase, typed_array_get_element};
@@ -844,13 +846,15 @@ pub(crate) fn try_define_property_without_running_code(
     target.try_define_own_property_in_storage(vm, &key, &mut descriptor)
 }
 
-/// Object.fromEntries on packed arrays. No part of the attempt may run
+/// Object.fromEntries on packed arrays, maps or sets. No part of the attempt may run
 /// user code, so it is safe to start over with AddEntriesFromIterable.
 fn try_from_entries(vm: &Vm, realm: Gc<Realm>, iterable: Value) -> Option<Gc<Object>> {
     if !iterable.is_object() {
         return None;
     }
-    let array = iterable.as_object().downcast::<Array>()?;
+    let Some(array) = iterable.as_object().downcast::<Array>() else {
+        return from_collection_entries(vm, realm, iterable.as_object());
+    };
     let count = array.indexed_array_like_size();
     if array.may_interfere_with_indexed_property_access() {
         return None;
@@ -873,35 +877,102 @@ fn try_from_entries(vm: &Vm, realm: Gc<Realm>, iterable: Value) -> Option<Gc<Obj
         if key.is_object() || !realm_watchpoints::array_is_iterated_unobservably(vm, realm, &array) {
             return None;
         }
-        let key = PropertyKey::from_value_without_coercion(vm, key)?;
-        if key.is_number()
-            && key.as_number() == 0
-            && let Some(result) = from_consecutive_entries(vm, realm, entries, first)
-        {
-            return Some(result);
-        }
-        let cache = vm.cached_from_entries_shape(&key, count);
-        if let Some(cached) = cache.get()
-            && let Some(result) = from_cached_entries(vm, realm, defer_gc, cached, &key, first, entries)
-        {
-            return Some(result);
-        }
-
-        let reserve = count.min(u32::from(MAX_PLAIN_OBJECT_INLINE_CAPACITY));
-        let result = Object::create_with_premade_shape_and_reserve(vm, realm.new_object_shape(), reserve);
-        result.define_direct_property(vm, &key, first, DEFAULT_ATTRIBUTES);
-        for &entry in &entries[1..] {
-            let (key, value) = packed_entry(entry)?;
-            let key = PropertyKey::from_value_without_coercion(vm, key)?;
-            result.define_direct_property(vm, &key, value, DEFAULT_ATTRIBUTES);
-        }
-        // Exactly one named property per entry implies distinct names,
-        // with no array indices and no reordering of the slots.
-        if result.shape().property_count() == count {
-            cache.set(Some(ShapeKey::of(result.shape())));
-        }
-        Some(result)
+        from_direct_entries(
+            vm,
+            realm,
+            defer_gc,
+            count,
+            (key, first),
+            entries[1..].iter().copied().map(packed_entry),
+        )
     })
+}
+
+/// Entries iterators produce the key and value directly. Keys and values
+/// iterators produce objects that need the same two Gets as array entries.
+fn from_collection_entries(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) -> Option<Gc<Object>> {
+    if let Some(result) = MapIterator::try_consume(vm, realm, object, |map, kind, start| {
+        DeferGc::scope(vm, |defer_gc| {
+            let storage = map.borrow_storage(defer_gc);
+            let (count, entries) = storage.live_entries_from(start);
+            if kind == PropertyKind::KeyAndValue {
+                return from_live_entries(vm, realm, defer_gc, count, entries.map(Some));
+            }
+            let pairs = entries.map(|(key, value)| packed_entry(if kind == PropertyKind::Key { key } else { value }));
+            from_live_entries(vm, realm, defer_gc, count, pairs)
+        })
+    }) {
+        return Some(result);
+    }
+    SetIterator::try_consume(vm, realm, object, |set, kind, start| {
+        DeferGc::scope(vm, |defer_gc| {
+            let storage = set.borrow_storage(defer_gc);
+            let (count, entries) = storage.live_entries_from(start);
+            if kind == PropertyKind::KeyAndValue {
+                let pairs = entries.map(|(entry, _)| Some((entry, entry)));
+                return from_live_entries(vm, realm, defer_gc, count, pairs);
+            }
+            let pairs = entries.map(|(entry, _)| packed_entry(entry));
+            from_live_entries(vm, realm, defer_gc, count, pairs)
+        })
+    })
+}
+
+fn from_live_entries(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    defer_gc: &DeferGc<'_>,
+    count: usize,
+    mut entries: impl Iterator<Item = Option<(Value, Value)>> + Clone,
+) -> Option<Gc<Object>> {
+    if count > crate::runtime::value_storage::MAX_CAPACITY as usize {
+        return None;
+    }
+    let Some(first) = entries.next() else {
+        return Some(Object::create_with_premade_shape(vm, realm.new_object_shape()));
+    };
+    from_direct_entries(vm, realm, defer_gc, count as u32, first?, entries)
+}
+
+/// The entries after the first can be read again if the indices are
+/// not consecutive or the keys do not match a cached shape.
+fn from_direct_entries(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    defer_gc: &DeferGc<'_>,
+    count: u32,
+    (key, first): (Value, Value),
+    entries: impl Iterator<Item = Option<(Value, Value)>> + Clone,
+) -> Option<Gc<Object>> {
+    let key = PropertyKey::from_value_without_coercion(vm, key)?;
+    if key.is_number()
+        && key.as_number() == 0
+        && let Some(result) = from_consecutive_entries(vm, realm, count, first, entries.clone())
+    {
+        return Some(result);
+    }
+    let cache = vm.cached_from_entries_shape(&key, count);
+    if let Some(cached) = cache.get()
+        && cached.shape.property_count() == count
+        && let Some(result) = from_cached_entries(vm, realm, defer_gc, cached, &key, first, entries.clone())
+    {
+        return Some(result);
+    }
+
+    let reserve = count.min(u32::from(MAX_PLAIN_OBJECT_INLINE_CAPACITY));
+    let result = Object::create_with_premade_shape_and_reserve(vm, realm.new_object_shape(), reserve);
+    result.define_direct_property(vm, &key, first, DEFAULT_ATTRIBUTES);
+    for entry in entries {
+        let (key, value) = entry?;
+        let key = PropertyKey::from_value_without_coercion(vm, key)?;
+        result.define_direct_property(vm, &key, value, DEFAULT_ATTRIBUTES);
+    }
+    // Exactly one named property per entry implies distinct names,
+    // with no array indices and no reordering of the slots.
+    if result.shape().property_count() == count {
+        cache.set(Some(ShapeKey::of(result.shape())));
+    }
+    Some(result)
 }
 
 #[inline]
@@ -914,15 +985,21 @@ fn packed_entry(entry: Value) -> Option<(Value, Value)> {
 
 /// The first key is zero. If each following key is the next array
 /// index, we can build the indexed storage in one pass.
-fn from_consecutive_entries(vm: &Vm, realm: Gc<Realm>, entries: &[Value], first: Value) -> Option<Gc<Object>> {
+fn from_consecutive_entries(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    count: u32,
+    first: Value,
+    mut entries: impl Iterator<Item = Option<(Value, Value)>>,
+) -> Option<Gc<Object>> {
     // Check the stride before allocating storage for a potentially sparse result.
-    let second = if entries.len() > 1 {
-        Some(consecutive_entry(vm, entries[1], 1)?)
+    let second = if count > 1 {
+        Some(consecutive_entry(vm, entries.next()??, 1)?)
     } else {
         None
     };
     let result = Object::create_with_premade_shape_for_indexed_elements(vm, realm.new_object_shape());
-    result.set_indexed_property_elements_to_undefined(entries.len() as u32);
+    result.set_indexed_property_elements_to_undefined(count);
     // SAFETY: Collection is deferred, the result is still private, and
     // neither packed_entry nor primitive key conversion can call out.
     unsafe {
@@ -930,8 +1007,8 @@ fn from_consecutive_entries(vm: &Vm, realm: Gc<Realm>, entries: &[Value], first:
             values[0] = first;
             if let Some(second) = second {
                 values[1] = second;
-                for index in 2..values.len() {
-                    values[index] = consecutive_entry(vm, entries[index], index as u32)?;
+                for (offset, slot) in values[2..].iter_mut().enumerate() {
+                    *slot = consecutive_entry(vm, entries.next()??, 2 + offset as u32)?;
                 }
             }
             Some(result)
@@ -940,8 +1017,7 @@ fn from_consecutive_entries(vm: &Vm, realm: Gc<Realm>, entries: &[Value], first:
 }
 
 #[inline]
-fn consecutive_entry(vm: &Vm, entry: Value, index: u32) -> Option<Value> {
-    let (key, value) = packed_entry(entry)?;
+fn consecutive_entry(vm: &Vm, (key, value): (Value, Value), index: u32) -> Option<Value> {
     if key == Value::from_i32(index as i32)
         || (key.is_string()
             && vm
@@ -965,13 +1041,10 @@ fn from_cached_entries(
     cached: ShapeKey,
     first_key: &PropertyKey,
     first_value: Value,
-    entries: &[Value],
+    mut entries: impl Iterator<Item = Option<(Value, Value)>>,
 ) -> Option<Gc<Object>> {
     let shape = cached.shape;
-    if shape.realm() != realm
-        || shape.property_count() as usize != entries.len()
-        || shape.dictionary_generation() != cached.dictionary_generation
-    {
+    if shape.realm() != realm || shape.dictionary_generation() != cached.dictionary_generation {
         return None;
     }
     shape
@@ -992,7 +1065,7 @@ fn from_cached_entries(
                 if index == 0 {
                     return Some(first_value);
                 }
-                let (key, value) = packed_entry(entries[index])?;
+                let (key, value) = entries.next()??;
                 let matches = if key.is_string() {
                     key.as_string().matches_property_name(vm, &keys[index])
                 } else {
