@@ -62,16 +62,12 @@ bool web_html_javascript_execution_context_stack_is_empty();
 bool web_html_backup_incumbent_settings_object_stack_is_empty();
 // Defined in Bindings/Rust/src/html/shared_resource_request.rs.
 size_t web_rust_shared_resource_requests_count(DOM::Document&);
-// Defined in Bindings/Rust/src/request_idle_callback/idle_callbacks.rs.
-bool web_html_window_has_idle_callbacks(Window&);
-void web_html_window_start_an_idle_period(Window&);
-// Defined in Bindings/Rust/src/html/animation_frame_callbacks.rs.
-bool web_html_global_scope_has_animation_frame_callbacks(DOM::EventTarget&);
+// Defined in Bindings/Rust/src/request_idle_callback/idle_periods.rs.
+bool web_html_start_an_idle_period_if_due(bool last_idle_period_ran_out);
 
-// Called by Bindings/Rust/src/request_idle_callback/idle_callbacks.rs.
-void web_html_event_loop_did_request_idle_callback();
-void web_html_event_loop_did_run_idle_callback();
-double web_html_event_loop_compute_deadline();
+// Called by Bindings/Rust/src/request_idle_callback/idle_periods.rs.
+u64 web_html_event_loop_task_generation();
+double web_html_event_loop_last_render_opportunity_time();
 }
 
 GC_DEFINE_ALLOCATOR(EventLoop);
@@ -402,51 +398,12 @@ bool EventLoop::run_one_turn_of_the_processing_model()
     bool has_runnable_tasks = m_task_queue->has_runnable_tasks();
 
     // 5. If this is a window event loop that has no runnable task in this event loop's task queues, then:
-    // NB: A callback that asks for the next one through a task still waits, as a page would otherwise spin while idle.
-    static constexpr double minimum_time_between_idle_periods_in_ms = 1;
-    bool idle_period_may_start = !m_idle_period_timer || !m_idle_period_timer->is_active()
-        || (m_idle_callback_requested_outside_idle_period && HighResolutionTime::unsafe_shared_current_time() - m_last_idle_period_start_time >= minimum_time_between_idle_periods_in_ms);
-    if (m_type == Type::Window && !has_runnable_tasks && m_may_have_idle_callbacks && idle_period_may_start) {
-        auto windows = same_loop_windows();
-        bool has_idle_callbacks = false;
-        bool has_callbacks_of_hidden_document = false;
-        for (auto& window : windows) {
-            if (!web_html_window_has_idle_callbacks(*window))
-                continue;
-            if (window->associated_document().hidden()) {
-                has_callbacks_of_hidden_document = true;
-                continue;
-            }
-            has_idle_callbacks = true;
-            break;
-        }
-        // NB: same_loop_windows() leaves out a document that is not fully active, whose callbacks wait for it to come back.
-        bool has_callbacks_of_inactive_document = !documents_in_this_event_loop_matching([](auto const& document) {
-            return !document.is_fully_active() && document.window() && web_html_window_has_idle_callbacks(*document.window());
-        }).is_empty();
-        // OPTIMIZATION: Nothing is looked at here again until an idle callback is asked for.
-        m_may_have_idle_callbacks = has_idle_callbacks || has_callbacks_of_hidden_document || has_callbacks_of_inactive_document;
-        if (has_idle_callbacks) {
-            // NB: Delay the next idle period until this one's 50 ms budget has elapsed. Callbacks registered
-            //     during an idle period belong to the next one; immediately starting it lets self-scheduling
-            //     callbacks spin continuously even when they have no work to do. A callback requested from
-            //     anything but an idle callback starts an idle period right away (see did_request_idle_callback()).
-            m_idle_callback_requested_outside_idle_period = false;
-            if (!m_idle_period_timer)
-                m_idle_period_timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(50), [this] { schedule(); });
-            m_idle_period_timer->restart();
-
-            // 1. Set this event loop's last idle period start time to the unsafe shared current time.
-            m_last_idle_period_start_time = HighResolutionTime::unsafe_shared_current_time();
-
-            // 2. Let computeDeadline be the following steps:
-            // Implemented in EventLoop::compute_deadline()
-
-            // 3. For each win of the same-loop windows for this event loop, perform the start an idle period algorithm for win with the following step: return the result of calling computeDeadline, coarsened given win's relevant settings object's cross-origin isolated capability. [REQUESTIDLECALLBACK]
-            for (auto& window : windows)
-                web_html_window_start_an_idle_period(*window);
-            has_runnable_tasks = m_task_queue->has_runnable_tasks();
-        }
+    if (m_type == Type::Window && !has_runnable_tasks
+        && web_html_start_an_idle_period_if_due(!m_idle_period_timer || !m_idle_period_timer->is_active())) {
+        if (!m_idle_period_timer)
+            m_idle_period_timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(50), [this] { schedule(); });
+        m_idle_period_timer->restart();
+        has_runnable_tasks = m_task_queue->has_runnable_tasks();
     }
 
     return has_runnable_tasks;
@@ -1981,69 +1938,14 @@ void EventLoop::for_each_related_environment_settings_object(Function<void(Envir
         callback(*entry.value);
 }
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#same-loop-windows
-Vector<GC::Root<HTML::Window>> EventLoop::same_loop_windows() const
+u64 web_html_event_loop_task_generation()
 {
-    Vector<GC::Root<HTML::Window>> windows;
-    for (auto& document : documents_in_this_event_loop_matching([](auto& document) { return document.is_fully_active(); })) {
-        windows.append(GC::make_root(document->window()));
-    }
-    return windows;
+    return main_thread_event_loop().task_generation();
 }
 
-// NB: A page that asks for an idle callback from a task or a rendering update does not keep the event loop busy by
-//     doing so, so its callback need not wait for the last idle period's 50 ms to run out. One that an idle callback
-//     or a reaction to it asks for does wait, or the two would run back to back.
-void EventLoop::did_request_idle_callback()
+double web_html_event_loop_last_render_opportunity_time()
 {
-    m_may_have_idle_callbacks = true;
-    if (m_task_generation != m_task_generation_of_last_idle_callback)
-        m_idle_callback_requested_outside_idle_period = true;
-}
-
-void web_html_event_loop_did_request_idle_callback()
-{
-    HTML::main_thread_event_loop().did_request_idle_callback();
-}
-
-void web_html_event_loop_did_run_idle_callback()
-{
-    HTML::main_thread_event_loop().did_run_idle_callback();
-}
-
-double web_html_event_loop_compute_deadline()
-{
-    return main_thread_event_loop().compute_deadline();
-}
-
-// https://html.spec.whatwg.org/multipage/webappapis.html#event-loop-processing-model:last-idle-period-start-time
-double EventLoop::compute_deadline() const
-{
-    // 1. Let deadline be this event loop's last idle period start time plus 50.
-    auto deadline = m_last_idle_period_start_time + 50;
-    // 2. Let hasPendingRenders be false.
-    auto has_pending_renders = false;
-    // 3. For each windowInSameLoop of the same-loop windows for this event loop:
-    for (auto& window : same_loop_windows()) {
-        // 1. If windowInSameLoop's map of animation frame callbacks is not empty,
-        //    or if the user agent believes that the windowInSameLoop might have pending rendering updates,
-        //    set hasPendingRenders to true.
-        if (web_html_global_scope_has_animation_frame_callbacks(*window))
-            has_pending_renders = true;
-        // FIXME: 2. Let timerCallbackEstimates be the result of getting the values of windowInSameLoop's map of active timers.
-        // FIXME: 3. For each timeoutDeadline of timerCallbackEstimates, if timeoutDeadline is less than deadline, set deadline to timeoutDeadline.
-    }
-    // 4. If hasPendingRenders is true, then:
-    if (has_pending_renders) {
-        // 1. Let nextRenderDeadline be this event loop's last render opportunity time plus (1000 divided by the current refresh rate).
-        // FIXME: Hardcoded to 60Hz
-        auto next_render_deadline = m_last_render_opportunity_time + (1000.0 / 60.0);
-        // 2. If nextRenderDeadline is less than deadline, then return nextRenderDeadline.
-        if (next_render_deadline < deadline)
-            return next_render_deadline;
-    }
-    // 5. Return deadline.
-    return deadline;
+    return main_thread_event_loop().last_render_opportunity_time();
 }
 
 EventLoop::PauseHandle::PauseHandle(EventLoop& event_loop, EnvironmentSettingsObject const& global_settings_object, HighResolutionTime::DOMHighResTimeStamp time_before_pause)

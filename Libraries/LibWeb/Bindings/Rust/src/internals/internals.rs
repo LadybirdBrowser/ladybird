@@ -66,7 +66,7 @@ use crate::geolocation::geolocation_coordinates::GeolocationCoordinates;
 use crate::geolocation::geolocation_position_error_code::GeolocationPositionErrorCode;
 use crate::geometry::dom_point_read_only::DOMPointReadOnly;
 use crate::geometry::dom_rect::DOMRect;
-use crate::html::animation_frame_callbacks::web_html_global_scope_has_animation_frame_callbacks;
+use crate::html::animation_frame_callbacks::has_animation_frame_callbacks;
 use crate::html::autoplay::{AutoplayPolicy, set_autoplay_policy};
 use crate::html::console_input_completion;
 use crate::html::decoded_image_data::{animated_facts_for_testing, data_from_ref};
@@ -1851,11 +1851,8 @@ impl Internals {
     }
 
     pub(crate) fn has_animation_frame_callbacks(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-        let window = window_cell_of_global_object(cx.realm().global_object()).expect("the global object is a Window");
-        // SAFETY: The global object keeps its Window alive.
-        Ok(web_html_global_scope_has_animation_frame_callbacks(unsafe {
-            window.cast().as_ref()
-        }))
+        let window = window_from_global_object(cx.realm().global_object()).expect("the global object is a Window");
+        Ok(has_animation_frame_callbacks(&window))
     }
 
     pub(crate) fn web_content_process_id(&self, _cx: &BrandedCallContext<'_>) -> WebIdlResult<i32> {

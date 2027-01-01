@@ -200,18 +200,11 @@ public:
 
     void add_stats(JsonObject&) const;
 
-    Vector<GC::Root<HTML::Window>> same_loop_windows() const;
-
     void register_environment_settings_object(Badge<EnvironmentSettingsObject>, EnvironmentSettingsObject&);
     void unregister_environment_settings_object(Badge<EnvironmentSettingsObject>, EnvironmentSettingsObject&);
     GC::Ptr<EnvironmentSettingsObject> environment_settings_object_at(EnvironmentSettingsObjectAddress) const;
     GC::Ptr<EnvironmentSettingsObject> environment_settings_object_with_id(EnvironmentId const&) const;
     void for_each_related_environment_settings_object(Function<void(EnvironmentSettingsObject&)> const&) const;
-
-    double compute_deadline() const;
-
-    void did_run_idle_callback() { m_task_generation_of_last_idle_callback = m_task_generation; }
-    void did_request_idle_callback();
 
     enum class UpdateTheRendering {
         No,
@@ -340,14 +333,8 @@ private:
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#last-render-opportunity-time
     double m_last_render_opportunity_time { 0 };
-    // https://html.spec.whatwg.org/multipage/webappapis.html#last-idle-period-start-time
-    double m_last_idle_period_start_time { 0 };
-
     RefPtr<Core::Timer> m_system_event_loop_timer;
     RefPtr<Core::Timer> m_idle_period_timer;
-    u64 m_task_generation_of_last_idle_callback { 0 };
-    bool m_idle_callback_requested_outside_idle_period { false };
-    bool m_may_have_idle_callbacks { false };
     bool m_turn_requested_without_a_task { false };
 
     // NB: A document removes itself from this through unregister_document() when it is finalized.

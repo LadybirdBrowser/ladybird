@@ -288,20 +288,11 @@ pub(crate) unsafe fn cancel_animation_frame(
     Ok(())
 }
 
-/// Whether the Window or the DedicatedWorkerGlobalScope has animation frame callbacks, or steps of WebDriver, to run.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_global_scope_has_animation_frame_callbacks(
-    global_scope: &LentCppCell<cpp_class::EventTarget>,
-) -> bool {
-    // SAFETY: C++ lends a live Window or DedicatedWorkerGlobalScope.
-    unsafe { animation_frame_callbacks_if_any(NonNull::from(global_scope).cast()) }
-        .is_some_and(|animation_frame_callbacks| animation_frame_callbacks.callback_count() != 0)
-}
-
+/// Whether the Window has animation frame callbacks, or steps of WebDriver, to run.
 pub(crate) fn has_animation_frame_callbacks(window: &CppWindow) -> bool {
-    let window = NonNull::new(window.as_ptr()).expect("a CppWindow is never null");
     // SAFETY: The window is live.
-    web_html_global_scope_has_animation_frame_callbacks(unsafe { window.cast().as_ref() })
+    unsafe { animation_frame_callbacks_if_any(window.non_null()) }
+        .is_some_and(|animation_frame_callbacks| animation_frame_callbacks.callback_count() != 0)
 }
 
 /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#run-the-animation-frame-callbacks

@@ -797,20 +797,29 @@ pub(crate) fn forget_windows_of_agent() {
     });
 }
 
-pub(crate) fn active_windows(vm: &Vm) -> MarkedVec<'_, CppWindow> {
-    let active_windows = MarkedVec::new(vm);
+/// The Windows of the thread's agent that `matches` answers true for, given each Window that has an associated Document
+/// and that Document, in creation order. `matches` must make no Window.
+pub(crate) fn windows_matching(
+    vm: &Vm,
+    matches: impl Fn(&CppWindow, &CppDocument) -> bool,
+) -> MarkedVec<'_, CppWindow> {
+    let matching_windows = MarkedVec::new(vm);
     WINDOWS.with_borrow(|windows| {
         for window in windows.windows.iter().filter_map(GcWeak::get) {
             if window
                 .window
                 .associated_document_if_any()
-                .is_some_and(|document| document.is_fully_active())
+                .is_some_and(|document| matches(&window.window, &document))
             {
-                active_windows.push(window.window.clone());
+                matching_windows.push(window.window.clone());
             }
         }
     });
-    active_windows
+    matching_windows
+}
+
+pub(crate) fn active_windows(vm: &Vm) -> MarkedVec<'_, CppWindow> {
+    windows_matching(vm, |_, document| document.is_fully_active())
 }
 
 static INTERNALS_OBJECT_EXPOSED: AtomicBool = AtomicBool::new(false);
