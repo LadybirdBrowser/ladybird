@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use core::cell::Cell;
 use core::fmt;
 
 use libgc_api::Trace;
@@ -20,7 +21,8 @@ use crate::runtime::object::Object;
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
-use crate::runtime::shape::Shape;
+use crate::runtime::shape::{Shape, ShapeKey};
+use crate::runtime::watchpoint_set::WatchpointSet;
 use crate::utf16::Utf16Display;
 
 // 6.2.5.4 FromPropertyDescriptor ( Desc ), https://tc39.es/ecma262/#sec-frompropertydescriptor
@@ -124,6 +126,162 @@ fn complete_descriptor_object(
     Some(Value::from_object(object))
 }
 
+#[derive(Clone, Copy)]
+enum Field {
+    Enumerable,
+    Configurable,
+    Value,
+    Writable,
+    Get,
+    Set,
+}
+
+impl Field {
+    const ALL: [Self; 6] = [
+        Self::Enumerable,
+        Self::Configurable,
+        Self::Value,
+        Self::Writable,
+        Self::Get,
+        Self::Set,
+    ];
+
+    fn key(self) -> &'static PropertyKey {
+        match self {
+            Self::Enumerable => &NAMES.enumerable,
+            Self::Configurable => &NAMES.configurable,
+            Self::Value => &NAMES.value,
+            Self::Writable => &NAMES.writable,
+            Self::Get => &NAMES.get,
+            Self::Set => &NAMES.set,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum FieldSlot {
+    Absent,
+    Own(u8),
+    Prototype(u8),
+    SecondPrototype(u8),
+}
+
+#[derive(Clone, Copy)]
+struct DescriptorFields {
+    shape: ShapeKey,
+    prototype_chain: Option<Gc<WatchpointSet>>,
+    slots: FieldSlots,
+}
+
+#[derive(Clone, Copy)]
+struct FieldSlots([FieldSlot; Field::ALL.len()]);
+
+impl FieldSlots {
+    /// A slot can hold a different value or even an accessor without a shape change.
+    /// Return None where reading the field requires the ordinary lookup.
+    #[inline(always)]
+    fn read(&self, object: &Object, field: Field) -> Option<Option<Value>> {
+        match self.0[field as usize] {
+            FieldSlot::Absent => Some(None),
+            FieldSlot::Own(offset) => object.own_data_property_at(u32::from(offset)).map(Some),
+            slot => Self::read_inherited(object, slot).map(Some),
+        }
+    }
+
+    #[inline(never)]
+    fn read_inherited(object: &Object, slot: FieldSlot) -> Option<Value> {
+        let prototype = object.prototype()?;
+        match slot {
+            FieldSlot::Prototype(offset) => prototype.own_data_property_at(u32::from(offset)),
+            FieldSlot::SecondPrototype(offset) => prototype.prototype()?.own_data_property_at(u32::from(offset)),
+            _ => unreachable!("an inherited field"),
+        }
+    }
+}
+
+/// Most descriptor objects have just a few different shapes. Remember the six
+/// field locations for each. The VM clears all entries on collection.
+pub(crate) struct DescriptorFieldCache {
+    entries: [Cell<Option<DescriptorFields>>; 8],
+}
+
+impl DescriptorFieldCache {
+    pub(crate) fn new() -> Self {
+        Self {
+            entries: core::array::from_fn(|_| Cell::new(None)),
+        }
+    }
+
+    pub(crate) fn clear(&self) {
+        for entry in &self.entries {
+            entry.set(None);
+        }
+    }
+
+    #[inline(always)]
+    fn lookup(&self, object: &Object, remaining: u8) -> Option<FieldSlots> {
+        // NB: None of these keys are "length", "name" or "prototype". An
+        //     ordinary lookup for one of them suffices for all six.
+        if !object.has_ordinary_lookups_for(&NAMES.enumerable) {
+            return None;
+        }
+        let shape = object.shape();
+        let entry = &self.entries[(shape.as_ptr().addr() >> 5) & (self.entries.len() - 1)];
+        // NB: ShapeKey includes the generation of a dictionary. The validity
+        //     protects both inherited and absent fields.
+        if let Some(fields) = entry.get()
+            && fields.shape == ShapeKey::of(shape)
+            && fields.prototype_chain.is_none_or(|validity| validity.is_valid())
+        {
+            return Some(fields.slots);
+        }
+        let fields = self.find_fields(object, remaining)?;
+        entry.set(Some(fields));
+        Some(fields.slots)
+    }
+
+    #[inline(never)]
+    fn find_fields(&self, object: &Object, remaining: u8) -> Option<DescriptorFields> {
+        // Different descriptor shapes often share the same prototype.
+        let (mut slots, prototype_chain) = match object.prototype() {
+            Some(prototype) => {
+                let validity = prototype.shape().prototype_chain_validity()?;
+                let mut slots = self.lookup(&prototype, remaining.checked_sub(1)?)?.0;
+                for slot in &mut slots {
+                    *slot = match *slot {
+                        FieldSlot::Absent => FieldSlot::Absent,
+                        FieldSlot::Own(offset) => FieldSlot::Prototype(offset),
+                        FieldSlot::Prototype(offset) => FieldSlot::SecondPrototype(offset),
+                        FieldSlot::SecondPrototype(_) => return None,
+                    };
+                }
+                (slots, Some(validity))
+            }
+            None => ([FieldSlot::Absent; Field::ALL.len()], None),
+        };
+        let shape = object.shape();
+        if shape.property_count() <= Field::ALL.len() as u32 {
+            shape.for_each_property_in_insertion_order(|key, metadata| {
+                if let Some(field) = Field::ALL.into_iter().find(|field| field.key() == key) {
+                    slots[field as usize] = FieldSlot::Own(metadata.offset as u8);
+                }
+                core::ops::ControlFlow::Continue(())
+            });
+        } else {
+            for field in Field::ALL {
+                if let Some(metadata) = shape.lookup(field.key()) {
+                    slots[field as usize] = FieldSlot::Own(u8::try_from(metadata.offset).ok()?);
+                }
+            }
+        }
+        Some(DescriptorFields {
+            shape: ShapeKey::of(object.shape()),
+            prototype_chain,
+            slots: FieldSlots(slots),
+        })
+    }
+}
+
 // 6.2.5.5 ToPropertyDescriptor ( Obj ), https://tc39.es/ecma262/#sec-topropertydescriptor
 pub fn to_property_descriptor(vm: &Vm, argument: Value) -> ThrowCompletionOr<PropertyDescriptor> {
     // 1. If Type(Obj) is not Object, throw a TypeError exception.
@@ -132,40 +290,38 @@ pub fn to_property_descriptor(vm: &Vm, argument: Value) -> ThrowCompletionOr<Pro
     }
 
     let object = argument.as_object();
+    let Some(fields) = vm.descriptor_field_cache().lookup(&object, 2) else {
+        return property_descriptor_of_fields(
+            |field| object.get_if_present(vm, field.key()),
+            |error_type, arguments| vm.throw_completion(ErrorKind::TypeError, error_type, arguments),
+        );
+    };
+    let mut use_slots = true;
     property_descriptor_of_fields(
-        |property_key| object.get_if_present(vm, property_key),
+        |field| {
+            if use_slots && let Some(value) = fields.read(&object, field) {
+                return Ok(value);
+            }
+            // NB: A getter may change any of the later fields.
+            use_slots = false;
+            object.get_if_present(vm, field.key())
+        },
         |error_type, arguments| vm.throw_completion(ErrorKind::TypeError, error_type, arguments),
     )
 }
 
-/// ToPropertyDescriptor(Obj) of an object whose fields are data properties of it or of its prototypes, at most three of
-/// them, or missing, where finding them runs no code (see `Object::prototype_chain_with_ordinary_lookups()`); None where
-/// the steps would run code or throw.
-pub fn to_property_descriptor_without_running_code(object: &Object) -> Option<PropertyDescriptor> {
-    // NB: Of the keys, only "length", "name" and "prototype" have lookups of their own on some objects, so the objects
-    //     that have the ordinary lookups for one field have them for all.
-    let chain = object.prototype_chain_with_ordinary_lookups::<3>(&NAMES.enumerable)?;
-    property_descriptor_of_fields(
-        |property_key| {
-            for object in chain.iter().map_while(|object| *object) {
-                match object.own_data_property(property_key) {
-                    Some(None) => continue,
-                    Some(value) => return Ok(value),
-                    None => return Err(()),
-                }
-            }
-            Ok(None)
-        },
-        |_, _| Err(()),
-    )
-    .ok()
+/// ToPropertyDescriptor(Obj) when all fields are data properties in storage
+/// or missing. None if the steps might run code or throw.
+pub fn to_property_descriptor_without_running_code(vm: &Vm, object: &Object) -> Option<PropertyDescriptor> {
+    let fields = vm.descriptor_field_cache().lookup(object, 2)?;
+    property_descriptor_of_fields(|field| fields.read(object, field).ok_or(()), |_, _| Err(())).ok()
 }
 
 /// Steps 2 to 16 of ToPropertyDescriptor, which read the fields of Obj with `get_if_present` (HasProperty, then Get of
 /// a property that is present), and fail with what `throw` makes of a TypeError.
 #[inline(always)]
 fn property_descriptor_of_fields<E>(
-    mut get_if_present: impl FnMut(&PropertyKey) -> Result<Option<Value>, E>,
+    mut get_if_present: impl FnMut(Field) -> Result<Option<Value>, E>,
     throw: impl Fn(ErrorType, &[&dyn Utf16Display]) -> Result<PropertyDescriptor, E>,
 ) -> Result<PropertyDescriptor, E> {
     // 2. Let desc be a new Property Descriptor that initially has no fields.
@@ -173,7 +329,7 @@ fn property_descriptor_of_fields<E>(
 
     // 3. Let hasEnumerable be ? HasProperty(Obj, "enumerable").
     // 4. If hasEnumerable is true, then
-    if let Some(enumerable) = get_if_present(&NAMES.enumerable)? {
+    if let Some(enumerable) = get_if_present(Field::Enumerable)? {
         // a. Let enumerable be ToBoolean(? Get(Obj, "enumerable")).
         let enumerable = enumerable.to_boolean();
 
@@ -183,7 +339,7 @@ fn property_descriptor_of_fields<E>(
 
     // 5. Let hasConfigurable be ? HasProperty(Obj, "configurable").
     // 6. If hasConfigurable is true, then
-    if let Some(configurable) = get_if_present(&NAMES.configurable)? {
+    if let Some(configurable) = get_if_present(Field::Configurable)? {
         // a. Let configurable be ToBoolean(? Get(Obj, "configurable")).
         let configurable = configurable.to_boolean();
 
@@ -194,14 +350,14 @@ fn property_descriptor_of_fields<E>(
     // 7. Let hasValue be ? HasProperty(Obj, "value").
     // 8. If hasValue is true, then
     // a. Let value be ? Get(Obj, "value").
-    if let Some(value) = get_if_present(&NAMES.value)? {
+    if let Some(value) = get_if_present(Field::Value)? {
         // b. Set desc.[[Value]] to value.
         descriptor.value = Some(value);
     }
 
     // 9. Let hasWritable be ? HasProperty(Obj, "writable").
     // 10. If hasWritable is true, then
-    if let Some(writable) = get_if_present(&NAMES.writable)? {
+    if let Some(writable) = get_if_present(Field::Writable)? {
         // a. Let writable be ToBoolean(? Get(Obj, "writable")).
         let writable = writable.to_boolean();
 
@@ -212,7 +368,7 @@ fn property_descriptor_of_fields<E>(
     // 11. Let hasGet be ? HasProperty(Obj, "get").
     // 12. If hasGet is true, then
     // a. Let getter be ? Get(Obj, "get").
-    if let Some(getter) = get_if_present(&NAMES.get)? {
+    if let Some(getter) = get_if_present(Field::Get)? {
         // b. If IsCallable(getter) is false and getter is not undefined, throw a TypeError exception.
         if !getter.is_function() && !getter.is_undefined() {
             return throw(ErrorType::AccessorBadField, &[&"get"]);
@@ -225,7 +381,7 @@ fn property_descriptor_of_fields<E>(
     // 13. Let hasSet be ? HasProperty(Obj, "set").
     // 14. If hasSet is true, then
     // a. Let setter be ? Get(Obj, "set").
-    if let Some(setter) = get_if_present(&NAMES.set)? {
+    if let Some(setter) = get_if_present(Field::Set)? {
         // b. If IsCallable(setter) is false and setter is not undefined, throw a TypeError exception.
         if !setter.is_function() && !setter.is_undefined() {
             return throw(ErrorType::AccessorBadField, &[&"set"]);

@@ -33,8 +33,8 @@ use crate::layout::shape::MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{
-    call, call_function_object, function_object_as_object, get_prototype_from_constructor,
-    validate_and_apply_property_descriptor,
+    add_property_from_descriptor, call, call_function_object, function_object_as_object,
+    get_prototype_from_constructor, validate_and_apply_property_descriptor,
 };
 use crate::runtime::accessor::{Accessor, AccessorPart, NativeAccessor, NativeAccessorFunctions};
 use crate::runtime::array::{ARRAY_OBJECT_METHODS, Array};
@@ -1245,7 +1245,7 @@ impl Object {
     /// Whether [[HasProperty]], [[Get]], [[GetPrototypeOf]] and [[GetOwnProperty]] of this object are the ordinary ones
     /// for `property_key`, so that its storage tells whether it has the property and what reading it gives, as
     /// get_if_present_in_storage() tests before it reads the storage.
-    fn has_ordinary_lookups_for(&self, property_key: &PropertyKey) -> bool {
+    pub(crate) fn has_ordinary_lookups_for(&self, property_key: &PropertyKey) -> bool {
         let methods = self.methods();
         methods.internal_has_property.is_none()
             && methods.internal_get.is_none()
@@ -1253,41 +1253,12 @@ impl Object {
             && self.has_ordinary_get_own_property_for(property_key)
     }
 
-    /// The objects whose properties get_if_present() of `property_key` finds in their shapes and their storage: this
-    /// object and its prototypes, at most `N` of them, each with the ordinary lookups for `property_key` (see
-    /// has_ordinary_lookups_for()). None where there are more, or some object needs more. Reading their properties with
-    /// own_data_property() then gives what get_if_present() gives, or tells that it may run code.
-    pub fn prototype_chain_with_ordinary_lookups<const N: usize>(
-        &self,
-        property_key: &PropertyKey,
-    ) -> Option<[Option<Gc<Object>>; N]> {
-        let mut chain = [None; N];
-        let mut next = Some(self.as_gc());
-        for slot in &mut chain {
-            let Some(object) = next else {
-                break;
-            };
-            if !object.has_ordinary_lookups_for(property_key) {
-                return None;
-            }
-            *slot = Some(object);
-            next = object.prototype();
-        }
-        next.is_none().then_some(chain)
-    }
-
-    /// The own property of an object for a property key that is no array index, from its shape and its storage:
-    /// Some(Some(value)) for a data property, Some(None) where it has none, None for an accessor, and for a property
-    /// that may wait for its value.
+    /// The value in a named slot if reading it needs no getter or lazy initialization.
     #[inline]
-    pub fn own_data_property(&self, property_key: &PropertyKey) -> Option<Option<Value>> {
-        debug_assert!(!property_key.is_number());
-        let Some(metadata) = self.shape().lookup(property_key) else {
-            return Some(None);
-        };
-        let value = self.get_direct(metadata.offset);
+    pub(crate) fn own_data_property_at(&self, offset: u32) -> Option<Value> {
+        let value = self.get_direct(offset);
         // NB: The slot of a property that waits for its value holds a placeholder, which is an accessor.
-        (!value.is_accessor()).then_some(Some(value))
+        (!value.is_accessor()).then_some(value)
     }
 
     // 7.3.2 Get ( O, P ), https://tc39.es/ecma262/#sec-get-o-p
@@ -2035,18 +2006,23 @@ impl Object {
         true
     }
 
-    /// Whether [[GetOwnProperty]], [[DefineOwnProperty]] and [[IsExtensible]] of this object are the ordinary ones for
-    /// `property_key`, with no property that waits for its value. They never throw then, and run no code where the
-    /// object has no static placeholders either. The internal methods of an object never change.
-    pub fn has_ordinary_own_property_methods_for(&self, property_key: &PropertyKey) -> bool {
+    /// Whether defining this property has the ordinary behavior, including the
+    /// extensibility check, and looking up the current value needs no initialization.
+    #[inline]
+    pub(crate) fn can_define_own_property_in_storage(&self, property_key: &PropertyKey) -> bool {
         let methods = self.methods();
-        if methods.internal_is_extensible.is_some() {
+        if self.has_static_placeholders() || methods.internal_is_extensible.is_some() {
             return false;
         }
-        // NB: Arrays answer "length" and array indices themselves, and other keys like ordinary objects. Arrays of a
-        //     host class with hooks have a method table of their own.
+        // NB: Indexed storage updates the length of an array. This also implements
+        //     Array's [[DefineOwnProperty]] once we have checked it can grow.
+        //     Arrays of host classes with hooks have a method table of their own.
         if core::ptr::eq(methods, &raw const ARRAY_OBJECT_METHODS) {
-            return !property_key.is_number() && *property_key != NAMES.length && !self.has_unimplemented_properties();
+            return !self.has_unimplemented_properties()
+                && *property_key != NAMES.length
+                && (!property_key.is_number()
+                    || property_key.as_number() < self.indexed_array_like_size()
+                    || self.has_writable_array_length());
         }
         methods.internal_define_own_property.is_none() && self.has_ordinary_get_own_property_for(property_key)
     }
@@ -3341,6 +3317,67 @@ impl Object {
         descriptor
     }
 
+    /// OrdinaryDefineOwnProperty after can_define_own_property_in_storage().
+    /// None if we would need to make an accessor function. A false result
+    /// leaves the object unchanged.
+    #[inline]
+    pub(crate) fn try_define_own_property_in_storage(
+        &self,
+        vm: &Vm,
+        property_key: &PropertyKey,
+        descriptor: &mut PropertyDescriptor,
+    ) -> Option<bool> {
+        debug_assert!(self.can_define_own_property_in_storage(property_key));
+        let Some(current) = self.stored_property(property_key) else {
+            // ValidateAndApplyPropertyDescriptor, step 2.
+            if !self.extensible() {
+                return Some(false);
+            }
+            add_property_from_descriptor(vm, self, property_key, descriptor);
+            return Some(true);
+        };
+
+        // A data property keeps its kind and attributes. A frozen value
+        // must stay the same (step 5.e.ii), otherwise we can write directly.
+        if let Some(value) = descriptor.value
+            && !value.is_accessor()
+            && !current.value.is_accessor()
+            && descriptor
+                .writable
+                .is_none_or(|writable| writable == current.attributes.is_writable())
+            && descriptor
+                .enumerable
+                .is_none_or(|enumerable| enumerable == current.attributes.is_enumerable())
+            && descriptor
+                .configurable
+                .is_none_or(|configurable| configurable == current.attributes.is_configurable())
+        {
+            if !current.attributes.is_writable() && !current.attributes.is_configurable() {
+                if !same_value(value, current.value) {
+                    return Some(false);
+                }
+            } else if let Some(offset) = current.property_offset {
+                self.replace_direct(vm, offset, value);
+            } else {
+                self.indexed_put(property_key.as_number(), value, current.attributes);
+            }
+            descriptor.property_offset = current.property_offset;
+            return Some(true);
+        }
+        if current.value.is_accessor() && current.value.as_accessor().has_unmade_functions() {
+            return None;
+        }
+        let current = self.descriptor_of_own_property(vm, current, WantedAccessorParts::Neither);
+        Some(validate_and_apply_property_descriptor(
+            vm,
+            Some(self),
+            property_key,
+            self.extensible(),
+            descriptor,
+            &Some(current),
+        ))
+    }
+
     // 10.1.6 [[DefineOwnProperty]] ( P, Desc ), https://tc39.es/ecma262/#sec-ordinary-object-internal-methods-and-internal-slots-defineownproperty-p-desc
     // 10.1.6.1 OrdinaryDefineOwnProperty ( O, P, Desc ), https://tc39.es/ecma262/#sec-ordinarydefineownproperty
     pub fn ordinary_define_own_property(
@@ -3350,6 +3387,13 @@ impl Object {
         property_descriptor: &mut PropertyDescriptor,
         precomputed_get_own_property: Option<&Option<PropertyDescriptor>>,
     ) -> ThrowCompletionOr<bool> {
+        if precomputed_get_own_property.is_none()
+            && self.can_define_own_property_in_storage(property_key)
+            && let Some(result) = self.try_define_own_property_in_storage(vm, property_key, property_descriptor)
+        {
+            return Ok(result);
+        }
+
         // 1. Let current be ? O.[[GetOwnProperty]](P).
         let current = match precomputed_get_own_property {
             Some(precomputed_get_own_property) => *precomputed_get_own_property,
@@ -3974,7 +4018,19 @@ impl Object {
 
     // Implementation-specific storage abstractions
 
+    /// The slot as stored, without initializing static properties.
+    #[inline(always)]
+    pub(crate) fn stored_property(&self, property_key: &PropertyKey) -> Option<ValueAndAttributes> {
+        self.read_property_slot(property_key, None)
+    }
+
     pub fn storage_get(&self, vm: &Vm, property_key: &PropertyKey) -> Option<ValueAndAttributes> {
+        self.read_property_slot(property_key, Some(vm))
+    }
+
+    /// Passing a VM permits initialization of a lazy named slot.
+    #[inline(always)]
+    fn read_property_slot(&self, property_key: &PropertyKey, vm: Option<&Vm>) -> Option<ValueAndAttributes> {
         if property_key.is_number() {
             return self.indexed_get(property_key.as_number());
         }
@@ -3982,7 +4038,10 @@ impl Object {
         let metadata = self.shape().lookup(property_key)?;
 
         let mut value = self.get_direct(metadata.offset);
-        if self.has_static_placeholders() && is_static_placeholder(value) {
+        if let Some(vm) = vm
+            && self.has_static_placeholders()
+            && is_static_placeholder(value)
+        {
             value = self.make_static_property(vm, property_key, metadata.offset);
         }
 
@@ -4097,12 +4156,7 @@ impl Object {
     /// storage_get() for a symbol key of a private name, which is never in a static property table.
     fn storage_get_symbol(&self, property_key: &PropertyKey) -> Option<ValueAndAttributes> {
         assert!(property_key.is_private());
-        let metadata = self.shape().lookup(property_key)?;
-        Some(ValueAndAttributes {
-            value: self.get_direct(metadata.offset),
-            attributes: metadata.attributes,
-            property_offset: Some(metadata.offset),
-        })
+        self.stored_property(property_key)
     }
 
     #[inline]

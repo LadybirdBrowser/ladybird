@@ -87,6 +87,7 @@ use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFun
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::promise::{Promise, PromiseState, RejectionOperation};
 use crate::runtime::promise_jobs::PromiseJob;
+use crate::runtime::property_descriptor::DescriptorFieldCache;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::reference::Reference;
 use crate::runtime::regexp_prototype::RegexCache;
@@ -703,6 +704,7 @@ pub struct Vm {
     static_property_lookup_caches: StaticPropertyLookupCaches,
     keyed_property_lookup_cache: KeyedPropertyLookupCache,
     prototype_transition_cache: Box<PrototypeTransitionCache>,
+    descriptor_field_cache: DescriptorFieldCache,
     construct_shape_cache: Box<ConstructShapeCache>,
     /// The writable own data properties that stores change and the properties they add, by shape and name.
     keyed_property_store_cache: KeyedPropertyLookupCache,
@@ -901,6 +903,7 @@ impl Vm {
             static_property_lookup_caches: StaticPropertyLookupCaches::new(),
             keyed_property_lookup_cache: KeyedPropertyLookupCache::new(),
             prototype_transition_cache: Box::new(PrototypeTransitionCache::new()),
+            descriptor_field_cache: DescriptorFieldCache::new(),
             construct_shape_cache: Box::new(ConstructShapeCache::new()),
             keyed_property_store_cache: KeyedPropertyLookupCache::new(),
             host_ensure_can_add_private_element: Cell::new(default_host_ensure_can_add_private_element),
@@ -2111,6 +2114,7 @@ impl Vm {
         self.static_property_lookup_caches.remove_dead_entries(sweep);
         self.keyed_property_lookup_cache.remove_dead_entries(sweep);
         self.prototype_transition_cache.remove_dead_entries(sweep);
+        self.descriptor_field_cache.clear();
         self.construct_shape_cache.remove_dead_entries(sweep);
         self.json_stringify_cache.remove_dead_entries();
         self.keyed_property_store_cache.remove_dead_entries(sweep);
@@ -2156,6 +2160,10 @@ impl Vm {
 
     pub fn prototype_transition_cache(&self) -> &PrototypeTransitionCache {
         &self.prototype_transition_cache
+    }
+
+    pub(crate) fn descriptor_field_cache(&self) -> &DescriptorFieldCache {
+        &self.descriptor_field_cache
     }
 
     pub fn construct_shape_cache(&self) -> &ConstructShapeCache {

@@ -669,6 +669,36 @@ pub fn is_compatible_property_descriptor(
     )
 }
 
+/// Steps 2.c and 2.d of ValidateAndApplyPropertyDescriptor for a new property.
+#[inline]
+pub(crate) fn add_property_from_descriptor(
+    vm: &Vm,
+    object: &Object,
+    property_key: &PropertyKey,
+    descriptor: &mut PropertyDescriptor,
+) {
+    // c. If IsAccessorDescriptor(Desc) is true, then
+    let value = if descriptor.is_accessor_descriptor() {
+        // i. Create an own accessor property with the fields of Desc or their defaults.
+        Value::from_accessor(Accessor::create(
+            vm,
+            descriptor.get.unwrap_or(None),
+            descriptor.set.unwrap_or(None),
+            None,
+        ))
+    }
+    // d. Else,
+    else {
+        // i. Create an own data property with the fields of Desc or their defaults.
+        descriptor.value.unwrap_or(Value::UNDEFINED)
+    };
+    descriptor.property_offset = object.storage_add(
+        vm,
+        property_key,
+        ValueAndAttributes::new(value, descriptor.attributes()),
+    );
+}
+
 // 10.1.6.3 ValidateAndApplyPropertyDescriptor ( O, P, extensible, Desc, current ), https://tc39.es/ecma262/#sec-validateandapplypropertydescriptor
 pub fn validate_and_apply_property_descriptor(
     vm: &Vm,
@@ -692,28 +722,7 @@ pub fn validate_and_apply_property_descriptor(
             return true;
         };
 
-        // c. If IsAccessorDescriptor(Desc) is true, then
-        if descriptor.is_accessor_descriptor() {
-            // i. Create an own accessor property named P of object O whose [[Get]], [[Set]], [[Enumerable]], and [[Configurable]] attributes are set to the value of the corresponding field in Desc if Desc has that field, or to the attribute's default value otherwise.
-            let accessor = Accessor::create(vm, descriptor.get.unwrap_or(None), descriptor.set.unwrap_or(None), None);
-            let offset = object.storage_add(
-                vm,
-                property_key,
-                ValueAndAttributes::new(Value::from_accessor(accessor), descriptor.attributes()),
-            );
-            descriptor.property_offset = offset;
-        }
-        // d. Else,
-        else {
-            // i. Create an own data property named P of object O whose [[Value]], [[Writable]], [[Enumerable]], and [[Configurable]] attributes are set to the value of the corresponding field in Desc if Desc has that field, or to the attribute's default value otherwise.
-            let value = descriptor.value.unwrap_or(Value::UNDEFINED);
-            let offset = object.storage_add(
-                vm,
-                property_key,
-                ValueAndAttributes::new(value, descriptor.attributes()),
-            );
-            descriptor.property_offset = offset;
-        }
+        add_property_from_descriptor(vm, object, property_key, descriptor);
 
         // e. Return true.
         return true;
