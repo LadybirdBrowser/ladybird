@@ -4,12 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/MemoryStream.h>
-#include <AK/Queue.h>
 #include <LibCompositing/CanvasColorSpace.h>
 #include <LibCore/AnonymousBuffer.h>
 #include <LibGfx/DecodedImageFrame.h>
-#include <LibIPC/Decoder.h>
+#include <LibIPC/EncodedBytes.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Compositor/CompositorRustFFI.h>
@@ -33,15 +31,6 @@ namespace Web::Compositor {
 static CompositorConnectionClient& client_of(void* client)
 {
     return *static_cast<CompositorConnectionClient*>(client);
-}
-
-template<typename T>
-static T decode(ReadonlyBytes bytes)
-{
-    FixedMemoryStream stream { bytes };
-    Queue<IPC::Attachment> attachments;
-    IPC::Decoder decoder { stream, attachments };
-    return MUST(decoder.decode<T>());
 }
 
 static HTML::LocalNavigable* navigable_of_context(u64 context_id)
@@ -113,8 +102,8 @@ ErrorOr<NonnullRefPtr<CompositorConnection>> CompositorConnection::create(IPC::C
 {
     RustFFI::FfiCompositorConnectionHost host {
         .client = &client,
-        .mouse_event = [](void* client, u64 page_id, ReadonlyBytes event) { client_of(client).compositor_forwarded_mouse_event(page_id, decode<MouseEvent>(event)); },
-        .pinch_event = [](void* client, u64 page_id, ReadonlyBytes event) { client_of(client).compositor_forwarded_pinch_event(page_id, decode<PinchEvent>(event)); },
+        .mouse_event = [](void* client, u64 page_id, ReadonlyBytes event) { client_of(client).compositor_forwarded_mouse_event(page_id, MUST(IPC::decode_from_bytes<MouseEvent>(event))); },
+        .pinch_event = [](void* client, u64 page_id, ReadonlyBytes event) { client_of(client).compositor_forwarded_pinch_event(page_id, MUST(IPC::decode_from_bytes<PinchEvent>(event))); },
         .did_finish_keyboard_scroll = [](void* client, u64 dispatch_id, bool performed_default_action, u64 const* user_input_scroll_count_with_nothing_to_scroll) { client_of(client).compositor_finished_keyboard_scroll(dispatch_id, performed_default_action, user_input_scroll_count_with_nothing_to_scroll ? *user_input_scroll_count_with_nothing_to_scroll : Optional<u64> {}); },
         .compositor_was_lost = [](void* client) { client_of(client).compositor_was_lost(); },
         .request_video_presentation_channel = [](void* client) { client_of(client).request_video_presentation_channel(); },

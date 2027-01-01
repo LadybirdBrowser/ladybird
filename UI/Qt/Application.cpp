@@ -21,7 +21,7 @@
 #include <LibCore/System.h>
 #include <LibDatabase/Database.h>
 #include <LibHTTP/HeaderList.h>
-#include <LibIPC/Encoder.h>
+#include <LibIPC/EncodedBytes.h>
 #include <LibIPC/Transport.h>
 #include <LibThreading/Thread.h>
 #include <LibThreading/ThreadPool.h>
@@ -687,9 +687,7 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
     m_default_browser = make<DefaultBrowserWindows>();
 #endif
 
-    IPC::MessageBuffer ui_info_buffer;
-    IPC::Encoder encoder { ui_info_buffer };
-    TRY(encoder.encode(current_ui_info()));
+    auto encoded_ui_info = TRY(IPC::encode_to_bytes(current_ui_info()));
 
     auto browser_arguments = arguments.strings.slice(1);
     auto options_end = Hub::LaunchArguments::inspect(browser_arguments).options_end;
@@ -703,7 +701,7 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
     hub_arguments.extend(take_urls_from_launch_apple_events());
 #endif
     // The Hub treats everything after "--" as a URL, including any options added when retrying a launch.
-    hub_arguments.insert(options_end++, ByteString::formatted("--ui-info={}", encode_hex(ui_info_buffer.data().span())));
+    hub_arguments.insert(options_end++, ByteString::formatted("--ui-info={}", encode_hex(encoded_ui_info)));
     hub_arguments.insert(options_end++, ByteString::formatted("--ui-pid={}", Core::System::getpid()));
 
 #if defined(AK_OS_MACOS)
