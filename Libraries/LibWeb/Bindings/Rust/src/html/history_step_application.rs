@@ -249,6 +249,14 @@ pub(crate) fn update_document_for_history_step_application(
         }
     }
 
+    // AD-HOC: The UI process caps the session history, and drops its oldest entries when a new one goes beyond that.
+    //         See: https://github.com/whatwg/html/issues/8620
+    if let Some(&[oldest_entry, ..]) = entries_for_navigation_api {
+        // SAFETY: LibWeb passes live session history entries.
+        let oldest_entry = unsafe { SessionHistoryEntry::from_raw(oldest_entry) };
+        navigation.dispose_entries_before(vm, &oldest_entry);
+    }
+
     // 8. If all the following are true:
     //    - previousEntryForActivation is given;
     //    - navigationType is non-null; and

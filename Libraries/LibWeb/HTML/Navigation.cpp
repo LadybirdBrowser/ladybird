@@ -29,6 +29,7 @@ bool web_rust_navigation_has_entries_and_events_disabled(void* navigation);
 void web_rust_navigation_clear_ongoing_navigation(void* navigation);
 bool web_rust_navigation_fire_a_traverse_navigate_event(void* navigation, SessionHistoryEntry* destination_she, u8 user_involvement);
 void web_rust_navigation_initialize_the_navigation_api_entries_for_reconstructed_session_history(void* navigation, ReadonlySpan<SessionHistoryEntry*> new_shes, SessionHistoryEntry* initial_she);
+void web_rust_navigation_dispose_entries_before(void* navigation, SessionHistoryEntry* oldest_she);
 void web_rust_navigation_traversal_rejected(void* navigation, NavigationAPIMethodTracker* api_method_tracker);
 void web_rust_navigation_traversal_completed(void* navigation, NavigationAPIMethodTracker* api_method_tracker, u8 result);
 void web_rust_navigation_traversal_aborted(void* navigation, NavigationAPIMethodTracker* api_method_tracker);
@@ -87,6 +88,17 @@ void Navigation::initialize_the_navigation_api_entries_for_reconstructed_session
 {
     auto entries = raw_entries(new_shes);
     web_rust_navigation_initialize_the_navigation_api_entries_for_reconstructed_session_history(to_abi(this), entries.span(), &initial_she);
+}
+
+void Navigation::dispose_entries_before(SessionHistoryEntryIdentity const& oldest_entry)
+{
+    RefPtr<SessionHistoryEntry> oldest_she;
+    for_each_entry([&](auto& entry) {
+        if (session_history_entry_identity(entry) == oldest_entry)
+            oldest_she = entry;
+    });
+    if (oldest_she)
+        web_rust_navigation_dispose_entries_before(to_abi(this), oldest_she.ptr());
 }
 
 bool web_html_navigation_can_have_its_url_rewritten(DOM::Document* document, URL::FFI::RustUrl const* url)

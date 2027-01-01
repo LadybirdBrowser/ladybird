@@ -1,0 +1,8 @@
+#50 pushed alone: 50 entries from #1 to #50, current index 49, history.length 50
+#51 pushed alone: 50 entries from #2 to #51, current index 49, history.length 50
+#52 pushed alone: 50 entries from #3 to #52, current index 49, history.length 50
+#53 to #72 pushed at once: 50 entries from #23 to #72, current index 49, history.length 50
+a frame pushed an entry: 49 entries from #24 to #72, current index 48, history.length 50
+disposed: 23 entries from #1 to #23
+went to the first entry: true, #24
+canGoBack: false

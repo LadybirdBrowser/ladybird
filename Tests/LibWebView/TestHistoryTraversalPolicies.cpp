@@ -1455,7 +1455,8 @@ TEST_CASE(history_limit_keeps_the_entry_of_an_idle_frame)
     EXPECT_EQ(test.displayed(), "/page /f2 /g2#59"sv);
     EXPECT_EQ(test.controls(), "/page 50/50 back"sv);
     EXPECT_EQ(test.evaluate("history.length"sv), "50"sv);
-    EXPECT_EQ(test.evaluate(entries_of_first_frame), ByteString::join(' ', entries));
+    // Today: the first entry of the idle frame is gone from the history, and the frame sees that at once.
+    EXPECT_EQ(test.evaluate(entries_of_first_frame), entries[1]);
 
     test.traverse(-49);
     EXPECT_EQ(test.displayed(), "/page /f2 /g2#10"sv);
@@ -1463,7 +1464,6 @@ TEST_CASE(history_limit_keeps_the_entry_of_an_idle_frame)
     test.traverse(49);
     EXPECT_EQ(test.displayed(), "/page /f2 /g2#59"sv);
 
-    // Today: the first entry of the idle frame is gone from the history, which the frame only sees once it's loaded again.
     test.load("/other"sv);
     test.traverse(-1);
     EXPECT_EQ(test.controls(), "/page 49/50 back forward"sv);
