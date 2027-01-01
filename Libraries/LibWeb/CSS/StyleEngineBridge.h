@@ -57,8 +57,6 @@ public:
     [[nodiscard]] bool has_starting_style_rules();
     [[nodiscard]] bool has_size_dependent_starting_style();
 
-    // Requests a frame for the first input libweb_rust staged since the last barrier, unless an arrival does.
-    void note_staged_first_input();
     [[nodiscard]] bool has_recorded_input() const;
     [[nodiscard]] bool has_pending_transaction(Layout::BegunRead const& read) const;
     [[nodiscard]] bool css_transitions_may_observe_style_changes() const { return StyleEngineFFI::style_engine_css_transitions_may_observe_style_changes(host()); }

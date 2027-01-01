@@ -32,9 +32,11 @@ use super::tree::{StyleNodeID, TextArrival, TreeScopeID};
 use super::{HashMap, StyleAtomID};
 use crate::css::custom_properties::CustomPropertyStore;
 use crate::css::selector::PseudoElementType;
+use crate::css::style::arrivals::request_frame_for_first_recorded_input;
 use crate::css::transition::{FfiTransitionAction, FfiTransitionInput, TransitionDecision};
+use crate::dom::cssom_view::forced_read;
 use crate::dom::node::NodeCell;
-use crate::dom::node_core::TimerMember;
+use crate::dom::node_core::{DocumentLifecycleFlag, TimerMember};
 use crate::dom::node_ref::NodeRef;
 use crate::fast_hash::FastSet;
 use crate::platform::font_plugin::FontPlugin;
@@ -54,8 +56,6 @@ unsafe extern "C" {
         data: usize,
         repeating: bool,
     ) -> NonNull<c_void>;
-    /// Trims the scratch of the style engine of `document` where that is due.
-    fn web_css_trim_style_scratch(document: &NodeCell);
 }
 
 /// One hand-written write of the host to a document's style engine.
@@ -693,8 +693,7 @@ impl EngineMemo {
         if self.has_sheet_input.get() {
             return;
         }
-        // SAFETY: The document is live.
-        unsafe { super::arrivals::web_css_request_frame_for_first_recorded_input(document.cell(), false) };
+        request_frame_for_first_recorded_input(host_of(document), document, false);
         self.has_sheet_input.set(true);
     }
 
@@ -1157,8 +1156,7 @@ pub(crate) fn evaluate_size_containers_needing_evaluation_after_layout(
     if !has_size_containers_needing_evaluation_after_layout(host, read) {
         return;
     }
-    // SAFETY: The document is live.
-    unsafe { super::arrivals::web_css_request_frame_for_first_recorded_input(document.cell(), true) };
+    request_frame_for_first_recorded_input(host, document, true);
     // NB: The change reads the projection rows as the host wrote them.
     host.publish_element_writes();
     host.queue_change(ArenaChange::Style(
@@ -1233,8 +1231,8 @@ const SCRATCH_TRIM_DELAY: Duration = Duration::from_seconds(1);
 
 pub(super) fn note_style_update_for_scratch_trim(document: NodeRef) {
     unsafe extern "C" fn trim(document: *mut c_void, _: usize) {
-        // SAFETY: The timer keeps the document alive.
-        unsafe { web_css_trim_style_scratch(&*document.cast::<NodeCell>()) };
+        // SAFETY: The timer, which runs on the main thread, keeps the document alive.
+        trim_scratch_if_due(unsafe { super::sheet_input::node(&*document.cast::<NodeCell>()) });
     }
 
     let memo = host_of(document).engine_memo();
@@ -1252,28 +1250,29 @@ pub(super) fn note_style_update_for_scratch_trim(document: NodeRef) {
     }
 }
 
-/// Whether the document of `host` has not styled for long enough to trim its scratch. Where it has, the timer waits
-/// again.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_scratch_trim_is_due(host: &DocumentHost) -> bool {
+/// Lets go of what the style passes of `document` work in and keep for the next one, where it has not styled for long
+/// enough. Where it has, the timer waits again.
+fn trim_scratch_if_due(document: NodeRef) {
+    // NB: A destroyed document has nothing left to trim.
+    if document
+        .document_core()
+        .has_lifecycle_flag(DocumentLifecycleFlag::HasBeenDestroyed)
+    {
+        return;
+    }
+    let host = host_of(document);
     let memo = host.engine_memo();
     let since_last_update = MonotonicTime::now() - memo.last_style_update_time.get();
     if since_last_update < SCRATCH_TRIM_DELAY {
         memo.scratch_trim_timer.restart(SCRATCH_TRIM_DELAY - since_last_update);
-        return false;
+        return;
     }
     // NB: An update that still flies is a document that is still styling.
     if super::style_job::style_engine_style_update_flies(host) {
         memo.scratch_trim_timer.restart(SCRATCH_TRIM_DELAY);
-        return false;
+        return;
     }
-    true
-}
-
-/// Lets go of what the style passes of `host`'s document work in and keep for the next one, for a document that has not
-/// styled in a while.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_trim_scratch(host: &DocumentHost, read: &crate::render_state::BegunRead) {
+    let read = host.begun_read_of_script_call(forced_read());
     with_engine(read, host, StyleEngine::trim_scratch);
     // NB: A document that stopped styling stopped laying out, too.
     host.ask(read, |state| state.arena_handle_mut().trim_scratch());

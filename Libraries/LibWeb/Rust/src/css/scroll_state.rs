@@ -19,7 +19,7 @@ use crate::css::parser::query_parser::{
     SCROLL_STATE_EDGE_BOTTOM, SCROLL_STATE_EDGE_LEFT, SCROLL_STATE_EDGE_RIGHT, SCROLL_STATE_EDGE_TOP,
     SCROLL_STATE_SNAPPED_X, SCROLL_STATE_SNAPPED_Y,
 };
-use crate::css::style::arrivals::web_css_request_frame_for_first_recorded_input;
+use crate::css::style::arrivals::request_frame_for_first_recorded_input;
 use crate::css::style::boundary::StyleChange;
 use crate::css::style::tree::StyleNodeID;
 use crate::dom::box_description::{FfiAsyncScrollNodeStableId, async_scroll_node_stable_id, dom_node_of_row};
@@ -305,8 +305,7 @@ pub(crate) fn record_size_container_query_dependents(document: NodeRef, containe
     let Some(host) = document.document_core().style_engine_host() else {
         return;
     };
-    // SAFETY: The document is live.
-    unsafe { web_css_request_frame_for_first_recorded_input(document.cell(), true) };
+    request_frame_for_first_recorded_input(host, document, true);
     host.queue_change(ArenaChange::Style(StyleChange::RecordSizeContainerQueryDependents {
         container,
     }));

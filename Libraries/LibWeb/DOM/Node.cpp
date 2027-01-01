@@ -732,11 +732,6 @@ public:
         (void)node->ensure_rare_data();
     }
 
-    static void style_engine_staged_first_input(Node* document)
-    {
-        static_cast<Document&>(*document).style_computer().style_engine().note_staged_first_input();
-    }
-
     static WebView::Mutation::Type mutation_for_devtools(Node& target, RustFFI::MutationRecordFacts const& facts, ReadonlySpan<GC::Ref<Node>> added_nodes, ReadonlySpan<GC::Ref<Node>> removed_nodes)
     {
         switch (facts.record_type) {
@@ -1077,7 +1072,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .mutation_side_effects = RustDOMHooks::mutation_side_effects,
     .ensure_attribute_map = [](Node* element) { (void)static_cast<Element&>(*element).attributes(); },
     .trusted_types_compliant_attribute_value = RustAttributeHooks::trusted_types_compliant_attribute_value,
-    .style_engine_staged_first_input = RustDOMHooks::style_engine_staged_first_input,
     .drop_hook_exception = [](RustFFI::HookException* exception) { WebIDL::discard_exception(take_hook_exception(*exception)); },
     .element_steps = {
         .document_title_changed = RustDOMHooks::document_title_changed,

@@ -13,6 +13,7 @@ use super::dom_inputs::published_host;
 use super::engine_calls::{EngineWrite, queue, stage_element_declaration_delta};
 use super::sheet_input::flush_deferred_style_change_event;
 use crate::css::declaration_block::{DeclarationBlockBuilder, DeclaredProperty};
+use crate::css::style::arrivals::request_frame_for_first_recorded_input;
 use crate::dom::element::as_element;
 use crate::dom::element_steps::presentational_hints;
 use crate::dom::node_class::NodeClassId;
@@ -57,9 +58,7 @@ fn record_presentational_hints_changed(element: NodeRef) {
     };
     let document = element.document();
     flush_deferred_style_change_event(document);
-    host.engine_memo()
-        .arrivals
-        .request_frame_for_first_recorded_input(host, document, true);
+    request_frame_for_first_recorded_input(host, document, true);
     let delta = FfiElementDeclarationDelta {
         node: node.raw(),
         old_block: 1,

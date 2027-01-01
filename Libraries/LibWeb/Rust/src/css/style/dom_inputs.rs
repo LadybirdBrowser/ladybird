@@ -23,11 +23,11 @@ use super::presentational_hints::republish_presentational_hints;
 use super::projection_writes::ElementArrivalFacts;
 use super::tree::StyleNodeID;
 use super::{arrival_walk, arrivals, departure_walk, element_facts};
+use crate::css::style::arrivals::{request_frame_for_first_recorded_input, request_frame_for_staged_first_input};
 use crate::dom::attributes::fly_string_of;
 use crate::dom::element::Element;
 use crate::dom::element_core::ELEMENT_INITIAL_STYLE_FEATURES_PENDING;
 use crate::dom::element_kind_facts;
-use crate::dom::hooks;
 use crate::dom::hooks::DIRECTIONALITY_RTL;
 use crate::dom::node::Node;
 use crate::dom::node_class::NodeClassId;
@@ -59,9 +59,7 @@ pub(crate) fn record_text_data_change(main_thread: &MainThread<'_>, reference: N
     let data = text.data().to_utf16_string();
     let restyle = host.non_author_sheets().has_text_selectors.get();
     if restyle {
-        host.engine_memo()
-            .arrivals
-            .request_frame_for_first_recorded_input(host, reference.document(), true);
+        request_frame_for_first_recorded_input(host, reference.document(), true);
     }
     host.queue_change(ArenaChange::Engine(EngineWrite::TextData(node.raw(), data, restyle)));
 }
@@ -257,8 +255,7 @@ pub(crate) fn record_element_state_changed(element: NodeRef, fact: StateFact, ne
         return;
     };
     let memo = host.engine_memo();
-    memo.arrivals
-        .request_frame_for_first_recorded_input(host, element.document(), false);
+    request_frame_for_first_recorded_input(host, element.document(), false);
     memo.projection
         .borrow_mut()
         .writes()
@@ -295,8 +292,7 @@ pub(crate) fn record_element_emptiness(element: NodeRef, is_empty: bool) {
         return;
     };
     let memo = host.engine_memo();
-    memo.arrivals
-        .request_frame_for_first_recorded_input(host, element.document(), false);
+    request_frame_for_first_recorded_input(host, element.document(), false);
     memo.projection
         .borrow_mut()
         .writes()
@@ -579,7 +575,7 @@ pub(crate) fn record_element_attribute_changed(
         new_atom: value.map_or(0, |value| value.0),
     };
     if stage_local_feature(host, is_published, &delta) {
-        hooks::style_engine_staged_first_input(main_thread, element.document());
+        request_frame_for_staged_first_input(element.document());
     }
 }
 

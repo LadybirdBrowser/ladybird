@@ -14,7 +14,9 @@ use crate::css::element_states::{
     ValidityState, element_matches_state, element_range_state, elements_that_have_the_focus, focus_within_chain,
     matches_focus_within, user_validity_state, validity_state,
 };
-use crate::css::style::arrivals::{queue_change_of_document, waiting_element_state_change_matters};
+use crate::css::style::arrivals::{
+    queue_change_of_document, request_frame_for_first_recorded_input, waiting_element_state_change_matters,
+};
 use crate::css::style::boundary::StyleChange;
 use crate::css::style::dom_inputs::{published_host, record_element_state_changed};
 use crate::css::style::host_atoms::withholds_validity;
@@ -417,8 +419,7 @@ fn defer_validity_states(main_thread: &mut MainThread<'_>, element: NodeRef) {
         return;
     }
     let memo = host.engine_memo();
-    memo.arrivals
-        .request_frame_for_first_recorded_input(host, element.document(), false);
+    request_frame_for_first_recorded_input(host, element.document(), false);
     memo.nodes_with_deferred_validity_states.borrow_mut().insert(node);
 }
 

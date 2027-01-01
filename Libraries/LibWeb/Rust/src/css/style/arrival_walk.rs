@@ -36,6 +36,7 @@ use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::declaration_block::prefetch;
 use crate::css::element_states;
 use crate::css::ffi_support::{FfiUtf16View, ascii_lowercase};
+use crate::css::style::arrivals::request_frame_for_first_recorded_input;
 use crate::dom::element;
 use crate::dom::element_core::{
     ELEMENT_EXTRA_IN_TOP_LAYER, ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER, ELEMENT_INITIAL_STYLE_FEATURES_PENDING,
@@ -682,8 +683,7 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
         }
 
         if self.rows_in_block == 0 {
-            let arrivals = &self.host.engine_memo().arrivals;
-            arrivals.request_frame_for_first_recorded_input(self.host, self.document, true);
+            request_frame_for_first_recorded_input(self.host, self.document, true);
         }
         self.arrivals.publish(
             element
@@ -756,9 +756,7 @@ pub(crate) fn record_hover(host: &DocumentHost, document: NodeRef, target: Optio
     if !super::hover_lane::request_hover(host, target) {
         return;
     }
-    host.engine_memo()
-        .arrivals
-        .request_frame_for_first_recorded_input(host, document, false);
+    request_frame_for_first_recorded_input(host, document, false);
 }
 
 /// Script may change the control's value several times before anything needs to
@@ -770,8 +768,7 @@ pub(crate) fn defer_placeholder_style(input: NodeRef) -> bool {
     };
     let memo = host.engine_memo();
     if !memo.initial_features.pending_placeholder_styles.get() {
-        memo.arrivals
-            .request_frame_for_first_recorded_input(host, input.document(), false);
+        request_frame_for_first_recorded_input(host, input.document(), false);
         memo.initial_features.pending_placeholder_styles.set(true);
     }
     memo.initial_features
@@ -782,8 +779,7 @@ pub(crate) fn defer_placeholder_style(input: NodeRef) -> bool {
 pub(crate) fn defer_list_box_update(main_thread: &MainThread<'_>, element: NodeRef) {
     if let Some(host) = identified_host(&element) {
         let memo = host.engine_memo();
-        memo.arrivals
-            .request_frame_for_first_recorded_input(host, element.document(), true);
+        request_frame_for_first_recorded_input(host, element.document(), true);
         memo.initial_features.pending_list_box_updates.set(true);
         note_element_awaiting_preparation(main_thread, host, element);
     }
@@ -832,9 +828,7 @@ fn record_element_arrivals(
     if elements.is_empty() {
         return;
     }
-    host.engine_memo()
-        .arrivals
-        .request_frame_for_first_recorded_input(host, document, true);
+    request_frame_for_first_recorded_input(host, document, true);
     dom_inputs::stage_element_arrivals(host, main_thread, elements);
 }
 
@@ -857,9 +851,7 @@ pub(crate) fn record_element_assigned_slot_changed(
     if old_assigned_slot == assigned_slot {
         return;
     }
-    host.engine_memo()
-        .arrivals
-        .request_frame_for_first_recorded_input(host, element.document(), true);
+    request_frame_for_first_recorded_input(host, element.document(), true);
     let element = element.read(main_thread).as_element().expect("the node is an element");
     dom_inputs::stage_element_relinked(host, element, assigned_slot, old_assigned_slot, None);
 }

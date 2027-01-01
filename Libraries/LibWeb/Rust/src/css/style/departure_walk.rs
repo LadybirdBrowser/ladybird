@@ -20,6 +20,7 @@ use super::engine_calls::EngineWrite;
 use super::presentational_hints::republish_presentational_hints;
 use super::tree::StyleNodeID;
 use crate::css::state_invalidation::record_style_to_recompute;
+use crate::css::style::arrivals::request_frame_for_first_recorded_input;
 use crate::dom::element_core::ELEMENT_INITIAL_STYLE_FEATURES_PENDING;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT, NodeType};
@@ -82,9 +83,7 @@ fn record_element_relinked(
     assigned_slot: u32,
     old_assigned_slot: u32,
 ) {
-    host.engine_memo()
-        .arrivals
-        .request_frame_for_first_recorded_input(host, element.document(), true);
+    request_frame_for_first_recorded_input(host, element.document(), true);
     let element = element.read(main_thread).as_element().expect("the node is an element");
     dom_inputs::stage_element_relinked(host, element, assigned_slot, old_assigned_slot, None);
 }
@@ -118,9 +117,7 @@ fn record_element_disconnecting(
 
     arrival_walk::cancel_deferred_element_initial_features(host, element);
 
-    host.engine_memo()
-        .arrivals
-        .request_frame_for_first_recorded_input(host, element.document(), true);
+    request_frame_for_first_recorded_input(host, element.document(), true);
     if let Some(previous_siblings) = previous_siblings {
         identify_style_tree_parent_of(host, element);
         let assigned_slot = assigned_slot_identity_of(element);
@@ -147,9 +144,7 @@ fn record_shadow_root_disconnecting(main_thread: &MainThread<'_>, shadow_root: N
     };
     if let Some(host) = shadow_root.document_core().style_engine_host() {
         if shadow_root.is_connected() {
-            host.engine_memo()
-                .arrivals
-                .request_frame_for_first_recorded_input(host, shadow_root.document(), true);
+            request_frame_for_first_recorded_input(host, shadow_root.document(), true);
             dom_inputs::stage_shadow_root_departure(host, shadow_root.read(main_thread));
         }
         host.engine_memo().style_nodes.unregister(host, style_node);
@@ -399,9 +394,7 @@ fn record_emptiness(element: NodeRef) {
     {
         return;
     }
-    host.engine_memo()
-        .arrivals
-        .request_frame_for_first_recorded_input(host, element.document(), false);
+    request_frame_for_first_recorded_input(host, element.document(), false);
     host.engine_memo()
         .projection
         .borrow_mut()
@@ -494,9 +487,7 @@ pub(crate) fn record_element_moved(
                     continue;
                 }
                 let assigned_slot = assigned_slot_identity_of(descendant);
-                host.engine_memo()
-                    .arrivals
-                    .request_frame_for_first_recorded_input(host, descendant.document(), true);
+                request_frame_for_first_recorded_input(host, descendant.document(), true);
                 let read = descendant
                     .read(main_thread)
                     .as_element()
@@ -510,9 +501,7 @@ pub(crate) fn record_element_moved(
 
     // The relinking path rather than the neighbour one: a move rewrites the DOM's own links without going through
     // insertion or removal, and only a delta splices the engine's relation columns.
-    host.engine_memo()
-        .arrivals
-        .request_frame_for_first_recorded_input(host, element.document(), true);
+    request_frame_for_first_recorded_input(host, element.document(), true);
     host.engine_memo()
         .projection
         .borrow_mut()
