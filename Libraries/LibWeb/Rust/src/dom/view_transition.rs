@@ -30,7 +30,6 @@ use crate::dom::bindings::main_thread_and_node;
 use crate::html::offset_parent;
 use crate::layout::script_entries::paintable_box_fragment_count;
 use crate::painting::ffi::render_state_has_paintable_row;
-use crate::painting::style_queries::handle_value;
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
 
@@ -62,7 +61,7 @@ pub fn document_scoped_view_transition_name(cx: impl OnMainThread, element: &Nod
     // 1. Let scopedViewTransitionName be the computed value of view-transition-name for element.
     let style = as_element(&main_thread, element).installed_style();
     let values = style.expect("a rendered element has a style").computed_values();
-    let scoped_view_transition_name = match handle_value(&values.misc_interaction().view_transition_name)? {
+    let scoped_view_transition_name = match values.misc_interaction().view_transition_name.optional_data()? {
         // https://drafts.csswg.org/css-view-transitions-2/#additions-to-vt-name
         // Return a unique string starting with "-ua-". The string should remain consistent and unique for this element
         // and Document, at least for the lifetime of element's node document's active view transition.

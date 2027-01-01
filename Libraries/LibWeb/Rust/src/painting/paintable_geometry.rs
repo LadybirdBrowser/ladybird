@@ -5,6 +5,7 @@
  */
 
 use crate::css::computed_value_views::ComputedValuesView;
+use crate::css::computed_value_views::LengthPercentageRef;
 use crate::css::css_enums::object_fit;
 use crate::css::css_pixels::{CssPixelRect, CssPixelSize, CssPixels};
 use crate::layout::node_data::NodeSlotId;
@@ -501,11 +502,9 @@ pub(crate) fn fitted_object_rect(
     let (offset_x, offset_y) = style.map_or_else(Default::default, |style| {
         let misc = style.misc_layout();
         (
-            misc.object_position_x
-                .length_percentage()
+            LengthPercentageRef::of(&misc.object_position_x)
                 .map_or_else(CssPixels::default, |offset| offset.to_px(content_rect.width - width)),
-            misc.object_position_y
-                .length_percentage()
+            LengthPercentageRef::of(&misc.object_position_y)
                 .map_or_else(CssPixels::default, |offset| offset.to_px(content_rect.height - height)),
         )
     });

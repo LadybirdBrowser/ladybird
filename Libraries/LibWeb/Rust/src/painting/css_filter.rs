@@ -127,7 +127,7 @@ fn filter_function(operation: &ComputedFilterOperation, device_pixels_per_css_pi
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::css::computed_value_types::ComputedStyleValueHandle;
+    use crate::css::style_value::RetainedStyleValueData;
 
     fn operation(kind: u8) -> ComputedFilterOperation {
         ComputedFilterOperation {
@@ -138,9 +138,7 @@ mod tests {
             shadow_offset_y: 0,
             shadow_radius: 0,
             shadow_color: 0,
-            url_value: ComputedStyleValueHandle {
-                pointer: std::ptr::null(),
-            },
+            url_value: RetainedStyleValueData::none_static(),
         }
     }
 

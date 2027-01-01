@@ -367,6 +367,7 @@ pub fn style_value_content_hash(value: Option<&StyleValueData>) -> u64 {
 
 /// A strong reference to immutable Rust-owned style value data.
 #[repr(C)]
+#[derive(Debug)]
 pub struct RetainedStyleValueData {
     pointer: *const c_void,
 }
@@ -520,6 +521,18 @@ impl RetainedStyleValueData {
 
     pub fn from_owned(data: StyleValueData) -> Self {
         Self::from_arc(shared_style_value(data))
+    }
+
+    /// A length in px.
+    pub fn length(value: f64) -> Self {
+        Self::from_owned(StyleValueData::Length {
+            value,
+            unit: crate::css::style_compute::px_length_unit(),
+        })
+    }
+
+    pub fn percentage(value: f64) -> Self {
+        Self::from_owned(StyleValueData::Percentage { value })
     }
 
     #[inline]

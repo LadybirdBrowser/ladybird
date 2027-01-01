@@ -4386,16 +4386,15 @@ pub(crate) fn timeline_declarations(
     values: &crate::css::computed_value_types::AnimationValues,
     mut declare: impl FnMut(TimelineDeclaration<'_>),
 ) {
-    let items = |handle: &crate::css::computed_value_types::ComputedStyleValueHandle| -> Vec<&StyleValueData> {
-        // SAFETY: A computed style group's handles point at retained style values it owns.
-        match unsafe { handle.pointer.cast::<StyleValueData>().as_ref() } {
+    fn items(handle: &RetainedStyleValueData) -> Vec<&StyleValueData> {
+        match handle.optional_data() {
             None => Vec::new(),
             Some(StyleValueData::ValueList { values, separator, .. }) if *separator == 1 => {
                 values.as_slice().iter().map(|value| value.data()).collect()
             }
             Some(value) => vec![value],
         }
-    };
+    }
     let axis_of = |values: &[&StyleValueData], index: usize| match values.get(index % values.len().max(1)) {
         Some(StyleValueData::Keyword { keyword }) => keyword_to_axis(*keyword).unwrap_or(axis::BLOCK),
         _ => axis::BLOCK,
@@ -4434,8 +4433,7 @@ pub(crate) fn timeline_scope(
     values: &crate::css::computed_value_types::AnimationValues,
     mut scope: impl FnMut(&CssString),
 ) -> TimelineScope {
-    // SAFETY: A computed style group's handles point at retained style values it owns.
-    let Some(value) = (unsafe { values.timeline_scope.pointer.cast::<StyleValueData>().as_ref() }) else {
+    let Some(value) = values.timeline_scope.optional_data() else {
         return TimelineScope::None;
     };
     let names: Vec<&StyleValueData> = match value {
@@ -4464,23 +4462,12 @@ pub(crate) fn timeline_declarations_equal(
     a: &crate::css::computed_value_types::AnimationValues,
     b: &crate::css::computed_value_types::AnimationValues,
 ) -> bool {
-    let same = |a: &crate::css::computed_value_types::ComputedStyleValueHandle,
-                b: &crate::css::computed_value_types::ComputedStyleValueHandle| {
-        // SAFETY: A computed style group's handles point at retained style values it owns.
-        let (a, b) = unsafe {
-            (
-                a.pointer.cast::<StyleValueData>().as_ref(),
-                b.pointer.cast::<StyleValueData>().as_ref(),
-            )
-        };
-        a == b
-    };
-    same(&a.scroll_timeline_name, &b.scroll_timeline_name)
-        && same(&a.scroll_timeline_axis, &b.scroll_timeline_axis)
-        && same(&a.view_timeline_name, &b.view_timeline_name)
-        && same(&a.view_timeline_axis, &b.view_timeline_axis)
-        && same(&a.view_timeline_inset, &b.view_timeline_inset)
-        && same(&a.timeline_scope, &b.timeline_scope)
+    a.scroll_timeline_name == b.scroll_timeline_name
+        && a.scroll_timeline_axis == b.scroll_timeline_axis
+        && a.view_timeline_name == b.view_timeline_name
+        && a.view_timeline_axis == b.view_timeline_axis
+        && a.view_timeline_inset == b.view_timeline_inset
+        && a.timeline_scope == b.timeline_scope
 }
 
 /// Whether `values` declares a named timeline, or scopes timeline names.
@@ -4492,10 +4479,8 @@ pub(crate) fn declare_timelines(values: &crate::css::computed_value_types::Anima
             _ => true,
         }
     }
-    let is_declared = |handle: &crate::css::computed_value_types::ComputedStyleValueHandle| {
-        // SAFETY: A computed style group's handles point at retained style values it owns.
-        unsafe { handle.pointer.cast::<StyleValueData>().as_ref() }.is_some_and(declares_name)
-    };
+    let is_declared =
+        |handle: &crate::css::style_value::RetainedStyleValueData| handle.optional_data().is_some_and(declares_name);
     is_declared(&values.scroll_timeline_name)
         || is_declared(&values.view_timeline_name)
         || is_declared(&values.timeline_scope)

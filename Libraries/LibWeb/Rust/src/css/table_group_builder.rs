@@ -31,14 +31,14 @@ use crate::css::computed_value_types::{
     ComputedGridPlacementKind, ComputedGridTrackBreadth, ComputedGridTrackEntry, ComputedGridTrackEntryKind,
     ComputedGridTrackList, ComputedLengthBox, ComputedLengthPercentageOrAuto, ComputedOverflowClipMargin,
     ComputedOverflowClipMarginSide, ComputedPositionTryFallback, ComputedResolvedTransform, ComputedScrollbarColor,
-    ComputedShadow, ComputedSize, ComputedSizeKind, ComputedStyleValueHandle, ComputedSvgDash, ComputedSvgPaint,
-    ComputedTextBoxEdge, ComputedTextIndent, ComputedTextUnderlineOffset, ComputedTextUnderlinePosition, ContentValues,
-    EffectsValues, FontValues, GRID_NO_INDEX, GridValues, InheritedListTableValues, InheritedSVGValues,
-    InheritedTextValues, InheritedUIValues, MaskValues, MiscInteractionValues, MiscLayoutValues,
-    RetainedComputedCursorList, RetainedComputedFilterOperationList, RetainedComputedResolvedTransformList,
-    RetainedComputedShadowList, RetainedComputedSvgDashList, RetainedGridAreaList, RetainedGridNameIndexList,
-    RetainedGridTrackEntryList, RetainedPositionAreaList, RetainedPositionTryFallbackList,
-    RetainedWillChangePropertyList, SVGResetValues, StyleColor, TransformValues,
+    ComputedShadow, ComputedSize, ComputedSizeKind, ComputedSvgDash, ComputedSvgPaint, ComputedTextBoxEdge,
+    ComputedTextIndent, ComputedTextUnderlineOffset, ComputedTextUnderlinePosition, ContentValues, EffectsValues,
+    FontValues, GRID_NO_INDEX, GridValues, InheritedListTableValues, InheritedSVGValues, InheritedTextValues,
+    InheritedUIValues, MaskValues, MiscInteractionValues, MiscLayoutValues, RetainedComputedCursorList,
+    RetainedComputedFilterOperationList, RetainedComputedResolvedTransformList, RetainedComputedShadowList,
+    RetainedComputedSvgDashList, RetainedGridAreaList, RetainedGridNameIndexList, RetainedGridTrackEntryList,
+    RetainedPositionAreaList, RetainedPositionTryFallbackList, RetainedWillChangePropertyList, SVGResetValues,
+    StyleColor, TransformValues,
 };
 use crate::css::computed_values::{
     GroupBuilder, GroupReads, GroupShares, GroupValueLayout, GroupValues, LonghandID, build_sizing_group,
@@ -486,7 +486,7 @@ fn build_svg_reset_group(
         resolved_wrapped_number(values.value(property).expect("the table holds the computed opacity"))
             .expect("a computed SVG reset opacity resolves")
     };
-    let retained = |property| ComputedStyleValueHandle::from_retained(values.handle(property));
+    let retained = |property| values.handle(property).clone();
     let alignment_baseline = values
         .value(property_id::ALIGNMENT_BASELINE)
         .and_then(keyword_of)
@@ -837,7 +837,7 @@ fn build_grid_group(values: &LonghandSource, parent: GroupShares<'_>) -> *const 
         return std::ptr::null();
     };
 
-    let retained_slot = |property: u16| ComputedStyleValueHandle::from_retained(values.handle(property));
+    let retained_slot = |property: u16| values.handle(property).clone();
     let built = GridValues {
         names: RetainedUtf16FlyStringList::from_vec(arena.names),
         name_indices: RetainedGridNameIndexList::from_vec(arena.name_indices),
@@ -1300,8 +1300,8 @@ fn baked_matrix_entry(matrix: [f32; 16]) -> ComputedResolvedTransform {
         x_px: 0.0,
         y_px: 0.0,
         z_px: 0.0,
-        x_percentage: ComputedStyleValueHandle::empty(),
-        y_percentage: ComputedStyleValueHandle::empty(),
+        x_percentage: RetainedStyleValueData::none(),
+        y_percentage: RetainedStyleValueData::none(),
     }
 }
 
@@ -1333,18 +1333,18 @@ fn lower_transformation(data: &StyleValueData) -> ComputedResolvedTransform {
             && parameters[index] == TRANSFORM_PARAMETER_LENGTH_PERCENTAGE
             && value_contains_percentage(values[index].data())
     };
-    let lower_axis = |index: usize| -> (f32, ComputedStyleValueHandle) {
+    let lower_axis = |index: usize| -> (f32, RetainedStyleValueData) {
         if index >= values.len() {
-            return (0.0, ComputedStyleValueHandle::empty());
+            return (0.0, RetainedStyleValueData::none());
         }
         let value = &values[index];
         if axis_needs_reference_box(index) {
-            return (0.0, ComputedStyleValueHandle::from_retained(value));
+            return (0.0, value.clone());
         }
-        (transform_length_px(value.data()), ComputedStyleValueHandle::empty())
+        (transform_length_px(value.data()), RetainedStyleValueData::none())
     };
     let translate_entry =
-        |x: (f32, ComputedStyleValueHandle), y: (f32, ComputedStyleValueHandle), z: f32| ComputedResolvedTransform {
+        |x: (f32, RetainedStyleValueData), y: (f32, RetainedStyleValueData), z: f32| ComputedResolvedTransform {
             is_translate: true,
             matrix: matrix_identity(),
             x_px: x.0,
@@ -1369,11 +1369,11 @@ fn lower_transformation(data: &StyleValueData) -> ComputedResolvedTransform {
         }
         functions::TRANSLATE_X => {
             if values.len() == 1 && axis_needs_reference_box(0) {
-                return translate_entry(lower_axis(0), (0.0, ComputedStyleValueHandle::empty()), 0.0);
+                return translate_entry(lower_axis(0), (0.0, RetainedStyleValueData::none()), 0.0);
             }
         }
         functions::TRANSLATE_Y if values.len() == 1 && axis_needs_reference_box(0) => {
-            return translate_entry((0.0, ComputedStyleValueHandle::empty()), lower_axis(0), 0.0);
+            return translate_entry((0.0, RetainedStyleValueData::none()), lower_axis(0), 0.0);
         }
         _ => {}
     }
@@ -1386,13 +1386,13 @@ pub(super) fn fill_transform_functions(values: &LonghandSource, payload: &mut Tr
     let mut resolved: Vec<ComputedResolvedTransform> = Vec::new();
     // Pre-lower in the order the transformation matrix accumulates them:
     // translate, rotate, scale, then the transform property's functions.
-    let mut individual = |property: u16| -> ComputedStyleValueHandle {
+    let mut individual = |property: u16| -> RetainedStyleValueData {
         match values.value(property) {
             Some(data @ StyleValueData::Transformation { .. }) => {
                 resolved.push(lower_transformation(data));
-                ComputedStyleValueHandle::from_retained(values.handle(property))
+                values.handle(property).clone()
             }
-            _ => ComputedStyleValueHandle::empty(),
+            _ => RetainedStyleValueData::none(),
         }
     };
     payload.translate = individual(property_id::TRANSLATE);
@@ -1404,9 +1404,9 @@ pub(super) fn fill_transform_functions(values: &LonghandSource, payload: &mut Tr
             for value in list.as_slice() {
                 resolved.push(lower_transformation(value.data()));
             }
-            ComputedStyleValueHandle::from_retained(values.handle(property_id::TRANSFORM))
+            values.handle(property_id::TRANSFORM).clone()
         }
-        _ => ComputedStyleValueHandle::empty(),
+        _ => RetainedStyleValueData::none(),
     };
     payload.resolved_transforms = RetainedComputedResolvedTransformList::from_vec(resolved);
 }
@@ -1423,10 +1423,10 @@ fn build_transform_group(
         return std::ptr::null();
     };
 
-    let retained = |property: u16| -> ComputedStyleValueHandle {
+    let retained = |property: u16| -> RetainedStyleValueData {
         match values.value(property) {
-            Some(_) => ComputedStyleValueHandle::from_retained(values.handle(property)),
-            None => ComputedStyleValueHandle::empty(),
+            Some(_) => values.handle(property).clone(),
+            None => RetainedStyleValueData::none(),
         }
     };
 
@@ -1434,11 +1434,7 @@ fn build_transform_group(
     {
         Some(StyleValueData::ValueList { values: list, .. }) if list.as_slice().len() == 3 => {
             let offsets = list.as_slice();
-            (
-                ComputedStyleValueHandle::from_retained(&offsets[0]),
-                ComputedStyleValueHandle::from_retained(&offsets[1]),
-                ComputedStyleValueHandle::from_retained(&offsets[2]),
-            )
+            (offsets[0].clone(), offsets[1].clone(), offsets[2].clone())
         }
         _ => unreachable!("computed transform-origin is a three-value list"),
     };
@@ -1457,7 +1453,7 @@ fn build_transform_group(
         let StyleValueData::Edge { offset, .. } = edge.data() else {
             unreachable!("computed position component is an edge value");
         };
-        ComputedStyleValueHandle::from_retained(offset)
+        offset.clone()
     };
     let has_offset_path = values
         .value(property_id::OFFSET_PATH)
@@ -1519,7 +1515,7 @@ fn lower_filter_operations(
     values: &LonghandSource,
     property: u16,
     input: &ColorResolutionInput,
-) -> (Vec<ComputedFilterOperation>, ComputedStyleValueHandle) {
+) -> (Vec<ComputedFilterOperation>, RetainedStyleValueData) {
     const FILTER_KIND_BLUR: u8 = 0;
     const FILTER_KIND_DROP_SHADOW: u8 = 1;
     const FILTER_KIND_HUE_ROTATE: u8 = 2;
@@ -1534,7 +1530,7 @@ fn lower_filter_operations(
         ..
     }) = values.value(property)
     else {
-        return (Vec::new(), ComputedStyleValueHandle::empty());
+        return (Vec::new(), RetainedStyleValueData::none());
     };
     let list = list.as_slice();
     // The C++ is_filter_style_value_list check: a non-empty space-separated
@@ -1545,7 +1541,7 @@ fn lower_filter_operations(
             .iter()
             .all(|value| matches!(value.data(), StyleValueData::Filter { .. } | StyleValueData::Url { .. }))
     {
-        return (Vec::new(), ComputedStyleValueHandle::empty());
+        return (Vec::new(), RetainedStyleValueData::none());
     }
 
     let empty_operation = || ComputedFilterOperation {
@@ -1556,7 +1552,7 @@ fn lower_filter_operations(
         shadow_offset_y: 0,
         shadow_radius: 0,
         shadow_color: 0,
-        url_value: ComputedStyleValueHandle::empty(),
+        url_value: RetainedStyleValueData::none(),
     };
     let mut operations = Vec::with_capacity(list.len());
     for value in list {
@@ -1564,7 +1560,7 @@ fn lower_filter_operations(
             StyleValueData::Url { .. } => {
                 operations.push(ComputedFilterOperation {
                     kind: FILTER_KIND_URL,
-                    url_value: ComputedStyleValueHandle::from_retained(value),
+                    url_value: value.clone(),
                     ..empty_operation()
                 });
             }
@@ -1634,10 +1630,7 @@ fn lower_filter_operations(
             _ => unreachable!("the filter list was checked above"),
         }
     }
-    (
-        operations,
-        ComputedStyleValueHandle::from_retained(values.handle(property)),
-    )
+    (operations, values.handle(property).clone())
 }
 
 fn lower_shadow_layers(values: &LonghandSource, property: u16, input: &ColorResolutionInput) -> Vec<ComputedShadow> {
@@ -1759,17 +1752,13 @@ fn build_effects_group(
             payload.box_shadows = RetainedComputedShadowList::from_vec(shadows);
             payload.clip_is_rect = clip_is_rect;
             payload.clip_edges = clip_edges;
-            payload.opacity_style_value = ComputedStyleValueHandle::from_retained(values.handle(property_id::OPACITY));
-            payload.filter_style_value = ComputedStyleValueHandle::from_retained(values.handle(property_id::FILTER));
-            payload.backdrop_filter_style_value =
-                ComputedStyleValueHandle::from_retained(values.handle(property_id::BACKDROP_FILTER));
-            payload.mix_blend_mode_style_value =
-                ComputedStyleValueHandle::from_retained(values.handle(property_id::MIX_BLEND_MODE));
-            payload.isolation_style_value =
-                ComputedStyleValueHandle::from_retained(values.handle(property_id::ISOLATION));
-            payload.box_shadow_style_value =
-                ComputedStyleValueHandle::from_retained(values.handle(property_id::BOX_SHADOW));
-            payload.clip_style_value = ComputedStyleValueHandle::from_retained(values.handle(property_id::CLIP));
+            payload.opacity_style_value = values.handle(property_id::OPACITY).clone();
+            payload.filter_style_value = values.handle(property_id::FILTER).clone();
+            payload.backdrop_filter_style_value = values.handle(property_id::BACKDROP_FILTER).clone();
+            payload.mix_blend_mode_style_value = values.handle(property_id::MIX_BLEND_MODE).clone();
+            payload.isolation_style_value = values.handle(property_id::ISOLATION).clone();
+            payload.box_shadow_style_value = values.handle(property_id::BOX_SHADOW).clone();
+            payload.clip_style_value = values.handle(property_id::CLIP).clone();
         },
         parent,
     )
@@ -1820,7 +1809,7 @@ fn build_background_group(
     let Some(builder) = GroupBuilder::from_values(group_index::BACKGROUND, values, input, used_color_scheme) else {
         return std::ptr::null();
     };
-    let retained = |property| ComputedStyleValueHandle::from_retained(values.handle(property));
+    let retained = |property| values.handle(property).clone();
     let background_color = style_color(
         values
             .value(property_id::BACKGROUND_COLOR)
@@ -1864,7 +1853,7 @@ fn build_mask_group(
     let Some(builder) = GroupBuilder::from_values(group_index::MASK, values, input, used_color_scheme) else {
         return std::ptr::null();
     };
-    let retained = |property| ComputedStyleValueHandle::from_retained(values.handle(property));
+    let retained = |property| values.handle(property).clone();
     builder.finish_with(
         |payload: &mut MaskValues| {
             payload.mask_image = retained(property_id::MASK_IMAGE);
@@ -1902,7 +1891,7 @@ fn build_border_group(
     if !builder.needs_fill {
         return builder.finish(parent);
     }
-    let retained = |property| ComputedStyleValueHandle::from_retained(values.handle(property));
+    let retained = |property| values.handle(property).clone();
     let side = |style_property: u16, width_property: u16, color_property: u16| {
         let style_keyword = values
             .value(style_property)
@@ -1926,7 +1915,7 @@ fn build_border_group(
                 computed_width
             },
         };
-        (side, computed_width, ComputedStyleValueHandle::from_retained(color))
+        (side, computed_width, color.clone())
     };
 
     builder.finish_with(
@@ -1978,7 +1967,9 @@ fn build_border_group(
                 &payload.border_top_right_radius,
             ]
             .into_iter()
-            .any(|radius| !border_radius_is_initial(radius.data().expect("a border radius has a computed value")));
+            .any(|radius| {
+                !border_radius_is_initial(radius.optional_data().expect("a border radius has a computed value"))
+            });
             payload.border_image_source = retained(property_id::BORDER_IMAGE_SOURCE);
             payload.border_shape = retained(property_id::BORDER_SHAPE);
             payload.border_image_slice = retained(property_id::BORDER_IMAGE_SLICE);
@@ -1998,7 +1989,7 @@ use crate::css::value_codes::*;
 fn lower_svg_paint(values: &LonghandSource, property: u16, input: &ColorResolutionInput) -> ComputedSvgPaint {
     let mut paint = ComputedSvgPaint {
         kind: SVG_PAINT_NONE,
-        url: ComputedStyleValueHandle::empty(),
+        url: RetainedStyleValueData::none(),
         has_color: false,
         color: StyleColor::rgba(0),
     };
@@ -2008,7 +1999,7 @@ fn lower_svg_paint(values: &LonghandSource, property: u16, input: &ColorResoluti
         StyleValueData::ValueList { values: list, .. } if list.as_slice().len() == 2 => {
             let components = list.as_slice();
             paint.kind = SVG_PAINT_URL;
-            paint.url = ComputedStyleValueHandle::from_retained(&components[0]);
+            paint.url = components[0].clone();
             match components[1].data() {
                 StyleValueData::EmptyOptional => paint,
                 StyleValueData::Keyword { keyword: code } if *code == keyword::NONE => paint,
@@ -2028,7 +2019,7 @@ fn lower_svg_paint(values: &LonghandSource, property: u16, input: &ColorResoluti
     }
 }
 
-fn lower_svg_length_percentage_or_number(values: &LonghandSource, property: u16) -> ComputedStyleValueHandle {
+fn lower_svg_length_percentage_or_number(values: &LonghandSource, property: u16) -> RetainedStyleValueData {
     let data = values.value(property).expect("the table holds the property");
     let number = match data {
         StyleValueData::Number { value } => Some(*value),
@@ -2038,8 +2029,8 @@ fn lower_svg_length_percentage_or_number(values: &LonghandSource, property: u16)
     match number {
         // FIXME: Converting to pixels isn't really correct - values should be in "user units"
         //        https://svgwg.org/svg2-draft/coords.html#TermUserUnits
-        Some(number) => ComputedStyleValueHandle::length(number),
-        None => ComputedStyleValueHandle::from_retained(values.handle(property)),
+        Some(number) => RetainedStyleValueData::length(number),
+        None => values.handle(property).clone(),
     }
 }
 
@@ -2071,12 +2062,12 @@ fn build_inherited_svg_group(
                 Some(number) => ComputedSvgDash {
                     is_number: true,
                     number,
-                    value: ComputedStyleValueHandle::empty(),
+                    value: RetainedStyleValueData::none(),
                 },
                 None => ComputedSvgDash {
                     is_number: false,
                     number: 0.0,
-                    value: ComputedStyleValueHandle::from_retained(item),
+                    value: item.clone(),
                 },
             });
         }
@@ -2129,7 +2120,7 @@ fn build_inherited_svg_group(
 
     builder.finish_with(
         |payload: &mut InheritedSVGValues| {
-            let retained = |property| ComputedStyleValueHandle::from_retained(values.handle(property));
+            let retained = |property| values.handle(property).clone();
 
             payload.fill = lower_svg_paint(values, property_id::FILL, input);
             payload.stroke = lower_svg_paint(values, property_id::STROKE, input);
@@ -2167,7 +2158,7 @@ fn build_inherited_list_table_group(
 
     builder.finish_with(
         |payload: &mut InheritedListTableValues| {
-            let retained = |property| ComputedStyleValueHandle::from_retained(values.handle(property));
+            let retained = |property| values.handle(property).clone();
             payload.list_style_type = retained(property_id::LIST_STYLE_TYPE);
             payload.list_style_image = retained(property_id::LIST_STYLE_IMAGE);
             payload.quotes = retained(property_id::QUOTES);
@@ -2207,7 +2198,7 @@ fn build_content_group(
 
     builder.finish_with(
         |payload: &mut ContentValues| {
-            let retained = |property| ComputedStyleValueHandle::from_retained(values.handle(property));
+            let retained = |property| values.handle(property).clone();
             payload.content = retained(property_id::CONTENT);
             payload.counter_increment = retained(property_id::COUNTER_INCREMENT);
             payload.counter_reset = retained(property_id::COUNTER_RESET);
@@ -2257,14 +2248,14 @@ fn build_inherited_ui_group(
     let mut push_cursor = |data: &StyleValueData, handle: &RetainedStyleValueData| match data {
         StyleValueData::Cursor { .. } => cursors.push(ComputedCursor {
             is_cursor_value: true,
-            cursor: ComputedStyleValueHandle::from_retained(handle),
+            cursor: handle.clone(),
             predefined: 0,
         }),
         _ => {
             if let Some(predefined) = keyword_of(data).and_then(crate::css::css_enums::keyword_to_cursor_predefined) {
                 cursors.push(ComputedCursor {
                     is_cursor_value: false,
-                    cursor: ComputedStyleValueHandle::empty(),
+                    cursor: RetainedStyleValueData::none(),
                     predefined,
                 });
             }
@@ -2282,7 +2273,7 @@ fn build_inherited_ui_group(
     if cursors.is_empty() {
         cursors.push(ComputedCursor {
             is_cursor_value: false,
-            cursor: ComputedStyleValueHandle::empty(),
+            cursor: RetainedStyleValueData::none(),
             predefined: crate::css::css_enums::cursor_predefined::AUTO,
         });
     }
@@ -2393,7 +2384,7 @@ pub(super) fn fill_inherited_text_colors(
     let color = |property| resolved_color(input, property, data(property)).expect("a computed color resolves");
     let held_color = |property| style_color(data(property), input).expect("a computed color resolves");
     payload.color = color(property_id::COLOR);
-    payload.color_style_value = ComputedStyleValueHandle::from_retained(values.handle(property_id::COLOR));
+    payload.color_style_value = values.handle(property_id::COLOR).clone();
     payload.webkit_text_fill_color = color(property_id::_WEBKIT_TEXT_FILL_COLOR);
     payload.webkit_text_stroke_color = held_color(property_id::_WEBKIT_TEXT_STROKE_COLOR);
     payload.text_emphasis_color = held_color(property_id::TEXT_EMPHASIS_COLOR);
@@ -2509,13 +2500,13 @@ fn build_inherited_text_group(
                 used_value: underline_offset_used,
                 is_auto: underline_offset_is_auto,
                 value: if underline_offset_is_auto {
-                    ComputedStyleValueHandle::empty()
+                    RetainedStyleValueData::none()
                 } else {
-                    ComputedStyleValueHandle::from_retained(values.handle(property_id::TEXT_UNDERLINE_OFFSET))
+                    values.handle(property_id::TEXT_UNDERLINE_OFFSET).clone()
                 },
             };
             payload.text_indent = ComputedTextIndent {
-                length_percentage: ComputedStyleValueHandle::from_retained(length_percentage),
+                length_percentage: length_percentage.clone(),
                 each_line: *each_line,
                 hanging: *hanging,
             };
@@ -2606,11 +2597,11 @@ fn build_misc_layout_group(
         unreachable!("a computed object-position is a position value");
     };
     let PositionPayload { edge_x, edge_y } = &**position_payload;
-    let position_offset = |edge: &crate::css::style_value::RetainedStyleValueData| -> ComputedStyleValueHandle {
+    let position_offset = |edge: &crate::css::style_value::RetainedStyleValueData| -> RetainedStyleValueData {
         let StyleValueData::Edge { offset, .. } = edge.data() else {
             unreachable!("a computed position component is an edge value");
         };
-        ComputedStyleValueHandle::from_retained(offset)
+        offset.clone()
     };
 
     let outline_offset_data = values
@@ -2628,7 +2619,7 @@ fn build_misc_layout_group(
 
     builder.finish_with(
         |payload: &mut MiscLayoutValues| {
-            let retained = |property| ComputedStyleValueHandle::from_retained(values.handle(property));
+            let retained = |property| values.handle(property).clone();
             payload.outline_offset_style_value = retained(property_id::OUTLINE_OFFSET);
             payload.outline_offset = outline_offset;
             payload.overflow_clip_margin = ComputedOverflowClipMargin {
@@ -2728,7 +2719,7 @@ fn build_misc_interaction_group(
 
     builder.finish_with(
         |payload: &mut MiscInteractionValues| {
-            let retained = |property| ComputedStyleValueHandle::from_retained(values.handle(property));
+            let retained = |property| values.handle(property).clone();
             payload.scroll_margin = ComputedLengthBox::from_data(
                 values.handle(property_id::SCROLL_MARGIN_TOP),
                 values.handle(property_id::SCROLL_MARGIN_RIGHT),
@@ -3102,12 +3093,12 @@ fn build_box_group(
         Some(StyleValueData::Keyword { keyword: code }) => ComputedVerticalAlign {
             is_keyword: true,
             keyword: keyword_to_vertical_align(*code).expect("a computed vertical-align keyword maps to its enum"),
-            value: ComputedStyleValueHandle::empty(),
+            value: RetainedStyleValueData::none(),
         },
         Some(_) => ComputedVerticalAlign {
             is_keyword: false,
             keyword: 0,
-            value: ComputedStyleValueHandle::from_retained(values.handle(property_id::VERTICAL_ALIGN)),
+            value: values.handle(property_id::VERTICAL_ALIGN).clone(),
         },
         None => unreachable!("the table holds vertical-align"),
     };
@@ -3354,7 +3345,7 @@ unsafe fn build_font_group(
     use crate::css::css_pixels::CssPixels;
 
     assert!(!inputs.first_available_font.is_null());
-    let retained = |property| ComputedStyleValueHandle::from_retained(values.handle(property));
+    let retained = |property| values.handle(property).clone();
     let built = FontValues {
         font_size: CssPixels::from_raw(inputs.font_size_raw),
         resolved_line_height_used: CssPixels::from_raw(inputs.line_height_used_raw),
@@ -3408,7 +3399,7 @@ fn build_animation_group(
     let Some(builder) = GroupBuilder::from_values(group_index::ANIMATION, values, input, used_color_scheme) else {
         return std::ptr::null();
     };
-    let retained = |property| ComputedStyleValueHandle::from_retained(values.handle(property));
+    let retained = |property| values.handle(property).clone();
     let is_single_zero_time = |property| {
         let value = values.handle(property).data();
         let StyleValueData::ValueList { values, .. } = value else {
@@ -3553,7 +3544,7 @@ pub(crate) unsafe fn patch_background_color(
         &input,
     )
     .expect("a computed background-color resolves in Rust");
-    let style_value = ComputedStyleValueHandle::from_retained(values.handle(property_id::BACKGROUND_COLOR));
+    let style_value = values.handle(property_id::BACKGROUND_COLOR).clone();
     // SAFETY: The caller passes a live background group payload.
     unsafe {
         crate::css::computed_values::patch_group_payload(

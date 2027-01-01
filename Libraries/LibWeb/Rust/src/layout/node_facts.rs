@@ -510,7 +510,7 @@ pub(crate) fn style_insets_use_anchor_functions(style: ComputedValuesView<'_>) -
         &surround.left_anchor_inset,
     ]
     .iter()
-    .any(|handle| !handle.pointer.is_null())
+    .any(|handle| handle.optional_data().is_some())
         || [
             &surround.inset.top,
             &surround.inset.right,

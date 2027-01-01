@@ -197,7 +197,11 @@ fn has_descendant_dependent_paint(arena: &LayoutNodeArena, node: NodeSlotId) -> 
             _ => false,
         }
     }
-    crate::painting::style_queries::handle_value(&style.background().background_clip).is_some_and(clips_text)
+    style
+        .background()
+        .background_clip
+        .optional_data()
+        .is_some_and(clips_text)
 }
 
 fn line_root_changes_repaint_inline_box(

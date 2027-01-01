@@ -2355,10 +2355,11 @@ impl<'pass> GridFormattingContext<'pass> {
                 row_lines_are_fixed,
             )
         };
-        let (template_row_count, template_column_count) = match grid_style.grid_template_areas_style_value.data() {
-            Some(StyleValueData::GridTemplateArea(payload)) => (payload.row_count, payload.column_count),
-            _ => (0, 0),
-        };
+        let (template_row_count, template_column_count) =
+            match grid_style.grid_template_areas_style_value.optional_data() {
+                Some(StyleValueData::GridTemplateArea(payload)) => (payload.row_count, payload.column_count),
+                _ => (0, 0),
+            };
         // https://drafts.csswg.org/css-grid-2/#explicit-grids
         // The size of the explicit grid is determined by the larger of the number of rows/columns defined by
         // grid-template-areas and the number of rows/columns sized by grid-template-rows/grid-template-columns.

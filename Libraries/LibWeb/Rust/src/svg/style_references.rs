@@ -13,6 +13,7 @@ use crate::css::style::host_atoms;
 use crate::css::style::index::StyleAtomID;
 use crate::css::style::pipeline::Record;
 use crate::css::style::tree::StyleNodeID;
+use crate::css::style_value::RetainedStyleValueData;
 use crate::css::style_value::{RetainedString, StyleValueData};
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -20,7 +21,7 @@ use crate::layout::layout_changes::{
     set_css_box_mask_layer_references, set_pseudo_element_clip_path_references, set_svg_style_references,
 };
 use crate::layout::svg_formatting_context::SvgAttributeFacts;
-use crate::painting::style_queries::{self, SEPARATOR_COMMA, handle_value, references_svg_resource};
+use crate::painting::style_queries::{self, SEPARATOR_COMMA, references_svg_resource};
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
 use crate::svg::referrers::{ReferencingStyle, ResourceIds, set_referenced_resource_ids};
@@ -52,7 +53,7 @@ pub(crate) fn paint_url(paint: &ComputedSvgPaint) -> Option<&RetainedString> {
     if paint.kind != SVG_PAINT_URL {
         return None;
     }
-    let url = handle_value(&paint.url).and_then(url_of);
+    let url = paint.url.optional_data().and_then(url_of);
     assert!(url.is_some(), "a url paint holds a url");
     url
 }
@@ -60,22 +61,22 @@ pub(crate) fn paint_url(paint: &ComputedSvgPaint) -> Option<&RetainedString> {
 /// The URLs an SVG element's style names, read from the record's groups rather than through a
 /// materialized view: this runs for every SVG graphics element whose style record is replaced, and pinning a record to
 /// look at these properties is most of the cost of looking at them.
-fn style_reference_urls(style: Option<ComputedValuesView<'_>>, markable: bool) -> [Option<&RetainedString>; 7] {
+fn style_reference_urls<'a>(style: Option<ComputedValuesView<'a>>, markable: bool) -> [Option<&'a RetainedString>; 7] {
     let Some(style) = style else {
         return [None; 7];
     };
     let mask = style.mask();
     let svg = style.inherited_svg();
-    let marker_url = |value| {
+    let marker_url = |value: &'a RetainedStyleValueData| {
         if markable {
-            handle_value(value).and_then(url_of)
+            value.optional_data().and_then(url_of)
         } else {
             None
         }
     };
     [
-        handle_value(&mask.mask_image).map(first_comma_item).and_then(url_of),
-        handle_value(&mask.clip_path).and_then(url_of),
+        mask.mask_image.optional_data().map(first_comma_item).and_then(url_of),
+        mask.clip_path.optional_data().and_then(url_of),
         paint_url(&svg.fill),
         paint_url(&svg.stroke),
         marker_url(&svg.marker_start),
@@ -152,7 +153,7 @@ fn reference_fragment_atom_of_units(host: &DocumentHost, units: &[u16]) -> u32 {
 /// The URLs that the mask layers of a CSS box name, one per layer, or none for a layer that names no mask.
 fn mask_layer_urls(style: Option<ComputedValuesView<'_>>) -> SmallVec<[Option<&RetainedString>; 1]> {
     style
-        .and_then(|style| handle_value(&style.mask().mask_image))
+        .and_then(|style| style.mask().mask_image.optional_data())
         .map(|value| style_queries::comma_items(value).into_iter().map(url_of).collect())
         .unwrap_or_default()
 }
@@ -411,7 +412,7 @@ fn publish_css_box_references(
 }
 
 fn clip_path_url(style: ComputedValuesView<'_>) -> Option<&RetainedString> {
-    handle_value(&style.mask().clip_path).and_then(url_of)
+    style.mask().clip_path.optional_data().and_then(url_of)
 }
 
 /// Whether the masks or the clip paths that the styles `old` and `new` of a CSS box name differ.
@@ -422,8 +423,8 @@ fn css_box_references_differ(old: ComputedValuesView<'_>, new: Option<ComputedVa
 }
 
 pub(crate) fn may_name_svg_resource(mask: &MaskValues) -> bool {
-    matches!(handle_value(&mask.clip_path), Some(StyleValueData::Url { .. }))
-        || !matches!(handle_value(&mask.mask_image), Some(StyleValueData::Keyword { .. }))
+    matches!(mask.clip_path.optional_data(), Some(StyleValueData::Url { .. }))
+        || !matches!(mask.mask_image.optional_data(), Some(StyleValueData::Keyword { .. }))
 }
 
 /// Publishes the resources the style of `element` names, and answers whether they differ from those the style it held

@@ -5,6 +5,7 @@
  */
 
 use super::*;
+use crate::css::style_value::RetainedStyleValueData;
 
 /// A resolved px-or-auto inset produced by anchor resolution. It takes
 /// precedence over every style read and reports
@@ -145,15 +146,14 @@ impl AnchorResolvedValues {
     pub(crate) fn new(resolved: &ResolvedAnchorSizes, frame: geometry::Frame) -> Self {
         let size = |value: Option<ResolvedSizeOverride>| {
             value.map(|value| match value {
-                ResolvedSizeOverride::Length(px) => ComputedSize::new(
-                    ComputedSizeKind::Length,
-                    ComputedStyleValueHandle::length(px.to_double()),
-                ),
+                ResolvedSizeOverride::Length(px) => {
+                    ComputedSize::new(ComputedSizeKind::Length, RetainedStyleValueData::length(px.to_double()))
+                }
                 ResolvedSizeOverride::Keyword(kind) => ComputedSize::keyword(kind),
             })
         };
         let margin = |value: Option<CssPixels>| {
-            value.map(|px| ComputedLengthPercentageOrAuto::new(false, ComputedStyleValueHandle::length(px.to_double())))
+            value.map(|px| ComputedLengthPercentageOrAuto::new(false, RetainedStyleValueData::length(px.to_double())))
         };
         Self {
             width: size(resolved.width),
@@ -545,14 +545,7 @@ impl<'a> StyleValues<'a> {
             geometry::Side::Bottom => &values.bottom_anchor_inset_wrapper,
             geometry::Side::Left => &values.left_anchor_inset_wrapper,
         };
-        // SAFETY: The node's style group payload retains the wrapper for the
-        // view's lifetime.
-        unsafe {
-            handle
-                .pointer
-                .cast::<crate::css::style_value::StyleValueData>()
-                .as_ref()
-        }
+        handle.optional_data()
     }
 
     fn inset_value(self, side: geometry::Side) -> InsetValue<'a> {

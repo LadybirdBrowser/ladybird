@@ -19,7 +19,6 @@
 
 use crate::css::computed_value_types::text_decoration_thickness_kind;
 use crate::css::style_value::{ContentPayload, CounterDefinitionsPayload, FunctionPayload};
-use crate::css::style_value_arc::StyleValueArc;
 pub(crate) use libweb_css_parser::css::computed_values::*;
 use std::alloc::{Layout, alloc, dealloc};
 use std::ffi::c_void;
@@ -33,15 +32,15 @@ pub use crate::css::computed_value_types::{
     ComputedGridPlacementKind, ComputedGridTrackBreadth, ComputedGridTrackEntry, ComputedGridTrackEntryKind,
     ComputedGridTrackList, ComputedLengthBox, ComputedLengthPercentageOrAuto, ComputedOverflowClipMargin,
     ComputedOverflowClipMarginSide, ComputedPositionTryFallback, ComputedResolvedTransform, ComputedSize,
-    ComputedSizeKind, ComputedStyleValueHandle, ComputedSvgDash, ComputedTextBoxEdge, ComputedTextIndent,
-    ComputedTextUnderlineOffset, ComputedTextUnderlinePosition, ComputedVerticalAlign, ContentValues, EffectsValues,
-    FontValues, GRID_NO_INDEX, GridValues, InheritedBits, InheritedListTableValues, InheritedSVGValues,
-    InheritedSetValues, InheritedTextValues, InheritedUIValues, MaskValues, MiscInteractionValues, MiscLayoutValues,
-    ResetBits, RetainedComputedCursorList, RetainedComputedFilterOperationList, RetainedComputedResolvedTransformList,
-    RetainedComputedShadowList, RetainedComputedSvgDashList, RetainedGridAreaList, RetainedGridNameIndexList,
-    RetainedGridTrackEntryList, RetainedPositionAreaList, RetainedPositionTryFallbackList,
-    RetainedTextDecorationLineList, RetainedWillChangePropertyList, SVGResetValues, SizingValues, StyleBits,
-    SurroundValues, TextResetValues, TransformValues,
+    ComputedSizeKind, ComputedSvgDash, ComputedTextBoxEdge, ComputedTextIndent, ComputedTextUnderlineOffset,
+    ComputedTextUnderlinePosition, ComputedVerticalAlign, ContentValues, EffectsValues, FontValues, GRID_NO_INDEX,
+    GridValues, InheritedBits, InheritedListTableValues, InheritedSVGValues, InheritedSetValues, InheritedTextValues,
+    InheritedUIValues, MaskValues, MiscInteractionValues, MiscLayoutValues, ResetBits, RetainedComputedCursorList,
+    RetainedComputedFilterOperationList, RetainedComputedResolvedTransformList, RetainedComputedShadowList,
+    RetainedComputedSvgDashList, RetainedGridAreaList, RetainedGridNameIndexList, RetainedGridTrackEntryList,
+    RetainedPositionAreaList, RetainedPositionTryFallbackList, RetainedTextDecorationLineList,
+    RetainedWillChangePropertyList, SVGResetValues, SizingValues, StyleBits, SurroundValues, TextResetValues,
+    TransformValues,
 };
 use crate::css::computed_value_views::InlineLengthPercentage;
 use crate::css::display::FfiDisplay;
@@ -49,70 +48,6 @@ use crate::css::retained_fly_string::{RetainedUtf16FlyString, RetainedUtf16FlySt
 use crate::css::style_value::retained_list;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use crate::css::table_group_builder::group_index;
-
-impl ComputedStyleValueHandle {
-    pub(crate) fn empty() -> Self {
-        Self {
-            pointer: std::ptr::null(),
-        }
-    }
-
-    /// Another reference to the value `handle` holds, empty for an empty handle.
-    pub(crate) fn from_retained(handle: &RetainedStyleValueData) -> Self {
-        Self {
-            pointer: handle.clone().into_pointer().cast(),
-        }
-    }
-
-    fn from_owned(value: StyleValueData) -> Self {
-        Self {
-            pointer: RetainedStyleValueData::from_owned(value).into_pointer().cast(),
-        }
-    }
-
-    pub(crate) fn length(value: f64) -> Self {
-        Self::from_owned(StyleValueData::Length {
-            value,
-            unit: crate::css::style_compute::px_length_unit(),
-        })
-    }
-
-    pub(crate) fn percentage(value: f64) -> Self {
-        Self::from_owned(StyleValueData::Percentage { value })
-    }
-
-    pub(crate) fn keyword(keyword: u16) -> Self {
-        Self::from_owned(StyleValueData::Keyword { keyword })
-    }
-
-    pub(crate) fn data(&self) -> Option<&crate::css::style_value::StyleValueData> {
-        unsafe { self.pointer.cast::<crate::css::style_value::StyleValueData>().as_ref() }
-    }
-}
-
-impl Clone for ComputedStyleValueHandle {
-    fn clone(&self) -> Self {
-        Self {
-            pointer: unsafe { crate::css::style_value::retain_style_value(self.pointer.cast()) }.cast(),
-        }
-    }
-}
-
-impl Drop for ComputedStyleValueHandle {
-    fn drop(&mut self) {
-        unsafe { crate::css::style_value::release_style_value(self.pointer.cast()) };
-    }
-}
-
-impl PartialEq for ComputedStyleValueHandle {
-    fn eq(&self, other: &Self) -> bool {
-        match (self.data(), other.data()) {
-            (Some(first), Some(second)) => std::ptr::eq(first, second) || first == second,
-            (None, None) => true,
-            _ => false,
-        }
-    }
-}
 
 impl Clone for ComputedSize {
     fn clone(&self) -> Self {
@@ -535,16 +470,16 @@ impl GridValues {
             column_end: AUTO_GRID_PLACEMENT,
             row_start: AUTO_GRID_PLACEMENT,
             row_end: AUTO_GRID_PLACEMENT,
-            grid_template_columns_style_value: ComputedStyleValueHandle::empty(),
-            grid_template_rows_style_value: ComputedStyleValueHandle::empty(),
-            grid_auto_columns_style_value: ComputedStyleValueHandle::empty(),
-            grid_auto_rows_style_value: ComputedStyleValueHandle::empty(),
-            grid_template_areas_style_value: ComputedStyleValueHandle::empty(),
-            grid_column_start_style_value: ComputedStyleValueHandle::empty(),
-            grid_column_end_style_value: ComputedStyleValueHandle::empty(),
-            grid_row_start_style_value: ComputedStyleValueHandle::empty(),
-            grid_row_end_style_value: ComputedStyleValueHandle::empty(),
-            fit_tolerance_style_value: ComputedStyleValueHandle::empty(),
+            grid_template_columns_style_value: RetainedStyleValueData::none(),
+            grid_template_rows_style_value: RetainedStyleValueData::none(),
+            grid_auto_columns_style_value: RetainedStyleValueData::none(),
+            grid_auto_rows_style_value: RetainedStyleValueData::none(),
+            grid_template_areas_style_value: RetainedStyleValueData::none(),
+            grid_column_start_style_value: RetainedStyleValueData::none(),
+            grid_column_end_style_value: RetainedStyleValueData::none(),
+            grid_row_start_style_value: RetainedStyleValueData::none(),
+            grid_row_end_style_value: RetainedStyleValueData::none(),
+            fit_tolerance_style_value: RetainedStyleValueData::none(),
         }
     }
 
@@ -729,7 +664,10 @@ unsafe fn payload_layout_inputs_equal(group: usize, a: *const c_void, b: *const 
 /// Whether `style` gives a float a shape-outside that is a gradient or an image() of a color.
 pub(crate) fn has_gradient_float_shape(style: crate::css::computed_value_views::ComputedValuesView<'_>) -> bool {
     style.float_() != crate::css::css_enums::float::NONE
-        && crate::painting::style_queries::handle_value(&style.misc_layout().shape_outside)
+        && style
+            .misc_layout()
+            .shape_outside
+            .optional_data()
             .is_some_and(crate::css::style_value::StyleValueData::is_generated_image)
 }
 
@@ -839,10 +777,10 @@ pub(crate) unsafe fn style_group_payloads_equal(group_index: usize, a: *const c_
 
 /// Whether a layered image property holds an `<image>` in any layer. The value is one layer or a
 /// comma-separated list of them.
-fn layer_values_hold_image(handle: &ComputedStyleValueHandle) -> bool {
+fn layer_values_hold_image(handle: &RetainedStyleValueData) -> bool {
     // StyleValueList::Separator: Space is 0, Comma is 1.
     const COMMA: u8 = 1;
-    match handle.data() {
+    match handle.optional_data() {
         Some(StyleValueData::ValueList { values, separator, .. }) if *separator == COMMA => {
             values.as_slice().iter().any(|layer| layer.data().is_image())
         }
@@ -861,17 +799,17 @@ pub(crate) trait StyleGroupImageValues: StyleGroupPayload {
 }
 
 fn image_handles_differ(
-    old: &ComputedStyleValueHandle,
-    new: &ComputedStyleValueHandle,
-    holds_image: fn(&ComputedStyleValueHandle) -> bool,
+    old: &RetainedStyleValueData,
+    new: &RetainedStyleValueData,
+    holds_image: fn(&RetainedStyleValueData) -> bool,
 ) -> bool {
     // NB: A computation may give an <image> a value of its own each time, which loads the same
     //     resources as an equal one.
-    old.pointer != new.pointer && (holds_image(old) || holds_image(new)) && old.data() != new.data()
+    old.pointer() != new.pointer() && (holds_image(old) || holds_image(new)) && old != new
 }
 
-fn handle_holds_image(handle: &ComputedStyleValueHandle) -> bool {
-    handle.data().is_some_and(StyleValueData::is_image)
+fn handle_holds_image(handle: &RetainedStyleValueData) -> bool {
+    handle.optional_data().is_some_and(StyleValueData::is_image)
 }
 
 impl StyleGroupImageValues for BackgroundValues {
@@ -2474,7 +2412,7 @@ unsafe fn group_with_values(
 impl ComputedSize {
     /// The pixels of a size given as an absolute length.
     pub(crate) fn absolute_length_px(&self) -> Option<f64> {
-        match self.value.style_value()? {
+        match self.value.optional_data()? {
             StyleValueData::Length { value, unit } if self.kind == ComputedSizeKind::Length => {
                 crate::css::style_compute::absolute_length_to_px(*value, *unit)
             }
@@ -3543,10 +3481,6 @@ const PAYLOAD_HANDLE_LONGHANDS: [(u16, usize, usize); 68] = {
     ]
 };
 
-const _: () = assert!(
-    size_of::<crate::css::computed_value_types::ComputedStyleValueHandle>() == size_of::<RetainedStyleValueData>()
-);
-
 /// Where each longhand's computed value lives among an element's groups, and which of them each
 /// group's build reads, computed as the engine is compiled.
 ///
@@ -4440,7 +4374,7 @@ impl GroupValues<'_> {
                 place if place == GROUP_VALUE_LAYOUT.place_of(prop::Y) => &mut built.y,
                 _ => return None,
             };
-            *field = ComputedStyleValueHandle::from_retained(&write.value);
+            *field = write.value.clone();
         }
         Some(built)
     }
@@ -5448,7 +5382,7 @@ impl ComputedSize {
     /// The computed value this size holds, or the keyword its kind tells.
     fn computed_value(&self) -> &RetainedStyleValueData {
         use crate::css::css_enums::keyword;
-        if self.value.pointer.is_null() {
+        if self.value.optional_data().is_none() {
             return RetainedStyleValueData::shared_keyword(match self.kind {
                 ComputedSizeKind::Auto => keyword::AUTO,
                 ComputedSizeKind::MinContent => keyword::MIN_CONTENT,
@@ -5461,13 +5395,13 @@ impl ComputedSize {
                 }
             });
         }
-        // SAFETY: A handle is a single retained pointer laid out as a `RetainedStyleValueData` is.
-        unsafe { &*std::ptr::from_ref(&self.value).cast::<RetainedStyleValueData>() }
+        &self.value
     }
 
     /// A size of `kind` holding `value`, which keeps the plain length or percentage `value` holds inline.
-    pub(crate) fn new(kind: ComputedSizeKind, value: ComputedStyleValueHandle) -> Self {
-        let (inline_form, inline_value) = InlineLengthPercentage::encode(InlineLengthPercentage::of(value.data()));
+    pub(crate) fn new(kind: ComputedSizeKind, value: RetainedStyleValueData) -> Self {
+        let (inline_form, inline_value) =
+            InlineLengthPercentage::encode(InlineLengthPercentage::of(value.optional_data()));
         Self {
             kind,
             inline_form,
@@ -5477,11 +5411,11 @@ impl ComputedSize {
     }
 
     pub(crate) fn keyword(kind: ComputedSizeKind) -> Self {
-        Self::new(kind, ComputedStyleValueHandle::empty())
+        Self::new(kind, RetainedStyleValueData::none())
     }
 
     fn retained(kind: ComputedSizeKind, data: &RetainedStyleValueData) -> Self {
-        Self::new(kind, ComputedStyleValueHandle::from_retained(data))
+        Self::new(kind, data.clone())
     }
 
     pub(crate) fn from_data(data: &RetainedStyleValueData) -> Self {
@@ -5593,9 +5527,9 @@ impl ComputedGap {
         Self {
             is_normal,
             value: if is_normal {
-                ComputedStyleValueHandle::empty()
+                RetainedStyleValueData::none()
             } else {
-                ComputedStyleValueHandle::from_retained(data)
+                data.clone()
             },
         }
     }
@@ -5642,37 +5576,34 @@ impl AlignmentValues {
             justify_content_overflow: crate::css::computed_value_types::OVERFLOW_ALIGNMENT_DEFAULT,
             column_gap: ComputedGap {
                 is_normal: true,
-                value: ComputedStyleValueHandle::empty(),
+                value: RetainedStyleValueData::none(),
             },
             row_gap: ComputedGap {
                 is_normal: true,
-                value: ComputedStyleValueHandle::empty(),
+                value: RetainedStyleValueData::none(),
             },
         }
     }
 }
 
 /// A handle to the calculated style value wrapping the anchor() or anchor-size() value `data` holds.
-fn anchor_function_calculated_handle(data: &RetainedStyleValueData) -> ComputedStyleValueHandle {
-    let calculated = crate::css::calc::create_anchor_function_calculated(data.clone());
-    ComputedStyleValueHandle {
-        pointer: StyleValueArc::into_raw(calculated).cast(),
-    }
+fn anchor_function_calculated_handle(data: &RetainedStyleValueData) -> RetainedStyleValueData {
+    RetainedStyleValueData::from_arc(crate::css::calc::create_anchor_function_calculated(data.clone()))
 }
 
 impl ComputedLengthPercentageOrAuto {
     /// The computed value this side holds, or `auto`.
     fn computed_value(&self) -> &RetainedStyleValueData {
-        if self.value.pointer.is_null() {
+        if self.value.optional_data().is_none() {
             return RetainedStyleValueData::shared_keyword(crate::css::css_enums::keyword::AUTO);
         }
-        // SAFETY: A handle is a single retained pointer laid out as a `RetainedStyleValueData` is.
-        unsafe { &*std::ptr::from_ref(&self.value).cast::<RetainedStyleValueData>() }
+        &self.value
     }
 
     /// A value holding `value`, or auto, which keeps the plain length or percentage `value` holds inline.
-    pub(crate) fn new(is_auto: bool, value: ComputedStyleValueHandle) -> Self {
-        let (inline_form, inline_value) = InlineLengthPercentage::encode(InlineLengthPercentage::of(value.data()));
+    pub(crate) fn new(is_auto: bool, value: RetainedStyleValueData) -> Self {
+        let (inline_form, inline_value) =
+            InlineLengthPercentage::encode(InlineLengthPercentage::of(value.optional_data()));
         Self {
             is_auto,
             inline_form,
@@ -5682,11 +5613,11 @@ impl ComputedLengthPercentageOrAuto {
     }
 
     fn auto() -> Self {
-        Self::new(true, ComputedStyleValueHandle::empty())
+        Self::new(true, RetainedStyleValueData::none())
     }
 
     fn zero() -> Self {
-        Self::new(false, ComputedStyleValueHandle::length(0.0))
+        Self::new(false, RetainedStyleValueData::length(0.0))
     }
 
     pub(crate) fn from_data(data: &RetainedStyleValueData) -> Self {
@@ -5700,9 +5631,9 @@ impl ComputedLengthPercentageOrAuto {
         Self::new(
             is_auto,
             if is_auto {
-                ComputedStyleValueHandle::empty()
+                RetainedStyleValueData::none()
             } else {
-                ComputedStyleValueHandle::from_retained(data)
+                data.clone()
             },
         )
     }
@@ -5715,7 +5646,7 @@ impl ComputedLengthPercentageOrAuto {
             Some(StyleValueData::Keyword { keyword: value }) if *value == keyword::AUTO => Self::auto(),
             Some(
                 StyleValueData::Length { .. } | StyleValueData::Percentage { .. } | StyleValueData::Calculated { .. },
-            ) => Self::new(false, ComputedStyleValueHandle::from_retained(data)),
+            ) => Self::new(false, data.clone()),
             // NB: Layout resolves an anchor-size() margin itself, through the calculation that wraps it. Insets keep
             //     their anchor functions in separate wrappers instead, and expose auto here.
             Some(StyleValueData::AnchorSize { .. }) if !default_is_auto => {
@@ -5738,7 +5669,7 @@ impl ComputedLengthBox {
     }
 
     pub(crate) fn zero() -> Self {
-        let zero = ComputedStyleValueHandle::length(0.0);
+        let zero = RetainedStyleValueData::length(0.0);
         let side = || ComputedLengthPercentageOrAuto::new(false, zero.clone());
         Self {
             top: side(),
@@ -5768,15 +5699,15 @@ impl SurroundValues {
     fn initial() -> Self {
         Self {
             inset: ComputedLengthBox::auto(),
-            top_anchor_inset: ComputedStyleValueHandle::empty(),
-            right_anchor_inset: ComputedStyleValueHandle::empty(),
-            bottom_anchor_inset: ComputedStyleValueHandle::empty(),
-            left_anchor_inset: ComputedStyleValueHandle::empty(),
-            top_anchor_inset_wrapper: ComputedStyleValueHandle::empty(),
-            right_anchor_inset_wrapper: ComputedStyleValueHandle::empty(),
-            bottom_anchor_inset_wrapper: ComputedStyleValueHandle::empty(),
-            left_anchor_inset_wrapper: ComputedStyleValueHandle::empty(),
-            position_anchor: ComputedStyleValueHandle::empty(),
+            top_anchor_inset: RetainedStyleValueData::none(),
+            right_anchor_inset: RetainedStyleValueData::none(),
+            bottom_anchor_inset: RetainedStyleValueData::none(),
+            left_anchor_inset: RetainedStyleValueData::none(),
+            top_anchor_inset_wrapper: RetainedStyleValueData::none(),
+            right_anchor_inset_wrapper: RetainedStyleValueData::none(),
+            bottom_anchor_inset_wrapper: RetainedStyleValueData::none(),
+            left_anchor_inset_wrapper: RetainedStyleValueData::none(),
+            position_anchor: RetainedStyleValueData::none(),
             margin: ComputedLengthBox::zero(),
             padding: ComputedLengthBox::zero(),
         }
@@ -5824,7 +5755,7 @@ impl BoxValues {
             vertical_align: ComputedVerticalAlign {
                 is_keyword: true,
                 keyword: vertical_align::BASELINE,
-                value: ComputedStyleValueHandle::empty(),
+                value: RetainedStyleValueData::none(),
             },
             aspect_ratio: ComputedAspectRatio::auto(),
             contain_intrinsic_width: ComputedContainIntrinsicSize::none(),
@@ -5848,11 +5779,11 @@ impl SVGResetValues {
 
         const OPAQUE_BLACK_BGRA: u32 = 0xff00_0000;
 
-        let zero = ComputedStyleValueHandle::length(0.0);
+        let zero = RetainedStyleValueData::length(0.0);
         Self {
             cx: zero.clone(),
             cy: zero.clone(),
-            d: ComputedStyleValueHandle::keyword(keyword::NONE),
+            d: RetainedStyleValueData::shared_keyword(keyword::NONE).clone(),
             r: zero.clone(),
             rx: ComputedLengthPercentageOrAuto::auto(),
             ry: ComputedLengthPercentageOrAuto::auto(),
@@ -5876,7 +5807,7 @@ impl TextResetValues {
         Self {
             text_decoration_lines: RetainedTextDecorationLineList::from_vec(Vec::new()),
             text_decoration_thickness_kind: text_decoration_thickness_kind::AUTO,
-            text_decoration_thickness: ComputedStyleValueHandle::empty(),
+            text_decoration_thickness: RetainedStyleValueData::none(),
             text_decoration_style: keyword_to_text_decoration_style(keyword::SOLID)
                 .expect("solid maps to TextDecorationStyle"),
             text_decoration_color: crate::css::computed_value_types::StyleColor::CURRENT_COLOR,
@@ -5891,28 +5822,26 @@ impl TransformValues {
     fn initial() -> Self {
         use crate::css::property_metadata::property_id;
 
-        let initial = |property| {
-            ComputedStyleValueHandle::from_retained(crate::css::style_compute::initial_value_handle(property))
-        };
+        let initial = |property| crate::css::style_compute::initial_value_handle(property).clone();
         Self {
-            transformations: ComputedStyleValueHandle::empty(),
+            transformations: RetainedStyleValueData::none(),
             resolved_transforms: RetainedComputedResolvedTransformList::from_vec(Vec::new()),
             // TransformBox::ViewBox, TransformStyle::Flat, and
             // BackfaceVisibility::Visible. The generated C++ enum values are
             // pinned by static assertions beside the payload layout checks.
             transform_box: 4,
-            transform_origin_x: ComputedStyleValueHandle::percentage(50.0),
-            transform_origin_y: ComputedStyleValueHandle::percentage(50.0),
-            transform_origin_z: ComputedStyleValueHandle::length(0.0),
+            transform_origin_x: RetainedStyleValueData::percentage(50.0),
+            transform_origin_y: RetainedStyleValueData::percentage(50.0),
+            transform_origin_z: RetainedStyleValueData::length(0.0),
             transform_style: 0,
             backface_visibility: 0,
-            rotate: ComputedStyleValueHandle::empty(),
-            translate: ComputedStyleValueHandle::empty(),
-            scale: ComputedStyleValueHandle::empty(),
+            rotate: RetainedStyleValueData::none(),
+            translate: RetainedStyleValueData::none(),
+            scale: RetainedStyleValueData::none(),
             has_perspective: false,
             perspective_px: 0,
-            perspective_origin_x: ComputedStyleValueHandle::percentage(50.0),
-            perspective_origin_y: ComputedStyleValueHandle::percentage(50.0),
+            perspective_origin_x: RetainedStyleValueData::percentage(50.0),
+            perspective_origin_y: RetainedStyleValueData::percentage(50.0),
             has_offset_path: false,
             offset_path: initial(property_id::OFFSET_PATH),
             offset_distance: initial(property_id::OFFSET_DISTANCE),
@@ -5926,7 +5855,7 @@ impl TransformValues {
 impl EffectsValues {
     fn initial_filter() -> ComputedFilter {
         ComputedFilter {
-            filter_list: ComputedStyleValueHandle::empty(),
+            filter_list: RetainedStyleValueData::none(),
             operations: RetainedComputedFilterOperationList::from_vec(Vec::new()),
         }
     }
@@ -5934,9 +5863,7 @@ impl EffectsValues {
     fn initial() -> Self {
         use crate::css::property_metadata::property_id;
 
-        let initial = |property| {
-            ComputedStyleValueHandle::from_retained(crate::css::style_compute::initial_value_handle(property))
-        };
+        let initial = |property| crate::css::style_compute::initial_value_handle(property).clone();
         let auto_edge = ComputedClipEdge {
             is_auto: true,
             value: 0.0,
@@ -5997,7 +5924,7 @@ impl InheritedUIValues {
             },
             cursor: RetainedComputedCursorList::from_vec(vec![ComputedCursor {
                 is_cursor_value: false,
-                cursor: ComputedStyleValueHandle::empty(),
+                cursor: RetainedStyleValueData::none(),
                 predefined: crate::css::css_enums::cursor_predefined::AUTO,
             }]),
             forced_color_adjust: crate::css::css_enums::forced_color_adjust::AUTO,
@@ -6019,7 +5946,7 @@ impl InheritedSVGValues {
     fn initial_paint(kind: u8, color: u32) -> crate::css::computed_value_types::ComputedSvgPaint {
         crate::css::computed_value_types::ComputedSvgPaint {
             kind,
-            url: ComputedStyleValueHandle::empty(),
+            url: RetainedStyleValueData::none(),
             has_color: kind == crate::css::computed_value_types::SVG_PAINT_COLOR,
             color: crate::css::computed_value_types::StyleColor::rgba(color),
         }
@@ -6029,9 +5956,7 @@ impl InheritedSVGValues {
         use crate::css::css_enums;
         use crate::css::property_metadata::property_id;
 
-        let initial = |property| {
-            ComputedStyleValueHandle::from_retained(crate::css::style_compute::initial_value_handle(property))
-        };
+        let initial = |property| crate::css::style_compute::initial_value_handle(property).clone();
         let color_interpolation = |keyword| {
             css_enums::keyword_to_color_interpolation(keyword)
                 .expect("an initial color-interpolation keyword maps to its enum")
@@ -6080,12 +6005,12 @@ impl InheritedTextValues {
             tab_size_length: CssPixels::default(),
             tab_size_number: 8.0,
             text_indent: ComputedTextIndent {
-                length_percentage: ComputedStyleValueHandle::length(0.0),
+                length_percentage: RetainedStyleValueData::length(0.0),
                 each_line: false,
                 hanging: false,
             },
             color: 0xff00_0000,
-            color_style_value: ComputedStyleValueHandle::empty(),
+            color_style_value: RetainedStyleValueData::none(),
             font_smoothing: css_enums::font_smoothing::AUTO,
             webkit_text_fill_color: 0xff00_0000,
             webkit_text_fill_color_is_current_color: true,
@@ -6102,8 +6027,8 @@ impl InheritedTextValues {
                 horizontal: 0,
                 vertical: 0,
             },
-            text_emphasis_style: ComputedStyleValueHandle::keyword(css_enums::keyword::NONE),
-            text_emphasis_position: ComputedStyleValueHandle::keyword(css_enums::keyword::OVER),
+            text_emphasis_style: RetainedStyleValueData::shared_keyword(css_enums::keyword::NONE).clone(),
+            text_emphasis_position: RetainedStyleValueData::shared_keyword(css_enums::keyword::OVER).clone(),
             text_emphasis_color: crate::css::computed_value_types::StyleColor::CURRENT_COLOR,
             text_box_edge: ComputedTextBoxEdge {
                 over: css_enums::text_box_edge_over::AUTO,
@@ -6112,12 +6037,12 @@ impl InheritedTextValues {
             text_underline_offset: ComputedTextUnderlineOffset {
                 used_value: CssPixels::from_integer(2),
                 is_auto: true,
-                value: ComputedStyleValueHandle::empty(),
+                value: RetainedStyleValueData::none(),
             },
             overflow_wrap: enum_value(css_enums::keyword_to_overflow_wrap(css_enums::keyword::NORMAL)),
-            block_ellipsis: ComputedStyleValueHandle::keyword(css_enums::keyword::NO_ELLIPSIS),
-            word_spacing_style_value: ComputedStyleValueHandle::keyword(css_enums::keyword::NORMAL),
-            letter_spacing_style_value: ComputedStyleValueHandle::keyword(css_enums::keyword::NORMAL),
+            block_ellipsis: RetainedStyleValueData::shared_keyword(css_enums::keyword::NO_ELLIPSIS).clone(),
+            word_spacing_style_value: RetainedStyleValueData::shared_keyword(css_enums::keyword::NORMAL).clone(),
+            letter_spacing_style_value: RetainedStyleValueData::shared_keyword(css_enums::keyword::NORMAL).clone(),
             orphans: 2,
             widows: 2,
             text_autospace: 0,
@@ -6129,9 +6054,7 @@ impl AnimationValues {
     fn initial() -> Self {
         use crate::css::property_metadata::property_id;
 
-        let initial = |property| {
-            ComputedStyleValueHandle::from_retained(crate::css::style_compute::initial_value_handle(property))
-        };
+        let initial = |property| crate::css::style_compute::initial_value_handle(property).clone();
         Self {
             animation_name: initial(property_id::ANIMATION_NAME),
             animation_composition: initial(property_id::ANIMATION_COMPOSITION),
@@ -6165,9 +6088,7 @@ impl MaskValues {
     fn initial() -> Self {
         use crate::css::property_metadata::property_id;
 
-        let initial = |property| {
-            ComputedStyleValueHandle::from_retained(crate::css::style_compute::initial_value_handle(property))
-        };
+        let initial = |property| crate::css::style_compute::initial_value_handle(property).clone();
         Self {
             mask_image: initial(property_id::MASK_IMAGE),
             mask_type: initial(property_id::MASK_TYPE),
@@ -6193,9 +6114,7 @@ impl BackgroundValues {
     fn initial() -> Self {
         use crate::css::property_metadata::property_id;
 
-        let initial = |property| {
-            ComputedStyleValueHandle::from_retained(crate::css::style_compute::initial_value_handle(property))
-        };
+        let initial = |property| crate::css::style_compute::initial_value_handle(property).clone();
         Self {
             background_color: crate::css::computed_value_types::StyleColor::rgba(0),
             background_color_style_value: initial(property_id::BACKGROUND_COLOR),
@@ -6220,9 +6139,7 @@ impl BorderValues {
         use crate::css::css_pixels::CssPixels;
         use crate::css::property_metadata::property_id;
 
-        let initial = |property| {
-            ComputedStyleValueHandle::from_retained(crate::css::style_compute::initial_value_handle(property))
-        };
+        let initial = |property| crate::css::style_compute::initial_value_handle(property).clone();
         let side = || ComputedBorderSide {
             color: crate::css::computed_value_types::StyleColor::rgba(0),
             line_style: 0,
@@ -6264,9 +6181,7 @@ impl ContentValues {
     fn initial() -> Self {
         use crate::css::property_metadata::property_id;
 
-        let initial = |property| {
-            ComputedStyleValueHandle::from_retained(crate::css::style_compute::initial_value_handle(property))
-        };
+        let initial = |property| crate::css::style_compute::initial_value_handle(property).clone();
         Self {
             content: initial(property_id::CONTENT),
             counter_increment: initial(property_id::COUNTER_INCREMENT),
@@ -6279,7 +6194,8 @@ impl ContentValues {
         [&self.counter_increment, &self.counter_reset, &self.counter_set]
             .into_iter()
             .any(|counters| {
-                let Some(StyleValueData::CounterDefinitions(counter_definitions_payload)) = counters.data() else {
+                let Some(StyleValueData::CounterDefinitions(counter_definitions_payload)) = counters.optional_data()
+                else {
                     return false;
                 };
                 let CounterDefinitionsPayload { counter_definitions } = &**counter_definitions_payload;
@@ -6291,7 +6207,7 @@ impl ContentValues {
     }
 
     pub(super) fn shows_list_item_counter(&self) -> bool {
-        let Some(StyleValueData::Content(content_payload)) = self.content.data() else {
+        let Some(StyleValueData::Content(content_payload)) = self.content.optional_data() else {
             return false;
         };
         let ContentPayload { content, alt_text } = &**content_payload;
@@ -6313,9 +6229,7 @@ impl InheritedListTableValues {
     fn initial() -> Self {
         use crate::css::property_metadata::property_id;
 
-        let initial = |property| {
-            ComputedStyleValueHandle::from_retained(crate::css::style_compute::initial_value_handle(property))
-        };
+        let initial = |property| crate::css::style_compute::initial_value_handle(property).clone();
         Self {
             list_style_type: initial(property_id::LIST_STYLE_TYPE),
             list_style_image: initial(property_id::LIST_STYLE_IMAGE),
@@ -6354,9 +6268,7 @@ impl MiscLayoutValues {
         use crate::css::css_pixels::CssPixels;
         use crate::css::property_metadata::property_id;
 
-        let initial = |property| {
-            ComputedStyleValueHandle::from_retained(crate::css::style_compute::initial_value_handle(property))
-        };
+        let initial = |property| crate::css::style_compute::initial_value_handle(property).clone();
         Self {
             outline_offset_style_value: initial(property_id::OUTLINE_OFFSET),
             overflow_clip_margin: ComputedOverflowClipMargin::initial(),
@@ -6379,8 +6291,8 @@ impl MiscLayoutValues {
             column_rule_color: crate::css::computed_value_types::StyleColor::CURRENT_COLOR,
             column_rule_width: CssPixels::from_integer(3),
             outline_offset: CssPixels::from_raw(0),
-            object_position_x: ComputedStyleValueHandle::percentage(50.0),
-            object_position_y: ComputedStyleValueHandle::percentage(50.0),
+            object_position_x: RetainedStyleValueData::percentage(50.0),
+            object_position_y: RetainedStyleValueData::percentage(50.0),
             shape_image_threshold: 0.0,
             shape_margin: initial(property_id::SHAPE_MARGIN),
             shape_outside: initial(property_id::SHAPE_OUTSIDE),
@@ -6416,9 +6328,7 @@ impl MiscInteractionValues {
     fn initial() -> Self {
         use crate::css::property_metadata::property_id;
 
-        let initial = |property| {
-            ComputedStyleValueHandle::from_retained(crate::css::style_compute::initial_value_handle(property))
-        };
+        let initial = |property| crate::css::style_compute::initial_value_handle(property).clone();
         Self {
             scroll_margin: ComputedLengthBox::zero(),
             scroll_padding: ComputedLengthBox::auto(),
@@ -6445,9 +6355,7 @@ impl FontValues {
         use crate::css::css_pixels::CssPixels;
         use crate::css::property_metadata::property_id;
 
-        let initial = |property| {
-            ComputedStyleValueHandle::from_retained(crate::css::style_compute::initial_value_handle(property))
-        };
+        let initial = |property| crate::css::style_compute::initial_value_handle(property).clone();
         Self {
             font_size: CssPixels::from_integer(16),
             resolved_line_height_used: CssPixels::from_raw(0),
@@ -6660,9 +6568,9 @@ pub(crate) fn rust_build_text_reset_group(
         text_decoration_thickness: if text_decoration_thickness_kind
             == text_decoration_thickness_kind::LENGTH_PERCENTAGE
         {
-            ComputedStyleValueHandle::from_retained(text_decoration_thickness)
+            text_decoration_thickness.clone()
         } else {
-            ComputedStyleValueHandle::empty()
+            RetainedStyleValueData::none()
         },
         text_decoration_style,
         text_decoration_color,
@@ -6704,9 +6612,9 @@ pub(crate) fn rust_build_surround_group(
                 data.optional_data(),
                 Some(StyleValueData::Anchor { .. } | StyleValueData::AnchorSize { .. })
             ) {
-                ComputedStyleValueHandle::from_retained(data)
+                data.clone()
             } else {
-                ComputedStyleValueHandle::empty()
+                RetainedStyleValueData::none()
             }
         };
         let mut built = SurroundValues {
@@ -6715,12 +6623,11 @@ pub(crate) fn rust_build_surround_group(
             right_anchor_inset: anchor(right),
             bottom_anchor_inset: anchor(bottom),
             left_anchor_inset: anchor(left),
-            top_anchor_inset_wrapper: ComputedStyleValueHandle::empty(),
-            right_anchor_inset_wrapper: ComputedStyleValueHandle::empty(),
-            bottom_anchor_inset_wrapper: ComputedStyleValueHandle::empty(),
-            left_anchor_inset_wrapper: ComputedStyleValueHandle::empty(),
-            position_anchor: position_anchor
-                .map_or_else(ComputedStyleValueHandle::empty, ComputedStyleValueHandle::from_retained),
+            top_anchor_inset_wrapper: RetainedStyleValueData::none(),
+            right_anchor_inset_wrapper: RetainedStyleValueData::none(),
+            bottom_anchor_inset_wrapper: RetainedStyleValueData::none(),
+            left_anchor_inset_wrapper: RetainedStyleValueData::none(),
+            position_anchor: position_anchor.map_or_else(RetainedStyleValueData::none, RetainedStyleValueData::clone),
             margin: ComputedLengthBox::from_data(margin_top, margin_right, margin_bottom, margin_left, false),
             padding: ComputedLengthBox::from_data(padding_top, padding_right, padding_bottom, padding_left, false),
         };
@@ -6731,17 +6638,9 @@ pub(crate) fn rust_build_surround_group(
 
         // Only a fresh payload builds wrappers: equality excludes them, and a
         // shared parent payload already carries its own.
-        let wrapper = |handle: &ComputedStyleValueHandle| {
-            if handle.pointer.is_null() {
-                return ComputedStyleValueHandle::empty();
-            }
-            // SAFETY: The handle retains anchor style value data.
-            let calculated = crate::css::calc::create_anchor_function_calculated(unsafe {
-                RetainedStyleValueData::retaining(handle.pointer.cast())
-            });
-            ComputedStyleValueHandle {
-                pointer: StyleValueArc::into_raw(calculated).cast(),
-            }
+        let wrapper = |handle: &RetainedStyleValueData| match handle.optional_data() {
+            Some(_) => anchor_function_calculated_handle(handle),
+            None => RetainedStyleValueData::none(),
         };
         built.top_anchor_inset_wrapper = wrapper(&built.top_anchor_inset);
         built.right_anchor_inset_wrapper = wrapper(&built.right_anchor_inset);

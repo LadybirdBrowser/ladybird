@@ -101,7 +101,7 @@ impl GridFormattingContext<'_> {
         use crate::css::style_value::StyleValueData;
 
         let value = &self.grid_style(self.run.box_).fit_tolerance_style_value;
-        match value.style_value() {
+        match value.optional_data() {
             // normal: Resolves to a used value of 1em in grid lanes layout and a used value of 0 in all other layout
             //         modes.
             None => Some(self.container_style.font_size()),
@@ -117,11 +117,7 @@ impl GridFormattingContext<'_> {
                     AvailableSize::Definite(size) => size,
                     _ => self.track_sum(grid_axis),
                 };
-                Some(
-                    value
-                        .length_percentage()
-                        .map_or(CssPixels::default(), |value| value.to_px(reference)),
-                )
+                Some(LengthPercentageRef::of(value).map_or(CssPixels::default(), |value| value.to_px(reference)))
             }
         }
     }

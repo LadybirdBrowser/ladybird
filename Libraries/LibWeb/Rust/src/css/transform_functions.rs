@@ -4,14 +4,16 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::css::computed_value_types::{ComputedResolvedTransform, ComputedStyleValueHandle};
+use crate::css::computed_value_types::ComputedResolvedTransform;
+use crate::css::computed_value_views::LengthPercentageRef;
 use crate::css::css_pixels::{CssPixelRect, CssPixels};
+use crate::css::style_value::RetainedStyleValueData;
 use libgfx_rust::{FloatMatrix4x4, translation_matrix};
 
 pub use libweb_css_parser::css::transform_functions::*;
 
-fn resolved_translate_axis_px(px: f32, percentage: &ComputedStyleValueHandle, reference: CssPixels) -> f32 {
-    let Some(length_percentage) = percentage.length_percentage() else {
+fn resolved_translate_axis_px(px: f32, percentage: &RetainedStyleValueData, reference: CssPixels) -> f32 {
+    let Some(length_percentage) = LengthPercentageRef::of(percentage) else {
         return px;
     };
     if length_percentage.is_calculated() {

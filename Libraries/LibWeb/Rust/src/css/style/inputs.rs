@@ -1905,7 +1905,7 @@ impl StyleEngine {
         use crate::css::table_group_builder::group_index;
 
         let names_changed_family = |font: &FontValues| {
-            let Some(StyleValueData::ValueList { values, .. }) = font.font_family.data() else {
+            let Some(StyleValueData::ValueList { values, .. }) = font.font_family.optional_data() else {
                 return false;
             };
             values.as_slice().iter().any(|value| {

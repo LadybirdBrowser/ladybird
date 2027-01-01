@@ -5,10 +5,11 @@
  */
 
 use crate::css::color_resolution::ColorResolutionInput;
-use crate::css::computed_value_types::{ComputedGapRules, ComputedStyleValueHandle};
+use crate::css::computed_value_types::ComputedGapRules;
 use crate::css::computed_value_views::{ComputedValuesView, LengthPercentageRef};
 use crate::css::css_enums::{keyword, line_style, rule_break, rule_overlap, rule_visibility_items};
 use crate::css::css_pixels::{CssPixelRect, CssPixels};
+use crate::css::style_value::RetainedStyleValueData;
 use crate::css::style_value::StyleValueData;
 use crate::layout::grid_formatting_context::GridGapAxis;
 use crate::layout::node_data::NodeSlotId;
@@ -39,7 +40,7 @@ pub(crate) fn has_visible_gap_decorations(style: ComputedValuesView<'_>) -> bool
     [&misc_layout.column_rules, &misc_layout.row_rules]
         .into_iter()
         .any(|rules| {
-            rules.style.style_value().is_some_and(|value| {
+            rules.style.optional_data().is_some_and(|value| {
                 GapValueList::new(value)
                     .values()
                     .any(|value| !matches!(line_style_of(value), line_style::NONE | line_style::HIDDEN))
@@ -231,14 +232,14 @@ struct Junction {
 impl<'a> AxisGaps<'a> {
     fn new(
         axis: &'a GridGapAxis,
-        rules: &ComputedGapRules,
+        rules: &'a ComputedGapRules,
         color_input: &ColorResolutionInput,
         current_color: u32,
     ) -> Self {
         let gutters: Vec<usize> = (0..axis.track_count().saturating_sub(1))
             .filter(|&gutter| !axis.collapsed_gutters[gutter])
             .collect();
-        let values_for_gaps = |list: &ComputedStyleValueHandle| match list.style_value() {
+        let values_for_gaps = |list: &'a RetainedStyleValueData| match list.optional_data() {
             Some(list) => GapValueList::new(list).values_for_gaps(gutters.len()),
             None => vec![None; gutters.len()],
         };
@@ -922,7 +923,7 @@ fn lay_out_decorations(output: &mut Vec<GapDecoration>, axis: &AxisDecorations<'
                 .unwrap_or_default()
         })
         .collect();
-    let inset = |endpoint: Endpoint, cap: &ComputedStyleValueHandle, junction_inset: &ComputedStyleValueHandle| {
+    let inset = |endpoint: Endpoint, cap: &RetainedStyleValueData, junction_inset: &RetainedStyleValueData| {
         let Endpoint::Junction { junction, is_junction } = endpoint else {
             return resolved_inset(cap, CssPixels::default(), None);
         };
@@ -1019,11 +1020,11 @@ fn lay_out_decorations(output: &mut Vec<GapDecoration>, axis: &AxisDecorations<'
 /// An inset resolved against the width of the crossing gap, with the rule width of the crossing gap's decoration at a
 /// junction endpoint, which overlap-join extends into.
 fn resolved_inset(
-    value: &ComputedStyleValueHandle,
+    value: &RetainedStyleValueData,
     crossing_gap_width: CssPixels,
     crossing_rule_width: Option<CssPixels>,
 ) -> CssPixels {
-    match value.style_value() {
+    match value.optional_data() {
         Some(StyleValueData::Keyword {
             keyword: keyword::OVERLAP_JOIN,
         }) => match crossing_rule_width {

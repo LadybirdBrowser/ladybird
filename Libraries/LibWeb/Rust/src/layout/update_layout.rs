@@ -58,7 +58,7 @@ use crate::layout::layout_changes::relayout_position_options_after_scroll;
 use crate::painting::host::FfiNodeIdentity;
 use crate::painting::paint_changes::set_viewport_scroll_offset;
 use crate::painting::recording_slot::FlightLicense;
-use crate::painting::style_queries::{handle_value, is_abstract_image};
+use crate::painting::style_queries::is_abstract_image;
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use crate::stage::MainThread;
 use crate::stage::MayRunScript;
@@ -436,7 +436,7 @@ fn owned_image<'a>(
     let image = match generated_image {
         None => content_items().filter(|items| items.len() == 1)?[0].optional_data()?,
         Some(GeneratedImage::Content(index)) => content_items()?.get(index as usize)?.optional_data()?,
-        Some(GeneratedImage::ListStyleImage) => handle_value(&style.inherited_list().list_style_image)?,
+        Some(GeneratedImage::ListStyleImage) => style.inherited_list().list_style_image.optional_data()?,
     };
     is_abstract_image(image).then_some(image)
 }

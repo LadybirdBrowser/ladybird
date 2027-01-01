@@ -4,10 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::css::computed_value_types::ComputedStyleValueHandle;
 use crate::css::computed_value_views::ComputedValuesView;
+use crate::css::computed_value_views::LengthPercentageRef;
 use crate::css::css_enums;
 use crate::css::css_pixels::{CssPixelRect, CssPixels};
+use crate::css::style_value::RetainedStyleValueData;
 use crate::css::transform_functions::{multiply_transform_functions, resolved_transform_to_matrix};
 use crate::layout::svg_formatting_context::{SvgGeometry, css_pixel_rect_of};
 use libgfx_rust::{
@@ -89,17 +90,15 @@ pub(crate) fn transform_about_origin(
     let transform_values = style.transform();
     // The transformation matrix is computed from the transform, transform-origin, translate, rotate, scale, and
     // offset properties as follows:
-    let origin_lp = |handle: &ComputedStyleValueHandle| {
-        handle
-            .length_percentage()
-            .expect("computed transform-origin lost its style value")
-    };
+    fn origin_lp(handle: &RetainedStyleValueData) -> LengthPercentageRef<'_> {
+        LengthPercentageRef::of(handle).expect("computed transform-origin lost its style value")
+    }
     // NB: The transform origin keeps its full precision, rather than that of CssPixels, as the transform functions do.
     //     But it stays within the range of CssPixels, so that a huge origin doesn't cancel out the translation that
     //     the origin is composed around.
     let range =
         f64::from(crate::css::css_pixels::MIN_INTEGER_VALUE)..=f64::from(crate::css::css_pixels::MAX_INTEGER_VALUE);
-    let resolve_origin = |handle: &ComputedStyleValueHandle, reference: CssPixels| {
+    let resolve_origin = |handle: &RetainedStyleValueData, reference: CssPixels| {
         origin_lp(handle)
             .to_px_without_rounding(reference)
             .clamp(*range.start(), *range.end())
@@ -146,7 +145,7 @@ pub(crate) fn transform_about_origin(
             &transform_values.scale,
         ]
         .into_iter()
-        .filter(|handle| !handle.pointer.is_null())
+        .filter(|handle| handle.optional_data().is_some())
         .count();
         let (individual_transforms, transform_functions) = resolved_transforms.split_at(individual_transform_count);
         matrix = multiply_transform_functions(matrix, individual_transforms, reference_box);

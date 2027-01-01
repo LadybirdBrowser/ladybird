@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::css::computed_value_types::ComputedStyleValueHandle;
 use crate::css::style_value::BorderImageSlicePayload;
+use crate::css::style_value::RetainedStyleValueData;
 use crate::painting::paint_read::PaintRead;
 use crate::painting::record::trace::Observer;
 
@@ -29,7 +29,6 @@ use crate::painting::record::paint::gradient_resolution::{
 use crate::painting::record::vector_images::{
     VectorImageRenderRequest, VectorImageSource, vector_image_render_geometry,
 };
-use crate::painting::style_queries;
 use libgfx_rust::{AffineTransform, FloatRect, FloatSize, IntRect, IntSize};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -561,11 +560,11 @@ fn sides_present(present_edges: u8) -> [bool; 4] {
 /// The computed values of an image painted in nine pieces: the border image, or the mask border image.
 #[derive(Clone, Copy)]
 pub(crate) struct NinePieceImageValues<'a> {
-    source: &'a ComputedStyleValueHandle,
-    slice: &'a ComputedStyleValueHandle,
-    width: &'a ComputedStyleValueHandle,
-    outset: &'a ComputedStyleValueHandle,
-    repeat: &'a ComputedStyleValueHandle,
+    source: &'a RetainedStyleValueData,
+    slice: &'a RetainedStyleValueData,
+    width: &'a RetainedStyleValueData,
+    outset: &'a RetainedStyleValueData,
+    repeat: &'a RetainedStyleValueData,
     image_list: FfiLayerImageList,
 }
 
@@ -595,7 +594,11 @@ pub(crate) fn mask_border_values(style: ComputedValuesView<'_>) -> NinePieceImag
 }
 
 pub(crate) fn paints_border_image(style: ComputedValuesView<'_>) -> bool {
-    style_queries::handle_value(&style.border().border_image_source).is_some_and(|source| source.is_image())
+    style
+        .border()
+        .border_image_source
+        .optional_data()
+        .is_some_and(|source| source.is_image())
 }
 
 pub(crate) fn border_image_outsets(
@@ -611,7 +614,10 @@ pub(crate) fn nine_piece_image_outsets(
     border_widths: [CssPixels; 4],
     present_edges: u8,
 ) -> [CssPixels; 4] {
-    let outset_value = style_queries::handle_value(values.outset).expect("computed image outset lost its style value");
+    let outset_value = values
+        .outset
+        .optional_data()
+        .expect("computed image outset lost its style value");
     let outset_items = four_side_items(outset_value);
     let side_is_present = sides_present(present_edges);
     std::array::from_fn(|side| {
@@ -736,7 +742,7 @@ pub(crate) fn paint_nine_piece_image<O: Observer>(
     present_edges: u8,
     border_box_rect: CssPixelRect,
 ) -> bool {
-    let Some(source) = style_queries::handle_value(values.source) else {
+    let Some(source) = values.source.optional_data() else {
         return false;
     };
     let image_rendering = style.image_rendering();
@@ -754,7 +760,10 @@ pub(crate) fn paint_nine_piece_image<O: Observer>(
     };
     let is_gradient = source.is_generated_image();
 
-    let slice_value = style_queries::handle_value(values.slice).expect("computed image slice lost its style value");
+    let slice_value = values
+        .slice
+        .optional_data()
+        .expect("computed image slice lost its style value");
     let (slice_values, fill) = match slice_value {
         StyleValueData::BorderImageSlice(border_image_slice_payload) => {
             let BorderImageSlicePayload {
@@ -773,8 +782,14 @@ pub(crate) fn paint_nine_piece_image<O: Observer>(
         | StyleValueData::Calculated { .. } => ([slice_value; 4], false),
         _ => unreachable!("computed border-image-slice holds a slice or numeric value"),
     };
-    let width_value = style_queries::handle_value(values.width).expect("computed image width lost its style value");
-    let repeat_value = style_queries::handle_value(values.repeat).expect("computed image repeat lost its style value");
+    let width_value = values
+        .width
+        .optional_data()
+        .expect("computed image width lost its style value");
+    let repeat_value = values
+        .repeat
+        .optional_data()
+        .expect("computed image repeat lost its style value");
     let repeat_items = component_items(repeat_value);
     let repeat_keyword = |item: &StyleValueData| {
         let StyleValueData::Keyword { keyword } = item else {

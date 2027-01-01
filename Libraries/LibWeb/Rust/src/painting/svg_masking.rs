@@ -307,7 +307,7 @@ pub(crate) fn css_box_clip_path_mask_area(arena: &impl PaintRead, target: NodeSl
 pub(crate) fn mask_kind(arena: &impl PaintRead, target: NodeSlotId) -> MaskKind {
     use crate::css::css_enums::keyword;
     if let Some(style) = arena.node_style_if_live(target)
-        && let Some(mode) = style_queries::handle_value(&style.mask().mask_mode)
+        && let Some(mode) = style.mask().mask_mode.optional_data()
         && let Some(crate::css::style_value::StyleValueData::Keyword { keyword }) =
             style_queries::comma_items(mode).first()
     {
@@ -329,7 +329,7 @@ pub(crate) fn mask_type_kind(arena: &impl PaintRead, mask_box: NodeSlotId) -> Ma
     let Some(style) = arena.node_style_if_live(mask_box) else {
         return MaskKind::Alpha;
     };
-    match style_queries::handle_value(&style.mask().mask_type) {
+    match style.mask().mask_type.optional_data() {
         Some(crate::css::style_value::StyleValueData::Keyword { keyword }) if *keyword == keyword::LUMINANCE => {
             MaskKind::Luminance
         }

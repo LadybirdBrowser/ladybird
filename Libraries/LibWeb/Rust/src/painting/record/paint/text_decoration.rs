@@ -6,6 +6,7 @@
 
 use crate::css::computed_value_types::text_decoration_thickness_kind;
 use crate::css::computed_value_views::ComputedValuesView;
+use crate::css::computed_value_views::LengthPercentageRef;
 use crate::painting::first_line::LineStyles;
 use crate::painting::paint_read::{GeometryRead, PaintRead, PaintRow};
 use crate::painting::record::trace::Observer;
@@ -139,9 +140,7 @@ fn resolve_text_decoration_thickness(
     }
     // https://drafts.csswg.org/css-text-decor-4/#valdef-text-decoration-thickness-length-percentage
     let em = basis_style.map_or(CssPixels::from_raw(0), |basis_style| basis_style.font_size());
-    text_reset
-        .text_decoration_thickness
-        .length_percentage()
+    LengthPercentageRef::of(&text_reset.text_decoration_thickness)
         .map_or(one, |value| value.to_px(em))
         .max(one)
 }
