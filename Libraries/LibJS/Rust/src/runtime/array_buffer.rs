@@ -17,6 +17,7 @@ use libgc_api::capi::{GC_PRIMITIVE_STORAGE_NULL_HANDLE, GCPrimitiveStorageHandle
 use num_bigint::BigInt as NumBigInt;
 
 use crate::gc::class::{ExternalMemorySize, Finalize, GcCell, define_cell, downcast_ref};
+use crate::gc::defer_gc::DeferGc;
 use crate::gc::foreign::ForeignCellSlot;
 use crate::gc::gc_ref_cell::GcRefCell;
 use crate::gc::heap::Heap;
@@ -1106,8 +1107,46 @@ impl ArrayBuffer {
             .move_data(destination_offset, source_offset, count);
     }
 
-    /// The first byte of `count` elements of `size` bytes from `offset` of `block`, which is not shared, for writing
-    /// them all.
+    /// GetValueFromBuffer for consecutive elements of a non-shared view. Borrow and
+    /// check the buffer once. The caller defers collection while we create BigInts.
+    pub(crate) fn read_elements(
+        &self,
+        vm: &Vm,
+        _defer_gc: &DeferGc<'_>,
+        offset: usize,
+        element_type: ElementType,
+        values: &mut [Value],
+    ) {
+        use ElementType::*;
+        if values.is_empty() {
+            return;
+        }
+        let block = self.data_block.borrow();
+        let mut read = |element_type: ElementType| {
+            let size = element_type.size();
+            let data = Self::unshared_elements(&block, offset, size, values.len());
+            for (index, value) in values.iter_mut().enumerate() {
+                // SAFETY: unshared_elements checked the range. No code can mutate the buffer here.
+                let bits = unsafe { read_element_bits(data.add(index * size), size) };
+                *value = raw_bytes_to_numeric(vm, element_type, bits, true);
+            }
+        };
+        match element_type {
+            Uint8 | Uint8Clamped => read(Uint8),
+            Int8 => read(Int8),
+            Int16 => read(Int16),
+            Uint16 => read(Uint16),
+            Int32 => read(Int32),
+            Uint32 => read(Uint32),
+            Float16 => read(Float16),
+            Float32 => read(Float32),
+            Float64 => read(Float64),
+            BigInt64 => read(BigInt64),
+            BigUint64 => read(BigUint64),
+        }
+    }
+
+    /// The first byte of the requested elements in an unshared block.
     pub(super) fn unshared_elements(block: &DataBlock, offset: usize, size: usize, count: usize) -> *mut u8 {
         assert!(block.is_shared == Shared::No);
         assert!(
@@ -2182,6 +2221,7 @@ unsafe fn write_element_bits(address: *mut u8, size: usize, bits: u64) {
 
 // 25.1.3.14 RawBytesToNumeric ( type, rawBytes, isLittleEndian ), https://tc39.es/ecma262/#sec-rawbytestonumeric
 /// `raw_bytes` holds the raw bytes as a little-endian integer.
+#[inline]
 pub fn raw_bytes_to_numeric(vm: &Vm, element_type: ElementType, raw_bytes: u64, is_little_endian: bool) -> Value {
     // 1. Let elementSize be the Element Size value specified in Table 70 for Element Type type.
     //    NOTE: Used in step 7, but not needed with our implementation of that step.

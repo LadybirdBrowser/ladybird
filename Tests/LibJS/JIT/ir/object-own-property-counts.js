@@ -49,6 +49,12 @@ checkCounts(array, [2, 2, 4, 0, 4]);
 checkCounts({ a: 1, [symbol]: 1 }, [1, 1, 1, 1, 2]);
 checkCounts("😀", [2, 2, 3, 0]);
 checkCounts(true, [0, 0, 0, 0]);
+const buffer = new ArrayBuffer(16, { maxByteLength: 32 });
+const view = new Float32Array(buffer, 4);
+checkCounts(view, [3, 3, 3, 0, 3]);
+buffer.resize(4);
+view.x = 2;
+checkCounts(view, [1, 1, 1, 0, 1]);
 if (escapingEntries(array)[1][0] !== "x") throw new Error("escaping array lost");
 for (const fn of functions) {
     if (jit.exitSites(fn).length) throw new Error(`exit from ${fn.name}`);

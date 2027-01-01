@@ -1550,7 +1550,17 @@ impl Object {
     }
 
     fn can_read_named_values_directly(&self) -> bool {
-        if self.methods().internal_get.is_some() || self.has_static_placeholders() {
+        self.methods().internal_get.is_none() && self.has_only_data_slots()
+    }
+
+    /// The typed array [[Get]] reads non-index keys as an ordinary object does.
+    pub(crate) fn typed_array_for_value_enumeration(&self) -> Option<&TypedArrayBase> {
+        let view = self.typed_array_for_enumeration()?;
+        self.has_only_data_slots().then_some(view)
+    }
+
+    fn has_only_data_slots(&self) -> bool {
+        if self.has_static_placeholders() {
             return false;
         }
         let count = self.shape().property_count();

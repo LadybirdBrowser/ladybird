@@ -204,3 +204,90 @@ test("the enumerable slots of a dictionary follow deletions and attribute change
     Object.defineProperty(object, "k190", { enumerable: true });
     check();
 });
+
+test("typed array enumeration reads the current view before the named values", () => {
+    for (const ctor of [
+        Int8Array,
+        Uint8Array,
+        Uint8ClampedArray,
+        Int16Array,
+        Uint16Array,
+        Int32Array,
+        Uint32Array,
+        Float16Array,
+        Float32Array,
+        Float64Array,
+        BigInt64Array,
+        BigUint64Array,
+    ]) {
+        const big = ctor === BigInt64Array || ctor === BigUint64Array;
+        const values = big ? [5n, -1n, 0n, 1n << 63n] : [1, -3, 0, -0, 5.75, NaN, -Infinity, 4294967295, 0x80000000];
+        const full = new ctor(values);
+        const view = full.subarray(1);
+        view[Symbol()] = 123;
+        Object.defineProperty(view, "length", { value: 0 });
+        view.extra = { value: 1 };
+        const expected = [...view];
+        expect(Object.values(view)).toEqual([...expected, view.extra]);
+        expect(Object.entries(view)).toEqual([...expected.map((v, i) => [String(i), v]), ["extra", view.extra]]);
+    }
+});
+
+test("resizing from an enumerable getter affects the next enumeration", () => {
+    const buffer = new ArrayBuffer(4, { maxByteLength: 8 });
+    const view = new Uint8Array(buffer);
+    view.set([5, 6, 7, 8]);
+    expect(Object.values(view)).toEqual([5, 6, 7, 8]);
+    buffer.resize(2);
+    expect(Object.entries(view)).toEqual([
+        ["0", 5],
+        ["1", 6],
+    ]);
+    let reads = 0;
+    Object.defineProperty(view, "tail", {
+        enumerable: true,
+        configurable: true,
+        get() {
+            ++reads;
+            buffer.resize(0);
+            return "tail";
+        },
+    });
+    expect(Object.values(view)).toEqual([5, 6, "tail"]);
+    expect(reads).toBe(1);
+    delete view.tail;
+    buffer.resize(1);
+    expect(Object.values(view)).toEqual([0]);
+    view.x = true;
+    buffer.transfer();
+    expect(Object.entries(view)).toEqual([["x", true]]);
+});
+
+test("enumerating a subarray converts every lane like an individual element read", () => {
+    for (const ctor of [
+        Uint8Array,
+        Int8Array,
+        Uint16Array,
+        Int16Array,
+        Uint32Array,
+        Int32Array,
+        Float16Array,
+        Float32Array,
+        Float64Array,
+    ]) {
+        const bytes = Uint8Array.from({ length: 75 * ctor.BYTES_PER_ELEMENT }, (_, i) => i * 19 + 103);
+        const view = new ctor(bytes.buffer, ctor.BYTES_PER_ELEMENT, 71);
+        const values = Object.values(view);
+        expect(values).toHaveLength(view.length);
+        for (let i = 0; i < view.length; ++i) expect(values[i]).toBe(view[i]);
+    }
+});
+
+test("enumerating BigInt views handles a partial last batch and both signs", () => {
+    const source = Array.from({ length: 76 }, (_, i) => (1n << 63n) + BigInt(i));
+    for (const ctor of [BigInt64Array, BigUint64Array]) {
+        const view = new ctor(source).subarray(3);
+        expect(Object.values(view)).toEqual([...view]);
+        expect(Object.entries(view)).toEqual([...view].map((value, index) => [String(index), value]));
+    }
+});

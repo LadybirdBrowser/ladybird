@@ -30,6 +30,7 @@ use crate::runtime::property_descriptor::{from_property_descriptor, to_property_
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::static_properties::{length, method, prototype, static_property_table, string};
+use crate::runtime::typed_array::TypedArrayBase;
 use crate::runtime::value::same_value;
 
 define_constructor!(ObjectConstructor, Object);
@@ -650,7 +651,7 @@ impl OwnPropertyList {
                 if object.can_read_enumerable_own_properties_directly() {
                     object.enumerable_indexed_property_count()
                 } else {
-                    return None;
+                    object.typed_array_for_value_enumeration()?.enumeration_length()
                 }
             }
             Self::Keys if object.enumerable_own_properties_are_in_storage() => {
@@ -836,23 +837,27 @@ pub(crate) fn try_own_property_descriptor_without_running_code(
 /// Object.values and Object.entries when the enumerable own properties are data properties in storage.
 fn values_from_storage(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>, kind: PropertyKind) -> Option<Value> {
     debug_assert!(kind != PropertyKind::Key);
-    if !object.can_read_enumerable_own_properties_directly() {
-        return None;
-    }
+    let view = if object.can_read_enumerable_own_properties_directly() {
+        None
+    } else {
+        Some(object.typed_array_for_value_enumeration()?)
+    };
     let shape = object.shape();
     if kind == PropertyKind::KeyAndValue {
-        return Some(Value::from_object(entries_from_storage(vm, realm, object)));
+        return Some(Value::from_object(entries_from_storage(vm, realm, object, view)));
     }
-    if matches!(
-        object.indexed_storage_kind(),
-        IndexedStorageKind::None | IndexedStorageKind::Packed
-    ) && shape.has_default_string_properties_in_order()
+    if view.is_none()
+        && matches!(
+            object.indexed_storage_kind(),
+            IndexedStorageKind::None | IndexedStorageKind::Packed
+        )
+        && shape.has_default_string_properties_in_order()
     {
         let array = Array::create_with_elements(vm, realm, |defer_gc| object.packed_property_values(vm, defer_gc));
         return Some(Value::from_object(array));
     }
     let array = Array::create_with_elements(vm, realm, |defer_gc| {
-        let indices = object.indexed_real_size();
+        let indices = view.map_or_else(|| object.indexed_real_size(), TypedArrayBase::enumeration_length);
         let offsets = (!shape.has_default_string_properties_in_order()).then(|| shape.enumerable_string_offsets(vm));
         let count = indices
             + offsets
@@ -860,13 +865,18 @@ fn values_from_storage(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>, kind: Prop
                 .map_or(shape.property_count() as usize, |plan| plan.offsets.len());
         let mut elements = NewElements::packed_with_prefix(vm, defer_gc, count, &[]);
         let values = elements.values_mut(defer_gc);
-        let mut slots = values.iter_mut();
-        if indices != 0 {
+        let (indexed, named) = values.split_at_mut(indices);
+        if let Some(view) = view {
+            view.copy_elements_to_values(vm, defer_gc, indexed);
+        } else if !indexed.is_empty() {
+            let mut slots = indexed.iter_mut();
             object.for_each_indexed_property(|_, element| {
                 // NB: All indexed attributes are known to be the default.
                 *slots.next().expect("counted the index") = element.value;
             });
+            debug_assert_eq!(slots.len(), 0);
         }
+        let mut slots = named.iter_mut();
         if let Some(plan) = offsets {
             for (&offset, slot) in plan.offsets.iter().zip(slots.by_ref()) {
                 *slot = object.get_direct(offset);
@@ -883,18 +893,23 @@ fn values_from_storage(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>, kind: Prop
 }
 
 /// Make the pairs in their final slots. The indexed properties all have default attributes.
-fn entries_from_storage(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) -> Gc<Array> {
+fn entries_from_storage(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>, view: Option<&TypedArrayBase>) -> Gc<Array> {
     let shape = object.shape();
     let pair = |key, value| Value::from_object(Array::create_pair(vm, realm, key, value));
     Array::create_with_elements(vm, realm, |defer_gc| {
-        let count = object.indexed_real_size();
+        let count = view.map_or_else(|| object.indexed_real_size(), TypedArrayBase::enumeration_length);
         // NB: Copy out the enumerable keys before allocating any pairs. Collection stays deferred
         //     until the outer array owns all of them.
         let mut elements = shape.with_own_keys(vm, |_, keys, _| {
             NewElements::packed_with_prefix(vm, defer_gc, count, &[keys])
         });
         let (indexed, named) = elements.values_mut(defer_gc).split_at_mut(count);
-        if !indexed.is_empty() {
+        if let Some(view) = view {
+            view.copy_elements_to_values(vm, defer_gc, indexed);
+            for (index, value) in indexed.iter_mut().enumerate() {
+                *value = pair(index_string(vm, index as u32), *value);
+            }
+        } else if !indexed.is_empty() {
             let mut entries = indexed.iter_mut();
             object.for_each_indexed_property(|index, element| {
                 *entries.next().expect("counted the index") = pair(index_string(vm, index), element.value);
