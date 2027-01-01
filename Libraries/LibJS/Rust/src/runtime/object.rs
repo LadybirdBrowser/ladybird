@@ -686,42 +686,66 @@ pub(crate) struct NewElements {
 }
 
 impl NewElements {
+    pub(super) const EMPTY: Self = Self {
+        values: core::ptr::null_mut(),
+        count: 0,
+        kind: IndexedStorageKind::None,
+    };
+
+    /// The values of `parts`, one part after the other, none of which is a hole.
+    #[inline(always)]
+    pub(crate) fn packed(vm: &Vm, defer_gc: &DeferGc<'_>, parts: &[&[Value]]) -> Self {
+        Self::packed_with_prefix(vm, defer_gc, 0, parts)
+    }
+
+    /// Like packed(), with room before the parts for the caller to fill before publishing the array.
+    #[inline(always)]
+    pub(crate) fn packed_with_prefix(vm: &Vm, defer_gc: &DeferGc<'_>, prefix: usize, parts: &[&[Value]]) -> Self {
+        debug_assert!(parts.iter().all(|part| !part.contains(&Value::EMPTY)));
+        let elements = Self::allocate(
+            vm,
+            defer_gc,
+            prefix + parts.iter().map(|part| part.len()).sum::<usize>(),
+        );
+        if elements.count == 0 {
+            return elements;
+        }
+        let mut end = elements.values.wrapping_add(prefix);
+        for part in parts {
+            // SAFETY: The new storage has room for all parts and is separate from them.
+            unsafe {
+                core::ptr::copy_nonoverlapping(part.as_ptr(), end, part.len());
+                end = end.add(part.len());
+            }
+        }
+        elements
+    }
+
+    /// For new, unshared storage before set_elements_before_allocation() takes it.
+    #[inline]
+    pub(crate) fn values_mut<'a>(&'a mut self, _defer_gc: &'a DeferGc<'_>) -> &'a mut [Value] {
+        // SAFETY: The storage is initialized to empty values and remains live while collection is deferred.
+        unsafe { ak::slice_from_raw_parts_mut(self.values, self.count as usize) }
+    }
+
     /// Fill the storage of a new array and report whether it contains any holes.
     #[inline]
     pub(crate) fn dense_with(
         vm: &Vm,
-        _defer_gc: &DeferGc<'_>,
+        defer_gc: &DeferGc<'_>,
         count: usize,
         fill: impl FnOnce(&mut [Value]) -> IndexedStorageKind,
     ) -> Self {
-        let count = u32::try_from(count).expect("an array-like size fits in u32");
+        let mut elements = Self::allocate(vm, defer_gc, count);
         if count == 0 {
-            return Self {
-                values: core::ptr::null_mut(),
-                count,
-                kind: IndexedStorageKind::None,
-            };
+            return elements;
         }
-        let values = value_storage::allocate(vm.heap(), count, Value::EMPTY);
-        // SAFETY: The new storage has room for count values, all initialized to the empty value.
-        let slots = unsafe { ak::slice_from_raw_parts_mut(values, count as usize) };
+        let slots = elements.values_mut(defer_gc);
         let kind = fill(slots);
         assert!(matches!(kind, IndexedStorageKind::Packed | IndexedStorageKind::Holey));
         debug_assert!(kind == IndexedStorageKind::Holey || !slots.contains(&Value::EMPTY));
-        Self { values, count, kind }
-    }
-
-    /// The values of `parts`, one part after the other, none of which is a hole.
-    #[inline]
-    pub(crate) fn packed(vm: &Vm, defer_gc: &DeferGc<'_>, parts: &[&[Value]]) -> Self {
-        Self::dense_with(vm, defer_gc, parts.iter().map(|part| part.len()).sum(), |mut values| {
-            for part in parts {
-                let (destination, rest) = values.split_at_mut(part.len());
-                destination.copy_from_slice(part);
-                values = rest;
-            }
-            IndexedStorageKind::Packed
-        })
+        elements.kind = kind;
+        elements
     }
 
     /// One string per code unit. The caller has either requested code units
@@ -761,6 +785,19 @@ impl NewElements {
             }
             kind
         })
+    }
+
+    /// Allocate space for a packed array. Fill all slots before publishing it.
+    pub(super) fn allocate(vm: &Vm, _defer_gc: &DeferGc<'_>, count: usize) -> Self {
+        let count = u32::try_from(count).expect("an array-like size fits in u32");
+        if count == 0 {
+            return Self::EMPTY;
+        }
+        Self {
+            values: value_storage::allocate(vm.heap(), count, Value::EMPTY),
+            count,
+            kind: IndexedStorageKind::Packed,
+        }
     }
 }
 
@@ -1513,6 +1550,8 @@ impl Object {
             self.with_dense_elements(|elements| {
                 if named.is_empty() {
                     NewElements::packed(vm, defer_gc, &[elements])
+                } else if elements.is_empty() {
+                    NewElements::packed(vm, defer_gc, &[named])
                 } else {
                     NewElements::packed(vm, defer_gc, &[elements, named])
                 }
@@ -5708,7 +5747,6 @@ impl Object {
     }
 
     /// Counts need no index order, even when dictionary entries have different attributes.
-    #[cfg(feature = "jit")]
     #[inline]
     pub(crate) fn enumerable_indexed_property_count(&self) -> usize {
         match self.indexed_storage_kind() {
@@ -5719,7 +5757,6 @@ impl Object {
         }
     }
 
-    #[cfg(feature = "jit")]
     #[inline(never)]
     fn enumerable_dictionary_index_count(&self) -> usize {
         let dictionary = self.indexed_dictionary();

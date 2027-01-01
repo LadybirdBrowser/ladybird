@@ -1225,10 +1225,7 @@ impl Shape {
                 self.property_count() as usize
             };
         }
-        if let Some(rare_data) = self.rare_data()
-            && let Some(keys) = &rare_data.own_keys
-            && keys.generation == self.dictionary_generation()
-        {
+        if let Some(keys) = self.cached_own_keys() {
             return match types {
                 OwnPropertyList::Keys | OwnPropertyList::Values | OwnPropertyList::Entries => {
                     keys.enumerable_keys.as_deref().unwrap_or(&keys.keys).len()
@@ -1260,62 +1257,71 @@ impl Shape {
         count
     }
 
+    #[inline]
+    fn cached_own_keys(&self) -> Option<Ref<'_, OwnKeys>> {
+        let generation = self.dictionary_generation();
+        Ref::filter_map(self.rare_data()?, |data| {
+            data.own_keys.as_ref().filter(|keys| keys.generation == generation)
+        })
+        .ok()
+    }
+
     /// Calls `callback` with all own string keys of this shape in insertion order, the enumerable subset of those
     /// string keys, and the own symbol keys other than private names in insertion order, as slices of values. They are
     /// made the first time they are asked for, and kept on the shape until its properties change. The callback must not
     /// allocate cells.
+    #[inline]
     pub fn with_own_keys<R>(&self, vm: &Vm, callback: impl FnOnce(&[Value], &[Value], &[Value]) -> R) -> R {
-        let generation = self.dictionary_generation();
-        let is_cached = self.rare_data().is_some_and(|rare_data| {
-            rare_data
-                .own_keys
-                .as_ref()
-                .is_some_and(|own_keys| own_keys.generation == generation)
-        });
-        if !is_cached {
-            let mut property_keys = Vec::with_capacity(self.property_count() as usize);
-            let symbol_keys = MarkedVec::new(vm);
-            let mut all_enumerable = true;
-            self.for_each_property_in_insertion_order(|property_key, metadata| {
-                if property_key.is_string() {
-                    let is_enumerable = metadata.attributes.is_enumerable();
-                    all_enumerable &= is_enumerable;
-                    property_keys.push((
-                        NonSymbolPropertyKey::from(property_key.as_string().clone()),
-                        is_enumerable,
-                    ));
-                } else if property_key.is_symbol() && !property_key.is_private() {
-                    symbol_keys.push(Value::from_symbol(property_key.as_symbol()));
-                }
-                ControlFlow::Continue(())
-            });
-            let keys = MarkedVec::with_capacity(vm, property_keys.len());
-            for (property_key, _) in &property_keys {
-                keys.push(property_key.to_value(vm));
-            }
-            self.with_rare_data(vm, |rare_data| {
-                rare_data.own_keys = Some(OwnKeys {
-                    generation,
-                    keys: keys.values().iter().copied().collect(),
-                    enumerable_keys: if all_enumerable {
-                        None
-                    } else {
-                        Some(
-                            keys.values()
-                                .iter()
-                                .zip(&property_keys)
-                                .filter_map(|(&key, &(_, is_enumerable))| is_enumerable.then_some(key))
-                                .collect(),
-                        )
-                    },
-                    symbol_keys: symbol_keys.values().iter().copied().collect(),
-                });
-            });
+        if self.property_count() == 0 {
+            return callback(&[], &[], &[]);
         }
-        let rare_data = self.rare_data().expect("the shape has its own keys");
-        let own_keys = rare_data.own_keys.as_ref().expect("the shape has its own keys");
-        let enumerable_keys = own_keys.enumerable_keys.as_deref().unwrap_or(&own_keys.keys);
-        callback(&own_keys.keys, enumerable_keys, &own_keys.symbol_keys)
+        let keys = self.cached_own_keys().unwrap_or_else(|| self.collect_own_keys(vm));
+        let enumerable = keys.enumerable_keys.as_deref().unwrap_or(&keys.keys);
+        callback(&keys.keys, enumerable, &keys.symbol_keys)
+    }
+
+    #[inline(never)]
+    fn collect_own_keys(&self, vm: &Vm) -> Ref<'_, OwnKeys> {
+        let generation = self.dictionary_generation();
+        let mut property_keys = Vec::with_capacity(self.property_count() as usize);
+        let symbol_keys = MarkedVec::new(vm);
+        let mut all_enumerable = true;
+        self.for_each_property_in_insertion_order(|property_key, metadata| {
+            if property_key.is_string() {
+                let is_enumerable = metadata.attributes.is_enumerable();
+                all_enumerable &= is_enumerable;
+                property_keys.push((
+                    NonSymbolPropertyKey::from(property_key.as_string().clone()),
+                    is_enumerable,
+                ));
+            } else if property_key.is_symbol() && !property_key.is_private() {
+                symbol_keys.push(Value::from_symbol(property_key.as_symbol()));
+            }
+            ControlFlow::Continue(())
+        });
+        let keys = MarkedVec::with_capacity(vm, property_keys.len());
+        for (property_key, _) in &property_keys {
+            keys.push(property_key.to_value(vm));
+        }
+        self.with_rare_data(vm, |rare_data| {
+            rare_data.own_keys = Some(OwnKeys {
+                generation,
+                keys: keys.values().iter().copied().collect(),
+                enumerable_keys: if all_enumerable {
+                    None
+                } else {
+                    Some(
+                        keys.values()
+                            .iter()
+                            .zip(&property_keys)
+                            .filter_map(|(&key, &(_, is_enumerable))| is_enumerable.then_some(key))
+                            .collect(),
+                    )
+                },
+                symbol_keys: symbol_keys.values().iter().copied().collect(),
+            });
+        });
+        self.cached_own_keys().expect("the shape has its own keys")
     }
 
     /// Which kept plan copies the properties of an object of this shape to an object of the shape `target`, if one
