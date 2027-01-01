@@ -108,11 +108,6 @@ Utf16FlyString EventTarget::event_listener_type_at(size_t index) const
     return Utf16FlyString::from_raw(RustFFI::rust_dom_event_listener_type_at(this, index));
 }
 
-bool EventTarget::has_blocking_keyboard_event_listener() const
-{
-    return RustFFI::rust_dom_event_listener_list_has(this, RustFFI::EventListenerQuery::BlockingKeyboard, 0);
-}
-
 }
 
 namespace Web::DOM {

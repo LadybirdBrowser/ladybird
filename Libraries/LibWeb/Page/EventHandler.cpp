@@ -18,13 +18,8 @@
 #include <LibWeb/Gamepad/NavigatorGamepad.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
-#include <LibWeb/HTML/EventNames.h>
-#include <LibWeb/HTML/HTMLButtonElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
-#include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
-#include <LibWeb/HTML/HTMLSelectElement.h>
-#include <LibWeb/HTML/HTMLSummaryElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -35,7 +30,6 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/PageState.h>
 #include <LibWeb/PointerLock/PointerLock.h>
-#include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/MouseEvent.h>
 #include <LibWebCommon/Clipboard/SystemClipboard.h>
 #include <LibWebCommon/UIEvents/MouseButton.h>
@@ -320,59 +314,17 @@ bool EventHandler::update_hover_where_the_pointer_rests(HTML::HoverUpdatePoint h
     return false;
 }
 
-// FIXME: Implement scroll by line and by page instead of approximating the behavior of other browsers.
-static constexpr int arrow_key_scroll_distance = 100;
-
-static bool focused_area_activates_on_space(DOM::Node const* focused_area)
+Compositing::KeyboardScrollState EventHandler::take_keyboard_scroll_state(DOM::Document& document) const
 {
-    return is<HTML::HTMLButtonElement>(focused_area)
-        || is<HTML::HTMLInputElement>(focused_area)
-        || is<HTML::HTMLSelectElement>(focused_area)
-        || is<HTML::HTMLSummaryElement>(focused_area);
-}
-
-EventHandler::KeyboardScrollSnapshot EventHandler::keyboard_scroll_snapshot() const
-{
-    auto document = m_navigable->active_document();
-    if (!document || !document->is_fully_active() || !m_navigable->is_top_level_traversable())
-        return {};
-
-    KeyboardScrollSnapshot snapshot;
-    snapshot.scroll_target = m_pointers ? web_page_pointers_scroll_target_of_keys(*m_pointers) : document->focused_area().ptr();
-    auto focused_area = document->focused_area();
-
-    // Remember the entire composed path even when scrolling is blocked: removing a listener on it can make the
-    // next snapshot eligible. These weak dependencies let mutations elsewhere avoid invalidating keyboard routing.
-    auto event = DOM::Event::create(UIEvents::EventNames::keydown, { .composed = true });
-    DOM::EventTarget* event_target = focused_area.ptr();
-    if (!event_target)
-        event_target = document->body() ?: &document->root();
-    bool has_blocking_keyboard_listeners = false;
-    auto& origin = *event_target;
-    for (; event_target; event_target = const_cast<DOM::EventTarget*>(DOM::RustFFI::rust_dom_get_the_parent(event.ptr(), event_target, &origin, false))) {
-        snapshot.event_path.append(event_target);
-        // NB: A passive listener can't cancel the key's default action, so the compositor scrolls ahead of it. One that
-        //     moves focus or adds a blocking listener only changes what the next key does.
-        has_blocking_keyboard_listeners |= event_target->has_blocking_keyboard_event_listener();
-    }
-
-    if (document->page().focused_navigable().ptr() != m_navigable.ptr()
-        || !document->page().client().has_focus()
-        || !document->has_committed_viewport_box() || DOM::RustFFI::rust_html_active_input_events_target(document.ptr(), nullptr)
-        || should_ignore_device_input_event() || has_blocking_keyboard_listeners
-        || focused_area_activates_on_space(focused_area.ptr()) || is<HTML::NavigableContainer>(focused_area.ptr())
-        || is<HTML::HTMLMediaElement>(focused_area.ptr()))
-        return snapshot;
-
-    AsyncScrollNodeStableID scroll_node;
-    if (!DOM::RustFFI::rust_dom_document_scroll_node_of_keys(document.ptr(), snapshot.scroll_target.ptr().ptr(), &scroll_node))
-        return snapshot;
-    snapshot.state = {
-        .target = scroll_node,
-        .page_scroll_distance = static_cast<float>(HTML::web_navigable_scrolling_viewport_page_step(*document) * document->page().client().device_pixels_per_css_pixel()),
-        .arrow_scroll_distance = static_cast<float>(arrow_key_scroll_distance * document->page().client().device_pixels_per_css_pixel()),
+    auto scroll_target = m_pointers ? web_page_pointers_scroll_target_of_keys(*m_pointers) : document.focused_area().ptr();
+    DOM::RustFFI::FfiKeyboardScrollState state {};
+    DOM::RustFFI::rust_html_take_keyboard_scroll_state(&document, scroll_target, should_ignore_device_input_event(), &state);
+    return {
+        .generation = state.generation,
+        .target = state.has_target ? Optional<AsyncScrollNodeStableID> { state.target } : OptionalNone {},
+        .page_scroll_distance = state.page_scroll_distance,
+        .arrow_scroll_distance = state.arrow_scroll_distance,
     };
-    return snapshot;
 }
 
 static DOM::RustFFI::EventResult to_rust(EventResult result)
@@ -623,9 +575,9 @@ DOM::RustFFI::EventResult EventHandler::key_input_step(DOM::Node* node, DOM::Rus
     VERIFY_NOT_REACHED();
 }
 
-GC::Ptr<DOM::Node> EventHandler::target_node_for_mouse_position(CSSPixelPoint position)
+UniqueNodeID EventHandler::element_id_at_mouse_position(CSSPixelPoint position)
 {
-    return web_page_pointers_node_at(pointers(), position);
+    return web_page_pointers_element_id_at(pointers(), position);
 }
 
 GC::Ptr<DOM::Range> EventHandler::dictionary_lookup_range_at(CSSPixelPoint visual_viewport_position)

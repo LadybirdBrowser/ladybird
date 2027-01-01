@@ -7,6 +7,7 @@
 //! The drag and drop that the mouse does, or that enters the page from outside of it.
 
 use libjs_rust::api::Vm;
+use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::html::cursor::StandardCursor;
 use libweb_rust::html::key_input::EventResult;
 use libweb_rust::html::pointer_input;
@@ -15,7 +16,6 @@ use super::Pointers;
 use super::contact::{ContentPointers, HitTarget, coordinates_at};
 use super::legacy_mouse::MouseContext;
 use super::mouse_input::MouseInput;
-use super::press::{PressEvent, notify};
 use crate::bindings::world::on_main_thread;
 use crate::html::drag_and_drop::{
     Cancelled, DragAndDropInput, DragAndDropOperationRef, DragAndDropResult, DraggedFile, start_drag_and_drop,
@@ -120,7 +120,7 @@ impl Pointers {
             }
         };
         if operation.is_some() != self.is_dragging_and_dropping() {
-            notify(document, PressEvent::ChangesKeyboardScrollTarget);
+            dom_bindings::invalidate_keyboard_scroll_state(document.on_main_thread(), document.cell());
         }
         result
     }
@@ -182,7 +182,7 @@ impl Pointers {
             if !self.forget_operation(operation) {
                 return result;
             }
-            notify(document, PressEvent::ChangesKeyboardScrollTarget);
+            dom_bindings::invalidate_keyboard_scroll_state(document.on_main_thread(), document.cell());
         }
         self.finish_drag(context);
         result

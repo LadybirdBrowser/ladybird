@@ -938,8 +938,8 @@ Optional<UniqueNodeID> LocalNavigable::active_document_id() const
 
 void LocalNavigable::set_active_document(GC::Ptr<DOM::Document> document)
 {
-    if (is_top_level_traversable() && active_document() != document)
-        page().invalidate_compositor_keyboard_scroll_state();
+    if (active_document() != document)
+        DOM::RustFFI::rust_html_invalidate_keyboard_scroll_state(this);
     if (active_document() && active_document() != document) {
         cancel_queued_javascript_url_navigations();
         // The outgoing document's frame in flight reaches the compositor before any of the new one's.
@@ -2522,7 +2522,7 @@ Compositor::SealedPresentation LocalNavigable::seal_presentation(Layout::BegunRe
     // A keyboard scroll reads the layout, which one the host knows is stale leaves to the next frame that lays it out.
     Optional<Compositing::KeyboardScrollState> keyboard_scroll_state;
     if (is_top_level_traversable() && !document.layout_is_known_stale())
-        keyboard_scroll_state = page().take_keyboard_scroll_state_for_compositor();
+        keyboard_scroll_state = m_event_handler.take_keyboard_scroll_state(document);
     ByteBuffer encoded_scroll_requests;
     if (has_scrolling_work(ScrollingWork::HasUnsentScrollRequests)) {
         u8 const* bytes = nullptr;
@@ -2854,6 +2854,12 @@ Layout::RustFFI::FfiLayoutUpdateHostFacts Layout::RustFFI::web_dom_document_layo
         // NB: The popup of an extension is as big as its content, which its layout measures.
         .measures_content_inline_size = document_is_active && navigable->is_top_level_traversable() && document.page().is_extension_popup(),
     };
+}
+
+void DOM::RustFFI::web_html_invalidate_keyboard_scroll_state_of_compositor(HTML::LocalNavigable* navigable, u64 generation)
+{
+    if (navigable->has_compositor_context())
+        navigable->compositor_context().invalidate_keyboard_scroll_state(generation);
 }
 
 void DOM::RustFFI::web_html_schedule_event_loop()

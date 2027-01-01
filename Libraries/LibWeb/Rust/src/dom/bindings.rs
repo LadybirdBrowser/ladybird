@@ -5836,6 +5836,11 @@ pub fn create_element_in_html_namespace(
     element_factory::create_element_in_html_namespace(&mut main_thread, document, local_name)
 }
 
+/// The keys of the user scroll something else in `document`.
+pub fn invalidate_keyboard_scroll_state(cx: impl OnMainThread, document: &NodeCell) {
+    crate::html::keyboard_scroll::invalidate_keyboard_scroll_state(node(cx, document));
+}
+
 /// See [`element_factory::create_body_element`].
 pub fn create_body_element(cx: impl OnMainThread, node: &NodeCell, registry_node: Option<&NodeCell>) -> NodeRef {
     let (mut main_thread, node) = may_run_script_and_node(cx, node);

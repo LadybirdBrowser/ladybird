@@ -11,7 +11,6 @@ use ak::Utf16View;
 
 use super::cssom_view::document_element;
 use super::document::{UpdateLayoutReason, update_layout};
-use super::hooks;
 use super::layout_invalidation::{
     LayoutTreeUpdateReason, mark_box_editing_facts, publish_dom_paint_facts, set_needs_layout_tree_update,
     set_needs_repaint_and_hit_test,
@@ -29,9 +28,9 @@ use crate::css::state_invalidation::{
 };
 use crate::css::style::element_facts::{ELEMENT_FACTS_CONSTRUCTION, record_element_facts};
 use crate::css::style::input_types::StateFact;
-use crate::html::document_accessibility;
 use crate::html::focus::{is_inert, run_focusing_steps_for};
 use crate::html::text_control::is_text_control;
+use crate::html::{document_accessibility, keyboard_scroll};
 use crate::selection::core::get_selection;
 use crate::stage::MainThread;
 use crate::stage::MayRunScript;
@@ -237,7 +236,7 @@ fn recompute_editable_subtree_flags_and_repaint(main_thread: &mut MainThread<'_>
         }
     }
     let document = root.document();
-    hooks::keyboard_scroll_editability_changed(main_thread, document);
+    keyboard_scroll::editability_changed(main_thread, document);
     invalidate_after_focused_element_keyboard_input_change(main_thread, document);
 }
 

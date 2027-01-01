@@ -57,6 +57,7 @@ use crate::dom::node_ref::{NodeRef, NullableNodeRef, RawNodeRef, RawNullableNode
 use crate::dom::prefix::OpaqueCxx;
 use crate::dom::rendering_pending::{RenderingPendingReason, set_rendering_pending};
 use crate::dom::trace::WrappableMember;
+use crate::html::keyboard_scroll::KeyboardScrollField;
 use crate::layout::used_values::FfiCssPixelRect;
 use crate::stage::MayRunScript;
 use crate::stage::script_calls;
@@ -497,6 +498,8 @@ pub struct LocalNavigableCore {
     /// Whether the next frame records the display list of the active document again.
     #[gc(untraced)]
     needs_to_record_display_list: Cell<bool>,
+    #[gc(untraced)]
+    keyboard_scroll: KeyboardScrollField,
 }
 
 /// The start of every HTML::LocalNavigable.
@@ -886,6 +889,10 @@ impl LocalNavigableRef {
             .active_document
             .get()
             .map(|document| unsafe { NodeRef::from_pointer(document) })
+    }
+
+    pub(super) fn keyboard_scroll(&self) -> &KeyboardScrollField {
+        &self.local_core().keyboard_scroll
     }
 
     pub(crate) fn set_needs_repaint(self) {
@@ -1962,6 +1969,7 @@ pub unsafe extern "C" fn rust_html_trace_local_navigable(core: &LocalNavigableCo
 pub unsafe extern "C" fn rust_html_finalize_local_navigable(core: &LocalNavigableCore) -> *mut c_void {
     core.ongoing_navigation.set(None);
     core.pending_navigations.0.set(None);
+    core.keyboard_scroll.clear();
     core.container_document_load_event_delayer
         .0
         .take()

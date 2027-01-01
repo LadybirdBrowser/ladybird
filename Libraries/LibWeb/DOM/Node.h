@@ -83,8 +83,6 @@ class WEB_API Node : public EventTarget {
     GC_CELL(Node, EventTarget);
 
 public:
-    ParentNode* parent_or_shadow_host();
-    ParentNode const* parent_or_shadow_host() const { return const_cast<Node*>(this)->parent_or_shadow_host(); }
     ParentNode* flat_tree_parent();
     ParentNode const* flat_tree_parent() const { return const_cast<Node*>(this)->flat_tree_parent(); }
     Element* flat_tree_parent_element();
@@ -204,7 +202,6 @@ public:
     bool is_scripting_disabled() const;
 
     bool is_shadow_including_inclusive_descendant_of(Node const&) const;
-    bool is_shadow_including_inclusive_ancestor_of(Node const&) const;
 
     [[nodiscard]] UniqueNodeID unique_id() const;
     static Node* from_unique_id(UniqueNodeID);

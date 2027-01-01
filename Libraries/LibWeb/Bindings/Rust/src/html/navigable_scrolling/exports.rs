@@ -18,7 +18,7 @@ use libweb_rust::compositor::connection::{AsyncScrollUpdateFreshness, Compositor
 
 use super::{
     CompositorScrollRequest, NavigableScrolling, NodeCell, NodeSlotId, ScrollBox, ScrollRequestState, ScrollTrigger,
-    ScrollingWork, SnapPositionSelection, StableId, create, on_main_thread,
+    ScrollingWork, SnapPositionSelection, StableId, create,
 };
 use crate::bindings::cpp_cell::{CppCell, vm_of_cell};
 
@@ -295,12 +295,6 @@ pub unsafe extern "C" fn web_navigable_scrolling_give_back_unsent_scroll_request
     if gave_back_any && let Some(document) = scrolling.active_document() {
         scrolling.request_frame(Some(&document));
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_navigable_scrolling_viewport_page_step(document: &NodeCell) -> f64 {
-    ScrollBox::of_node(on_main_thread(), document, document)
-        .map_or(0.0, |viewport| viewport.page_scroll_distance().to_double())
 }
 
 #[unsafe(no_mangle)]

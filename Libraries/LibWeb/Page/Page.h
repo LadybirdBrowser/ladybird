@@ -351,14 +351,7 @@ public:
     void set_offers_to_trust_invalid_certificates(bool b) { m_offers_to_trust_invalid_certificates = b; }
 
     u64 wheel_event_listener_state_generation() const { return m_wheel_event_listener_state_generation; }
-    u64 keyboard_scroll_state_generation() const { return m_keyboard_scroll_state_generation; }
     void invalidate_compositor_wheel_event_listener_state(DOM::Document&);
-    void invalidate_compositor_keyboard_scroll_state();
-    void invalidate_compositor_keyboard_scroll_state_for_document(DOM::Document const&);
-    void keyboard_scroll_event_path_changed(DOM::EventTarget const&);
-    void keyboard_scroll_dom_tree_changed(DOM::Node const&);
-    void keyboard_scroll_editability_changed(DOM::Document&);
-    Compositing::KeyboardScrollState take_keyboard_scroll_state_for_compositor();
     bool needs_beforeunload_check() const { return m_needs_beforeunload_check; }
     void update_needs_beforeunload_check();
     bool had_user_edits() const { return m_had_user_edits; }
@@ -659,12 +652,6 @@ private:
     bool m_offers_to_trust_self_signed_certificates { false };
     bool m_offers_to_trust_invalid_certificates { false };
     u64 m_wheel_event_listener_state_generation { 0 };
-    u64 m_keyboard_scroll_state_generation { 0 };
-    bool m_keyboard_scroll_state_is_current { false };
-    bool m_keyboard_scroll_state_is_scrollable { false };
-    bool m_keyboard_scroll_focus_is_editable { false };
-    Vector<GC::Weak<DOM::EventTarget>> m_keyboard_scroll_event_path;
-    GC::Weak<DOM::Node> m_keyboard_scroll_dom_target;
     bool m_needs_beforeunload_check { true };
     bool m_had_user_edits { false };
 

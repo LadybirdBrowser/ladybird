@@ -182,7 +182,6 @@ enum class PressEvent : u8 {
     GoesToContent,
     IsTracked,
     TakesFocus,
-    ChangesKeyboardScrollTarget,
 };
 
 enum class MouseRelease : u8 {
@@ -236,7 +235,7 @@ void web_page_pointers_update_hover(GC::ForeignCell&, MouseContext const&, Hover
 DOM::RustFFI::EventResult web_page_pointers_handle_drag_and_drop(GC::ForeignCell&, MouseContext const&, DragEvent::Type, MouseInput const&, DraggedFile* files, size_t file_count);
 void web_page_pointers_record_mouse_position(GC::ForeignCell&, MouseInput const&, bool handles_outdated_input);
 void web_page_pointers_mouse_state(GC::ForeignCell const&, MouseState&);
-DOM::Node* web_page_pointers_node_at(GC::ForeignCell&, CSSPixelPoint visual_viewport_position);
+i64 web_page_pointers_element_id_at(GC::ForeignCell&, CSSPixelPoint visual_viewport_position);
 DOM::Range* web_page_pointers_dictionary_lookup_range_at(GC::ForeignCell&, CSSPixelPoint visual_viewport_position);
 bool web_page_find_context_menu_target(ContextMenu const&, ContextMenuTarget&);
 void web_page_pointers_select_text_for_context_menu(GC::ForeignCell&, ContextMenu const&, DOM::Node const* link, ContextMenuText&);

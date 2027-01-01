@@ -74,13 +74,11 @@ crate::stage::main_thread_ffi_entries!(without_host);
 
 /// Whether the event is a MouseEvent object whose type attribute is "click".
 const DISPATCH_IS_ACTIVATION_EVENT: u8 = 1 << 0;
-/// Whether the event's type attribute is "load".
-const DISPATCH_TYPE_IS_LOAD: u8 = 1 << 1;
 /// Whether the event's path ends below a disabled form control, which it does for a trusted mousedown, mouseup, click
 /// or dblclick MouseEvent.
-const DISPATCH_PATH_ENDS_BELOW_DISABLED_FORM_CONTROL: u8 = 1 << 2;
+const DISPATCH_PATH_ENDS_BELOW_DISABLED_FORM_CONTROL: u8 = 1 << 1;
 /// Whether the event is a trusted PointerEvent, whose coalesced events have its target.
-const DISPATCH_IS_TRUSTED_POINTER_EVENT: u8 = 1 << 3;
+const DISPATCH_IS_TRUSTED_POINTER_EVENT: u8 = 1 << 2;
 
 /// The type of an event that is being dispatched, as dispatching it works it out first.
 #[derive(Clone, Copy)]
@@ -1081,7 +1079,7 @@ fn run_legacy_canceled_activation_behavior(main_thread: &mut MayRunScript<'_>, a
 #[derive(Clone, Copy)]
 struct PathFacts {
     composed: bool,
-    type_is_load: bool,
+    type_raw: usize,
 }
 
 /// How dispatch reached the next invocation target.
@@ -1108,7 +1106,6 @@ impl EventParent {
 #[inline(always)]
 fn get_the_parent(
     main_thread: &mut MainThread<'_>,
-    event: EventRef,
     facts: PathFacts,
     target: EventTargetRef,
     first_invocation_target: EventTargetRef,
@@ -1123,7 +1120,7 @@ fn get_the_parent(
         // A document's get the parent algorithm, given an event, returns null if event's type attribute value is
         // "load" or document does not have a browsing context; otherwise the document's relevant global object.
         // NB: The document's Window is its relevant global object, and it has none without a browsing context.
-        if facts.type_is_load {
+        if facts.type_raw == LOAD {
             return None;
         }
         return node.window().map(EventParent::Other);
@@ -1147,7 +1144,7 @@ fn get_the_parent(
         //          the page.
         if first_invocation_target
             .as_node()
-            .is_some_and(|first| media_controls::keep_event(main_thread, host, first, event.type_raw()))
+            .is_some_and(|first| media_controls::keep_event(main_thread, host, first, facts.type_raw))
         {
             return None;
         }
@@ -1309,7 +1306,7 @@ pub(crate) fn dispatch(
 
     let facts = PathFacts {
         composed: event.core().composed(),
-        type_is_load: flags & DISPATCH_TYPE_IS_LOAD != 0,
+        type_raw: event.type_raw(),
     };
     let is_trusted = event.core().is_trusted();
     let had_touch_targets = event.core().touch_target_list().len() != 0;
@@ -1322,7 +1319,7 @@ pub(crate) fn dispatch(
         || target.as_node().is_none_or(|node| {
             let needs_retargeting =
                 !is_trusted && (had_touch_targets || event_related_target.is_some() || node.root().is_shadow_root());
-            needs_retargeting || has_listener_on_event_path(main_thread, event, facts, target, types.bits)
+            needs_retargeting || has_listener_on_event_path(main_thread, facts, target, types.bits)
         });
     if !should_dispatch && !is_trusted {
         // NB: Script can still read the target of an event it dispatched. Outside a shadow tree and with no
@@ -1389,7 +1386,7 @@ pub(crate) fn dispatch(
         // 7. Let slotInClosedTree be false.
         // 8. Let parent be the result of invoking target's get the parent with event.
         // NB: Get the parent already checks for an assigned slot. Keep that information for steps 9.1 and 9.2.
-        let mut parent = get_the_parent(main_thread, event, facts, target, first_invocation_target);
+        let mut parent = get_the_parent(main_thread, facts, target, first_invocation_target);
 
         // 9. While parent is non-null:
         while let Some(event_parent) = parent {
@@ -1473,7 +1470,7 @@ pub(crate) fn dispatch(
             );
 
             // 9. If parent is non-null, then set parent to the result of invoking parent's get the parent with event.
-            parent = get_the_parent(main_thread, event, facts, current_parent, first_invocation_target);
+            parent = get_the_parent(main_thread, facts, current_parent, first_invocation_target);
 
             // 10. Set slotInClosedTree to false.
             // NB: Computed afresh on each iteration.
@@ -1713,11 +1710,10 @@ pub(crate) struct DispatchOutcome {
     pub went_through_path: bool,
 }
 
-/// Whether a target on the path `event` takes from `target` may have a listener for the event, see
+/// Whether a target on the path the event takes from `target` may have a listener for it, see
 /// [`dispatch_event`]. The path is not built yet.
 fn has_listener_on_event_path(
     main_thread: &mut MainThread<'_>,
-    event: EventRef,
     facts: PathFacts,
     target: EventTargetRef,
     type_bits: u16,
@@ -1727,9 +1723,27 @@ fn has_listener_on_event_path(
         if current.core().may_have_any_listeners(type_bits) {
             return true;
         }
-        ancestor = get_the_parent(main_thread, event, facts, current, target).map(EventParent::target);
+        ancestor = get_the_parent(main_thread, facts, current, target).map(EventParent::target);
     }
     false
+}
+
+/// Calls `visit` with each target on the path that a composed event of the type would take from `target`.
+pub(crate) fn event_path_of_type(
+    main_thread: &mut MainThread<'_>,
+    type_raw: usize,
+    target: EventTargetRef,
+    mut visit: impl FnMut(EventTargetRef),
+) {
+    let facts = PathFacts {
+        composed: true,
+        type_raw,
+    };
+    let mut ancestor = Some(target);
+    while let Some(current) = ancestor {
+        visit(current);
+        ancestor = get_the_parent(main_thread, facts, current, target).map(EventParent::target);
+    }
 }
 
 /// Whether a target on the path `event`, which is not being dispatched, would take from `target` has a listener of its
@@ -1739,17 +1753,16 @@ pub(super) fn event_path_has_non_passive_listener(
     event: EventRef,
     target: EventTargetRef,
 ) -> bool {
-    let type_raw = event.type_raw();
     let facts = PathFacts {
         composed: event.core().composed(),
-        type_is_load: type_raw == ak::fly_string_raw!("load"),
+        type_raw: event.type_raw(),
     };
     let mut ancestor = Some(target);
     while let Some(current) = ancestor {
-        if event_listeners::has_non_passive_listener(&current, type_raw) {
+        if event_listeners::has_non_passive_listener(&current, facts.type_raw) {
             return true;
         }
-        ancestor = get_the_parent(main_thread, event, facts, current, target).map(EventParent::target);
+        ancestor = get_the_parent(main_thread, facts, current, target).map(EventParent::target);
     }
     false
 }
@@ -2125,9 +2138,6 @@ pub(crate) fn dispatch_event(
     if event_type == CLICK && event.is_mouse_event() {
         flags |= DISPATCH_IS_ACTIVATION_EVENT;
     }
-    if event_type == LOAD {
-        flags |= DISPATCH_TYPE_IS_LOAD;
-    }
     if is_trusted && event.is_mouse_event() {
         if matches!(
             event_type,
@@ -2204,9 +2214,6 @@ pub(crate) fn dispatch_untrusted_event(
     //    otherwise false.
     if event_type == CLICK && event.is_mouse_event() {
         flags |= DISPATCH_IS_ACTIVATION_EVENT;
-    }
-    if event_type == LOAD {
-        flags |= DISPATCH_TYPE_IS_LOAD;
     }
 
     // 2. Let targetOverride be target, if legacy target override flag is not given, and target's associated Document
@@ -2380,34 +2387,6 @@ pub(crate) fn event_composed_path(event: &EventCore) -> VecDeque<EventTargetRef>
     composed_path
 }
 
-/// The "get the parent" of `target` given an event that is not being dispatched, whose path's first invocation target
-/// would be `origin`, for the C++ code that walks the path an event would take before it dispatches it.
-///
-/// # Safety
-///
-/// The event and the targets must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_get_the_parent(
-    event: &EventCell,
-    target: &EventTargetCell,
-    origin: &EventTargetCell,
-    type_is_load: bool,
-) -> *const EventTargetCell {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    let (event, target, origin) = (
-        EventRef::from_cell(event, &main_thread),
-        EventTargetRef::from_cell(target, &main_thread),
-        EventTargetRef::from_cell(origin, &main_thread),
-    );
-    let facts = PathFacts {
-        composed: event.core().composed(),
-        type_is_load,
-    };
-    get_the_parent(&mut main_thread, event, facts, target, origin)
-        .map_or(core::ptr::null(), |parent| parent.target().as_ptr())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2443,7 +2422,7 @@ mod tests {
 
     const FACTS: PathFacts = PathFacts {
         composed: false,
-        type_is_load: false,
+        type_raw: 0,
     };
 
     #[test]
@@ -2501,7 +2480,6 @@ mod tests {
         test_tree::set_assigned_slot(text, slot);
         test_tree::set_assigned_slot(child, slot);
 
-        let event = test_event(false);
         let assigned = EventParent::AssignedSlot(slot.into());
         let (host, text, child, shadow_root, slot) = (
             target(host),
@@ -2511,31 +2489,26 @@ mod tests {
             target(slot),
         );
         let mut main_thread = main_thread;
-        let event = event_ref(&event, &main_thread);
-        assert!(get_the_parent(&mut main_thread, event, FACTS, text, text) == Some(assigned));
-        assert!(get_the_parent(&mut main_thread, event, FACTS, child, child) == Some(assigned));
-        assert!(
-            get_the_parent(&mut main_thread, event, FACTS, slot, text) == Some(EventParent::TreeParent(shadow_root))
-        );
+        assert!(get_the_parent(&mut main_thread, FACTS, text, text) == Some(assigned));
+        assert!(get_the_parent(&mut main_thread, FACTS, child, child) == Some(assigned));
+        assert!(get_the_parent(&mut main_thread, FACTS, slot, text) == Some(EventParent::TreeParent(shadow_root)));
         // A shadow root is the end of the path of an event that is not composed and was dispatched inside it.
-        assert!(get_the_parent(&mut main_thread, event, FACTS, shadow_root, slot).is_none());
-        assert!(get_the_parent(&mut main_thread, event, FACTS, shadow_root, text) == Some(EventParent::Other(host)));
+        assert!(get_the_parent(&mut main_thread, FACTS, shadow_root, slot).is_none());
+        assert!(get_the_parent(&mut main_thread, FACTS, shadow_root, text) == Some(EventParent::Other(host)));
         let composed = PathFacts {
             composed: true,
             ..FACTS
         };
-        assert!(get_the_parent(&mut main_thread, event, composed, shadow_root, slot) == Some(EventParent::Other(host)));
+        assert!(get_the_parent(&mut main_thread, composed, shadow_root, slot) == Some(EventParent::Other(host)));
     }
 
     #[test]
     fn a_document_without_a_window_is_the_end_of_an_event_path() {
         let main_thread = MainThread::for_test();
         let document = test_tree::node(&main_thread, NodeType::DOCUMENT_NODE);
-        let event = test_event(false);
         let document = target(document);
         let mut main_thread = main_thread;
-        let event = event_ref(&event, &main_thread);
-        assert!(get_the_parent(&mut main_thread, event, FACTS, document, document).is_none());
+        assert!(get_the_parent(&mut main_thread, FACTS, document, document).is_none());
     }
 
     #[test]

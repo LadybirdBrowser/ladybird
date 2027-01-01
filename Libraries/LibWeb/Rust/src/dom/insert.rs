@@ -64,7 +64,7 @@ use crate::html::custom_element_reactions::enqueue_a_custom_element_callback_rea
 use crate::html::custom_element_registry::LifecycleCallback;
 use crate::html::custom_element_registry::look_up_a_custom_element_registry;
 use crate::html::focus::focused_area;
-use crate::html::named_properties;
+use crate::html::{keyboard_scroll, named_properties};
 use crate::stage::MainThread;
 use crate::stage::MainThreadToken;
 use crate::stage::MayRunScript;
@@ -504,7 +504,7 @@ fn joined_connected_children(tree: &mut TreeChange<'_, '_>, parent: NodeRef, nod
     //     steps, which the walk can leave out, see node::insertion_steps(). Nothing the page reads changes before
     //     they would run. A node that the document does not allow as its child joins no tree.
     if node.parent() == Some(parent) {
-        hooks::keyboard_scroll_dom_tree_changed(tree, node);
+        keyboard_scroll::dom_tree_changed(node);
     }
 }
 

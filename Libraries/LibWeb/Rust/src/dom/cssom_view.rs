@@ -47,7 +47,7 @@ use crate::dom::element::{as_element, set_inline_style_property};
 use crate::dom::element_visibility::{
     is_in_content_visibility_hidden_skipped_contents, nodes_touched_by_range, show_auto_content_visibility_around,
 };
-use crate::dom::entry_node::{EntryNode, LentNode};
+use crate::dom::entry_node::EntryNode;
 use crate::dom::event_target::{EventTargetCell, EventTargetMember, EventTargetRef};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -2150,25 +2150,20 @@ pub extern "C" fn rust_dom_element_async_scroll_node_stable_id(
     write_scroll_node_of(scroll_box, out)
 }
 
-/// Writes what names the scroll node that the compositor scrolls for a key pressed in `document` to `out`, where such a
-/// key scrolls from the box of `scroll_target`, or from the viewport where that is none. Answers whether there is one.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_scroll_node_of_keys(
-    document: EntryNode<'_>,
-    scroll_target: Option<&LentNode>,
-    out: &mut FfiAsyncScrollNodeStableId,
-) -> bool {
-    let (main_thread, document) = document.enter();
-    let scroll_target = scroll_target.map(|scroll_target| scroll_target.hold(&main_thread));
-    let cx = OnMainThreadByContract::of(&main_thread);
-    let Some(viewport) = ScrollBox::of_node(cx, document.cell(), document.cell()) else {
-        return false;
-    };
+/// What names the scroll node that the compositor scrolls for a key pressed in `document`, where such a key scrolls from
+/// the box of `scroll_target`, or from the viewport where that is none.
+pub(crate) fn scroll_node_of_keys(
+    main_thread: &MainThread<'_>,
+    document: NodeRef,
+    scroll_target: Option<NodeRef>,
+) -> Option<FfiAsyncScrollNodeStableId> {
+    let cx = OnMainThreadByContract::of(main_thread);
+    let viewport = ScrollBox::of_node(cx, document.cell(), document.cell())?;
     let target = scroll_target
         .and_then(|scroll_target| ScrollBox::of_node(cx, document.cell(), scroll_target.cell()))
         .unwrap_or(viewport);
     if target.is_viewport() {
-        return write_scroll_node_of(Some(target), out);
+        return target.facts().stable_id;
     }
     // The compositor starts a key scroll at the first box a wheel can scroll. If a box around the target keeps the
     // scrolls of keys to itself, the keys are scrolled by here, where every box in the chain is seen.
@@ -2181,10 +2176,20 @@ pub extern "C" fn rust_dom_document_scroll_node_of_keys(
             })
     });
     if a_box_keeps_scrolls_to_itself {
-        return false;
+        return None;
     }
     let scroll_box = target.first_wheel_scrollable_box_in_containing_block_chain();
-    write_scroll_node_of(Some(scroll_box.unwrap_or(viewport)), out)
+    scroll_box.unwrap_or(viewport).facts().stable_id
+}
+
+/// How far a key scrolls the viewport of `document` by a page, in CSS pixels.
+pub(crate) fn viewport_page_scroll_distance(main_thread: &MainThread<'_>, document: NodeRef) -> f64 {
+    ScrollBox::of_node(
+        OnMainThreadByContract::of(main_thread),
+        document.cell(),
+        document.cell(),
+    )
+    .map_or(0.0, |viewport| viewport.page_scroll_distance().to_double())
 }
 
 fn write_scroll_node_of(scroll_box: Option<ScrollBox<'_>>, out: &mut FfiAsyncScrollNodeStableId) -> bool {
