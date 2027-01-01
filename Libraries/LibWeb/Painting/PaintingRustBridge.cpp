@@ -11,7 +11,6 @@
 #include <LibGfx/GradientInterpolation.h>
 #include <LibGfx/Matrix4x4.h>
 #include <LibWeb/Animations/RustFFI.h>
-#include <LibWeb/CSS/Enums.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Compositor/NavigablePresenter.h>
 #include <LibWeb/DOM/Document.h>

@@ -35,12 +35,6 @@ class Document;
 
 }
 
-namespace Web::CSS {
-
-enum class UserSelect : u8;
-
-}
-
 namespace Web::Bindings {
 
 struct SetHTMLOptions;
@@ -49,9 +43,9 @@ struct SetHTMLOptions;
 
 namespace Web::DOM {
 
-// What the constructors of the classes of nodes take, which construct a node over the prefix libweb_rust made for it (see
-// Rust/src/dom/node_objects.rs): they leave what libweb_rust owns as it is, and give C++'s own members in the prefix the
-// values libweb_rust gave them. C++ only constructs the payload of a document this way.
+// What the constructors of the classes of nodes take, which construct a node over the prefix libweb_rust made for it
+// (see Rust/src/dom/node_objects.rs): they leave what libweb_rust owns as it is, and give C++'s own members in the
+// prefix the values libweb_rust gave them. C++ only constructs the payload of a document this way.
 struct RustMadePrefix { };
 
 struct RustNodeObjectHooks;

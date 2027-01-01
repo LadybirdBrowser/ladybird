@@ -2077,7 +2077,7 @@ fn generate_keywords(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<dyn 
 }
 
 // Generates enum value codes for the Rust style computation core from Enums.json.
-// Values follow the array order skipping aliases, matching the C++ enum generator.
+// Values follow the array order skipping aliases.
 fn generate_css_enums(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<dyn Error>> {
     let enums_path = manifest_dir.join("../../Enums.json");
     println!("cargo:rerun-if-changed={}", enums_path.display());
@@ -2101,8 +2101,7 @@ fn generate_css_enums(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<dyn
             output.push_str(&format!("    pub const {constant}: u8 = {code};\n"));
             code = code.checked_add(1).ok_or("enum has too many values for u8")?;
         }
-        // Member names indexed by value code, for serialization; mirrors the C++
-        // string_from_<enum> generator (aliases are not members and have no name slot).
+        // Member names indexed by value code, for serialization (aliases are not members and have no name slot).
         output.push_str(&format!("    pub static NAMES: [&str; {code}] = [\n"));
         for value in values {
             let value = value.as_str().ok_or("enum value is not a string")?;
@@ -2125,8 +2124,7 @@ fn generate_css_enums(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<dyn
         output.push_str("    ];\n");
         output.push_str("}\n\n");
 
-        // The keyword-to-enum-value mapping, mirroring the C++ keyword_to_<enum> generator,
-        // including its alias handling ("keyword=member" maps the keyword to member's value).
+        // The keyword-to-enum-value mapping ("keyword=member" maps the keyword of an alias to member's value).
         let mut member_codes = std::collections::HashMap::new();
         let mut member_code: u8 = 0;
         for value in values {

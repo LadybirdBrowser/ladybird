@@ -16,7 +16,6 @@
 #include <LibHTTP/Forward.h>
 #include <LibIPC/Forward.h>
 #include <LibURL/Forward.h>
-#include <LibWeb/Bindings/Forward.h>
 #include <LibWeb/CSS/StyleEngineIdentifiers.h>
 #include <LibWeb/Export.h>
 #include <LibWebCommon/Forward.h>
@@ -77,41 +76,16 @@ enum class PaintCommandCacheMode : u8;
 
 namespace Web::Bindings {
 
-class Intrinsics;
 class Wrappable;
 
-enum class AudioContextLatencyCategory : u8;
-enum class CanvasColorType : u8;
-enum class CanvasFillRule : u8;
-enum class CanvasDirection : u8;
-enum class CanvasLineCap : u8;
-enum class CanvasLineJoin : u8;
-enum class CanvasTextAlign : u8;
-enum class CanvasTextBaseline : u8;
-enum class ColorGamut : u8;
-enum class EndingType : u8;
-enum class HdrMetadataType : u8;
-enum class ImageSmoothingQuality : u8;
-enum class IDBCursorDirection : u8;
-enum class MediaDecodingType : u8;
-enum class MediaEncodingType : u8;
 enum class MediaStreamTrackState : u8;
-enum class OffscreenRenderingContextId : u8;
 enum class PredefinedColorSpace : u8;
-enum class ReadableStreamReaderMode : u8;
 enum class ReferrerPolicy : u8;
-enum class RenderBlockingStatusType : u8;
-enum class RequestCache : u8;
 enum class RequestDestination : u8;
-enum class RequestDuplex : u8;
-enum class RequestMode : u8;
 enum class RequestPriority : u8;
-enum class RequestRedirect : u8;
 enum class ResponseType : u8;
 enum class ServiceWorkerState : u8;
 enum class ServiceWorkerUpdateViaCache : u8;
-enum class TransferFunction : u8;
-enum class XMLHttpRequestResponseType : u8;
 
 }
 
@@ -158,7 +132,6 @@ class Directive;
 namespace Web::Crypto {
 
 class CryptoKey;
-class SubtleCrypto;
 
 }
 
@@ -166,60 +139,9 @@ namespace Web::CSS {
 
 enum class PropertyID : u16;
 
-enum class AbsoluteSize : u8;
-enum class AnchorSize : u8;
-enum class AnimationComposition : u8;
-enum class AnimationDirection : u8;
-enum class AnimationFillMode : u8;
-enum class AnimationPlayState : u8;
-enum class Axis : u8;
-enum class CommonLigValue : u8;
-enum class ContextualAltValue : u8;
-enum class CounterStyleSystem : u8;
-enum class Direction : u8;
-enum class DiscretionaryLigValue : u8;
-enum class DisplayBox : u8;
-enum class DisplayInside : u8;
-enum class DisplayInternal : u8;
-enum class DisplayOutside : u8;
-enum class EastAsianVariant : u8;
-enum class EastAsianWidth : u8;
-enum class FontDisplay : u8;
-enum class FontKerning : u8;
-enum class FontOpticalSizing : u8;
-enum class FontTech : u8;
-enum class FontVariantCaps : u8;
-enum class FontVariantEmoji : u8;
-enum class FontVariantPosition : u8;
-enum class HistoricalLigValue : u8;
-enum class HueInterpolationMethod : u8;
-enum class ImageRendering : u8;
-enum class MixBlendMode : u8;
-enum class NumericFigureValue : u8;
-enum class NumericSpacingValue : u8;
-enum class NumericFractionValue : u8;
-enum class PaintOrder : u8;
-enum class PositionEdge : u8;
-enum class RadialExtent : u8;
-enum class RelativeSize : u8;
-enum class Repetition : u8;
-enum class RoundingStrategy : u8;
-enum class Scroller : u8;
 enum class SerializationMode : u8;
-enum class StepPosition : u8;
-enum class StrokeLinecap : u8;
-enum class StrokeLinejoin : u8;
-enum class VectorEffect : u8;
-enum class SymbolsType : u8;
-enum class TextRendering : u8;
-enum class TextUnderlinePositionHorizontal : u8;
-enum class TextUnderlinePositionVertical : u8;
-enum class TransitionBehavior : u8;
-enum class WritingMode : u8;
 
 class RustStyleValueHandle;
-
-using PaintOrderList = Array<PaintOrder, 3>;
 
 }
 
@@ -232,9 +154,6 @@ struct MediaFeatureEnvironment;
 
 namespace Web::DOM::RustFFI {
 
-enum class SelectionAlteration : u8;
-enum class SelectionDirection : u8;
-enum class SelectionGranularity : u8;
 enum class UpdateLayoutReason : u8;
 struct PageHoverLink;
 
@@ -245,8 +164,6 @@ namespace Web::DOM {
 class AbortController;
 class AbortSignal;
 class AbstractRange;
-class Attr;
-class CDATASection;
 class CharacterData;
 class Comment;
 class Document;
@@ -361,6 +278,7 @@ class CheckUnloadingCanceledState;
 class ClassicScript;
 class CustomElementRegistry;
 class DecodedImageData;
+class DedicatedWorkerGlobalScope;
 class DedicatedWorkerThreadLink;
 class DocumentState;
 class DOMStringList;
@@ -370,63 +288,34 @@ class History;
 class HistoryExecutor;
 class HTMLAnchorElement;
 class HTMLAreaElement;
-class HTMLAudioElement;
-class HTMLBaseElement;
 class HTMLBodyElement;
 class HTMLBRElement;
 class HTMLButtonElement;
 class HTMLCanvasElement;
-class HTMLDataElement;
 class HTMLDataListElement;
-class HTMLDetailsElement;
 class HTMLDialogElement;
-class HTMLDirectoryElement;
 class HTMLDivElement;
-class HTMLDListElement;
 class HTMLElement;
 class HTMLEmbedElement;
 class HTMLFieldSetElement;
-class HTMLFontElement;
 class HTMLFormElement;
 class HTMLFrameElement;
-class HTMLFrameSetElement;
 class HTMLHeadElement;
-class HTMLHeadingElement;
-class HTMLHRElement;
 class HTMLHtmlElement;
 class HTMLIFrameElement;
 class HTMLImageElement;
 class HTMLInputElement;
 class HTMLLabelElement;
 class HTMLLegendElement;
-class HTMLLIElement;
-class HTMLLinkElement;
-class HTMLMapElement;
-class HTMLMarqueeElement;
 class HTMLMediaElement;
-class HTMLMenuElement;
 class HTMLMetaElement;
-class HTMLMeterElement;
-class HTMLModElement;
 class HTMLObjectElement;
-class HTMLOListElement;
 class HTMLOptGroupElement;
 class HTMLOptionElement;
-class HTMLOutputElement;
 class HTMLParagraphElement;
-class HTMLParamElement;
 class HTMLParser;
-class HTMLPictureElement;
-class HTMLPreElement;
-class HTMLProgressElement;
-class HTMLQuoteElement;
-class HTMLScriptElement;
-class HTMLSelectedContentElement;
 class HTMLSelectElement;
 class HTMLSlotElement;
-class HTMLSourceElement;
-class HTMLSpanElement;
-class HTMLStyleElement;
 class HTMLSummaryElement;
 class HTMLTableCaptionElement;
 class HTMLTableCellElement;
@@ -436,11 +325,7 @@ class HTMLTableRowElement;
 class HTMLTableSectionElement;
 class HTMLTemplateElement;
 class HTMLTextAreaElement;
-class HTMLTimeElement;
 class HTMLTitleElement;
-class HTMLTrackElement;
-class HTMLUListElement;
-class HTMLUnknownElement;
 class HTMLVideoElement;
 class ImageBitmap;
 class LocalNavigable;
@@ -469,16 +354,9 @@ class WorkerGlobalScope;
 class WorkletEnvironmentSettingsObject;
 class WorkletGlobalScope;
 
-using CanvasDirection = Bindings::CanvasDirection;
-using CanvasLineCap = Bindings::CanvasLineCap;
-using CanvasLineJoin = Bindings::CanvasLineJoin;
-using CanvasTextAlign = Bindings::CanvasTextAlign;
-using CanvasTextBaseline = Bindings::CanvasTextBaseline;
-using ImageSmoothingQuality = Bindings::ImageSmoothingQuality;
 using NavigationType = Bindings::NavigationType;
 using PredefinedColorSpace = Bindings::PredefinedColorSpace;
 enum class RequireWellFormed;
-enum class SelectionDirection : u8;
 
 struct Agent;
 class ScriptAbortHandle;
@@ -515,18 +393,12 @@ namespace Web::MathML {
 
 class MathMLAnchorElement;
 class MathMLElement;
-class MathMLMiElement;
-class MathMLMspaceElement;
 
 }
 
 namespace Web::MediaSourceExtensions {
 
 class MediaSource;
-
-}
-
-namespace Web::MimeSniff {
 
 }
 
@@ -554,10 +426,6 @@ class Timer;
 
 }
 
-namespace Web::ReferrerPolicy {
-
-}
-
 namespace Web::ResourceTiming {
 
 class PerformanceResourceTiming;
@@ -569,6 +437,7 @@ namespace Web::ServiceWorker {
 struct CacheStorageRequest;
 
 class ServiceWorker;
+class ServiceWorkerGlobalScope;
 
 using ServiceWorkerState = Bindings::ServiceWorkerState;
 using ServiceWorkerUpdateViaCache = Bindings::ServiceWorkerUpdateViaCache;
@@ -586,93 +455,20 @@ class ReadRequest;
 
 namespace Web::SVG {
 
-class SVGAnimateElement;
-class SVGAnimateMotionElement;
-class SVGAnimateTransformElement;
-class SVGAnimationElement;
-class SVGCircleElement;
-class SVGClipPathElement;
-class SVGComponentTransferFunctionElement;
-class SVGDefsElement;
-class SVGDescElement;
 class SVGElement;
-class SVGEllipseElement;
-class SVGFEBlendElement;
-class SVGFEColorMatrixElement;
-class SVGFEComponentTransferElement;
-class SVGFECompositeElement;
-class SVGFEDisplacementMapElement;
-class SVGFEFloodElement;
-class SVGFEFuncAElement;
-class SVGFEFuncBElement;
-class SVGFEFuncGElement;
-class SVGFEFuncRElement;
-class SVGFEGaussianBlurElement;
-class SVGFEImageElement;
-class SVGFEMorphologyElement;
-class SVGFETurbulenceElement;
-class SVGFilterElement;
 class SVGForeignObjectElement;
-class SVGGElement;
-class SVGGeometryElement;
-class SVGGraphicsElement;
 class SVGImageElement;
-class SVGLineElement;
 class SVGMaskElement;
-class SVGMetadataElement;
-class SVGMPathElement;
-class SVGPathElement;
 class SVGPatternElement;
-class SVGPolygonElement;
-class SVGPolylineElement;
-class SVGRectElement;
-class SVGScriptElement;
-class SVGSetElement;
 class SVGSVGElement;
-class SVGSwitchElement;
-class SVGSymbolElement;
-class SVGTitleElement;
-class SVGUseElement;
-class SVGViewElement;
-
-}
-
-namespace Web::UIEvents {
-
-class UIEvent;
 
 }
 
 namespace Web::WebAudio {
 
-class AudioBuffer;
 class AudioWorkletGlobalScope;
 class AudioWorkletNode;
-class AudioWorkletProcessor;
-class AudioBufferSourceNode;
 class AudioContext;
-class AudioDestinationNode;
-class AudioListener;
-class AudioNode;
-class AudioParam;
-class AudioParamMap;
-class AudioScheduledSourceNode;
-class BiquadFilterNode;
-class ControlMessageQueue;
-class ConvolverNode;
-class DynamicsCompressorNode;
-class GainNode;
-class MediaStreamAudioDestinationNode;
-class MediaStreamAudioSourceNode;
-class OfflineAudioCompletionEvent;
-class OfflineAudioContext;
-class OscillatorNode;
-class PannerNode;
-class PeriodicWave;
-
-}
-
-namespace Web::WebGL {
 
 }
 

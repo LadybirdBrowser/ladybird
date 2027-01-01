@@ -267,7 +267,6 @@ compile_ipc(../../Services/WebRTCClient/ReceivedAudioWriter.ipc ../../Services/W
 set(GENERATED_SOURCES
     ../../Services/WebRTCClient/ReceivedAudioReaderEndpoint.h
     ../../Services/WebRTCClient/ReceivedAudioWriterEndpoint.h
-    CSS/Enums.h
     CSS/GeneratedCSSNumericFactoryMethods.idl
     CSS/PropertyID.cpp
     CSS/PseudoElement.cpp
@@ -360,8 +359,6 @@ generate_rust_ffi_headers(
         Compositor/CompositorRustFFI.h
         Animations/RustFFI.h
         DOM/RustFFI.h
-        DOM/Attr.h
-        DOM/CDATASection.h
         DOM/CharacterData.h
         DOM/Comment.h
         DOM/DocumentFragment.h
@@ -375,63 +372,34 @@ generate_rust_ffi_headers(
         HTML/FormAssociatedTextControlElement.h
         HTML/HTMLAnchorElement.h
         HTML/HTMLAreaElement.h
-        HTML/HTMLAudioElement.h
         HTML/HTMLBRElement.h
-        HTML/HTMLBaseElement.h
         HTML/HTMLBodyElement.h
         HTML/HTMLButtonElement.h
         HTML/HTMLCanvasElement.h
-        HTML/HTMLDListElement.h
-        HTML/HTMLDataElement.h
         HTML/HTMLDataListElement.h
-        HTML/HTMLDetailsElement.h
         HTML/HTMLDialogElement.h
-        HTML/HTMLDirectoryElement.h
         HTML/HTMLDivElement.h
         HTML/HTMLDocument.h
         HTML/HTMLEmbedElement.h
         HTML/HTMLElement.h
         HTML/HTMLFieldSetElement.h
-        HTML/HTMLFontElement.h
         HTML/HTMLFormElement.h
         HTML/HTMLFrameElement.h
-        HTML/HTMLFrameSetElement.h
-        HTML/HTMLHRElement.h
         HTML/HTMLHeadElement.h
-        HTML/HTMLHeadingElement.h
         HTML/HTMLHtmlElement.h
         HTML/HTMLIFrameElement.h
         HTML/HTMLImageElement.h
         HTML/HTMLInputElement.h
-        HTML/HTMLLIElement.h
         HTML/HTMLLabelElement.h
         HTML/HTMLLegendElement.h
-        HTML/HTMLLinkElement.h
-        HTML/HTMLMapElement.h
-        HTML/HTMLMarqueeElement.h
         HTML/HTMLMediaElement.h
-        HTML/HTMLMenuElement.h
         HTML/HTMLMetaElement.h
-        HTML/HTMLMeterElement.h
-        HTML/HTMLModElement.h
-        HTML/HTMLOListElement.h
         HTML/HTMLObjectElement.h
         HTML/HTMLOptGroupElement.h
         HTML/HTMLOptionElement.h
-        HTML/HTMLOutputElement.h
         HTML/HTMLParagraphElement.h
-        HTML/HTMLParamElement.h
-        HTML/HTMLPictureElement.h
-        HTML/HTMLPreElement.h
-        HTML/HTMLProgressElement.h
-        HTML/HTMLQuoteElement.h
-        HTML/HTMLScriptElement.h
         HTML/HTMLSelectElement.h
-        HTML/HTMLSelectedContentElement.h
         HTML/HTMLSlotElement.h
-        HTML/HTMLSourceElement.h
-        HTML/HTMLSpanElement.h
-        HTML/HTMLStyleElement.h
         HTML/HTMLSummaryElement.h
         HTML/HTMLTableCaptionElement.h
         HTML/HTMLTableCellElement.h
@@ -441,87 +409,21 @@ generate_rust_ffi_headers(
         HTML/HTMLTableSectionElement.h
         HTML/HTMLTemplateElement.h
         HTML/HTMLTextAreaElement.h
-        HTML/HTMLTimeElement.h
         HTML/HTMLTitleElement.h
-        HTML/HTMLTrackElement.h
-        HTML/HTMLUListElement.h
-        HTML/HTMLUnknownElement.h
         HTML/HTMLVideoElement.h
         HTML/NavigableContainer.h
         MathML/MathMLAnchorElement.h
         MathML/MathMLElement.h
-        MathML/MathMLMiElement.h
-        MathML/MathMLMspaceElement.h
         SVG/SVGAElement.h
-        SVG/SVGAnimateElement.h
-        SVG/SVGAnimateMotionElement.h
-        SVG/SVGAnimateTransformElement.h
-        SVG/SVGAnimationElement.h
-        SVG/SVGComponentTransferFunctionElement.h
-        SVG/SVGDefsElement.h
-        SVG/SVGCircleElement.h
-        SVG/SVGClipPathElement.h
-        SVG/SVGDescElement.h
         SVG/SVGElement.h
-        SVG/SVGEllipseElement.h
-        SVG/SVGFEBlendElement.h
-        SVG/SVGFEColorMatrixElement.h
-        SVG/SVGFEComponentTransferElement.h
-        SVG/SVGFECompositeElement.h
-        SVG/SVGFEConvolveMatrixElement.h
-        SVG/SVGFEDiffuseLightingElement.h
-        SVG/SVGFEDisplacementMapElement.h
-        SVG/SVGFEDistantLightElement.h
-        SVG/SVGFEDropShadowElement.h
-        SVG/SVGFEFloodElement.h
-        SVG/SVGFEFuncAElement.h
-        SVG/SVGFEFuncBElement.h
-        SVG/SVGFEFuncGElement.h
-        SVG/SVGFEFuncRElement.h
-        SVG/SVGFEGaussianBlurElement.h
-        SVG/SVGFEImageElement.h
-        SVG/SVGFEMergeElement.h
-        SVG/SVGFEMergeNodeElement.h
-        SVG/SVGFEMorphologyElement.h
-        SVG/SVGFEOffsetElement.h
-        SVG/SVGFEPointLightElement.h
-        SVG/SVGFESpecularLightingElement.h
-        SVG/SVGFESpotLightElement.h
-        SVG/SVGFETurbulenceElement.h
-        SVG/SVGFilterElement.h
         SVG/SVGForeignObjectElement.h
-        SVG/SVGGElement.h
-        SVG/SVGGeometryElement.h
-        SVG/SVGGradientElement.h
         SVG/SVGGraphicsElement.h
         SVG/SVGImageElement.h
-        SVG/SVGLinearGradientElement.h
-        SVG/SVGLineElement.h
-        SVG/SVGMarkerElement.h
         SVG/SVGMaskElement.h
-        SVG/SVGMetadataElement.h
-        SVG/SVGMPathElement.h
-        SVG/SVGPathElement.h
         SVG/SVGPatternElement.h
-        SVG/SVGPolygonElement.h
-        SVG/SVGPolylineElement.h
-        SVG/SVGRadialGradientElement.h
-        SVG/SVGRectElement.h
         SVG/SVGSVGElement.h
-        SVG/SVGScriptElement.h
-        SVG/SVGSetElement.h
-        SVG/SVGStopElement.h
-        SVG/SVGStyleElement.h
-        SVG/SVGSwitchElement.h
-        SVG/SVGSymbolElement.h
         SVG/SVGTextContentElement.h
         SVG/SVGTextPositioningElement.h
-        SVG/SVGTSpanElement.h
-        SVG/SVGTextElement.h
-        SVG/SVGTextPathElement.h
-        SVG/SVGTitleElement.h
-        SVG/SVGUseElement.h
-        SVG/SVGViewElement.h
 )
 add_dependencies(LibWeb libweb_rust_ffi_headers-ffi-headers)
 target_link_libraries(libweb_bindings_rust INTERFACE LibGfx LibGC LibUnicode)
