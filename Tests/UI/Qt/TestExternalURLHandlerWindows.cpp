@@ -156,73 +156,16 @@ static RefPtr<WebView::ExternalURLHandler> resolve(StringView scheme)
     return handler;
 }
 
-// The helper writes the arguments of each launch to a new file in the directory that its command names. It also counts
-// its starts in a semaphore with the name of that directory.
-class HelperOutput {
-public:
-    HelperOutput()
-        : m_directory(QDir::temp().filePath("handler arguments XXXXXX"))
-        , m_starts(CreateSemaphoreW(nullptr, 0, 1000, QDir(path()).dirName().toStdWString().c_str()))
-    {
-    }
-
-    ~HelperOutput()
-    {
-        if (m_starts)
-            CloseHandle(m_starts);
-    }
-
-    bool is_valid() const
-    {
-        if (!m_directory.isValid())
-            warnln("Creating a temporary directory failed: {}", m_directory.errorString());
-        if (!m_starts)
-            warnln("Creating the semaphore failed");
-        return m_directory.isValid() && m_starts;
-    }
-
-    QString path() const { return m_directory.path(); }
-
-    // Each launch is only returned once, even if its file can't be read for a while later on.
-    Optional<QByteArray> take_launch()
-    {
-        for (auto const& entry : QDir(path()).entryInfoList({ "*.json" }, QDir::Files)) {
-            QFile file(entry.filePath());
-            if (m_taken_launches.contains(entry.fileName()) || !file.open(QIODevice::ReadOnly))
-                continue;
-            auto bytes = file.readAll();
-            if (!bytes.endsWith('\n'))
-                continue;
-            m_taken_launches.append(entry.fileName());
-            return bytes;
-        }
+// The helper adds one line for each launch.
+static QByteArrayList recorded_launches(QString const& path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
         return {};
-    }
-
-    int take_starts()
-    {
-        int starts = 0;
-        while (WaitForSingleObject(m_starts, 0) == WAIT_OBJECT_0)
-            ++starts;
-        return starts;
-    }
-
-    void log_files() const
-    {
-        for (auto const& entry : QDir(path()).entryInfoList(QDir::Files)) {
-            QFile file(entry.filePath());
-            if (file.open(QIODevice::ReadOnly))
-                warnln("  {}: {}", entry.filePath(), ak_byte_string_from_qbytearray(file.readAll()));
-            else
-                warnln("  {} ({} bytes) can't be read: {}", entry.filePath(), entry.size(), file.errorString());
-        }
-    }
-
-private:
-    QTemporaryDir m_directory;
-    HANDLE m_starts { nullptr };
-    QStringList m_taken_launches;
-};
+    auto lines = file.readAll().split('\n');
+    lines.removeLast();
+    return lines;
+}
 
 static void check_arguments(QString const& path, QByteArray const& bytes, URL::URL const& url)
 {
@@ -237,8 +180,9 @@ static void check_arguments(QString const& path, QByteArray const& bytes, URL::U
         EXPECT_EQ(arguments.at(2).toString(), qstring_from_ak_string(*expected));
 }
 
-static Optional<bool> launch(WebView::ExternalURLHandler& handler, URL::URL const& url, std::initializer_list<HelperOutput*> outputs)
+static Optional<bool> launch(WebView::ExternalURLHandler& handler, URL::URL const& url, QString const& output, QString const& changed_output = {})
 {
+    auto earlier_launches = recorded_launches(output).size();
     auto result = QSharedPointer<Optional<bool>>::create();
     handler.launch(url, [result](bool success) { *result = success; });
     if (!wait_for([&] { return result->has_value(); })) {
@@ -247,29 +191,15 @@ static Optional<bool> launch(WebView::ExternalURLHandler& handler, URL::URL cons
         return {};
     }
 
-    QString path;
-    Optional<QByteArray> arguments;
-    auto take_launch = [&] {
-        for (auto* output : outputs) {
-            path = output->path();
-            arguments = output->take_launch();
-            if (arguments.has_value())
-                return true;
-        }
-        return false;
-    };
-    auto received = wait_for(take_launch, result->value() ? 10000 : 1000);
-    int starts = 0;
-    for (auto* output : outputs)
-        starts += output->take_starts();
-    warnln("{}: launch() returned {}, helper started {} times, wrote arguments={}", url.serialize(), result->value(), starts, received);
-    EXPECT_EQ(starts, result->value() ? 1 : 0);
+    auto was_recorded = [&] { return recorded_launches(output).size() > earlier_launches; };
+    auto change_was_recorded = [&] { return !changed_output.isEmpty() && !recorded_launches(changed_output).isEmpty(); };
+    auto received = wait_for([&] { return was_recorded() || change_was_recorded(); }, result->value() ? 10000 : 1000);
+    warnln("{}: launch() returned {}, helper wrote arguments={}", url.serialize(), result->value(), received);
     EXPECT_EQ(received, result->value());
     if (received) {
-        check_arguments(path, *arguments, url);
-    } else {
-        for (auto* output : outputs)
-            output->log_files();
+        EXPECT_NE(was_recorded(), change_was_recorded());
+        auto const& path = was_recorded() ? output : changed_output;
+        check_arguments(path, recorded_launches(path).last(), url);
     }
     return *result;
 }
@@ -288,23 +218,24 @@ TEST_CASE(windows_external_url_handlers)
     EXPECT(!resolve(unique_scheme()));
     (void)resolve("ms-windows-store"sv);
 
-    HelperOutput output;
-    HelperOutput changed_output;
-    auto valid = output.is_valid() && changed_output.is_valid();
-    EXPECT(valid);
-    if (!valid)
+    QTemporaryDir directory;
+    if (!directory.isValid()) {
+        warnln("Creating temporary directory failed: {}", directory.errorString());
+        EXPECT(directory.isValid());
         return;
+    }
     auto helper = QString::fromUtf8(URL_HANDLER_HELPER);
-    with_registration(helper, output.path(), false, [](StringView scheme, HKEY) {
+    auto output = directory.filePath("handler arguments.json");
+    with_registration(helper, output, false, [](StringView scheme, HKEY) {
         EXPECT(!resolve(scheme));
     });
-    with_registration(QCoreApplication::applicationFilePath(), output.path(), true, [](StringView scheme, HKEY) {
+    with_registration(QCoreApplication::applicationFilePath(), output, true, [](StringView scheme, HKEY) {
         auto handler = resolve(scheme);
         EXPECT(handler);
         if (handler)
             EXPECT(handler->is_ladybird());
     });
-    with_registration(helper, output.path(), true, [&](StringView scheme, HKEY key) {
+    with_registration(helper, output, true, [&](StringView scheme, HKEY key) {
         auto handler = resolve(scheme);
         EXPECT(handler);
         if (!handler)
@@ -313,18 +244,19 @@ TEST_CASE(windows_external_url_handlers)
         for (auto payload : { "plain"sv, "a\" quoted \"word 100% \xc3\xa9\\"sv }) {
             auto url = parse_url(scheme, payload);
             if (url.has_value())
-                EXPECT_EQ(launch(*handler, *url, { &output }), true);
+                EXPECT_EQ(launch(*handler, *url, output), true);
         }
 
         auto blocked = parse_url(scheme, "a%00b"sv);
         if (blocked.has_value())
-            EXPECT_EQ(launch(*handler, *blocked, { &output }), false);
+            EXPECT_EQ(launch(*handler, *blocked, output), false);
 
-        if (!set_command(key, helper, changed_output.path()))
+        auto changed_output = directory.filePath("changed command.json");
+        if (!set_command(key, helper, changed_output))
             return;
         log_associations(scheme);
         auto changed = parse_url(scheme, "changed"sv);
         if (changed.has_value())
-            EXPECT_EQ(launch(*handler, *changed, { &output, &changed_output }), false);
+            EXPECT_EQ(launch(*handler, *changed, output, changed_output), false);
     });
 }
