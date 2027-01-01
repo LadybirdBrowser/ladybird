@@ -185,6 +185,13 @@ fn runtime_offsets() -> RuntimeOffsets {
 }
 
 fn runtime_layout() -> RuntimeLayout {
+    // Codegen::branch_on_block_class compares the class stored on the block directly.
+    const {
+        assert!(!Object::CLASS.shares_allocator());
+        assert!(!ProxyObject::CLASS.shares_allocator());
+        assert!(!DataView::CLASS.shares_allocator());
+    }
+
     let entry = |field: usize| offset(offset_of!(GlobalVariableCache, entry) + field);
     RuntimeLayout {
         object_indexed_elements: offset(offset_of!(Object, indexed_elements)),
