@@ -9,18 +9,32 @@
 //!
 //! - `container` is the file that such a page is in, compressed and sealed.
 //! - `stream` has the bytes of the values in it, `wire` the types of these values.
+//! - `body` is all that the container holds: the objects of a page, each as a record of its state.
+//! - `kind` is what one type of object has to say for that. What the objects of a language or of a document are is not
+//!   known here, but said where they are defined.
+//! - `writer` saves everything that a page leads to, and `loader` makes it again.
 
 // The unit tests link through it what the libraries that link the crate link it with.
 #[cfg(test)]
 use ladybird_test_links as _;
 
+pub mod body;
 pub mod container;
+pub mod kind;
+pub mod loader;
 mod refusal;
 pub mod stream;
 pub mod wire;
+pub mod writer;
 
+pub use kind::{AnyCell, DefersCollections, Kind, Rule};
+pub use loader::Loader;
 pub use refusal::Refusal;
+pub use writer::{Cells, Writer};
 
 #[cfg(test)]
 #[path = "../../../../AK/Rust/strings_without_ak.rs"]
 mod strings_without_ak;
+
+#[cfg(test)]
+mod tests;

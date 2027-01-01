@@ -6,13 +6,19 @@
 
 use core::fmt::{self, Display, Formatter};
 
+use crate::Kind;
+
 /// Why a page is not saved, or a saved one not loaded. It is then loaded from its address, as if it had never been
 /// saved.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Refusal {
     pub what: String,
-    /// The field that it is about, after those that it is in, or empty.
+    /// How the page leads to what is in the way, or the field of the kind that it is about. Can be empty.
     pub path: String,
+    /// How often it is in the way.
+    pub times: u32,
+    /// Whether it is mostly over a little later, so that it is worth trying to save the page again.
+    pub is_temporary: bool,
 }
 
 impl Refusal {
@@ -24,7 +30,17 @@ impl Refusal {
         Self {
             what: what.into(),
             path: path.into(),
+            times: 1,
+            is_temporary: false,
         }
+    }
+
+    pub(crate) fn in_kind(self, kind: &Kind) -> Self {
+        let path = match self.path.is_empty() {
+            true => kind.name.into(),
+            false => format!("{}, {}", kind.name, self.path),
+        };
+        Self { path, ..self }
     }
 
     #[cold]
@@ -44,6 +60,9 @@ impl Refusal {
 impl Display for Refusal {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.what)?;
+        if self.times != 1 {
+            write!(formatter, " ×{}", self.times)?;
+        }
         if !self.path.is_empty() {
             write!(formatter, " (at {})", self.path)?;
         }

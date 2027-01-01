@@ -144,6 +144,24 @@ fn a_list_of_nothing_could_be_of_any_length() {
 }
 
 #[test]
+fn a_type_knows_whether_it_is_too_deep_to_read() {
+    let layers: [fn(Wire) -> Wire; 4] = [
+        Wire::optional,
+        Wire::list,
+        |wire| Wire::Record(fields([("first", Wire::Text), ("second", wire)])),
+        |wire| Wire::Choice(fields([("first", wire), ("second", Wire::NOTHING)])),
+    ];
+    for depth in 0..40 {
+        let wire = (0..depth).fold(Wire::Boolean, |wire, index| layers[index % layers.len()](wire));
+        let mut bytes = ByteWriter::default();
+        wire.write(&mut bytes);
+        let is_read = Wire::read(&mut ByteReader::new(&bytes.bytes)).is_ok();
+        assert_eq!(wire.is_too_deep_to_read(), !is_read, "{depth}");
+        assert_eq!(is_read, depth <= 16);
+    }
+}
+
+#[test]
 fn the_first_difference_is_named() {
     let changed = |change: fn(&mut Vec<Field>)| {
         let Wire::List(mut of) = videos() else { unreachable!() };
