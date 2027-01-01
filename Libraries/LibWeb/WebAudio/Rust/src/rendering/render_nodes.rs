@@ -872,6 +872,11 @@ impl NodeProcessor for ChannelMergerRenderNode {
     }
 }
 
+// Recursive filters can ring indefinitely. Keep the history while it still represents a signal on the output bus.
+fn has_signal(sample: f64) -> bool {
+    sample.is_finite() && sample as f32 != 0.
+}
+
 #[derive(Default)]
 struct BiquadFilterState {
     x1: f64,
@@ -895,6 +900,12 @@ struct BiquadFilterRenderNode {
 }
 
 impl NodeProcessor for BiquadFilterRenderNode {
+    fn has_tail_remaining(&self) -> bool {
+        self.filter_states
+            .iter()
+            .any(|state| has_signal(state.x1) || has_signal(state.x2) || has_signal(state.y1) || has_signal(state.y2))
+    }
+
     fn handle_message(&mut self, message: &NodeMessage) {
         if let NodeMessage::SetBiquadFilterType(set_type) = message {
             self.r#type = set_type.r#type;
@@ -973,7 +984,23 @@ struct IIRFilterRenderNode {
     position: usize,
 }
 
+impl IIRFilterRenderNode {
+    const HISTORY_MASK: usize = 31;
+}
+
 impl NodeProcessor for IIRFilterRenderNode {
+    fn has_tail_remaining(&self) -> bool {
+        let order = |coefficients: &[f64]| coefficients.iter().rposition(|&c| c != 0.).unwrap_or(0);
+        let input_order = order(&self.feedforward);
+        let output_order = order(&self.feedback);
+        let has_history = |samples: &[f64; 32], order: usize| {
+            (1..=order).any(|age| has_signal(samples[self.position.wrapping_sub(age) & Self::HISTORY_MASK]))
+        };
+        self.filter_states
+            .iter()
+            .any(|state| has_history(&state.inputs, input_order) || has_history(&state.outputs, output_order))
+    }
+
     unsafe fn process(&mut self, data: &RenderNodeData, graph: &RenderGraph, context: &RenderContext) {
         unsafe {
             let input = BusRef(data.pull_input(graph, context, 0).cast_mut());
@@ -988,7 +1015,6 @@ impl NodeProcessor for IIRFilterRenderNode {
 
             // https://webaudio.github.io/web-audio-api/#IIRFilterNode-filter-definition
             // sum_{k=0}^{N} a_k y(n-k) = sum_{k=0}^{M} b_k x(n-k), where a_0 is 1 as the coefficients are normalized.
-            const HISTORY_MASK: usize = 31;
             for channel_index in 0..input.channel_count() {
                 let state = &mut self.filter_states[channel_index];
                 let input_samples = input.channel(channel_index);
@@ -998,18 +1024,18 @@ impl NodeProcessor for IIRFilterRenderNode {
                     let x = f64::from(input_samples[frame]);
                     let mut y = self.feedforward[0] * x;
                     for k in 1..self.feedforward.len() {
-                        y += self.feedforward[k] * state.inputs[position.wrapping_sub(k) & HISTORY_MASK];
+                        y += self.feedforward[k] * state.inputs[position.wrapping_sub(k) & Self::HISTORY_MASK];
                     }
                     for k in 1..self.feedback.len() {
-                        y -= self.feedback[k] * state.outputs[position.wrapping_sub(k) & HISTORY_MASK];
+                        y -= self.feedback[k] * state.outputs[position.wrapping_sub(k) & Self::HISTORY_MASK];
                     }
 
                     // NB: A decaying output would otherwise settle on subnormal numbers, which are slow to compute with.
                     if y.abs() < f64::MIN_POSITIVE {
                         y = 0.;
                     }
-                    state.inputs[position & HISTORY_MASK] = x;
-                    state.outputs[position & HISTORY_MASK] = y;
+                    state.inputs[position & Self::HISTORY_MASK] = x;
+                    state.outputs[position & Self::HISTORY_MASK] = y;
                     output_samples[frame] = y as f32;
                     position = position.wrapping_add(1);
                 }
@@ -1089,6 +1115,7 @@ impl HalfBandFilter {
 
 #[derive(Default)]
 struct WaveShaperChannelState {
+    tail_frames: usize,
     up_sampling_filters: [HalfBandFilter; 2],
     down_sampling_filters: [HalfBandFilter; 2],
 }
@@ -1146,6 +1173,12 @@ impl WaveShaperRenderNode {
 }
 
 impl NodeProcessor for WaveShaperRenderNode {
+    fn has_tail_remaining(&self) -> bool {
+        self.curve.is_some()
+            && self.oversample != OverSampleType::None
+            && self.channel_states.iter().any(|state| state.tail_frames > 0)
+    }
+
     fn handle_message(&mut self, message: &NodeMessage) {
         if let NodeMessage::SetWaveShaperParameters(parameters) = message {
             self.curve = parameters.curve.clone();
@@ -1164,6 +1197,14 @@ impl NodeProcessor for WaveShaperRenderNode {
                 self.channel_states
                     .resize_with(input.channel_count(), WaveShaperChannelState::default);
             }
+            // Each pair of FIR filters reaches back twice its order at the oversampled rate. Count from the
+            // input since the curve itself can produce a constant signal even with no input.
+            let order = HALF_BAND_FILTER_LENGTH - 1;
+            let tail_length = match self.oversample {
+                OverSampleType::None => 0,
+                OverSampleType::_2x => order,
+                OverSampleType::_4x => order + order / 2,
+            };
             for channel_index in 0..input.channel_count() {
                 let input_samples = &input.channel(channel_index)[..context.quantum_size];
                 let output_samples = &mut shaper_output.channel_mut(channel_index)[..context.quantum_size];
@@ -1173,6 +1214,16 @@ impl NodeProcessor for WaveShaperRenderNode {
                 if self.curve.is_none() {
                     output_samples.copy_from_slice(input_samples);
                     continue;
+                }
+                let state = &mut self.channel_states[channel_index];
+                state.tail_frames = state.tail_frames.saturating_sub(context.quantum_size);
+                if let Some(age) = input_samples
+                    .iter()
+                    .rev()
+                    .take(tail_length)
+                    .position(|&sample| sample != 0.)
+                {
+                    state.tail_frames = tail_length - age;
                 }
                 match self.oversample {
                     OverSampleType::None => {

@@ -18,6 +18,7 @@ pub struct AudioBus {
     samples: Vec<f32>,
     channel_count: usize,
     frame_count: usize,
+    pub(super) feedback_quantum: u64,
 }
 
 impl AudioBus {
@@ -26,6 +27,7 @@ impl AudioBus {
             samples: vec![0.; channel_count * frame_count],
             channel_count,
             frame_count,
+            feedback_quantum: u64::MAX,
         }
     }
 

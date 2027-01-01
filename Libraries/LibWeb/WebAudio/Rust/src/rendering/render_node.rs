@@ -222,6 +222,7 @@ pub struct OutgoingNodeConnection {
 
 pub struct OutgoingParamConnection {
     pub destination: Arc<RenderAudioParam>,
+    pub owner: Option<u64>,
     pub output_index: usize,
 }
 
@@ -239,6 +240,7 @@ pub struct RenderNodeData {
     // Bookkeeping used by RenderGraph to process every node at most once per render quantum.
     pub processed_quantum: std::cell::Cell<u64>,
     pub is_processing: std::cell::Cell<bool>,
+    pub(super) receives_tail: std::cell::Cell<bool>,
 }
 
 // SAFETY: Render-node data is transferred to one rendering thread before it is accessed.
@@ -274,6 +276,7 @@ impl RenderNodeData {
             outgoing_param_connections: UnsafeCell::new(Vec::new()),
             processed_quantum: std::cell::Cell::new(u64::MAX),
             is_processing: std::cell::Cell::new(false),
+            receives_tail: std::cell::Cell::new(false),
         }
     }
 

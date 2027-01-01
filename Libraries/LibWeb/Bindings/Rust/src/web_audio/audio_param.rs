@@ -110,6 +110,10 @@ impl AudioParam {
         self.owner.set(Some(owner));
     }
 
+    pub(crate) fn owner_node_id(&self) -> Option<u64> {
+        self.owner.get().map(|owner| owner.node_id())
+    }
+
     pub(crate) fn context_value(&self) -> AnyBaseAudioContext {
         self.context
     }

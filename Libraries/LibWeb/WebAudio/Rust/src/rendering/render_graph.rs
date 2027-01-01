@@ -21,8 +21,8 @@ use crate::control_message::ControlMessage;
 pub struct RenderGraph {
     nodes: NodeMap,
     params: Vec<Weak<RenderAudioParam>>,
-    // Nodes whose AudioNode is gone, but which still have a tail to play. Each is removed once its tail has played out.
-    nodes_finishing_tails: Vec<u64>,
+    pending_removals: Vec<u64>,
+    tail_worklist: Vec<u64>,
     destination_id: u64,
     current_quantum: Cell<u64>,
     incoming_connections_dirty: Cell<bool>,
@@ -33,7 +33,8 @@ impl Default for RenderGraph {
         Self {
             nodes: NodeMap::default(),
             params: Vec::new(),
-            nodes_finishing_tails: Vec::new(),
+            pending_removals: Vec::new(),
+            tail_worklist: Vec::new(),
             destination_id: 0,
             current_quantum: Cell::new(0),
             incoming_connections_dirty: Cell::new(false),
@@ -43,7 +44,6 @@ impl Default for RenderGraph {
 
 impl RenderGraph {
     pub fn apply_control_messages(&mut self, messages: Vec<ControlMessage>) {
-        self.remove_nodes_whose_tails_have_played_out();
         for message in messages {
             match message {
                 ControlMessage::AddParam(param) => self.params.push(param),
@@ -53,16 +53,7 @@ impl RenderGraph {
                     self.incoming_connections_dirty.set(true);
                 }
                 ControlMessage::RemoveNode(remove_node) => {
-                    // A node that still has a tail keeps its connections and goes on rendering it, as nothing can
-                    // reach its AudioNode to stop it.
-                    let has_tail_remaining = self
-                        .node(remove_node.node_id)
-                        .is_some_and(|node| unsafe { node.node.has_tail_remaining() });
-                    if has_tail_remaining {
-                        self.nodes_finishing_tails.push(remove_node.node_id);
-                    } else if self.nodes.remove(&remove_node.node_id).is_some() {
-                        self.incoming_connections_dirty.set(true);
-                    }
+                    self.pending_removals.push(remove_node.node_id);
                 }
                 ControlMessage::ReplaceConnections(replace_connections) => {
                     if let Some(source_node) = self.node(replace_connections.source) {
@@ -94,26 +85,59 @@ impl RenderGraph {
                 }
             }
         }
+        self.remove_nodes_whose_tails_have_played_out();
     }
 
     fn remove_nodes_whose_tails_have_played_out(&mut self) {
-        if self.nodes_finishing_tails.is_empty() {
+        if self.pending_removals.is_empty() {
             return;
         }
-        let nodes = &mut self.nodes;
-        let mut removed_any = false;
-        self.nodes_finishing_tails.retain(|node_id| {
-            let has_tail_remaining = nodes
-                .get(node_id)
-                .is_some_and(|node| unsafe { node.node.has_tail_remaining() });
-            if !has_tail_remaining {
-                removed_any |= nodes.remove(node_id).is_some();
+
+        let nodes = &self.nodes;
+        let worklist = &mut self.tail_worklist;
+        for (&id, node) in nodes.iter() {
+            let data = node.data();
+            // In a cycle the last delayed sample can still be waiting in the output that a re-entrant pull reads.
+            let has_tail = unsafe { node.node.has_tail_remaining() }
+                || (0..data.output_count()).any(|index| {
+                    let output = unsafe { &*data.output(index) };
+                    output.feedback_quantum == self.current_quantum.get() && !output.is_silent()
+                });
+            data.receives_tail.set(has_tail);
+            if has_tail {
+                worklist.push(id);
             }
-            has_tail_remaining
-        });
-        if removed_any {
-            self.incoming_connections_dirty.set(true);
         }
+
+        while let Some(id) = worklist.pop() {
+            let data = nodes.get(&id).unwrap().data();
+            let mut visit = |destination| {
+                if let Some(node) = nodes.get(&destination)
+                    && !node.data().receives_tail.replace(true)
+                {
+                    worklist.push(destination);
+                }
+            };
+            for connection in unsafe { &*data.outgoing_node_connections.get() } {
+                visit(connection.destination);
+            }
+            for connection in unsafe { &*data.outgoing_param_connections.get() } {
+                if let Some(owner) = connection.owner {
+                    visit(owner);
+                }
+            }
+        }
+
+        let nodes = &mut self.nodes;
+        self.pending_removals.retain(|id| {
+            if nodes.get(id).is_some_and(|node| node.data().receives_tail.get()) {
+                return true;
+            }
+            if nodes.remove(id).is_some() {
+                self.incoming_connections_dirty.set(true);
+            }
+            false
+        });
     }
 
     // Renders a single quantum by pulling the destination node and any active source nodes.
@@ -155,13 +179,17 @@ impl RenderGraph {
         if output_index >= data.output_count() {
             return std::ptr::null_mut();
         }
-        self.process_node(source_node, context);
+        if data.is_processing.get() {
+            unsafe { (*data.output(output_index)).feedback_quantum = self.current_quantum.get() };
+        } else {
+            self.process_node(source_node, context);
+        }
         unsafe { data.output(output_index) }
     }
 
     fn process_node(&self, node: &NodeHandle, context: &RenderContext) {
         let data = node.data();
-        if data.processed_quantum.get() == self.current_quantum.get() || data.is_processing.get() {
+        if data.processed_quantum.get() == self.current_quantum.get() {
             return;
         }
         data.is_processing.set(true);
@@ -353,14 +381,17 @@ mod tests {
     use crate::audio_param_timeline::AudioParamTimeline;
     use crate::control_message::*;
     use crate::control_message_queue::ControlMessageQueue;
-    use crate::rendering::node_message::{NodeMessage, StartSource, StopSource};
+    use crate::rendering::node_message::{
+        NodeMessage, OverSampleType, SetWaveShaperParameters, StartSource, StopSource, WaveShaperCurve,
+    };
     use crate::rendering::render_node::{
         AutomationRate, ChannelCountMode, ChannelInterpretation, OutgoingNodeConnection, OutgoingParamConnection,
         RenderAudioParam,
     };
     use crate::rendering::render_nodes::{
-        create_channel_merger_render_node, create_constant_source_render_node, create_delay_render_node,
-        create_destination_render_node, create_gain_render_node,
+        create_biquad_filter_render_node, create_channel_merger_render_node, create_constant_source_render_node,
+        create_delay_render_node, create_destination_render_node, create_gain_render_node,
+        create_iir_filter_render_node, create_wave_shaper_render_node,
     };
     use libweb_test_allocations::count_allocations;
     use std::sync::Arc;
@@ -425,63 +456,236 @@ mod tests {
         assert!(graph.take_ended_nodes().is_empty());
     }
 
-    #[test]
-    fn a_removed_delay_plays_its_tail_and_then_leaves_the_graph() {
-        let mut context = RenderContext {
+    fn connect(source: u64, destinations: &[u64]) -> ControlMessage {
+        ControlMessage::ReplaceConnections(ReplaceConnections {
+            source,
+            node_connections: destinations
+                .iter()
+                .map(|&destination| OutgoingNodeConnection {
+                    destination,
+                    output_index: 0,
+                    input_index: 0,
+                })
+                .collect(),
+            param_connections: Vec::new(),
+        })
+    }
+
+    fn param(value: f32) -> Arc<RenderAudioParam> {
+        Arc::new(RenderAudioParam::new(
+            Arc::new(AudioParamTimeline::new(value)),
+            f32::MIN,
+            f32::MAX,
+            AutomationRate::ARate,
+            4,
+        ))
+    }
+
+    fn delay_graph(delay_frames: f64, gain: f32) -> (RenderGraph, RenderContext, Arc<RenderAudioParam>) {
+        let delay = delay_frames / 32768.;
+        tail_graph(create_delay_render_node(2, 4, param(delay as f32), delay), gain)
+    }
+
+    fn tail_graph(node: Box<NodeHandle>, gain: f32) -> (RenderGraph, RenderContext, Arc<RenderAudioParam>) {
+        let context = RenderContext {
             sample_rate: 32768.,
             quantum_size: 4,
             quantum_start_frame: 0,
             may_wait_for_control_thread: false,
         };
-        let param = |value| {
-            Arc::new(RenderAudioParam::new(
-                Arc::new(AudioParamTimeline::new(value)),
-                0.,
-                1.,
-                AutomationRate::ARate,
-                4,
-            ))
-        };
-        let delay = 6. / context.sample_rate;
+        let gain = param(gain);
         let mut graph = RenderGraph::default();
-        graph.set_destination(3);
+        graph.set_destination(4);
         graph.apply_control_messages(vec![
             ControlMessage::AddNode(AddNode {
                 node: create_constant_source_render_node(1, 4, param(1.)),
             }),
+            ControlMessage::AddNode(AddNode { node }),
+            ControlMessage::AddParam(Arc::downgrade(&gain)),
             ControlMessage::AddNode(AddNode {
-                node: create_delay_render_node(2, 4, param(delay as f32), delay),
+                node: create_gain_render_node(3, 4, Arc::clone(&gain)),
             }),
             ControlMessage::AddNode(AddNode {
-                node: create_destination_render_node(3, 4, 1),
+                node: create_destination_render_node(4, 4, 1),
             }),
             ControlMessage::NodeMessage(NodeMessage::StartSource(StartSource { node_id: 1, when: 0. })),
+            connect(1, &[2]),
+            connect(2, &[3]),
+            connect(3, &[4]),
         ]);
-        for source in [1, 2] {
-            graph.apply_control_messages(vec![ControlMessage::ReplaceConnections(ReplaceConnections {
-                source,
-                node_connections: vec![OutgoingNodeConnection {
-                    destination: source + 1,
-                    output_index: 0,
-                    input_index: 0,
-                }],
-                param_connections: Vec::new(),
-            })]);
-        }
+        (graph, context, gain)
+    }
+
+    fn remove(id: u64) -> ControlMessage {
+        ControlMessage::RemoveNode(RemoveNode { node_id: id })
+    }
+
+    #[test]
+    fn a_removed_gain_passes_the_tail_of_a_removed_delay() {
+        let (mut graph, mut context, _) = delay_graph(6., 1.);
         graph.render_quantum(&context);
-        graph.apply_control_messages(vec![
-            ControlMessage::RemoveNode(RemoveNode { node_id: 1 }),
-            ControlMessage::RemoveNode(RemoveNode { node_id: 2 }),
-        ]);
+        graph.apply_control_messages(vec![remove(3), remove(2), remove(1)]);
         for expected in [[0., 0., 1., 1.], [1., 1., 0., 0.]] {
             context.quantum_start_frame += 4;
-            let (_, allocations) = count_allocations(|| graph.render_quantum(&context));
+            let (_, allocations) = count_allocations(|| {
+                graph.render_quantum(&context);
+                graph.apply_control_messages(Vec::new());
+            });
             assert_eq!(allocations.everywhere, 0);
             let output = unsafe { &*graph.destination().unwrap().data().output(0) };
             assert_eq!(output.channel(0), &expected);
+        }
+        assert_eq!(graph.nodes.size, 1);
+    }
+
+    fn render_tail(graph: &mut RenderGraph, context: &mut RenderContext, quanta: usize) -> Vec<f32> {
+        let mut samples = Vec::new();
+        for _ in 0..quanta {
+            context.quantum_start_frame += 4;
+            graph.render_quantum(context);
+            let output = unsafe { &*graph.destination().unwrap().data().output(0) };
+            samples.extend_from_slice(output.channel(0));
             graph.apply_control_messages(Vec::new());
         }
+        samples
+    }
+
+    #[test]
+    fn a_removed_biquad_rings_until_its_history_decays() {
+        let filter = create_biquad_filter_render_node(2, 4, param(8192.), param(0.), param(0.), param(0.));
+        let (mut graph, mut context, _) = tail_graph(filter, 1.);
+        graph.render_quantum(&context);
+        graph.apply_control_messages(vec![remove(1), remove(2), remove(3)]);
+        let tail = render_tail(&mut graph, &mut context, 64);
+        assert!(tail[0].abs() > 0.1);
+        assert!(tail[4].abs() > 0.01);
+        assert_eq!(graph.nodes.size, 1);
+    }
+
+    #[test]
+    fn a_removed_iir_filter_rings_until_its_history_decays() {
+        let filter = create_iir_filter_render_node(2, 4, &[1.], &[1., -0.5]);
+        let (mut graph, mut context, _) = tail_graph(filter, 1.);
+        graph.render_quantum(&context);
+        graph.apply_control_messages(vec![remove(1), remove(2), remove(3)]);
+        let tail = render_tail(&mut graph, &mut context, 40);
+        assert_eq!(tail[0], 0.9375);
+        assert_eq!(tail[4], 0.05859375);
+        assert_eq!(graph.nodes.size, 1);
+    }
+
+    #[test]
+    fn a_removed_iir_filter_keeps_samples_across_a_silent_quantum() {
+        let filter = create_iir_filter_render_node(2, 4, &[0., 0., 0., 0., 0., 0., 0., 0., 1.], &[1.]);
+        let (mut graph, mut context, _) = tail_graph(filter, 1.);
+        graph.render_quantum(&context);
+        graph.apply_control_messages(vec![remove(1), remove(2), remove(3)]);
+        assert_eq!(
+            render_tail(&mut graph, &mut context, 2),
+            [0., 0., 0., 0., 1., 1., 1., 1.]
+        );
+        assert_eq!(graph.nodes.size, 1);
+    }
+
+    #[test]
+    fn a_removed_iir_filter_can_ring_indefinitely() {
+        let filter = create_iir_filter_render_node(2, 4, &[1.], &[1., -1.]);
+        let (mut graph, mut context, _) = tail_graph(filter, 1.);
+        graph.render_quantum(&context);
+        graph.apply_control_messages(vec![remove(1), remove(2), remove(3)]);
+        assert_eq!(render_tail(&mut graph, &mut context, 64), [4.; 256]);
+        assert_eq!(graph.nodes.size, 3);
+    }
+
+    #[test]
+    fn a_removed_wave_shaper_drains_both_oversampling_stages() {
+        for oversample in [OverSampleType::None, OverSampleType::_2x, OverSampleType::_4x] {
+            let (mut graph, mut context, _) = tail_graph(create_wave_shaper_render_node(2, 4), 1.);
+            graph.apply_control_messages(vec![ControlMessage::NodeMessage(NodeMessage::SetWaveShaperParameters(
+                SetWaveShaperParameters {
+                    node_id: 2,
+                    curve: Some(Arc::new(WaveShaperCurve { values: vec![-1., 1.] })),
+                    oversample,
+                },
+            ))]);
+            graph.render_quantum(&context);
+            graph.apply_control_messages(vec![remove(1), remove(2), remove(3)]);
+            if oversample != OverSampleType::None {
+                let tail = render_tail(&mut graph, &mut context, 12);
+                assert!(tail.iter().any(|sample| sample.abs() > 0.5));
+            }
+            assert_eq!(graph.nodes.size, 1);
+        }
+    }
+
+    #[test]
+    fn a_removed_filter_outlasts_the_delay_that_feeds_it() {
+        let (mut graph, mut context, _) = delay_graph(4., 1.);
+        graph.apply_control_messages(vec![
+            ControlMessage::AddNode(AddNode {
+                node: create_iir_filter_render_node(5, 4, &[1.], &[1., -0.5]),
+            }),
+            connect(2, &[5]),
+            connect(5, &[3]),
+        ]);
+        graph.render_quantum(&context);
+        graph.apply_control_messages(vec![remove(1), remove(2), remove(3), remove(5)]);
+        assert_eq!(render_tail(&mut graph, &mut context, 1), [1., 1.5, 1.75, 1.875]);
         assert!(graph.node(2).is_none());
+        assert_eq!(render_tail(&mut graph, &mut context, 40)[0], 0.9375);
+        assert_eq!(graph.nodes.size, 1);
+    }
+
+    #[test]
+    fn a_delay_can_feed_the_parameter_of_a_removed_node() {
+        let (mut graph, mut context, gain) = delay_graph(4., 0.);
+        graph.apply_control_messages(vec![
+            connect(1, &[2, 3]),
+            ControlMessage::ReplaceConnections(ReplaceConnections {
+                source: 2,
+                node_connections: Vec::new(),
+                param_connections: vec![OutgoingParamConnection {
+                    destination: gain,
+                    owner: Some(3),
+                    output_index: 0,
+                }],
+            }),
+        ]);
+        graph.render_quantum(&context);
+        graph.apply_control_messages(vec![connect(1, &[3]), remove(3)]);
+        context.quantum_start_frame += 4;
+        graph.render_quantum(&context);
+        let output = unsafe { &*graph.destination().unwrap().data().output(0) };
+        assert_eq!(output.channel(0), &[1.; 4]);
+        graph.apply_control_messages(Vec::new());
+        assert!(graph.node(3).is_none());
+    }
+
+    #[test]
+    fn feedback_plays_until_the_echo_becomes_silent() {
+        let gain = 2_f32.powi(-60);
+        let (mut graph, mut context, _) = delay_graph(4., gain);
+        graph.apply_control_messages(vec![connect(3, &[2, 4])]);
+        graph.render_quantum(&context);
+        graph.apply_control_messages(vec![remove(1), remove(2), remove(3)]);
+        for expected in [gain, 0., gain * gain, 0., 0.] {
+            assert!(graph.node(2).is_some() && graph.node(3).is_some());
+            context.quantum_start_frame += 4;
+            graph.render_quantum(&context);
+            let output = unsafe { &*graph.destination().unwrap().data().output(0) };
+            assert_eq!(output.channel(0), &[expected; 4]);
+            graph.apply_control_messages(Vec::new());
+        }
+        assert_eq!(graph.nodes.size, 1);
+    }
+
+    #[test]
+    fn an_idle_cycle_does_not_keep_itself_alive() {
+        let (mut graph, context, _) = delay_graph(4., 1.);
+        graph.apply_control_messages(vec![remove(1), connect(3, &[2, 4])]);
+        graph.render_quantum(&context);
+        graph.apply_control_messages(vec![remove(3), remove(2)]);
+        assert_eq!(graph.nodes.size, 1);
     }
 
     #[test]
@@ -571,6 +775,7 @@ mod tests {
                     }],
                     param_connections: vec![OutgoingParamConnection {
                         destination: Arc::clone(&gain_param),
+                        owner: Some(3),
                         output_index: 0,
                     }],
                 }),
