@@ -212,11 +212,9 @@ pub fn generate_a_pattern_string(part_list: &[Part], options: &Options) -> Strin
         //    then set needs grouping to true.
         if !needs_grouping
             && part.prefix.is_empty()
-            && previous_part.is_some()
-            && previous_part.unwrap().r#type == PartType::FixedText
-            && ((previous_part.unwrap().value.is_empty() && options.prefix_code_point.is_none())
-                || (options.prefix_code_point.is_some()
-                    && previous_part.unwrap().value == options.prefix_code_point.unwrap().to_string()))
+            && let Some(previous_part) = previous_part
+            && previous_part.r#type == PartType::FixedText
+            && previous_part.value.chars().next_back() == options.prefix_code_point
         {
             needs_grouping = true;
         }

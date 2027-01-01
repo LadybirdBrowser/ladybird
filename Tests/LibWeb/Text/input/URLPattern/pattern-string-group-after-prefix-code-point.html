@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const pathname of ["/{:bar}?", "/foo/{:bar}?", "/foo/{*}?", "/foo{:bar}?"]) {
+            const pattern = new URLPattern({ pathname });
+            const reparsed = new URLPattern({ pathname: pattern.pathname });
+            println(`${pathname} -> ${pattern.pathname}`);
+            for (const input of ["/foo/", "/foo"]) {
+                println(`  ${input}: ${pattern.test({ pathname: input })} ${reparsed.test({ pathname: input })}`);
+            }
+        }
+    });
+</script>

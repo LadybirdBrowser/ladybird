@@ -1,0 +1,12 @@
+/{:bar}? -> /{:bar}?
+  /foo/: false false
+  /foo: true true
+/foo/{:bar}? -> /foo/{:bar}?
+  /foo/: true true
+  /foo: false false
+/foo/{*}? -> /foo/{*}?
+  /foo/: true true
+  /foo: false false
+/foo{:bar}? -> /foo:bar?
+  /foo/: false false
+  /foo: true true
