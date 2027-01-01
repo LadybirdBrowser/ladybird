@@ -447,6 +447,20 @@ impl Navigation {
         Ok(self.current_entry_of())
     }
 
+    // NB: Canonical session history needs to observe state changes of an entry that stays so replacement WebContent
+    //     processes can reconstruct Navigation API state.
+    fn report_navigation_api_state_to_the_browser_process(&self, nhe: Ref<NavigationHistoryEntry>) {
+        let entry = nhe.session_history_entry();
+        // SAFETY: The Document and the entry are live.
+        unsafe {
+            web_html_navigation_report_navigation_api_state_update(
+                self.document().as_ptr(),
+                Rc::as_ptr(entry),
+                ak::Span::new(&entry.navigation_api_state()),
+            );
+        }
+    }
+
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigation-updatecurrententry
     pub(crate) fn update_current_entry(
         &self,
@@ -472,16 +486,7 @@ impl Navigation {
             .session_history_entry()
             .set_navigation_api_state(serialized_state);
 
-        // NB: Canonical session history needs to observe updateCurrentEntry() state changes so replacement WebContent
-        //     processes can reconstruct Navigation API state.
-        // SAFETY: The Document and the entry are live.
-        unsafe {
-            web_html_navigation_report_navigation_api_state_update(
-                self.document().as_ptr(),
-                Rc::as_ptr(current.session_history_entry()),
-                ak::Span::new(&current.session_history_entry().navigation_api_state()),
-            );
-        }
+        self.report_navigation_api_state_to_the_browser_process(current);
 
         // 5. Fire an event named currententrychange at this using NavigationCurrentEntryChangeEvent,
         //    with its navigationType attribute initialized to null and its from initialized to current.
@@ -2166,6 +2171,10 @@ impl Navigation {
                     .current_entry_of()
                     .expect("a navigation with entries has a current entry");
                 self.notify_about_the_committed_to_entry(vm, tracker, current_entry);
+                // NB: The entry of a push or replace is reported with its state once it is finalized.
+                if navigation_type == NavigationType::Reload {
+                    self.report_navigation_api_state_to_the_browser_process(current_entry);
+                }
             }
 
             // 9. Let navigateEvent be navigation's ongoing navigate event.
