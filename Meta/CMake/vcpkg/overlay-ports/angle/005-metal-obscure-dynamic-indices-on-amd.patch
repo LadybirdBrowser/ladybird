@@ -1,0 +1,268 @@
+Backport of upstream ANGLE commit bb12ba2598c33240ee055f356062ee0bacbfbc3e
+"Metal: Use extract_bits to obscure indirect indices on AMD"
+
+diff --git a/include/GLSLANG/ShaderLang.h b/include/GLSLANG/ShaderLang.h
+index 7b335a2113..8bd9010f0c 100644
+--- a/include/GLSLANG/ShaderLang.h
++++ b/include/GLSLANG/ShaderLang.h
+@@ -26,7 +26,7 @@
+ 
+ // Version number for shader translation API.
+ // It is incremented every time the API changes.
+-#define ANGLE_SH_VERSION 429
++#define ANGLE_SH_VERSION 430
+ 
+ enum ShShaderSpec
+ {
+@@ -86,6 +86,9 @@ struct ShCompileOptionsMetal
+     // XOR dynamic indices with a runtime zero driver uniform before clamping to prevent Metal/LLVM
+     // from eliding bounds checks under fast math.
+     bool obscureIndirectIndices = false;
++
++    // Use metal::extract_bits(index, 0, 32) to obscure indirect indices before clamping.
++    bool obscureIndirectIndicesWithExtractBits = false;
+ };
+ 
+ // For ANGLE_shader_pixel_local_storage.
+diff --git a/include/platform/autogen/FeaturesMtl_autogen.h b/include/platform/autogen/FeaturesMtl_autogen.h
+index 1ea35cfc72..e939755cec 100644
+--- a/include/platform/autogen/FeaturesMtl_autogen.h
++++ b/include/platform/autogen/FeaturesMtl_autogen.h
+@@ -344,6 +344,12 @@ struct FeaturesMtl : FeatureSetBase
+         &members,
+     };
+ 
++    FeatureInfo obscureIndirectIndicesWithExtractBits = {
++        "obscureIndirectIndicesWithExtractBits",
++        FeatureCategory::MetalWorkarounds,
++        &members,
++    };
++
+ };
+ 
+ inline FeaturesMtl::FeaturesMtl()  = default;
+diff --git a/include/platform/mtl_features.json b/include/platform/mtl_features.json
+index 04ad825420..130e8004f6 100644
+--- a/include/platform/mtl_features.json
++++ b/include/platform/mtl_features.json
+@@ -414,6 +414,14 @@
+                 "XOR dynamic array/vector/matrix indices with a runtime zero driver uniform before clamping so Metal/LLVM cannot elide bounds checks."
+             ],
+             "issue": "http://crbug.com/589044955"
++        },
++        {
++            "name": "obscure_indirect_indices_with_extract_bits",
++            "category": "Workarounds",
++            "description": [
++                "Use metal::extract_bits(index, 0, 32) instead of XORing with opaqueZero to obscure indirect indices before clamping. Expects the vendor compiler not to elide the clamp when extract_bits is used (true on AMD so far; safe on AMD since Apple is unlikely to update the AMD driver in future OS releases)."
++            ],
++            "issue": "http://crbug.com/589044955"
+         }
+     ]
+ }
+diff --git a/src/compiler/translator/msl/EmitMetal.cpp b/src/compiler/translator/msl/EmitMetal.cpp
+index af2496c15b..c316e100ca 100644
+--- a/src/compiler/translator/msl/EmitMetal.cpp
++++ b/src/compiler/translator/msl/EmitMetal.cpp
+@@ -204,7 +204,8 @@ class GenMetalTraverser : public TIntermTraverser
+     size_t mMainUniformBufferIndex         = 0;
+     size_t mDriverUniformsBindingIndex     = 0;
+     size_t mUBOArgumentBufferBindingIndex  = 0;
+-    bool mRasterOrderGroupsSupported       = false;
++    bool mRasterOrderGroupsSupported            = false;
++    bool mObscureIndirectIndicesWithExtractBits = false;
+ };
+ }  // anonymous namespace
+ 
+@@ -232,7 +233,9 @@ GenMetalTraverser::GenMetalTraverser(const TCompiler &compiler,
+       mDriverUniformsBindingIndex(compileOptions.metal.driverUniformsBindingIndex),
+       mUBOArgumentBufferBindingIndex(compileOptions.metal.UBOArgumentBufferBindingIndex),
+       mRasterOrderGroupsSupported(compileOptions.pls.fragmentSyncType ==
+-                                  ShFragmentSynchronizationType::RasterOrderGroups_Metal)
++                                  ShFragmentSynchronizationType::RasterOrderGroups_Metal),
++      mObscureIndirectIndicesWithExtractBits(
++          compileOptions.metal.obscureIndirectIndicesWithExtractBits)
+ {}
+ 
+ void GenMetalTraverser::emitIndentation()
+@@ -1827,8 +1830,24 @@ bool GenMetalTraverser::visitBinary(Visit, TIntermBinary *binaryNode)
+             }
+             else
+             {
++                const TQualifier qualifier = leftType.getQualifier();
++                const bool obscureWithExtractBits =
++                    mObscureIndirectIndicesWithExtractBits &&
++                    !IsOpaqueType(leftType.getBasicType()) &&
++                    !leftType.isStructureContainingSamplers() && !leftType.isInterfaceBlock() &&
++                    qualifier != EvqFragData && qualifier != EvqSecondaryFragDataEXT &&
++                    qualifier != EvqFragmentOut && qualifier != EvqFragmentInOut &&
++                    qualifier != EvqClipDistance && qualifier != EvqCullDistance;
+                 mOut << "ANGLE_int_clamp(";
++                if (obscureWithExtractBits)
++                {
++                    mOut << "metal::extract_bits(";
++                }
+                 groupedTraverse(rightNode);
++                if (obscureWithExtractBits)
++                {
++                    mOut << ", 0u, 32u)";
++                }
+                 mOut << ", 0, ";
+                 if (leftType.isUnsizedArray())
+                 {
+diff --git a/src/compiler/translator/msl/ProgramPrelude.cpp b/src/compiler/translator/msl/ProgramPrelude.cpp
+index 164c1766e2..67de7e0716 100644
+--- a/src/compiler/translator/msl/ProgramPrelude.cpp
++++ b/src/compiler/translator/msl/ProgramPrelude.cpp
+@@ -33,7 +33,9 @@ class ProgramPrelude : public TIntermTraverser
+ 
+   public:
+     ProgramPrelude(TInfoSinkBase &out, const ProgramPreludeConfig &ppc)
+-        : TIntermTraverser(true, false, false), mOut(out)
++        : TIntermTraverser(true, false, false),
++          mOut(out),
++          mObscureIndirectIndicesWithExtractBits(ppc.obscureIndirectIndicesWithExtractBits)
+     {
+         mOut << "#include <metal_stdlib>\n\n";
+         ALWAYS_INLINE();
+@@ -299,6 +301,7 @@ class ProgramPrelude : public TIntermTraverser
+ 
+   private:
+     TInfoSinkBase &mOut;
++    const bool mObscureIndirectIndicesWithExtractBits;
+     std::unordered_set<LineTag> mEmitted;
+     std::unordered_set<const TSymbol *> mHandled;
+     const FuncToEmitter mFuncToEmitter = BuildFuncToEmitter();
+@@ -319,6 +322,18 @@ class ProgramPrelude : public TIntermTraverser
+         }                                                       \
+     }
+ 
++#define PROGRAM_PRELUDE_DECLARE_SELECT(name, condition, trueCode, falseCode) \
++    void ProgramPrelude::name()                                              \
++    {                                                                        \
++        ASSERT(trueCode[0] == '\n' && falseCode[0] == '\n');                 \
++        if (emitGuard(__LINE__))                                             \
++        {                                                                    \
++            mOut << ((condition) ? static_cast<const char *>(trueCode "\n")  \
++                                 : static_cast<const char *>(falseCode "\n")) \
++                        + 1;                                                 \
++        }                                                                    \
++    }
++
+ ////////////////////////////////////////////////////////////////////////////////
+ 
+ PROGRAM_PRELUDE_DECLARE(transform_feedback_guard, R"(
+@@ -1081,8 +1096,28 @@ ANGLE_ALWAYS_INLINE bool ANGLE_notEqualStructArray(metal::array<T, N> u, metal::
+ )",
+                         notEqualStruct())
+ 
+-PROGRAM_PRELUDE_DECLARE(vectorElemRef,
+-                        R"(
++PROGRAM_PRELUDE_DECLARE_SELECT(vectorElemRef,
++                               mObscureIndirectIndicesWithExtractBits,
++                               R"(
++template <typename T, int N>
++struct ANGLE_VectorElemRef
++{
++    thread metal::vec<T, N> &mVec;
++    T mRef;
++    const int mIndex;
++    ~ANGLE_VectorElemRef() { mVec[mIndex] = mRef; }
++    ANGLE_VectorElemRef(thread metal::vec<T, N> &vec, int index)
++        : mVec(vec), mRef(vec[index]), mIndex(index)
++    {}
++    operator thread T &() thread { return mRef; }
++};
++template <typename T, int N>
++ANGLE_ALWAYS_INLINE ANGLE_VectorElemRef<T, N> ANGLE_elem_ref(thread metal::vec<T, N> &vec, int index)
++{
++    return ANGLE_VectorElemRef<T, N>(vec, metal::clamp(metal::extract_bits(index, 0u, 32u), 0, N - 1));
++}
++)",
++                               R"(
+ template <typename T, int N>
+ struct ANGLE_VectorElemRef
+ {
+diff --git a/src/compiler/translator/msl/ProgramPrelude.h b/src/compiler/translator/msl/ProgramPrelude.h
+index eac1734470..53f2d96fd9 100644
+--- a/src/compiler/translator/msl/ProgramPrelude.h
++++ b/src/compiler/translator/msl/ProgramPrelude.h
+@@ -32,6 +32,8 @@ struct ProgramPreludeConfig
+     ProgramPreludeConfig() {}
+     explicit ProgramPreludeConfig(MetalShaderType shaderType) : shaderType(shaderType) {}
+     bool usesDerivatives       = false;
++    // Use metal::extract_bits(index, 0, 32) to obscure indirect indices before clamping.
++    bool obscureIndirectIndicesWithExtractBits = false;
+     MetalShaderType shaderType = MetalShaderType::None;
+ };
+ 
+diff --git a/src/compiler/translator/msl/TranslatorMSL.cpp b/src/compiler/translator/msl/TranslatorMSL.cpp
+index 6c097a8b61..bb51044410 100644
+--- a/src/compiler/translator/msl/TranslatorMSL.cpp
++++ b/src/compiler/translator/msl/TranslatorMSL.cpp
+@@ -984,6 +984,8 @@ bool TranslatorMSL::translateImpl(TInfoSinkBase &sink,
+     IdGen idGen;
+     ProgramPreludeConfig ppc(metalShaderTypeFromGLSL(getShaderType()));
+     ppc.usesDerivatives = usesDerivatives();
++    ppc.obscureIndirectIndicesWithExtractBits =
++        compileOptions.metal.obscureIndirectIndicesWithExtractBits;
+ 
+     // The MSL generator prefers every struct to have a name, and is not bound by GLSL's requirement
+     // that anonymous structs match their (lack of) name between shader stages.
+diff --git a/src/libANGLE/renderer/metal/DisplayMtl.mm b/src/libANGLE/renderer/metal/DisplayMtl.mm
+index e80d7eeef7..b04554bd5e 100644
+--- a/src/libANGLE/renderer/metal/DisplayMtl.mm
++++ b/src/libANGLE/renderer/metal/DisplayMtl.mm
+@@ -1334,7 +1334,14 @@ void DisplayMtl::initializeFeatures()
+ 
+     // XOR dynamic indirect indices with a runtime zero driver uniform so Metal/LLVM cannot elide
+     // bounds clamps after branches containing UB (e.g. fast-math Inf/NaN or out-of-range LOD).
+-    ANGLE_FEATURE_CONDITION((&mFeatures), obscureIndirectIndices, true);
++    ANGLE_FEATURE_CONDITION((&mFeatures), obscureIndirectIndices, !isAMD());
++
++    // Use metal::extract_bits(index, 0, 32) instead of XORing with opaqueZero on AMD to avoid
++    // AMD compiler crashes on tmp_array loops. This feature expects that the vendor compiler does
++    // not elide the clamp when extract_bits is used, which is true on AMD so far. Since Apple is
++    // unlikely to update the AMD driver in future OS releases, it is safe to enable this feature
++    // on AMD.
++    ANGLE_FEATURE_CONDITION((&mFeatures), obscureIndirectIndicesWithExtractBits, isAMD());
+ }
+ 
+ angle::Result DisplayMtl::initializeShaderLibrary()
+diff --git a/src/libANGLE/renderer/metal/ShaderMtl.mm b/src/libANGLE/renderer/metal/ShaderMtl.mm
+index 9f73d8b805..2db1c2978e 100644
+--- a/src/libANGLE/renderer/metal/ShaderMtl.mm
++++ b/src/libANGLE/renderer/metal/ShaderMtl.mm
+@@ -95,6 +95,8 @@ std::shared_ptr<ShaderTranslateTask> ShaderMtl::compile(const gl::Context *conte
+ 
+     options->metal.obscureIndirectIndices =
+         displayMtl->getFeatures().obscureIndirectIndices.enabled;
++    options->metal.obscureIndirectIndicesWithExtractBits =
++        displayMtl->getFeatures().obscureIndirectIndicesWithExtractBits.enabled;
+ 
+     // GL_ANGLE_shader_pixel_local_storage.
+     if (displayMtl->getNativeExtensions().shaderPixelLocalStorageANGLE)
+diff --git a/util/autogen/angle_features_autogen.cpp b/util/autogen/angle_features_autogen.cpp
+index 7e0084e357..e0ff601052 100644
+--- a/util/autogen/angle_features_autogen.cpp
++++ b/util/autogen/angle_features_autogen.cpp
+@@ -279,6 +279,7 @@ constexpr PackedEnumMap<Feature, const char *> kFeatureNames = {{
+     {Feature::MutableMipmapTextureUpload, "mutableMipmapTextureUpload"},
+     {Feature::NoperspectiveInterpolationBrokenWithPassthroughShaders, "noperspectiveInterpolationBrokenWithPassthroughShaders"},
+     {Feature::ObscureIndirectIndices, "obscureIndirectIndices"},
++    {Feature::ObscureIndirectIndicesWithExtractBits, "obscureIndirectIndicesWithExtractBits"},
+     {Feature::OverrideSurfaceFormatRGB8ToRGBA8, "overrideSurfaceFormatRGB8ToRGBA8"},
+     {Feature::PackLargeRowLengthSeparatelyPackBuffer, "packLargeRowLengthSeparatelyPackBuffer"},
+     {Feature::PackLastRowSeparatelyForPaddingInclusion, "packLastRowSeparatelyForPaddingInclusion"},
+diff --git a/util/autogen/angle_features_autogen.h b/util/autogen/angle_features_autogen.h
+index 8cd25302f8..b7e6eccf6c 100644
+--- a/util/autogen/angle_features_autogen.h
++++ b/util/autogen/angle_features_autogen.h
+@@ -279,6 +279,7 @@ enum class Feature
+     MutableMipmapTextureUpload,
+     NoperspectiveInterpolationBrokenWithPassthroughShaders,
+     ObscureIndirectIndices,
++    ObscureIndirectIndicesWithExtractBits,
+     OverrideSurfaceFormatRGB8ToRGBA8,
+     PackLargeRowLengthSeparatelyPackBuffer,
+     PackLastRowSeparatelyForPaddingInclusion,
