@@ -13,6 +13,7 @@
 use super::host_reads::read_arena;
 use super::node_data::{NodeKind, NodeSlotId};
 use super::node_facts::kind_is_text;
+use super::tree_update_marks::MarkedBox;
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_enums::{line_style, visibility};
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
@@ -680,7 +681,20 @@ pub fn paint_timing_frame(
         .iter()
         .map(|image| {
             let element = crate::dom::bindings::node(cx, image.element);
-            let row = image_row(&main_thread, host, element, image.shown_by.generated_for)?;
+            let generated_for = image.shown_by.generated_for;
+            let row = image_row(&main_thread, host, element, generated_for)?;
+            // NB: An image that loaded beside the frame is not in its layout, where its box can be empty. A later frame
+            //     paints it.
+            let element_box = match element.style_node_id() {
+                Some(generator) if generated_for != 0 => MarkedBox::PseudoElement {
+                    generator,
+                    generated_for,
+                },
+                style_node => MarkedBox::Node(style_node),
+            };
+            if host.sets_aside_layout_of(image.shown_by.generated_image_row.unwrap_or(row), element_box) {
+                return None;
+            }
             rows.push(PaintTimingRow::new(row, 0));
             Some(rows.len() - 1)
         })
