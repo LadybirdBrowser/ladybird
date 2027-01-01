@@ -134,12 +134,6 @@ public:
 
     Element const* enclosing_link_element() const;
 
-    Node& shadow_including_root();
-    Node const& shadow_including_root() const
-    {
-        return const_cast<Node*>(this)->shadow_including_root();
-    }
-
     Node& root() { return *m_core.root; }
     Node const& root() const { return *m_core.root; }
 
@@ -200,8 +194,6 @@ public:
 
     bool is_scripting_enabled() const;
     bool is_scripting_disabled() const;
-
-    bool is_shadow_including_inclusive_descendant_of(Node const&) const;
 
     [[nodiscard]] UniqueNodeID unique_id() const;
     static Node* from_unique_id(UniqueNodeID);

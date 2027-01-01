@@ -112,15 +112,6 @@ public:
 
     HTML::TaskID queue_an_element_task(HTML::Task::Source, GC::Ref<GC::Function<void()>>, GC::Ptr<GC::Function<void()>> discard_steps = {});
 
-    // The name of the role of the element, a static string, if it has one.
-    // https://w3c.github.io/core-aam/#roleMappingComputedRole
-
-    enum class Directionality {
-        Ltr,
-        Rtl,
-    };
-    Directionality directionality() const;
-
     Optional<Utf16FlyString> const& id() const { return m_element_core.data.id(); }
     Optional<Utf16FlyString> name() const;
 

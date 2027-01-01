@@ -18,7 +18,6 @@ use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_TELEPHONE;
 use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
 use crate::dom::element_core::INPUT_TYPE_STATE_URL;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::DIRECTIONALITY_LTR;
 use crate::dom::hooks::DIRECTIONALITY_RTL;
 use crate::dom::node_class::NodeClassId;
@@ -343,12 +342,4 @@ fn parent_directionality(main_thread: &mut MainThread<'_>, element: NodeRef) -> 
 
     // 4. Return 'ltr'.
     DIRECTIONALITY_LTR
-}
-
-/// The directionality of the element, as DIRECTIONALITY_LTR or DIRECTIONALITY_RTL.
-/// https://html.spec.whatwg.org/multipage/dom.html#the-directionality
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_directionality(element: EntryNode<'_>) -> u8 {
-    let (mut main_thread, element) = element.enter();
-    directionality(&mut main_thread, element)
 }
