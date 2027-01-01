@@ -898,17 +898,15 @@ enum class DevToolsPropertiesError : u8 {
 // NB: The steps of the Rust bindings that list the prototype and the own properties of an object into the result.
 using DevToolsPropertiesSteps = DevToolsPropertiesError (*)(void* context, WebView::DebuggerObjectProperties&);
 
-// The reports of Internals that Bindings/Rust/src/internals/internals.rs lends to script as objects without a prototype.
+// NB: Libraries/LibWeb/Bindings/Rust/src/internals/internals.rs declares and calls the functions from here on, so C++
+//     has no declaration of them.
+#if defined(AK_COMPILER_CLANG)
+#    pragma clang diagnostic ignored "-Wmissing-prototypes"
+#else
+#    pragma GCC diagnostic ignored "-Wmissing-declarations"
+#endif
+
 extern "C" {
-void web_internals_compositor_scroll_state(HTML::Window&, GC::Cell* scroller, void* context, WebDriver::JSONNodeSteps);
-void web_internals_take_context_menu_request(HTML::Window&, void* context, WebDriver::JSONNodeSteps);
-void web_internals_image_animation_state(HTML::Window&, DOM::RustFFI::AnimatedImageFactsForTesting const&, void* context, WebDriver::JSONNodeSteps);
-void web_internals_media_session_state(MediaSession::StateABI const*, void* context, WebDriver::JSONNodeSteps);
-void web_internals_now_playing_state_for_testing(HTML::Window&, void* context, WebDriver::JSONNodeSteps);
-FlatPtr web_internals_json_text(void* context, WebDriver::JSONCloneSteps);
-FlatPtr web_internals_devtools_properties_text(void* context, DevToolsPropertiesSteps, bool with_prototype);
-GC::Cell* web_internals_create_world_script(HTML::EnvironmentSettingsObject&, GC::Cell& world_realm, FlatPtr source);
-}
 
 // A classic script of the source, which the caller gives up, of the realm that the global object of the settings object
 // has in a wrapper world other than the main one, as the content script of an extension is.
@@ -916,8 +914,6 @@ GC::Cell* web_internals_create_world_script(HTML::EnvironmentSettingsObject& set
 {
     return HTML::ClassicScript::create({}, Utf16String::adopt_raw(source), settings, settings.api_base_url(), world_realm).ptr();
 }
-
-extern "C" {
 
 void web_internals_compositor_scroll_state(HTML::Window& window, GC::Cell* scroller, void* context, WebDriver::JSONNodeSteps steps)
 {
@@ -1019,134 +1015,6 @@ FlatPtr web_internals_devtools_properties_text(void* context, DevToolsProperties
     if (auto const& prototype = properties.prototype; prototype.has_value())
         result.set("prototype"sv, prototype->type == WebView::DebuggerValueType::Object ? JsonValue { prototype->object_class } : JsonValue {});
     return Utf16String::from_utf8(result.serialized()).into_raw();
-}
-}
-
-// NB: Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/internals/internals.rs.
-extern "C" {
-void web_internals_pinch(HTML::Window&, double x, double y, double scale_delta, WebIDL::UnsignedShort modifiers);
-void web_internals_pinch_through_ui_process(HTML::Window&, double x, double y, double scale_delta, bool continues_gesture);
-void web_internals_reset_zoom(HTML::Window&);
-void web_internals_paste(HTML::Window&, FlatPtr text);
-void web_internals_set_marked_text_from_input_method(HTML::Window&, FlatPtr text);
-void web_internals_commit_text_from_input_method(HTML::Window&, FlatPtr text, WebIDL::Long replacement_start, WebIDL::Long replacement_length);
-void web_internals_unmark_text_from_input_method(HTML::Window&);
-FlatPtr web_internals_hovered_link(HTML::Window&);
-FlatPtr web_internals_current_cursor(HTML::Window&);
-FlatPtr web_internals_current_cursor_pixel(HTML::Window&, i32 x, i32 y);
-FlatPtr web_internals_drag_image_rect(HTML::Window&);
-FlatPtr web_internals_drag_image_pixel(HTML::Window&, i32 x, i32 y);
-FlatPtr web_internals_selected_text_for_clipboard(HTML::Window&);
-void web_internals_find_in_page(HTML::Window&, FlatPtr query, bool highlight_all, bool case_sensitive, bool dim_page);
-void web_internals_find_in_page_next_match(HTML::Window&);
-void web_internals_find_in_page_end(HTML::Window&);
-bool web_internals_is_dimmed_for_find_in_page(HTML::Window&);
-bool web_internals_set_clipboard_file(DOM::RustFFI::HookException*, HTML::Window&, FlatPtr name, FlatPtr mime_type, FlatPtr data);
-void web_internals_set_clipboard_text(HTML::Window&, FlatPtr text);
-bool web_internals_simulate_drag_start(DOM::RustFFI::HookException*, HTML::Window&, double x, double y, FlatPtr mime_type, FlatPtr contents);
-void web_internals_simulate_drag_move(HTML::Window&, double x, double y);
-void web_internals_simulate_drop(HTML::Window&, double x, double y);
-void web_internals_set_accessibility_interested(HTML::Window&);
-void web_internals_set_listen_for_dom_mutations(HTML::Window&);
-void web_internals_clear_storage_for_testing(HTML::Window&, FlatPtr type);
-WebIDL::Promise* web_internals_delete_all_cookies(HTML::Window&);
-bool web_internals_set_http_memory_cache_enabled(bool enabled);
-bool web_internals_compiled_script_cache_contains(HTML::Window&, FlatPtr url);
-bool web_internals_set_disk_cache_enabled_for_navigations(HTML::Window&, bool enabled);
-void web_internals_disconnect_from_request_server();
-void web_internals_simulate_request_server_connection_loss(HTML::Window&);
-bool web_internals_send_bad_ipc_message_for_testing(DOM::RustFFI::HookException*, HTML::Window&, FlatPtr kind);
-bool web_internals_set_content_blockers(DOM::RustFFI::HookException*, HTML::Window&, FlatPtr patterns);
-bool web_internals_set_site_compatibility_data(DOM::RustFFI::HookException*, HTML::Window&, FlatPtr source);
-void web_internals_set_content_blocking_enabled(HTML::Window&, bool enabled);
-u16 web_internals_get_echo_server_port();
-u16 web_internals_get_https_echo_server_port();
-bool web_internals_set_hsts_policy(DOM::RustFFI::HookException*, HTML::Window&, FlatPtr domain, u64 max_age, bool include_sub_domains);
-bool web_internals_ingest_hsts_header(DOM::RustFFI::HookException*, HTML::Window&, FlatPtr url, FlatPtr header_value);
-WebIDL::Promise* web_internals_is_known_hsts_host(HTML::Window&, FlatPtr domain);
-void web_internals_copy_context_menu_image(HTML::Window&);
-bool web_internals_audio_capture_is_pending();
-u32 web_internals_camera_capture_stream_count();
-u64 web_internals_audio_capture_stream_count();
-void web_internals_tab_audibility_transitions(HTML::Window&, void* transitions, void (*append)(void*, FlatPtr));
-void web_internals_disconnect_media_server();
-void web_internals_disconnect_audio_server();
-void web_internals_update_layout_of_hosted_documents(GC::Cell& node);
-FlatPtr web_internals_dump_gc_graph();
-void web_internals_disconnect_image_decoder();
-FlatPtr web_internals_heap_census();
-bool web_internals_has_populated_document(HTML::Window&, GC::Cell& iframe);
-WebIDL::Promise* web_internals_flush_session_history_traversal_queue(HTML::Window&);
-FlatPtr web_internals_document_source(GC::Cell& document);
-void web_internals_debugger_sources(GC::Cell& document, void* sources, void (*append)(void*, FlatPtr));
-void web_internals_pump_gamepad_events(HTML::Window&);
-void web_internals_begin_rendering_trace();
-FlatPtr web_internals_take_rendering_trace();
-void web_internals_set_manual_rendering_opportunities(HTML::Window&, bool enabled);
-void web_internals_inject_rendering_opportunity(HTML::Window&, double frame_time_ms, double const* cadence_ms, bool display_tick);
-void web_internals_note_animated_content_moved_under_pointer(HTML::Window&, double frame_time_ms);
-u64 web_internals_queue_mouse_move(HTML::Window&, double x, double y, u32 buttons);
-FlatPtr web_internals_frame_scheduler_state();
-void web_internals_synchronize_compositor(HTML::Window&);
-void web_internals_did_receive_reference_test_metadata(HTML::Window&, void* context, WebDriver::JSONCloneSteps);
-void web_internals_take_input_trace(HTML::Window&, void* context, void (*append)(void* context, InternalsInputTraceRecord const&));
-void web_internals_compositor_wheel_target_at(HTML::Window&, double x, double y, double delta_x, double delta_y, InternalsInputTraceRecord& result);
-GC::ForeignCell* web_internals_dispatch_pointer_input(DOM::Document&, WebDriver::PointerInput const&, Compositing::AsyncScrollOperationID& operation_id);
-void web_internals_send_key_input_through_ui_process(DOM::Document&, WebDriver::KeyInput const&);
-void web_internals_hold_next_frame(bool layout);
-u64 web_internals_wheel_event_listener_state_generation(HTML::Window&);
-FlatPtr web_internals_last_frame_presented_by(GC::Cell& document);
-FlatPtr web_internals_display_list_window_scroll_positions(GC::Cell& document);
-bool web_internals_last_frame_keyboard_scroll_state_is_current(HTML::Window&);
-void web_internals_release_held_frame();
-bool web_internals_rendering_update_holds_tasks_of(GC::Cell& document);
-void web_internals_did_finish_test(HTML::Window&, FlatPtr text);
-void web_internals_set_force_dark_enabled(HTML::Window&, bool enabled);
-void web_internals_set_show_line_box_borders(HTML::Window&, bool enabled);
-void web_internals_set_force_dark_thresholds(HTML::Window&, i32 foreground, i32 background);
-void web_internals_send_mismatched_visual_context_tree_update_to_compositor(HTML::Window&);
-bool web_internals_still_images_await_pixels(HTML::Window&);
-u64 web_internals_discard_pixels_of_still_images(HTML::Window&, bool includes_needed_pixels);
-void web_internals_set_delay_before_decoding_still_images_smaller(HTML::Window&, u32 milliseconds);
-u64 web_internals_describe_owners_of_visual_context_nodes(HTML::Window&);
-void web_internals_begin_input_trace(HTML::Window&);
-void web_internals_record_display_list_for_testing(HTML::Window&, bool paint_overlay, bool cold, bool finest_runs);
-void web_internals_resize_window(HTML::Window&, i32 width, i32 height);
-bool web_internals_screen_wake_lock_active(HTML::Window&);
-void web_internals_set_user_style(HTML::Window&, FlatPtr source);
-void web_internals_set_preferred_color_scheme(HTML::Window&, FlatPtr color_scheme);
-void web_internals_set_page_focus(HTML::Window&, bool has_focus);
-void web_internals_freeze_page(HTML::Window&);
-void web_internals_resume_page(HTML::Window&);
-u64 web_internals_task_queue_length();
-FlatPtr web_internals_dictionary_lookup_at(HTML::Window&, double x, double y);
-void web_internals_gc();
-void web_internals_gc_young();
-void web_internals_release_memory();
-void web_internals_gc_async(bool move_cells, WebIDL::Promise&);
-u32 web_internals_worker_agent_count();
-u32 web_internals_network_body_pump_count();
-u64 web_internals_speculative_request_count();
-bool web_internals_set_time_zone(DOM::RustFFI::HookException*, FlatPtr time_zone, FlatPtr& previous_time_zone);
-Geometry::DOMRect* web_internals_current_caret_rect(HTML::Window&);
-void web_internals_set_blocks_pop_ups(HTML::Window&, bool blocks);
-void web_internals_spoof_current_url(HTML::Window&, FlatPtr url);
-void web_internals_set_navigator_compatibility_mode(Bindings::InternalsNavigatorCompatibilityMode mode);
-void web_internals_load_url(HTML::Window&, FlatPtr url);
-bool web_internals_has_cookie_for_url(DOM::RustFFI::HookException*, HTML::Window&, FlatPtr url, FlatPtr name, FlatPtr value, bool& has_cookie);
-WebIDL::Promise* web_internals_set_permission(HTML::Window&, FlatPtr name, FlatPtr state);
-WebIDL::Promise* web_internals_request_display_capture(DOM::RustFFI::HookException*, HTML::Window&, bool monitors, bool windows);
-WebIDL::Promise* web_internals_advance_permission_clock(HTML::Window&, u64 milliseconds);
-FlatPtr web_internals_decoded_image_frame_size(GC::Cell& image);
-FlatPtr web_internals_dump_display_list(HTML::Window&, bool owners, bool text, bool fonts, bool record_ids, bool chunks, bool raw_node_indices, bool jsonl);
-FlatPtr web_internals_dump_display_list_for_changes(HTML::Window&, bool raw_node_indices, i64& document_id);
-void web_internals_lend_json(FlatPtr text, void* context, WebDriver::JSONNodeSteps);
-void web_internals_deliver_audio_frames(MediaCapture::MediaStreamTrack& track, u32 sample_rate, ReadonlySpan<float> samples, u32 channels);
-void web_internals_deliver_audio_frames_while_main_thread_is_blocked(MediaCapture::MediaStreamTrack& track, u32 sample_rate, ReadonlySpan<float> samples, u32 channels);
-MediaCapture::MediaStreamTrack* web_internals_create_encoded_video_track(DOM::RustFFI::HookException*, ReadonlyBytes media, bool answers_key_frame_requests);
-GC::ForeignCell* web_internals_connect_virtual_gamepad(HTML::Window&);
-void web_internals_trigger_now_playing_action_for_testing(HTML::Window&, Bindings::MediaSessionAction action, double const* seek_offset, double const* seek_time, bool const* fast_seek);
-void web_internals_trigger_media_session_action(HTML::Window&, Bindings::MediaSessionAction action, double const* seek_offset, double const* seek_time, bool const* fast_seek);
 }
 
 void web_internals_pinch(HTML::Window& window, double x, double y, double scale_delta, WebIDL::UnsignedShort modifiers)
@@ -2025,6 +1893,8 @@ void web_internals_trigger_now_playing_action_for_testing(HTML::Window& window, 
 void web_internals_trigger_media_session_action(HTML::Window& window, Bindings::MediaSessionAction action, double const* seek_offset, double const* seek_time, bool const* fast_seek)
 {
     window.page().handle_media_session_action(action, optional_double(seek_offset), optional_double(seek_time), optional_bool(fast_seek));
+}
+
 }
 
 }
