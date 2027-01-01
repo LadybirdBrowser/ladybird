@@ -651,6 +651,7 @@ const PLAIN_OBJECT_SIZE_CLASS_CELL_SIZES: [u32; PLAIN_OBJECT_INLINE_CAPACITIES.l
 /// The smallest size class that fits the named values. A larger shape
 /// needs separate storage even at creation, so the smallest object cell
 /// suffices. Reservations for later additions are limited to inline storage.
+#[inline]
 fn plain_object_size_class(property_count: u32) -> usize {
     PLAIN_OBJECT_INLINE_CAPACITIES
         .iter()
@@ -1006,6 +1007,36 @@ impl Object {
             return Self::allocate_plain_object(vm, object, 0);
         }
         Self::create_in_size_class(vm, shape, property_count)
+    }
+
+    /// A plain object of a known small shape. The size class and copy
+    /// size are both constants, and the values fit in the cell.
+    #[inline(always)]
+    pub(crate) fn create_with_inline_named_values<const N: usize>(
+        vm: &Vm,
+        shape: Gc<Shape>,
+        values: [Value; N],
+    ) -> Gc<Object> {
+        const { assert!(N > 0 && N <= MAX_PLAIN_OBJECT_INLINE_CAPACITY as usize) };
+        assert_eq!(shape.property_count(), N as u32);
+        let object = Self::new_with_shape(Self::CLASS, shape, MayInterfereWithIndexedPropertyAccess::No);
+        let size_class = plain_object_size_class(N as u32);
+        object
+            .inline_named_capacity
+            .set(PLAIN_OBJECT_INLINE_CAPACITIES[size_class]);
+        // The first slot of a plain object occupies the indexed elements word.
+        // Leave GC deferred until the trace can find all the values.
+        object
+            .indexed_elements
+            .set(core::ptr::without_provenance_mut(values[0].to_raw() as usize));
+        let allocator = plain_object_size_classes(vm.heap())[size_class];
+        assert_eq!(allocator.cell_size(), PLAIN_OBJECT_SIZE_CLASS_CELL_SIZES[size_class]);
+        let defer_gc = DeferGc::new(vm);
+        let cell = vm
+            .heap()
+            .allocate_with_initial_values(&defer_gc, allocator, object, &values[1..], Value::UNDEFINED);
+        cell.named_properties.set(cell.indexed_elements.as_ptr().cast());
+        cell
     }
 
     /// OrdinaryObjectCreate(prototype) for the `this` of a construction of the function with `shared_data`, with
@@ -1648,6 +1679,19 @@ impl Object {
             Some(metadata) if metadata.attributes.is_writable() => KnownOwnProperty::WritableData,
             Some(_) => KnownOwnProperty::Unknown,
         }
+    }
+
+    /// The one own property of an ordinary array not represented by a slot.
+    pub(crate) fn array_length_property(&self) -> Option<ValueAndAttributes> {
+        if !core::ptr::eq(self.methods(), &raw const ARRAY_OBJECT_METHODS) || self.has_unimplemented_properties() {
+            return None;
+        }
+        let mut attributes = PropertyAttributes::default();
+        attributes.set_writable(self.has_writable_array_length());
+        Some(ValueAndAttributes::new(
+            Value::from_f64(f64::from(self.indexed_array_like_size())),
+            attributes,
+        ))
     }
 
     /// Whether [[GetOwnProperty]] of this object is OrdinaryGetOwnProperty for `property_key`, so that the object's
@@ -3227,32 +3271,6 @@ impl Object {
             return None;
         };
         Some(self.descriptor_of_own_property(vm, storage_entry, parts))
-    }
-
-    /// The ordinary [[GetOwnProperty]] of `property_key` where it makes nothing: None where the property may wait for its
-    /// value, or is an accessor some of whose functions were not made yet (see NativeAccessor), having done nothing.
-    #[cfg(feature = "jit")]
-    pub(crate) fn ordinary_get_own_property_making_nothing(
-        &self,
-        vm: &Vm,
-        property_key: &PropertyKey,
-    ) -> Option<Option<PropertyDescriptor>> {
-        debug_assert!(!self.has_unimplemented_properties());
-        if self.property_may_wait_for_value(property_key) {
-            return None;
-        }
-        let Some(storage_entry) = self.storage_get(vm, property_key) else {
-            return Some(None);
-        };
-        if storage_entry.value.is_accessor() && storage_entry.value.as_accessor().has_unmade_functions() {
-            return None;
-        }
-        // NB: An accessor whose functions were all made gives them without making anything.
-        Some(Some(self.descriptor_of_own_property(
-            vm,
-            storage_entry,
-            WantedAccessorParts::Neither,
-        )))
     }
 
     /// Steps 2 to 8 of OrdinaryGetOwnProperty for the own property in `storage_entry`.

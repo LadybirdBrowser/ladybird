@@ -343,6 +343,20 @@ impl Heap {
         self.allocate_in_size_class(size_class, AllocationKind::BuiltCell, cell, &[], tail)
     }
 
+    /// Allocate and initialize a cell with a tail of known values. The caller
+    /// keeps GC deferred until the cell can trace the initialized slots.
+    #[inline(always)]
+    pub(crate) fn allocate_with_initial_values<T: GcCell, E: Copy>(
+        &self,
+        defer_gc: &DeferGc<'_>,
+        size_class: SizeClassAllocator<T>,
+        cell: T,
+        initial: &[E],
+        tail: E,
+    ) -> Gc<T> {
+        self.allocate_in_size_class(size_class, AllocationKind::Cell(defer_gc), cell, initial, tail)
+    }
+
     /// allocate_with_size_class() for storage whose header the caller already built. Copy the initial
     /// values and fill only the remaining space. This never collects garbage, so storage can grow while
     /// its owner is between states nothing may observe, and callers can hold on to anything across the

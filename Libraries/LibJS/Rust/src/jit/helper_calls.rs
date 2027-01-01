@@ -796,19 +796,13 @@ unsafe extern "C" fn object_assign(
     ValueResult(target.0)
 }
 
-/// `Object.getOwnPropertyDescriptor(object, key)` of an object, where that runs no code and makes no shape (see
-/// `try_own_property_descriptor_without_running_code()`), or the empty value.
+/// The descriptor of a property we can read without running code, or the empty value.
 #[jit_abi]
 extern "C" fn object_get_own_property_descriptor(vm: &Vm, _receiver: u64, object: u64, key: u64) -> ValueResult {
-    let object = Value::from_bits(object);
-    // NB: The builtin converts primitives to objects, and throws for undefined and null.
-    if !object.is_object() {
-        return ValueResult::DECLINED;
-    }
     ValueResult(
         crate::runtime::object_constructor::try_own_property_descriptor_without_running_code(
             vm,
-            object.as_object(),
+            Value::from_bits(object),
             Value::from_bits(key),
         )
         .unwrap_or(Value::EMPTY)
