@@ -1,0 +1,11 @@
+gradient: true
+its own color changed: true
+its own color went away: true
+its parent's color changed: true
+generated box: true
+the color of its element changed: true
+text: true
+the color of the text changed: true
+hovered after a transform and a color: true
+image loading: true
+image loaded: true

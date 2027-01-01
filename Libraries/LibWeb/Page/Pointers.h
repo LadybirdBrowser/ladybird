@@ -265,7 +265,9 @@ void web_page_adopt_async_scroll_offsets(DOM::Document*);
 GC::ForeignCell* web_page_scrolling_of_compositor_context(DOM::Document*, CompositorContextId);
 void web_page_note_press_event(DOM::Document*, PressEvent);
 void web_page_note_hover_may_be_stale(DOM::Document*);
-void web_page_show_image_cursor(DOM::Document*, Gfx::DecodedImageFrame const*, i32 hotspot_x, i32 hotspot_y);
+u64 web_page_show_image_cursor(DOM::Document*, Gfx::DecodedImageFrame const*, i32 hotspot_x, i32 hotspot_y, u64 const* replaces);
+u64 web_page_show_standard_cursor(DOM::Document*, Layout::RustFFI::StandardCursor, u64 const* replaces);
+u64 web_page_last_cursor_request(DOM::Document*);
 void web_page_set_caret_hit_test_debug_rect(DOM::Document*, CSSPixelRect const*);
 void web_page_forward_hover_to_remote_content(DOM::Node* container, CSSPixelPoint const* position, CSSPixelPoint screen_position, u32 buttons, u32 modifiers);
 }

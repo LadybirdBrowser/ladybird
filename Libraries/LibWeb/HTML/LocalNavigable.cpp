@@ -2521,6 +2521,8 @@ void LocalNavigable::finish_recording_in_flight(RecordingInFlight& in_flight, La
     }
     if (changes.hover_may_be_stale || (changes.presented_other_scroll_offsets && !has_scrolling_work(ScrollingWork::HasUserScrollGesture)))
         event_handler().note_hover_may_be_stale();
+    else
+        event_handler().note_image_cursor_may_be_stale();
 }
 
 void LocalNavigable::set_needs_repaint()

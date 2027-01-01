@@ -43,6 +43,8 @@ pub(crate) struct HostTables {
     pub(crate) style_images: RefCell<HashMap<NodeSlotId, Box<StyleImages>>>,
     /// The cursor images that were painted last, which outlive the styles that name them.
     pub(crate) painted_cursors: RefCell<Vec<crate::html::cursor::PaintedCursor>>,
+    /// The cursor that the document showed last from a list with images.
+    pub(crate) shown_image_cursor: RefCell<Option<crate::html::cursor::ShownImageCursor>>,
     /// The style each box shows that the main thread gave a style, or asked for the style of.
     pub(super) shown_styles: RefCell<HashMap<NodeSlotId, ShownStyle>>,
     /// Whether the document runs a layout update, which it does one at a time.

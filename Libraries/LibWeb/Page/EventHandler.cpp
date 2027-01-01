@@ -235,7 +235,15 @@ void EventHandler::note_hover_may_be_stale()
     // The next move hovers where the pointer is, where none has said yet.
     if (!mouse_state().has_position)
         return;
+    m_hover_may_be_stale = true;
     HTML::main_thread_event_loop().note_hover_may_be_stale(*m_navigable);
+}
+
+void EventHandler::note_image_cursor_may_be_stale()
+{
+    auto document = m_navigable->active_document();
+    if (document && DOM::RustFFI::rust_html_shows_image_cursor(document.ptr()))
+        HTML::main_thread_event_loop().note_hover_may_be_stale(*m_navigable);
 }
 
 bool EventHandler::update_hover_where_the_pointer_rests(HTML::HoverUpdatePoint hover_update_point)
@@ -245,11 +253,15 @@ bool EventHandler::update_hover_where_the_pointer_rests(HTML::HoverUpdatePoint h
     // mouseleave, mouseover, mouseout, drag, and drop.
     // NB: Nor does a cursor or a hovered link follow what moves under a locked pointer. The hover catches up once the
     //     lock ends, see Page::did_unlock_pointer().
-    if (PointerLock::pointer_lock_target(m_navigable->page()))
+    if (PointerLock::pointer_lock_target(m_navigable->page())) {
+        m_hover_may_be_stale = false;
         return false;
+    }
     auto document = m_navigable->active_document();
-    if (!document || !mouse_state().has_position)
+    if (!document || !mouse_state().has_position) {
+        m_hover_may_be_stale = false;
         return false;
+    }
     switch (document->known_layout_staleness()) {
     case DOM::KnownLayoutStaleness::NoneKnown:
         break;
@@ -266,6 +278,10 @@ bool EventHandler::update_hover_where_the_pointer_rests(HTML::HoverUpdatePoint h
     case DOM::KnownLayoutStaleness::NoRenderState:
         return true;
     }
+    if (!m_hover_may_be_stale) {
+        DOM::RustFFI::rust_html_refresh_image_cursor(document.ptr());
+        return false;
+    }
     Layout::ForcedReadScope read { *document };
     if (hover_update_point == HTML::HoverUpdatePoint::BetweenTasks && (CSS::StyleEngineFFI::rust_css_has_pending_style_transaction(document.ptr(), read) || !document->layout_is_up_to_date())) {
         return true;
@@ -278,6 +294,7 @@ bool EventHandler::update_hover_where_the_pointer_rests(HTML::HoverUpdatePoint h
     if (hover_update_point == HTML::HoverUpdatePoint::BetweenTasks && !Layout::RustFFI::rust_dom_document_hit_test_items_are_current(document.ptr(), read)) {
         return true;
     }
+    m_hover_may_be_stale = false;
     if (!document->is_fully_active() || !has_committed_root_box())
         return false;
     web_page_pointers_update_hover(*m_pointers, mouse_context(), {
@@ -810,10 +827,20 @@ void EventHandler::reset_hover_for_document_replacement(Badge<HTML::LocalNavigab
         DOM::RustFFI::rust_page_end_hover_of_replaced_document(&m_navigable->page().hover_link(), &m_navigable->page().client(), document.ptr());
 }
 
-// Shows an image as the cursor of the page of `document`, see Rust/src/html/cursor.rs.
-void web_page_show_image_cursor(DOM::Document* document, Gfx::DecodedImageFrame const* frame, i32 hotspot_x, i32 hotspot_y)
+// Show a cursor for the page of `document`, see Rust/src/html/cursor.rs.
+u64 web_page_show_image_cursor(DOM::Document* document, Gfx::DecodedImageFrame const* frame, i32 hotspot_x, i32 hotspot_y, u64 const* replaces)
 {
-    document->page().cursor().request(Gfx::ImageCursor { frame->bitmap_sharing_pixels()->to_shareable_bitmap(), { hotspot_x, hotspot_y } });
+    return document->page().cursor().request(Gfx::ImageCursor { frame->bitmap_sharing_pixels()->to_shareable_bitmap(), { hotspot_x, hotspot_y } }, replaces ? *replaces : Optional<u64> {});
+}
+
+u64 web_page_show_standard_cursor(DOM::Document* document, Layout::RustFFI::StandardCursor cursor, u64 const* replaces)
+{
+    return document->page().cursor().request(static_cast<Gfx::StandardCursor>(cursor), replaces ? *replaces : Optional<u64> {});
+}
+
+u64 web_page_last_cursor_request(DOM::Document* document)
+{
+    return document->page().cursor().last_request();
 }
 
 bool EventHandler::has_committed_root_box() const
@@ -858,6 +885,7 @@ void EventHandler::clear_per_test_input_state()
     stop_middle_button_scroll();
 
     m_pointers = nullptr;
+    m_hover_may_be_stale = false;
     if (auto document = m_navigable->active_document()) {
         if (auto* host = document->render_host_if_created())
             Layout::RustFFI::document_host_forget_pointer_for_testing(host);

@@ -96,7 +96,7 @@ void web_page_note_press_event(DOM::Document* document, PressEvent event)
 void web_page_note_hover_may_be_stale(DOM::Document* document)
 {
     if (auto navigable = document->navigable())
-        HTML::main_thread_event_loop().note_hover_may_be_stale(*navigable);
+        navigable->event_handler().note_hover_may_be_stale();
 }
 
 bool web_compositor_context_of_document(DOM::Document* document, CompositorContextOfDocument& context)
