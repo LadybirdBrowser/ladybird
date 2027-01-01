@@ -13,7 +13,6 @@ use super::document_highlights::{
 use super::flat_tree::FlatRange;
 use super::inspector_overlays::inspector_overlay_inputs;
 use super::node_class::NodeClassId;
-use super::node_core::NodeType;
 use super::node_ref::NodeRef;
 use super::range::{RangeCell, boundary_points_intersect_node, range_boundary_points, range_contains_node};
 use super::tree::for_each_shadow_including_inclusive_descendant;
@@ -64,20 +63,9 @@ impl<'a, 'm> HighlightReads<'a, 'm> {
         }
     }
 
-    /// The row of the layout node of `node`, as DOM::Node::unsafe_layout_node() finds it: the row the arena has bound
-    /// to the StyleNodeID of an element or a text node, or the viewport row for the document.
+    /// The row `node` is bound to, which is the viewport's for the document.
     pub(super) fn row_of(&self, node: NodeRef) -> Option<NodeSlotId> {
-        let row = if node.node_type() == NodeType::DOCUMENT_NODE {
-            self.identities.bound_viewport_row()
-        } else if node.is_element() || is_text(node) {
-            node.read(&*self.main_thread)
-                .core()
-                .style_node_id()
-                .and_then(|style_node| self.identities.bound_row(style_node))
-        } else {
-            None
-        };
-        row.filter(|&row| self.identities.shell_facts(row).is_some())
+        self.identities.row_of(node)
     }
 
     fn viewport_row(&self) -> NodeSlotId {

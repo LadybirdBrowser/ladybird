@@ -149,9 +149,7 @@ fn style_node_id(main_thread: &MainThread<'_>, element: NodeRef) -> u32 {
 fn row_of(host: &DocumentHost, read: &BegunRead, style_node: u32) -> Option<NodeSlotId> {
     let style_node = StyleNodeID::from_raw(style_node)?;
     let identities = host.row_identities(read);
-    identities
-        .bound_row(style_node)
-        .filter(|&row| identities.shell_facts(row).is_some())
+    identities.bound_row(style_node)
 }
 
 fn is_scroll_container(host: &DocumentHost, read: &BegunRead, row: NodeSlotId) -> bool {
@@ -171,9 +169,7 @@ fn scrolling_box_of(
 ) -> Option<NodeSlotId> {
     if crate::dom::cssom_view::document_element(document) == Some(element) {
         let identities = host.row_identities(read);
-        return identities
-            .bound_viewport_row()
-            .filter(|&row| identities.shell_facts(row).is_some());
+        return identities.bound_viewport_row();
     }
     let row = row_of(host, read, style_node_id(main_thread, element))?;
     host.read_rows(read, false, |rows| {

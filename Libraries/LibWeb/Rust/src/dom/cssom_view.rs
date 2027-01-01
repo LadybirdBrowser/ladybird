@@ -320,9 +320,7 @@ pub(crate) fn host_of<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> 
 pub(crate) fn layout_node(main_thread: &MainThread<'_>, host: &DocumentHost, element: NodeRef) -> Option<NodeSlotId> {
     let style_node = element.read(main_thread).core().style_node_id()?;
     let identities = host.row_identities(forced_read());
-    identities
-        .bound_row(style_node)
-        .filter(|&row| identities.shell_facts(row).is_some())
+    identities.bound_row(style_node)
 }
 
 /// The row of the principal box of the element whose layout node is in `slot`.

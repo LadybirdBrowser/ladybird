@@ -1537,7 +1537,7 @@ fn ffi_point_hit(
         // NB: A root element without a box, e.g. one that is display: none, is hit through the box of the viewport.
         let row = crate::css::style::tree::StyleNodeID::from_raw(root_element)
             .and_then(|root_element| rows.bound_row(root_element))
-            .filter(|&row| rows.shell_facts(row).is_some() && source.paintable_row_is_populated(row))
+            .filter(|&row| source.paintable_row_is_populated(row))
             .unwrap_or(hit.item.paintable);
         return crate::painting::host::FfiPointHit {
             paintable: row,
@@ -1564,7 +1564,7 @@ fn ffi_point_hit(
     if paintable_kind == Some(NodeKind::Viewport)
         && let Some(root_row) = crate::css::style::tree::StyleNodeID::from_raw(root_element)
             .and_then(|root_element| rows.bound_row(root_element))
-            .filter(|&row| rows.shell_facts(row).is_some() && source.paintable_row_is_populated(row))
+            .filter(|&row| source.paintable_row_is_populated(row))
     {
         node = FfiNodeIdentity {
             style_node: root_element,

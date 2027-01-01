@@ -76,7 +76,6 @@ use crate::html::reflected_token_lists::TokenListAttribute;
 use crate::html::web_view_hints::WebViewHints;
 use crate::html::window::WindowCore;
 use crate::layout::node_data::NodeSlotId;
-use crate::layout::row_reads::RowIdentities;
 use crate::painting::image_map_areas::{AreaCoverage, AreaShape, PublishedImageMapArea};
 use crate::painting::paint_changes::publish_image_map_areas;
 use crate::render_state::BegunRead;
@@ -1392,19 +1391,6 @@ pub(crate) fn publish_associated_image_map_areas(
     }
 }
 
-/// The row of the box of `node`, as of every write `host` made, spending `read`, or none where it has none. It makes no
-/// layout node.
-pub(crate) fn row_of_box(
-    main_thread: &MainThread<'_>,
-    identities: &RowIdentities,
-    node: NodeRef,
-) -> Option<NodeSlotId> {
-    let style_node = node.read(main_thread).core().style_node_id()?;
-    identities
-        .bound_row(style_node)
-        .filter(|&row| identities.shell_facts(row).is_some())
-}
-
 // Which map an image is associated with is a hash-name reference resolved against the image's root, so any map or area
 // of the document can decide any image's areas and there is no smaller funnel than the document. The funnels only mark
 // the document, and this runs before the next hit test, after layout, so the association it reads is current and a
@@ -1446,7 +1432,7 @@ pub(crate) fn publish_image_map_areas_if_needed(
             return;
         }
         // NB: Any box an image has answers for its map, including the one it takes when it renders as its alt text.
-        if let Some(row) = row_of_box(main_thread, &identities, node) {
+        if let Some(row) = identities.row_of(node) {
             let map = crate::html::image::associated_map_element(main_thread, node);
             publish_image_map_areas_of_map(main_thread, host, row, map);
         }

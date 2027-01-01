@@ -464,22 +464,18 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
 
     /// The row that the layout of the document bound `node` to, if any.
     fn bound_row(&self, node: NodeRef) -> Option<NodeSlotId> {
-        let style_node = node.read(self.main_thread).core().style_node_id()?;
-        let identities = self.host()?.row_identities(forced_read());
-        identities
-            .bound_row(style_node)
-            .filter(|&row| identities.shell_facts(row).is_some())
+        let style_node = node.style_node_id()?;
+        self.host()?.row_identities(forced_read()).bound_row(style_node)
     }
 
     /// The row that the layout of the document bound the node of the identity to, if any.
     fn row_of_identity(&self, node: FfiNodeIdentity) -> Option<NodeSlotId> {
         let identities = self.host()?.row_identities(forced_read());
-        let row = if node.is_document {
+        if node.is_document {
             identities.bound_viewport_row()
         } else {
             identities.bound_row(StyleNodeID::from_raw(node.style_node)?)
-        };
-        row.filter(|&row| identities.shell_facts(row).is_some())
+        }
     }
 
     /// The row that the layout of the document bound the node of the boundary of `caret` to, if any.

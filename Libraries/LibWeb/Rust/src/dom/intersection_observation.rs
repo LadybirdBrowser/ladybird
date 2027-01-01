@@ -166,10 +166,7 @@ fn viewport_mapping(
 /// The row of the layout node of `node`: the viewport of a document, or the row an element is bound to.
 fn layout_node_of(main_thread: &MainThread<'_>, host: &DocumentHost, node: NodeRef) -> Option<NodeSlotId> {
     if node.is_document() {
-        let identities = host.row_identities(forced_read());
-        return identities
-            .bound_viewport_row()
-            .filter(|&row| identities.shell_facts(row).is_some());
+        return host.row_identities(forced_read()).bound_viewport_row();
     }
     layout_node(main_thread, host, node)
 }
