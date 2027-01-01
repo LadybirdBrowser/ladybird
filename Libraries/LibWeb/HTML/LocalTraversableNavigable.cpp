@@ -282,8 +282,8 @@ void LocalTraversableNavigable::run_ui_traversable_close_unload_task()
     // The UI process has already unloaded every descendant subtree.
     queue_a_task(Task::Source::NavigationAndTraversal, nullptr, nullptr,
         GC::create_function(heap(), GC::captures(*this), [](auto& self) {
-            // NB: The UI process discards the page of a tab it let go of without waiting for this task, and the page
-            //     goes without the unload then. A tab can also go while this task is queued.
+            // NB: The UI process discards the page of a tab whose unload takes too long without waiting for this task.
+            //     A tab can also go while this task is queued.
             if (self.page().has_been_discarded() || self.has_been_destroyed())
                 return;
 

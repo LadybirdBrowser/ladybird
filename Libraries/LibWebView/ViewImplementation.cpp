@@ -61,6 +61,8 @@
 #include <LibWebView/PageHost.h>
 #include <LibWebView/PageTranslation.h>
 #include <LibWebView/PermissionManager.h>
+#include <LibWebView/PictureInPictureManager.h>
+#include <LibWebView/ProcessResponsiveness.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/RequestServerSiteBindings.h>
 #include <LibWebView/SessionHistory.h>
@@ -135,7 +137,7 @@ Optional<ViewImplementation&> ViewImplementation::find_view_by_id(u64 id)
 Optional<ViewImplementation&> ViewImplementation::tab_view()
 {
     if (!m_owner_view_id.has_value())
-        return *this;
+        return find_view_by_id(view_id());
     if (!m_owner_document)
         return {};
     return find_view_by_id(*m_owner_view_id);
@@ -199,7 +201,8 @@ ViewImplementation::ViewImplementation(IsPrivate is_private)
     };
 }
 
-ViewImplementation::~ViewImplementation()
+// NB: The destructor does this again, as a page can report things about itself until it is closed.
+void ViewImplementation::leave_browser()
 {
     ExtensionIdentity::view_will_close(*this);
     ExtensionTabs::view_will_close(*this);
@@ -252,8 +255,9 @@ ViewImplementation::~ViewImplementation()
         m_top_level_traversable->clear_ongoing_navigation();
     cancel_all_native_geolocation_requests();
 
-    if (!m_window_handle.is_empty() && is_exposed_to_webdriver())
-        Application::the().notify_webdriver_window_closed(m_window_handle);
+    auto window_handle = move(m_window_handle);
+    if (!window_handle.is_empty() && is_exposed_to_webdriver())
+        Application::the().notify_webdriver_window_closed(window_handle);
 
     reset_spell_checking();
 
@@ -261,10 +265,23 @@ ViewImplementation::~ViewImplementation()
         m_page_host->remove_view(*this);
 
     // NB: WebDriver BiDi may activate another top-level traversable, which must not be this one that is going away.
-    if (!m_window_handle.is_empty() && is_exposed_to_webdriver()) {
+    if (!window_handle.is_empty() && is_exposed_to_webdriver()) {
         if (auto* webdriver_bidi = WebDriverBiDi::the())
-            webdriver_bidi->top_level_traversable_did_close(m_window_handle);
+            webdriver_bidi->top_level_traversable_did_close(window_handle);
     }
+
+    // Whoever waits for the view hears now that it is gone, rather than once its documents are unloaded.
+    discard_webdriver_input_commands();
+    end_requests_after_window_close();
+    m_pending_close_preflight_requests.clear();
+    if (m_top_level_traversable)
+        m_top_level_traversable->drop_close_checks();
+    revoke_weak_ptrs();
+}
+
+ViewImplementation::~ViewImplementation()
+{
+    leave_browser();
 
     if (m_top_level_traversable) {
         m_top_level_traversable->discard_pending_host();
@@ -274,12 +291,6 @@ ViewImplementation::~ViewImplementation()
         //     the tab to a popup of the tab in that process.
         m_top_level_traversable->discard_representing_pages();
     }
-
-    // A headless parent can own and destroy its child view without the child receiving a browsing-context-close
-    // notification. Do not strand a WebDriver command which raced with that teardown.
-    discard_webdriver_input_commands();
-    cancel_page_requests();
-    fail_webdriver_content_commands_after_window_close(m_webdriver_commands_waiting_for_a_document);
 
     if (m_top_level_traversable)
         CanonicalTraversable::remove_from_user_agent_top_level_traversable_set(*m_top_level_traversable);
@@ -5878,6 +5889,11 @@ void ViewImplementation::finish_closing_browsing_context()
             webdriver_bidi->top_level_traversable_did_close(window_handle);
     }
 
+    end_requests_after_window_close();
+}
+
+void ViewImplementation::end_requests_after_window_close()
+{
     cancel_page_requests();
     auto commands_waiting_for_a_document = move(m_webdriver_commands_waiting_for_a_document);
     fail_webdriver_content_commands_after_window_close(commands_waiting_for_a_document);
@@ -6300,6 +6316,45 @@ void ViewImplementation::forget_state_of_discarded_tab(u64 discarded_tab_state_i
 {
     if (discarded_tab_states().remove(discarded_tab_state_id))
         ExtensionTabs::release_tab_links(discarded_tab_state_id, {});
+}
+
+static constexpr auto longest_unload_of_closed_tab = AK::Duration::from_seconds(5);
+
+void ViewImplementation::destroy_after_unload(NonnullOwnPtr<ViewImplementation> owned_view)
+{
+    auto& view = *owned_view;
+    if (!view.has_traversable() || !view.page().is_open() || ResponsivenessWatch::is_unresponsive(view.page().client()))
+        return;
+    // NB: A discarded tab is there for the user still, so its documents aren't told that it goes.
+    if (discarded_tab_states().contains(view.view_id()))
+        return;
+
+    view.leave_browser();
+    Application::the().views_being_unloaded().append(move(owned_view));
+
+    view.on_close = [&view] {
+        Core::deferred_invoke([weak_view = view.make_weak_ptr()] {
+            if (!weak_view)
+                return;
+            auto& views = Application::the().views_being_unloaded();
+            auto unloaded_view = views.take(*views.find_first_index_if([&](auto const& other) { return other.ptr() == weak_view.ptr(); }));
+        });
+    };
+    view.m_unload_timer = Core::Timer::create_single_shot(longest_unload_of_closed_tab, [&view] {
+        view.page().set_detached_close_pending(false);
+        view.on_close();
+    });
+    view.m_unload_timer->start();
+
+    // What the user sees or hears of the tab, and what it may record, ends now rather than with its documents.
+    view.traversable().for_each_hosting_page([](WebContentPage& page) {
+        page.client().revoke_audio_playback(page.id());
+        page.client().update_capture_permissions();
+        PictureInPictureManager::the().close_window_and_its_page(page);
+    });
+
+    view.m_was_asked_to_close = true;
+    view.traversable().close_top_level_traversable(false);
 }
 
 bool ViewImplementation::capture_session_history_snapshot_for_testing(Badge<WebContentPage>)

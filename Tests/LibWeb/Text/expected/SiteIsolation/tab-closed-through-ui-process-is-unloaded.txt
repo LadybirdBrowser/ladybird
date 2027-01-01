@@ -1,0 +1,6 @@
+From the tab: a message posted as the tab closes
+From the tab: pagehide, visibilitychange, unload
+In localStorage: stored
+The beacon of the tab arrived
+The fetch of the tab arrived
+The beacon of the frame arrived

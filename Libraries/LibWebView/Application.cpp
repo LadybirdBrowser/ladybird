@@ -381,6 +381,7 @@ Application::~Application()
 {
     close_all_extension_popups();
     close_all_extension_sidebars();
+    m_views_being_unloaded.clear();
 
     // No event loop runs the handlers during teardown, so a signal from here on takes its default action again.
     for (auto handler : m_session_signal_handlers)

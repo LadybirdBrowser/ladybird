@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The documents of a closed tab unload, in every process that hosts one, and what they send and store then gets
+    // through.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const name = `unloaded-tab-${uniqueID()}`;
+        const html = { "Cache-Control": "no-store", "Content-Type": "text/html" };
+        const beaconURL = await server.createEcho("POST", `/${name}-beacon`, { status: 200, body: "" });
+        const fetchURL = await server.createEcho("POST", `/${name}-fetch`, { status: 200, body: "" });
+        const frameBeaconURL = await server.createEcho("POST", `/${name}-frame-beacon`, { status: 200, body: "" });
+
+        const frameURL = new URL(
+            await server.createEcho("GET", `/${name}-frame.html`, {
+                status: 200,
+                headers: html,
+                body: `<!DOCTYPE html><script>
+                    onpagehide = () => navigator.sendBeacon("${frameBeaconURL}", "frame");
+                    parent.postMessage("frame is ready", "*");
+                <\/script>`,
+            })
+        );
+        frameURL.hostname = uniqueLocalhostHostname("unloaded-frame");
+
+        const tabURL = await server.createEcho("GET", `/${name}.html`, {
+            status: 200,
+            headers: html,
+            body: `<!DOCTYPE html><iframe src="${frameURL}"></iframe><script>
+                const channel = new BroadcastChannel("${name}");
+                const events = [];
+                addEventListener("visibilitychange", () => events.push("visibilitychange"));
+                addEventListener("pagehide", () => {
+                    events.push("pagehide");
+                    localStorage.setItem("${name}", "stored");
+                    navigator.sendBeacon("${beaconURL}", "tab");
+                    fetch("${fetchURL}", { method: "POST", mode: "no-cors", keepalive: true, body: "tab" });
+                });
+                addEventListener("unload", () => {
+                    events.push("unload");
+                    channel.postMessage(events.join(", "));
+                });
+                onmessage = () => {
+                    internals.closeTabThroughUIProcess();
+                    channel.postMessage("a message posted as the tab closes");
+                };
+            <\/script>`,
+        });
+
+        const messages = [];
+        const channel = new BroadcastChannel(name);
+        const heardBothMessages = new Promise(resolve => {
+            channel.onmessage = event => {
+                if (messages.push(event.data) === 2) resolve();
+            };
+        });
+        window.open(tabURL, "_blank", "noopener");
+
+        await heardBothMessages;
+        for (const message of messages) println(`From the tab: ${message}`);
+        while (localStorage.getItem(name) === null) await timeout(10);
+        println(`In localStorage: ${localStorage.getItem(name)}`);
+        localStorage.removeItem(name);
+        await server.waitForRequest(beaconURL);
+        println("The beacon of the tab arrived");
+        await server.waitForRequest(fetchURL);
+        println("The fetch of the tab arrived");
+        await server.waitForRequest(frameBeaconURL);
+        println("The beacon of the frame arrived");
+        channel.close();
+    });
+</script>

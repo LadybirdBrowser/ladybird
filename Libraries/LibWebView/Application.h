@@ -256,6 +256,8 @@ public:
     void when_extension_popup_state_changes_for_testing(ViewImplementation const& owner_view, String state, Function<void(String)>);
     void extension_popup_state_may_have_changed(u64 owner_view_id);
     void view_will_be_destroyed(u64 view_id);
+    // The views of closed tabs whose documents are still being unloaded.
+    Vector<NonnullOwnPtr<ViewImplementation>>& views_being_unloaded() { return m_views_being_unloaded; }
     JsonValue const& site_compatibility_data() const { return m_site_compatibility_data; }
     bool blocks_pop_ups() const { return m_blocks_pop_ups; }
     ErrorOr<void> reload_site_compatibility_data();
@@ -1063,6 +1065,7 @@ private:
     };
     CompositorRecoveryState m_compositor_recovery_state { CompositorRecoveryState::Idle };
 
+    Vector<NonnullOwnPtr<ViewImplementation>> m_views_being_unloaded;
     RefPtr<WebContentClient> m_spare_web_content_process;
     // Every WebContent client, from its launch until its process exits. A page keeps no hold on its client.
     HashTable<NonnullRefPtr<WebContentClient>> m_web_content_clients;
