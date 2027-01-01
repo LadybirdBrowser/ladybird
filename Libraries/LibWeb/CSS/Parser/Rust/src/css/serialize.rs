@@ -34,7 +34,7 @@ use crate::css::calc::{
 use crate::css::css_enums::{keyword, keyword_from_ascii_case_insensitive};
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::display::FfiDisplay;
-use crate::css::style_compute::{absolute_length_to_px, px_length_unit};
+use crate::css::style_compute::{absolute_length_to_px, collect_external_value_dependencies, px_length_unit};
 pub use declarations::serialize_a_css_declaration_block;
 pub use declarations::{shorthand_value, shorthand_value_of_longhands};
 
@@ -2724,13 +2724,21 @@ fn serialize_display(sink: &mut TextSink, display: FfiDisplay) {
     }
 }
 
-/// Whether two runs of gap decoration longhands hold the same values, regardless of how a color was written.
-fn gap_decoration_values_equal(first: &[&StyleValueData], second: &[&StyleValueData]) -> bool {
+/// Whether one run of gap decoration longhands can stand for another as it is serialized. That is so for a color in the
+/// legacy syntax and the same one in the modern syntax, which == tells apart, but not for two random() functions that
+/// serialize the same but do not share their random value.
+fn gap_decorations_serialize_the_same(
+    first: &[&StyleValueData],
+    second: &[&StyleValueData],
+    mode: SerializationMode,
+) -> bool {
+    let text = |value| shorthand::text(value, mode).into_string();
     first.len() == second.len()
-        && first
-            .iter()
-            .zip(second)
-            .all(|(first, second)| crate::css::style_value::optional_style_values_equal(Some(first), Some(second)))
+        && first.iter().zip(second).all(|(first, second)| {
+            first == second
+                || (!collect_external_value_dependencies(first).has_unfixed_random_sharing
+                    && text(first) == text(second))
+        })
 }
 
 pub(crate) fn shorthand_uses_prefixed_box(shorthand: &ShorthandPayload) -> bool {
@@ -3315,7 +3323,7 @@ pub(crate) fn serialize_shorthand(
             .iter()
             .map(|&id| longhand(id).expect("Shorthand style values must have valid value graphs"))
             .collect();
-        if entries.len() == 6 && !gap_decoration_values_equal(&entries[..3], &entries[3..]) {
+        if entries.len() == 6 && !gap_decorations_serialize_the_same(&entries[..3], &entries[3..], mode) {
             return;
         }
         let longhands = &crate::css::property_metadata::longhands_for_shorthand(shorthand_property)[..3];
@@ -3398,7 +3406,7 @@ pub(crate) fn serialize_shorthand(
             .collect();
         let mut axes = entries.chunks(values_per_axis);
         let axis = axes.next().expect("Gap decoration shorthands have longhands");
-        if axes.any(|other| !gap_decoration_values_equal(other, axis)) {
+        if axes.any(|other| !gap_decorations_serialize_the_same(other, axis, mode)) {
             return;
         }
         let write_pair = |sink: &mut TextSink, start: &StyleValueData, end: &StyleValueData| {

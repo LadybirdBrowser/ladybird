@@ -62,14 +62,11 @@ impl MovedCustomProperties {
 }
 
 fn value_moved(name: usize, old: Option<&Arc<CustomPropertyStore>>, new: Option<&Arc<CustomPropertyStore>>) -> bool {
-    match (
+    let (old, new) = (
         old.and_then(|store| store.get(name)),
         new.and_then(|store| store.get(name)),
-    ) {
-        (None, None) => false,
-        (Some(old), Some(new)) => !crate::css::style_value::retained_style_values_equal(&old.value, &new.value),
-        _ => true,
-    }
+    );
+    old.map(|entry| &entry.value) != new.map(|entry| &entry.value)
 }
 
 /// Whether an element substituting `reads` computes the same over `new`, its custom properties

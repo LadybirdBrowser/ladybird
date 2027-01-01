@@ -17,7 +17,7 @@ use crate::css::property_metadata::property_name;
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
 use crate::css::style::animations::AppliedAnimationDefinition;
 use crate::css::style::effect_descriptions::{EffectAnimation, TransitionReversing};
-use crate::css::style_value::{RetainedStyleValueData, optional_style_values_equal};
+use crate::css::style_value::RetainedStyleValueData;
 use libgc_api::{Trace, Visitor, WeakImpl};
 use std::borrow::Cow;
 use std::cell::{Cell, Ref, RefCell, RefMut};
@@ -47,21 +47,13 @@ pub(crate) struct HostTaskId(pub(crate) NonZeroU64);
 /// The offset of one edge of an attachment range from the start of its named timeline range: a length plus a
 /// percentage of the range, or a calculation only the size of the range resolves.
 /// https://drafts.csswg.org/scroll-animations-1/#animation-range-start
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct AttachmentRangeEdgeOffset {
     pub(crate) px: f64,
     pub(crate) percentage: f64,
     /// A calculation the offset resolves against the size of its range, or none, which `px` and `percentage` then
     /// describe as it resolves against 0px and 100px.
     pub(crate) calculated: RetainedStyleValueData,
-}
-
-impl AttachmentRangeEdgeOffset {
-    fn equals(&self, other: &Self) -> bool {
-        self.px == other.px
-            && self.percentage == other.percentage
-            && optional_style_values_equal(self.calculated.optional_data(), other.calculated.optional_data())
-    }
 }
 
 /// The edge of an attachment range: the host's `TimelineRangeName` it is measured from, and its offset.
@@ -416,9 +408,10 @@ impl AnimationRecord {
 
     /// Sets the attachment range to the start and the end edge `range`, answering whether that changed it.
     pub(crate) fn set_range(&mut self, range: [AttachmentRangeEdge; 2]) -> bool {
-        let changed = range.iter().enumerate().any(|(index, edge)| {
-            edge.name != self.range_names[index] || !edge.offset.equals(&self.range_offsets[index])
-        });
+        let changed = range
+            .iter()
+            .enumerate()
+            .any(|(index, edge)| edge.name != self.range_names[index] || edge.offset != self.range_offsets[index]);
         if changed {
             for (index, edge) in range.into_iter().enumerate() {
                 self.range_names[index] = edge.name;

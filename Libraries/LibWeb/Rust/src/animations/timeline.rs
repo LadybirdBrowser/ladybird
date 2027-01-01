@@ -16,7 +16,7 @@ use super::timing::{TimeValue, TimelineSample};
 use crate::css::css_enums::{direction, positioning, writing_mode};
 use crate::css::css_pixels::{CssPixelRect, CssPixels};
 use crate::css::style::tree::StyleNodeID;
-use crate::css::style_value::{RetainedStyleValueData, optional_style_values_equal};
+use crate::css::style_value::RetainedStyleValueData;
 use crate::dom::document::is_active;
 use crate::dom::node_ref::NodeRef;
 use crate::layout::LayoutNodeArena;
@@ -94,7 +94,7 @@ impl AttachmentRangeEdgeOffset {
 /// One side of the view progress visibility range: auto takes the scroll container's scroll padding, otherwise a
 /// length plus a percentage of the scrollport.
 /// https://drafts.csswg.org/scroll-animations-1/#view-timeline-inset
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct ViewTimelineInsetEdge {
     pub(crate) is_auto: bool,
     pub(crate) px: f64,
@@ -150,26 +150,13 @@ impl ViewTimelineInsetEdge {
             .is_none_or(crate::css::style_compute::length_percentage_is_linear)
             .then(|| self.as_length_plus_percentage())
     }
-
-    fn equals(&self, other: &Self) -> bool {
-        self.is_auto == other.is_auto
-            && self.px == other.px
-            && self.percentage == other.percentage
-            && optional_style_values_equal(self.calculated.optional_data(), other.calculated.optional_data())
-    }
 }
 
 /// The start and the end inset of a view progress visibility range.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct ViewTimelineInset {
     pub(crate) start: ViewTimelineInsetEdge,
     pub(crate) end: ViewTimelineInsetEdge,
-}
-
-impl ViewTimelineInset {
-    pub(crate) fn equals(&self, other: &Self) -> bool {
-        self.start.equals(&other.start) && self.end.equals(&other.end)
-    }
 }
 
 /// The scroll node of the host's `AsyncScrollNodeStableID`.
@@ -1527,7 +1514,7 @@ impl TimelineCell {
         let mut record = self.borrow_mut();
         let scroll = record.scroll_mut();
         let inset_changed = match (&mut scroll.view, inset) {
-            (Some(view), Some(inset)) if !view.inset.equals(&inset) => {
+            (Some(view), Some(inset)) if view.inset != inset => {
                 view.inset = inset;
                 true
             }

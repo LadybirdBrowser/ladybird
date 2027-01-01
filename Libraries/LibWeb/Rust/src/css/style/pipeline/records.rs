@@ -644,13 +644,8 @@ impl ChildImpact {
                 .ungrouped_inherited()
                 .iter()
                 .any(|&property| {
-                    match (
-                        computed::ViewLonghands::of_record(new).handle(property),
-                        computed::ViewLonghands::of_record(old).handle(property),
-                    ) {
-                        (Some(new), Some(old)) => !crate::css::style_value::retained_style_values_equal(new, old),
-                        (new, old) => new.is_some() != old.is_some(),
-                    }
+                    computed::ViewLonghands::of_record(new).handle(property)
+                        != computed::ViewLonghands::of_record(old).handle(property)
                 })
         };
         if new.payloads.current_color() != old.payloads.current_color()

@@ -242,7 +242,7 @@ pub(super) fn initial(property: u16) -> Cow<'static, StyleValueData> {
     )
 }
 
-fn text(value: &StyleValueData, mode: SerializationMode) -> TextSink {
+pub(super) fn text(value: &StyleValueData, mode: SerializationMode) -> TextSink {
     let mut sink = TextSink::new();
     serialize_style_value(&mut sink, value, mode);
     sink

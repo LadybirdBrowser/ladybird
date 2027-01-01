@@ -11,7 +11,6 @@ use std::sync::Arc;
 use ak::Utf16FlyString;
 
 use crate::css::absolutize::compute_registered_custom_property_initial_value;
-use crate::css::calc::calculated_values_equal;
 use crate::css::custom_properties::{CustomPropertyRegistry, RegisteredCustomProperty};
 use crate::css::parser::syntax::SyntaxNode;
 use crate::css::rule::NativeRuleType;
@@ -22,7 +21,7 @@ use crate::css::style::scope_sheets::{FfiScopeSheets, for_each_sheet};
 use crate::css::style::sheet_input::host_of;
 use crate::css::style::style_computer::republish_element_custom_property_environments;
 use crate::css::style_sheet::visit_rules_with_layer_ranks;
-use crate::css::style_value::{RetainedString, RetainedStyleValueData, StyleValueData, retained_style_values_equal};
+use crate::css::style_value::{RetainedString, RetainedStyleValueData, StyleValueData};
 use crate::css::typed_om::{RegisteredSyntax, RetainedStyleValue};
 use crate::dom::cssom_view::viewport_rect;
 use crate::dom::node::NodeCell;
@@ -54,27 +53,9 @@ pub(crate) struct CustomPropertyRegistration {
     computed_initial_value_depends_on_viewport_metrics: Cell<bool>,
 }
 
-fn initial_values_equal(first: &RetainedStyleValueData, second: &RetainedStyleValueData) -> bool {
-    if first.pointer() == second.pointer() {
-        return true;
-    }
-    match (first.data(), second.data()) {
-        (StyleValueData::Calculated(_), StyleValueData::Calculated(_)) => {
-            calculated_values_equal(first.data(), second.data())
-        }
-        _ => retained_style_values_equal(first, second),
-    }
-}
-
 impl PartialEq for CustomPropertyRegistration {
     fn eq(&self, other: &Self) -> bool {
-        self.syntax == other.syntax
-            && self.inherit == other.inherit
-            && match (&self.initial_value, &other.initial_value) {
-                (None, None) => true,
-                (Some(first), Some(second)) => initial_values_equal(first, second),
-                _ => false,
-            }
+        self.syntax == other.syntax && self.inherit == other.inherit && self.initial_value == other.initial_value
     }
 }
 

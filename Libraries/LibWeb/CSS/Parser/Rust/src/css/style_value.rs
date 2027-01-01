@@ -390,11 +390,8 @@ unsafe impl Sync for RetainedStyleValueData where StyleValueData: Send + Sync {}
 
 impl PartialEq for RetainedStyleValueData {
     fn eq(&self, other: &Self) -> bool {
-        match (self.optional_data(), other.optional_data()) {
-            (Some(first), Some(second)) => style_values_equal(first, second),
-            (None, None) => true,
-            _ => false,
-        }
+        // OPTIMIZATION: A shared allocation is the common case.
+        self.pointer == other.pointer || self.optional_data() == other.optional_data()
     }
 }
 
@@ -3589,67 +3586,6 @@ pub unsafe fn release_style_value(value: *const StyleValueData) {
     unsafe { StyleValueArc::decrement_strong_count(value) };
 }
 
-/// Whether two shared style values hold the same value.
-///
-/// The addresses are compared first because a shared allocation is the common case, and the values
-/// otherwise: two allocations built from the same declaration are equal, and a caller holding a
-/// freshly computed one has no way to know that from the pointer alone. Null stands for no value.
-pub fn retained_style_values_equal(first: &RetainedStyleValueData, second: &RetainedStyleValueData) -> bool {
-    optional_style_values_equal(first.optional_data(), second.optional_data())
-}
-
-/// Two absent values are equal, and an absent value equals no present one.
-pub fn optional_style_values_equal(first: Option<&StyleValueData>, second: Option<&StyleValueData>) -> bool {
-    match (first, second) {
-        (None, None) => true,
-        (Some(first), Some(second)) => style_values_equal(first, second),
-        _ => false,
-    }
-}
-
-fn style_values_equal(first: &StyleValueData, second: &StyleValueData) -> bool {
-    if std::ptr::eq(first, second) {
-        return true;
-    }
-    match (first, second) {
-        (
-            StyleValueData::ColorFunction(color_function_payload_1),
-            StyleValueData::ColorFunction(color_function_payload_2),
-        ) => {
-            let ColorFunctionPayload {
-                color_base: first_base,
-                channel_0: first_channel_0,
-                channel_1: first_channel_1,
-                channel_2: first_channel_2,
-                alpha: first_alpha,
-                has_name: first_has_name,
-                name: first_name,
-                origin_color: first_origin_color,
-            } = &**color_function_payload_1;
-            let ColorFunctionPayload {
-                color_base: second_base,
-                channel_0: second_channel_0,
-                channel_1: second_channel_1,
-                channel_2: second_channel_2,
-                alpha: second_alpha,
-                has_name: second_has_name,
-                name: second_name,
-                origin_color: second_origin_color,
-            } = &**color_function_payload_2;
-            first_base.has_color_type == second_base.has_color_type
-                && (!first_base.has_color_type || first_base.color_type == second_base.color_type)
-                && first_channel_0 == second_channel_0
-                && first_channel_1 == second_channel_1
-                && first_channel_2 == second_channel_2
-                && first_alpha == second_alpha
-                && first_has_name == second_has_name
-                && (!first_has_name || first_name == second_name)
-                && first_origin_color == second_origin_color
-        }
-        _ => first == second,
-    }
-}
-
 /// Retains one reference to a shared style value allocation.
 ///
 /// # Safety
@@ -3800,7 +3736,7 @@ mod equality_tests {
         for (first, second) in [("1", "1.0"), ("1", "1e0"), ("f(1)", "f(1.0)"), ("[1]", "[1.0]")] {
             let first = unresolved(first);
             let second = unresolved(second);
-            assert!(!style_values_equal(&first, &second));
+            assert!(first != second);
         }
     }
 
@@ -3842,11 +3778,9 @@ mod equality_tests {
     }
 
     #[test]
-    fn color_function_equality_ignores_syntax() {
-        let legacy = color_function(0);
-        let modern = color_function(1);
-        assert!(legacy != modern);
-        assert!(style_values_equal(&legacy, &modern));
+    fn color_function_equality_respects_syntax() {
+        assert!(color_function(0) == color_function(0));
+        assert!(color_function(0) != color_function(1));
     }
 
     #[test]
@@ -3861,8 +3795,8 @@ mod equality_tests {
             light: retained(color_function(0)),
             dark: retained(color_function(0)),
         }));
-        assert!(!style_values_equal(&color, &light_dark));
-        assert!(!style_values_equal(&light_dark, &color));
+        assert!(color != light_dark);
+        assert!(light_dark != color);
     }
 }
 

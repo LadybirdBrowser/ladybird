@@ -575,13 +575,7 @@ impl KeyframeSet {
                             .position(|(earlier_offset, earlier_easing, earlier)| {
                                 *earlier_offset == offset
                                     && earlier.composite == keyframe.composite
-                                    && match (earlier_easing, &easing) {
-                                        (None, None) => true,
-                                        (Some(earlier_easing), Some(easing)) => {
-                                            crate::css::style_value::retained_style_values_equal(earlier_easing, easing)
-                                        }
-                                        _ => false,
-                                    }
+                                    && *earlier_easing == easing
                             })
                     {
                         let (_, _, earlier) = named_range_keyframes.remove(index);
