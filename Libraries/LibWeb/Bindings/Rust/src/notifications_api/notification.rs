@@ -29,7 +29,7 @@ use crate::bindings::environment_settings_object::{
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::{CppWindow, is_service_worker_global_scope, window_from_global_object};
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks};
-use crate::bindings::promise::{TaskSource, queue_a_global_task};
+use crate::bindings::promise::{TaskSource, WaitingSteps, queue_a_global_task};
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue, ToWorldValue};
 use crate::bindings::{Exception, WebIdlResult};
@@ -553,10 +553,8 @@ impl Notification {
         //    be set (if any), as well as the icon resources for the notification's actions (if any).
         // AD-HOC: The wait for the fetch is bounded: An icon that hasn't arrived after a few seconds isn't worth holding
         //         the notification back for, so it then shows without one.
-        let fetch_timeout = CppTimer::create_single_shot(vm, ICON_FETCH_TIMEOUT_MS, this, |vm, this| {
-            this.stop_icon_fetch(vm);
-            Self::display(this, vm);
-        });
+        let fetch_timeout =
+            CppTimer::create_single_shot(vm, ICON_FETCH_TIMEOUT_MS, IconFetchTimeout { notification: this });
         *this.fetch_timeout.borrow_mut(vm) = Some(fetch_timeout);
         Self::run_the_fetch_steps(this, vm);
     }
@@ -1099,5 +1097,19 @@ impl ProcessResponseConsumeBody for IconFetch {
             notification.icon.replace(icon);
             Notification::fetch_steps_done(notification, Vm::of_this_thread());
         });
+    }
+}
+
+/// Stop waiting for the notification icon, https://notifications.spec.whatwg.org/#notification-show-steps
+#[derive(Clone, Trace)]
+struct IconFetchTimeout {
+    notification: Ref<Notification>,
+}
+
+impl WaitingSteps for IconFetchTimeout {
+    fn run(self, vm: &Vm) {
+        let Self { notification: this } = self;
+        this.stop_icon_fetch(vm);
+        Notification::display(this, vm);
     }
 }

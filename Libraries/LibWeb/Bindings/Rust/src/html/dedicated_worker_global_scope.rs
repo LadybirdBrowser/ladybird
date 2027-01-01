@@ -19,6 +19,7 @@ use libweb_rust::html::dedicated_worker_global_scope::DedicatedWorkerGlobalScope
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_event_target::DomEventTarget;
+use crate::bindings::promise::WaitingSteps;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::html::animation_frame_callbacks::animation_frame_callbacks_if_any;
 use crate::html::event_loop::responsible_event_loop;
@@ -94,7 +95,7 @@ impl DedicatedWorkerGlobalScope {
     fn start_rendering_update_timer(this: DedicatedWorkerGlobalScopeRef) {
         let timer = this
             .rendering_update_timer
-            .get_or_init(|| CppTimer::create_restartable(this, Self::run_scheduled_rendering_update));
+            .get_or_init(|| CppTimer::create_restartable(WorkerAnimationFrame { global: this }));
         let maximum_frames_per_second = this.worker_global_scope.page().client().maximum_frames_per_second();
         let interval_ms = (1000.0 / maximum_frames_per_second.max(1.0)).ceil();
         timer.restart(Duration::from_milliseconds(interval_ms as i64));
@@ -228,4 +229,16 @@ pub extern "C" fn web_html_dedicated_worker_global_scope_display_tick_was_refuse
     global_scope: DedicatedWorkerGlobalScopeRef,
 ) {
     DedicatedWorkerGlobalScope::start_rendering_update_timer(global_scope);
+}
+
+/// Run the animation frame callbacks of the worker, https://html.spec.whatwg.org/multipage/webappapis.html#event-loop-processing-model
+#[derive(Clone, Copy, Trace)]
+struct WorkerAnimationFrame {
+    global: DedicatedWorkerGlobalScopeRef,
+}
+
+impl WaitingSteps for WorkerAnimationFrame {
+    fn run(self, vm: &Vm) {
+        DedicatedWorkerGlobalScope::run_scheduled_rendering_update(vm, self.global);
+    }
 }

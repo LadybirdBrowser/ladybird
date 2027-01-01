@@ -43,7 +43,7 @@ use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{
     Ref, Wrappable, Wrapped, allocate, with_temporary_execution_context_and_callbacks, wrap,
 };
-use crate::bindings::promise::{TaskSource, queue_a_global_task};
+use crate::bindings::promise::{TaskSource, WaitingSteps, queue_a_global_task};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, on_main_thread};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::platform::timer::CppTimer;
@@ -537,10 +537,7 @@ impl FontFace {
             return;
         }
         if self.font_download_timer.borrow().is_none() {
-            let timer = CppTimer::create_restartable(self.this(), |vm, font_face| {
-                font_face.flush_deferred_style_change_event(vm);
-                font_face.update_font_display_period(vm);
-            });
+            let timer = CppTimer::create_restartable(EndFontDisplayPeriod { font_face: self.this() });
             *self.font_download_timer.borrow_mut(vm) = Some(timer);
         }
         if let Some(timer) = self.font_download_timer.borrow().as_ref() {
@@ -1146,5 +1143,19 @@ fn font_display_deadlines(font_display: FontDisplay) -> (i64, Option<i64>) {
         FontDisplay::Swap => (0, None),
         FontDisplay::Fallback => (100, Some(3100)),
         FontDisplay::Optional => (100, Some(100)),
+    }
+}
+
+/// End the current font display period, https://drafts.csswg.org/css-fonts-4/#font-display-desc
+#[derive(Clone, Copy, Trace)]
+struct EndFontDisplayPeriod {
+    font_face: Ref<FontFace>,
+}
+
+impl WaitingSteps for EndFontDisplayPeriod {
+    fn run(self, vm: &Vm) {
+        let Self { font_face } = self;
+        font_face.flush_deferred_style_change_event(vm);
+        font_face.update_font_display_period(vm);
     }
 }

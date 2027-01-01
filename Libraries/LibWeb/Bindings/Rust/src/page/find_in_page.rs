@@ -25,6 +25,7 @@ use libweb_rust::html::scroll_into_view::{ScrollIntoViewAlignment, ScrollIntoVie
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class, vm_of_cell};
 use crate::bindings::lent_string::LentUtf16String;
+use crate::bindings::promise::WaitingSteps;
 use crate::dom::document::{CppDocument, WeakCppDocument, document_from};
 use crate::html::navigable_scrolling::scroll_into_view::scroll_a_target_into_view;
 use crate::html::navigable_scrolling::{ScrollBehavior, request_repaint};
@@ -135,12 +136,12 @@ impl Animation {
         Some((elapsed.to_milliseconds() as f32 / self.duration.to_milliseconds() as f32).clamp(0.0, 1.0))
     }
 
-    fn start(&self, session: Gc<EmbedderCell<FindInPage>>, steps: fn(&Vm, Gc<EmbedderCell<FindInPage>>)) {
+    fn start(&self, vm: &Vm, steps: impl WaitingSteps) {
         self.start_time.set(Some(MonotonicTime::now()));
         let timer = self
             .timer
-            .borrow_mut(session.vm())
-            .get_or_insert_with(|| CppTimer::create_repeating(session, steps))
+            .borrow_mut(vm)
+            .get_or_insert_with(|| CppTimer::create_repeating(steps))
             .clone();
         timer.restart(ANIMATION_FRAME_INTERVAL);
     }
@@ -580,14 +581,7 @@ impl FindInPage {
 
         self.set_weak_document(&self.dim_fade_document, Some(document));
         self.dim_fade_start_opacity.set(start_opacity);
-        self.dim_fade.start(self.this(), |_, session| {
-            session
-                .dim_fade
-                .advance(Self::weak_document(&session.dim_fade_document));
-            if !session.dim_fade.is_running() && session.clears_highlighted_matches_after_dim_fade.replace(false) {
-                session.update_highlighted_matches(&[]);
-            }
-        });
+        self.dim_fade.start(self.vm(), FadeFindDim { session: self.this() });
     }
 
     fn clear_highlighted_matches_once_dim_has_faded(&self) {
@@ -626,13 +620,7 @@ impl FindInPage {
         let timer = self
             .deferred_current_match_bounce_timer
             .borrow_mut(self.vm())
-            .get_or_insert_with(|| {
-                CppTimer::create_restartable(self.this(), |_, session| {
-                    if Self::weak_document(&session.dimmed_document).is_some() && session.animates_dim() {
-                        session.start_current_match_bounce();
-                    }
-                })
-            })
+            .get_or_insert_with(|| CppTimer::create_restartable(DelayedBounce { session: self.this() }))
             .clone();
         timer.restart(CURRENT_MATCH_BOUNCE_DURATION);
     }
@@ -642,11 +630,8 @@ impl FindInPage {
         if let Some(deferred_timer) = deferred_timer {
             deferred_timer.stop();
         }
-        self.current_match_bounce.start(self.this(), |_, session| {
-            session
-                .current_match_bounce
-                .advance(Self::weak_document(&session.dimmed_document));
-        });
+        self.current_match_bounce
+            .start(self.vm(), BounceCurrentMatch { session: self.this() });
     }
 }
 
@@ -760,4 +745,52 @@ pub extern "C" fn web_page_find_in_page_dim(
         opacity: session.dim_opacity(&document),
         current_match_scale: session.current_match_scale(&document),
     };
+}
+
+/// Advance the fade of the dimmed background for find in page, https://html.spec.whatwg.org/multipage/interaction.html#fip-active-match
+#[derive(Clone, Copy, Trace)]
+struct FadeFindDim {
+    session: Gc<EmbedderCell<FindInPage>>,
+}
+
+impl WaitingSteps for FadeFindDim {
+    fn run(self, _: &Vm) {
+        let Self { session } = self;
+        session
+            .dim_fade
+            .advance(FindInPage::weak_document(&session.dim_fade_document));
+        if !session.dim_fade.is_running() && session.clears_highlighted_matches_after_dim_fade.replace(false) {
+            session.update_highlighted_matches(&[]);
+        }
+    }
+}
+
+/// Start the delayed animation of the active match, https://html.spec.whatwg.org/multipage/interaction.html#fip-active-match
+#[derive(Clone, Copy, Trace)]
+struct DelayedBounce {
+    session: Gc<EmbedderCell<FindInPage>>,
+}
+
+impl WaitingSteps for DelayedBounce {
+    fn run(self, _: &Vm) {
+        let Self { session } = self;
+        if FindInPage::weak_document(&session.dimmed_document).is_some() && session.animates_dim() {
+            session.start_current_match_bounce();
+        }
+    }
+}
+
+/// Advance the animation of the active match, https://html.spec.whatwg.org/multipage/interaction.html#fip-active-match
+#[derive(Clone, Copy, Trace)]
+struct BounceCurrentMatch {
+    session: Gc<EmbedderCell<FindInPage>>,
+}
+
+impl WaitingSteps for BounceCurrentMatch {
+    fn run(self, _: &Vm) {
+        let Self { session } = self;
+        session
+            .current_match_bounce
+            .advance(FindInPage::weak_document(&session.dimmed_document));
+    }
 }

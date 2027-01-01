@@ -25,7 +25,7 @@ use crate::bindings::environment_settings_object::{
     CppEnvironmentSettingsObject, relevant_settings_object, settings_object_of_realm,
 };
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
-use crate::bindings::promise::{OnceSteps, pending_steps, run_pending_steps};
+use crate::bindings::promise::{OnceSteps, WaitingSteps, pending_steps, run_pending_steps};
 use crate::bindings::realm_data::realm_data;
 use crate::bindings::world::StoredValue;
 use crate::content_security_policy::blocking_algorithms::{
@@ -816,12 +816,8 @@ impl GlobalTimers {
                 this.intensive_timer_throttling_grace_period_while_loading.get()
             };
             let mut grace_timer = this.intensive_timer_throttling_grace_timer.borrow_mut(vm);
-            let grace_timer = grace_timer.get_or_insert_with(|| {
-                CppTimer::create_restartable(this, |_, timers| {
-                    timers.chained_timers_intensively_throttled.set(true);
-                    timers.realign_timers();
-                })
-            });
+            let grace_timer =
+                grace_timer.get_or_insert_with(|| CppTimer::create_restartable(ThrottleChainedTimers { timers: this }));
             grace_timer.restart(Duration::from_milliseconds(i64::from(timer_delay_from(grace_period))));
         } else if let Some(grace_timer) = this.intensive_timer_throttling_grace_timer.borrow().as_ref() {
             grace_timer.stop();
@@ -856,9 +852,9 @@ impl Timer {
             has_queued_firing: Cell::new(false),
         });
         let platform_timer = if repeating {
-            CppTimer::create_repeating(timer, platform_timer_fired)
+            CppTimer::create_repeating(ActiveTimer { timer })
         } else {
-            CppTimer::create_restartable(timer, platform_timer_fired)
+            CppTimer::create_restartable(ActiveTimer { timer })
         };
         *timer.platform_timer.borrow_mut(vm) = Some(platform_timer);
         timer
@@ -1144,5 +1140,31 @@ pub(crate) fn document_audio_play_state_changed(vm: &Vm, document: &CppDocument)
         .filter(|window| window.associated_document().as_ptr() == document.as_ptr());
     if let Some(timers) = window.and_then(|window| timers_of_window_if_any(vm, &window)) {
         timers.realign_timers();
+    }
+}
+
+/// Throttle chained timers of hidden pages.
+#[derive(Clone, Copy, Trace)]
+struct ThrottleChainedTimers {
+    timers: GlobalTimersRef,
+}
+
+impl WaitingSteps for ThrottleChainedTimers {
+    fn run(self, _: &Vm) {
+        let Self { timers } = self;
+        timers.chained_timers_intensively_throttled.set(true);
+        timers.realign_timers();
+    }
+}
+
+/// Run the completion steps of an active timer, https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#map-of-active-timers
+#[derive(Clone, Copy, Trace)]
+struct ActiveTimer {
+    timer: TimerRef,
+}
+
+impl WaitingSteps for ActiveTimer {
+    fn run(self, vm: &Vm) {
+        platform_timer_fired(vm, self.timer);
     }
 }
