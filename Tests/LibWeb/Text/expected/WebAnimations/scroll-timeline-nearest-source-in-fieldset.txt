@@ -1,0 +1,2 @@
+in-legend: outer
+in-content: fieldset

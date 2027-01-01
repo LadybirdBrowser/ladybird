@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @keyframes grow {
+        from { width: 10px; }
+        to { width: 20px; }
+    }
+    #outer, #fieldset { height: 100px; overflow: scroll; }
+    .target { height: 200px; animation: grow 1s linear; animation-timeline: scroll(nearest); }
+</style>
+<div id="outer">
+    <fieldset id="fieldset">
+        <legend><div id="in-legend" class="target"></div></legend>
+        <div id="in-content" class="target"></div>
+    </fieldset>
+</div>
+<script>
+    // The rendered legend of a fieldset does not scroll with the content of the fieldset.
+    test(() => {
+        for (const id of ["in-legend", "in-content"])
+            println(`${id}: ${document.getElementById(id).getAnimations()[0].timeline.source.id}`);
+    });
+</script>

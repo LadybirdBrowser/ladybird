@@ -924,6 +924,7 @@ impl ScrollTimelineSnapshot {
     pub(crate) fn follow_layout(&mut self, arena: &LayoutNodeArena) {
         let scroller_box = StyleNodeID::from_raw(self.scroller.scroller_style_node)
             .map_or_else(|| arena.layout_root(), |element| arena.bound_row(element));
+        let scroller_box = arena.fieldset_scroll_box(scroller_box).unwrap_or(scroller_box);
         let Some(scroller) = ScrollerMetrics::measure(
             arena,
             scroller_box,
