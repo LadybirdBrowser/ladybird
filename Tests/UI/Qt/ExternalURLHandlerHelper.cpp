@@ -8,17 +8,17 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 
-int wmain(int argc, wchar_t** argv)
+int main(int argc, char** argv)
 {
     if (argc < 2)
         return 1;
 
     QJsonArray arguments;
     for (int i = 0; i < argc; ++i)
-        arguments.append(QString::fromWCharArray(argv[i]));
+        arguments.append(QString::fromUtf8(argv[i]));
 
     // Append, since the test could see a file that's renamed into place before Windows lets it open that file.
-    QFile output(QString::fromWCharArray(argv[1]));
+    QFile output(QString::fromUtf8(argv[1]));
     auto bytes = QJsonDocument(arguments).toJson(QJsonDocument::Compact) + '\n';
     if (!output.open(QIODevice::WriteOnly | QIODevice::Append) || output.write(bytes) != bytes.size() || !output.flush()) {
         qWarning("Writing %s failed: %s", qPrintable(output.fileName()), qPrintable(output.errorString()));
