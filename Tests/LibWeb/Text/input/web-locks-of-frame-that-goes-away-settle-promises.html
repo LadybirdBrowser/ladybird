@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<body></body>
+<script src="include.js"></script>
+<script>
+    // A document can call the methods of its own LockManager on the one of a frame. The locks are then those of the frame,
+    // but the promises are those of the document, and settle when the frame is gone.
+    promiseTest(async () => {
+        const { request, query } = LockManager.prototype;
+
+        const addFrame = () => {
+            const frame = document.createElement("iframe");
+            document.body.append(frame);
+            return { frame, locks: frame.contentWindow.navigator.locks };
+        };
+
+        {
+            const { frame, locks } = addFrame();
+            const result = await request.call(locks, "lock", async () => {
+                frame.remove();
+                await navigator.locks.request("lock", () => {});
+                return "result";
+            });
+            println(`Frame removed while the callback runs: ${result}`);
+        }
+
+        const waysToWait = {
+            "right away": remove => remove(),
+            "in a microtask": remove => queueMicrotask(remove),
+            "in a task": remove => {
+                const channel = new MessageChannel();
+                channel.port1.onmessage = remove;
+                channel.port2.postMessage(null);
+            },
+            "after a timeout": remove => setTimeout(remove),
+        };
+
+        for (const [when, wait] of Object.entries(waysToWait)) {
+            const { frame, locks } = addFrame();
+            const result = await request.call(locks, "lock", () => {
+                wait(() => frame.remove());
+                return "result";
+            });
+            println(`Frame removed ${when} as the callback returns: ${result}`);
+            await navigator.locks.request("lock", () => {});
+        }
+
+        for (const [when, wait] of Object.entries(waysToWait)) {
+            const { frame, locks } = addFrame();
+            const state = query.call(locks);
+            wait(() => frame.remove());
+            println(`Frame removed ${when} after a query: ${Object.keys(await state).sort()}`);
+        }
+    });
+</script>

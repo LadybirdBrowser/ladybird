@@ -237,7 +237,7 @@ impl LockManager {
         // 5. Enqueue the steps to snapshot the lock state for manager with promise to the lock task queue.
         // NB: The browser process takes the snapshot, and then the agent resolves promise with it.
         let id = agent::next_lock_request_id();
-        agent::keep_query(vm, id, environment.clone(), promise);
+        agent::keep_query(vm, id, promise);
         queue_web_locks_task(vm, realm, (environment.clone(), id), |_, (environment, id)| {
             agent::send_query(&environment, id);
         });
@@ -369,6 +369,7 @@ impl LockManager {
             mode,
             released_promise: p,
             waiting_promise: waiting,
+            is_being_released: Cell::new(false),
         });
         agent::keep_lock(vm, lock);
 
@@ -386,9 +387,9 @@ impl LockManager {
                     // 1. If signal is aborted, then run these steps:
                     if signal.aborted() {
                         // 1. Enqueue the following step to the lock task queue:
-                        queue_web_locks_task(vm, lock.realm, lock, |_, lock| {
+                        queue_web_locks_task(vm, lock.realm, lock, |vm, lock| {
                             // 1. Release the lock lock.
-                            LockData::release_lock(lock);
+                            LockData::release_lock(vm, lock);
                         });
 
                         // 2. Return.

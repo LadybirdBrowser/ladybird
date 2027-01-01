@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use core::cell::Cell;
+
 use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Trace, Vm};
 
@@ -56,6 +58,9 @@ pub(crate) struct LockData {
     pub(crate) mode: LockMode,
     pub(crate) released_promise: StoredPromise,
     pub(crate) waiting_promise: StoredPromise,
+    /// Whether the browser process was told to release the lock. It answers that even if the client goes away meanwhile.
+    #[gc(untraced)]
+    pub(crate) is_being_released: Cell<bool>,
 }
 
 pub(crate) static LOCK_DATA_CLASS: EmbedderClass<LockData> = EmbedderClass::new("LockData");
@@ -68,7 +73,7 @@ pub(crate) type LockDataRef = Gc<EmbedderCell<LockData>>;
 
 impl LockData {
     // https://w3c.github.io/web-locks/#release-the-lock
-    pub(crate) fn release_lock(this: LockDataRef) {
+    pub(crate) fn release_lock(vm: &Vm, this: LockDataRef) {
         // 1. Assert: these steps are running on the lock task queue.
 
         // 2. Let manager be lock’s manager.
@@ -78,7 +83,7 @@ impl LockData {
         // 6. Remove lock from the manager’s held lock set.
         // 7. Process the lock request queue queue.
         // NB: The browser process does these steps, and then tells the agent so.
-        agent::release_lock(this);
+        agent::release_lock(vm, this);
     }
 
     // https://w3c.github.io/web-locks/#concept-lock
@@ -89,9 +94,9 @@ impl LockData {
     ) -> WebIdlResult<world::Value<'p>> {
         // When lock lock’s waiting promise settles (fulfills or rejects), enqueue the following steps on the lock task
         // queue:
-        queue_web_locks_task(cx.vm(), lock.realm, lock, |_, lock| {
+        queue_web_locks_task(cx.vm(), lock.realm, lock, |vm, lock| {
             // 1. Release the lock lock.
-            Self::release_lock(lock);
+            Self::release_lock(vm, lock);
 
             // NB: lock_was_released() does step 2.
         });
