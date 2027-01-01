@@ -14,8 +14,8 @@ contain, touch beside the document
   object: pointerdown
   object: pointerup
 none, zoomed
-  document: pointerdown at 6, 3
-  document: pointerup at 6, 3
+  document: pointerdown at 3, 1.5
+  document: pointerup at 3, 1.5
 none, zoomed, beside the document
   object: pointerdown
   object: pointerup

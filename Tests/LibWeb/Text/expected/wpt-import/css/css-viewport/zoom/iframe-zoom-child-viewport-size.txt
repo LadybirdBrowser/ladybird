@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	Viewport sizes, percentages and viewport units agree at zoom 0.5
+Pass	Viewport sizes, percentages and viewport units agree at zoom 2
+Pass	Media queries match the iframe's specified size at zoom 0.5
+Pass	Media queries match the iframe's specified size at zoom 2
+Pass	Each of three nested zoomed iframes sees its own specified size

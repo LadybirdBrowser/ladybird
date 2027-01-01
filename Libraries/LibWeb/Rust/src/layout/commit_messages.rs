@@ -18,6 +18,7 @@ use crate::css::style::sheet_input::flush_deferred_style_change_event;
 use crate::css::style::style_nodes::node_for_style_node;
 use crate::css::style::style_update::update_style_for_element;
 use crate::dom::abstract_element::AbstractElement;
+use crate::dom::cssom_view::effective_zoom;
 use crate::dom::element_style::{
     is_size_query_container, set_is_size_query_container, set_needs_container_query_evaluation_after_layout,
     set_style_depends_on_size_container_query,
@@ -27,9 +28,7 @@ use crate::dom::list_item_renumbering::{did_leave_list_item_counters_stale, did_
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::PageDarkness;
 use crate::dom::node_ref::NodeRef;
-use crate::html::navigable_container::{
-    natural_size_of_shown_content_document, set_viewport_size_of_content_navigable,
-};
+use crate::html::navigable_container::{natural_size_of_shown_content_document, set_viewport_of_content_navigable};
 use crate::painting::paintable_geometry::content_navigable_rect_or_default;
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
@@ -47,7 +46,7 @@ pub(crate) trait MessageToken<'host>: MainThreadToken<'host> {
     /// Gives `element` a style, which layout found to have none.
     fn update_style_of_unstyled_element(&mut self, element: AbstractElement);
     /// Gives the content navigable of `container` the size that the box of `container` has for it.
-    fn set_viewport_size_of_content_navigable(&mut self, container: NodeRef, size: FfiCssPixelSize);
+    fn set_viewport_of_content_navigable(&mut self, container: NodeRef, size: FfiCssPixelSize, zoom: f64);
 }
 
 impl<'host> MessageToken<'host> for MayRunScript<'host> {
@@ -59,8 +58,8 @@ impl<'host> MessageToken<'host> for MayRunScript<'host> {
         update_style_for_element(self, element, FfiStyleUpdateMode::Normal);
     }
 
-    fn set_viewport_size_of_content_navigable(&mut self, container: NodeRef, size: FfiCssPixelSize) {
-        set_viewport_size_of_content_navigable(self, container, size);
+    fn set_viewport_of_content_navigable(&mut self, container: NodeRef, size: FfiCssPixelSize, zoom: f64) {
+        set_viewport_of_content_navigable(self, container, size, zoom);
     }
 }
 
@@ -69,7 +68,7 @@ impl<'host> MessageToken<'host> for MainThread<'host> {
 
     fn update_style_of_unstyled_element(&mut self, _: AbstractElement) {}
 
-    fn set_viewport_size_of_content_navigable(&mut self, _: NodeRef, _: FfiCssPixelSize) {}
+    fn set_viewport_of_content_navigable(&mut self, _: NodeRef, _: FfiCssPixelSize, _: f64) {}
 }
 
 /// Applies `messages` to `document` in the order layout produced them. The pass that produced them reads back what they
@@ -122,9 +121,9 @@ fn apply_to_element<'host, T: MessageToken<'host>>(
         }
         CommitMessageKind::NavigableContainerViewportCommitted => {
             if element.class_id().is_a(NodeClassId::NavigableContainer)
-                && let Some(size) = committed_viewport_size(host, read, element)
+                && let Some((size, zoom)) = committed_viewport(host, read, element)
             {
-                token.set_viewport_size_of_content_navigable(element, size);
+                token.set_viewport_of_content_navigable(element, size, zoom);
             }
         }
         CommitMessageKind::ListItemCounterValueRendered => did_render_list_item_counter_value(element),
@@ -162,8 +161,9 @@ fn apply_to_element<'host, T: MessageToken<'host>>(
     }
 }
 
-/// The size the box of `container` gives the viewport of its content navigable, or none without a box.
-fn committed_viewport_size(host: &DocumentHost, read: &BegunRead, container: NodeRef) -> Option<FfiCssPixelSize> {
+/// The size the box of `container` gives the viewport of its content navigable, and the effective zoom of the box, or
+/// none without a box.
+fn committed_viewport(host: &DocumentHost, read: &BegunRead, container: NodeRef) -> Option<(FfiCssPixelSize, f64)> {
     let natural_size = natural_size_of_shown_content_document(container).unwrap_or_default();
     read_arena(
         host,
@@ -172,10 +172,8 @@ fn committed_viewport_size(host: &DocumentHost, read: &BegunRead, container: Nod
         |arena, (style_node, natural_size)| {
             let slot = arena.bound_row(style_node);
             arena.slot_is_live(slot).then(|| {
-                content_navigable_rect_or_default(arena, slot, &natural_size)
-                    .on_page()
-                    .size()
-                    .into()
+                let rect = content_navigable_rect_or_default(arena, slot, &natural_size);
+                (rect.on_page().size().into(), effective_zoom(arena, slot))
             })
         },
     )

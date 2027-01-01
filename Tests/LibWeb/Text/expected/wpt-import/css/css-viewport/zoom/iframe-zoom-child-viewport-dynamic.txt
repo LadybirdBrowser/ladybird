@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	The iframe's document lays out again when the zoom changes from 0.5 to 1 but the iframe's box does not
+Pass	The iframe's document lays out again when the zoom changes from 0.5 to 2 but the iframe's box does not
+Pass	The iframe's document follows a zoom change made while the iframe was not rendered
+Pass	A zoomed iframe does not fire a resize event when it loads

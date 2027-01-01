@@ -1284,7 +1284,7 @@ pub const COLLECTION_ATTRIBUTE_TYPE_COUNT: usize = 6;
 const _: () = assert!(core::mem::offset_of!(DocumentCore, window) == 4);
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 872);
+const _: () = assert!(size_of::<DocumentCore>() == 880);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);

@@ -12,7 +12,7 @@ use super::navigable::LocalNavigableRef;
 use super::navigable_container::{
     ReportedContentNavigableViewport, composited_context_of_content_navigable, content_navigable,
     for_each_navigable_container_in, is_in_hidden_container, natural_size_of_shown_content_document, node_navigable,
-    report_rendering_displayed, report_used_color_scheme, report_viewport,
+    report_rendering_displayed, report_used_color_scheme, report_viewport, zoom_of_content_navigable,
 };
 use crate::css::color_resolution::PREFERRED_COLOR_SCHEME_DARK;
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixelSize, CssPixels};
@@ -48,6 +48,14 @@ struct ContainerBox {
     /// Where the viewport of the content navigable lies on the page of the container's document. It covers the content
     /// box, but for an embed or object element whose object-fit fits an <svg> document into that.
     content_viewport: CssPixelRect,
+    /// How many CSS pixels of the container's document a CSS pixel of the content navigable is.
+    content_zoom: f64,
+}
+
+/// `rect` with its location and size multiplied by `scale`.
+fn scaled(rect: CssPixelRect, scale: f64) -> CssPixelRect {
+    let [x, y, width, height] = [rect.x, rect.y, rect.width, rect.height].map(|length| length.scaled(scale));
+    CssPixelRect::new(x, y, width, height)
 }
 
 /// The host and row of the box of `container` that shows its content navigable, if it has one.
@@ -75,13 +83,14 @@ impl ContainerBox {
             mapping: viewport_mapping_of(main_thread, host, document),
             document_viewport_size: viewport_rect(document).size(),
             content_viewport,
+            content_zoom: zoom_of_content_navigable(container),
         })
     }
 
     /// Maps `rect` from the viewport of the content navigable to that of the container's document. The transforms above
     /// the container apply to the one viewport as they do to the container.
     fn to_document_viewport(&self, rect: CssPixelRect, space: ViewportSpace) -> CssPixelRect {
-        let rect = PageRect::new(rect.translated_by(self.content_viewport.location()));
+        let rect = PageRect::new(scaled(rect, self.content_zoom).translated_by(self.content_viewport.location()));
         self.host.read_rows(forced_read(), false, |rows| {
             self.mapping.mapping().rect_to_viewport(rows, self.slot, rect, space)
         })
@@ -100,7 +109,10 @@ impl ContainerBox {
             })
         });
         let origin = self.content_viewport.location();
-        bounds_of(corners).translated(-origin.x, -origin.y)
+        scaled(
+            bounds_of(corners).translated(-origin.x, -origin.y),
+            1.0 / self.content_zoom,
+        )
     }
 
     /// The part of the content box that the viewport of the container's document and the clips above the container
@@ -264,6 +276,7 @@ fn report_content_navigable_viewport(main_thread: &mut MainThread<'_>, container
         return;
     };
     let viewport_size = container_box.content_viewport.size();
+    let content_zoom = container_box.content_zoom;
     let mut origin = container_box.to_document_viewport(CssPixelRect::default(), space);
     let mut visible = container_box.visible_part_of_content_box(space);
     let mut boxes = vec![container_box];
@@ -303,19 +316,30 @@ fn report_content_navigable_viewport(main_thread: &mut MainThread<'_>, container
         visible = container_box.to_content_viewport(visible, space);
     }
     let viewport = CssPixelRect::from_location_and_size(CssPixelPoint::default(), viewport_size);
+    let viewport = scaled(viewport, 1.0 / content_zoom);
     let visible = visible.intersected(viewport);
     let displayed = !visible.is_empty() && !is_in_hidden_container(main_thread, Some(container));
     report_rendering_displayed(main_thread, container, displayed);
 
     // The report is in the device pixels the content is laid out in, so a change of zoom level reports again.
     let device_pixels_per_css_pixel = page_scales(document).device_pixels_per_css_pixel;
-    let to_device_pixels = |rect: CssPixelRect| {
-        [rect.x, rect.y, rect.width, rect.height]
-            .map(|length: CssPixels| (length.to_double() * device_pixels_per_css_pixel) as i32)
-    };
+    let in_device_pixels = |length: CssPixels, scale: f64| (length.to_double() * scale) as i32;
+    let content_scale = device_pixels_per_css_pixel * content_zoom;
+    // NB: The origin is in the viewport of the local root, whose CSS pixels no container zooms.
+    let local_root_scale = navigable
+        .active_document()
+        .map_or(device_pixels_per_css_pixel, |document| {
+            page_scales(document).device_pixels_per_css_pixel
+        });
     let viewport = ReportedContentNavigableViewport {
-        rect: to_device_pixels(CssPixelRect::from_location_and_size(origin.location(), viewport_size)),
-        intersection: to_device_pixels(visible),
+        rect: [
+            in_device_pixels(origin.x, local_root_scale),
+            in_device_pixels(origin.y, local_root_scale),
+            in_device_pixels(viewport_size.width, device_pixels_per_css_pixel),
+            in_device_pixels(viewport_size.height, device_pixels_per_css_pixel),
+        ],
+        intersection: [visible.x, visible.y, visible.width, visible.height]
+            .map(|length| in_device_pixels(length, content_scale)),
     };
     report_viewport(main_thread, container, viewport);
 }
