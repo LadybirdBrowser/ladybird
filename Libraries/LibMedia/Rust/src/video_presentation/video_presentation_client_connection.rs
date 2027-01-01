@@ -223,6 +223,10 @@ impl VideoPresentationSink {
         self.sink.is_catching_up()
     }
 
+    pub fn is_seeking(&self) -> bool {
+        self.sink.is_seeking()
+    }
+
     // Whether the frame may change if it is ticked.
     pub fn frame_is_up_to_date(&self) -> bool {
         self.sink.frame_is_up_to_date()

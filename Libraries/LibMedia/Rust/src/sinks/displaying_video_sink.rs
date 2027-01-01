@@ -247,6 +247,10 @@ impl DisplayingVideoSink {
         self.in_call(|state| state.is_catching_up())
     }
 
+    pub fn is_seeking(&self) -> bool {
+        self.in_call(|state| state.seek_status != SeekStatus::None)
+    }
+
     // Whether the frame may change if it is ticked.
     pub fn frame_is_up_to_date(&self) -> bool {
         self.in_call(|state| state.frame_is_up_to_date())

@@ -36,6 +36,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 struct VideoSinkState {
     /// Unset until the edge of the sink is ready.
     sink: Option<VideoPresentationSink>,
+    /// What the sink on the edge before this one showed last. It stays shown until this one has found its own frame.
+    frame_of_previous_edge: Option<Arc<VideoFrame>>,
     requires_updates: bool,
     was_ticking: bool,
     /// A client waits for one request at a time, so the request it waits for is the last one it made.
@@ -43,6 +45,24 @@ struct VideoSinkState {
 }
 
 impl VideoSinkState {
+    fn current_frame(&self) -> Option<Arc<VideoFrame>> {
+        let frame = self.sink.as_ref()?.current_frame();
+        frame.or_else(|| self.frame_of_previous_edge.clone())
+    }
+
+    fn replace_sink(&mut self, sink: VideoPresentationSink) {
+        self.frame_of_previous_edge = self.current_frame();
+        self.sink = Some(sink);
+    }
+
+    fn sink_has_been_updated(&mut self) {
+        if let Some(sink) = &self.sink
+            && (!sink.is_seeking() || sink.current_frame().is_some())
+        {
+            self.frame_of_previous_edge = None;
+        }
+    }
+
     fn frame_is_up_to_date(&self) -> bool {
         self.sink
             .as_ref()
@@ -83,7 +103,7 @@ impl VideoSinks {
     }
 
     pub fn current_frame(&self, client: WebContentClientId, handle: VideoSinkHandle) -> Option<Arc<VideoFrame>> {
-        self.sink(client, handle)?.current_frame()
+        self.clients.borrow().get(&client)?.states.get(&handle)?.current_frame()
     }
 
     pub fn register_copy(&self, client: WebContentClientId, frame: Arc<VideoFrame>) -> Option<u64> {
@@ -233,7 +253,7 @@ impl CompositorCore {
             let Some(state) = clients.get_mut(&client).and_then(|sinks| sinks.states.get_mut(&handle)) else {
                 return;
             };
-            state.sink = Some(sink);
+            state.replace_sink(sink);
         }
         self.present_contexts_drawing_video_sink(client, handle, now);
         self.schedule_update_of_unpainted_video_sinks_if_needed();
@@ -252,10 +272,12 @@ impl CompositorCore {
         };
         match effect {
             VideoPresentationSinkEffect::PresentNeeded => {
-                if let Some(sinks) = self.video_sinks.clients.borrow_mut().get_mut(&client) {
-                    sinks
-                        .holds
-                        .present_frame(handle, sink.current_frame(), sink.take_frame_counts(), now);
+                if let Some(VideoSinksOfClient { states, holds, .. }) =
+                    self.video_sinks.clients.borrow_mut().get_mut(&client)
+                    && let Some(state) = states.get_mut(&handle)
+                {
+                    state.sink_has_been_updated();
+                    holds.present_frame(handle, state.current_frame(), sink.take_frame_counts(), now);
                 }
                 self.present_contexts_drawing_video_sink(client, handle, now);
                 self.schedule_update_of_unpainted_video_sinks_if_needed();
