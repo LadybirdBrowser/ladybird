@@ -29,7 +29,7 @@
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/MediaClient/Client.h>
-#include <LibWeb/PermissionsAPI/PermissionStore.h>
+#include <LibWeb/PermissionsAPI/Permissions.h>
 #include <LibWeb/Platform/FontPlugin.h>
 #include <LibWeb/Platform/ImageDecoder.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
@@ -149,7 +149,7 @@ void ConnectionFromClient::set_site_compatibility_data(JsonValue data)
 
 void ConnectionFromClient::set_permission_snapshot(Web::Permissions::PermissionSnapshot snapshot)
 {
-    Web::PermissionsAPI::PermissionStore::the().apply_snapshot(move(snapshot));
+    Web::PermissionsAPI::apply_snapshot(snapshot);
 }
 
 void ConnectionFromClient::set_user_agent(String user_agent)

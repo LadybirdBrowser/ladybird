@@ -8,15 +8,16 @@
 //! Permissions, https://w3c.github.io/permissions/#permissions-interface
 
 use core::cell::RefCell;
-use core::ffi::c_void;
-use core::ptr::NonNull;
 use libjs_rust::api::ref_cell_for_trace;
 
 use ak::Utf16String;
-use libjs_rust::api::{EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Throw, Trace, Value, Visitor, Vm};
+use libjs_rust::api::{
+    EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Throw, Trace, Value, Visitor, Vm,
+};
 
 #[cfg(web_idl_bindings)]
 use crate::bindings::conversions::FromJs;
+use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Wrappable, with_temporary_execution_context, wrap};
@@ -26,21 +27,15 @@ use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::permissions::permissions::PermissionName;
 use crate::permissions_api::permission_status::{PermissionState, PermissionStatus};
+use crate::permissions_api::permission_store::{
+    PermissionStoreEntry, get_permission_store_entry, permission_key_generation_algorithm, set_permission_store_entry,
+    state_for,
+};
+use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
 
-unsafe extern "C" {
-    fn web_permissions_api_permission_state(settings_object: *mut c_void, name: u8) -> u8;
-    fn web_permissions_api_request_permission_to_use(
-        settings_object: *mut c_void,
-        name: u8,
-        device_is_named: DeviceIsNamed,
-        cell: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void, u8),
-    );
-}
-
-/// Web::PermissionsAPI::DeviceIsNamed.
-#[repr(u8)]
-#[derive(Clone, Copy)]
+/// Whether the requester has said which device it wants, where the feature has devices: the user is offered a choice of
+/// them otherwise.
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DeviceIsNamed {
     No,
     Yes,
@@ -70,19 +65,53 @@ impl PermissionName {
     }
 }
 
-// https://w3c.github.io/permissions/#dfn-permission-state
-pub(crate) fn permission_state(name: PermissionName, settings: &CppEnvironmentSettingsObject) -> PermissionState {
-    // SAFETY: The settings object is live.
-    permission_state_from(unsafe { web_permissions_api_permission_state(settings.as_ptr(), name as u8) })
+fn policy_controlled_feature_for(name: PermissionName) -> Option<PolicyControlledFeature> {
+    match name {
+        PermissionName::Camera => Some(PolicyControlledFeature::Camera),
+        PermissionName::Geolocation => Some(PolicyControlledFeature::Geolocation),
+        PermissionName::Microphone => Some(PolicyControlledFeature::Microphone),
+        // Notifications is a powerful feature, but not a policy-controlled one.
+        PermissionName::Notifications => None,
+    }
 }
 
-fn permission_state_from(state: u8) -> PermissionState {
-    match state {
-        0 => PermissionState::Granted,
-        1 => PermissionState::Denied,
-        2 => PermissionState::Prompt,
-        _ => unreachable!("LibWeb returns a PermissionState"),
+// https://w3c.github.io/permissions/#dfn-permission-state
+pub(crate) fn permission_state(name: PermissionName, settings: &CppEnvironmentSettingsObject) -> PermissionState {
+    // 1. If settings wasn't passed, set it to the current settings object.
+    // NB: Every caller passes it.
+
+    // 2. If settings is a non-secure context, return "denied".
+    if !settings.is_secure_context() {
+        return PermissionState::Denied;
     }
+
+    // 3. Let feature be descriptor's name.
+    let feature = name;
+
+    // 4. If there exists a policy-controlled feature for feature and settings' relevant global object has an associated Document run the following step:
+    if let Some(policy_controlled_feature) = policy_controlled_feature_for(feature)
+        && let Some(window) = window_from_global_object(settings.global_object())
+    {
+        // 1. Let document be settings' relevant global object's associated Document.
+        let document = window.associated_document();
+
+        // 2. If document is not allowed to use feature, return "denied".
+        if !document.is_allowed_to_use_feature(policy_controlled_feature) {
+            return PermissionState::Denied;
+        }
+    }
+
+    // 5. Let key be the result of generating a permission key for descriptor with settings's top-level origin and settings's origin.
+    let key = permission_key_generation_algorithm(settings);
+
+    // 6. Let entry be the result of getting a permission store entry with descriptor and key.
+    // 7. If entry is not null, return a PermissionState enum value from entry's state.
+    if let Some(entry) = get_permission_store_entry(feature, &key) {
+        return entry.state;
+    }
+
+    // 8. Return the PermissionState enum value that represents the permission state of feature, taking into account any permission state constraints for descriptor's name.
+    state_for(feature, &key, settings)
 }
 
 /// Steps that run once with the state that requesting permission to use settled on.
@@ -108,14 +137,19 @@ impl<C: Trace + Clone + 'static> DecisionSteps for CapturedDecisionSteps<C> {
     }
 }
 
-/// The cell that keeps the steps of a permission request and what they capture alive until the request settles.
-struct PendingDecision(RefCell<Option<Box<dyn DecisionSteps>>>);
+/// A permission request that the user has yet to answer.
+pub(crate) struct PendingDecision {
+    name: PermissionName,
+    settings: CppEnvironmentSettingsObject,
+    steps: RefCell<Option<Box<dyn DecisionSteps>>>,
+}
 
-// SAFETY: The steps that have not run are all the cells this reaches.
+// SAFETY: The settings object and the steps that have not run are all the cells this reaches.
 unsafe impl Trace for PendingDecision {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        self.settings.trace(visitor);
         // SAFETY: Nothing takes the steps while a collection traces them.
-        if let Some(steps) = unsafe { ref_cell_for_trace(&self.0) } {
+        if let Some(steps) = unsafe { ref_cell_for_trace(&self.steps) } {
             steps.trace(visitor);
         }
     }
@@ -127,26 +161,76 @@ impl EmbedderValue for PendingDecision {
     const CLASS: &'static EmbedderClass<Self> = &PENDING_DECISION_CLASS;
 }
 
-unsafe extern "C" fn run_pending_decision(cell: *mut c_void, state: u8) {
-    // SAFETY: LibWeb passes the cell that request_permission_to_use() made, which it kept alive.
-    let (vm, cell) = unsafe {
-        (
-            crate::bindings::cpp_cell::vm_of_cell(cell),
-            PENDING_DECISION_CLASS
-                .downcast(NonNull::new(cell).expect("LibWeb passes the cell"))
-                .expect("LibWeb passes a PendingDecision"),
-        )
+// Steps 6 and 7 of https://w3c.github.io/permissions/#dfn-request-permission-to-use
+fn store_permission_decision(
+    vm: &Vm,
+    name: PermissionName,
+    settings: &CppEnvironmentSettingsObject,
+    current_state: PermissionState,
+) {
+    // 6. Let key be the result of generating a permission key for descriptor with settings's top-level origin and settings's origin.
+    let entry = PermissionStoreEntry {
+        name,
+        permission_key: permission_key_generation_algorithm(settings),
+        state: current_state,
     };
+
+    // AD-HOC: Our permission state is backed by PermissionStore, so update it before returning to make the new current
+    //         state observable to callers that continue synchronously.
+    set_permission_store_entry(entry.clone());
+
+    // 7. Queue a task on the current settings object's responsible event loop to set a permission store entry with descriptor, key, and current state.
+    queue_a_global_task(
+        vm,
+        settings.global_object(),
+        TaskSource::Permissions,
+        entry,
+        |_, entry| set_permission_store_entry(entry),
+    );
+}
+
+pub(crate) unsafe extern "C" fn did_answer_permission_request(
+    pending: &EmbedderCell<PendingDecision>,
+    answer: PermissionState,
+) {
+    // SAFETY: The request is a live cell.
+    let vm = unsafe { vm_of_cell(core::ptr::from_ref(pending).cast()) };
+
+    // 4. If the user gives express permission to use the powerful feature, set current state to "granted"; otherwise to "denied".
+    //    The user's interaction may provide new information about the user's intent for the origin.
+    // AD-HOC: A prompt the user dismisses or ignores leaves the permission at "prompt", rather than storing "denied";
+    //         only the calling algorithm sees "denied" then, so the site may ask again.
+    let current_state = match answer {
+        PermissionState::Granted => PermissionState::Granted,
+        PermissionState::Denied | PermissionState::Prompt => PermissionState::Denied,
+    };
+
+    // 5. Let settings be the current settings object.
+    // NB: The user's answer arrives outside any script, so the requester's settings object was captured instead.
+    let settings = &pending.settings;
+
+    // 6. Let key be the result of generating a permission key for descriptor with settings's top-level origin and settings's origin.
+    // 7. Queue a task on the current settings object's responsible event loop to set a permission store entry with descriptor, key, and current state.
+    // NB: The UI process stores the user's answer, and sends the snapshot that reflects it ahead of the answer itself.
+    //     It can't key an answer for an opaque top-level origin (a file: page's), so that answer is kept here, for
+    //     as long as the origin lives.
+    if answer != PermissionState::Prompt && permission_key_generation_algorithm(settings).is_opaque() {
+        store_permission_decision(vm, pending.name, settings, current_state);
+    }
+
+    // 8. Return current state.
     // NB: The cell keeps what the steps capture alive while they run, and lets go of it once they have.
-    cell.0
+    pending
+        .steps
         .borrow()
         .as_ref()
         .expect("a permission request settles once")
-        .run(vm, permission_state_from(state));
-    cell.0.take();
+        .run(vm, current_state);
+    pending.steps.take();
 }
 
 // https://w3c.github.io/permissions/#dfn-request-permission-to-use
+// NB: Asks the user when the state is "prompt"; the steps run once a state other than "prompt" is known.
 pub(crate) fn request_permission_to_use<C: Trace + Clone + 'static>(
     vm: &Vm,
     name: PermissionName,
@@ -155,20 +239,29 @@ pub(crate) fn request_permission_to_use<C: Trace + Clone + 'static>(
     captures: C,
     steps: fn(&Vm, C, PermissionState),
 ) {
-    let cell = PENDING_DECISION_CLASS.allocate(vm, |_| {
-        let steps: Box<dyn DecisionSteps> = Box::new(CapturedDecisionSteps { captures, steps });
-        PendingDecision(RefCell::new(Some(steps)))
-    });
-    // SAFETY: The settings object and the cell are live.
-    unsafe {
-        web_permissions_api_request_permission_to_use(
-            settings.as_ptr(),
-            name as u8,
-            device_is_named,
-            cell.as_ptr().cast(),
-            run_pending_decision,
-        );
+    // 1. Let current state be the descriptor's permission state.
+    let current_state = permission_state(name, settings);
+
+    // 2. If current state is not "prompt", return current state and abort these steps.
+    if current_state != PermissionState::Prompt {
+        steps(vm, captures, current_state);
+        return;
     }
+
+    // 3. Ask the user for express permission for the calling algorithm to use the powerful feature described by descriptor.
+    // NB: Only windows have a page to ask through; a worker's request is denied.
+    let Some(window) = window_from_global_object(settings.global_object()) else {
+        steps(vm, captures, PermissionState::Denied);
+        return;
+    };
+    let pending = PENDING_DECISION_CLASS.allocate(vm, |_| PendingDecision {
+        name,
+        settings: settings.clone(),
+        steps: RefCell::new(Some(Box::new(CapturedDecisionSteps { captures, steps }))),
+    });
+    window
+        .page_client()
+        .request_permission(&window.associated_document(), name, device_is_named, &pending);
 }
 
 // https://w3c.github.io/permissions/#permissions-interface

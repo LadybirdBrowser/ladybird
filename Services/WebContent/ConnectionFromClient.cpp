@@ -79,7 +79,7 @@
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/DocumentPaintState.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
-#include <LibWeb/PermissionsAPI/PermissionStore.h>
+#include <LibWeb/PermissionsAPI/Permissions.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/FontPlugin.h>
 #include <LibWeb/PointerLock/PointerLock.h>
@@ -731,7 +731,7 @@ void ConnectionFromClient::set_site_compatibility_data(JsonValue data)
 
 void ConnectionFromClient::set_permission_snapshot(Web::Permissions::PermissionSnapshot snapshot)
 {
-    Web::PermissionsAPI::PermissionStore::the().apply_snapshot(move(snapshot));
+    Web::PermissionsAPI::apply_snapshot(snapshot);
 }
 
 void ConnectionFromClient::update_screen_rects(Web::PageId page_id, Vector<Web::DevicePixelRect> rects, Vector<Web::DevicePixelRect> available_rects, u32 main_screen)

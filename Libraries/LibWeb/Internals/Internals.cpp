@@ -79,7 +79,6 @@
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
-#include <LibWeb/PermissionsAPI/PermissionStore.h>
 #include <LibWeb/PermissionsAPI/Permissions.h>
 #include <LibWeb/Platform/ImageDecoder.h>
 #include <LibWeb/ServiceWorker/ServiceWorker.h>
@@ -733,41 +732,13 @@ static void set_environments_top_level_url(HTML::Window& window, Utf16String con
     window.associated_document().relevant_settings_object().set_top_level_creation_url(URL::Parser::basic_parse(url.utf16_view()));
 }
 
-static Utf16String permission_state_to_string(PermissionsAPI::PermissionState state)
-{
-    switch (state) {
-    case PermissionsAPI::PermissionState::Granted:
-        return "granted"_utf16;
-    case PermissionsAPI::PermissionState::Denied:
-        return "denied"_utf16;
-    case PermissionsAPI::PermissionState::Prompt:
-        return "prompt"_utf16;
-    }
-    VERIFY_NOT_REACHED();
-}
-
-static WebIDL::ExceptionOr<GC::Ref<WebIDL::Promise>> request_permission(HTML::Window& window, Utf16String const& name)
-{
-    auto permission_name = PermissionsAPI::permission_name_from(name);
-    if (!permission_name.has_value())
-        return WebIDL::SimpleException { .type = WebIDL::SimpleExceptionType::TypeError, .message = Utf16String::formatted("Unknown permission: '{}'", name) };
-
-    auto promise = WebIDL::create_promise_for(window);
-    auto& settings = window.associated_document().relevant_settings_object();
-    PermissionsAPI::request_permission_with_user_prompt(*permission_name, settings, GC::create_function(GC::Heap::the(), GC::captures(settings, promise), [](auto& settings, auto& promise, PermissionsAPI::PermissionState state) {
-        HTML::TemporaryExecutionContext execution_context { settings };
-        WebIDL::resolve_promise(promise, permission_state_to_string(state));
-    }));
-    return promise;
-}
-
 // The UI process answers with the snapshot that holds the change; resolving in a task on the permissions task source lets
 // whatever the change queued run first.
 static GC::Ref<WebIDL::Promise> apply_snapshot_then_resolve(HTML::Window& window, Optional<Web::Permissions::PermissionSnapshot> snapshot)
 {
     auto promise = WebIDL::create_promise_for(window);
     if (snapshot.has_value())
-        PermissionsAPI::PermissionStore::the().apply_snapshot(snapshot.release_value());
+        PermissionsAPI::apply_snapshot(*snapshot);
     HTML::queue_global_task(HTML::Task::Source::Permissions, window.associated_document().relevant_settings_object(), GC::create_function(window.heap(), GC::captures(window, promise), [](auto& window, auto& promise) {
         auto& settings_object = window.relevant_settings_object();
         HTML::TemporaryExecutionContext execution_context { settings_object };
@@ -819,11 +790,6 @@ static WebIDL::ExceptionOr<GC::Ref<WebIDL::Promise>> request_display_capture(HTM
         WebIDL::resolve_promise(promise, Utf16String::from_utf8_without_validation(display_capture_outcome_description(outcome)));
     }));
     return promise;
-}
-
-static Vector<String> permission_cache_origins()
-{
-    return PermissionsAPI::PermissionStore::the().cached_origins_for_testing();
 }
 
 static StringView media_session_playback_state_to_string(Bindings::MediaSessionPlaybackState state)
@@ -1254,11 +1220,9 @@ void web_internals_set_navigator_compatibility_mode(Bindings::InternalsNavigator
 void web_internals_load_url(HTML::Window&, FlatPtr url);
 bool web_internals_has_cookie_for_url(DOM::RustFFI::HookException*, HTML::Window&, FlatPtr url, FlatPtr name, FlatPtr value, bool& has_cookie);
 void web_internals_set_environments_top_level_url(HTML::Window&, FlatPtr url);
-WebIDL::Promise* web_internals_request_permission(DOM::RustFFI::HookException*, HTML::Window&, FlatPtr name);
 WebIDL::Promise* web_internals_set_permission(HTML::Window&, FlatPtr name, FlatPtr state);
 WebIDL::Promise* web_internals_request_display_capture(DOM::RustFFI::HookException*, HTML::Window&, bool monitors, bool windows);
 WebIDL::Promise* web_internals_advance_permission_clock(HTML::Window&, u64 milliseconds);
-void web_internals_permission_cache_origins(void* strings, void (*append)(void*, FlatPtr));
 FlatPtr web_internals_decoded_image_frame_size(GC::Cell& image);
 bool web_internals_dispatch_user_activated_event(DOM::RustFFI::HookException*, GC::Cell& target, DOM::Event& event, bool& dispatch_result);
 FlatPtr web_internals_dump_display_list(HTML::Window&, bool owners, bool text, bool fonts, bool record_ids, bool chunks, bool raw_node_indices, bool jsonl);
@@ -2136,14 +2100,6 @@ static Optional<double> optional_double(double const* value)
     return *value;
 }
 
-WebIDL::Promise* web_internals_request_permission(DOM::RustFFI::HookException* exception, HTML::Window& window, FlatPtr name)
-{
-    auto result = request_permission(window, Utf16String::from_raw(name));
-    if (!DOM::completed_normally(*exception, result))
-        return nullptr;
-    return result.release_value().ptr();
-}
-
 WebIDL::Promise* web_internals_set_permission(HTML::Window& window, FlatPtr name, FlatPtr state)
 {
     auto snapshot = window.page().client().page_did_set_permission_for_testing(window.associated_document().id(), Utf16String::from_raw(name).to_utf8(), Utf16String::from_raw(state).to_utf8());
@@ -2162,12 +2118,6 @@ WebIDL::Promise* web_internals_advance_permission_clock(HTML::Window& window, u6
 {
     auto snapshot = window.page().client().page_did_advance_permission_clock_for_testing(milliseconds);
     return apply_snapshot_then_resolve(window, move(snapshot)).ptr();
-}
-
-void web_internals_permission_cache_origins(void* strings, void (*append)(void*, FlatPtr))
-{
-    for (auto const& string : permission_cache_origins())
-        append(strings, Utf16String::from_utf8(string).into_raw());
 }
 
 FlatPtr web_internals_decoded_image_frame_size(GC::Cell& image)

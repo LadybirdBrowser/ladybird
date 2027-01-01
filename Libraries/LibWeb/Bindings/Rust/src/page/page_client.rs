@@ -10,7 +10,7 @@ use ak::{Span, Utf16String};
 use libaudio_rust::playback_group_id::PlaybackGroupId;
 use libgfx_rust::IntSize;
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libjs_rust::api::{Root, Trace, Value, Vm};
+use libjs_rust::api::{EmbedderCell, Root, Trace, Value, Vm};
 use liburl_rust::{RustUrl, Url};
 use libweb_rust::dom::fullscreen::FullscreenRequestType;
 use libweb_rust::editing::spelling::SpellingError;
@@ -25,6 +25,9 @@ use crate::fetch::infrastructure::http::responses::ImmutableBytes;
 use crate::html::favicon::FaviconChangeCause;
 use crate::html::navigable::CppBrowsingContext;
 use crate::html::window::UserActivationConsumption;
+use crate::permissions::permissions::PermissionName;
+use crate::permissions_api::permission_status::PermissionState;
+use crate::permissions_api::permissions::{DeviceIsNamed, PendingDecision, did_answer_permission_request};
 use crate::webdriver::json::{ErrorSlot, JsonBuilder, JsonCloneSteps, Session, json_clone_steps};
 
 /// Gamepad::ReceivedDualRumbleEffect.
@@ -118,6 +121,14 @@ unsafe extern "C" {
         request: GeolocationClientRequest,
         id: u64,
         document: *mut c_void,
+    );
+    fn web_page_client_request_permission(
+        page_client: *mut c_void,
+        document: *mut c_void,
+        name: PermissionName,
+        names_device: bool,
+        request: *mut c_void,
+        on_answer: unsafe extern "C" fn(&EmbedderCell<PendingDecision>, PermissionState),
     );
     fn web_page_client_request_spell_check(
         page_client: *mut c_void,
@@ -404,6 +415,26 @@ impl CppPageClient {
 
     // SAFETY (of each request): The page client is live, the strings are lent for the call, and the function that C++
     //                           hands the client keeps the request alive until the answer calls back with it.
+
+    pub(crate) fn request_permission(
+        &self,
+        document: &CppDocument,
+        name: PermissionName,
+        device_is_named: DeviceIsNamed,
+        request: &EmbedderCell<PendingDecision>,
+    ) {
+        // SAFETY: See above. The document is live.
+        unsafe {
+            web_page_client_request_permission(
+                self.0.as_ptr(),
+                document.as_ptr(),
+                name,
+                device_is_named == DeviceIsNamed::Yes,
+                core::ptr::from_ref(request).cast_mut().cast(),
+                did_answer_permission_request,
+            );
+        }
+    }
 
     pub(super) fn request_spell_check(&self, text: &Utf16String, request: &CppCell) {
         // SAFETY: See above.
