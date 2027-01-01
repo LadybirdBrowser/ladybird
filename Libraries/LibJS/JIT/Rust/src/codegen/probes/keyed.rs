@@ -492,9 +492,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             if test != PropertyTest::Any && object_class != 0 {
                 let constant = self.graph.constant_value(self.graph.node(node).inputs[0]);
                 if !constant.is_some_and(|bits| self.graph.plain_object_constants.contains(&bits)) {
-                    self.emit_load_class(scratch, registers.object);
-                    self.masm
-                        .branch64_imm(Condition::NotEqual, scratch, object_class as i64, probe);
+                    self.branch_on_block_class(registers.object, object_class, Condition::NotEqual, probe);
                 }
                 self.emit_probe_answer(node, false, done);
             } else {

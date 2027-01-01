@@ -15,6 +15,7 @@ use crate::build_configuration::HEAP_REGION_OFFSET_MASK;
 use crate::bytecode::executable::{PropertyLookupCache, StaticPropertyLookupCacheSite};
 use crate::bytecode::property_access::{CallAccessors, GetByIdMode, get_by_id};
 use crate::gc::class_id::ClassId;
+use crate::interpreter::slow_paths::feedback::record_property_test_argument;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::function_object::FunctionObject;
@@ -502,6 +503,7 @@ impl Value {
             return Ok(Value::from_bool(self.primitive_has_own_property(key, enumerable_only)));
         }
         let object = self.to_object(vm)?;
+        record_property_test_argument(vm, object, key);
         if !enumerable_only {
             return Ok(Value::from_bool(object.has_own_property(vm, key)?));
         }

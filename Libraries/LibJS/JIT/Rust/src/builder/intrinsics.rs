@@ -31,7 +31,6 @@ use crate::ir::Float64UnaryOp;
 use crate::ir::NodeId;
 use crate::ir::Op;
 use crate::ir::PropertyTest;
-use crate::ir::ShapeCheck;
 use crate::ir::value;
 use crate::snapshot::ArgumentShapeSnapshot;
 use crate::snapshot::CellId;
@@ -1764,7 +1763,7 @@ impl<'a> GraphBuilder<'a, '_> {
                 } else {
                     PropertyTest::Enumerable
                 };
-                self.build_own_property_test(dst, receiver, arguments[0], test)
+                self.build_property_test(call_feedback, dst, receiver, arguments[0], test)
             }
             _ => {
                 let function = if forwarded_target.is_some() { this_value } else { callee };
@@ -3026,33 +3025,6 @@ impl<'a> GraphBuilder<'a, '_> {
         array
     }
 
-    /// A non-dictionary shape fixes the named keys. Objects of other
-    /// classes can share the shape and have additional own keys, and
-    /// adding an index does not cause a shape transition.
-    fn check_plain_named_object(&mut self, argument: NodeId, shape: Option<CellId>) -> Result<NodeId, CompileFailure> {
-        let mut object = self.check_object(argument);
-        if let Some(shape) = shape {
-            object = self.check_shapes(
-                object,
-                &[ShapeCheck {
-                    shape,
-                    dictionary_generation: None,
-                }],
-            );
-        }
-        let address = self.cell_address(object);
-        let mut slow_paths = self.start_slow_paths(None)?;
-        self.exit_with_instead_of_slow_path(&mut slow_paths, ExitKind::BadShape);
-        self.branch_to_slow_path(
-            &mut slow_paths,
-            BranchCondition::PlainNamedObject(None),
-            &[address],
-            true,
-        );
-        self.join_slow_paths(slow_paths, None);
-        Ok(object)
-    }
-
     /// Compute the number of own properties without allocating the result array when the length
     /// is its only use. In a comparison another array length can be read first.
     /// Guard both loads at the call, before writing either destination, so a failed
@@ -3123,7 +3095,8 @@ impl<'a> GraphBuilder<'a, '_> {
         let receiver = self.read(this_value)?;
         let argument = self.read(*object)?;
         let count = if let Some(keys) = self.own_key_shape(call_feedback) {
-            let object = self.check_plain_named_object(argument, Some(keys.shape))?;
+            let object = self.check_object_with_shape(argument, keys.shape);
+            self.check_plain_named_object(object)?;
             // Accessors can replace non-writable data properties without
             // a shape change. Check those even for a count.
             for slot in &self.snapshot[keys.values] {
@@ -3142,7 +3115,8 @@ impl<'a> GraphBuilder<'a, '_> {
         {
             // Different shapes and dictionaries can still all have only
             // default string properties. Read the current count each time.
-            let object = self.check_plain_named_object(argument, None)?;
+            let object = self.check_object(argument);
+            self.check_plain_named_object(object)?;
             let address = self.cell_address(object);
             let count = self.emit_checked(Op::LoadDefaultPropertyCount, &[address], Some(Repr::Int32));
             if intrinsic == Intrinsic::ObjectGetOwnPropertySymbols {
