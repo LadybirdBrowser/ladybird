@@ -65,31 +65,6 @@ void StyleComputer::visit_edges(Visitor& visitor)
     StyleEngineFFI::style_engine_visit_style_nodes(m_style_engine.host(), &visitor);
 }
 
-template<size_t length>
-static constexpr Utf16View utf16_view(char16_t const (&string)[length])
-{
-    return { string, length - 1 };
-}
-
-Optional<Utf16String> StyleComputer::user_agent_style_sheet_source(Utf16View name)
-{
-    using Parser::ValueParserFFI::UserAgentStyleSheetKind;
-
-    auto source_text = [](UserAgentStyleSheetKind kind) {
-        return Utf16String::adopt_raw(Parser::ValueParserFFI::rust_preparsed_user_agent_stylesheet_source_text(kind));
-    };
-
-    if (name == utf16_view(u"CSS/Default.css"))
-        return source_text(UserAgentStyleSheetKind::Default);
-    if (name == utf16_view(u"CSS/QuirksMode.css"))
-        return source_text(UserAgentStyleSheetKind::QuirksMode);
-    if (name == utf16_view(u"MathML/Default.css"))
-        return source_text(UserAgentStyleSheetKind::MathML);
-    if (name == utf16_view(u"SVG/Default.css"))
-        return source_text(UserAgentStyleSheetKind::SVG);
-    return {};
-}
-
 u8 StyleEngineFFI::web_css_preferred_color_scheme(DOM::Node const* document)
 {
     return to_underlying(as<DOM::Document>(*document).page().preferred_color_scheme());

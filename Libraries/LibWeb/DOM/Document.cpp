@@ -1891,7 +1891,9 @@ Optional<Utf16String> Document::get_style_sheet_source(CSS::StyleSheetIdentifier
         return source ? Utf16String::adopt_raw(source) : Optional<Utf16String> {};
     }
     case CSS::StyleSheetIdentifier::Type::UserAgent:
-        return CSS::StyleComputer::user_agent_style_sheet_source(identifier.url->utf16_view());
+        if (auto source = CSS::StyleEngineFFI::rust_css_user_agent_style_sheet_source(Utf16String { *identifier.url }.into_raw()))
+            return Utf16String::adopt_raw(source);
+        return {};
     case CSS::StyleSheetIdentifier::Type::UserStyle:
         return page().user_style();
     }
