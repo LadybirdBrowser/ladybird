@@ -2337,6 +2337,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "libsnapshot_rust"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "ladybird_test_links",
+ "libcrypto_rust",
+]
+
+[[package]]
 name = "libtest_rust"
 version = "0.1.0"
 dependencies = [
