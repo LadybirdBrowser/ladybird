@@ -144,7 +144,6 @@ pub(crate) fn create_rejected_promise_from_exception(vm: &Vm, realm: Gc<Realm>, 
 
 /// The value of an exception that is created in the realm.
 pub(crate) fn exception_value(vm: &Vm, realm: Gc<Realm>, exception: Exception) -> Value {
-    let _type_error_realm = vm.type_error_realm_scope(realm);
     with_temporary_execution_context(realm, || {
         CallContext::new(vm, realm).with_brand(|cx| exception.throw(cx)).value()
     })

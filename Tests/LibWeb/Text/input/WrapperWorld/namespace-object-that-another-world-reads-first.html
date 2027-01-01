@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="frame"></iframe>
+<script>
+    // The first use of a namespace object sets it up, in its own realm even if script of another world is running.
+    test(() => {
+        const frameWindow = document.getElementById("frame").contentWindow;
+        const CompileError = internals.evaluateInWorld("extension", "w => w.WebAssembly.CompileError")(frameWindow);
+        println(`error constructor of the frame: ${Object.getPrototypeOf(CompileError) === frameWindow.Error}`);
+    });
+</script>

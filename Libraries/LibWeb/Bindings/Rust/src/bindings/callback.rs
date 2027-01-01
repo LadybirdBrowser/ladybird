@@ -25,9 +25,10 @@ use crate::bindings::promise::create_rejected_promise;
 use crate::bindings::realm_data::is_of_another_world;
 use crate::bindings::world::{
     self, ArgumentValues, BrandedCallContext, CallbackArguments, StoredPromise, StoredValue, ToWorldValue,
+    with_call_context,
 };
 use crate::bindings::world_boundary::verify_value_is_of_world_of_realm;
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::html::environments::{
     clean_up_after_running_a_callback, clean_up_after_running_script, incumbent_settings_object,
     prepare_to_run_a_callback, prepare_to_run_script, run_in_realm_of_world,
@@ -304,10 +305,7 @@ impl CallbackTypeData {
         let relevant_settings = match self.prepare_to_run(vm, realm, true) {
             Ok(relevant_settings) => relevant_settings,
             Err(exception) => {
-                return (
-                    realm,
-                    Err(CallContext::new(vm, realm).with_brand(|cx| exception.throw(cx))),
-                );
+                return (realm, Err(with_call_context(vm, realm, |cx| exception.throw(cx))));
             }
         };
 
@@ -403,7 +401,7 @@ impl CallbackTypeData {
         // 8. Prepare to run a callback with stored settings.
         let relevant_settings = self
             .prepare_to_run(vm, realm, refuse_from_inactive_window)
-            .map_err(|exception| CallContext::new(vm, realm).with_brand(|cx| exception.throw(cx)))?;
+            .map_err(|exception| with_call_context(vm, realm, |cx| exception.throw(cx)))?;
 
         // 9. Let X be O.
         let mut function = Value::from_object(object);
@@ -462,8 +460,9 @@ impl CallbackTypeData {
         this_value: impl ToWorldValue,
         arguments: impl CallbackArguments,
     ) -> WebIdlResult<()> {
-        let (this_value, arguments) = CallContext::new(vm, self.associated_realm())
-            .with_brand(|cx| (this_value.to_world_value(cx).raw(), arguments.to_world_values(cx)));
+        let (this_value, arguments) = with_call_context(vm, self.associated_realm(), |cx| {
+            (this_value.to_world_value(cx).raw(), arguments.to_world_values(cx))
+        });
         arguments.with_values(|arguments| {
             self.call_user_object_operation(vm, "handleEvent", Some(this_value), arguments, false, |_, value| {
                 Ok(value)
@@ -571,8 +570,9 @@ impl CallbackFunction {
         arguments: impl CallbackArguments,
         convert: fn(&Vm, Value) -> ThrowCompletionOr<T>,
     ) -> WebIdlResult<T> {
-        let (this_value, arguments) = CallContext::new(vm, self.callback_realm())
-            .with_brand(|cx| (this_value.to_world_value(cx).raw(), arguments.to_world_values(cx)));
+        let (this_value, arguments) = with_call_context(vm, self.callback_realm(), |cx| {
+            (this_value.to_world_value(cx).raw(), arguments.to_world_values(cx))
+        });
         let (_, completion) = arguments.with_values(|arguments| {
             self.0
                 .invoke(vm, Some(this_value), arguments, |vm, _, value| convert(vm, value))
@@ -589,8 +589,9 @@ impl CallbackFunction {
         arguments: impl CallbackArguments,
         exception_behavior: ExceptionBehavior,
     ) -> ThrowCompletionOr<Value> {
-        let (this_value, arguments) = CallContext::new(vm, self.callback_realm())
-            .with_brand(|cx| (this_value.to_world_value(cx).raw(), arguments.to_world_values(cx)));
+        let (this_value, arguments) = with_call_context(vm, self.callback_realm(), |cx| {
+            (this_value.to_world_value(cx).raw(), arguments.to_world_values(cx))
+        });
         arguments.with_values(|arguments| {
             self.0
                 .invoke_with_exception_behavior(vm, Some(this_value), arguments, exception_behavior)
@@ -606,7 +607,7 @@ impl CallbackFunction {
         arguments: impl CallbackArguments,
     ) -> WebIdlResult<world::Value<'w>> {
         let vm = cx.vm();
-        let arguments = CallContext::new(vm, self.callback_realm()).with_brand(|cx| arguments.to_world_values(cx));
+        let arguments = with_call_context(vm, self.callback_realm(), |cx| arguments.to_world_values(cx));
         let result = arguments.with_values(|arguments| self.construct_with_arguments(vm, arguments))?;
         Ok(result.to_world_value(cx))
     }
@@ -636,7 +637,7 @@ impl CallbackFunction {
         let relevant_settings = self
             .0
             .prepare_to_run(vm, realm, true)
-            .map_err(|exception| CallContext::new(vm, realm).with_brand(|cx| exception.throw(cx)))?;
+            .map_err(|exception| with_call_context(vm, realm, |cx| exception.throw(cx)))?;
 
         verify_arguments_are_of_world_of_realm(vm, realm, Value::UNDEFINED, arguments);
 
@@ -737,7 +738,7 @@ impl CallbackInterface {
         arguments: impl CallbackArguments,
     ) -> WebIdlResult<world::Value<'w>> {
         let vm = cx.vm();
-        let arguments = CallContext::new(vm, self.associated_realm()).with_brand(|cx| arguments.to_world_values(cx));
+        let arguments = with_call_context(vm, self.associated_realm(), |cx| arguments.to_world_values(cx));
         let result = arguments.with_values(|arguments| {
             self.0
                 .call_user_object_operation(vm, operation_name, None, arguments, true, |_, value| Ok(value))
@@ -755,7 +756,7 @@ impl CallbackInterface {
         arguments: impl CallbackArguments,
         convert: fn(&Vm, Value) -> ThrowCompletionOr<T>,
     ) -> WebIdlResult<T> {
-        let arguments = CallContext::new(vm, self.associated_realm()).with_brand(|cx| arguments.to_world_values(cx));
+        let arguments = with_call_context(vm, self.associated_realm(), |cx| arguments.to_world_values(cx));
         Ok(arguments.with_values(|arguments| {
             self.0
                 .call_user_object_operation(vm, operation_name, None, arguments, true, convert)
@@ -909,8 +910,9 @@ impl PromiseCallbackFunction {
         arguments: impl CallbackArguments,
     ) -> StoredPromise {
         let realm = self.0.callback_object().shape().realm();
-        let (this_value, arguments) = CallContext::new(vm, realm)
-            .with_brand(|cx| (this_value.to_world_value(cx).raw(), arguments.to_world_values(cx)));
+        let (this_value, arguments) = with_call_context(vm, realm, |cx| {
+            (this_value.to_world_value(cx).raw(), arguments.to_world_values(cx))
+        });
         let (relevant_realm, completion) =
             arguments.with_values(|arguments| self.0.invoke(vm, Some(this_value), arguments, to_promise_in_realm));
 

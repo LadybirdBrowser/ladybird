@@ -9,14 +9,13 @@
 use core::cell::RefCell;
 
 use libjs_rust::api::{
-    ErrorKind, ErrorType, Gc, GcWeak, MarkedVec, Object, PropertyKind, Set, SetIterator, ThrowCompletionOr, Trace,
-    Value, Vm, call,
+    ErrorKind, ErrorType, Extends, Gc, GcWeak, MarkedVec, Object, PropertyKind, Set, SetIterator, ThrowCompletionOr,
+    Trace, Value, Vm, call,
 };
 
-use crate::bindings::CallContext;
 use crate::bindings::interface::{Interface, SecurityCheckType, this_implementation};
 use crate::bindings::realm_data::wrapper_world_of;
-use crate::bindings::world::BrandedCallContext;
+use crate::bindings::world::{BrandedCallContext, with_call_context};
 use crate::bindings::wrapper_world::WeakWrapperWorld;
 
 /// The JS collection of an object in each wrapper world that asked for it, as the entries of a collection hold the
@@ -79,9 +78,13 @@ impl<T> WorldEntries<T> {
         self.entries.borrow_mut().clear();
     }
 
-    /// Calls back with each live collection, for the caller to update when the object changes. The collections stay
-    /// alive through the walk, as updating one can allocate and nothing else holds the rest.
-    pub(crate) fn for_each_live(&self, vm: &Vm, mut callback: impl FnMut(Gc<T>)) {
+    /// Runs the callback for each collection, with a context of the collection's world.
+    ///
+    /// NB: The collections stay alive through the walk, as updating one can allocate and nothing else holds the rest.
+    pub(crate) fn for_each_live(&self, vm: &Vm, mut callback: impl for<'w> FnMut(&BrandedCallContext<'w>, Gc<T>))
+    where
+        T: Extends<Object>,
+    {
         let live = MarkedVec::new(vm);
         for (_, entries) in self.entries.borrow().iter() {
             if let Some(entries) = entries.get() {
@@ -89,7 +92,9 @@ impl<T> WorldEntries<T> {
             }
         }
         for entries in live.values().iter() {
-            callback(*entries);
+            with_call_context(vm, entries.upcast::<Object>().shape().realm(), |cx| {
+                callback(cx, *entries);
+            });
         }
     }
 }
@@ -120,15 +125,6 @@ pub(crate) trait SetlikeDeclaration: Setlike {
     /// The JS value of the JS value converted to the value type of the declaration: the string that it converts to, for
     /// a string type, or else the value itself.
     fn convert_value(vm: &Vm, value: Value) -> ThrowCompletionOr<Value>;
-}
-
-/// Runs the steps with a context of the realm that a collection of a wrapper world lives in.
-pub(crate) fn with_context_of_set<R>(
-    cx: &BrandedCallContext<'_>,
-    set: Gc<Set>,
-    steps: impl for<'w> FnOnce(&mut BrandedCallContext<'w>) -> R,
-) -> R {
-    CallContext::new(cx.vm(), set.upcast::<Object>().shape().realm()).with_brand(steps)
 }
 
 // https://webidl.spec.whatwg.org/#js-set-size

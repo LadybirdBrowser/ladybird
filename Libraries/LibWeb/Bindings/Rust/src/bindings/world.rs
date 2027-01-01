@@ -13,6 +13,8 @@
 //! to a closure that must accept a context of any lifetime, so every call of the closure gets a brand of its own that
 //! the compiler cannot equate with any other.
 //!
+//! If a realm is current, it is of the world of the context too, as the engine creates most of what it throws in it.
+//!
 //! Why this keeps the worlds apart:
 //! - A branded value cannot outlive the closure of its call: the result of `with_brand()` names no brand, and a field
 //!   of a struct that outlives the call cannot name a lifetime that only the closure knows. So nothing can keep a
@@ -59,6 +61,7 @@ use crate::bindings::world_value::{
     value_for_world_of_call,
 };
 use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::html::environments::run_in_realm;
 
 /// The brand of the values of one call: a lifetime that is invariant, so that the compiler never shortens or extends
 /// it to match another, and that names no data.
@@ -179,6 +182,12 @@ impl CallContext<'_> {
     /// NB: Each caller passes a closure of its own, so inlining this does not copy the steps.
     #[inline(always)]
     pub(crate) fn with_brand<R>(&self, steps: impl for<'w> FnOnce(&mut BrandedCallContext<'w>) -> R) -> R {
+        debug_assert!(
+            self.vm()
+                .current_realm()
+                .is_none_or(|current_realm| !current_realm.is_isolated_from(self.realm())),
+            "the current realm is of the world of the context"
+        );
         steps(&mut BrandedCallContext {
             call_context: CallContext::new(self.vm(), self.realm()),
             brand: PhantomData,
@@ -186,14 +195,29 @@ impl CallContext<'_> {
     }
 }
 
+pub(crate) fn run_in_world_of_realm<R>(vm: &Vm, realm: Gc<raw::Realm>, steps: impl FnOnce() -> R) -> R {
+    if vm
+        .current_realm()
+        .is_some_and(|current_realm| current_realm == realm || !current_realm.is_isolated_from(realm))
+    {
+        return steps();
+    }
+    run_in_realm(vm, realm, steps)
+}
+
 /// Runs the steps with a context of the realm whose values carry a brand that no other call has, for the steps that
-/// run outside a call of the bindings, such as those of a task.
+/// run outside a call of the bindings, such as those of a task, or that use values of another world than the call.
 pub(crate) fn with_call_context<R>(
     vm: &Vm,
     realm: Gc<raw::Realm>,
     steps: impl for<'w> FnOnce(&BrandedCallContext<'w>) -> R,
 ) -> R {
-    CallContext::new(vm, realm).with_brand(|cx| steps(cx))
+    let steps = || CallContext::new(vm, realm).with_brand(|cx| steps(cx));
+    // NB: Callbacks perform a microtask checkpoint only on an empty stack, so the steps keep an empty one.
+    if vm.current_realm().is_none() {
+        return steps();
+    }
+    run_in_world_of_realm(vm, realm, steps)
 }
 
 impl<'w> BrandedCallContext<'w> {
@@ -496,7 +520,7 @@ impl StoredPromise {
             Some(current_realm) if !is_of_another_world(vm, promise_realm, current_realm) => current_realm,
             _ => promise_realm,
         };
-        CallContext::new(vm, realm).with_brand(|cx| steps(cx))
+        with_call_context(vm, realm, steps)
     }
 }
 
@@ -799,7 +823,7 @@ impl<T: ToWorldValue> ToWorldValue for IteratorResult<T> {
 /// The value converted for the world of the realm, for the bindings' own promise steps, which keep values of the
 /// promises they wait for in a promise of the realm, and for the values that exceptions throw into the realm.
 pub(in crate::bindings) fn value_for_world_of_realm(vm: &Vm, realm: Gc<raw::Realm>, value: raw::Value) -> raw::Value {
-    CallContext::new(vm, realm).with_brand(|cx| value.to_world_value(cx).value)
+    with_call_context(vm, realm, |cx| value.to_world_value(cx).value)
 }
 
 /// The wrapper in the realm of the same platform object as the object, if it is one, which no script runs to find.

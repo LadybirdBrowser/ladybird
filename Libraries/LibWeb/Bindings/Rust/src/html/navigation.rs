@@ -45,8 +45,8 @@ use crate::bindings::interface::{
 use crate::bindings::promise::{TaskSource, create_promise, exception_value, queue_a_global_task, wait_for_all};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::on_main_thread;
-use crate::bindings::world::with_call_context;
 use crate::bindings::world::{StoredPromise, StoredValue};
+use crate::bindings::world::{run_in_world_of_realm, with_call_context};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::abort_controller::AbortController;
 use crate::dom::document::CppDocument;
@@ -1158,7 +1158,7 @@ impl Navigation {
             // 4. Let errorInfo be the result of extracting error information from reason.
             // 7. Fire an event named navigateerror at navigation using ErrorEvent, with additional attributes initialized
             //    according to errorInfo.
-            let error_info = extract_error_information(vm, reason);
+            let error_info = run_in_world_of_realm(vm, realm, || extract_error_information(vm, reason));
             let event = error_info.create_error_event(vm, "navigateerror", false);
             self.event_target.dispatch_event(event);
 

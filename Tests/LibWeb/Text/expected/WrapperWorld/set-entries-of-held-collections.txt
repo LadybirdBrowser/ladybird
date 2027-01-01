@@ -1,0 +1,5 @@
+font: true
+range: true
+objects of the page: false, false
+no fonts left: true
+no ranges left: true

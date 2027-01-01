@@ -1,0 +1,2 @@
+reported: Uncaught exception: [object ModuleNamespaceObject]
+error is the namespace: true
