@@ -6039,6 +6039,8 @@ impl Object {
         true
     }
 
+    /// NB: This has to leave every slot past the new size empty, except in shared storage. Code the JIT compiles can
+    ///     read any slot below the capacity of private storage, and takes an empty one for a missing element.
     fn truncate_indexed_elements(&self, new_size: u32) {
         if self.indexed_storage_kind() == IndexedStorageKind::Shared {
             // A later write will copy only the prefix still in use.
