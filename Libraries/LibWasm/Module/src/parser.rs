@@ -334,7 +334,7 @@ pub fn parse_value_type(reader: &mut Reader<'_>) -> Result<ValType> {
     Ok(value)
 }
 
-fn parse_limits(reader: &mut Reader<'_>, is_memory: bool) -> Result<Limits> {
+pub fn parse_limits(reader: &mut Reader<'_>, is_memory: bool) -> Result<Limits> {
     let flags = reader.read_u8()?;
     let valid_flags = if is_memory { 0x07 } else { 0x05 };
     if flags & !valid_flags != 0 {

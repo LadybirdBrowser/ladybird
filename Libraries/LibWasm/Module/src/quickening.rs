@@ -48,7 +48,9 @@
 //! the instructions in rule 2 never see v128 values.
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
+
+use crate::encoder::encode_unsigned;
 
 pub const QUICK_PREFIX: u8 = 0xff;
 
@@ -199,7 +201,7 @@ pub fn apply(code: &mut [u8], rewrites: &[Rewrite]) -> UndoLog {
     let mut previous_position = 0;
     for rewrite in rewrites {
         let start = rewrite.position as usize;
-        write_leb(&mut log, start - previous_position);
+        encode_unsigned((start - previous_position) as u64, &mut log);
         previous_position = start;
         if rewrite.bytes[0] == QUICK_PREFIX {
             log.extend_from_slice(&code[start..start + length_of_what_checked_access_drops(&code[start..])]);
@@ -265,14 +267,6 @@ impl UndoLog {
         }
         take_piece(&code[end_of_previous..])
     }
-}
-
-fn write_leb(bytes: &mut Vec<u8>, mut value: usize) {
-    while value >= 0x80 {
-        bytes.push(value as u8 | 0x80);
-        value >>= 7;
-    }
-    bytes.push(value as u8);
 }
 
 fn read_leb(bytes: &mut &[u8]) -> usize {

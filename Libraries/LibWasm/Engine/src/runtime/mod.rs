@@ -625,6 +625,15 @@ impl Store {
         identities
     }
 
+    /// All types of the store as a module that has nothing else, in which the index of each type is its identity. An
+    /// error if no module can have these types: a store has those of many modules, and those of host functions and tags,
+    /// which no validation limits.
+    pub fn types_as_module(&self) -> crate::Result<Vec<u8>> {
+        let module = crate::encoder::module_of_types(&self.types, &self.canonicalizer.group_sizes());
+        crate::compile(&module)?;
+        Ok(module)
+    }
+
     /// Whether a non-null reference matches `heap`, whose concrete types are identities. References of the any
     /// hierarchy must be in their internal form: i31 references, GC objects, or host references.
     pub fn reference_matches(&self, reference: u64, heap: HeapType) -> bool {
@@ -1268,6 +1277,11 @@ impl Store {
     /// How the collector follows a value of a type of this store, as one of the TRACE_* kinds of heap.rs.
     pub fn trace_of(&self, ty: ValType) -> u8 {
         gc::trace_of(ty, &self.types)
+    }
+
+    /// The type with an identity of this store, in which type indices are identities too.
+    pub fn type_with_identity(&self, identity: u32) -> Option<&crate::types::SubType> {
+        self.types.get(identity as usize)
     }
 
     /// Whether a type is one of this store, which a concrete type is if it names an identity of the store.

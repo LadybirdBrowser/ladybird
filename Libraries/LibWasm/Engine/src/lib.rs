@@ -24,6 +24,6 @@ pub mod wasi;
 
 // The module format is a crate of its own, which the JIT depends on too.
 pub use libwasm_module::{
-    Error, Module, Result, abi, compile, compile_owned, error, instruction_tables, module, opcode, parser, quickening,
-    reader, types, validator,
+    Error, Module, Result, abi, compile, compile_owned, encoder, error, instruction_tables, module, opcode, parser,
+    quickening, reader, types, validator,
 };
