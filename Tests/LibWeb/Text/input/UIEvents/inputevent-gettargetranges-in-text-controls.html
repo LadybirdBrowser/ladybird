@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<input value="one two">
+<textarea>one two</textarea>
+<div contenteditable>one two</div>
+<script>
+    promiseTest(async () => {
+        for (const element of document.querySelectorAll("input, textarea, div")) {
+            println(element.nodeName);
+            for (const type of ["beforeinput", "input"])
+                element.addEventListener(type, event => {
+                    const ranges = event.getTargetRanges().map(range => `${range.startContainer.nodeName} ${range.startOffset} to ${range.endContainer.nodeName} ${range.endOffset}`);
+                    println(`  ${type} ${event.inputType}: [${ranges}]`);
+                });
+            const { left, top } = element.getBoundingClientRect();
+            internals.click(left + 1, top + 5);
+            internals.sendText(element, "a");
+            internals.sendKey(element, "Backspace");
+            internals.sendKey(element, "Right", internals.MOD_SHIFT);
+            internals.sendText(element, "b");
+            internals.sendKey(element, "Right", internals.MOD_SHIFT);
+            internals.sendKey(element, "Delete");
+            if (!element.isContentEditable)
+                internals.paste(element, "c");
+        }
+    });
+</script>

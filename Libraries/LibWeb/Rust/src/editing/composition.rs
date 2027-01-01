@@ -45,7 +45,7 @@ use crate::html::focus::focused_area;
 use crate::html::input_state::INPUT_FACT_HAS_SELECTABLE_TEXT;
 use crate::html::key_input::{
     InputEventsTarget, InputEventsTargetKind, TargetRange, active_input_events_target, body_or_root,
-    editing_follows_caret,
+    editing_follows_caret, is_text_entry_control,
 };
 use crate::html::presentational_hints::attribute;
 use crate::html::{input_state, text_control};
@@ -205,7 +205,11 @@ fn dispatch_beforeinput(main_thread: &mut MainThread<'_>, document: NodeRef, tex
     // https://w3c.github.io/input-events/#event-order-during-composition
     // The beforeinput and input events:
     // - Have a targetRange that surrounds the active text passage of the composition
+    // https://w3c.github.io/input-events/#dfn-target-ranges
+    // If the editing host is a contenteditable node, the target ranges MUST represent the content that the event will
+    // modify if it is not canceled. [..] Otherwise, the target ranges MUST be empty.
     let target_range = get_selection(document)
+        .filter(|_| !focused_area(document).is_some_and(is_text_entry_control))
         .and_then(|selection| selection.points(main_thread))
         .map_or_else(TargetRange::none, |(start, end)| TargetRange::new(start, end));
     let event = PlatformInputEvent {
