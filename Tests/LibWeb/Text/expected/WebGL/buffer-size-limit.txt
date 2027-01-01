@@ -1,0 +1,19 @@
+webgl bufferData: NO_ERROR
+webgl bufferData, negative: INVALID_VALUE
+webgl bufferData, too large: OUT_OF_MEMORY
+webgl size afterward: 16
+webgl2 bufferData: NO_ERROR
+webgl2 bufferData, negative: INVALID_VALUE
+webgl2 bufferData, too large: OUT_OF_MEMORY
+webgl2 size afterward: 16
+webgl2 copyBufferSubData: NO_ERROR
+webgl2 copyBufferSubData, too large: INVALID_VALUE
+webgl2 bindBufferRange: NO_ERROR
+webgl2 bindBufferRange, too large: NO_ERROR
+webgl2 bound size afterward: 2147483648
+webgl2 draw with a uniform block as large as the buffer: NO_ERROR
+webgl2 pixel: 0,255,0,255
+webgl2 draw with a uniform block larger than the buffer: INVALID_OPERATION
+webgl2 pixel: 0,0,0,0
+webgl2 bindBufferRange, too large, without a buffer: NO_ERROR
+webgl2 buffer afterward: null

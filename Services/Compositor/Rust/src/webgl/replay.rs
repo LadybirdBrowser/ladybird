@@ -278,6 +278,14 @@ pub(super) fn size_matches(size: usize, factors: &[i64]) -> bool {
     product(factors).is_some_and(|expected| i64::try_from(size) == Ok(expected))
 }
 
+/// Refuses a size that is larger than a WebGL buffer can be. GL itself refuses a negative one.
+pub(super) fn check_buffer_size(size: i64) -> Result<(), ReplayError> {
+    if size > i64::from(i32::MAX) {
+        return Err(ReplayError("WebGL buffer size is out of range"));
+    }
+    Ok(())
+}
+
 /// The size of a buffer that a synchronous call fills, which its arguments give.
 pub(super) fn out_data_size(factors: &[i64]) -> Result<usize, ReplayError> {
     product(factors)

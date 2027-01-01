@@ -42,6 +42,11 @@ impl GlSize {
     }
 }
 
+/// Whether a size that script chose is one that a WebGL buffer can have. GL itself refuses a negative one.
+pub(crate) fn is_within_buffer_size_limit(size: i64) -> bool {
+    size <= i64::from(i32::MAX)
+}
+
 pub(crate) const fn gl_sizei_of_array_length(length: usize) -> i32 {
     assert!(length <= i32::MAX as usize);
     length as i32
@@ -149,6 +154,11 @@ pub(crate) fn upload_range(
 ) -> Result<UploadRange, OutOfRange> {
     let source_range = source_range(extent, src_offset, src_length_override)?;
     UploadRange::leading_bytes_of(extent, &source_range, source_range.len())
+}
+
+/// Whether the source has the range, but with more bytes than a WebGL buffer can have.
+pub(crate) fn is_too_large_for_a_buffer(extent: &Extent, src_offset: u64, src_length_override: u32) -> bool {
+    source_range(extent, src_offset, src_length_override).is_ok_and(|range| GlSize::new(range.len()).is_err())
 }
 
 /// The whole source when the size of the image is unknown or more than the source has, which leaves it to GL to say
@@ -657,6 +667,11 @@ mod tests {
             upload_range(&two_gib, 1 << 31, 0),
             uploaded(I32_MAX + 1..I32_MAX + 1, false)
         );
+
+        assert!(!is_too_large_for_a_buffer(&largest_upload, 0, 0));
+        assert!(is_too_large_for_a_buffer(&two_gib, 0, 0));
+        assert!(!is_too_large_for_a_buffer(&two_gib, 1, 0));
+        assert!(!is_too_large_for_a_buffer(&two_gib, 1 << 32, 0));
 
         let four_gib_of_floats = view(1 << 32, 0, 1 << 30, 4);
         assert_eq!(upload_range(&four_gib_of_floats, 0, 0), Err(OutOfRange));
