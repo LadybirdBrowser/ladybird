@@ -386,7 +386,7 @@ pub(crate) fn report_an_exception(
     // NB: The running script's execution context is gone by the time its error gets reported, so callers that know
     //     the script pass it in.
     if script.is_none() {
-        script = match vm.get_active_script_or_module() {
+        script = match vm.active_script_or_module_visible_to(Some(realm)) {
             ScriptOrModule::Script(record) => record.host_defined(),
             ScriptOrModule::Module(record) => record.host_defined(),
             ScriptOrModule::Empty => None,
