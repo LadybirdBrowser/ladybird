@@ -15,7 +15,6 @@
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Navigation.h>
 #include <LibWeb/HTML/Scripting/WindowEnvironmentSettingsObject.h>
-#include <LibWeb/HTML/Storage.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowProxy.h>
@@ -38,8 +37,6 @@ void web_html_run_activation_notification_steps(DOM::Document&, Window::NotifyPa
 void web_html_window_consume_user_activation(GC::ForeignCell&);
 void web_html_window_focus(GC::ForeignCell&);
 Navigable* web_html_window_open_window(FlatPtr url, FlatPtr target, FlatPtr features);
-Storage* web_html_window_local_storage(GC::ForeignCell&);
-Storage* web_html_window_session_storage(GC::ForeignCell&);
 i32 web_html_window_inner_width(GC::ForeignCell&);
 i32 web_html_window_inner_height(GC::ForeignCell&);
 double web_html_window_device_pixel_ratio(GC::ForeignCell&);
@@ -102,16 +99,6 @@ Page const& Window::page() const
 GC::Ptr<Navigable> Window::open_window(Utf16String const& url, Utf16String const& target, Utf16String const& features)
 {
     return web_html_window_open_window(url.raw_identity(), target.raw_identity(), features.raw_identity());
-}
-
-GC::Ptr<Storage> Window::local_storage()
-{
-    return web_html_window_local_storage(state());
-}
-
-GC::Ptr<Storage> Window::session_storage()
-{
-    return web_html_window_session_storage(state());
 }
 
 bool Window::has_sticky_activation() const

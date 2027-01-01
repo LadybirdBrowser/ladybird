@@ -26,7 +26,6 @@ use super::message_port::MessagePort;
 use super::navigable;
 use super::navigable_scrolling;
 use super::rendering_update;
-use super::storage::Storage;
 use super::storage_event::{StorageEvent, StorageEventInit};
 use super::window::{PostedMessage, queue_posted_message};
 use crate::bindings::conversions::UsvString;
@@ -341,27 +340,6 @@ pub unsafe extern "C" fn web_rust_broadcast_channel_deliver_message_locally(
         },
     });
     BroadcastChannel::deliver_message_locally(vm, message, None);
-}
-
-/// Calls `on_item` with each key of the map of the Storage object and its value, raw AK::Utf16Strings that Rust lends
-/// for the call.
-///
-/// # Safety
-///
-/// `storage` must be the live cell of a Storage object.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_html_storage_for_each_item(
-    storage: &InterfaceCell,
-    ctx: *mut c_void,
-    on_item: unsafe extern "C" fn(*mut c_void, usize, usize),
-) {
-    let map = storage.implementation::<Storage>().map();
-    for key in map.keys() {
-        if let Some(value) = map.get(&key) {
-            // SAFETY: The strings outlive the call.
-            unsafe { on_item(ctx, key.raw_identity(), value.raw_identity()) };
-        }
-    }
 }
 
 pub(crate) fn create_storage_event_for_create_event(vm: &Vm) -> Ref<StorageEvent> {
