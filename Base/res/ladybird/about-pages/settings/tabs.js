@@ -15,10 +15,10 @@ const updateVerticalTabsDependentSettings = () => {
     const verticalTabsEnabled = !!TAB_SETTINGS.verticalTabsEnabled && !tabLayoutGroup.classList.contains("hidden");
     horizontalTabMinWidthPreset.parentElement.classList.toggle("hidden", verticalTabsEnabled);
     showSidebarButtonGroup.classList.toggle("hidden", !verticalTabsEnabled);
-    // With everything in the sidebar, the sidebar is always on the left, and always shows on hover when collapsed.
+    // With everything in the sidebar, the collapsed sidebar always shows on hover.
     const everythingInSidebar = verticalTabsEnabled && !!TAB_SETTINGS.everythingInSidebar;
     verticalTabsExpandOnHover.parentElement.classList.toggle("hidden", !verticalTabsEnabled || everythingInSidebar);
-    verticalTabsPosition.parentElement.classList.toggle("hidden", !verticalTabsEnabled || everythingInSidebar);
+    verticalTabsPosition.parentElement.classList.toggle("hidden", !verticalTabsEnabled);
     showBookmarksBar.parentElement.classList.toggle("hidden", everythingInSidebar);
 };
 
