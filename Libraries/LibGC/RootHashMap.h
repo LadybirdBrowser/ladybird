@@ -35,12 +35,12 @@ public:
     using List = IntrusiveList<&RootHashMapBase::m_list_node>;
 };
 
-template<typename K, typename V, typename KeyTraits = Traits<K>, typename ValueTraits = Traits<V>, bool IsOrdered = false>
+template<typename K, typename V, typename KeyTraits = Traits<K>, typename ValueTraits = Traits<V>>
 class RootHashMap final
     : public RootHashMapBase
-    , public HashMap<K, V, KeyTraits, ValueTraits, IsOrdered> {
+    , public HashMap<K, V, KeyTraits, ValueTraits> {
 
-    using HashMapBase = HashMap<K, V, KeyTraits, ValueTraits, IsOrdered>;
+    using HashMapBase = HashMap<K, V, KeyTraits, ValueTraits>;
 
 public:
     RootHashMap()
@@ -93,8 +93,5 @@ public:
         }
     }
 };
-
-template<typename K, typename V, typename KeyTraits = Traits<K>, typename ValueTraits = Traits<V>>
-using OrderedRootHashMap = RootHashMap<K, V, KeyTraits, ValueTraits, true>;
 
 }

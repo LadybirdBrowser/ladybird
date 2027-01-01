@@ -7,7 +7,6 @@ set(SOURCES
     Function.cpp
     Root.cpp
     RootHashMap.cpp
-    RootHashTable.cpp
     RootVector.cpp
     Rootable.cpp
     Heap.cpp

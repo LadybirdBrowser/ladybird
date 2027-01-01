@@ -29,7 +29,6 @@
 #include <LibGC/IdleCollectionPolicy.h>
 #include <LibGC/Root.h>
 #include <LibGC/RootHashMap.h>
-#include <LibGC/RootHashTable.h>
 #include <LibGC/RootVector.h>
 #include <LibGC/WeakBlock.h>
 #include <LibGC/WeakContainer.h>
@@ -186,8 +185,6 @@ public:
 
     void did_create_root_hash_map(Badge<RootHashMapBase>, RootHashMapBase&);
     void did_destroy_root_hash_map(Badge<RootHashMapBase>, RootHashMapBase&);
-    void did_create_root_hash_table(Badge<RootHashTableBase>, RootHashTableBase&);
-    void did_destroy_root_hash_table(Badge<RootHashTableBase>, RootHashTableBase&);
 
     void did_create_cross_heap_member(Badge<CrossHeapMemberBase>, CrossHeapMemberBase&);
     void did_destroy_cross_heap_member(Badge<CrossHeapMemberBase>, CrossHeapMemberBase&);
@@ -436,7 +433,6 @@ private:
     RootImpl::List m_roots;
     RootVectorBase::List m_root_vectors;
     RootHashMapBase::List m_root_hash_maps;
-    RootHashTableBase::List m_root_hash_tables;
     HashTable<CrossHeapMemberBase*> m_incoming_cross_heap_members;
     HeapGroup* m_group { nullptr };
     bool m_incremental_sweep_enabled { true };
@@ -599,18 +595,6 @@ inline void Heap::did_destroy_root_hash_map(Badge<RootHashMapBase>, RootHashMapB
 {
     VERIFY(m_root_hash_maps.contains(hash_map));
     m_root_hash_maps.remove(hash_map);
-}
-
-inline void Heap::did_create_root_hash_table(Badge<RootHashTableBase>, RootHashTableBase& hash_table)
-{
-    VERIFY(!m_root_hash_tables.contains(hash_table));
-    m_root_hash_tables.append(hash_table);
-}
-
-inline void Heap::did_destroy_root_hash_table(Badge<RootHashTableBase>, RootHashTableBase& hash_table)
-{
-    VERIFY(m_root_hash_tables.contains(hash_table));
-    m_root_hash_tables.remove(hash_table);
 }
 
 inline void Heap::did_create_cross_heap_member(Badge<CrossHeapMemberBase>, CrossHeapMemberBase& member)

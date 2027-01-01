@@ -1134,8 +1134,6 @@ String Heap::describe_root(HeapRoot const& root)
         return "RootVector"_string;
     case HeapRoot::Type::RootHashMap:
         return "RootHashMap"_string;
-    case HeapRoot::Type::RootHashTable:
-        return "RootHashTable"_string;
     case HeapRoot::Type::RegisterPointer:
         return "RegisterPointer"_string;
     case HeapRoot::Type::StackPointer:
@@ -2096,9 +2094,6 @@ void Heap::gather_roots(ConservativeScanOrigin const& origin, HashMap<Cell*, Hea
         for (auto& hash_map : m_root_hash_maps)
             hash_map.gather_roots(roots);
     }
-
-    for (auto& hash_table : m_root_hash_tables)
-        hash_table.gather_roots(roots);
 
     if constexpr (HEAP_DEBUG) {
         dbgln("gather_roots:");

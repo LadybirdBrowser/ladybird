@@ -7,7 +7,6 @@
 // RUN: %clang++ -Xclang -verify %plugin_opts% -c %s -o %t 2>&1
 
 #include <LibGC/RootHashMap.h>
-#include <LibGC/RootHashTable.h>
 #include <LibGC/RootVector.h>
 
 // RootVector with a non-GC element type should fail.
@@ -24,12 +23,4 @@ void test_root_hash_map_non_gc_types(GC::Heap& heap)
     // expected-error@*{{RootHashMap requires its key or value type to be a cell, derive from NanBoxedValue, or be a traced value}}
     // expected-note@+1 {{in instantiation of member function}}
     GC::RootHashMap<int, int> bad_map;
-}
-
-// RootHashTable with a non-GC element type should fail.
-void test_root_hash_table_non_gc_type(GC::Heap& heap)
-{
-    // expected-error@*{{RootHashTable element type must be a cell, derive from NanBoxedValue, or be a traced value}}
-    // expected-note@+1 {{in instantiation of member function}}
-    GC::RootHashTable<int> bad_table;
 }
