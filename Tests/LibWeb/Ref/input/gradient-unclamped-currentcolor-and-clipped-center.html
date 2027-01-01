@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/gradient-unclamped-currentcolor-and-clipped-center-ref.html">
+<style>
+    div { width: 200px; height: 50px; }
+    #current { color: color(srgb 2 0 0); background: linear-gradient(to right in srgb, currentcolor, black); }
+    #mix { color: red; background: linear-gradient(to right in srgb, color-mix(in srgb, currentcolor, color(srgb 3 0 0)), black); }
+    #radial { height: 200px; background: radial-gradient(circle 100px in srgb, color(srgb 2 0 0) -100%, color(srgb 0 0 2) 100%); }
+</style>
+<div id="current"></div>
+<div id="mix"></div>
+<div id="radial"></div>

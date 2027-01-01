@@ -253,6 +253,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "Repeat",
         "ReplayClip",
         "ReplayLayer",
+        "UnclampedColor",
     ]
     .map(String::from)
     .to_vec();

@@ -87,6 +87,8 @@ impl CommandPayloadBuilder {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ColorStops {
     pub colors: Vec<Color>,
+    /// Each of `colors` before it was clamped to the sRGB gamut, where some of them are outside of it. Otherwise empty.
+    pub unclamped_colors: Vec<UnclampedColor>,
     pub positions: Vec<f32>,
     pub repeating: bool,
 }
@@ -96,6 +98,11 @@ impl ColorStops {
         assert_eq!(self.colors.len(), self.positions.len());
         DisplayListGradientColorStops {
             colors: payload.append_slice(&self.colors),
+            unclamped_colors: if self.unclamped_colors.is_empty() {
+                DisplayListDataSpan::default()
+            } else {
+                payload.append_slice(&self.unclamped_colors)
+            },
             positions: payload.append_slice(&self.positions),
             repeating: self.repeating,
         }
@@ -520,6 +527,7 @@ impl DisplayListRecorder {
         let resolver = self.force_dark.as_mut()?;
         Some(ColorStops {
             colors: resolver.resolve_each(&stops.colors, force_dark_role),
+            unclamped_colors: Vec::new(),
             positions: stops.positions.clone(),
             repeating: stops.repeating,
         })

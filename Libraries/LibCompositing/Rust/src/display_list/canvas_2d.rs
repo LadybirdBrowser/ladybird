@@ -155,6 +155,7 @@ impl InlineData<'_> {
             debug_assert_eq!(color_stops.colors.len(), color_stops.positions.len());
             DisplayListGradientColorStops {
                 colors: inline_data.append_objects(color_stops.colors),
+                unclamped_colors: DisplayListDataSpan::default(),
                 positions: inline_data.append_objects(color_stops.positions),
                 repeating: false,
             }

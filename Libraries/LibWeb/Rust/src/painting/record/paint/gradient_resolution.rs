@@ -8,11 +8,11 @@ use crate::css::style_value::{ConicGradientPayload, LinearGradientPayload, Radia
 use crate::painting::record::trace::Observer;
 use ak::math;
 
-use crate::css::color_resolution::{ColorResolutionInput, to_color};
+use crate::css::color_resolution::{ColorResolutionInput, to_color, to_unclamped_srgb};
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixelSize};
 use crate::css::style_value::{RetainedColorStop, RetainedStyleValueData, StyleValueData};
-use crate::painting::display_list::commands::Blend;
+use crate::painting::display_list::commands::{Blend, UnclampedColor};
 use crate::painting::display_list::device_pixels::DevicePixelConverter;
 use crate::painting::display_list::recorder::{
     ColorStops, ConicGradientData, DisplayListRecorder, LinearGradientData, RadialGradientData,
@@ -28,6 +28,8 @@ use libgfx_rust::{
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct GradientStop {
     color: Color,
+    /// The color before it was clamped to the sRGB gamut.
+    unclamped_color: UnclampedColor,
     position: f32,
     transition_hint: Option<f32>,
 }
@@ -148,6 +150,42 @@ fn color_stop_step(previous_stop: &GradientStop, next_stop: &GradientStop, posit
     ak_pow_f32(p, ak_log_f32(0.5) / ak_log_f32(transition_hint))
 }
 
+fn unclamped(color: Color) -> UnclampedColor {
+    UnclampedColor {
+        red: f32::from(color.red()) / 255.0,
+        green: f32::from(color.green()) / 255.0,
+        blue: f32::from(color.blue()) / 255.0,
+        alpha: f32::from(color.alpha()) / 255.0,
+    }
+}
+
+/// As [`Color::mixed_with`].
+fn mixed_unclamped_colors(from: UnclampedColor, to: UnclampedColor, weight: f32) -> UnclampedColor {
+    // NB: The difference of two components can be out of the range of an f32.
+    let mix = |from: f32, to: f32| (f64::from(from) + (f64::from(to) - f64::from(from)) * f64::from(weight)) as f32;
+    let alpha = mix(from.alpha, to.alpha);
+    let mix_premultiplied = |from_component: f32, to_component: f32| {
+        if alpha == 0.0 {
+            return 0.0;
+        }
+        mix(from_component * from.alpha, to_component * to.alpha) / alpha
+    };
+    UnclampedColor {
+        red: mix_premultiplied(from.red, to.red),
+        green: mix_premultiplied(from.green, to.green),
+        blue: mix_premultiplied(from.blue, to.blue),
+        alpha,
+    }
+}
+
+fn is_outside_srgb_gamut(color: &UnclampedColor) -> bool {
+    // NB: The conversion of a color at the edge of the gamut can land just outside of it.
+    const TOLERANCE: f32 = 0.5 / 255.0;
+    [color.red, color.green, color.blue]
+        .iter()
+        .any(|component| !(-TOLERANCE..=1.0 + TOLERANCE).contains(component))
+}
+
 fn replace_transition_hints_with_normal_color_stops(color_stop_list: &[GradientStop]) -> Vec<GradientStop> {
     let mut stops_with_replaced_transition_hints = Vec::new();
 
@@ -156,6 +194,7 @@ fn replace_transition_hints_with_normal_color_stops(color_stop_list: &[GradientS
     assert!(first_color_stop.transition_hint.is_none());
     stops_with_replaced_transition_hints.push(GradientStop {
         color: first_color_stop.color,
+        unclamped_color: first_color_stop.unclamped_color,
         position: first_color_stop.position,
         transition_hint: None,
     });
@@ -169,6 +208,7 @@ fn replace_transition_hints_with_normal_color_stops(color_stop_list: &[GradientS
         let Some(transition_hint) = color_stop.transition_hint else {
             stops_with_replaced_transition_hints.push(GradientStop {
                 color: color_stop.color,
+                unclamped_color: color_stop.unclamped_color,
                 position: color_stop.position,
                 transition_hint: None,
             });
@@ -195,6 +235,11 @@ fn replace_transition_hints_with_normal_color_stops(color_stop_list: &[GradientS
             let color = previous_color_stop.color.mixed_with(next_color_stop.color, value);
             stops_with_replaced_transition_hints.push(GradientStop {
                 color,
+                unclamped_color: mixed_unclamped_colors(
+                    previous_color_stop.unclamped_color,
+                    next_color_stop.unclamped_color,
+                    value,
+                ),
                 position,
                 transition_hint: None,
             });
@@ -202,6 +247,7 @@ fn replace_transition_hints_with_normal_color_stops(color_stop_list: &[GradientS
 
         stops_with_replaced_transition_hints.push(GradientStop {
             color: color_stop.color,
+            unclamped_color: color_stop.unclamped_color,
             position: color_stop.position,
             transition_hint: None,
         });
@@ -220,17 +266,17 @@ fn normalize_degenerate_repeating_gradient(resolved_color_stops: &mut ResolvedCo
     // INTEROP: The spec asks for the average color of the gradient, but other engines use the color of the last stop,
     //          and web platform tests expect it.
     //          https://drafts.csswg.org/css-images-3/#repeating-gradients
-    let color = resolved_color_stops.list.last().expect("a gradient has a stop").color;
+    let last_stop = *resolved_color_stops.list.last().expect("a gradient has a stop");
     resolved_color_stops.list = vec![
         GradientStop {
-            color,
             position: 0.0,
             transition_hint: None,
+            ..last_stop
         },
         GradientStop {
-            color,
             position: 1.0,
             transition_hint: None,
+            ..last_stop
         },
     ];
     resolved_color_stops.repeat_length = None;
@@ -264,18 +310,29 @@ fn to_color_stops(
     repeating: bool,
     mut to_position: impl FnMut(f32) -> f32,
 ) -> ColorStops {
+    let is_wide_gamut = color_stop_list
+        .iter()
+        .any(|color_stop| is_outside_srgb_gamut(&color_stop.unclamped_color));
     let mut colors = Vec::with_capacity(color_stop_list.len());
+    let mut unclamped_colors = Vec::new();
     let mut positions = Vec::with_capacity(color_stop_list.len());
     for color_stop in color_stop_list {
         let position = to_position(color_stop.position);
-        if colors.last() == Some(&color_stop.color) && positions.last() == Some(&position) {
+        if colors.last() == Some(&color_stop.color)
+            && positions.last() == Some(&position)
+            && (!is_wide_gamut || unclamped_colors.last() == Some(&color_stop.unclamped_color))
+        {
             continue;
         }
         colors.push(color_stop.color);
+        if is_wide_gamut {
+            unclamped_colors.push(color_stop.unclamped_color);
+        }
         positions.push(position);
     }
     ColorStops {
         colors,
+        unclamped_colors,
         positions,
         repeating,
     }
@@ -288,37 +345,63 @@ fn color_between_stops(
     next: &GradientStop,
     position: f32,
     interpolation: &GradientInterpolation<'_>,
-) -> Color {
+) -> (Color, UnclampedColor) {
     let distance = next.position - previous.position;
     let progress = if distance > 0.0 {
         ((position - previous.position) / distance).clamp(0.0, 1.0)
     } else {
         1.0
     };
-    let resolved = |color: Color, percentage: f32| crate::css::color_interpolation::MixItem {
+    // NB: The painter interpolates the clamped colors where no stop is outside of the sRGB gamut.
+    let is_wide_gamut =
+        is_outside_srgb_gamut(&previous.unclamped_color) || is_outside_srgb_gamut(&next.unclamped_color);
+    let color_of = |stop: &GradientStop| match is_wide_gamut {
+        true => stop.unclamped_color,
+        false => unclamped(stop.color),
+    };
+    let resolved = |color: UnclampedColor, percentage: f32| crate::css::color_interpolation::MixItem {
         color: crate::css::color_interpolation::ResolvedColor {
             color_type: crate::css::color_conversion::SRGB,
-            components: [
-                f32::from(color.red()) / 255.0,
-                f32::from(color.green()) / 255.0,
-                f32::from(color.blue()) / 255.0,
-                f32::from(color.alpha()) / 255.0,
-            ],
+            components: [color.red, color.green, color.blue, color.alpha],
             missing: [false; 4],
             has_native_components: false,
         },
         percentage: f64::from(percentage * 100.0),
     };
     crate::css::color_interpolation::mix_colors(
-        vec![resolved(previous.color, 1.0 - progress), resolved(next.color, progress)],
+        vec![
+            resolved(color_of(previous), 1.0 - progress),
+            resolved(color_of(next), progress),
+        ],
         &interpolation.method,
         1.0,
     )
-    .and_then(|mixed| to_color(&mixed, interpolation.color_input))
-    .map_or_else(
-        || previous.color.mixed_with(next.color, progress),
-        |rgba| Color::from_rgba(rgba.r, rgba.g, rgba.b, rgba.a),
-    )
+    .and_then(|mixed| resolve_stop_color(&mixed, interpolation.color_input))
+    .unwrap_or_else(|| {
+        (
+            previous.color.mixed_with(next.color, progress),
+            mixed_unclamped_colors(previous.unclamped_color, next.unclamped_color, progress),
+        )
+    })
+}
+
+/// The color of a stop, and the same color not clamped to the sRGB gamut.
+fn resolve_stop_color(
+    value: &StyleValueData,
+    color_input: &ColorResolutionInput<'_>,
+) -> Option<(Color, UnclampedColor)> {
+    let rgba = to_color(value, color_input)?;
+    let color = Color::from_rgba(rgba.r, rgba.g, rgba.b, rgba.a);
+    let unclamped_color = to_unclamped_srgb(value, color_input).map_or_else(
+        || unclamped(color),
+        |[red, green, blue, alpha]| UnclampedColor {
+            red,
+            green,
+            blue,
+            alpha,
+        },
+    );
+    Some((color, unclamped_color))
 }
 
 /// How a gradient interpolates between its stops, for computing a color between two of them.
@@ -357,8 +440,9 @@ impl<'a> GradientInterpolation<'a> {
 /// gradient has there. A radial gradient paints nothing inside its center, but the painter would move such stops onto
 /// it, colors and all.
 fn clip_stops_below_zero(stops: Vec<GradientStop>, interpolation: &GradientInterpolation<'_>) -> Vec<GradientStop> {
-    let edge_stop = |color: Color, position: f32| GradientStop {
+    let edge_stop = |(color, unclamped_color): (Color, UnclampedColor), position: f32| GradientStop {
         color,
+        unclamped_color,
         position,
         transition_hint: None,
     };
@@ -371,7 +455,11 @@ fn clip_stops_below_zero(stops: Vec<GradientStop>, interpolation: &GradientInter
                     .chain(stops[first_in_range..].iter().copied())
                     .collect()
             }
-            None => vec![edge_stop(stops.last().expect("a gradient has a stop").color, 0.0)],
+            None => vec![GradientStop {
+                position: 0.0,
+                transition_hint: None,
+                ..*stops.last().expect("a gradient has a stop")
+            }],
         };
     }
     stops
@@ -389,9 +477,11 @@ fn resolve_color_stop_positions(
 
     let mut resolved_color_stops: Vec<GradientStop> = Vec::new();
     for stop in color_stop_list {
-        let rgba = to_color(stop.color_value(), color_input).expect("a computed gradient stop color resolves in Rust");
+        let (color, unclamped_color) = resolve_stop_color(stop.color_value(), color_input)
+            .expect("a computed gradient stop color resolves in Rust");
         let resolved_stop = GradientStop {
-            color: Color::from_rgba(rgba.r, rgba.g, rgba.b, rgba.a),
+            color,
+            unclamped_color,
             position: f32::NAN,
             transition_hint: None,
         };
@@ -913,6 +1003,7 @@ pub(crate) fn resolve_gradient_paint_with_input(
                 gradient_angle: 0.0,
                 color_stops: ColorStops {
                     colors: vec![color, color],
+                    unclamped_colors: Vec::new(),
                     positions: vec![0.0, 1.0],
                     repeating: false,
                 },

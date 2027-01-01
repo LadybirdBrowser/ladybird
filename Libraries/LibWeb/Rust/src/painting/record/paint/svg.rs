@@ -203,6 +203,7 @@ fn gradient_paint_style(gradient: &PublishedSvgGradient, paint_context: &SvgPain
         };
     let color_stops = ColorStops {
         colors: gradient.stops.iter().map(|stop| stop.color).collect(),
+        unclamped_colors: Vec::new(),
         positions: gradient.stops.iter().map(|stop| stop.position).collect(),
         repeating: false,
     };

@@ -1625,6 +1625,54 @@ pub fn to_color(value: &StyleValueData, input: &ColorResolutionInput) -> Option<
     }
 }
 
+/// The red, green, blue and alpha components of a color in sRGB, which are outside of the range from 0 to 1 for a color
+/// outside of its gamut. None for a value written in a legacy syntax, whose color never is.
+pub fn to_unclamped_srgb(value: &StyleValueData, input: &ColorResolutionInput) -> Option<[f32; 4]> {
+    match value {
+        StyleValueData::Keyword { keyword: code } if *code == keyword::CURRENTCOLOR => {
+            let current_color_value = input
+                .current_color_value
+                .filter(|value| !value_depends_on_current_color(value))?;
+            return to_unclamped_srgb(current_color_value, input);
+        }
+        StyleValueData::ColorMix { .. } => return to_unclamped_srgb(&resolve_color_mix(value, input)?, input),
+        StyleValueData::ColorFunction(payload)
+            if payload.color_base.has_color_type
+                && !matches!(
+                    payload.color_base.color_type,
+                    color_conversion::RGB | color_conversion::HSL | color_conversion::HWB
+                ) => {}
+        _ => return None,
+    }
+    let (color_type, mut components, missing) = resolve_origin_channels(value, input)?;
+    for (component, is_missing) in components.iter_mut().zip(missing) {
+        if is_missing {
+            *component = 0.0;
+        }
+    }
+    // NB: These limits are those of construct_color().
+    match color_type {
+        color_conversion::LAB | color_conversion::LCH => components[0] = components[0].clamp(0.0, 100.0),
+        color_conversion::OKLAB | color_conversion::OKLCH => components[0] = components[0].clamp(0.0, 1.0),
+        _ => {}
+    }
+    if matches!(color_type, color_conversion::LCH | color_conversion::OKLCH) {
+        components[1] = components[1].max(0.0);
+    }
+    let (source_type, scale) = conversion_type_and_scale(color_type);
+    for (component, scale) in components.iter_mut().zip(scale) {
+        *component /= scale;
+    }
+    if source_type != color_conversion::SRGB {
+        components = color_conversion::convert(source_type, color_conversion::SRGB, components)?;
+    }
+    components[3] = components[3].clamp(0.0, 1.0);
+    components
+        .iter()
+        .all(|component| component.is_finite())
+        .then_some(components)
+}
+
 #[cfg(test)]
 #[allow(clippy::items_after_test_module)]
 mod tests {
