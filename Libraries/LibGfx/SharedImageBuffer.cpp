@@ -69,11 +69,6 @@ SharedImageBuffer::SharedImageBuffer(RefPtr<Bitmap> bitmap, LinuxDmaBufHandle&& 
 #    endif
 #endif
 
-SharedImageBuffer SharedImageBuffer::create(IntSize size)
-{
-    return MUST(try_create(size));
-}
-
 ErrorOr<SharedImageBuffer> SharedImageBuffer::try_create(IntSize size, PixelRange pixel_range)
 {
 #ifdef AK_OS_MACOS

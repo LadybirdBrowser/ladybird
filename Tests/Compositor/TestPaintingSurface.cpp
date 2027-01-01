@@ -83,7 +83,7 @@ TEST_CASE(stroke_then_blend_layer_on_gpu_surface)
     }
 
     Gfx::IntSize size { 200, 100 };
-    auto surface = Gfx::PaintingSurface::create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, context);
+    auto surface = TRY_OR_FAIL(Gfx::PaintingSurface::try_create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, context));
     auto& canvas = surface->canvas();
     canvas.clear(SK_ColorBLACK);
 
@@ -119,7 +119,7 @@ TEST_CASE(flush_surface_skia_allocated)
     // Only a surface wrapping an image shared with another process is presented when flushed. One Skia allocated
     // itself has no memory to present if allocating it failed during the flush, so it is flushed and read back.
 
-    auto cpu_surface = Gfx::PaintingSurface::create_with_size({ 1, 1 }, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied);
+    auto cpu_surface = TRY_OR_FAIL(Gfx::PaintingSurface::try_create_with_size({ 1, 1 }, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied));
     EXPECT(!cpu_surface->wraps_shared_image());
 
     auto context = Gfx::SkiaBackendContext::create_independent_gpu_backend();
@@ -129,7 +129,7 @@ TEST_CASE(flush_surface_skia_allocated)
     }
 
     Gfx::IntSize size { 20, 10 };
-    auto surface = Gfx::PaintingSurface::create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, context);
+    auto surface = TRY_OR_FAIL(Gfx::PaintingSurface::try_create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, context));
     EXPECT(!surface->wraps_shared_image());
 
     bool flushed = false;
@@ -162,7 +162,10 @@ TEST_CASE(lost_gpu_context_child)
     auto context = Gfx::SkiaBackendContext::create_independent_gpu_backend();
     if (!context)
         _exit(77);
-    auto surface = Gfx::PaintingSurface::create_with_size({ 4, 4 }, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, context);
+    auto surface_or_error = Gfx::PaintingSurface::try_create_with_size({ 4, 4 }, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, context);
+    if (surface_or_error.is_error())
+        _exit(2);
+    auto surface = surface_or_error.release_value();
     surface->canvas().clear(SK_ColorRED);
     context->sk_context()->abandonContext();
     if (*kind == "synchronous"sv)

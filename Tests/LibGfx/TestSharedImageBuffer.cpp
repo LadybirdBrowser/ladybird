@@ -11,7 +11,7 @@
 
 TEST_CASE(a_shared_image_buffer_imports_its_own_exported_image)
 {
-    auto buffer = Gfx::SharedImageBuffer::create({ 4, 4 });
+    auto buffer = TRY_OR_FAIL(Gfx::SharedImageBuffer::try_create({ 4, 4 }));
     auto imported = TRY_OR_FAIL(Gfx::SharedImageBuffer::import_from_shared_image(buffer.export_shared_image()));
     EXPECT_EQ(imported.bitmap()->size(), Gfx::IntSize(4, 4));
 }

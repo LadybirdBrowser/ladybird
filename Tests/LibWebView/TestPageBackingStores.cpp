@@ -14,7 +14,7 @@ static Vector<Gfx::SharedImageBuffer> s_buffers;
 
 static Gfx::SharedImage importable_image()
 {
-    s_buffers.append(Gfx::SharedImageBuffer::create({ 4, 4 }));
+    s_buffers.append(MUST(Gfx::SharedImageBuffer::try_create({ 4, 4 })));
     return s_buffers.last().export_shared_image();
 }
 
