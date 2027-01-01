@@ -12,7 +12,7 @@ use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Tra
 use crate::bindings::WebIdlResult;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks};
-use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
+use crate::bindings::world::{self, BrandedCallContext, PromiseSteps, StoredPromise};
 use crate::web_locks::abstract_operations::queue_web_locks_task;
 use crate::web_locks::agent::{self, LockRequestId};
 use crate::web_locks::lock_manager::LockMode;
@@ -86,23 +86,6 @@ impl LockData {
         agent::release_lock(vm, this);
     }
 
-    // https://w3c.github.io/web-locks/#concept-lock
-    pub(crate) fn waiting_promise_settled<'p>(
-        cx: &BrandedCallContext<'p>,
-        lock: LockDataRef,
-        _: world::Value<'p>,
-    ) -> WebIdlResult<world::Value<'p>> {
-        // When lock lock’s waiting promise settles (fulfills or rejects), enqueue the following steps on the lock task
-        // queue:
-        queue_web_locks_task(cx.vm(), lock.realm, lock, |vm, lock| {
-            // 1. Release the lock lock.
-            Self::release_lock(vm, lock);
-
-            // NB: lock_was_released() does step 2.
-        });
-        Ok(world::Value::UNDEFINED)
-    }
-
     /// What follows the release of the lock. Until then another agent could still steal the lock, and a script that
     /// learns of the release could find the lock not available.
     pub(crate) fn lock_was_released(vm: &Vm, lock: LockDataRef) {
@@ -110,5 +93,30 @@ impl LockData {
             // 2. Resolve lock’s released promise with lock’s waiting promise.
             lock.released_promise.resolve(vm, lock.waiting_promise);
         });
+    }
+}
+
+/// When lock’s waiting promise settles, https://w3c.github.io/web-locks/#concept-lock
+#[derive(Clone, Copy, Trace)]
+pub(crate) struct WaitingPromiseSettled {
+    pub(crate) lock: LockDataRef,
+}
+
+impl PromiseSteps for WaitingPromiseSettled {
+    fn fulfilled<'p>(self, cx: &BrandedCallContext<'p>, _: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        let Self { lock } = self;
+        // When lock lock’s waiting promise settles (fulfills or rejects), enqueue the following steps on the lock task
+        // queue:
+        queue_web_locks_task(cx.vm(), lock.realm, lock, |vm, lock| {
+            // 1. Release the lock lock.
+            LockData::release_lock(vm, lock);
+
+            // NB: lock_was_released() does step 2.
+        });
+        Ok(world::Value::UNDEFINED)
+    }
+
+    fn rejected<'p>(self, cx: &BrandedCallContext<'p>, reason: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        self.fulfilled(cx, reason)
     }
 }

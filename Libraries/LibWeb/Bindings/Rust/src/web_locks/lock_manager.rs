@@ -23,7 +23,7 @@ use crate::web_locks::abstract_operations::{
     can_obtain_lock_manager, no_lock_manager_exception, queue_web_locks_callback_task, queue_web_locks_task,
 };
 use crate::web_locks::agent;
-use crate::web_locks::lock::{LOCK_DATA_CLASS, Lock, LockData};
+use crate::web_locks::lock::{LOCK_DATA_CLASS, Lock, LockData, WaitingPromiseSettled};
 use crate::web_locks::lock_request::{LOCK_REQUEST_CLASS, LockRequest, LockRequestRef};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -412,12 +412,7 @@ impl LockManager {
             },
         );
 
-        waiting.react_with_captures(
-            vm,
-            lock,
-            Some(LockData::waiting_promise_settled),
-            Some(LockData::waiting_promise_settled),
-        );
+        waiting.react(vm, WaitingPromiseSettled { lock });
     }
 }
 

@@ -11,12 +11,13 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{CellRoot, EmbedderCell, Vm};
+use libjs_rust::api::{CellRoot, EmbedderCell, Trace, Vm};
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, Wrapped, upcast, with_temporary_execution_context_and_callbacks};
 use crate::bindings::promise::get_promise_for_wait_for_all;
-use crate::bindings::world::{self, StoredPromise};
+use crate::bindings::world::{self, BrandedCallContext, PromiseSteps, StoredPromise};
 use crate::dom::event::{EventInit, EventInterface};
 use crate::service_worker::extendable_event::{ExtendableEvent, ExtendableEventInit};
 use crate::service_worker::install_event::InstallEvent;
@@ -85,18 +86,7 @@ fn event_is_not_active(vm: &Vm, event: Ref<ExtendableEvent>) {
                 let p = StoredPromise::from(get_promise_for_wait_for_all(vm, realm, &promises.values()));
 
                 // 11.3.1.4.4. Upon rejection of p, set installFailed to true.
-                p.react_with_captures(
-                    vm,
-                    (),
-                    Some(|_, (), _| {
-                        finish(false);
-                        Ok(world::Value::UNDEFINED)
-                    }),
-                    Some(|_, (), _| {
-                        finish(true);
-                        Ok(world::Value::UNDEFINED)
-                    }),
-                );
+                p.react(vm, LifetimePromisesOfInstallEventSettled);
             });
         }
         // https://w3c.github.io/ServiceWorker/#activation-algorithm
@@ -183,5 +173,22 @@ pub extern "C" fn web_rust_service_worker_time_out_lifecycle_event() {
     let event = LIFECYCLE_EVENT_IN_FLIGHT.with_borrow(|in_flight| in_flight.as_ref().map(|in_flight| in_flight.event));
     if let Some(event) = event {
         ExtendableEvent::time_out(event, vm);
+    }
+}
+
+/// When all of the extend lifetime promises of an install event were fulfilled or one of them was rejected,
+/// https://w3c.github.io/ServiceWorker/#installation-algorithm
+#[derive(Clone, Copy, Trace)]
+struct LifetimePromisesOfInstallEventSettled;
+
+impl PromiseSteps for LifetimePromisesOfInstallEventSettled {
+    fn fulfilled<'p>(self, _: &BrandedCallContext<'p>, _: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        finish(false);
+        Ok(world::Value::UNDEFINED)
+    }
+
+    fn rejected<'p>(self, _: &BrandedCallContext<'p>, _: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        finish(true);
+        Ok(world::Value::UNDEFINED)
     }
 }

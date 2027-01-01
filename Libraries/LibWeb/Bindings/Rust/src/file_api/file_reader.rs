@@ -30,7 +30,7 @@ use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execut
 use crate::bindings::promise::{TaskId, TaskSource, currently_running_task, queue_a_global_task, remove_tasks};
 use crate::bindings::setlike::WorldEntries;
 use crate::bindings::world::with_call_context;
-use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue};
+use crate::bindings::world::{self, BrandedCallContext, PromiseSteps, StoredPromise, StoredValue};
 use crate::bindings::{Exception, MustNotThrow as _, WebIdlResult};
 use crate::dom::event::Event;
 use crate::streams::readable_stream::ReadableStream;
@@ -375,43 +375,7 @@ impl FileReader {
 
     fn process_next_chunk(vm: &Vm, this: Ref<Self>, state: ReadOperationRef, chunk_promise: StoredPromise) {
         // 1. Wait for chunkPromise to be fulfilled or rejected.
-        chunk_promise.react_with_captures(
-            vm,
-            (this, state),
-            Some(|cx, (this, state), promise_value| {
-                with_temporary_execution_context_and_callbacks(this.realm, || {
-                    Self::chunk_promise_fulfilled(cx.vm(), this, state, promise_value.raw());
-                });
-                Ok(world::Value::UNDEFINED)
-            }),
-            // 6. Otherwise, if chunkPromise is rejected with an error error, queue a task to run the following steps and abort this algorithm:
-            Some(|cx, (this, state), _| {
-                with_temporary_execution_context_and_callbacks(this.realm, || {
-                    if this.current_read.get() != Some(state) {
-                        return;
-                    }
-
-                    Self::queue_a_task(this, cx.vm(), this, |_, this| {
-                        // 1. Set fr’s state to "done".
-                        this.state.set(State::Done);
-
-                        // FIXME: 2. Set fr’s error to error.
-
-                        // 3. Fire a progress event called error at fr.
-                        this.fire_event("error");
-
-                        // 4. If fr’s state is not "loading", fire a progress event called loadend at fr.
-                        if this.state.get() != State::Loading {
-                            this.fire_event("loadend");
-                        }
-
-                        // NOTE: Event handler for the error event could have started another load, if that happens the
-                        //       loadend event for this load is not fired.
-                    });
-                });
-                Ok(world::Value::UNDEFINED)
-            }),
-        );
+        chunk_promise.react(vm, ChunkPromiseSettled { reader: this, state });
     }
 
     fn chunk_promise_fulfilled(vm: &Vm, this: Ref<Self>, state: ReadOperationRef, promise_value: Value) {
@@ -591,5 +555,56 @@ impl FileReader {
         }
 
         Ok(())
+    }
+}
+
+/// When chunkPromise settles in the read operation, https://w3c.github.io/FileAPI/#readOperation
+#[derive(Clone, Copy, Trace)]
+struct ChunkPromiseSettled {
+    reader: Ref<FileReader>,
+    state: ReadOperationRef,
+}
+
+impl PromiseSteps for ChunkPromiseSettled {
+    fn fulfilled<'p>(
+        self,
+        cx: &BrandedCallContext<'p>,
+        promise_value: world::Value<'p>,
+    ) -> WebIdlResult<world::Value<'p>> {
+        let Self { reader: this, state } = self;
+        with_temporary_execution_context_and_callbacks(this.realm, || {
+            FileReader::chunk_promise_fulfilled(cx.vm(), this, state, promise_value.raw());
+        });
+        Ok(world::Value::UNDEFINED)
+    }
+
+    // 6. Otherwise, if chunkPromise is rejected with an error error, queue a task to run the following steps and abort
+    //    this algorithm:
+    fn rejected<'p>(self, cx: &BrandedCallContext<'p>, _: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        let Self { reader: this, state } = self;
+        with_temporary_execution_context_and_callbacks(this.realm, || {
+            if this.current_read.get() != Some(state) {
+                return;
+            }
+
+            FileReader::queue_a_task(this, cx.vm(), this, |_, this| {
+                // 1. Set fr’s state to "done".
+                this.state.set(State::Done);
+
+                // FIXME: 2. Set fr’s error to error.
+
+                // 3. Fire a progress event called error at fr.
+                this.fire_event("error");
+
+                // 4. If fr’s state is not "loading", fire a progress event called loadend at fr.
+                if this.state.get() != State::Loading {
+                    this.fire_event("loadend");
+                }
+
+                // NOTE: Event handler for the error event could have started another load, if that happens the
+                //       loadend event for this load is not fired.
+            });
+        });
+        Ok(world::Value::UNDEFINED)
     }
 }

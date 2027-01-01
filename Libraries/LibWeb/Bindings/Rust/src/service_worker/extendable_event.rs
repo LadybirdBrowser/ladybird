@@ -13,7 +13,7 @@ use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Vm};
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::{WebIdlPromise, queue_a_microtask};
-use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
+use crate::bindings::world::{self, BrandedCallContext, PromiseSteps, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
@@ -158,12 +158,22 @@ pub(crate) fn add_lifetime_promise(vm: &Vm, event: Ref<ExtendableEvent>, promise
     //       corresponding count decrement is done in the microtask queued by the reaction to the promise.
     event.pending_promises_count.set(event.pending_promises_count.get() + 1);
 
+    // 5. Upon fulfillment or rejection of promise, queue a microtask to run these substeps: [...]
+    promise.react(vm, LifetimePromiseSettled { event });
+    Ok(())
+}
+
+/// When a lifetime promise of an event settles,
+/// https://w3c.github.io/ServiceWorker/#extendableevent-add-lifetime-promise
+#[derive(Clone, Copy, Trace)]
+struct LifetimePromiseSettled {
+    event: Ref<ExtendableEvent>,
+}
+
+impl PromiseSteps for LifetimePromiseSettled {
     // 5. Upon fulfillment or rejection of promise, queue a microtask to run these substeps:
-    fn on_settled<'p>(
-        cx: &BrandedCallContext<'p>,
-        event: Ref<ExtendableEvent>,
-        _: world::Value<'p>,
-    ) -> WebIdlResult<world::Value<'p>> {
+    fn fulfilled<'p>(self, cx: &BrandedCallContext<'p>, _: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        let Self { event } = self;
         queue_a_microtask(cx.vm(), cx.realm(), event, |vm, event| {
             // 1. Decrement event's pending promises count by one.
             event.pending_promises_count.set(event.pending_promises_count.get() - 1);
@@ -181,6 +191,8 @@ pub(crate) fn add_lifetime_promise(vm: &Vm, event: Ref<ExtendableEvent>, promise
         });
         Ok(world::Value::UNDEFINED)
     }
-    promise.react_with_captures(vm, event, Some(on_settled), Some(on_settled));
-    Ok(())
+
+    fn rejected<'p>(self, cx: &BrandedCallContext<'p>, reason: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        self.fulfilled(cx, reason)
+    }
 }
