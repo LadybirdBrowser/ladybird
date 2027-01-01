@@ -15,6 +15,8 @@
 //! - `writer` saves everything that a page leads to, and `loader` makes it again.
 //! - `state` and `field` are what a type has to do to be a kind, or a value in one. `#[derive(Snapshot)]` writes that
 //!   code from what each field of the type says about itself.
+//! - `in_parts` and `flags` are for objects with more state than one record has, such as the nodes of a document. Each
+//!   of their fields and flags has to say what becomes of it, too, so that none is lost without a word.
 
 extern crate self as libsnapshot_rust;
 
@@ -26,6 +28,8 @@ pub mod body;
 #[cfg(feature = "container")]
 pub mod container;
 pub mod field;
+pub mod flags;
+pub mod in_parts;
 pub mod kind;
 pub mod loader;
 mod refusal;
@@ -35,8 +39,10 @@ pub mod wire;
 pub mod writer;
 
 pub use field::SnapshotField;
+pub use flags::{SavedFlags, SnapshotFlags};
+pub use in_parts::SnapshotInParts;
 pub use kind::{AnyCell, Kind, Rule};
-pub use libsnapshot_rust_macros::Snapshot;
+pub use libsnapshot_rust_macros::{Snapshot, SnapshotFlags, SnapshotInParts};
 pub use loader::Loader;
 pub use refusal::Refusal;
 pub use state::{Outcome, Snapshot};

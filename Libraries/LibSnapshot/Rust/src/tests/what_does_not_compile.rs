@@ -4,16 +4,22 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! What the derive doesn't compile.
+//! What the derives don't compile.
 
 #[path = "../../macros/src/expansion.rs"]
 mod expansion;
 
-fn errors_of(source: &str) -> Vec<String> {
-    match expansion::expand(&syn::parse_str(source).expect("the source is that of a type")) {
+type Derive = fn(&syn::DeriveInput) -> syn::Result<proc_macro2::TokenStream>;
+
+fn errors_of_derive(derive: Derive, source: &str) -> Vec<String> {
+    match derive(&syn::parse_str(source).expect("the source is that of a type")) {
         Ok(_) => Vec::new(),
         Err(errors) => errors.into_iter().map(|error| error.to_string()).collect(),
     }
+}
+
+fn errors_of(source: &str) -> Vec<String> {
+    errors_of_derive(expansion::expand, source)
 }
 
 fn errors_of_field(attributes: &str) -> Vec<String> {
@@ -147,5 +153,103 @@ fn a_variant_is_its_field_or_has_fields_with_names() {
         (r#"#[snapshot("a", "b")] Unit"#, "a variant has one name"),
     ] {
         assert_eq!(errors_of_variant(variant), [error]);
+    }
+}
+
+fn errors_of_field_in_parts(attributes: &str) -> Vec<String> {
+    let source = format!("struct Core {{ {attributes} field: u32 }}");
+    errors_of_derive(expansion::in_parts::expand, &source)
+}
+
+fn errors_of_flag(attributes: &str) -> Vec<String> {
+    let source = format!("#[repr(u8)] enum Flag {{ {attributes} IsSet = 1 }}");
+    errors_of_derive(expansion::in_parts::expand_flags, &source)
+}
+
+#[test]
+fn a_field_in_parts_and_a_flag_are_told_the_answers_that_they_can_give() {
+    type ErrorsOf = fn(&str) -> Vec<String>;
+    for (errors_of_answer, what, count_of_answers) in [
+        (errors_of_field_in_parts as ErrorsOf, "field", 6),
+        (errors_of_flag, "flag", 5),
+    ] {
+        let [all_answers] = &errors_of_answer("")[..] else {
+            panic!("a {what} without an answer has one error");
+        };
+        assert!(all_answers.starts_with(&format!("say what becomes of this {what} when a page is saved")));
+        let answers = all_answers
+            .lines()
+            .skip(1)
+            .map(|line| line.split_once("]: ").unwrap().0);
+        let answers: Vec<_> = answers.map(|answer| format!("{answer}]")).collect();
+        assert_eq!(answers.len(), count_of_answers);
+        for answer in &answers {
+            assert!(errors_of_answer(answer).is_empty(), "{answer}");
+            let two_answers = format!("{answer} {}", answers[0]);
+            assert_eq!(errors_of_answer(&two_answers), ["only one answer can be true"]);
+        }
+        for attributes in ["#[snapshot(refuse = \"what\")]", "#[snapshot(lost = \"what\")]"] {
+            assert_eq!(errors_of_answer(attributes), [all_answers.as_str()], "{attributes}");
+        }
+        assert_eq!(errors_of_answer("#[snapshot(made_again = \"\")]"), ["say why"]);
+        assert_eq!(
+            errors_of_answer("#[snapshot(in_part = field)]"),
+            ["say which field of which struct has it, as in `in_part = Record::field`"]
+        );
+    }
+}
+
+#[test]
+fn the_compiler_looks_at_what_an_answer_names() {
+    for (answer, assertion) in [
+        (
+            "in_part = Record::field",
+            "in_parts :: assert_that_files_have :: < Record >",
+        ),
+        ("flags = Flags", "flags :: assert_that_no_file_has_any :: < Flags >"),
+    ] {
+        let source = format!("struct Core {{ #[snapshot({answer})] field: Cell<u8> }}");
+        let code = expansion::in_parts::expand(&syn::parse_str(&source).unwrap()).unwrap();
+        let code = code.to_string();
+        assert!(
+            code.contains(&format!("const _ : () = :: libsnapshot_rust :: {assertion}")),
+            "{code}"
+        );
+    }
+}
+
+#[test]
+fn what_only_the_other_types_have_is_an_error() {
+    assert_eq!(
+        errors_of_field_in_parts(r#"#[snapshot("name")]"#),
+        ["no record has the whole type, so say which one has the field: in_part = Record::field"]
+    );
+    for attributes in ["#[snapshot(in_parts)]", "#[snapshot(flags = Flag)]"] {
+        assert!(errors_of_flag(attributes)[0].starts_with("say what becomes of this flag"));
+    }
+    for (derive, source, error) in [
+        (
+            expansion::in_parts::expand as Derive,
+            r#"#[snapshot(kind = "Kind")] struct Core { }"#,
+            "only what is in the type has answers",
+        ),
+        (expansion::in_parts::expand, "enum Core { }", "only a struct has parts"),
+        (
+            expansion::in_parts::expand_flags,
+            "#[repr(u8)] struct Flags { }",
+            "the flags are the variants of an enum",
+        ),
+        (
+            expansion::in_parts::expand_flags,
+            "#[repr(C)] enum Flags { }",
+            "say how large the word with the flags is, as in #[repr(u8)]",
+        ),
+        (
+            expansion::in_parts::expand_flags,
+            r#"#[repr(u8)] enum Flags { #[snapshot("a")] A = 1, #[snapshot("a")] B = 2 }"#,
+            "files have \"a\" already",
+        ),
+    ] {
+        assert_eq!(errors_of_derive(derive, source), [error]);
     }
 }

@@ -99,7 +99,7 @@ impl TestCell for SharedPlaylist {
 }
 
 /// The kind of a cell that starts out with nothing but its header.
-const fn kind_of<T: TestCell + Snapshot>() -> Kind {
+pub const fn kind_of<T: TestCell + Snapshot>() -> Kind {
     Kind::of::<T>(|loader| {
         let cell: AnyCell = heap_of(loader).allocate::<T>().cast();
         // SAFETY: Every cell of the heap starts with its header.
