@@ -10,6 +10,7 @@ use crate::bytecode::executable::StaticPropertyLookupCacheSite;
 use crate::gc::class::{GcCell, define_cell};
 use crate::gc::class_id::ClassId;
 use crate::interpreter::vm::Vm;
+use crate::layout::accessor::AccessorPart;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
@@ -25,9 +26,12 @@ use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::PrimitiveWrapper;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::number_object::NumberObject;
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::{
+    MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, WantedAccessorParts, define_object_class,
+};
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_descriptor::PropertyDescriptor;
+use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::regexp_constructor::is_raw_native_function_running;
 use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
@@ -156,6 +160,8 @@ pub(crate) static HAS_OWN_PROPERTY_FUNCTION: RawNativeFunctionPointer = raw_nati
 pub(crate) static PROPERTY_IS_ENUMERABLE_FUNCTION: RawNativeFunctionPointer =
     raw_native!(ObjectPrototype::property_is_enumerable);
 pub(crate) static IS_PROTOTYPE_OF_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectPrototype::is_prototype_of);
+pub(crate) static LOOKUP_GETTER_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectPrototype::lookup_getter);
+pub(crate) static LOOKUP_SETTER_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectPrototype::lookup_setter);
 pub(crate) static PROTO_SETTER: RawNativeFunctionPointer = raw_native!(ObjectPrototype::proto_setter);
 pub(crate) static PROTO_GETTER: RawNativeFunctionPointer = raw_native!(ObjectPrototype::proto_getter);
 
@@ -185,8 +191,8 @@ impl ObjectPrototype {
                 // Annex B
                 method("__defineGetter__", raw_native!(ObjectPrototype::define_getter), 2),
                 method("__defineSetter__", raw_native!(ObjectPrototype::define_setter), 2),
-                method("__lookupGetter__", raw_native!(ObjectPrototype::lookup_getter), 1),
-                method("__lookupSetter__", raw_native!(ObjectPrototype::lookup_setter), 1),
+                method("__lookupGetter__", LOOKUP_GETTER_FUNCTION, 1),
+                method("__lookupSetter__", LOOKUP_SETTER_FUNCTION, 1),
                 accessor("__proto__", PROTO_GETTER, PROTO_SETTER),
                 intrinsic("constructor", |vm, realm| {
                     Value::from_object(realm.intrinsics().object_constructor(vm))
@@ -482,68 +488,39 @@ impl ObjectPrototype {
 
     // 20.1.3.9.3 Object.prototype.__lookupGetter__ ( P ), https://tc39.es/ecma262/#sec-object.prototype.__lookupGetter__
     fn lookup_getter(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let property = vm.argument(0);
-
-        // 1. Let O be ? ToObject(this value).
-        let mut object = Some(vm.this_value().to_object(vm)?);
-
-        // 2. Let key be ? ToPropertyKey(P).
-        let key = property.to_property_key(vm)?;
-
-        // 3. Repeat,
-        while let Some(current) = object {
-            // a. Let desc be ? O.[[GetOwnProperty]](key).
-            let descriptor = current.internal_get_own_property(vm, &key)?;
-
-            // b. If desc is not undefined, then
-            if let Some(descriptor) = descriptor {
-                // i. If IsAccessorDescriptor(desc) is true, return desc.[[Get]].
-                if descriptor.is_accessor_descriptor() {
-                    return Ok(descriptor
-                        .get
-                        .expect("an own accessor property descriptor is complete")
-                        .map_or(Value::UNDEFINED, Value::from_object));
-                }
-
-                // ii. Return undefined.
-                return Ok(Value::UNDEFINED);
-            }
-
-            // c. Set O to ? O.[[GetPrototypeOf]]().
-            object = current.internal_get_prototype_of(vm)?;
-        }
-
-        // d. If O is null, return undefined.
-        Ok(Value::UNDEFINED)
+        Self::lookup_accessor(vm, AccessorPart::Getter)
     }
 
     // 20.1.3.9.4 Object.prototype.__lookupSetter__ ( P ), https://tc39.es/ecma262/#sec-object.prototype.__lookupSetter__
     fn lookup_setter(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let property = vm.argument(0);
+        Self::lookup_accessor(vm, AccessorPart::Setter)
+    }
 
+    fn lookup_accessor(vm: &Vm, part: AccessorPart) -> ThrowCompletionOr<Value> {
         // 1. Let O be ? ToObject(this value).
-        let mut object = Some(vm.this_value().to_object(vm)?);
+        let receiver = vm.this_value();
+        if receiver.is_nullish() {
+            return vm.throw_completion(ErrorKind::TypeError, ErrorType::ToObjectNullOrUndefined, &[]);
+        }
 
         // 2. Let key be ? ToPropertyKey(P).
-        let key = property.to_property_key(vm)?;
+        let key = vm.argument(0).to_property_key(vm)?;
 
         // 3. Repeat,
+        let mut object = lookup_start(vm, receiver, &key);
+        let parts = match part {
+            AccessorPart::Getter => WantedAccessorParts::Getter,
+            AccessorPart::Setter => WantedAccessorParts::Setter,
+        };
         while let Some(current) = object {
             // a. Let desc be ? O.[[GetOwnProperty]](key).
-            let descriptor = current.internal_get_own_property(vm, &key)?;
-
-            // b. If desc is not undefined, then
-            if let Some(descriptor) = descriptor {
-                // i. If IsAccessorDescriptor(desc) is true, return desc.[[Set]].
-                if descriptor.is_accessor_descriptor() {
-                    return Ok(descriptor
-                        .set
-                        .expect("an own accessor property descriptor is complete")
-                        .map_or(Value::UNDEFINED, Value::from_object));
-                }
-
-                // ii. Return undefined.
-                return Ok(Value::UNDEFINED);
+            if let Some(descriptor) = current.internal_get_own_property_with_parts(vm, &key, parts)? {
+                // b. If desc is not undefined, return the requested accessor function, or undefined.
+                let function = match part {
+                    AccessorPart::Getter => descriptor.get,
+                    AccessorPart::Setter => descriptor.set,
+                };
+                return Ok(function.flatten().map_or(Value::UNDEFINED, Value::from_object));
             }
 
             // c. Set O to ? O.[[GetPrototypeOf]]().
@@ -553,4 +530,60 @@ impl ObjectPrototype {
         // d. If O is null, return undefined.
         Ok(Value::UNDEFINED)
     }
+}
+
+/// A primitive wrapper only has own data properties. Where one shadows an inherited
+/// accessor the lookup is done, otherwise start with the wrapper's prototype.
+fn lookup_start(vm: &Vm, receiver: Value, key: &PropertyKey) -> Option<Gc<Object>> {
+    if receiver.is_object() {
+        Some(receiver.as_object())
+    } else if receiver.primitive_has_own_property(key, false) {
+        None
+    } else {
+        Some(receiver.primitive_prototype(vm))
+    }
+}
+
+/// The ordinary lookup for __lookupGetter__ and __lookupSetter__. Reading a slot
+/// suffices unless the requested function still has to be made.
+#[cfg(feature = "jit")]
+pub(crate) fn try_lookup_accessor(vm: &Vm, receiver: Value, property: Value, part: AccessorPart) -> Option<Value> {
+    if receiver.is_nullish() {
+        return None;
+    }
+    let key = PropertyKey::from_value_without_coercion(vm, property)?;
+    let mut object = lookup_start(vm, receiver, &key);
+    while let Some(current) = object {
+        if !current.has_ordinary_get_own_property_for(&key) {
+            return None;
+        }
+        let value = if key.is_number() {
+            current.indexed_get(key.as_number()).map(|entry| entry.value)
+        } else {
+            current
+                .shape()
+                .lookup(&key)
+                .map(|metadata| current.get_direct(metadata.offset))
+        };
+        if let Some(value) = value {
+            // NB: Intrinsic properties whose values are not made yet are data properties too.
+            if !value.is_accessor() {
+                return Some(Value::UNDEFINED);
+            }
+            let accessor = value.as_accessor();
+            let function = match part {
+                AccessorPart::Getter => accessor.getter_if_made(),
+                AccessorPart::Setter => accessor.setter_if_made(),
+            };
+            if function.is_none() && accessor.has_unmade_functions() {
+                return None;
+            }
+            return Some(function.map_or(Value::UNDEFINED, Value::from_object));
+        }
+        if !current.has_ordinary_get_prototype_of() {
+            return None;
+        }
+        object = current.prototype();
+    }
+    Some(Value::UNDEFINED)
 }

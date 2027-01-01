@@ -1047,7 +1047,7 @@ impl Value {
 
     /// The prototype ToObject gives a non-nullish primitive, without making the wrapper.
     #[inline]
-    fn primitive_prototype(self, vm: &Vm) -> Gc<Object> {
+    pub(crate) fn primitive_prototype(self, vm: &Vm) -> Gc<Object> {
         debug_assert!(!self.is_object() && !self.is_nullish());
         let realm = vm.current_realm().expect("there is a current realm");
         if self.is_number() {

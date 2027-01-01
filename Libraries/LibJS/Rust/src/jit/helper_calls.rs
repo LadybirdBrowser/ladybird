@@ -21,6 +21,7 @@ use libjs_runtime_macros::{jit_abi, jit_function_address, jit_function_signature
 use crate::bytecode::property_access::keyed_cache_property_value;
 use crate::gc::class::{Extends, GcCell};
 use crate::interpreter::vm::Vm;
+use crate::layout::accessor::AccessorPart;
 use crate::layout::cell::Gc;
 use crate::layout::function_object::NativeFunction;
 use crate::layout::object::{Object, TypedArrayBase};
@@ -363,6 +364,8 @@ jit_intrinsics! {
         ObjectPrototypePropertyIsEnumerable: native(object_prototype::PROPERTY_IS_ENUMERABLE_FUNCTION);
         ObjectPrototypeHasOwnProperty: native(object_prototype::HAS_OWN_PROPERTY_FUNCTION);
         ObjectPrototypeIsPrototypeOf: native(object_prototype::IS_PROTOTYPE_OF_FUNCTION);
+        ObjectPrototypeLookupGetter: native(object_prototype::LOOKUP_GETTER_FUNCTION) helper(lookup_getter);
+        ObjectPrototypeLookupSetter: native(object_prototype::LOOKUP_SETTER_FUNCTION) helper(lookup_setter);
         ObjectPrototypeProtoGetter: native(object_prototype::PROTO_GETTER) helper(proto_getter);
         ObjectPrototypeProtoSetter: native(object_prototype::PROTO_SETTER) helper(proto_setter);
         ObjectSetPrototypeOf: native(object_constructor::SET_PROTOTYPE_OF_FUNCTION) helper(object_set_prototype_of);
@@ -665,6 +668,28 @@ extern "C" fn get_prototype_of(_vm: &Vm, _receiver: u64, value: u64) -> LookupRe
         return LookupResult::DECLINED;
     }
     LookupResult(value.as_object().prototype().map_or(Value::NULL, Value::from_object).0)
+}
+
+#[jit_abi]
+extern "C" fn lookup_getter(vm: &Vm, receiver: u64, property: u64) -> ValueResult {
+    let result = object_prototype::try_lookup_accessor(
+        vm,
+        Value::from_bits(receiver),
+        Value::from_bits(property),
+        AccessorPart::Getter,
+    );
+    ValueResult(result.unwrap_or(Value::EMPTY).0)
+}
+
+#[jit_abi]
+extern "C" fn lookup_setter(vm: &Vm, receiver: u64, property: u64) -> ValueResult {
+    let result = object_prototype::try_lookup_accessor(
+        vm,
+        Value::from_bits(receiver),
+        Value::from_bits(property),
+        AccessorPart::Setter,
+    );
+    ValueResult(result.unwrap_or(Value::EMPTY).0)
 }
 
 /// OrdinarySetPrototypeOf never runs code and only changes the object on success.
