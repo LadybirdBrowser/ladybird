@@ -94,25 +94,6 @@ void add_to_document(CanonicalDocument& document, Web::HTML::DocumentInitializat
     document.did_get_content_scripts(move(extensions_with_content_scripts));
 }
 
-// The documents that extensions put scripts into, with the load serials of those extensions. A document that went away
-// stays until the next injection.
-static HashMap<Web::HTML::CrossProcessId, HashTable<u64>>& injected_documents()
-{
-    static NeverDestroyed<HashMap<Web::HTML::CrossProcessId, HashTable<u64>>> documents;
-    return *documents;
-}
-
-static void cancel_injections_of(Extension const&);
-
-void extension_did_unload(Extension const& extension)
-{
-    cancel_injections_of(extension);
-    injected_documents().remove_all_matching([&](auto const&, auto& load_serials) {
-        load_serials.remove(extension.load_serial());
-        return load_serials.is_empty();
-    });
-}
-
 // NB: The document has the content scripts that matched as it was created, so those decide, and not the URLs that the
 //     document or its parent have now.
 bool run_in(Extension const& extension, WebContentPage const& page, CanonicalNavigable const& navigable)
@@ -124,7 +105,7 @@ bool run_in(Extension const& extension, WebContentPage const& page, CanonicalNav
 {
     if (!may_put_content_into(extension, page, document))
         return false;
-    if (auto injected = injected_documents().get(document.id()); injected.has_value() && injected->contains(extension.load_serial()))
+    if (document.extensions_with_injected_scripts().contains(extension.load_serial()))
         return true;
     // NB: The document got the content scripts of the extensions that had loaded then. An extension that loaded again
     //     since, with the same UUID, gave it none of its own.
@@ -405,14 +386,8 @@ void inject(Extension const& extension, ExtensionAPIReply reply, CanonicalTraver
     };
 
     if (is_script) {
-        // NB: The documents that went away put nothing in the way of the scripts of the documents that took their IDs.
-        HashTable<Web::HTML::CrossProcessId> live_documents;
-        for_each_hosted_navigable([&](WebContentPage&, CanonicalNavigable const& navigable) {
-            live_documents.set(navigable.active_document().id());
-        });
-        injected_documents().remove_all_matching([&](auto const& id, auto const&) { return !live_documents.contains(id); });
         for (auto const& target : targets)
-            injected_documents().ensure(target.navigable->active_document().id()).set(extension.load_serial());
+            target.navigable->active_document().did_get_injected_script(extension.load_serial());
     }
 
     auto pending = adopt_own(*new PendingInjection {
@@ -457,7 +432,7 @@ static void stop_awaiting_documents(Function<bool(Web::HTML::CrossProcessId, Ref
     });
 }
 
-static void cancel_injections_of(Extension const& extension)
+void extension_did_unload(Extension const& extension)
 {
     pending_injections().remove_all_matching([&](auto& injection) {
         if (injection->extension_load_serial != extension.load_serial())

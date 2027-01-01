@@ -182,6 +182,10 @@ public:
     Optional<HashTable<u64>> const& extensions_with_content_scripts() const { return m_extensions_with_content_scripts; }
     void did_get_content_scripts(HashTable<u64> extensions_with_content_scripts);
 
+    // The load serials of the extensions that put scripts into the document as they ran.
+    HashTable<u64> const& extensions_with_injected_scripts() const { return m_extensions_with_injected_scripts; }
+    void did_get_injected_script(u64 extension_load_serial) { m_extensions_with_injected_scripts.set(extension_load_serial); }
+
     void make_active();
 
 private:
@@ -213,6 +217,7 @@ private:
     Optional<String> m_extension_uuid;
     u64 m_extension_load_serial { 0 };
     Optional<HashTable<u64>> m_extensions_with_content_scripts;
+    HashTable<u64> m_extensions_with_injected_scripts;
     RefPtr<WebContentPage> m_host;
     RefPtr<PartitionedRequestServerClient> m_navigation_client;
     RefPtr<PageCoverHold> m_page_cover_hold;
