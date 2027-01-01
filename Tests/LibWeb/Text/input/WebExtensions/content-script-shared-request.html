@@ -1,0 +1,53 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // An XMLHttpRequest has the origin of a content script only if that script created, opened, and sent it. Whoever
+    // sends it, its URL and referrer come from the document that it was created in.
+    function pageScript() {
+        window.createRequest = () => new XMLHttpRequest();
+        window.openRequest = (request, url) => request.open("GET", url);
+        window.sendRequest = request => request.send();
+        document.addEventListener("finish", () => {
+            const request = new frames[0].XMLHttpRequest();
+            request.onloadend = () => {
+                const headers = new Headers(JSON.parse(request.responseText));
+                const nameOf = url => new URL(url).pathname.split("/").slice(3).join("/");
+                const line = `page's request, created in a frame: ${nameOf(request.responseURL)} from ${nameOf(headers.get("Referer"))}`;
+                parent.postMessage(`${document.documentElement.dataset.lines}\n${line}`, "*");
+            };
+            request.open("GET", "target");
+            request.send();
+        });
+    }
+
+    promiseTest(async () => {
+        const name = "content-script-shared-request";
+        const extension = JSON.parse(await internals.loadTestExtension(name));
+        const createPage = async (path, options) => {
+            const url = new URL(
+                await httpTestServer().createEcho("GET", path, {
+                    status: 200,
+                    headers: { "Content-Type": "text/html", "Cache-Control": "no-store" },
+                    ...options,
+                })
+            );
+            url.hostname = `${name}.localhost`;
+            return url;
+        };
+        await createPage("/frame/target", { reflect_headers_in_body: true });
+        const inner = await createPage("/frame/inner", { body: "<!doctype html>" });
+        const url = await createPage("/page", {
+            body: `<!doctype html><script>(${pageScript})()</` + `script><iframe src="${inner.href}"></iframe>`,
+        });
+        url.search = extension.uuid;
+        const frame = document.createElement("iframe");
+        const report = new Promise(resolve =>
+            addEventListener("message", event => event.source === frame.contentWindow && resolve(event.data))
+        );
+        frame.src = url.href;
+        document.body.append(frame);
+        println(await report);
+        frame.remove();
+        await internals.unloadExtension(extension.id);
+    });
+</script>
