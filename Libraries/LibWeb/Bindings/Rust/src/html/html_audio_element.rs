@@ -11,8 +11,7 @@ use ak::Utf16String;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::{
-    DomNode, HTMLElementLocalName, create_an_html_element, current_global_object_associated_document,
-    set_an_attribute_value,
+    DomNode, create_an_html_element, current_global_object_associated_document, set_an_attribute_value,
 };
 use crate::bindings::world::BrandedCallContext;
 
@@ -22,7 +21,7 @@ pub(crate) fn audio(cx: &BrandedCallContext<'_>, src: Option<Utf16String>) -> We
     let document = current_global_object_associated_document(cx);
 
     // 2. Let audio be the result of creating an element given document, "audio", and the HTML namespace.
-    let audio = create_an_html_element(document, HTMLElementLocalName::Audio);
+    let audio = create_an_html_element(document, &ak::fly_string!("audio"));
 
     // 3. Set an attribute value for audio using "preload" and "auto".
     set_an_attribute_value(audio, cx, "preload", Utf16String::from_utf8("auto"));

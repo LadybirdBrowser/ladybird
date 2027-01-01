@@ -86,7 +86,6 @@ pub use super::element::{
     set_registered_intersection_observers, set_registered_resize_observers,
 };
 use super::element_factory;
-use super::element_factory::create_element_in_html_namespace;
 use super::element_factory::with_qualified_name;
 pub use super::element_interface::{is_unknown_html_element, valid_local_names_for_given_html_element_interface};
 use super::element_objects::create_element_of_class;
@@ -5827,6 +5826,16 @@ pub fn finish_html_element_constructor(
     );
 }
 
+/// See [`element_factory::create_element_in_html_namespace`].
+pub fn create_element_in_html_namespace(
+    cx: impl OnMainThread,
+    document: &NodeCell,
+    local_name: &ak::Utf16FlyString,
+) -> NodeRef {
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
+    element_factory::create_element_in_html_namespace(&mut main_thread, document, local_name)
+}
+
 /// See [`element_factory::create_body_element`].
 pub fn create_body_element(cx: impl OnMainThread, node: &NodeCell, registry_node: Option<&NodeCell>) -> NodeRef {
     let (mut main_thread, node) = may_run_script_and_node(cx, node);
@@ -6025,7 +6034,8 @@ pub fn create_cue_fragment(cx: impl OnMainThread, document: &NodeCell, nodes: Ve
                         CueNodeKind::RubyText => ak::fly_string!("rt"),
                         _ => ak::fly_string!("span"),
                     };
-                    let element = create_element_in_html_namespace(main_thread, document_node, &local_name);
+                    let element =
+                        element_factory::create_element_in_html_namespace(main_thread, document_node, &local_name);
                     match kind {
                         CueNodeKind::Voice => {
                             html_element::set_attribute_value(

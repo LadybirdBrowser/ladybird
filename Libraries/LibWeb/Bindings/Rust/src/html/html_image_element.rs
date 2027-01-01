@@ -30,8 +30,7 @@ use libweb_rust::html::image_hooks::{
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::{
-    DomNode, HTMLElementLocalName, create_an_html_element, current_global_object_associated_document,
-    set_an_attribute_value,
+    DomNode, create_an_html_element, current_global_object_associated_document, set_an_attribute_value,
 };
 use crate::bindings::interface::{realm_of_node_document, with_temporary_execution_context_and_callbacks};
 use crate::bindings::promise::{
@@ -99,7 +98,7 @@ pub(crate) fn image(cx: &BrandedCallContext<'_>, width: Option<u32>, height: Opt
     let document = current_global_object_associated_document(cx);
 
     // 2. Let img be the result of creating an element given document, "img", and the HTML namespace.
-    let img = create_an_html_element(document, HTMLElementLocalName::Image);
+    let img = create_an_html_element(document, &ak::fly_string!("img"));
 
     // 3. If width is given, then set an attribute value for img using "width" and width.
     if let Some(width) = width {
