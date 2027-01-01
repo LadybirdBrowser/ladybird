@@ -47,7 +47,8 @@
 //! from masks and shifts of any int32, from the elements of small integer
 //! typed arrays, and from the bounds checks of
 //! accesses (and the branches on an index being in bounds) that dominate
-//! the operation: an index is below the elements' count there.
+//! the operation: an index is below the elements' count there. The same
+//! fact can settle a later branch comparing the index and the count.
 
 use ak::Zone;
 use ak::ZoneVec;
@@ -678,7 +679,81 @@ fn entering_counters<'w>(
     entering
 }
 
+/// A comparison may precede a bounds check even though the branch on its result comes after it. In particular,
+/// loop invariant code motion can move the bounds check out of a loop that still branches on the index.
+fn checked_branch_target(
+    graph: &Graph,
+    block: BlockId,
+    bounded: &ZoneMap<NodeId, ZoneVec<(BlockId, usize, NodeId)>>,
+    dominators: &mut Dominators,
+) -> Option<BlockId> {
+    let branch = graph.control(block);
+    let Op::Branch {
+        condition,
+        if_true,
+        if_false,
+    } = branch.op
+    else {
+        return None;
+    };
+    // Removing one of two edges to the same block would also have to pick the right phi inputs.
+    if if_true == if_false {
+        return None;
+    }
+    let (comparison, inputs) = match condition {
+        BranchCondition::Bool => {
+            let comparison = graph.node(branch.inputs[0]);
+            let Op::Int32Compare { comparison: test } = comparison.op else {
+                return None;
+            };
+            (test, &comparison.inputs)
+        }
+        BranchCondition::Int32(test) => (test, &branch.inputs),
+        _ => return None,
+    };
+    let mut below = |index, count| {
+        // Try only the last check, so a series of comparisons and accesses with one index stays linear.
+        let checks = bounded.get(&graph.unrefined(index));
+        let Some(&(checked_in, _, bound)) = checks.and_then(|checks| checks.last()) else {
+            return false;
+        };
+        let unrefined_count = graph.unrefined(count);
+        let bound = graph.unrefined(bound);
+        if unrefined_count != bound {
+            // An ordinary array checks the index against the smaller of its length and its capacity.
+            let minimum = graph.node(bound);
+            if minimum.op != Op::Uint32Min
+                || !minimum
+                    .inputs
+                    .iter()
+                    .any(|input| graph.unrefined(*input) == unrefined_count)
+            {
+                return false;
+            }
+        }
+        // A bounds check compares unsigned values. If the count fits in a signed int32, so does the index.
+        if comparison != comparison.unsigned()
+            && !matches!(graph.node(count).op, Op::CheckNonNegativeInt32 | Op::CheckUint32IsInt32)
+            && !graph.is_non_negative_int32(count)
+        {
+            return false;
+        }
+        dominators.ensure_numbered(graph);
+        dominators.dominates(checked_in, block)
+    };
+    // The ordering alone determines the result, so compare two constants in that order.
+    let holds = if below(inputs[0], inputs[1]) {
+        comparison.compare_int32(0, 1)
+    } else if below(inputs[1], inputs[0]) {
+        comparison.compare_int32(1, 0)
+    } else {
+        return None;
+    };
+    Some(if holds { if_true } else { if_false })
+}
+
 pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
+    let mut jumps = ZoneVec::new_in(work);
     let mut phi_blocks = ZoneMap::new_in(work);
     let mut checks = ZoneVec::new_in(work);
     let mut passing = ZoneVec::new_in(work);
@@ -782,6 +857,11 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
                 _ => {}
             }
         }
+        if !bounded.is_empty()
+            && let Some(target) = checked_branch_target(graph, block_id, &bounded, dominators)
+        {
+            jumps.push((graph.control_id(block_id), target));
+        }
     }
     // NB: Only bounds checks against constant counts need range analysis, and
     //     only operations whose operands may have ranges (see `Ranges::compute()`)
@@ -798,7 +878,7 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
             }
     };
     arithmetic.retain(|(node, ..)| graph.node(*node).inputs.iter().all(|input| may_have_range(*input)));
-    if checks.is_empty() && passing.is_empty() && shifts.is_empty() && arithmetic.is_empty() {
+    if checks.is_empty() && passing.is_empty() && shifts.is_empty() && arithmetic.is_empty() && jumps.is_empty() {
         return;
     }
     dominators.ensure_numbered(graph);
@@ -875,7 +955,7 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
             exact_counts.truncate(start);
         }
     }
-    if passing.is_empty() && scaled.is_empty() && exact.is_empty() {
+    if passing.is_empty() && scaled.is_empty() && exact.is_empty() && jumps.is_empty() {
         return;
     }
     // NB: Only the entering counters that the removed checks, the
@@ -994,4 +1074,11 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
         graph.nodes[guard.index()].inputs[0] = value;
     }
     super::edit::remove_body_nodes(graph, &removed);
+    if !jumps.is_empty() {
+        for &(control, target) in &jumps {
+            super::edit::make_jump(graph, control, target);
+        }
+        super::edit::clean_up_control_flow(graph, work);
+        dominators.compute(graph);
+    }
 }
