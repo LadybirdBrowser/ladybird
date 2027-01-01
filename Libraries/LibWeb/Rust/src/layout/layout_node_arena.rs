@@ -6505,14 +6505,6 @@ impl LayoutNodeArena {
         }
     }
 
-    /// The position option the committed layout of the box `node` uses, if it has position options.
-    pub(crate) fn position_option_in_use(
-        &self,
-        node: NodeSlotId,
-    ) -> Option<super::abspos_inputs::PositionOptionChoice> {
-        self.position_options_in_use.get(&node).copied()
-    }
-
     /// https://drafts.csswg.org/css-anchor-position-1/#last-successful-position-option
     pub(crate) fn last_successful_position_option(
         &self,
