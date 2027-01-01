@@ -20,7 +20,7 @@
 //! blocks that not every iteration runs (like the code after a `continue`),
 //! but for cold ones, move speculatively: they may exit where the loop would
 //! never have run them, and exit with `ExitKind::Hoisted` instead of their
-//! own kind. Hoisting a check whose kind of exit was taken at the loop header
+//! own kind, unless that is `ExitKind::Invalidated`. Hoisting a check whose kind of exit was taken at the loop header
 //! before is never repeated, nor are speculative hoists where one of them
 //! exited there, so a speculation that fails costs one exit, and keeps the
 //! other checks moving.
@@ -542,7 +542,14 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
                     continue;
                 }
                 let mut needs_guard = None;
-                if properties.reads.intersects(writes) {
+                // As in Facts::apply(), only running code can invalidate the compiled code.
+                // Such a loop writes ALL above. An interrupt check or a store into a typed array
+                // need not keep a validity check and the loads it guards in the loop.
+                let conflicts = match data.op {
+                    Op::AssumeValid => writes == Locations::ALL,
+                    _ => properties.reads.intersects(writes),
+                };
+                if conflicts {
                     let Some(guard) = &guard else { continue };
                     let Some(object) = read_object(graph, node) else {
                         continue;
@@ -581,7 +588,8 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
                         continue;
                     };
                     graph.nodes[node.index()].frame_state = Some(state);
-                    if speculative && !graph.speculatively_hoisted.contains(&node) {
+                    // Code that was invalidated is not a failed speculation, which a recompile would learn from.
+                    if speculative && kind != ExitKind::Invalidated && !graph.speculatively_hoisted.contains(&node) {
                         graph.speculatively_hoisted.push(node);
                     }
                 }
