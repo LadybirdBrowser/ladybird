@@ -96,6 +96,11 @@ impl DnsSettings {
         })
     }
 
+    /// Whether the server is asked over TLS, which takes the certificates of the system to verify it with.
+    pub fn uses_tls(&self) -> bool {
+        self.server_hostname.is_some() && self.transport != ServerTransport::Udp
+    }
+
     /// The server as "udp://HOST:PORT", "tls://HOST:PORT" or "https://HOST:PORT/PATH", if there is a server.
     pub fn server_uri(&self) -> Option<String> {
         let host = self.server_hostname.as_deref()?;
@@ -237,6 +242,8 @@ pub struct Resolver {
     stream_multi: RefCell<Option<Rc<Multi>>>,
     /// Where a server that is asked over HTTPS takes queries.
     https_path: RefCell<String>,
+    /// Whether the DNS server is asked over TLS.
+    uses_tls: Cell<bool>,
 }
 
 fn is_ipv6_globally_reachable() -> bool {
@@ -596,6 +603,7 @@ impl Resolver {
             timer: RefCell::default(),
             stream_multi: RefCell::default(),
             https_path: RefCell::new(settings.https_path.clone()),
+            uses_tls: Cell::new(settings.uses_tls()),
         });
 
         let weak_resolver = Rc::downgrade(&resolver);
@@ -639,6 +647,7 @@ impl Resolver {
             let mut resolver = self.resolver.borrow_mut();
             // The resolver does not track the HTTPS path. Reset connections even if only the path changed.
             self.https_path.replace(settings.https_path.clone());
+            self.uses_tls.set(settings.uses_tls());
             resolver.set_server(settings.server(), now);
             resolver.set_system_resolver_domains(settings.system_resolver_domains.clone(), now);
             resolver.reset_connection(now);
@@ -653,11 +662,11 @@ impl Resolver {
     }
 
     pub async fn lookup_records(&self, name: &str, types: &[ResourceType], options: LookupOptions) -> LookupOutcome {
-        // The DNS server may be asked over TLS.
         if !options.cache_only
+            && self.uses_tls.get()
             && let Some(server) = self.server.upgrade()
         {
-            server.wait_for_system_certificates().await;
+            server.wait_for_newest_system_certificates().await;
         }
         let (sender, receiver) = oneshot::channel();
         {

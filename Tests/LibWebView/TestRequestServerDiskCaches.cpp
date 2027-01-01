@@ -23,14 +23,17 @@ TEST_CASE(only_sites_of_normal_sessions_have_disk_caches)
     auto private_session = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
 
     auto site_server = TRY_OR_FAIL(manager.instance_for_site(normal_session, "https://normal.example"_utf16));
-    EXPECT(FileSystem::is_directory(LexicalPath::join(site_server->cache_path(), "Cache"sv).string()));
+    // The RequestServer makes the directory as it starts, which the launch does not wait for.
+    EXPECT(Test::spin_until([&] { return FileSystem::is_directory(LexicalPath::join(site_server->cache_path(), "Cache"sv).string()); }));
 
     // A directory named after the site would reveal that the site was visited in a private session.
     auto private_site_server = TRY_OR_FAIL(manager.instance_for_site(*private_session, "https://private.example"_utf16));
+    EXPECT(Test::spin_until([&] { return private_site_server->has_started(); }));
     EXPECT(!FileSystem::exists(private_site_server->cache_path()));
 
     auto browser_server = TRY_OR_FAIL(manager.browser_instance(normal_session));
     auto shared_cache = LexicalPath::join(browser_server->cache_path(), "Cache"sv).string();
+    EXPECT(Test::spin_until([&] { return browser_server->has_started(); }));
     EXPECT(!FileSystem::exists(shared_cache));
 }
 
@@ -51,6 +54,8 @@ TEST_CASE(site_cache_directories_cannot_be_named_without_the_key)
 
     auto other_site_server = TRY_OR_FAIL(manager.instance_for_site(normal_session, "https://other.example"_utf16));
     EXPECT_NE(other_site_server->cache_path(), cache_path.string());
+    // The RequestServers make their directories as they start, which the launches do not wait for.
+    EXPECT(Test::spin_until([&] { return site_server->has_started() && other_site_server->has_started(); }));
 
     // A site finds its cache again after a restart. A private session's RequestServer keeps this one from opening it.
     {

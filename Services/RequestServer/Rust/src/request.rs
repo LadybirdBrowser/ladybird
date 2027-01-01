@@ -55,7 +55,7 @@ use crate::ipc_types::{
 };
 use crate::pipe::{self, PipeEnd, Received, UnwatchedPipeEnd};
 use crate::response_body_filter::{self, FilterFailure, ResponseBodyFilter};
-use crate::server::{Server, Transfer};
+use crate::server::{Server, Transfer, connects_over_tls};
 use crate::tls;
 use crate::wire_log::{self, LifecycleEvent, WireStats};
 
@@ -3488,8 +3488,12 @@ impl Request {
         // The proxy configuration can change while a lookup is pending, so resolve again for a different proxy.
         if self.resolved_proxy.as_ref() != Some(&self.proxy) {
             let (this, server, proxy) = (self.this.clone(), self.server.clone(), self.proxy.clone());
+            let connects_to_proxy_for_tls = proxy.is_some() && connects_over_tls(self.url.scheme(), proxy.as_ref());
             tokio::task::spawn_local(async move {
-                server.wait_for_newest_system_certificates().await;
+                // Without a proxy, a request waits once its host is looked up, as the certificates may arrive by then.
+                if connects_to_proxy_for_tls {
+                    server.wait_for_newest_system_certificates().await;
+                }
                 let result = server.resolve_proxy_host(proxy.as_ref()).await;
                 let Some(this) = this.upgrade() else {
                     return;
@@ -3549,17 +3553,24 @@ impl Request {
         // Use our resolver so alternatives receive the same DNSSEC validation as the origin.
         let host = self.connect_host().to_owned();
         let (this, resolver, options) = (self.this.clone(), self.resolver.clone(), self.server.lookup_options());
+        let server = connects_over_tls(self.url.scheme(), self.proxy.as_ref()).then(|| self.server.clone());
         self.mark_lifecycle_event(LifecycleEvent::DnsStarted);
         self.host_lookup_started_at = Some(Instant::now());
         self.host_lookup_ended_at = None;
         tokio::task::spawn_local(async move {
             let result = resolver.lookup(&host, options).await;
+            let lookup_ended_at = Instant::now();
+            if let Some(this) = this.upgrade() {
+                this.borrow_mut().mark_lifecycle_event(LifecycleEvent::DnsCompleted);
+            }
+            if let Some(server) = server {
+                server.wait_for_newest_system_certificates().await;
+            }
             let Some(this) = this.upgrade() else {
                 return;
             };
             let mut request = this.borrow_mut();
-            request.mark_lifecycle_event(LifecycleEvent::DnsCompleted);
-            request.host_lookup_ended_at = Some(Instant::now());
+            request.host_lookup_ended_at = Some(lookup_ended_at);
             if request.state != State::DnsLookup {
                 return;
             }

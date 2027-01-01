@@ -51,6 +51,7 @@ pub enum Error {
     Message(&'static str),
     Io(std::io::Error),
     Database(String),
+    NotADatabase,
 }
 
 impl fmt::Display for Error {
@@ -59,6 +60,7 @@ impl fmt::Display for Error {
             Self::Message(message) => formatter.write_str(message),
             Self::Io(error) => error.fmt(formatter),
             Self::Database(message) => formatter.write_str(message),
+            Self::NotADatabase => formatter.write_str("file is not a database"),
         }
     }
 }
@@ -275,7 +277,14 @@ impl DiskCache {
         std::fs::create_dir_all(&cache_directory)?;
 
         let database = match mode {
-            Mode::Normal => Database::create(&cache_directory, INDEX_DATABASE)?,
+            Mode::Normal => match Database::create(&cache_directory, INDEX_DATABASE) {
+                // A new index that the disk did not have yet when the power failed is left as a file of zeros.
+                Err(Error::NotADatabase) => {
+                    Database::remove(&cache_directory, INDEX_DATABASE)?;
+                    Database::create(&cache_directory, INDEX_DATABASE)?
+                }
+                result => result?,
+            },
             Mode::Testing => Database::create_memory_backed()?,
         };
 
