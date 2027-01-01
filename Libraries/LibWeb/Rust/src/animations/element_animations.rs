@@ -189,18 +189,13 @@ pub struct ElementAnimations {
 impl Drop for ElementAnimations {
     fn drop(&mut self) {
         // NB: The element is finalized, and what else holds the records of its animations may only let go of them as
-        //     the host sweeps it, after the element itself may be gone. So that no record names the element by then,
-        //     nor is alive to the sets of animations by it, the records forget it here.
+        //     the host sweeps it, after the element itself may be gone. So that no effect targets the element by then,
+        //     the effects forget it here.
         for animation in &self.associated {
             animation.note_smil_holder(SmilHolder::TargetList, false);
             let effect = animation.borrow().effect().cloned();
             if let Some(effect) = effect {
                 effect.borrow_mut().forget_finalized_target();
-            }
-        }
-        for owner in &self.owners {
-            for animation in owner.css_animations.iter().chain(&owner.transitions) {
-                animation.borrow_mut().set_owning_element(None);
             }
         }
     }
