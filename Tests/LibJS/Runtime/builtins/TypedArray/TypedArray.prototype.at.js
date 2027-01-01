@@ -82,3 +82,33 @@ test("out-of-range index is not converted to an integer type", () => {
         expect(typedArray.at(-1e21)).toBeUndefined();
     });
 });
+
+test("the index is relative to the original length but the read uses the current view", () => {
+    const buffer = new ArrayBuffer(4, { maxByteLength: 8 });
+    const array = new Uint8Array(buffer);
+    array.set([1, 2, 3, 4]);
+    expect(
+        array.at({
+            valueOf() {
+                buffer.resize(3);
+                return -2;
+            },
+        })
+    ).toBe(3);
+    expect(
+        array.at({
+            valueOf() {
+                buffer.resize(1);
+                return -1;
+            },
+        })
+    ).toBeUndefined();
+    expect(
+        array.at({
+            valueOf() {
+                detachArrayBuffer(buffer);
+                return 0;
+            },
+        })
+    ).toBeUndefined();
+});

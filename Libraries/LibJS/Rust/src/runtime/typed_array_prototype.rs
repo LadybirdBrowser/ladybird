@@ -37,10 +37,8 @@ use crate::runtime::property_key::{PropertyKey, StringMayBeNumber};
 use crate::runtime::realm::Realm;
 use crate::runtime::static_properties::{alias, getter, intrinsic, method, static_property_table};
 use crate::runtime::typed_array::{
-    TypedArrayBase, canonical_index_from_double, initialize_typed_array_from_array_buffer,
-    is_typed_array_out_of_bounds, make_typed_array_with_buffer_witness_record, typed_array_byte_length,
-    typed_array_create, typed_array_create_same_type, typed_array_from, typed_array_length, typed_array_of_object,
-    typed_array_set_element, validate_typed_array,
+    TypedArrayBase, canonical_index_from_double, initialize_typed_array_from_array_buffer, typed_array_create,
+    typed_array_create_same_type, typed_array_from, typed_array_of_object, typed_array_set_element,
 };
 use crate::runtime::value::{DecimalDigits, append_number_to_string};
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
@@ -150,15 +148,11 @@ fn typed_array_species_create(
 /// typed array O, which JIT code also takes: false where they throw, having written nothing.
 pub(crate) fn fill_typed_array(vm: &Vm, typed_array: &TypedArrayBase, value: Value, k: usize, final_: usize) -> bool {
     // 14. Set taRecord to MakeTypedArrayWithBufferWitnessRecord(O, seq-cst).
-    let typed_array_record = make_typed_array_with_buffer_witness_record(typed_array, Order::SeqCst);
-
     // 15. If IsTypedArrayOutOfBounds(taRecord) is true, throw a TypeError exception.
-    if is_typed_array_out_of_bounds(&typed_array_record) {
-        return false;
-    }
-
     // 16. Set len to TypedArrayLength(taRecord).
-    let length = typed_array_length(&typed_array_record);
+    let Some(length) = typed_array.length_if_in_bounds(Order::SeqCst) else {
+        return false;
+    };
 
     // 17. Set final to min(final, len).
     let final_ = final_.min(length);
@@ -284,25 +278,15 @@ fn set_typed_array_from_typed_array_with<E>(
     let target_buffer = target.viewed_array_buffer();
 
     // 2. Let targetRecord be ? ValidateTypedArrayBounds(target, seq-cst).
-    let target_record = make_typed_array_with_buffer_witness_record(target, Order::SeqCst);
-    if is_typed_array_out_of_bounds(&target_record) {
-        return Err(SetError::OutOfBounds.into());
-    }
-
     // 3. Let targetLength be TypedArrayLength(targetRecord).
-    let target_length = typed_array_length(&target_record);
+    let target_length = target.length_if_in_bounds(Order::SeqCst).ok_or(SetError::OutOfBounds)?;
 
     // 4. Let sourceBuffer be source.[[ViewedArrayBuffer]].
     let mut source_buffer = source.viewed_array_buffer();
 
     // 5. Let sourceRecord be ? ValidateTypedArrayBounds(source, seq-cst).
-    let source_record = make_typed_array_with_buffer_witness_record(source, Order::SeqCst);
-    if is_typed_array_out_of_bounds(&source_record) {
-        return Err(SetError::OutOfBounds.into());
-    }
-
     // 6. Let sourceLength be TypedArrayLength(sourceRecord).
-    let source_length = typed_array_length(&source_record);
+    let source_length = source.length_if_in_bounds(Order::SeqCst).ok_or(SetError::OutOfBounds)?;
 
     // 7. Let targetType be TypedArrayElementType(target).
     let target_type = target.kind().element_type();
@@ -352,7 +336,7 @@ fn set_typed_array_from_typed_array_with<E>(
         }
 
         // a. Let sourceByteLength be TypedArrayByteLength(sourceRecord).
-        let source_byte_length = typed_array_byte_length(&source_record);
+        let source_byte_length = source_length * source_type.size();
 
         // b. Set sourceBuffer to ? CloneArrayBuffer(sourceBuffer, sourceByteOffset, sourceByteLength).
         source_buffer = clone_source(source_buffer, source_byte_offset, source_byte_length)
@@ -381,15 +365,9 @@ fn set_typed_array_from_array_like(
     source: Value,
 ) -> ThrowCompletionOr<()> {
     // 1. Let targetRecord be MakeTypedArrayWithBufferWitnessRecord(target, seq-cst)
-    let target_record = make_typed_array_with_buffer_witness_record(target, Order::SeqCst);
-
     // 2. If IsTypedArrayOutOfBounds(targetRecord) is true, throw a TypeError exception.
-    if is_typed_array_out_of_bounds(&target_record) {
-        return SetError::OutOfBounds.throw(vm, target, None);
-    }
-
     // 3. Let targetLength be TypedArrayLength(targetRecord).
-    let target_length = typed_array_length(&target_record);
+    let target_length = target.validated_length(vm)?;
 
     // 4. Let src be ? ToObject(source).
     let source_object = source.to_object(vm)?;
@@ -472,9 +450,10 @@ pub(crate) fn set_typed_array_without_running_code(
         return false;
     };
     let source_length = array.indexed_array_like_size() as usize;
-    let record = make_typed_array_with_buffer_witness_record(target, Order::SeqCst);
-    !is_typed_array_out_of_bounds(&record)
-        && check_set_target_range(target_offset as f64, source_length, typed_array_length(&record)).is_ok()
+    let Some(length) = target.length_if_in_bounds(Order::SeqCst) else {
+        return false;
+    };
+    check_set_target_range(target_offset as f64, source_length, length).is_ok()
         && try_set_from_packed_array(vm, target, target_offset, &array, source_length)
 }
 
@@ -596,16 +575,11 @@ pub(crate) fn subarray_without_running_code(
     end: Option<i32>,
 ) -> Option<Gc<TypedArrayBase>> {
     // NB: InitializeTypedArrayFromArrayBuffer throws only for views out of bounds, whose srcLength is 0.
-    let source_record = make_typed_array_with_buffer_witness_record(&typed_array, Order::SeqCst);
-    if is_typed_array_out_of_bounds(&source_record) || !typed_array_species_is_known_default(vm, realm, typed_array) {
+    let length = typed_array.length_if_in_bounds(Order::SeqCst)?;
+    if !typed_array_species_is_known_default(vm, realm, typed_array) {
         return None;
     }
-    let arguments = subarray_arguments(
-        &typed_array,
-        typed_array_length(&source_record),
-        f64::from(begin),
-        end.map(f64::from),
-    );
+    let arguments = subarray_arguments(&typed_array, length, f64::from(begin), end.map(f64::from));
     create_subarray(vm, realm, &typed_array, &arguments).ok()
 }
 
@@ -657,10 +631,8 @@ pub(crate) static BYTE_OFFSET_GETTER: RawNativeFunctionPointer = raw_native!(Typ
 /// JIT code also takes.
 pub(crate) fn typed_array_byte_length_value(typed_array: &TypedArrayBase) -> Value {
     // 4. Let taRecord be MakeTypedArrayWithBufferWitnessRecord(O, seq-cst).
-    let typed_array_record = make_typed_array_with_buffer_witness_record(typed_array, Order::SeqCst);
-
     // 5. Let size be TypedArrayByteLength(taRecord).
-    let size = typed_array_byte_length(&typed_array_record);
+    let size = typed_array.length_or_zero() * typed_array.element_size();
 
     // 6. Return 𝔽(size).
     index_value(size)
@@ -670,10 +642,8 @@ pub(crate) fn typed_array_byte_length_value(typed_array: &TypedArrayBase) -> Val
 /// JIT code also takes.
 pub(crate) fn typed_array_byte_offset_value(typed_array: &TypedArrayBase) -> Value {
     // 4. Let taRecord be MakeTypedArrayWithBufferWitnessRecord(O, seq-cst).
-    let typed_array_record = make_typed_array_with_buffer_witness_record(typed_array, Order::SeqCst);
-
     // 5. If IsTypedArrayOutOfBounds(taRecord) is true, return +0𝔽.
-    if is_typed_array_out_of_bounds(&typed_array_record) {
+    if typed_array.length_if_in_bounds(Order::SeqCst).is_none() {
         return Value::from_i32(0);
     }
 
@@ -691,8 +661,7 @@ const JAVASCRIPT_FUNCTIONS: &str = include_str!("../../../Runtime/JavaScriptImpl
 /// ValidateTypedArray ( obj, seq-cst ), for builtin files. Its result is the TypedArrayLength of the record.
 pub(crate) fn validate_typed_array_abstract_operation(vm: &Vm) -> ThrowCompletionOr<Value> {
     let typed_array = typed_array_from(vm, vm.argument(0))?;
-    let typed_array_record = validate_typed_array(vm, &typed_array, Order::SeqCst)?;
-    Ok(index_value(typed_array_length(&typed_array_record)))
+    Ok(index_value(typed_array.validated_length(vm)?))
 }
 
 /// TypedArraySpeciesCreate ( exemplar, « 𝔽(length) » ), for builtin files.
@@ -788,10 +757,8 @@ impl TypedArrayPrototype {
         let typed_array = typed_array_from_this(vm)?;
 
         // 2. Let taRecord be ? ValidateTypedArray(O, seq-cst).
-        let typed_array_record = validate_typed_array(vm, &typed_array, Order::SeqCst)?;
-
         // 3. Let len be TypedArrayLength(taRecord).
-        let length = typed_array_length(&typed_array_record) as f64;
+        let length = typed_array.validated_length(vm)? as f64;
 
         // 4. Let relativeIndex be ? ToIntegerOrInfinity(index).
         let relative_index = index.to_integer_or_infinity(vm)?;
@@ -817,7 +784,7 @@ impl TypedArrayPrototype {
         }
 
         // 8. Return ! Get(O, ! ToString(𝔽(k))).
-        Ok(typed_array.get(vm, &PropertyKey::from_number(k as u64)).must())
+        Ok(typed_array.get_element(vm, k as usize))
     }
 
     // 23.2.3.2 get %TypedArray%.prototype.buffer, https://tc39.es/ecma262/#sec-get-%typedarray%.prototype.buffer
@@ -862,10 +829,8 @@ impl TypedArrayPrototype {
         let typed_array = typed_array_from_this(vm)?;
 
         // 2. Let taRecord be ? ValidateTypedArray(O, seq-cst).
-        let typed_array_record = validate_typed_array(vm, &typed_array, Order::SeqCst)?;
-
         // 3. Let len be TypedArrayLength(taRecord).
-        let mut length = typed_array_length(&typed_array_record) as f64;
+        let mut length = typed_array.validated_length(vm)? as f64;
 
         // 4. Let relativeTarget be ? ToIntegerOrInfinity(target).
         let relative_target = target.to_integer_or_infinity(vm)?;
@@ -906,15 +871,9 @@ impl TypedArrayPrototype {
             let buffer = typed_array.viewed_array_buffer();
 
             // c. Set taRecord to MakeTypedArrayWithBufferWitnessRecord(O, SEQ-CST).
-            let typed_array_record = make_typed_array_with_buffer_witness_record(&typed_array, Order::SeqCst);
-
             // d. If IsTypedArrayOutOfBounds(taRecord) is true, throw a TypeError exception.
-            if is_typed_array_out_of_bounds(&typed_array_record) {
-                return vm.throw_completion(ErrorKind::TypeError, ErrorType::BufferOutOfBounds, &[&"TypedArray"]);
-            }
-
             // e. Set len to TypedArrayLength(taRecord).
-            length = typed_array_length(&typed_array_record) as f64;
+            length = typed_array.validated_length(vm)? as f64;
 
             // f. NOTE: Side-effects of the above steps may have reduced the size of O, in which case copying should proceed
             //    with the longest still-applicable prefix.
@@ -958,7 +917,7 @@ impl TypedArrayPrototype {
         let typed_array = typed_array_from_this(vm)?;
 
         // 2. Perform ? ValidateTypedArray(O, seq-cst).
-        validate_typed_array(vm, &typed_array, Order::SeqCst)?;
+        typed_array.validated_length(vm)?;
 
         // 3. Return CreateArrayIterator(O, key+value).
         Ok(Value::from_object(ArrayIterator::create(
@@ -979,10 +938,8 @@ impl TypedArrayPrototype {
         let typed_array = typed_array_from_this(vm)?;
 
         // 2. Let taRecord be ? ValidateTypedArray(O, seq-cst).
-        let typed_array_record = validate_typed_array(vm, &typed_array, Order::SeqCst)?;
-
         // 3. Let len be TypedArrayLength(taRecord).
-        let length = typed_array_length(&typed_array_record);
+        let length = typed_array.validated_length(vm)?;
 
         // 4. If O.[[ContentType]] is BigInt, set value to ? ToBigInt(value).
         // 5. Otherwise, set value to ? ToNumber(value).
@@ -1039,10 +996,8 @@ impl TypedArrayPrototype {
         let typed_array = typed_array_from_this(vm)?;
 
         // 2. Let taRecord be ? ValidateTypedArray(obj, seq-cst).
-        let record = validate_typed_array(vm, &typed_array, Order::SeqCst)?;
-
         // 3. Let length be TypedArrayLength(taRecord).
-        let length = typed_array_length(&record);
+        let length = typed_array.validated_length(vm)?;
 
         // NB: All three methods return before converting fromIndex on an empty view.
         if length == 0 {
@@ -1092,10 +1047,8 @@ impl TypedArrayPrototype {
         let typed_array = typed_array_from_this(vm)?;
 
         // 2. Let taRecord be ? ValidateTypedArray(O, seq-cst).
-        let typed_array_record = validate_typed_array(vm, &typed_array, Order::SeqCst)?;
-
         // 3. Let len be TypedArrayLength(taRecord).
-        let length = typed_array_length(&typed_array_record);
+        let length = typed_array.validated_length(vm)?;
 
         // 4. If separator is undefined, let sep be ",".
         let sep = if separator.is_undefined() {
@@ -1176,7 +1129,7 @@ impl TypedArrayPrototype {
         let typed_array = typed_array_from_this(vm)?;
 
         // 2. Perform ? ValidateTypedArray(O, seq-cst).
-        validate_typed_array(vm, &typed_array, Order::SeqCst)?;
+        typed_array.validated_length(vm)?;
 
         // 3. Return CreateArrayIterator(O, key).
         Ok(Value::from_object(ArrayIterator::create(
@@ -1207,10 +1160,8 @@ impl TypedArrayPrototype {
         let typed_array = typed_array_from_this(vm)?;
 
         // 2. Let taRecord be ? ValidateTypedArray(O, seq-cst).
-        let typed_array_record = validate_typed_array(vm, &typed_array, Order::SeqCst)?;
-
         // 3. Let len be TypedArrayLength(taRecord).
-        let length = typed_array_length(&typed_array_record);
+        let length = typed_array.validated_length(vm)?;
 
         // OPTIMIZATION: All the indices are present and exchanging two elements of
         //               the same kind needs no conversion, including for BigInt.
@@ -1271,10 +1222,8 @@ impl TypedArrayPrototype {
         let typed_array = typed_array_from_this(vm)?;
 
         // 2. Let taRecord be ? ValidateTypedArray(O, seq-cst).
-        let typed_array_record = validate_typed_array(vm, &typed_array, Order::SeqCst)?;
-
         // 3. Let len be TypedArrayLength(taRecord).
-        let mut length = typed_array_length(&typed_array_record);
+        let mut length = typed_array.validated_length(vm)?;
 
         // 4. Let relativeStart be ? ToIntegerOrInfinity(start).
         let relative_start = start.to_integer_or_infinity(vm)?;
@@ -1311,15 +1260,9 @@ impl TypedArrayPrototype {
         // 14. If count > 0, then
         if count > 0 {
             // a. Set taRecord to MakeTypedArrayWithBufferWitnessRecord(O, seq-cst).
-            let typed_array_record = make_typed_array_with_buffer_witness_record(&typed_array, Order::SeqCst);
-
             // b. If IsTypedArrayOutOfBounds(taRecord) is true, throw a TypeError exception.
-            if is_typed_array_out_of_bounds(&typed_array_record) {
-                return vm.throw_completion(ErrorKind::TypeError, ErrorType::BufferOutOfBounds, &[&"TypedArray"]);
-            }
-
             // c. Set len to TypedArrayLength(taRecord).
-            length = typed_array_length(&typed_array_record);
+            length = typed_array.validated_length(vm)?;
 
             // d. Set final to min(final, len).
             final_ = final_.min(length);
@@ -1356,10 +1299,8 @@ impl TypedArrayPrototype {
         let typed_array = typed_array_from_this(vm)?;
 
         // 3. Let taRecord be ? ValidateTypedArray(obj, seq-cst).
-        let typed_array_record = validate_typed_array(vm, &typed_array, Order::SeqCst)?;
-
         // 4. Let len be TypedArrayLength(taRecord).
-        let length = typed_array_length(&typed_array_record);
+        let length = typed_array.validated_length(vm)?;
 
         // 5. NOTE: The following closure performs a numeric comparison rather than the string comparison used in 23.1.3.30.
         // 6. Let SortCompare be a new Abstract Closure with parameters (x, y) that captures comparefn and performs the following steps when called:
@@ -1436,8 +1377,7 @@ impl TypedArrayPrototype {
         // 2. Let len be ? ToLength(? Get(array, "length")).
         // The implementation of the algorithm may be optimized with the knowledge that the this value is an object that
         // has a fixed length and whose integer-indexed properties are not sparse.
-        let typed_array_record = validate_typed_array(vm, &typed_array, Order::SeqCst)?;
-        let length = typed_array_length(&typed_array_record) as usize;
+        let length = typed_array.validated_length(vm)?;
 
         // 3. Let separator be the implementation-defined list-separator String value appropriate for the host environment's current locale (such as ", ").
         const SEPARATOR: &str = ",";
@@ -1458,7 +1398,7 @@ impl TypedArrayPrototype {
             }
 
             // b. Let nextElement be ? Get(array, ! ToString(k)).
-            let next_element = typed_array.get(vm, &PropertyKey::from_number(k as u64))?;
+            let next_element = typed_array.get_element(vm, k);
 
             // c. If nextElement is not undefined or null, then
             if !next_element.is_nullish() {
@@ -1489,10 +1429,8 @@ impl TypedArrayPrototype {
         let typed_array = typed_array_from_this(vm)?;
 
         // 2. Let taRecord be ? ValidateTypedArray(O, seq-cst).
-        let typed_array_record = validate_typed_array(vm, &typed_array, Order::SeqCst)?;
-
         // 3. Let length be TypedArrayLength(taRecord).
-        let length = typed_array_length(&typed_array_record);
+        let length = typed_array.validated_length(vm)?;
 
         // 4. Let A be ? TypedArrayCreateSameType(O, « 𝔽(length) »).
         let array = typed_array_create_same_type(vm, &typed_array, length)?;
@@ -1516,10 +1454,8 @@ impl TypedArrayPrototype {
         let typed_array = typed_array_from_this(vm)?;
 
         // 3. Let taRecord be ? ValidateTypedArray(O, seq-cst).
-        let typed_array_record = validate_typed_array(vm, &typed_array, Order::SeqCst)?;
-
         // 4. Let len be TypedArrayLength(taRecord).
-        let length = typed_array_length(&typed_array_record);
+        let length = typed_array.validated_length(vm)?;
 
         // 5. Let A be ? TypedArrayCreateSameType(O, « 𝔽(len) »).
         let array = typed_array_create_same_type(vm, &typed_array, length)?;
@@ -1543,7 +1479,7 @@ impl TypedArrayPrototype {
         let typed_array = typed_array_from_this(vm)?;
 
         // 2. Perform ? ValidateTypedArray(O, seq-cst).
-        validate_typed_array(vm, &typed_array, Order::SeqCst)?;
+        typed_array.validated_length(vm)?;
 
         // 3. Return CreateArrayIterator(O, value).
         Ok(Value::from_object(ArrayIterator::create(
@@ -1563,10 +1499,8 @@ impl TypedArrayPrototype {
         let typed_array = typed_array_from_this(vm)?;
 
         // 2. Let taRecord be ? ValidateTypedArray(O, seq-cst).
-        let typed_array_record = validate_typed_array(vm, &typed_array, Order::SeqCst)?;
-
         // 3. Let len be TypedArrayLength(taRecord).
-        let length = typed_array_length(&typed_array_record);
+        let length = typed_array.validated_length(vm)?;
 
         // 4. Let relativeIndex be ? ToIntegerOrInfinity(index).
         let relative_index = index.to_integer_or_infinity(vm)?;

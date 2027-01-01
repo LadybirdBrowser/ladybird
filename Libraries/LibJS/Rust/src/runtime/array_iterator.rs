@@ -12,16 +12,13 @@ use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::member::RecordedCell;
-use crate::layout::object::{Object, TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID};
+use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::length_of_array_like;
 use crate::runtime::array::Array;
 use crate::runtime::array_buffer::Order;
-use crate::runtime::canonical_index::{CanonicalIndex, CanonicalIndexType};
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Throw, ThrowCompletionOr};
-use crate::runtime::error::ErrorKind;
-use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::iterator::{BuiltinIteratorNext, BuiltinIteratorStep, IteratorRecordImpl, iterator_close};
 use crate::runtime::object::{
@@ -31,10 +28,7 @@ use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::regexp_constructor::is_raw_native_function_running;
-use crate::runtime::typed_array::{
-    is_typed_array_out_of_bounds, make_typed_array_with_buffer_witness_record, typed_array_get_element,
-    typed_array_length, typed_array_of_object, typed_array_record_if_valid,
-};
+use crate::runtime::typed_array::{typed_array_of_object, typed_array_record_if_valid};
 use crate::runtime::typed_array_prototype;
 
 pub(crate) fn uses_builtin_array_iterator(vm: &Vm, realm: Gc<Realm>, method: Gc<FunctionObject>) -> bool {
@@ -248,23 +242,7 @@ impl ArrayIterator {
 pub fn iterated_array_like_length(vm: &Vm, array: &Object) -> ThrowCompletionOr<u64> {
     // 8. If array has a [[TypedArrayName]] internal slot, then
     if array.is_typed_array() {
-        let typed_array = typed_array_of_object(array);
-
-        // OPTIMIZATION: An array that caches the offset of its data is in bounds and has a fixed length.
-        if typed_array.cached_data_offset() != TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID {
-            return Ok(typed_array.array_length().length() as u64);
-        }
-
-        // a. Let taRecord be MakeTypedArrayWithBufferWitnessRecord(array, SEQ-CST).
-        let typed_array_record = make_typed_array_with_buffer_witness_record(typed_array, Order::SeqCst);
-
-        // b. If IsTypedArrayOutOfBounds(taRecord) is true, throw a TypeError exception.
-        if is_typed_array_out_of_bounds(&typed_array_record) {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::BufferOutOfBounds, &[&"TypedArray"]);
-        }
-
-        // c. Let len be TypedArrayLength(taRecord).
-        return Ok(typed_array_length(&typed_array_record) as u64);
+        return Ok(typed_array_of_object(array).validated_length(vm)? as u64);
     }
 
     // 9. Else,
@@ -286,11 +264,8 @@ pub fn iterated_array_like_element(vm: &Vm, array: &Object, index: u64) -> Throw
     }
 
     // OPTIMIZATION: [[Get]] of a typed array goes right to TypedArrayGetElement for an integer index.
-    if array.is_typed_array()
-        && let Ok(index) = u32::try_from(index)
-    {
-        let index = CanonicalIndex::new(CanonicalIndexType::Index, index);
-        return Ok(typed_array_get_element(vm, typed_array_of_object(array), index));
+    if array.is_typed_array() {
+        return Ok(typed_array_of_object(array).get_element(vm, index as usize));
     }
 
     array.get(vm, &PropertyKey::from_number(index))
