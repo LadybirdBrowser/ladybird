@@ -771,14 +771,16 @@ enum InheritanceParent<'a> {
 }
 
 impl StyleEngine {
+    /// The tree scope that the declaration which wins the cascade of `property` for `node` was written in, if any.
+    pub(crate) fn winning_declaration_scope(&self, node: StyleNodeID, property: u16) -> Option<TreeScopeID> {
+        let live = self.retained.live_style.as_ref()?;
+        live.winning_declaration_scope(&self.retained, node, property)
+    }
+
     /// Whether the declaration that wins the cascade of `property` for `node` was written in the scope of the document,
     /// rather than in that of a shadow tree.
     pub(crate) fn winning_declaration_is_document_scoped(&self, node: StyleNodeID, property: u16) -> bool {
-        self.retained
-            .live_style
-            .as_ref()
-            .and_then(|live| live.winning_declaration_scope(&self.retained, node, property))
-            .is_some_and(|scope| scope == TreeScopeID::DOCUMENT)
+        self.winning_declaration_scope(node, property) == Some(TreeScopeID::DOCUMENT)
     }
 
     /// https://drafts.csswg.org/css-values-4/#font-relative-lengths

@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	Outer animation can not see scroll timeline defined by :host
+Pass	Outer animation can not see scroll timeline defined by ::slotted
+Pass	Inner animation can see scroll timeline defined by ::part
+Pass	Animation inside shadow DOM can see the scroll timeline defined by the ancestor DOM

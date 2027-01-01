@@ -163,7 +163,7 @@ pub(super) fn record_effects(record: StyleRecordView<'_>) -> MainEffects {
         )
         .with(
             MainEffects::ANCHOR_NAMES,
-            !values.anchor().anchor_names.as_slice().is_empty(),
+            crate::dom::anchor_name_map::holds_anchor_names(values.anchor()),
         )
         .with(
             MainEffects::SVG_REFERENCES,

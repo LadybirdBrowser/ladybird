@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>CSS Anchor Positioning Module Level 1: tree-scoped anchor-name lookup follows the referencing rule's tree</title>
+  <link rel="help" href="https://drafts.csswg.org/css-shadow-1/#tree-scoped-name">
+  <link rel="help" href="https://drafts.csswg.org/css-anchor-position-1/#name">
+  <meta name="assert" content="Higher-tree anchor-name lookup starts from the referencing rule's tree for :host, ::slotted(), and ::part() rules.">
+  <script src="../../resources/testharness.js"></script>
+  <script src="../../resources/testharnessreport.js"></script>
+
+  <style>
+    body {
+      margin: 0;
+    }
+
+    .cb {
+      position: relative;
+      width: 300px;
+      height: 200px;
+    }
+
+    .anchor {
+      width: 100px;
+      height: 60px;
+      margin-left: 20px;
+      margin-top: 10px;
+      background: lightgray;
+    }
+
+    #host-doc-anchor {
+      anchor-name: --host-anchor;
+    }
+
+    #host-default-doc-anchor {
+      anchor-name: --host-default-anchor;
+    }
+
+    #slotted-doc-anchor {
+      anchor-name: --slotted-anchor;
+    }
+
+    #part-higher-doc-anchor {
+      anchor-name: --part-higher-anchor;
+    }
+
+    #part-outer::part(target) {
+      position: absolute;
+      width: 40px;
+      height: 40px;
+      left: anchor(--part-lower-anchor right, 37px);
+      top: anchor(--part-lower-anchor bottom, 37px);
+      background: green;
+    }
+  </style>
+</head>
+<body>
+  <div class="cb">
+    <div id="host-doc-anchor" class="anchor"></div>
+    <div id="host-target">
+      <template shadowrootmode="open">
+        <style>
+          :host {
+            position: absolute;
+            width: 40px;
+            height: 40px;
+            left: anchor(--host-anchor right, 37px);
+            top: anchor(--host-anchor bottom, 37px);
+            background: green;
+          }
+        </style>
+      </template>
+    </div>
+  </div>
+
+  <div class="cb">
+    <div id="host-default-doc-anchor" class="anchor"></div>
+    <div id="host-default-target">
+      <template shadowrootmode="open">
+        <style>
+          :host {
+            position: absolute;
+            width: 40px;
+            height: 40px;
+            position-anchor: --host-default-anchor;
+            left: anchor(right, 37px);
+            top: anchor(bottom, 37px);
+            background: green;
+          }
+        </style>
+      </template>
+    </div>
+  </div>
+
+  <div class="cb">
+    <div id="slotted-doc-anchor" class="anchor"></div>
+    <div id="slotted-host">
+      <template shadowrootmode="open">
+        <style>
+          ::slotted(#slotted-target) {
+            position: absolute;
+            width: 40px;
+            height: 40px;
+            left: anchor(--slotted-anchor right, 37px);
+            top: anchor(--slotted-anchor bottom, 37px);
+            background: green;
+          }
+        </style>
+        <slot></slot>
+      </template>
+      <div id="slotted-target"></div>
+    </div>
+  </div>
+
+  <div class="cb" id="part-lower-cb">
+    <div id="part-outer">
+      <template shadowrootmode="open">
+        <style>
+          #intermediate-anchor {
+            anchor-name: --part-lower-anchor;
+            width: 100px;
+            height: 60px;
+            margin-left: 20px;
+            margin-top: 10px;
+            background: lightgray;
+          }
+        </style>
+        <div id="intermediate-anchor"></div>
+        <div id="part-inner" exportparts="target">
+          <template shadowrootmode="open">
+            <div part="target" id="part-target"></div>
+          </template>
+        </div>
+      </template>
+    </div>
+  </div>
+
+  <div class="cb">
+    <div id="part-higher-doc-anchor" class="anchor"></div>
+    <div id="part-higher-outer">
+      <template shadowrootmode="open">
+        <style>
+          #part-higher-inner::part(target) {
+            position: absolute;
+            width: 40px;
+            height: 40px;
+            left: anchor(--part-higher-anchor right, 37px);
+            top: anchor(--part-higher-anchor bottom, 37px);
+            background: green;
+          }
+        </style>
+        <div id="part-higher-inner">
+          <template shadowrootmode="open">
+            <div part="target" id="part-higher-target"></div>
+          </template>
+        </div>
+      </template>
+    </div>
+  </div>
+
+  <script>
+    test(() => {
+      const anchor = document.getElementById("host-doc-anchor");
+      const target = document.getElementById("host-target");
+      const anchorRect = anchor.getBoundingClientRect();
+      const targetRect = target.getBoundingClientRect();
+      assert_equals(targetRect.left, anchorRect.right);
+      assert_equals(targetRect.top, anchorRect.bottom);
+    }, ":host rule referencing anchor-name in document tree resolves it");
+
+    test(() => {
+      const anchor = document.getElementById("host-default-doc-anchor");
+      const target = document.getElementById("host-default-target");
+      const anchorRect = anchor.getBoundingClientRect();
+      const targetRect = target.getBoundingClientRect();
+      assert_equals(targetRect.left, anchorRect.right);
+      assert_equals(targetRect.top, anchorRect.bottom);
+    }, ":host rule using position-anchor resolves anchor-name in document tree");
+
+    test(() => {
+      const anchor = document.getElementById("slotted-doc-anchor");
+      const target = document.getElementById("slotted-target");
+      const anchorRect = anchor.getBoundingClientRect();
+      const targetRect = target.getBoundingClientRect();
+      assert_equals(targetRect.left, anchorRect.right);
+      assert_equals(targetRect.top, anchorRect.bottom);
+    }, "::slotted() rule referencing anchor-name in document tree resolves it");
+
+    test(() => {
+      const cb = document.getElementById("part-lower-cb");
+      const outer = document.getElementById("part-outer");
+      const inner = outer.shadowRoot.getElementById("part-inner");
+      const target = inner.shadowRoot.getElementById("part-target");
+      const cbRect = cb.getBoundingClientRect();
+      const targetRect = target.getBoundingClientRect();
+      // The ::part() rule is in the document tree, so it must not see
+      // --part-lower-anchor declared in #part-outer's shadow tree.
+      assert_equals(targetRect.left - cbRect.left, 37);
+      assert_equals(targetRect.top - cbRect.top, 37);
+    }, "document ::part() rule through exportparts cannot see anchor-name in intermediate shadow tree");
+
+    test(() => {
+      const anchor = document.getElementById("part-higher-doc-anchor");
+      const outer = document.getElementById("part-higher-outer");
+      const inner = outer.shadowRoot.getElementById("part-higher-inner");
+      const target = inner.shadowRoot.getElementById("part-higher-target");
+      const anchorRect = anchor.getBoundingClientRect();
+      const targetRect = target.getBoundingClientRect();
+      assert_equals(targetRect.left, anchorRect.right);
+      assert_equals(targetRect.top, anchorRect.bottom);
+    }, "shadow-tree ::part() rule can reference anchor-name in document tree");
+  </script>
+</body>
+</html>

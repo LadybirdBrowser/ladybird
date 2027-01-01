@@ -730,20 +730,19 @@ pub(crate) fn invalidate_descendant_styles_depending_on_style_container_query(
 
 /// https://drafts.csswg.org/css-anchor-position-1/#determining
 // Update the anchor name registry when anchor-name changes, from whichever record the element installs.
-fn update_anchor_name_registry(main_thread: &MainThread<'_>, element: NodeRef, old_style: Option<&Arc<Record>>) {
+fn update_anchor_name_registry(
+    main_thread: &MainThread<'_>,
+    read: &BegunRead,
+    element: NodeRef,
+    old_style: Option<&Arc<Record>>,
+) {
     if !element.is_connected() {
         return;
     }
-    let root = element.root();
     let old_names = old_style.map_or_else(Vec::new, |style| anchor_name_map::anchor_names(style.computed_values()));
-    for name in &old_names {
-        anchor_name_map::unregister(element, root, name);
-    }
-    let new_names = anchor_name_map::anchor_names_of_installed_style(main_thread, element);
-    let element_has_anchor_names = !new_names.is_empty();
-    for name in new_names {
-        anchor_name_map::register(element, root, name);
-    }
+    anchor_name_map::unregister(element, &old_names);
+    let element_has_anchor_names = anchor_name_map::register_names_of(main_thread, Some(read), element);
+    anchor_name_map::publish_tree_scopes(main_thread, Some(read), element);
 
     // Anchor names that vanish here become invisible to the partial relayout planner's
     // subtree check, while positioned boxes anywhere may hold geometry resolved against them.
@@ -970,7 +969,7 @@ pub(crate) fn apply_style_main_effects(
     }
 
     if effects.intersects(MainEffects::ANCHOR_NAMES) {
-        update_anchor_name_registry(main_thread, element, old_style);
+        update_anchor_name_registry(main_thread, read, element, old_style);
     }
 
     // Root-relative units read document-global font metrics rather than inherited style.
@@ -1207,7 +1206,7 @@ pub(crate) fn clear_computed_style_below_display_none(
 
     // Anchor names are registered outside the style record, so unregister them before discarding the only record
     // that identifies them. Rematerializing the element's style will register its current names again.
-    if element.is_connected() && anchor_name_map::unregister_names_of(main_thread, element, element.root()) {
+    if element.is_connected() && anchor_name_map::unregister_names_of(main_thread, element) {
         record_partial_relayout_escape(main_thread, element, "AnchorNamesUnregisteredByStyleChange");
     }
 

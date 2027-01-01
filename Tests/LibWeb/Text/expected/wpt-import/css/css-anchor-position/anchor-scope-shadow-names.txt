@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	anchor-scope matches tree-scoped names
+Pass	anchor-scope in shadow does not affect slotted-in element
+Pass	anchor-scope in ::slotted() rule does not affect anchoring outside
+Pass	anchor-scope in shadow does not affected slotted-in element (:host)
+Pass	anchor-scope in ::part() affects slotted-in element

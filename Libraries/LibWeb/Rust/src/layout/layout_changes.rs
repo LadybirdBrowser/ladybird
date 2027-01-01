@@ -75,6 +75,10 @@ pub(crate) enum LayoutChange {
         anchor_name: usize,
         elements: Box<[StyleNodeID]>,
     },
+    SetAnchorTreeScopes {
+        element: StyleNodeID,
+        scopes: super::AnchorTreeScopes,
+    },
     SetImplicitAnchorElement {
         element: StyleNodeID,
         anchor: Option<StyleNodeID>,
@@ -225,6 +229,7 @@ impl LayoutChange {
             | Self::ApplyLayoutTreeUpdateMark { .. }
             | Self::RecordPartialRelayoutEscape
             | Self::SetAnchorNameElements { .. }
+            | Self::SetAnchorTreeScopes { .. }
             | Self::SetImplicitAnchorElement { .. }
             | Self::SetElementsRelevantToTheUser(_)
             | Self::LayOutSkippedContentsAround { .. }
@@ -323,6 +328,7 @@ impl LayoutChange {
                 anchor_name,
                 elements,
             } => arena.set_anchor_name_elements(scope_host, anchor_name, elements.iter().copied()),
+            Self::SetAnchorTreeScopes { element, scopes } => arena.set_anchor_tree_scopes(element, scopes),
             Self::SetImplicitAnchorElement { element, anchor } => arena.set_implicit_anchor_element(element, anchor),
             Self::LayOutSkippedContentsAround { node } => {
                 if arena.slot_is_live(node) {
@@ -672,6 +678,10 @@ pub(crate) fn set_elements_relevant_to_the_user(host: &DocumentHost, elements: V
             LayoutChange::SetElementsRelevantToTheUser(elements.into_boxed_slice()),
         );
     }
+}
+
+pub(crate) fn set_anchor_tree_scopes(host: &DocumentHost, element: StyleNodeID, scopes: super::AnchorTreeScopes) {
+    queue(host, LayoutChange::SetAnchorTreeScopes { element, scopes });
 }
 
 pub(crate) fn set_implicit_anchor_element(host: &DocumentHost, element: StyleNodeID, anchor: Option<StyleNodeID>) {

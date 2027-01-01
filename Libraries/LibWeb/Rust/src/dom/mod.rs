@@ -109,6 +109,7 @@ pub mod top_layer;
 pub mod trace;
 pub mod traversal;
 pub(crate) mod tree;
+pub(crate) mod tree_scoped_names;
 pub mod tree_version;
 pub mod user_select;
 pub mod view_transition;

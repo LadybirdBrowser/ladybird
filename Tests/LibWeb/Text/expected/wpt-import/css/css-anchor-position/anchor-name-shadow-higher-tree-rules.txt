@@ -1,0 +1,11 @@
+Harness status: OK
+
+Found 5 tests
+
+4 Pass
+1 Fail
+Pass	:host rule referencing anchor-name in document tree resolves it
+Pass	:host rule using position-anchor resolves anchor-name in document tree
+Pass	::slotted() rule referencing anchor-name in document tree resolves it
+Fail	document ::part() rule through exportparts cannot see anchor-name in intermediate shadow tree
+Pass	shadow-tree ::part() rule can reference anchor-name in document tree
