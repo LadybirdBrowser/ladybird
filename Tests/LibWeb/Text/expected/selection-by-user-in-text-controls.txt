@@ -1,0 +1,41 @@
+-- input in an editing host
+click: "quick brown fox" 7-7 none, selected "", focused: true
+typed: "quick bxrown fox" 8-8 none, selected ""
+same value: "quick bxrown fox" 8-8 none, selected ""
+setRangeText(): "Quick bxrown fox" 8-8 none, selected ""
+typed: "Quick bxyrown fox" 9-9 none, selected ""
+Shift+Right: "Quick bxyrown fox" 9-12 forward, selected "row"
+Shift+click: "Quick bxyrown fox" 2-9 backward, selected "ick bxy"
+copied: [["text/plain","ick bxy"]]
+word under the pointer: fox
+selectAll: "Quick bxyrown fox" 0-17 none, selected "Quick bxyrown fox"
+typed: "z" 1-1 none, selected ""
+-- input
+click: "quick brown fox" 7-7 none, selected "", focused: true
+typed: "quick bxrown fox" 8-8 none, selected ""
+same value: "quick bxrown fox" 8-8 none, selected ""
+setRangeText(): "Quick bxrown fox" 8-8 none, selected ""
+typed: "Quick bxyrown fox" 9-9 none, selected ""
+Shift+Right: "Quick bxyrown fox" 9-12 forward, selected "row"
+Shift+click: "Quick bxyrown fox" 2-9 backward, selected "ick bxy"
+copied: [["text/plain","ick bxy"]]
+word under the pointer: fox
+selectAll: "Quick bxyrown fox" 0-17 none, selected "Quick bxyrown fox"
+typed: "z" 1-1 none, selected ""
+-- textarea
+click: "quick brown fox" 7-7 none, selected "", focused: true
+typed: "quick bxrown fox" 8-8 none, selected ""
+same value: "quick bxrown fox" 8-8 none, selected ""
+setRangeText(): "Quick bxrown fox" 8-8 none, selected ""
+typed: "Quick bxyrown fox" 9-9 none, selected ""
+Shift+Right: "Quick bxyrown fox" 9-12 forward, selected "row"
+Shift+click: "Quick bxyrown fox" 2-9 backward, selected "ick bxy"
+copied: [["text/plain","ick bxy"]]
+word under the pointer: fox
+selectAll: "Quick bxyrown fox" 0-17 none, selected "Quick bxyrown fox"
+typed: "z" 1-1 none, selected ""
+-- from text into a control
+from "text before" 4 to #text 4, focused: BODY, copied: ""
+typed: "text of host ", "quick brown fox"
+from "text of host " 4 to #text 4, focused: DIV, copied: ""
+typed: "textw of host ", "quick brown fox"

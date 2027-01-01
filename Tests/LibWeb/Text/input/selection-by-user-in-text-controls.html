@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    body { margin: 0; }
+    input, textarea { font: 20px monospace; width: 20ch; height: 30px; padding: 0; border: 0; }
+    div { font: 20px monospace; line-height: 30px; }
+</style>
+<body>
+<div id="before">text before</div>
+<div id="host" contenteditable>text of host <input value="quick brown fox"></div>
+<div><input value="quick brown fox"></div>
+<div><textarea>quick brown fox</textarea></div>
+<script>
+    promiseTest(async () => {
+        const column = (element, index) => {
+            const { left, top } = element.getBoundingClientRect();
+            return [left + index * element.getBoundingClientRect().width / 20 + 1, top + 15];
+        };
+        const describe = control => `"${control.value}" ${control.selectionStart}-${control.selectionEnd} ${control.selectionDirection}, selected "${getSelection()}"`;
+        const copied = async control => {
+            const { promise, resolve } = Promise.withResolvers();
+            addEventListener("copy", () => timeout(0).then(resolve), { once: true });
+            internals.copySelection();
+            await promise;
+            return readClipboardFromPaste(control, async clipboard => {
+                const [item] = await clipboard.read();
+                return JSON.stringify(await Promise.all(item.types.map(async type => [type, await (await item.getType(type)).text()])));
+            });
+        };
+
+        for (const control of document.querySelectorAll("input, textarea")) {
+            println(`-- ${control.parentNode.isContentEditable ? "input in an editing host" : control.localName}`);
+            internals.click(...column(control, 6));
+            println(`click: ${describe(control)}, focused: ${document.activeElement === control}`);
+            internals.sendText(control, "x");
+            println(`typed: ${describe(control)}`);
+            control.value = control.value;
+            println(`same value: ${describe(control)}`);
+            control.setRangeText("Q", 0, 1);
+            println(`setRangeText(): ${describe(control)}`);
+            internals.sendText(control, "y");
+            println(`typed: ${describe(control)}`);
+
+            for (let i = 0; i < 3; ++i)
+                internals.sendKey(control, "Right", internals.MOD_SHIFT);
+            println(`Shift+Right: ${describe(control)}`);
+            internals.click(...column(control, 2), 1, 0, internals.MOD_SHIFT);
+            println(`Shift+click: ${describe(control)}`);
+            println(`copied: ${await copied(control)}`);
+            println(`word under the pointer: ${internals.dictionaryLookupAt(...column(control, 14))}`);
+            document.execCommand("selectAll");
+            println(`selectAll: ${describe(control)}`);
+            internals.sendText(control, "z");
+            println(`typed: ${describe(control)}`);
+        }
+
+        println("-- from text into a control");
+        const host = document.getElementById("host");
+        const control = host.querySelector("input");
+        control.value = "quick brown fox";
+        for (const start of [before, host]) {
+            document.activeElement.blur();
+            getSelection().removeAllRanges();
+            internals.mouseMove(...column(start, 1));
+            internals.mouseDown(...column(start, 1));
+            internals.mouseMove(...column(control, 6), 0, 1);
+            internals.mouseUp(...column(control, 6));
+            const [range] = getSelection().getComposedRanges();
+            println(`from "${range.startContainer.data}" ${range.startOffset} to ${range.endContainer.nodeName} ${range.endOffset}, focused: ${document.activeElement.nodeName}, copied: ${JSON.stringify(internals.selectedTextForClipboard())}`);
+            internals.sendText(document.activeElement, "w");
+            println(`typed: ${JSON.stringify(host.textContent)}, ${JSON.stringify(control.value)}`);
+        }
+    });
+</script>
