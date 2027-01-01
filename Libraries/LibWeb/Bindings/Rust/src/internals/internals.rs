@@ -297,7 +297,6 @@ unsafe extern "C" {
 
     /// A reference to the text of the JSON value that the steps append.
     fn web_internals_json_text(context: *mut c_void, steps: JsonCloneSteps) -> usize;
-    fn web_internals_tear_down_layout_tree(window: *mut c_void);
     fn web_internals_did_receive_reference_test_metadata(
         window: *mut c_void,
         context: *mut c_void,
@@ -477,7 +476,6 @@ unsafe extern "C" {
     fn web_internals_rendering_update_holds_tasks_of(document: *mut c_void) -> bool;
     fn web_internals_run_empty_animation_style_update_for_testing(window: *mut c_void) -> bool;
     fn web_internals_request_reentrant_animation_style_flush_for_testing(window: *mut c_void, node: *mut c_void);
-    fn web_internals_request_full_layout_tree_update(window: *mut c_void);
     fn web_internals_did_finish_test(window: *mut c_void, text: usize);
     fn web_internals_force_incompatible_visual_context_tree_rebuild(window: *mut c_void);
     fn web_internals_set_force_dark_enabled(window: *mut c_void, enabled: bool);
@@ -1148,8 +1146,7 @@ impl Internals {
         };
 
         let incremental = dump_layout_tree();
-        // SAFETY: The window is live.
-        unsafe { web_internals_tear_down_layout_tree(self.window.as_ptr()) };
+        render_state_testing::tear_down_layout_tree(&*cx, document.cell());
         let full = dump_layout_tree();
 
         let report = Object::create(cx.vm(), cx.realm(), None);
@@ -3859,9 +3856,8 @@ impl Internals {
         Ok(())
     }
 
-    pub(crate) fn request_full_layout_tree_update(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_request_full_layout_tree_update(self.window.as_ptr()) };
+    pub(crate) fn request_full_layout_tree_update(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+        render_state_testing::request_full_layout_tree_update(cx, document(cx).cell());
         Ok(())
     }
 

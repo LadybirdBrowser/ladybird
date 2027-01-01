@@ -114,17 +114,6 @@ enum class StyleEnvironmentChange : u8 {
 };
 AK_ENUM_BITWISE_OPERATORS(StyleEnvironmentChange);
 
-#define ENUMERATE_INVALIDATE_LAYOUT_TREE_REASONS(X) \
-    X(InternalsFullRebuildComparison)
-
-enum class InvalidateLayoutTreeReason {
-#define ENUMERATE_INVALIDATE_LAYOUT_TREE_REASON(e) e,
-    ENUMERATE_INVALIDATE_LAYOUT_TREE_REASONS(ENUMERATE_INVALIDATE_LAYOUT_TREE_REASON)
-#undef ENUMERATE_INVALIDATE_LAYOUT_TREE_REASON
-};
-
-[[nodiscard]] Utf16View to_string(InvalidateLayoutTreeReason);
-
 // The times are unsafe shared current times, as the document they are relative to is created after the unload.
 struct UnloadOfReplacedDocument {
     URL::Origin origin;
@@ -301,13 +290,6 @@ public:
     // Writes the selection and find-in-page match states left stale to the paint state.
     void update_highlight_states_if_needed(Layout::BegunRead const&);
 
-    void invalidate_layout_tree(InvalidateLayoutTreeReason);
-
-    // Lets go of the layout tree of a hidden document, and of what it was painted with, until something needs them again.
-    void release_rendering_while_hidden();
-
-    void tear_down_layout_tree_for_svg_image_document();
-
     bool has_committed_viewport_box() const;
 
     bool has_paint_state() const { return m_document_core.has_paint_state; }
@@ -478,8 +460,6 @@ public:
 
     void set_needs_registered_properties_cache_update() { set_extra_flag(RustFFI::DOCUMENT_EXTRA_NEEDS_REGISTERED_PROPERTIES_CACHE_UPDATE, true); }
 
-    void set_needs_full_layout_tree_update();
-
     // The size that the content of the document asks for, see rust_dom_document_size_of_content().
     [[nodiscard]] Optional<CSSPixelSize> size_of_content() const;
 
@@ -545,8 +525,6 @@ public:
     bool had_user_edits() const { return m_document_core.extra_flags & RustFFI::DOCUMENT_EXTRA_HAD_USER_EDITS; }
 
     bool is_allowed_to_use_feature(PolicyControlledFeature) const;
-
-    void did_stop_being_active_document_in_navigable();
 
     Utf16String dump_accessibility_tree_as_json();
     Vector<WebView::AccessibilityNodeData> build_accessibility_node_data();
@@ -651,11 +629,7 @@ public:
     // Commits the navigable's next frame, a recording of the document, to the render owner, which presents it with
     // `presentation` beside the event loop.
     Painting::DisplayListRecording commit_display_list_recording(Layout::BegunRead const& read, HTML::PaintConfig, Compositor::FlightPresentation&& presentation);
-    void finish_display_list_recording(Layout::BegunRead const& read, Painting::DisplayListRecording const&, Painting::HitTestItemsStand = Painting::HitTestItemsStand::Yes);
-    // Takes note of the hit-test items of the frame `recording` made, where they still stand for the document's boxes.
-    Painting::HitTestItemsAdoption adopt_published_recording(Painting::HitTestItemsStand, Painting::DisplayListRecording const&);
-    // Whether the frame the document adopted last still places what can be hit as the document's rows do.
-    [[nodiscard]] bool hit_test_items_on_screen_are_current(Layout::BegunRead const& read);
+    void finish_display_list_recording(Layout::BegunRead const& read, Painting::DisplayListRecording const&);
     // Where a visual animation sample time is given, the hit test reads the compositor's animations at that time, as a
     // frame of the compositor's shows them.
 
@@ -745,7 +719,6 @@ private:
 
     // The layout node arena reports the presence of the viewport's box, the layout tree's root, as it builds it.
     [[nodiscard]] bool has_layout_root() const { return has_layout_box(); }
-    void tear_down_layout_tree();
 
     void destroy_navigables_of_containers();
 
@@ -829,15 +802,6 @@ private:
 
     u64 m_wheel_event_listener_state_generation { 0 };
 
-    // The hit-test items of the frame the document adopted last: their generation as the frame landed, and the
-    // structural epoch of the visual context tree the frame was recorded against. None once something that can be hit
-    // changed, or where the boxes of the frame may be gone.
-    struct HitTestItemsOnScreen {
-        u64 generation { 0 };
-        u64 visual_context_tree_structural_epoch { 0 };
-    };
-    Optional<HitTestItemsOnScreen> m_hit_test_items_on_screen;
-    [[nodiscard]] bool hit_test_items_on_screen_are_as_adopted() const;
     Optional<CSSPixelRect> m_caret_hit_test_debug_rect;
 
     GC::Ptr<GC::ForeignCell> m_devtools_console;

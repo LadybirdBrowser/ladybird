@@ -1197,7 +1197,6 @@ void web_internals_note_animated_content_moved_under_pointer(HTML::Window&, doub
 u64 web_internals_queue_mouse_move(HTML::Window&, double x, double y, u32 buttons);
 FlatPtr web_internals_frame_scheduler_state();
 void web_internals_synchronize_compositor(HTML::Window&);
-void web_internals_tear_down_layout_tree(HTML::Window&);
 void web_internals_did_receive_reference_test_metadata(HTML::Window&, void* context, WebDriver::JSONCloneSteps);
 void web_internals_take_input_trace(HTML::Window&, void* context, void (*append)(void* context, InternalsInputTraceRecord const&));
 void web_internals_compositor_wheel_target_at(HTML::Window&, double x, double y, double delta_x, double delta_y, InternalsInputTraceRecord& result);
@@ -1213,7 +1212,6 @@ void web_internals_release_held_frame();
 bool web_internals_rendering_update_holds_tasks_of(GC::Cell& document);
 bool web_internals_run_empty_animation_style_update_for_testing(HTML::Window&);
 void web_internals_request_reentrant_animation_style_flush_for_testing(HTML::Window&, GC::Cell& node);
-void web_internals_request_full_layout_tree_update(HTML::Window&);
 void web_internals_did_finish_test(HTML::Window&, FlatPtr text);
 void web_internals_force_incompatible_visual_context_tree_rebuild(HTML::Window&);
 void web_internals_set_force_dark_enabled(HTML::Window&, bool enabled);
@@ -1726,12 +1724,6 @@ void web_internals_synchronize_compositor(HTML::Window& window)
     let_compositor_take_in_every_rendered_frame(window);
 }
 
-// Deliberately tears down every layout node, so that the builder's full-tree path makes the next ones.
-void web_internals_tear_down_layout_tree(HTML::Window& window)
-{
-    window.associated_document().invalidate_layout_tree(DOM::InvalidateLayoutTreeReason::InternalsFullRebuildComparison);
-}
-
 void web_internals_did_receive_reference_test_metadata(HTML::Window& window, void* context, WebDriver::JSONCloneSteps steps)
 {
     window.page().client().page_did_receive_reference_test_metadata(WebDriver::json_clone(context, steps).release_value());
@@ -1856,11 +1848,6 @@ bool web_internals_run_empty_animation_style_update_for_testing(HTML::Window& wi
 void web_internals_request_reentrant_animation_style_flush_for_testing(HTML::Window&, GC::Cell& node)
 {
     Animations::RustFFI::animations_request_reentrant_animation_style_flush_for_testing(&as<DOM::Node>(node));
-}
-
-void web_internals_request_full_layout_tree_update(HTML::Window& window)
-{
-    window.associated_document().set_needs_full_layout_tree_update();
 }
 
 void web_internals_did_finish_test(HTML::Window& window, FlatPtr text)

@@ -1275,7 +1275,7 @@ fn publish_position_try_rules(scope: NodeRef, data: &StyleScopeData) {
     // NB: The position options of a box are made from these rules as it is laid out, so a box whose options they
     //     moved must be laid out again.
     if let Some(host) = host_if_made(scope.document()) {
-        crate::layout::layout_changes::render_state_set_needs_full_layout_tree_update(host);
+        crate::layout::layout_changes::set_needs_full_layout_tree_update(host);
     }
 }
 

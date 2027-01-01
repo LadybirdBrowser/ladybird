@@ -74,22 +74,31 @@ pub(crate) struct HostTables {
     pub(crate) stopped_noting_text_rows_for_first_paint: Cell<bool>,
     /// The resize the resizer of a box captured the pointer for.
     pub(crate) resize_action: RefCell<Option<crate::dom::cssom_view::ResizeAction>>,
+    /// The hit-test items of the frame the document adopted last. None once something that can be hit changed, or where
+    /// the boxes of the frame may be gone.
+    pub(crate) adopted_hit_test_items: Cell<Option<AdoptedHitTestItems>>,
 }
 
-/// Has `host` forget its document, which is being finalized and has let go of its boxes.
-#[unsafe(no_mangle)]
-pub extern "C" fn document_host_forget_document(host: &crate::render_state::DocumentHost) {
-    host.host_tables().document.set(None);
-    assert!(!host.has_made_state() || crate::render_state::devtools::live_slot_count(host) == 0);
-}
-
-/// Notes that the document of `host` is being finalized, before it lets go of its boxes.
-#[unsafe(no_mangle)]
-pub extern "C" fn document_host_note_document_is_finalizing(host: &crate::render_state::DocumentHost) {
-    host.host_tables().document_is_finalizing.set(true);
+/// The hit-test items of a frame that a document adopted.
+#[derive(Clone, Copy)]
+pub(crate) struct AdoptedHitTestItems {
+    /// Their generation as the frame landed, see [`crate::painting::record::publish::HitTestItemsOnScreen`].
+    pub(crate) generation: u64,
+    /// The structural epoch of the visual context tree the frame was recorded against.
+    pub(crate) visual_context_tree_structural_epoch: u64,
 }
 
 impl HostTables {
+    /// Notes that the document is being finalized, before it lets go of its boxes.
+    pub(super) fn note_document_is_finalizing(&self) {
+        self.document_is_finalizing.set(true);
+    }
+
+    /// Forgets the document, which is being finalized and has let go of its boxes.
+    pub(super) fn forget_document(&self) {
+        self.document.set(None);
+    }
+
     /// The document, whose nodes hear of their boxes, unless it is being finalized.
     pub(super) fn document_told_of_boxes(&self) -> Option<NodeRef> {
         self.document.get().filter(|_| !self.document_is_finalizing.get())

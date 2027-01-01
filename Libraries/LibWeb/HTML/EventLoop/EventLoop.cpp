@@ -1987,7 +1987,7 @@ void EventLoop::release_rendering_of_hidden_documents()
     if (m_running_rendering_task)
         return;
     for (auto& document : documents_in_this_event_loop_matching([](auto const& document) { return document.hidden(); }))
-        document->release_rendering_while_hidden();
+        Layout::RustFFI::rust_dom_document_release_rendering_while_hidden(document.ptr());
 }
 
 Vector<GC::Root<DOM::Document>> EventLoop::documents_in_this_event_loop_matching(Function<bool(DOM::Document&)> callback) const

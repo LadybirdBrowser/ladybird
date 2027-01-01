@@ -306,7 +306,7 @@ bool EventHandler::update_hover_where_the_pointer_rests(HTML::HoverUpdatePoint h
         if (document->layout_is_known_stale())
             return true;
     }
-    if (hover_update_point == HTML::HoverUpdatePoint::BetweenTasks && !document->hit_test_items_on_screen_are_current(read)) {
+    if (hover_update_point == HTML::HoverUpdatePoint::BetweenTasks && !Layout::RustFFI::rust_dom_document_hit_test_items_are_current(document.ptr(), read)) {
         return true;
     }
     auto sample_time = exchange(m_visual_animation_sample_time_nanoseconds, {});

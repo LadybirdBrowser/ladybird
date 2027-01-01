@@ -16,7 +16,6 @@ use super::animated_style_updates::animations_of;
 use super::animation_frame::{pump_animation_frame, service_wakeup};
 use crate::dom::bindings::{OnMainThread, node};
 use crate::dom::document::current_high_resolution_time;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::weak_node::{NodeTimer, Repeats};
@@ -103,12 +102,6 @@ pub(crate) fn stop_compositor_animation_timers(document: NodeRef) {
     let timers = timers_of(document);
     timers.stop_wakeup();
     timers.stop_observation();
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_document_stop_compositor_animation_timers(document: EntryNode<'_>) {
-    let (_, document) = document.enter();
-    stop_compositor_animation_timers(document);
 }
 
 /// Arms the timers of `document` for a time that no test runs for.
