@@ -537,6 +537,14 @@ void RequestServerManager::web_request_interception_changed()
     }
 }
 
+void RequestServerManager::proxy_configuration_changed()
+{
+    for (auto& instance : m_instances)
+        instance->control_client().async_set_proxy_configuration(Application::proxy_configuration());
+    // NB: Each process answers this once it has the configuration, so the next request already goes through the proxies.
+    web_request_interception_changed();
+}
+
 void RequestServerManager::dns_settings_changed()
 {
     for (auto& instance : m_instances)

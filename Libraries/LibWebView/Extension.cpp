@@ -1150,6 +1150,28 @@ Vector<String> Extension::proxy_url_patterns() const
     return patterns;
 }
 
+static HTTP::Proxy to_proxy(FFI::FfiProxyInfo const& info)
+{
+    auto type = [&] {
+        switch (info.proxy_type) {
+        case FFI::FfiProxyType::Http:
+            return HTTP::Proxy::Type::HTTP;
+        case FFI::FfiProxyType::Https:
+            return HTTP::Proxy::Type::HTTPS;
+        case FFI::FfiProxyType::Socks4:
+            return HTTP::Proxy::Type::SOCKS4;
+        case FFI::FfiProxyType::Socks4a:
+            return HTTP::Proxy::Type::SOCKS4A;
+        case FFI::FfiProxyType::Socks5:
+            return HTTP::Proxy::Type::SOCKS5;
+        case FFI::FfiProxyType::Socks5Hostname:
+            return HTTP::Proxy::Type::SOCKS5Hostname;
+        }
+        VERIFY_NOT_REACHED();
+    }();
+    return { type, string_view_of(info.host), info.port, string_view_of(info.userinfo) };
+}
+
 Vector<Requests::ProxyChoice> Extension::parse_proxy_answers(StringView json, Function<void(String)> on_error)
 {
     struct Context {
@@ -1160,25 +1182,8 @@ Vector<Requests::ProxyChoice> Extension::parse_proxy_answers(StringView json, Fu
     FFI::web_extensions_parse_proxy_answers(
         bytes_of(json), &context,
         [](void* context, FFI::FfiProxyInfo const* info) {
-            auto type = [&] {
-                switch (info->proxy_type) {
-                case FFI::FfiProxyType::Http:
-                    return HTTP::Proxy::Type::HTTP;
-                case FFI::FfiProxyType::Https:
-                    return HTTP::Proxy::Type::HTTPS;
-                case FFI::FfiProxyType::Socks4:
-                    return HTTP::Proxy::Type::SOCKS4;
-                case FFI::FfiProxyType::Socks4a:
-                    return HTTP::Proxy::Type::SOCKS4A;
-                case FFI::FfiProxyType::Socks5:
-                    return HTTP::Proxy::Type::SOCKS5;
-                case FFI::FfiProxyType::Socks5Hostname:
-                    return HTTP::Proxy::Type::SOCKS5Hostname;
-                }
-                VERIFY_NOT_REACHED();
-            }();
             Requests::ChosenProxy proxy;
-            proxy.proxy = { type, string_view_of(info->host), info->port, string_view_of(info->userinfo) };
+            proxy.proxy = to_proxy(*info);
             if (info->has_authorization_header)
                 proxy.authorization_header = ByteString { string_view_of(info->authorization_header) };
             if (info->has_connection_isolation_key)
@@ -1194,6 +1199,25 @@ Vector<Requests::ProxyChoice> Extension::parse_proxy_answers(StringView json, Fu
         },
         [](void* context, FFI::FfiBytes error) { static_cast<Context*>(context)->on_error(string_of(error)); });
     return move(context.choices);
+}
+
+Optional<HTTP::ProxyConfiguration> Extension::proxy_configuration_set_by_extension()
+{
+    struct Context {
+        Optional<HTTP::Proxy> http_proxy;
+        Optional<HTTP::Proxy> https_proxy;
+        Vector<ByteString> no_proxy;
+    } context;
+    auto is_set = FFI::web_extensions_proxy_configuration(
+        &context,
+        [](void* context, bool is_for_https, FFI::FfiProxyInfo const* info) {
+            auto& proxies = *static_cast<Context*>(context);
+            (is_for_https ? proxies.https_proxy : proxies.http_proxy) = to_proxy(*info);
+        },
+        [](void* context, FFI::FfiBytes entry) { static_cast<Context*>(context)->no_proxy.append(string_view_of(entry)); });
+    if (!is_set)
+        return {};
+    return HTTP::ProxyConfiguration { move(context.http_proxy), move(context.https_proxy), move(context.no_proxy) };
 }
 
 bool Extension::keeps_state_of_documents() const

@@ -71,6 +71,8 @@ struct Entry {
     /// The filters of the blocking webRequest listeners of the extension's background page, as JSON, which hold
     /// requests at the next start until that page added them again.
     blocking_listeners: Option<String>,
+    /// The values that the extension gave settings of the browser, as JSON, which hold from the next start on.
+    browser_settings: Option<String>,
 }
 
 /// The longest JSON of blocking webRequest listeners that is kept for an extension.
@@ -204,6 +206,7 @@ impl ExtensionUuids {
                 install_event_pending: false,
                 version: None,
                 blocking_listeners: None,
+                browser_settings: None,
             }),
             Value::Object(object) => {
                 let Some(Value::String(uuid)) = object.get("uuid") else {
@@ -227,6 +230,7 @@ impl ExtensionUuids {
                         .and_then(Value::as_str)
                         .filter(|listeners| listeners.len() <= MAX_BLOCKING_LISTENERS_LENGTH)
                         .map(str::to_owned),
+                    browser_settings: object.get("browserSettings").and_then(Value::as_str).map(str::to_owned),
                 })
             }
             _ => None,
@@ -378,6 +382,27 @@ impl ExtensionUuids {
         })
     }
 
+    /// The values that set_browser_settings() kept for the extension with the ID and the UUID.
+    pub fn browser_settings(&self, id: &str, uuid: &str) -> Option<&str> {
+        let entry = self.entries.get(id).filter(|entry| entry.uuid == uuid)?;
+        entry.browser_settings.as_deref()
+    }
+
+    /// Keeps the values that the extension with the ID gave settings of the browser, as JSON, for its next start, or that
+    /// it has none. Nothing is kept for an extension with a pinned UUID, nor for one whose ID has another UUID by now.
+    pub fn set_browser_settings(&mut self, id: &str, uuid: &str, settings: Option<&str>) -> Result<(), String> {
+        if self.pinned_uuids.contains_key(id) || self.browser_settings(id, uuid) == settings {
+            return Ok(());
+        }
+        self.update(|entries| {
+            let Some(entry) = entries.get_mut(id).filter(|entry| entry.uuid == uuid) else {
+                return Ok(false);
+            };
+            entry.browser_settings = settings.map(str::to_owned);
+            Ok(true)
+        })
+    }
+
     /// Include bindings made by other browsers of the profile since we last read the file.
     /// Keep our own bindings as well, even if another browser just removed one.
     pub(super) fn uuids_for_cache_clear(&self) -> Result<Vec<String>, String> {
@@ -417,6 +442,7 @@ impl ExtensionUuids {
             install_event_pending: true,
             version: None,
             blocking_listeners: None,
+            browser_settings: None,
         };
         // NB: A UUID that lookup() took from the file is one that another process may have forgotten since. It is never
         //     bound again, so that what is left of its site data stays without an owner, and the start of the browser
@@ -640,6 +666,9 @@ impl ExtensionUuids {
                         }
                         if let Some(listeners) = &entry.blocking_listeners {
                             value["blockingListeners"] = Value::String(listeners.clone());
+                        }
+                        if let Some(settings) = &entry.browser_settings {
+                            value["browserSettings"] = Value::String(settings.clone());
                         }
                         value
                     }

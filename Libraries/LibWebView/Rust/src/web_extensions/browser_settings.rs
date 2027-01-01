@@ -4,16 +4,18 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The settings of the browser that extensions read through the privacy and browserSettings APIs. Each tells what the
+//! The settings of the browser that extensions read through the privacy, proxy and browserSettings APIs. Each tells what the
 //! browser does. An extension may control the few that the browser fully honors for each value it accepts.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/privacy
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browserSettings
 
 use std::cell::RefCell;
 
+use libhttp_rust::proxy::ProxyConfiguration;
 use serde_json::{Value, json};
 
 use super::manifest::Permissions;
+use super::proxy;
 
 /// What the user chose in the settings of the browser. The Hub supplies these before an extension
 /// starts and whenever the user changes them. Both get() and onChange read the same values.
@@ -32,7 +34,8 @@ pub struct UserSettings {
 
 /// The namespaces of settings, each with the permission that it needs and the names of its settings.
 // NB: A setting that the browser cannot tell is left out, as other browsers leave out those they do not have.
-const NAMESPACES: [(&str, &str, &[&str]); 4] = [
+const NAMESPACES: [(&str, &str, &[&str]); 5] = [
+    ("proxy", "proxy", &["settings"]),
     (
         "privacy.network",
         "privacy",
@@ -113,6 +116,11 @@ pub fn names(permissions: &Permissions) -> Value {
         }
     }
     Value::Object(names)
+}
+
+/// Whether the function is one of a setting.
+pub fn is_function(function: &str) -> bool {
+    matches!(function, "get" | "set" | "clear")
 }
 
 /// Whether the namespace is one of settings.
@@ -200,10 +208,9 @@ pub fn handle(
         })),
         // NB: The other browser resolves with false for a setting that no extension may control.
         ("set" | "clear", None) => Ok(json!(false)),
-        ("set", Some((_, accepts))) => {
-            let value = details.get("value").unwrap_or(&Value::Null);
-            accepts(value)?;
-            CONTROLLED.with_borrow_mut(|controlled| controlled.set(extension_id, namespace, name, value.clone()));
+        ("set", Some((_, accept))) => {
+            let value = accept(details.get("value").unwrap_or(&Value::Null))?;
+            CONTROLLED.with_borrow_mut(|controlled| controlled.set(extension_id, namespace, name, value));
             Ok(json!(
                 level_of_control(extension_id, namespace, name) == "controlled_by_this_extension"
             ))
@@ -216,22 +223,23 @@ pub fn handle(
     }
 }
 
-/// The settings that an extension may control, each with the check of a value: only one that the browser fully
-/// honors is accepted.
-type Accepts = fn(&Value) -> Result<(), String>;
-const CONTROLLABLE: [((&str, &str), Accepts); 3] = [
+/// The settings that an extension may control, each with what checks a value and gives the one to keep: only one that the
+/// browser fully honors is accepted.
+type Accept = fn(&Value) -> Result<Value, String>;
+const CONTROLLABLE: [((&str, &str), Accept); 4] = [
+    (("proxy", "settings"), proxy::parse_settings),
     // NB: The browser makes no speculative connection or lookup while this is false: no preconnect, dns-prefetch or
     //     prefetch link, also none that the speculative parser finds.
     (("privacy.network", "networkPredictionEnabled"), |value| {
         value
             .is_boolean()
-            .then_some(())
+            .then(|| value.clone())
             .ok_or_else(|| "The value is not a boolean".to_owned())
     }),
     // NB: Every other policy limits the routes or the interfaces that WebRTC may use, which the browser cannot do.
     (("privacy.network", "webRTCIPHandlingPolicy"), |value| {
         match value.as_str() {
-            Some("default") => Ok(()),
+            Some("default") => Ok(value.clone()),
             Some(policy) => Err(format!(
                 "The browser does not support the WebRTC IP handling policy {policy}"
             )),
@@ -240,7 +248,7 @@ const CONTROLLABLE: [((&str, &str), Accepts); 3] = [
     }),
     // NB: The browser sends no hyperlink auditing pings, so the setting can only be false.
     (("privacy.websites", "hyperlinkAuditingEnabled"), |value| match value {
-        Value::Bool(false) => Ok(()),
+        Value::Bool(false) => Ok(value.clone()),
         Value::Bool(true) => Err("The browser sends no hyperlink auditing pings".to_owned()),
         _ => Err("The value is not a boolean".to_owned()),
     }),
@@ -305,6 +313,7 @@ fn controllable_value(namespace: &str, name: &str) -> Option<Value> {
         return Some(value);
     }
     match (namespace, name) {
+        ("proxy", "settings") => Some(proxy::default_settings()),
         ("privacy.network", "networkPredictionEnabled") => Some(json!(true)),
         ("privacy.network", "webRTCIPHandlingPolicy") => Some(json!("default")),
         ("privacy.websites", "hyperlinkAuditingEnabled") => Some(json!(false)),
@@ -448,6 +457,61 @@ pub fn network_prediction_enabled() -> bool {
             .map(|(_, value)| value)
             != Some(json!(false))
     })
+}
+
+/// The proxy configuration that an extension set through proxy.settings, or none if the browser uses its own.
+pub fn proxy_configuration() -> Option<ProxyConfiguration> {
+    CONTROLLED.with_borrow(|controlled| {
+        controlled
+            .winner("proxy", "settings")
+            .and_then(|(_, settings)| proxy::configuration_of(&settings))
+    })
+}
+
+/// The values that each loaded extension gave settings, as JSON, or none if it gave none, which are kept for its next
+/// start.
+pub fn values_to_keep() -> Vec<(String, Option<String>)> {
+    CONTROLLED.with_borrow(|controlled| {
+        controlled
+            .load_order
+            .iter()
+            .map(|id| {
+                let values: Vec<_> = controlled
+                    .values
+                    .iter()
+                    .filter(|(extension, _, _, _)| extension == id)
+                    .map(|(_, namespace, name, value)| json!([namespace, name, value]))
+                    .collect();
+                (
+                    id.clone(),
+                    (!values.is_empty()).then(|| Value::Array(values).to_string()),
+                )
+            })
+            .collect()
+    })
+}
+
+/// Gives the settings the values that the extension, which loads, gave them in its last session, if it may still do so.
+pub fn restore_values(extension_id: &str, values: &str, permissions: &Permissions, is_private_browsing_allowed: bool) {
+    let Ok(Value::Array(values)) = serde_json::from_str(values) else {
+        return;
+    };
+    for value in values {
+        let (Some(namespace), Some(name)) = (value[0].as_str(), value[1].as_str()) else {
+            continue;
+        };
+        if namespace == "proxy" && !is_private_browsing_allowed {
+            continue;
+        }
+        // NB: A value that this version of the browser does not accept is passed over.
+        let _ = handle(
+            extension_id,
+            namespace,
+            "set",
+            &[json!(name), json!({ "value": value[2] })],
+            permissions,
+        );
+    }
 }
 
 #[cfg(test)]

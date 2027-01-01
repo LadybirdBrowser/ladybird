@@ -135,6 +135,12 @@ public:
 
     static BrowserOptions const& browser_options() { return the().m_browser_options; }
     static RequestServerOptions const& request_server_options() { return the().m_request_server_options; }
+    // The proxies that requests go through: those that an extension set, or else those of the environment.
+    static HTTP::ProxyConfiguration const& proxy_configuration()
+    {
+        auto const& set_by_extension = the().m_proxy_configuration_set_by_extension;
+        return set_by_extension.has_value() ? *set_by_extension : request_server_options().proxy_configuration;
+    }
     static WebContentOptions& web_content_options() { return the().m_web_content_options; }
 
     struct HelperProcessPaths {
@@ -956,6 +962,11 @@ private:
     // Whether the extensions that load now do so as the browser starts.
     bool m_loads_extensions_at_start { false };
     bool m_network_prediction_enabled { true };
+    void update_proxy_configuration_set_by_extension();
+    Optional<HTTP::ProxyConfiguration> m_proxy_configuration_set_by_extension;
+    bool m_proxy_configuration_may_have_changed { false };
+    // Whether an extension is unloaded only to load again at once.
+    bool m_extension_loads_again { false };
     // The extensions whose background pages wait for start_extension_background_page_for_testing().
     HashTable<String> m_extensions_held_from_start_for_testing;
     // The popup that each tab has open, by the ID of the tab's view.

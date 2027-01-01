@@ -490,7 +490,7 @@ ErrorOr<void> launch_webrtc_client_process(WebContentClient& client, IPC::Channe
     // None of WebRTC's traffic could go through a proxy, so with one configured the helper gets no network access at
     // all rather than reveal the user's address.
     auto network_access = WebRTCClient::NetworkAccess::Allowed;
-    if (!Application::request_server_options().proxy_configuration.is_empty() || Application::web_content_options().proxy_autoconfig_url.has_value()) {
+    if (!Application::proxy_configuration().is_empty() || Application::web_content_options().proxy_autoconfig_url.has_value()) {
         arguments.append("--disable-network"sv);
         network_access = WebRTCClient::NetworkAccess::Denied;
     }
@@ -796,7 +796,7 @@ ErrorOr<NonnullRefPtr<Requests::RequestControlClient>> launch_request_server_pro
     auto response = send_sync_to_helper<Messages::RequestServerControl::SetWebRequestInterception>(*client, observed_events.before_request, observed_events.before_send_headers, observed_events.headers_received, observed_events.finished, observed_events.request_body_url_patterns, observed_events.observed_url_patterns, observed_events.proxy_url_patterns);
     if (!response)
         return Error::from_string_literal("The RequestServer ended as it was launched");
-    client->async_set_proxy_configuration(request_server_options.proxy_configuration);
+    client->async_set_proxy_configuration(Application::proxy_configuration());
     if (!Application::settings().dns_settings().has<SystemDNS>())
         apply_dns_settings(*client);
 

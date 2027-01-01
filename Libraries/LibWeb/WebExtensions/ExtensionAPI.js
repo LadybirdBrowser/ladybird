@@ -3922,7 +3922,10 @@
                 parent = parent[path[j]];
             }
             // NB: The Hub names a namespace before those inside it.
-            parent[path[path.length - 1]] = settings;
+            // NB: The proxy API has events next to its setting.
+            const namespace = parent[path[path.length - 1]];
+            if (namespace === undefined) parent[path[path.length - 1]] = settings;
+            else for (let j = 0; j < names.length; ++j) namespace[names[j]] = settings[names[j]];
         }
     }
 
@@ -4874,8 +4877,11 @@
             };
         }
         // NB: Only an extension with the proxy permission has the proxy API.
-        // FIXME: Implement proxy.settings.
-        if (bootstrap.proxy === true) api.proxy = { onRequest: onProxyRequest, onError: onProxyError.event };
+        if (bootstrap.proxy === true) {
+            api.proxy ??= {};
+            api.proxy.onRequest = onProxyRequest;
+            api.proxy.onError = onProxyError.event;
+        }
         // NB: Only an extension with the webRequest permission has the webRequest API.
         if (bootstrap.webRequest === true) {
             const webRequest = {

@@ -1072,6 +1072,8 @@ pub struct ExtensionRegistry {
     // NB: If the file of UUIDs cannot be read, no extension loads, so that nothing is written over what it holds.
     uuids: Result<ExtensionUuids, String>,
     loaded_versions: HashMap<String, String>,
+    /// The UUIDs that the extensions loaded with, by ID, which keep_browser_settings() keeps their values under.
+    loaded_uuids: HashMap<String, String>,
     /// The installed extensions that are loaded from their package in the profile, as opposed to an extension that is
     /// developed with the same ID, by ID.
     loaded_installed: HashMap<String, LoadedInstalled>,
@@ -1293,6 +1295,7 @@ impl ExtensionRegistry {
             uuids: ExtensionUuids::load(uuids_path),
             commands: super::commands::Commands::default(),
             loaded_versions: HashMap::new(),
+            loaded_uuids: HashMap::new(),
             loaded_installed: HashMap::new(),
             installed_load_errors: HashMap::new(),
             load_sources: HashMap::new(),
@@ -1983,6 +1986,33 @@ impl ExtensionRegistry {
             .as_mut()
             .map_err(|error| error.clone())?
             .set_blocking_listeners(id, uuid, listeners)
+    }
+
+    /// Lets the values that the extension gave settings of the browser in its last session hold again.
+    pub fn restore_browser_settings(&mut self, extension: &Extension) {
+        self.loaded_uuids.insert(extension.id.clone(), extension.uuid.clone());
+        if let Ok(uuids) = &self.uuids
+            && let Some(values) = uuids.browser_settings(&extension.id, &extension.uuid)
+        {
+            browser_settings::restore_values(
+                &extension.id,
+                values,
+                &extension.manifest.permissions,
+                extension.private_browsing_allowed,
+            );
+        }
+    }
+
+    /// Keeps the values that the loaded extensions gave settings of the browser, which their next start uses before their
+    /// pages load.
+    pub fn keep_browser_settings(&mut self) -> Result<(), String> {
+        let uuids = self.uuids.as_mut().map_err(|error| error.clone())?;
+        for (id, values) in browser_settings::values_to_keep() {
+            if let Some(uuid) = self.loaded_uuids.get(&id) {
+                uuids.set_browser_settings(&id, uuid, values.as_deref())?;
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn can_review(&self, id: &str) -> bool {

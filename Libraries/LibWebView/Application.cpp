@@ -926,6 +926,12 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
         m_stats_log->start_sampling();
     TRY(launch_services());
 
+    initialize_page_options();
+    // NB: A browser that does not coordinate with the others of its profile, as a headless one, may run next to the one
+    //     that owns the profile.
+    initialize_extensions(coordinate_browser_process ? ProfileOwnership::Owner : ProfileOwnership::NotOwner);
+
+    // NB: These make requests, which are to use the proxies that extensions set.
     if (m_browser_options.enable_content_blocker == EnableContentBlocker::Yes) {
         m_content_blocker_list_update_timer = Core::Timer::create_repeating(AK::Duration::from_seconds(24 * 60 * 60), [this] {
             start_content_blocker_list_update(ContentBlockerListUpdateTrigger::Automatic);
@@ -949,11 +955,6 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
             m_update_checker->start();
     }
 #endif
-
-    initialize_page_options();
-    // NB: A browser that does not coordinate with the others of its profile, as a headless one, may run next to the one
-    //     that owns the profile.
-    initialize_extensions(coordinate_browser_process ? ProfileOwnership::Owner : ProfileOwnership::NotOwner);
 
     return {};
 }
@@ -1220,6 +1221,8 @@ ErrorOr<void, String> Application::reload_extension(StringView id)
 {
     ScopeGuard update_pages = [] { ExtensionsUI::installed_extensions_changed(); };
     ExtensionWebRequests::KeepListenedEvents keep_listened_events;
+    ScopeGuard update_proxies = [this] { update_proxy_configuration_set_by_extension(); };
+    TemporaryChange loads_again { m_extension_loads_again, true };
     TRY(unload_extension(id));
     auto extension = m_extension_registry->load_again(id);
     if (extension.is_error()) {
@@ -1519,6 +1522,8 @@ bool Application::extension_permissions_did_change(Extension& extension, String 
 void Application::answer_extension_install(u64 request_id, bool accepted)
 {
     ExtensionWebRequests::KeepListenedEvents keep_listened_events;
+    ScopeGuard update_proxies = [this] { update_proxy_configuration_set_by_extension(); };
+    TemporaryChange loads_again { m_extension_loads_again, true };
     auto answer = m_extension_registry->answer_install(request_id, accepted);
     ScopeGuard update_pages = [] { ExtensionsUI::installed_extensions_changed(); };
     if (!answer.is_error() && answer.value().change == InstalledExtensionChange::UnloadNow) {
@@ -4948,11 +4953,22 @@ void Application::update_ui_process_loader_config()
     });
 }
 
+// NB: An extension that loads again sets the same proxies once more, and no request may go out without them meanwhile.
+void Application::update_proxy_configuration_set_by_extension()
+{
+    if (!m_proxy_configuration_may_have_changed || m_extension_loads_again)
+        return;
+    m_proxy_configuration_may_have_changed = false;
+    m_proxy_configuration_set_by_extension = Extension::proxy_configuration_set_by_extension();
+    request_server_manager().proxy_configuration_changed();
+}
+
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/types/BrowserSetting/onChange
 void Application::extension_settings_may_have_changed()
 {
     if (!m_extension_registry)
         return;
+    m_extension_registry->keep_browser_settings();
     auto changed = m_extension_registry->take_changed_settings();
     if (changed.is_empty())
         return;
@@ -4963,6 +4979,11 @@ void Application::extension_settings_may_have_changed()
             view.network_prediction_changed();
             return IterationDecision::Continue;
         });
+    }
+    if (changed.contains_slow("proxy.settings"sv)) {
+        // FIXME: End the WebRTC connections that were made without a proxy.
+        m_proxy_configuration_may_have_changed = true;
+        update_proxy_configuration_set_by_extension();
     }
     auto event_name = "settings.onChange"_string;
     for (auto const& setting : changed) {

@@ -634,6 +634,12 @@ Vector<String> ExtensionRegistry::take_changed_settings()
     return changed;
 }
 
+void ExtensionRegistry::keep_browser_settings()
+{
+    if (!FFI::web_extensions_registry_keep_browser_settings(m_registry))
+        warnln("Could not keep the browser settings of extensions for their next start");
+}
+
 bool ExtensionRegistry::network_prediction_enabled()
 {
     return FFI::web_extensions_network_prediction_enabled();
