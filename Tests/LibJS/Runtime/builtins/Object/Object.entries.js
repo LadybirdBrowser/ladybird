@@ -118,3 +118,33 @@ describe("errors", () => {
         }).toThrowWithMessage(TypeError, "ToObject on null or undefined");
     });
 });
+
+test("key-value pairs stay independent across enumerations and collections", () => {
+    const source = { 0: null, 2: 5, a: 10, b: {}, c: undefined };
+    const first = Object.entries(source);
+    expect(first).toEqual([
+        ["0", null],
+        ["2", 5],
+        ["a", 10],
+        ["b", source.b],
+        ["c", undefined],
+    ]);
+    gc();
+    const next = Object.entries(source);
+    first[0][0] = "changed";
+    first[2][1] = 123;
+    expect(next[0]).toEqual(["0", null]);
+    expect(next[2]).toEqual(["a", 10]);
+    expect(next[3][1]).toBe(source.b);
+    expect(source.a).toBe(10);
+    source[Symbol()] = 42;
+    Object.defineProperty(source, "a", { enumerable: false });
+    delete source.b;
+    source.b = 5;
+    expect(Object.entries(source)).toEqual([
+        ["0", null],
+        ["2", 5],
+        ["c", undefined],
+        ["b", 5],
+    ]);
+});

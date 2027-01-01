@@ -695,6 +695,17 @@ impl NewElements {
     /// The values of `parts`, one part after the other, none of which is a hole.
     #[inline(always)]
     pub(crate) fn packed(vm: &Vm, defer_gc: &DeferGc<'_>, parts: &[&[Value]]) -> Self {
+        if let [values] = parts
+            && !values.is_empty()
+        {
+            debug_assert!(!values.contains(&Value::EMPTY));
+            let count = u32::try_from(values.len()).expect("an array-like size fits in u32");
+            return Self {
+                values: value_storage::allocate_with_values(vm.heap(), count, values, Value::EMPTY),
+                count,
+                kind: IndexedStorageKind::Packed,
+            };
+        }
         Self::packed_with_prefix(vm, defer_gc, 0, parts)
     }
 
@@ -1948,7 +1959,7 @@ impl Object {
             let realm = vm
                 .current_realm()
                 .expect("there is a current realm to create the entry in");
-            let entry = Array::create_from(vm, realm, &[property_key.to_value(vm), value]);
+            let entry = Array::create_pair(vm, realm, property_key.to_value(vm), value);
 
             // iii. Append entry to properties.
             properties.push(Value::from_object(entry));
