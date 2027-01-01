@@ -20,7 +20,7 @@ use libjs_jit::snapshot::{
     FieldInitializersSnapshot, ForwardedCallSnapshot, Forwarding, FunctionFrameFields, GlobalCacheSnapshot,
     GlobalValueSnapshot, GlobalsSnapshot, ImportSnapshot, InlinedFunctionSnapshot, InliningLimits, Intrinsic,
     KeyedFeedbackSnapshot, LexicalEnvironmentTemplateSnapshot, List, ModuleBindingSnapshot, NamespaceExportSnapshot,
-    NativeCallTarget, OrdinaryHasInstanceSnapshot, PrimitiveMethodSnapshot, PrimitiveReceiver, PrivateMethodSnapshot,
+    NativeCallTarget, OrdinaryHasInstanceSnapshot, PrimitivePropertySnapshot, PrimitiveReceiver, PrivateMethodSnapshot,
     PropertyCacheEntrySnapshot, PropertyCacheEntryType, PropertyCacheKind, PropertyCacheSnapshot, ProxyGetSnapshot,
     Row, ShapeSnapshot, Snapshot, SnapshotWriter, StressOptions, StringIterationSnapshot, SuperBaseSnapshot,
     SuperConstructTarget, TypedArraySnapshot,
@@ -251,6 +251,8 @@ struct PrimitivePrototypes {
     number: Gc<Object>,
     // NB: Realms create these when something first asks for them, and no cache has an entry for their shapes before then.
     boolean: Option<Gc<Object>>,
+    symbol: Option<Gc<Object>>,
+    bigint: Option<Gc<Object>>,
 }
 
 impl PrimitivePrototypes {
@@ -260,6 +262,8 @@ impl PrimitivePrototypes {
             string: realm.string_prototype(vm),
             number: realm.number_prototype(vm),
             boolean: intrinsics.boolean_prototype_if_created(),
+            symbol: intrinsics.symbol_prototype_if_created(),
+            bigint: intrinsics.bigint_prototype_if_created(),
         }
     }
 }
@@ -566,24 +570,27 @@ impl SnapshotBuilder<'_> {
             PropertyLookupCacheTier::Megamorphic => PropertyCacheKind::Megamorphic,
         };
         // A primitive uses a property of its prototype. Speculating on the prototype's shape would
-        // exit for every primitive, but a monomorphic site may still have a known method.
+        // exit for every primitive, but a monomorphic site may still have a known result.
         if cache.saw_primitive() {
-            let primitive_method = if kind == PropertyCacheKind::Monomorphic
+            let primitive_property = if kind == PropertyCacheKind::Monomorphic
                 && let Some(entry) = cache.first_entry()
             {
                 [
-                    (PrimitiveReceiver::String, primitive_prototypes.string),
-                    (PrimitiveReceiver::Number, primitive_prototypes.number),
+                    (PrimitiveReceiver::String, Some(primitive_prototypes.string)),
+                    (PrimitiveReceiver::Number, Some(primitive_prototypes.number)),
+                    (PrimitiveReceiver::Boolean, primitive_prototypes.boolean),
+                    (PrimitiveReceiver::Symbol, primitive_prototypes.symbol),
+                    (PrimitiveReceiver::BigInt, primitive_prototypes.bigint),
                 ]
                 .into_iter()
-                .find_map(|(receiver, prototype)| self.primitive_method(&entry, receiver, prototype, caller.realm))
+                .find_map(|(receiver, prototype)| self.primitive_property(&entry, receiver, prototype?, caller.realm))
             } else {
                 None
             };
             return PropertyCacheSnapshot {
                 kind,
                 megamorphic_for_primitives: kind == PropertyCacheKind::Megamorphic,
-                primitive_method,
+                primitive_property,
                 ..Default::default()
             };
         }
@@ -740,19 +747,42 @@ impl SnapshotBuilder<'_> {
         })
     }
 
-    /// The object `prototype`, the prototype of the primitives of `receiver`, holds in the property of `cache`, if the
-    /// cache only ever looked the property up for such primitives and found an object there (such as a method), whose
-    /// slot can be watched.
-    fn primitive_method(
+    /// The object a monomorphic GetById on primitives always gives while the watched properties hold.
+    fn primitive_property(
         &mut self,
         entry: &PropertyLookupCacheEntryData,
         receiver: PrimitiveReceiver,
         prototype: Gc<Object>,
         realm: Gc<Realm>,
-    ) -> Option<PrimitiveMethodSnapshot> {
+    ) -> Option<PrimitivePropertySnapshot> {
         let shape = prototype.shape();
+        if entry.shape != Some(ShapeKey::of(shape)) {
+            return None;
+        }
+        // NB: An inherited %Object.prototype%.__proto__ getter returns the prototype of a fresh wrapper
+        //     in the getter's realm. Watch the chain starting at the wrapper prototype for shadowing and
+        //     the holder's slot for a replacement of the getter.
+        if entry.entry_type == PropertyLookupCacheEntryType::GetPropertyInPrototypeChain {
+            let getter = entry_accessor_function(entry)?;
+            let cell = Value::from_object(getter.upcast::<Object>()).as_cell();
+            if intrinsic_in_realm(self.vm, Some(cell), realm) != Some(Intrinsic::ObjectPrototypeProtoGetter) {
+                return None;
+            }
+            let validity = shape.prototype_chain_validity()?;
+            let holder = entry.prototype?.shape();
+            if !validity.is_valid() || holder.was_slot_replaced(entry.property_offset) {
+                return None;
+            }
+            let watchpoint = holder.watch_slot_for_replacements(self.vm, entry.property_offset)?;
+            return Some(PrimitivePropertySnapshot {
+                receiver,
+                result: self.cell(prototype),
+                intrinsic: None,
+                watchpoint: self.cell(watchpoint),
+                prototype_chain: Some(self.cell(validity)),
+            });
+        }
         if entry.entry_type != PropertyLookupCacheEntryType::GetOwnProperty
-            || entry.shape != Some(ShapeKey::of(shape))
             || entry.prototype.is_some()
             || shape.is_dictionary()
             || entry.property_offset >= shape.property_count()
@@ -765,11 +795,12 @@ impl SnapshotBuilder<'_> {
             return None;
         }
         let watchpoint = shape.watch_slot_for_replacements(self.vm, entry.property_offset)?;
-        Some(PrimitiveMethodSnapshot {
+        Some(PrimitivePropertySnapshot {
             receiver,
-            method: self.cell(value.as_object()),
+            result: self.cell(value.as_object()),
             intrinsic: intrinsic_in_realm(self.vm, Some(value.as_cell()), realm),
             watchpoint: self.cell(watchpoint),
+            prototype_chain: None,
         })
     }
 
@@ -1687,6 +1718,8 @@ impl SnapshotBuilder<'_> {
             string_prototype: Some(self.cell(primitive_prototypes.string)),
             number_prototype: Some(self.cell(primitive_prototypes.number)),
             boolean_prototype: primitive_prototypes.boolean.map(|prototype| self.cell(prototype)),
+            symbol_prototype: self.optional_cell(primitive_prototypes.symbol),
+            bigint_prototype: self.optional_cell(primitive_prototypes.bigint),
             object_shape_caches,
             closure_templates: match entry.function {
                 None => self.closure_templates,

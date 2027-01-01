@@ -463,6 +463,7 @@ pub fn base_object_for_get(
     throw_null_or_undefined_property_access(vm, base_value, get_base_identifier(), property_name)
 }
 
+#[inline]
 pub fn get_by_id<A: AccessorCalls>(
     vm: &Vm,
     mode: GetByIdMode,

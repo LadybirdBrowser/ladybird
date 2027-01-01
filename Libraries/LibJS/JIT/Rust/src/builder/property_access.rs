@@ -49,6 +49,7 @@ use crate::ir::FrameField;
 use crate::ir::NodeId;
 use crate::ir::Op;
 use crate::ir::ShapeCheck;
+use crate::ir::TypeofKind;
 use crate::ir::value;
 use crate::snapshot::CellId;
 use crate::snapshot::DirectCallTarget;
@@ -312,37 +313,48 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         constant
     }
 
-    /// Builds `dst = base.property` as the method `%String.prototype%` or `%Number.prototype%` holds, for a cache that
-    /// only ever looked the property up for strings or for numbers: other values exit. Returns false, having built
-    /// nothing, if it cannot speculate.
-    ///
-    /// OPTIMIZATION: The method is a constant while its watchpoint set is valid, so a call of it needs no lookup, and
-    ///               no check of what it calls.
-    pub(super) fn try_build_primitive_method(
+    /// Read a property of a primitive as a constant under watchpoints, exiting for a different kind
+    /// of receiver. Returns false, having built nothing, where the code cannot speculate.
+    pub(super) fn try_build_primitive_property(
         &mut self,
         dst: Operand,
         base: Operand,
         cache: u32,
     ) -> Result<bool, CompileFailure> {
-        let method = self.snapshot[self.function.executable.property_caches]
+        let property = self.snapshot[self.function.executable.property_caches]
             .get(cache as usize)
-            .and_then(|cache| cache.primitive_method);
-        let Some(method) = method else {
+            .and_then(|cache| cache.primitive_property);
+        let Some(property) = property else {
             return Ok(false);
         };
         if !self.may_speculate(ExitKind::BadType) || !self.may_speculate(ExitKind::UnexpectedValue) {
             return Ok(false);
         }
         let value = self.read(base)?;
-        if method.receiver == PrimitiveReceiver::Number {
+        if property.receiver == PrimitiveReceiver::Number {
             self.number(value);
-        } else {
+        } else if property.receiver == PrimitiveReceiver::String {
             self.emit_checked(Op::CheckString, &[value], None);
+        } else {
+            let kind = match property.receiver {
+                PrimitiveReceiver::Boolean => TypeofKind::Boolean,
+                PrimitiveReceiver::Symbol => TypeofKind::Symbol,
+                PrimitiveReceiver::BigInt => TypeofKind::Bigint,
+                _ => unreachable!("checked strings and numbers above"),
+            };
+            let matches = self.emit(Op::TypeofIs { kind, equal: true }, &[value], Some(Repr::Bool));
+            let mut slow_paths = self.start_slow_paths(None)?;
+            self.exit_with_instead_of_slow_path(&mut slow_paths, ExitKind::BadType);
+            self.branch_to_slow_path(&mut slow_paths, BranchCondition::Bool, &[matches], true);
+            self.join_slow_paths(slow_paths, None);
         }
-        self.embed(method.method);
-        self.assume_watchpoint_set_valid(method.watchpoint);
-        let bits = self.boxed_object(method.method);
-        if let Some(intrinsic) = method.intrinsic {
+        self.assume_watchpoint_set_valid(property.watchpoint);
+        if let Some(chain) = property.prototype_chain {
+            self.assume_watchpoint_set_valid(chain);
+        }
+        self.embed(property.result);
+        let bits = self.boxed_object(property.result);
+        if let Some(intrinsic) = property.intrinsic {
             self.intrinsics.insert(bits, intrinsic);
         }
         let constant = self.constant(bits);
@@ -837,7 +849,13 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         }
         let (object, getter) = self.check_accessor_call(base, entries, AccessorPart::Getter)?;
         debug_assert!(getter.is_none(), "all entries have the same checked getter");
-        let value = self.emit(Op::CallIntrinsic { intrinsic }, &[object], Some(Repr::Tagged));
+        let op = if intrinsic == Intrinsic::ObjectPrototypeProtoGetter {
+            // check_accessor_call has checked that the receiver is an object.
+            Op::GetPrototypeOf { executable: None }
+        } else {
+            Op::CallIntrinsic { intrinsic }
+        };
+        let value = self.emit(op, &[object], Some(Repr::Tagged));
         let value = self.branch_if_empty(&mut slow_paths, value);
         let value = self.join_slow_paths(slow_paths, Some(value));
         self.write(dst, value.expect("GetById has a value"))?;

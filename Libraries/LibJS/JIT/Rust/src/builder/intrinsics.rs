@@ -741,7 +741,7 @@ impl<'a> GraphBuilder<'a, '_> {
             return Ok(None);
         };
         let caches = &self.snapshot[self.function.executable.property_caches];
-        let Some(property) = caches.get(call.cache).and_then(|entry| entry.primitive_method) else {
+        let Some(property) = caches.get(call.cache).and_then(|entry| entry.primitive_property) else {
             return Ok(None);
         };
         let Some(feedback) = self.call_feedback(call.call_feedback) else {
@@ -750,7 +750,7 @@ impl<'a> GraphBuilder<'a, '_> {
         if property.receiver != PrimitiveReceiver::String
             || ![Builtin::StringPrototypeCharCodeAt, Builtin::StringPrototypeCodePointAt]
                 .iter()
-                .any(|&builtin| feedback.monomorphic_builtin(builtin) == Some(property.method))
+                .any(|&builtin| feedback.monomorphic_builtin(builtin) == Some(property.result))
         {
             return Ok(None);
         }
@@ -2625,6 +2625,30 @@ impl<'a> GraphBuilder<'a, '_> {
         }
         let result = if intrinsic == Intrinsic::ObjectIs {
             self.emit(Op::SameValue, &inputs[1..], Some(Repr::Bool))
+        } else if matches!(
+            intrinsic,
+            Intrinsic::GetPrototypeOf | Intrinsic::ReflectGetPrototypeOf | Intrinsic::ObjectPrototypeProtoGetter
+        ) {
+            let input = inputs[usize::from(intrinsic != Intrinsic::ObjectPrototypeProtoGetter)];
+            let executable = if intrinsic == Intrinsic::ReflectGetPrototypeOf {
+                None
+            } else {
+                // NB: Helpers only run in the calling realm. For a primitive the shape and the data of the
+                //     wrapper do not matter, only its prototype.
+                let snapshot = &self.function.executable;
+                let prototypes = [
+                    snapshot.number_prototype,
+                    snapshot.string_prototype,
+                    snapshot.boolean_prototype,
+                    snapshot.symbol_prototype,
+                    snapshot.bigint_prototype,
+                ];
+                for prototype in prototypes.into_iter().flatten() {
+                    self.embed(prototype);
+                }
+                Some(self.function.index)
+            };
+            self.emit(Op::GetPrototypeOf { executable }, &[input], Some(Repr::Tagged))
         } else {
             self.emit(
                 Op::CallIntrinsic { intrinsic: called },

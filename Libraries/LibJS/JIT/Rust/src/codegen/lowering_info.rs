@@ -329,7 +329,8 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         | Op::SetLexicalEnvironment
         | Op::SetLexicalAndVariableEnvironment
         | Op::LeavePrivateEnvironment
-        | Op::IsCallable => plain,
+        | Op::IsCallable
+        | Op::GetPrototypeOf { .. } => plain,
         // The function, besides the scratch register.
         Op::KeepOwnEnvironments => plain.with_temps(1),
         Op::ToBoolean => LoweringInfo {

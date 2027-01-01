@@ -158,6 +158,9 @@ pub struct ExecutableSnapshot {
     /// and `GetByValue` look up the properties of booleans, which have no own properties,
     /// if the realm created it. Booleans take the slow path otherwise.
     pub boolean_prototype: Option<CellId>,
+    /// The other prototypes ToObject gives primitives, if created yet in the executable's realm.
+    pub symbol_prototype: Option<CellId>,
+    pub bigint_prototype: Option<CellId>,
     /// The shapes object literals reached before (`NewObject` with a cache
     /// index creates its object with that shape if there is one), indexed
     /// like `Executable::object_shape_caches`.
@@ -814,8 +817,8 @@ pub struct PropertyCacheSnapshot {
     pub megamorphic_for_primitives: bool,
     /// The non-empty entries.
     pub entries: List<PropertyCacheEntrySnapshot>,
-    /// The method the cache only ever found for strings or for numbers, if it did (see `PrimitiveMethodSnapshot`).
-    pub primitive_method: Option<PrimitiveMethodSnapshot>,
+    /// The result of a watched lookup for one kind of primitive, if known.
+    pub primitive_property: Option<PrimitivePropertySnapshot>,
     /// How the only proxies the cache saw get the property, if it saw nothing else.
     pub proxy_get: OptionalRow<ProxyGetSnapshot>,
 }
@@ -839,25 +842,27 @@ pub struct ProxyGetSnapshot {
     pub key_cell: CellId,
 }
 
-/// The primitives whose methods compiled code takes as constants.
+/// The primitives for which compiled code can know the result of a named property lookup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrimitiveReceiver {
     String,
     Number,
+    Boolean,
+    Symbol,
+    BigInt,
 }
 
-/// The object (such as a method) that the prototype of the primitives of `receiver` (`%String.prototype%` or
-/// `%Number.prototype%`) holds in the property a cache only ever looked up for such primitives, which have no own
-/// properties that `GetById` names.
+/// A constant result of GetById on a primitive, usually a method on its prototype.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PrimitiveMethodSnapshot {
+pub struct PrimitivePropertySnapshot {
     pub receiver: PrimitiveReceiver,
-    pub method: CellId,
-    /// Which intrinsic `method` is, if it is one the compiler knows.
+    pub result: CellId,
+    /// Which intrinsic `result` is, if it is one the compiler knows.
     pub intrinsic: Option<Intrinsic>,
-    /// The `WatchpointSet` cell that stays valid while the prototype keeps `method` in the property and its shape
-    /// (see `Shape::watch_slot_for_replacements()` in the runtime).
+    /// The watchpoint set of the slot holding the property.
     pub watchpoint: CellId,
+    /// For an inherited getter, the validity of the chain starting with the primitive's prototype.
+    pub prototype_chain: Option<CellId>,
 }
 
 /// `PropertyLookupCache::Entry::Type`.
@@ -1136,13 +1141,10 @@ intrinsics! {
     ObjectValues: helper(Value; [Value] => Value, reads(NAMED | ELEMENTS_AND_COUNTS | TYPED_ARRAY_STORAGE | BUFFER_BYTES));
     /// `Object.entries`.
     ObjectEntries: like(ObjectValues);
-    /// `Object.getPrototypeOf` and `Reflect.getPrototypeOf`, which agree
-    /// for objects.
-    // NB: The helper declines for values that are no objects, for
-    //     which one builtin throws and the other converts them, and
-    //     for objects without the ordinary [[GetPrototypeOf]], whose
-    //     builtins run other code.
+    /// `Object.getPrototypeOf`. Code can return the wrapper prototype for primitives.
     GetPrototypeOf: helper(Value; [Value] => Lookup, reads(SHAPES));
+    /// `Reflect.getPrototypeOf` throws for primitives.
+    ReflectGetPrototypeOf: like(GetPrototypeOf);
     /// `Object.create`.
     // NB: The first object that inherits from an object makes the
     //     shape of that object a prototype shape, and the transition

@@ -2437,6 +2437,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 let limit = Address::new(self.pinned.vm, self.runtime.offsets.vm_jit_native_stack_limit as i32);
                 self.masm.branch_if_stack_pointer_below(&limit, exit);
             }
+            Op::GetPrototypeOf { executable } => self.emit_get_prototype_of(node_id, *executable),
             Op::HasInPrototypeChain => self.emit_has_in_prototype_chain(node_id),
             Op::LoadGlobalBinding { environment, index } => {
                 let exit = self.exit_site(node_id);
@@ -2719,26 +2720,16 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         }
     }
 
-    fn emit_has_in_prototype_chain(&mut self, node: NodeId) {
-        let exit = self.exit_site(node);
-        let (value, prototype) = (self.input(node, 0), self.input(node, 1));
-        let output = self.output(node);
-        let object = self.temp(node, 0);
+    /// Replaces the address of an object with its prototype's address, continuing at `null` if there is
+    /// none and at `exotic` if the method can run code.
+    fn emit_load_ordinary_prototype(&mut self, object: Gpr, exotic: Label, null: Label) {
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
         let offsets = self.runtime.offsets;
-        let walk = self.masm.new_label();
-        let (comparison_use, found, not_found) = self.comparison_use();
         if layout.class_object_methods == 0 {
-            self.masm.jump(exit);
+            self.masm.jump(exotic);
             return;
         }
-        // OrdinaryHasInstance throws unless the prototype is an object, and
-        // values that are not objects have no prototype chain.
-        self.branch_on_tag(Condition::NotEqual, prototype, value::OBJECT_TAG, scratch, exit);
-        self.branch_on_tag(Condition::NotEqual, value, value::OBJECT_TAG, scratch, not_found);
-        self.emit_unbox_cell(object, value);
-        self.masm.bind(walk);
         // Only objects with the ordinary [[GetPrototypeOf]] have the
         // prototype of their shape.
         self.emit_load_class(scratch, object);
@@ -2748,14 +2739,68 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             Condition::NotEqual,
             &Address::new(scratch, layout.object_methods_get_prototype_of as i32),
             0,
-            exit,
+            exotic,
         );
         self.emit_load_compressed_cell(object, &Address::new(object, offsets.object_shape as i32));
-        self.emit_load_compressed_cell_or_branch(
-            object,
-            &Address::new(object, layout.shape_prototype as i32),
-            not_found,
-        );
+        self.emit_load_compressed_cell_or_branch(object, &Address::new(object, layout.shape_prototype as i32), null);
+    }
+
+    fn emit_get_prototype_of(&mut self, node: NodeId, executable: Option<u32>) {
+        let output = self.output(node);
+        let primitive = self.masm.new_label();
+        let declined = self.masm.new_label();
+        let null = self.masm.new_label();
+        let found = self.masm.new_label();
+        let done = self.masm.new_label();
+        let wrappers = executable.filter(|_| self.graph.known_input_tag(node, 0) != Some(value::OBJECT_TAG));
+        if wrappers.is_some() {
+            let input = self.input(node, 0);
+            let scratch = self.pinned.scratch;
+            self.extract_tag(scratch, input);
+            self.branch_on_extracted_tag(Condition::NotEqual, scratch, value::OBJECT_TAG, primitive);
+            self.emit_unbox_cell(output, input);
+        } else {
+            self.unbox_object_input_or_branch(output, node, 0, declined);
+        }
+        self.emit_load_ordinary_prototype(output, declined, null);
+        self.masm.bind(found);
+        self.box_object(output);
+        self.masm.jump(done);
+        self.masm.bind(null);
+        self.masm.move_imm64(output, value::NULL);
+        self.masm.jump(done);
+        self.masm.bind(primitive);
+        if let Some(executable) = wrappers {
+            let snapshot = &self.snapshot.executables[executable as usize];
+            let prototypes = [
+                (value::INT32_TAG, snapshot.number_prototype),
+                (value::STRING_TAG, snapshot.string_prototype),
+                (value::BOOLEAN_TAG, snapshot.boolean_prototype),
+                (value::SYMBOL_TAG, snapshot.symbol_prototype),
+                (value::BIGINT_TAG, snapshot.bigint_prototype),
+            ];
+            self.emit_primitive_prototype(output, prototypes, found, declined);
+        }
+        self.masm.bind(declined);
+        self.masm.move_imm64(output, value::EMPTY);
+        self.masm.bind(done);
+    }
+
+    fn emit_has_in_prototype_chain(&mut self, node: NodeId) {
+        let exit = self.exit_site(node);
+        let (value, prototype) = (self.input(node, 0), self.input(node, 1));
+        let output = self.output(node);
+        let object = self.temp(node, 0);
+        let scratch = self.pinned.scratch;
+        let walk = self.masm.new_label();
+        let (comparison_use, found, not_found) = self.comparison_use();
+        // OrdinaryHasInstance throws unless the prototype is an object, and
+        // values that are not objects have no prototype chain.
+        self.branch_on_tag(Condition::NotEqual, prototype, value::OBJECT_TAG, scratch, exit);
+        self.branch_on_tag(Condition::NotEqual, value, value::OBJECT_TAG, scratch, not_found);
+        self.emit_unbox_cell(object, value);
+        self.masm.bind(walk);
+        self.emit_load_ordinary_prototype(object, exit, not_found);
         self.emit_unbox_cell(output, prototype);
         self.masm.branch64(Condition::Equal, object, output, found);
         self.masm.jump(walk);

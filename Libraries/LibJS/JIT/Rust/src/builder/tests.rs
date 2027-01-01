@@ -1043,7 +1043,7 @@ pub(crate) mod property_access {
                 kind: cache.kind,
                 megamorphic_for_primitives: false,
                 entries: snapshot.add(&cache.entries),
-                primitive_method: None,
+                primitive_property: None,
                 proxy_get: List::empty(),
             })
             .collect::<Vec<_>>();

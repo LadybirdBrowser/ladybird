@@ -406,7 +406,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// the scratch register in `object` and jumps to `found`, or jumps to
     /// `fail` if `prototypes`, by tag (int32 for all numbers), has none.
     /// Clobbers the scratch register.
-    pub(super) fn emit_primitive_prototype<const COUNT: usize>(
+    pub(in crate::codegen) fn emit_primitive_prototype<const COUNT: usize>(
         &mut self,
         object: Gpr,
         prototypes: [(u16, Option<CellId>); COUNT],

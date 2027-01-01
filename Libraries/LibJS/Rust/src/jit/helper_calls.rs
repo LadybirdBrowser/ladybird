@@ -348,8 +348,8 @@ jit_intrinsics! {
         ObjectValuesLength: helper(object_values_length);
         ObjectValues: native(object_constructor::VALUES_FUNCTION) helper(object_values);
         ObjectEntries: native(object_constructor::ENTRIES_FUNCTION) helper(object_entries);
-        GetPrototypeOf: native(object_constructor::GET_PROTOTYPE_OF_FUNCTION)
-            native(reflect_object::GET_PROTOTYPE_OF_FUNCTION) helper(get_prototype_of);
+        GetPrototypeOf: native(object_constructor::GET_PROTOTYPE_OF_FUNCTION) helper(get_prototype_of);
+        ReflectGetPrototypeOf: native(reflect_object::GET_PROTOTYPE_OF_FUNCTION) helper(get_prototype_of);
         ObjectCreate: native(object_constructor::CREATE_FUNCTION) helper(object_create);
         ObjectAssign: native(object_constructor::ASSIGN_FUNCTION) helper(object_assign);
         ObjectGetOwnPropertyNames: native(object_constructor::GET_OWN_PROPERTY_NAMES_FUNCTION)
