@@ -452,8 +452,8 @@ pub(crate) fn create_body_element(
 /// The result of creating an element given `document`, `local_name` and the HTML namespace.
 /// https://dom.spec.whatwg.org/#concept-create-element
 ///
-/// The editing algorithms only create elements whose names are those of HTML elements, which no custom element definition
-/// has, so this runs no script.
+/// The callers only create elements whose names are those of HTML elements, which no custom element definition has, so
+/// this runs no script.
 pub(crate) fn create_element_in_html_namespace(
     main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
