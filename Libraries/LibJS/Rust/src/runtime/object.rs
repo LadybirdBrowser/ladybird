@@ -1722,69 +1722,36 @@ impl Object {
         // 3. Let keys be ? O.[[OwnPropertyKeys]]().
         let keys = self.internal_own_property_keys(vm)?;
 
-        // 4. If level is sealed, then
-        if level == IntegrityLevel::Sealed {
-            // a. For each element k of keys, do
-            for index in 0..keys.len() {
-                let key = keys.get(index).expect("the index is in bounds");
-                let property_key = PropertyKey::from_value(vm, key).must();
+        // 4.a, 5.b. For each element k of keys, do
+        for index in 0..keys.len() {
+            let key = keys.get(index).expect("the index is in bounds");
+            let property_key = PropertyKey::from_value(vm, key).must();
+            let mut descriptor = PropertyDescriptor {
+                configurable: Some(false),
+                ..Default::default()
+            };
 
-                // i. Perform ? DefinePropertyOrThrow(O, k, PropertyDescriptor { [[Configurable]]: false }).
-                let mut descriptor = PropertyDescriptor {
-                    configurable: Some(false),
-                    ..Default::default()
-                };
-                self.define_property_or_throw(vm, &property_key, &mut descriptor)?;
-            }
-        }
-        // 5. Else,
-        else {
-            // a. Assert: level is frozen.
-
-            // b. For each element k of keys, do
-            for index in 0..keys.len() {
-                let key = keys.get(index).expect("the index is in bounds");
-                let property_key = PropertyKey::from_value(vm, key).must();
-
-                // i. Let currentDesc be ? O.[[GetOwnProperty]](k).
-                let current_descriptor = self.internal_get_own_property(vm, &property_key)?;
-
-                // ii. If currentDesc is not undefined, then
-                let Some(current_descriptor) = current_descriptor else {
+            // 5.b.i-ii. Only freezing needs [[GetOwnProperty]]. A proxy
+            // can observe the difference or remove a property during the loop.
+            if level == IntegrityLevel::Frozen {
+                let Some(current) = self.internal_get_own_property(vm, &property_key)? else {
                     continue;
                 };
-
-                // 1. If IsAccessorDescriptor(currentDesc) is true, then
-                let mut descriptor = if current_descriptor.is_accessor_descriptor() {
-                    // a. Let desc be the PropertyDescriptor { [[Configurable]]: false }.
-                    PropertyDescriptor {
-                        configurable: Some(false),
-                        ..Default::default()
-                    }
+                if current.is_data_descriptor() {
+                    descriptor.writable = Some(false);
                 }
-                // 2. Else,
-                else {
-                    // a. Let desc be the PropertyDescriptor { [[Configurable]]: false, [[Writable]]: false }.
-                    PropertyDescriptor {
-                        writable: Some(false),
-                        configurable: Some(false),
-                        ..Default::default()
-                    }
-                };
-
-                // 3. Perform ? DefinePropertyOrThrow(O, k, desc).
-                self.define_property_or_throw(vm, &property_key, &mut descriptor)?;
             }
+
+            // 4.a.i, 5.b.ii.3. Perform ? DefinePropertyOrThrow(O, k, desc).
+            self.define_property_or_throw(vm, &property_key, &mut descriptor)?;
         }
 
         // 6. Return true.
         Ok(true)
     }
 
-    /// OPTIMIZATION: SetIntegrityLevel of an ordinary object whose own properties are those of its shape, none of them
-    ///               an accessor, makes it non-extensible and gives each property the attributes the level asks for,
-    ///               which are configure transitions of its shape. The shape those transitions end at is kept on the
-    ///               shape they start from. Returns whether the object was sealed or frozen this way.
+    /// The shape determines all attributes needed for SetIntegrityLevel on ordinary objects.
+    /// In particular, accessor properties have their writable bit clear (see attributes_for()).
     fn set_integrity_level_by_shape(&self, vm: &Vm, level: IntegrityLevel) -> bool {
         let shape = self.shape();
         let methods = self.methods();
@@ -1798,54 +1765,7 @@ impl Object {
             return false;
         }
 
-        #[cfg_attr(
-            ladybird_gc_lints,
-            expect(
-                gc_container_on_stack,
-                reason = "the keys are those of `shape`, which keeps their symbols alive"
-            )
-        )]
-        let mut properties = Vec::with_capacity(shape.property_count() as usize);
-        let mut has_accessors = false;
-        shape.for_each_property_in_insertion_order(|property_key, metadata| {
-            // NB: Private elements are not properties, and integrity levels leave them as they are.
-            if property_key.is_private() {
-                return ControlFlow::Continue(());
-            }
-            if self.get_direct(metadata.offset).is_accessor() {
-                has_accessors = true;
-                return ControlFlow::Break(());
-            }
-            properties.push((property_key.clone(), metadata.attributes));
-            ControlFlow::Continue(())
-        });
-        if has_accessors {
-            return false;
-        }
-
-        let target_shape = match shape.cached_integrity_level_shape(level) {
-            Some(target_shape) => target_shape,
-            None => {
-                let mut target_shape = shape;
-                for (property_key, attributes) in &properties {
-                    let mut new_attributes = *attributes;
-                    new_attributes.set_configurable(false);
-                    if level == IntegrityLevel::Frozen {
-                        new_attributes.set_writable(false);
-                    }
-                    if new_attributes != *attributes {
-                        target_shape = target_shape.create_configure_transition(vm, property_key, new_attributes);
-                    }
-                }
-                if !target_shape.is_non_extensible() {
-                    target_shape = target_shape.create_non_extensible_transition(vm);
-                }
-                shape.set_cached_integrity_level_shape(vm, level, target_shape);
-                target_shape
-            }
-        };
-
-        self.shape.set(target_shape);
+        self.shape.set(shape.integrity_level_transition(vm, level));
         self.set_non_extensible(vm);
         true
     }
@@ -1906,8 +1826,6 @@ impl Object {
 
     /// TestIntegrityLevel(O, level) of an object whose [[IsExtensible]] is the ordinary one, if it is extensible or
     /// its own properties are those of its shape, or `None`.
-    // OPTIMIZATION: The steps then run no code: they read the extensibility of the object, and the attributes of the
-    //               properties of its shape and whether their values are accessors.
     pub fn test_integrity_level_without_running_code(&self, level: IntegrityLevel) -> Option<bool> {
         // NB: The elements of a non-extensible object are no properties of its shape. They are cheaper to test for
         //     than its internal methods.
@@ -1920,24 +1838,21 @@ impl Object {
         if !self.own_property_keys_are_those_of_its_shape() || self.has_static_placeholders() {
             return None;
         }
+        let shape = self.shape();
+        if shape.property_count() == 0 || shape.has_integrity_level(level) {
+            return Some(true);
+        }
         let mut result = true;
-        self.shape()
-            .for_each_property_in_insertion_order(|property_key, metadata| {
-                // NB: Private elements are not properties.
-                if property_key.is_private() {
-                    return ControlFlow::Continue(());
-                }
-                let attributes = metadata.attributes;
-                if attributes.is_configurable()
-                    || (level == IntegrityLevel::Frozen
-                        && attributes.is_writable()
-                        && !self.get_direct(metadata.offset).is_accessor())
-                {
-                    result = false;
-                    return ControlFlow::Break(());
-                }
-                ControlFlow::Continue(())
-            });
+        shape.for_each_property_in_insertion_order(|property_key, metadata| {
+            if !property_key.is_private()
+                && (metadata.attributes.is_configurable()
+                    || (level == IntegrityLevel::Frozen && metadata.attributes.is_writable()))
+            {
+                result = false;
+                return ControlFlow::Break(());
+            }
+            ControlFlow::Continue(())
+        });
         Some(result)
     }
 

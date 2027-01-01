@@ -18,6 +18,7 @@ use crate::gc::gc_ref_cell::GcRefCell;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::shape::MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY;
+use crate::runtime::object::IntegrityLevel;
 use crate::runtime::property_attributes::PropertyAttributes;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::static_properties::StaticPropertyTable;
@@ -429,6 +430,24 @@ impl DescriptorArray {
         }
         let index = entries.index_of(offset);
         entries.attributes[index] = attributes;
+    }
+
+    /// Seal or freeze a private copy of the descriptors. Accessors already have the
+    /// writable bit clear, and private elements are not properties.
+    pub(super) fn set_integrity_level(&self, vm: &Vm, level: IntegrityLevel) {
+        debug_assert!(!self.is_shared_by_dictionaries());
+        let mut entries = self.entries.borrow_mut(vm);
+        entries.take_over_static_properties(vm);
+        let PropertyTable { keys, attributes, .. } = &mut *entries;
+        for (key, attributes) in keys.iter().zip(attributes) {
+            if key.is_private() {
+                continue;
+            }
+            attributes.set_configurable(false);
+            if level == IntegrityLevel::Frozen {
+                attributes.set_writable(false);
+            }
+        }
     }
 
     pub fn swap_remove(&self, vm: &Vm, offset: u32) {
