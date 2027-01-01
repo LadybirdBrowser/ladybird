@@ -86,3 +86,28 @@ test("source buffer resized to zero while coercing bounds", () => {
         for (let i = 0; i < 3; ++i) expect(slice[i]).toBe(0);
     });
 });
+
+test("species can return an overlapping view", () => {
+    for (const Buffer of [ArrayBuffer, SharedArrayBuffer]) {
+        for (const Target of [Int8Array, Uint8ClampedArray, Int16Array]) {
+            const buffer = new Buffer(10);
+            const source = new Int8Array(buffer, 0, 4);
+            source.set([7, -1, 2, 3]);
+            const target = new Target(buffer, Target.BYTES_PER_ELEMENT, 4);
+            source.constructor = {
+                [Symbol.species]: function () {
+                    return target;
+                },
+            };
+            expect(source.slice()).toBe(target);
+            // Each write can change the next element read by slice.
+            expect(Array.from(target)).toEqual(Target === Int16Array ? [7, -1, 7, 0] : [7, 7, 7, 7]);
+        }
+    }
+});
+
+test("species can return a clamped view", () => {
+    const source = new Int8Array([-128, -1, 0, 42, 127]);
+    source.constructor = { [Symbol.species]: Uint8ClampedArray };
+    expect(Array.from(source.slice(1, 4))).toEqual([0, 0, 42]);
+});
