@@ -1097,18 +1097,22 @@ static auto put_everything_in_sidebar(bool expanded)
 }
 
 struct HidingSidebar {
-    explicit HidingSidebar(BrowserWindow& window)
+    explicit HidingSidebar(BrowserWindow& window, WebView::VerticalTabsPosition position = WebView::VerticalTabsPosition::Left)
         : window(window)
         , tabs(window.tab_widget())
         , column(*tabs.findChild<QWidget*>("LadybirdVerticalTabBar"))
+        , on_right(position == WebView::VerticalTabsPosition::Right)
     {
-        window.setGeometry(100, 20, 900, 600);
+        // Presses only reach the window where it is on the screen, which is 800 px wide, and the pointer goes to both edges.
+        window.setGeometry(100, 20, 680, 600);
         VERIFY(QTest::qWaitFor([&] { return window.isActiveWindow() && window.current_tab()->is_loaded(); }));
         window.view().setFocus();
     }
 
-    bool is_shown() const { return !tabs.sidebar_is_moving() && column.x() == 0; }
-    bool is_out_of_window() const { return !tabs.sidebar_is_moving() && column.geometry().right() < 0; }
+    // How much of the sidebar is in the window.
+    int visible_width() const { return on_right ? tabs.width() - column.x() : column.x() + column.width(); }
+    bool is_shown() const { return !tabs.sidebar_is_moving() && visible_width() == column.width(); }
+    bool is_out_of_window() const { return !tabs.sidebar_is_moving() && visible_width() <= 0; }
     bool wait_until_shown() const
     {
         return QTest::qWaitFor([&] { return is_shown(); });
@@ -1118,6 +1122,8 @@ struct HidingSidebar {
         return QTest::qWaitFor([&] { return is_out_of_window(); });
     }
     QRect page_rect() const { return { tabs.page_column().mapTo(&tabs, QPoint()), tabs.page_column().size() }; }
+    // The part of the window that is left beside this much of the sidebar.
+    QRect rect_beside(int sidebar_width) const { return tabs.rect().adjusted(on_right ? 0 : sidebar_width, 0, on_right ? -sidebar_width : 0, 0); }
 
     void move_pointer(QPoint position, Qt::MouseButton pressed_button = Qt::NoButton) const
     {
@@ -1129,6 +1135,7 @@ struct HidingSidebar {
     BrowserWindow& window;
     TabWidget& tabs;
     QWidget& column;
+    bool on_right;
 };
 
 TEST_CASE(hidden_sidebar_leaves_the_page_the_whole_window)
@@ -1414,6 +1421,99 @@ TEST_CASE(hidden_sidebar_always_shows_on_the_new_tab_page)
     VERIFY(QTest::qWaitFor([&] { return !tab.is_new_tab_page(); }));
     window.view().setFocus();
     VERIFY(sidebar.wait_until_out_of_window());
+}
+
+TEST_CASE(everything_fits_in_a_sidebar_on_either_side)
+{
+    auto restore_settings = put_everything_in_sidebar(true);
+    auto& window = new_window_with_blank_tabs(1);
+    auto cleanup = delete_after_test(window);
+    HidingSidebar left_sidebar(window);
+    VERIFY(left_sidebar.wait_until_shown());
+    auto& tabs = left_sidebar.tabs;
+    auto& column = left_sidebar.column;
+
+    auto* navigation = window.findChild<QWidget*>("LadybirdNavigationButtons");
+    auto* toggle = window.findChild<QWidget*>("LadybirdVerticalTabsToggleButton");
+    auto* bookmarks = window.findChild<QWidget*>("LadybirdSidebarBookmarksButton");
+    auto* downloads = window.findChild<QWidget*>("LadybirdDownloadsButton");
+    auto* panel = window.findChild<QWidget*>("LadybirdFieldPanel");
+    VERIFY(navigation && toggle && bookmarks && downloads && panel);
+    // The button only shows once there are downloads.
+    downloads->show();
+
+    auto expect_arrangement = [&](WebView::VerticalTabsPosition position) {
+        HidingSidebar sidebar(window, position);
+        VERIFY(QTest::qWaitFor([&] { return sidebar.is_shown() && sidebar.page_rect() == sidebar.rect_beside(column.width()); }));
+        QCoreApplication::sendPostedEvents();
+
+        auto rect_in_column = [&](QWidget& widget) { return QRect(widget.mapTo(&column, QPoint()), widget.size()); };
+        for (auto* widget : { static_cast<QWidget*>(&window.ladybird_button()), navigation, toggle, bookmarks, downloads }) {
+            EXPECT(widget->isVisible());
+            EXPECT(column.rect().contains(rect_in_column(*widget)));
+        }
+        EXPECT(rect_in_column(window.ladybird_button()).right() < rect_in_column(*navigation).left());
+
+        // The footer starts with the sidebar's toggle, in the corner of the window.
+        auto distance_from_edge = [&](QWidget& widget) {
+            auto rect = rect_in_column(widget);
+            return sidebar.on_right ? column.width() - 1 - rect.right() : rect.left();
+        };
+        EXPECT_EQ(distance_from_edge(*toggle), (browser_chrome_layout_policy().collapsed_sidebar_width - toggle->width()) / 2);
+        EXPECT(distance_from_edge(*toggle) + toggle->width() <= distance_from_edge(*bookmarks));
+        EXPECT(distance_from_edge(*bookmarks) + bookmarks->width() <= distance_from_edge(*downloads));
+
+        // The address field grows over the page, and stays in the window.
+        auto& location_edit = window.current_tab()->location_edit();
+        window.current_tab()->focus_location_editor();
+        location_edit.setProperty("autocompleteOpen", true);
+        VERIFY(QTest::qWaitFor([&] { return panel->width() > column.width(); }));
+        EXPECT(window.rect().contains(panel->geometry()));
+        EXPECT_EQ(panel->x() < column.mapTo(&window, QPoint()).x(), sidebar.on_right);
+        location_edit.setProperty("autocompleteOpen", false);
+        VERIFY(QTest::qWaitFor([&] { return panel->width() < column.width(); }));
+        window.view().setFocus();
+    };
+
+    expect_arrangement(WebView::VerticalTabsPosition::Left);
+    tabs.set_vertical_tabs_position(WebView::VerticalTabsPosition::Right);
+    expect_arrangement(WebView::VerticalTabsPosition::Right);
+
+    // The buttons come back from where the tabs on the right side keep them.
+    tabs.set_everything_in_sidebar(false);
+    EXPECT(!column.isAncestorOf(&window.ladybird_button()));
+    tabs.set_everything_in_sidebar(true);
+    expect_arrangement(WebView::VerticalTabsPosition::Right);
+    tabs.set_vertical_tabs_position(WebView::VerticalTabsPosition::Left);
+    expect_arrangement(WebView::VerticalTabsPosition::Left);
+}
+
+TEST_CASE(sidebar_keeps_to_its_edge_of_a_window_narrower_than_it)
+{
+    auto restore_settings = put_everything_in_sidebar(false);
+    auto tab_settings = Application::settings().tab_settings();
+    tab_settings.vertical_tabs_expanded_width = 400;
+    Application::settings().set_tab_settings(tab_settings);
+    auto& window = new_window_with_blank_tabs(1);
+    auto cleanup = delete_after_test(window);
+    auto* toggle = window.findChild<QWidget*>("LadybirdVerticalTabsToggleButton");
+    VERIFY(toggle);
+
+    for (auto position : { WebView::VerticalTabsPosition::Left, WebView::VerticalTabsPosition::Right }) {
+        HidingSidebar sidebar(window, position);
+        sidebar.tabs.set_vertical_tabs_position(position);
+        window.resize(300, 600);
+        VERIFY(sidebar.wait_until_out_of_window());
+        EXPECT(sidebar.tabs.width() < sidebar.column.width());
+
+        sidebar.move_pointer({ sidebar.on_right ? sidebar.tabs.width() - 2 : 1, sidebar.tabs.height() / 2 });
+        EXPECT(sidebar.wait_until_shown());
+        EXPECT(sidebar.tabs.rect().contains(QRect(toggle->mapTo(&sidebar.tabs, QPoint()), toggle->size())));
+
+        QCursor::setPos(-1000, -1000);
+        window.view().setFocus();
+        VERIFY(sidebar.wait_until_out_of_window());
+    }
 }
 
 TEST_CASE(collapsed_sidebar_follows_the_tab_layout)

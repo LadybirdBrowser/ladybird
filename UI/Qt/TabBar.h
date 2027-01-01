@@ -464,7 +464,8 @@ private:
     void place_all_tabs_and_sidebar_toggle();
     void place_sidebar_toggle_in_corner();
     void place_window_controls_in_sidebar();
-    int sidebar_first_footer_button_x() const;
+    int sidebar_footer_room_in_corner() const;
+    bool trailing_slot_holds_sidebar_buttons() const;
     void place_toolbar_sidebar_buttons();
     void float_sidebar_buttons_while_toggling();
     void keep_toolbar_clear_of_floating_buttons();
@@ -474,7 +475,7 @@ private:
     void lay_out_sidebar(bool is_toggling);
     void place_sidebar();
     int sidebar_width_at(qreal openness) const;
-    int sidebar_x() const;
+    int sidebar_width_out_of_window() const;
     QWidget* m_floating_buttons_strip { nullptr };
     QLabel* m_floating_window_controls { nullptr };
     QLabel* m_floating_ladybird_button { nullptr };
