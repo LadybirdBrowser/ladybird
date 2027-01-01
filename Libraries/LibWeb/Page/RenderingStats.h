@@ -9,24 +9,14 @@
 #include <AK/Array.h>
 #include <LibCore/StatsLog.h>
 #include <LibGC/Weak.h>
+#include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 
 namespace Web {
 
-enum class RenderingPendingReason {
-    NeedsRenderingUpdate,
-    ImageDecodes,
-    FontLoads,
-    StyleSheetLoads,
-    ResourceFetchesInFlight,
-    ScheduledAnimationFrameCallbacks,
-    LoadEventDelayers,
-    DocumentLoads,
-    Count,
-};
-
-using RenderingPendingCounts = Array<u64, to_underlying(RenderingPendingReason::Count)>;
+using RenderingPendingReason = DOM::RustFFI::RenderingPendingReason;
+using RenderingPendingCounts = Array<u64, to_underlying(RenderingPendingReason::DocumentLoads) + 1>;
 
 struct RenderingStats {
     AK_ALLOC_WITH_KMALLOC;

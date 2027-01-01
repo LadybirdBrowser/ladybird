@@ -40,6 +40,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DocumentLoadTimingInfo, DocumentLoadingFlag, DocumentReadyState};
 use crate::dom::node_ref::NodeRef;
+use crate::dom::rendering_pending::readiness_changed;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::{content_blocker, dispatch};
 use crate::html::document_activation::completely_finish_loading;
@@ -86,7 +87,6 @@ const READY_STATE_CHANGE: usize = ak::fly_string_raw!("readystatechange");
 #[repr(u8)]
 #[derive(Clone, Copy)]
 enum Operation {
-    UpdateRenderingForReadiness,
     ReportFinishedLoading,
     NotifyOfReadiness,
     LogDOMContentLoadedStatsEvent,
@@ -237,7 +237,7 @@ pub(crate) fn update_the_current_document_readiness(document: &NodeCell, readine
     //     parser before it pops its stack of open elements leaves them blocking otherwise.
     crate::html::link::process_internal_resource_links(&mut main_thread, document_ref);
 
-    run(document, Operation::UpdateRenderingForReadiness);
+    readiness_changed(document_ref);
 
     // 3. If document is associated with an HTML parser:
     if node_of(document).document_core().parser().is_some() {

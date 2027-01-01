@@ -256,7 +256,6 @@ public:
     CSS::PreferredColorScheme canvas_color_scheme(Layout::BegunRead const& read) const;
     void forget_page_darkness() { m_document_core.page_darkness = RustFFI::PageDarkness::Unknown; }
 
-    bool has_supported_color_schemes() const;
     bool supports_color_scheme(Utf16FlyString const&) const;
 
     void update_style();
@@ -348,7 +347,6 @@ public:
 
     void set_has_service_worker_jobs_waiting_for_dom_content_loaded() { m_document_core.has_service_worker_jobs_waiting_for_dom_content_loaded = true; }
 
-    void update_rendering_for_readiness();
     void report_finished_loading();
     void notify_of_readiness();
 
@@ -415,9 +413,6 @@ public:
     // The state of "the end", which Rust/src/html/the_end.rs keeps.
     void schedule_html_parser_end_check();
     bool has_html_parser_end_state() const { return m_document_core.parser_end_state != nullptr; }
-
-    bool has_pending_style_sheet_requests() const { return m_document_core.number_of_pending_style_sheet_requests > 0; }
-    size_t number_of_pending_style_sheets() const { return m_document_core.number_of_pending_style_sheet_requests; }
 
     bool hidden() const;
     // https://html.spec.whatwg.org/multipage/interaction.html#visibility-state

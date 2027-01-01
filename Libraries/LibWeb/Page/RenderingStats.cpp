@@ -278,7 +278,7 @@ void Detail::flush_rendering_pending()
             "load_event_delayers"sv,
             "document_loads"sv,
         };
-        static_assert(names.size() == to_underlying(RenderingPendingReason::Count));
+        static_assert(names.size() == RenderingPendingCounts {}.size());
         JsonObject reasons;
         bool pending = false;
         for (size_t i = 0; i < names.size(); ++i) {

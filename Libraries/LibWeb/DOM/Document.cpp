@@ -808,11 +808,6 @@ Layout::RustFFI::PaintPreparationFacts Document::paint_preparation_facts()
     };
 }
 
-bool Document::has_supported_color_schemes() const
-{
-    return CSS::StyleEngineFFI::style_engine_has_supported_color_schemes(this);
-}
-
 bool Document::supports_color_scheme(Utf16FlyString const& color_scheme) const
 {
     return CSS::StyleEngineFFI::style_engine_supports_color_scheme(this, color_scheme.raw_identity());
@@ -885,25 +880,15 @@ void RustFFI::web_dom_document_schedule_html_parser_end_check(Node* document)
     as<Document>(*document).schedule_html_parser_end_check();
 }
 
-void RustFFI::web_dom_document_did_change_number_of_things_delaying_the_load_event(Node* node, size_t number)
-{
-    auto& document = as<Document>(*node);
-    set_rendering_pending(document, RenderingPendingReason::LoadEventDelayers, number);
-}
-
 void RustFFI::web_dom_document_report_navigable_state_to_remote_container(Node* document)
 {
     if (auto navigable = document->navigable())
         navigable->report_state_to_remote_container();
 }
 
-void RustFFI::web_dom_document_did_change_number_of_pending_style_sheet_requests(Node* node)
+void RustFFI::web_dom_document_set_rendering_pending(Node* document, RenderingPendingReason reason, size_t count)
 {
-    auto& document = as<Document>(*node);
-    set_rendering_pending(document, RenderingPendingReason::StyleSheetLoads, document.number_of_pending_style_sheets());
-    web_dom_document_request_rendering_update(node);
-    if (!document.has_pending_style_sheet_requests())
-        CSS::web_css_font_computer_did_change_environment(document.font_computer());
+    set_rendering_pending(as<Document>(*document), reason, count);
 }
 
 void RustFFI::web_dom_document_request_rendering_update(Node* node)
@@ -1008,21 +993,6 @@ void RustFFI::web_dom_document_scroll_to_the_beginning(Node* document)
     // FIXME: Actually implement this algorithm
     if (auto navigable = document->navigable())
         navigable->store_scroll_offset({ .node_id = document->unique_id(), .kind = Web::AsyncScrollNodeKind::Viewport }, { 0, 0 }, HTML::CompositorScrollRequest::ProgrammaticJump);
-}
-
-void Document::update_rendering_for_readiness()
-{
-    if (!has_supported_color_schemes() && (!html_element() || !html_element()->has_layout_box())) {
-        if (auto navigable = this->navigable(); navigable && navigable->is_top_level_traversable())
-            forget_page_darkness();
-    }
-    set_rendering_pending(*this, RenderingPendingReason::DocumentLoads, readiness() != HTML::DocumentReadyState::Complete);
-
-    if (readiness() != HTML::DocumentReadyState::Loading) {
-        RustFFI::web_dom_document_request_rendering_update(this);
-        if (hidden())
-            CSS::web_css_font_computer_did_change_environment(font_computer());
-    }
 }
 
 void Document::report_finished_loading()
@@ -1310,9 +1280,6 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
             return document_observer.document_visibility_state_observer();
         },
             visibility_state());
-        return;
-    case TellFontsDocumentBecameHidden:
-        CSS::web_css_font_computer_did_change_environment(font_computer());
         return;
 
     case TellBrowserDocumentIsGoingAway:

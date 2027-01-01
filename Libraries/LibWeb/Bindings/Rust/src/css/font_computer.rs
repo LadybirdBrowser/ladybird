@@ -31,7 +31,7 @@ use libwebcommon_rust::referrer_policy::ReferrerPolicy;
 use super::font_face::{CssConnectionRef, FontFace};
 use super::font_face_set::FontFaceSet;
 use super::font_loader::{FontLoader, FontLoaderRef};
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class, vm_of_cell};
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::global_object::{window_from_global_object, worker_global_scope_from_global_object};
 use crate::bindings::interface::Ref;
@@ -530,6 +530,11 @@ pub(crate) const HOOKS: FontComputerHooks = FontComputerHooks {
             .state
             .did_end_flown_style_drain(main_thread(), document, &|table| font_computer.add_font_faces(table));
     },
+    did_change_environment: |document| {
+        font_computer_of(document)
+            .fonts
+            .did_change_environment(Vm::of_this_thread());
+    },
     environment_generation: |document| font_computer_of(document).environment_generation(),
     request_wanted_pending_faces: || {
         libgfx_rust::font::request_wanted_pending_faces(super::font_face::resolve_pending_face) != 0
@@ -545,13 +550,6 @@ pub extern "C" fn web_css_font_computer_should_defer_initial_paint(font_computer
 #[unsafe(no_mangle)]
 pub extern "C" fn web_css_font_computer_font_face_count(font_computer: &EmbedderCell<FontComputer>) -> usize {
     font_computer.fonts.size()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_css_font_computer_did_change_environment(font_computer: &EmbedderCell<FontComputer>) {
-    // SAFETY: The cell is live.
-    let vm = unsafe { vm_of_cell(core::ptr::from_ref(font_computer).cast()) };
-    font_computer.fonts.did_change_environment(vm);
 }
 
 fn main_thread() -> OnMainThreadByContract {

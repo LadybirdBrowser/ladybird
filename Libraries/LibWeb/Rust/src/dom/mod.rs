@@ -87,6 +87,7 @@ pub mod rare_extras;
 pub mod raw_buffer;
 pub mod remove;
 pub mod render_state_testing;
+pub mod rendering_pending;
 pub mod replace;
 pub mod rooted_nodes;
 mod screenshot;

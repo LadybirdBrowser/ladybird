@@ -205,9 +205,7 @@ pub(crate) fn set_supported_color_schemes(document: NodeRef, schemes: Option<Vec
     supported_color_schemes_changed(document);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_has_supported_color_schemes(document: EntryNode<'_>) -> bool {
-    let (_, document) = document.enter();
+pub(crate) fn has_supported_color_schemes(document: NodeRef) -> bool {
     style_of(&document).supported_color_schemes.borrow().is_some()
 }
 

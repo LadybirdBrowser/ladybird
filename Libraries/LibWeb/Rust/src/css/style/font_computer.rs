@@ -44,6 +44,8 @@ pub struct FontComputerHooks {
     pub take_in_resolutions_against_older_tables: fn(document: &NodeCell),
     /// Has the elements whose styles use a font that resolves differently since the transaction flew styled again.
     pub did_end_flown_style_drain: fn(document: &NodeCell),
+    /// Has the FontFaceSet of the document, which may have stopped being pending on the environment, take a look.
+    pub did_change_environment: fn(document: &NodeCell),
     /// The generation of the font environment, which moves as what a font resolution would answer changes.
     pub environment_generation: fn(document: &NodeCell) -> u64,
     /// Requests the loads that render passes wanted, once a pass has ended, and answers whether any face was requested.

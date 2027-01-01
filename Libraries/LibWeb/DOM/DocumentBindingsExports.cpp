@@ -9,7 +9,6 @@
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/WindowProxy.h>
-#include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/WebIDL/Promise.h>
 
 // NB: The engine functions that the Rust bindings of the members of Document that read or change the state of the
@@ -25,10 +24,6 @@ void web_dom_document_receive_set_cookie_string(Document*, FlatPtr set_cookie_st
 GC::ForeignCell* web_dom_document_font_computer(Document*);
 HTML::WindowProxy* web_dom_document_default_view(Document*);
 
-// Called by Bindings/Rust/src/css/font_face_set.rs.
-void web_css_record_loading_fonts(Document const&, size_t count);
-bool web_css_fonts_are_pending_on_the_environment(Document const&, bool was_pending);
-
 FlatPtr web_dom_document_cookie_string(Document* document)
 {
     return document->cookie_string().to_raw_leaked();
@@ -42,21 +37,6 @@ void web_dom_document_receive_set_cookie_string(Document* document, FlatPtr set_
 GC::ForeignCell* web_dom_document_font_computer(Document* document)
 {
     return &document->font_computer();
-}
-
-void web_css_record_loading_fonts(Document const& document, size_t count)
-{
-    set_rendering_pending(document, RenderingPendingReason::FontLoads, count);
-}
-
-bool web_css_fonts_are_pending_on_the_environment(Document const& document, bool was_pending)
-{
-    // NB: A request can have started since the last rendering update, and a hidden document has no rendering updates.
-    if (document.has_pending_style_sheet_requests())
-        return true;
-    if (document.hidden())
-        return document.readiness() == HTML::DocumentReadyState::Loading;
-    return was_pending;
 }
 
 // NB: The bindings convert the WindowProxy to the object that scripts of the realm of the call see for it.
