@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<style>
+    .box,
+    #host::before {
+        width: 100px;
+        height: var(--height, 20px);
+    }
+    #host::before {
+        content: "";
+        display: block;
+    }
+</style>
+<div class="box" id="finished"></div>
+<div class="box" id="paused"></div>
+<div id="host"></div>
+<div class="box" id="hidden" style="display: none"></div>
+<script src="../include.js"></script>
+<script>
+    // These keyframes only have a halfway point once the height of the box is known.
+    const keyframes = { transform: ["translate(10px, 10%)", "rotate(45deg)"] };
+    const finishHalfway = (element, pseudoElement) =>
+        element.animate(keyframes, { duration: 0, iterationStart: 0.5, fill: "forwards", pseudoElement });
+
+    // NB: These begin while the page is parsed, before it has a layout.
+    finishHalfway(document.getElementById("finished"));
+    const pausedAnimation = document.getElementById("paused").animate(keyframes, 1000);
+    pausedAnimation.pause();
+    pausedAnimation.currentTime = 500;
+    finishHalfway(document.getElementById("host"), "::before");
+    finishHalfway(document.getElementById("hidden"));
+
+    promiseTest(async () => {
+        const printTransforms = when => {
+            const transformOf = (id, pseudoElement) =>
+                getComputedStyle(document.getElementById(id), pseudoElement).transform;
+            println(when);
+            println(`  finished: ${transformOf("finished")}`);
+            println(`  paused: ${transformOf("paused")}`);
+            println(`  finished on ::before: ${transformOf("host", "::before")}`);
+            println(`  finished while hidden: ${transformOf("hidden")}`);
+        };
+
+        // NB: Rendering updates do the first layout here, and not a read of style.
+        await animationFrame();
+        await animationFrame();
+
+        document.getElementById("hidden").style.display = "";
+        printTransforms("After the first layout:");
+
+        document.documentElement.style.setProperty("--height", "60px");
+        printTransforms("Three times as high:");
+    });
+</script>

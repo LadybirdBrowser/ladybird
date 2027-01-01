@@ -14,6 +14,7 @@ use super::timeline_state::{TimelineState, time_unit};
 use super::timing::{self, AnimationEffectPhase, AnimationEffectTiming, FillMode, SpecifiedEffectTiming, TimeValue};
 use super::weak_record_set::WeakRecordSet;
 use crate::css::animation::{FfiCompositeOperation, IterationCompositeOperation};
+use crate::css::css_pixels::CssPixelSize;
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
 use crate::css::style::effect_descriptions::{EffectAnimation, EffectDescription};
 use crate::layout::node_data::NodeSlotId;
@@ -185,6 +186,9 @@ pub(crate) struct AnimationEffectRecord {
     /// The generation of the task in which the host last asked for an observation sample of the effect on behalf of a
     /// read of an element, plus one, which keeps the field the size of a generation.
     observation_sample_task_generation: Option<NonZeroU64>,
+    /// The size of the transform reference box of the target that the last sample of the effect resolved percentages of
+    /// transforms against, or none where the target had no box yet.
+    pub(crate) transform_percentages_resolved_against: Option<CssPixelSize>,
     /// What the host built of the effect for the compositor, made when it first builds anything.
     compositor_animation_state: Option<Box<CompositorAnimationEffectState>>,
     /// The keyframes the effect was given, where some are attached to named timeline ranges, which the keyframes it
@@ -222,6 +226,7 @@ impl AnimationEffectRecord {
             ignores_css_keyframes: false,
             per_frame_style_update_skip_decision: None,
             observation_sample_task_generation: None,
+            transform_percentages_resolved_against: None,
             compositor_animation_state: None,
             named_range_keyframes: None,
         }
@@ -688,6 +693,10 @@ impl WeakEffectSet {
     /// Whether the set holds `effect`.
     pub(crate) fn contains(&self, effect: &AnimationEffectCell) -> bool {
         self.0.contains(effect)
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.entry_count() == 0
     }
 
     /// Empties the set, calling `callback` with each effect alive to it, in insertion order.

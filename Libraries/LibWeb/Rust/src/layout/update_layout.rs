@@ -29,7 +29,10 @@ use super::tree_update_marks::{
     render_state_layout_tree_update_marks_need_build, render_state_needs_layout_tree_update,
 };
 use super::{ArenaHandle, LayoutNodeArena};
-use crate::animations::animated_style_updates::{needs_animated_style_update, note_layout_tree_build};
+use crate::animations::animated_style_updates::{
+    has_animations_resolving_transform_percentages, needs_animated_style_update, note_layout_tree_build,
+    resample_transforms_of_resized_boxes,
+};
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect};
 use crate::css::style::engine_calls::{
     evaluate_size_containers_needing_evaluation_after_layout, has_size_containers_needing_evaluation_after_layout,
@@ -277,13 +280,14 @@ fn prepare_layout_tree_build(
 }
 
 /// Refreshes every structure derived from committed layout results, shared by the partial and full layout paths so
-/// neither can forget one. `layout_tree_changed` says whether the round built the tree.
+/// neither can forget one. `layout_tree_changed` says whether the round built the tree. Answers whether the layout has
+/// the next style update sample animations again.
 fn after_layout_commit(
     main_thread: &mut MayRunScript<'_>,
     host: &DocumentHost,
     read: &BegunRead,
     layout_tree_changed: bool,
-) {
+) -> bool {
     let document = document_of(host);
     // The round that committed the layout prepared it for rendering, but for the visual contexts, which update next.
     host.paint_preparation().visual_contexts_need_update.set(true);
@@ -317,6 +321,7 @@ fn after_layout_commit(
         });
         *host.host_tables().boxes_with_auto_content_visibility.borrow_mut() = boxes;
     }
+    resample_transforms_of_resized_boxes(main_thread, document, host, read)
 }
 
 /// Hands the boxes the tree builds of the update stamped the image resources they are owed,
@@ -1331,8 +1336,11 @@ fn fly_first_round(
     }
     let round = next_round(main_thread, document_host, read, facts, false);
     // A build may ask for another pass, for list item counters to be reconciled, or for the images of the boxes it
-    // builds, and a size container that the round resizes restyles what its queries decide.
-    let may_not_be_the_last = round.rebuilds_tree || may_have_styles_decided_by_size_containers(document_host, read);
+    // builds, and a size container that the round resizes restyles what its queries decide, as an animated box that it
+    // resizes may be transformed otherwise.
+    let may_not_be_the_last = round.rebuilds_tree
+        || may_have_styles_decided_by_size_containers(document_host, read)
+        || has_animations_resolving_transform_percentages(document);
     crate::render_state::fly(document_host, crate::render_state::FrameJob::Round(round), license);
     if may_not_be_the_last {
         FirstLayoutRoundFlight::FliesAndMayNotBeTheLast
@@ -1376,17 +1384,20 @@ fn take_flown_layout_in(main_thread: &mut MayRunScript<'_>, document_host: &Docu
     {
         return false;
     }
-    match answer.end {
+    let samples_animations_again = match answer.end {
         LayoutRoundEnd::Built { .. } | LayoutRoundEnd::NeedsDocumentStyle => return false,
         LayoutRoundEnd::PartialLayout => after_layout_commit(main_thread, document_host, read, rebuilds_tree),
         LayoutRoundEnd::FullLayout => {
-            after_layout_commit(main_thread, document_host, read, true);
+            let samples_animations_again = after_layout_commit(main_thread, document_host, read, true);
             evaluate_size_containers_needing_evaluation_after_layout(main_thread, document, document_host, read);
+            samples_animations_again
         }
-    }
-    // The style written since the round flew is the next layout update's; only container queries the layout decides
-    // restyle what the round laid out.
-    !resized_size_container && !has_size_containers_needing_evaluation_after_layout(document_host, read)
+    };
+    // The style written since the round flew is the next layout update's; only container queries the layout decides, and
+    // animated transforms of boxes it resized, restyle what the round laid out.
+    !resized_size_container
+        && !samples_animations_again
+        && !has_size_containers_needing_evaluation_after_layout(document_host, read)
 }
 
 fn update_layout(

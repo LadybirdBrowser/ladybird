@@ -18,12 +18,18 @@ use super::effect::EffectHandle;
 use super::effect_target::is_in_hidden_navigable;
 use super::rendering_update::{request_observation_samples, sample_effects};
 use super::throttling::can_skip_per_frame_style_update;
+use super::timeline_source::row_of;
+use crate::css::css_pixels::CssPixelSize;
 use crate::dom::bindings::may_run_script_and_node;
 use crate::dom::document::{layout_is_up_to_date, request_rendering_update};
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::main_thread_task_generation;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
+use crate::layout::host_reads::read_arena;
+use crate::layout::node_data::NodeSlotId;
+use crate::painting::ffi::committed_transform_reference_box_size;
+use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MayRunScript;
 use crate::stage::{MainThread, OnMainThread};
 use std::cell::Cell;
@@ -86,6 +92,93 @@ pub(crate) fn clear_needs_animated_style_update(document: NodeRef) {
     updates_of(document).needed.set(false);
     // SAFETY: The document is live, and the borrow ends here.
     unsafe { &mut *animations_of(document) }.forget_effects_needing_animated_style_update();
+}
+
+/// Notes that a sample of `effects`, which all have the same target, resolved percentages of transforms against a
+/// reference box of the size `reference_box`, or had no box to resolve them against.
+pub(crate) fn note_transform_percentages_resolved_against(
+    document: NodeRef,
+    effects: &[EffectHandle],
+    reference_box: Option<CssPixelSize>,
+) {
+    // SAFETY: The document is live, and the borrow ends with this function.
+    let resolving = unsafe { &mut *animations_of(document) }.resolving_transform_percentages();
+    for effect in effects {
+        effect.borrow_mut().transform_percentages_resolved_against = reference_box;
+        resolving.insert(effect);
+    }
+}
+
+/// Notes that a sample of `effects` resolved no percentages of transforms, so no layout has them sampled again.
+pub(crate) fn note_no_transform_percentages_resolved(document: NodeRef, effects: &[EffectHandle]) {
+    // SAFETY: The document is live, and the borrow ends with this function.
+    let resolving = unsafe { &mut *animations_of(document) }.resolving_transform_percentages();
+    if resolving.is_empty() {
+        return;
+    }
+    for effect in effects {
+        resolving.remove(effect);
+    }
+}
+
+/// Whether a layout of `document` can have it sample animations again.
+pub(crate) fn has_animations_resolving_transform_percentages(document: NodeRef) -> bool {
+    // SAFETY: The document is live, and the borrow ends here.
+    !unsafe { &mut *animations_of(document) }
+        .resolving_transform_percentages()
+        .is_empty()
+}
+
+/// Has the next animated style update of `document` sample the effects again that resolved percentages of transforms
+/// against a box to which the layout just committed gave another size. Answers whether there are any.
+pub(crate) fn resample_transforms_of_resized_boxes(
+    main_thread: &MainThread<'_>,
+    document: NodeRef,
+    host: &DocumentHost,
+    read: &BegunRead,
+) -> bool {
+    let mut effects = Vec::new();
+    // SAFETY: The document is live, and the borrow ends here.
+    unsafe { &mut *animations_of(document) }
+        .resolving_transform_percentages()
+        .take_each(|effect| effects.push(effect.clone()));
+    if effects.is_empty() {
+        return false;
+    }
+    let box_of_target = |effect: &EffectHandle| {
+        let effect = effect.borrow();
+        // SAFETY: The effect keeps its target alive.
+        let element = unsafe { NodeRef::from_cell_unchecked(effect.target_element()?.cast()) };
+        if element.document() != document {
+            return None;
+        }
+        let pseudo_element = effect.pseudo_element().map(|pseudo_element| pseudo_element.kind);
+        row_of(main_thread, host, element, pseudo_element)
+    };
+    let boxes: Vec<NodeSlotId> = effects
+        .iter()
+        .map(|effect| box_of_target(effect).unwrap_or(NodeSlotId::INVALID))
+        .collect();
+    let reference_boxes = read_arena(host, read, boxes, |arena, boxes| {
+        let rows = arena.paintable_rows();
+        boxes
+            .into_iter()
+            .map(|slot| committed_transform_reference_box_size(&rows, slot))
+            .collect::<Vec<_>>()
+    });
+    let mut any_resized = false;
+    for (effect, reference_box) in effects.iter().zip(reference_boxes) {
+        if effect.borrow().transform_percentages_resolved_against == reference_box {
+            // SAFETY: The document is live, and the borrow ends here.
+            unsafe { &mut *animations_of(document) }
+                .resolving_transform_percentages()
+                .insert(effect);
+        } else {
+            set_needs_animated_style_update(document, effect);
+            any_resized = true;
+        }
+    }
+    any_resized
 }
 
 pub(crate) fn sample_effects_needing_style_update(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
