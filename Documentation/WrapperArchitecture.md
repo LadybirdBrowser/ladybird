@@ -229,7 +229,8 @@ compiler check this with the types of
   If a realm is current while the steps of a context run, it is of the world of
   the context, as the engine creates most of what it throws in the current
   realm: `with_call_context()` enters the realm of the context if the current
-  realm is of another world.
+  realm is of another world. The `call()`, `get_method()` and iterator
+  operations of a context run script with branded values.
 - `Value<'w>` is a script value of the world of that call, and `Promise<'w>` a
   Promise object of it. Both are `Copy` and as large as the raw value they wrap.
   They cannot outlive the call or pass to another call, as no other code can name
@@ -242,6 +243,9 @@ compiler check this with the types of
   promise of the call's realm that mirrors the stored promise. An object that
   cannot be cloned loads as null in another world, as a function stored as
   `CustomEvent.detail` does: an object may not stay an object.
+- `StoredIterator` keeps an Iterator Record in an object. It has no `load()`, as
+  nothing converts an iterator for another world: using it in a call of another
+  world fails an assertion at run time.
 
 The generated bindings declare the members of an interface that take or return
 `any`, `object` or a promise type with these types: the getter of a stored value

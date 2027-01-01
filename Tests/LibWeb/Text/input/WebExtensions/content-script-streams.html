@@ -70,6 +70,17 @@
                 })
             );
             give("cancel() of an iterator with a wrong return", returning(1));
+            const { proxy, revoke } = Proxy.revocable(() => {}, {});
+            revoke();
+            const failing = ReadableStream.from({ [Symbol.asyncIterator]: () => ({ next: proxy }) });
+            give("read from an iterator with a revoked next()", failing);
+            document.addEventListener("read-error", async () => {
+                const error = await failing.getReader().closed.catch(error => error);
+                const inExtension = error.stack.includes("moz-extension:");
+                lines.push(`  the page got ${error.name} of ${realmOf(error)}`);
+                lines.push(`  its stack names ${inExtension ? "a" : "no"} file of the extension`);
+                document.dispatchEvent(new Event("read"));
+            });
             give("tee()", cancelable());
             give("tee() of a byte stream", cancelable("bytes"));
             give("cancel() with a promise", returning(finish));
