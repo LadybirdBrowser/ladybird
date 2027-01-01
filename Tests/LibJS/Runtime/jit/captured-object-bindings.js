@@ -249,13 +249,17 @@ test("scripts that share their code do not share what is known about their captu
     // NB: Compiling second on entry, to bytecode or to JIT code, can leave a stale pointer on the native stack that
     //     keeps the first executable alive during flushCode. Compile it before the call instead.
     expect(jit.compile(second)).toBe(jit.enabled);
+    scrubUnusedStack();
     second("second", (read, assign) => {
         const callbacks = [nothing, () => {}, () => {}, () => {}, () => {}, () => {}];
         compileCaptured(read, () => callbacks.forEach(callback => read(callback)));
         expect(read(nothing)).toBe("second");
         // The code of the first function goes away, but not that of the ones that run, and then the first function gets
         // the code of the second one again.
-        expect(read(() => flushCode("bytecode"))).toBe("second");
+        const flush = () => flushCode("bytecode");
+        jit.compile(flush);
+        scrubUnusedStack();
+        expect(read(flush)).toBe("second");
         expect(isCodeFlushed(first)).toBeTrue();
         expect(isCodeFlushed(second)).toBeFalse();
         if (codeStays) expect(jit.isCompiled(read)).toBeTrue();
