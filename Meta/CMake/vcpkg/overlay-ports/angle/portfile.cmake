@@ -55,6 +55,7 @@ vcpkg_from_github(
         003-keep-the-gpu-errors-of-contexts-apart.patch
         004-metal-obscure-dynamic-indices.patch
         005-metal-obscure-dynamic-indices-on-amd.patch
+        006-metal-obscure-clip-and-cull-distance-indices.patch
 )
 
 # Generate angle_commit.h
