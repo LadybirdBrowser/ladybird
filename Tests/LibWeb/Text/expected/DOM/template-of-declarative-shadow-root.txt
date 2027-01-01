@@ -1,0 +1,24 @@
+parsed
+  children of the shadow root: p
+  the template has contents of its own: true
+  children of the contents: 0
+  HTML: true
+  clone: <b>set</b>
+  import: <b>set</b>
+  XML: true
+  host into the contents: HierarchyRequestError
+  the shadow root moved with the template: false
+  the contents moved with the template: true
+  the shadow root moved with its host: true
+parsing
+  children of the shadow root: p,script,template,i
+  the template has contents of its own: true
+  children of the contents: 0
+  HTML: true
+  clone: <b>set</b>
+  import: <b>set</b>
+  XML: true
+  host into the contents: HierarchyRequestError
+  the shadow root moved with the template: false
+  the contents moved with the template: true
+  the shadow root moved with its host: true

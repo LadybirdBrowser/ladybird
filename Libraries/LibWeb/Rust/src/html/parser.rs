@@ -150,7 +150,6 @@ use crate::html::script::with_parser_changing_children;
 use crate::html::selected_content::maybe_clone_an_option_into_selectedcontent;
 use crate::html::speculative_html_parser::SpeculativeHtmlParser;
 use crate::html::style_element;
-use crate::html::template::set_template_contents;
 use crate::html::template::template_contents;
 use crate::html::the_end;
 use crate::incremental_document_parser::IncrementalDocumentParser;
@@ -893,15 +892,6 @@ fn template_content(_: &mut HostParser<'_>, element: TreeNode) -> TreeNode {
     tree_node(template_contents(node_of(element)))
 }
 
-fn set_template_content(_: &mut HostParser<'_>, element: TreeNode, content: TreeNode) {
-    let content = node_of(content);
-    assert!(
-        content.document_fragment_core().is_some(),
-        "template contents are a DocumentFragment"
-    );
-    set_template_contents(node_of(element), content);
-}
-
 fn attach_declarative_shadow_root(host: &mut HostParser<'_>, init: DeclarativeShadowRootInit) -> Option<TreeNode> {
     let (_, main_thread) = ParserRun::of_mut(host);
     let element = node_of(init.host);
@@ -1166,7 +1156,6 @@ static DOCUMENT_TREE_HOST: TreeHost = TreeHost {
     move_all_children,
     template_content,
     attach_declarative_shadow_root,
-    set_template_content,
     is_shadow_host,
     sanitizer_action,
     sanitizer_allows_processing_instruction_target,

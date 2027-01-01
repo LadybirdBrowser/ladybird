@@ -46,12 +46,11 @@
             const template = templates[name];
             const host = document.getElementById(name);
             const { content } = template;
-            println(`${name}: ${content}, connected: ${content.isConnected}, HTML: ${template.innerHTML}`);
+            println(`${name}: ${content}, connected: ${content.isConnected}, HTML: "${template.innerHTML}"`);
             if (host.shadowRoot) println(`  is the shadow root: ${content === host.shadowRoot}`);
-            if (content instanceof ShadowRoot) println(`  host: ${content.host.id}, mode: ${content.mode}`);
 
             const clone = template.cloneNode(true);
-            println(`  clone: ${clone.content}, HTML: ${clone.innerHTML}`);
+            println(`  clone: ${clone.content}, HTML: "${clone.innerHTML}"`);
 
             document.body.append(template);
             println(`  moved into the page: ${template.content === content}`);
@@ -62,7 +61,7 @@
         document.body.append(host);
         host.setHTMLUnsafe('<div><template is="reading-template" shadowrootmode="open"><p>set</p></template></div>');
         const { shadowRoot } = host.firstChild;
-        println(`setHTMLUnsafe: ${shadowRoot}, HTML: ${shadowRoot.innerHTML}`);
+        println(`setHTMLUnsafe: ${shadowRoot}, HTML: "${shadowRoot.innerHTML}"`);
         println(`  is the content in the constructor: ${shadowRoot === templates.contentInConstructor}`);
         host.remove();
     });

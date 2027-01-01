@@ -3264,9 +3264,6 @@ pub fn slot_element_assign(cx: impl OnMainThread, this: &NodeCell, nodes: &[&Nod
 pub fn template_element_content(cx: impl OnMainThread, this: &NodeCell) -> NodeRef {
     let template = node(cx, this);
     // 1. Assert: this's template contents is not a ShadowRoot node.
-    // AD-HOC: It is one if the constructor of a customized built-in template element handed out an element that the
-    //         parser then turned into a declarative shadow root. Return that shadow root, rather than asserting.
-
     // 2. Return this's template contents.
     template::template_contents(template)
 }
