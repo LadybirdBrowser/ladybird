@@ -1788,8 +1788,10 @@ fn join_elements_without_running_code(
                 return None;
             }
             // NB: Arrays with an object that has a string of its own mostly start with one, so decline those early.
-            if elements[0].is_object() {
-                special_property_cache::object_to_string(&elements[0].as_object())?;
+            if elements[0].is_object()
+                && special_property_cache::object_to_string(vm, &elements[0].as_object()).is_empty()
+            {
+                return None;
             }
             // NB: The builtin throws for results longer than a string can be. Decline those before copying the
             //     separators or an element that makes them too long.

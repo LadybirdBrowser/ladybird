@@ -535,8 +535,9 @@ pub struct CharactersToAtomCacheEntry {
 
 /// Remembers the string that the concatenation of the strings `lhs` and `rhs` made when it became a property key (see
 /// RopeString::remember_key_concatenations()) or the name of a bound function, so that JIT code takes that string for
-/// a later concatenation of the same two strings, and binding for the name of a later function. The three are string
-/// values, or 0 in an entry that remembers nothing. JIT code reads the entries, which it finds by a shift, so their
+/// a later concatenation of the same two strings, and binding for the name of a later function. Also remembers the
+/// result of wrapping a string tag in "[object " and "]", keyed by the empty value and the tag. The empty value can
+/// never match a string. All three words are zero in an unused entry. JIT code finds entries by a shift, so their
 /// size is a power of two (see RuntimeLayout::key_concatenation_cache).
 #[repr(align(32))]
 pub struct KeyConcatenationCacheEntry {
@@ -2500,9 +2501,8 @@ impl Vm {
         lhs: Gc<PrimitiveString>,
         rhs: Gc<PrimitiveString>,
     ) -> Option<Gc<PrimitiveString>> {
-        let (lhs, rhs) = (Value::from_string(lhs).0, Value::from_string(rhs).0);
-        let entry = &self.key_concatenation_cache[key_concatenation_cache_index(lhs, rhs)];
-        (entry.lhs.get() == lhs && entry.rhs.get() == rhs).then(|| Value::from_bits(entry.string.get()).as_string())
+        let result = self.remembered_string(Value::from_string(lhs), Value::from_string(rhs));
+        (!result.is_empty()).then(|| result.as_string())
     }
 
     /// Remembers that `string` is the concatenation of `lhs` and `rhs`, see KeyConcatenationCacheEntry.
@@ -2512,7 +2512,32 @@ impl Vm {
         rhs: Gc<PrimitiveString>,
         string: Gc<PrimitiveString>,
     ) {
-        let (lhs, rhs) = (Value::from_string(lhs).0, Value::from_string(rhs).0);
+        self.remember_string(Value::from_string(lhs), rhs, string);
+    }
+
+    /// The result of Object.prototype.toString for a string-valued @@toStringTag only depends on the tag.
+    #[inline]
+    pub(crate) fn remembered_object_string(&self, tag: Value) -> Value {
+        debug_assert!(tag.is_string());
+        self.remembered_string(Value::EMPTY, tag)
+    }
+
+    #[inline]
+    pub(crate) fn remember_object_string(&self, tag: Gc<PrimitiveString>, string: Gc<PrimitiveString>) {
+        self.remember_string(Value::EMPTY, tag, string);
+    }
+
+    #[inline]
+    fn remembered_string(&self, lhs: Value, rhs: Value) -> Value {
+        let entry = &self.key_concatenation_cache[key_concatenation_cache_index(lhs.0, rhs.0)];
+        if entry.lhs.get() == lhs.0 && entry.rhs.get() == rhs.0 {
+            return Value::from_bits(entry.string.get());
+        }
+        Value::EMPTY
+    }
+
+    fn remember_string(&self, lhs: Value, rhs: Gc<PrimitiveString>, string: Gc<PrimitiveString>) {
+        let (lhs, rhs) = (lhs.0, Value::from_string(rhs).0);
         let entry = &self.key_concatenation_cache[key_concatenation_cache_index(lhs, rhs)];
         entry.lhs.set(lhs);
         entry.rhs.set(rhs);

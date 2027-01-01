@@ -4738,10 +4738,11 @@ impl Object {
                 if ObjectPrototype::is_value_of_function(vm, method.as_function()) {
                     continue;
                 }
-                if ObjectPrototype::is_to_string_function(vm, method.as_function())
-                    && let Some(string) = special_property_cache::object_to_string(self)
-                {
-                    return Ok(Value::from_string(string));
+                if ObjectPrototype::is_to_string_function(vm, method.as_function()) {
+                    let result = special_property_cache::object_to_string(vm, self);
+                    if !result.is_empty() {
+                        return Ok(result);
+                    }
                 }
 
                 // i. Let result be ? Call(method, O).
