@@ -1743,7 +1743,7 @@ impl Vm {
         let mut realm = None;
         let mut code_runs = false;
         self.for_each_stack_frame_top_to_bottom(|frame| {
-            if frame.function.is_none() && frame.executable.is_none() {
+            if !frame.runs_code() {
                 return ControlFlow::Continue(());
             }
             code_runs = true;
@@ -3100,6 +3100,11 @@ pub struct StackFrame<'a> {
 }
 
 impl StackFrame<'_> {
+    /// Whether the frame is of a function or a script, rather than an execution context that the host runs steps in.
+    pub fn runs_code(&self) -> bool {
+        self.function.is_some() || self.executable.is_some()
+    }
+
     /// The executable whose source the frame is in, or none for a frame that runs no bytecode.
     fn executable_with_source(&self) -> Option<Gc<Executable>> {
         // NB: Builtins written in JavaScript show up like other builtins, without a position in their source.

@@ -1,6 +1,6 @@
 main listener stack has main frames: true
 main listener stack has extension frames: false
-main listener stack frame count: 6
+main listener stack frame count: 5
 main thrown error stack has extension frames: false
 main captureStackTrace has extension frames: false
 main listener caller: null
@@ -15,10 +15,10 @@ limit 0, from a timer of the main world: [], of the extension: []
 limit 1, called by the main world: [limitedListener], called by the extension: [limitedListener]
 limit 1, from a timer of the main world: [limitedListener], of the extension: [limitedListener]
 limit 2, called by the main world: [limitedListener, <unknown>], called by the extension: [limitedListener, <unknown>]
-limit 2, from a timer of the main world: [limitedListener, <unknown>], of the extension: [limitedListener, <unknown>]
-limit 3, called by the main world: [limitedListener, <unknown>, <unknown>], called by the extension: [limitedListener, <unknown>, <unknown>]
-limit 3, from a timer of the main world: [limitedListener, <unknown>, <unknown>], of the extension: [limitedListener, <unknown>, <unknown>]
-limit 10, called by the main world: [limitedListener, <unknown>, <unknown>, mainLimitedClicker, (anonymous)], called by the extension: [limitedListener, <unknown>, <unknown>, inWorld, (anonymous)]
-limit 10, from a timer of the main world: [limitedListener, <unknown>, <unknown>, mainLimitedClicker, <unknown>], of the extension: [limitedListener, <unknown>, <unknown>]
-limit 100, called by the main world: [limitedListener, <unknown>, <unknown>, mainLimitedClicker, (anonymous)], called by the extension: [limitedListener, <unknown>, <unknown>, inWorld, (anonymous)]
-limit 100, from a timer of the main world: [limitedListener, <unknown>, <unknown>, mainLimitedClicker, <unknown>], of the extension: [limitedListener, <unknown>, <unknown>]
+limit 2, from a timer of the main world: [limitedListener, <unknown>], of the extension: [limitedListener]
+limit 3, called by the main world: [limitedListener, <unknown>, mainLimitedClicker], called by the extension: [limitedListener, <unknown>, inWorld]
+limit 3, from a timer of the main world: [limitedListener, <unknown>, mainLimitedClicker], of the extension: [limitedListener]
+limit 10, called by the main world: [limitedListener, <unknown>, mainLimitedClicker, (anonymous)], called by the extension: [limitedListener, <unknown>, inWorld, (anonymous)]
+limit 10, from a timer of the main world: [limitedListener, <unknown>, mainLimitedClicker], of the extension: [limitedListener]
+limit 100, called by the main world: [limitedListener, <unknown>, mainLimitedClicker, (anonymous)], called by the extension: [limitedListener, <unknown>, inWorld, (anonymous)]
+limit 100, from a timer of the main world: [limitedListener, <unknown>, mainLimitedClicker], of the extension: [limitedListener]

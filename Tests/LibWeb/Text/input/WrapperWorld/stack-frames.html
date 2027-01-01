@@ -68,8 +68,7 @@
         mainClicker();
         println(inWorld(`lines.join("\\n")`));
 
-        // A stack that Error.stackTraceLimit cuts looks the same whether the frames below the listener are of the main
-        // world or of another world, whose frames it leaves out.
+        // The frames of another world that a stack leaves out do not count towards Error.stackTraceLimit.
         const functionNames = stack => stack.split("\n").map(line => line.trim()).filter(line => line.startsWith("at ")).map(line => line.split(" ")[1].includes(":") ? "(anonymous)" : line.split(" ")[1]).join(", ");
         let limitedStack = "";
         let listenerRan = () => {};

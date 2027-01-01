@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    // The execution context that a listener is called in runs no code, so it takes no place in a stack.
+    test(() => {
+        const target = new EventTarget();
+        let stack;
+        target.addEventListener("test", function listener() {
+            stack = new Error().stack;
+        });
+        function dispatcher() {
+            target.dispatchEvent(new Event("test"));
+        }
+        const defaultLimit = Error.stackTraceLimit;
+        Error.stackTraceLimit = 3;
+        dispatcher();
+        Error.stackTraceLimit = defaultLimit;
+        for (const line of stack.trim().split("\n").slice(1))
+            println(line.trim().split(" ")[1]);
+    });
+</script>
