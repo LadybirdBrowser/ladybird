@@ -11,12 +11,17 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
-use crate::runtime::abstract_operations::{checked_js_string_length_sum, clamp_relative_index, species_constructor};
+use crate::runtime::abstract_operations::{
+    checked_js_string_length_product, checked_js_string_length_sum, clamp_relative_index, max_js_string_length,
+    species_constructor,
+};
 use crate::runtime::array::{Array, ArraySearch, sort_items_with_comparator};
 use crate::runtime::array_buffer::{
-    ArrayBuffer, ElementOrder, Order, clone_array_buffer, copy_typed_array_values, numeric_to_raw_bytes,
+    ArrayBuffer, ElementOrder, ElementType, Order, clone_array_buffer, copy_typed_array_values,
+    number_from_element_bits, numeric_to_raw_bytes,
 };
 use crate::runtime::array_iterator::ArrayIterator;
+use crate::runtime::array_prototype::join_builder;
 use crate::runtime::canonical_index::CanonicalIndexType;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
@@ -37,6 +42,7 @@ use crate::runtime::typed_array::{
     typed_array_create, typed_array_create_same_type, typed_array_from, typed_array_length, typed_array_of_object,
     typed_array_set_element, validate_typed_array,
 };
+use crate::runtime::value::{DecimalDigits, append_number_to_string};
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
 use crate::utf16::{Utf16StringBuilder, Utf16View};
 
@@ -1089,7 +1095,7 @@ impl TypedArrayPrototype {
         let typed_array_record = validate_typed_array(vm, &typed_array, Order::SeqCst)?;
 
         // 3. Let len be TypedArrayLength(taRecord).
-        let length = typed_array_length(&typed_array_record) as usize;
+        let length = typed_array_length(&typed_array_record);
 
         // 4. If separator is undefined, let sep be ",".
         let sep = if separator.is_undefined() {
@@ -1100,45 +1106,63 @@ impl TypedArrayPrototype {
             separator.to_utf16_string(vm)?
         };
 
-        // 6. Let R be the empty String.
-        let mut builder = Utf16StringBuilder::new();
-        let mut result_length = 0usize;
-
-        // 7. Let k be 0.
-        // 8. Repeat, while k < len,
-        for k in 0..length {
-            // a. If k > 0, set R to the string-concatenation of R and sep.
-            if k > 0 {
-                result_length = checked_js_string_length_sum(
-                    vm,
-                    result_length,
-                    Utf16View::of_string(&sep).length_in_code_units(),
-                    ErrorType::StringSizeMustNotOverflow,
-                )?;
-                builder.append(Utf16View::of_string(&sep));
+        // OPTIMIZATION: Coercing the separator can shrink or detach the buffer.
+        //               After that, no user code can run and each surviving
+        //               number can go straight into the result string.
+        let count = length.min(typed_array.length_or_zero());
+        let separator = Utf16View::of_string(&sep);
+        let separator_length = separator.length_in_code_units();
+        let separators = checked_js_string_length_product(
+            vm,
+            length.saturating_sub(1),
+            separator_length,
+            ErrorType::StringSizeMustNotOverflow,
+        )?;
+        let single_unit = (separator_length == 1).then(|| separator.code_unit_at(0));
+        let mut builder = join_builder(length as u64, separator);
+        let element_type = typed_array.kind().element_type();
+        let size = element_type.size();
+        let offset = typed_array.byte_offset();
+        let fits = typed_array.viewed_array_buffer().with_data_block(|block| {
+            use ElementType::*;
+            let mut limit = max_js_string_length() - separators;
+            for k in 0..count {
+                if k > 0 {
+                    if let Some(unit) = single_unit {
+                        builder.append_code_unit(unit);
+                    } else if !separator.is_empty() {
+                        builder.append(separator);
+                    }
+                    limit += separator_length;
+                }
+                let bits = block.load_typed_element(offset + k * size, size);
+                match element_type {
+                    Float16 | Float32 | Float64 => {
+                        append_number_to_string(&mut builder, number_from_element_bits(element_type, bits));
+                    }
+                    _ => {
+                        let digits = match element_type {
+                            Int8 => DecimalDigits::new_signed(i64::from(bits as i8)),
+                            Int16 => DecimalDigits::new_signed(i64::from(bits as i16)),
+                            Int32 => DecimalDigits::new_signed(i64::from(bits as i32)),
+                            BigInt64 => DecimalDigits::new_signed(bits as i64),
+                            _ => DecimalDigits::new(bits),
+                        };
+                        builder.append_ascii_bytes(digits.as_bytes());
+                    }
+                }
+                if builder.len() > limit {
+                    return false;
+                }
             }
-
-            // b. Let element be ! Get(O, ! ToString(𝔽(k))).
-            let element = typed_array.get(vm, &PropertyKey::from_number(k as u64)).must();
-
-            // c. If element is undefined, let next be the empty String; otherwise, let next be ! ToString(element).
-            let next = if element.is_undefined() {
-                Utf16String::default()
-            } else {
-                element.to_utf16_string(vm).must()
-            };
-
-            // d. Set R to the string-concatenation of R and next.
-            result_length = checked_js_string_length_sum(
-                vm,
-                result_length,
-                Utf16View::of_string(&next).length_in_code_units(),
-                ErrorType::StringSizeMustNotOverflow,
-            )?;
-            builder.append(Utf16View::of_string(&next));
-
-            // e. Set k to k + 1.
+            true
+        });
+        if !fits {
+            return vm.throw_completion(ErrorKind::RangeError, ErrorType::StringSizeMustNotOverflow, &[]);
         }
+
+        // NB: Missing elements are undefined and contribute only their separators.
+        builder.append_repeated(separator, length.saturating_sub(count.max(1)));
 
         // 9. Return R.
         Ok(Value::from_string(PrimitiveString::create_from_builder(vm, builder)))

@@ -1735,7 +1735,7 @@ fn host_object_index_of(object: Gc<Object>, length: u64, search_element: Value, 
 }
 
 /// The builder of the result of Array.prototype.join of `length` elements with `separator`.
-fn join_builder(length: u64, separator: Utf16View) -> Utf16StringBuilder {
+pub(super) fn join_builder(length: u64, separator: Utf16View) -> Utf16StringBuilder {
     // NB: Most joins are of short strings and numbers, so start with room for a few code units of each.
     let element_capacity = length.min(1024) as usize * 8;
     let separator_capacity = length.saturating_sub(1).min(1024) as usize * separator.length_in_code_units().min(8);
