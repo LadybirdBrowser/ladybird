@@ -18,7 +18,7 @@ use crate::css::color_resolution::PREFERRED_COLOR_SCHEME_DARK;
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixelSize, CssPixels};
 use crate::css::style::sheet_input::host_if_made;
 use crate::dom::bindings::OnMainThreadByContract;
-use crate::dom::cssom_view::{forced_read, layout_node, viewport_and_page_facts, viewport_mapping_of, viewport_rect};
+use crate::dom::cssom_view::{forced_read, layout_node, page_scales, viewport_mapping_of, viewport_rect};
 use crate::dom::document::layout_is_up_to_date;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::intersection_observation_facts;
@@ -298,7 +298,7 @@ fn report_content_navigable_viewport(main_thread: &mut MainThread<'_>, container
     report_rendering_displayed(main_thread, container, displayed);
 
     // The report is in the device pixels the content is laid out in, so a change of zoom level reports again.
-    let device_pixels_per_css_pixel = viewport_and_page_facts(document).device_pixels_per_css_pixel;
+    let device_pixels_per_css_pixel = page_scales(document).device_pixels_per_css_pixel;
     let to_device_pixels = |rect: CssPixelRect| {
         [rect.x, rect.y, rect.width, rect.height]
             .map(|length: CssPixels| (length.to_double() * device_pixels_per_css_pixel) as i32)

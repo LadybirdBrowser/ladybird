@@ -184,7 +184,7 @@ impl NavigableScrolling {
     }
 
     fn auto_scroll_step(&self, scrolling_box: ScrollBox<'_>, mouse: CssPixelPoint) -> Option<AutoScrollStep> {
-        let viewport_rect = self.facts().viewport_rect;
+        let viewport_rect = self.viewport_rect();
         let viewport_size = FfiCssPixelSize {
             width: viewport_rect.width,
             height: viewport_rect.height,

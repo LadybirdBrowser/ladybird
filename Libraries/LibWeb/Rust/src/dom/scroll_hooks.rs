@@ -24,6 +24,18 @@ pub enum ScrollBehavior {
     Smooth,
 }
 
+/// What the compositor is asked for as a scroll offset is stored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompositorScrollRequest {
+    None,
+    /// The compositor reports where it keeps the box, without moving it.
+    OffsetReport,
+    ProgrammaticJump,
+    UserInputJump,
+    /// A programmatic jump that the compositor is asked for even if the box was already where it is stored to.
+    ProgrammaticJumpEvenIfUnmoved,
+}
+
 // NB: Each of these can run layout, and script where there is a promise.
 pub struct ScrollHooks {
     /// Scrolls the target into view as scrollIntoView() does with the behavior "auto".
@@ -35,6 +47,9 @@ pub struct ScrollHooks {
     ),
     /// Scrolls the caret at the offset in the text node into view, as near as it takes, if it has a client rect.
     pub scroll_caret_into_view: fn(text: &NodeCell, offset: u32),
+    /// Stores the scroll offset of the scroll node as it is. Runs no layout and no script.
+    pub store_scroll_offset:
+        fn(document: &NodeCell, FfiAsyncScrollNodeStableId, CssPixelPoint, CompositorScrollRequest),
     /// Scrolls the box of the scroll node to the offset, clamped to its scroll range, if it has scrollable overflow and
     /// is not there yet.
     pub jump_to_scroll_offset: fn(document: &NodeCell, FfiAsyncScrollNodeStableId, CssPixelPoint),

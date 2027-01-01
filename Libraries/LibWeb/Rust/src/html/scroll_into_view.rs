@@ -15,8 +15,8 @@ use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
 use crate::css::style::sheet_input::host_if_made;
 use crate::dom::bindings::OnMainThreadByContract;
 use crate::dom::cssom_view::{
-    ScrollBox, element_bounding_client_rect, forced_read, layout_node, navigable_container_of, range_get_client_rects,
-    viewport_and_page_facts, viewport_mapping_of, viewport_rect,
+    ScrollBox, element_bounding_client_rect, forced_read, layout_node, navigable_container_of, page_scales,
+    range_get_client_rects, viewport_mapping_of, viewport_scroll_offset,
 };
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
@@ -454,7 +454,7 @@ fn presented_scroll_offset(scroll_box: ScrollBox<'_>, offset: CssPixelPoint, doc
     if !unsafe { render_state_translations_snap_to_device_pixels(host, read, scroll_box.slot) } {
         return offset;
     }
-    let pixel_ratio = viewport_and_page_facts(document).device_pixels_per_css_pixel;
+    let pixel_ratio = page_scales(document).device_pixels_per_css_pixel;
     let snap = |value: CssPixels| CssPixels::nearest_value_for((value.to_double() * pixel_ratio).round() / pixel_ratio);
     CssPixelPoint::new(snap(offset.x), snap(offset.y))
 }
@@ -597,12 +597,6 @@ fn determine_the_scroll_into_view_position(
     };
     let (x, y) = scroll_into_view_position_from_geometry(&geometry, block, inline);
     CssPixelPoint::new(CssPixels::from_raw(x), CssPixels::from_raw(y))
-}
-
-/// Where the viewport of the navigable of `document` is scrolled to.
-pub(crate) fn viewport_scroll_offset(document: NodeRef) -> CssPixelPoint {
-    let viewport = viewport_rect(document);
-    CssPixelPoint::new(viewport.x, viewport.y)
 }
 
 fn add(a: CssPixelPoint, b: CssPixelPoint) -> CssPixelPoint {

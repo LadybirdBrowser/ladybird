@@ -16,7 +16,7 @@ use crate::css::style::PublishedBoxFacts;
 use crate::css::style::sheet_input::host_if_made;
 use crate::css::style_value::StyleValueData;
 use crate::dom::cssom_view::{
-    document_element, forced_read, layout_node, principal_box, viewport_and_page_facts, viewport_mapping_of,
+    document_element, forced_read, layout_node, principal_box, viewport_mapping_of, viewport_scroll_offset,
 };
 use crate::dom::document::{UpdateLayoutReason, layout_is_known_stale, update_layout};
 use crate::dom::editability::is_editable_or_editing_host;
@@ -909,14 +909,13 @@ impl Build<'_, '_> {
         }
 
         // NB: The same test as getClientRects() of a range makes for a text node, see cssom_view.rs, for a row.
-        let facts = viewport_and_page_facts(self.document);
         let can_skip_visual_context_update = self.document.cpp_flags().has_layout_box()
             && row.host.paint_preparation().visual_contexts_need_update.get()
             && row.host.read_rows(forced_read(), false, |rows| {
                 can_compute_client_rects_without_visual_context_update(
                     rows,
                     row.slot,
-                    facts.viewport_x == 0 && facts.viewport_y == 0,
+                    viewport_scroll_offset(self.document).is_zero(),
                 )
             });
         let unmapped;

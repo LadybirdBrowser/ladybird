@@ -16,6 +16,7 @@ use crate::animations::timeline_host::update_stale_timelines;
 use crate::bindings_hooks::bindings_hooks;
 use crate::css::scroll_state::snapshot_post_layout_state;
 use crate::dom::anchor_visibility::determine_anchor_visibility;
+use crate::dom::cssom_view::clamp_viewport_scroll_offset;
 use crate::dom::cssom_view::run_the_scroll_steps;
 use crate::dom::document::{
     UpdateLayoutReason, begin_layout_read, is_active, is_fully_active, layout_is_up_to_date,
@@ -23,7 +24,6 @@ use crate::dom::document::{
 };
 use crate::dom::element_visibility::determine_content_visibility;
 use crate::dom::entry_node::{EntryNode, LentNode};
-use crate::dom::flown_layout::clamp_viewport_scroll_offset;
 use crate::dom::fullscreen::run_the_fullscreen_steps;
 use crate::dom::intersection_observation::intersection_observer_hooks;
 use crate::dom::node::NodeCell;
@@ -153,7 +153,7 @@ pub extern "C" fn rust_html_update_style_and_layout_for_rendering(
 
         // Clamp viewport scroll offset to valid range after layout, in case the
         // scrollable overflow area has shrunk (e.g. after a viewport size change).
-        clamp_viewport_scroll_offset(document);
+        clamp_viewport_scroll_offset(main_thread, document);
 
         // AD-HOC: A user scroll gesture that ended while layout was out of date could not select the snap
         //         position it ends at, so it does now.

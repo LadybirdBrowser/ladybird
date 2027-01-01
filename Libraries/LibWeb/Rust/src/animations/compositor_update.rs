@@ -41,7 +41,7 @@ use crate::css::transform_functions::multiply_transform_functions;
 use crate::dom::abstract_element::AbstractElement;
 use crate::dom::attributes::{HTML_NAMESPACE, SVG_NAMESPACE};
 use crate::dom::box_description::dom_node_of_row;
-use crate::dom::cssom_view::{ViewportAndPageFacts, document_element, viewport_and_page_facts};
+use crate::dom::cssom_view::{document_element, page_scales, viewport_rect};
 use crate::dom::element::{animation_style_generation, as_element};
 use crate::dom::entry_node::EntryNode;
 use crate::dom::intersection_observation::{CompositorObservations, TransformObservationQuery};
@@ -1441,13 +1441,7 @@ fn select_compositor_animations<'a>(
     observations: CompositorObservations<'a>,
     roots: AnimationRoots<'_>,
 ) -> UpdateOutcome {
-    let ViewportAndPageFacts {
-        viewport_width,
-        viewport_height,
-        device_pixels_per_css_pixel,
-        ..
-    } = viewport_and_page_facts(document);
-    let device_pixels_per_css_pixel = device_pixels_per_css_pixel as f32;
+    let device_pixels_per_css_pixel = page_scales(document).device_pixels_per_css_pixel as f32;
     let animations = animations_of(document);
     let map_viewport = |main_thread: &MainThread<'_>| {
         if document.cpp_flags().is_rendered() {
@@ -1461,10 +1455,7 @@ fn select_compositor_animations<'a>(
     let mut pass = Pass {
         document,
         document_host,
-        viewport_size: CssPixelSize::new(
-            CssPixels::from_raw(viewport_width),
-            CssPixels::from_raw(viewport_height),
-        ),
+        viewport_size: viewport_rect(document).size(),
         viewport_mapping,
         device_pixels_per_css_pixel,
         // Force-dark resolves colors when the display list is recorded, on the main thread. A compositor-driven

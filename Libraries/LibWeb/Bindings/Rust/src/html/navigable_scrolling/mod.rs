@@ -28,7 +28,7 @@ use core::ptr::NonNull;
 use std::collections::{BTreeMap, HashMap};
 
 use ak::time::{Duration, MonotonicTime};
-use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixels, FfiCssPixelPoint, FfiCssPixelRect};
+use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels, FfiCssPixelPoint};
 use libcompositing_rust::node_slot_id::NodeSlotId;
 use libcompositing_rust::scrolling::AsyncScrollNodeKind as NodeKind;
 use libcompositing_rust::scrolling::SnapDestination;
@@ -43,8 +43,9 @@ use libweb_rust::dom::cssom_view::{self, ScrollBox, ScrollBoxLookup, ScrollLayou
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::promise::PromiseRef;
 pub(crate) use libweb_rust::dom::scroll_hooks::ScrollBehavior;
-use libweb_rust::dom::scroll_hooks::ScrollHooks;
+use libweb_rust::dom::scroll_hooks::{CompositorScrollRequest, ScrollHooks};
 use libweb_rust::dom::visual_viewport::DocumentVisualViewport;
+use libweb_rust::html::navigable::{LocalNavigableRef, NavigableRef};
 
 use crate::bindings::cpp_cell::{CppCell, vm_of_cell};
 use crate::bindings::interface::{Ref, cell_from_abi, realm_of_node_document};
@@ -73,19 +74,6 @@ pub(crate) enum ScrollKind {
     Absolute,
 }
 
-/// Laid out as Painting::CompositorScrollRequest.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum CompositorScrollRequest {
-    None,
-    /// The compositor reports where it keeps the box, without moving it.
-    OffsetReport,
-    ProgrammaticJump,
-    UserInputJump,
-    /// A programmatic jump that the compositor is asked for even if the box was already where it is stored to.
-    ProgrammaticJumpEvenIfUnmoved,
-}
-
 impl From<crate::css::css::ScrollBehavior> for ScrollBehavior {
     fn from(behavior: crate::css::css::ScrollBehavior) -> Self {
         match behavior {
@@ -102,6 +90,12 @@ pub(crate) const HOOKS: ScrollHooks = ScrollHooks {
         scroll_into_view::scroll_into_view(target, ScrollBehavior::Auto, block, inline, scroll_mode);
     },
     scroll_caret_into_view: scroll_into_view::scroll_caret_into_view,
+    store_scroll_offset: |document, id, offset, request| {
+        if let Some(scrolling) = scrolling_of_document(document) {
+            let _call_in = scrolling.call_in();
+            scrolling.store_scroll_offset(id, offset, request);
+        }
+    },
     jump_to_scroll_offset: |document, id, offset| {
         if let Some(scrolling) = scrolling_of_document(document)
             && let Some(scrolling_box) = ScrollBox::of(on_main_thread(), document, id, ScrollBoxLookup::Layout)
@@ -169,7 +163,6 @@ fn perform_a_scroll_of_element(
 struct NavigableFacts {
     has_compositor_context: bool,
     device_pixels_per_css_pixel: f64,
-    viewport_rect: FfiCssPixelRect,
 }
 
 /// What the navigable's scrolls have to do, which C++ reads without calling in. Laid out as HTML::ScrollingWork.
@@ -215,12 +208,6 @@ unsafe extern "C" {
         wants_frame: bool,
         marks_document_box: bool,
     );
-    /// The viewport's part of storing a scroll offset, which answers whether it moved the viewport.
-    fn web_navigable_scrolling_store_viewport_scroll_offset(
-        navigable: *mut c_void,
-        document: *mut c_void,
-        offset: FfiCssPixelPoint,
-    ) -> bool;
     /// The cell of the scrolls of the navigable of `document`, which this makes if it has none, or null if the
     /// document has no navigable.
     fn web_navigable_scrolling_of_document(document: *mut c_void) -> *mut c_void;
@@ -807,6 +794,15 @@ impl NavigableScrolling {
         self.navigable.as_ptr()
     }
 
+    fn local_navigable(&self) -> LocalNavigableRef {
+        // SAFETY: This is made for a live LocalNavigable, which is live for as long as this is.
+        unsafe { NavigableRef::from_cell(NonNull::new_unchecked(self.navigable())).as_local_unchecked() }
+    }
+
+    fn viewport_rect(&self) -> CssPixelRect {
+        self.local_navigable().viewport_rect()
+    }
+
     /// Notes a call into the cell from C++.
     pub(crate) fn call_in(&self) -> CallIn<'_> {
         self.state.borrow_mut().calls_in += 1;
@@ -886,8 +882,7 @@ impl NavigableScrolling {
     }
 
     fn viewport_scroll_offset(&self) -> CssPixelPoint {
-        let rect = self.facts().viewport_rect;
-        point(rect.x, rect.y)
+        self.local_navigable().viewport_scroll_offset()
     }
 
     fn update_layout_for_scroll(&self, document: &Document, update: ScrollLayoutUpdate) {
@@ -1057,18 +1052,12 @@ impl NavigableScrolling {
         };
         let stored = match id.kind {
             _ if id.is_of_a_viewport() && id.node_id != document.id() => false,
-            NodeKind::Viewport => {
-                // SAFETY: The navigable and the document are live.
-                let stored = unsafe {
-                    web_navigable_scrolling_store_viewport_scroll_offset(
-                        self.navigable(),
-                        document.ptr(),
-                        offset.into(),
-                    )
-                };
-                self.forget_facts();
-                stored
-            }
+            NodeKind::Viewport => cssom_view::store_viewport_scroll_offset(
+                on_main_thread(),
+                self.local_navigable(),
+                document.node(),
+                offset,
+            ),
             NodeKind::VisualViewport => {
                 let mut visual_viewport = document.visual_viewport();
                 let delta = subtract(offset, visual_viewport.offset());

@@ -88,17 +88,6 @@ struct ScrollingWork {
     CSSPixelPoint middle_button_scroll_origin;
 };
 
-// Laid out as in Bindings/Rust/src/html/navigable_scrolling/mod.rs.
-enum class CompositorScrollRequest : u8 {
-    None,
-    // The compositor reports where it keeps the box, without moving it.
-    OffsetReport,
-    ProgrammaticJump,
-    UserInputJump,
-    // A programmatic jump that the compositor is asked for even if the box was already where it is stored to.
-    ProgrammaticJumpEvenIfUnmoved,
-};
-
 class WEB_API LocalNavigable : public Navigable {
     GC_CELL(LocalNavigable, Navigable);
     GC_DECLARE_ALLOCATOR(LocalNavigable);
@@ -234,9 +223,8 @@ public:
     CSSPixelPoint to_page_position(CSSPixelPoint);
     CSSPixelRect to_page_rect(CSSPixelRect);
 
-    CSSPixelPoint viewport_scroll_offset() const { return m_viewport_scroll_offset; }
-    CSSPixelRect viewport_rect() const { return { m_viewport_scroll_offset, m_viewport_size }; }
-    CSSPixelSize viewport_size() const { return m_viewport_size; }
+    CSSPixelRect viewport_rect() const { return m_local_core.viewport_rect; }
+    CSSPixelSize viewport_size() const { return m_local_core.viewport_rect.size(); }
     void set_viewport_size(CSSPixelSize, InvalidateDisplayList = InvalidateDisplayList::No);
     Gfx::IntSize viewport_size_in_device_pixels() const;
     Gfx::IntRect present_viewport_rect() const;
@@ -251,10 +239,6 @@ public:
     // viewport's coordinates, as its embedder last reported. None of it until then.
     Optional<CSSPixelRect> viewport_intersection() const;
     void set_viewport_intersection(CSSPixelRect);
-    void clamp_viewport_scroll_offset();
-    // The viewport's part of storing a scroll offset of it, which answers whether the offset moved the viewport.
-    bool store_viewport_scroll_offset(DOM::Document&, CSSPixelPoint);
-    bool store_scroll_offset(Web::AsyncScrollNodeStableID, CSSPixelPoint, CompositorScrollRequest);
     // The scrolls of the boxes of this navigable, a cell of Bindings/Rust/src/html/navigable_scrolling.
     GC::ForeignCell& scrolling();
     bool has_scrolling_work(ScrollingWork::Flag flag) const { return m_scrolling_work && (m_scrolling_work->flags & flag); }
@@ -449,10 +433,8 @@ private:
     ReplicatedContainerState m_root_container_state;
     CSS::SizeWithAspectRatio m_natural_size_of_active_document;
 
-    CSSPixelSize m_viewport_size;
     Optional<CSSPixelSize> m_held_viewport_size;
     Optional<CSSPixelRect> m_viewport_intersection;
-    CSSPixelPoint m_viewport_scroll_offset;
 
     Web::EventHandler m_event_handler;
 
@@ -484,9 +466,7 @@ extern "C" {
 // Defined in Bindings/Rust/src/html/navigable_scrolling/exports.rs.
 GC::ForeignCell* web_navigable_scrolling_create(LocalNavigable&, DOM::Document* active_document, ScrollingWork const** work);
 void web_navigable_scrolling_set_active_document(GC::ForeignCell&, DOM::Document*);
-bool web_navigable_scrolling_store_scroll_offset(GC::ForeignCell&, Web::AsyncScrollNodeStableID, CSSPixelPoint, CompositorScrollRequest);
 void web_navigable_scrolling_restore_pending_persisted_state(GC::ForeignCell&, DOM::Document&);
-void web_navigable_scrolling_did_store_viewport_scroll_offset(GC::ForeignCell&, Web::AsyncScrollNodeStableID, CompositorScrollRequest, bool moved);
 void web_navigable_scrolling_extend_user_scroll_gesture_of(GC::ForeignCell&, Web::AsyncScrollNodeStableID);
 enum class ScrollingTeardown : u8 {
     HoverUpdate,

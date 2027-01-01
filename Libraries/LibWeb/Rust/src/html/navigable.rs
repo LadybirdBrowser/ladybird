@@ -45,6 +45,7 @@ use super::web_view_hints::WebViewHints;
 use super::window_hooks;
 use super::window_proxy::WindowProxyCore;
 use crate::crypto::crypto::generate_random_uuid;
+use crate::css::css_pixels::{CssPixelPoint, CssPixelRect};
 use crate::dom::bindings::main_thread_and_node as main_thread_and_node_of_call;
 use crate::dom::document::{inclusive_ancestor_navigables, inclusive_descendant_navigables, is_fully_active};
 use crate::dom::document_load_event_delayer::{DocumentLoadEventDelayer, anything_is_delaying_the_load_event};
@@ -484,6 +485,9 @@ pub struct LocalNavigableCore {
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#is-closing
     #[gc(untraced)]
     is_closing: Cell<bool>,
+    /// Where the viewport is scrolled to, and its size.
+    #[gc(untraced)]
+    viewport_rect: Cell<FfiCssPixelRect>,
 }
 
 /// The start of every HTML::LocalNavigable.
@@ -878,6 +882,33 @@ impl LocalNavigableRef {
             .active_document
             .get()
             .map(|document| unsafe { NodeRef::from_pointer(document) })
+    }
+
+    /// Where the viewport is scrolled to, and its size.
+    pub fn viewport_rect(self) -> CssPixelRect {
+        self.local_core().viewport_rect.get().into()
+    }
+
+    pub fn viewport_scroll_offset(self) -> CssPixelPoint {
+        let viewport = self.viewport_rect();
+        CssPixelPoint::new(viewport.x, viewport.y)
+    }
+
+    pub(crate) fn set_viewport_scroll_offset(self, offset: CssPixelPoint) {
+        let viewport = self.viewport_rect();
+        let viewport = CssPixelRect::new(offset.x, offset.y, viewport.width, viewport.height);
+        self.local_core().viewport_rect.set(viewport.into());
+    }
+
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#save-persisted-state
+    pub fn save_persisted_state(self) {
+        // 1. Set the scroll position data of entry to contain the scroll positions for all of entry's document's
+        //    restorable scrollable regions.
+        if let Some(entry) = self.active_session_history_entry() {
+            entry.set_viewport_scroll_position(Some(self.viewport_scroll_offset().into()));
+        }
+
+        // FIXME: 2. Optionally, update entry's persisted user state.
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-active-history-entry
@@ -2206,4 +2237,9 @@ pub unsafe extern "C" fn rust_html_navigable_is_familiar_with(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_navigable_is_in_a_destroyed_subtree(navigable: RawNavigableRef) -> bool {
     navigable.is_in_a_destroyed_subtree()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_local_navigable_save_persisted_state(navigable: RawLocalNavigableRef) {
+    navigable.save_persisted_state();
 }

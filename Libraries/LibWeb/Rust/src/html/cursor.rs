@@ -20,7 +20,7 @@ use crate::css::style::sheet_input::host_if_made;
 use crate::css::style::style_computer::preferred_color_scheme;
 use crate::css::style_value::StyleValueData;
 use crate::dom::bindings::{OnMainThread, main_thread_and_node};
-use crate::dom::cssom_view::{forced_read, layout_node, viewport_and_page_facts};
+use crate::dom::cssom_view::{forced_read, layout_node, page_scales};
 use crate::dom::editability::is_editable_or_editing_host;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -131,7 +131,7 @@ fn show_image_cursor(
     };
     // A cursor image is not embedded by any element, so it follows the page's own preference.
     let color_scheme = preferred_color_scheme(document);
-    let device_pixels_per_css_pixel = viewport_and_page_facts(document).device_pixels_per_css_pixel;
+    let device_pixels_per_css_pixel = page_scales(document).device_pixels_per_css_pixel;
 
     let painted_cursors = &host.host_tables().painted_cursors;
     let Some((current_color, kept_frame, gradient)) = host.read_rows(forced_read(), false, |rows| {

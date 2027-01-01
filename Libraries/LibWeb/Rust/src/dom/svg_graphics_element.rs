@@ -11,7 +11,7 @@
 use crate::stage::OnMainThread;
 use libgfx_rust::{AffineTransform, FloatRect, multiply_affine, scale_matrix};
 
-use crate::dom::cssom_view::{forced_read, host_of, layout_node, viewport_and_page_facts};
+use crate::dom::cssom_view::{forced_read, host_of, layout_node, page_scales};
 use crate::dom::document::{UpdateLayoutReason, update_layout_if_needed_for_node};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -193,7 +193,7 @@ fn screen_ctm(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Affi
     // NB: An SVG viewport's current user coordinate system is the space produced by its viewBox transform, which is the
     //     coordinate system recorded for its descendants. Other graphics elements use their own accumulated context so
     //     their transform property is included exactly once.
-    let device_scale = viewport_and_page_facts(document).device_pixels_per_css_pixel as f32;
+    let device_scale = page_scales(document).device_pixels_per_css_pixel as f32;
     let read = host.begun_read_of_script_call(forced_read());
     let viewport_mapping = resolved_viewport_mapping(main_thread, host, read, device_scale);
     let spatial = host.read_rows(forced_read(), false, |rows| {

@@ -76,36 +76,6 @@ pub unsafe extern "C" fn web_navigable_scrolling_set_active_document(scrolling: 
     *scrolling.active_document.borrow_mut(scrolling.vm()) = unsafe { self::document(document) };
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_navigable_scrolling_store_scroll_offset(
-    scrolling: &Scrolling,
-    id: StableId,
-    offset: FfiCssPixelPoint,
-    request: CompositorScrollRequest,
-) -> bool {
-    let _call_in = scrolling.call_in();
-    scrolling.store_scroll_offset(id, offset.into(), request)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_navigable_scrolling_did_store_viewport_scroll_offset(
-    scrolling: &Scrolling,
-    id: StableId,
-    request: CompositorScrollRequest,
-    moved: bool,
-) {
-    let _call_in = scrolling.call_in();
-    if moved {
-        let request = match request {
-            CompositorScrollRequest::ProgrammaticJumpEvenIfUnmoved => CompositorScrollRequest::ProgrammaticJump,
-            request => request,
-        };
-        scrolling.did_store_scroll_offset(id, request);
-    } else if request == CompositorScrollRequest::ProgrammaticJumpEvenIfUnmoved && scrolling.has_compositor_context() {
-        scrolling.request_scroll_jump(id, ScrollTrigger::Programmatic);
-    }
-}
-
 /// Called as `document`, a document of the navigable, has loaded.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_navigable_scrolling_restore_pending_persisted_state(scrolling: &Scrolling, document: &NodeCell) {

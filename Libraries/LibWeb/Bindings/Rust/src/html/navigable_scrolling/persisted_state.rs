@@ -94,7 +94,7 @@ impl NavigableScrolling {
         };
 
         // FIXME: If the document has been scrolled by the user, return.
-        let offset = cssom_view::clamp_viewport_scroll_offset(on_main_thread(), document.node(), offset.into());
+        let offset = cssom_view::clamp_to_viewport_scroll_range(on_main_thread(), document.node(), offset.into());
         self.store_scroll_offset(
             document.viewport_id(),
             offset,

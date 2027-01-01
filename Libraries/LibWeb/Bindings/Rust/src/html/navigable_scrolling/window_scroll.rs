@@ -54,7 +54,7 @@ pub(crate) fn scroll(
     let document = scrolling
         .active_document()
         .expect("a navigable with a viewport has an active document");
-    let mut viewport_rect = scrolling.facts().viewport_rect;
+    let mut viewport_rect = scrolling.viewport_rect();
 
     // OPTIMIZATION: If we're scrolling to (0, 0), we don't need to do any of the overflow calculations.
     //               This also means we don't need to update layout in that case.
@@ -64,7 +64,7 @@ pub(crate) fn scroll(
     if !scrolls_to_origin {
         // NB: Make sure layout is up-to-date before looking at the viewport and scrollable overflow metrics.
         scrolling.update_layout_for_scroll(&document, ScrollLayoutUpdate::WindowScroll);
-        viewport_rect = scrolling.facts().viewport_rect;
+        viewport_rect = scrolling.viewport_rect();
     }
     let (viewport_x, viewport_y) = (viewport_rect.x.to_float(), viewport_rect.y.to_float());
 
@@ -180,11 +180,11 @@ pub(crate) fn scroll_by(
     let document = unsafe { CppWindow::from_raw(window) }.associated_document();
     // NB: scrollX and scrollY are read as of the current layout.
     let viewport_rect = scrolling_of_document(document.cell()).map(|scrolling| {
-        let viewport_rect = scrolling.facts().viewport_rect;
+        let viewport_rect = scrolling.viewport_rect();
         match scrolling.active_document() {
             Some(document) if viewport_rect.x != CssPixels::default() || viewport_rect.y != CssPixels::default() => {
                 scrolling.update_layout_for_scroll(&document, ScrollLayoutUpdate::WindowScroll);
-                scrolling.facts().viewport_rect
+                scrolling.viewport_rect()
             }
             _ => viewport_rect,
         }

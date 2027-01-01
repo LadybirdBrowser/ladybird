@@ -11,7 +11,7 @@
 use libcompositing_rust::node_slot_id::NodeSlotId;
 
 use crate::css::style::sheet_input::host_if_made;
-use crate::dom::cssom_view::viewport_and_page_facts;
+use crate::dom::cssom_view::page_scales;
 use crate::dom::document::{UpdateLayoutReason, begin_layout_read, request_rendering_update, update_layout};
 use crate::dom::entry_node::EntryNode;
 use crate::dom::node_ref::NodeRef;
@@ -122,7 +122,7 @@ pub(crate) fn determine_anchor_visibility(
         host,
         read,
         Some(MonotonicTime::now().nanoseconds()),
-        viewport_and_page_facts(document).device_pixels_per_css_pixel as f32,
+        page_scales(document).device_pixels_per_css_pixel as f32,
     );
     let changed: Vec<_> = host.read_rows(read, false, |rows| {
         let mapping = viewport_mapping.mapping();

@@ -23,7 +23,7 @@ use crate::css::style::style_nodes::node_for_style_node;
 use crate::css::style::style_update::{self, StyleUpdateStatistics};
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style_sheet::NativeStyleSheet;
-use crate::dom::cssom_view::{forced_read, host_of, layout_node, viewport_and_page_facts};
+use crate::dom::cssom_view::{forced_read, host_of, layout_node, page_scales};
 use crate::dom::document::UpdateLayoutReason;
 use crate::dom::element::Element;
 use crate::dom::node::NodeCell;
@@ -136,7 +136,7 @@ pub fn update_visual_contexts(cx: impl OnMainThread, document: &NodeCell) {
 /// The device pixels per CSS pixel of the page of `document`.
 fn device_pixels_per_css_pixel(cx: impl OnMainThread, document: &NodeCell) -> f64 {
     let (_, document) = crate::dom::bindings::main_thread_and_node(cx, document);
-    viewport_and_page_facts(document).device_pixels_per_css_pixel
+    page_scales(document).device_pixels_per_css_pixel
 }
 
 /// The device pixel at the position in CSS pixels, as the input of a page of `document` names it.

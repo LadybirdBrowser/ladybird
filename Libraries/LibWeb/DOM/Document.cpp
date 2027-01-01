@@ -930,14 +930,6 @@ Optional<URL::URL> Document::generate_text_fragment_url(Range const& range, URL:
     return result;
 }
 
-// https://drafts.csswg.org/cssom-view-1/#scroll-to-the-beginning-of-the-document
-void RustFFI::web_dom_document_scroll_to_the_beginning(Node* document)
-{
-    // FIXME: Actually implement this algorithm
-    if (auto navigable = document->navigable())
-        navigable->store_scroll_offset({ .node_id = document->unique_id(), .kind = Web::AsyncScrollNodeKind::Viewport }, { 0, 0 }, HTML::CompositorScrollRequest::ProgrammaticJump);
-}
-
 void Document::report_finished_loading()
 {
     auto navigable = this->navigable();
@@ -1946,28 +1938,16 @@ bool web_dom_document_answer_lifecycle_query(Node* document, DocumentLifecycleQu
     return as<Document>(*document).answer_lifecycle_query(query);
 }
 
-void web_dom_document_report_scroll_offset(Node* document, AsyncScrollNodeStableID const* id, CSSPixelPoint offset)
-{
-    if (auto navigable = as<Document>(*document).navigable())
-        navigable->store_scroll_offset(*id, offset, HTML::CompositorScrollRequest::OffsetReport);
-}
-
 bool web_dom_document_layout_step(Node* document, DocumentLayoutStep step)
 {
     return as<Document>(*document).take_layout_step(step);
 }
 
-void web_dom_document_viewport_and_page_facts(Node* node, ViewportAndPageFacts* facts)
+void web_dom_document_page_scales(Node* node, PageScales* scales)
 {
-    auto& document = as<Document>(*node);
-    auto& client = document.page().client();
-    facts->device_pixels_per_css_pixel = client.device_pixels_per_css_pixel();
-    facts->zoom_level = client.zoom_level();
-    auto viewport = document.viewport_rect();
-    facts->viewport_x = viewport.x().raw_value();
-    facts->viewport_y = viewport.y().raw_value();
-    facts->viewport_width = viewport.width().raw_value();
-    facts->viewport_height = viewport.height().raw_value();
+    auto& client = as<Document>(*node).page().client();
+    scales->device_pixels_per_css_pixel = client.device_pixels_per_css_pixel();
+    scales->zoom_level = client.zoom_level();
 }
 
 double web_dom_document_device_pixels_per_css_pixel_for_style(Node* document)

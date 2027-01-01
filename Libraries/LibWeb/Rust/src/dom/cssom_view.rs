@@ -18,7 +18,7 @@ use core::cell::{Cell, UnsafeCell};
 use libgc_api::Trace;
 
 use crate::css::css_enums::{line_style, overflow, scroll_snap_strictness};
-use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixelSize, CssPixels, FfiCssPixelPoint};
+use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixelSize, CssPixels};
 use crate::css::display::FfiDisplay;
 use crate::css::style::sheet_input;
 use core::ffi::c_void;
@@ -48,16 +48,20 @@ use crate::dom::element_visibility::{
 };
 use crate::dom::entry_node::{EntryNode, LentNode};
 use crate::dom::event_target::{EventTargetCell, EventTargetMember, EventTargetRef};
+use crate::dom::hooks::request_frame_for_pending_repaint;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
+use crate::dom::node_directory::unique_id;
 use crate::dom::node_ref::{NodeRef, RawNodeRef, RawNullableNodeRef};
 use crate::dom::promise::{self, PromiseRef};
 use crate::dom::range::{RangeCell, range_boundary_points, range_contains_node};
 use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
-use crate::dom::scroll_hooks::{self, ScrollBehavior};
+use crate::dom::scroll_hooks::{self, CompositorScrollRequest, ScrollBehavior};
+use crate::html::html_image_element::images_did_set_viewport_rect;
 use crate::html::input_shadow_tree;
 pub use crate::html::key_input::KeyScroll;
+use crate::html::navigable::LocalNavigableRef;
 use crate::html::navigable_container::{container_of_node_navigable, node_navigable};
 use crate::html::scroll_into_view::ScrollIntoViewAlignment;
 use crate::layout::FfiCssPixelRect;
@@ -70,6 +74,7 @@ use crate::layout::used_values::FfiCssPixelSize;
 use crate::painting::ffi::{ScrollDirection, render_state_has_paintable_row};
 use crate::painting::hit_test::to_css_point;
 use crate::painting::host::FfiNaturalSize;
+use crate::painting::paint_changes::set_viewport_scroll_offset;
 use crate::painting::paint_read::{GeometryRead as _, PaintRead, PaintRow};
 use crate::painting::paintable_data::{
     SELECTION_STATE_END, SELECTION_STATE_FULL, SELECTION_STATE_START, SELECTION_STATE_START_AND_END,
@@ -116,46 +121,35 @@ pub enum LayoutMetric {
 }
 
 unsafe extern "C" {
-    fn web_dom_document_viewport_and_page_facts(document: RawNodeRef, facts: &mut ViewportAndPageFacts);
-    /// Stores the scroll offset of a scroll node of `document`, which the compositor reports its own of, without moving
-    /// it.
-    fn web_dom_document_report_scroll_offset(
-        document: RawNodeRef,
-        id: &FfiAsyncScrollNodeStableId,
-        offset: FfiCssPixelPoint,
-    );
+    fn web_dom_document_page_scales(document: RawNodeRef, scales: &mut PageScales);
+    fn web_html_schedule_event_loop();
 }
 
-/// The viewport of the navigable of a document, or zero without a navigable, and the scales of its page.
+/// The scales of the page of a document.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
-pub struct ViewportAndPageFacts {
-    /// Where the viewport is scrolled to and its size, as raw CSS pixels.
-    pub viewport_x: i32,
-    pub viewport_y: i32,
-    pub viewport_width: i32,
-    pub viewport_height: i32,
+pub struct PageScales {
     pub device_pixels_per_css_pixel: f64,
     pub zoom_level: f64,
 }
 
-/// The facts of `document` as they are, without bringing layout up to date.
-pub(crate) fn viewport_and_page_facts(document: NodeRef) -> ViewportAndPageFacts {
-    let mut facts = ViewportAndPageFacts::default();
+pub(crate) fn page_scales(document: NodeRef) -> PageScales {
+    let mut scales = PageScales::default();
     // SAFETY: The document is live.
-    unsafe { web_dom_document_viewport_and_page_facts(document, &mut facts) };
-    facts
+    unsafe { web_dom_document_page_scales(document, &mut scales) };
+    scales
 }
 
-/// The viewport of the navigable of `document`: where it is scrolled to and its size.
+/// The viewport of the navigable of `document`, or zero without a navigable: where it is scrolled to and its size, as
+/// they are, without bringing layout up to date.
 pub(crate) fn viewport_rect(document: NodeRef) -> CssPixelRect {
-    let facts = viewport_and_page_facts(document);
-    CssPixelRect::new(
-        CssPixels::from_raw(facts.viewport_x),
-        CssPixels::from_raw(facts.viewport_y),
-        CssPixels::from_raw(facts.viewport_width),
-        CssPixels::from_raw(facts.viewport_height),
-    )
+    node_navigable(document).map_or_else(CssPixelRect::default, LocalNavigableRef::viewport_rect)
+}
+
+/// Where the viewport of the navigable of `document` is scrolled to.
+pub(crate) fn viewport_scroll_offset(document: NodeRef) -> CssPixelPoint {
+    let viewport = viewport_rect(document);
+    CssPixelPoint::new(viewport.x, viewport.y)
 }
 
 /// The mapping from the boxes of `document` in `host` to its viewport, which maps nothing where it is not rendered.
@@ -168,7 +162,7 @@ pub(crate) fn viewport_mapping_of(
         return ResolvedViewportMapping::unmapped();
     }
     let read = host.begun_read_of_script_call(forced_read());
-    let device_pixels_per_css_pixel = viewport_and_page_facts(document).device_pixels_per_css_pixel;
+    let device_pixels_per_css_pixel = page_scales(document).device_pixels_per_css_pixel;
     resolved_viewport_mapping(main_thread, host, read, device_pixels_per_css_pixel as f32)
 }
 
@@ -1252,7 +1246,7 @@ fn image_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: La
     let document = element.document();
     let mapping = node_navigable(document).is_some().then(|| {
         let read = host.begun_read_of_script_call(forced_read());
-        let device_pixels_per_css_pixel = viewport_and_page_facts(document).device_pixels_per_css_pixel;
+        let device_pixels_per_css_pixel = page_scales(document).device_pixels_per_css_pixel;
         resolved_viewport_mapping(main_thread, host, read, device_pixels_per_css_pixel as f32)
     });
     host.read_rows(forced_read(), false, |rows| {
@@ -1340,8 +1334,7 @@ fn query_client_rects<R: Default>(
     let Some(element_box) = layout_node(main_thread, host, element) else {
         return R::default();
     };
-    let facts = viewport_and_page_facts(document);
-    let viewport_scroll_offset_is_zero = facts.viewport_x == 0 && facts.viewport_y == 0;
+    let viewport_scroll_offset_is_zero = viewport_scroll_offset(document).is_zero();
     let visual_contexts_need_update =
         document.cpp_flags().has_layout_box() && host.paint_preparation().visual_contexts_need_update.get();
     // OPTIMIZATION: If the rects need no mapping, read them from the rows we already have.
@@ -1371,7 +1364,12 @@ fn query_client_rects<R: Default>(
 
     // NB: Resolving the viewport mapping can publish new rows.
     let read = host.begun_read_of_script_call(forced_read());
-    let viewport_mapping = resolved_viewport_mapping(main_thread, host, read, facts.device_pixels_per_css_pixel as f32);
+    let viewport_mapping = resolved_viewport_mapping(
+        main_thread,
+        host,
+        read,
+        page_scales(document).device_pixels_per_css_pixel as f32,
+    );
     host.read_rows(forced_read(), false, |rows| {
         query(rows, principal, &viewport_mapping.mapping(), CssPixelPoint::default())
     })
@@ -1664,8 +1662,7 @@ fn range_client_rects(main_thread: &mut MainThread<'_>, range: &RangeCell) -> Ve
             if viewport_mapping.is_none() {
                 let visual_contexts_need_update =
                     document.cpp_flags().has_layout_box() && host.paint_preparation().visual_contexts_need_update.get();
-                let facts = viewport_and_page_facts(document);
-                let viewport_scroll_offset_is_zero = facts.viewport_x == 0 && facts.viewport_y == 0;
+                let viewport_scroll_offset_is_zero = viewport_scroll_offset(document).is_zero();
                 let needs_no_visual_context_update = visual_contexts_need_update
                     && host.read_rows(forced_read(), false, |rows| {
                         client_rects::can_compute_client_rects_without_visual_context_update(
@@ -2027,13 +2024,12 @@ pub(crate) fn report_clamped_scroll_offset(
         slot,
     };
     if let Some((id, offset)) = scroll_box.move_to(offset) {
-        // SAFETY: The document is live.
-        unsafe { web_dom_document_report_scroll_offset(document, &id, offset.into()) };
+        (scroll_hooks::hooks().store_scroll_offset)(document.cell(), id, offset, CompositorScrollRequest::OffsetReport);
     }
 }
 
 /// `offset` clamped to the scroll range of the viewport of `document`, where its layout is up to date.
-pub fn clamp_viewport_scroll_offset(
+pub fn clamp_to_viewport_scroll_range(
     cx: OnMainThreadByContract,
     document: &NodeCell,
     offset: CssPixelPoint,
@@ -2046,14 +2042,83 @@ pub fn clamp_viewport_scroll_offset(
         .map_or(offset, |viewport| viewport.clamp_scroll_offset(offset))
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_clamp_viewport_scroll_offset(
-    document: EntryNode<'_>,
-    offset: &mut FfiCssPixelPoint,
+/// Scrolls the viewport of `document`, the active one of its navigable, to `offset`, unless it is there.
+fn move_viewport(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    offset: CssPixelPoint,
+    request: CompositorScrollRequest,
 ) {
-    let (main_thread, document) = document.enter();
-    let cx = OnMainThreadByContract::of(&main_thread);
-    *offset = clamp_viewport_scroll_offset(cx, document.cell(), (*offset).into()).into();
+    // OPTIMIZATION: This makes no cell for the scrolls of a navigable that nothing scrolls.
+    if node_navigable(document).is_none_or(|navigable| navigable.viewport_scroll_offset() == offset) {
+        return;
+    }
+    let viewport = FfiAsyncScrollNodeStableId::of(unique_id(main_thread, document), AsyncScrollNodeKind::Viewport);
+    (scroll_hooks::hooks().store_scroll_offset)(document.cell(), viewport, offset, request);
+}
+
+/// Clamps the scroll offset of the viewport of `document`, the active one of its navigable, to its layout.
+pub(crate) fn clamp_viewport_scroll_offset(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    let cx = OnMainThreadByContract::of(main_thread);
+    let offset = clamp_to_viewport_scroll_range(cx, document.cell(), viewport_scroll_offset(document));
+    move_viewport(main_thread, document, offset, CompositorScrollRequest::None);
+}
+
+/// https://drafts.csswg.org/cssom-view-1/#scroll-to-the-beginning-of-the-document
+pub(crate) fn scroll_to_the_beginning_of_the_document(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    // FIXME: Actually implement this algorithm
+    move_viewport(
+        main_thread,
+        document,
+        CssPixelPoint::default(),
+        CompositorScrollRequest::ProgrammaticJump,
+    );
+}
+
+/// The viewport's part of storing a scroll offset of it, where `document` is the active document of `navigable`.
+/// Answers whether the offset moved the viewport.
+pub fn store_viewport_scroll_offset(
+    cx: impl OnMainThread,
+    navigable: LocalNavigableRef,
+    document: &NodeCell,
+    offset: CssPixelPoint,
+) -> bool {
+    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    if navigable.viewport_scroll_offset() == offset {
+        return false;
+    }
+    navigable.set_viewport_scroll_offset(offset);
+    // The viewport's row holds the offset, which is published next to the store it mirrors rather than by each
+    // caller. A document without a layout tree is handed it when it builds one.
+    if let Some(host) = host_if_made(document) {
+        set_viewport_scroll_offset(host, offset);
+    }
+
+    // https://w3c.github.io/csswg-drafts/cssom-view-1/#scrolling-events
+    // Whenever a viewport gets scrolled (whether in response to user interaction or by an API), the user agent must
+    // run these steps:
+
+    // 1. Let doc be the viewport’s associated Document.
+
+    // FIXME: 2. If doc is a snap container, run the steps to update scrollsnapchanging targets for doc with doc’s
+    //    eventual snap target in the block axis as newBlockTarget and doc’s eventual snap target in the inline axis
+    //    as newInlineTarget.
+
+    // 3. If (doc, "scroll") is already in doc’s pending scroll events, abort these steps.
+    // 4. Append (doc, "scroll") to doc’s pending scroll events.
+    append_pending_scroll_event_at(
+        &mut main_thread,
+        document,
+        EventTargetRef::from(document),
+        PendingScrollEventType::Scroll,
+    );
+
+    request_frame_for_pending_repaint(&mut main_thread, document);
+    images_did_set_viewport_rect(&mut main_thread, document);
+    // Schedule the HTML event loop to ensure that a `resize` event gets fired.
+    // SAFETY: The call is made on the main thread.
+    unsafe { web_html_schedule_event_loop() };
+    true
 }
 
 /// Writes what names the scroll node of the box of `element` to `out`. Answers whether it has one.
@@ -2279,27 +2344,6 @@ pub(crate) fn run_the_scroll_steps(main_thread: &mut MainThread<'_>, document: N
     //         are kept for the next time.
     // SAFETY: Nothing borrows the list across a call out of this module.
     unsafe { (&mut *events.firing.get()).truncate(start) };
-}
-
-/// Appends (`target`, `event_type`) to the pending scroll events of `document`, for C++. Returns whether it was
-/// appended.
-///
-/// # Safety
-///
-/// The document and the target must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_append_pending_scroll_event(
-    document: &NodeCell,
-    target: &EventTargetCell,
-    event_type: PendingScrollEventType,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    append_pending_scroll_event(
-        unsafe { crate::dom::bindings::OnMainThreadByContract::new() },
-        document,
-        target,
-        event_type,
-    )
 }
 
 /// How the scrolls of a navigable find the box of a scroll node.
