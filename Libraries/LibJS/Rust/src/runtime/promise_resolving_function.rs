@@ -4,14 +4,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::cell::Cell;
-
 use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, cast_ref, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
-use crate::layout::member::{Member, NullableMember};
+use crate::layout::member::NullableMember;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::completion::ThrowCompletionOr;
@@ -19,28 +17,21 @@ use crate::runtime::function_object::FunctionObject;
 use crate::runtime::native_function::{
     NATIVE_FUNCTION_METHODS, NATIVE_FUNCTION_VIRTUAL_METHODS, NativeFunction, NativeFunctionMethods,
 };
-use crate::runtime::object::ObjectMethods;
-use crate::runtime::promise::Promise;
+use crate::runtime::object::{ObjectMethods, allocate_object};
+use crate::runtime::promise::{Promise, ResolvingFunctions, ThenCallTiming};
 use crate::runtime::realm::Realm;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PromiseResolvingFunctionKind {
-    Resolve,
-    Reject,
-}
 
 #[repr(C)]
 #[derive(Trace)]
 pub struct PromiseResolvingFunction {
     base: NativeFunction,
-    promise: Member<Promise>,
+    /// Only the resolve function holds the promise. The first call to either function takes it.
+    promise: NullableMember<Promise>,
+    /// Only the reject function holds the resolve function.
     resolve_function: NullableMember<PromiseResolvingFunction>,
-    already_resolved: Cell<bool>,
-    #[gc(untraced)]
-    kind: PromiseResolvingFunctionKind,
 }
 
-const _: () = assert!(size_of::<PromiseResolvingFunction>() == 88);
+const _: () = assert!(size_of::<PromiseResolvingFunction>() == 80);
 
 static PROMISE_RESOLVING_FUNCTION_VIRTUAL_METHODS: NativeFunctionMethods = NativeFunctionMethods {
     call: PromiseResolvingFunction::call,
@@ -51,7 +42,6 @@ static PROMISE_RESOLVING_FUNCTION_VIRTUAL_METHODS: NativeFunctionMethods = Nativ
 };
 
 static PROMISE_RESOLVING_FUNCTION_METHODS: ObjectMethods = ObjectMethods {
-    initialize: PromiseResolvingFunction::initialize,
     native_function: Some(&PROMISE_RESOLVING_FUNCTION_VIRTUAL_METHODS),
     ..NATIVE_FUNCTION_METHODS
 };
@@ -64,51 +54,41 @@ define_cell!(
 );
 
 impl PromiseResolvingFunction {
-    pub fn create_resolve(vm: &Vm, realm: Gc<Realm>, promise: Gc<Promise>) -> Gc<PromiseResolvingFunction> {
-        realm.create_object(vm, |_| {
-            Self::new(realm, promise, PromiseResolvingFunctionKind::Resolve, None)
-        })
-    }
+    // 27.2.1.3 CreateResolvingFunctions ( promise ), https://tc39.es/ecma262/#sec-createresolvingfunctions
+    pub(super) fn create_pair(vm: &Vm, realm: Gc<Realm>, promise: Gc<Promise>) -> ResolvingFunctions {
+        let create = |promise, resolve_function| {
+            allocate_object(vm, |_| Self {
+                base: NativeFunction::new_anonymous(vm, Self::CLASS, realm, 1),
+                promise: NullableMember::new(promise),
+                resolve_function: NullableMember::new(resolve_function),
+            })
+        };
 
-    pub fn create_reject(
-        vm: &Vm,
-        realm: Gc<Realm>,
-        promise: Gc<Promise>,
-        resolve_function: Gc<PromiseResolvingFunction>,
-    ) -> Gc<PromiseResolvingFunction> {
-        realm.create_object(vm, |_| {
-            Self::new(
-                realm,
-                promise,
-                PromiseResolvingFunctionKind::Reject,
-                Some(resolve_function),
-            )
-        })
-    }
+        // 1. Let alreadyResolved be the Record { [[Value]]: false }.
+        // NB: The promise slot of the resolve function doubles as [[AlreadyResolved]]. The reject function
+        //     keeps the resolve function alive and takes the promise from the same slot.
 
-    fn new(
-        realm: Gc<Realm>,
-        promise: Gc<Promise>,
-        kind: PromiseResolvingFunctionKind,
-        resolve_function: Option<Gc<PromiseResolvingFunction>>,
-    ) -> PromiseResolvingFunction {
-        PromiseResolvingFunction {
-            base: NativeFunction::new_with_native_function_shape(Self::CLASS, realm, None),
-            promise: Member::new(promise),
-            resolve_function: NullableMember::new(resolve_function),
-            already_resolved: Cell::new(false),
-            kind,
+        // 2. Let stepsResolve be the algorithm steps defined in Promise Resolve Functions.
+        // 3. Let lengthResolve be the number of non-optional parameters of the function definition in Promise Resolve Functions.
+        // 4. Let resolve be CreateBuiltinFunction(stepsResolve, lengthResolve, "", « [[Promise]], [[AlreadyResolved]] »).
+        // 5. Set resolve.[[Promise]] to promise.
+        // 6. Set resolve.[[AlreadyResolved]] to alreadyResolved.
+
+        let resolve_function = create(Some(promise), None);
+
+        // 7. Let stepsReject be the algorithm steps defined in Promise Reject Functions.
+        // 8. Let lengthReject be the number of non-optional parameters of the function definition in Promise Reject Functions.
+        // 9. Let reject be CreateBuiltinFunction(stepsReject, lengthReject, "", « [[Promise]], [[AlreadyResolved]] »).
+        // 10. Set reject.[[Promise]] to promise.
+        // 11. Set reject.[[AlreadyResolved]] to alreadyResolved.
+
+        let reject_function = create(None, Some(resolve_function));
+
+        // 12. Return the Record { [[Resolve]]: resolve, [[Reject]]: reject }.
+        ResolvingFunctions {
+            resolve: resolve_function.upcast(),
+            reject: reject_function.upcast(),
         }
-    }
-
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        (NATIVE_FUNCTION_METHODS.initialize)(object, vm, realm);
-
-        object.initialize_direct(realm.native_function_length_offset(), Value::from_i32(1));
-        object.initialize_direct(
-            realm.native_function_name_offset(),
-            Value::from_string(vm.empty_string()),
-        );
     }
 
     #[allow(
@@ -117,28 +97,66 @@ impl PromiseResolvingFunction {
     )]
     fn call(function: &NativeFunction, vm: &Vm) -> ThrowCompletionOr<Value> {
         let function: &PromiseResolvingFunction = cast_ref(function);
-        let promise = function.promise.get();
-        let already_resolved_owner = function.already_resolved_owner();
-        let already_resolved = &already_resolved_owner.already_resolved;
-        Ok(match function.kind {
-            PromiseResolvingFunctionKind::Resolve => Promise::resolve_function_steps(vm, promise, already_resolved),
-            PromiseResolvingFunctionKind::Reject => Promise::reject_function_steps(vm, promise, already_resolved),
+        Ok(match function.resolve_function.get() {
+            Some(resolve) => resolve.reject(vm, vm.argument(0)),
+            None => function.resolve(vm, vm.argument(0)),
         })
     }
 
-    /// Sets [[AlreadyResolved]] to true, and returns whether it was false.
-    pub fn mark_already_resolved(&self) -> bool {
-        !self.already_resolved_owner().already_resolved.replace(true)
+    // 27.2.1.3.2 Promise Resolve Functions, https://tc39.es/ecma262/#sec-promise-resolve-functions
+    fn resolve(&self, vm: &Vm, resolution: Value) -> Value {
+        // 1. Let F be the active function object.
+        // 2. Assert: F has a [[Promise]] internal slot whose value is an Object.
+        // 3. Let promise be F.[[Promise]].
+
+        // 4. Let alreadyResolved be F.[[AlreadyResolved]].
+        // 5. If alreadyResolved.[[Value]] is true, return undefined.
+        // 6. Set alreadyResolved.[[Value]] to true.
+        let Some(promise) = self.take_promise() else {
+            return Value::UNDEFINED;
+        };
+
+        // NB: PerformPromiseResolution performs steps 7 to 16.
+        promise.perform_promise_resolution(vm, resolution, ThenCallTiming::Sync);
+        Value::UNDEFINED
     }
 
-    /// The function whose [[AlreadyResolved]] this one uses: the resolve function keeps the bit both share.
-    fn already_resolved_owner(&self) -> Gc<PromiseResolvingFunction> {
-        if self.kind == PromiseResolvingFunctionKind::Resolve {
-            return Gc::from_ref(self);
-        }
+    // 27.2.1.3.1 Promise Reject Functions, https://tc39.es/ecma262/#sec-promise-reject-functions
+    fn reject(&self, vm: &Vm, reason: Value) -> Value {
+        // NB: An exception that rejects a promise is no longer thrown, even when the promise is already resolved.
+        vm.forget_throw_site_of(reason);
 
-        self.resolve_function
-            .get()
-            .expect("a reject function shares the state of its resolve function")
+        // 1. Let F be the active function object.
+        // 2. Assert: F has a [[Promise]] internal slot whose value is an Object.
+        // 3. Let promise be F.[[Promise]].
+
+        // 4. Let alreadyResolved be F.[[AlreadyResolved]].
+        // 5. If alreadyResolved.[[Value]] is true, return undefined.
+        // 6. Set alreadyResolved.[[Value]] to true.
+        let Some(promise) = self.take_promise() else {
+            return Value::UNDEFINED;
+        };
+
+        // 7. Perform RejectPromise(promise, reason).
+        promise.reject(vm, reason);
+
+        // 8. Return undefined.
+        Value::UNDEFINED
+    }
+
+    /// OPTIMIZATION: Resolving with a primitive cannot call a getter or reject. When the realm
+    ///               stays the same, this needs no execution context of its own.
+    #[cfg(feature = "jit")]
+    pub(crate) fn try_resolve_primitive(&self, vm: &Vm, resolution: Value) -> Option<Value> {
+        if resolution.is_object() || !self.resolve_function.is_null() || vm.current_realm() != Some(self.base.realm()) {
+            return None;
+        }
+        Some(self.resolve(vm, resolution))
+    }
+
+    /// Taking the promise sets the shared [[AlreadyResolved]] to true.
+    pub(super) fn take_promise(&self) -> Option<Gc<Promise>> {
+        debug_assert!(self.resolve_function.is_null());
+        self.promise.take()
     }
 }
