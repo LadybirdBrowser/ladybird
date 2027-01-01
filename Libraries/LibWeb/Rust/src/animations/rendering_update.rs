@@ -221,10 +221,14 @@ pub(super) fn request_observation_samples(
     }
 }
 
-/// Whether animations are associated with `document`.
 #[unsafe(no_mangle)]
 pub extern "C" fn animations_document_has_associated_animations(document: EntryNode<'_>) -> bool {
     let (_, document) = document.enter();
+    document_has_associated_animations(document)
+}
+
+/// Whether animations are associated with `document`.
+pub(crate) fn document_has_associated_animations(document: NodeRef) -> bool {
     // SAFETY: The document is live, and the borrow ends here.
     unsafe { &mut *animations_of(document) }
         .set_mut(DocumentAnimationSetKind::Associated)
@@ -424,12 +428,7 @@ pub extern "C" fn animations_document_set_css_animations_begin(
 /// Whether an animation associated with a timeline of `document` has a rendering
 /// update hold the tasks of the document until the whole of it has run: any, where the update did not take in the style
 /// of the document, or else one the update makes ready or one the compositor runs, which the update's frame publishes.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_document_timelines_hold_rendering_update_tasks(
-    document: EntryNode<'_>,
-    style_taken_in: bool,
-) -> bool {
-    let (_, document) = document.enter();
+pub(crate) fn timelines_hold_rendering_update_tasks(document: NodeRef, style_taken_in: bool) -> bool {
     // SAFETY: The document is live, and the borrow ends with this function.
     let animations = unsafe { &*animations_of(document) };
     animations.timelines.iter().any(|timeline| {

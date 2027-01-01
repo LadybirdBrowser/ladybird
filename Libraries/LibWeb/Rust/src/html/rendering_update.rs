@@ -9,7 +9,9 @@
 //! https://html.spec.whatwg.org/multipage/webappapis.html#update-the-rendering
 
 use crate::animations::animation_frame::update_animations_and_send_events;
-use crate::animations::rendering_update::{EndsRenderingUpdate, run_pending_css_play_tasks};
+use crate::animations::rendering_update::{
+    EndsRenderingUpdate, document_has_associated_animations, run_pending_css_play_tasks,
+};
 use crate::animations::timeline_host::update_stale_timelines;
 use crate::bindings_hooks::bindings_hooks;
 use crate::css::scroll_state::snapshot_post_layout_state;
@@ -22,17 +24,18 @@ use crate::dom::element_visibility::determine_content_visibility;
 use crate::dom::entry_node::{EntryNode, LentNode};
 use crate::dom::flown_layout::clamp_viewport_scroll_offset;
 use crate::dom::fullscreen::run_the_fullscreen_steps;
+use crate::dom::intersection_observation::intersection_observer_hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::DocumentReadyState;
 use crate::dom::node_object_hooks::with_temporary_execution_context;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::scroll_hooks;
 use crate::dom::top_layer::process_top_layer_removals;
-use crate::dom::visual_viewport::run_the_resize_steps;
+use crate::dom::visual_viewport::{has_resize_steps_to_run, run_the_resize_steps};
 use crate::html::content_viewport::report_content_navigable_viewports;
 use crate::html::focus::{flush_autofocus_candidates, focus_fixup_rule_applies, focused_area, run_focus_fixup_rule};
 use crate::html::marquee::run_marquee_frames;
-use crate::html::navigable_container::node_navigable;
+use crate::html::navigable_container::{container_of_node_navigable, node_navigable};
 use crate::html::text_control::{is_text_control, reveal_cursor_if_pending};
 use crate::layout::layout_changes::{
     render_state_record_last_remembered_sizes, render_state_record_last_successful_position_options,
@@ -48,6 +51,9 @@ pub struct RenderingUpdateHooks {
     /// target.
     /// https://drafts.csswg.org/resize-observer-1/#broadcast-active-resize-observations
     pub broadcast_active_observations: fn(document: &NodeCell) -> Option<usize>,
+    /// Whether the map of animation frame callbacks of the document's window has any.
+    pub has_animation_frame_callbacks: fn(document: &NodeCell) -> bool,
+    pub has_resize_observers: fn(document: &NodeCell) -> bool,
     /// Whether the document has an active view transition.
     pub has_active_view_transition: fn(document: &NodeCell) -> bool,
     /// https://drafts.csswg.org/css-view-transitions-1/#perform-pending-transition-operations
@@ -62,6 +68,8 @@ pub struct RenderingUpdateHooks {
     /// Mark paint timing for the document, unless its initial paint is deferred.
     /// https://w3c.github.io/paint-timing/#mark-paint-timing
     pub mark_paint_timing: fn(document: &NodeCell),
+    /// Whether dispatching the pending Event Timing entries of the document would deliver anything to script.
+    pub has_pending_event_timing_entries: fn(document: &NodeCell) -> bool,
     /// https://w3c.github.io/event-timing/#dispatch-pending-event-timing-entries
     pub dispatch_pending_event_timing_entries: fn(document: &NodeCell),
     /// Has the canvas elements of the page of the document present what was drawn into them.
@@ -83,8 +91,25 @@ pub struct RenderingUpdateHooks {
 }
 
 /// Most of the hooks can run script.
-fn rendering_update_hooks(_: &mut MainThread<'_>) -> &'static RenderingUpdateHooks {
+pub(super) fn rendering_update_hooks(_: &mut MainThread<'_>) -> &'static RenderingUpdateHooks {
     &bindings_hooks().rendering_update
+}
+
+/// Whether step 4 removes `document`, whose updated rendering would have no visible effect.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_updating_the_rendering_is_unnecessary(document: EntryNode<'_>) -> bool {
+    let (mut main_thread, document) = document.enter();
+    let hooks = rendering_update_hooks(&mut main_thread);
+    // NB: Nothing of a document whose navigable container isn't being rendered (e.g. a display: none iframe) can be
+    //     seen. Its animations, observers, media query lists and last resize still report through the steps below,
+    //     so keep a document that has any of them to report.
+    container_of_node_navigable(document).is_some_and(|container| !container.cpp_flags().has_layout_box())
+        && !(hooks.has_animation_frame_callbacks)(document.cell())
+        && !document_has_associated_animations(document)
+        && !(intersection_observer_hooks(&mut main_thread).has_observers)(document.cell())
+        && !(hooks.has_resize_observers)(document.cell())
+        && !document.document_core().needs_media_query_list_evaluation()
+        && !has_resize_steps_to_run(&mut main_thread, document)
 }
 
 /// Runs step 16 for `document`, in the rendering update with the serial number `update_serial`. Can run script.

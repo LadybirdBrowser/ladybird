@@ -2037,14 +2037,15 @@ pub extern "C" fn document_host_newest_pointer_input_event(host: &DocumentHost) 
     host.newest_pointer_input_event()
 }
 
-/// Whether the lanes of `host`'s document wait for the rendering update that took them in to seal its plan, presenting
-/// nothing until then, where they would present frames beside a task: they sample running animations, or the pointer
-/// is over the document, which they hover as it moves.
-#[unsafe(no_mangle)]
-pub extern "C" fn document_host_lanes_wait_for_the_update(host: &DocumentHost) -> bool {
-    let ticks = host.clock_ticks();
-    host.lanes_wait_for_the_update()
-        && (ticks.plan_animates() || ticks.newest_pointer().is_some_and(|pointer| pointer.position.is_some()))
+impl DocumentHost {
+    /// Whether the lanes of the host's document wait for the rendering update that took them in to seal its plan,
+    /// presenting nothing until then, where they would present frames beside a task: they sample running animations, or
+    /// the pointer is over the document, which they hover as it moves.
+    pub(crate) fn lanes_hold_tasks_of_the_update(&self) -> bool {
+        let ticks = self.clock_ticks();
+        self.lanes_wait_for_the_update()
+            && (ticks.plan_animates() || ticks.newest_pointer().is_some_and(|pointer| pointer.position.is_some()))
+    }
 }
 
 /// Notes whether the event loop of `host`'s document begins a task or goes idle: beside an idle event loop the lanes

@@ -15,7 +15,7 @@ use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell,
 
 use libweb_rust::dom::bindings::{self as dom_bindings, EventCell, EventTargetCell};
 
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::Ref;
 use crate::dom::event::AnyEvent;
@@ -664,7 +664,9 @@ fn set_event_timing_entry_duration<E: HoldsPendingEventTiming>(
     }
 }
 
-fn has_pending_event_timing_entries(vm: &Vm, window: &CppWindow) -> bool {
+/// Whether dispatching the pending Event Timing entries would deliver anything to script: an entry it would queue, or
+/// the duration and event count of a pending pointerdown or keydown it would set.
+pub(crate) fn has_pending_event_timing_entries(vm: &Vm, window: &CppWindow) -> bool {
     let state = window.event_timing_state(vm);
     if !state.entries_to_be_queued.borrow().is_empty() {
         return true;
@@ -860,13 +862,4 @@ pub(crate) fn finalize_event_timing_of_dispatch(
         dom_bindings::generate_a_css_selector(cx, target),
         processing_end,
     );
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_event_timing_has_pending_event_timing_entries(
-    window: &LentCppCell<cpp_class::Window>,
-) -> bool {
-    let vm = window.vm();
-    let window = CppWindow::from_lent(window);
-    has_pending_event_timing_entries(vm, &window)
 }

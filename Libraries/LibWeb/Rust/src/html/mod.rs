@@ -69,6 +69,7 @@ pub mod fragment_scrolling;
 pub(crate) mod frame;
 pub(crate) mod frameset;
 pub(crate) mod gauges;
+pub(crate) mod held_tasks;
 pub mod hover_link;
 pub(crate) mod html_canvas_element;
 pub(crate) mod html_element;

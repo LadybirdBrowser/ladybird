@@ -10,8 +10,6 @@
 //! broadcast their observations.
 
 use crate::bindings::world::on_main_thread;
-use core::ffi::c_void;
-use core::ptr::NonNull;
 use libweb_rust::dom::bindings::OnMainThread;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_core::DocumentCell;
@@ -76,17 +74,11 @@ pub(super) fn unregister_resize_observer(document: &CppDocument, observer: Ref<R
         .retain(|registered| registered.get().is_some_and(|registered| registered != observer));
 }
 
-/// The cell of the document's resize observers that C++ lends an export.
-///
-/// # Safety
-///
-/// `observers` must be a live cell of the class, which stays live for the call.
-unsafe fn observers_from_abi(observers: *mut c_void) -> DocumentResizeObserversRef {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { Gc::from_non_null(NonNull::new(observers.cast()).expect("C++ passes the resize observers")) }
-}
-
 impl DocumentResizeObservers {
+    fn has_observers(&self) -> bool {
+        self.observers.borrow().iter().any(|observer| observer.get().is_some())
+    }
+
     /// The live observers, rooted for steps that can run script, which can change the list.
     fn live_observers<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, Ref<ResizeObserver>> {
         let resize_observers = MarkedVec::new(vm);
@@ -247,14 +239,8 @@ impl DocumentResizeObservers {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_document_resize_observers_is_empty(observers: *mut c_void) -> bool {
-    // SAFETY: The document lends its live resize observers.
-    !unsafe { observers_from_abi(observers) }
-        .observers
-        .borrow()
-        .iter()
-        .any(|observer| observer.get().is_some())
+pub(crate) fn has_resize_observers(document: &CppDocument) -> bool {
+    resize_observers_of(document).is_some_and(|resize_observers| resize_observers.has_observers())
 }
 
 /// Gather active resize observations at the depth for the document.

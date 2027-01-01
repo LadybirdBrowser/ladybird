@@ -23,7 +23,6 @@ use crate::css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag};
 use crate::dom::dispatch::document_with_api_base_url;
 use crate::dom::document::device_pixels_per_css_pixel_for_style;
 use crate::dom::document_shadow_roots::shadow_roots;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::node_ref::NodeRef;
 use crate::fast_hash::FastSet;
 use crate::stage::MainThread;
@@ -103,7 +102,7 @@ impl StyleSheetResourceContexts {
 /// Whether a style scope of `document` holds a `@starting-style` rule, without which every element's starting style is
 /// its after-change style.
 // OPTIMIZATION: Only a change to the document's style sheets or shadow roots moves the answer.
-fn has_starting_style_rules(document: NodeRef) -> bool {
+pub(crate) fn has_starting_style_rules(document: NodeRef) -> bool {
     let memo = host_of(document).engine_memo();
     let generation = Some(document.document_core().style_sheet_set_generation());
     if memo.starting_style_rules_checked_generation.replace(generation) != generation {
@@ -124,12 +123,6 @@ fn has_starting_style_rules(document: NodeRef) -> bool {
         }
     }
     memo.document_has_starting_style_rules.get()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_document_has_starting_style_rules(document: EntryNode<'_>) -> bool {
-    let (_, document) = document.enter();
-    has_starting_style_rules(document)
 }
 
 pub(crate) fn has_size_dependent_starting_style(document: NodeRef) -> bool {

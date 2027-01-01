@@ -415,7 +415,6 @@ public:
     // https://html.spec.whatwg.org/multipage/interaction.html#update-the-visibility-state
     void update_the_visibility_state(HTML::VisibilityState);
 
-    bool needs_media_query_list_evaluation() const { return m_document_core.needs_media_query_list_evaluation; }
     void set_needs_media_query_evaluation()
     {
         m_document_core.needs_media_query_list_evaluation = true;
@@ -534,8 +533,6 @@ public:
     bool answer_lifecycle_query(RustFFI::DocumentLifecycleQuery) const;
     bool cancel_navigation_fetch();
     bool cancel_other_fetches();
-
-    bool has_resize_observers() const;
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#unload-counter
     u32 unload_counter() const { return m_document_core.unload_counter; }

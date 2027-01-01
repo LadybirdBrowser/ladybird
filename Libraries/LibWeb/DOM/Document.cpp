@@ -156,8 +156,6 @@ bool web_rust_paint_timing_has_reported_paint(Document const&, bool contentful);
 
 // Defined in Bindings/Rust/src/html/history.rs.
 void* web_rust_document_history(Document*);
-// Defined in Bindings/Rust/src/resize_observer/document_resize_observers.rs.
-bool web_rust_document_resize_observers_is_empty(GC::ForeignCell*);
 
 // Defined in Bindings/Rust/src/view_transition/document_view_transitions.rs.
 bool web_rust_document_has_active_view_transition(Document const&);
@@ -1468,11 +1466,6 @@ CSSPixelRect Document::viewport_rect() const
     if (auto const navigable = this->navigable())
         return navigable->viewport_rect();
     return CSSPixelRect {};
-}
-
-bool Document::has_resize_observers() const
-{
-    return m_document_core.resize_observers && !web_rust_document_resize_observers_is_empty(m_document_core.resize_observers.ptr());
 }
 
 bool Document::has_boxes_with_auto_content_visibility() const

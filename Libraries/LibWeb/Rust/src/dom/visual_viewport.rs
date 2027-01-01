@@ -485,14 +485,9 @@ pub unsafe extern "C" fn rust_dom_visual_viewport_metrics(document: &NodeCell) -
 }
 
 /// Whether a viewport of `document` changed size since its resize steps ran last.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_has_resize_steps_to_run(document: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut visual_viewport = unsafe { visual_viewport_of(document) };
+pub(crate) fn has_resize_steps_to_run(_: &mut MainThread<'_>, document: NodeRef) -> bool {
+    // SAFETY: The document is live, and the token shows that this is the main thread.
+    let mut visual_viewport = unsafe { visual_viewport_of(document.cell()) };
     Some(visual_viewport.sizes()) != visual_viewport.last_sizes()
 }
 
