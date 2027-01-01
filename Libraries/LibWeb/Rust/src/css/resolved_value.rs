@@ -36,7 +36,9 @@ use crate::css::value_codes::{COLOR_SYNTAX_LEGACY, COLOR_SYNTAX_MODERN, COLOR_TY
 use crate::dom::cssom_view::{forced_read, principal_box};
 use crate::layout::host_reads::{layout_row_containing_block_if_live, layout_row_flags};
 use crate::layout::node_data::{NodeFlag, NodeSlotId};
-use crate::layout::script_entries::{FfiAnchorSizedProperty, box_model, content_size};
+use crate::layout::script_entries::{
+    FfiAnchorSizedProperty, box_model, content_size, layout_script_position_try_fallback_value,
+};
 use crate::painting::ffi::FfiBoxModelMetrics;
 use crate::painting::style_queries::is_scroll_container;
 use crate::render_state::DocumentHost;
@@ -798,7 +800,17 @@ impl ResolvedValueBox<'_> {
         ) {
             return length_value(size.to_double());
         }
-        resolve_unresolvable_anchor_functions(property, self.computed(property))
+        resolve_unresolvable_anchor_functions(property, self.computed_with_position_option(property))
+    }
+
+    // https://drafts.csswg.org/css-anchor-position-1/#fallback-apply
+    // The declarations of the position option in use take part in the cascade, so the computed value shows them.
+    fn computed_with_position_option(&self, property: u16) -> StyleValueArc {
+        let containing_block = Some(layout_row_containing_block_if_live(self.host, self.principal_node))
+            .filter(|&node| node != NodeSlotId::INVALID)
+            .map(|node| node_style(self.host, node));
+        layout_script_position_try_fallback_value(self.host, self.principal_node, containing_block, property)
+            .map_or_else(|| self.computed(property), RetainedStyleValueData::into_arc)
     }
 
     fn resolved_min_size(&self, property: u16, anchor_property: FfiAnchorSizedProperty) -> StyleValueArc {
@@ -942,6 +954,10 @@ impl ResolvedValueBox<'_> {
             property_id::MAX_WIDTH => self.resolved_min_or_max_size(property, FfiAnchorSizedProperty::MaxWidth),
             property_id::MIN_HEIGHT => self.resolved_min_size(property, FfiAnchorSizedProperty::MinHeight),
             property_id::MIN_WIDTH => self.resolved_min_size(property, FfiAnchorSizedProperty::MinWidth),
+
+            property_id::ALIGN_SELF | property_id::JUSTIFY_SELF | property_id::POSITION_ANCHOR => {
+                self.computed_with_position_option(property)
+            }
 
             property_id::BOTTOM => {
                 self.resolved_value_for_inset(&inset.bottom, &inset.top, InsetAxis::Vertical, |metrics| {

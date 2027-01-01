@@ -13,9 +13,12 @@ use super::FfiCssPixelRect;
 use super::node_data::NodeSlotId;
 use super::query::inline_cursor::{self, CaretPosition, CaretRect, InlineCursor};
 use super::used_values::{FfiCssPixelPoint, FfiCssPixelSize};
+use crate::css::computed_value_views::ComputedValuesView;
+use crate::css::css_enums::{direction, writing_mode};
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
 use crate::css::style::style_nodes::node_for_style_node;
 use crate::css::style::tree::StyleNodeID;
+use crate::css::style_value::RetainedStyleValueData;
 use crate::dom::flat_tree::Document;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -694,16 +697,42 @@ pub enum FfiAnchorSizedProperty {
     MaxHeight,
 }
 
+/// The number of the position option that the committed layout of the absolutely positioned box `slot` uses, or none
+/// where it uses the base styles. The first position-try-fallbacks entry that makes an option makes number 1.
+fn position_try_fallback_in_use(arena: &PaintSource<'_>, slot: NodeSlotId) -> Option<usize> {
+    if !arena.paintable_row_is_populated(slot) {
+        return None;
+    }
+    arena.with_committed_fragment_link(slot, |link| {
+        let choice = link?.placement.abspos_layout_inputs()?.position_option?;
+        (choice.option != 0).then_some(choice.option as usize)
+    })
+}
+
 /// Whether the committed layout of the absolutely positioned box `slot` uses one of its position-try-fallbacks
 /// entries rather than its base styles.
 pub fn layout_script_uses_position_try_fallback(host: &DocumentHost, slot: NodeSlotId) -> bool {
-    read_rows(host, |arena| {
-        arena.paintable_row_is_populated(slot)
-            && arena.with_committed_fragment_link(slot, |link| {
-                link.and_then(|link| link.placement.abspos_layout_inputs())
-                    .and_then(|inputs| inputs.position_option)
-                    .is_some_and(|choice| choice.option != 0)
-            })
+    read_rows(host, |arena| position_try_fallback_in_use(arena, slot).is_some())
+}
+
+/// The computed value of `property` that the position-try-fallbacks entry in use gives the absolutely positioned box
+/// `slot`, or none where its committed layout uses the base styles.
+pub(crate) fn layout_script_position_try_fallback_value(
+    host: &DocumentHost,
+    slot: NodeSlotId,
+    containing_block: Option<ComputedValuesView<'_>>,
+    property: u16,
+) -> Option<RetainedStyleValueData> {
+    let (writing_mode, direction) = containing_block.map_or((writing_mode::HORIZONTAL_TB, direction::LTR), |style| {
+        (style.writing_mode(), style.direction())
+    });
+    let option = read_rows(host, |arena| position_try_fallback_in_use(arena, slot))?;
+    host.ask(ScriptForcedRead::at_script_entry(&SCRIPT_ENTRY), |state| {
+        let (engine, arena) = state.engine_and_arena();
+        let node = arena.node_style_node(slot)?;
+        let record = arena.node_style_record(slot);
+        let (entry, _) = *engine.position_option_entries(node, record, option).get(option - 1)?;
+        engine.position_option_value(node, record, entry, writing_mode, direction, property)
     })
 }
 
