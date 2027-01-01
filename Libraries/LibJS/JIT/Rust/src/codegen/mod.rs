@@ -3334,6 +3334,28 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             BranchCondition::Float64(_) => unreachable!("float64 comparisons branch above"),
             BranchCondition::ArrayIterator(kind) => self.emit_branch_on_array_iterator(input, kind, target, invert),
             BranchCondition::Date => self.emit_branch_on_date(node, target, invert),
+            BranchCondition::PlainNamedObject => {
+                let layout = self.runtime.layout;
+                let fail = if invert { target } else { self.masm.new_label() };
+                self.emit_load_class(scratch, input);
+                self.masm
+                    .branch64_imm(Condition::NotEqual, scratch, layout.object_class as i64, fail);
+                self.branch_on_object_flags(
+                    Condition::NonZero,
+                    input,
+                    layout.object_flag_has_unimplemented_properties,
+                    fail,
+                );
+                self.masm.branch32_memory_imm(
+                    when(Condition::Equal),
+                    &Address::new(input, layout.object_indexed_array_like_size as i32),
+                    0,
+                    target,
+                );
+                if !invert {
+                    self.masm.bind(fail);
+                }
+            }
             BranchCondition::ProxyObject => {
                 self.emit_load_class(scratch, input);
                 let class = self.runtime.layout.proxy_object_class;

@@ -31,12 +31,14 @@ use crate::ir::Float64UnaryOp;
 use crate::ir::NodeId;
 use crate::ir::Op;
 use crate::ir::PropertyTest;
+use crate::ir::ShapeCheck;
 use crate::ir::value;
 use crate::snapshot::CellId;
 use crate::snapshot::Forwarding;
 use crate::snapshot::HelperOperand;
 use crate::snapshot::HelperResult;
 use crate::snapshot::Intrinsic;
+use crate::snapshot::OwnKeysSnapshot;
 use crate::snapshot::PrimitiveReceiver;
 use crate::snapshot::ShapeSnapshot;
 use crate::snapshot::call_feedback_flags;
@@ -2929,6 +2931,26 @@ impl<'a> GraphBuilder<'a, '_> {
         self.finish(slow_paths, value, dst)
     }
 
+    /// A non-dictionary shape fixes the named keys. Objects of other
+    /// classes can share the shape and have additional own keys, and
+    /// adding an index does not cause a shape transition.
+    fn check_own_key_shape(&mut self, argument: NodeId, keys: OwnKeysSnapshot) -> Result<(), CompileFailure> {
+        let object = self.check_object(argument);
+        let object = self.check_shapes(
+            object,
+            &[ShapeCheck {
+                shape: keys.shape,
+                dictionary_generation: None,
+            }],
+        );
+        let address = self.cell_address(object);
+        let mut slow_paths = self.start_slow_paths(None)?;
+        self.exit_with_instead_of_slow_path(&mut slow_paths, ExitKind::BadShape);
+        self.branch_to_slow_path(&mut slow_paths, BranchCondition::PlainNamedObject, &[address], true);
+        self.join_slow_paths(slow_paths, None);
+        Ok(())
+    }
+
     /// Compute the number of own properties without allocating the result array when the length
     /// is its only use. In a comparison another array length can be read first.
     /// Guard both loads at the call, before writing either destination, so a failed
@@ -3004,12 +3026,22 @@ impl<'a> GraphBuilder<'a, '_> {
         }
         let receiver = self.read(this_value)?;
         let argument = self.read(*object)?;
-        let count = self.emit(
-            Op::CallIntrinsic { intrinsic: count },
-            &[receiver, argument],
-            Some(Repr::Int32),
-        );
-        let count = self.emit_checked(Op::CheckNonNegativeInt32, &[count], Some(Repr::Int32));
+        let count = if self.may_speculate(ExitKind::BadShape)
+            && self.may_speculate(ExitKind::NotObject)
+            && let Some(keys) = self
+                .call_feedback(call_feedback)
+                .and_then(|call| self.snapshot.optional(call.own_keys))
+        {
+            self.check_own_key_shape(argument, keys)?;
+            self.int32_constant(keys.count)
+        } else {
+            let count = self.emit(
+                Op::CallIntrinsic { intrinsic: count },
+                &[receiver, argument],
+                Some(Repr::Int32),
+            );
+            self.emit_checked(Op::CheckNonNegativeInt32, &[count], Some(Repr::Int32))
+        };
         let boxed = self.emit(Op::BoxInt32, &[count], Some(Repr::Tagged));
         if skip == 2 {
             self.build_checked_array_length(dst, base)?;

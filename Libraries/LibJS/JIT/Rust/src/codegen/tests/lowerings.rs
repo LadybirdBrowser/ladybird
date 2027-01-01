@@ -1315,6 +1315,7 @@ fn fake_object_layout() -> RuntimeLayout {
         host_class_parent: 0,
         object_flag_is_global_object: FLAG_IS_GLOBAL_OBJECT,
         object_flag_has_properties_beyond_shape: FLAG_HAS_PROPERTIES_BEYOND_SHAPE,
+        object_flag_has_unimplemented_properties: 0,
         object_flag_requires_slow_add_own_property: FLAG_REQUIRES_SLOW_ADD_OWN_PROPERTY,
         named_properties_capacity: -8,
         shape_property_count: 80,

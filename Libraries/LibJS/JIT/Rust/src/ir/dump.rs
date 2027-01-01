@@ -119,6 +119,7 @@ impl fmt::Display for ConditionText {
             BranchCondition::IndexInBounds => "IndexInBounds",
             BranchCondition::IndexInBothBounds => "IndexInBothBounds",
             BranchCondition::MagicalLength => "MagicalLength",
+            BranchCondition::PlainNamedObject => "PlainNamedObject",
             BranchCondition::Extensible => "Extensible",
             BranchCondition::OrdinaryIsExtensible => "OrdinaryIsExtensible",
             BranchCondition::HtmlDdaObject => "HtmlDdaObject",

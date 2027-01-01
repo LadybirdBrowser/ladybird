@@ -20,7 +20,7 @@ use libjs_jit::snapshot::{
     FieldDefinitionSnapshot, FieldInitializersSnapshot, ForwardedCallSnapshot, Forwarding, FunctionFrameFields,
     GlobalCacheSnapshot, GlobalValueSnapshot, GlobalsSnapshot, ImportSnapshot, InlinedFunctionSnapshot, InliningLimits,
     Intrinsic, KeyedFeedbackSnapshot, LexicalEnvironmentTemplateSnapshot, List, LiteralPropertySnapshot,
-    ModuleBindingSnapshot, NamespaceExportSnapshot, NativeCallTarget, OrdinaryHasInstanceSnapshot,
+    ModuleBindingSnapshot, NamespaceExportSnapshot, NativeCallTarget, OrdinaryHasInstanceSnapshot, OwnKeysSnapshot,
     PrimitivePropertySnapshot, PrimitiveReceiver, PrivateMethodSnapshot, PropertyCacheEntrySnapshot,
     PropertyCacheEntryType, PropertyCacheKind, PropertyCacheSnapshot, ProxyGetSnapshot, Row, ShapeSnapshot, Snapshot,
     SnapshotWriter, StressOptions, StringIterationSnapshot, SuperBaseSnapshot, SuperConstructTarget,
@@ -1480,6 +1480,26 @@ impl SnapshotBuilder<'_> {
         Some(self.direct_call_target_snapshot(function, None, false))
     }
 
+    fn own_keys(&mut self, call: CallSite<'_>, intrinsic: Option<Intrinsic>) -> Option<OwnKeysSnapshot> {
+        use crate::runtime::object_constructor::OwnPropertyList;
+        let types = match intrinsic? {
+            Intrinsic::ObjectKeys => OwnPropertyList::Keys,
+            Intrinsic::ObjectGetOwnPropertyNames => OwnPropertyList::Names,
+            Intrinsic::ObjectGetOwnPropertySymbols => OwnPropertyList::Symbols,
+            Intrinsic::ReflectOwnKeys => OwnPropertyList::AllKeys,
+            _ => return None,
+        };
+        let shape = call.argument_shape()?;
+        if shape.is_dictionary() {
+            return None;
+        }
+        let count = i32::try_from(shape.own_key_count(types)).ok()?;
+        Some(OwnKeysSnapshot {
+            shape: self.cell(shape),
+            count,
+        })
+    }
+
     fn call_feedback(&mut self, call: CallSite<'_>, entry: &Entry) -> CallFeedbackSnapshot {
         let target = call.target();
         let flags = call.flags.get();
@@ -1515,6 +1535,10 @@ impl SnapshotBuilder<'_> {
         if monomorphic {
             if flags & call_feedback_flags::SAW_CONSTRUCT != 0 {
                 snapshot.construct = self.construct_target(target, entry);
+            }
+            if !foreign_builtin && flags & call_feedback_flags::NO_SINGLE_ARGUMENT_SHAPE == 0 {
+                let keys = self.own_keys(call, snapshot.target_intrinsic);
+                snapshot.own_keys = self.snapshot.add_optional(keys);
             }
             if target.is_some() && !foreign_builtin && flags & call_feedback_flags::FORWARDED_POLYMORPHIC == 0 {
                 let forwarded = self.forwarded_call(call, entry);

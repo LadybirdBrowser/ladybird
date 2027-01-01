@@ -8,11 +8,17 @@ jit.compile(sameLength);
 
 // CHECK-FUNCTION: sameLength
 // CHECK-PASS: dead code elimination
-// CHECK: [[COUNT:v[0-9]+]]:int32 = CallIntrinsic ObjectKeysLength
-// CHECK: CheckNonNegativeInt32 ([[COUNT]])
+// CHECK: CheckShape
+// CHECK: BranchPlainNamedObject
+// CHECK-COUNT-0: CallIntrinsic ObjectKeysLength
 // CHECK: CheckArray
 // CHECK: LoadElementsLength
 // CHECK-NOT: LoadElementsLength
+
+const extraIndex = { a: 1 };
+extraIndex[0] = 2;
+if (!sameLength(extraIndex, [1, 2])) throw new Error("index missed on the same shape");
+if (sameLength({ b: 42, a: 1 }, [1])) throw new Error("wrong shape");
 
 function keyCount(object) {
     return Object.keys(object).length;

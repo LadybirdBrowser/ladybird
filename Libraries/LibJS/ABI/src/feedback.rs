@@ -89,6 +89,8 @@ pub mod call_feedback_flags {
     /// function, or a native one. Without it, every callee of a polymorphic site was a closure of the first callee's
     /// function: a function with its code, but its own environment.
     pub const OTHER_FUNCTIONS: u8 = 1 << 5;
+    /// The argument of a property enumeration builtin did not always have one plain object shape.
+    pub const NO_SINGLE_ARGUMENT_SHAPE: u8 = 1 << 6;
 }
 
 /// What a keyed access or an iteration saw of its keys and receivers.

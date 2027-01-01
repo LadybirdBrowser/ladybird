@@ -7,6 +7,7 @@
 use crate::gc::class::GcCell;
 use crate::gc::defer_gc::DeferGc;
 use crate::gc::root::MarkedVec;
+use crate::interpreter::slow_paths::feedback::record_own_keys_argument;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -562,6 +563,9 @@ impl OwnPropertyList {
     #[inline]
     pub(super) fn create_array(self, vm: &Vm, value: Value) -> ThrowCompletionOr<Value> {
         let realm = vm.current_realm().expect("a native function runs in a realm");
+        if !self.reads_values() {
+            record_own_keys_argument(vm, value);
+        }
         if let Some(array) = self.try_create_array(vm, realm, value) {
             return Ok(array);
         }
