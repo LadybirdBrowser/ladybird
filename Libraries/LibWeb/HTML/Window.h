@@ -11,7 +11,6 @@
 #include <AK/Utf16String.h>
 #include <AK/Variant.h>
 #include <LibGC/Heap.h>
-#include <LibWeb/Bindings/Forward.h>
 #include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Export.h>

@@ -214,7 +214,7 @@ The generated code provides a `keyword` module with:
 ## Enums.json
 
 This is a single JSON object, with enum names as keys and the values being arrays of keyword names.
-This generates `Enums.h`.
+The Rust build script reads it.
 
 We often want to define an enum that's a set of a few keywords.
 `Enums.json` allows you to generate these enums automatically.
@@ -222,7 +222,10 @@ These enums also can be used in property definitions in `Properties.json` by put
 This helps reduce repetition, for example the `border-*-style` properties all accept the same set of keywords, so they
 are implemented as a `line-style` enum.
 
-The generated code provides an enum for each entry, for example a `Foo` enum for "foo".
+The generated code provides, for each entry, for example "line-style":
+- A `line_style` module with a `u8` constant for each value, for example `line_style::SOLID` for "solid", and with the
+  tables `NAMES` and `KEYWORDS`, the name and the keyword of each value, indexed by its constant
+- `fn keyword_to_line_style(u16) -> Option<u8>` to convert a keyword into a value
 
 ## PseudoClasses.json
 
