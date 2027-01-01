@@ -582,7 +582,14 @@ pub struct OwnKeysSnapshot {
     /// Individual strings and symbols for key lists or the keys of entry pairs.
     pub keys: List<u64>,
     /// Slots whose current values have to be read, in enumeration order.
-    pub value_offsets: List<u32>,
+    pub values: List<OwnValueSlot>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OwnValueSlot {
+    pub offset: u32,
+    /// The shape makes the property writable, so it cannot be an accessor.
+    pub holds_data: bool,
 }
 
 /// A constructor whose construct JIT code can inline: a base constructor
@@ -2912,6 +2919,7 @@ rows! {
     direct_call_targets: DirectCallTarget,
     forwarded_calls: ForwardedCallSnapshot,
     own_keys: OwnKeysSnapshot,
+    own_value_slots: OwnValueSlot,
     proxy_gets: ProxyGetSnapshot,
     keyed_feedback: KeyedFeedbackSnapshot,
     captured_bindings: (EnvironmentCoordinate, GlobalValueSnapshot),

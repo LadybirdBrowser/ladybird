@@ -28,6 +28,8 @@ test("Object.entries observes a later accessor replacing a data property", () =>
     for (const expression of ["Object.entries(o)", "Object.entries(o).length"]) {
         const entries = new Function("o", "return " + expression);
         const object = { first: 1, second: 2 };
+        // A non-writable data property can become an accessor on the same shape.
+        Object.defineProperty(object, "second", { writable: false });
         jit.prepare(entries);
         for (let i = 0; i < 10; ++i) entries(object);
         expect(jit.compile(entries)).toBe(jit.enabled);

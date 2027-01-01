@@ -21,7 +21,7 @@ use libjs_jit::snapshot::{
     GlobalCacheSnapshot, GlobalValueSnapshot, GlobalsSnapshot, ImportSnapshot, InlinedFunctionSnapshot, InliningLimits,
     Intrinsic, KeyedFeedbackSnapshot, LexicalEnvironmentTemplateSnapshot, List, LiteralPropertySnapshot,
     ModuleBindingSnapshot, NamespaceExportSnapshot, NativeCallTarget, OrdinaryHasInstanceSnapshot, OwnKeysSnapshot,
-    PrimitivePropertySnapshot, PrimitiveReceiver, PrivateMethodSnapshot, PropertyCacheEntrySnapshot,
+    OwnValueSlot, PrimitivePropertySnapshot, PrimitiveReceiver, PrivateMethodSnapshot, PropertyCacheEntrySnapshot,
     PropertyCacheEntryType, PropertyCacheKind, PropertyCacheSnapshot, ProxyGetSnapshot, Row, ShapeSnapshot, Snapshot,
     SnapshotWriter, StressOptions, StringIterationSnapshot, SuperBaseSnapshot, SuperConstructTarget,
     TypedArraySnapshot,
@@ -1501,19 +1501,30 @@ impl SnapshotBuilder<'_> {
             count,
             storage: None,
             keys: Default::default(),
-            value_offsets: Default::default(),
+            values: Default::default(),
         };
         if list.reads_values() {
-            // Each value needs a load and an accessor check. Each pair
-            // also needs its own allocation and initialization.
+            let all_default = shape.has_default_string_properties_in_order();
+            // Limit the number of loads and pair allocations. Even above
+            // the limit, the count is constant if no getter can run.
             if count > 16 || (list == OwnPropertyList::Entries && count > 8) {
-                return None;
+                return all_default.then_some(result);
             }
-            result.value_offsets = if shape.has_default_string_properties_in_order() {
-                self.list(0..shape.property_count())
+            result.values = if all_default {
+                self.list((0..shape.property_count()).map(|offset| OwnValueSlot {
+                    offset,
+                    holds_data: true,
+                }))
             } else {
                 let plan = shape.enumerable_string_offsets(self.vm);
-                self.list(plan.offsets.iter().copied())
+                self.list(plan.offsets.iter().map(|&offset| {
+                    OwnValueSlot {
+                        offset,
+                        holds_data: shape
+                            .attributes_at_offset(offset)
+                            .is_some_and(|attributes| attributes.is_writable()),
+                    }
+                }))
             };
             if list == OwnPropertyList::Values {
                 return Some(result);

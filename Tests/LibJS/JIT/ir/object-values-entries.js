@@ -88,8 +88,8 @@ for (const fn of [values, valueCount]) {
 // CHECK-PASS: dead code elimination
 // CHECK: CheckShape
 // CHECK: BranchPlainNamedObject
-// CHECK: LoadNamed +0 (
-// CHECK: LoadNamed +2 (
+// CHECK-COUNT-0: LoadNamed +0 (
+// CHECK-COUNT-0: LoadNamed +2 (
 // CHECK-COUNT-0: AllocateArray
 // CHECK-COUNT-0: CallIntrinsic ObjectValuesLength
 
@@ -109,3 +109,20 @@ jit.compile(entries);
 // CHECK: AllocateArray with 2 elements
 // CHECK: AllocateArray with 2 elements
 // CHECK-COUNT-0: CallIntrinsic ObjectEntries
+
+function countWithReadOnlySlot(object) {
+    return Object.entries(object).length;
+}
+const source = { a: 1, b: 2, c: 3 };
+Object.defineProperty(source, "b", { writable: false });
+jit.prepare(countWithReadOnlySlot);
+for (let i = 0; i < 10; ++i) countWithReadOnlySlot(source);
+jit.compile(countWithReadOnlySlot);
+
+// CHECK-FUNCTION: countWithReadOnlySlot
+// CHECK-PASS: dead code elimination
+// CHECK: BranchPlainNamedObject
+// CHECK-COUNT-0: LoadNamed +0 (
+// CHECK: LoadNamed +1 (
+// CHECK-COUNT-0: LoadNamed +2 (
+// CHECK-COUNT-0: AllocateArray

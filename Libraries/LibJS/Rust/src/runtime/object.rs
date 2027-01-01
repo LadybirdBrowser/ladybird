@@ -1667,6 +1667,11 @@ impl Object {
         if self.has_static_placeholders() {
             return false;
         }
+        // A writable property holds data (see attributes_for()). The check
+        // above rules out static placeholders as well.
+        if self.shape().has_default_string_properties_in_order() {
+            return true;
+        }
         // SAFETY: The tag check cannot modify the object or trigger collection.
         !contains_accessor(unsafe { self.named_property_values() })
     }
