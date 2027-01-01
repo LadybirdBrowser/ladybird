@@ -36,6 +36,7 @@ use crate::ir::Comparison;
 use crate::ir::ElementsKind;
 use crate::ir::NodeId;
 use crate::ir::Op;
+use crate::ir::PropertyTest;
 use crate::ir::TypedArrayElement;
 use crate::ir::value;
 use crate::snapshot::Forwarding;
@@ -613,9 +614,8 @@ impl<'a> GraphBuilder<'a, '_> {
         }
     }
 
-    /// Builds `object.hasOwnProperty(key)` and `hasOwnProperty.call(object,
-    /// key)` calls of `Object.prototype.hasOwnProperty` as a probe of
-    /// whether the object has the property as its own. Where the probe
+    /// Build direct and `.call` calls to `hasOwnProperty` and
+    /// `propertyIsEnumerable` as own property probes. Where the probe
     /// cannot tell, the code exits, and once it did, takes the call's slow
     /// path there. Returns `None`, having built nothing, if the `Call` is
     /// not such a call.
@@ -645,29 +645,39 @@ impl<'a> GraphBuilder<'a, '_> {
         let Some(feedback) = self.call_feedback(call_feedback) else {
             return Ok(None);
         };
-        let forwarded = self.snapshot.optional(feedback.forwarded);
-        let (object, key) = match (arguments, feedback.monomorphic_intrinsic()) {
-            ([key], Some((target, Intrinsic::ObjectPrototypeHasOwnProperty))) => {
+        let property_test = |intrinsic| match intrinsic {
+            Intrinsic::ObjectPrototypeHasOwnProperty => Some(PropertyTest::Own),
+            Intrinsic::ObjectPrototypePropertyIsEnumerable => Some(PropertyTest::Enumerable),
+            _ => None,
+        };
+        let (object, key, test) = match (arguments, feedback.monomorphic_intrinsic()) {
+            ([key], Some((target, intrinsic))) => {
+                let Some(test) = property_test(intrinsic) else {
+                    return Ok(None);
+                };
                 self.check_callee(callee, target)?;
-                (this_value, *key)
+                (this_value, *key, test)
             }
-            // NB: `Function.prototype.call` forwarding to hasOwnProperty.
-            ([object, key], Some((call, Intrinsic::FunctionPrototypeCall)))
-                if forwarded.is_some_and(|forwarded| {
-                    forwarded.forwarding == Forwarding::Call
-                        && forwarded.target_intrinsic == Some(Intrinsic::ObjectPrototypeHasOwnProperty)
-                }) =>
-            {
-                let forwarded = forwarded.expect("checked above");
+            ([object, key], Some((call, Intrinsic::FunctionPrototypeCall))) => {
+                let Some(forwarded) = self
+                    .snapshot
+                    .optional(feedback.forwarded)
+                    .filter(|forwarded| forwarded.forwarding == Forwarding::Call)
+                else {
+                    return Ok(None);
+                };
+                let Some(test) = forwarded.target_intrinsic.and_then(property_test) else {
+                    return Ok(None);
+                };
                 self.check_callee(callee, call)?;
                 self.check_callee(this_value, forwarded.target)?;
-                (*object, *key)
+                (*object, *key, test)
             }
             _ => return Ok(None),
         };
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
         self.exit_instead_of_slow_path(&mut slow_paths);
-        let has = self.probe_has_property(true, object, key)?;
+        let has = self.probe_has_property(test, object, key)?;
         let has = self.branch_if_empty(&mut slow_paths, has);
         let result = self.join_slow_paths(slow_paths, Some(has));
         self.write(dst, result.expect("calls have a value"))?;
@@ -712,7 +722,12 @@ impl<'a> GraphBuilder<'a, '_> {
         self.check_callee(callee, target)?;
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
         self.exit_instead_of_slow_path(&mut slow_paths);
-        let has = self.probe_has_property(intrinsic == Intrinsic::ObjectHasOwn, object, key)?;
+        let test = if intrinsic == Intrinsic::ObjectHasOwn {
+            PropertyTest::Own
+        } else {
+            PropertyTest::Any
+        };
+        let has = self.probe_has_property(test, object, key)?;
         let has = self.branch_if_empty(&mut slow_paths, has);
         let result = self.join_slow_paths(slow_paths, Some(has));
         self.write(dst, result.expect("calls have a value"))?;
@@ -736,18 +751,23 @@ impl<'a> GraphBuilder<'a, '_> {
             return Ok(Some(Flow::Continue));
         }
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
-        let has = self.probe_has_property(false, rhs, lhs)?;
+        let has = self.probe_has_property(PropertyTest::Any, rhs, lhs)?;
         let has = self.branch_if_empty(&mut slow_paths, has);
         let result = self.join_slow_paths(slow_paths, Some(has));
         self.write(dst, result.expect("In has a value"))?;
         Ok(Some(Flow::Continue))
     }
 
-    /// Whether `object` has the property `key` names (as its own, if
-    /// `own`), or the empty value where `ProbeHasProperty` cannot tell.
-    fn probe_has_property(&mut self, own: bool, object: Operand, key: Operand) -> Result<NodeId, CompileFailure> {
+    /// Whether `object` has the property `key` names under `test`, or
+    /// the empty value where `ProbeHasProperty` cannot tell.
+    fn probe_has_property(
+        &mut self,
+        test: PropertyTest,
+        object: Operand,
+        key: Operand,
+    ) -> Result<NodeId, CompileFailure> {
         let object = self.read(object)?;
         let key = self.read(key)?;
-        Ok(self.emit(Op::ProbeHasProperty { own }, &[object, key], Some(Repr::Tagged)))
+        Ok(self.emit(Op::ProbeHasProperty { test }, &[object, key], Some(Repr::Tagged)))
     }
 }

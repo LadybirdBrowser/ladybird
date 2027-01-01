@@ -1698,6 +1698,36 @@ impl Object {
             && !cast_ref::<Object, EcmascriptFunctionObject>(self).has_lazy_property(property_key)
     }
 
+    /// The enumerable bit is part of the shape or the indexed storage. Reading
+    /// it does not require the value or the getter and setter of an accessor.
+    pub(crate) fn own_property_is_enumerable(&self, key: &PropertyKey) -> Option<bool> {
+        // Array length is absent from storage and is not enumerable.
+        if !self.has_magical_length_property() && !self.has_ordinary_get_own_property_for(key) {
+            if key.is_number()
+                && let Some(view) = self.typed_array_for_enumeration()
+            {
+                return Some((key.as_number() as usize) < view.enumeration_length());
+            }
+            return None;
+        }
+        if key.is_number() {
+            let index = key.as_number();
+            if self.indexed_storage_kind() == IndexedStorageKind::Dictionary {
+                return Some(
+                    self.indexed_dictionary()
+                        .get(index)
+                        .is_some_and(|entry| entry.attributes.is_enumerable()),
+                );
+            }
+            return Some(self.indexed_has(index));
+        }
+        Some(
+            self.shape()
+                .lookup(key)
+                .is_some_and(|metadata| metadata.attributes.is_enumerable()),
+        )
+    }
+
     // 7.3.13 HasOwnProperty ( O, P ), https://tc39.es/ecma262/#sec-hasownproperty
     pub fn has_own_property(&self, vm: &Vm, property_key: &PropertyKey) -> ThrowCompletionOr<bool> {
         // OPTIMIZATION: For most objects, an own property with a string key is a property of their shape.

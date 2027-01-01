@@ -390,6 +390,7 @@ fn runtime_layout() -> RuntimeLayout {
         keyed_lookup_cache_entries: 0,
         keyed_store_cache_entries: 0,
         keyed_lookup_cache_name: 0,
+        keyed_lookup_cache_enumerable: 0,
     }
 }
 
@@ -410,6 +411,7 @@ pub fn runtime_info(
     layout.keyed_lookup_cache_entries = keyed_lookup_cache.entries;
     layout.keyed_store_cache_entries = vm.keyed_property_store_cache().jit_layout().entries;
     layout.keyed_lookup_cache_name = keyed_lookup_cache.property_name;
+    layout.keyed_lookup_cache_enumerable = keyed_lookup_cache.enumerable;
     layout.single_latin1_character_strings = vm.single_latin1_character_strings_address();
     layout.utf16_static_string_data = ak::static_string_data_address().expose_provenance() as u64;
     layout.fly_string_cache = vm.fly_string_cache().as_ptr().expose_provenance() as u64;
@@ -485,6 +487,7 @@ pub fn runtime_info(
         to_object: jit_function_address!(super::calls::libjs_jit_to_object),
         array_create: jit_function_address!(super::calls::libjs_jit_array_create),
         intrinsic_helpers: IntrinsicHelpers {
+            property_is_enumerable: jit_function_address!(super::intrinsics::libjs_jit_property_is_enumerable),
             has_own_property: jit_function_address!(super::intrinsics::libjs_jit_has_own_property),
             has_property: jit_function_address!(super::intrinsics::libjs_jit_has_property),
         },

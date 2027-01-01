@@ -7,7 +7,7 @@
 //! Probes of the keyed property lookup caches of instructions and of the
 //! VM, like the interpreter's `GetByValue` and `PutByValue` handlers do
 //! them for string and symbol keys, and the property tests of
-//! `hasOwnProperty` and `in` (`ProbeHasProperty`).
+//! `hasOwnProperty`, `propertyIsEnumerable` and `in` (`ProbeHasProperty`).
 
 use super::super::CodeAnnotation;
 use super::super::Codegen;
@@ -21,15 +21,16 @@ use crate::asm::Label;
 use crate::asm::PortableMacroAssembler;
 use crate::asm::Scale;
 use crate::ir::NodeId;
+use crate::ir::PropertyTest;
 use crate::ir::value;
 use crate::snapshot::CellId;
 use crate::snapshot::DirectGetter;
 use libjs_abi::keyed_property_cache;
 
-/// The runtime fallback of an `in` or `hasOwnProperty` probe.
+/// The runtime fallback of a property test.
 pub(in crate::codegen) struct DeferredPropertyTest {
     node: NodeId,
-    own: bool,
+    test: PropertyTest,
     entry: Label,
     hit: Label,
     miss: Label,
@@ -398,13 +399,13 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     }
 
     /// A `ProbeHasProperty` node: whether the object in input 0 has the
-    /// property the key in input 1 names, as its own (if `own`) or at all,
+    /// property the key in input 1 names under `test`,
     /// where the VM can tell without running code. Inline: own properties
     /// the VM's keyed lookup cache has for the shape and a named key,
     /// absent ones of plain objects (which have only the properties of
     /// their shape), and elements of packed or holey storage. The
     /// runtime's helper answers out of line otherwise.
-    pub(in crate::codegen) fn emit_probe_has_property(&mut self, node: NodeId, own: bool) {
+    pub(in crate::codegen) fn emit_probe_has_property(&mut self, node: NodeId, test: PropertyTest) {
         let (key, output) = (self.input(node, 1), self.output(node));
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
@@ -413,7 +414,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let probe = self.masm.new_label();
         self.deferred_property_tests.push(DeferredPropertyTest {
             node,
-            own,
+            test,
             entry: probe,
             hit: done,
             miss: failure.0,
@@ -457,13 +458,23 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 layout.property_lookup_cache_entry_type_get_own_property as i32,
                 absent,
             );
+            if test == PropertyTest::Enumerable {
+                let enumerable = self.masm.new_label();
+                self.masm.load8(
+                    scratch,
+                    &Address::new(registers.entry, layout.keyed_lookup_cache_enumerable as i32),
+                );
+                self.masm.branch32_imm(Condition::NotEqual, scratch, 0, enumerable);
+                self.emit_probe_answer(node, false, done);
+                self.masm.bind(enumerable);
+            }
             self.emit_probe_answer(node, true, done);
             self.masm.bind(absent);
             // NB: Plain objects have the own named properties of their
             //     shapes. Their prototypes may have it, which `in` leaves to
             //     the runtime.
             let object_class = layout.object_class;
-            if own && object_class != 0 {
+            if test != PropertyTest::Any && object_class != 0 {
                 let constant = self.graph.constant_value(self.graph.node(node).inputs[0]);
                 if !constant.is_some_and(|bits| self.graph.plain_object_constants.contains(&bits)) {
                     self.emit_load_class(scratch, registers.object);
@@ -541,7 +552,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let scratch = self.pinned.scratch;
         for DeferredPropertyTest {
             node,
-            own,
+            test,
             entry,
             hit,
             miss,
@@ -550,11 +561,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.annotate(CodeAnnotation::Deferred(node));
             self.masm.bind(entry);
             let (base, key) = (self.input(node, 0), self.input(node, 1));
-            // NB: hasOwnProperty takes the object first, `in` the key.
-            let (address, first, second) = if own {
-                (helpers.has_own_property, base, key)
-            } else {
-                (helpers.has_property, key, base)
+            let (address, first, second) = match test {
+                PropertyTest::Own => (helpers.has_own_property, base, key),
+                PropertyTest::Enumerable => (helpers.property_is_enumerable, base, key),
+                PropertyTest::Any => (helpers.has_property, key, base),
             };
             if address == 0 {
                 self.masm.jump(miss);

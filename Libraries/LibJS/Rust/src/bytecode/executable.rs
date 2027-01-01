@@ -634,6 +634,8 @@ pub struct KeyedPropertyLookup {
     /// Whether this is a `ChangeOwnProperty` entry of the keyed property store cache, which are all for data
     /// properties (see PropertyLookupCacheEntry::writes_data_property).
     pub writes_data_property: bool,
+    /// The enumerable bit of an own property in the shared lookup cache.
+    pub enumerable: bool,
     /// The shape that adding the property to an object of `shape` gives it, for `AddOwnProperty` entries of the
     /// keyed property store cache.
     pub new_shape: Option<Gc<Shape>>,
@@ -681,6 +683,7 @@ impl Default for KeyedPropertyLookup {
             entry_type: PropertyLookupCacheEntryType::Empty,
             property_offset: 0,
             shape_dictionary_generation: 0,
+            enumerable: false,
             writes_data_property: false,
             new_shape: None,
             shape: None,
@@ -728,6 +731,7 @@ const _: () = {
 pub struct KeyedPropertyLookupCacheLayout {
     pub entries: u64,
     pub property_name: u32,
+    pub enumerable: u32,
 }
 
 impl KeyedPropertyLookupCacheEntry {
@@ -762,6 +766,7 @@ impl KeyedPropertyLookupCache {
         KeyedPropertyLookupCacheLayout {
             entries: self.entries.borrow().as_ptr() as u64,
             property_name: core::mem::offset_of!(KeyedPropertyLookupCacheEntry, property_name) as u32,
+            enumerable: core::mem::offset_of!(KeyedPropertyLookupCacheEntry, lookup.enumerable) as u32,
         }
     }
 

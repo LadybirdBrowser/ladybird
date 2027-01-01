@@ -245,6 +245,17 @@ pub enum BranchCondition {
     Accessor { getter: Option<CellId> },
 }
 
+/// Which properties `ProbeHasProperty` accepts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PropertyTest {
+    /// An own or inherited property, like `in`.
+    Any,
+    /// An own property, like `Object.hasOwn`.
+    Own,
+    /// An enumerable own property, like `Object.prototype.propertyIsEnumerable`.
+    Enumerable,
+}
+
 /// What `typeof` results in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TypeofKind {
@@ -1643,8 +1654,7 @@ define_ops! {
             cache: u32,
         },
         /// Whether the object in input 0 has the property that the key in input
-        /// 1 names, as its own (`own`, like `Object.prototype.hasOwnProperty`)
-        /// or in its prototype chain too (like `in`), as a tagged boolean, where
+        /// 1 names under `test`, as a tagged boolean, where
         /// the VM can tell without running code (from its keyed lookup cache,
         /// the elements, or the runtime's lookup of objects whose lookups run no
         /// code). The empty value otherwise, and for other values than objects.
@@ -1652,7 +1662,7 @@ define_ops! {
         /// iterator cache address and index as inputs 2 and 3, which tell for own
         /// properties of objects of the cache's shape.
         ProbeHasProperty {
-            own: bool,
+            test: PropertyTest,
         },
     }
 }

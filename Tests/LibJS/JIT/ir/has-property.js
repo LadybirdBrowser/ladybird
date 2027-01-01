@@ -57,3 +57,32 @@ jit.compile(readPresent);
 // CHECK: CheckElements Holey
 // CHECK: LoadElementAt Holey
 // CHECK: BranchPlainArrayPrototypeChain
+
+function enumerable(o, k) {
+    return o.propertyIsEnumerable(k);
+}
+jit.prepare(enumerable);
+for (let i = 0; i < 20; ++i) enumerable({ a: 1 }, i % 2 ? "a" : "b");
+jit.compile(enumerable);
+const hidden = { a: 1 };
+Object.defineProperty(hidden, "a", { enumerable: false });
+if (enumerable(hidden, "a") || !enumerable({ a: 2 }, "a")) throw new Error("attributes");
+
+// CHECK-FUNCTION: enumerable
+// CHECK-PASS: frame initialization
+// CHECK: [[HAS:v[0-9]+]] = ProbePropertyIsEnumerable
+// CHECK-NEXT: BranchTaggedEquals ([[HAS]], #empty)
+// CHECK-COUNT-0: CallNative
+
+function callEnumerable(o, k) {
+    return Object.prototype.propertyIsEnumerable.call(o, k) ? 42 : 17;
+}
+jit.prepare(callEnumerable);
+for (let i = 0; i < 15; ++i) callEnumerable([0, 1], i % 3);
+jit.compile(callEnumerable);
+if (callEnumerable([1, , 2], 1) !== 17 || callEnumerable([1, , 2], 2) !== 42) throw new Error("indices");
+
+// CHECK-FUNCTION: callEnumerable
+// CHECK-PASS: frame initialization
+// CHECK: ProbePropertyIsEnumerable
+// CHECK-COUNT-0: CallNative

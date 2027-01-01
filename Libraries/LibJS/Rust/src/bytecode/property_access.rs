@@ -366,6 +366,12 @@ fn get_after_property_cache_miss(
         }
     }
     if shared {
+        if entry.entry_type == PropertyLookupCacheEntryType::GetOwnProperty {
+            entry.enumerable = shape.has_default_string_properties_in_order()
+                || shape
+                    .attributes_at_offset(entry.property_offset)
+                    .is_some_and(|attributes| attributes.is_enumerable());
+        }
         vm.keyed_property_lookup_cache().set_entry(entry, property_key);
     }
     Ok(value)

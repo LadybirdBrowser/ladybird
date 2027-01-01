@@ -147,6 +147,8 @@ pub fn builtin_tag(object: &Object, is_array: bool) -> &'static str {
 
 /// The native function of Object.prototype.hasOwnProperty, which JIT code knows.
 pub(crate) static HAS_OWN_PROPERTY_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectPrototype::has_own_property);
+pub(crate) static PROPERTY_IS_ENUMERABLE_FUNCTION: RawNativeFunctionPointer =
+    raw_native!(ObjectPrototype::property_is_enumerable);
 pub(crate) static IS_PROTOTYPE_OF_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectPrototype::is_prototype_of);
 pub(crate) static PROTO_GETTER: RawNativeFunctionPointer = raw_native!(ObjectPrototype::proto_getter);
 
@@ -171,11 +173,7 @@ impl ObjectPrototype {
                 )),
                 method("toLocaleString", TO_LOCALE_STRING_FUNCTION, 0),
                 method("valueOf", VALUE_OF_FUNCTION, 0),
-                method(
-                    "propertyIsEnumerable",
-                    raw_native!(ObjectPrototype::property_is_enumerable),
-                    1
-                ),
+                method("propertyIsEnumerable", PROPERTY_IS_ENUMERABLE_FUNCTION, 1),
                 method("isPrototypeOf", IS_PROTOTYPE_OF_FUNCTION, 1),
                 // Annex B
                 method("__defineGetter__", raw_native!(ObjectPrototype::define_getter), 2),
@@ -248,6 +246,9 @@ impl ObjectPrototype {
         let this_object = vm.this_value().to_object(vm)?;
 
         // 3. Let desc be ? O.[[GetOwnProperty]](P).
+        if let Some(enumerable) = this_object.own_property_is_enumerable(&property_key) {
+            return Ok(Value::from_bool(enumerable));
+        }
         let property_descriptor = this_object.internal_get_own_property(vm, &property_key)?;
 
         // 4. If desc is undefined, return false.
