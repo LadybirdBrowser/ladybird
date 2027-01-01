@@ -729,7 +729,7 @@ impl Op<'_> {
                 allocates: true,
                 ..P::PURE
             }),
-            Op::CallStoreHoleyElement => OpInfo::pure(I::Exactly(&[Repr::Pointer, Repr::Int32, Repr::Tagged]))
+            Op::CallStoreIndexedElement => OpInfo::pure(I::Exactly(&[Repr::Pointer, Repr::Int32, Repr::Tagged]))
                 .with_properties(P {
                     reads: Locations::ELEMENTS_AND_COUNTS,
                     writes: Locations::ELEMENTS_AND_COUNTS,

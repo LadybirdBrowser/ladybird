@@ -33,6 +33,6 @@ jit.compile(fill);
 // CHECK: StoreElementAt Holey ([[ADDRESS]], [[INDEX]],
 // CHECK: cold:
 // CHECK-NOT: StoreElementAt
-// CHECK: CallStoreHoleyElement ([[ADDRESS]], [[INDEX]],
-// CHECK-COUNT-2: CallStoreHoleyElement
+// CHECK: CallStoreIndexedElement ([[ADDRESS]], [[INDEX]],
+// CHECK-COUNT-2: CallStoreIndexedElement
 // CHECK-COUNT-0: CallSlowPath PutByValue

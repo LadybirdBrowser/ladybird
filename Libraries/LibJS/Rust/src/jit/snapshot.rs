@@ -1494,19 +1494,31 @@ impl SnapshotBuilder<'_> {
             return None;
         }
         let count = i32::try_from(shape.own_key_count(types)).ok()?;
-        // Each key becomes a store in compiled code. Use the runtime to
-        // copy longer lists, but keep the count for a length-only use.
+        // A shared buffer needs just one embedded cell. For short lists that
+        // have needed private copies before, or span two buffers, the code
+        // can initialize the individual elements directly.
         const MAX_INLINED_KEYS: i32 = 32;
+        let mut storage = None;
         let keys = self.snapshot.begin();
-        if count <= MAX_INLINED_KEYS {
-            shape.for_each_cached_own_key(types, |value| {
-                let bits = self.value_bits(value);
-                self.snapshot.push(bits);
-            });
+        if let Some([first, second]) = shape.cached_own_keys(types) {
+            if second.is_empty()
+                && let Some(cell) = first.storage()
+                && (count > MAX_INLINED_KEYS || !cell.has_been_copied())
+            {
+                storage = Some(self.cell(cell));
+            } else if count <= MAX_INLINED_KEYS {
+                for buffer in [first, second] {
+                    for &value in buffer.values() {
+                        let bits = self.value_bits(value);
+                        self.snapshot.push(bits);
+                    }
+                }
+            }
         }
         Some(OwnKeysSnapshot {
             shape: self.cell(shape),
             count,
+            storage,
             keys: self.snapshot.end(keys),
         })
     }

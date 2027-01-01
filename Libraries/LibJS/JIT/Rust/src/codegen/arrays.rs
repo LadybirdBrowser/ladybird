@@ -365,9 +365,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.emit_restore_after_call(node, &saved);
     }
 
-    /// `CallStoreHoleyElement`: calls `RuntimeInfo::store_holey_element`,
+    /// `CallStoreIndexedElement`: calls `RuntimeInfo::store_indexed_element`,
     /// saving the registers the call clobbers.
-    pub(in crate::codegen) fn emit_call_store_holey_element(&mut self, node: NodeId) {
+    pub(in crate::codegen) fn emit_call_store_indexed_element(&mut self, node: NodeId) {
         let saved = slow_path_saved_registers_of::<M>(self.allocation.node(node));
         self.emit_save_across_call(node, &saved);
         // NB: The inputs may be in each other's argument registers, which the saves area holds the values of.
@@ -381,7 +381,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 None => self.masm.move64(*argument, value),
             }
         }
-        self.masm.call_absolute(self.runtime.store_holey_element);
+        self.masm.call_absolute(self.runtime.store_indexed_element);
         self.emit_restore_registers(&saved, Some(self.allocation.node(node).live_gprs));
         self.emit_restore_floats(node, None);
     }

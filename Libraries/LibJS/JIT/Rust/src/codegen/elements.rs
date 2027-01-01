@@ -26,6 +26,7 @@ use crate::ir::value;
 pub(super) fn store_takes_temp(kind: ElementsKind) -> bool {
     match kind {
         ElementsKind::Packed | ElementsKind::Holey => true,
+        ElementsKind::PackedOrShared | ElementsKind::HoleyOrShared => unreachable!("a store requires private elements"),
         ElementsKind::TypedArray(element) => element == TypedArrayElement::Uint8Clamped,
     }
 }
@@ -91,7 +92,11 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let ok = self.masm.new_label();
         self.masm
             .branch8_memory_imm(Condition::Equal, &storage, layout.indexed_storage_kind_packed, ok);
-        if kind == ElementsKind::Holey {
+        if matches!(kind, ElementsKind::PackedOrShared | ElementsKind::HoleyOrShared) {
+            self.masm
+                .branch8_memory_imm(Condition::Equal, &storage, layout.indexed_storage_kind_shared, ok);
+        }
+        if matches!(kind, ElementsKind::Holey | ElementsKind::HoleyOrShared) {
             self.masm
                 .branch8_memory_imm(Condition::Equal, &storage, layout.indexed_storage_kind_holey, ok);
         }
@@ -212,7 +217,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let storage = self.input(node, 0);
         let index = self.input_value(node, 1);
         match kind {
-            ElementsKind::Packed | ElementsKind::Holey => {
+            ElementsKind::Packed | ElementsKind::Holey | ElementsKind::PackedOrShared | ElementsKind::HoleyOrShared => {
                 self.masm
                     .load64(temp, &Address::new(storage, layout.object_indexed_elements as i32));
                 match index {

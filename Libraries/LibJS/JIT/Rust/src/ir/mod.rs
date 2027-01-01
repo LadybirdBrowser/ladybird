@@ -374,10 +374,22 @@ pub enum ElementsKind {
     /// access.
     Packed,
     Holey,
+    /// Like Packed and Holey but also admitting shared, immutable packed
+    /// storage. These checks suffice for loads only.
+    PackedOrShared,
+    HoleyOrShared,
     TypedArray(TypedArrayElement),
 }
 
 impl ElementsKind {
+    pub fn including_shared(self) -> Self {
+        match self {
+            Self::Packed => Self::PackedOrShared,
+            Self::Holey => Self::HoleyOrShared,
+            kind => kind,
+        }
+    }
+
     /// The representation of the elements a load produces: a `Repr::Int32`
     /// or `Repr::Float64` number for typed arrays, and a tagged value
     /// otherwise.
@@ -1077,11 +1089,12 @@ define_ops! {
             kind: VirtualObjectKind,
             allocation: NodeId,
         },
-        /// A new array of `count` packed elements, all `undefined`, of the
-        /// realm of the compiled code (see `ArrayAllocationInfo`). Like
-        /// `AllocateObject`, the node only allocates.
+        /// A new array in the compiled code's realm (see `ArrayAllocationInfo`).
+        /// Its `count` packed elements are either all `undefined` or supplied
+        /// by an immutable storage cell with exactly that many elements.
         AllocateArray {
             count: u32,
+            shared: Option<CellId>,
         },
         /// Stores input 1 into element `index` of the array in input 0, made by
         /// an `AllocateArray` with more elements, and seen by nothing but the
@@ -1517,14 +1530,13 @@ define_ops! {
         /// registers the call clobbers and restores them afterwards, so it is no
         /// call for the register allocator. The node's value is the new length.
         CallArrayPush,
-        /// Stores the tagged input 2 at the `Repr::Int32` index input 1, below the
-        /// length of the holey elements of the array at the `Repr::Pointer` input
-        /// 0, through `RuntimeInfo::store_holey_element`, which grows the elements
-        /// where they have no room for it (or makes them a dictionary, where the
-        /// store is sparse), and makes them packed if it filled their last hole. A branch on `BranchCondition::HoleFillableArray`
-        /// established that this runs no code. It saves the registers the call
-        /// clobbers, like `CallArrayPush`.
-        CallStoreHoleyElement,
+        /// Stores the tagged input 2 at the `Repr::Int32` index input 1, below
+        /// the length of the elements at the `Repr::Pointer` input 0. The runtime
+        /// copies shared storage before writing and grows holey storage as
+        /// needed, possibly changing its kind. The index is either present
+        /// or `BranchCondition::HoleFillableArray` established that filling
+        /// a hole runs no code. Saves registers like `CallArrayPush`.
+        CallStoreIndexedElement,
 
         // For-of loops over arrays.
         /// `RuntimeInfo::open_array_iteration` of the tagged iterable input 0:

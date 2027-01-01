@@ -89,7 +89,7 @@ impl Object {
     }
 
     pub fn is_simple_packed_array(&self) -> bool {
-        self.indexed_storage_kind() == IndexedStorageKind::Packed && self.is_simple_dense_array()
+        self.indexed_storage_kind().is_packed() && self.is_simple_dense_array()
     }
 
     pub(crate) fn is_array_proxy_target(&self) -> bool {
@@ -123,7 +123,7 @@ impl Object {
             && !self.is_array_proxy_target()
             && !self.may_interfere_with_indexed_property_access()
             && match self.indexed_storage_kind() {
-                IndexedStorageKind::None | IndexedStorageKind::Packed => true,
+                IndexedStorageKind::None | IndexedStorageKind::Packed | IndexedStorageKind::Shared => true,
                 IndexedStorageKind::Holey => self.default_array_prototype_chain_intact(),
                 IndexedStorageKind::Dictionary => {
                     self.default_array_prototype_chain_intact()

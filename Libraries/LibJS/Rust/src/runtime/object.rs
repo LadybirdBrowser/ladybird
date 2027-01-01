@@ -201,7 +201,7 @@ impl IntegrityLevel {
 
 impl IndexedStorageKind {
     pub(crate) fn is_packed(self) -> bool {
-        matches!(self, Self::Packed | Self::Sealed | Self::Frozen)
+        matches!(self, Self::Packed | Self::Shared | Self::Sealed | Self::Frozen)
     }
 
     fn has_dense_storage(self) -> bool {
@@ -209,12 +209,12 @@ impl IndexedStorageKind {
     }
 
     pub(crate) fn has_default_attributes(self) -> bool {
-        matches!(self, Self::None | Self::Packed | Self::Holey)
+        matches!(self, Self::None | Self::Packed | Self::Shared | Self::Holey)
     }
 
     fn with_holes(self) -> Self {
         match self {
-            Self::None | Self::Packed => Self::Holey,
+            Self::None | Self::Packed | Self::Shared => Self::Holey,
             Self::Sealed => Self::HoleySealed,
             Self::Frozen => Self::HoleyFrozen,
             _ => self,
@@ -497,7 +497,10 @@ unsafe impl Trace for Object {
             IndexedStorageKind::None => {}
             IndexedStorageKind::Dictionary => visitor.visit(self.indexed_dictionary()),
             _ => {
-                self.visit_indexed_elements(self.indexed_packed_element_count(), visitor);
+                // Shared buffers visit their own values once, even if several arrays use them.
+                if self.indexed_storage_kind() != IndexedStorageKind::Shared {
+                    self.visit_indexed_elements(self.indexed_packed_element_count(), visitor);
+                }
                 let indexed_elements = self.indexed_elements.get();
                 if !indexed_elements.is_null() {
                     // SAFETY: Dense indexed storage is storage value_storage::allocate() returned.
@@ -768,7 +771,7 @@ fn contains_accessor(mut values: &[Value]) -> bool {
     values.iter().any(|value| value.is_accessor())
 }
 
-/// The elements of an object that is being built, in storage that no object keeps yet: collections must stay deferred
+/// The elements of an object that is being built, in fresh or shared storage. Collections must stay deferred
 /// until the object is in the heap.
 pub(crate) struct NewElements {
     values: *mut Value,
@@ -782,6 +785,18 @@ impl NewElements {
         count: 0,
         kind: IndexedStorageKind::None,
     };
+
+    pub(super) fn shared(_defer_gc: &DeferGc<'_>, keys: &value_storage::SharedValues) -> Self {
+        let values = keys.values();
+        if values.is_empty() {
+            return Self::EMPTY;
+        }
+        Self {
+            values: values.as_ptr().cast_mut(),
+            count: values.len() as u32,
+            kind: IndexedStorageKind::Shared,
+        }
+    }
 
     /// The values of `parts`, one part after the other, none of which is a hole.
     #[inline(always)]
@@ -826,6 +841,7 @@ impl NewElements {
     /// For new, unshared storage before set_elements_before_allocation() takes it.
     #[inline]
     pub(crate) fn values_mut<'a>(&'a mut self, _defer_gc: &'a DeferGc<'_>) -> &'a mut [Value] {
+        assert!(self.kind != IndexedStorageKind::Shared);
         // SAFETY: The storage is initialized to empty values and remains live while collection is deferred.
         unsafe { ak::slice_from_raw_parts_mut(self.values, self.count as usize) }
     }
@@ -1905,6 +1921,7 @@ impl Object {
         match kind {
             Kind::None | Kind::Frozen | Kind::HoleyFrozen => return,
             Kind::Dictionary => return self.indexed_dictionary().set_integrity_level(level),
+            Kind::Shared => self.copy_shared_elements(0),
             Kind::Packed | Kind::Holey | Kind::Sealed | Kind::HoleySealed => {}
         }
         let packed = match level {
@@ -5642,6 +5659,7 @@ impl Object {
     }
 
     fn set_indexed_element(&self, index: u32, value: Value) {
+        debug_assert_ne!(self.indexed_storage_kind(), IndexedStorageKind::Shared);
         assert!(index < self.indexed_elements_capacity());
         // SAFETY: The index is within the elements buffer.
         unsafe { value_storage::store(self.indexed_elements.get().add(index as usize), value) };
@@ -5684,6 +5702,9 @@ impl Object {
 
     fn drop_indexed_storage(&self) {
         let elements = self.indexed_elements.replace(core::ptr::null_mut());
+        if self.indexed_storage_kind() == IndexedStorageKind::Shared {
+            return;
+        }
         // SAFETY: Only the object keeps the buffer, and it cannot be replaced while borrowed.
         unsafe { value_storage::release(self.vm().heap(), elements) };
     }
@@ -5699,9 +5720,29 @@ impl Object {
         }
     }
 
+    /// Turn immutable packed storage into a private, writable buffer. An append
+    /// that would have to grow the private copy can make room in the same step.
+    #[inline(never)]
+    fn copy_shared_elements(&self, needed_capacity: u32) {
+        debug_assert_eq!(self.indexed_storage_kind(), IndexedStorageKind::Shared);
+        // SAFETY: Shared elements point into a value storage cell of the shape or an array.
+        #[cfg(feature = "jit")]
+        unsafe { value_storage::cell(self.indexed_elements.get()) }.note_copy();
+        // SAFETY: The old values are immutable and allocating the copy does not collect.
+        let values = unsafe { self.dense_indexed_values() };
+        let capacity = needed_capacity.max(self.indexed_array_like_size());
+        let elements = value_storage::allocate_with_values(self.vm().heap(), capacity, values, Value::EMPTY);
+        value_storage::install(&self.indexed_elements, elements);
+        self.indexed_storage_kind.set(IndexedStorageKind::Packed);
+    }
+
     fn ensure_indexed_elements(&self, needed_capacity: u32) {
         assert!(!self.is_ecmascript_function_object());
         self.make_room_for_indexed_storage();
+        if self.indexed_storage_kind() == IndexedStorageKind::Shared {
+            self.copy_shared_elements(needed_capacity);
+            return;
+        }
         if !self.indexed_elements.get().is_null() && self.indexed_elements_capacity() >= needed_capacity {
             return;
         }
@@ -5709,6 +5750,7 @@ impl Object {
     }
 
     fn resize_indexed_elements(&self, needed_capacity: u32) {
+        debug_assert_ne!(self.indexed_storage_kind(), IndexedStorageKind::Shared);
         let heap = self.vm().heap();
         let old_capacity = self.indexed_elements_capacity();
         let old_elements = self.indexed_elements.get();
@@ -5948,7 +5990,7 @@ impl Object {
 
         let length = self.indexed_array_like_size();
         let end = index.checked_add(1).expect("an array index is below u32::MAX");
-        if needs_storage {
+        if needs_storage || kind == IndexedStorageKind::Shared {
             // OPTIMIZATION: An array that got its length first, like Array(n), mostly gets all its elements next.
             //               Make room for them at once, up to the largest size class.
             self.ensure_indexed_elements(end.max(length.min(value_storage::MAX_CELL_CAPACITY)));
@@ -5975,13 +6017,11 @@ impl Object {
     pub fn indexed_has(&self, index: u32) -> bool {
         match self.indexed_storage_kind() {
             IndexedStorageKind::None => false,
-            IndexedStorageKind::Packed | IndexedStorageKind::Sealed | IndexedStorageKind::Frozen => {
-                index < self.indexed_packed_element_count()
-            }
-            IndexedStorageKind::Holey | IndexedStorageKind::HoleySealed | IndexedStorageKind::HoleyFrozen => {
-                index < self.indexed_packed_element_count() && !self.indexed_element(index).is_empty()
-            }
             IndexedStorageKind::Dictionary => self.indexed_dictionary().has_index(index),
+            kind => {
+                index < self.indexed_packed_element_count()
+                    && (kind.is_packed() || !self.indexed_element(index).is_empty())
+            }
         }
     }
 
@@ -5992,6 +6032,9 @@ impl Object {
             kind => {
                 assert!(index < self.indexed_array_like_size());
                 if index < self.indexed_elements_capacity() {
+                    if kind == IndexedStorageKind::Shared {
+                        self.copy_shared_elements(0);
+                    }
                     self.set_indexed_element(index, Value::EMPTY);
                     self.indexed_storage_kind.set(kind.with_holes());
                 }
@@ -6007,6 +6050,8 @@ impl Object {
             if kind == IndexedStorageKind::None {
                 assert!(!self.is_ecmascript_function_object());
                 self.make_room_for_indexed_storage();
+            } else if kind == IndexedStorageKind::Shared {
+                self.copy_shared_elements(0);
             }
             self.indexed_storage_kind.set(kind.with_holes());
             self.set_indexed_array_like_size_field(new_size);
@@ -6031,6 +6076,15 @@ impl Object {
     }
 
     fn truncate_indexed_elements(&self, new_size: u32) {
+        if self.indexed_storage_kind() == IndexedStorageKind::Shared {
+            // A later write will copy only the prefix still in use.
+            if new_size == 0 {
+                self.free_indexed_elements();
+            } else {
+                self.set_indexed_array_like_size_field(new_size);
+            }
+            return;
+        }
         // Return outgrown blocks after a substantial truncation. Leave room for ordinary fluctuations
         // in length without resizing on every push and pop.
         let capacity = self.indexed_elements_capacity();
@@ -6198,6 +6252,9 @@ impl Object {
         if range.is_empty() {
             return;
         }
+        if self.indexed_storage_kind() == IndexedStorageKind::Shared {
+            self.copy_shared_elements(0);
+        }
         let count = self.indexed_packed_element_count();
         let to = to as usize;
         // SAFETY: The count is within the buffer and copy_within checks both ranges.
@@ -6223,6 +6280,9 @@ impl Object {
             return ValueAndAttributes::default();
         }
 
+        if self.indexed_storage_kind() == IndexedStorageKind::Shared {
+            self.copy_shared_elements(0);
+        }
         let available_elements = self.indexed_packed_element_count();
         let first = if available_elements > 0 {
             self.indexed_element(0)
@@ -6258,9 +6318,10 @@ impl Object {
     pub fn indexed_real_size(&self) -> usize {
         match self.indexed_storage_kind() {
             IndexedStorageKind::None => 0,
-            IndexedStorageKind::Packed | IndexedStorageKind::Sealed | IndexedStorageKind::Frozen => {
-                self.indexed_packed_element_count() as usize
-            }
+            IndexedStorageKind::Packed
+            | IndexedStorageKind::Shared
+            | IndexedStorageKind::Sealed
+            | IndexedStorageKind::Frozen => self.indexed_packed_element_count() as usize,
             IndexedStorageKind::Holey | IndexedStorageKind::HoleySealed | IndexedStorageKind::HoleyFrozen => {
                 self.count_non_empty_elements()
             }
@@ -6310,7 +6371,7 @@ impl Object {
             return false;
         }
         match self.indexed_storage_kind() {
-            IndexedStorageKind::Packed | IndexedStorageKind::Sealed | IndexedStorageKind::Frozen => {
+            kind if kind.is_packed() => {
                 // SAFETY: Only the new storage is written to and the copy cannot run code.
                 unsafe { self.with_dense_elements(|source| values.copy_from_slice(source)) };
             }
@@ -6346,19 +6407,16 @@ impl Object {
     pub fn indexed_indices(&self) -> Vec<u32> {
         match self.indexed_storage_kind() {
             IndexedStorageKind::None => Vec::new(),
-            IndexedStorageKind::Packed | IndexedStorageKind::Sealed | IndexedStorageKind::Frozen => {
-                (0..self.indexed_packed_element_count()).collect()
-            }
-            IndexedStorageKind::Holey | IndexedStorageKind::HoleySealed | IndexedStorageKind::HoleyFrozen => (0..self
-                .indexed_packed_element_count())
-                .filter(|index| !self.indexed_element(*index).is_empty())
-                .collect(),
+            kind if kind.is_packed() => (0..self.indexed_packed_element_count()).collect(),
             IndexedStorageKind::Dictionary => {
                 let mut indices = Vec::with_capacity(self.indexed_dictionary().size());
                 self.indexed_dictionary().for_each(|index, _| indices.push(index));
                 indices.sort_unstable();
                 indices
             }
+            _ => (0..self.indexed_packed_element_count())
+                .filter(|&index| !self.indexed_element(index).is_empty())
+                .collect(),
         }
     }
 
@@ -6431,7 +6489,8 @@ impl Object {
         let length = self.indexed_array_like_size();
         let whole_array = range == (0..length);
         assert!(range.end <= length && !range.is_empty() && !value.is_empty());
-        let needs_storage = self.indexed_elements_capacity() < range.end;
+        let needs_storage =
+            self.indexed_storage_kind() == IndexedStorageKind::Shared || self.indexed_elements_capacity() < range.end;
         let elements = if needs_storage {
             // NB: A holey array can have billions of elements without any backing storage. Limit
             //     the amount we allocate up front for it to 128 MiB of values.
@@ -6525,6 +6584,9 @@ impl Object {
     /// `change` must not run code that could read or write the indexed storage of the object, and must not collect
     /// garbage.
     pub(crate) unsafe fn change_indexed_dense_elements<R>(&self, change: impl FnOnce(&mut [Value]) -> R) -> R {
+        if self.indexed_storage_kind() == IndexedStorageKind::Shared {
+            self.copy_shared_elements(0);
+        }
         let count = self.indexed_packed_element_count();
         if count == 0 {
             return change(&mut []);
@@ -6554,6 +6616,9 @@ impl Object {
 
     /// Writes one element of packed storage in place.
     pub fn set_packed_indexed_element(&self, index: u32, value: Value) {
+        if self.indexed_storage_kind() == IndexedStorageKind::Shared {
+            self.copy_shared_elements(0);
+        }
         assert!(self.indexed_storage_kind() == IndexedStorageKind::Packed);
         assert!(index < self.indexed_packed_element_count());
         self.set_indexed_element(index, value);
@@ -6584,8 +6649,8 @@ impl Object {
         let item_count = items.len();
         let new_size = u32::try_from(u64::from(old_size - delete_count) + item_count as u64)
             .expect("the caller checked the new array length");
-        if new_size > capacity {
-            self.resize_indexed_elements(new_size);
+        if new_size > capacity || self.indexed_storage_kind() == IndexedStorageKind::Shared {
+            self.ensure_indexed_elements(new_size);
         }
         let elements = self.indexed_elements.get();
         // SAFETY: The storage is initialized to capacity. The items come from the caller,

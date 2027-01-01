@@ -336,7 +336,12 @@ impl<'a> GraphBuilder<'a, '_> {
 
         if let Some((block, index)) = paths.indexed {
             self.block = block;
-            let conditions = ZoneVec::from_iter_in(kinds.iter().copied().map(BranchCondition::ElementsKind), self.work);
+            let conditions = ZoneVec::from_iter_in(
+                kinds
+                    .iter()
+                    .map(|&kind| BranchCondition::ElementsKind(self.load_kind(instruction, kind))),
+                self.work,
+            );
             self.branch_on_cases(
                 &mut slow_paths,
                 object,
@@ -461,6 +466,11 @@ impl<'a> GraphBuilder<'a, '_> {
         };
         let bits = self.keyed_access_bits(instruction);
         let mut kinds = self.elements_kinds_seen(bits);
+        // Keep private storage first. When a store needs to copy the
+        // buffer, the runtime can do the copy and store in one call.
+        if bits & crate::snapshot::keyed_feedback_bits::SHARED_ELEMENTS != 0 {
+            kinds.push(ElementsKind::PackedOrShared);
+        }
         // NB: A new element may run a setter where arrays inherit elements.
         let may_add_elements = self.arrays_inherit_no_elements();
         if !may_add_elements {
@@ -504,6 +514,12 @@ impl<'a> GraphBuilder<'a, '_> {
                     let kind = kinds[case];
                     let stored = builder.stored_element(slow_paths, kind, value);
                     let address = builder.cell_address(object);
+                    if kind == ElementsKind::PackedOrShared {
+                        let (_, index) = builder.element_index_in_bounds(slow_paths, kind, address, index);
+                        builder.emit(Op::CallStoreIndexedElement, &[address, index, stored], None);
+                        builder.end_hot_path(slow_paths, &[]);
+                        return;
+                    }
                     if kind == ElementsKind::Holey {
                         builder.store_holey_element(slow_paths, address, index, stored);
                         return;
@@ -558,7 +574,7 @@ impl<'a> GraphBuilder<'a, '_> {
         self.assume_arrays_inherit_no_elements();
         let array = self.branch_to_slow_path(slow_paths, BranchCondition::HoleFillableArray, &[address], true);
         self.graph.blocks[self.block.index()].is_cold = true;
-        self.emit(Op::CallStoreHoleyElement, &[array, element_index, value], None);
+        self.emit(Op::CallStoreIndexedElement, &[array, element_index, value], None);
         self.end_hot_path(slow_paths, &[]);
 
         self.block = room;
@@ -581,7 +597,7 @@ impl<'a> GraphBuilder<'a, '_> {
         );
         let (before_last, at_last) = self.branch_with_cold_side(in_bounds, &[index, last], true);
         self.block = at_last;
-        self.emit(Op::CallStoreHoleyElement, &[array, index, value], None);
+        self.emit(Op::CallStoreIndexedElement, &[array, index, value], None);
         self.end_hot_path(slow_paths, &[]);
         self.block = before_last;
         let index_before_last = self.refine(in_bounds, true, &[index, last]);

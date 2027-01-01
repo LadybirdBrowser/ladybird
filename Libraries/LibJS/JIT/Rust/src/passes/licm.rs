@@ -169,7 +169,7 @@ fn store_guard(graph: &Graph, loop_: &Loop, block_of: &[Option<usize>]) -> Optio
                 continue;
             }
             match data.op {
-                Op::StoreElementAt { .. } | Op::CallStoreHoleyElement => {}
+                Op::StoreElementAt { .. } | Op::CallStoreIndexedElement => {}
                 _ => return None,
             }
             let base = graph.unrefined(data.inputs[0]);
@@ -237,17 +237,19 @@ fn object_at(graph: &Graph, address: NodeId) -> Option<NodeId> {
 }
 
 /// The object whose ordinary indexed storage this node reads. Different
-/// objects cannot share that storage, unlike views of a typed array buffer.
+/// objects cannot share writable storage, unlike views of a typed array buffer.
 fn read_object(graph: &Graph, node: NodeId) -> Option<NodeId> {
     let data = graph.node(node);
     let object = match data.op {
         Op::CheckElements {
-            kind: ElementsKind::Packed | ElementsKind::Holey,
+            kind:
+                ElementsKind::Packed | ElementsKind::Holey | ElementsKind::PackedOrShared | ElementsKind::HoleyOrShared,
         } => data.inputs[0],
         Op::LoadElementsLength
         | Op::LoadElementsCapacity
         | Op::LoadElementAt {
-            kind: ElementsKind::Packed | ElementsKind::Holey,
+            kind:
+                ElementsKind::Packed | ElementsKind::Holey | ElementsKind::PackedOrShared | ElementsKind::HoleyOrShared,
         } => object_at(graph, graph.unrefined(data.inputs[0]))?,
         _ => return None,
     };

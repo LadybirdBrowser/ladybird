@@ -577,7 +577,9 @@ pub struct CallFeedbackSnapshot {
 pub struct OwnKeysSnapshot {
     pub shape: CellId,
     pub count: i32,
-    /// The tagged string and symbol values in enumeration order, if small and already cached.
+    /// A shared ValueStorage containing the keys in enumeration order.
+    pub storage: Option<CellId>,
+    /// Individual strings and symbols for small lists with no single backing cell.
     pub keys: List<u64>,
 }
 
@@ -2198,13 +2200,12 @@ pub struct RuntimeInfo {
     /// Like `array_splice`, but returns undefined instead of an array of the
     /// removed elements.
     pub array_splice_without_result: u64,
-    /// `void libjs_jit_store_holey_element(Object*, u32 index, u64 value)`:
-    /// stores `value` at `index`, below the length of the holey elements of
-    /// an array whose prototype chain has no indexed properties, growing the
-    /// elements where they have no room for it (or making them a dictionary,
-    /// where the store is sparse), and makes them packed if it filled their
-    /// last hole.
-    pub store_holey_element: u64,
+    /// `void libjs_jit_store_indexed_element(Object*, u32 index, u64 value)`:
+    /// stores `value` at `index`, below the length of the elements of
+    /// an array. This can copy shared storage or grow holey storage
+    /// and change its kind. Either the index is present and writable
+    /// or no indexed property can be inherited.
+    pub store_indexed_element: u64,
     /// `u64 libjs_jit_slice_arguments(VM*, ExecutionContext* frame, i32 start)`:
     /// `Array.prototype.slice.call(arguments, start)` with the arguments
     /// object of `frame`, which the code never created, as an array value.
@@ -2578,7 +2579,9 @@ pub struct SubstringAllocationInfo {
 /// The template refers to `shape`, which code that allocates arrays embeds.
 /// If `allocator` is 0, there is no fast path. Slow path:
 /// `Array* libjs_jit_allocate_array(VM*, u32 count)` returns an array of
-/// `count` packed `undefined` elements.
+/// `count` packed `undefined` elements. For a shared allocation the code
+/// needs no storage cell. It asks for zero elements on the slow path.
+/// Both paths install the shared buffer and record its length and kind.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ArrayAllocationInfo {
     pub allocator: u64,
@@ -3173,6 +3176,7 @@ pub struct RuntimeLayout {
     pub indexed_storage_kind_none: u8,
     pub indexed_storage_kind_packed: u8,
     pub indexed_storage_kind_holey: u8,
+    pub indexed_storage_kind_shared: u8,
     /// `value_storage::MAX_CELL_CAPACITY`: packed and holey indexed storage
     /// with a larger capacity gives memory back where a truncation leaves a
     /// third of it or less in use (see `Object::truncate_indexed_elements()`

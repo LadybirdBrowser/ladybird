@@ -172,6 +172,7 @@ fn append_keyed_feedback(out: &mut String, feedback: KeyedSite<'_>) {
         (keyed_feedback_bits::PACKED, "Packed"),
         (keyed_feedback_bits::HOLEY, "Holey"),
         (keyed_feedback_bits::OTHER_ELEMENTS, "Other"),
+        (keyed_feedback_bits::SHARED_ELEMENTS, "Shared"),
         (keyed_feedback_bits::DIRECT_INDEXED_GETTER, "DirectIndexedGetter"),
     ];
     let typed_array_names = TYPED_ARRAY_KINDS.map(|kind| format!("{kind:?}"));

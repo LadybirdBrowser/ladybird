@@ -836,7 +836,7 @@ impl<'a> GraphBuilder<'a, '_> {
         // NB: Arrays have a magical length, which is their length. Their elements of these kinds are own data
         //     properties, which a Get reads without running code.
         let kind = ElementsKind::Holey;
-        let object = self.branch_unless_elements_kind(&mut slow_paths, object, kind);
+        let object = self.branch_unless_elements_kind(&mut slow_paths, object, kind.including_shared());
         let address = self.cell_address(object);
         let address = self.branch_to_slow_path(&mut slow_paths, BranchCondition::MagicalLength, &[address], true);
         let length = self.emit(Op::LoadElementsLength, &[address], Some(Repr::Int32));
@@ -2571,7 +2571,7 @@ impl<'a> GraphBuilder<'a, '_> {
         if matches!(callee_check, HelperCallee::Feedback)
             && let [object, ..] = arguments
             && let Some(keys) = self.own_key_shape(*call_feedback)
-            && self.snapshot[keys.keys].len() == keys.count as usize
+            && (keys.storage.is_some() || self.snapshot[keys.keys].len() == keys.count as usize)
             && self.can_allocate_array(keys.count as usize)
         {
             let argument = self.read(*object)?;
@@ -2591,13 +2591,19 @@ impl<'a> GraphBuilder<'a, '_> {
                 &[address],
                 true,
             );
-            let mut values = self.node_list();
-            for &key in &self.snapshot[keys.keys] {
-                self.embed_value(key);
-                values.push(self.constant(key));
-            }
-            let array = self.allocate_array(&values);
-            self.release_node_list(values);
+            let array = if let Some(storage) = keys.storage {
+                self.embed(storage);
+                self.allocate_array_storage(keys.count as u32, Some(storage))
+            } else {
+                let mut values = self.node_list();
+                for &key in &self.snapshot[keys.keys] {
+                    self.embed_value(key);
+                    values.push(self.constant(key));
+                }
+                let array = self.allocate_array(&values);
+                self.release_node_list(values);
+                array
+            };
             return self.finish(slow_paths, array, *dst).map(Some);
         }
         if matches!(

@@ -28,13 +28,13 @@ pub use crate::layout::shape::Shape;
 use crate::layout::value::Value;
 use crate::runtime::descriptor_array::{DescriptorArray, PropertyMetadata, PropertyTable};
 use crate::runtime::object::{CopyPropertiesWith, IntegrityLevel};
-#[cfg(feature = "jit")]
 use crate::runtime::object_constructor::OwnPropertyList;
 use crate::runtime::property_attributes::{DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
 use crate::runtime::realm::Realm;
 use crate::runtime::special_property_cache::SpecialPropertyCache;
 use crate::runtime::static_properties::StaticPropertyTable;
+use crate::runtime::value_storage::SharedValues;
 use crate::runtime::watchpoint_set::WatchpointSet;
 
 type RandomState = foldhash::fast::RandomState;
@@ -288,17 +288,33 @@ pub(crate) struct EnumerableStringOffsets {
     pub offsets: Vec<u32>,
 }
 
-/// The string and symbol keys of the properties of a shape, as with_own_keys() caches them.
+/// The string and symbol keys cached by the shape, in enumeration order.
 struct OwnKeys {
     /// The dictionary generation of the shape when the keys were collected. Changing the properties of a shape in
     /// place changes its generation.
     generation: u32,
-    keys: Box<[Value]>,
+    keys: SharedValues,
     /// The enumerable subset of `keys` when at least one string property is non-enumerable, or `None` when every entry
     /// in `keys` is enumerable.
-    enumerable_keys: Option<Box<[Value]>>,
+    enumerable_keys: Option<SharedValues>,
     /// The symbol keys, without private names.
-    symbol_keys: Box<[Value]>,
+    symbol_keys: SharedValues,
+}
+
+impl OwnKeys {
+    /// The second list is empty unless Reflect.ownKeys needs both strings and symbols.
+    fn lists(&self, types: OwnPropertyList) -> [SharedValues; 2] {
+        let first = match types {
+            OwnPropertyList::Keys | OwnPropertyList::Values | OwnPropertyList::Entries => {
+                self.enumerable_keys.unwrap_or(self.keys)
+            }
+            OwnPropertyList::Names => self.keys,
+            OwnPropertyList::Symbols => self.symbol_keys,
+            OwnPropertyList::AllKeys if self.keys.is_empty() => self.symbol_keys,
+            OwnPropertyList::AllKeys => return [self.keys, self.symbol_keys],
+        };
+        [first, SharedValues::default()]
+    }
 }
 
 /// The parts of a shape the interpreter does not read: one word that is null, a forward transition (an owned GcWeak)
@@ -418,14 +434,9 @@ unsafe impl Trace for ShapeStorage {
 // SAFETY: Visits the keys.
 unsafe impl Trace for OwnKeys {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        // SAFETY: The keys are the shape's own, which only with_own_keys() replaces, and nothing writes them.
-        unsafe { visitor.visit_owned_values(&self.keys) };
-        if let Some(enumerable_keys) = &self.enumerable_keys {
-            // SAFETY: As above.
-            unsafe { visitor.visit_owned_values(enumerable_keys) };
-        }
-        // SAFETY: As above.
-        unsafe { visitor.visit_owned_values(&self.symbol_keys) };
+        self.keys.trace(visitor);
+        self.enumerable_keys.trace(visitor);
+        self.symbol_keys.trace(visitor);
     }
 }
 
@@ -1361,22 +1372,15 @@ impl Shape {
                 self.property_count() as usize
             };
         }
-        if let Some(keys) = self.cached_own_keys() {
-            return match types {
-                OwnPropertyList::Keys | OwnPropertyList::Values | OwnPropertyList::Entries => {
-                    keys.enumerable_keys.as_deref().unwrap_or(&keys.keys).len()
-                }
-                OwnPropertyList::Names => keys.keys.len(),
-                OwnPropertyList::Symbols => keys.symbol_keys.len(),
-                OwnPropertyList::AllKeys => keys.keys.len() + keys.symbol_keys.len(),
-            };
-        }
-        self.count_own_keys(types)
+        self.count_non_default_own_keys(types)
     }
 
     #[cfg(feature = "jit")]
     #[inline(never)]
-    fn count_own_keys(&self, types: OwnPropertyList) -> usize {
+    fn count_non_default_own_keys(&self, types: OwnPropertyList) -> usize {
+        if let Some([first, second]) = self.cached_own_keys(types) {
+            return first.len() + second.len();
+        }
         if types.enumerable_only()
             && let Some(data) = self.rare_data()
             && let Some(cached) = &data.enumerable_string_offsets
@@ -1400,51 +1404,22 @@ impl Shape {
         count
     }
 
+    /// Copy the two storage handles so callers need no outstanding borrow of the shape.
     #[inline]
-    fn cached_own_keys(&self) -> Option<Ref<'_, OwnKeys>> {
-        let generation = self.dictionary_generation();
-        Ref::filter_map(self.rare_data()?, |data| {
-            data.own_keys.as_ref().filter(|keys| keys.generation == generation)
-        })
-        .ok()
+    pub(crate) fn cached_own_keys(&self, types: OwnPropertyList) -> Option<[SharedValues; 2]> {
+        let data = self.rare_data()?;
+        let keys = data.own_keys.as_ref()?;
+        (keys.generation == self.dictionary_generation()).then(|| keys.lists(types))
     }
 
-    /// Visit already materialized keys for a compilation snapshot. The
-    /// visitor must not collect or mutate the shape.
-    #[cfg(feature = "jit")]
-    pub(crate) fn for_each_cached_own_key(&self, types: OwnPropertyList, mut visit: impl FnMut(Value)) {
-        let Some(keys) = self.cached_own_keys() else {
-            return;
-        };
-        let strings = match types {
-            OwnPropertyList::Keys | OwnPropertyList::Values | OwnPropertyList::Entries => {
-                keys.enumerable_keys.as_deref().unwrap_or(&keys.keys)
-            }
-            OwnPropertyList::Symbols => &[],
-            _ => &keys.keys[..],
-        };
-        strings.iter().copied().for_each(&mut visit);
-        if matches!(types, OwnPropertyList::Symbols | OwnPropertyList::AllKeys) {
-            keys.symbol_keys.iter().copied().for_each(visit);
-        }
-    }
-
-    /// Calls `callback` with all own string keys of this shape in insertion order, the enumerable subset of those
-    /// string keys, and the own symbol keys other than private names in insertion order, as slices of values. They are
-    /// made the first time they are asked for, and kept on the shape until its properties change. The callback must not
-    /// allocate cells.
     #[inline]
-    pub fn with_own_keys<R>(&self, vm: &Vm, callback: impl FnOnce(&[Value], &[Value], &[Value]) -> R) -> R {
-        if self.property_count() == 0 {
-            return callback(&[], &[], &[]);
-        }
-        let keys = self.cached_own_keys().unwrap_or_else(|| self.collect_own_keys(vm));
-        let enumerable = keys.enumerable_keys.as_deref().unwrap_or(&keys.keys);
-        callback(&keys.keys, enumerable, &keys.symbol_keys)
+    pub(super) fn own_keys(&self, vm: &Vm, types: OwnPropertyList) -> [SharedValues; 2] {
+        self.cached_own_keys(types)
+            .unwrap_or_else(|| self.collect_own_keys(vm, types))
     }
 
     #[inline(never)]
-    fn collect_own_keys(&self, vm: &Vm) -> Ref<'_, OwnKeys> {
+    fn collect_own_keys(&self, vm: &Vm, types: OwnPropertyList) -> [SharedValues; 2] {
         let generation = self.dictionary_generation();
         let mut property_keys = Vec::with_capacity(self.property_count() as usize);
         let symbol_keys = MarkedVec::new(vm);
@@ -1463,28 +1438,27 @@ impl Shape {
             ControlFlow::Continue(())
         });
         let keys = MarkedVec::with_capacity(vm, property_keys.len());
-        for (property_key, _) in &property_keys {
-            keys.push(property_key.to_value(vm));
+        let enumerable = (!all_enumerable).then(|| MarkedVec::with_capacity(vm, property_keys.len()));
+        for (property_key, is_enumerable) in &property_keys {
+            let key = property_key.to_value(vm);
+            keys.push(key);
+            if *is_enumerable && let Some(enumerable) = &enumerable {
+                enumerable.push(key);
+            }
         }
         self.with_rare_data(vm, |rare_data| {
-            rare_data.own_keys = Some(OwnKeys {
-                generation,
-                keys: keys.values().iter().copied().collect(),
-                enumerable_keys: if all_enumerable {
-                    None
-                } else {
-                    Some(
-                        keys.values()
-                            .iter()
-                            .zip(&property_keys)
-                            .filter_map(|(&key, &(_, is_enumerable))| is_enumerable.then_some(key))
-                            .collect(),
-                    )
-                },
-                symbol_keys: symbol_keys.values().iter().copied().collect(),
-            });
-        });
-        self.cached_own_keys().expect("the shape has its own keys")
+            rare_data
+                .own_keys
+                .insert(OwnKeys {
+                    generation,
+                    keys: SharedValues::new(vm.heap(), &keys.values()),
+                    enumerable_keys: enumerable
+                        .as_ref()
+                        .map(|keys| SharedValues::new(vm.heap(), &keys.values())),
+                    symbol_keys: SharedValues::new(vm.heap(), &symbol_keys.values()),
+                })
+                .lists(types)
+        })
     }
 
     /// Which kept plan copies the properties of an object of this shape to an object of the shape `target`, if one
