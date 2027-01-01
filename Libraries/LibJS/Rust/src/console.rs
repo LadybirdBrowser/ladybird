@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use ak::{Utf16FlyString, Utf16String};
+use libsnapshot_rust::{Refusal, Snapshot};
 
 use crate::console_log_level::ConsoleLogLevel;
 use crate::gc::class::{GcCell, define_cell};
@@ -80,6 +81,17 @@ pub struct Console {
 
 define_cell!(Console, Other);
 
+/// What a page that is saved has of its console.
+#[derive(Snapshot)]
+pub struct SavedConsole {
+    #[snapshot("count map")]
+    counters: Vec<(Utf16FlyString, u32)>,
+    #[snapshot("seconds on each timer")]
+    timers: Vec<(Utf16FlyString, f64)>,
+    #[snapshot("group stack")]
+    group_stack: Vec<Utf16String>,
+}
+
 /// The default value the IDL gives the label of count(), countReset(), time(), timeLog() and timeEnd().
 const DEFAULT_LABEL: &str = "default";
 
@@ -97,6 +109,47 @@ fn message_with_label(vm: &Vm, before: &str, label: &Utf16String, after: &str) -
 }
 
 impl Console {
+    /// What to save of it, unless it is as it is in a new realm.
+    pub fn saved(&self) -> Option<SavedConsole> {
+        fn in_order<T: Copy, U>(
+            entries: &HashMap<Utf16FlyString, T>,
+            value: impl Fn(T) -> U,
+        ) -> Vec<(Utf16FlyString, U)> {
+            let mut entries: Vec<_> = entries.iter().map(|(label, &it)| (label.clone(), value(it))).collect();
+            entries.sort_by_key(|(label, _)| label.to_utf8());
+            entries
+        }
+        let saved = SavedConsole {
+            counters: in_order(&self.counters.borrow(), |count| count),
+            timers: in_order(&self.timer_table.borrow(), |start| start.elapsed().as_secs_f64()),
+            group_stack: self
+                .group_stack
+                .borrow()
+                .iter()
+                .map(|group| group.label.clone())
+                .collect(),
+        };
+        let is_as_new = saved.counters.is_empty() && saved.timers.is_empty() && saved.group_stack.is_empty();
+        (!is_as_new).then_some(saved)
+    }
+
+    pub fn load(&self, saved: SavedConsole) -> Result<(), Refusal> {
+        let now = Instant::now();
+        let started = |seconds| {
+            let elapsed = core::time::Duration::try_from_secs_f64(seconds).ok()?;
+            Some(now.checked_sub(elapsed).unwrap_or(now))
+        };
+        for (label, seconds) in saved.timers {
+            let started = started(seconds).ok_or_else(|| Refusal::damaged("a timer has an impossible time"))?;
+            self.timer_table.borrow_mut().insert(label, started);
+        }
+        self.counters.borrow_mut().extend(saved.counters);
+        self.group_stack
+            .borrow_mut()
+            .extend(saved.group_stack.into_iter().map(|label| Group { label }));
+        Ok(())
+    }
+
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<Console> {
         vm.heap().allocate(|_| Console {
             header: CellHeader::for_class(Self::CLASS),

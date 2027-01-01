@@ -28,7 +28,7 @@ use crate::compile::parse;
 use crate::console::{Console, ConsoleClient, ConsoleClientMethods, LogLevel, PrinterArguments};
 use crate::contrib::test262::global_object::Test262GlobalObject;
 use crate::debugger::{Debugger, PauseInfo, PauseOnExceptions, PauseReason, ResumeMode, UpdateOriginalBindings};
-use crate::gc::class::{GcCell, cast_ref, define_cell};
+use crate::gc::class::{GcCell, define_cell};
 use crate::gc::root::{CellRoot, Root};
 use crate::hash_table::HashTable;
 use crate::interpreter::vm::Vm;
@@ -1424,7 +1424,6 @@ fn load_json_impl(vm: &Vm) -> ThrowCompletionOr<Value> {
 #[derive(Trace)]
 pub struct ReplConsoleClient {
     base: ConsoleClient,
-    group_stack_depth: Cell<i32>,
 }
 
 define_cell!(ReplConsoleClient, Other, extends: [ConsoleClient]);
@@ -1435,33 +1434,19 @@ static REPL_CONSOLE_CLIENT_METHODS: ConsoleClientMethods = ConsoleClientMethods 
     add_css_style_to_current_message: |_, _| {},
     report_exception: |_, _, _, _, _| {},
     clear: ReplConsoleClient::clear,
-    end_group: ReplConsoleClient::end_group,
+    end_group: |_| {},
 };
 
 impl ReplConsoleClient {
     pub fn create(vm: &Vm, console: Gc<Console>) -> Gc<ReplConsoleClient> {
         vm.heap().allocate(|_| ReplConsoleClient {
             base: ConsoleClient::new(Self::CLASS, &REPL_CONSOLE_CLIENT_METHODS, console),
-            group_stack_depth: Cell::new(0),
         })
     }
 
-    fn of(client: &ConsoleClient) -> &ReplConsoleClient {
-        cast_ref(client)
-    }
-
-    fn clear(client: &ConsoleClient) {
-        let this = Self::of(client);
+    fn clear(_: &ConsoleClient) {
         standard_output::out(b"\x1b[3J\x1b[H\x1b[2J");
-        this.group_stack_depth.set(0);
         standard_output::flush();
-    }
-
-    fn end_group(client: &ConsoleClient) {
-        let this = Self::of(client);
-        if this.group_stack_depth.get() > 0 {
-            this.group_stack_depth.set(this.group_stack_depth.get() - 1);
-        }
     }
 
     // 2.3. Printer(logLevel, args[, options]), https://console.spec.whatwg.org/#printer
@@ -1471,8 +1456,7 @@ impl ReplConsoleClient {
         log_level: LogLevel,
         arguments: PrinterArguments<'vm>,
     ) -> ThrowCompletionOr<Value> {
-        let this = Self::of(client);
-        let indent = " ".repeat(usize::try_from(this.group_stack_depth.get() * 2).unwrap_or(0));
+        let indent = " ".repeat(client.console().group_stack_depth() * 2);
 
         if log_level == LogLevel::Trace {
             let PrinterArguments::Trace(trace) = arguments else {
@@ -1505,7 +1489,6 @@ impl ReplConsoleClient {
             line.extend(Utf16View::of_string(&group.label).to_wtf8());
             line.extend_from_slice(b"\x1b[0m");
             standard_output::outln(&line);
-            this.group_stack_depth.set(this.group_stack_depth.get() + 1);
             return Ok(Value::UNDEFINED);
         }
 

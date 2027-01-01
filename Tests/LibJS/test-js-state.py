@@ -498,6 +498,33 @@ class StateTests(unittest.TestCase):
             "Object.keys(Array.prototype[Symbol.unscopables]).join() === 'mine'",
         )
 
+    def test_slots_of_the_regexp_constructor(self):
+        self.check(
+            "/(b)(c)?(d)/.exec('abdx');",
+            "RegExp.$1 === 'b' && RegExp.$2 === '' && RegExp.$3 === 'd' && RegExp.$4 === ''",
+            "RegExp.input === 'abdx' && RegExp.lastMatch === 'bd' && RegExp.lastParen === 'd'",
+            "RegExp.leftContext === 'a' && RegExp.rightContext === 'x'",
+        )
+        self.check(
+            "/(b)/.exec('ab'); new (class extends RegExp {})('b').exec('ab'); RegExp.input = 'c';",
+            "RegExp.input === 'c' && RegExp.$1 === '' && RegExp.lastMatch === '' && RegExp.leftContext === ''",
+        )
+
+    def test_slots_of_the_console(self):
+        self.save(
+            """
+            console.count(); console.count(); console.count("b"); console.group("g"); console.time("t");
+            for (const start = Date.now(); Date.now() < start + 100; );
+            """
+        )
+        result = self.run_js(
+            "--load-state",
+            self.file,
+            "-c",
+            "console.count(); console.count('b'); console.groupEnd(); console.timeEnd('t');",
+        )
+        self.assertRegex(result.stdout, r'^  "default: 3"\n  "b: 2"\n"t: (0\.[1-9]|[1-9]).*"\n$')
+
     def test_reading_a_built_in_object_does_not_change_it(self):
         size = len(self.save(""))
         content = self.save(
