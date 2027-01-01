@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use ak::{Utf16FlyString, Utf16String};
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 pub use crate::ast::FunctionKind;
 use crate::bytecode::executable::{Executable, TemplateObjectCache};
@@ -63,7 +64,7 @@ pub enum ConstructorKind {
 
 /// [[ClassFieldInitializerName]]: Variant<PropertyKey, PrivateName, Empty>. Only whether there is a name matters, so a
 /// Private Name is kept as its description.
-#[derive(Clone, Debug, Default, Trace)]
+#[derive(Clone, Debug, Default, Trace, Snapshot)]
 pub enum ClassFieldInitializerName {
     PropertyKey(PropertyKey),
     PrivateName(#[gc(untraced)] Utf16FlyString),
@@ -605,6 +606,37 @@ impl SharedFunctionInstanceData {
         if let Some(payload) = self.payload() {
             payload.forget_retained_code(executable.code());
         }
+    }
+
+    /// What the code of the function made as it was linked and ran, and keeps if it is flushed: the shared data of the
+    /// functions in it, and the cache of each of its template objects.
+    pub(crate) fn with_parts_that_outlive_a_flush<T>(
+        &self,
+        function: impl FnOnce(&[Gc<SharedFunctionInstanceData>], &[Gc<TemplateObjectCache>]) -> T,
+    ) -> T {
+        if let Some(executable) = self.executable() {
+            return function(
+                executable.shared_function_data_slice(),
+                executable.template_object_caches_slice(),
+            );
+        }
+        let flushed_code = self.storage.rare_data.get().map(|data| data.flushed_code.borrow());
+        match flushed_code.as_deref() {
+            Some(Some(code)) => function(&code.shared_function_data, &code.template_object_caches),
+            _ => function(&[], &[]),
+        }
+    }
+
+    /// Has the next call compile the function, as if the executable, which did not run yet, had been flushed.
+    pub(crate) fn drop_executable_that_did_not_run(&self) {
+        let Some(executable) = self.executable() else {
+            return;
+        };
+        self.rare_data().flushed_code.replace(Some(Box::new(FlushedCode {
+            shared_function_data: executable.shared_function_data_slice().to_vec(),
+            template_object_caches: executable.template_object_caches_slice().to_vec(),
+        })));
+        self.set_executable(None);
     }
 
     /// Whether the function's executable was flushed, and not compiled again yet.

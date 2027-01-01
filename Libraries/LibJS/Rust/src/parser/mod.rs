@@ -405,6 +405,11 @@ impl SourcePositions {
             .position(offset)
     }
 
+    #[cfg(not(test))]
+    pub(crate) fn initial_line_number(&self) -> u32 {
+        self.initial_line_number
+    }
+
     fn lines_memory_size(&self) -> usize {
         self.lines.get().map_or(0, LineTable::memory_size)
     }

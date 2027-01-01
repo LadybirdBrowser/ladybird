@@ -8,6 +8,7 @@ use core::cell::Cell;
 
 use ak::Utf16String;
 use libgc_api::Trace;
+use libsnapshot_rust::{Field, Loader, Refusal, Snapshot, SnapshotField, Wire, Writer};
 
 use crate::gc::class::{GcCell, cast_ref, define_cell};
 use crate::interpreter::vm::Vm;
@@ -22,6 +23,7 @@ use crate::runtime::function_object::{FUNCTION_OBJECT_METHODS, FunctionObject};
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ObjectMethods, StackFrameInfo, allocate_object};
 use crate::runtime::realm::Realm;
 use crate::runtime::shape::Shape;
+use crate::snapshot::RealmLoader;
 
 #[repr(C)]
 #[derive(Trace)]
@@ -137,22 +139,31 @@ impl BoundFunction {
             bound_target_function: Member::new(target_function),
             bound_this: RecordedCell::new(bound_this),
             bound_argument_count: Cell::new(argument_count),
-            single_bound_argument: RecordedCell::new(match bound_arguments {
-                &[argument] => argument,
-                _ => Value::UNDEFINED,
-            }),
+            single_bound_argument: RecordedCell::new(Self::single_argument(bound_arguments)),
             bound_argument_storage: ValueStorageSlot::null(),
         });
+        object.store_several_arguments(vm, bound_arguments);
+        object
+    }
+
+    #[inline(always)]
+    fn single_argument(bound_arguments: &[Value]) -> Value {
+        match bound_arguments {
+            &[argument] => argument,
+            _ => Value::UNDEFINED,
+        }
+    }
+
+    #[inline(always)]
+    fn store_several_arguments(&self, vm: &Vm, bound_arguments: &[Value]) {
         // NB: The caller keeps the bound arguments alive until the function holds them, and allocating value storage
         //     never collects garbage.
-        if argument_count > 1 {
-            let values = object
-                .bound_argument_storage
-                .allocate(vm.heap(), argument_count, Value::UNDEFINED);
+        let count = self.bound_argument_count.get();
+        if count > 1 {
+            let values = self.bound_argument_storage.allocate(vm.heap(), count, Value::UNDEFINED);
             // SAFETY: The new storage has room for the arguments, and is other memory than them.
             unsafe { core::ptr::copy_nonoverlapping(bound_arguments.as_ptr(), values, bound_arguments.len()) };
         }
-        object
     }
 
     pub fn bound_target_function(&self) -> Gc<FunctionObject> {
@@ -306,5 +317,66 @@ impl BoundFunction {
 
     pub fn name_for_call_stack(&self) -> Utf16String {
         self.innermost_target().name_for_call_stack()
+    }
+}
+
+// SAFETY: read_state() gives every field but the base a value, and that one does so itself.
+unsafe impl Snapshot for BoundFunction {
+    const KIND: &'static str = "BoundFunction";
+
+    fn fields(fields: &mut Vec<Field>) {
+        FunctionObject::fields(fields);
+        fields.push(Field::new("[[BoundTargetFunction]]", Wire::Reference));
+        fields.push(Field::new("[[BoundThis]]", Value::wire()));
+        fields.push(Field::new("[[BoundArguments]]", Wire::list(Value::wire())));
+    }
+
+    fn write_state(&self, writer: &mut Writer<'_>) {
+        let Self {
+            base,
+            inline_named_storage: _,
+            bound_target_function,
+            bound_this,
+            bound_argument_count: _,
+            single_bound_argument: _,
+            bound_argument_storage: _,
+        } = self;
+        base.write_state(writer);
+        writer.enter_field("[[BoundTargetFunction]]");
+        bound_target_function.write(writer);
+        writer.enter_field("[[BoundThis]]");
+        bound_this.write(writer);
+        writer.enter_field("[[BoundArguments]]");
+        let arguments = self.bound_arguments();
+        writer.write_unsigned(arguments.len() as u64);
+        arguments.iter().for_each(|argument| argument.write(writer));
+    }
+
+    unsafe fn read_state(this: *mut Self, loader: &mut Loader<'_>) -> Result<(), Refusal> {
+        // SAFETY: The caller passes storage of a BoundFunction, whose base make_object() made.
+        unsafe { FunctionObject::read_state(&raw mut (*this).base, loader) }?;
+        let (target_function, bound_this) = (Member::read(loader)?, RecordedCell::read(loader)?);
+        let arguments: Vec<Value> = Vec::read(loader)?;
+        let context = RealmLoader::of(loader);
+        let arguments = context.defer_gc.cover(arguments);
+        let argument_count = u32::try_from(arguments.len());
+        let argument_count = argument_count.map_err(|_| Refusal::damaged("a function has too many bound arguments"))?;
+        // SAFETY: As above. The fields own nothing yet.
+        let function = unsafe {
+            (&raw mut (*this).inline_named_storage).write([const { Cell::new(Value::UNDEFINED) }; _]);
+            (&raw mut (*this).bound_target_function).write(target_function);
+            (&raw mut (*this).bound_this).write(bound_this);
+            (&raw mut (*this).bound_argument_count).write(Cell::new(argument_count));
+            (&raw mut (*this).single_bound_argument).write(RecordedCell::new(Self::single_argument(&arguments)));
+            (&raw mut (*this).bound_argument_storage).write(ValueStorageSlot::null());
+            &*this
+        };
+        function.store_several_arguments(context.vm, &arguments);
+        Ok(())
+    }
+
+    fn after_load(&self, loader: &mut Loader<'_>) -> Result<(), Refusal> {
+        RealmLoader::of(loader).innermost_object(self.bound_target_function().upcast())?;
+        Ok(())
     }
 }

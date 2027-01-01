@@ -18,6 +18,7 @@ use libsnapshot_rust::{AnyCell, Cells, Refusal, Rule, Writer};
 
 use super::builtin_changes::BUILTIN;
 use super::builtins::Builtins;
+use super::code::CodeToWrite;
 use super::kinds::{header, kinds_with_heads, place_among_heads, rule_of_cell};
 use crate::gc::defer_gc::{DeferGc, Deferred};
 use crate::interpreter::vm::Vm;
@@ -58,6 +59,7 @@ pub struct RealmWriter<'a> {
     pub builtins: RefCell<Builtins<'a>>,
     names: RefCell<Numbered<Utf16FlyString, Utf16FlyString>>,
     pub size_of_strings: Cell<usize>,
+    pub code: RefCell<CodeToWrite>,
     /// The cells of each kind with a head, in the order of their numbers.
     cells_with_heads: Vec<RefCell<Deferred<'a, Vec<Gc<CellHeader>>>>>,
 }
@@ -134,6 +136,7 @@ pub fn write_realm(vm: &Vm, realm: Gc<Realm>, make_realm: &dyn Fn(&Vm) -> Gc<Rea
             builtins: RefCell::new(builtins),
             names: RefCell::default(),
             size_of_strings: Cell::default(),
+            code: RefCell::default(),
             cells_with_heads: kinds_with_heads()
                 .iter()
                 .map(|_| RefCell::new(defer_gc.cover(Vec::new())))
@@ -143,10 +146,15 @@ pub fn write_realm(vm: &Vm, realm: Gc<Realm>, make_realm: &dyn Fn(&Vm) -> Gc<Rea
         // SAFETY: The roots are cells of this library, and no script runs meanwhile.
         let records = unsafe { writer.write(&roots) }?;
 
-        let (mut heads, mut file) = (ByteWriter::default(), ByteWriter::default());
+        // NB: Each has things that are among the next ones.
+        let [mut heads, mut code, mut file] = core::array::from_fn(|_| ByteWriter::default());
         context.write_heads(&mut heads);
-        // NB: Heads have names as well.
+        context
+            .code
+            .borrow()
+            .write(&mut code, |name| context.number_of_name(name));
         context.write_names(&mut file);
+        file.length_and_bytes(&code.bytes);
         file.length_and_bytes(&heads.bytes);
         file.length_and_bytes(&records);
         Ok(file.bytes)

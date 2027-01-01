@@ -17,6 +17,7 @@
 //! - `writer` and `loader` have what there is once in a file, and what the cells that others need first are made from.
 //! - `fields` is about values, property keys and references between cells.
 //! - `object` has the state of an object, and `primitives` strings, symbols and BigInts.
+//! - `code` is about functions, the sources that they are in, and where their variables are.
 //! - `builtins` is about the objects that every realm has, and `builtin_changes` about what scripts changed about them,
 //!   which is all that the file has of them.
 //!
@@ -30,6 +31,7 @@
 
 mod builtin_changes;
 mod builtins;
+pub mod code;
 mod fields;
 pub mod kinds;
 mod loader;
@@ -37,6 +39,7 @@ pub mod object;
 mod primitives;
 mod writer;
 
+pub use fields::{PropertyValue, read_name, write_name};
 pub use libsnapshot_rust::Refusal;
 pub use loader::{RealmLoader, load_realm};
 pub use writer::{RealmWriter, write_realm};

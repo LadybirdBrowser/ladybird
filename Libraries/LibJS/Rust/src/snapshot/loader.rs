@@ -18,15 +18,18 @@ use foldhash::fast::RandomState;
 use libsnapshot_rust::stream::ByteReader;
 use libsnapshot_rust::{AnyCell, Kind, Loader, Refusal};
 
+use super::code::LoadedCode;
 use super::expect;
 use super::kinds::{find_kind, kinds_with_heads, place_among_heads};
 use crate::gc::class::{Class, GcCell, class_of};
 use crate::gc::defer_gc::{DeferGc, Deferred};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
+use crate::layout::environment::{Environment, PrivateEnvironment};
 use crate::layout::object::Object;
 use crate::layout::realm::Realm;
 use crate::layout::shape::Shape;
+use crate::runtime::bound_function::BoundFunction;
 use crate::runtime::proxy_object::ProxyObject;
 
 type CellsToHandOut<'a> = Deferred<'a, IntoIter<Gc<CellHeader>>>;
@@ -40,12 +43,16 @@ pub struct RealmLoader<'a> {
     pub defer_gc: &'a DeferGc<'a>,
     pub realm: Gc<Realm>,
     names: Vec<Utf16FlyString>,
+    pub code: LoadedCode<'a>,
     /// The cells of each kind with a head, which Kind::make() hands out one after the other.
     cells_with_heads: Vec<RefCell<CellsToHandOut<'a>>>,
     /// The prototypes of the objects that start out with another one.
     prototypes: RefCell<ObjectsOfObjects<'a>>,
     objects_with_dictionaries: RefCell<Deferred<'a, HashSet<Gc<Object>, RandomState>>>,
-    /// What is inside of each proxy, or nothing while that is being looked for.
+    /// The environments that others are in.
+    pub outer_environments: RefCell<Deferred<'a, HashSet<Gc<Environment>, RandomState>>>,
+    pub outer_private_environments: RefCell<Deferred<'a, HashSet<Gc<PrivateEnvironment>, RandomState>>>,
+    /// What is inside of each proxy and bound function, or nothing while that is being looked for.
     innermost_objects: RefCell<ObjectsOfObjects<'a>>,
     root_shapes: RefCell<RootShapes<'a>>,
     cells_with_external_memory: RefCell<Deferred<'a, Vec<Gc<CellHeader>>>>,
@@ -70,14 +77,19 @@ impl<'a> RealmLoader<'a> {
     ) -> Result<Self, Refusal> {
         let names = (0..file.count()?).map(|_| Ok(Utf16FlyString::from_utf16_string(&file.text()?)));
         let names = names.collect::<Result<Vec<_>, Refusal>>()?;
+        let mut code = ByteReader::new(file.length_and_bytes()?);
+        let code = LoadedCode::read(vm, defer_gc, &mut code, &names)?;
         let mut context = Self {
             vm,
             defer_gc,
             realm,
             names,
+            code,
             cells_with_heads: Vec::new(),
             prototypes: RefCell::new(defer_gc.cover(HashMap::default())),
             objects_with_dictionaries: RefCell::new(defer_gc.cover(HashSet::default())),
+            outer_environments: RefCell::new(defer_gc.cover(HashSet::default())),
+            outer_private_environments: RefCell::new(defer_gc.cover(HashSet::default())),
             innermost_objects: RefCell::new(defer_gc.cover(HashMap::default())),
             root_shapes: RefCell::new(defer_gc.cover(HashMap::default())),
             cells_with_external_memory: RefCell::new(defer_gc.cover(Vec::new())),
@@ -192,7 +204,7 @@ impl<'a> RealmLoader<'a> {
         Ok(())
     }
 
-    /// What is inside of all the proxies around it. No script can make two that are in each other.
+    /// What is inside of all the proxies and bound functions around it. No script can make two that are in each other.
     pub fn innermost_object(&self, object: Gc<Object>) -> Result<Gc<Object>, Refusal> {
         let mut innermost_objects = self.innermost_objects.borrow_mut();
         let mut wrappers = self.defer_gc.cover(Vec::new());
@@ -203,7 +215,10 @@ impl<'a> RealmLoader<'a> {
                 Some(None) => return Err(Refusal::damaged("objects wrap each other")),
                 None => {}
             }
-            let Some(target) = current.downcast::<ProxyObject>().map(|proxy| proxy.target()) else {
+            let target_of_proxy = || Some(current.downcast::<ProxyObject>()?.target());
+            let target_of_bound_function =
+                || Some(current.downcast::<BoundFunction>()?.bound_target_function().upcast());
+            let Some(target) = target_of_proxy().or_else(target_of_bound_function) else {
                 break current;
             };
             innermost_objects.insert(current, None);
@@ -214,6 +229,28 @@ impl<'a> RealmLoader<'a> {
             innermost_objects.insert(wrapper, Some(innermost_object));
         }
         Ok(innermost_object)
+    }
+
+    /// Refuses chains that come back to where they were. Looking something up would never end in one, and no script can
+    /// make it.
+    fn check_chains<T>(
+        &self,
+        starts: &HashSet<Gc<T>, RandomState>,
+        next: impl Fn(Gc<T>) -> Option<Gc<T>>,
+        otherwise: &str,
+    ) -> Result<(), Refusal> {
+        let mut seen_from = self.defer_gc.cover(HashMap::<Gc<T>, usize, RandomState>::default());
+        for (start, &first) in starts.iter().enumerate() {
+            let mut current = Some(first);
+            while let Some(cell) = current {
+                match seen_from.insert(cell, start) {
+                    Some(earlier_start) if earlier_start == start => return Err(Refusal::damaged(otherwise)),
+                    Some(_) => break,
+                    None => current = next(cell),
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -251,6 +288,17 @@ fn load_file<'a>(vm: &'a Vm, defer_gc: &'a DeferGc<'a>, realm: Gc<Realm>, file: 
     // SAFETY: The context is what the kinds take it for, no script runs, and nothing is collected if this refuses.
     unsafe { loader.load() }?;
     context.set_prototypes()?;
+    context.check_chains(
+        &context.outer_environments.borrow(),
+        |environment| environment.outer.get(),
+        "an environment is around itself",
+    )?;
+    context.check_chains(
+        &context.outer_private_environments.borrow(),
+        |environment| environment.outer.get(),
+        "a class is around itself",
+    )?;
+    context.code.drop_executables();
     context.report_external_memory();
     Ok(())
 }

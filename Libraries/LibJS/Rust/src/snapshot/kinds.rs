@@ -11,25 +11,30 @@ use libsnapshot_rust::{AnyCell, Kind, Loader, Refusal, Rule, Snapshot};
 
 use super::object::{make_array, make_object, make_object_with_root_shape};
 use super::primitives::{self, BIGINT, GLOBAL_ENVIRONMENT, REALM, STRING, SYMBOL};
-use super::{RealmLoader, RealmWriter, builtins};
+use super::{RealmLoader, RealmWriter, builtins, code};
 use crate::gc::class::{Extends, GcCell, class_of};
 use crate::gc::class_id::ClassId;
 use crate::layout::cell::{CellHeader, Gc};
+use crate::layout::environment::{Environment, PrivateEnvironment};
 use crate::layout::object::Object;
 use crate::runtime::aggregate_error::AggregateError;
+use crate::runtime::arguments_object::ArgumentsObject;
 use crate::runtime::array::Array;
 use crate::runtime::array_buffer::ArrayBuffer;
 use crate::runtime::array_iterator::ArrayIterator;
 use crate::runtime::big_int_object::BigIntObject;
 use crate::runtime::boolean_object::BooleanObject;
+use crate::runtime::bound_function::BoundFunction;
 use crate::runtime::data_view::DataView;
 use crate::runtime::date::Date;
+use crate::runtime::ecmascript_function_object::{EcmascriptFunctionObject, EcmascriptFunctionObjectWithRareData};
 use crate::runtime::error::{
     Error, EvalError, InternalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError,
 };
 use crate::runtime::map::Map;
 use crate::runtime::map_iterator::MapIterator;
 use crate::runtime::number_object::NumberObject;
+use crate::runtime::object_environment::ObjectEnvironment;
 use crate::runtime::proxy_object::ProxyObject;
 use crate::runtime::raw_json_object::RawJSONObject;
 use crate::runtime::regexp_object::RegExpObject;
@@ -44,6 +49,7 @@ use crate::runtime::typed_array::{
     self, BigInt64Array, BigUint64Array, Float16Array, Float32Array, Float64Array, Int8Array, Int16Array, Int32Array,
     Uint8Array, Uint8ClampedArray, Uint16Array, Uint32Array, make_loaded_typed_array,
 };
+use crate::script::Script;
 
 /// A kind of cells that other cells need as they are made, and not just to refer to them: a name has to be there for the
 /// properties that have it, and a Map finds its keys by what is in them. So the file has what such cells are made from,
@@ -62,6 +68,9 @@ static KINDS_WITH_HEADS: &[KindWithHead] = &[
     primitives::BIGINT_WITH_HEAD,
     primitives::GLOBAL_ENVIRONMENT_WITH_HEAD,
     builtins::BUILTIN_WITH_HEAD,
+    code::FUNCTION_CODE_WITH_HEAD,
+    code::DECLARATIVE_ENVIRONMENT_WITH_HEAD,
+    code::FUNCTION_ENVIRONMENT_WITH_HEAD,
 ];
 
 pub fn kinds_with_heads() -> &'static [KindWithHead] {
@@ -81,6 +90,31 @@ pub fn header(cell: AnyCell) -> Gc<CellHeader> {
 /// The kind of the objects that are values of T.
 pub const fn object_kind<T: Snapshot + GcCell + Extends<Object>>() -> Kind {
     Kind::of::<T>(make_object::<T>)
+}
+
+/// A cell that is no object, and has no state yet.
+#[allow(clippy::unnecessary_wraps, reason = "the other kinds can refuse a cell")]
+fn make_cell<T: GcCell>(loader: &mut Loader<'_>) -> Result<AnyCell, Refusal> {
+    // SAFETY: Each T starts with its header.
+    let cell = unsafe {
+        let write_header = |storage: *mut T| storage.cast::<CellHeader>().write(CellHeader::for_class(T::CLASS));
+        RealmLoader::of(loader).allocate_cell::<T>(write_header)
+    };
+    Ok(cell.as_non_null().cast())
+}
+
+#[allow(clippy::unnecessary_wraps, reason = "the other kinds can refuse a cell")]
+fn make_object_environment(loader: &mut Loader<'_>) -> Result<AnyCell, Refusal> {
+    // SAFETY: An object environment starts with its environment.
+    let cell = unsafe {
+        let write_environment = |storage: *mut ObjectEnvironment| {
+            storage
+                .cast::<Environment>()
+                .write(Environment::new(ObjectEnvironment::CLASS, None, false));
+        };
+        RealmLoader::of(loader).allocate_cell(write_environment)
+    };
+    Ok(cell.as_non_null().cast())
 }
 
 fn make_proxy(loader: &mut Loader<'_>) -> Result<AnyCell, Refusal> {
@@ -122,6 +156,9 @@ kinds! {
         Symbol => &SYMBOL,
         BigInt => &BIGINT,
         GlobalEnvironment => &GLOBAL_ENVIRONMENT,
+        SharedFunctionInstanceData => &code::FUNCTION_CODE,
+        DeclarativeEnvironment => &code::DECLARATIVE_ENVIRONMENT,
+        FunctionEnvironment => &code::FUNCTION_ENVIRONMENT,
     }
     without_heads {
         Object => object_kind::<Object>(),
@@ -166,6 +203,13 @@ kinds! {
         Float16Array => Kind::of::<Float16Array>(|loader| make_loaded_typed_array::<Float16Array>(loader, typed_array::Kind::Float16Array)),
         Float32Array => Kind::of::<Float32Array>(|loader| make_loaded_typed_array::<Float32Array>(loader, typed_array::Kind::Float32Array)),
         Float64Array => Kind::of::<Float64Array>(|loader| make_loaded_typed_array::<Float64Array>(loader, typed_array::Kind::Float64Array)),
+        BoundFunction => object_kind::<BoundFunction>(),
+        EcmascriptFunctionObject => object_kind::<EcmascriptFunctionObject>(),
+        EcmascriptFunctionObjectWithRareData => object_kind::<EcmascriptFunctionObjectWithRareData>(),
+        ArgumentsObject => object_kind::<ArgumentsObject>(),
+        ObjectEnvironment => Kind::of::<ObjectEnvironment>(make_object_environment),
+        PrivateEnvironment => Kind::of::<PrivateEnvironment>(make_cell::<PrivateEnvironment>),
+        Script => Kind::of::<Script>(make_cell::<Script>),
     }
 }
 

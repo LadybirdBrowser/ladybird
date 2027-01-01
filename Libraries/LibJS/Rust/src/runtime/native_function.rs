@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::any::Any;
+use core::any::{Any, TypeId};
 use core::cell::Cell;
 use core::ptr::NonNull;
 
@@ -274,6 +274,12 @@ impl NativeFunction {
     pub fn captures_if<S: NativeClosure>(object: &Object) -> Option<&S> {
         let function = crate::gc::class::downcast_ref::<Object, CapturingNativeFunction>(object)?;
         (&*function.steps as &dyn Any).downcast_ref()
+    }
+
+    /// The type of the steps of the object, if it is a native function with captured state.
+    pub(crate) fn type_of_steps(object: &Object) -> Option<TypeId> {
+        let function = crate::gc::class::downcast_ref::<Object, CapturingNativeFunction>(object)?;
+        Some((&*function.steps as &dyn Any).type_id())
     }
 
     /// The entry JIT code can call in an already initialized native frame, if this is a capturing native function.

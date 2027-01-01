@@ -8,6 +8,7 @@ use core::cell::Cell;
 
 use ak::Utf16FlyString;
 use libgc_api::Trace;
+use libsnapshot_rust::{Field, Loader, Refusal, Snapshot, SnapshotField, Wire, Writer};
 
 use crate::gc::class::{GcCell, cast_ref, define_cell};
 use crate::interpreter::vm::Vm;
@@ -17,6 +18,7 @@ use crate::layout::member::{NullableMember, RecordedCell, ValueStorageSlot};
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
+use crate::runtime::declarative_environment::DeclarativeEnvironment;
 use crate::runtime::object::{
     CacheableGetPropertyMetadata, CacheableSetPropertyMetadata, MayInterfereWithIndexedPropertyAccess,
     ORDINARY_OBJECT_METHODS, ObjectMethods, PropertyLookupPhase, SetResult, allocate_object,
@@ -26,19 +28,24 @@ use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::shared_function_instance_data::SharedFunctionInstanceData;
 use crate::runtime::value::same_value;
+use crate::snapshot::{RealmLoader, expect};
 
 const ARGUMENTS_OBJECT_NAMED_PROPERTY_COUNT: usize = 3;
 
 /// The arguments exotic object of a function with a simple parameter list in sloppy mode code, whose indexed
 /// properties alias the bindings of the parameters they were passed for.
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "Arguments", after = ArgumentsObject::check_mapped_parameters)]
 pub struct ArgumentsObject {
     base: Object,
     /// OPTIMIZATION: The named properties of arguments objects, "length", "callee" and @@iterator, are inline.
     #[gc(untraced = "the object traces its inline named storage")]
+    #[snapshot(made_again = "a loaded object has its properties outside of the cell", init = [const { Cell::new(Value::UNDEFINED) }; ARGUMENTS_OBJECT_NAMED_PROPERTY_COUNT])]
     inline_named_storage: [Cell<Value>; ARGUMENTS_OBJECT_NAMED_PROPERTY_COUNT],
+    #[snapshot("[[Environment]]")]
     environment: RecordedCell<Gc<Environment>>,
+    #[snapshot("[[ParameterMap]]")]
     parameter_map: ParameterMap,
 }
 
@@ -60,6 +67,15 @@ struct ParameterMap {
 const UNMAPPED_BITS_PER_VALUE: usize = 32;
 
 impl ParameterMap {
+    fn mapped_indices(&self) -> impl Iterator<Item = u32> {
+        let names = self.shared_data.get().map_or(&[][..], |data| {
+            // SAFETY: The map keeps the shared data, whose names never change.
+            unsafe { &*data.as_ptr() }.mapped_argument_names()
+        });
+        let is_mapped = |&index: &u32| !names[index as usize].is_empty() && !self.is_unmapped(index as usize);
+        (0..self.mapped_count.get()).filter(is_mapped)
+    }
+
     fn is_unmapped(&self, index: usize) -> bool {
         assert!(
             index < self.mapped_count.get() as usize,
@@ -93,6 +109,50 @@ impl ParameterMap {
     }
 }
 
+/// The indices of the arguments that are still mapped, which the code of the function has the names for.
+impl SnapshotField for ParameterMap {
+    fn wire() -> Wire {
+        Wire::Record(vec![
+            Field::new("function", Wire::optional(Wire::Reference)),
+            Field::new("mapped arguments", Vec::<u32>::wire()),
+        ])
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        self.shared_data.write(writer);
+        self.mapped_indices().collect::<Vec<_>>().write(writer);
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        let map = Self {
+            shared_data: NullableMember::read(loader)?,
+            mapped_count: Cell::new(0),
+            unmapped: ValueStorageSlot::null(),
+        };
+        let indices = Vec::<u32>::read(loader)?;
+        let (Some(shared_data), Some(&last)) = (map.shared_data.get(), indices.last()) else {
+            expect(indices.is_empty(), "an arguments object has parameters of no function")?;
+            return Ok(map);
+        };
+        let RealmLoader { vm, code, .. } = RealmLoader::of(loader);
+        // NB: The code says which parameters there are.
+        code.compile(shared_data)?;
+        let is_parameter = |&index: &u32| {
+            let name = shared_data.mapped_argument_names().get(index as usize);
+            name.is_some_and(|name| !name.is_empty())
+        };
+        expect(
+            indices.is_sorted() && indices.iter().all(is_parameter),
+            "an arguments object has parameters that its function does not have",
+        )?;
+        map.mapped_count.set(last + 1);
+        for index in (0..last).filter(|index| indices.binary_search(index).is_err()) {
+            map.unmap(vm, index as usize);
+        }
+        Ok(map)
+    }
+}
+
 pub static ARGUMENTS_OBJECT_METHODS: ObjectMethods = ObjectMethods {
     internal_get_own_property: Some(ArgumentsObject::internal_get_own_property),
     internal_define_own_property: Some(ArgumentsObject::internal_define_own_property),
@@ -114,6 +174,19 @@ fn as_arguments_object(object: &Object) -> &ArgumentsObject {
 const _: () = assert!(core::mem::offset_of!(ArgumentsObject, inline_named_storage) == size_of::<Object>());
 
 impl ArgumentsObject {
+    fn check_mapped_parameters(&self, _: &mut Loader<'_>) -> Result<(), Refusal> {
+        let environment = self.environment.get().downcast::<DeclarativeEnvironment>();
+        let mut mapped = self.parameter_map.mapped_indices();
+        let has_all = mapped.all(|index| {
+            let name = self.mapped_name(&PropertyKey::from(index));
+            environment.is_some_and(|environment| environment.has_binding_of_parameter(&name))
+        });
+        expect(
+            has_all,
+            "an arguments object has a parameter that its [[Environment]] does not have",
+        )
+    }
+
     pub fn create(vm: &Vm, realm: Gc<Realm>, environment: Gc<Environment>, parameter_list_is_empty: bool) -> Gc<Self> {
         let base = Object::new_with_shape(
             Self::CLASS,

@@ -9,8 +9,9 @@ use core::ptr::NonNull;
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use ak::Utf16FlyString;
+use ak::{Utf16FlyString, Utf16String};
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::ast::ProgramType;
 use crate::bytecode::executable::Executable;
@@ -40,30 +41,42 @@ pub use crate::compile::LexicalBinding;
 
 // 16.1.4 Script Records, https://tc39.es/ecma262/#sec-script-records
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "Script")]
 pub struct Script {
     header: CellHeader,
-    realm: Gc<Realm>,                         // [[Realm]]
+    #[snapshot("[[Realm]]")]
+    realm: Gc<Realm>, // [[Realm]]
+    #[snapshot("[[LoadedModules]]")]
     loaded_modules: GcRefCell<LoadedModules>, // [[LoadedModules]]
-    host_defined: ForeignCellSlot,            // [[HostDefined]]
+    #[snapshot("[[HostDefined]]")]
+    host_defined: ForeignCellSlot, // [[HostDefined]]
     /// The script's top-level code, until it ran. It never runs again, and the functions it created live on without it.
+    #[snapshot(made_again = "a script runs once", init = RecordedCell::new(None))]
     executable: RecordedCell<Option<Gc<Executable>>>,
     /// What the script's functions compile themselves from when they are first called.
     #[gc(untraced)]
+    #[snapshot(made_again = "a script runs once", init = SourceCode::create(Utf16String::default(), Utf16String::default()))]
     source_code: Rc<SourceCode>,
 
     // Pre-computed global declaration instantiation data.
     // These are extracted from the AST at parse time so that GDI can run
     // without needing to walk the AST.
+    #[snapshot(made_again = "a script runs once")]
     var_names: Vec<Utf16FlyString>,
+    #[snapshot(made_again = "a script runs once")]
     functions_to_initialize: Vec<Gc<SharedFunctionInstanceData>>,
     #[gc(untraced)]
+    #[snapshot(made_again = "a script runs once")]
     declared_function_names: HashSet<Utf16FlyString>,
+    #[snapshot(made_again = "a script runs once")]
     annex_b_candidate_names: Vec<Utf16FlyString>,
     #[gc(untraced)]
+    #[snapshot(made_again = "a script runs once")]
     lexical_bindings: Vec<LexicalBinding>,
 
     // Needed for potential lookups of modules.
+    #[snapshot("filename")]
     filename: String,
 }
 

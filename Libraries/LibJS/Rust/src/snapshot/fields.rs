@@ -12,6 +12,7 @@ use libsnapshot_rust::{Field, Loader, Refusal, SnapshotField, Wire, Writer};
 use super::kinds::header;
 use super::{RealmLoader, RealmWriter};
 use crate::gc::class::{Extends, GcCell};
+use crate::gc::foreign::ForeignCellSlot;
 use crate::gc::gc_ref_cell::GcRefCell;
 use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::member::{Member, NullableMember, RecordedCell};
@@ -322,5 +323,22 @@ impl SnapshotField for RegExpFlags {
 
     fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
         Ok(Self::from_bits(u8::read(loader)?))
+    }
+}
+
+/// The cells of the host are not known here.
+impl SnapshotField for ForeignCellSlot {
+    fn wire() -> Wire {
+        Wire::NOTHING
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        if self.get().is_some() {
+            writer.refuse("something that belongs to the host");
+        }
+    }
+
+    fn read(_: &mut Loader<'_>) -> Result<Self, Refusal> {
+        Ok(Self::empty())
     }
 }
