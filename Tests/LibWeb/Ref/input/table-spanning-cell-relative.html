@@ -1,0 +1,31 @@
+<!doctype html>
+<link rel="match" href="../expected/table-spanning-cell-relative-ref.html" />
+<style>
+    table {
+        float: left;
+        margin: 8px;
+        table-layout: fixed;
+        width: 80px;
+        border-spacing: 0;
+        background: silver;
+    }
+    td {
+        padding: 0;
+        height: 30px;
+    }
+    tr:first-child {
+        position: relative;
+        left: 12px;
+        top: 10px;
+        background: blue;
+    }
+</style>
+<table>
+    <tr>
+        <td rowspan="2"></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td></td>
+    </tr>
+</table>

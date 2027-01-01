@@ -1,0 +1,77 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    table {
+        position: relative;
+        table-layout: fixed;
+        border-spacing: 0;
+        width: 80px;
+    }
+    td {
+        height: 30px;
+        padding: 0;
+        vertical-align: top;
+    }
+    .outer {
+        width: 200px;
+    }
+    .outer > tbody > tr {
+        position: relative;
+        left: 17px;
+        top: 13px;
+    }
+    .group {
+        position: relative;
+        left: 7px;
+        top: 6px;
+    }
+    .row {
+        position: relative;
+        left: 12px;
+        top: 10px;
+    }
+    .cell {
+        position: relative;
+        left: 4px;
+        top: 2px;
+    }
+    i {
+        position: absolute;
+        width: 2px;
+        height: 2px;
+    }
+</style>
+<div id="container"></div>
+<script>
+    test(() => {
+        const container = document.getElementById("container");
+        for (const nested of [false, true]) {
+            for (const block of ["table", "row", "cell", "group", "group and row", "outer row"]) {
+                if (!nested && block === "outer row") continue;
+                const inner = `<table><tr><td></td><td><div style="height:9px"></div>
+                    <i></i><i style="left:5px;top:3px"></i><i style="left:5px"></i><i style="top:3px"></i>
+                </td></tr></table>`;
+                container.innerHTML = nested
+                    ? `<table class="outer"><tr><td></td><td>${inner}</td></tr></table>`
+                    : inner;
+                const table = container.querySelector("table:not(.outer)");
+                const row = table.rows[0];
+                const cell = row.cells[1];
+                if (block === "outer row") table.style.position = "static";
+                if (block.startsWith("group")) row.parentElement.className = "group";
+                if (["row", "cell", "group and row"].includes(block)) row.className = "row";
+                if (block === "cell") cell.className = "cell";
+
+                const origin = container.getBoundingClientRect();
+                const position = element => {
+                    const rect = element.getBoundingClientRect();
+                    return `${rect.x - origin.x},${rect.y - origin.y}`;
+                };
+                const [auto, both, left, top] = Array.from(cell.querySelectorAll("i"), position);
+                println(
+                    `${nested ? "nested " : ""}${block}: cell ${position(cell)}, auto ${auto}, both ${both}, left ${left}, top ${top}`
+                );
+            }
+        }
+    });
+</script>

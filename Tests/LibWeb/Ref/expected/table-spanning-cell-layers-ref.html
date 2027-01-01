@@ -1,0 +1,121 @@
+<!doctype html>
+<style>
+    table {
+        float: left;
+        margin: 8px;
+        table-layout: fixed;
+        width: 80px;
+        border-spacing: 0;
+        background: silver;
+    }
+    td {
+        padding: 0;
+        height: 30px;
+    }
+    td {
+        background: lime;
+    }
+    tr:last-child td {
+        background: transparent;
+    }
+    .repeat td {
+        background: linear-gradient(blue 50%, yellow 50%) 0 0 / 40px 15px;
+    }
+    .layers td:first-child {
+        background: linear-gradient(blue 50%, yellow 50%) 0 0 / 40px 30px;
+    }
+    .layers td:last-child {
+        background: linear-gradient(blue 15px, yellow 15px 20px, red 20px);
+    }
+    .offset td:first-child {
+        background: linear-gradient(lime 35px, blue 35px 55px, lime 55px);
+    }
+    .cover td:first-child {
+        background: linear-gradient(blue 55px, lime 55px);
+    }
+    .cover td:last-child,
+    .attached td {
+        background: blue;
+    }
+    .contain td:first-child {
+        background: linear-gradient(blue, blue) 0 0 / 30px 30px no-repeat lime;
+    }
+    .bottom td:first-child {
+        background: linear-gradient(blue, blue) 0 10px / 20px 20px no-repeat lime;
+    }
+    .animated td {
+        background: rgb(0, 0, 128);
+    }
+</style>
+<table>
+    <tr class="repeat">
+        <td rowspan="2"></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td></td>
+    </tr>
+</table>
+<table>
+    <tr class="layers">
+        <td rowspan="2"></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td></td>
+    </tr>
+</table>
+<table>
+    <tr class="offset">
+        <td rowspan="2"></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td></td>
+    </tr>
+</table>
+<table>
+    <tr class="cover">
+        <td rowspan="2"></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td></td>
+    </tr>
+</table>
+<table>
+    <tr class="contain">
+        <td rowspan="2"></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td></td>
+    </tr>
+</table>
+<table>
+    <tr class="bottom">
+        <td rowspan="2"></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td></td>
+    </tr>
+</table>
+<table>
+    <tr class="attached">
+        <td rowspan="2"></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td></td>
+    </tr>
+</table>
+<table>
+    <tr class="animated">
+        <td rowspan="2"></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td></td>
+    </tr>
+</table>

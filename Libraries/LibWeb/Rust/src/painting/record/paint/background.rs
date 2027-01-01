@@ -122,6 +122,9 @@ pub(super) fn opaque_border_insets(
     let Some(style) = style else {
         return (0, 0, 0, 0);
     };
+    if table_backgrounds::paints_background_in_cells(style.display()) {
+        return (0, 0, 0, 0);
+    }
     if [
         style.border_top_color(),
         style.border_right_color(),
@@ -143,14 +146,20 @@ pub(super) fn opaque_border_insets(
 }
 
 pub(crate) fn paint_background<O: Observer>(recorder: &mut PaintRecorder<'_, O>, paintable: NodeSlotId) {
-    if table_backgrounds::paints_background_in_cells(recorder.display(paintable)) {
+    let display = recorder.display(paintable);
+    if table_backgrounds::paints_background_in_cells(display) {
         table_backgrounds::paint_table_part_background(recorder, paintable);
         return;
     }
     let Some(inputs) = resolve_background_for_paint(recorder, paintable) else {
         return;
     };
-    paint_resolved_background(recorder, paintable, &inputs);
+    let slice = if display.is_table_cell() {
+        table_backgrounds::collapsed_cell_clip(recorder.source, paintable, paintable, recorder.space_inside(paintable))
+    } else {
+        None
+    };
+    paint_background_slice(recorder, paintable, inputs, slice);
 }
 
 /// Paints the background of the `::first-line` that the first formatted line of `block` is in.

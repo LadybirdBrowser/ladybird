@@ -77,15 +77,14 @@ fn for_each_background_box(
             );
         }
     } else if table_backgrounds::paints_background_in_cells(style_queries::display(arena, slot)) {
-        let background = BackgroundBox::square(geometry::page_border_box_rect(arena, slot).in_space(space));
         for cell in table_backgrounds::originating_cells(arena, slot, &mut Default::default()) {
-            let slice = BackgroundBox::square(geometry::page_border_box_rect(arena, cell).in_space(space));
+            let background = BackgroundBox::square(table_backgrounds::cell_background_rect(arena, slot, cell, space));
             visit(
                 BackgroundPart::Cell(cell.index),
                 background,
                 padding,
                 border,
-                Some(slice),
+                None,
                 false,
             );
         }
@@ -99,8 +98,12 @@ fn for_each_background_box(
                 geometry::page_rect(arena, viewport).on_page(),
             ));
         }
-        let slice = (arena.node_kind_if_live(slot) == Some(NodeKind::FieldSetBox))
-            .then(|| BackgroundBox::square(fieldset::visual_border_box_rect(arena, slot).in_space(space)));
+        let slice = if style_queries::display(arena, slot).is_table_cell() {
+            table_backgrounds::collapsed_cell_clip(arena, slot, slot, space)
+        } else {
+            (arena.node_kind_if_live(slot) == Some(NodeKind::FieldSetBox))
+                .then(|| BackgroundBox::square(fieldset::visual_border_box_rect(arena, slot).in_space(space)))
+        };
         visit(
             BackgroundPart::Box,
             BackgroundBox {

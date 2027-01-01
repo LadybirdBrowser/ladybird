@@ -1,0 +1,130 @@
+<!doctype html>
+<link rel="match" href="../expected/table-spanning-cell-layers-ref.html" />
+<style>
+    table {
+        float: left;
+        margin: 8px;
+        table-layout: fixed;
+        width: 80px;
+        border-spacing: 0;
+        background: silver;
+    }
+    td {
+        padding: 0;
+        height: 30px;
+    }
+    .repeat {
+        background: linear-gradient(blue 50%, yellow 50%) 0 0 / 100% 50%;
+    }
+    .layers {
+        background:
+            linear-gradient(red, red) right bottom / 50% 10px no-repeat,
+            linear-gradient(blue 50%, yellow 50%);
+    }
+    .offset {
+        background: linear-gradient(blue, blue) 0 35px / 40px 20px no-repeat lime;
+    }
+    .cover {
+        background: var(--image) center / cover no-repeat lime;
+    }
+    .contain {
+        background: var(--image) left top / contain no-repeat lime;
+    }
+    .bottom {
+        background: var(--image) left bottom no-repeat content-box padding-box lime;
+    }
+    .bottom td {
+        border: 4px solid transparent;
+        padding: 4px;
+        box-sizing: border-box;
+    }
+    .attached {
+        background: linear-gradient(blue, blue) fixed;
+    }
+    @keyframes color {
+        from {
+            background-color: black;
+        }
+        to {
+            background-color: blue;
+        }
+    }
+    .animated {
+        animation: color 2s -1s paused linear;
+    }
+    :root {
+        --image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><rect width='20' height='20' fill='blue'/></svg>");
+    }
+</style>
+<table>
+    <tr class="repeat">
+        <td rowspan="2"></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td></td>
+    </tr>
+</table>
+<table>
+    <tr class="layers">
+        <td rowspan="2"></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td></td>
+    </tr>
+</table>
+<table>
+    <tr class="offset">
+        <td rowspan="2"></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td></td>
+    </tr>
+</table>
+<table>
+    <tr class="cover">
+        <td rowspan="2"></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td></td>
+    </tr>
+</table>
+<table>
+    <tr class="contain">
+        <td rowspan="2"></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td></td>
+    </tr>
+</table>
+<table>
+    <tr class="bottom">
+        <td rowspan="2"></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td></td>
+    </tr>
+</table>
+<table>
+    <tr class="attached">
+        <td rowspan="2"></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td></td>
+    </tr>
+</table>
+<table>
+    <tr class="animated">
+        <td rowspan="2"></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td></td>
+    </tr>
+</table>

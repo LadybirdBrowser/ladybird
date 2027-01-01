@@ -411,9 +411,9 @@ pub(crate) struct PlacedChild {
     pub(crate) geometry: fragment_tree::FragmentGeometry,
     /// What the parent decided about the child before placing it, which placing it adds the placement to.
     pub(crate) facts_decided_by_parent: run_state::FactsDecidedByParent,
-    /// The offset the relative positioning of the fragmented inline boxes a block-level child interrupts gives the
-    /// child's committed fragment.
-    pub(crate) offset_from_relatively_positioned_inline_ancestors: FfiCssPixelPoint,
+    /// Relative offsets of ancestors skipped by the containing block chain, such as a table cell's row. These
+    /// move the committed fragment but leave the static positions of absolutely positioned descendants alone.
+    pub(crate) relative_ancestor_offset: FfiCssPixelPoint,
     /// For an absolutely positioned child, the inputs it was laid out with, which name the containing block it is
     /// placed in.
     pub(crate) abspos_layout_inputs: Option<std::sync::Arc<abspos_inputs::AbsposLayoutInputs>>,
@@ -428,7 +428,7 @@ impl PlacedChild {
         Self {
             geometry,
             facts_decided_by_parent: run_state::FactsDecidedByParent::default(),
-            offset_from_relatively_positioned_inline_ancestors: FfiCssPixelPoint::default(),
+            relative_ancestor_offset: FfiCssPixelPoint::default(),
             abspos_layout_inputs: None,
             contents_shift: FfiCssPixelPoint::default(),
         }
@@ -507,10 +507,8 @@ impl PlacedChild {
         self
     }
 
-    /// The child, a block-level box, with the offset the relative positioning of the inline boxes it interrupts gives
-    /// it.
-    pub(crate) fn with_offset_from_relatively_positioned_inline_ancestors(mut self, offset: FfiCssPixelPoint) -> Self {
-        self.offset_from_relatively_positioned_inline_ancestors = offset;
+    pub(crate) fn with_relative_ancestor_offset(mut self, offset: FfiCssPixelPoint) -> Self {
+        self.relative_ancestor_offset = offset;
         self
     }
 }
@@ -545,7 +543,7 @@ pub(crate) fn place_child(
     let PlacedChild {
         geometry,
         facts_decided_by_parent,
-        offset_from_relatively_positioned_inline_ancestors,
+        relative_ancestor_offset,
         contents_shift,
         ..
     } = placed_child;
@@ -578,7 +576,7 @@ pub(crate) fn place_child(
         committed_offset_delta_at_placement(
             &node_facts,
             facts_decided_by_parent.used_insets,
-            offset_from_relatively_positioned_inline_ancestors,
+            relative_ancestor_offset,
         ),
     );
     let line_box_index = containing_line_box_fragment.and_then(|coordinate| {
@@ -744,7 +742,7 @@ pub(super) fn cells_kept_for_contained_abspos(
 pub(super) fn committed_offset_delta_at_placement(
     facts: &NodeFacts<'_>,
     used_insets: run_state::UsedInsets,
-    offset_from_relatively_positioned_inline_ancestors: FfiCssPixelPoint,
+    relative_ancestor_offset: FfiCssPixelPoint,
 ) -> FfiCssPixelPoint {
     let mut delta = FfiCssPixelPoint::default();
     if !facts.is_non_fragmented_box() {
@@ -754,8 +752,8 @@ pub(super) fn committed_offset_delta_at_placement(
         delta.x += used_insets.left;
         delta.y += used_insets.top;
     }
-    delta.x += offset_from_relatively_positioned_inline_ancestors.x;
-    delta.y += offset_from_relatively_positioned_inline_ancestors.y;
+    delta.x += relative_ancestor_offset.x;
+    delta.y += relative_ancestor_offset.y;
     delta
 }
 
