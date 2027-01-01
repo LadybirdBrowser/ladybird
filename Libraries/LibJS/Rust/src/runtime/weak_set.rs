@@ -6,6 +6,7 @@
 
 use hashbrown::HashSet;
 use libgc_api::Trace;
+use libsnapshot_rust::{Loader, Refusal, Snapshot, SnapshotField, Wire, Writer};
 
 use crate::gc::class::{ExternalMemorySize, Finalize, GcCell, define_cell};
 use crate::gc::defer_gc::DeferGc;
@@ -16,8 +17,10 @@ use crate::gc::weak_container::WeakContainer;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::object::Object;
+use crate::layout::value::Value;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, ObjectMethods};
 use crate::runtime::realm::Realm;
+use crate::snapshot::{RealmLoader, expect, weak};
 
 /// The values of a WeakSet. This stores cell pointers instead of object pointers to aide with sweeping. The values are
 /// weak: the VM's sweep callback removes the ones that died.
@@ -30,10 +33,35 @@ unsafe impl Trace for WeakSetValues {
     fn trace(&self, _: &mut Visitor) {}
 }
 
+impl SnapshotField for WeakSetValues {
+    fn wire() -> Wire {
+        Wire::list(Value::wire())
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        let values = weak::entries_to_keep(self.0.iter().map(|&value| (value, Value::UNDEFINED)), writer);
+        writer.write_unsigned(values.len() as u64);
+        for &(value, _) in values.iter() {
+            weak::write_key(value, writer);
+        }
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        let mut values = Self::default();
+        for _ in 0..loader.read_count()? {
+            let is_new = values.0.insert(weak::read_key(loader)?);
+            expect(is_new, "a collection has a key twice")?;
+        }
+        Ok(values)
+    }
+}
+
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "WeakSet", after = WeakSet::register_loaded)]
 pub struct WeakSet {
     base: Object,
+    #[snapshot("[[WeakSetData]]")]
     values: GcRefCell<WeakSetValues>,
 }
 
@@ -64,6 +92,11 @@ impl Finalize for WeakSet {
 }
 
 impl WeakSet {
+    fn register_loaded(&self, loader: &mut Loader<'_>) {
+        let RealmLoader { vm, realm, .. } = RealmLoader::of(loader);
+        WeakSet::initialize(self, vm, *realm);
+    }
+
     pub fn new(_: &DeferGc<'_>, vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) -> WeakSet {
         WeakSet {
             base: Object::new_with_prototype(

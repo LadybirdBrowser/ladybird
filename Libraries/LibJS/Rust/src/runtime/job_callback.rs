@@ -8,6 +8,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::gc::foreign::ForeignCellSlot;
@@ -21,11 +22,14 @@ use crate::runtime::function_object::FunctionObject;
 
 // 9.5.1 JobCallback Records, https://tc39.es/ecma262/#sec-jobcallback-records
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "JobCallback")]
 pub struct JobCallback {
     header: CellHeader,
+    #[snapshot("[[Callback]]")]
     callback: Member<FunctionObject>, // [[Callback]]
-    custom_data: ForeignCellSlot,     // [[HostDefined]]
+    #[snapshot("[[HostDefined]]")]
+    custom_data: ForeignCellSlot, // [[HostDefined]]
 }
 
 const _: () = assert!(size_of::<JobCallback>() == 24);

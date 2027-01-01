@@ -8,6 +8,7 @@ use core::hash::BuildHasher;
 
 use hashbrown::HashTable;
 use libgc_api::Trace;
+use libsnapshot_rust::{Field, Loader, Refusal, Snapshot, SnapshotField, Wire, Writer};
 
 use crate::gc::class::{ExternalMemorySize, Finalize, GcCell, define_cell};
 use crate::gc::defer_gc::DeferGc;
@@ -23,6 +24,7 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::job_callback::JobCallback;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, ObjectMethods};
 use crate::runtime::realm::Realm;
+use crate::snapshot::{RealmLoader, weak};
 
 struct FinalizationRecord {
     /// Held weakly, and cleared once it died.
@@ -224,12 +226,50 @@ unsafe impl Trace for FinalizationRecords {
     }
 }
 
+/// A target that nothing else leads to counts as collected, so that the loaded page cleans up after it.
+impl SnapshotField for FinalizationRecords {
+    fn wire() -> Wire {
+        Wire::list(Wire::Record(vec![
+            Field::new("[[WeakRefTarget]]", Wire::optional(Value::wire())),
+            Field::new("[[HeldValue]]", Value::wire()),
+            Field::new("[[UnregisterToken]]", Wire::optional(Value::wire())),
+        ]))
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        let is_removed = |record: &FinalizationRecord| record.held_value.is_empty();
+        let records = || self.entries.iter().filter(|record| !is_removed(record));
+        writer.write_unsigned(records().count() as u64);
+        for record in records() {
+            weak::write_held(record.target, writer);
+            record.held_value.write(writer);
+            weak::write_held(record.unregister_token, writer);
+        }
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        let mut records = Self::default();
+        for _ in 0..loader.read_count()? {
+            records.push(FinalizationRecord {
+                target: weak::read_held(loader)?,
+                held_value: Value::read(loader)?,
+                unregister_token: weak::read_held(loader)?,
+            });
+        }
+        Ok(records)
+    }
+}
+
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "FinalizationRegistry", after = FinalizationRegistry::register_loaded)]
 pub struct FinalizationRegistry {
     base: Object,
+    #[snapshot("[[Realm]]")]
     realm: Gc<Realm>,
+    #[snapshot("[[CleanupCallback]]")]
     cleanup_callback: Gc<JobCallback>,
+    #[snapshot("[[Cells]]")]
     records: GcRefCell<FinalizationRecords>,
 }
 
@@ -260,6 +300,19 @@ impl Finalize for FinalizationRegistry {
 }
 
 impl FinalizationRegistry {
+    fn register_loaded(&self, loader: &mut Loader<'_>) {
+        let RealmLoader {
+            vm,
+            realm,
+            registries_to_clean_up,
+            ..
+        } = RealmLoader::of(loader);
+        FinalizationRegistry::initialize(self, vm, *realm);
+        if self.has_empty_cells() {
+            registries_to_clean_up.borrow_mut().push(Gc::from_ref(self));
+        }
+    }
+
     pub fn new(
         _: &DeferGc<'_>,
         vm: &Vm,
