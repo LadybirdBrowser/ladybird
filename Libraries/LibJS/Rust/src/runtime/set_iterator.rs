@@ -5,6 +5,7 @@
  */
 
 use libgc_api::Trace;
+use libsnapshot_rust::{Loader, Refusal, Snapshot};
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -15,25 +16,37 @@ use crate::layout::value::Value;
 use crate::runtime::array::Array;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::map::Position;
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, PropertyKind};
+use crate::runtime::object::{IterationKind, MayInterfereWithIndexedPropertyAccess, PropertyKind};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints::{inherits_without_own_properties, sets_are_iterated_with_builtin_iterators};
 use crate::runtime::set::Set;
+use crate::snapshot::expect;
 
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "SetIterator", after = SetIterator::check_loaded)]
 pub struct SetIterator {
     base: Object,
+    #[snapshot("[[IteratedSet]]")]
     set: NullableMember<Set>,
     #[gc(untraced)]
-    iteration_kind: PropertyKind,
+    #[snapshot("[[SetIterationKind]]")]
+    iteration_kind: IterationKind,
+    #[snapshot("[[SetNextIndex]]")]
     position: Position,
 }
 
 define_cell!(SetIterator, Object, extends: [Object]);
 
 impl SetIterator {
+    fn check_loaded(&self, _: &mut Loader<'_>) -> Result<(), Refusal> {
+        expect(
+            self.iteration_kind.0 != PropertyKind::Key,
+            "a Set iterator goes through keys",
+        )
+    }
+
     /// Whether GetIterator on the set gets the values iterator of this realm
     /// and its builtin next method without calling any user code.
     fn uses_builtin_values(vm: &Vm, realm: Gc<Realm>, set: Gc<Set>) -> bool {
@@ -65,7 +78,11 @@ impl SetIterator {
         &self,
         collect: impl FnOnce(Gc<Set>, PropertyKind, u64) -> Option<R>,
     ) -> Option<R> {
-        let result = collect(self.set.get()?, self.iteration_kind, self.position.next_insertion_id())?;
+        let result = collect(
+            self.set.get()?,
+            self.iteration_kind.0,
+            self.position.next_insertion_id(),
+        )?;
         self.set.set(None);
         Some(result)
     }
@@ -102,7 +119,7 @@ impl SetIterator {
                 MayInterfereWithIndexedPropertyAccess::No,
             ),
             set: NullableMember::new(Some(set)),
-            iteration_kind,
+            iteration_kind: IterationKind(iteration_kind),
             position: Position::default(),
         })
     }
@@ -115,8 +132,8 @@ impl SetIterator {
             self.set.set(None);
             return None;
         };
-        assert!(self.iteration_kind != PropertyKind::Key);
-        if self.iteration_kind == PropertyKind::Value {
+        assert!(self.iteration_kind.0 != PropertyKind::Key);
+        if self.iteration_kind.0 == PropertyKind::Value {
             return Some(value);
         }
 

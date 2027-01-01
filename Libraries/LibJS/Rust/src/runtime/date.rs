@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use ak::Utf16String;
 use ak::time::days_since_epoch;
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 use num_integer::Integer;
 use num_traits::{FromPrimitive, ToPrimitive};
 
@@ -46,10 +47,12 @@ use crate::utf16::Utf16View;
 
 /// A Date object, whose [[DateValue]] is `date_value`.
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "Date")]
 pub struct Date {
     base: Object,
     /// NB: JIT code reads it (see `RuntimeLayout::date_value`).
+    #[snapshot("[[DateValue]]")]
     pub(crate) date_value: Cell<f64>,
 }
 

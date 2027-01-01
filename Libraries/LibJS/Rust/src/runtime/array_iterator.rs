@@ -7,6 +7,7 @@
 use core::cell::Cell;
 
 use libgc_api::Trace;
+use libsnapshot_rust::{Loader, Refusal, Snapshot};
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::gc::defer_gc::DeferGc;
@@ -22,7 +23,9 @@ use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Throw, ThrowCompletionOr};
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::iterator::{IteratorRecordImpl, iterator_close};
-use crate::runtime::object::{IndexedStorageKind, MayInterfereWithIndexedPropertyAccess, NewElements, PropertyKind};
+use crate::runtime::object::{
+    IndexedStorageKind, IterationKind, MayInterfereWithIndexedPropertyAccess, NewElements, PropertyKind,
+};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
@@ -30,6 +33,7 @@ use crate::runtime::regexp_constructor::is_raw_native_function_running;
 use crate::runtime::typed_array::{typed_array_of_object, typed_array_record_if_valid};
 use crate::runtime::typed_array_prototype;
 use crate::runtime::value_storage;
+use crate::snapshot::expect;
 
 pub(crate) fn uses_builtin_array_iterator(vm: &Vm, realm: Gc<Realm>, method: Gc<FunctionObject>) -> bool {
     method == realm.intrinsics().array_prototype_values_function(vm)
@@ -89,19 +93,31 @@ pub(crate) fn close_array_iterator_and_throw_abstract_operation(vm: &Vm) -> Thro
 }
 
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "ArrayIterator", after = ArrayIterator::check_loaded)]
 pub struct ArrayIterator {
     base: Object,
+    #[snapshot("[[IteratedArrayLike]]")]
     pub(crate) array: RecordedCell<Value>, // [[IteratedArrayLike]]
     #[gc(untraced)]
-    pub(crate) iteration_kind: PropertyKind, // [[ArrayLikeIterationKind]]
+    #[snapshot("[[ArrayLikeIterationKind]]")]
+    pub(crate) iteration_kind: IterationKind, // [[ArrayLikeIterationKind]]
     #[gc(untraced)]
+    #[snapshot("[[ArrayLikeNextIndex]]")]
     pub(crate) index: Cell<u64>, // [[ArrayLikeNextIndex]]
 }
 
 define_cell!(ArrayIterator, Object, extends: [Object]);
 
 impl ArrayIterator {
+    fn check_loaded(&self, _: &mut Loader<'_>) -> Result<(), Refusal> {
+        let array = self.array.get();
+        expect(
+            array.is_object() || array.is_undefined(),
+            "an array iterator goes through no object",
+        )
+    }
+
     /// The array iterator that GetIterator gets for `value` without running any code, whose next method is the builtin
     /// %ArrayIteratorPrototype%.next of `realm`: an array iterator that inherits from %ArrayIteratorPrototype% of the
     /// realm without an own @@iterator or `next`, which %IteratorPrototype%[@@iterator] returns (see
@@ -137,7 +153,7 @@ impl ArrayIterator {
                 MayInterfereWithIndexedPropertyAccess::No,
             ),
             array: RecordedCell::new(array),
-            iteration_kind,
+            iteration_kind: IterationKind(iteration_kind),
             index: Cell::new(0),
         })
     }
@@ -177,7 +193,7 @@ impl ArrayIterator {
         if source.is_undefined() {
             return true;
         }
-        if !Self::try_fill_array(vm, array, &source.as_object(), self.index.get(), self.iteration_kind) {
+        if !Self::try_fill_array(vm, array, &source.as_object(), self.index.get(), self.iteration_kind.0) {
             return false;
         }
         self.array.set(Value::UNDEFINED);
@@ -262,7 +278,7 @@ impl ArrayIterator {
     //     the lookup. The iteration kind never changes.
     #[inline]
     fn step_at(&self, vm: &Vm, array: &Object, index: u64, length: u64) -> ThrowCompletionOr<Option<Value>> {
-        let kind = self.iteration_kind;
+        let kind = self.iteration_kind.0;
 
         // 10. If index ≥ len, then
         if index >= length {

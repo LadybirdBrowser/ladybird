@@ -9,6 +9,7 @@ use core::hash::BuildHasher;
 
 use hashbrown::HashTable;
 use libgc_api::Trace;
+use libsnapshot_rust::{Field, Loader, Refusal, Snapshot, SnapshotField, Wire, Writer};
 
 use crate::gc::class::{ExternalMemorySize, Finalize, GcCell, define_cell};
 use crate::gc::defer_gc::DeferGc;
@@ -21,9 +22,10 @@ use crate::layout::value::Value;
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
 use crate::runtime::realm::Realm;
 use crate::runtime::value_traits::ValueTraitsKey;
+use crate::snapshot::{RealmLoader, expect};
 
 /// What a keyed collection keeps with each of its keys: a Map keeps a value, and a Set keeps nothing.
-pub(crate) trait StoredValue: Copy {
+pub(crate) trait StoredValue: Copy + SnapshotField {
     /// What the entry of a removed key holds.
     const REMOVED: Self;
 
@@ -52,6 +54,18 @@ impl StoredValue for NoValue {
     const REMOVED: Self = NoValue;
 
     unsafe fn trace_owned(&self, _: &mut Visitor) {}
+}
+
+impl SnapshotField for NoValue {
+    fn wire() -> Wire {
+        Wire::NOTHING
+    }
+
+    fn write(&self, _: &mut Writer<'_>) {}
+
+    fn read(_: &mut Loader<'_>) -> Result<Self, Refusal> {
+        Ok(Self)
+    }
 }
 
 struct StoredEntry<V: StoredValue> {
@@ -286,6 +300,7 @@ impl<V: StoredValue> Storage<V> {
         self.index_of(key).is_some()
     }
 
+    #[inline(always)]
     pub(crate) fn set(&mut self, key: Value, value: V) {
         if let Some(indices) = &mut self.indices {
             match indices.find(&self.entries, key) {
@@ -410,6 +425,54 @@ impl<V: StoredValue> Storage<V> {
     }
 }
 
+/// The list that the specification describes, in which removed entries leave empty ones behind, so that an iterator goes
+/// on after the last one that it has visited.
+impl<V: StoredValue> SnapshotField for Storage<V> {
+    fn wire() -> Wire {
+        Wire::Record(vec![
+            Field::new("number of entries", Wire::Unsigned),
+            Field::new(
+                "entries that are not empty",
+                // NB: The [[Value]] in a Set is nothing, which takes no space.
+                Wire::list(Wire::Record(vec![
+                    Field::new("number of empty entries before it", Wire::Unsigned),
+                    Field::new("[[Key]]", Value::wire()),
+                    Field::new("[[Value]]", V::wire()),
+                ])),
+            ),
+        ])
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        writer.write_unsigned(self.next_insertion_id);
+        writer.write_unsigned(self.len() as u64);
+        let mut next_insertion_id = 0;
+        for entry in self.entries.iter().filter(|entry| !entry.is_removed()) {
+            writer.write_unsigned(entry.insertion_id - next_insertion_id);
+            next_insertion_id = entry.insertion_id + 1;
+            entry.key.write(writer);
+            entry.value.write(writer);
+        }
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        let (number_of_entries, count) = (loader.read_unsigned()?, loader.read_count()?);
+        let mut storage = Self::new(RealmLoader::of(loader).defer_gc);
+        for _ in 0..count {
+            let next_insertion_id = storage.next_insertion_id.checked_add(loader.read_unsigned()?);
+            storage.next_insertion_id = next_insertion_id
+                .filter(|&id| id < number_of_entries)
+                .ok_or_else(|| Refusal::damaged("a collection has more entries than it says"))?;
+            let (key, value) = (Value::read(loader)?, V::read(loader)?);
+            let previous_count = storage.len();
+            storage.set(key, value);
+            expect(storage.len() != previous_count, "a collection has a key twice")?;
+        }
+        storage.next_insertion_id = number_of_entries;
+        Ok(storage)
+    }
+}
+
 /// A position in the entries of a collection that stays valid while the collection is modified, with the visiting rules
 /// of the spec's index-based loops: entries added during iteration are visited, removed entries are skipped, and
 /// entries that were moved by a compaction or cleared are found again by their insertion ID.
@@ -448,10 +511,31 @@ impl Position {
     }
 }
 
+impl SnapshotField for Position {
+    fn wire() -> Wire {
+        Wire::Unsigned
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        writer.write_unsigned(self.next_insertion_id.get());
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        // NB: The generation is that of no storage, so that the first step looks for the entry.
+        Ok(Self {
+            index: Cell::new(0),
+            generation: Cell::new(u64::MAX),
+            next_insertion_id: Cell::new(loader.read_unsigned()?),
+        })
+    }
+}
+
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "Map")]
 pub struct Map {
     base: Object,
+    #[snapshot("[[MapData]]")]
     storage: GcRefCell<Storage<Value>>,
 }
 

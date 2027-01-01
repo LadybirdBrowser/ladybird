@@ -152,7 +152,7 @@ fn record_iterator_kind_of(vm: &Vm, slot: u16, iterable: Value, iterator: Option
             Some(iterator) if let Some(array_iterator) = iterator.downcast::<ArrayIterator>() => {
                 element_kind(array_iterator.array.get())
                     | keyed_feedback_bits::ARRAY_ITERATOR
-                    | match array_iterator.iteration_kind {
+                    | match array_iterator.iteration_kind.0 {
                         PropertyKind::Key => keyed_feedback_bits::ARRAY_KEYS,
                         PropertyKind::KeyAndValue => keyed_feedback_bits::ARRAY_ENTRIES,
                         PropertyKind::Value => 0,

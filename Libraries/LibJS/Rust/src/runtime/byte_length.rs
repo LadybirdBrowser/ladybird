@@ -6,10 +6,15 @@
 
 //! A byte or element length that is auto (tracks a resizable buffer) or detached.
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+use libsnapshot_rust::Snapshot;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Snapshot)]
 pub enum ByteLength {
+    #[snapshot("auto")]
     Auto,
+    #[snapshot("detached")]
     Detached,
+    #[snapshot("length")]
     Length(usize),
 }
 

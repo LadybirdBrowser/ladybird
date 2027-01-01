@@ -5,6 +5,7 @@
  */
 
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -15,18 +16,22 @@ use crate::layout::value::Value;
 use crate::runtime::array::Array;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::map::{Map, Position};
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, PropertyKind};
+use crate::runtime::object::{IterationKind, MayInterfereWithIndexedPropertyAccess, PropertyKind};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints::{inherits_without_own_properties, maps_are_iterated_with_builtin_iterators};
 
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "MapIterator")]
 pub struct MapIterator {
     base: Object,
+    #[snapshot("[[IteratedMap]]")]
     map: NullableMember<Map>,
     #[gc(untraced)]
-    iteration_kind: PropertyKind,
+    #[snapshot("[[MapIterationKind]]")]
+    iteration_kind: IterationKind,
+    #[snapshot("[[MapNextIndex]]")]
     position: Position,
 }
 
@@ -64,7 +69,11 @@ impl MapIterator {
         &self,
         collect: impl FnOnce(Gc<Map>, PropertyKind, u64) -> Option<R>,
     ) -> Option<R> {
-        let result = collect(self.map.get()?, self.iteration_kind, self.position.next_insertion_id())?;
+        let result = collect(
+            self.map.get()?,
+            self.iteration_kind.0,
+            self.position.next_insertion_id(),
+        )?;
         self.map.set(None);
         Some(result)
     }
@@ -101,7 +110,7 @@ impl MapIterator {
                 MayInterfereWithIndexedPropertyAccess::No,
             ),
             map: NullableMember::new(Some(map)),
-            iteration_kind,
+            iteration_kind: IterationKind(iteration_kind),
             position: Position::default(),
         })
     }
@@ -114,10 +123,10 @@ impl MapIterator {
             self.map.set(None);
             return None;
         };
-        if self.iteration_kind == PropertyKind::Key {
+        if self.iteration_kind.0 == PropertyKind::Key {
             return Some(key);
         }
-        if self.iteration_kind == PropertyKind::Value {
+        if self.iteration_kind.0 == PropertyKind::Value {
             return Some(value);
         }
 

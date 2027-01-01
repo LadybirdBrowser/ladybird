@@ -5,6 +5,7 @@
  */
 
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -17,9 +18,11 @@ use crate::runtime::symbol::Symbol;
 
 /// A Symbol object, whose [[SymbolData]] is `symbol`.
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "SymbolObject")]
 pub struct SymbolObject {
     base: Object,
+    #[snapshot("[[SymbolData]]")]
     symbol: Gc<Symbol>,
 }
 

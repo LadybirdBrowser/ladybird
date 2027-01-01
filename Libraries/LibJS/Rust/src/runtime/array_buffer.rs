@@ -49,7 +49,9 @@ use crate::runtime::typed_array::{TypedArrayBase, typed_array_of_object};
 use crate::runtime::value::same_value;
 use crate::runtime::value_conversions;
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
+use crate::snapshot::expect;
 use ak::waiter_list::{self, AgentWaiter, AtomicWaitResult, WaitWord};
+use libsnapshot_rust::{Field, Loader, Refusal, Snapshot, SnapshotField, Wire, Writer};
 use smallvec::SmallVec;
 
 pub use crate::gc::primitive_storage::cage_base as primitive_storage_cage_base;
@@ -741,27 +743,111 @@ fn allocate_or_retry_after_gc<T>(heap: &Heap, allocate: impl Fn() -> Result<T, O
 type CachedViews = SmallVec<[GcWeak<Object>; 1]>;
 const _: () = assert!(size_of::<CachedViews>() == size_of::<Vec<GcWeak<Object>>>());
 
+fn no_memory_for_buffer() -> Refusal {
+    Refusal::new("there is not enough memory for a buffer")
+}
+
+/// The bytes, unless the buffer is detached.
+impl SnapshotField for DataBlock {
+    fn wire() -> Wire {
+        Wire::Record(vec![
+            Field::new("is shared", Wire::Boolean),
+            Field::new("bytes", Wire::optional(Wire::Bytes)),
+        ])
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        match &self.byte_buffer {
+            DataBlockStorage::External(_) => return writer.refuse("a buffer with the memory of something else"),
+            DataBlockStorage::Shared(store) if Arc::strong_count(store) != 1 => {
+                return writer.refuse("a SharedArrayBuffer that others share");
+            }
+            DataBlockStorage::Empty | DataBlockStorage::Owned(_) | DataBlockStorage::Shared(_) => {}
+        }
+        writer.write_boolean(self.is_shared == Shared::Yes);
+        let is_detached = matches!(self.byte_buffer, DataBlockStorage::Empty);
+        writer.write_boolean(!is_detached);
+        if !is_detached {
+            // SAFETY: Nothing writes to the block or resizes it while a page is saved.
+            writer.write_bytes(unsafe { ak::slice_from_raw_parts(self.data(), self.size()) });
+        }
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        let is_shared = match loader.read_boolean()? {
+            true => Shared::Yes,
+            false => Shared::No,
+        };
+        if !loader.read_boolean()? {
+            return Ok(Self::empty(is_shared));
+        }
+        let bytes = loader.read_bytes()?;
+        let block = match is_shared == Shared::Yes && !bytes.is_empty() {
+            true => SharedBackingStore::create(bytes.len()).map(Self::shared),
+            false => OwnedBackingStore::create_uninitialized(bytes.len()).map(|store| Self::new(store, is_shared)),
+        };
+        let block = block.map_err(|_| no_memory_for_buffer())?;
+        block.overwrite(0, bytes);
+        Ok(block)
+    }
+}
+
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "ArrayBuffer", after = ArrayBuffer::finish_loading)]
 pub struct ArrayBuffer {
     base: Object,
+    #[snapshot("[[ArrayBufferData]]")]
     data_block: GcRefCell<DataBlock>,
+    #[snapshot("[[ArrayBufferMaxByteLength]]")]
     max_byte_length: Cell<Option<usize>>,
     /// The offset in the cage of the bytes of a fixed-length Shared Data Block in a shared store, which never move, and
     /// `TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID` for every other buffer. The views of such a block cache no data offset,
     /// so that the plain loads and stores of the interpreter and of compiled code take the slow path, but the atomic
     /// accesses of compiled code reach the bytes through this (see `update_shared_store_data_offset()`).
+    #[snapshot(made_again = "a cache", init = Cell::new(TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID))]
     pub(crate) shared_store_data_offset: Cell<usize>,
     // The various detach related members of ArrayBuffer are not used by any ECMA262 functionality,
     // but are required to be available for the use of various harnesses like the Test262 test runner.
+    #[snapshot("[[ArrayBufferDetachKey]]")]
     detach_key: RecordedCell<Value>,
     /// The views that cache the offset of this buffer's data in the cage, which has to be invalidated once the data
     /// moves or goes away.
     #[gc(untraced)]
+    #[snapshot(made_again = "views register with their buffer")]
     cached_views: RefCell<CachedViews>,
 }
 
 impl ViewWindow {
+    /// Takes the window for damaged if it shows more than `buffer` can have.
+    pub(crate) fn check_loaded(
+        &self,
+        buffer: &ArrayBuffer,
+        byte_length: ByteLength,
+        element_size: usize,
+    ) -> Result<(), Refusal> {
+        if buffer.is_detached() {
+            return Ok(());
+        }
+        let limit = match buffer.is_fixed_length() {
+            true => buffer.byte_length(),
+            false => buffer.max_byte_length(),
+        };
+        let offset = self.byte_offset.get();
+        let is_within_buffer = match (self.length(), byte_length) {
+            (ByteLength::Auto, ByteLength::Auto) => !buffer.is_fixed_length() && offset <= limit,
+            (ByteLength::Length(count), ByteLength::Length(length)) => {
+                count.checked_mul(element_size) == Some(length)
+                    && offset.checked_add(length).is_some_and(|end| end <= limit)
+            }
+            _ => false,
+        };
+        expect(
+            is_within_buffer && offset.is_multiple_of(element_size),
+            "a view is out of the bounds of its buffer",
+        )
+    }
+
     pub fn new(length: ByteLength, byte_offset: usize) -> Self {
         let (length_alternative, length) = length.into_parts();
         Self {
@@ -869,6 +955,26 @@ fn prototype_for_shared_state(vm: &Vm, realm: Gc<Realm>, is_shared: Shared) -> G
 }
 
 impl ArrayBuffer {
+    /// Makes the room that the buffer can grow in.
+    fn finish_loading(&self, _: &mut Loader<'_>) -> Result<(), Refusal> {
+        if let Some(capacity) = self.max_byte_length.get()
+            && !self.is_detached()
+        {
+            let (bytes, is_shared) =
+                self.with_data_block(|block| (block.copy_to_byte_buffer(0, block.size()), block.is_shared));
+            expect(
+                bytes.len() <= capacity && !exceeds_max_array_buffer_byte_length(capacity, None),
+                "a buffer has an impossible [[ArrayBufferMaxByteLength]]",
+            )?;
+            let store = OwnedBackingStore::create_zeroed_with_capacity(bytes.len(), capacity);
+            let block = DataBlock::new(store.map_err(|_| no_memory_for_buffer())?, is_shared);
+            block.overwrite(0, &bytes);
+            drop(self.data_block.replace(block));
+        }
+        self.update_shared_store_data_offset();
+        Ok(())
+    }
+
     fn new_with_buffer(
         vm: &Vm,
         realm: Gc<Realm>,
@@ -2721,4 +2827,22 @@ pub fn numeric_to_raw_bytes(vm: &Vm, element_type: ElementType, value: Value, is
 /// Reverses the order of the raw bytes of an element, which are the low Element Size bytes of `raw_bytes`.
 fn reverse_raw_bytes(element_type: ElementType, raw_bytes: u64) -> u64 {
     raw_bytes.swap_bytes() >> (64 - 8 * element_type.size())
+}
+
+impl SnapshotField for ViewWindow {
+    fn wire() -> Wire {
+        Wire::Record(vec![
+            Field::new("length", ByteLength::wire()),
+            Field::new("[[ByteOffset]]", Wire::Unsigned),
+        ])
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        self.length().write(writer);
+        self.byte_offset.get().write(writer);
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        Ok(Self::new(ByteLength::read(loader)?, usize::read(loader)?))
+    }
 }

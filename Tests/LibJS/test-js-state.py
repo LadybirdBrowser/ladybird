@@ -28,17 +28,18 @@ class StateTests(unittest.TestCase):
         self.directory = Path(directory.name)
         self.file = self.directory / "state"
 
-    def run_js(self, *arguments):
+    def run_js(self, *arguments, **environment):
         return subprocess.run(
             [self.js, "--disable-ansi-colors", *arguments],
             cwd=self.directory,
+            env={**os.environ, **environment},
             encoding="utf-8",
             capture_output=True,
             timeout=300,
         )
 
-    def save(self, script):
-        result = self.run_js("--save-state", self.file, "-c", script)
+    def save(self, script, *options):
+        result = self.run_js(*options, "--save-state", self.file, "-c", script)
         self.assertEqual((result.returncode, result.stderr), (0, ""))
         return self.file.read_bytes()
 
@@ -52,9 +53,10 @@ class StateTests(unittest.TestCase):
         self.save(script)
         self.go_on("", *expectations)
 
-    def go_on(self, script, *expectations, output=""):
+    def go_on(self, script, *expectations, output="", options=()):
         """Each expectation is true after the script runs in a js that loaded what was saved last."""
-        result = self.run_js("--load-state", self.file, "-c", f"{script}\n{self.checks_of(expectations)}")
+        script = f"{script}\n{self.checks_of(expectations)}"
+        result = self.run_js(*options, "--load-state", self.file, "-c", script)
         self.assertEqual((result.returncode, result.stdout.strip(), result.stderr), (0, output, ""))
 
     def checks_of(self, expectations):
@@ -269,6 +271,286 @@ class StateTests(unittest.TestCase):
             "bigints[0] === 0n && bigints[1] === 1n && bigints[2] === -1n",
             "bigints[3] === 2n ** 64n && bigints[4] === -(2n ** 200n) + 1n",
         )
+
+    def test_maps_and_sets(self):
+        self.check(
+            """
+            const key = {}, map = new Map([["text", 1], [key, 2], [NaN, 3], [-0, 4], [2n ** 70n, 5]]);
+            map.set(map, map).delete("text");
+            map.set("text", 6).own = 7;
+            const set = new Set([1, "1", key, Symbol.iterator]);
+            const many = new Map(Array.from({ length: 1000 }, (_, i) => [`key${i}`, i]));
+            for (let i = 0; i < 1000; i += 2) many.delete(`key${i}`);
+            """,
+            "map.size === 6 && map.get('text') === 6 && map.get(key) === 2 && map.get(NaN) === 3",
+            "map.get(0) === 4 && Object.is([...map.keys()][2], 0) && map.get(2n ** 70n) === 5 && map.get(map) === map",
+            "[...map.values()].map(it => typeof it).join() === 'number,number,number,number,object,number'",
+            "map.own === 7 && map instanceof Map && Object.prototype.toString.call(map) === '[object Map]'",
+            "set.size === 4 && set.has(key) && set.has('1') && [...set][3] === Symbol.iterator",
+            "many.size === 500 && many.get('key999') === 999 && !many.has('key998')",
+        )
+
+    def test_iterators_go_on_where_they_were(self):
+        self.save(
+            """
+            const map = new Map([[1, "a"], [2, "b"], [3, "c"]]), set = new Set([1, 2, 3]), array = [1, 2, 3];
+            const all = [map.entries(), map.keys(), set.values(), set.entries(), array.entries(), "a\\u{1f98b}c"[Symbol.iterator](),
+                "a1b2c3".matchAll(/[a-z]/g), new Uint8Array(array).values()];
+            for (const it of all) it.next();
+            map.delete(1);
+            set.delete(2);
+            const finished = [].values(), finishedMap = new Map().keys();
+            finished.next(), finishedMap.next();
+            """
+        )
+        self.go_on(
+            """
+            map.set(4, "d"), set.add(4), array.push(4);
+            const rest = all.map(it => JSON.stringify([...it]));
+            """,
+            """rest[0] === '[[2,"b"],[3,"c"],[4,"d"]]' && rest[1] === '[2,3,4]'""",
+            "rest[2] === '[3,4]' && rest[3] === '[[3,3],[4,4]]' && rest[4] === '[[1,2],[2,3],[3,4]]'",
+            """rest[5] === '["\\u{1f98b}","c"]' && rest[6] === '[["b"],["c"]]' && rest[7] === '[2,3]'""",
+            "finished.next().done && finishedMap.next().done",
+        )
+
+    def test_objects_of_primitive_values(self):
+        self.check(
+            """
+            const objects = [new Number(-0), new String("text"), new Boolean(false), Object(Symbol.iterator), Object(5n)];
+            objects[1].own = 1;
+            objects[1][7] = 2;
+            const date = new Date(86400000), never = new Date(NaN), raw = JSON.rawJSON("1.0");
+            """,
+            "Object.is(objects[0].valueOf(), -0) && objects[1].length === 4 && objects[1][1] === 'e'",
+            "Object.keys(objects[1]).join() === '0,1,2,3,7,own' && !objects[2].valueOf()",
+            "objects[3].valueOf() === Symbol.iterator && objects[4] + 1n === 6n",
+            "date.toISOString() === '1970-01-02T00:00:00.000Z' && Number.isNaN(never.getTime())",
+            "JSON.isRawJSON(raw) && JSON.stringify([raw]) === '[1.0]' && Object.isFrozen(raw)",
+        )
+
+    def test_regular_expressions(self):
+        self.check(
+            """
+            const sticky = /(?<letter>[a-z])/giu, empty = new RegExp(), slash = new RegExp("/", "v");
+            sticky.exec("ab");
+            sticky.own = 1;
+            """,
+            "sticky.source === '(?<letter>[a-z])' && sticky.flags === 'giu' && sticky.lastIndex === 1 && sticky.own === 1",
+            "new RegExp(sticky, 'y').sticky && sticky instanceof RegExp",
+            "empty.source === '(?:)' && slash.source === '\\\\/' && slash.test('/')",
+        )
+        self.go_on("", "sticky.exec('ab').groups.letter === 'b' && sticky.lastIndex === 2")
+
+    def test_errors(self):
+        self.save(
+            """
+            const errors = [new Error("message", { cause: 1 }), new EvalError(), new RangeError(), new ReferenceError(),
+                new SyntaxError(), new TypeError("type"), new URIError()];
+            errors.push(new AggregateError(errors, "all"), new SuppressedError(1, 2, "one"));
+            errors[1].name = "Mine";
+            const stack = errors[0].stack;
+            """
+        )
+        self.go_on(
+            "",
+            "errors.slice(0, 5).join() === 'Error: message,Mine,RangeError,ReferenceError,SyntaxError'",
+            "errors.slice(5).join() === 'TypeError: type,URIError,AggregateError: all,SuppressedError: one'",
+            "errors[0].stack === stack && stack.includes('at ') && errors[5].stack.startsWith('TypeError: type')",
+            "errors[0].cause === 1 && errors[7].errors.length === 7 && errors[8].error === 1",
+            "errors.every(Error.isError) && errors[2] instanceof RangeError",
+        )
+
+    def test_proxies(self):
+        self.check(
+            """
+            const target = [1, 2], handler = { get: Reflect.get }, proxy = new Proxy(target, handler);
+            const nested = new Proxy(proxy, {}), callable = new Proxy(Math.max, {}), object = { __proto__: proxy };
+            handler.has = Math.max;
+            let revoked;
+            {
+                const revocable = Proxy.revocable({}, {});
+                revocable.revoke();
+                revoked = revocable.proxy;
+            }
+            """,
+            "Array.isArray(nested) && nested.length === 2 && object[1] === 2 && handler.has === Math.max",
+            "typeof callable === 'function' && callable(1, 2) === 2 && typeof nested === 'object'",
+        )
+        self.go_on(
+            "handler.get = Array.of; let error; try { revoked.a; } catch (it) { error = it; }",
+            "proxy[0][0] === target && proxy[0][1] === '0' && error instanceof TypeError",
+        )
+
+    def test_many_proxies_in_each_other(self):
+        self.check(
+            "var proxy = { own: 1 }; for (let i = 0; i < 10_000; ++i) proxy = new Proxy(proxy, {});",
+            "typeof proxy === 'object'",
+        )
+
+    def test_buffers_and_their_views(self):
+        self.check(
+            """
+            const buffer = new ArrayBuffer(16), bytes = new Uint8Array(buffer), shorts = new Int16Array(buffer, 4, 3);
+            const view = new DataView(buffer, 2, 8), empty = new Float16Array(), shared = new SharedArrayBuffer(4);
+            const resizable = new ArrayBuffer(4, { maxByteLength: 64 }), tracking = new Uint32Array(resizable);
+            const growable = new SharedArrayBuffer(4, { maxByteLength: 8 }), detached = new ArrayBuffer(4);
+            const ofDetached = new Uint8Array(detached), floats = new Float64Array([0.1, NaN]);
+            const all = [Uint8ClampedArray, Int8Array, Uint16Array, Int32Array, Float32Array];
+            for (const i in all) all[i] = new all[i]([1, 300, -1]);
+            const bigints = [new BigInt64Array([-1n]), new BigUint64Array([-1n])];
+            bytes.set([1, 2, 3, 4, 5, 6], 2);
+            shorts.own = 1;
+            new Uint8Array(shared)[1] = 7;
+            detached.transfer();
+            """,
+            "bytes.join() === '0,0,1,2,3,4,5,6,0,0,0,0,0,0,0,0' && bytes.buffer === buffer && shorts.buffer === buffer",
+            "shorts.byteOffset === 4 && shorts.length === 3 && shorts[0] === 1027 && shorts.own === 1",
+            "view.byteOffset === 2 && view.byteLength === 8 && view.getUint16(0) === 258",
+            "empty.length === 0 && empty instanceof Float16Array && new Uint8Array(shared)[1] === 7",
+            "resizable.resizable && resizable.maxByteLength === 64 && tracking.length === 1",
+            "growable.growable && growable.maxByteLength === 8 && shared instanceof SharedArrayBuffer",
+            "detached.detached && ofDetached.length === 0 && floats[0] === 0.1 && floats[1] !== floats[1]",
+            "all.map(it => it.join()).join(';') === '1,255,0;1,44,-1;1,300,65535;1,300,-1;1,300,-1'",
+            "bigints[0][0] === -1n && bigints[1][0] === 2n ** 64n - 1n && !('1' in bigints[0])",
+        )
+        self.go_on(
+            "bytes[6] = 9; resizable.resize(64); growable.grow(8);",
+            "shorts[1] === 1545 && tracking.length === 16 && growable.byteLength === 8",
+        )
+
+    def test_typed_arrays_in_compiled_code(self):
+        """Code goes by the header of a typed array, whether it was compiled for a loaded one, a new one or other kinds."""
+        options = ("--expose-jit-testing",)
+        make_arrays = """
+            const kinds = [Uint8Array, Uint8ClampedArray, Uint16Array, Uint32Array, BigUint64Array, Int8Array, Int16Array];
+            kinds.push(Int32Array, BigInt64Array, Float16Array, Float32Array, Float64Array);
+            const makeArrays = () => kinds.map(kind => [
+                new kind(4),
+                new kind(new ArrayBuffer(40), 8, 4),
+                new kind(new ArrayBuffer(32, { maxByteLength: 64 })),
+            ]);
+        """
+        self.save(f"let loaded; {{ {make_arrays} loaded = makeArrays(); }}", *options)
+        self.go_on(
+            make_arrays
+            + """
+            const valuesFor = kind => (kind.name.startsWith("Big") ? [7n, -1n, 2n ** 70n + 5n] : [7, -1, 300.7]);
+            const canLeaveCode = !jit.enabled || jit.forcesExits || jit.forcesDiscards;
+            const check = (name, seen, array, mustBeCompiled = true) => {
+                const access = Function("array", "index", "value",
+                    "const before = array[index]; array[index] = value; return [before, array[index], jit.inCompiledCode()];");
+                jit.prepare(access);
+                for (let i = 0; i < 20; ++i) for (const other of seen) access(other, i % 4, other[0]);
+                if (jit.compile(access) !== jit.enabled) throw new Error("the function is not compiled");
+                const kind = array.constructor, last = array.length - 1;
+                const results = valuesFor(kind).map(value => {
+                    const expected = [Reflect.get(array, last), new kind([value])[0]];
+                    const result = access(array, last, value);
+                    if (expected.every((it, i) => Object.is(it, result[i])) && Object.is(Reflect.get(array, last), expected[1]))
+                        return result[2];
+                    throw new Error(`${kind.name} ${name}: ${result}, not ${expected}`);
+                });
+                const isCompiled = results.every(it => it);
+                if (!isCompiled && mustBeCompiled && !canLeaveCode) throw new Error(`${kind.name} ${name}: not compiled`);
+                return isCompiled;
+            };
+            const fresh = makeArrays();
+            kinds.forEach((kind, index) => {
+                const next = (index + 1) % kinds.length;
+                // NB: Code that saw a resizable buffer makes fewer assumptions, so that is for one place in the code only.
+                for (const i of [0, 1, 2]) {
+                    const [array, newArray] = [loaded[index][i], fresh[index][i]];
+                    check("where a new one was", [newArray], array);
+                    check("where it was", [array], array);
+                    check("that is new, where a loaded one was", [array], newArray);
+                    const isCompiled = check("that is new, where another kind was", [fresh[next][i], newArray], newArray, false);
+                    check("where another kind was", [loaded[next][i], array], array, isCompiled);
+                }
+                const tracking = loaded[index][2];
+                for (const size of [64, 16]) {
+                    tracking.buffer.resize(size);
+                    check(`in ${size} bytes`, [fresh[index][2]], tracking);
+                }
+            });
+            """,
+            options=options,
+        )
+
+    def test_damage_in_collections_and_buffers(self):
+        self.check_damage_everywhere(
+            """
+            const map = new Map([["a", 1], ["b", 2]]), keys = map.keys(), set = new Set([1, 2]), values = set.values();
+            const array = [1, 2].values(), text = ""[Symbol.iterator](), proxy = new Proxy({}, {}), regexp = /a/g;
+            const date = new Date(0), error = new TypeError("a");
+            """,
+            """
+            attempt(() => [...map, ...keys, ...set, ...values], () => [...array], () => [...text]);
+            attempt(() => proxy.a, () => regexp.exec("aa"), () => date.toISOString(), () => error.stack);
+            """,
+            every=20,
+        )
+        self.check_damage_everywhere(
+            """
+            const buffer = new ArrayBuffer(8), shorts = new Int16Array(buffer, 2, 2), view = new DataView(buffer, 4);
+            const resizable = new ArrayBuffer(4, { maxByteLength: 4 }), bytes = new Uint8Array(resizable);
+            const text = new String("ab");
+            """,
+            """
+            attempt(() => shorts.fill(1), () => view.setInt32(0, 1), () => bytes.fill(1), () => text + text[1]);
+            attempt(() => resizable.resize(2), () => bytes.join(), () => buffer.slice(1));
+            """,
+            "a view is out of the bounds of its buffer",
+            every=20,
+        )
+
+    def test_slots_with_impossible_values(self):
+        text_iterator = "(() => {{ const iterator = 'abc'[Symbol.iterator](); {} return iterator; }})()"
+        for value, similar_value, byte, reason in [
+            ("new Map([[3, 0], [4, 0]])", "new Map([[3, 0], [5, 0]])", 6, "a collection has a key twice"),
+            ("new Set().values()", "new Set().entries()", 0, "a Set iterator goes through keys"),
+            (
+                text_iterator.format("iterator.next();"),
+                text_iterator.format("iterator.next(); iterator.next();"),
+                4,
+                "a string iterator is behind the end of its string",
+            ),
+            (
+                "new ArrayBuffer(4, { maxByteLength: 4 })",
+                "new ArrayBuffer(4, { maxByteLength: 5 })",
+                3,
+                "a buffer has an impossible [[ArrayBufferMaxByteLength]]",
+            ),
+        ]:
+            self.check_impossible(value, similar_value, byte, reason)
+
+    def check_impossible(self, value, similar_value, byte, reason):
+        """The files of the two values differ in one byte, in place of which `byte` makes it impossible."""
+        with self.subTest(value=value, byte=byte):
+            content = bytearray(self.save(f"const value = {value};"))
+            similar_content = self.save(f"const value = {similar_value};")
+            [place] = [place for place, byte in enumerate(content) if byte != similar_content[place]]
+            content[place] = byte
+            self.check_damaged(content, re.escape(reason))
+
+    def test_external_memory(self):
+        """What cells have outside of the heap counts once, so the heap collects when it would for new ones."""
+
+        def collects(*arguments):
+            result = self.run_js(*arguments, LIBGC_LOG_LEVEL="1")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return "Garbage collection report" in result.stderr
+
+        for make, sizes in [
+            ("const value = new ArrayBuffer(8, {{ maxByteLength: {} * 1024 * 1024 }});", (10, 20)),
+            ("const value = new Map(); for (let i = 0; i < {}; ++i) value.set(i, i);", (200000, 400000)),
+        ]:
+            for size, is_enough in zip(sizes, (False, True)):
+                with self.subTest(make=make, size=size):
+                    script = make.format(size)
+                    self.save(script)
+                    self.assertEqual(collects("-c", script), is_enough)
+                    self.assertEqual(collects("--load-state", self.file, "-c", ""), is_enough)
 
     def test_built_in_objects_have_names(self):
         self.check(

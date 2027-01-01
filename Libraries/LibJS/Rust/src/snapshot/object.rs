@@ -13,10 +13,11 @@ use libsnapshot_rust::{AnyCell, Field, Loader, Refusal, Snapshot, SnapshotField,
 
 use super::fields::{PropertyValue, describe_key};
 use super::{RealmLoader, RealmWriter, expect};
-use crate::gc::class::{Class, Extends, GcCell};
+use crate::gc::class::{Class, Extends, GcCell, downcast_ref};
 use crate::gc::class_id::ClassId;
 use crate::gc::defer_gc::{DeferGc, Deferred};
 use crate::layout::cell::Gc;
+use crate::layout::function_object::FunctionObject;
 use crate::layout::object::{Object, array_flags, object_flag};
 use crate::layout::shape::Shape;
 use crate::layout::value::Value;
@@ -27,14 +28,21 @@ use crate::runtime::indexed_properties::ValueAndAttributes;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, set_up_named_storage};
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
+use crate::runtime::typed_array::TypedArrayBase;
 
 /// What the header of an object says for fast paths that don't look at its class: flags and class bits.
 type Marks = (u16, u8);
 
-/// The marks that the constructors of a class give all of its objects.
+/// The marks that the constructors of a class give all of its objects. A loaded typed array has those of a new one without
+/// this, see TypedArrayBase::without_buffer().
 fn marks_of_class(class: &'static Class) -> Marks {
+    use object_flag::*;
+    const IS_EXOTIC: u16 = MAY_INTERFERE_WITH_INDEXED_PROPERTY_ACCESS;
     match class.id {
-        ClassId::Array => (object_flag::HAS_MAGICAL_LENGTH_PROPERTY, 0),
+        ClassId::Array => (HAS_MAGICAL_LENGTH_PROPERTY, 0),
+        ClassId::StringObject => (IS_EXOTIC, 0),
+        ClassId::ProxyObject => (IS_EXOTIC | HAS_PROPERTIES_BEYOND_SHAPE | IS_FUNCTION, 0),
+        _ if class.is_subclass_of(FunctionObject::CLASS) => (IS_FUNCTION, 0),
         _ => (0, 0),
     }
 }
@@ -43,6 +51,7 @@ fn marks_of_class(class: &'static Class) -> Marks {
 fn marks_of_state(class: &'static Class) -> Marks {
     let (flags, class_bits) = match class.id {
         ClassId::Array => (0, array_flags::LENGTH_NOT_WRITABLE | array_flags::IS_PROXY_TARGET),
+        ClassId::ProxyObject => (object_flag::IS_FUNCTION, 0),
         _ => (0, 0),
     };
     (flags | object_flag::IS_EXTENSIBLE, class_bits)
@@ -51,7 +60,7 @@ fn marks_of_state(class: &'static Class) -> Marks {
 /// Whether the object would still have its marks after loading. If not, a constructor makes some that are not known here.
 fn has_marks_that_loading_gives(object: &Object) -> bool {
     let Object {
-        shape: _,
+        shape,
         indexed_array_like_size: _,
         identity_hash_state: _,
         state: _,
@@ -65,7 +74,14 @@ fn has_marks_that_loading_gives(object: &Object) -> bool {
         inline_named_storage: _,
     } = object;
     let class = object.class();
-    let (loaded_flags, loaded_class_bits) = marks_of_class(class);
+    let (loaded_flags, loaded_class_bits) = match downcast_ref::<_, TypedArrayBase>(object) {
+        Some(typed_array) => {
+            let Object { flags, class_bits, .. } =
+                TypedArrayBase::without_buffer(class, shape.get(), typed_array.kind()).base;
+            (flags.get(), class_bits.get())
+        }
+        None => marks_of_class(class),
+    };
     let (flags_of_state, class_bits_of_state) = marks_of_state(class);
     (flags.get() ^ loaded_flags) & !flags_of_state == 0
         && (class_bits.get() ^ loaded_class_bits) & !class_bits_of_state == 0
@@ -86,11 +102,19 @@ pub fn make_object_with_root_shape<T: GcCell + Extends<Object>>(
     let (flags, class_bits) = marks_of_class(T::CLASS);
     object.flags.set(object.flags.get() | flags);
     object.class_bits.set(class_bits);
+    make_object_from::<T, Object>(loader, object)
+}
+
+/// An object whose cell starts with `base`, and whose other fields have no values yet.
+pub fn make_object_from<T: GcCell + Extends<Base> + Extends<Object>, Base: GcCell + Extends<Object>>(
+    loader: &mut Loader<'_>,
+    base: Base,
+) -> Result<AnyCell, Refusal> {
     let context = RealmLoader::of(loader);
-    // SAFETY: Each T starts with its object.
+    // SAFETY: Each T starts with its Base.
     let cell = unsafe {
-        let write_object = |storage: *mut T| storage.cast::<Object>().write(object);
-        context.vm.heap().allocate_zeroed::<T>(context.defer_gc, write_object)
+        let write_base = |storage: *mut T| storage.cast::<Base>().write(base);
+        context.allocate_cell::<T>(write_base)
     };
     Ok(set_up_named_storage(cell).as_non_null().cast())
 }

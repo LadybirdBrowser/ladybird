@@ -67,6 +67,11 @@ use crate::runtime::value::{PreferredType, same_value};
 use crate::runtime::value_storage;
 use crate::utf16::{Utf16View, to_utf16_fly_string};
 
+/// The PropertyKind that an iterator keeps, which a page that is saved has as well.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct IterationKind(pub PropertyKind);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PrivateElementKind {
     Field,

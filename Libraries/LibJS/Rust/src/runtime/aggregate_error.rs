@@ -5,6 +5,7 @@
  */
 
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -15,7 +16,8 @@ use crate::runtime::function_object::FunctionObject;
 use crate::runtime::realm::Realm;
 
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "AggregateError")]
 pub struct AggregateError {
     base: Error,
 }

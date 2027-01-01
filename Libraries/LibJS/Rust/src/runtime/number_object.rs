@@ -7,6 +7,7 @@
 use core::cell::Cell;
 
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::gc::class::{Class, GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -18,9 +19,11 @@ use crate::runtime::realm::Realm;
 
 /// A Number object, whose [[NumberData]] is `value`.
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "NumberObject")]
 pub struct NumberObject {
     base: Object,
+    #[snapshot("[[NumberData]]")]
     value: Cell<f64>,
 }
 

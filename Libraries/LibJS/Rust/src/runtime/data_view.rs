@@ -7,6 +7,7 @@
 use core::mem::offset_of;
 
 use libgc_api::Trace;
+use libsnapshot_rust::{Loader, Refusal, Snapshot};
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -17,13 +18,17 @@ use crate::runtime::array_buffer::{ArrayBuffer, Order, array_buffer_byte_length}
 use crate::runtime::byte_length::ByteLength;
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
 use crate::runtime::realm::Realm;
+use crate::snapshot::RealmLoader;
 
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "DataView", after = DataView::check_loaded)]
 pub struct DataView {
     base: Object,
     #[gc(untraced)]
+    #[snapshot("window")]
     window: ViewWindow,
+    #[snapshot("[[ViewedArrayBuffer]]")]
     viewed_array_buffer: RecordedCell<Gc<ArrayBuffer>>,
 }
 
@@ -33,6 +38,13 @@ define_cell!(DataView, Object, extends: [Object]);
 const _: () = assert!(offset_of!(DataView, window) == offset_of!(TypedArrayBase, window));
 
 impl DataView {
+    fn check_loaded(&self, loader: &mut Loader<'_>) -> Result<(), Refusal> {
+        let buffer = self.viewed_array_buffer();
+        self.window.check_loaded(&buffer, self.byte_length(), 1)?;
+        self.update_cached_data_offset(RealmLoader::of(loader).vm);
+        Ok(())
+    }
+
     pub fn new(
         vm: &Vm,
         realm: Gc<Realm>,

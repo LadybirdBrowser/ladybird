@@ -9,6 +9,7 @@ use core::cell::Cell;
 use ak::Utf16String;
 use ak::unicode_utils::encode_utf16_surrogate_pair;
 use libgc_api::Trace;
+use libsnapshot_rust::{Loader, Refusal, Snapshot};
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::gc::defer_gc::DeferGc;
@@ -21,21 +22,33 @@ use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, NewElements}
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::realm::Realm;
 use crate::runtime::string_prototype::primitive_string_code_point_at;
+use crate::snapshot::expect;
 use crate::utf16::Utf16View;
 
 /// The iterator String.prototype[@@iterator] returns, which steps through the code points of `string`. `position` is
 /// the code unit offset of the next code point.
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "StringIterator", after = StringIterator::check_loaded)]
 pub struct StringIterator {
     base: Object,
+    #[snapshot("string")]
     pub(crate) string: Member<PrimitiveString>,
+    #[snapshot("position")]
     pub(crate) position: Cell<u32>,
 }
 
 define_cell!(StringIterator, Object, extends: [Object]);
 
 impl StringIterator {
+    fn check_loaded(&self, _: &mut Loader<'_>) -> Result<(), Refusal> {
+        let length = self.string.get().length_in_utf16_code_units();
+        expect(
+            self.position.get() as usize <= length,
+            "a string iterator is behind the end of its string",
+        )
+    }
+
     pub fn create(vm: &Vm, realm: Gc<Realm>, string: Gc<PrimitiveString>) -> Gc<StringIterator> {
         realm.create_object(vm, |_| StringIterator {
             base: Object::new_with_prototype(

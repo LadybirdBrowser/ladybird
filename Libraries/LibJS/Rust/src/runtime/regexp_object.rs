@@ -11,6 +11,7 @@ use ak::Utf16String;
 use ak::unicode_utils::{decode_utf16_surrogate_pair, is_utf16_high_surrogate, is_utf16_low_surrogate};
 use liballocator::Vector;
 use libgc_api::Trace;
+use libsnapshot_rust::{Loader, Refusal, Snapshot, SnapshotField, Wire, Writer};
 
 use crate::gc::class::{Finalize, GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -37,6 +38,7 @@ use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::realm::Realm;
 use crate::runtime::regexp_prototype::RegexCacheKey;
 use crate::runtime::value::same_value;
+use crate::snapshot::expect;
 use crate::utf16::{MAX_STRING_LENGTH, Utf16StringBuilder, Utf16View};
 
 fn validate_flags(flags: Utf16View<'_>) -> Result<RegExpFlags, Utf16String> {
@@ -86,25 +88,50 @@ fn clone_cell<T: Clone>(cell: &Cell<Option<T>>) -> Option<T> {
 const LINE_SEPARATOR: u16 = 0x2028;
 const PARAGRAPH_SEPARATOR: u16 = 0x2029;
 
+/// Always Some.
+struct OriginalSource(Cell<Option<Utf16String>>);
+
+impl SnapshotField for OriginalSource {
+    fn wire() -> Wire {
+        Wire::Text
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        let source = clone_cell(&self.0).expect("a RegExp has an [[OriginalSource]]");
+        source.write(writer);
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        Ok(Self(Cell::new(Some(loader.read_text()?))))
+    }
+}
+
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "RegExp", after = RegExpObject::check_loaded)]
 pub struct RegExpObject {
     base: Object,
     /// OPTIMIZATION: The named property of most RegExp objects is "lastIndex".
     #[gc(untraced = "the object traces its inline named storage")]
+    #[snapshot(made_again = "a loaded object has its properties outside of the cell", init = [const { Cell::new(Value::UNDEFINED) }; 1])]
     inline_named_storage: [Cell<Value>; 1],
     // NB: The string and the compiled pattern live in Cells (one word each, where a RefCell takes two): they are only
     //     ever read by cloning and written by replacing, never borrowed across a call.
     #[gc(untraced)]
-    pattern: Cell<Option<Utf16String>>, // Always Some.
+    #[snapshot("[[OriginalSource]]")]
+    pattern: OriginalSource,
     #[gc(untraced)]
+    #[snapshot("[[OriginalFlags]]")]
     flag_bits: Cell<RegExpFlags>, // [[OriginalFlags]]
     #[gc(untraced)]
+    #[snapshot("[[LegacyFeaturesEnabled]]")]
     legacy_features_enabled: Cell<bool>, // [[LegacyFeaturesEnabled]]
     // Note: This is initialized in RegExpAlloc, but will be non-null afterwards
+    #[snapshot("[[Realm]]")]
     realm: NullableMember<Realm>, // [[Realm]]
     /// The compiled pattern, which RegExp objects with the same pattern and flags share through the regex cache.
     #[gc(untraced)]
+    #[snapshot(made_again = "compiled when it is first needed")]
     cached_regex: Cell<Option<Rc<EcmaScriptRegex>>>,
 }
 
@@ -128,6 +155,15 @@ impl Finalize for RegExpObject {
 pub(crate) const NEW_REGEXP_OBJECT_LAST_INDEX_OFFSET: u32 = 0;
 
 impl RegExpObject {
+    fn check_loaded(&self, _: &mut Loader<'_>) -> Result<(), Refusal> {
+        let last_index = self.stored_property(&NAMES.lastIndex);
+        expect(
+            last_index.is_some_and(|property| !property.value.is_accessor()),
+            "a RegExp has no lastIndex that is a data property",
+        )?;
+        expect(self.realm.get().is_some(), "a RegExp has no [[Realm]]")
+    }
+
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<RegExpObject> {
         realm.create_object(vm, |_| Self::new(vm, realm, realm.intrinsics().regexp_prototype(vm)))
     }
@@ -148,7 +184,7 @@ impl RegExpObject {
                 MayInterfereWithIndexedPropertyAccess::No,
             )),
             inline_named_storage: [const { Cell::new(Value::UNDEFINED) }; 1],
-            pattern: Cell::new(Some(pattern)),
+            pattern: OriginalSource(Cell::new(Some(pattern))),
             flag_bits: Cell::new(flag_bits),
             legacy_features_enabled: Cell::new(false),
             cached_regex: Cell::new(None),
@@ -173,7 +209,7 @@ impl RegExpObject {
                 MayInterfereWithIndexedPropertyAccess::No,
             )),
             inline_named_storage: [const { Cell::new(Value::UNDEFINED) }; 1],
-            pattern: Cell::new(Some(Utf16String::default())),
+            pattern: OriginalSource(Cell::new(Some(Utf16String::default()))),
             flag_bits: Cell::new(RegExpFlags::default()),
             legacy_features_enabled: Cell::new(false),
             cached_regex: Cell::new(None),
@@ -191,7 +227,7 @@ impl RegExpObject {
     }
 
     pub fn pattern(&self) -> Utf16String {
-        clone_cell(&self.pattern).expect("a RegExp object always has a pattern")
+        clone_cell(&self.pattern.0).expect("a RegExp object always has a pattern")
     }
 
     /// The characters of the flags, in the order get RegExp.prototype.flags lists them.
@@ -324,7 +360,7 @@ impl RegExpObject {
         self.set_cached_regex(Some(compiled));
 
         // 16. Set obj.[[OriginalSource]] to P.
-        drop(self.pattern.replace(Some(pattern)));
+        drop(self.pattern.0.replace(Some(pattern)));
 
         // 17. Set obj.[[OriginalFlags]] to F.
         self.flag_bits.set(flag_bits);

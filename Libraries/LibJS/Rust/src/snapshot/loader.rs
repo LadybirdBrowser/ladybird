@@ -20,13 +20,14 @@ use libsnapshot_rust::{AnyCell, Kind, Loader, Refusal};
 
 use super::expect;
 use super::kinds::{find_kind, kinds_with_heads, place_among_heads};
-use crate::gc::class::Class;
+use crate::gc::class::{Class, GcCell, class_of};
 use crate::gc::defer_gc::{DeferGc, Deferred};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::object::Object;
 use crate::layout::realm::Realm;
 use crate::layout::shape::Shape;
+use crate::runtime::proxy_object::ProxyObject;
 
 type CellsToHandOut<'a> = Deferred<'a, IntoIter<Gc<CellHeader>>>;
 type ObjectsOfObjects<'a> = Deferred<'a, HashMap<Gc<Object>, Option<Gc<Object>>, RandomState>>;
@@ -44,7 +45,10 @@ pub struct RealmLoader<'a> {
     /// The prototypes of the objects that start out with another one.
     prototypes: RefCell<ObjectsOfObjects<'a>>,
     objects_with_dictionaries: RefCell<Deferred<'a, HashSet<Gc<Object>, RandomState>>>,
+    /// What is inside of each proxy, or nothing while that is being looked for.
+    innermost_objects: RefCell<ObjectsOfObjects<'a>>,
     root_shapes: RefCell<RootShapes<'a>>,
+    cells_with_external_memory: RefCell<Deferred<'a, Vec<Gc<CellHeader>>>>,
 }
 
 impl<'a> RealmLoader<'a> {
@@ -74,7 +78,9 @@ impl<'a> RealmLoader<'a> {
             cells_with_heads: Vec::new(),
             prototypes: RefCell::new(defer_gc.cover(HashMap::default())),
             objects_with_dictionaries: RefCell::new(defer_gc.cover(HashSet::default())),
+            innermost_objects: RefCell::new(defer_gc.cover(HashMap::default())),
             root_shapes: RefCell::new(defer_gc.cover(HashMap::default())),
+            cells_with_external_memory: RefCell::new(defer_gc.cover(Vec::new())),
         };
         let mut heads = ByteReader::new(file.length_and_bytes()?);
         for kind in kinds_with_heads() {
@@ -89,6 +95,31 @@ impl<'a> RealmLoader<'a> {
         }
         expect(heads.is_at_end(), "more bytes follow the heads")?;
         Ok(context)
+    }
+
+    /// Heap::allocate_zeroed() for every cell that gets its state from the file instead of from a constructor.
+    ///
+    /// # Safety
+    ///
+    /// `initialize` has to write a header for the class of T.
+    pub unsafe fn allocate_cell<T: GcCell>(&self, initialize: impl FnOnce(*mut T)) -> Gc<T> {
+        // SAFETY: The caller promises the same.
+        let cell = unsafe { self.vm.heap().allocate_zeroed::<T>(self.defer_gc, initialize) };
+        if T::CLASS.type_info.external_memory_size.is_some() {
+            self.cells_with_external_memory.borrow_mut().push(cell.upcast());
+        }
+        cell
+    }
+
+    /// Tells the heap how much external memory the cells have now, as constructors and setters do for other cells.
+    fn report_external_memory(&self) {
+        let cells = self.cells_with_external_memory.borrow();
+        let sizes = cells.iter().filter_map(|&cell| {
+            let external_memory_size = class_of(cell).type_info.external_memory_size?;
+            // SAFETY: The cell is one of the class, and has its state.
+            Some(unsafe { external_memory_size(cell.as_ptr().cast()) })
+        });
+        self.vm.heap().did_allocate_external_memory(sizes.sum());
     }
 
     /// The shape that the objects of a class start with. Caches and compiled code go by the shape alone, so objects that
@@ -160,6 +191,30 @@ impl<'a> RealmLoader<'a> {
         }
         Ok(())
     }
+
+    /// What is inside of all the proxies around it. No script can make two that are in each other.
+    pub fn innermost_object(&self, object: Gc<Object>) -> Result<Gc<Object>, Refusal> {
+        let mut innermost_objects = self.innermost_objects.borrow_mut();
+        let mut wrappers = self.defer_gc.cover(Vec::new());
+        let mut current = object;
+        let innermost_object = loop {
+            match innermost_objects.get(&current) {
+                Some(Some(object)) => break *object,
+                Some(None) => return Err(Refusal::damaged("objects wrap each other")),
+                None => {}
+            }
+            let Some(target) = current.downcast::<ProxyObject>().map(|proxy| proxy.target()) else {
+                break current;
+            };
+            innermost_objects.insert(current, None);
+            wrappers.push(current);
+            current = target;
+        };
+        for &wrapper in wrappers.iter() {
+            innermost_objects.insert(wrapper, Some(innermost_object));
+        }
+        Ok(innermost_object)
+    }
 }
 
 /// Kind::make() for a kind with heads.
@@ -196,5 +251,6 @@ fn load_file<'a>(vm: &'a Vm, defer_gc: &'a DeferGc<'a>, realm: Gc<Realm>, file: 
     // SAFETY: The context is what the kinds take it for, no script runs, and nothing is collected if this refuses.
     unsafe { loader.load() }?;
     context.set_prototypes()?;
+    context.report_external_memory();
     Ok(())
 }
