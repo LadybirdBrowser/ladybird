@@ -14,24 +14,8 @@
 #    cmakedefine01 AUDIO_DEBUG
 #endif
 
-#ifndef CACHE_DEBUG
-#    cmakedefine01 CACHE_DEBUG
-#endif
-
-#ifndef CALLBACK_MACHINE_DEBUG
-#    cmakedefine01 CALLBACK_MACHINE_DEBUG
-#endif
-
-#ifndef CRYPTO_DEBUG
-#    cmakedefine01 CRYPTO_DEBUG
-#endif
-
 #ifndef COMPOSITOR_DEBUG
 #    cmakedefine01 COMPOSITOR_DEBUG
-#endif
-
-#ifndef CSS_LOADER_DEBUG
-#    cmakedefine01 CSS_LOADER_DEBUG
 #endif
 
 #ifndef CURL_DEBUG
@@ -42,20 +26,8 @@
 #    cmakedefine01 DEVTOOLS_DEBUG
 #endif
 
-#ifndef DNS_DEBUG
-#    cmakedefine01 DNS_DEBUG
-#endif
-
-#ifndef EDITOR_DEBUG
-#    cmakedefine01 EDITOR_DEBUG
-#endif
-
 #ifndef FILE_WATCHER_DEBUG
 #    cmakedefine01 FILE_WATCHER_DEBUG
-#endif
-
-#ifndef FLAC_ENCODER_DEBUG
-#    cmakedefine01 FLAC_ENCODER_DEBUG
 #endif
 
 #ifndef GIF_DEBUG
@@ -70,34 +42,6 @@
 #    cmakedefine01 INCREMENTAL_SWEEP_DEBUG
 #endif
 
-#ifndef HTML_SCRIPT_DEBUG
-#    cmakedefine01 HTML_SCRIPT_DEBUG
-#endif
-
-#ifndef HTTP_DISK_CACHE_DEBUG
-#    cmakedefine01 HTTP_DISK_CACHE_DEBUG
-#endif
-
-#ifndef HTTP_MEMORY_CACHE_DEBUG
-#    cmakedefine01 HTTP_MEMORY_CACHE_DEBUG
-#endif
-
-#ifndef HTTPJOB_DEBUG
-#    cmakedefine01 HTTPJOB_DEBUG
-#endif
-
-#ifndef IDL_DEBUG
-#    cmakedefine01 IDL_DEBUG
-#endif
-
-#ifndef IMAGE_DECODER_DEBUG
-#    cmakedefine01 IMAGE_DECODER_DEBUG
-#endif
-
-#ifndef IMAGE_LOADER_DEBUG
-#    cmakedefine01 IMAGE_LOADER_DEBUG
-#endif
-
 #ifndef ISOBMFF_DEBUG
 #    cmakedefine01 ISOBMFF_DEBUG
 #endif
@@ -106,36 +50,12 @@
 #    cmakedefine01 ISOBMFF_TRACE_DEBUG
 #endif
 
-#ifndef JS_MODULE_DEBUG
-#    cmakedefine01 JS_MODULE_DEBUG
-#endif
-
-#ifndef LEXER_DEBUG
-#    cmakedefine01 LEXER_DEBUG
-#endif
-
 #ifndef LIBWEB_CSS_DEBUG
 #    cmakedefine01 LIBWEB_CSS_DEBUG
 #endif
 
-#ifndef LIBWEB_WASM_DEBUG
-#    cmakedefine01 LIBWEB_WASM_DEBUG
-#endif
-
-#ifndef LINE_EDITOR_DEBUG
-#    cmakedefine01 LINE_EDITOR_DEBUG
-#endif
-
 #ifndef WEBVIEW_HISTORY_DEBUG
 #    cmakedefine01 WEBVIEW_HISTORY_DEBUG
-#endif
-
-#ifndef LZW_DEBUG
-#    cmakedefine01 LZW_DEBUG
-#endif
-
-#ifndef MACH_PORT_DEBUG
-#    cmakedefine01 MACH_PORT_DEBUG
 #endif
 
 #ifndef MATROSKA_DEBUG
@@ -150,16 +70,8 @@
 #    cmakedefine01 PLAYBACK_MANAGER_DEBUG
 #endif
 
-#ifndef PNG_DEBUG
-#    cmakedefine01 PNG_DEBUG
-#endif
-
 #ifndef PROMISE_DEBUG
 #    cmakedefine01 PROMISE_DEBUG
-#endif
-
-#ifndef REGEX_DEBUG
-#    cmakedefine01 REGEX_DEBUG
 #endif
 
 #ifndef RENDERING_SCHEDULER_DEBUG
@@ -174,10 +86,6 @@
 #    cmakedefine01 REQUESTSERVER_WIRE_DEBUG
 #endif
 
-#ifndef RESOURCE_DEBUG
-#    cmakedefine01 RESOURCE_DEBUG
-#endif
-
 #ifndef SPAM_DEBUG
 #    cmakedefine01 SPAM_DEBUG
 #endif
@@ -190,24 +98,8 @@
 #    cmakedefine01 SYSTEM_FFMPEG_DEBUG
 #endif
 
-#ifndef TLS_DEBUG
-#    cmakedefine01 TLS_DEBUG
-#endif
-
-#ifndef TOKENIZER_TRACE_DEBUG
-#    cmakedefine01 TOKENIZER_TRACE_DEBUG
-#endif
-
 #ifndef UPDATE_LAYOUT_DEBUG
 #    cmakedefine01 UPDATE_LAYOUT_DEBUG
-#endif
-
-#ifndef URL_PARSER_DEBUG
-#    cmakedefine01 URL_PARSER_DEBUG
-#endif
-
-#ifndef URL_PATTERN_DEBUG
-#    cmakedefine01 URL_PATTERN_DEBUG
 #endif
 
 #ifndef UTF8_DEBUG
@@ -230,10 +122,6 @@
 #    cmakedefine01 WEBDRIVER_ROUTE_DEBUG
 #endif
 
-#ifndef VIDEO_PRESENTATION_CHANNEL_DEBUG
-#    cmakedefine01 VIDEO_PRESENTATION_CHANNEL_DEBUG
-#endif
-
 #ifndef WEBVIEW_PROCESS_DEBUG
 #    cmakedefine01 WEBVIEW_PROCESS_DEBUG
 #endif
@@ -242,14 +130,6 @@
 #    cmakedefine01 WEB_FETCH_DEBUG
 #endif
 
-#ifndef WEB_WORKER_DEBUG
-#    cmakedefine01 WEB_WORKER_DEBUG
-#endif
-
 #ifndef WEBRTC_DEBUG
 #    cmakedefine01 WEBRTC_DEBUG
-#endif
-
-#ifndef XML_PARSER_DEBUG
-#    cmakedefine01 XML_PARSER_DEBUG
 #endif
