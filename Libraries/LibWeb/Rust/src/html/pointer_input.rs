@@ -24,6 +24,7 @@ use crate::dom::document::{self, UpdateLayoutReason};
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::visual_viewport;
+pub use crate::html::content_viewport::report_viewport_ahead_of_input;
 use crate::html::hover_link::enclosing_link_element;
 pub use crate::html::input_interaction::{
     committed_slider_value, drag_slider_to, end_slider_drag, may_drag_slider, slider_dragged_by_press, slider_value,

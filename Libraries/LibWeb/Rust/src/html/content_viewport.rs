@@ -17,11 +17,12 @@ use super::navigable_container::{
 use crate::css::color_resolution::PREFERRED_COLOR_SCHEME_DARK;
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixelSize, CssPixels};
 use crate::css::style::sheet_input::host_if_made;
-use crate::dom::bindings::OnMainThreadByContract;
+use crate::dom::bindings::{OnMainThread, OnMainThreadByContract, main_thread_and_node};
 use crate::dom::cssom_view::{forced_read, layout_node, page_scales, viewport_mapping_of, viewport_rect};
 use crate::dom::document::layout_is_up_to_date;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::intersection_observation_facts;
+use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::visual_viewport::map_from_layout_viewport;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
@@ -214,6 +215,15 @@ pub(crate) fn report_content_navigable_viewports(main_thread: &mut MainThread<'_
         return;
     }
     for_each_navigable_container_in(main_thread, document, report_content_navigable_viewport);
+}
+
+/// Reports the viewport of the content navigable of `container` without waiting for the next rendering update, so that
+/// the process hosting the content hit tests the input it is about to get in the viewport the page has laid out.
+pub fn report_viewport_ahead_of_input(cx: impl OnMainThread, container: &NodeCell) {
+    let (mut main_thread, container) = main_thread_and_node(cx, container);
+    if layout_is_up_to_date(container.document()) {
+        report_content_navigable_viewport(&mut main_thread, container);
+    }
 }
 
 /// Whether the used color scheme of `container` is dark, as its document last laid it out, or none where it has no box.

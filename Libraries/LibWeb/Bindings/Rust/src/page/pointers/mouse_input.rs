@@ -196,7 +196,7 @@ impl Pointers {
             return child.handle_mouse_input(vm, &context.for_content(vm, container, &content), &input, outcome);
         }
         // NB: An event over content another process hosts is that process's to handle.
-        content.leave_to_another_process(container, position.into(), Some(outcome))
+        content.leave_to_another_process(vm, container, position.into(), Some(outcome))
     }
 
     /// Handles the input in the document nested in this one that a press began in, while that holds the mouse, also where the

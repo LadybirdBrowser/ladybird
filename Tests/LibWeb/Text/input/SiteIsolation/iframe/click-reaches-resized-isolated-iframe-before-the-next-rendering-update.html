@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+    iframe {
+        display: block;
+        border: 0;
+        width: 100px;
+        height: 100px;
+    }
+</style>
+<script>
+    // A click lands in the isolated iframe as the page has laid it out, also before the rendering update that shows the
+    // new layout.
+    promiseTest(async () => {
+        const childUrl = new URL(
+            await httpTestServer().createEcho("GET", "/oop-click-before-frame", {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: `<!DOCTYPE html><script>
+                    addEventListener("mousedown", event => parent.postMessage({ width: innerWidth, height: innerHeight }, "*"));
+                    parent.postMessage("ready", "*");
+                <\/script>`,
+            })
+        );
+        childUrl.hostname = uniqueLocalhostHostname("oop-click-before-frame");
+
+        const nextMessage = () => new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        const ready = nextMessage();
+        const iframe = document.createElement("iframe");
+        iframe.src = childUrl;
+        document.body.appendChild(iframe);
+        await ready;
+        await animationFrame();
+        // The rendering update that runs the callbacks reports the size of the iframe after them.
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        internals.setManualRenderingOpportunities(true);
+        iframe.style.width = "300px";
+        iframe.style.height = "200px";
+        const clicked = nextMessage();
+        internals.clickThroughUIProcess(50, 50);
+        const click = await clicked;
+        internals.setManualRenderingOpportunities(false);
+        println(`click reached the isolated iframe in a ${click.width}x${click.height} viewport`);
+    });
+</script>
