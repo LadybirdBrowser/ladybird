@@ -233,7 +233,7 @@ ErrorOr<BackingStore> Bitmap::allocate_backing_store(BitmapFormat format, IntSiz
     else
         data = kmalloc(HeapPartition::Buffer, data_size_in_bytes);
     if (data == nullptr)
-        return Error::from_errno(errno);
+        return Error::from_errno(ENOMEM);
     return BackingStore { data, pitch, data_size_in_bytes };
 }
 

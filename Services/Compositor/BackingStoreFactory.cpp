@@ -20,9 +20,9 @@
 namespace Compositor {
 
 #if defined(USE_DIRECTX) || defined(USE_VULKAN)
-static NonnullRefPtr<Gfx::PaintingSurface> create_gpu_painting_surface_with_bitmap_flush(Gfx::IntSize size, Gfx::SharedImageBuffer& buffer, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context)
+static ErrorOr<NonnullRefPtr<Gfx::PaintingSurface>> create_gpu_painting_surface_with_bitmap_flush(Gfx::IntSize size, Gfx::SharedImageBuffer& buffer, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context)
 {
-    auto surface = Gfx::PaintingSurface::create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, skia_backend_context, {}, Gfx::PaintingSurface::TextAntialiasing::LCD);
+    auto surface = TRY(Gfx::PaintingSurface::try_create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, skia_backend_context, {}, Gfx::PaintingSurface::TextAntialiasing::LCD));
     auto bitmap = buffer.bitmap();
     surface->set_on_flush([bitmap = move(bitmap)](auto& surface) {
         surface.read_into_bitmap(*bitmap);
@@ -31,11 +31,11 @@ static NonnullRefPtr<Gfx::PaintingSurface> create_gpu_painting_surface_with_bitm
 }
 #endif
 
-static NonnullRefPtr<Gfx::PaintingSurface> create_shareable_bitmap_backing_store([[maybe_unused]] Gfx::IntSize size, Gfx::SharedImageBuffer& buffer, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context)
+static ErrorOr<NonnullRefPtr<Gfx::PaintingSurface>> create_shareable_bitmap_backing_store([[maybe_unused]] Gfx::IntSize size, Gfx::SharedImageBuffer& buffer, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context)
 {
 #ifdef AK_OS_MACOS
     if (skia_backend_context)
-        return MUST(Gfx::PaintingSurface::create_from_shared_image_buffer(buffer, *skia_backend_context));
+        return Gfx::PaintingSurface::create_from_shared_image_buffer(buffer, *skia_backend_context);
     return Gfx::PaintingSurface::wrap_iosurface_bitmap(buffer, Gfx::PaintingSurface::TextAntialiasing::LCD);
 #else
 #    if defined(USE_DIRECTX) || defined(USE_VULKAN)
@@ -123,8 +123,8 @@ static ErrorOr<GpuBackingStore> create_shared_gpu_backing_store(Gfx::IntSize siz
 
 static ErrorOr<NewBackingStore> create_shared_bitmap_backing_store(Gfx::IntSize size, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context)
 {
-    auto shared_image_buffer = make<Gfx::SharedImageBuffer>(Gfx::SharedImageBuffer::create(size));
-    auto surface = create_shareable_bitmap_backing_store(size, *shared_image_buffer, skia_backend_context);
+    auto shared_image_buffer = make<Gfx::SharedImageBuffer>(TRY(Gfx::SharedImageBuffer::try_create(size)));
+    auto surface = TRY(create_shareable_bitmap_backing_store(size, *shared_image_buffer, skia_backend_context));
     auto shared_image = shared_image_buffer->export_shared_image();
     return NewBackingStore {
         .surface = move(surface),
