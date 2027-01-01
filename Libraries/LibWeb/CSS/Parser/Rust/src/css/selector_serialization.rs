@@ -9,7 +9,8 @@
 use super::rule::NativeRuleList;
 use super::selector::{
     AnPlusBPattern, AttributeCaseType, AttributeMatchType, Combinator, NamespaceType, PseudoClassParameterType,
-    PseudoElementValue, QualifiedName, Selector, SelectorListView, SimpleSelector, TransitionNameSelector,
+    PseudoElementType, PseudoElementValue, QualifiedName, Selector, SelectorListView, SimpleSelector,
+    TransitionNameSelector,
 };
 use super::selector_parser::RustParsedSelectorList;
 use super::serialize::{StringUnits, TextSink, serialize_a_string, serialize_an_identifier};
@@ -214,6 +215,9 @@ fn serialize_simple_selector(sink: &mut TextSink, selector: &SimpleSelector, con
             }
             match &pseudo_element.value {
                 PseudoElementValue::None => {}
+                // NB: A part with another name is a ::details-content that a pseudo-element follows.
+                _ if pseudo_element.pseudo_element == PseudoElementType::Part
+                    && pseudo_element.serialized_name.is_some() => {}
                 PseudoElementValue::CompoundSelector(selector) => {
                     sink.push_ascii("(");
                     serialize_selector(sink, *selector, context);
