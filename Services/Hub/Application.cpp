@@ -5,15 +5,13 @@
  */
 
 #include <AK/Hex.h>
-#include <AK/MemoryStream.h>
-#include <AK/Queue.h>
 #include <Hub/Application.h>
 #include <Hub/ConnectionFromUI.h>
 #include <Hub/HubCalls.h>
 #include <Hub/HubRustFFI.h>
 #include <Hub/Proxies.h>
 #include <LibCore/EventLoop.h>
-#include <LibIPC/Decoder.h>
+#include <LibIPC/EncodedBytes.h>
 #include <LibURL/URL.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionRegistry.h>
@@ -42,10 +40,7 @@ Hub::UIInfo const* Application::ui_info() const
         auto bytes = decode_hex(m_ui_arguments.encoded_info);
         if (bytes.is_error())
             return nullptr;
-        FixedMemoryStream stream { bytes.value().bytes() };
-        Queue<IPC::Attachment> attachments;
-        IPC::Decoder decoder { stream, attachments };
-        auto info = decoder.decode<Hub::UIInfo>();
+        auto info = IPC::decode_from_bytes<Hub::UIInfo>(bytes.value());
         if (info.is_error())
             return nullptr;
         m_ui_info = info.release_value();

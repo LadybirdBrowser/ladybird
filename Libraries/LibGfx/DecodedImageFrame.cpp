@@ -6,11 +6,10 @@
 
 #include <AK/Checked.h>
 #include <AK/Math.h>
-#include <AK/MemoryStream.h>
-#include <AK/Queue.h>
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibIPC/Attachment.h>
 #include <LibIPC/Decoder.h>
+#include <LibIPC/EncodedBytes.h>
 #include <LibIPC/Encoder.h>
 #include <LibIPC/File.h>
 #include <LibIPC/RawAttachment.h>
@@ -198,12 +197,7 @@ ErrorOr<DecodedImageFrame> DecodedImageFrame::create(Bitmap const& bitmap, Color
 
 ErrorOr<DecodedImageFrame> DecodedImageFrame::receive_from_rust(ReadonlyBytes bytes, ReadonlySpan<IPC::RawAttachment> raw_attachments)
 {
-    FixedMemoryStream stream { bytes };
-    Queue<IPC::Attachment> attachments;
-    for (auto& attachment : IPC::adopt_raw_attachments(raw_attachments))
-        attachments.enqueue(move(attachment));
-    IPC::Decoder decoder { stream, attachments };
-    return decoder.decode<DecodedImageFrame>();
+    return IPC::decode_from_bytes<DecodedImageFrame>(bytes, IPC::adopt_raw_attachments(raw_attachments));
 }
 
 DecodedImageFrame DecodedImageFrame::with_id(u64 id) const

@@ -4,15 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/MemoryStream.h>
-#include <AK/Queue.h>
 #include <LibCore/ImmutableBytes.h>
 #include <LibFetch/ServiceWorker/FetchEventTypes.h>
 #include <LibHTTP/HeaderList.h>
-#include <LibIPC/Attachment.h>
-#include <LibIPC/Decoder.h>
-#include <LibIPC/Encoder.h>
-#include <LibIPC/Message.h>
+#include <LibIPC/EncodedBytes.h>
 
 namespace Web::ServiceWorker {
 
@@ -142,44 +137,24 @@ NonnullRefPtr<Fetch::Infrastructure::Response> response_of_type(Fetch::Infrastru
     VERIFY_NOT_REACHED();
 }
 
-template<typename T>
-static ErrorOr<ByteBuffer> encoded(T const& description)
-{
-    IPC::MessageBuffer message;
-    IPC::Encoder encoder { message };
-    TRY(encoder.encode(description));
-    if (message.is_too_big_to_send())
-        return Error::from_string_literal("The description is too big to encode");
-    return ByteBuffer::copy(message.data().span());
-}
-
-template<typename T>
-static ErrorOr<T> decoded(ReadonlyBytes bytes)
-{
-    Queue<IPC::Attachment> attachments;
-    FixedMemoryStream stream { bytes };
-    IPC::Decoder decoder { stream, attachments };
-    return decoder.decode<T>();
-}
-
 ErrorOr<ByteBuffer> description_bytes(FetchEventRequest const& description)
 {
-    return encoded(description);
+    return IPC::encode_to_bytes(description);
 }
 
 ErrorOr<ByteBuffer> description_bytes(FetchEventResponse const& description)
 {
-    return encoded(description);
+    return IPC::encode_to_bytes(description);
 }
 
 ErrorOr<FetchEventRequest> request_description_from(ReadonlyBytes bytes)
 {
-    return decoded<FetchEventRequest>(bytes);
+    return IPC::decode_from_bytes<FetchEventRequest>(bytes);
 }
 
 ErrorOr<FetchEventResponse> response_description_from(ReadonlyBytes bytes)
 {
-    return decoded<FetchEventResponse>(bytes);
+    return IPC::decode_from_bytes<FetchEventResponse>(bytes);
 }
 
 }

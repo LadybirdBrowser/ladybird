@@ -9,7 +9,7 @@
 #include <AK/Optional.h>
 #include <AK/Queue.h>
 #include <LibIPC/Decoder.h>
-#include <LibIPC/Encoder.h>
+#include <LibIPC/EncodedBytes.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Compositor/CompositorRustFFI.h>
@@ -103,10 +103,9 @@ void CompositorContextHandle::invalidate_wheel_event_listener_state(u64 generati
 String CompositorContextHandle::scroll_state_for_testing(Web::AsyncScrollNodeStableID stretched_scroller)
 {
     String scroll_state;
-    IPC::MessageBuffer encoded_scroller;
-    MUST(IPC::Encoder { encoded_scroller }.encode(stretched_scroller));
+    auto encoded_scroller = MUST(IPC::encode_to_bytes(stretched_scroller));
     if (auto* connection = m_host.compositor_connection()) {
-        RustFFI::compositor_connection_scroll_state_for_testing(connection, m_context_id.value(), encoded_scroller.data().span(), &scroll_state, [](void* scroll_state, ReadonlyBytes json) {
+        RustFFI::compositor_connection_scroll_state_for_testing(connection, m_context_id.value(), encoded_scroller.bytes(), &scroll_state, [](void* scroll_state, ReadonlyBytes json) {
             *static_cast<String*>(scroll_state) = MUST(String::from_utf8(json));
         });
     }
@@ -154,10 +153,7 @@ Vector<Web::InputTraceRecord> CompositorContextHandle::take_input_trace_for_test
     Vector<InputTraceRecord> records;
     if (auto* connection = m_host.compositor_connection()) {
         RustFFI::compositor_connection_take_input_trace_for_testing(connection, m_context_id.value(), &records, [](void* records, ReadonlyBytes bytes) {
-            FixedMemoryStream stream { bytes };
-            Queue<IPC::Attachment> attachments;
-            IPC::Decoder decoder { stream, attachments };
-            *static_cast<Vector<InputTraceRecord>*>(records) = MUST(decoder.decode<Vector<InputTraceRecord>>());
+            *static_cast<Vector<InputTraceRecord>*>(records) = MUST(IPC::decode_from_bytes<Vector<InputTraceRecord>>(bytes));
         });
     }
     return records;
