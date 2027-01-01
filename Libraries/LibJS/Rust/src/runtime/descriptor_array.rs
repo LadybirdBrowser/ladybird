@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use core::cell::Cell;
 use core::hash::BuildHasher;
 use core::ops::ControlFlow;
 
@@ -29,11 +30,13 @@ pub struct PropertyMetadata {
 }
 
 /// Each shape sees a prefix of its descriptor array. Appending a property extends the prefix for the
-/// new shape without disturbing the old ones. A dictionary shape owns the whole array and can change it.
+/// new shape without disturbing the old ones. Dictionary shapes use the entire array and can
+/// change it in place until they share it with another dictionary.
 #[repr(C)]
 #[derive(libgc_api::Trace)]
 pub struct DescriptorArray {
     header: CellHeader,
+    shared_by_dictionaries: Cell<bool>,
     entries: GcRefCell<PropertyTable>,
 }
 
@@ -323,6 +326,7 @@ impl DescriptorArray {
     pub(super) fn create(vm: &Vm, build: impl FnOnce(&DeferGc<'_>) -> PropertyTable) -> Gc<Self> {
         vm.heap().allocate(|defer_gc| Self {
             header: CellHeader::for_class(Self::CLASS),
+            shared_by_dictionaries: Cell::new(false),
             entries: GcRefCell::new(build(defer_gc)),
         })
     }
@@ -330,6 +334,14 @@ impl DescriptorArray {
     /// An array of the properties of `table`.
     pub fn create_static(vm: &Vm, table: &'static StaticPropertyTable) -> Gc<Self> {
         Self::create(vm, |defer_gc| PropertyTable::of_static_table(defer_gc, table))
+    }
+
+    pub(super) fn share_between_dictionaries(&self) {
+        self.shared_by_dictionaries.set(true);
+    }
+
+    pub(super) fn is_shared_by_dictionaries(&self) -> bool {
+        self.shared_by_dictionaries.get()
     }
 
     pub fn copy(&self, vm: &Vm, count: u32) -> Gc<Self> {
@@ -404,10 +416,12 @@ impl DescriptorArray {
     }
 
     pub fn append(&self, vm: &Vm, key: &PropertyKey, attributes: PropertyAttributes) {
+        debug_assert!(!self.is_shared_by_dictionaries());
         self.entries.borrow_mut(vm).append(key.clone(), attributes);
     }
 
     pub fn set_attributes(&self, vm: &Vm, key: &PropertyKey, attributes: PropertyAttributes) {
+        debug_assert!(!self.is_shared_by_dictionaries());
         let mut entries = self.entries.borrow_mut(vm);
         let offset = entries.find(key).expect("the property has a descriptor");
         if offset < entries.static_count {
@@ -418,6 +432,7 @@ impl DescriptorArray {
     }
 
     pub fn swap_remove(&self, vm: &Vm, offset: u32) {
+        debug_assert!(!self.is_shared_by_dictionaries());
         self.entries.borrow_mut(vm).swap_remove(vm, offset);
     }
 
