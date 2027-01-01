@@ -159,8 +159,18 @@ pub fn size_classes(heap: &Heap) -> &[SizeClassAllocator<ValueStorage>] {
 /// Allocates storage for at least `capacity` values (rounded up to its size class), all set to `fill`, and returns the
 /// first value. Never collects garbage.
 pub fn allocate(heap: &Heap, capacity: u32, fill: Value) -> *mut Value {
+    allocate_with_values(heap, capacity, &[], fill)
+}
+
+/// Like allocate(), with the initial values copied into the storage as it is made.
+#[inline(always)]
+pub fn allocate_with_values(heap: &Heap, capacity: u32, values: &[Value], fill: Value) -> *mut Value {
+    assert!(values.len() <= capacity as usize);
     let Some(&index) = SIZE_CLASS_INDICES.get(capacity as usize) else {
-        return allocate_large(heap, capacity, fill);
+        let storage = allocate_large(heap, capacity, fill);
+        // SAFETY: This is new storage with room for at least values.len() values.
+        unsafe { core::ptr::copy_nonoverlapping(values.as_ptr(), storage, values.len()) };
+        return storage;
     };
     let index = usize::from(index);
     let storage = heap.allocate_storage_with_size_class(
@@ -171,6 +181,7 @@ pub fn allocate(heap: &Heap, capacity: u32, fill: Value) -> *mut Value {
             capacity: SIZE_CLASS_CAPACITIES[index],
             values: [],
         },
+        values,
         fill,
     );
     // NB: The values follow the cell's header.

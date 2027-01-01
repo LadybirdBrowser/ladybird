@@ -842,12 +842,13 @@ fn values_from_storage(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>, kind: Prop
         return None;
     }
     let shape = object.shape();
-    if kind == PropertyKind::Value
-        && matches!(
-            object.indexed_storage_kind(),
-            IndexedStorageKind::None | IndexedStorageKind::Packed
-        )
-        && shape.has_default_string_properties_in_order()
+    if kind == PropertyKind::KeyAndValue {
+        return Some(Value::from_object(entries_from_storage(vm, realm, object)));
+    }
+    if matches!(
+        object.indexed_storage_kind(),
+        IndexedStorageKind::None | IndexedStorageKind::Packed
+    ) && shape.has_default_string_properties_in_order()
     {
         let array = Array::create_with_elements(vm, realm, |defer_gc| object.packed_property_values(vm, defer_gc));
         return Some(Value::from_object(array));
@@ -855,38 +856,59 @@ fn values_from_storage(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>, kind: Prop
     let array = Array::create_with_elements(vm, realm, |defer_gc| {
         let mut values = Vec::with_capacity(object.indexed_real_size() + shape.property_count() as usize);
         if object.indexed_storage_kind() != IndexedStorageKind::None {
-            object.for_each_indexed_property(|index, element| {
+            object.for_each_indexed_property(|_, element| {
                 // NB: All indexed attributes are known to be the default.
-                let value = if kind == PropertyKind::KeyAndValue {
-                    Value::from_object(Array::create_from(
-                        vm,
-                        realm,
-                        &[PropertyKey::from(index).to_value(vm), element.value],
-                    ))
-                } else {
-                    element.value
-                };
-                values.push(value);
+                values.push(element.value);
             });
         }
-        let named_start = values.len();
         shape.for_each_property_in_insertion_order(|key, metadata| {
             if key.is_string() && metadata.attributes.is_enumerable() {
                 values.push(object.get_direct(metadata.offset));
             }
             ControlFlow::Continue(())
         });
-        if kind == PropertyKind::KeyAndValue {
-            // The shape lends its enumerable string keys in the same order. Copy them out
-            // before allocating the pairs, while the array constructor defers collection.
-            let keys = shape.with_own_keys(vm, |_, enumerable_keys, _| enumerable_keys.to_vec());
-            let named_values = &mut values[named_start..];
-            debug_assert_eq!(keys.len(), named_values.len());
-            for (key, value) in keys.into_iter().zip(named_values) {
-                *value = Value::from_object(Array::create_from(vm, realm, &[key, *value]));
-            }
-        }
         NewElements::packed(vm, defer_gc, &[&values])
     });
     Some(Value::from_object(array))
+}
+
+/// Make the pairs in their final slots. The indexed properties all have default attributes.
+fn entries_from_storage(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) -> Gc<Array> {
+    let shape = object.shape();
+    let pair = |key, value| Value::from_object(Array::create_pair(vm, realm, key, value));
+    Array::create_with_elements(vm, realm, |defer_gc| {
+        let count = object.indexed_real_size();
+        // NB: Copy out the enumerable keys before allocating any pairs. Collection stays deferred
+        //     until the outer array owns all of them.
+        let mut elements = shape.with_own_keys(vm, |_, keys, _| {
+            NewElements::packed_with_prefix(vm, defer_gc, count, &[keys])
+        });
+        let (indexed, named) = elements.values_mut(defer_gc).split_at_mut(count);
+        if !indexed.is_empty() {
+            let mut entries = indexed.iter_mut();
+            object.for_each_indexed_property(|index, element| {
+                *entries.next().expect("counted the index") = pair(index_string(vm, index), element.value);
+            });
+        }
+        if shape.has_default_string_properties_in_order() {
+            for (index, key) in named.iter_mut().enumerate() {
+                *key = pair(*key, object.get_direct(index as u32));
+            }
+        } else {
+            // The order of the slots may differ from enumeration order. The descriptor array
+            // stays borrowed while we walk it, so gather the values before making the pairs.
+            let mut values = Vec::with_capacity(named.len());
+            shape.for_each_property_in_insertion_order(|key, metadata| {
+                if key.is_string() && metadata.attributes.is_enumerable() {
+                    values.push(object.get_direct(metadata.offset));
+                }
+                ControlFlow::Continue(())
+            });
+            debug_assert_eq!(named.len(), values.len());
+            for (key, value) in named.iter_mut().zip(values) {
+                *key = pair(*key, value);
+            }
+        }
+        elements
+    })
 }

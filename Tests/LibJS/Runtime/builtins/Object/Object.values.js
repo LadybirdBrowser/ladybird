@@ -159,3 +159,14 @@ test("accessors in every slot of a wide object are evaluated in order", () => {
         expect(reads).toBe(3);
     }
 });
+
+test("a copied result does not expose spare storage when extended", () => {
+    for (const n of [1, 2, 3, 5, 8, 11, 23, 64, 127, 255, 256, 257, 511, 512, 1023, 1024, 1025]) {
+        const source = Array.from({ length: n }, (_, i) => ({ i }));
+        const result = Object.values(source);
+        result.length = n + 4;
+        expect(result[0]).toBe(source[0]);
+        expect(result[n - 1]).toBe(source[n - 1]);
+        for (let i = n; i < n + 4; ++i) expect(Object.hasOwn(result, i)).toBeFalse();
+    }
+});

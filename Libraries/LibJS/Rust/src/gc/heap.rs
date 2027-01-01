@@ -340,20 +340,22 @@ impl Heap {
         cell: T,
         tail: E,
     ) -> Gc<T> {
-        self.allocate_in_size_class(size_class, AllocationKind::BuiltCell, cell, tail)
+        self.allocate_in_size_class(size_class, AllocationKind::BuiltCell, cell, &[], tail)
     }
 
-    /// allocate_with_size_class() for storage whose header the caller already built. It never
-    /// collects garbage, so storage can grow while its owner is between states nothing may observe, and callers can hold
-    /// on to anything across the growth. It still counts towards the next collection, which the next allocation that
-    /// may collect starts.
+    /// allocate_with_size_class() for storage whose header the caller already built. Copy the initial
+    /// values and fill only the remaining space. This never collects garbage, so storage can grow while
+    /// its owner is between states nothing may observe, and callers can hold on to anything across the
+    /// growth. It still counts towards the next collection, which the next allocation that may collect starts.
+    #[inline(always)]
     pub fn allocate_storage_with_size_class<T: GcCell, E: Copy>(
         &self,
         size_class: SizeClassAllocator<T>,
         cell: T,
+        initial: &[E],
         tail: E,
     ) -> Gc<T> {
-        self.allocate_in_size_class(size_class, AllocationKind::Storage, cell, tail)
+        self.allocate_in_size_class(size_class, AllocationKind::Storage, cell, initial, tail)
     }
 
     #[inline(always)]
@@ -362,6 +364,7 @@ impl Heap {
         size_class: SizeClassAllocator<T>,
         kind: AllocationKind<'_>,
         cell: T,
+        initial: &[E],
         tail: E,
     ) -> Gc<T> {
         const {
@@ -374,9 +377,13 @@ impl Heap {
         debug_assert!(unsafe { (*core::ptr::from_ref(&cell).cast::<CellHeader>()).kind } == T::CLASS.kind());
         let cell_size = size_class.cell_size() as usize;
         let tail_size = cell_size - size_of::<T>();
+        let count = tail_size / size_of::<E>();
+        assert!(initial.len() <= count);
         let initialize_tail = |tail_start: *mut u8| {
             let tail_start = tail_start.cast::<E>();
-            for index in 0..tail_size / size_of::<E>() {
+            // SAFETY: The new tail has room for count values and cannot overlap the source.
+            unsafe { core::ptr::copy_nonoverlapping(initial.as_ptr(), tail_start, initial.len()) };
+            for index in initial.len()..count {
                 // SAFETY: The cell has tail_size bytes beyond the T, which starts 8-byte aligned, as each class's size
                 // is a multiple of 8.
                 unsafe { tail_start.add(index).write(tail) };

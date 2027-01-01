@@ -224,7 +224,7 @@ impl Array {
         realm: Gc<Realm>,
         make_elements: impl FnOnce(&DeferGc<'_>) -> NewElements,
     ) -> Gc<Array> {
-        allocate_object(vm, |defer_gc| {
+        let array = vm.heap().allocate(|defer_gc| {
             let array = match realm.intrinsics().new_array_shape_if_created() {
                 Some(shape) => Self::from_base(Object::new_with_shape(
                     Self::CLASS,
@@ -235,7 +235,14 @@ impl Array {
             };
             array.base.set_elements_before_allocation(make_elements(defer_gc));
             array
-        })
+        });
+        // NB: The new array shape has no named properties. Its inline storage suffices.
+        debug_assert_eq!(array.base.shape().property_count(), 0);
+        array
+            .base
+            .named_properties
+            .set(array.base.inline_named_storage_pointer());
+        array
     }
 
     /// ArrayCreate(0) for an array that gets the named properties of `shape`, a shape of %Array.prototype% objects,
@@ -273,6 +280,13 @@ impl Array {
         // 4. Return array.
         Self::create_with_elements(vm, realm, |defer_gc| {
             NewElements::from_values(vm, defer_gc, elements.iter().copied())
+        })
+    }
+
+    /// CreateArrayFromList for the dense two-element arrays returned by the entries builtins.
+    pub(crate) fn create_pair(vm: &Vm, realm: Gc<Realm>, key: Value, value: Value) -> Gc<Array> {
+        Self::create_with_elements(vm, realm, |defer_gc| {
+            NewElements::packed(vm, defer_gc, &[&[key, value]])
         })
     }
 
