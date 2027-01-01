@@ -1547,14 +1547,13 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     }
 
     /// What builds a `Call`, in the order they are asked.
-    const CALL_BUILDERS: [InstructionBuilder<Self>; 22] = [
+    const CALL_BUILDERS: [InstructionBuilder<Self>; 20] = [
         Self::try_build_builtin_call,
-        Self::try_build_this_value_call,
+        Self::try_build_intrinsic_method_call,
         Self::try_build_console_assert,
         Self::try_build_is_extensible,
         Self::try_build_array_push,
         Self::try_build_array_pop,
-        Self::try_build_is_prototype_of,
         Self::try_build_array_splice,
         Self::try_build_math_min_max,
         Self::try_build_math_imul,
@@ -1563,7 +1562,6 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         Self::try_build_date_call,
         Self::try_build_array_is_array,
         Self::try_build_array_of,
-        Self::try_build_has_own_property,
         Self::try_build_has_property_call,
         Self::try_build_object_construct,
         Self::try_build_builtin_constructor_call,

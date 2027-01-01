@@ -30,6 +30,7 @@ use crate::ir::Float64Function;
 use crate::ir::Float64UnaryOp;
 use crate::ir::NodeId;
 use crate::ir::Op;
+use crate::ir::PropertyTest;
 use crate::ir::value;
 use crate::snapshot::CellId;
 use crate::snapshot::Forwarding;
@@ -37,6 +38,7 @@ use crate::snapshot::HelperOperand;
 use crate::snapshot::HelperResult;
 use crate::snapshot::Intrinsic;
 use crate::snapshot::PrimitiveReceiver;
+use crate::snapshot::ShapeSnapshot;
 use crate::snapshot::call_feedback_flags;
 use crate::snapshot::keyed_feedback_bits;
 use crate::snapshot::value_feedback;
@@ -1154,54 +1156,6 @@ impl<'a> GraphBuilder<'a, '_> {
         self.finish(slow_paths, element, dst).map(Some)
     }
 
-    /// Builds `object.isPrototypeOf(value)`, a `Call` of
-    /// `Object.prototype.isPrototypeOf`, if the site saw only it, as a walk
-    /// of the prototype chain of `value` (see `Op::HasInPrototypeChain`):
-    /// false where `value` is no object, and whether `object` is in its
-    /// chain otherwise. The walk exits where the `this` value is no object,
-    /// and where an object of the chain does not have the ordinary
-    /// `[[GetPrototypeOf]]`. Returns `None`, having built nothing, if the
-    /// `Call` is no such call.
-    pub(super) fn try_build_is_prototype_of(
-        &mut self,
-        instruction: &Instruction,
-    ) -> Result<Option<Flow>, CompileFailure> {
-        let Instruction::Call {
-            call_feedback,
-            dst,
-            callee,
-            this_value,
-            arguments,
-            ..
-        } = *instruction
-        else {
-            return Ok(None);
-        };
-        let Some((target, Intrinsic::ObjectPrototypeIsPrototypeOf)) = self
-            .call_feedback(call_feedback)
-            .and_then(|feedback| feedback.monomorphic_intrinsic())
-        else {
-            return Ok(None);
-        };
-        let Some(&argument) = arguments.first() else {
-            return Ok(None);
-        };
-        if self.holds_virtual_arguments(this_value)
-            || self.holds_virtual_arguments(argument)
-            || !self.may_speculate(ExitKind::BadCallTarget)
-            || !self.may_speculate(ExitKind::BadType)
-        {
-            return Ok(None);
-        }
-        self.check_callee(callee, target)?;
-        let object = self.read(this_value)?;
-        let value = self.read(argument)?;
-        let result = self.emit_checked(Op::HasInPrototypeChain, &[value, object], Some(Repr::Bool));
-        let boolean = self.emit(Op::BoxBool, &[result], Some(Repr::Tagged));
-        self.write(dst, boolean)?;
-        Ok(Some(Flow::Continue))
-    }
-
     /// Builds `Math.min` and `Math.max` of up to `MAX_MIN_MAX_ARGUMENTS`
     /// arguments, `Call`s whose feedback saw `Math.min` or `Math.max` as
     /// their single callee, as `Int32Min` or `Int32Max` of int32 arguments
@@ -1728,53 +1682,105 @@ impl<'a> GraphBuilder<'a, '_> {
         self.finish(slow_paths, result, dst).map(Some)
     }
 
-    /// Builds a `Call` of a builtin that returns its `this` value (see
-    /// `Intrinsic::returns_this_value()`), like `%IteratorPrototype%[@@iterator]`
-    /// or `Number.prototype.valueOf`, if the site saw only it (see
-    /// `build_this_value_call()`). Returns `None`, having built nothing, if
-    /// the `Call` is no such call.
-    pub(super) fn try_build_this_value_call(
+    /// Inline a method that tests a property, walks a prototype chain or returns its receiver. A call
+    /// through Function.prototype.call has the same operands shifted by one, after checking both functions.
+    pub(super) fn try_build_intrinsic_method_call(
         &mut self,
         instruction: &Instruction,
     ) -> Result<Option<Flow>, CompileFailure> {
         let Instruction::Call {
             call_feedback,
+            dst,
             callee,
             this_value,
+            arguments,
             ..
         } = *instruction
         else {
             return Ok(None);
         };
-        let Some(intrinsic) = self
-            .peek_intrinsic_callee(call_feedback)
-            .filter(|intrinsic| intrinsic.returns_this_value())
-        else {
+        let Some(feedback) = self.call_feedback(call_feedback) else {
             return Ok(None);
         };
-        if self.holds_virtual_arguments(this_value) || self.checked_intrinsic_callee(call_feedback, callee)?.is_none() {
+        let Some((target, intrinsic)) = feedback.monomorphic_intrinsic() else {
+            return Ok(None);
+        };
+        let (forwarded_target, intrinsic, receiver, arguments) = if intrinsic == Intrinsic::FunctionPrototypeCall {
+            let Some((&receiver, arguments)) = arguments.split_first() else {
+                return Ok(None);
+            };
+            let Some(forwarded) = self
+                .snapshot
+                .optional(feedback.forwarded)
+                .filter(|forwarded| forwarded.forwarding == Forwarding::Call)
+            else {
+                return Ok(None);
+            };
+            let Some(intrinsic) = forwarded.target_intrinsic else {
+                return Ok(None);
+            };
+            (Some(forwarded.target), intrinsic, receiver, arguments)
+        } else {
+            (None, intrinsic, this_value, arguments)
+        };
+        match intrinsic {
+            Intrinsic::ObjectPrototypeIsPrototypeOf if self.may_speculate(ExitKind::BadType) => {}
+            Intrinsic::ObjectPrototypeHasOwnProperty | Intrinsic::ObjectPrototypePropertyIsEnumerable
+                if !arguments.is_empty() => {}
+            _ if intrinsic.returns_this_value() => {}
+            _ => return Ok(None),
+        }
+        if !self.may_speculate(ExitKind::BadCallTarget)
+            || self.holds_virtual_arguments(this_value)
+            || self.holds_virtual_arguments(receiver)
+            || arguments.iter().any(|operand| self.holds_virtual_arguments(*operand))
+        {
             return Ok(None);
         }
-        self.build_this_value_call(instruction, intrinsic)
+        self.check_callee(callee, target)?;
+        if let Some(target) = forwarded_target {
+            self.check_callee(this_value, target)?;
+        }
+        match intrinsic {
+            Intrinsic::ObjectPrototypeIsPrototypeOf => {
+                let result = if let Some(&argument) = arguments.first() {
+                    let object = self.read(receiver)?;
+                    let value = self.read(argument)?;
+                    let result = self.emit_checked(Op::HasInPrototypeChain, &[value, object], Some(Repr::Bool));
+                    self.emit(Op::BoxBool, &[result], Some(Repr::Tagged))
+                } else {
+                    // With no argument, isPrototypeOf returns false before checking its receiver.
+                    self.constant(value::FALSE)
+                };
+                self.write(dst, result)?;
+                Ok(Some(Flow::Continue))
+            }
+            Intrinsic::ObjectPrototypeHasOwnProperty | Intrinsic::ObjectPrototypePropertyIsEnumerable => {
+                let test = if intrinsic == Intrinsic::ObjectPrototypeHasOwnProperty {
+                    PropertyTest::Own
+                } else {
+                    PropertyTest::Enumerable
+                };
+                self.build_own_property_test(dst, receiver, arguments[0], test)
+            }
+            _ => {
+                let function = if forwarded_target.is_some() { this_value } else { callee };
+                self.build_this_value_call(dst, function, receiver, intrinsic)
+            }
+        }
     }
 
-    /// Builds a `Call` of `intrinsic`, a builtin that returns its `this` value
-    /// (see `Intrinsic::returns_this_value()`), which the code knows the
-    /// callee is: the `this` value, whatever it is, for
-    /// `Intrinsic::ReturnsThisValue`, and where it is of the kind the builtin
-    /// returns otherwise. The call's slow path calls the builtin for other
-    /// values, which it converts, unwraps or throws for. Returns `None`,
-    /// having built nothing, for virtual arguments objects.
-    pub(super) fn build_this_value_call(
+    /// The callee is known. Return its receiver unconditionally for `ReturnsThisValue`, or where it has the
+    /// kind the builtin returns. The slow path converts, unwraps or throws for other receivers.
+    fn build_this_value_call(
         &mut self,
-        instruction: &Instruction,
+        dst: Operand,
+        callee: Operand,
+        this_value: Operand,
         intrinsic: Intrinsic,
     ) -> Result<Option<Flow>, CompileFailure> {
-        let Instruction::Call { dst, this_value, .. } = *instruction else {
-            return Ok(None);
-        };
-        if self.holds_virtual_arguments(this_value) {
-            return Ok(None);
+        if intrinsic == Intrinsic::ObjectPrototypeValueOf {
+            return self.build_object_conversion(dst, callee, Some(this_value), None);
         }
         let value = self.read(this_value)?;
         if intrinsic == Intrinsic::ReturnsThisValue {
@@ -1783,10 +1789,6 @@ impl<'a> GraphBuilder<'a, '_> {
         }
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
         let value = match intrinsic {
-            // NB: Object.prototype.valueOf returns ToObject(this value), which is an object itself.
-            Intrinsic::ObjectPrototypeValueOf => {
-                self.branch_to_slow_path(&mut slow_paths, BranchCondition::Object, &[value], true)
-            }
             Intrinsic::StringPrototypeValueOf => {
                 self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[value], true)
             }
@@ -1918,7 +1920,19 @@ impl<'a> GraphBuilder<'a, '_> {
         intrinsic: Intrinsic,
     ) -> Result<Option<Flow>, CompileFailure> {
         if intrinsic.returns_this_value() {
-            return self.build_this_value_call(instruction, intrinsic);
+            let Instruction::Call {
+                dst,
+                callee,
+                this_value,
+                ..
+            } = *instruction
+            else {
+                return Ok(None);
+            };
+            if self.holds_virtual_arguments(this_value) {
+                return Ok(None);
+            }
+            return self.build_this_value_call(dst, callee, this_value, intrinsic);
         }
         self.build_helper_call(instruction, intrinsic, HelperCallee::Known)
     }
@@ -2004,6 +2018,18 @@ impl<'a> GraphBuilder<'a, '_> {
             return Ok(None);
         }
 
+        self.build_object_conversion(dst, callee, arguments.first().copied(), shape)
+    }
+
+    /// Object.prototype.valueOf and Object both return ToObject of a non-nullish value. Only Object
+    /// makes an empty object for null or undefined, and only inline it for a known shape of its realm.
+    fn build_object_conversion(
+        &mut self,
+        dst: Operand,
+        callee: Operand,
+        argument: Option<Operand>,
+        shape: Option<ShapeSnapshot>,
+    ) -> Result<Option<Flow>, CompileFailure> {
         // 20.1.1.1 Object ( [ value ] ), https://tc39.es/ecma262/#sec-object-value
         let make_empty = |builder: &mut Self| {
             let shape = shape.expect("checked that we know the new object shape");
@@ -2018,13 +2044,14 @@ impl<'a> GraphBuilder<'a, '_> {
                 Some(Repr::Tagged),
             )
         };
-        let Some(&argument) = arguments.first() else {
+        let Some(argument) = argument else {
             let object = make_empty(self);
             self.write(dst, object)?;
             return Ok(Some(Flow::Continue));
         };
 
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+        self.exit_instead_of_slow_path(&mut slow_paths);
         let value = self.read(argument)?;
         let (object, other) = self.branch_both_ways(BranchCondition::Object, &[value]);
         self.block = object;

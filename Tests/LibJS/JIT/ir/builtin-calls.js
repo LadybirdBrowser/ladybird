@@ -30,7 +30,7 @@ jit.compile(convert);
 // CHECK: BranchObject
 // CHECK: BranchNullish
 // CHECK: ToObject
-// CHECK: CallSlowPath Call
+// CHECK: Exit SlowPath
 // CHECK: [[LENGTH:v[0-9]+]]:int32 = UnboxInt32
 // CHECK-NEXT: ArrayCreate ([[LENGTH]], {{#[0-9a-fx]+}})
 

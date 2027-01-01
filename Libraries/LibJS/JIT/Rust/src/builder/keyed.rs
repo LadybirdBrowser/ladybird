@@ -40,7 +40,6 @@ use crate::ir::Op;
 use crate::ir::PropertyTest;
 use crate::ir::TypedArrayElement;
 use crate::ir::value;
-use crate::snapshot::Forwarding;
 use crate::snapshot::Intrinsic;
 use crate::snapshot::keyed_feedback_bits::DIRECT_INDEXED_GETTER;
 use crate::snapshot::keyed_feedback_bits::HOLEY;
@@ -615,67 +614,15 @@ impl<'a> GraphBuilder<'a, '_> {
         }
     }
 
-    /// Build direct and `.call` calls to `hasOwnProperty` and
-    /// `propertyIsEnumerable` as own property probes. Where the probe
-    /// cannot tell, the code exits, and once it did, takes the call's slow
-    /// path there. Returns `None`, having built nothing, if the `Call` is
-    /// not such a call.
-    pub(super) fn try_build_has_own_property(
+    /// Probe an own property for hasOwnProperty or propertyIsEnumerable. Where the probe cannot tell, the
+    /// code exits, and once it did, takes the call's slow path there.
+    pub(super) fn build_own_property_test(
         &mut self,
-        instruction: &Instruction,
+        dst: Operand,
+        object: Operand,
+        key: Operand,
+        test: PropertyTest,
     ) -> Result<Option<Flow>, CompileFailure> {
-        let Instruction::Call {
-            call_feedback,
-            dst,
-            callee,
-            this_value,
-            arguments,
-            ..
-        } = *instruction
-        else {
-            return Ok(None);
-        };
-        if !self.may_speculate(ExitKind::BadCallTarget)
-            || arguments
-                .iter()
-                .chain([&this_value])
-                .any(|operand| self.holds_virtual_arguments(*operand))
-        {
-            return Ok(None);
-        }
-        let Some(feedback) = self.call_feedback(call_feedback) else {
-            return Ok(None);
-        };
-        let property_test = |intrinsic| match intrinsic {
-            Intrinsic::ObjectPrototypeHasOwnProperty => Some(PropertyTest::Own),
-            Intrinsic::ObjectPrototypePropertyIsEnumerable => Some(PropertyTest::Enumerable),
-            _ => None,
-        };
-        let (object, key, test) = match (arguments, feedback.monomorphic_intrinsic()) {
-            ([key], Some((target, intrinsic))) => {
-                let Some(test) = property_test(intrinsic) else {
-                    return Ok(None);
-                };
-                self.check_callee(callee, target)?;
-                (this_value, *key, test)
-            }
-            ([object, key], Some((call, Intrinsic::FunctionPrototypeCall))) => {
-                let Some(forwarded) = self
-                    .snapshot
-                    .optional(feedback.forwarded)
-                    .filter(|forwarded| forwarded.forwarding == Forwarding::Call)
-                else {
-                    return Ok(None);
-                };
-                let Some(test) = forwarded.target_intrinsic.and_then(property_test) else {
-                    return Ok(None);
-                };
-                self.check_callee(callee, call)?;
-                self.check_callee(this_value, forwarded.target)?;
-                (*object, *key, test)
-            }
-            _ => return Ok(None),
-        };
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
         self.exit_instead_of_slow_path(&mut slow_paths);
         let has = self.probe_has_property(test, object, key)?;
