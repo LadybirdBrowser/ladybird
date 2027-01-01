@@ -16,8 +16,6 @@ struct SizeWithAspectRatio {
     Optional<CSSPixels> width;
     Optional<CSSPixels> height;
     Optional<CSSPixelFraction> aspect_ratio;
-    bool has_width() const { return width.has_value(); }
-    bool has_height() const { return height.has_value(); }
     bool has_aspect_ratio() const { return aspect_ratio.has_value(); }
 
     bool operator==(SizeWithAspectRatio const& other) const

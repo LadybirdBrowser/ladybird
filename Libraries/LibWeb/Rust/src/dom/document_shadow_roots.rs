@@ -14,10 +14,8 @@
 use core::cell::Cell;
 use core::num::NonZeroU32;
 
-use super::entry_node::EntryNode;
 use super::node_core::NodePointer;
 use super::node_ref::NodeRef;
-use super::node_ref::RawNullableNodeRef;
 use super::shadow_root::core_of;
 
 #[derive(Clone, Copy)]
@@ -146,18 +144,4 @@ pub(crate) fn shadow_roots(document: NodeRef) -> impl Iterator<Item = NodeRef> {
     core::iter::successors(first(document, ShadowRootList::All), |shadow_root| {
         next(*shadow_root, ShadowRootList::All)
     })
-}
-
-/// For DOM::Document::for_each_shadow_root().
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_first_shadow_root(document: EntryNode<'_>) -> RawNullableNodeRef {
-    let (_, document) = document.enter();
-    first(document, ShadowRootList::All).into()
-}
-
-/// For DOM::Document::for_each_shadow_root().
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_next_shadow_root(shadow_root: EntryNode<'_>) -> RawNullableNodeRef {
-    let (_, shadow_root) = shadow_root.enter();
-    next(shadow_root, ShadowRootList::All).into()
 }

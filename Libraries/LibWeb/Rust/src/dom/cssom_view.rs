@@ -184,16 +184,6 @@ pub fn scrolling_element(cx: impl OnMainThread, document: &NodeCell) -> Option<N
     scrolling_element_without_layout_update(&main_thread, document)
 }
 
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_document_scrolling_element(document: &NodeCell) -> *const NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    scrolling_element(unsafe { OnMainThreadByContract::new() }, document)
-        .map_or(core::ptr::null(), |element| core::ptr::from_ref(element.cell()))
-}
-
 /// https://drafts.csswg.org/cssom-view/#dom-document-scrollingelement
 /// NB: The source of a timeline is also found while layout is updated, so this reads the box and the style that the
 ///     document has.

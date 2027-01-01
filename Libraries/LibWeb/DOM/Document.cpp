@@ -78,7 +78,6 @@
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLLabelElement.h>
 #include <LibWeb/HTML/HTMLLegendElement.h>
-#include <LibWeb/HTML/HTMLLinkElement.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/HTMLMetaElement.h>
 #include <LibWeb/HTML/HTMLSlotElement.h>
@@ -1799,12 +1798,6 @@ bool Animations::RustFFI::web_animation_force_dark_applies(DOM::Node const* docu
 
 namespace Web::DOM {
 
-// https://drafts.csswg.org/cssom-view/#dom-document-scrollingelement
-GC::Ptr<Element const> Document::scrolling_element() const
-{
-    return static_cast<Element const*>(RustFFI::rust_dom_document_scrolling_element(this));
-}
-
 Optional<Utf16String> Document::get_style_sheet_source(CSS::StyleSheetIdentifier const& identifier) const
 {
     switch (identifier.type) {
@@ -1824,13 +1817,6 @@ Optional<Utf16String> Document::get_style_sheet_source(CSS::StyleSheetIdentifier
     }
 
     return {};
-}
-
-void Document::for_each_shadow_root(Function<void(ShadowRoot&)> const& callback) const
-{
-    // NB: libweb_rust keeps the shadow roots of the document, see Rust/src/dom/document_shadow_roots.rs.
-    for (auto* shadow_root = RustFFI::rust_dom_document_first_shadow_root(this); shadow_root; shadow_root = RustFFI::rust_dom_document_next_shadow_root(shadow_root))
-        callback(static_cast<ShadowRoot&>(*shadow_root));
 }
 
 void Document::update_style()

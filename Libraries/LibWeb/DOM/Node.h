@@ -109,7 +109,6 @@ class WEB_API Node : public EventTarget
 public:
     ParentNode* parent_or_shadow_host();
     ParentNode const* parent_or_shadow_host() const { return const_cast<Node*>(this)->parent_or_shadow_host(); }
-    Node const* parent_or_shadow_host_node() const;
     ParentNode* flat_tree_parent();
     ParentNode const* flat_tree_parent() const { return const_cast<Node*>(this)->flat_tree_parent(); }
     Element* flat_tree_parent_element();
@@ -126,7 +125,6 @@ public:
     bool is_shadow_root() const { return fast_is<ShadowRoot>(); }
 
     bool is_svg_element() const { return fast_is<SVG::SVGElement>(); }
-    bool is_svg_style_element() const { return fast_is<SVG::SVGStyleElement>(); }
     bool is_mathml_anchor_element() const { return fast_is<MathML::MathMLAnchorElement>(); }
 
     // NOTE: This is intended for the JS bindings.
@@ -136,18 +134,12 @@ public:
 
     bool has_spelling_markers() const { return m_core.flags & RustFFI::NODE_HAS_SPELLING_MARKERS; }
 
-    bool in_editable_subtree() const { return m_core.flags & RustFFI::NODE_IN_EDITABLE_SUBTREE; }
-
     bool is_html_html_element() const { return fast_is<HTML::HTMLHtmlElement>(); }
     bool is_html_anchor_element() const { return fast_is<HTML::HTMLAnchorElement>(); }
     bool is_html_area_element() const { return fast_is<HTML::HTMLAreaElement>(); }
     bool is_html_body_element() const { return fast_is<HTML::HTMLBodyElement>(); }
-    bool is_html_button_element() const { return fast_is<HTML::HTMLButtonElement>(); }
     bool is_html_input_element() const { return fast_is<HTML::HTMLInputElement>(); }
-    bool is_html_link_element() const { return fast_is<HTML::HTMLLinkElement>(); }
-    bool is_html_style_element() const { return fast_is<HTML::HTMLStyleElement>(); }
     bool is_html_iframe_element() const { return fast_is<HTML::HTMLIFrameElement>(); }
-    bool is_navigable_container() const { return fast_is<HTML::NavigableContainer>(); }
 
     WebIDL::ExceptionOr<GC::Ref<Node>> pre_insert(GC::Ref<Node>, GC::Ptr<Node>);
     WebIDL::ExceptionOr<GC::Ref<Node>> pre_remove(GC::Ref<Node>);
@@ -177,7 +169,6 @@ public:
 
     // NOTE: This is intended for the JS bindings.
     bool has_child_nodes() const { return has_children(); }
-    GC::RootVector<GC::Ref<Node>> children_as_vector() const;
 
     Utf16String node_name() const;
 

@@ -608,23 +608,17 @@ public:
 
     RefPtr<HTML::SessionHistoryEntry> latest_entry() const { return m_document_core.latest_entry; }
 
-    GC::Ptr<Element const> scrolling_element() const;
-
     // What the paint and hit testing properties of the document are prepared for.
     Layout::RustFFI::PaintPreparationFacts paint_preparation_facts();
     void schedule_full_accumulated_visual_context_rebuild(Layout::RustFFI::VisualContextUpdateScope);
-
 
     // The page's wheel event listener state generation at the newest change to this document's blocking listeners.
     u64 wheel_event_listener_state_generation() const { return m_wheel_event_listener_state_generation; }
     void set_wheel_event_listener_state_generation(u64 generation) { m_wheel_event_listener_state_generation = generation; }
 
-
     // Moves on whenever a style sheet may have come or gone for the document or one of its shadow roots, as with a
     // scope's rule cache or the document's shadow roots.
     u64 style_sheet_set_generation() const { return m_document_core.style_sheet_set_generation; }
-
-    void for_each_shadow_root(Function<void(ShadowRoot&)> const& callback) const;
 
     // https://drafts.csswg.org/css-position-4/#document-top-layer
     // NB: libweb_rust keeps the top layer, see Rust/src/dom/top_layer.rs.
