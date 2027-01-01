@@ -220,7 +220,7 @@ impl IndexedStorageKind {
         }
     }
 
-    fn dense_attributes(self) -> PropertyAttributes {
+    pub(crate) fn dense_attributes(self) -> PropertyAttributes {
         match self {
             Self::Sealed | Self::HoleySealed => PropertyAttributes::new(Attribute::ENUMERABLE | Attribute::WRITABLE),
             Self::Frozen | Self::HoleyFrozen => PropertyAttributes::new(Attribute::ENUMERABLE),
@@ -2176,15 +2176,20 @@ impl Object {
         {
             return false;
         }
-        DeferGc::scope(vm, |defer_gc| {
-            let mut elements = NewElements::packed_with_prefix(vm, defer_gc, count, &[]);
-            fill(defer_gc, elements.values_mut(defer_gc));
-            self.free_indexed_elements();
-            self.adopt_indexed_elements(elements.values);
-            self.indexed_storage_kind.set(IndexedStorageKind::Packed);
-            self.set_indexed_array_like_size_field(elements.count);
-        });
+        self.replace_indices(vm, count, fill);
         true
+    }
+
+    /// Build new packed storage in one go. The caller has either checked that
+    /// writing the indices is unobservable or is initializing a fresh object.
+    pub(crate) fn replace_indices(&self, vm: &Vm, count: usize, fill: impl FnOnce(&DeferGc<'_>, &mut [Value])) {
+        let defer_gc = DeferGc::new(vm);
+        let mut elements = NewElements::allocate(vm, &defer_gc, count);
+        fill(&defer_gc, elements.values_mut(&defer_gc));
+        self.free_indexed_elements();
+        self.adopt_indexed_elements(elements.values);
+        self.indexed_storage_kind.set(IndexedStorageKind::Packed);
+        self.set_indexed_array_like_size_field(elements.count);
     }
 
     /// Handle an indexed source in one go only when all Sets are ordinary data property writes.

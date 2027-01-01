@@ -97,3 +97,49 @@ test("private names stay private when describing ordinary objects", () => {
     Object.defineProperty(source, "hidden", { value: 3 });
     expect(Reflect.ownKeys(Object.getOwnPropertyDescriptors(source))).toEqual(["publicField", "hidden"]);
 });
+
+test("array descriptor maps preserve holes, element attributes and length", () => {
+    for (const array of [[1, , 3, ,], Object.seal([1, , 3]), Object.freeze([1, , 3]), Array(20)]) {
+        const descriptors = Object.getOwnPropertyDescriptors(array);
+        expect(Array.isArray(descriptors)).toBeFalse();
+        expect(Object.keys(descriptors)).toEqual(Reflect.ownKeys(array));
+        expect(Object.hasOwn(descriptors, 1)).toBeFalse();
+        expect(descriptors[2]).toEqual(Reflect.getOwnPropertyDescriptor(array, 2));
+        expect(descriptors.length).toEqual(Reflect.getOwnPropertyDescriptor(array, "length"));
+    }
+
+    const object = { 0: null, 2: undefined };
+    const descriptors = Object.getOwnPropertyDescriptors(object);
+    expect(Object.keys(descriptors)).toEqual(["0", "2"]);
+    expect(descriptors[2].value).toBeUndefined();
+    expect(Object.hasOwn(descriptors, "length")).toBeFalse();
+});
+
+test("string and typed array descriptors use their own attributes", () => {
+    const string = Object.getOwnPropertyDescriptors("a\u{1f642}");
+    expect(Object.keys(string)).toEqual(["0", "1", "2", "length"]);
+    expect(string[1]).toEqual({ value: "\ud83d", writable: false, enumerable: true, configurable: false });
+    expect(string[2].value).toBe("\ude42");
+    expect(string.length).toEqual({ value: 3, writable: false, enumerable: false, configurable: false });
+
+    const view = new BigInt64Array([1n, -2n]);
+    const descriptors = Object.getOwnPropertyDescriptors(view);
+    expect(Object.keys(descriptors)).toEqual(["0", "1"]);
+    expect(descriptors[1]).toEqual({ value: -2n, writable: true, enumerable: true, configurable: true });
+    view[1] = 4n;
+    expect(descriptors[1].value).toBe(-2n);
+});
+
+test("descriptor maps track a resized buffer", () => {
+    const buffer = new ArrayBuffer(16, { maxByteLength: 32 });
+    const tracking = new Uint32Array(buffer, 4);
+    const fixed = new Uint32Array(buffer, 4, 2);
+    tracking[0] = 42;
+    expect(Object.getOwnPropertyDescriptors(fixed)[0].value).toBe(42);
+    buffer.resize(8);
+    expect(Object.keys(Object.getOwnPropertyDescriptors(tracking))).toEqual(["0"]);
+    expect(Object.getOwnPropertyDescriptors(fixed)).toEqual({});
+    buffer.resize(24);
+    expect(Object.getOwnPropertyDescriptors(tracking)[4].value).toBe(0);
+    expect(Object.keys(Object.getOwnPropertyDescriptors(fixed))).toEqual(["0", "1"]);
+});
