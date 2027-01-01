@@ -170,3 +170,37 @@ test("a copied result does not expose spare storage when extended", () => {
         for (let i = n; i < n + 4; ++i) expect(Object.hasOwn(result, i)).toBeFalse();
     }
 });
+
+test("holey values precede filtered names when named slots move", () => {
+    const object = { 0: "first", 3: "last", a: 10, [Symbol()]: 3, b: 4, c: null };
+    Object.defineProperty(object, "a", { enumerable: false });
+    delete object.b;
+    object.b = 5;
+    expect(Object.values(object)).toEqual(["first", "last", null, 5]);
+    expect(Object.keys(object)).toEqual(["0", "3", "c", "b"]);
+    delete object[0];
+    object[60000] = 8;
+    expect(Object.values(object)).toEqual(["last", 8, null, 5]);
+});
+
+test("the enumerable slots of a dictionary follow deletions and attribute changes", () => {
+    const object = {};
+    for (let i = 0; i < 257; ++i) object["k" + i] = i;
+    object[Symbol()] = 123;
+    function check() {
+        const keys = Object.keys(object);
+        const values = keys.map(k => object[k]);
+        expect(Object.values(object)).toEqual(values);
+        expect(Object.entries(object)).toEqual(keys.map((k, i) => [k, values[i]]));
+    }
+    check();
+    delete object.k0;
+    object.k0 = 700;
+    check();
+    Object.defineProperty(object, "k190", { enumerable: false });
+    object.k10 = 99;
+    gc();
+    check();
+    Object.defineProperty(object, "k190", { enumerable: true });
+    check();
+});

@@ -8,6 +8,7 @@ use core::cell::{Cell, Ref, RefCell};
 use core::mem::ManuallyDrop;
 use core::ops::ControlFlow;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::gc::defer_gc::DeferGc;
@@ -121,6 +122,7 @@ struct RareData {
     delete_transitions: HashMap<u32, GcWeak<Shape>, RandomState>,
     child_prototype_shapes: Vec<GcWeak<Shape>>,
     own_keys: Option<OwnKeys>,
+    enumerable_string_offsets: Option<Rc<EnumerableStringOffsets>>,
     /// How objects of the new object shape and of up to two other shapes take a copy of the properties of an object of
     /// this shape (see `Object::copy_properties_in_one_go()`). Boxed, as most shapes with rare data are never copied
     /// from.
@@ -272,6 +274,13 @@ impl ShapeKey {
             dictionary_generation: shape.dictionary_generation(),
         }
     }
+}
+
+/// The slots of the enumerable own string properties in insertion order. Unlike the own keys,
+/// the offsets contain no cells, so a caller can keep them while allocating the entry pairs.
+pub(crate) struct EnumerableStringOffsets {
+    generation: u32,
+    pub offsets: Vec<u32>,
 }
 
 /// The string and symbol keys of the properties of a shape, as with_own_keys() caches them.
@@ -1214,6 +1223,27 @@ impl Shape {
         self.increment_dictionary_generation();
     }
 
+    pub(crate) fn enumerable_string_offsets(&self, vm: &Vm) -> Rc<EnumerableStringOffsets> {
+        debug_assert!(!self.has_default_string_properties_in_order());
+        let generation = self.dictionary_generation();
+        if let Some(data) = self.rare_data()
+            && let Some(cached) = &data.enumerable_string_offsets
+            && cached.generation == generation
+        {
+            return cached.clone();
+        }
+        let mut offsets = Vec::new();
+        self.for_each_property_in_insertion_order(|key, metadata| {
+            if key.is_string() && metadata.attributes.is_enumerable() {
+                offsets.push(metadata.offset);
+            }
+            ControlFlow::Continue(())
+        });
+        let offsets = Rc::new(EnumerableStringOffsets { generation, offsets });
+        self.with_rare_data(vm, |data| data.enumerable_string_offsets = Some(offsets.clone()));
+        offsets
+    }
+
     /// Count named keys without materializing key strings, even for shapes that have not been enumerated yet.
     #[cfg(feature = "jit")]
     #[inline]
@@ -1241,6 +1271,13 @@ impl Shape {
     #[cfg(feature = "jit")]
     #[inline(never)]
     fn count_own_keys(&self, types: OwnPropertyList) -> usize {
+        if types.enumerable_only()
+            && let Some(data) = self.rare_data()
+            && let Some(cached) = &data.enumerable_string_offsets
+            && cached.generation == self.dictionary_generation()
+        {
+            return cached.offsets.len();
+        }
         let mut count = 0;
         self.for_each_property_in_insertion_order(|key, metadata| {
             let include = match types {

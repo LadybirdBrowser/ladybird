@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::ops::ControlFlow;
-
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
@@ -854,20 +852,32 @@ fn values_from_storage(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>, kind: Prop
         return Some(Value::from_object(array));
     }
     let array = Array::create_with_elements(vm, realm, |defer_gc| {
-        let mut values = Vec::with_capacity(object.indexed_real_size() + shape.property_count() as usize);
-        if object.indexed_storage_kind() != IndexedStorageKind::None {
+        let indices = object.indexed_real_size();
+        let offsets = (!shape.has_default_string_properties_in_order()).then(|| shape.enumerable_string_offsets(vm));
+        let count = indices
+            + offsets
+                .as_ref()
+                .map_or(shape.property_count() as usize, |plan| plan.offsets.len());
+        let mut elements = NewElements::packed_with_prefix(vm, defer_gc, count, &[]);
+        let values = elements.values_mut(defer_gc);
+        let mut slots = values.iter_mut();
+        if indices != 0 {
             object.for_each_indexed_property(|_, element| {
                 // NB: All indexed attributes are known to be the default.
-                values.push(element.value);
+                *slots.next().expect("counted the index") = element.value;
             });
         }
-        shape.for_each_property_in_insertion_order(|key, metadata| {
-            if key.is_string() && metadata.attributes.is_enumerable() {
-                values.push(object.get_direct(metadata.offset));
+        if let Some(plan) = offsets {
+            for (&offset, slot) in plan.offsets.iter().zip(slots.by_ref()) {
+                *slot = object.get_direct(offset);
             }
-            ControlFlow::Continue(())
-        });
-        NewElements::packed(vm, defer_gc, &[&values])
+        } else {
+            for (index, slot) in slots.by_ref().enumerate() {
+                *slot = object.get_direct(index as u32);
+            }
+        }
+        debug_assert_eq!(slots.len(), 0);
+        elements
     });
     Some(Value::from_object(array))
 }
@@ -895,18 +905,10 @@ fn entries_from_storage(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) -> Gc<Arr
                 *key = pair(*key, object.get_direct(index as u32));
             }
         } else {
-            // The order of the slots may differ from enumeration order. The descriptor array
-            // stays borrowed while we walk it, so gather the values before making the pairs.
-            let mut values = Vec::with_capacity(named.len());
-            shape.for_each_property_in_insertion_order(|key, metadata| {
-                if key.is_string() && metadata.attributes.is_enumerable() {
-                    values.push(object.get_direct(metadata.offset));
-                }
-                ControlFlow::Continue(())
-            });
-            debug_assert_eq!(named.len(), values.len());
-            for (key, value) in named.iter_mut().zip(values) {
-                *key = pair(*key, value);
+            let plan = shape.enumerable_string_offsets(vm);
+            debug_assert_eq!(named.len(), plan.offsets.len());
+            for (key, &offset) in named.iter_mut().zip(&plan.offsets) {
+                *key = pair(*key, object.get_direct(offset));
             }
         }
         elements
