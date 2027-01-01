@@ -209,7 +209,10 @@ impl Default for TrackEntry {
 }
 
 impl TrackEntry {
-    pub fn edit_duration_as_time(&self, movie_timescale: u32) -> Option<Duration> {
+    pub fn audio_edit_end(&self, movie_timescale: u32) -> Option<Duration> {
+        if self.handler_type != HandlerType::Audio {
+            return None;
+        }
         Some(Duration::from_time_units(
             ak::math::clamp_to::<i64, _>(self.edit_duration_in_movie_units?),
             1,

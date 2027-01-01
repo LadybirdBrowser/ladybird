@@ -2299,6 +2299,16 @@ fn an_audio_track_naming_twice_its_timescale_is_described_as_high_efficiency() {
 }
 
 #[test]
+fn a_short_video_edit_does_not_truncate_the_reported_track_duration() {
+    let mut data = read_test_file("./avc.mp4");
+    let edit = data.windows(4).position(|name| name == b"elst").unwrap();
+    patch_u32(&mut data, edit + 12, 1000);
+    let demuxer = create_demuxer(IncrementallyPopulatedStream::create_from_data(&data));
+    let (track, _) = video_track_reader(&demuxer);
+    assert_eq!(demuxer.duration_of_track(&track).unwrap(), Duration::from_seconds(2));
+}
+
+#[test]
 fn avc_mp4_demuxes_to_the_reference_values() {
     let data = read_test_file("./avc.mp4");
     let demuxer = create_demuxer(IncrementallyPopulatedStream::create_from_data(&data));
