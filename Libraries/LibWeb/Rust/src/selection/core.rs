@@ -654,8 +654,20 @@ impl SelectionCore {
     /// https://w3c.github.io/selection-api/#dom-selection-collapsetostart
     /// https://w3c.github.io/selection-api/#dom-selection-collapsetoend
     pub(crate) fn collapse_to(&self, main_thread: &mut MainThread<'_>, to_start: bool) -> SelectionResult {
+        let old_points = self.points(main_thread);
+        self.collapse_to_start_or_end_of(main_thread, old_points, to_start)
+    }
+
+    /// As collapseToStart() and collapseToEnd(), for a selection whose start and end are `old_points`, or none where it
+    /// is empty.
+    fn collapse_to_start_or_end_of(
+        &self,
+        main_thread: &mut MainThread<'_>,
+        old_points: Option<(BoundaryPoint, BoundaryPoint)>,
+        to_start: bool,
+    ) -> SelectionResult {
         // 1. The method must throw InvalidStateError exception if the this is empty.
-        let Some((start, end)) = self.points(main_thread) else {
+        let Some((start, end)) = old_points else {
             return Err(SelectionError::Selection(match to_start {
                 true => SelectionException::CollapseToStartOfEmpty,
                 false => SelectionException::CollapseToEndOfEmpty,
@@ -993,7 +1005,8 @@ pub fn collapse(cx: impl OnMainThread, core: &SelectionCore, node: Option<&NodeC
 /// collapseToStart() if `to_start`, otherwise collapseToEnd().
 pub fn collapse_to(cx: impl OnMainThread, core: &SelectionCore, to_start: bool) -> SelectionResult {
     let mut main_thread = MainThread::of(cx);
-    core.collapse_to(&mut main_thread, to_start)
+    let points = core.points_for_script(&main_thread);
+    core.collapse_to_start_or_end_of(&mut main_thread, points, to_start)
 }
 
 pub fn extend(cx: impl OnMainThread, core: &SelectionCore, node: &NodeCell, offset: u32) -> SelectionResult {

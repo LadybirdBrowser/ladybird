@@ -36,7 +36,10 @@ insertNode: before #text, before INPUT, Range, isCollapsed=false
     the selection is where the range is: true, the same range: true, value: one two three
 deleteContents: before INPUT, Caret, isCollapsed=true
     the selection is where the range is: false, the same range: true, value: one two three
+collapseToStart(): before INPUT, Caret, isCollapsed=true
+    the selection is where the range is: true, value: one two three
 collapseToEnd(): before INPUT, Caret, isCollapsed=true
+    the selection is where the range is: true, value: one two three
 control removed: before #text, Caret, isCollapsed=true
     the selection is where the range is: true, the same range: true, selectionchange events: 0
 parent removed: before #text, Caret, isCollapsed=true
