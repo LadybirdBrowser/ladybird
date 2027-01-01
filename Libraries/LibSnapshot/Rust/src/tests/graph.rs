@@ -62,6 +62,7 @@ static PERSON: Kind = Kind {
         writer.enter_field("pet");
         write_optional_reference(person.pet.get(), writer);
     },
+    holds_weakly: false,
     make: |loader| Ok(heap_of(loader).allocate::<Person>().cast()),
     read: |cell, loader| {
         let person = Person {
@@ -87,6 +88,69 @@ static PERSON: Kind = Kind {
     },
 };
 
+/// Has the pets of persons, for as long as anything else knows the person.
+#[repr(C)]
+struct Diary {
+    header: Header,
+    author: To<Person>,
+    pets: Vec<(To<Person>, To<Pet>)>,
+    next_volume: Option<To<Diary>>,
+}
+
+impl TestCell for Diary {
+    const KIND: &'static Kind = &DIARY;
+}
+
+static DIARY: Kind = Kind {
+    name: "Diary",
+    fields: || {
+        let entry = Wire::Record(vec![
+            Field::new("person", Wire::Reference),
+            Field::new("pet", Wire::Reference),
+        ]);
+        vec![
+            Field::new("author", Wire::Reference),
+            Field::new("pets", Wire::list(entry)),
+            Field::new("next volume", Wire::optional(Wire::Reference)),
+        ]
+    },
+    write: |cell, writer| {
+        let diary = To::<Diary>(cell.cast());
+        writer.enter_field("author");
+        diary.author.write(writer);
+        writer.enter_field("pets");
+        let is_known = |(person, _): &&(To<Person>, To<Pet>)| writer.place_of(person.0.cast()).is_some();
+        let (pets, others): (Vec<_>, Vec<_>) = diary.pets.iter().partition(is_known);
+        for (person, pet) in others {
+            // SAFETY: The cells stay forever.
+            unsafe { writer.hold_while_key_lives(person.0.cast(), pet.0.cast()) };
+        }
+        writer.write_unsigned(pets.len() as u64);
+        for (person, pet) in pets {
+            person.write(writer);
+            pet.write(writer);
+        }
+        writer.enter_field("next volume");
+        write_optional_reference(diary.next_volume, writer);
+    },
+    holds_weakly: true,
+    make: |loader| Ok(heap_of(loader).allocate::<Diary>().cast()),
+    read: |cell, loader| {
+        let diary = Diary {
+            header: Header(Rule::Written(&DIARY)),
+            author: To::read(loader)?,
+            pets: (0..loader.read_count()?)
+                .map(|_| Ok((To::read(loader)?, To::read(loader)?)))
+                .collect::<Result<_, Refusal>>()?,
+            next_volume: read_optional_reference(loader)?,
+        };
+        // SAFETY: make() made room for one.
+        unsafe { cell.cast().write(diary) };
+        Ok(())
+    },
+    after_load: |_, _| Ok(()),
+};
+
 static PET: Kind = Kind {
     name: "Pet",
     fields: || {
@@ -102,6 +166,7 @@ static PET: Kind = Kind {
         writer.enter_field("owner");
         write_optional_reference(pet.owner.get(), writer);
     },
+    holds_weakly: false,
     make: |loader| Ok(heap_of(loader).allocate::<Pet>().cast()),
     read: |cell, loader| {
         let pet = Pet {
@@ -211,6 +276,66 @@ fn a_long_chain_does_not_use_up_the_stack() {
     let first = load_person(&save(first).unwrap()).unwrap();
     let next = |person: &To<Person>| person.friends.borrow().first().copied();
     assert_eq!(core::iter::successors(Some(first), next).count(), LENGTH);
+}
+
+#[test]
+fn what_is_held_weakly_is_there_if_something_else_leads_to_it() {
+    let pet_of = |owner| {
+        let pet = pet(Rule::Written(&PET));
+        pet.owner.set(owner);
+        pet
+    };
+    let [anna, boris, carla, dmitri] = ["Anna", "Boris", "Carla", "Dmitri"].map(person);
+    // Only Anna is known at first, and each of her, Boris and Carla leads to the next one through a diary.
+    let second_volume = To::new(|header| Diary {
+        header,
+        author: anna,
+        pets: vec![
+            (carla, pet_of(None)),
+            (dmitri, pet(Rule::Refused("a pet of nobody"))),
+            (anna, pet_of(Some(boris))),
+        ],
+        next_volume: None,
+    });
+    let first_volume = To::new(|header| Diary {
+        header,
+        author: anna,
+        pets: vec![(dmitri, pet_of(None)), (boris, pet_of(Some(carla)))],
+        next_volume: Some(second_volume),
+    });
+
+    let file = save(first_volume).unwrap();
+    let diary: To<Diary> = load(&file, &[&PERSON, &PET, &DIARY]).unwrap();
+    let names = |diary: To<Diary>| -> Vec<_> { diary.pets.iter().map(|(person, _)| person.name.to_utf8()).collect() };
+    assert_eq!(names(diary), ["Boris"]);
+    assert_eq!(names(diary.next_volume.unwrap()), ["Carla", "Anna"]);
+
+    dmitri.pet.set(Some(pet_of(Some(dmitri))));
+    anna.friends.borrow_mut().push(dmitri);
+    assert_eq!(
+        words(&save(first_volume).unwrap_err()),
+        ["a pet of nobody (at Diary → next volume → pets)"]
+    );
+}
+
+#[test]
+fn a_long_chain_of_what_is_held_weakly_does_not_take_long() {
+    const LENGTH: usize = 100_000;
+    let persons: Vec<_> = (0..LENGTH).map(|_| person("")).collect();
+    let owned_by = |person| {
+        let pet = pet(Rule::Written(&PET));
+        pet.owner.set(Some(person));
+        pet
+    };
+    let pets = persons.windows(2).map(|pair| (pair[0], owned_by(pair[1])));
+    let diary = To::new(|header| Diary {
+        header,
+        author: persons[0],
+        pets: pets.collect(),
+        next_volume: None,
+    });
+    let diary: To<Diary> = load(&save(diary).unwrap(), &[&PERSON, &PET, &DIARY]).unwrap();
+    assert_eq!(diary.pets.len(), LENGTH - 1);
 }
 
 #[test]

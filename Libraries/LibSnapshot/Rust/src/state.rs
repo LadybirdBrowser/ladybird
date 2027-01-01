@@ -43,6 +43,7 @@ impl Kind {
             },
             // SAFETY: The caller passes a cell of the kind.
             write: |cell, writer| unsafe { cell.cast::<T>().as_ref() }.write_state(writer),
+            holds_weakly: false,
             make,
             // SAFETY: The caller passes a cell that make() made, which has no state yet.
             read: |cell, loader| unsafe { T::read_state(cell.cast().as_ptr(), loader) },
