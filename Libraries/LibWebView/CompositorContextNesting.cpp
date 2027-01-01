@@ -103,8 +103,9 @@ size_t CompositorContextNesting::nesting_count() const
     return count;
 }
 
-// A new compositor knows of no nesting. The contexts are created there anew before this, on the same connection.
-void CompositorContextNesting::compositor_did_restart()
+// A new compositor knows of no nesting, and a context that was destroyed there took its parent and the contexts nested
+// in it along. The contexts are created there anew before this, on the same connection.
+void CompositorContextNesting::nest_contexts_made_anew()
 {
     for (auto const& [tab_id, nestings] : m_nestings_of_tab) {
         for (auto const& [frame_id, nesting] : nestings)

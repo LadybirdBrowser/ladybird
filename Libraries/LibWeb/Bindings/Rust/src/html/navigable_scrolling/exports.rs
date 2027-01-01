@@ -241,6 +241,13 @@ pub extern "C" fn web_navigable_scrolling_tear_down(scrolling: &Scrolling, teard
             state.scroll_request_states.clear();
             state.compositor_user_input_scroll_counts.clear();
             state.compositor_context_user_input_scroll_count = 0;
+            // Nor does it know of a gesture of the user that the old one had yet to report the end of. It takes the next
+            // step of that for the start of another gesture.
+            state.compositor_wheel_latched_scroller = None;
+            let hold = state.compositor_user_scroll_gesture_hold.take();
+            drop(state);
+            drop(hold);
+            scrolling.release_wheel_user_scroll_gesture_hold();
         }
     }
 }

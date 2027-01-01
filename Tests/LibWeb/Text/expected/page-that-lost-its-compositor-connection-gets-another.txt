@@ -1,0 +1,5 @@
+Page: webglcontextlost webglcontextrestored 0,255,0,255
+Worker: webglcontextlost webglcontextrestored 0,255,0,255
+The smooth scroll ended
+The box was clicked
+The gesture of the user ended

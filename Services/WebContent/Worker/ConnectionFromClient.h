@@ -9,6 +9,7 @@
 #include <AK/ByteBuffer.h>
 #include <AK/HashMap.h>
 #include <AK/Utf16String.h>
+#include <LibCompositing/ConnectionLosses.h>
 #include <LibFetch/ServiceWorker/ResponseBodyReader.h>
 #include <LibGC/Root.h>
 #include <LibIPC/ChannelEnd.h>
@@ -120,10 +121,17 @@ private:
     GC::Root<PageHost> m_page_host;
     IPC::ReplyScope m_agent_requests;
 
-    void connect_to_compositor();
+    enum class ReplacesLostConnection : u8 {
+        No,
+        Yes,
+    };
+    void connect_to_compositor(ReplacesLostConnection);
+    bool take_up_compositor_connection(IPC::ChannelEnd<CompositorWebContentClientEndpoint> const&);
 
     RefPtr<Web::Compositor::CompositorConnection> m_compositor_connection;
+    Compositing::ConnectionLosses m_compositor_connection_losses;
     bool m_did_ask_for_compositor_connection { false };
+    u64 m_last_compositor_connection_request { 0 };
     // Empty while the browser has yet to say which Compositor gets the channel.
     Optional<u64> m_compositor_generation;
 

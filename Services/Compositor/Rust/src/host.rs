@@ -252,6 +252,12 @@ impl Host {
         }
     }
 
+    pub fn stop_taking_messages_of_web_content(&self, client_id: WebContentClientId) {
+        if let Some(web_content) = self.web_content(client_id) {
+            web_content.close();
+        }
+    }
+
     /// A message for a client that is gone is dropped.
     pub fn post_to_web_content<M: EndpointMessage<Endpoint = compositor_web_content_client::Endpoint>>(
         &self,

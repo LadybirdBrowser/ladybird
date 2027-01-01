@@ -21,7 +21,7 @@ class WEBVIEW_API CompositorContextNesting {
 public:
     static void frame_may_have_moved(CanonicalNavigable const&);
     static void frames_will_be_removed(CanonicalNavigable const&);
-    void compositor_did_restart();
+    void nest_contexts_made_anew();
 
     size_t nesting_count() const;
     Function<void(Web::CompositorContextId, Optional<Web::CompositorContextId> parent_context_id)> on_nest_for_testing;

@@ -444,6 +444,8 @@ public:
 
     Web::CompositorContextId allocate_compositor_context_id();
     ErrorOr<void> connect_web_content_to_compositor(WebContentClient&);
+    // For a process whose connection ended while the Compositor lives on.
+    void reconnect_after_compositor_connection_loss(WebContentClient&);
     // Hands the Compositor its end of a video presentation channel for the renderer. False if the renderer has no
     // Compositor connection to pair it with.
     bool connect_video_presentation_to_compositor(WebContentClient&, IPC::ChannelEnd<VideoPresentationClientEndpoint> compositor_end);
@@ -718,6 +720,9 @@ private:
     void recover_compositor_process();
     void relaunch_compositor_process_after_failure();
     void relaunch_compositor_process(bool counts_as_crash);
+    bool reconnect_to_compositor(Vector<NonnullRefPtr<WebContentClient>>);
+    void end_process_that_cannot_show_anything(WebContentClient&);
+    void discard_input_events_routed_through_lost_compositor(WebContentClient&);
     ErrorOr<void> launch_request_server();
     ErrorOr<void> launch_devtools_server();
     // Returns whether the combined rules changed.

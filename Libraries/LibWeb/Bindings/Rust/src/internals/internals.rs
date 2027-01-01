@@ -1882,6 +1882,11 @@ impl Internals {
         Ok(())
     }
 
+    pub(crate) fn disconnect_compositor(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+        libweb_rust::compositor::registered_resources::close_connections_of_every_thread();
+        Ok(())
+    }
+
     pub(crate) fn discard_decoded_image_frames(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
         // SAFETY: The window is live.
         let discarded_by_compositor =

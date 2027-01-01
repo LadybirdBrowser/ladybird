@@ -154,7 +154,7 @@ Web::Compositor::CompositorConnection* ConnectionFromClient::wait_for_first_comp
         m_gave_up_waiting_for_first_compositor_connection = true;
         return nullptr;
     }
-    connect_to_compositor_process(message->take_end(), message->take_render_clock_end(), message->last_keyboard_dispatch_id());
+    connect_to_compositor_process(message->connection_id(), message->take_end(), message->take_render_clock_end(), message->last_keyboard_dispatch_id());
     return compositor_process_connection();
 }
 
@@ -627,7 +627,7 @@ void ConnectionFromClient::connect_to_web_ui(Web::PageId page_id, IPC::ChannelEn
     }
 }
 
-void ConnectionFromClient::connect_to_compositor_process(IPC::ChannelEnd<CompositorWebContentClientEndpoint> end, IPC::ChannelEnd<RenderClockClientEndpoint> render_clock_end, u64 last_keyboard_dispatch_id)
+void ConnectionFromClient::connect_to_compositor_process(i32 connection_id, IPC::ChannelEnd<CompositorWebContentClientEndpoint> end, IPC::ChannelEnd<RenderClockClientEndpoint> render_clock_end, u64 last_keyboard_dispatch_id)
 {
     m_compositor_connection_replaced_another = !m_compositor_connection.is_null();
     if (m_compositor_connection)
@@ -637,6 +637,7 @@ void ConnectionFromClient::connect_to_compositor_process(IPC::ChannelEnd<Composi
     m_last_key_before_compositor_connection = max(m_last_key_before_compositor_connection, last_keyboard_dispatch_id);
     m_last_keyboard_scroll_result_id = m_last_key_before_compositor_connection;
     m_compositor_connection = MUST(Web::Compositor::CompositorConnection::create(end, *this));
+    m_compositor_connection_id = connection_id;
     Web::Compositor::attach_render_clock(render_clock_end);
     m_compositor_connection->present_frames();
     dispatch_ready_input();
@@ -645,6 +646,7 @@ void ConnectionFromClient::connect_to_compositor_process(IPC::ChannelEnd<Composi
 void ConnectionFromClient::compositor_was_lost()
 {
     m_page_host->compositor_process_lost();
+    async_did_lose_compositor_connection(m_compositor_connection_id);
     dispatch_ready_input();
 }
 

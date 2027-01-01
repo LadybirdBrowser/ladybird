@@ -14,6 +14,7 @@ use libgfx_rust::IntSize;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicI32, Ordering};
 
 /// Who shows the backing stores of a context.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -242,6 +243,13 @@ fn bitmap_size_would_overflow(size: IntSize) -> bool {
     (size.width * 4).checked_mul(size.height).is_none()
 }
 
+/// No two contexts share an id, since the presentation can still release a store of a context after that was destroyed
+/// and made anew.
+fn unused_bitmap_id() -> i32 {
+    static NEXT_BITMAP_ID: AtomicI32 = AtomicI32::new(0);
+    NEXT_BITMAP_ID.fetch_add(1, Ordering::Relaxed)
+}
+
 /// An allocation of new stores of the size, which replaces the stores there are.
 pub struct Allocation {
     size: IntSize,
@@ -250,7 +258,6 @@ pub struct Allocation {
 
 #[derive(Default)]
 pub struct BackingStores {
-    next_bitmap_id: i32,
     // What the stores were allocated for, which a new allocation replaces. Empty when the stores need allocating.
     allocated_size: IntSize,
     store_size: IntSize,
@@ -314,18 +321,12 @@ impl BackingStores {
         }
         self.allocated_size = allocation_size;
         let bitmap_ids = (0..backing_store_count_for(publication))
-            .map(|_| self.take_bitmap_id())
+            .map(|_| unused_bitmap_id())
             .collect();
         Some(Allocation {
             size: allocation_size,
             bitmap_ids,
         })
-    }
-
-    fn take_bitmap_id(&mut self) -> i32 {
-        let bitmap_id = self.next_bitmap_id;
-        self.next_bitmap_id += 1;
-        bitmap_id
     }
 
     pub fn allocate(
@@ -431,7 +432,7 @@ impl BackingStores {
         let Some(store) = factory.create_store(self.kind_of_added_stores(), self.store_size) else {
             return false;
         };
-        let bitmap_id = self.take_bitmap_id();
+        let bitmap_id = unused_bitmap_id();
         let (store, shared_image) = BackingStore::new(store, bitmap_id, StoreState::Available);
         self.stores.push(store);
         publication.bitmap_ids.push(bitmap_id);
@@ -512,10 +513,7 @@ impl BackingStores {
     /// Gives up every store, whoever still holds it, as before the first allocation, and answers which those were.
     pub fn retire_every_store(&mut self) -> Vec<i32> {
         let retired_bitmap_ids = self.stores.iter().map(|store| store.bitmap_id).collect();
-        *self = Self {
-            next_bitmap_id: self.next_bitmap_id,
-            ..Self::default()
-        };
+        *self = Self::default();
         retired_bitmap_ids
     }
 
@@ -755,7 +753,7 @@ mod tests {
         let (mut stores, _) = allocated(StorePublication::Published, false);
         let (rendered, _) = stores.acquire_render_target().unwrap();
         stores.complete_rendering(rendered);
-        let first_front_store_bitmap_id = 0;
+        let first_front_store_bitmap_id = stores.stores[0].bitmap_id;
         assert!(stores.release_store(first_front_store_bitmap_id));
         // A store that is not shown is free, so no store is added.
         assert!(

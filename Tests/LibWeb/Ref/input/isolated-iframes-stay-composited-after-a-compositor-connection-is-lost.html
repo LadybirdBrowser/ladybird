@@ -1,0 +1,72 @@
+<!doctype html>
+<html class="reftest-wait">
+    <link rel="match" href="../expected/isolated-iframes-stay-composited-after-a-compositor-connection-is-lost-ref.html" />
+    <style>
+        body {
+            margin: 0;
+        }
+        iframe {
+            display: block;
+            width: 100px;
+            height: 100px;
+            border: 0;
+        }
+    </style>
+    <script>
+        // Other processes host the cross-site frames, each of which reports once the compositor has its frame. The
+        // second frame's process loses its connection to the compositor and paints again. Then the page's process loses
+        // its own. The frames' processes notice nothing of that, so what they painted has to show in the page's new
+        // context.
+        const loseCompositor = async () => {
+            const canvas = document.createElement("canvas");
+            canvas.getContext("webgl").finish();
+            canvas.addEventListener("webglcontextlost", event => event.preventDefault());
+            const restored = new Promise(resolve => canvas.addEventListener("webglcontextrestored", resolve));
+            internals.disconnectCompositor();
+            await restored;
+        };
+        const reportOncePainted = () => {
+            requestAnimationFrame(() =>
+                requestAnimationFrame(async () => {
+                    const nextTask = () =>
+                        new Promise(resolve => {
+                            const channel = new MessageChannel();
+                            channel.port1.onmessage = resolve;
+                            channel.port2.postMessage(null);
+                        });
+                    do await nextTask();
+                    while (internals.frameSchedulerState() !== "idle");
+                    internals.synchronizeCompositor();
+                    parent.postMessage("painted", "*");
+                })
+            );
+        };
+        const addFrame = async script => {
+            const path = `/echo/isolated-iframes-stay-composited-${crypto.randomUUID()}`;
+            await fetch("/echo", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    method: "GET",
+                    path,
+                    status: 200,
+                    headers: { "Content-Type": "text/html" },
+                    body: `<!DOCTYPE html><style>html, body { margin: 0; height: 100%; background: green; }</style>
+                        <script>${script}<\/script>`,
+                }),
+            });
+            const painted = new Promise(resolve => window.addEventListener("message", resolve, { once: true }));
+            const frame = document.createElement("iframe");
+            frame.src = `http://oop-iframe-stays-composited-${crypto.randomUUID()}.localhost:${location.port}${path}`;
+            document.body.appendChild(frame);
+            await painted;
+        };
+        window.addEventListener("load", async () => {
+            await addFrame(`(${reportOncePainted})();`);
+            await addFrame(`(${loseCompositor})().then(${reportOncePainted});`);
+            await loseCompositor();
+            document.documentElement.classList.remove("reftest-wait");
+        });
+    </script>
+    <body></body>
+</html>

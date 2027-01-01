@@ -11,6 +11,7 @@ use super::CompositorCore;
 use super::messages::MessagesFromWebContent;
 use crate::host::WebContentClientId;
 use crate::prepared_web_content::PreparedWebContentMessage;
+use ak::time::MonotonicTime;
 use libcompositing_rust::ipc_types::{compositor_web_content_client, compositor_web_content_server};
 use libipc_rust::hosted_connection::HostedConnection;
 use libipc_rust::transport::ReceivedMessage;
@@ -107,5 +108,12 @@ impl CompositorCore {
             }
         });
         self.host.add_web_content(client_id, connection);
+    }
+
+    pub(super) fn disconnect_web_content(&mut self, client_id: WebContentClientId, now: MonotonicTime) {
+        if self.display_list_chunk_stores.has_client(client_id) {
+            self.host.stop_taking_messages_of_web_content(client_id);
+            self.forget_web_content_client(client_id, now);
+        }
     }
 }

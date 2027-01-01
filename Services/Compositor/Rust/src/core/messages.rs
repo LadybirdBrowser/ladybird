@@ -36,11 +36,11 @@ use libcompositing_rust::ipc_types::compositor_control_server::messages::{
     BindPresentationResponse, CommitSynchronizedResize, CommitSynchronizedResizeResponse, ConnectRenderClock,
     ConnectVideoPresentation, ConnectWebContent, Crash, CreateContext, CreateContextResponse,
     CreatePresentationConnection, CreatePresentationConnectionResponse, CreateRemoteLayer, CreateRemoteLayerResponse,
-    DestroyRemoteLayer, DidRefreshDisplay, NestContext, ParentContextForTesting, ParentContextForTestingResponse,
-    SetContextPresentsFromCpuMemory, SetContextScalesFramesToFit, SetContextVisibility, SetDisplayMetadata,
-    SetFontService, SetRemoteLayerFit, SetRemoteLayerOfContext, SetUiOverlays, SetWindowServerMayShowHighDynamicRange,
-    ShowContextInRemoteLayer, TakeScreenshot, TakeScreenshotResponse, WaitForEarlierMessages,
-    WaitForEarlierMessagesResponse,
+    DestroyRemoteLayer, DidRefreshDisplay, DisconnectWebContent, NestContext, ParentContextForTesting,
+    ParentContextForTestingResponse, SetContextPresentsFromCpuMemory, SetContextScalesFramesToFit,
+    SetContextVisibility, SetDisplayMetadata, SetFontService, SetRemoteLayerFit, SetRemoteLayerOfContext,
+    SetUiOverlays, SetWindowServerMayShowHighDynamicRange, ShowContextInRemoteLayer, TakeScreenshot,
+    TakeScreenshotResponse, WaitForEarlierMessages, WaitForEarlierMessagesResponse,
 };
 use libcompositing_rust::ipc_types::compositor_presentation_client::messages::DidNotDispatchInputEvent;
 use libcompositing_rust::ipc_types::compositor_presentation_server::messages::{
@@ -1698,6 +1698,12 @@ impl compositor_control_server::Handler for MessagesFromControl<'_> {
     fn connect_web_content(&mut self, message: ConnectWebContent) -> Result<(), Misbehavior> {
         let client = client_of_connection(message.web_content_connection_id);
         self.core.connect_web_content(client, message.client);
+        Ok(())
+    }
+
+    fn disconnect_web_content(&mut self, message: DisconnectWebContent) -> Result<(), Misbehavior> {
+        let client = client_of_connection(message.web_content_connection_id);
+        self.core.disconnect_web_content(client, self.now);
         Ok(())
     }
 
