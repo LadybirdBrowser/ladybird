@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        internals.setHiddenDocumentTimerWakeUpInterval(600_000);
+        await setSystemVisibilityState("hidden");
+        const fired = [];
+        const timers = [];
+        for (let i = 1; i <= 20; ++i) timers.push(new Promise(resolve => setTimeout(() => resolve(fired.push(i)), i)));
+        const end = performance.now() + 50;
+        while (performance.now() < end);
+        await timeout(0);
+        println(`fired while hidden: ${fired.length}`);
+        await setSystemVisibilityState("visible");
+        await Promise.all(timers);
+        println(`fired once visible: ${fired}`);
+    });
+</script>

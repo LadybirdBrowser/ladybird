@@ -589,8 +589,9 @@ impl GlobalTimersSteps for GlobalTimersRef {
 
         // NB: A hidden document holds a delayed timer back past its deadline to its next wake-up (see
         //     throttled_timer_delay()), so the delay the timer is armed with can differ from the one it was asked for.
-        let deadline = unsafe_shared_current_time() + f64::from(timeout);
-        let throttled_delay = self.throttled_timer_delay(throttling_class, deadline, &document);
+        let now = unsafe_shared_current_time();
+        let deadline = now + f64::from(timeout);
+        let throttled_delay = self.throttled_timer_delay(throttling_class, deadline, now, &document);
         if throttling_class != TimerThrottlingClass::Immediate || repeat {
             self.earliest_timer_deadline
                 .set(self.earliest_timer_deadline.get().min(deadline));
@@ -752,6 +753,7 @@ impl GlobalTimers {
         &self,
         throttling_class: TimerThrottlingClass,
         deadline: f64,
+        now: f64,
         document: &DocumentState,
     ) -> Option<i32> {
         if throttling_class == TimerThrottlingClass::Immediate || !document.throttled {
@@ -762,7 +764,6 @@ impl GlobalTimers {
         let wake_up_at_or_after =
             |time: f64, interval: f64| grid_origin + ((time - grid_origin) / interval).ceil() * interval;
 
-        let now = unsafe_shared_current_time();
         let due = now.max(deadline);
         let interval = self.hidden_document_timer_wake_up_interval.get();
         let mut wake_up = wake_up_at_or_after(due, interval);
@@ -782,13 +783,17 @@ impl GlobalTimers {
     fn realign_timers(&self) {
         let document = self.document_state();
         let now = unsafe_shared_current_time();
-        for timer in self.timers.borrow().values() {
-            // NB: A timer that has fired and has its task queued is done with the clock.
-            if !timer.active.get() {
-                continue;
-            }
+        let timers = self.timers.borrow();
+        // NB: A timer that has fired and has its task queued is done with the clock.
+        let mut timers_on_the_clock: Vec<_> = timers.iter().filter(|(_, timer)| timer.active.get()).collect();
+        // NB: Timers that are overdue all restart without a delay, and then fire in the order they restart in.
+        timers_on_the_clock.sort_by(|(key, timer), (other_key, other_timer)| {
+            let order = timer.deadline.get().total_cmp(&other_timer.deadline.get());
+            order.then(key.cmp(other_key))
+        });
+        for (_, timer) in timers_on_the_clock {
             let delay = self
-                .throttled_timer_delay(timer.throttling_class.get(), timer.deadline.get(), &document)
+                .throttled_timer_delay(timer.throttling_class.get(), timer.deadline.get(), now, &document)
                 .unwrap_or_else(|| timer_delay_from(timer.deadline.get() - now));
             timer.restart(delay);
         }
