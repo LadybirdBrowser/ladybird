@@ -25,7 +25,7 @@ use crate::css::state_invalidation::invalidate_after_pseudo_class_state_change;
 use crate::css::style::input_types::StateFact;
 use crate::css::style::reaction_application::{DisplayListInvalidation, set_needs_to_record_display_list};
 use crate::dom::bindings;
-use crate::dom::cssom_view::{snap_align_positions, viewport_and_page_facts};
+use crate::dom::cssom_view::{snap_align_positions, update_layout_for_scroll_into_view, viewport_and_page_facts};
 use crate::dom::dispatch::{EVENT_INIT_BUBBLES, fire_an_event};
 use crate::dom::document::{UpdateLayoutReason, is_fully_active, update_layout};
 use crate::dom::element::as_element;
@@ -508,7 +508,7 @@ fn scroll_to_the_indicated_part(
     if let Some(range) = range {
         scroll_range_into_view(range.range());
     } else {
-        scroll_element_fragment_into_view(main_thread, document, target);
+        scroll_element_fragment_into_view(main_thread, target);
         if !is_completely_loaded(document)
             && let Some(scroll_offset) = viewport_scroll_offset(document)
         {
@@ -664,7 +664,7 @@ fn scroll_range_into_view(range: &RangeCell) {
 
 /// Scrolls an element that a fragment indicates into view with block "start" and inline "nearest", unless its
 /// scroll-snap-align says otherwise.
-fn scroll_element_fragment_into_view(main_thread: &mut MainThread<'_>, document: NodeRef, element: NodeRef) {
+fn scroll_element_fragment_into_view(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // https://drafts.csswg.org/css-scroll-snap-1/#scroll-snap-area
     // The UA should use the element's scroll snap area to determine which area to bring into view, even when snapping
     // is off or not applied on this element.
@@ -672,13 +672,7 @@ fn scroll_element_fragment_into_view(main_thread: &mut MainThread<'_>, document:
     //          an alignment, as Gecko does.
     // NB: Layout is brought up to date first, as a container query can give the element another alignment once it
     //     knows its container's new size.
-    update_layout(main_thread, document, UpdateLayoutReason::ElementScrollIntoView);
-    crate::dom::document::lay_out_skipped_contents_for_read(
-        main_thread,
-        document,
-        [element],
-        UpdateLayoutReason::ElementScrollIntoView,
-    );
+    update_layout_for_scroll_into_view(main_thread, element);
     let (block, inline) = snap_align_positions(main_thread, element);
     scroll_element_into_view(
         element,
@@ -783,7 +777,7 @@ pub(super) fn scroll_to_the_element_fragment_again_if_nothing_scrolled_since(
         return;
     };
     if viewport_scroll_offset(document) == Some(scroll_offset) {
-        scroll_element_fragment_into_view(main_thread, document, element);
+        scroll_element_fragment_into_view(main_thread, element);
     }
 }
 

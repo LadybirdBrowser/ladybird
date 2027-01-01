@@ -43,7 +43,9 @@ use crate::dom::document::{
     update_layout_if_needed_for_node, update_layout_that_sizes_viewport_of,
 };
 use crate::dom::element::{as_element, set_inline_style_property};
-use crate::dom::element_visibility::nodes_touched_by_range;
+use crate::dom::element_visibility::{
+    is_in_content_visibility_hidden_skipped_contents, nodes_touched_by_range, show_auto_content_visibility_around,
+};
 use crate::dom::entry_node::{EntryNode, LentNode};
 use crate::dom::event_target::{EventTargetCell, EventTargetMember, EventTargetRef};
 use crate::dom::node::NodeCell;
@@ -3165,11 +3167,12 @@ pub fn update_layout_for_scroll(cx: impl OnMainThread, node: &NodeCell, update: 
             UpdateLayoutReason::WindowScroll
         }
     };
+    if matches!(update, ScrollLayoutUpdate::ScrollIntoView) {
+        update_layout_for_scroll_into_view(&mut main_thread, node);
+        return;
+    }
     update_layout(&mut main_thread, document, reason);
-    if matches!(
-        update,
-        ScrollLayoutUpdate::ElementScroll | ScrollLayoutUpdate::ScrollIntoView
-    ) {
+    if matches!(update, ScrollLayoutUpdate::ElementScroll) {
         lay_out_skipped_contents_for_read(&mut main_thread, document, [node], reason);
     }
 }
@@ -3178,6 +3181,29 @@ pub fn update_layout_for_scroll(cx: impl OnMainThread, node: &NodeCell, update: 
 pub fn has_layout_box(cx: impl OnMainThread, node: &NodeCell) -> bool {
     let (main_thread, node) = crate::dom::bindings::main_thread_and_node(cx, node);
     node.read(&main_thread).core().has_layout_box()
+}
+
+/// Brings the layout of the document of `target` up to date to scroll `target` into view.
+///
+/// Can allocate and run layout. Runs no script, and leaves the tree as it is.
+pub(crate) fn update_layout_for_scroll_into_view(main_thread: &mut MainThread<'_>, target: NodeRef) {
+    let document = target.document();
+    update_layout(main_thread, document, UpdateLayoutReason::ElementScrollIntoView);
+    // INTEROP: The elements with content-visibility: auto around the target show their contents before it scrolls into
+    //          view, as in other engines. The target could otherwise be past the end of an element that is as large as
+    //          its contain-intrinsic-size says, and scrolling there could leave that element far away from the viewport.
+    if show_auto_content_visibility_around(main_thread, target) {
+        update_layout(main_thread, document, UpdateLayoutReason::ElementScrollIntoView);
+    }
+}
+
+/// Whether `element` has a box that can scroll into view. Layout must be up to date.
+/// https://drafts.csswg.org/cssom-view/#dom-element-scrollintoview
+pub fn has_box_to_scroll_into_view(cx: impl OnMainThread, element: &NodeCell) -> bool {
+    // If the element does not have any associated box, or is not available to user-agent features [...]
+    let (main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    element.read(&main_thread).core().has_layout_box()
+        && !is_in_content_visibility_hidden_skipped_contents(&main_thread, element)
 }
 
 /// The positions that the scroll-snap-align of `element` asks for in its block and inline axes, where it has one.

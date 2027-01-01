@@ -680,6 +680,38 @@ pub extern "C" fn rust_dom_show_contents_of_auto_content_visibility(document: En
     show_contents_of_auto_content_visibility(&mut main_thread, document);
 }
 
+/// Has the next layout of the document of `node` lay out the contents of the elements with content-visibility: auto that
+/// `node` is in, and answers whether any of them was far away from the viewport. The next rendering update determines
+/// whether they are relevant to the user again. Style must be up to date.
+pub(crate) fn show_auto_content_visibility_around(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
+    let document = node.document();
+    let Some(host) = host_if_made(document) else {
+        return false;
+    };
+    if host
+        .known_arena_facts()
+        .is_some_and(|facts| !facts.may_have_auto_content_visibility)
+    {
+        return false;
+    }
+    let relevance: Vec<_> = flat_tree_parent_element(node)
+        .into_iter()
+        .flat_map(flat_tree_inclusive_ancestor_elements)
+        .filter(|&element| {
+            proximity_to_the_viewport(element) != ProximityToTheViewport::CloseToTheViewport
+                && installed_style(main_thread, element)
+                    .is_some_and(|style| style.computed_values().content_visibility() == content_visibility::AUTO)
+        })
+        .filter_map(|element| Some((element.style_node_id()?, true)))
+        .collect();
+    if relevance.is_empty() {
+        return false;
+    }
+    crate::layout::layout_changes::set_elements_relevant_to_the_user(host, relevance);
+    request_rendering_update(document);
+    true
+}
+
 /// Whether a contentvisibilityautostatechange event was fired at the element, of its CONTENT_VISIBILITY_AUTO_* flags.
 /// A task that finds the element disconnected clears them, so that the next event tells its state either way.
 const CONTENT_VISIBILITY_AUTO_NOTIFIED: u8 = 1 << 0;

@@ -1,0 +1,3 @@
+After scrollIntoView(): 0
+After navigating to its fragment: 0
+After scrollIntoView() of the element that hides it: true

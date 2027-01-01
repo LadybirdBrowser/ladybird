@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div style="height: 3000px"></div>
+<div style="content-visibility: hidden; height: 150px"><div id="hidden">Hidden</div></div>
+<div style="height: 3000px"></div>
+<script>
+    test(() => {
+        document.getElementById("hidden").scrollIntoView();
+        println(`After scrollIntoView(): ${window.scrollY}`);
+        location.hash = "#hidden";
+        println(`After navigating to its fragment: ${window.scrollY}`);
+        document.getElementById("hidden").parentElement.scrollIntoView();
+        println(`After scrollIntoView() of the element that hides it: ${window.scrollY > 0}`);
+    });
+</script>

@@ -1,0 +1,38 @@
+<!doctype HTML>
+<html class="reftest-wait">
+<meta charset="utf8">
+<title>CSS Content Visibility: auto + scrollIntoView/fragment nav when size estimate is off (reference)</title>
+<link rel="author" title="Vladimir Levin" href="mailto:vmpstr@chromium.org">
+<link rel="help" href="https://drafts.csswg.org/css-contain/#content-visibility">
+<link rel="stylesheet" type="text/css" href="../../../fonts/ahem.css" />
+<script src="../../../common/reftest-wait.js"></script>
+
+<style>
+.small_child {
+  height: 10000px;
+}
+.large_child {
+  height: 40000px;
+  position: relative;
+}
+#target {
+  position: absolute;
+  bottom: 0;
+  font: 25px/1 Ahem;
+}
+</style>
+
+<div id=e1 class=auto><div class=large_child></div></div>
+<div id=e2 class=auto><div class=large_child></div></div>
+<div id=e3 class=auto><div class=large_child><div id=target>PASS</div></div></div>
+<div id=e4 class=auto><div class=large_child></div></div>
+<div id=e5 class=auto><div class=small_child></div></div>
+
+<script>
+function runReference() {
+  target.scrollIntoView();
+  takeScreenshot();
+}
+
+window.onload = () => requestAnimationFrame(() => requestAnimationFrame(runReference));
+</script>
