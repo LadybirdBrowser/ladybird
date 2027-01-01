@@ -243,7 +243,7 @@ impl<'a> StructuredSerializeReader<'a> {
     }
 
     /// A new SharedArrayBuffer that shares the storage of the buffer at the index of the record's same-agent side
-    /// table, if there is such a buffer. Its lengths are those of that buffer, which may have grown since it was
+    /// table, if the record has such a table. Its lengths are those of that buffer, which may have grown since it was
     /// serialized.
     pub(crate) fn array_buffer_sharing_side_table_entry(
         &self,
@@ -251,13 +251,18 @@ impl<'a> StructuredSerializeReader<'a> {
         side_table_index: u32,
     ) -> WebIdlResult<Option<Gc<ArrayBuffer>>> {
         let source_buffer = match self.shared_array_buffers {
-            SharedArrayBuffers::None => None,
-            SharedArrayBuffers::Lent(record) => record.shared_array_buffer(side_table_index),
+            SharedArrayBuffers::None => return Ok(None),
+            SharedArrayBuffers::Lent(record) => match record.side_table() {
+                Some(side_table) => side_table.get(side_table_index),
+                None => return Ok(None),
+            },
+            SharedArrayBuffers::Message(record) if record.shared_array_buffers.is_empty() => return Ok(None),
             SharedArrayBuffers::Message(record) => record.shared_array_buffers.get(side_table_index as usize).copied(),
         };
-        source_buffer
-            .map(|source_buffer| array_buffer_sharing_storage_with(vm, self.realm, source_buffer))
-            .transpose()
+        let source_buffer = source_buffer.ok_or_else(|| {
+            data_clone_error_from_serialization_error(self.realm, "SharedArrayBuffer index out of range")
+        })?;
+        array_buffer_sharing_storage_with(vm, self.realm, source_buffer).map(Some)
     }
 }
 
