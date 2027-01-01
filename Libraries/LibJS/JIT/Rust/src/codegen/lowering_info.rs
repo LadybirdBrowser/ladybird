@@ -628,7 +628,8 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         // A wide string can need the first unit and its address at once.
         Op::LoadStringCodePoint => plain.with_temps(1),
         Op::SingleCharacterString => plain,
-        Op::SameValue | Op::StrictlyEquals { .. } | Op::StringOrder => plain.saving_registers(),
+        Op::SameValue => plain.with_temps(1).saving_registers(),
+        Op::StrictlyEquals { .. } | Op::StringOrder => plain.saving_registers(),
         // Both string addresses, then their storage words.
         Op::StringEqualsValue { short_string, .. } if *short_string != 0 => plain.with_temps(1).saving_registers(),
         Op::StringsEqual { .. } | Op::StringEqualsValue { .. } => plain.with_temps(2).saving_registers(),

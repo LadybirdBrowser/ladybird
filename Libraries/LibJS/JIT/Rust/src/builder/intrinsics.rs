@@ -2692,7 +2692,7 @@ impl<'a> GraphBuilder<'a, '_> {
             return self.finish(slow_paths, result, *dst).map(Some);
         }
         let result = if intrinsic == Intrinsic::ObjectIs {
-            self.emit(Op::SameValue, &inputs[1..], Some(Repr::Bool))
+            self.same_value(inputs[1], inputs[2], arguments)
         } else if matches!(
             intrinsic,
             Intrinsic::GetPrototypeOf | Intrinsic::ReflectGetPrototypeOf | Intrinsic::ObjectPrototypeProtoGetter

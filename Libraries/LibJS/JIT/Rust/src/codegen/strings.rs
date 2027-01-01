@@ -266,19 +266,44 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.deferred_equality_calls.push((node, slow, comparison_use));
     }
 
-    /// Object.is of unchanged values needs only a bit comparison. Different objects and
-    /// different int32s can never compare equal. Other pairs may need value comparisons,
-    /// including numbers represented as both an int32 and a double.
+    /// SameValue compares the bits of numbers: all NaNs are canonical,
+    /// and the sign of zero matters. An int32 may compare equal to a
+    /// double, so compare its double representation as well. Only
+    /// strings and BigInts can require a runtime comparison.
     pub(super) fn emit_same_value(&mut self, node: NodeId) {
         let (lhs, rhs, output) = (self.input(node, 0), self.input(node, 1), self.output(node));
         let scratch = self.pinned.scratch;
         let (comparison_use, equal, different) = self.comparison_use();
         let slow = self.masm.new_label();
-
+        let lhs_is_int = self.masm.new_label();
+        let string = self.masm.new_label();
         self.masm.branch64(Condition::Equal, lhs, rhs, equal);
         self.extract_and_branch_on_tag(Condition::Equal, lhs, value::OBJECT_TAG, scratch, different);
-        self.branch_on_extracted_tag(Condition::NotEqual, scratch, value::INT32_TAG, slow);
-        self.branch_on_tag(Condition::NotEqual, rhs, value::INT32_TAG, scratch, slow);
+        self.branch_on_extracted_tag(Condition::Equal, scratch, value::INT32_TAG, lhs_is_int);
+        self.branch_on_extracted_tag(Condition::Equal, scratch, value::STRING_TAG, string);
+        self.branch_on_extracted_tag(Condition::Equal, scratch, value::BIGINT_TAG, slow);
+        self.branch_on_tag(Condition::NotEqual, rhs, value::INT32_TAG, scratch, different);
+        self.branch_if_int_matches_double(rhs, lhs, equal);
+        self.masm.jump(different);
+        self.masm.bind(lhs_is_int);
+        self.branch_on_tag(Condition::Equal, rhs, value::INT32_TAG, scratch, different);
+        self.branch_if_int_matches_double(lhs, rhs, equal);
+        self.masm.jump(different);
+        // A short string holds its contents in one word. Leave longer
+        // strings and those that have yet to resolve to the runtime.
+        self.masm.bind(string);
+        self.branch_on_tag(Condition::NotEqual, rhs, value::STRING_TAG, scratch, different);
+        let layout = self.runtime.layout;
+        let left = self.temp(node, 0);
+        for (string, word) in [(lhs, left), (rhs, scratch)] {
+            self.emit_unbox_cell(word, string);
+            self.branch_if_string_is_deferred(word, slow);
+            self.masm
+                .load64(word, &Address::new(word, layout.primitive_string_storage as i32));
+            self.masm
+                .branch_test32(Condition::Zero, word, u32::from(layout.utf16_short_string_flag), slow);
+        }
+        self.masm.branch64(Condition::Equal, left, scratch, equal);
         match comparison_use {
             ComparisonUse::Value { done } => {
                 self.masm.bind(different);
@@ -291,6 +316,15 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             ComparisonUse::Branch { if_false, .. } => self.jump_to(if_false),
         }
         self.deferred_equality_calls.push((node, slow, comparison_use));
+    }
+
+    /// The bits of a finite double can only match another double.
+    fn branch_if_int_matches_double(&mut self, integer: Gpr, other: Gpr, equal: Label) {
+        let number = Self::lowering_fpr(0);
+        let scratch = self.pinned.scratch;
+        self.masm.convert_int32_to_double(number, integer);
+        self.masm.move_double_to_gpr(scratch, number);
+        self.masm.branch64(Condition::Equal, scratch, other, equal);
     }
 
     pub(super) fn emit_deferred_equality_calls(&mut self) {
