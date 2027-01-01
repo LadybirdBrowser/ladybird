@@ -8,13 +8,13 @@
 //! or a specification that sets a stream up, defines one, holding what its steps refer to. The steps of a variant are
 //! next to the abstract operation that defines them.
 
-use libjs_rust::api::{EmbedderCell, Gc, IteratorRecord, ThrowCompletionOr, Trace, Value, Vm};
+use libjs_rust::api::{EmbedderCell, Gc, ThrowCompletionOr, Trace, Value, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::callback::{CallbackFunction, PromiseCallbackFunction, TypedCallbackFunction};
 use crate::bindings::interface::Ref;
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::world::{self, StoredPromise, StoredValue};
+use crate::bindings::world::{self, StoredIterator, StoredPromise, StoredValue};
 use crate::fetch::fetching::{CppBodyStreamPullSource, ResponseBodyForwarding};
 use crate::file_system::file_system_writable_file_stream::{FileSystemWritableFileStream, write_a_chunk};
 use crate::html::message_port::MessagePort;
@@ -90,7 +90,7 @@ pub(crate) enum PullAlgorithm {
     /// The pullAlgorithm of ReadableStreamFromIterable.
     FromIterable {
         stream: Ref<ReadableStream>,
-        iterator_record: Gc<IteratorRecord>,
+        iterator_record: StoredIterator,
     },
     /// The pullAlgorithm of ReadableStreamDefaultTee.
     DefaultTee(Gc<EmbedderCell<DefaultTeeState>>),
@@ -169,7 +169,7 @@ pub(crate) enum CancelAlgorithm {
         this_value: StoredValue,
     },
     /// The cancelAlgorithm of ReadableStreamFromIterable.
-    FromIterable { iterator_record: Gc<IteratorRecord> },
+    FromIterable { iterator_record: StoredIterator },
     /// The cancel1Algorithm or the cancel2Algorithm of ReadableStreamDefaultTee.
     DefaultTee {
         state: Gc<EmbedderCell<DefaultTeeState>>,
@@ -197,7 +197,7 @@ impl CancelAlgorithm {
             Self::ReturnsResolvedUndefined => resolved_with_undefined(cx),
             Self::Callback { cancel, this_value } => cancel.invoke(cx.vm(), *this_value, (reason,)),
             Self::FromIterable { iterator_record } => {
-                let reason = StoredValue::from(reason).load_mirroring_a_promise(cx).raw();
+                let reason = StoredValue::from(reason).load_mirroring_a_promise(cx);
                 readable_stream_from_iterable_cancel_algorithm(cx, *iterator_record, reason)
             }
             Self::DefaultTee { state, for_branch2 } => {
