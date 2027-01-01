@@ -446,7 +446,6 @@ unsafe extern "C" {
     fn web_internals_has_populated_document(window: *mut c_void, iframe: *mut c_void) -> bool;
     fn web_internals_documents_in_this_process(urls: *mut c_void, append: unsafe extern "C" fn(*mut c_void, usize));
     fn web_internals_flush_session_history_traversal_queue(window: *mut c_void) -> *mut c_void;
-    fn web_internals_exhaust_navigation_rate_limit(window: *mut c_void);
     fn web_internals_document_source(document: *mut c_void) -> usize;
     fn web_internals_debugger_sources(
         document: *mut c_void,
@@ -3559,8 +3558,12 @@ impl Internals {
     }
 
     pub(crate) fn exhaust_navigation_rate_limit(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_exhaust_navigation_rate_limit(self.window.as_ptr()) };
+        if let Some(navigable) = self.window.associated_document().navigable() {
+            navigable
+                .as_local_navigable_ref()
+                .navigation_rate_limit()
+                .exhaust_for_testing();
+        }
         Ok(())
     }
 

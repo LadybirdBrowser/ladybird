@@ -347,7 +347,7 @@ impl CppNavigable {
     }
 
     // NB: The navigable must be local.
-    fn as_local_navigable_ref(&self) -> LocalNavigableRef {
+    pub(crate) fn as_local_navigable_ref(&self) -> LocalNavigableRef {
         self.as_navigable_ref().as_local().expect("the navigable is local")
     }
 

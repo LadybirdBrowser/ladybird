@@ -845,6 +845,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/html/named_properties.rs"),
             manifest_dir.join("src/dom/document_load_event_delayer.rs"),
             manifest_dir.join("src/html/navigable.rs"),
+            manifest_dir.join("src/html/navigation_rate_limit.rs"),
             manifest_dir.join("src/html/directive_state.rs"),
             manifest_dir.join("src/html/document_state.rs"),
             manifest_dir.join("src/html/session_history_entry.rs"),

@@ -1131,7 +1131,6 @@ FlatPtr web_internals_heap_census();
 bool web_internals_has_populated_document(HTML::Window&, GC::Cell& iframe);
 void web_internals_documents_in_this_process(void* urls, void (*append)(void*, FlatPtr));
 WebIDL::Promise* web_internals_flush_session_history_traversal_queue(HTML::Window&);
-void web_internals_exhaust_navigation_rate_limit(HTML::Window&);
 FlatPtr web_internals_document_source(GC::Cell& document);
 void web_internals_debugger_sources(GC::Cell& document, void* sources, void (*append)(void*, FlatPtr));
 void web_internals_pump_gamepad_events(HTML::Window&);
@@ -1557,12 +1556,6 @@ void web_internals_documents_in_this_process(void* urls, void (*append)(void*, F
 WebIDL::Promise* web_internals_flush_session_history_traversal_queue(HTML::Window& window)
 {
     return flush_session_history_traversal_queue(window).ptr();
-}
-
-void web_internals_exhaust_navigation_rate_limit(HTML::Window& window)
-{
-    if (auto navigable = window.associated_document().navigable())
-        navigable->exhaust_navigation_or_history_update_rate_limit_for_testing();
 }
 
 FlatPtr web_internals_document_source(GC::Cell& document)
