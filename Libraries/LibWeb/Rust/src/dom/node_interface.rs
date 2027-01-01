@@ -268,29 +268,24 @@ pub extern "C" fn rust_dom_heap_region_base_copy() -> *mut usize {
     heap_region_base_copy()
 }
 
-/// The textContent setter on the node, with the string whose raw word is `value`, or null where it is 0, which answers
-/// false where it threw, whose exception `exception` then holds.
+/// The textContent setter on the node, which is not an Attr node, with the string whose raw word is `value`, or null
+/// where it is 0.
 /// https://dom.spec.whatwg.org/#dom-node-textcontent
 ///
 /// # Safety
 ///
 /// The node must be live, `value` 0 or the raw word of a live string, `list` the core of an empty DOM::RootedNodeList
-/// that lives for the call, `exception` a slot that holds no exception and lives for the call, and the call must be
-/// made on the main thread.
+/// that lives for the call, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_set_text_content(
-    node: EntryNode<'_>,
-    value: usize,
-    list: &RootedNodeListCore,
-    exception: &mut HookException,
-) -> bool {
+pub unsafe extern "C" fn rust_dom_set_text_content(node: EntryNode<'_>, value: usize, list: &RootedNodeListCore) {
     let (mut main_thread, node) = node.enter_to_run_script();
     let empty = ak::Utf16String::default();
     // SAFETY: The string is live for the call.
     let value = unsafe { string_or_empty(value, &empty) };
     // SAFETY: The list lives for the call, and only this code uses it.
     let mut list = unsafe { RootedNodes::from_core(list) };
-    set_text_content(&mut main_thread, exception, node, value, &mut list)
+    // NB: Only setting the value of an Attr node can throw.
+    set_text_content(&mut main_thread, &mut HookException::None, node, value, &mut list);
 }
 
 /// The nodeValue setter on the node, with the given value, which answers false where it threw, whose exception

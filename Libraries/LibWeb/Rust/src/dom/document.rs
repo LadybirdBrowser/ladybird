@@ -433,13 +433,13 @@ pub enum ImportNodeError {
     UnsuitableCustomElementRegistry,
     /// Appending a copy to its parent threw this DOMException.
     Append(PreInsertValidity),
-    /// A step that C++ runs threw, whose exception the slot of the clone holds.
+    /// A step threw, whose exception the slot of the clone holds.
     Threw,
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-importnode
 ///
-/// `exception` holds the exception where a step that C++ runs throws. `copies` holds the nodes whose children are cloned,
+/// `exception` holds the exception where a step throws. `copies` holds the nodes whose children are cloned,
 /// and their copies.
 pub(crate) fn import_node(
     main_thread: &mut MayRunScript<'_>,

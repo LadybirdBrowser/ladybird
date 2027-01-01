@@ -32,16 +32,12 @@ use crate::bindings::conversions::{CppInterface, ToJs};
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::global_object::realm_window_associated_document;
 use crate::bindings::interface::{
-    ConstructedCppObject, Interface, InterfaceCell, Ref, SecurityCheckType, cell_from_abi, cell_into_abi,
-    perform_a_security_check,
+    ConstructedCppObject, Interface, Ref, SecurityCheckType, cell_from_abi, cell_into_abi, perform_a_security_check,
 };
 use crate::bindings::pending_exception::take_pending_exception;
-use crate::bindings::services::web_bindings_take_hook_exception;
-use crate::bindings::world::{BrandedCallContext, with_call_context};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::bindings::{Exception, WebIdlResult};
-use crate::webidl::dom_exception::AnyDOMException;
-use crate::webidl::promise::{SimpleExceptionType, simple_exception_value};
 
 /// A node that a binding runs on, receives or returns, as the start of its cell.
 ///
@@ -499,72 +495,17 @@ pub(crate) fn validate_and_extract_exception(error: u8) -> Exception {
     Exception::dom(name, message)
 }
 
-/// The exception that a step of a DOM algorithm that C++ runs threw, which `exception` holds, as the exception to
-/// throw in the current realm. The slot holds none afterwards.
+/// The exception that a step of a DOM algorithm threw, as the exception to throw in the current realm.
 #[cold]
 #[inline(never)]
-pub(crate) fn hook_exception(vm: &Vm, exception: &mut HookException) -> Exception {
-    let realm = vm.current_realm().expect("a native function runs in a realm");
-    hook_exception_in_realm(realm, exception)
-}
-
-/// The exception that the slot holds, which LibWeb gives up, thrown in the realm, as the C++ bindings throw a
-/// WebIDL::Exception.
-#[cold]
-#[inline(never)]
-pub(crate) fn hook_exception_in_realm(realm: Gc<Realm>, exception: &mut HookException) -> Exception {
-    Exception::Thrown(Throw::new(hook_exception_value(realm, exception)))
-}
-
-/// Drops the exception that the slot holds, for steps whose caller only needs to know that they threw.
-pub(crate) fn discard_hook_exception(exception: &mut HookException) {
-    let (mut simple_exception_type, mut message, mut dom_exception) = (0, 0, core::ptr::null_mut());
-    // SAFETY: The slot holds an exception, which LibWeb takes.
-    let kind = unsafe {
-        web_bindings_take_hook_exception(
-            core::ptr::from_mut(exception),
-            &mut simple_exception_type,
-            &mut message,
-            &mut dom_exception,
-        )
-    };
-    match kind {
-        // SAFETY: LibWeb hands over the message.
-        0 => drop(unsafe { Utf16String::from_raw_owned(message) }),
-        1 => {}
-        _ => drop(take_pending_exception()),
-    }
-}
-
-#[cold]
-#[inline(never)]
-fn hook_exception_value(realm: Gc<Realm>, exception: &mut HookException) -> Value {
-    debug_assert!(exception.holds_exception());
-    let (mut simple_exception_type, mut message, mut dom_exception) = (0, 0, core::ptr::null_mut());
-    // SAFETY: The slot holds an exception, which LibWeb takes.
-    let kind = unsafe {
-        web_bindings_take_hook_exception(
-            core::ptr::from_mut(exception),
-            &mut simple_exception_type,
-            &mut message,
-            &mut dom_exception,
-        )
-    };
-    let vm = Vm::of_this_thread();
-    match kind {
-        // NB: The C++ bindings created the error of a simple exception in the current realm.
-        // SAFETY: LibWeb hands over the message.
-        0 => simple_exception_value(
-            vm,
-            vm.current_realm().expect("a native function runs in a realm"),
-            SimpleExceptionType::from_raw(simple_exception_type),
-            unsafe { Utf16String::from_raw_owned(message) },
-        ),
-        1 => {
-            // SAFETY: LibWeb writes a live DOMException.
-            let dom_exception = AnyDOMException::of_cell(unsafe { InterfaceCell::from_raw(dom_exception) });
-            Value::from_object(with_call_context(vm, realm, |cx| dom_exception.wrap(cx)))
+pub(crate) fn hook_exception(exception: HookException) -> Exception {
+    match exception {
+        HookException::None => unreachable!("a step threw"),
+        HookException::NotSupportedError(message) => Exception::dom("NotSupportedError", message),
+        HookException::TypeError(message) => Exception::TypeError(message),
+        HookException::Pending(pending) => {
+            pending.into_taken();
+            Exception::Thrown(Throw::new(take_pending_exception()))
         }
-        _ => take_pending_exception(),
     }
 }

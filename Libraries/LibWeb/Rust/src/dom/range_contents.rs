@@ -1050,9 +1050,9 @@ fn surround_contents(
 }
 
 /// Runs `method` on `range`, with `node` as the argument of insertNode() and surroundContents(), and answers the
-/// fragment that extractContents() and cloneContents() return, or which DOMException to throw. Where a step of cloning a
-/// node that C++ runs throws, answers RangeException::CloneThrew, and `exception` holds the exception. `list` holds the
-/// nodes the steps collect.
+/// fragment that extractContents() and cloneContents() return, or which DOMException to throw. Where a step of cloning
+/// a node throws, answers RangeException::CloneThrew, and `exception` holds the exception. `list` holds the nodes the
+/// steps collect.
 fn change_contents(
     main_thread: &mut MayRunScript<'_>,
     range: RangeRef,
@@ -1092,14 +1092,10 @@ fn change_contents(
 
 /// Runs `method` on `this`, with `node` as the argument of insertNode() and surroundContents(), for the Rust bindings,
 /// and answers the fragment that extractContents() and cloneContents() return, or which DOMException to throw. Where a
-/// step of cloning a node that C++ runs throws, answers RangeException::CloneThrew, and `exception` holds the
+/// step of cloning a node throws, answers RangeException::CloneThrew, and `exception` holds the
 /// exception.
-///
-/// # Safety
-///
-/// `exception` must hold no exception.
 #[inline(always)]
-pub unsafe fn range_change_contents<'a>(
+pub fn range_change_contents<'a>(
     cx: impl crate::stage::OnMainThread,
     this: &'a RangeCell,
     method: RangeContentsMethod,

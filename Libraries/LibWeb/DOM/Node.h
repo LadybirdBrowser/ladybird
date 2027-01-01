@@ -24,7 +24,6 @@
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/TraversalDecision.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/DOM/NodeType.h>
 
 namespace Web::DOM {
@@ -51,33 +50,6 @@ struct RustNodeObjectHooks;
 // Registers the hooks of the nodes, for Node.cpp to call at startup. A static object in NodeObjects.cpp can't do it:
 // Nothing else refers to that file, so the linker would leave it out of a program that links LibWeb statically.
 void register_rust_node_object_hooks();
-
-// The DOMException that libweb_rust's answer `validity` says to throw, if any.
-WebIDL::ExceptionOr<void> throw_if_not_valid(RustFFI::PreInsertValidity validity);
-
-// Puts the exception that a step of a DOM algorithm in libweb_rust threw into the slot that the caller of the algorithm
-// handed it, which holds none, see HookException in Rust/src/dom/hooks.rs.
-void store_hook_exception(RustFFI::HookException&, WebIDL::Exception);
-
-// Takes the exception out of the slot, which holds one.
-WEB_API WebIDL::Exception take_hook_exception(RustFFI::HookException&);
-
-// Whether the steps of a DOM algorithm completed normally. Otherwise, puts what they threw into the slot, for the Rust
-// bindings to throw in the current realm.
-template<typename T>
-bool completed_normally(RustFFI::HookException& exception, WebIDL::ExceptionOr<T>& result)
-{
-    if (!result.is_exception())
-        return true;
-    store_hook_exception(exception, result.release_error());
-    return false;
-}
-
-template<typename T>
-bool completed_normally(RustFFI::HookException& exception, WebIDL::ExceptionOr<T>&& result)
-{
-    return completed_normally(exception, result);
-}
 
 class WEB_API Node : public EventTarget {
     GC_CELL(Node, EventTarget);
@@ -108,13 +80,13 @@ public:
     bool is_html_area_element() const { return fast_is<HTML::HTMLAreaElement>(); }
     bool is_html_iframe_element() const { return fast_is<HTML::HTMLIFrameElement>(); }
 
-    WebIDL::ExceptionOr<GC::Ref<Node>> append_child(GC::Ref<Node>);
+    void append_child(Node&);
 
     void remove(bool suppress_observers = false);
 
     Utf16String node_name() const;
 
-    WebIDL::ExceptionOr<void> set_text_content(Optional<Utf16String> const&);
+    void set_text_content(Utf16String const&);
 
     GC::Ptr<HTML::LocalNavigable> navigable() const;
 

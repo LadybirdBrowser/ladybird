@@ -186,20 +186,6 @@ pub enum SimpleExceptionType {
     URIError = 4,
 }
 
-impl SimpleExceptionType {
-    /// The type of the raw value of a WebIDL::SimpleExceptionType that C++ wrote.
-    pub(crate) fn from_raw(raw: u8) -> Self {
-        match raw {
-            0 => Self::EvalError,
-            1 => Self::RangeError,
-            2 => Self::ReferenceError,
-            3 => Self::TypeError,
-            4 => Self::URIError,
-            _ => unreachable!("C++ writes a WebIDL::SimpleExceptionType"),
-        }
-    }
-}
-
 /// A new error of the type with the message in the realm, as T::create(realm, message) creates one for its error class.
 pub(crate) fn simple_exception_value(
     vm: &Vm,

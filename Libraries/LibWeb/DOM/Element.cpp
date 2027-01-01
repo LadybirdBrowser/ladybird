@@ -63,8 +63,6 @@
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/SVG/AttributeNames.h>
 #include <LibWeb/SVG/SVGSVGElement.h>
-#include <LibWeb/WebIDL/DOMException.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/Bindings/CSS.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Directive.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
@@ -96,26 +94,6 @@ Element::Element(RustMadePrefix prefix)
 void Element::synchronize_all_attributes() const
 {
     synchronize_style_attribute();
-}
-
-// Defined in Bindings/Rust/src/trusted_types/trusted_type_policy.rs.
-extern "C" u8 web_rust_trusted_types_get_trusted_types_compliant_attribute_value(Node* element, size_t attribute_name, size_t attribute_ns, size_t value, size_t* string);
-
-bool RustAttributeHooks::trusted_types_compliant_attribute_value(RustFFI::HookException* exception, Node* node, QualifiedName::Impl* name_parts, size_t value, size_t* verified_value)
-{
-    // OPTIMIZATION: Where no require-trusted-types-for directive was ever made, every value is compliant.
-    if (!ContentSecurityPolicy::Directives::Directive::a_require_trusted_types_for_directive_was_made()) {
-        *verified_value = Utf16String::from_raw(value).into_raw();
-        return true;
-    }
-
-    // NB: The result is 0 for the compliant value, 1 for a pending exception, and 2 for the message of a TypeError.
-    auto result = web_rust_trusted_types_get_trusted_types_compliant_attribute_value(node, name_parts->local_name.raw_identity(), name_parts->namespace_.has_value() ? name_parts->namespace_->raw_identity() : 0, value, verified_value);
-    if (result == 1)
-        store_hook_exception(*exception, WebIDL::PendingJavaScriptException {});
-    else if (result == 2)
-        store_hook_exception(*exception, WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, Utf16String::adopt_raw(*verified_value) });
-    return result == 0;
 }
 
 // https://dom.spec.whatwg.org/#concept-element-attributes-get-by-name

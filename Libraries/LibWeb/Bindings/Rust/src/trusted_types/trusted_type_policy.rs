@@ -7,9 +7,11 @@
 
 //! TrustedTypePolicy, https://w3c.github.io/trusted-types/dist/spec/#trusted-type-policy
 
-use ak::{Utf16FlyString, Utf16String};
+use ak::Utf16String;
 use libjs_rust::api::{Gc, MarkedVec, Object, PropertyKey, Realm, Trace, Utf16View, Value, Vm, utf16_formatted};
+use libweb_rust::dom::hooks::{HookException, PendingException};
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::dom::qualified_name::QualifiedNameImpl;
 
 use crate::bindings::callback::{CallbackFunction, TypedCallbackFunction};
 #[cfg(web_idl_bindings)]
@@ -953,52 +955,38 @@ pub(crate) fn trusted_type_compliant_script_text(
     .ok()
 }
 
-/// Gets the Trusted Types-compliant value of the attribute with the local name and the namespace, 0 for none, of the
-/// element into `string`, given the value. Returns 0, or 1 where a thrown value is pending, or 2 where `string` got the
-/// message of a TypeError. The strings, raw words, are lent for the call, and `string` gets a reference.
+/// The Trusted Types-compliant value of the attribute with the name of the element, given the value, for an attribute
+/// that the DOM algorithms of libweb_rust change.
 /// https://w3c.github.io/trusted-types/dist/spec/#validate-attribute-mutation
-///
-/// # Safety
-///
-/// `element` must be a live element, and the strings must be raw words of live strings.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_trusted_types_get_trusted_types_compliant_attribute_value(
+pub(crate) fn trusted_types_compliant_attribute_value(
     element: &NodeCell,
-    attribute_name: usize,
-    attribute_ns: usize,
-    value: usize,
-    string: &mut usize,
-) -> u8 {
-    // SAFETY: Guaranteed by the caller.
-    let (element, attribute_name, attribute_ns, value) = unsafe {
-        (
-            CppElement::from_raw(core::ptr::from_ref(element).cast_mut().cast()),
-            Utf16String::from(Utf16FlyString::from_raw_borrowed(attribute_name)),
-            (attribute_ns != 0).then(|| Utf16String::from(Utf16FlyString::from_raw_borrowed(attribute_ns))),
-            Utf16String::from_raw_borrowed(value),
-        )
-    };
-    match get_trusted_types_compliant_attribute_value(
+    name: &QualifiedNameImpl,
+    value: Utf16String,
+) -> Result<Utf16String, HookException> {
+    // OPTIMIZATION: Where no require-trusted-types-for directive was ever made, every value is compliant.
+    // SAFETY: The service only reads a flag.
+    if !unsafe { web_bindings_a_require_trusted_types_for_directive_was_made() } {
+        return Ok(value);
+    }
+    // SAFETY: The element is live.
+    let element = unsafe { CppElement::from_raw(core::ptr::from_ref(element).cast_mut().cast()) };
+    get_trusted_types_compliant_attribute_value(
         Vm::of_this_thread(),
-        &attribute_name,
-        attribute_ns.as_ref(),
+        &name.local_name().to_fly_string().into(),
+        name.namespace()
+            .map(|namespace| namespace.to_fly_string().into())
+            .as_ref(),
         &element.local_name().into(),
         element.namespace_uri().map(Utf16String::from).as_ref(),
         relevant_global_object_of_node_document(&element.cell().into()),
         &TrustedTypeOrString::String(value),
-    ) {
-        Ok(value) => {
-            *string = value.into_raw();
-            0
-        }
-        Err(Exception::Thrown(throw)) => {
+    )
+    .map_err(|exception| match exception {
+        Exception::Thrown(throw) => {
             set_pending_exception(throw.value());
-            1
+            HookException::Pending(PendingException::of_bindings())
         }
-        Err(Exception::TypeError(message)) => {
-            *string = message.into_raw();
-            2
-        }
-        Err(_) => unreachable!("the Trusted Types algorithms throw only TypeErrors"),
-    }
+        Exception::TypeError(message) => HookException::TypeError(message),
+        _ => unreachable!("the Trusted Types algorithms throw only TypeErrors"),
+    })
 }

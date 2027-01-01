@@ -26,7 +26,6 @@ use libgc_api::Trace;
 use hashbrown::HashSet;
 
 use super::attributes;
-use super::hooks;
 use super::hooks::HookException;
 use super::node::NodeCell;
 use super::node_core::ElementMember;
@@ -41,6 +40,7 @@ use super::strings::FlyStringField;
 use super::strings::StringField;
 use super::strings::units_contain_ascii_uppercase;
 use super::strings::units_start_with_ascii;
+use crate::bindings_hooks::security_hooks;
 use crate::stage::MainThread;
 use crate::stage::MayRunScript;
 
@@ -358,12 +358,22 @@ fn get_trusted_types_compliant_attribute_value(
     value: ak::Utf16String,
 ) -> Option<ak::Utf16String> {
     // OPTIMIZATION: Each step returns the value unless getting the Trusted Type data for the attribute finds data,
-    //               which it can not for most names, which C++ need not be asked about.
+    //               which it can not for most names, which the bindings need not be asked about.
     // SAFETY: The caller holds a reference to the name.
-    if !trusted_type_data_can_exist(unsafe { name.as_ref() }) {
+    let name = unsafe { name.as_ref() };
+    if !trusted_type_data_can_exist(name) {
         return Some(value);
     }
-    hooks::trusted_types_compliant_attribute_value(main_thread, exception, element, name, &value)
+    let compliant_value = security_hooks(main_thread)
+        .trusted_types_compliant_attribute_value
+        .get(main_thread);
+    match compliant_value(element.cell(), name, value) {
+        Ok(value) => Some(value),
+        Err(thrown) => {
+            *exception = thrown;
+            None
+        }
+    }
 }
 
 /// https://dom.spec.whatwg.org/#concept-element-attributes-change

@@ -499,7 +499,7 @@ pub enum RangeException {
     SplitOffsetOutOfRange,
     /// The DOMException ensuring pre-insert validity throws, the PreInsertValidity the argument is.
     PreInsertValidity,
-    /// A step of cloning a node that C++ runs threw, and the clone scope holds the exception.
+    /// A step of cloning a node threw, and the clone scope holds the exception.
     CloneThrew,
 }
 

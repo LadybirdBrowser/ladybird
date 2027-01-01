@@ -1618,9 +1618,8 @@ pub(crate) fn import_node(
         BooleanOrImportNodeOptions::ImportNodeOptions(options) => (options.self_only, options.custom_element_registry),
     };
     let registry = registry.map(handle_of_registry);
-    let mut exception = HookException::new();
-    // SAFETY: The slot holds no exception, and the node is wrapped before anything calls
-    //         into C++.
+    let mut exception = HookException::None;
+    // SAFETY: The node is wrapped before anything calls into C++.
     match unsafe { dom_bindings::import_node(cx, this.cell(), node.cell(), registry, self_only, &mut exception) } {
         Ok(copy) => Ok(node_of(copy)),
         Err(ImportNodeError::IsADocumentOrShadowRoot) => Err(Exception::dom(
@@ -1632,7 +1631,7 @@ pub(crate) fn import_node(
             "'customElementRegistry' in ImportNodeOptions must either be scoped or the document's custom element registry.",
         )),
         Err(ImportNodeError::Append(validity)) => Err(validity_exception(validity)),
-        Err(ImportNodeError::Threw) => Err(hook_exception(cx.vm(), &mut exception)),
+        Err(ImportNodeError::Threw) => Err(hook_exception(exception)),
     }
 }
 

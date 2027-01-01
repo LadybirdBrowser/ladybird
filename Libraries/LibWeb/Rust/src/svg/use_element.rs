@@ -949,7 +949,7 @@ fn clone_as_element_instance(
     parent: Option<NodeRef>,
     list: &mut RootedNodes<'_>,
 ) -> NodeRef {
-    let mut exception = HookException::new();
+    let mut exception = HookException::None;
     let mut cloning = Cloning::new(&mut exception, use_element.document());
     let Ok(instance) = clone_a_node(main_thread, &mut cloning, original, false, parent, false, list) else {
         unreachable!("cloning an SVG element or a non-element node into an SVG element instance does not throw");

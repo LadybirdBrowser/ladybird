@@ -36,7 +36,7 @@ void web_rust_navigation_traversal_aborted(void* navigation, NavigationAPIMethod
 
 // Called by Bindings/Rust/src/html/navigation.rs and Bindings/Rust/src/html/navigate_event.rs.
 bool web_html_navigation_can_have_its_url_rewritten(DOM::Document*, URL::FFI::RustUrl const*);
-bool web_html_navigation_navigate(DOM::RustFFI::HookException*, DOM::Document*, URL::FFI::RustUrl const*, u8 history_handling, ReadonlyBytes navigation_api_state, NavigationAPIMethodTracker*);
+bool web_html_navigation_navigate(DOM::Document*, URL::FFI::RustUrl const*, u8 history_handling, ReadonlyBytes navigation_api_state, NavigationAPIMethodTracker*);
 void web_html_navigation_request_traversal(void* navigation, DOM::Document*, FlatPtr key, NavigationAPIMethodTracker*);
 void web_html_navigation_revoke_history_operation(Window*, u64 namespace_id, u64 local_id);
 void web_html_navigation_resume_traverse(Window*, u64 check_namespace_id, u64 check_local_id, u64* namespace_id, u64* local_id);
@@ -105,16 +105,15 @@ bool web_html_navigation_can_have_its_url_rewritten(DOM::Document* document, URL
     return can_have_its_url_rewritten(document->url(), URL::RustIntegration::url_from_ffi(*url));
 }
 
-bool web_html_navigation_navigate(DOM::RustFFI::HookException* exception, DOM::Document* document, URL::FFI::RustUrl const* url, u8 history_handling, ReadonlyBytes navigation_api_state, NavigationAPIMethodTracker* api_method_tracker)
+bool web_html_navigation_navigate(DOM::Document* document, URL::FFI::RustUrl const* url, u8 history_handling, ReadonlyBytes navigation_api_state, NavigationAPIMethodTracker* api_method_tracker)
 {
-    auto result = document->navigable()->navigate({
+    return document->navigable()->navigate({
         .url = URL::RustIntegration::url_from_ffi(*url),
         .source_document = *document,
         .history_handling = static_cast<Bindings::NavigationHistoryBehavior>(history_handling),
         .navigation_api_state = storage_serialization_record_from(navigation_api_state),
         .api_method_tracker = api_method_tracker,
     });
-    return DOM::completed_normally(*exception, result);
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#performing-a-navigation-api-traversal

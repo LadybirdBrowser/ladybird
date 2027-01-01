@@ -35,7 +35,7 @@ use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::Ref;
 use crate::bindings::interface::{InterfaceCell, cell_into_abi, wrap};
-use crate::bindings::pending_exception::completed_normally;
+use crate::bindings::pending_exception::{completed_normally, discard_pending_exception};
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
 use crate::bindings::world::with_call_context;
 use crate::bindings::wrapper;
@@ -60,7 +60,9 @@ use crate::page;
 use crate::page::pointers;
 use crate::storage_api::storage_key::StorageKey;
 use crate::svg::resource_document;
-use crate::trusted_types::trusted_type_policy::trusted_type_compliant_script_text;
+use crate::trusted_types::trusted_type_policy::{
+    trusted_type_compliant_script_text, trusted_types_compliant_attribute_value,
+};
 use crate::webidl;
 
 /// `frame` is a Gfx::DecodedImageFrame that the caller lends for the call, which the ImageBitmap keeps a copy of as its
@@ -250,6 +252,8 @@ pub extern "C" fn web_rust_create_agent_vm() {
         security: SecurityHooks {
             inline_behavior_is_blocked,
             trusted_type_compliant_script_text,
+            trusted_types_compliant_attribute_value: ScriptHook::new(trusted_types_compliant_attribute_value),
+            discard_pending_exception,
         },
         windows: window::HOOKS,
     });

@@ -1153,7 +1153,7 @@ impl DocumentTranslator {
                     is_opened[index] = true;
                     original
                 } else {
-                    let mut exception = HookException::new();
+                    let mut exception = HookException::None;
                     let mut cloning = Cloning::new(&mut exception, original.document());
                     let copy = with_rooted_nodes(main_thread, |main_thread, copies| {
                         clone_a_node(main_thread, &mut cloning, original, false, None, false, copies)

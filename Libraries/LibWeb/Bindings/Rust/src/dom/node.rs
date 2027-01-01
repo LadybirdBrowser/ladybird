@@ -226,10 +226,9 @@ pub(crate) fn set_text_content(
     cx: &BrandedCallContext<'_>,
     value: Option<Utf16String>,
 ) -> WebIdlResult<()> {
-    let mut exception = HookException::new();
-    // SAFETY: The node is live, the slot holds no exception, and the bindings run on the main thread.
-    if !unsafe { dom_bindings::set_text_content(cx, this.cell(), value.as_ref(), &mut exception) } {
-        return Err(hook_exception(cx.vm(), &mut exception));
+    let mut exception = HookException::None;
+    if !dom_bindings::set_text_content(cx, this.cell(), value.as_ref(), &mut exception) {
+        return Err(hook_exception(exception));
     }
     Ok(())
 }
@@ -247,10 +246,9 @@ pub(crate) fn set_node_value(
     cx: &BrandedCallContext<'_>,
     value: Option<Utf16String>,
 ) -> WebIdlResult<()> {
-    let mut exception = HookException::new();
-    // SAFETY: The node is live, the slot holds no exception, and the bindings run on the main thread.
-    if !unsafe { dom_bindings::set_node_value(cx, this.cell(), value.as_ref(), &mut exception) } {
-        return Err(hook_exception(cx.vm(), &mut exception));
+    let mut exception = HookException::None;
+    if !dom_bindings::set_node_value(cx, this.cell(), value.as_ref(), &mut exception) {
+        return Err(hook_exception(exception));
     }
     Ok(())
 }
@@ -265,13 +263,12 @@ pub(crate) fn normalize(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlRe
 /// https://dom.spec.whatwg.org/#dom-node-clonenode
 #[inline(always)]
 pub(crate) fn clone_node(this: &DomNode, cx: &BrandedCallContext<'_>, subtree: bool) -> WebIdlResult<DomNode> {
-    let mut exception = HookException::new();
-    // SAFETY: The node is live, the slot holds no exception, and the bindings run on the main thread.
-    match unsafe { dom_bindings::clone_node(cx, this.cell(), subtree, &mut exception) } {
+    let mut exception = HookException::None;
+    match dom_bindings::clone_node(cx, this.cell(), subtree, &mut exception) {
         Ok(copy) => Ok(node_of(copy)),
         Err(CloneNodeError::IsAShadowRoot) => Err(Exception::dom("NotSupportedError", "Cannot clone shadow root")),
         Err(CloneNodeError::Append(validity)) => Err(validity_exception(validity)),
-        Err(CloneNodeError::Threw) => Err(hook_exception(cx.vm(), &mut exception)),
+        Err(CloneNodeError::Threw) => Err(hook_exception(exception)),
     }
 }
 

@@ -27,6 +27,7 @@
 #include <LibMediaCodecs/Limits.h>
 #include <LibThreading/Thread.h>
 #include <LibURL/Parser.h>
+#include <LibURL/RustIntegration.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
@@ -70,7 +71,6 @@
 #include <LibWeb/WebAudio/AudioServerConnection.h>
 #include <LibWeb/WebDriver/Actions.h>
 #include <LibWeb/WebDriver/JSON.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWebCommon/Bindings/Internals.h>
 #include <LibWebCommon/CSS/PreferredColorScheme.h>
@@ -171,17 +171,6 @@ static String decoded_image_frame_size(DOM::Element& element)
     return MUST(String::formatted("{}x{}", size.width(), size.height()));
 }
 
-static WebIDL::ExceptionOr<Utf16String> set_time_zone(Utf16String const& time_zone)
-{
-    auto current_time_zone = Core::TimeZone::current_time_zone();
-
-    if (auto result = Core::TimeZone::set_current_time_zone(time_zone); result.is_error())
-        return WebIDL::OperationError::create(Utf16String::formatted("Could not set time zone: {}", result.error()));
-
-    Bindings::clear_javascript_system_time_zone_cache();
-    return current_time_zone;
-}
-
 // The compositor context that the UI routes this page's input through.
 static Compositor::CompositorContextHandle* compositor_context_routing_input_for(HTML::Window& window)
 {
@@ -218,73 +207,6 @@ static Optional<CSSPixelRect> drag_image_for_testing(HTML::Window& window, Gfx::
     auto device_pixels_per_css_pixel = document.page().client().device_pixels_per_css_pixel();
     auto to_css_pixels = [&](float value) { return CSSPixels::nearest_value_for(value / device_pixels_per_css_pixel); };
     return CSSPixelRect { to_css_pixels(rect->x()), to_css_pixels(rect->y()), to_css_pixels(rect->width()), to_css_pixels(rect->height()) };
-}
-
-static WebIDL::ExceptionOr<bool> has_cookie_for_url(HTML::Window& window, Utf16String const& url, String const& name, String const& value)
-{
-    auto parsed_url = URL::Parser::basic_parse(url.utf16_view());
-    if (!parsed_url.has_value())
-        return WebIDL::SimpleException { .type = WebIDL::SimpleExceptionType::TypeError, .message = Utf16String::formatted("Invalid URL: '{}'", url) };
-
-    // NB: Look at both the first-party cookies of the URL, as its top-level documents see them, and the cookies of the
-    //     URL under this document's top-level site, as its cross-site frames see them.
-    auto has_cookie = [&](Optional<HTTP::Cookie::PartitionContext> const& partition_context) {
-        auto cookies = window.page().client().page_did_request_all_cookies_webdriver(parsed_url.value(), partition_context);
-        return any_of(cookies, [&](auto const& cookie) {
-            return cookie.name == name && cookie.value == value;
-        });
-    };
-    if (has_cookie({}))
-        return true;
-
-    auto partition_key = Fetch::Fetching::determine_the_network_partition_key(window.associated_document().relevant_settings_object());
-    return partition_key.has_value() && has_cookie(HTTP::Cookie::PartitionContext { partition_key->top_level_site, partition_key->has_cross_site_ancestor });
-}
-
-static WebIDL::ExceptionOr<void> set_content_blockers(HTML::Window& window, Utf16String const& patterns_source)
-{
-    Utf16StringBuilder patterns_builder;
-
-    patterns_source.for_each_split_view('\n', SplitBehavior::Nothing, [&](Utf16View line) {
-        if (line.ends_with('\r'))
-            line = line.substring_view(0, line.length_in_code_units() - 1);
-        if (line.is_empty())
-            return IterationDecision::Continue;
-
-        patterns_builder.append(line);
-        patterns_builder.append("\n"_utf16);
-        return IterationDecision::Continue;
-    });
-    auto patterns = patterns_builder.to_string();
-    auto patterns_utf8 = MUST(patterns.utf16_view().to_utf8());
-
-    auto& blocker = ContentBlocker::the();
-    auto had_cosmetic_rules = blocker.has_cosmetic_rules();
-    auto result = blocker.set_rules_from_bytes(patterns_utf8.bytes());
-    if (result.is_error())
-        return WebIDL::OperationError::create(Utf16String::formatted("Could not set content blockers: {}", result.error()));
-
-    if (had_cosmetic_rules || blocker.has_cosmetic_rules())
-        window.page().invalidate_user_style();
-
-    return {};
-}
-
-static WebIDL::ExceptionOr<void> set_site_compatibility_data(HTML::Window& window, Utf16String const& source)
-{
-    auto source_utf8 = MUST(source.utf16_view().to_utf8());
-    auto json = JsonValue::from_string(source_utf8);
-    if (json.is_error())
-        return WebIDL::OperationError::create("Could not parse site compatibility data"_utf16);
-
-    auto data = SiteCompatibilityData::from_json(json.value());
-    if (data.is_error())
-        return WebIDL::OperationError::create(Utf16String::formatted("Could not set site compatibility data: {}", data.error()));
-
-    Web::set_site_compatibility_data(data.release_value());
-    window.page().client().page_did_set_site_compatibility_data_for_testing(json.value());
-    window.page().invalidate_user_style();
-    return {};
 }
 
 static Vector<InputTraceRecord> take_input_trace_records(HTML::Window& window)
@@ -334,20 +256,17 @@ static bool can_deliver_audio_frames(MediaCapture::MediaStreamTrack& track, u32 
     return channels != 0 && channels <= 2 && sample_count % channels == 0 && sample_count / channels <= sample_rate;
 }
 
-static WebIDL::ExceptionOr<GC::Ref<MediaCapture::MediaStreamTrack>> create_encoded_video_track(ReadonlyBytes media, bool answers_key_frame_requests)
+// Returns null where the media has no video track that can be read.
+static GC::Ptr<MediaCapture::MediaStreamTrack> create_encoded_video_track(ReadonlyBytes media, bool answers_key_frame_requests)
 {
     static constexpr AK::Duration DEFAULT_FRAME_DURATION = AK::Duration::from_milliseconds(33);
 
-    auto invalid_media = [] {
-        return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "The media has no video track that can be read"_utf16 };
-    };
-
     auto client = MediaClient::Client::acquire();
     if (client.is_error())
-        return invalid_media();
+        return nullptr;
     auto frames = client.value()->demux_video_frames(media);
     if (!frames.has_value())
-        return invalid_media();
+        return nullptr;
 
     auto player = adopt_ref(*new EncodedVideoFilePlayer);
     player->frames = frames.release_value();
@@ -356,7 +275,7 @@ static WebIDL::ExceptionOr<GC::Ref<MediaCapture::MediaStreamTrack>> create_encod
             frame.duration = DEFAULT_FRAME_DURATION;
     }
     if (player->frames.is_empty() || !player->frames.first().is_keyframe)
-        return invalid_media();
+        return nullptr;
 
     // Whatever starts playing the track, or a clone of it, gets the frames from a key frame on.
     auto source = MediaCapture::EncodedVideoSource::create([player, answers_key_frame_requests] {
@@ -440,22 +359,6 @@ static StringView display_capture_outcome_description(Page::DisplayCaptureOutcom
             }
             VERIFY_NOT_REACHED();
         });
-}
-
-static WebIDL::ExceptionOr<GC::Ref<WebIDL::Promise>> request_display_capture(HTML::Window& window, bool monitors, bool windows)
-{
-    if (!monitors && !windows)
-        return WebIDL::SimpleException { .type = WebIDL::SimpleExceptionType::TypeError, .message = "A display capture request offers monitors, windows, or both"_utf16 };
-
-    auto promise = WebIDL::create_promise_for(window);
-    auto& document = window.associated_document();
-    auto& settings = document.relevant_settings_object();
-    auto show_cursor = true;
-    window.page().request_display_capture(document.id(), { .offer_monitors = monitors, .offer_windows = windows }, show_cursor, GC::create_function(GC::Heap::the(), GC::captures(settings, promise), [](auto& settings, auto& promise, Page::DisplayCaptureOutcome outcome) {
-        HTML::TemporaryExecutionContext execution_context { settings };
-        WebIDL::resolve_promise(promise, Utf16String::from_utf8_without_validation(display_capture_outcome_description(outcome)));
-    }));
-    return promise;
 }
 
 static StringView media_session_playback_state_to_string(Bindings::MediaSessionPlaybackState state)
@@ -925,14 +828,53 @@ void web_internals_send_bad_ipc_message_for_testing(HTML::Window& window)
     window.page().client().send_bad_ipc_message_for_testing("cookie-request-unknown-page-id"sv, window.associated_document().url());
 }
 
-bool web_internals_set_content_blockers(DOM::RustFFI::HookException* exception, HTML::Window& window, FlatPtr patterns)
+// Returns the message of an OperationError, or 0.
+FlatPtr web_internals_set_content_blockers(HTML::Window& window, FlatPtr raw_patterns)
 {
-    return DOM::completed_normally(*exception, set_content_blockers(window, Utf16String::from_raw(patterns)));
+    auto patterns_source = Utf16String::from_raw(raw_patterns);
+    Utf16StringBuilder patterns_builder;
+
+    patterns_source.for_each_split_view('\n', SplitBehavior::Nothing, [&](Utf16View line) {
+        if (line.ends_with('\r'))
+            line = line.substring_view(0, line.length_in_code_units() - 1);
+        if (line.is_empty())
+            return IterationDecision::Continue;
+
+        patterns_builder.append(line);
+        patterns_builder.append("\n"_utf16);
+        return IterationDecision::Continue;
+    });
+    auto patterns = patterns_builder.to_string();
+    auto patterns_utf8 = MUST(patterns.utf16_view().to_utf8());
+
+    auto& blocker = ContentBlocker::the();
+    auto had_cosmetic_rules = blocker.has_cosmetic_rules();
+    auto result = blocker.set_rules_from_bytes(patterns_utf8.bytes());
+    if (result.is_error())
+        return Utf16String::formatted("Could not set content blockers: {}", result.error()).into_raw();
+
+    if (had_cosmetic_rules || blocker.has_cosmetic_rules())
+        window.page().invalidate_user_style();
+
+    return 0;
 }
 
-bool web_internals_set_site_compatibility_data(DOM::RustFFI::HookException* exception, HTML::Window& window, FlatPtr source)
+// Returns the message of an OperationError, or 0.
+FlatPtr web_internals_set_site_compatibility_data(HTML::Window& window, FlatPtr source)
 {
-    return DOM::completed_normally(*exception, set_site_compatibility_data(window, Utf16String::from_raw(source)));
+    auto source_utf8 = Utf16String::from_raw(source).to_utf8();
+    auto json = JsonValue::from_string(source_utf8);
+    if (json.is_error())
+        return Utf16String { "Could not parse site compatibility data"_utf16 }.into_raw();
+
+    auto data = SiteCompatibilityData::from_json(json.value());
+    if (data.is_error())
+        return Utf16String::formatted("Could not set site compatibility data: {}", data.error()).into_raw();
+
+    Web::set_site_compatibility_data(data.release_value());
+    window.page().client().page_did_set_site_compatibility_data_for_testing(json.value());
+    window.page().invalidate_user_style();
+    return 0;
 }
 
 void web_internals_set_content_blocking_enabled(HTML::Window& window, bool enabled)
@@ -1506,13 +1448,17 @@ u64 web_internals_speculative_request_count()
     return ResourceLoader::speculative_requests_for_testing();
 }
 
-bool web_internals_set_time_zone(DOM::RustFFI::HookException* exception, FlatPtr time_zone, FlatPtr& previous_time_zone)
+// Returns the message of an OperationError, or 0.
+FlatPtr web_internals_set_time_zone(FlatPtr time_zone, FlatPtr& previous_time_zone)
 {
-    auto result = set_time_zone(Utf16String::from_raw(time_zone));
-    if (!DOM::completed_normally(*exception, result))
-        return false;
-    previous_time_zone = result.release_value().into_raw();
-    return true;
+    auto current_time_zone = Core::TimeZone::current_time_zone();
+
+    if (auto result = Core::TimeZone::set_current_time_zone(Utf16String::from_raw(time_zone)); result.is_error())
+        return Utf16String::formatted("Could not set time zone: {}", result.error()).into_raw();
+
+    Bindings::clear_javascript_system_time_zone_cache();
+    previous_time_zone = move(current_time_zone).into_raw();
+    return 0;
 }
 
 Geometry::DOMRect* web_internals_current_caret_rect(HTML::Window& window)
@@ -1568,19 +1514,31 @@ void web_internals_load_url(HTML::Window& window, FlatPtr url_string)
         return;
 
     Core::deferred_invoke([local_root = GC::make_root(*local_root), url = url.release_value()] {
-        (void)local_root->navigate({ .url = url,
+        local_root->navigate({ .url = url,
             .history_handling = Web::Bindings::NavigationHistoryBehavior::Auto,
             .user_involvement = HTML::UserNavigationInvolvement::BrowserUI });
     });
 }
 
-bool web_internals_has_cookie_for_url(DOM::RustFFI::HookException* exception, HTML::Window& window, FlatPtr url, FlatPtr name, FlatPtr value, bool& has_cookie)
+bool web_internals_has_cookie_for_url(HTML::Window& window, URL::FFI::RustUrl const* rust_url, FlatPtr raw_name, FlatPtr raw_value)
 {
-    auto result = has_cookie_for_url(window, Utf16String::from_raw(url), Utf16String::from_raw(name).to_utf8(), Utf16String::from_raw(value).to_utf8());
-    if (!DOM::completed_normally(*exception, result))
-        return false;
-    has_cookie = result.release_value();
-    return true;
+    auto url = URL::RustIntegration::url_from_ffi(*rust_url);
+    auto name = Utf16String::from_raw(raw_name).to_utf8();
+    auto value = Utf16String::from_raw(raw_value).to_utf8();
+
+    // NB: Look at both the first-party cookies of the URL, as its top-level documents see them, and the cookies of the
+    //     URL under this document's top-level site, as its cross-site frames see them.
+    auto has_cookie = [&](Optional<HTTP::Cookie::PartitionContext> const& partition_context) {
+        auto cookies = window.page().client().page_did_request_all_cookies_webdriver(url, partition_context);
+        return any_of(cookies, [&](auto const& cookie) {
+            return cookie.name == name && cookie.value == value;
+        });
+    };
+    if (has_cookie({}))
+        return true;
+
+    auto partition_key = Fetch::Fetching::determine_the_network_partition_key(window.associated_document().relevant_settings_object());
+    return partition_key.has_value() && has_cookie(HTTP::Cookie::PartitionContext { partition_key->top_level_site, partition_key->has_cross_site_ancestor });
 }
 
 static Optional<double> optional_double(double const* value)
@@ -1596,12 +1554,17 @@ WebIDL::Promise* web_internals_set_permission(HTML::Window& window, FlatPtr name
     return apply_snapshot_then_resolve(window, move(snapshot)).ptr();
 }
 
-WebIDL::Promise* web_internals_request_display_capture(DOM::RustFFI::HookException* exception, HTML::Window& window, bool monitors, bool windows)
+WebIDL::Promise* web_internals_request_display_capture(HTML::Window& window, bool monitors, bool windows)
 {
-    auto result = request_display_capture(window, monitors, windows);
-    if (!DOM::completed_normally(*exception, result))
-        return nullptr;
-    return result.release_value().ptr();
+    auto promise = WebIDL::create_promise_for(window);
+    auto& document = window.associated_document();
+    auto& settings = document.relevant_settings_object();
+    auto show_cursor = true;
+    window.page().request_display_capture(document.id(), { .offer_monitors = monitors, .offer_windows = windows }, show_cursor, GC::create_function(GC::Heap::the(), GC::captures(settings, promise), [](auto& settings, auto& promise, Page::DisplayCaptureOutcome outcome) {
+        HTML::TemporaryExecutionContext execution_context { settings };
+        WebIDL::resolve_promise(promise, Utf16String::from_utf8_without_validation(display_capture_outcome_description(outcome)));
+    }));
+    return promise.ptr();
 }
 
 WebIDL::Promise* web_internals_advance_permission_clock(HTML::Window& window, u64 milliseconds)
@@ -1668,12 +1631,9 @@ void web_internals_deliver_audio_frames_while_main_thread_is_blocked(MediaCaptur
     (void)producer->join();
 }
 
-MediaCapture::MediaStreamTrack* web_internals_create_encoded_video_track(DOM::RustFFI::HookException* exception, ReadonlyBytes media, bool answers_key_frame_requests)
+MediaCapture::MediaStreamTrack* web_internals_create_encoded_video_track(ReadonlyBytes media, bool answers_key_frame_requests)
 {
-    auto result = create_encoded_video_track(media, answers_key_frame_requests);
-    if (!DOM::completed_normally(*exception, result))
-        return nullptr;
-    return result.release_value().ptr();
+    return create_encoded_video_track(media, answers_key_frame_requests).ptr();
 }
 
 GC::ForeignCell* web_internals_connect_virtual_gamepad(HTML::Window& window)

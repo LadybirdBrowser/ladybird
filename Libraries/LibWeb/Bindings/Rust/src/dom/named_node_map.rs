@@ -115,14 +115,14 @@ impl NamedNodeMap {
         // The setNamedItem(attr) and setNamedItemNS(attr) method steps are to return the result of setting an attribute
         // given attr and element.
         let attr = node_of_wrapper(attr);
-        let mut exception = HookException::new();
+        let mut exception = HookException::None;
         match dom_bindings::set_attribute_node(cx, self.element(), attr.cell(), &mut exception) {
             Ok(old_attr) => Ok(old_attr.map(|attr| attr_to_js(cx, attr))),
             Err(SetAnAttributeResult::InUseAttribute) => Err(Exception::dom(
                 "InUseAttributeError",
                 "Attribute must not already be in use",
             )),
-            Err(SetAnAttributeResult::Thrown) => Err(hook_exception(cx.vm(), &mut exception)),
+            Err(SetAnAttributeResult::Thrown) => Err(hook_exception(exception)),
             Err(SetAnAttributeResult::Done) => unreachable!("setting an attribute that ends returns the old attribute"),
         }
     }
