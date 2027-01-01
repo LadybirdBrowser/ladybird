@@ -128,3 +128,71 @@ jit.compile(lastEntry);
 // CHECK: BranchArrayEntryIterator
 // CHECK: AllocateArray with 2 elements
 // CHECK: StoreArrayIteratorIndex
+
+function lastTypedValue(iterator) {
+    let last;
+    for (const value of iterator) last = value;
+    return last;
+}
+jit.prepare(lastTypedValue);
+const unsigned = new Uint32Array([1, 2, 0xffffffff]);
+for (let i = 0; i < 10; ++i) lastTypedValue(unsigned.values());
+jit.compile(lastTypedValue);
+const values = unsigned.subarray(1).values();
+values.next();
+if (lastTypedValue(values) !== 0xffffffff || !values.next().done) throw new Error("wrong Uint32 iteration");
+if (lastTypedValue(new Float64Array([1.5]).values()) !== 1.5) throw new Error("wrong element kind fallback");
+if (lastTypedValue([3, 5].values()) !== 5) throw new Error("wrong array fallback");
+if (lastTypedValue(new Uint32Array().values()) !== undefined) throw new Error("empty view");
+const detachedView = new Uint32Array([1, 2]);
+const detachedValues = detachedView.values();
+detachedView.buffer.transfer();
+try {
+    lastTypedValue(detachedValues);
+    throw new Error("iteration over a detached view did not throw");
+} catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+}
+
+// CHECK-FUNCTION: lastTypedValue
+// CHECK-PASS: graph building
+// CHECK: LoadTypedArrayLength
+// CHECK: LoadElementAt TypedArray(Int32)
+// CHECK: Uint32ToFloat64
+// CHECK: StoreArrayIteratorIndex
+
+function lastTypedEntry(array) {
+    let last;
+    for (const entry of array.entries()) last = entry;
+    return last;
+}
+jit.prepare(lastTypedEntry);
+const floats = new Float64Array([1, 2, -0]);
+for (let i = 0; i < 10; ++i) lastTypedEntry(floats);
+jit.compile(lastTypedEntry);
+const entry = lastTypedEntry(floats.subarray(1));
+if (entry[0] !== 1 || !Object.is(entry[1], -0)) throw new Error("wrong Float64 entry");
+
+// CHECK-FUNCTION: lastTypedEntry
+// CHECK-PASS: graph building
+// CHECK: LoadElementAt TypedArray(Float64)
+// CHECK: AllocateArray with 2 elements
+// CHECK: StoreArrayIteratorIndex
+
+function lastTypedKey(array) {
+    let last;
+    for (const key of array.keys()) last = key;
+    return last;
+}
+jit.prepare(lastTypedKey);
+for (let i = 0; i < 10; ++i) lastTypedKey(new Uint8Array(4));
+jit.compile(lastTypedKey);
+if (lastTypedKey(new Uint8Array(4)) !== 3) throw new Error("wrong key");
+const resizable = new ArrayBuffer(3, { maxByteLength: 8 });
+if (lastTypedKey(new Uint8Array(resizable)) !== 2) throw new Error("wrong length-tracking view length");
+
+// CHECK-FUNCTION: lastTypedKey
+// CHECK-PASS: graph building
+// CHECK: LoadTypedArrayLength
+// CHECK-NOT: LoadElementAt
+// CHECK: StoreArrayIteratorIndex
