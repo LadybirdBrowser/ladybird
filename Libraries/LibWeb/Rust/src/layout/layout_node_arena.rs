@@ -1577,6 +1577,8 @@ pub(crate) struct LayoutNodeArena {
     chunks_with_few_rows_freed: Vec<u32>,
     live_count: u32,
     default_scroll_shift_anchors: Vec<DefaultScrollShiftAnchorSlot>,
+    /// How many slots of `default_scroll_shift_anchors` hold an anchor.
+    default_scroll_shift_anchor_count: usize,
     text_slots: TextSlots,
     pub(super) searchable_text: crate::fork::ForkReset<Option<Vec<super::text_queries::MappedText>>>,
     replaced_content_facts: CowVec<ReplacedContentFactsSlot, REPLACED_CONTENT_FACTS_PER_CHUNK>,
@@ -1821,6 +1823,7 @@ impl LayoutNodeArena {
             chunks_with_few_rows_freed: Vec::new(),
             live_count: 0,
             default_scroll_shift_anchors: Vec::new(),
+            default_scroll_shift_anchor_count: 0,
             text_slots: TextSlots::default(),
             searchable_text: Default::default(),
             replaced_content_facts: CowVec::default(),
@@ -2451,9 +2454,7 @@ impl LayoutNodeArena {
         self.image_resources_owed[index as usize] = false;
         self.style_record_pins[index as usize] = ArenaStylePin::None;
 
-        if let Some(slot) = self.default_scroll_shift_anchors.get_mut(index as usize) {
-            *slot = DefaultScrollShiftAnchorSlot::default();
-        }
+        self.clear_default_scroll_shift_anchor(index as usize);
         self.links_held_apart_from_their_containing_blocks.remove(id);
         self.paintable_rows.reset_committed_fragment_link_slot(index);
         self.text_slots.reset(index as usize);
@@ -6551,6 +6552,9 @@ impl LayoutNodeArena {
                     slots.resize_with(index + 1, DefaultScrollShiftAnchorSlot::default);
                 }
                 let previous = &slots[index];
+                if previous.anchor.is_invalid() {
+                    self.default_scroll_shift_anchor_count += 1;
+                }
                 slots[index] = DefaultScrollShiftAnchorSlot {
                     generation: id.generation(),
                     anchor,
@@ -6558,8 +6562,8 @@ impl LayoutNodeArena {
                         && previous.generation == id.generation()
                         && previous.anchor == anchor,
                 };
-            } else if let Some(slot) = slots.get_mut(index) {
-                *slot = DefaultScrollShiftAnchorSlot::default();
+            } else {
+                self.clear_default_scroll_shift_anchor(index);
             }
         }
         self.set_node_flag(
@@ -6616,8 +6620,16 @@ impl LayoutNodeArena {
 
     /// As `may_have_default_scroll_shift_anchor`, but false again once the last such box is gone.
     pub(crate) fn has_default_scroll_shift_anchor(&self) -> bool {
-        let slots = &self.default_scroll_shift_anchors;
-        slots.iter().any(|slot| !slot.anchor.is_invalid())
+        self.default_scroll_shift_anchor_count != 0
+    }
+
+    fn clear_default_scroll_shift_anchor(&mut self, index: usize) {
+        if let Some(slot) = self.default_scroll_shift_anchors.get_mut(index)
+            && !slot.anchor.is_invalid()
+        {
+            *slot = DefaultScrollShiftAnchorSlot::default();
+            self.default_scroll_shift_anchor_count -= 1;
+        }
     }
 
     pub(crate) fn for_each_default_scroll_shift_anchor(&self, mut visit: impl FnMut(NodeSlotId, NodeSlotId)) {
