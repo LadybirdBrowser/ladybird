@@ -1545,8 +1545,23 @@ impl Object {
     pub(crate) fn can_read_enumerable_own_properties_directly(&self) -> bool {
         self.enumerable_own_properties_are_in_storage()
             && (self.indexed_storage_kind() != IndexedStorageKind::Dictionary
-                || self.indexed_dictionary().all_have_default_attributes())
+                || self.can_read_enumerable_dictionary_values())
             && self.can_read_named_values_directly()
+    }
+
+    #[inline(never)]
+    fn can_read_enumerable_dictionary_values(&self) -> bool {
+        let dictionary = self.indexed_dictionary();
+        if dictionary.all_have_default_attributes() {
+            return true;
+        }
+        let mut readable = true;
+        dictionary.for_each(|_, entry| {
+            if entry.attributes.is_enumerable() && entry.value.is_accessor() {
+                readable = false;
+            }
+        });
+        readable
     }
 
     fn can_read_named_values_directly(&self) -> bool {
@@ -1563,25 +1578,30 @@ impl Object {
         if self.has_static_placeholders() {
             return false;
         }
+        // SAFETY: The tag check cannot modify the object or trigger collection.
+        !contains_accessor(unsafe { self.named_property_values() })
+    }
+
+    /// # Safety
+    /// The caller must not let the object or its storage move or be written to while reading the slice.
+    #[inline]
+    pub(crate) unsafe fn named_property_values(&self) -> &[Value] {
         let count = self.shape().property_count();
         if count == 0 {
-            return true;
+            return &[];
         }
         assert!(count <= self.named_storage_capacity());
-        // SAFETY: The named storage holds at least `count` values, and nothing writes it meanwhile.
-        let values = unsafe { ak::slice_from_raw_parts(self.named_properties.get(), count as usize) };
-        !contains_accessor(values)
+        // SAFETY: The named storage holds at least `count` values and the caller keeps it unchanged.
+        unsafe { ak::slice_from_raw_parts(self.named_properties.get(), count as usize) }
     }
 
     /// Copy the packed elements and named values of an object that passed
     /// can_read_enumerable_own_properties_directly() and whose slots are in enumeration order.
     #[inline]
     pub(crate) fn packed_property_values(&self, vm: &Vm, defer_gc: &DeferGc<'_>) -> NewElements {
-        let count = self.shape().property_count();
-        assert!(count <= self.named_storage_capacity());
-        // SAFETY: Both slices are within the storage of this object and we only write to the new storage.
+        // SAFETY: Collection is deferred, and only the new storage is written to.
         unsafe {
-            let named = ak::slice_from_raw_parts(self.named_properties.get(), count as usize);
+            let named = self.named_property_values();
             self.with_dense_elements(|elements| {
                 if named.is_empty() {
                     NewElements::packed(vm, defer_gc, &[elements])
