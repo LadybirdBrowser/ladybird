@@ -18,7 +18,7 @@ use crate::css::retained_fly_string::RetainedUtf16FlyString;
 use crate::css::style::animations::AppliedAnimationDefinition;
 use crate::css::style::effect_descriptions::{EffectAnimation, TransitionReversing};
 use crate::css::style_value::RetainedStyleValueData;
-use libgc_api::{Trace, Visitor, WeakImpl};
+use libgc_api::{Visitor, WeakImpl};
 use std::borrow::Cow;
 use std::cell::{Cell, Ref, RefCell, RefMut};
 use std::ffi::c_void;
@@ -634,6 +634,9 @@ impl AnimationCell {
 }
 
 /// A strong reference to an animation, as what libweb_bindings_rust holds of one.
+///
+/// It doesn't implement Trace, since visit_host_cells() borrows the record, which only the main thread may do. So a cell
+/// that holds one visits it in a Trace implementation of its own, and its class is traced_on_owner_thread_only().
 #[derive(Clone)]
 pub struct AnimationRecordRef(AnimationHandle);
 
@@ -666,13 +669,6 @@ impl AnimationRecordRef {
 
     pub(crate) fn cell(&self) -> &AnimationCell {
         &self.0.0
-    }
-}
-
-// SAFETY: Visits the cells that keep alive what the record names, which it names by value outside the heap.
-unsafe impl Trace for AnimationRecordRef {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        self.visit_host_cells(visitor);
     }
 }
 
