@@ -1,0 +1,18 @@
+a collapsed table column
+  shown: offset 31, box true, float true
+  hidden: offset 31, box false, float false
+  observed while hidden: offset 31
+  hidden in a new tree: offset 31, box false, float false
+  shown again: offset 31, box true, float true
+position-visibility: no-overflow
+  shown: offset 31, box true, float true
+  hidden: offset 31, box false, float false
+  observed while hidden: offset 31
+  hidden in a new tree: offset 31, box false, float false
+  shown again: offset 31, box true, float true
+an invisible anchor
+  shown: offset 31, box true, float true
+  hidden: offset 31, box false, float false
+  observed while hidden: offset 31
+  hidden in a new tree: offset 31, box false, float false
+  shown again: offset 31, box true, float true

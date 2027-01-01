@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    #tests { position: absolute; top: 0; left: 400px; }
+    .box { transform: translateX(7px); margin-left: 24px; width: 20px; height: 20px; }
+    .float { float: left; width: 20px; height: 20px; }
+    .container { position: relative; width: 200px; height: 100px; }
+    .anchor { width: 50px; height: 20px; }
+    .anchored { position: absolute; top: anchor(bottom); left: anchor(left); width: 40px; height: 40px; }
+    .transformed { transform: translateX(1px); width: 1px; height: 1px; }
+    td { padding: 0; }
+</style>
+<div id="tests"></div>
+<div id="many"></div>
+<script>
+    const contents = `<div class="float"></div><div class="box"></div>`;
+    const cases = [
+        {
+            name: "a collapsed table column",
+            html: `<table><col><col class="column"><tr><td>a</td><td>${contents}</td></tr></table>`,
+            setHidden: (root, hidden) => {
+                root.querySelector(".column").style.visibility = hidden ? "collapse" : "";
+            },
+        },
+        {
+            name: "position-visibility: no-overflow",
+            html: `<div class="container">
+                <div class="anchor" style="anchor-name: --a"></div>
+                <div class="anchored" style="position-anchor: --a; position-visibility: no-overflow">${contents}</div>
+            </div>`,
+            setHidden: (root, hidden) => {
+                root.querySelector(".anchored").style.height = hidden ? "400px" : "";
+            },
+        },
+        {
+            name: "an invisible anchor",
+            html: `<div class="container">
+                <div class="anchor" style="anchor-name: --b"></div>
+                <div class="anchored" style="position-anchor: --b">${contents}</div>
+            </div>`,
+            setHidden: (root, hidden) => {
+                root.querySelector(".anchor").style.visibility = hidden ? "hidden" : "";
+            },
+        },
+    ];
+
+    // Enough boxes with a visual context that the tree of them is built anew once they are gone.
+    const addManyTransformedBoxes = () => {
+        many.innerHTML = '<div class="transformed"></div>'.repeat(600);
+    };
+    const boxIsShown = box => {
+        const { left, top } = box.getBoundingClientRect();
+        return document.elementFromPoint(left + 5, top + 5) === box;
+    };
+
+    asyncTest(async done => {
+        for (const { name, html, setHidden } of cases) {
+            println(name);
+            addManyTransformedBoxes();
+            await animationFrame();
+            tests.innerHTML = html;
+            await animationFrame();
+            const box = tests.querySelector(".box");
+            const float = tests.querySelector(".float");
+            const offsetOfBox = () => box.getBoundingClientRect().left - float.getBoundingClientRect().left;
+            println(`  shown: offset ${offsetOfBox()}, box ${boxIsShown(box)}, float ${boxIsShown(float)}`);
+
+            setHidden(tests, true);
+            println(`  hidden: offset ${offsetOfBox()}, box ${boxIsShown(box)}, float ${boxIsShown(float)}`);
+
+            let observed;
+            const observation = new Promise(resolve => (observed = resolve));
+            many.textContent = "";
+            await animationFrame();
+            // The tree is built anew by the next update, so this asks for one.
+            many.innerHTML = "<div>text</div>";
+            await animationFrame();
+            const observer = new IntersectionObserver(([entry]) => observed(entry.boundingClientRect.left));
+            observer.observe(box);
+            const observedOffset = (await observation) - float.getBoundingClientRect().left;
+            println(`  observed while hidden: offset ${observedOffset}`);
+            observer.disconnect();
+            println(`  hidden in a new tree: offset ${offsetOfBox()}, box ${boxIsShown(box)}, float ${boxIsShown(float)}`);
+
+            setHidden(tests, false);
+            println(`  shown again: offset ${offsetOfBox()}, box ${boxIsShown(box)}, float ${boxIsShown(float)}`);
+            tests.textContent = "";
+        }
+        done();
+    });
+</script>
