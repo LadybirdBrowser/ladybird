@@ -215,6 +215,8 @@ ErrorOr<PrimitiveStorage::Allocator::Allocation> PrimitiveStorage::Allocator::al
 
     auto rounded_capacity = round_up_to_page(capacity);
     auto rounded_guard_size = round_up_to_page(guard_size);
+    if (rounded_capacity < capacity || rounded_guard_size < guard_size)
+        return Error::from_errno(ENOMEM);
     Checked<size_t> reservation_size = rounded_capacity;
     reservation_size += rounded_guard_size;
     if (reservation_size.has_overflow())
