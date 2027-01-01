@@ -5817,6 +5817,20 @@ impl Object {
             && realm_watchpoints::default_array_prototype_chain_has_no_indexed_properties(realm)
     }
 
+    /// The two Gets in AddEntriesFromIterable, when both are own data properties.
+    #[inline]
+    pub(crate) fn packed_entry(&self) -> Option<(Value, Value)> {
+        if self.may_interfere_with_indexed_property_access() || !self.indexed_storage_kind().is_packed() {
+            return None;
+        }
+        // SAFETY: No allocation or mutation can occur between reading the
+        // storage and copying out both values.
+        let &[key, value, ..] = (unsafe { self.dense_indexed_values() }) else {
+            return None;
+        };
+        Some((key, value))
+    }
+
     /// Read an indexed data property directly. Accessors and exotic objects still need [[Get]].
     #[inline(always)]
     pub(crate) fn try_get_indexed_property(&self, index: u32) -> Option<Value> {

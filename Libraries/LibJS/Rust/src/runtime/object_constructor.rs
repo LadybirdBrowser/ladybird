@@ -27,13 +27,15 @@ use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::iterator::add_entries_from_iterable;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::object::{
-    CopyPropertiesWith, IndexedStorageKind, IntegrityLevel, NewElements, PropertyKind, ShouldThrowExceptions,
+    CopyPropertiesWith, IndexedStorageKind, IntegrityLevel, MAX_PLAIN_OBJECT_INLINE_CAPACITY, NewElements,
+    PropertyKind, ShouldThrowExceptions,
 };
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_descriptor::{DescriptorObjects, from_property_descriptor, to_property_descriptor};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::runtime::realm_watchpoints;
 use crate::runtime::static_properties::{length, method, prototype, static_property_table, string};
 use crate::runtime::typed_array::{TypedArrayBase, typed_array_get_element};
 use crate::runtime::value::same_value;
@@ -297,6 +299,10 @@ impl ObjectConstructor {
         // 1. Perform ? RequireObjectCoercible(iterable).
         let iterable = require_object_coercible(vm, vm.argument(0))?;
 
+        if let Some(result) = try_from_entries(vm, realm, iterable) {
+            return Ok(Value::from_object(result));
+        }
+
         // 2. Let obj be OrdinaryObjectCreate(%Object.prototype%).
         let object = Object::create(vm, realm, Some(realm.object_prototype()));
 
@@ -310,7 +316,9 @@ impl ObjectConstructor {
             let property_key = key.to_property_key(vm)?;
 
             // b. Perform ! CreateDataPropertyOrThrow(obj, propertyKey, value).
-            object.create_data_property_or_throw(vm, &property_key, value).must();
+            // The result is a fresh ordinary object. Even duplicate names can
+            // only replace data properties with the same default attributes.
+            object.define_direct_property(vm, &property_key, value, DEFAULT_ATTRIBUTES);
 
             // c. Return undefined.
             Ok(())
@@ -415,9 +423,8 @@ impl ObjectConstructor {
             let elements = Array::create_from_list(vm, realm, groups.elements(index));
 
             // b. Perform ! CreateDataPropertyOrThrow(obj, g.[[Key]], elements).
-            object
-                .create_data_property_or_throw(vm, &groups.key(index), Value::from_object(elements))
-                .must();
+            // The result is a fresh ordinary object and each group key is unique.
+            object.define_direct_property(vm, &groups.key(index), Value::from_object(elements), DEFAULT_ATTRIBUTES);
         }
 
         // 4. Return obj.
@@ -834,6 +841,56 @@ pub(crate) fn try_define_property_without_running_code(
     }
     let mut descriptor = vm.descriptor_field_cache().read_descriptor(&attributes.as_object())?;
     target.try_define_own_property_in_storage(vm, &key, &mut descriptor)
+}
+
+/// Object.fromEntries on packed arrays. No part of the attempt may run
+/// user code, so it is safe to start over with AddEntriesFromIterable.
+fn try_from_entries(vm: &Vm, realm: Gc<Realm>, iterable: Value) -> Option<Gc<Object>> {
+    if !iterable.is_object() {
+        return None;
+    }
+    let array = iterable.as_object().downcast::<Array>()?;
+    let count = array.indexed_array_like_size();
+    if array.may_interfere_with_indexed_property_access() {
+        return None;
+    }
+    if count == 0 {
+        return realm_watchpoints::array_is_iterated_unobservably(vm, realm, &array)
+            .then(|| Object::create_with_premade_shape(vm, realm.new_object_shape()));
+    }
+    if !array.indexed_storage_kind().is_packed() {
+        return None;
+    }
+    DeferGc::scope(vm, |_| {
+        // SAFETY: Collection is deferred. Reading packed pairs and checking
+        // primitive keys cannot call out or change the input.
+        let entries = unsafe { array.dense_indexed_values() };
+        if entries.len() != count as usize {
+            return None;
+        }
+        let (key, first) = packed_entry(entries[0])?;
+        if key.is_object() || !realm_watchpoints::array_is_iterated_unobservably(vm, realm, &array) {
+            return None;
+        }
+        let key = PropertyKey::from_value_without_coercion(vm, key)?;
+        let reserve = count.min(u32::from(MAX_PLAIN_OBJECT_INLINE_CAPACITY));
+        let result = Object::create_with_premade_shape_and_reserve(vm, realm.new_object_shape(), reserve);
+        result.define_direct_property(vm, &key, first, DEFAULT_ATTRIBUTES);
+        for &entry in &entries[1..] {
+            let (key, value) = packed_entry(entry)?;
+            let key = PropertyKey::from_value_without_coercion(vm, key)?;
+            result.define_direct_property(vm, &key, value, DEFAULT_ATTRIBUTES);
+        }
+        Some(result)
+    })
+}
+
+#[inline]
+fn packed_entry(entry: Value) -> Option<(Value, Value)> {
+    if !entry.is_object() {
+        return None;
+    }
+    entry.as_object().packed_entry()
 }
 
 /// A string has one enumerable property for each UTF-16 code unit,

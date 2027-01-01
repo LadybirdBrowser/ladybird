@@ -75,3 +75,18 @@ describe("normal behavior", () => {
         expect(callbackCalled).toBe(3);
     });
 });
+
+test("creates ordinary data properties on a null-prototype object", () => {
+    const symbol = Symbol();
+    const result = Object.groupBy([symbol, 0, "0", "__proto__"], value => value);
+    expect(Object.getPrototypeOf(result)).toBeNull();
+    expect(Reflect.ownKeys(result)).toEqual(["0", "__proto__", symbol]);
+    expect(result[symbol]).toEqual([symbol]);
+    expect(result[0]).toEqual([0, "0"]);
+    expect(Object.getOwnPropertyDescriptor(result, "__proto__")).toEqual({
+        value: ["__proto__"],
+        writable: true,
+        enumerable: true,
+        configurable: true,
+    });
+});
