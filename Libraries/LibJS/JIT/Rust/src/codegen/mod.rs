@@ -1345,6 +1345,19 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         }
     }
 
+    /// Tests two tagged values for equality. Either operand can come first in the comparison.
+    fn branch_on_tagged_equality(&mut self, condition: Condition, lhs: Gpr, node: NodeId, index: usize, target: Label) {
+        debug_assert!(matches!(condition, Condition::Equal | Condition::NotEqual));
+        if let Some(address) = self.input_address(node, index) {
+            self.masm.branch64_memory(condition, &address, lhs, target);
+            return;
+        }
+        match self.input_value(node, index) {
+            InputValue::Register(rhs) => self.masm.branch64(condition, lhs, rhs, target),
+            InputValue::Constant(bits) => self.branch64_value(condition, lhs, bits, target),
+        }
+    }
+
     fn frame_field(&self, offset: u32) -> StoreAddress {
         StoreAddress::outside_heap(Address::new(self.pinned.frame, offset as i32))
     }
@@ -1899,6 +1912,19 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         }
     }
 
+    /// The address of an input that can stay in its slot, if it is in one.
+    fn input_address(&self, node: NodeId, index: usize) -> Option<Address> {
+        match self.allocation.inputs(node)[index] {
+            Location::Stack(slot) => Some(*self.spill_address(slot)),
+            Location::Frame(slot) => {
+                // The frame register must still hold the compiled function's frame.
+                debug_assert!(!self.publishes_frames(node));
+                Some(*self.frame_home_address(self.pinned.frame, slot))
+            }
+            Location::Register(_) | Location::Constant(..) => None,
+        }
+    }
+
     fn input(&self, node: NodeId, index: usize) -> Gpr {
         match self.allocation.inputs(node)[index] {
             Location::Register(register) => match register_of(register) {
@@ -2096,8 +2122,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             Op::CheckNumber => self.emit_check_number(node_id),
             Op::CheckNoAlias => {
                 let exit = self.exit_site(node_id);
-                self.masm
-                    .branch64(Condition::Equal, self.input(node_id, 0), self.input(node_id, 1), exit);
+                self.branch_on_tagged_equality(Condition::Equal, self.input(node_id, 1), node_id, 0, exit);
             }
             Op::CheckIdentityComparable => self.emit_check_identity_comparable(node_id),
             Op::BoxInt32 => {
@@ -3316,10 +3341,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             }
             BranchCondition::TaggedEquals { equal } => {
                 let condition = when(if equal { Condition::Equal } else { Condition::NotEqual });
-                match self.input_value(node, 1) {
-                    InputValue::Register(rhs) => self.masm.branch64(condition, input, rhs, target),
-                    InputValue::Constant(bits) => self.branch64_value(condition, input, bits, target),
-                }
+                self.branch_on_tagged_equality(condition, input, node, 1, target);
             }
             BranchCondition::Undefined => {
                 self.masm
