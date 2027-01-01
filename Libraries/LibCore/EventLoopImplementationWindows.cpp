@@ -398,16 +398,6 @@ EventLoopImplementationWindows::~EventLoopImplementationWindows()
 {
 }
 
-int EventLoopImplementationWindows::exec()
-{
-    for (;;) {
-        if (auto exit_code = exit_code_if_requested(); exit_code.has_value())
-            return exit_code.release_value();
-        pump(PumpMode::WaitForEvents);
-    }
-    VERIFY_NOT_REACHED();
-}
-
 static constexpr bool debug_event_loop = false;
 
 static void handle_process_exit(OVERLAPPED_ENTRY const& entry)

@@ -52,7 +52,6 @@ public:
     EventLoopImplementationUnix();
     virtual ~EventLoopImplementationUnix();
 
-    virtual int exec() override;
     virtual size_t pump(PumpMode) override;
     virtual void quit(int) override;
 

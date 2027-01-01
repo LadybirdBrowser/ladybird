@@ -5,6 +5,7 @@
  */
 
 #include <AK/Atomic.h>
+#include <AK/TemporaryChange.h>
 #include <LibCore/Event.h>
 #include <LibCore/EventLoopImplementation.h>
 #include <LibCore/ThreadEventQueue.h>
@@ -22,6 +23,29 @@ EventLoopImplementation::EventLoopImplementation()
 }
 
 EventLoopImplementation::~EventLoopImplementation() = default;
+
+int EventLoopImplementation::exec()
+{
+    bool const outermost = !m_in_exec;
+    TemporaryChange running(m_in_exec, true);
+    for (;;) {
+        if (auto exit_code = exit_code_if_requested(); exit_code.has_value())
+            return exit_code.release_value();
+
+        if (outermost && !m_steps_between_pumps.is_empty()) {
+            for (auto& steps : exchange(m_steps_between_pumps, {}))
+                steps();
+            if (auto exit_code = exit_code_if_requested(); exit_code.has_value())
+                return exit_code.release_value();
+        }
+        pump(PumpMode::WaitForEvents);
+    }
+}
+
+void EventLoopImplementation::run_between_pumps(Function<void()> steps)
+{
+    m_steps_between_pumps.append(move(steps));
+}
 
 void EventLoopImplementation::request_exit(int code)
 {

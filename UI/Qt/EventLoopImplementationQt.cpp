@@ -349,6 +349,12 @@ int EventLoopImplementationQt::exec()
     }
 }
 
+void EventLoopImplementationQt::run_between_pumps(Function<void()>)
+{
+    // Qt owns the outermost loop.
+    VERIFY_NOT_REACHED();
+}
+
 size_t EventLoopImplementationQt::pump(PumpMode mode)
 {
     auto result = Core::ThreadEventQueue::current().process();
