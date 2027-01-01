@@ -474,7 +474,7 @@ input[type="checkbox"][switch]:checked::before {
     --sample-title: #9999a2;
 }
 
-.sidebar-right input[value="vertical"] + .vertical-preview {
+.sidebar-right .vertical-preview {
     flex-direction: row-reverse;
 }
 
