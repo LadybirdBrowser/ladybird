@@ -8,14 +8,14 @@
 //! keeps are the objects of its lock requests, of its locks and of its queries, by the ids that it gave them. It sends
 //! each operation from its lock task queue, and hears what comes of it on that queue as well.
 
-use core::cell::Cell;
+use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use ak::Utf16String;
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Trace, Vm};
+use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, GcWeak, Trace, Vm};
 
 use crate::bindings::Exception;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
@@ -49,6 +49,10 @@ unsafe extern "C" {
 struct AgentObjects {
     requests: GcRefCell<HashMap<LockRequestId, LockRequestRef>>,
     locks: GcRefCell<HashMap<LockRequestId, LockDataRef>>,
+    /// The locks whose client went away while they were held. The notice that one of them was stolen before that can
+    /// still be on its way, and its released promise can be that of a document that is still there.
+    #[gc(untraced)]
+    locks_of_gone_clients: RefCell<HashMap<LockRequestId, GcWeak<EmbedderCell<LockData>>>>,
     queries: GcRefCell<HashMap<LockRequestId, StoredPromise>>,
 }
 
@@ -79,6 +83,7 @@ fn agent_objects(vm: &Vm) -> AgentObjectsRef {
     let objects = AGENT_OBJECTS_CLASS.allocate(vm, |_| AgentObjects {
         requests: GcRefCell::new(HashMap::new()),
         locks: GcRefCell::new(HashMap::new()),
+        locks_of_gone_clients: RefCell::new(HashMap::new()),
         queries: GcRefCell::new(HashMap::new()),
     });
     // NB: The objects live as long as the agent of the thread, which roots their cell.
@@ -111,6 +116,14 @@ pub(crate) fn keep_lock(vm: &Vm, lock: LockDataRef) {
 
 fn take_lock(vm: &Vm, id: LockRequestId) -> Option<LockDataRef> {
     existing_agent_objects()?.locks.borrow_mut(vm).remove(&id)
+}
+
+fn take_lock_of_gone_client(id: LockRequestId) -> Option<LockDataRef> {
+    existing_agent_objects()?
+        .locks_of_gone_clients
+        .borrow_mut()
+        .remove(&id)?
+        .get()
 }
 
 pub(crate) fn keep_query(vm: &Vm, id: LockRequestId, promise: StoredPromise) {
@@ -159,6 +172,7 @@ pub(crate) fn release_lock(vm: &Vm, lock: LockDataRef) {
         unsafe { web_locks_release_lock(lock.environment.as_ptr(), lock.id) };
     } else {
         // NB: The lock was stolen or its client is gone, so the browser process has nothing left to release.
+        take_lock_of_gone_client(lock.id);
         LockData::lock_was_released(vm, lock);
     }
 }
@@ -173,10 +187,15 @@ pub(crate) fn terminate_remaining_locks_and_requests_of_client(vm: &Vm, client: 
         .requests
         .borrow_mut(vm)
         .retain(|_, request| is_of_other_client(&request.environment));
-    objects
-        .locks
-        .borrow_mut(vm)
-        .retain(|_, lock| is_of_other_client(&lock.environment) || lock.is_being_released.get());
+    let mut locks_of_gone_clients = objects.locks_of_gone_clients.borrow_mut();
+    locks_of_gone_clients.retain(|_, lock| lock.get().is_some());
+    objects.locks.borrow_mut(vm).retain(|id, lock| {
+        let is_kept = is_of_other_client(&lock.environment) || lock.is_being_released.get();
+        if !is_kept {
+            locks_of_gone_clients.insert(*id, GcWeak::new(vm.heap(), *lock));
+        }
+        is_kept
+    });
     // NB: The browser process still answers the releases and the queries that it got before this. Their promises can be
     //     those of a document that called the lock manager of the client, and outlive the client.
     // SAFETY: The client is live.
@@ -202,7 +221,7 @@ pub extern "C" fn web_rust_web_locks_lock_is_not_available(id: LockRequestId) {
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_web_locks_lock_was_stolen(id: LockRequestId) {
     let vm = Vm::of_this_thread();
-    if let Some(lock) = take_lock(vm, id) {
+    if let Some(lock) = take_lock(vm, id).or_else(|| take_lock_of_gone_client(id)) {
         // https://w3c.github.io/web-locks/#request-a-lock, step 3.4.1.1.2:
         // 2. Reject lock’s released promise with an "AbortError" DOMException.
         with_temporary_execution_context_and_callbacks(lock.realm, || {

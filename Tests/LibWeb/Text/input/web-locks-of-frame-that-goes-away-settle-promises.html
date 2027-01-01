@@ -44,6 +44,27 @@
             await navigator.locks.request("lock", () => {});
         }
 
+        for (const when of ["in a task", "after a timeout"]) {
+            const { frame, locks } = addFrame();
+            let finishCallback;
+            let result;
+            await new Promise(resolve => {
+                result = request.call(locks, "lock", () => {
+                    resolve();
+                    return new Promise(resolve => (finishCallback = resolve));
+                });
+            });
+            const thief = navigator.locks.request("lock", { steal: true }, () => {});
+            waysToWait[when](() => {
+                // The browser process answers this after it gave the lock away, which the frame has yet to hear of.
+                document.cookie;
+                frame.remove();
+            });
+            await thief;
+            finishCallback("result");
+            println(`Frame removed ${when} after its lock was stolen: ${await result.catch(error => error.name)}`);
+        }
+
         for (const [when, wait] of Object.entries(waysToWait)) {
             const { frame, locks } = addFrame();
             const state = query.call(locks);

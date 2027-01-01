@@ -3,6 +3,8 @@ Frame removed right away as the callback returns: result
 Frame removed in a microtask as the callback returns: result
 Frame removed in a task as the callback returns: result
 Frame removed after a timeout as the callback returns: result
+Frame removed in a task after its lock was stolen: AbortError
+Frame removed after a timeout after its lock was stolen: AbortError
 Frame removed right away after a query: held,pending
 Frame removed in a microtask after a query: held,pending
 Frame removed in a task after a query: held,pending
