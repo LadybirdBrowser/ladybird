@@ -1,0 +1,5 @@
+before: true rgb(0, 128, 0) / false rgb(255, 255, 255)
+after: false rgb(255, 255, 255) / true rgb(0, 128, 0)
+outside: false rgb(255, 255, 255) / false rgb(255, 255, 255)
+nested before: true rgb(0, 128, 0) / false rgb(255, 255, 255) / false rgb(255, 255, 255)
+nested after: false rgb(255, 255, 255) / false rgb(255, 255, 255) / true rgb(0, 128, 0)

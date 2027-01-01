@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    .host { background-color: white; }
+    .host:focus { background-color: green; }
+</style>
+<div class="host"></div>
+<div class="host"></div>
+<script>
+    test(() => {
+        const hosts = document.querySelectorAll(".host");
+        const [first, second] = Array.from(hosts, host => host.attachShadow({ mode: "open" }));
+        const button = document.createElement("button");
+        first.append(button);
+        button.focus();
+
+        function report(name, elements = hosts) {
+            const states = Array.from(elements, host => `${host.matches(":focus")} ${getComputedStyle(host).backgroundColor}`);
+            println(`${name}: ${states.join(" / ")}`);
+        }
+
+        report("before");
+        second.moveBefore(button, null);
+        report("after");
+        document.body.moveBefore(button, null);
+        report("outside");
+
+        const third = document.createElement("div");
+        third.className = "host";
+        document.body.append(third);
+        const last = third.attachShadow({ mode: "open" });
+        const nested = document.createElement("div");
+        first.append(nested);
+        const inner = nested.attachShadow({ mode: "open" });
+        inner.append(button);
+        button.focus();
+        report("nested before", [...hosts, third]);
+        second.moveBefore(nested, null);
+        last.moveBefore(nested, null);
+        report("nested after", [...hosts, third]);
+    });
+</script>

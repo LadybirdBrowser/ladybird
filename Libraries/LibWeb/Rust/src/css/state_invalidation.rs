@@ -290,6 +290,22 @@ fn record_states_implied_by_attribute(
     }
 }
 
+/// Unlike :focus-within, :focus follows the shadow hosts of the focused area even above a top layer element.
+pub(crate) fn invalidate_shadow_host_focus_after_move(
+    main_thread: &mut MainThread<'_>,
+    subtree: NodeRef,
+    old_root: NodeRef,
+) {
+    let new_root = subtree.root();
+    if old_root == new_root {
+        return;
+    }
+    let source = focused_area(subtree.document()).filter(|area| !area.class_id().is_a(NodeClassId::NavigableContainer));
+    if elements_that_have_the_focus(source).any(|element| subtree.is_inclusive_ancestor_of(element)) {
+        invalidate_after_pseudo_class_state_change(main_thread, StateFact::Focus, old_root.host(), new_root.host());
+    }
+}
+
 /// Whether moving `subtree` would move the `:focus-within` chain of `source`.
 /// A shadow root does not itself occur on the path from its children to its host.
 pub(crate) fn subtree_holds_focus_within_source(subtree: NodeRef, source: NodeRef) -> bool {
