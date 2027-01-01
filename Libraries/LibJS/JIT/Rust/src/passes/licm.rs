@@ -43,6 +43,7 @@ use crate::code::ExitKind;
 use crate::code::Repr;
 use crate::codegen::lowering_info::Clobbers;
 use crate::codegen::lowering_info::lowering_info;
+use crate::ir::BinaryOp;
 use crate::ir::Block;
 use crate::ir::BlockId;
 use crate::ir::BranchCondition;
@@ -316,10 +317,59 @@ fn combine_bounds(graph: &mut Graph, check: NodeId, bounds: &mut ZoneMap<NodeId,
     Some(limit)
 }
 
+/// The index, bound and first block of the body of a counted loop.
+struct Counter {
+    index: NodeId,
+    limit: NodeId,
+    body: BlockId,
+}
+
+fn loop_counter(graph: &Graph, dominators: &Dominators, header: BlockId, back_edge: BlockId) -> Option<Counter> {
+    let phis = &graph.block(header).phis;
+    // With a test at the top, every path to the back edge must take the true arm.
+    if let Some(test) = graph.int32_branch(header)
+        && test.comparison == Comparison::LessThan
+        && test.if_false != test.if_true
+        && graph.block(test.if_true).predecessors == [header]
+        && dominators.dominates(test.if_true, back_edge)
+        && phis.contains(&test.lhs)
+    {
+        return Some(Counter {
+            index: test.lhs,
+            limit: test.rhs,
+            body: test.if_true,
+        });
+    }
+
+    // Loop rotation for on-stack replacement can leave the test on the back edge,
+    // possibly with a block that only jumps to the header in between.
+    let (latch, taken) = if let Op::Jump { .. } = graph.control(back_edge).op {
+        let [latch] = graph.block(back_edge).predecessors[..] else {
+            return None;
+        };
+        (latch, back_edge)
+    } else {
+        (back_edge, header)
+    };
+    let test = graph.int32_branch(latch)?;
+    if test.comparison != Comparison::LessThan || test.if_true != taken || test.if_false == taken {
+        return None;
+    }
+    let index = graph.unrefined(*graph.node(test.lhs).inputs.first()?);
+    if !phis.contains(&index) || graph.unrefined(graph.node(index).inputs[1]) != test.lhs {
+        return None;
+    }
+    Some(Counter {
+        index,
+        limit: test.rhs,
+        body: header,
+    })
+}
+
 /// In `for (let i = start; i < n; ++i) ... a[i] ...`, check once on entry
 /// that the start is non-negative and the array covers the loop limit.
-fn guard_loop_limit(
-    graph: &mut Graph,
+fn guard_loop_limit<'z>(
+    graph: &mut Graph<'z>,
     dominators: &Dominators,
     header: BlockId,
     preheader: BlockId,
@@ -330,38 +380,35 @@ fn guard_loop_limit(
     let [entry, back_edge] = graph.block(header).predecessors[..] else {
         return;
     };
-    let Some(test) = graph.int32_branch(header) else {
+    if entry != preheader {
+        return;
+    }
+    let Some(Counter { index, limit, body }) = loop_counter(graph, dominators, header, back_edge) else {
         return;
     };
-    // Every trip around the loop must take the true arm of the test,
-    // even if the body can break before reaching the back edge.
-    let body = test.if_true;
-    if entry != preheader
-        || test.comparison != Comparison::LessThan
-        || test.if_false == body
-        || graph.block(body).predecessors != [header]
-        || !dominators.dominates(body, back_edge)
-    {
-        return;
-    }
-    let (index, limit) = (test.lhs, test.rhs);
-    if !graph.block(header).phis.contains(&index) {
-        return;
-    }
     let phi = graph.node(index);
     let start = phi.inputs[0];
-    let Some((step, exits_on_overflow)) = graph.int32_step(index, phi.inputs[1]) else {
+    let next = graph.unrefined(phi.inputs[1]);
+    let Some((step, exits_on_overflow)) = graph.int32_step(index, next) else {
         return;
     };
-    if step < 0 || graph.int32_constant(start).is_some_and(|start| start < 0) {
+    let post_test = body == header;
+    if step < 0
+        || graph
+            .int32_constant(start)
+            .is_some_and(|start| start < 0 || (post_test && start == i32::MAX))
+    {
         return;
     }
-    // The last increment starts at most at limit - 1. A wrapping
-    // increment must not turn a nonnegative index into a negative one.
-    if !exits_on_overflow
-        && step > 1
-        && i64::from(graph.int32_constant(limit).unwrap_or(i32::MAX)) - 1 + step > i64::from(i32::MAX)
-    {
+    // A wrapping increment must not turn a nonnegative index into a
+    // negative one. A bottom test only bounds subsequent iterations.
+    let max = if post_test {
+        i32::MAX
+    } else {
+        graph.int32_constant(limit).unwrap_or(i32::MAX)
+    };
+    let step_fits = i64::from(max) - 1 + step <= i64::from(i32::MAX);
+    if !exits_on_overflow && !step_fits {
         return;
     }
     let frame = graph.frame_state(state);
@@ -372,60 +419,93 @@ fn guard_loop_limit(
         return;
     }
 
-    let mut last_count = None;
-    for position in 0..graph.block(body).body.len() {
-        let check = graph.block(body).body[position];
-        let data = graph.node(check);
-        if data.op != Op::CheckBounds || data.inputs[0] != index {
-            continue;
-        }
-        let count = data.inputs[1];
-        // combine_bounds can give two checks the same count.
-        if count != limit && last_count != Some(count) {
-            let available = |id: NodeId| {
-                block_of[id.index()].is_none_or(|block| dominators.dominates(BlockId::from_index(block), preheader))
-            };
-            if !available(limit) || !available(count) {
+    let available = |id: NodeId| {
+        block_of[id.index()].is_none_or(|block| dominators.dominates(BlockId::from_index(block), preheader))
+    };
+    let mut counts = ZoneVec::new_in(block_of.zone());
+    // Walk the dominator tree from the back edge up to the start of
+    // the body. This includes checks after a branch rejoins, but skips
+    // its arms, which might visit different parts of each array.
+    let mut current = back_edge;
+    loop {
+        for &check in &graph.block(current).body {
+            let data = graph.node(check);
+            if data.op != Op::CheckBounds || data.inputs[0] != index {
                 continue;
             }
-            // When iterating to a.length, only the capacity needs checking.
-            let bound = graph.node(count);
-            let count = if bound.op == Op::Uint32Min && bound.inputs[0] == limit {
-                bound.inputs[1]
-            } else {
-                count
-            };
-            let guard = graph.add_node(Node {
-                op: Op::CheckLoopLimit,
-                inputs: graph.list(&[limit, count]),
-                repr: None,
-                frame_state: Some(state),
-            });
-            block_of.push(Some(preheader.index()));
-            graph.blocks[preheader.index()].body.push(guard);
+            let count = data.inputs[1];
+            if (post_test || count != limit) && (!available(limit) || !available(count)) {
+                continue;
+            }
+            // combine_bounds can give two checks the same count.
+            if counts.last() != Some(&count) {
+                counts.push(count);
+            }
+            replacements.replace(check, index);
         }
-        last_count = Some(count);
-        replacements.replace(check, index);
+        graph.blocks[current.index()]
+            .body
+            .retain(|node| replacements.resolve(*node) == *node);
+        if current == body {
+            break;
+        }
+        current = dominators.idom(current).unwrap();
     }
-    if last_count.is_none() {
+    if counts.is_empty() {
         return;
+    }
+
+    let mut emit = |graph: &mut Graph<'z>, op: Op<'z>, inputs: &[NodeId]| {
+        let repr = (op != Op::CheckLoopLimit).then_some(Repr::Int32);
+        let id = graph.add(op, inputs, repr);
+        // A constant added between guards has no defining block.
+        block_of.resize(id.index(), None);
+        block_of.push(Some(preheader.index()));
+        graph.blocks[preheader.index()].body.push(id);
+        if let Some(kind) = graph.node(id).op.exit_kind() {
+            graph.nodes[id.index()].frame_state = Some(state);
+            if kind != ExitKind::Hoisted {
+                graph.speculatively_hoisted.push(id);
+            }
+        }
+        id
+    };
+    // A do-while loop runs the first iteration even if start >= limit.
+    // Include it in the range we check against each array.
+    let limit = if post_test {
+        let one = graph.typed_constant(1, Repr::Int32);
+        let after_first = emit(graph, Op::Int32Binary { op: BinaryOp::Add }, &[start, one]);
+        emit(graph, Op::Int32Max, &[after_first, limit])
+    } else {
+        limit
+    };
+    for &count in &counts {
+        if count == limit {
+            continue;
+        }
+        // When iterating to a.length, only the capacity needs checking.
+        let bound = graph.node(count);
+        let count = if bound.op == Op::Uint32Min && bound.inputs[0] == limit {
+            bound.inputs[1]
+        } else {
+            count
+        };
+        emit(graph, Op::CheckLoopLimit, &[limit, count]);
     }
     // This also covers a counter merged with an OSR entry.
     if !graph.is_non_negative_int32(start) {
-        let guard = graph.add_node(Node {
-            op: Op::CheckNonNegativeInt32,
-            inputs: graph.list(&[start]),
-            repr: Some(Repr::Int32),
-            frame_state: Some(state),
-        });
-        block_of.push(Some(preheader.index()));
-        graph.blocks[preheader.index()].body.push(guard);
-        graph.speculatively_hoisted.push(guard);
+        let guard = emit(graph, Op::CheckNonNegativeInt32, &[start]);
         graph.nodes[index.index()].inputs[0] = guard;
     }
-    graph.blocks[body.index()]
-        .body
-        .retain(|node| replacements.resolve(*node) == *node);
+
+    // The limit also proves the increment cannot overflow, provided
+    // the increment runs in the body and not before a failing test.
+    if step_fits
+        && exits_on_overflow
+        && block_of[next.index()].is_some_and(|block| dominators.dominates(body, BlockId::from_index(block)))
+    {
+        edit::make_wrapping(graph, next);
+    }
 }
 
 pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
