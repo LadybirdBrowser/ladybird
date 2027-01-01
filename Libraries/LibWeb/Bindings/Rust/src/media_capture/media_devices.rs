@@ -36,7 +36,7 @@ use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{
     InterfaceCell, Ref, Wrappable, Wrapped, allocate, cell_into_abi, with_temporary_execution_context_and_callbacks,
 };
-use crate::bindings::promise::{OnceSteps, TaskSource, deferred_invoke, queue_a_global_task};
+use crate::bindings::promise::{OnceSteps, TaskSource, WaitingSteps, deferred_invoke, queue_a_global_task};
 use crate::bindings::world::{BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::event::Event;
@@ -1662,9 +1662,12 @@ impl MediaDevices {
                         //         AudioServer of the grant, so finalSet is gathered from a list fetched after it.
                         let steps = OnceSteps::new(
                             vm,
-                            captures.clone(),
-                            |vm, (this, promise, stream, device_id_constraint, video_request)| {
-                                Self::open_microphone(this, vm, promise, stream, device_id_constraint, video_request);
+                            MicrophoneListReady {
+                                devices: captures.0,
+                                promise: captures.1,
+                                stream: captures.2,
+                                device_id_constraint: captures.3.clone(),
+                                video_request: captures.4.clone(),
                             },
                         );
                         this.run_with_fresh_audio_device_list(vm, steps);
@@ -1841,132 +1844,15 @@ impl MediaDevices {
 
         // AD-HOC: The cameras are the CameraServer's to list, and it is first asked when a page wants one.
         web_media_devices_ensure_watching_cameras();
-        let captures = (this, promise, stream, video_request);
-        let steps = OnceSteps::new(vm, captures, |vm, (this, promise, stream, video_request)| {
-            // 11.3.1 For each possible configuration of each possible source device of media of type kind, conceive a
-            //        candidate as a placeholder for an eventual MediaStreamTrack holding a source device and configured
-            //        with a settings dictionary comprised of its specific settings. Call this set of candidates the
-            //        candidateSet.
-            //        If candidateSet is the empty set, jump to the step labeled NotFound Failure below.
-            let candidate_set = devices_of_kind(MediaDeviceKind::Videoinput);
-            if candidate_set.is_empty() {
-                // FIXME: 11.13.1 If getUserMedia specific failure is allowed given requestedMediaTypes returns false,
-                //                jump to the step labeled Permission Failure below.
-
-                // 11.13.2 Reject p with a new DOMException object whose name attribute has the value "NotFoundError".
-                Self::fail_get_user_media(
-                    vm,
-                    promise,
-                    stream,
-                    Exception::dom("NotFoundError", "No cameras available"),
-                );
-                return;
-            }
-
-            // 11.3.2 If the value of the kind entry of constraints is true, set CS to the empty constraint set (no
-            //        constraint). Otherwise, continue with CS set to the value of the kind entry of constraints.
-            // 11.3.3 Remove any constrainable property inside of CS that are not defined for MediaStreamTrack objects
-            //        of type kind. This means that audio-only constraints inside of "video" and video-only constraints
-            //        inside of "audio" are simply ignored rather than causing OverconstrainedError.
-            // FIXME: 11.3.4 If CS contains a member that is a required constraint and whose name is not in the list of
-            //               allowed required constraints for device selection, then reject p with a TypeError, and
-            //               abort these steps.
-            // 11.3.5 Run the SelectSettings algorithm on each candidate in candidateSet with CS as the constraint set.
-            //        If the algorithm returns undefined, remove the candidate from candidateSet. This eliminates
-            //        devices unable to satisfy the constraints, by verifying that at least one settings dictionary
-            //        exists that satisfies the constraints.
-            //        If candidateSet is the empty set, let failedConstraint be any required constraint whose fitness
-            //        distance was infinity for all settings dictionaries examined while executing the SelectSettings
-            //        algorithm, or "" if there isn't one, and jump to the step labeled Constraint Failure below.
-            // FIXME: Check the required constraints other than deviceId.
-            if !this.may_have_required_device(&candidate_set, video_request.device_id_constraint.as_ref()) {
-                // FIXME: 11.14.1 If getUserMedia specific failure is allowed given requestedMediaTypes returns false,
-                //                jump to the step labeled Permission Failure below.
-                // FIXME: 11.14.2 Let message be either undefined or an informative human-readable message, let
-                //                constraint be failedConstraint if device information can be exposed is true, or ""
-                //                otherwise.
-                // FIXME: 11.14.3 Reject p with a new OverconstrainedError created by calling
-                //                OverconstrainedError(constraint, message).
-                Self::fail_get_user_media(
-                    vm,
-                    promise,
-                    stream,
-                    Exception::dom("NotFoundError", "Requested camera not found"),
-                );
-                return;
-            }
-
-            // 11.3.6 Read the current permission state for all candidate devices in candidateSet that are not attached
-            //        to a live MediaStreamTrack in the current Document. Remove from candidateSet any candidate whose
-            //        device's permission state is "denied". If candidateSet is now empty, indicating that all devices
-            //        of this type are in state "denied", jump to the step labeled PermissionFailure below.
-            let settings = this.settings_object();
-            if permission_state(PermissionName::Camera, &settings) == PermissionState::Denied {
-                Self::fail_get_user_media(
-                    vm,
-                    promise,
-                    stream,
-                    Exception::dom("NotAllowedError", "Permission denied"),
-                );
-                return;
-            }
-
-            // FIXME: 11.3.7 Optionally, e.g., based on a previously-established user preference, for security reasons,
-            //               or due to platform limitations, jump to the step labeled Permission Failure below.
-
-            // 11.5.1 Request permission to use a PermissionDescriptor with its name member set to the permission name
-            //        associated with kind (e.g. "camera" for "video", "microphone" for "audio"), while considering all
-            //        devices attached to a live and same-permission MediaStreamTrack in the current Document to have
-            //        permission status "granted", resulting in a set of provided media.
-            // AD-HOC: A page that names no camera leaves the choice of one to the user, who is offered it with the prompt; the
-            //         camera chosen is the default one of the list fetched once the permission is granted.
-            let device_is_named = if video_request.device_id_constraint.is_some() {
-                DeviceIsNamed::Yes
-            } else {
-                DeviceIsNamed::No
-            };
-            request_permission_to_use(
-                vm,
-                PermissionName::Camera,
-                &settings,
-                device_is_named,
-                (this, promise, stream, video_request),
-                |vm, captures, permission| {
-                    let (this, promise, stream, _) = &captures;
-
-                    // AD-HOC: The prompt may outlive the document, and capture must not start for one the user has left.
-                    if !this.window.associated_document().is_fully_active() {
-                        Self::fail_get_user_media(
-                            vm,
-                            *promise,
-                            *stream,
-                            Exception::dom("InvalidStateError", "Document is not fully active"),
-                        );
-                        return;
-                    }
-
-                    // 11.5.2 If the result of the request is "denied", jump to the step labeled Permission Failure below.
-                    if permission == PermissionState::Denied {
-                        // 11.15 Permission Failure: Reject p with a new DOMException object whose name attribute has the value
-                        //       "NotAllowedError".
-                        Self::fail_get_user_media(
-                            vm,
-                            *promise,
-                            *stream,
-                            Exception::dom("NotAllowedError", "Permission denied"),
-                        );
-                        return;
-                    }
-
-                    // AD-HOC: The cameras' names and ids reach this process only once the Browser has told its CameraServer of
-                    //         the grant, so finalSet is gathered from a list fetched after it.
-                    let steps = OnceSteps::new(vm, captures.clone(), |vm, (this, promise, stream, video_request)| {
-                        Self::open_camera(this, vm, promise, stream, video_request);
-                    });
-                    this.run_with_camera_list(vm, DeviceListAge::Fresh, steps);
-                },
-            );
-        });
+        let steps = OnceSteps::new(
+            vm,
+            CameraListReady {
+                devices: this,
+                promise,
+                stream,
+                video_request,
+            },
+        );
         this.run_with_camera_list(vm, DeviceListAge::Any, steps);
     }
 
@@ -2690,4 +2576,197 @@ pub extern "C" fn web_rust_media_devices_track_source_ended(media_devices: &Inte
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_media_devices_system_focus_changed(media_devices: &InterfaceCell) {
     MediaDevices::system_focus_changed(media_devices.object(), Vm::of_this_thread());
+}
+
+/// When the list of microphone devices is available for getUserMedia(), https://w3c.github.io/mediacapture-main/#dom-mediadevices-getusermedia
+#[derive(Clone, Trace)]
+struct MicrophoneListReady {
+    devices: Ref<MediaDevices>,
+    promise: StoredPromise,
+    stream: Ref<MediaStream>,
+    device_id_constraint: Option<DeviceIdConstraint>,
+    video_request: Option<VideoRequest>,
+}
+
+impl WaitingSteps for MicrophoneListReady {
+    fn run(self, vm: &Vm) {
+        let Self {
+            devices: this,
+            promise,
+            stream,
+            device_id_constraint,
+            video_request,
+        } = self;
+        MediaDevices::open_microphone(this, vm, promise, stream, device_id_constraint, video_request);
+    }
+}
+
+/// When the list of camera devices is available for getUserMedia(), https://w3c.github.io/mediacapture-main/#dom-mediadevices-getusermedia
+#[derive(Clone, Trace)]
+struct CameraListReady {
+    devices: Ref<MediaDevices>,
+    promise: StoredPromise,
+    stream: Ref<MediaStream>,
+    video_request: VideoRequest,
+}
+
+impl WaitingSteps for CameraListReady {
+    fn run(self, vm: &Vm) {
+        let Self {
+            devices: this,
+            promise,
+            stream,
+            video_request,
+        } = self;
+        // 11.3.1 For each possible configuration of each possible source device of media of type kind, conceive a
+        //        candidate as a placeholder for an eventual MediaStreamTrack holding a source device and configured
+        //        with a settings dictionary comprised of its specific settings. Call this set of candidates the
+        //        candidateSet.
+        //        If candidateSet is the empty set, jump to the step labeled NotFound Failure below.
+        let candidate_set = devices_of_kind(MediaDeviceKind::Videoinput);
+        if candidate_set.is_empty() {
+            // FIXME: 11.13.1 If getUserMedia specific failure is allowed given requestedMediaTypes returns false,
+            //                jump to the step labeled Permission Failure below.
+
+            // 11.13.2 Reject p with a new DOMException object whose name attribute has the value "NotFoundError".
+            MediaDevices::fail_get_user_media(
+                vm,
+                promise,
+                stream,
+                Exception::dom("NotFoundError", "No cameras available"),
+            );
+            return;
+        }
+
+        // 11.3.2 If the value of the kind entry of constraints is true, set CS to the empty constraint set (no
+        //        constraint). Otherwise, continue with CS set to the value of the kind entry of constraints.
+        // 11.3.3 Remove any constrainable property inside of CS that are not defined for MediaStreamTrack objects
+        //        of type kind. This means that audio-only constraints inside of "video" and video-only constraints
+        //        inside of "audio" are simply ignored rather than causing OverconstrainedError.
+        // FIXME: 11.3.4 If CS contains a member that is a required constraint and whose name is not in the list of
+        //               allowed required constraints for device selection, then reject p with a TypeError, and
+        //               abort these steps.
+        // 11.3.5 Run the SelectSettings algorithm on each candidate in candidateSet with CS as the constraint set.
+        //        If the algorithm returns undefined, remove the candidate from candidateSet. This eliminates
+        //        devices unable to satisfy the constraints, by verifying that at least one settings dictionary
+        //        exists that satisfies the constraints.
+        //        If candidateSet is the empty set, let failedConstraint be any required constraint whose fitness
+        //        distance was infinity for all settings dictionaries examined while executing the SelectSettings
+        //        algorithm, or "" if there isn't one, and jump to the step labeled Constraint Failure below.
+        // FIXME: Check the required constraints other than deviceId.
+        if !this.may_have_required_device(&candidate_set, video_request.device_id_constraint.as_ref()) {
+            // FIXME: 11.14.1 If getUserMedia specific failure is allowed given requestedMediaTypes returns false,
+            //                jump to the step labeled Permission Failure below.
+            // FIXME: 11.14.2 Let message be either undefined or an informative human-readable message, let
+            //                constraint be failedConstraint if device information can be exposed is true, or ""
+            //                otherwise.
+            // FIXME: 11.14.3 Reject p with a new OverconstrainedError created by calling
+            //                OverconstrainedError(constraint, message).
+            MediaDevices::fail_get_user_media(
+                vm,
+                promise,
+                stream,
+                Exception::dom("NotFoundError", "Requested camera not found"),
+            );
+            return;
+        }
+
+        // 11.3.6 Read the current permission state for all candidate devices in candidateSet that are not attached
+        //        to a live MediaStreamTrack in the current Document. Remove from candidateSet any candidate whose
+        //        device's permission state is "denied". If candidateSet is now empty, indicating that all devices
+        //        of this type are in state "denied", jump to the step labeled PermissionFailure below.
+        let settings = this.settings_object();
+        if permission_state(PermissionName::Camera, &settings) == PermissionState::Denied {
+            MediaDevices::fail_get_user_media(
+                vm,
+                promise,
+                stream,
+                Exception::dom("NotAllowedError", "Permission denied"),
+            );
+            return;
+        }
+
+        // FIXME: 11.3.7 Optionally, e.g., based on a previously-established user preference, for security reasons,
+        //               or due to platform limitations, jump to the step labeled Permission Failure below.
+
+        // 11.5.1 Request permission to use a PermissionDescriptor with its name member set to the permission name
+        //        associated with kind (e.g. "camera" for "video", "microphone" for "audio"), while considering all
+        //        devices attached to a live and same-permission MediaStreamTrack in the current Document to have
+        //        permission status "granted", resulting in a set of provided media.
+        // AD-HOC: A page that names no camera leaves the choice of one to the user, who is offered it with the prompt; the
+        //         camera chosen is the default one of the list fetched once the permission is granted.
+        let device_is_named = if video_request.device_id_constraint.is_some() {
+            DeviceIsNamed::Yes
+        } else {
+            DeviceIsNamed::No
+        };
+        request_permission_to_use(
+            vm,
+            PermissionName::Camera,
+            &settings,
+            device_is_named,
+            (this, promise, stream, video_request),
+            |vm, captures, permission| {
+                let (this, promise, stream, _) = &captures;
+
+                // AD-HOC: The prompt may outlive the document, and capture must not start for one the user has left.
+                if !this.window.associated_document().is_fully_active() {
+                    MediaDevices::fail_get_user_media(
+                        vm,
+                        *promise,
+                        *stream,
+                        Exception::dom("InvalidStateError", "Document is not fully active"),
+                    );
+                    return;
+                }
+
+                // 11.5.2 If the result of the request is "denied", jump to the step labeled Permission Failure below.
+                if permission == PermissionState::Denied {
+                    // 11.15 Permission Failure: Reject p with a new DOMException object whose name attribute has the value
+                    //       "NotAllowedError".
+                    MediaDevices::fail_get_user_media(
+                        vm,
+                        *promise,
+                        *stream,
+                        Exception::dom("NotAllowedError", "Permission denied"),
+                    );
+                    return;
+                }
+
+                // AD-HOC: The cameras' names and ids reach this process only once the Browser has told its CameraServer of
+                //         the grant, so finalSet is gathered from a list fetched after it.
+                let steps = OnceSteps::new(
+                    vm,
+                    FreshCameraListReady {
+                        devices: captures.0,
+                        promise: captures.1,
+                        stream: captures.2,
+                        video_request: captures.3.clone(),
+                    },
+                );
+                this.run_with_camera_list(vm, DeviceListAge::Fresh, steps);
+            },
+        );
+    }
+}
+
+/// When the updated list of camera devices is available for getUserMedia(), https://w3c.github.io/mediacapture-main/#dom-mediadevices-getusermedia
+#[derive(Clone, Trace)]
+struct FreshCameraListReady {
+    devices: Ref<MediaDevices>,
+    promise: StoredPromise,
+    stream: Ref<MediaStream>,
+    video_request: VideoRequest,
+}
+
+impl WaitingSteps for FreshCameraListReady {
+    fn run(self, vm: &Vm) {
+        let Self {
+            devices: this,
+            promise,
+            stream,
+            video_request,
+        } = self;
+        MediaDevices::open_camera(this, vm, promise, stream, video_request);
+    }
 }

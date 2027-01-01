@@ -23,7 +23,7 @@ use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
-use crate::bindings::promise::{OnceSteps, TaskSource, deferred_invoke, queue_a_global_task};
+use crate::bindings::promise::{OnceSteps, TaskSource, WaitingSteps, deferred_invoke, queue_a_global_task};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::{Exception, WebIdlResult};
@@ -331,7 +331,7 @@ fn create_image_bitmap_steps(
                 let decoded_frame = decode.frame.clone();
                 let token = decode.p.as_ptr().cast();
                 let premultiply_alpha = decode.options.premultiply_alpha != PremultiplyAlpha::None;
-                let steps = OnceSteps::new(vm, decode, decoded_blob).rooted();
+                let steps = OnceSteps::new(vm, BitmapDecoded { decode }).rooted();
                 image_decoder::decode_image(encoded_data, None, None, premultiply_alpha, move |image| {
                     // SAFETY: The steps keep the promise, which is the token, alive.
                     unsafe { web_html_end_image_decode_for_image_bitmap(token) };
@@ -837,4 +837,16 @@ fn crop_to_the_source_rectangle_with_formatting(
 
     // 11. Return output.
     Some(output)
+}
+
+/// When the image data of the blob has been decoded for createImageBitmap().
+#[derive(Clone, Trace)]
+struct BitmapDecoded {
+    decode: BlobDecode,
+}
+
+impl WaitingSteps for BitmapDecoded {
+    fn run(self, vm: &Vm) {
+        decoded_blob(vm, self.decode);
+    }
 }

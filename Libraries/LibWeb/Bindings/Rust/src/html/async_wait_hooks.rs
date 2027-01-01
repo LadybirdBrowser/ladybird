@@ -11,10 +11,10 @@ use core::ffi::c_void;
 use core::mem::ManuallyDrop;
 use core::ptr::NonNull;
 
-use libjs_rust::api::{AsyncWaitHostHooks, AsyncWaitQueue, Gc, Realm, Vm};
+use libjs_rust::api::{AsyncWaitHostHooks, AsyncWaitQueue, Gc, Realm, Trace, Vm};
 
 use crate::bindings::interface::with_temporary_execution_context;
-use crate::bindings::promise::{OnceSteps, TaskSource, queue_a_global_task};
+use crate::bindings::promise::{OnceSteps, TaskSource, WaitingSteps, queue_a_global_task};
 use crate::html::timers::{GlobalTimers, timers_of_global};
 
 unsafe extern "C" {
@@ -90,7 +90,28 @@ fn schedule_timeout(vm: &Vm, id: u64, realm: Gc<Realm>, milliseconds: f64) -> i3
     let global = realm.global_object();
     // 2. Let timeoutStep be an algorithm step which queues a global task on the JavaScript engine task source given
     //    global to perform job().
-    let timeout_step = OnceSteps::new(vm, (realm, id), |vm, (realm, id)| {
+    let timeout_step = OnceSteps::new(vm, AsyncWaitTimeout { realm, id });
+    // AD-HOC: The timer interface takes signed 32-bit milliseconds. Round up fractional waits, and split longer
+    //         waits into chunks; the runtime checks the deadline before timing out the waiter.
+    let delay = milliseconds.ceil().min(f64::from(i32::MAX)) as i32;
+    // 3. Run steps after a timeout given global, "JavaScript", milliseconds, and timeoutStep.
+    GlobalTimers::run_steps_after_a_timeout(timers_of_global(vm, global), vm, delay as u64, timeout_step)
+}
+
+fn cancel_timeout(vm: &Vm, realm: Gc<Realm>, timer: i32) {
+    timers_of_global(vm, realm.global_object()).cancel_timeout_steps(vm, timer);
+}
+
+/// Enqueue the timeout job of Atomics.waitAsync(), https://html.spec.whatwg.org/multipage/webappapis.html#hostenqueuetimeoutjob
+#[derive(Clone, Trace)]
+struct AsyncWaitTimeout {
+    realm: Gc<Realm>,
+    id: u64,
+}
+
+impl WaitingSteps for AsyncWaitTimeout {
+    fn run(self, vm: &Vm) {
+        let Self { realm, id } = self;
         vm.async_wait_timer_fired(id);
         queue_a_global_task(
             vm,
@@ -101,14 +122,5 @@ fn schedule_timeout(vm: &Vm, id: u64, realm: Gc<Realm>, milliseconds: f64) -> i3
                 with_temporary_execution_context(realm, || vm.timeout_async_wait(id));
             },
         );
-    });
-    // AD-HOC: The timer interface takes signed 32-bit milliseconds. Round up fractional waits, and split longer
-    //         waits into chunks; the runtime checks the deadline before timing out the waiter.
-    let delay = milliseconds.ceil().min(f64::from(i32::MAX)) as i32;
-    // 3. Run steps after a timeout given global, "JavaScript", milliseconds, and timeoutStep.
-    GlobalTimers::run_steps_after_a_timeout(timers_of_global(vm, global), vm, delay as u64, timeout_step)
-}
-
-fn cancel_timeout(vm: &Vm, realm: Gc<Realm>, timer: i32) {
-    timers_of_global(vm, realm.global_object()).cancel_timeout_steps(vm, timer);
+    }
 }

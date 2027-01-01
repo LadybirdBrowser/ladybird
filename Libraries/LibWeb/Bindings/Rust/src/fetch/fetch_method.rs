@@ -21,7 +21,7 @@ use liburl_rust::FfiOrigin;
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::global_object::is_service_worker_global_scope;
 use crate::bindings::interface::{Ref, Wrapped, with_temporary_execution_context_and_callbacks, wrap};
-use crate::bindings::promise::{OnceSteps, exception_value};
+use crate::bindings::promise::{OnceSteps, WaitingSteps, exception_value};
 use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::world::with_call_context;
@@ -313,29 +313,7 @@ pub(crate) fn fetch(vm: &Vm, realm: Gc<Realm>, promise: StoredPromise, request_o
     let _ = fetch_call.controller.set(controller);
 
     // 11. Add the following abort steps to requestObject’s signal:
-    let abort_steps = OnceSteps::new(vm, fetch_call, |vm, fetch_call| {
-        // 1. Set locallyAborted to true.
-        fetch_call.locally_aborted.set(true);
-
-        // 2. Assert: controller is non-null.
-        // 3. Abort controller with requestObject’s signal’s abort reason.
-        let reason = fetch_call.request_object.abort_signal().reason().raw();
-        fetch_call
-            .controller()
-            .abort_with_error(vm, fetch_call.relevant_realm, Some(reason));
-
-        // AD-HOC: An execution context is required for Promise functions.
-        with_temporary_execution_context_and_callbacks(fetch_call.relevant_realm, || {
-            // 4. Abort the fetch() call with p, request, responseObject, and requestObject’s signal’s abort reason.
-            abort_the_fetch_call(
-                vm,
-                fetch_call.promise,
-                fetch_call.request_body(),
-                fetch_call.response_object.get(),
-                reason,
-            );
-        });
-    });
+    let abort_steps = OnceSteps::new(vm, AbortOfFetchCall { fetch_call });
     fetch_call.abort_algorithm_id.set(AbortSignal::add_abort_algorithm(
         signal,
         vm,
@@ -507,5 +485,38 @@ fn abort_the_fetch_call(
         if stream.is_readable() {
             ReadableStream::error(stream, vm, error);
         }
+    }
+}
+
+/// Abort the fetch() call when the request’s signal aborts, https://fetch.spec.whatwg.org/#dom-global-fetch
+#[derive(Clone, Trace)]
+struct AbortOfFetchCall {
+    fetch_call: Gc<EmbedderCell<FetchCall>>,
+}
+
+impl WaitingSteps for AbortOfFetchCall {
+    fn run(self, vm: &Vm) {
+        let Self { fetch_call } = self;
+        // 1. Set locallyAborted to true.
+        fetch_call.locally_aborted.set(true);
+
+        // 2. Assert: controller is non-null.
+        // 3. Abort controller with requestObject’s signal’s abort reason.
+        let reason = fetch_call.request_object.abort_signal().reason().raw();
+        fetch_call
+            .controller()
+            .abort_with_error(vm, fetch_call.relevant_realm, Some(reason));
+
+        // AD-HOC: An execution context is required for Promise functions.
+        with_temporary_execution_context_and_callbacks(fetch_call.relevant_realm, || {
+            // 4. Abort the fetch() call with p, request, responseObject, and requestObject’s signal’s abort reason.
+            abort_the_fetch_call(
+                vm,
+                fetch_call.promise,
+                fetch_call.request_body(),
+                fetch_call.response_object.get(),
+                reason,
+            );
+        });
     }
 }

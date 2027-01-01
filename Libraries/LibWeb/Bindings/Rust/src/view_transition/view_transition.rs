@@ -34,7 +34,7 @@ use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::interface::{
     Ref, Wrappable, allocate, with_temporary_execution_context, with_temporary_execution_context_and_callbacks,
 };
-use crate::bindings::promise::{TaskSource, queue_a_global_task};
+use crate::bindings::promise::{TaskSource, WaitingSteps, queue_a_global_task};
 use crate::bindings::world::{
     self, BrandedCallContext, ReactionSteps, StoredPromise, StoredValue, Value, on_main_thread,
 };
@@ -943,32 +943,7 @@ impl ViewTransition {
             CppWindowOrWorkerGlobalScope(settings).run_steps_after_a_timeout(
                 vm,
                 UPDATE_CALLBACK_TIMEOUT_IN_MILLISECONDS,
-                *this,
-                |vm, transition| {
-                    // 2. Queue a global task on the DOM manipulation task source, given transition’s relevant global
-                    //    object, to perform the following steps:
-                    queue_a_global_task(
-                        vm,
-                        transition.relevant_realm().global_object(),
-                        TaskSource::DOMManipulation,
-                        transition,
-                        |vm, transition| {
-                            // 1. If transition’s phase is "done", then return.
-                            // NOTE: This happens if transition was skipped before this point.
-                            // AD-HOC: A transition whose update callback is done in time goes on.
-                            if transition.phase() != Phase::UpdateCallbackCalled {
-                                return;
-                            }
-
-                            // 2. Skip transition with a "TimeoutError" DOMException.
-                            Self::skip_the_view_transition(
-                                &transition,
-                                vm,
-                                SkipReason::DOMException("TimeoutError", "The update callback took too long"),
-                            );
-                        },
-                    );
-                },
+                UpdateCallbackTimedOut { transition: *this },
             );
         });
     }
@@ -1383,4 +1358,39 @@ fn has_flat_tree_ancestor_that_skips_its_contents(element: &CppElement) -> bool 
         ancestor = element.flat_tree_parent_element();
     }
     false
+}
+
+/// When the update callback took too long, https://drafts.csswg.org/css-view-transitions-1/#call-the-update-callback
+#[derive(Clone, Copy, Trace)]
+struct UpdateCallbackTimedOut {
+    transition: Ref<ViewTransition>,
+}
+
+impl WaitingSteps for UpdateCallbackTimedOut {
+    fn run(self, vm: &Vm) {
+        let Self { transition } = self;
+        // 2. Queue a global task on the DOM manipulation task source, given transition’s relevant global
+        //    object, to perform the following steps:
+        queue_a_global_task(
+            vm,
+            transition.relevant_realm().global_object(),
+            TaskSource::DOMManipulation,
+            transition,
+            |vm, transition| {
+                // 1. If transition’s phase is "done", then return.
+                // NOTE: This happens if transition was skipped before this point.
+                // AD-HOC: A transition whose update callback is done in time goes on.
+                if transition.phase() != Phase::UpdateCallbackCalled {
+                    return;
+                }
+
+                // 2. Skip transition with a "TimeoutError" DOMException.
+                ViewTransition::skip_the_view_transition(
+                    &transition,
+                    vm,
+                    SkipReason::DOMException("TimeoutError", "The update callback took too long"),
+                );
+            },
+        );
+    }
 }
