@@ -65,8 +65,8 @@ add_library(GenericClangPlugin INTERFACE)
 
 if (CMAKE_CXX_COMPILER_ID MATCHES "Clang$")
     if (ENABLE_FUZZERS_LIBFUZZER)
-        add_cxx_compile_options(-fsanitize=fuzzer)
-        set(LINKER_FLAGS "${LINKER_FLAGS} -fsanitize=fuzzer")
+        add_cxx_compile_options(-fsanitize=fuzzer-no-link)
+        set(LINKER_FLAGS "${LINKER_FLAGS} -fsanitize=fuzzer-no-link")
     endif()
 
     # Vanilla host builds only for building the clang plugins
