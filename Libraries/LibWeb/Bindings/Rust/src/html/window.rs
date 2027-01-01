@@ -30,7 +30,7 @@ use libweb_rust::dom::event_target::EventTargetCell;
 use libweb_rust::dom::find_in_page;
 use libweb_rust::domurl;
 use libweb_rust::html::document_lifecycle::termination_nesting_level;
-use libweb_rust::html::navigable::{NavigateParams, UserNavigationInvolvement, WindowType};
+use libweb_rust::html::navigable::{LocalNavigableRef, NavigateParams, UserNavigationInvolvement, WindowType};
 use libweb_rust::html::navigable_container::url_matches_about_blank;
 use libweb_rust::html::tokenized_features::{
     TokenizedFeatures, check_if_a_popup_window_is_requested, parse_boolean_feature, tokenize_open_features,
@@ -492,7 +492,13 @@ impl Window {
         // 2. Let CSS pixel size be the size of a CSS pixel at the current page zoom and using a scale factor of 1.0.
         // 3. Let device pixel size be the vertical size of a device pixel of the output device.
         // 4. Return the result of dividing CSS pixel size by device pixel size.
-        self.window.page_client().device_pixels_per_css_pixel()
+        // https://drafts.csswg.org/css-viewport/#zoom-om
+        // The devicePixelRatio of a frame is multiplied by the effective zoom inherited by its parent frame.
+        let zoom = self
+            .navigable()
+            .and_then(|navigable| navigable.as_navigable_ref().as_local())
+            .map_or(1.0, LocalNavigableRef::zoom_from_containers);
+        self.window.page_client().device_pixels_per_css_pixel() * zoom
     }
 
     // https://html.spec.whatwg.org/multipage/interaction.html#sticky-activation
@@ -1255,8 +1261,11 @@ pub(crate) fn outer_height(this: &DomEventTarget, _: &BrandedCallContext<'_>) ->
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-window-devicepixelratio
-pub(crate) fn device_pixel_ratio(this: &DomEventTarget, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
-    Ok(window_state(this).device_pixel_ratio())
+pub(crate) fn device_pixel_ratio(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
+    let window = window_state(this);
+    // NB: The layout of the container document also hands the zoom of the container to the navigable.
+    window.update_layout_that_sizes_viewport(cx);
+    Ok(window.device_pixel_ratio())
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-window-moveto

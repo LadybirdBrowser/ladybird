@@ -45,7 +45,7 @@ DOM::Node* intersection_observation_facts(DOM::Node* node, DOM::Node* observer_d
     facts->layout_is_up_to_date = document.layout_is_up_to_date();
     facts->is_same_origin_with_observer_document = observer_document && document.origin().is_same_origin(as<DOM::Document>(*observer_document).origin());
     if (facts->is_rendered)
-        facts->device_pixels_per_css_pixel = document.page().client().device_pixels_per_css_pixel();
+        facts->device_pixels_per_css_pixel = document.device_pixels_per_css_pixel();
     auto viewport_size = document.viewport_rect().size();
     facts->viewport_width = viewport_size.width().raw_value();
     facts->viewport_height = viewport_size.height().raw_value();

@@ -78,7 +78,7 @@ unsafe extern "C" {
 
 script_calls! {
     /// Gives the content navigable of `container` a viewport of `size`, if it has one in this process.
-    fn web_html_set_viewport_size_of_content_navigable(container: RawNodeRef, size: &FfiCssPixelSize);
+    fn web_html_set_viewport_of_content_navigable(container: RawNodeRef, size: &FfiCssPixelSize, zoom: f64);
     /// Returns a new navigable, initialized given a new document state and `parent`. `target_name` is the raw
     /// word of the navigable target name, or 0 for null.
     fn web_html_create_and_initialize_a_child_navigable(
@@ -255,15 +255,25 @@ pub(super) fn composited_context_of_content_navigable(_: &MainThread<'_>, contai
     unsafe { web_html_composited_context_of_content_navigable(container, &mut context_id) }.then_some(context_id)
 }
 
-/// Gives the content navigable of `container` a viewport of `size`. A navigable another process hosts learns its
-/// viewport from the UI process, which the container tells of the viewport's rect when its document is painted.
-pub(crate) fn set_viewport_size_of_content_navigable(
+/// Gives the content navigable of `container` the viewport that a box of the effective zoom `zoom` shows at `size`. A
+/// navigable another process hosts learns its viewport from the UI process, which the container tells of the viewport's
+/// rect when its document is painted.
+// FIXME: Such a navigable does not take the zoom over.
+pub(crate) fn set_viewport_of_content_navigable(
     main_thread: &mut MayRunScript<'_>,
     container: NodeRef,
     size: FfiCssPixelSize,
+    zoom: f64,
 ) {
     // SAFETY: The container is live.
-    unsafe { web_html_set_viewport_size_of_content_navigable(main_thread, container, &size) };
+    unsafe { web_html_set_viewport_of_content_navigable(main_thread, container, &size, zoom) };
+}
+
+/// How many CSS pixels of the document of `container` a CSS pixel of its content navigable is.
+pub(crate) fn zoom_of_content_navigable(container: NodeRef) -> f64 {
+    content_navigable(container)
+        .and_then(NavigableRef::as_local)
+        .map_or(1.0, LocalNavigableRef::container_zoom)
 }
 
 /// Updates what `container` paints, for a change of its content navigable or of what stands for its document.

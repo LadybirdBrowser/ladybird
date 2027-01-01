@@ -213,6 +213,15 @@ public:
     CSSPixelRect viewport_rect() const { return m_local_core.viewport_rect; }
     CSSPixelSize viewport_size() const { return m_local_core.viewport_rect.size(); }
     void set_viewport_size(CSSPixelSize, CSS::StyleEngineFFI::DisplayListInvalidation = CSS::StyleEngineFFI::DisplayListInvalidation::No);
+
+    // Gives the navigable the viewport that the box of its container shows it in: one of `size`, in the CSS pixels of
+    // the container's document, at the effective zoom of the box.
+    void set_viewport_in_container(CSSPixelSize size, double zoom);
+
+    // The device pixels per CSS pixel of the documents of the navigable, which the zoom of its containers multiplies.
+    double device_pixels_per_css_pixel() const;
+    double device_pixels_per_css_pixel_for_style() const;
+    double container_zoom() const { return m_local_core.container_zoom; }
     Gfx::IntSize viewport_size_in_device_pixels() const;
     Gfx::IntRect present_viewport_rect() const;
 

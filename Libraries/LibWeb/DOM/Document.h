@@ -244,6 +244,9 @@ public:
     bool has_flown_style_update() const { return m_document_core.style_update_flags & RustFFI::DOCUMENT_STYLE_UPDATE_HAS_FLOWN; }
     // Restyle the elements whose style computed from what `changes` names of the document's environment.
     void record_style_environment_change(StyleEnvironmentChange changes);
+
+    // The device pixels per CSS pixel of the page, which the zoom of the containers around the document multiplies.
+    double device_pixels_per_css_pixel() const;
     void update_layout(UpdateLayoutReason);
     [[nodiscard]] bool layout_is_up_to_date() const;
     bool reads_layout_as_it_flew() const { return m_document_core.reads_layout_as_it_flew; }

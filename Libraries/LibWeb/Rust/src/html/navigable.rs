@@ -510,6 +510,9 @@ pub struct LocalNavigableCore {
     keyboard_scroll: KeyboardScrollField,
     #[gc(untraced)]
     navigation_rate_limit: NavigationRateLimit,
+    /// The effective zoom of the box of the container that shows the navigable, or 1 where another process hosts that.
+    #[gc(untraced)]
+    container_zoom: Cell<f64>,
 }
 
 /// The start of every HTML::LocalNavigable.
@@ -935,6 +938,20 @@ impl LocalNavigableRef {
 
     pub(crate) fn set_needs_to_record_display_list(self) {
         self.local_core().needs_to_record_display_list.set(true);
+    }
+
+    /// The effective zoom of the box of the container that shows the navigable. A CSS pixel of its documents is that
+    /// many CSS pixels of the container's document.
+    pub(crate) fn container_zoom(self) -> f64 {
+        self.local_core().container_zoom.get()
+    }
+
+    /// The zoom that the containers around the navigable multiply its device pixel ratio by.
+    // https://drafts.csswg.org/css-viewport/#zoom-om
+    pub fn zoom_from_containers(self) -> f64 {
+        core::iter::successors(Some(self), |navigable| navigable.local_parent())
+            .map(Self::container_zoom)
+            .product()
     }
 
     /// Where the viewport is scrolled to, and its size.

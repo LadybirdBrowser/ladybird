@@ -224,6 +224,7 @@ LocalNavigable::LocalNavigable(
 
     m_local_core.needs_repaint = true;
     m_local_core.needs_to_record_display_list = true;
+    m_local_core.container_zoom = 1;
 
     all_local_navigables().set(*this);
 
@@ -1925,6 +1926,63 @@ void LocalNavigable::set_viewport_size(CSSPixelSize size, CSS::StyleEngineFFI::D
     }
 }
 
+void LocalNavigable::set_viewport_in_container(CSSPixelSize size, double zoom)
+{
+    // NB: The zoom of an element multiplies that of its ancestors, which can run out of range.
+    if (!(zoom > 0) || !isfinite(zoom))
+        zoom = 1;
+    if (zoom != 1) {
+        size = {
+            CSSPixels::nearest_value_for(size.width().to_double() / zoom),
+            CSSPixels::nearest_value_for(size.height().to_double() / zoom),
+        };
+    }
+    if (m_local_core.container_zoom == zoom) {
+        set_viewport_size(size);
+        return;
+    }
+
+    m_local_core.container_zoom = zoom;
+    set_viewport_size(size, CSS::StyleEngineFFI::DisplayListInvalidation::PaintCommandsAndHitTestList);
+
+    // The navigables inside take the zoom over, and keep their sizes in CSS pixels.
+    auto changes = DOM::StyleEnvironmentChange::DevicePixelRatio | DOM::StyleEnvironmentChange::MediaFeatures;
+    for (auto const& navigable : page().hosted_navigables()) {
+        if (navigable.ptr() != this) {
+            auto is_inside = false;
+            for (auto ancestor = navigable->parent(); ancestor && !is_inside; ancestor = ancestor->parent())
+                is_inside = ancestor.ptr() == this;
+            if (!is_inside || navigable->is_local_root())
+                continue;
+            navigable->set_viewport_size(navigable->viewport_size(), CSS::StyleEngineFFI::DisplayListInvalidation::PaintCommandsAndHitTestList);
+        }
+        if (auto document = navigable->active_document())
+            document->record_style_environment_change(changes);
+    }
+}
+
+// https://drafts.csswg.org/css-viewport/#zoom-om
+static double zoom_from_containers(LocalNavigable const& navigable)
+{
+    auto const* local_navigable = &navigable;
+    double zoom = 1;
+    while (local_navigable) {
+        zoom *= local_navigable->container_zoom();
+        local_navigable = as_if<LocalNavigable>(local_navigable->parent().ptr());
+    }
+    return zoom;
+}
+
+double LocalNavigable::device_pixels_per_css_pixel() const
+{
+    return page().client().device_pixels_per_css_pixel() * zoom_from_containers(*this);
+}
+
+double LocalNavigable::device_pixels_per_css_pixel_for_style() const
+{
+    return page().client().device_pixels_per_css_pixel_for_style() * zoom_from_containers(*this);
+}
+
 Optional<CSSPixelRect> LocalNavigable::viewport_intersection() const
 {
     if (!parent() || !is_local_root())
@@ -1956,7 +2014,7 @@ static FfiNavigableFacts scroll_facts(LocalNavigable& navigable)
 {
     return {
         .has_compositor_context = navigable.has_compositor_context(),
-        .device_pixels_per_css_pixel = navigable.page().client().device_pixels_per_css_pixel(),
+        .device_pixels_per_css_pixel = navigable.device_pixels_per_css_pixel(),
     };
 }
 
@@ -2565,7 +2623,8 @@ void LocalNavigable::paint_next_frame()
 
 Gfx::IntRect LocalNavigable::present_viewport_rect() const
 {
-    return { page().css_to_device_rect(viewport_rect()).location().to_type<int>(), viewport_size_in_device_pixels() };
+    auto location = viewport_rect().location().to_type<double>() * device_pixels_per_css_pixel();
+    return { location.to_type<int>(), viewport_size_in_device_pixels() };
 }
 
 // A viewport size in device pixels becomes one in CSS pixels floored to a fraction of a CSS pixel, so its product with
@@ -2573,7 +2632,7 @@ Gfx::IntRect LocalNavigable::present_viewport_rect() const
 // compositor too.
 Gfx::IntSize LocalNavigable::viewport_size_in_device_pixels() const
 {
-    auto scale = page().client().device_pixels_per_css_pixel();
+    auto scale = device_pixels_per_css_pixel();
     return {
         static_cast<int>(round(viewport_size().width().to_double() * scale)),
         static_cast<int>(round(viewport_size().height().to_double() * scale)),

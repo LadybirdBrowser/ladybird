@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 0; }
+    iframe { border: none; width: 200px; height: 100px; }
+    #outer { zoom: 2; margin-left: 10px; }
+</style>
+<iframe id="outer"></iframe>
+<script src="include.js"></script>
+<script>
+    const frameLoaded = (frame, srcdoc) => new Promise(resolve => {
+        frame.onload = resolve;
+        frame.srcdoc = srcdoc;
+    });
+    const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+    asyncTest(async done => {
+        const outer = document.getElementById("outer");
+        await frameLoaded(outer, `<!DOCTYPE html><style>body { margin: 0; } iframe { border: none; width: 100px; height: 50px; zoom: 1.5; }</style><iframe></iframe>`);
+        const inner = outer.contentDocument.querySelector("iframe");
+        await frameLoaded(inner, `<!DOCTYPE html><style>body { margin: 0; } div { height: 1000px; }</style><div></div>`);
+        await nextFrame();
+
+        const report = label => {
+            println(label);
+            for (const [name, win] of [["top", window], ["outer", outer.contentWindow], ["inner", inner.contentWindow]])
+                println(`  ${name}: ratio ${win.devicePixelRatio / devicePixelRatio}, resolution ${win.matchMedia(`(resolution: ${win.devicePixelRatio}dppx)`).matches}${win === window ? "" : `, size ${win.innerWidth}x${win.innerHeight}`}`);
+        };
+        report("zoom 2, and 1.5 inside");
+
+        const move = async () => {
+            const moved = new Promise(resolve => inner.contentDocument.onmousemove = event => resolve(event));
+            internals.mouseMove(10 + 60, 30);
+            const event = await moved;
+            println(`  mouse: ${event.clientX},${event.clientY}`);
+            inner.contentDocument.onmousemove = null;
+        };
+        await move();
+
+        inner.contentWindow.scrollTo(0, 100000);
+        println(`  scrolled to the end: ${inner.contentWindow.scrollY === 1000 - inner.contentWindow.innerHeight}`);
+
+        let resizes = [];
+        outer.contentWindow.onresize = () => resizes.push("outer");
+        inner.contentWindow.onresize = () => resizes.push("inner");
+        outer.style.zoom = 1;
+        await nextFrame();
+        report("zoom 1, and 1.5 inside");
+        println(`  resized: ${resizes}`);
+        await move();
+
+        println("read right after a change");
+        outer.style.zoom = 3;
+        println(`  outer: ratio ${outer.contentWindow.devicePixelRatio / devicePixelRatio}`);
+        outer.style.zoom = 4;
+        println(`  inner: ratio ${inner.contentWindow.devicePixelRatio / devicePixelRatio}`);
+        outer.style.zoom = 5;
+        println(`  outer: resolution ${outer.contentWindow.matchMedia(`(resolution: ${5 * devicePixelRatio}dppx)`).matches}`);
+        done();
+    });
+</script>

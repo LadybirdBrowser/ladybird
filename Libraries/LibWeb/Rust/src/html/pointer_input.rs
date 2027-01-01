@@ -19,7 +19,7 @@ use crate::css::style::style_nodes::node_for_style_node;
 use crate::css::style::tree::StyleNodeID;
 use crate::dom::bindings::main_thread_and_node;
 use crate::dom::bindings::{OnMainThread, may_run_script_and_node};
-use crate::dom::cssom_view::{ContentNavigablePointer, MouseEventGeometry, forced_read, layout_node};
+use crate::dom::cssom_view::{ContentNavigablePointer, MouseEventGeometry, forced_read, layout_node, unscaled};
 use crate::dom::document::{self, UpdateLayoutReason};
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
@@ -29,7 +29,7 @@ use crate::html::hover_link::enclosing_link_element;
 pub use crate::html::input_interaction::{
     committed_slider_value, drag_slider_to, end_slider_drag, may_drag_slider, slider_dragged_by_press, slider_value,
 };
-use crate::html::navigable_container::natural_size_of_shown_content_document;
+use crate::html::navigable_container::{natural_size_of_shown_content_document, zoom_of_content_navigable};
 use crate::html::offset_parent::flat_tree_parent_element;
 pub use crate::html::popover::LightDismissEventType;
 pub use crate::html::select_rendering::{choose_pressed_list_box_option, report_list_box_choice};
@@ -319,13 +319,19 @@ pub fn position_in_content_navigable(
     let (main_thread, document) = main_thread_and_node(cx, document);
     let geometry = MouseEventGeometry::of_document(&main_thread, document);
     // NB: The paint facts of the box have the natural size as of the last frame, which may be older than the layout.
-    let natural_size = host_if_made(document)?
+    let container = host_if_made(document)?
         .row_identities(forced_read())
         .style_node(slot)
-        .and_then(|container| node_for_style_node(document, container.raw()))
+        .and_then(|container| node_for_style_node(document, container.raw()));
+    let natural_size = container
         .and_then(natural_size_of_shown_content_document)
         .unwrap_or_default();
-    geometry.position_in_content_navigable(slot, &natural_size, position, pointer)
+    let position = geometry.position_in_content_navigable(slot, &natural_size, position, pointer)?;
+    let zoom = container.map_or(1.0, zoom_of_content_navigable);
+    Some(CssPixelPoint::new(
+        unscaled(position.x, zoom),
+        unscaled(position.y, zoom),
+    ))
 }
 
 /// Whether the mouse event with the id `input_event_id` is older than the newest pointer move that `document` heard of,

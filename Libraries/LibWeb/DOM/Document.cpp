@@ -684,6 +684,13 @@ KnownLayoutStaleness Document::known_layout_staleness() const
     return RustFFI::rust_dom_document_known_layout_staleness(this);
 }
 
+double Document::device_pixels_per_css_pixel() const
+{
+    if (auto navigable = this->navigable())
+        return navigable->device_pixels_per_css_pixel();
+    return page().client().device_pixels_per_css_pixel();
+}
+
 void Document::record_style_environment_change(StyleEnvironmentChange changes)
 {
     CSS::StyleEngineFFI::rust_css_record_style_environment_change(this, to_underlying(changes));
@@ -702,7 +709,7 @@ Layout::RustFFI::PaintPreparationFacts Document::paint_preparation_facts()
     if (!layout_is_known_stale())
         m_force_dark_applied_to_visual_contexts = navigable && navigable->force_dark_applies_to_active_document();
     return {
-        .device_pixels_per_css_pixel = page().client().device_pixels_per_css_pixel(),
+        .device_pixels_per_css_pixel = device_pixels_per_css_pixel(),
         .device_viewport_size = navigable ? navigable->viewport_size_in_device_pixels() : Gfx::IntSize {},
         .force_dark = m_force_dark_applied_to_visual_contexts,
     };
@@ -1801,14 +1808,17 @@ bool web_dom_document_layout_step(Node* document, DocumentLayoutStep step)
 
 void web_dom_document_page_scales(Node* node, PageScales* scales)
 {
-    auto& client = as<Document>(*node).page().client();
-    scales->device_pixels_per_css_pixel = client.device_pixels_per_css_pixel();
-    scales->zoom_level = client.zoom_level();
+    auto& document = as<Document>(*node);
+    scales->device_pixels_per_css_pixel = document.device_pixels_per_css_pixel();
+    scales->zoom_level = document.page().client().zoom_level();
 }
 
-double web_dom_document_device_pixels_per_css_pixel_for_style(Node* document)
+double web_dom_document_device_pixels_per_css_pixel_for_style(Node* node)
 {
-    return as<Document>(*document).page().client().device_pixels_per_css_pixel_for_style();
+    auto& document = as<Document>(*node);
+    if (auto navigable = document.navigable())
+        return navigable->device_pixels_per_css_pixel_for_style();
+    return document.page().client().device_pixels_per_css_pixel_for_style();
 }
 
 bool web_dom_document_cancel_navigation_fetch(Node* document)

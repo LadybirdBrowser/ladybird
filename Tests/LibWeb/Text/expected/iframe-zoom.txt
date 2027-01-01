@@ -1,0 +1,16 @@
+zoom 2, and 1.5 inside
+  top: ratio 1, resolution true
+  outer: ratio 2, resolution true, size 200x100
+  inner: ratio 3, resolution true, size 100x50
+  mouse: 16,10
+  scrolled to the end: true
+zoom 1, and 1.5 inside
+  top: ratio 1, resolution true
+  outer: ratio 1, resolution true, size 200x100
+  inner: ratio 1.5, resolution true, size 100x50
+  resized: outer,inner
+  mouse: 40,20
+read right after a change
+  outer: ratio 3
+  inner: ratio 6
+  outer: resolution true

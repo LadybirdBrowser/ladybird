@@ -28,6 +28,8 @@ use super::node_ref::NodeRef;
 use super::trace::WrappableMember;
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels, FfiCssPixelPoint};
 use crate::dom::document::request_frame_for_pending_repaint;
+use crate::html::navigable::LocalNavigableRef;
+use crate::html::navigable_container::node_navigable;
 use crate::painting::ffi::{render_state_has_visual_context_tree, update_visual_viewport_transform};
 use crate::painting::host::FfiVisualContextTreeInputs;
 use crate::painting::paint_changes::visual_context_request_full_rebuild;
@@ -57,6 +59,7 @@ pub struct VisualViewportState {
     /// The size of the layout viewport as the resize steps ran last.
     last_viewport_width: Cell<i32>,
     last_viewport_height: Cell<i32>,
+    last_zoom_from_containers: Cell<f64>,
     /// Whether the last sizes above were recorded yet.
     has_last_sizes: Cell<bool>,
     /// Whether this thread changed the scale since the compositor last heard of it.
@@ -78,6 +81,7 @@ impl VisualViewportState {
             last_height: Cell::new(0.0),
             last_viewport_width: Cell::new(0),
             last_viewport_height: Cell::new(0),
+            last_zoom_from_containers: Cell::new(1.0),
             has_last_sizes: Cell::new(false),
             scale_is_new_to_compositor: Cell::new(false),
         }
@@ -123,6 +127,7 @@ pub struct DocumentVisualViewport {
 struct Sizes {
     viewport: (i32, i32),
     visual_viewport: (f64, f64, f64),
+    zoom_from_containers: f64,
 }
 
 impl DocumentVisualViewport {
@@ -369,6 +374,7 @@ impl DocumentVisualViewport {
                 viewport.width.to_double() / scale,
                 viewport.height.to_double() / scale,
             ),
+            zoom_from_containers: node_navigable(self.document).map_or(1.0, LocalNavigableRef::zoom_from_containers),
         }
     }
 
@@ -378,6 +384,7 @@ impl DocumentVisualViewport {
         state.has_last_sizes.get().then(|| Sizes {
             viewport: (state.last_viewport_width.get(), state.last_viewport_height.get()),
             visual_viewport: (state.last_scale.get(), state.last_width.get(), state.last_height.get()),
+            zoom_from_containers: state.last_zoom_from_containers.get(),
         })
     }
 
@@ -389,6 +396,7 @@ impl DocumentVisualViewport {
         state.last_scale.set(scale);
         state.last_width.set(width);
         state.last_height.set(height);
+        state.last_zoom_from_containers.set(sizes.zoom_from_containers);
         state.has_last_sizes.set(true);
     }
 
@@ -406,7 +414,9 @@ impl DocumentVisualViewport {
         let Some(last_sizes) = last_sizes else {
             return;
         };
-        if last_sizes.viewport != sizes.viewport
+        // INTEROP: A change of the zoom of an iframe resizes its document in other engines, even where the size in CSS
+        //          pixels stays.
+        if (last_sizes.viewport != sizes.viewport || last_sizes.zoom_from_containers != sizes.zoom_from_containers)
             && let Some(window) = self.document.window()
         {
             dispatch::fire_an_event_at(&mut self.main_thread, window, dispatch::RESIZE, 0);

@@ -772,7 +772,7 @@ bool Layout::RustFFI::web_page_hover_plan_inputs(DOM::Node* document, FfiHoverPl
     auto& page = document->document().page();
     if (PointerLock::pointer_lock_target(page))
         return false;
-    inputs->device_pixels_per_css_pixel = page.client().device_pixels_per_css_pixel();
+    inputs->device_pixels_per_css_pixel = document->document().device_pixels_per_css_pixel();
     inputs->chrome_metrics = page.chrome_metrics();
     inputs->page_cursor = ffi_page_cursor(page.cursor());
     inputs->page_hover_link = &page.hover_link();

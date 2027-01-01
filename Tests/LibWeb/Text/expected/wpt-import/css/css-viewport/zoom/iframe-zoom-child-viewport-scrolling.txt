@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	Content that fits does not scroll at zoom 0.5
+Pass	Content that fits does not scroll at zoom 2
+Pass	Tall content scrolls exactly to its bottom at zoom 0.5
+Pass	Tall content scrolls exactly to its bottom at zoom 2
