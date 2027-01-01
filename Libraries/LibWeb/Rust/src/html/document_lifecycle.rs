@@ -34,8 +34,8 @@ use super::navigable::rooted_navigable;
 use super::navigable_container::node_navigable;
 use super::parser::active_parser;
 use super::script;
-use super::script::web_dom_document_schedule_html_parser_end_check;
 use super::the_end;
+use super::the_end::schedule_parser_end_check;
 use super::window::fire_a_page_transition_event;
 use super::window_hooks;
 use super::xml_parser;
@@ -525,8 +525,7 @@ fn unload(
         old_document,
         Operation::TellExtensionsDocumentStoppedBeingActive,
     );
-    // SAFETY: The document is live.
-    unsafe { web_dom_document_schedule_html_parser_end_check(old_document.cell().into()) };
+    schedule_parser_end_check(old_document);
     tell_observers_document_became_inactive(main_thread, old_document);
 }
 

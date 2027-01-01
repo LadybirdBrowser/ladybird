@@ -51,7 +51,7 @@ use crate::html::fragment_scrolling::{
     has_text_fragment_ranges, pending_text_directive_scroll_is_allowed,
     scroll_to_the_element_fragment_again_if_nothing_scrolled_since, scroll_to_the_fragment,
 };
-use crate::html::navigable_container::container_of_node_navigable;
+use crate::html::navigable_container::{container_of_node_navigable, node_navigable};
 use crate::html::parser::HtmlParser;
 use crate::html::script;
 use crate::html::window::fire_a_page_transition_event;
@@ -955,11 +955,35 @@ pub unsafe extern "C" fn rust_html_the_end(document: &NodeCell, parser: Option<&
     the_end(document, parser, parser_generation);
 }
 
-/// Checks the progress of the parser end state of `document`, if it has one, once the current task is done.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_the_end_schedule_progress_check(document: &NodeCell) {
-    if let Some(state) = node_of(document).document_core().parser_end_state().get() {
-        state.schedule_progress_check(document);
+/// Has `document` see whether its parser or "the end" of its parser can go on once the current task is done, now that
+/// something they wait for may be there, such as a script, a style sheet or the load event of a container.
+pub(crate) fn schedule_parser_end_check(document: NodeRef) {
+    // NB: No unit test parses a document to its end, which needs the event loop that C++ has.
+    if cfg!(test) {
+        return;
+    }
+
+    let core = document.document_core();
+    if let Some(state) = core.parser_end_state().get() {
+        state.schedule_progress_check(document.cell());
+    }
+    if let Some(parser) = core.parser() {
+        // SAFETY: The document keeps its parser alive.
+        unsafe { parser.as_ref() }.schedule_resume_check();
+    }
+
+    // NB: Whatever unblocked this document's load event may also have been the last thing delaying the load event of
+    //     an ancestor document, since a container delays it while anything delays the load event of its active
+    //     document. Wake ancestor parser end states so they notice.
+    //     This implements the re-evaluation implied by "the end" step 8, which spins the event loop until there is
+    //     nothing that delays the load event in the ancestor's document. Repeated wake-ups within one event loop
+    //     turn coalesce into a single deferred progress check.
+    if let Some(navigable) = node_navigable(document) {
+        if let Some(container) = navigable.container() {
+            schedule_parser_end_check(container.document());
+        } else if !navigable.delays_the_load_event_of_its_container() {
+            navigable.report_state_to_remote_container();
+        }
     }
 }
 

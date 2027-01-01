@@ -26,15 +26,6 @@ namespace Web::HTML {
 
 class HTMLParser;
 
-namespace Parser {
-
-extern "C" {
-// Defined in Rust/src/html/the_end.rs.
-void rust_html_the_end_schedule_progress_check(DOM::Document&);
-}
-
-}
-
 // An HTML parser, which Rust/src/html/parser.rs lays out and allocates.
 class WEB_API HTMLParser final : public GC::ForeignCell {
 public:
@@ -68,8 +59,6 @@ public:
 
     bool aborted() const;
     bool stopped() const;
-
-    void schedule_resume_check();
 };
 
 }

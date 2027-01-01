@@ -1857,7 +1857,9 @@ impl HtmlParser {
         self.parser_pause_flag.get()
     }
 
-    fn schedule_resume_check(&self) {
+    /// Checks whether the parser can resume after a parser-blocking script once the script is ready, if the parser is
+    /// paused for one.
+    pub(super) fn schedule_resume_check(&self) {
         if self.resume_check_pending.get() || !self.parser_pause_flag.get() {
             return;
         }
@@ -2694,13 +2696,6 @@ pub extern "C" fn rust_html_parser_run(parser: &HtmlParser) {
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_parser_run_and_record_source(parser: &HtmlParser) {
     parser.run_and_record_source();
-}
-
-/// Checks whether the parser can resume after a parser-blocking script once the script is ready, if the parser is
-/// paused for one.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_schedule_resume_check(parser: &HtmlParser) {
-    parser.schedule_resume_check();
 }
 
 /// The deferred invocation that web_html_parser_defer_resume_check() asks for.

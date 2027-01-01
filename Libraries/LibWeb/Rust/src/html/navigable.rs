@@ -1200,6 +1200,11 @@ impl LocalNavigableRef {
             None
         };
         self.local_core().container_document_load_event_delayer.0.set(delayer);
+        self.report_state_to_remote_container();
+    }
+
+    /// Tells the container of this navigable, where another process hosts it, what it asks of its content navigable.
+    pub(crate) fn report_state_to_remote_container(self) {
         // SAFETY: The navigable is live.
         unsafe { web_html_local_navigable_report_state_to_remote_container(self) };
     }

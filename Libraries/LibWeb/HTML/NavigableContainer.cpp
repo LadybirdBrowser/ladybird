@@ -374,7 +374,7 @@ void web_html_append_the_steps_for_creating_a_child_navigable(Node* node, HTML::
                 return;
             if (!rust_html_navigable_container_take_content_navigable_may_be_restored(&container))
                 return;
-            container.document().schedule_html_parser_end_check();
+            rust_html_navigable_container_schedule_parser_end_check(&container);
         }),
     });
     page.client().page_did_create_child_frame(navigable.parent()->id(), container_document, navigable.id(), HTML::replicated_container_state(container), navigable.hosted_state(), HTML::create_pending_session_history_entry_descriptor(*history_entry), document.id(), operation_id);

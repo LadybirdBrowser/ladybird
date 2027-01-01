@@ -18,6 +18,7 @@ use crate::dom::element::is_render_blocking;
 use crate::dom::element::unblock_rendering;
 use crate::dom::entry_node::EntryNode;
 use crate::html::html_or_svg_element::nonce;
+use crate::html::the_end::schedule_parser_end_check;
 use core::cell::Cell;
 use core::cell::OnceCell;
 use core::cell::RefCell;
@@ -74,10 +75,6 @@ unsafe extern "C" {
     /// Tells that the scripts of the parser of `document`, whose script-inserted scripts wait for them, are done or will
     /// not finish.
     fn web_html_document_parser_scripts_are_done(document: NonNull<NodeCell>);
-
-    /// Has `document` see whether its parser or "the end" of its parser can go on, now that a script is ready or a style
-    /// sheet no longer blocks scripts.
-    pub(crate) fn web_dom_document_schedule_html_parser_end_check(document: NonNull<NodeCell>);
 }
 
 /// The type of a script element, or null.
@@ -612,8 +609,7 @@ pub(crate) fn script_blocking_style_sheet_set_remove(document: NodeRef, element:
 
     // NB: Removing from the set can unblock this document's parser or parser end state, both of which wait for the set
     //     to become empty. Always schedule the wake-up here so no removal site can forget it.
-    // SAFETY: The document is live.
-    unsafe { web_dom_document_schedule_html_parser_end_check(document.cell().into()) };
+    schedule_parser_end_check(document);
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#script-force-async
@@ -1110,8 +1106,7 @@ fn mark_as_ready(main_thread: &mut MainThread<'_>, element: NodeRef, result: Scr
     core.stop_delaying_document_load_event();
 
     if let Some(document) = core.preparation_time_document() {
-        // SAFETY: The document is live.
-        unsafe { web_dom_document_schedule_html_parser_end_check(document.cell().into()) };
+        schedule_parser_end_check(document);
     }
 }
 
@@ -1817,10 +1812,4 @@ pub(crate) fn cloning_steps(
         script_core(main_thread, copy).set(SCRIPT_CHILDREN_CHANGED_BY_MAIN_WORLD, true);
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod ffi_test_stubs {
-    #[unsafe(no_mangle)]
-    extern "C" fn web_dom_document_schedule_html_parser_end_check(_document: std::ptr::NonNull<super::NodeCell>) {}
 }
