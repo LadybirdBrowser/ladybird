@@ -1201,9 +1201,6 @@ impl Deserializer<'_, '_, '_> {
         // 2. If memory[serialized] exists, then return memory[serialized].
         if tag == ValueTag::ObjectReference {
             let index = self.serialized.decode_u32()?;
-            if index == u32::MAX {
-                return Ok(Value::from_object(Object::create(vm, realm, None)));
-            }
             if index as usize >= self.memory.size() {
                 return Err(data_clone_error_from_serialization_error(
                     realm,
