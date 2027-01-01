@@ -47,6 +47,21 @@ use crate::runtime::error::{
 };
 use crate::runtime::finalization_registry::FinalizationRegistry;
 use crate::runtime::generator_object::GeneratorObject;
+use crate::runtime::intl::collator::Collator;
+use crate::runtime::intl::collator_compare_function::CollatorCompareFunction;
+use crate::runtime::intl::date_time_format::DateTimeFormat;
+use crate::runtime::intl::date_time_format_function::DateTimeFormatFunction;
+use crate::runtime::intl::display_names::DisplayNames;
+use crate::runtime::intl::duration_format::DurationFormat;
+use crate::runtime::intl::list_format::ListFormat;
+use crate::runtime::intl::locale::Locale;
+use crate::runtime::intl::number_format::NumberFormat;
+use crate::runtime::intl::number_format_function::NumberFormatFunction;
+use crate::runtime::intl::plural_rules::PluralRules;
+use crate::runtime::intl::relative_time_format::RelativeTimeFormat;
+use crate::runtime::intl::segment_iterator::SegmentIterator;
+use crate::runtime::intl::segmenter::Segmenter;
+use crate::runtime::intl::segments::Segments;
 use crate::runtime::iterator::{Iterator, IteratorRecord};
 use crate::runtime::iterator_constructor::{ConcatIterator, ZipIterator};
 use crate::runtime::iterator_helper::IteratorHelper;
@@ -75,6 +90,14 @@ use crate::runtime::string_iterator::StringIterator;
 use crate::runtime::string_object::StringObject;
 use crate::runtime::suppressed_error::SuppressedError;
 use crate::runtime::symbol_object::SymbolObject;
+use crate::runtime::temporal::duration::Duration;
+use crate::runtime::temporal::instant::Instant;
+use crate::runtime::temporal::plain_date::PlainDate;
+use crate::runtime::temporal::plain_date_time::PlainDateTime;
+use crate::runtime::temporal::plain_month_day::PlainMonthDay;
+use crate::runtime::temporal::plain_time::PlainTime;
+use crate::runtime::temporal::plain_year_month::PlainYearMonth;
+use crate::runtime::temporal::zoned_date_time::ZonedDateTime;
 use crate::runtime::typed_array::{
     self, BigInt64Array, BigUint64Array, Float16Array, Float32Array, Float64Array, Int8Array, Int16Array, Int32Array,
     Uint8Array, Uint8ClampedArray, Uint16Array, Uint32Array, make_loaded_typed_array,
@@ -324,6 +347,29 @@ kinds! {
         DisposableResourceStack => Kind::of::<DisposableResourceStack>(make_cell::<DisposableResourceStack>),
         DisposableStack => object_kind::<DisposableStack>(),
         AsyncDisposableStack => object_kind::<AsyncDisposableStack>(),
+        Collator => object_kind::<Collator>(),
+        CollatorCompareFunction => object_kind::<CollatorCompareFunction>(),
+        DateTimeFormat => object_kind::<DateTimeFormat>(),
+        DateTimeFormatFunction => object_kind::<DateTimeFormatFunction>(),
+        DisplayNames => object_kind::<DisplayNames>(),
+        DurationFormat => object_kind::<DurationFormat>(),
+        ListFormat => object_kind::<ListFormat>(),
+        Locale => object_kind::<Locale>(),
+        NumberFormat => object_kind::<NumberFormat>(),
+        NumberFormatFunction => object_kind::<NumberFormatFunction>(),
+        PluralRules => object_kind::<PluralRules>(),
+        RelativeTimeFormat => object_kind::<RelativeTimeFormat>(),
+        SegmentIterator => object_kind::<SegmentIterator>(),
+        Segmenter => object_kind::<Segmenter>(),
+        Segments => object_kind::<Segments>(),
+        Duration => object_kind::<Duration>(),
+        Instant => object_kind::<Instant>(),
+        PlainDate => object_kind::<PlainDate>(),
+        PlainDateTime => object_kind::<PlainDateTime>(),
+        PlainMonthDay => object_kind::<PlainMonthDay>(),
+        PlainTime => object_kind::<PlainTime>(),
+        PlainYearMonth => object_kind::<PlainYearMonth>(),
+        ZonedDateTime => object_kind::<ZonedDateTime>(),
     }
 }
 

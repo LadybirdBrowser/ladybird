@@ -7,6 +7,7 @@
 //! Temporal.PlainTime objects and the Time Record operations.
 
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -50,10 +51,12 @@ use crate::utf16::Utf16View;
 
 // 4 Temporal.PlainTime Objects, https://tc39.es/proposal-temporal/#sec-temporal-plaintime-objects
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "Temporal.PlainTime")]
 pub struct PlainTime {
     base: Object,
     #[gc(untraced)]
+    #[snapshot("[[Time]]")]
     time: Time, // [[Time]]
 }
 

@@ -8,6 +8,7 @@
 
 use ak::Utf16String;
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -64,12 +65,16 @@ use crate::utf16::Utf16View;
 
 // 6 Temporal.ZonedDateTime Objects, https://tc39.es/proposal-temporal/#sec-temporal-zoneddatetime-objects
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "Temporal.ZonedDateTime")]
 pub struct ZonedDateTime {
     base: Object,
+    #[snapshot("[[EpochNanoseconds]]")]
     epoch_nanoseconds: Gc<BigInt>, // [[EpochNanoseconds]]
-    time_zone: Utf16String,        // [[TimeZone]]
-    calendar: Utf16String,         // [[Calendar]]
+    #[snapshot("[[TimeZone]]")]
+    time_zone: Utf16String, // [[TimeZone]]
+    #[snapshot("[[Calendar]]")]
+    calendar: Utf16String, // [[Calendar]]
 }
 
 define_cell!(ZonedDateTime, Object, extends: [Object]);

@@ -5,6 +5,7 @@
  */
 
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::gc::class::{GcCell, cast_ref, define_cell};
 use crate::interpreter::vm::Vm;
@@ -27,9 +28,11 @@ use crate::runtime::realm::Realm;
 use crate::runtime::temporal::now::system_utc_epoch_milliseconds;
 
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "Intl.DateTimeFormatFunction")]
 pub struct DateTimeFormatFunction {
     base: NativeFunction,
+    #[snapshot("[[DateTimeFormat]]")]
     date_time_format: RecordedCell<Gc<DateTimeFormat>>, // [[DateTimeFormat]]
 }
 

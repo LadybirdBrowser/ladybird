@@ -12,6 +12,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
+use libsnapshot_rust::Snapshot;
 
 use super::intl::{Style, UnicodeIntlText};
 use super::{UnicodeTextMappingOutput, collect_text};
@@ -136,7 +137,7 @@ macro_rules! define_unicode_enum {
         { $($variant:ident => $string:literal,)* }
     ) => {
         $(#[$attribute])*
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Snapshot)]
         #[repr(u8)]
         pub enum $name {
             $($variant,)*

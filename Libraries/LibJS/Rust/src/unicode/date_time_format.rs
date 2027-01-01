@@ -11,6 +11,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
+use libsnapshot_rust::Snapshot;
 
 use super::UnicodeTextMappingOutput;
 use super::intl::{UnicodeIntlText, text_output};
@@ -96,7 +97,7 @@ unsafe extern "C" {
 }
 
 /// Unicode::DateTimeStyle.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Snapshot)]
 #[repr(u8)]
 pub enum DateTimeStyle {
     Full,
@@ -133,7 +134,7 @@ pub fn date_time_style_to_string(style: DateTimeStyle) -> &'static str {
 }
 
 /// Unicode::HourCycle.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Snapshot)]
 #[repr(u8)]
 pub enum HourCycle {
     H11,
@@ -185,7 +186,7 @@ pub fn default_hour_cycle(locale: Utf16View<'_>) -> Option<HourCycle> {
 }
 
 /// Unicode::CalendarPatternStyle.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Snapshot)]
 #[repr(u8)]
 pub enum CalendarPatternStyle {
     Narrow,
@@ -287,24 +288,38 @@ pub enum CalendarPatternFieldValue {
 }
 
 /// Unicode::CalendarPattern.
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq, Snapshot)]
 pub struct CalendarPattern {
+    #[snapshot("[[hourCycle]]")]
     pub hour_cycle: Option<HourCycle>,
+    #[snapshot("[[hour12]]")]
     pub hour12: Option<bool>,
 
     // https://unicode.org/reports/tr35/tr35-dates.html#Calendar_Fields
+    #[snapshot("[[era]]")]
     pub era: Option<CalendarPatternStyle>,
+    #[snapshot("[[year]]")]
     pub year: Option<CalendarPatternStyle>,
+    #[snapshot("[[month]]")]
     pub month: Option<CalendarPatternStyle>,
+    #[snapshot("[[weekday]]")]
     pub weekday: Option<CalendarPatternStyle>,
+    #[snapshot("[[day]]")]
     pub day: Option<CalendarPatternStyle>,
+    #[snapshot("[[dayPeriod]]")]
     pub day_period: Option<CalendarPatternStyle>,
+    #[snapshot("[[hour]]")]
     pub hour: Option<CalendarPatternStyle>,
+    #[snapshot("[[minute]]")]
     pub minute: Option<CalendarPatternStyle>,
+    #[snapshot("[[second]]")]
     pub second: Option<CalendarPatternStyle>,
+    #[snapshot("[[fractionalSecondDigits]]")]
     pub fractional_second_digits: Option<u8>,
+    #[snapshot("[[timeZoneName]]")]
     pub time_zone_name: Option<CalendarPatternStyle>,
 
+    #[snapshot("[[pattern]]")]
     pub pattern: Option<Utf16String>,
 }
 
@@ -345,6 +360,25 @@ impl CalendarPattern {
             }
         };
         style.map(CalendarPatternFieldValue::Style)
+    }
+
+    /// Whether each quotation in the pattern ends, which LibUnicode takes for granted.
+    pub fn has_closed_quotations(&self) -> bool {
+        let code_units = self
+            .pattern
+            .iter()
+            .flat_map(|text| Utf16View::of_string(text).code_units());
+        let mut open_quotation = None;
+        for unit in code_units {
+            match open_quotation {
+                Some(quotation_mark) if unit == quotation_mark => open_quotation = None,
+                None if unit == u16::from(b'\'') || unit == u16::from(b'"') => open_quotation = Some(unit),
+                // NB: In a quotation, LibUnicode skips what follows this one.
+                Some(_) if unit == 0 => return false,
+                _ => {}
+            }
+        }
+        open_quotation.is_none()
     }
 
     pub fn has_field(&self, field: CalendarPatternField) -> bool {

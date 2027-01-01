@@ -8,6 +8,7 @@ use core::cell::{Cell, RefCell};
 
 use ak::Utf16String;
 use libgc_api::Trace;
+use libsnapshot_rust::{Loader, Refusal, Snapshot};
 
 use crate::gc::class::{ExternalMemorySize, Finalize, GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -18,7 +19,9 @@ use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
-use crate::runtime::intl::abstract_operations::create_array_of_parts;
+use crate::runtime::intl::abstract_operations::{
+    create_array_of_parts, expect_known_numbering_system, icu_locale_of_loaded,
+};
 use crate::runtime::intl::intl_object::{IntlObject, ResolutionOptionDescriptor};
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
 use crate::runtime::realm::Realm;
@@ -30,20 +33,26 @@ use crate::utf16::Utf16View;
 
 /// 18 RelativeTimeFormat Objects, https://tc39.es/ecma402/#relativetimeformat-objects
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "Intl.RelativeTimeFormat", after = RelativeTimeFormat::make_loaded_formatter)]
 pub struct RelativeTimeFormat {
     base: Object,
     #[gc(untraced)]
+    #[snapshot("[[Locale]]")]
     locale: RefCell<Utf16String>, // [[Locale]]
     #[gc(untraced)]
+    #[snapshot("[[NumberingSystem]]")]
     numbering_system: RefCell<Utf16String>, // [[NumberingSystem]]
     #[gc(untraced)]
+    #[snapshot("[[Style]]")]
     style: Cell<Style>, // [[Style]]
     #[gc(untraced)]
+    #[snapshot("[[Numeric]]")]
     numeric: Cell<NumericDisplay>, // [[Numeric]]
 
     // Non-standard. Stores the ICU relative-time formatter for the Intl object's formatting options.
     #[gc(untraced)]
+    #[snapshot(made_again = "the slots say what it is")]
     formatter: RefCell<Option<unicode_relative_time_format::RelativeTimeFormat>>,
 }
 
@@ -71,6 +80,21 @@ impl ExternalMemorySize for RelativeTimeFormat {
 }
 
 impl RelativeTimeFormat {
+    fn make_loaded_formatter(&self, _: &mut Loader<'_>) -> Result<(), Refusal> {
+        let numbering_system = self.numbering_system.borrow();
+        let icu_locale = icu_locale_of_loaded(
+            Utf16View::of_string(&self.locale.borrow()),
+            &[("nu", Utf16View::of_string(&numbering_system))],
+        )?;
+        expect_known_numbering_system(Utf16View::of_string(&icu_locale))?;
+        let formatter = unicode_relative_time_format::RelativeTimeFormat::create(
+            Utf16View::of_string(&icu_locale),
+            self.style.get(),
+        );
+        self.formatter.replace(Some(formatter));
+        Ok(())
+    }
+
     pub fn new(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) -> RelativeTimeFormat {
         RelativeTimeFormat {
             base: Object::new_with_prototype(

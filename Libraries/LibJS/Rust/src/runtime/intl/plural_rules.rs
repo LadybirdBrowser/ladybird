@@ -7,6 +7,7 @@
 use core::cell::Cell;
 
 use libgc_api::Trace;
+use libsnapshot_rust::{Loader, Refusal, Snapshot};
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -15,6 +16,7 @@ use crate::layout::object::Object;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
+use crate::runtime::intl::abstract_operations::expect_known_numbering_system;
 use crate::runtime::intl::intl_object::{IntlObject, ResolutionOptionDescriptor};
 use crate::runtime::intl::mathematical_value::MathematicalValue;
 use crate::runtime::intl::number_format::NumberFormatBase;
@@ -24,16 +26,31 @@ use crate::utf16::Utf16View;
 
 /// 17 PluralRules Objects, https://tc39.es/ecma402/#pluralrules-objects
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "Intl.PluralRules", after = PluralRules::make_loaded_formatter)]
 pub struct PluralRules {
     base: NumberFormatBase,
     #[gc(untraced)]
+    #[snapshot("[[Type]]")]
     type_: Cell<PluralForm>, // [[Type]]
 }
 
 define_cell!(PluralRules, Object, extends: [NumberFormatBase, Object]);
 
 impl PluralRules {
+    fn make_loaded_formatter(&self, _: &mut Loader<'_>) -> Result<(), Refusal> {
+        self.check_loaded()?;
+        expect_known_numbering_system(Utf16View::of_string(&self.locale()))?;
+        let mut formatter = unicode::NumberFormat::create(
+            Utf16View::of_string(&self.locale()),
+            &self.display_options(),
+            &self.rounding_options(),
+        );
+        formatter.create_plural_rules(self.type_());
+        self.formatter.replace(Some(formatter));
+        Ok(())
+    }
+
     pub fn new(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) -> PluralRules {
         PluralRules {
             base: NumberFormatBase::new(vm, realm, Self::CLASS, prototype),

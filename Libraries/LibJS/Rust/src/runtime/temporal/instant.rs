@@ -9,6 +9,7 @@
 use std::sync::LazyLock;
 
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -54,9 +55,11 @@ use num_traits::ToPrimitive;
 
 // 8 Temporal.Instant Objects, https://tc39.es/proposal-temporal/#sec-temporal-instant-objects
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "Temporal.Instant")]
 pub struct Instant {
     base: Object,
+    #[snapshot("[[EpochNanoseconds]]")]
     epoch_nanoseconds: Gc<BigInt>, // [[EpochNanoseconds]]
 }
 

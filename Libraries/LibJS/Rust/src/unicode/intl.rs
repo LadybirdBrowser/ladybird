@@ -11,6 +11,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
+use libsnapshot_rust::Snapshot;
 
 use super::{UnicodeTextMappingOutput, collect_text};
 use crate::utf16::{Utf16StringBuilder, Utf16View};
@@ -192,7 +193,6 @@ unsafe extern "C" {
     fn unicode_segmenter_create(locale: UnicodeIntlText, granularity: u8) -> *mut c_void;
     fn unicode_segmenter_clone(segmenter: *const c_void) -> *mut c_void;
     fn unicode_segmenter_set_segmented_text(segmenter: *mut c_void, text: UnicodeIntlText);
-    fn unicode_segmenter_current_boundary(segmenter: *mut c_void) -> usize;
     fn unicode_segmenter_previous_boundary(
         segmenter: *mut c_void,
         index: usize,
@@ -730,7 +730,7 @@ pub fn week_info_of_locale(locale: Utf16View<'_>) -> WeekInfo {
 }
 
 /// Unicode::Style.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Snapshot)]
 #[repr(u8)]
 pub enum Style {
     Long,
@@ -762,7 +762,7 @@ pub fn style_to_string(style: Style) -> &'static str {
 }
 
 /// Unicode::Usage.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Snapshot)]
 #[repr(u8)]
 pub enum Usage {
     Sort,
@@ -789,7 +789,7 @@ pub fn usage_to_string(usage: Usage) -> &'static str {
 }
 
 /// Unicode::Sensitivity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Snapshot)]
 #[repr(u8)]
 pub enum Sensitivity {
     Base,
@@ -838,7 +838,7 @@ pub fn sensitivity_to_string(sensitivity: Sensitivity) -> &'static str {
 }
 
 /// Unicode::CaseFirst.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Snapshot)]
 #[repr(u8)]
 pub enum CaseFirst {
     Upper,
@@ -953,7 +953,7 @@ impl Drop for Collator {
 }
 
 /// Unicode::ListFormatType.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Snapshot)]
 #[repr(u8)]
 pub enum ListFormatType {
     Conjunction,
@@ -1067,7 +1067,7 @@ impl Drop for ListFormat {
 }
 
 /// Unicode::LanguageDisplay.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Snapshot)]
 #[repr(u8)]
 pub enum LanguageDisplay {
     Standard,
@@ -1161,7 +1161,7 @@ pub fn date_time_field_display_name(locale: Utf16View<'_>, field: Utf16View<'_>,
 }
 
 /// Unicode::SegmenterGranularity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Snapshot)]
 #[repr(u8)]
 pub enum SegmenterGranularity {
     Grapheme,
@@ -1207,6 +1207,7 @@ pub enum Inclusive {
 /// A Unicode::Segmenter, which this owns. It keeps its own copy of the text it segments.
 pub struct Segmenter {
     segmenter: NonNull<c_void>,
+    locale: Utf16String,
     segmenter_granularity: SegmenterGranularity,
 }
 
@@ -1218,13 +1219,19 @@ impl Segmenter {
     }
 
     /// Unicode::Segmenter::create(locale, granularity).
-    pub fn create(locale: Utf16View<'_>, segmenter_granularity: SegmenterGranularity) -> Self {
+    pub fn create(locale: Utf16String, segmenter_granularity: SegmenterGranularity) -> Self {
+        let text_of_locale = UnicodeIntlText::of(Utf16View::of_string(&locale));
         // SAFETY: The locale is valid for its length.
-        let segmenter = unsafe { unicode_segmenter_create(UnicodeIntlText::of(locale), segmenter_granularity as u8) };
+        let segmenter = unsafe { unicode_segmenter_create(text_of_locale, segmenter_granularity as u8) };
         Self {
             segmenter: NonNull::new(segmenter).expect("Unicode::Segmenter::create returns a segmenter"),
+            locale,
             segmenter_granularity,
         }
+    }
+
+    pub fn locale(&self) -> &Utf16String {
+        &self.locale
     }
 
     pub fn segmenter_granularity(&self) -> SegmenterGranularity {
@@ -1236,6 +1243,7 @@ impl Segmenter {
         let segmenter = unsafe { unicode_segmenter_clone(self.segmenter.as_ptr()) };
         Self {
             segmenter: NonNull::new(segmenter).expect("Unicode::Segmenter::clone returns a segmenter"),
+            locale: self.locale.clone(),
             segmenter_granularity: self.segmenter_granularity,
         }
     }
@@ -1243,11 +1251,6 @@ impl Segmenter {
     pub fn set_segmented_text(&mut self, text: Utf16View<'_>) {
         // SAFETY: The segmenter is alive, and the text is valid for its length; the segmenter copies it.
         unsafe { unicode_segmenter_set_segmented_text(self.segmenter.as_ptr(), UnicodeIntlText::of(text)) };
-    }
-
-    pub fn current_boundary(&mut self) -> usize {
-        // SAFETY: The segmenter is alive.
-        unsafe { unicode_segmenter_current_boundary(self.segmenter.as_ptr()) }
     }
 
     pub fn previous_boundary(&mut self, index: usize, inclusive: Inclusive) -> Option<usize> {

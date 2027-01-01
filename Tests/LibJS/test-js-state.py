@@ -2210,6 +2210,249 @@ class StateTests(unittest.TestCase):
             every=20,
         )
 
+    def test_intl(self):
+        self.check_goes_on(
+            """
+            const date = new Date(Date.UTC(2024, 1, 29, 21, 5, 7, 89)), later = new Date(Date.UTC(2024, 2, 1, 3));
+            const dateFormats = [
+                [undefined, { timeZone: "UTC" }],
+                ["de", { dateStyle: "full", timeStyle: "long", timeZone: "Europe/Warsaw" }],
+                ["en-u-hc-h23-ca-buddhist", { hour: "numeric", minute: "numeric", timeZone: "+05:30" }],
+                ["en", { hour: "numeric", hour12: false, era: "short", timeZoneName: "long", timeZone: "Asia/Tokyo" }],
+                ["ar-EG", { year: "numeric", month: "long", weekday: "narrow", dayPeriod: "long", timeZone: "UTC" }],
+                ["ja-JP-u-ca-japanese", { dateStyle: "medium", timeZone: "UTC" }],
+                ["zh", { calendar: "chinese", dateStyle: "full", timeZone: "Asia/Shanghai" }],
+                ["he", { calendar: "hebrew", dateStyle: "long", timeStyle: "short", hour12: true, timeZone: "UTC" }],
+                ["en", { timeStyle: "medium", hourCycle: "h24", timeZone: "UTC" }],
+                ["en", { fractionalSecondDigits: 2, second: "numeric", timeZone: "UTC" }],
+            ].map(options => new Intl.DateTimeFormat(...options));
+            const numberFormats = [
+                [],
+                ["de", { style: "currency", currency: "EUR", currencySign: "accounting", currencyDisplay: "name" }],
+                ["en-IN", { style: "unit", unit: "kilometer-per-hour", unitDisplay: "long", signDisplay: "always" }],
+                ["ar-u-nu-latn", { style: "percent", minimumFractionDigits: 2, useGrouping: false }],
+                ["ar-EG", { notation: "compact", compactDisplay: "long" }],
+                ["en", { maximumSignificantDigits: 3, roundingPriority: "morePrecision", roundingMode: "floor" }],
+                ["en", { roundingIncrement: 50, maximumFractionDigits: 2, minimumFractionDigits: 2,
+                         trailingZeroDisplay: "stripIfInteger" }],
+            ].map(options => new Intl.NumberFormat(...options));
+            const collators = [
+                ["sv"], ["de-u-co-phonebk"], ["en", { sensitivity: "base", numeric: true, caseFirst: "upper" }],
+                ["en-u-kn-kf-lower", { usage: "search", ignorePunctuation: true }],
+            ].map(options => new Intl.Collator(...options));
+            const words = ["a10", "a2", "A2", "ä", "z", "ae", "af", "-a", "ö"];
+            const others = [
+                new Intl.PluralRules("en", { type: "ordinal" }), new Intl.PluralRules("ar", { minimumFractionDigits: 1 }),
+                new Intl.RelativeTimeFormat("ar-EG", { numeric: "auto", style: "narrow" }),
+                new Intl.ListFormat("de", { type: "disjunction", style: "short" }),
+                new Intl.DisplayNames("fr", { type: "language", languageDisplay: "standard", fallback: "none" }),
+                new Intl.DurationFormat("en", { style: "digital", fractionalDigits: 2, hoursDisplay: "always" }),
+                new Intl.Segmenter("ja", { granularity: "sentence" }),
+            ];
+            const [ordinal, plural, relative, list, names, duration] = others;
+            const locale = new Intl.Locale("en-Latn-u-ca-gregory-co-emoji-hc-h12-kn-nu-latn-fw-mon");
+            """,
+            """
+            for (const format of [...dateFormats, ...numberFormats, ...collators, ...others]) {
+                print(JSON.stringify(format.resolvedOptions()));
+            }
+            for (const format of dateFormats) {
+                print(format.format(date), JSON.stringify(format.formatToParts(date)), format.formatRange(date, later));
+            }
+            for (const format of numberFormats) {
+                for (const value of [-1234567.891, 0.125, 42n, NaN]) print(format.format(value));
+                print(format.formatRange(1, 200), JSON.stringify(format.formatToParts(-9876.5)));
+            }
+            for (const collator of collators) print(words.toSorted(collator.compare).join());
+            for (const number of [1, 2, 3, 11]) print(ordinal.select(number), plural.select(number));
+            print(relative.format(-1, "day"), relative.format(12, "month"), list.format(["a", "b", "c"]));
+            print(names.of("de-AT"), names.of("xx"), duration.format({ hours: 1, seconds: 3, milliseconds: 50 }));
+            for (const name of ["calendar", "collation", "hourCycle", "numeric", "numberingSystem", "firstDayOfWeek"]) {
+                print(name, locale[name]);
+            }
+            print(locale, locale.maximize(), locale.language);
+            """,
+        )
+
+    def test_temporal_values_in_intl(self):
+        self.check_goes_on(
+            """
+            const formats = [
+                new Intl.DateTimeFormat("en", { dateStyle: "long", timeStyle: "short", timeZone: "UTC" }),
+                new Intl.DateTimeFormat("de", { timeZone: "+01:00", calendar: "iso8601" }),
+            ];
+            formats[0].format(Temporal.PlainDate.from("2024-02-29"));
+            """,
+            """
+            for (const format of formats) {
+                print(format.format(Temporal.PlainDate.from("2024-02-29")));
+                print(format.format(Temporal.PlainDateTime.from("2024-02-29T12:30")));
+                print(format.format(Temporal.PlainTime.from("12:30")));
+                print(format.format(Temporal.Instant.from("2024-02-29T12:30Z")));
+            }
+            print(formats[1].format(Temporal.PlainMonthDay.from({ monthCode: "M02", day: 29 })));
+            """,
+        )
+
+    def test_functions_of_intl_objects(self):
+        self.check(
+            """
+            const numberFormat = new Intl.NumberFormat("de"), collator = new Intl.Collator("de");
+            const dateFormat = new Intl.DateTimeFormat("de", { timeZone: "UTC" });
+            const { format } = numberFormat, { compare } = collator, formatDate = dateFormat.format;
+            """,
+            'format(1234.5) === "1.234,5"',
+            'formatDate(0) === "1.1.1970"',
+            'compare("ä", "b") === -1',
+            "numberFormat.format === format && collator.compare === compare && dateFormat.format === formatDate",
+        )
+
+    def test_segments_of_texts(self):
+        self.check_goes_on(
+            """
+            const text = "Hi there, \\u{1f468}\\u200d\\u{1f469}! こんにちは世界。 Bye.";
+            const iterators = [];
+            for (const granularity of ["grapheme", "word", "sentence"]) {
+                const segments = new Intl.Segmenter("ja", { granularity }).segment(text);
+                for (const count of [0, 1, 2, 1000]) {
+                    const iterator = segments[Symbol.iterator]();
+                    for (let i = 0; i < count; ++i) iterator.next();
+                    iterators.push([segments, iterator]);
+                }
+            }
+            """,
+            """
+            for (const [segments, iterator] of iterators) {
+                print(JSON.stringify([...iterator]), JSON.stringify(segments.containing(11)), [...segments].length);
+            }
+            """,
+        )
+
+    def test_formats_of_older_scripts(self):
+        """They call the constructors on an object that inherits from them, which gets a property with a hidden name."""
+        self.check(
+            """
+            const old = Object.create(Intl.NumberFormat.prototype);
+            Intl.NumberFormat.call(old, "de");
+            """,
+            'old.format(1.5) === "1,5"',
+            "Object.getOwnPropertySymbols(old).length === 1",
+            "Object.getOwnPropertySymbols(old)[0] === "
+            "Object.getOwnPropertySymbols(Intl.DateTimeFormat.call(Object.create(Intl.DateTimeFormat.prototype)))[0]",
+        )
+
+    def test_damage_in_intl_objects(self):
+        self.check_damage_everywhere(
+            """
+            const formats = [
+                new Intl.NumberFormat("en-u-nu-thai", { style: "currency", currency: "EUR" }),
+                new Intl.PluralRules("en", { roundingPriority: "morePrecision" }),
+                new Intl.Collator("de-u-co-phonebk"), new Intl.ListFormat("de"), new Intl.RelativeTimeFormat("de"),
+                new Intl.DisplayNames("fr", { type: "region" }), new Intl.DurationFormat("en"),
+                new Intl.Locale("en-u-ca-gregory"),
+                new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone: "Europe/Warsaw" }),
+                new Intl.DateTimeFormat("de-u-nu-thai", { hour: "numeric", timeZone: "UTC" }),
+            ];
+            const unit = new Intl.NumberFormat("en", { style: "unit", unit: "meter" });
+            const iterator = new Intl.Segmenter("en", { granularity: "word" }).segment("A b.")[Symbol.iterator]();
+            iterator.next();
+            """,
+            """
+            attempt(...formats.flatMap(format => [() => format.resolvedOptions(), () => format.format?.(1)]));
+            attempt(() => formats[1].select(1), () => formats[2].compare("a", "b"), () => formats[3].format(["a", "b"]));
+            attempt(() => formats[4].format(1, "day"), () => formats[5].of("FR"), () => formats[6].format({ hours: 1 }));
+            attempt(() => formats[7].maximize(), () => unit.format(1), () => iterator.next(), () => iterator.next());
+            """,
+            every=20,
+        )
+
+    def test_intl_objects_with_impossible_text(self):
+        content = self.save('const format = new Intl.DateTimeFormat("en", { timeZone: "Europe/Warsaw" });')
+        self.check_damaged(
+            content.replace(b"Europe/Warsaw", b"Europe/Cracow"), "an Intl.DateTimeFormat has an unknown time zone"
+        )
+        content = self.save('const format = new Intl.DateTimeFormat("es", { dateStyle: "long" });')
+        # NB: There is one for dates of each kind of Temporal as well.
+        quotations = [match.start() for match in re.finditer(b"'de'", content)]
+        self.assertGreater(len(quotations), 2)
+        for place in quotations:
+            for replacement in (b" ", b'"'):
+                with self.subTest(place=place, replacement=replacement):
+                    damaged = content[:place] + replacement + content[place + 1 :]
+                    reason = "an Intl.DateTimeFormat has a pattern with a quotation that does not end"
+                    self.check_damaged(damaged, reason)
+        for options in ("{}", "{ dateStyle: 'long' }"):
+            content = self.save(f'const format = new Intl.DateTimeFormat("en-u-nu-thai", {options});')
+            self.assertIn(b"-nu-thai", content)
+            self.check_damaged(content.replace(b"-nu-thai", b"-nu-thia"), "an Intl object has an unknown numbering")
+        for name in ("NumberFormat", "RelativeTimeFormat"):
+            content = self.save(f'const format = new Intl.{name}("en", {{ numberingSystem: "thai" }});')
+            self.assertEqual(content.count(b"thai"), 1)
+            self.check_damaged(content.replace(b"thai", b"thia"), "an Intl object has an unknown numbering system")
+        content = self.save('const locale = new Intl.Locale("en-Latn-US");')
+        self.assertEqual(content.count(b"en-Latn-US"), 1)
+        self.check_damaged(content.replace(b"en-Latn-US", b"en-Latn-_S"), "an Intl object has an invalid locale")
+        content = self.save('const names = new Intl.DisplayNames("fr-CA", { type: "region" });')
+        self.assertEqual(content.count(b"fr-CA"), 2)
+        self.check_damaged(content.replace(b"fr-CA", b"fr-C_"), "an Intl object has an invalid locale")
+        content = self.save('const collator = new Intl.Collator("de");')
+        self.assertEqual(content.count(b"default"), 1)
+        self.check_damaged(content.replace(b"default", b"\xe9efault"), "an Intl object has an invalid extension key")
+
+    def test_intl_objects_with_impossible_digits(self):
+        reason = "an Intl object rounds to an impossible number of digits"
+        # NB: Files have twice the number, and one less than that for a negative one.
+        for name, options, similar_options, numbers in [
+            ("NumberFormat", "minimumIntegerDigits: 1", "minimumIntegerDigits: 2", (0, 22)),
+            ("NumberFormat", "maximumFractionDigits: 3", "maximumFractionDigits: 4", (-1,)),
+            ("NumberFormat", "maximumSignificantDigits: 3", "maximumSignificantDigits: 4", (0, 22)),
+            ("NumberFormat", "roundingIncrement: 2", "roundingIncrement: 5", (0, 3)),
+            ("PluralRules", "minimumFractionDigits: 1", "minimumFractionDigits: 2", (-1, 4)),
+        ]:
+            value = f'new Intl.{name}("en", {{ {options} }})'
+            similar_value = f'new Intl.{name}("en", {{ {similar_options} }})'
+            for number in numbers:
+                self.check_impossible(value, similar_value, 2 * number if number >= 0 else -2 * number - 1, reason)
+        self.check_impossible(
+            'new Intl.DurationFormat("en", { fractionalDigits: 8 })',
+            'new Intl.DurationFormat("en", { fractionalDigits: 9 })',
+            10,
+            "an Intl.DurationFormat has an impossible number of digits",
+        )
+        content = self.save('const format = new Intl.DateTimeFormat("en", { fractionalSecondDigits: 3 });')
+        slots = b"\x01%c\x00\x01\x06SSS"
+        self.assertEqual(content.count(slots % 3), 1)
+        for digits in (0, 4):
+            damaged = content.replace(slots % 3, slots % digits)
+            self.check_damaged(damaged, "an Intl.DateTimeFormat has an impossible number of digits")
+
+    def test_temporal(self):
+        self.check_goes_on(
+            """
+            const values = [
+                Temporal.Duration.from("-P1Y2M3W4DT5H6M7.008009010S"), new Temporal.Duration(),
+                Temporal.Instant.from("2024-02-29T12:30:15.123456789Z"), new Temporal.Instant(-8640000000000000000000n),
+                Temporal.PlainDate.from("2024-02-29"), Temporal.PlainDate.from("2024-02-29[u-ca=hebrew]"),
+                Temporal.PlainDateTime.from("-271821-04-20T23:59:59.999999999[u-ca=gregory]"),
+                Temporal.PlainMonthDay.from("02-29"), Temporal.PlainTime.from("23:59:59.999999999"),
+                Temporal.PlainYearMonth.from("2024-02"),
+                Temporal.ZonedDateTime.from("2024-03-31T01:30+01:00[Europe/Warsaw][u-ca=japanese]"),
+                Temporal.ZonedDateTime.from("2024-03-31T01:30+05:30[+05:30]"),
+            ];
+            """,
+            """
+            for (const value of values) {
+                print(value.constructor.name, value.toString(), value.toJSON(), value.calendarId, value.timeZoneId);
+                if (value.epochNanoseconds) print(value.epochNanoseconds);
+            }
+            for (const index of [4, 5, 6, 10, 11]) {
+                const next = values[index].add({ months: 1, days: 1, hours: index === 6 ? 1 : 0 });
+                print(next, values[index].until(next, { largestUnit: "month" }), next.monthCode, next.era, next.eraYear);
+            }
+            print(values[10].hoursInDay, values[0].negated(), values[0].total({ unit: "days", relativeTo: values[4] }));
+            """,
+        )
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

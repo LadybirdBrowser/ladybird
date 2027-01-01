@@ -673,6 +673,10 @@ impl Intrinsics {
     pub fn eval_function_if_made(&self) -> Option<Gc<FunctionObject>> {
         self.eval_function.get()
     }
+
+    pub fn intl_object_if_made(&self) -> Option<Gc<Object>> {
+        self.intl_object.get()
+    }
 }
 
 /// The lazy accessors of a constructor and its prototype, which create both the first time either is asked for.

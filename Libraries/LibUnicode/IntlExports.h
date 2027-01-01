@@ -93,7 +93,6 @@ bool unicode_date_time_field_display_name(UnicodeIntlText locale, UnicodeIntlTex
 void* unicode_segmenter_create(UnicodeIntlText locale, u8 granularity);
 void* unicode_segmenter_clone(void const* segmenter);
 void unicode_segmenter_set_segmented_text(void* segmenter, UnicodeIntlText text);
-size_t unicode_segmenter_current_boundary(void* segmenter);
 bool unicode_segmenter_previous_boundary(void* segmenter, size_t index, bool inclusive, size_t* boundary);
 bool unicode_segmenter_next_boundary(void* segmenter, size_t index, bool inclusive, size_t* boundary);
 bool unicode_segmenter_is_current_boundary_word_like(void const* segmenter);

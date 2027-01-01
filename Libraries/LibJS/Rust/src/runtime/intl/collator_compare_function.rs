@@ -5,6 +5,7 @@
  */
 
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::gc::class::{GcCell, cast_ref, define_cell};
 use crate::interpreter::vm::Vm;
@@ -26,9 +27,11 @@ use crate::unicode::intl::CollatorOrder;
 use crate::utf16::Utf16View;
 
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "Intl.CollatorCompareFunction")]
 pub struct CollatorCompareFunction {
     base: NativeFunction,
+    #[snapshot("[[Collator]]")]
     collator: RecordedCell<Gc<Collator>>, // [[Collator]]
 }
 

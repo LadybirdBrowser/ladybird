@@ -5,6 +5,7 @@
  */
 
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::gc::class::{GcCell, cast_ref, define_cell};
 use crate::interpreter::vm::Vm;
@@ -24,9 +25,11 @@ use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::realm::Realm;
 
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "Intl.NumberFormatFunction")]
 pub struct NumberFormatFunction {
     base: NativeFunction,
+    #[snapshot("[[NumberFormat]]")]
     number_format: RecordedCell<Gc<NumberFormat>>, // [[NumberFormat]]
 }
 

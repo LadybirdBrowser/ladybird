@@ -7,6 +7,7 @@
 //! The Time, ISO Date-Time, ISO Year-Month and parse records of Temporal.
 
 use ak::Utf16String;
+use libsnapshot_rust::Snapshot;
 
 use crate::runtime::big_int::SignedBigInteger;
 
@@ -14,21 +15,30 @@ use crate::runtime::big_int::SignedBigInteger;
 pub use crate::unicode::calendar::ISODate;
 
 // 4.5.1 Time Records, https://tc39.es/proposal-temporal/#sec-temporal-time-records
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Snapshot)]
 pub struct Time {
+    #[snapshot("[[Days]]")]
     pub days: f64,
+    #[snapshot("[[Hour]]")]
     pub hour: u8,
+    #[snapshot("[[Minute]]")]
     pub minute: u8,
+    #[snapshot("[[Second]]")]
     pub second: u8,
+    #[snapshot("[[Millisecond]]")]
     pub millisecond: u16,
+    #[snapshot("[[Microsecond]]")]
     pub microsecond: u16,
+    #[snapshot("[[Nanosecond]]")]
     pub nanosecond: u16,
 }
 
 // 5.5.1 ISO Date-Time Records, https://tc39.es/proposal-temporal/#sec-temporal-iso-date-time-records
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Snapshot)]
 pub struct ISODateTime {
+    #[snapshot("[[ISODate]]")]
     pub iso_date: ISODate,
+    #[snapshot("[[Time]]")]
     pub time: Time,
 }
 

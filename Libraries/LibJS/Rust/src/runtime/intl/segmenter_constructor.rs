@@ -21,7 +21,6 @@ use crate::runtime::native_function::{NativeFunction, define_constructor, raw_na
 use crate::runtime::realm::Realm;
 use crate::runtime::static_properties::{length, method, prototype, static_property_table, string};
 use crate::unicode::intl as unicode;
-use crate::utf16::Utf16View;
 
 define_constructor!(SegmenterConstructor, Segmenter, requires_new: "Intl.Segmenter");
 
@@ -96,10 +95,7 @@ impl SegmenterConstructor {
         // 9. Set segmenter.[[SegmenterGranularity]] to granularity.
         segmenter.set_segmenter_granularity(granularity.as_string().utf16_string_view());
 
-        let locale_segmenter = unicode::Segmenter::create(
-            Utf16View::of_string(&result.icu_locale),
-            segmenter.segmenter_granularity(),
-        );
+        let locale_segmenter = unicode::Segmenter::create(result.icu_locale, segmenter.segmenter_granularity());
         segmenter.set_segmenter(vm, locale_segmenter);
 
         // 10. Return segmenter.

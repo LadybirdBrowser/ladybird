@@ -5,9 +5,11 @@
  */
 
 use core::cell::{Cell, RefCell};
+use core::ops::RangeInclusive;
 
 use ak::Utf16String;
 use libgc_api::Trace;
+use libsnapshot_rust::{Loader, Refusal, Snapshot};
 
 use crate::gc::class::{Class, ExternalMemorySize, Finalize, GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -20,7 +22,10 @@ use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
-use crate::runtime::intl::abstract_operations::{StringOrBoolean, create_array_of_parts};
+use crate::runtime::intl::abstract_operations::{
+    StringOrBoolean, create_array_of_parts, expect_known_numbering_system, icu_locale_of_loaded,
+    is_well_formed_currency_code, is_well_formed_unit_identifier,
+};
 use crate::runtime::intl::intl_object::{IntlObject, ResolutionOptionDescriptor};
 use crate::runtime::intl::mathematical_value::{MathematicalValue, MathematicalValueSymbol, bigint_to_base_10};
 use crate::runtime::intl::number_format_function::NumberFormatFunction;
@@ -30,6 +35,7 @@ use crate::runtime::value::PreferredType;
 use crate::runtime::value_conversions::{
     parse_string_numeric_literal, string_to_number, unsigned_big_integer_from_base,
 };
+use crate::snapshot::expect;
 use crate::unicode::intl::{self as unicode_intl, Style};
 use crate::unicode::number_format::{
     self as unicode, CompactDisplay, CurrencyDisplay, CurrencySign, DisplayOptions, Grouping, Notation,
@@ -38,7 +44,7 @@ use crate::unicode::number_format::{
 };
 use crate::utf16::Utf16View;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Snapshot)]
 pub enum ComputedRoundingPriority {
     Auto,
     MorePrecision,
@@ -46,41 +52,60 @@ pub enum ComputedRoundingPriority {
     Invalid,
 }
 
+/// The values that [[RoundingIncrement]] can have.
+pub const SANCTIONED_ROUNDING_INCREMENTS: [i32; 15] =
+    [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000];
+
 /// The slots Intl.NumberFormat and Intl.PluralRules share.
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "NumberFormatBase")]
 pub struct NumberFormatBase {
     base: Object,
     #[gc(untraced)]
+    #[snapshot("[[Locale]]")]
     locale: RefCell<Utf16String>, // [[Locale]]
     #[gc(untraced)]
+    #[snapshot("[[MinimumIntegerDigits]]")]
     min_integer_digits: Cell<i32>, // [[MinimumIntegerDigits]]
     #[gc(untraced)]
+    #[snapshot("[[MinimumFractionDigits]]")]
     min_fraction_digits: Cell<Option<i32>>, // [[MinimumFractionDigits]]
     #[gc(untraced)]
+    #[snapshot("[[MaximumFractionDigits]]")]
     max_fraction_digits: Cell<Option<i32>>, // [[MaximumFractionDigits]]
     #[gc(untraced)]
+    #[snapshot("[[MinimumSignificantDigits]]")]
     min_significant_digits: Cell<Option<i32>>, // [[MinimumSignificantDigits]]
     #[gc(untraced)]
+    #[snapshot("[[MaximumSignificantDigits]]")]
     max_significant_digits: Cell<Option<i32>>, // [[MaximumSignificantDigits]]
     #[gc(untraced)]
+    #[snapshot("[[Notation]]")]
     notation: Cell<Notation>, // [[Notation]]
     #[gc(untraced)]
+    #[snapshot("[[CompactDisplay]]")]
     compact_display: Cell<Option<CompactDisplay>>, // [[CompactDisplay]]
     #[gc(untraced)]
+    #[snapshot("[[RoundingType]]")]
     rounding_type: Cell<RoundingType>, // [[RoundingType]]
     #[gc(untraced)]
+    #[snapshot("[[ComputedRoundingPriority]]")]
     computed_rounding_priority: Cell<ComputedRoundingPriority>, // [[ComputedRoundingPriority]]
     #[gc(untraced)]
+    #[snapshot("[[RoundingMode]]")]
     rounding_mode: Cell<RoundingMode>, // [[RoundingMode]]
     #[gc(untraced)]
+    #[snapshot("[[RoundingIncrement]]")]
     rounding_increment: Cell<i32>, // [[RoundingIncrement]]
     #[gc(untraced)]
+    #[snapshot("[[TrailingZeroDisplay]]")]
     trailing_zero_display: Cell<TrailingZeroDisplay>, // [[TrailingZeroDisplay]]
 
     // Non-standard. Stores the ICU number formatter for the Intl object's formatting options.
     #[gc(untraced)]
-    formatter: RefCell<Option<unicode::NumberFormat>>,
+    #[snapshot(made_again = "the slots say what it is")]
+    pub(super) formatter: RefCell<Option<unicode::NumberFormat>>,
 }
 
 define_cell!(
@@ -107,6 +132,39 @@ impl ExternalMemorySize for NumberFormatBase {
 }
 
 impl NumberFormatBase {
+    /// LibUnicode takes for granted that there are the slots that others need, and that the numbers in them are some that
+    /// SetNumberFormatDigitOptions allows.
+    pub(super) fn check_loaded(&self) -> Result<(), Refusal> {
+        let fraction_digits = (self.min_fraction_digits.get(), self.max_fraction_digits.get());
+        let significant_digits = (self.min_significant_digits.get(), self.max_significant_digits.get());
+        let has_fraction_digits = fraction_digits != (None, None);
+        let has_significant_digits = significant_digits != (None, None);
+        let has_digits = match self.rounding_type.get() {
+            RoundingType::FractionDigits => has_fraction_digits,
+            RoundingType::SignificantDigits => has_significant_digits,
+            RoundingType::MorePrecision | RoundingType::LessPrecision => has_fraction_digits && has_significant_digits,
+        };
+        let has_notation = self.notation.get() != Notation::Compact || self.compact_display.get().is_some();
+        expect(has_digits && has_notation, "an Intl object lacks a slot that it needs")?;
+
+        let are_allowed = |digits, allowed: RangeInclusive<i32>| match digits {
+            (None, None) => true,
+            (Some(min), Some(max)) => min <= max && allowed.contains(&min) && allowed.contains(&max),
+            _ => false,
+        };
+        let increment = self.rounding_increment.get();
+        let allows_increment =
+            self.rounding_type.get() == RoundingType::FractionDigits && fraction_digits.0 == fraction_digits.1;
+        expect(
+            (1..=21).contains(&self.min_integer_digits.get())
+                && are_allowed(fraction_digits, 0..=100)
+                && are_allowed(significant_digits, 1..=21)
+                && SANCTIONED_ROUNDING_INCREMENTS.contains(&increment)
+                && (increment == 1 || allows_increment),
+            "an Intl object rounds to an impossible number of digits",
+        )
+    }
+
     pub fn new(vm: &Vm, realm: Gc<Realm>, class: &'static Class, prototype: Gc<Object>) -> NumberFormatBase {
         NumberFormatBase {
             base: Object::new_with_prototype(
@@ -352,33 +410,78 @@ impl NumberFormatBase {
 
 /// 16 NumberFormat Objects, https://tc39.es/ecma402/#numberformat-objects
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "Intl.NumberFormat", after = NumberFormat::make_loaded_formatter)]
 pub struct NumberFormat {
     base: NumberFormatBase,
     #[gc(untraced)]
+    #[snapshot("[[NumberingSystem]]")]
     numbering_system: RefCell<Utf16String>, // [[NumberingSystem]]
     #[gc(untraced)]
+    #[snapshot("[[Style]]")]
     style: Cell<NumberFormatStyle>, // [[Style]]
     #[gc(untraced)]
+    #[snapshot("[[Currency]]")]
     currency: RefCell<Option<Utf16String>>, // [[Currency]]
     #[gc(untraced)]
+    #[snapshot("[[CurrencyDisplay]]")]
     currency_display: Cell<Option<CurrencyDisplay>>, // [[CurrencyDisplay]]
     #[gc(untraced)]
+    #[snapshot("[[CurrencySign]]")]
     currency_sign: Cell<Option<CurrencySign>>, // [[CurrencySign]]
     #[gc(untraced)]
+    #[snapshot("[[Unit]]")]
     unit: RefCell<Option<Utf16String>>, // [[Unit]]
     #[gc(untraced)]
+    #[snapshot("[[UnitDisplay]]")]
     unit_display: Cell<Option<Style>>, // [[UnitDisplay]]
     #[gc(untraced)]
+    #[snapshot("[[UseGrouping]]")]
     use_grouping: Cell<Grouping>, // [[UseGrouping]]
     #[gc(untraced)]
+    #[snapshot("[[SignDisplay]]")]
     sign_display: Cell<SignDisplay>, // [[SignDisplay]]
+    #[snapshot("[[BoundFormat]]")]
     bound_format: RecordedCell<Option<Gc<NumberFormatFunction>>>, // [[BoundFormat]]
 }
 
 define_cell!(NumberFormat, Object, extends: [NumberFormatBase, Object]);
 
 impl NumberFormat {
+    fn make_loaded_formatter(&self, _: &mut Loader<'_>) -> Result<(), Refusal> {
+        self.check_loaded()?;
+        let is_well_formed = |text: &RefCell<Option<Utf16String>>, check: fn(Utf16View<'_>) -> bool| {
+            text.borrow()
+                .as_ref()
+                .is_some_and(|text| check(Utf16View::of_string(text)))
+        };
+        let has_what_its_style_needs = match self.style.get() {
+            NumberFormatStyle::Decimal | NumberFormatStyle::Percent => true,
+            NumberFormatStyle::Currency => {
+                is_well_formed(&self.currency, is_well_formed_currency_code) && self.currency_display.get().is_some()
+            }
+            NumberFormatStyle::Unit => {
+                is_well_formed(&self.unit, is_well_formed_unit_identifier) && self.unit_display.get().is_some()
+            }
+        };
+        expect(
+            has_what_its_style_needs,
+            "an Intl.NumberFormat lacks what its [[Style]] needs",
+        )?;
+        let icu_locale = icu_locale_of_loaded(
+            Utf16View::of_string(&self.locale.borrow()),
+            &[("nu", Utf16View::of_string(&self.numbering_system.borrow()))],
+        )?;
+        expect_known_numbering_system(Utf16View::of_string(&icu_locale))?;
+        let formatter = unicode::NumberFormat::create(
+            Utf16View::of_string(&icu_locale),
+            &self.display_options(),
+            &self.rounding_options(),
+        );
+        self.formatter.replace(Some(formatter));
+        Ok(())
+    }
+
     pub fn new(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) -> NumberFormat {
         NumberFormat {
             base: NumberFormatBase::new(vm, realm, Self::CLASS, prototype),

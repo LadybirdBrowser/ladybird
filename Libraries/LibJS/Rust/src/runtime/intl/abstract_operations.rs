@@ -26,6 +26,7 @@ use crate::runtime::intl::locale::as_locale;
 use crate::runtime::intl::single_unit_identifiers::sanctioned_single_unit_identifiers;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::snapshot::{Refusal, expect};
 use crate::unicode::intl::{self as unicode, Extension, Keyword, LocaleExtension, LocaleID};
 use crate::unicode::time_zone as unicode_time_zone;
 use crate::utf16::Utf16View;
@@ -622,6 +623,54 @@ pub fn insert_unicode_extension_and_canonicalize(
     // 10. Return CanonicalizeUnicodeLocaleId(newLocale).
     let locale_string = locale.to_utf16_string();
     canonicalize_unicode_locale_id(vm, Utf16View::of_string(&locale_string))
+}
+
+/// The ICU locale that ResolveLocale gave an object that is loaded now. The object has the value of each relevant
+/// extension key in a slot of its own.
+pub fn icu_locale_of_loaded(
+    locale: Utf16View<'_>,
+    extension_keys_and_values: &[(&str, Utf16View<'_>)],
+) -> Result<Utf16String, Refusal> {
+    let are_all_ascii = extension_keys_and_values.iter().all(|(_, value)| value.is_ascii());
+    expect(are_all_ascii, "an Intl object has an invalid extension key")?;
+    let keywords = extension_keys_and_values.iter().map(|(key, value)| Keyword {
+        key: Utf16String::from_utf8(key),
+        value: value.to_utf16_string(),
+    });
+    let extension = LocaleExtension {
+        attributes: Vec::new(),
+        keywords: keywords.collect(),
+    };
+    unicode::parse_unicode_locale_id(locale)
+        .and_then(|mut locale| {
+            locale
+                .extensions
+                .retain(|extension| !matches!(extension, Extension::Locale(_)));
+            locale.extensions.push(Extension::Locale(extension));
+            unicode::canonicalize_unicode_locale_id(Utf16View::of_string(&locale.to_utf16_string()))
+        })
+        .ok_or_else(|| Refusal::damaged("an Intl object has an invalid locale"))
+}
+
+pub fn expect_valid_locale(locale: Utf16View<'_>) -> Result<LocaleID, Refusal> {
+    unicode::parse_unicode_locale_id(locale).ok_or_else(|| Refusal::damaged("an Intl object has an invalid locale"))
+}
+
+/// Refuses an ICU locale with a numbering system that ICU does not have, as ICU makes no formatters for these.
+pub fn expect_known_numbering_system(icu_locale: Utf16View<'_>) -> Result<(), Refusal> {
+    let locale = expect_valid_locale(icu_locale)?;
+    let numbering_systems = unicode::available_number_systems();
+    let is_known = |keyword: &Keyword| {
+        !Utf16View::of_string(&keyword.key).equals_ignoring_ascii_case(Utf16View::Ascii(b"nu"))
+            || numbering_systems.contains(&keyword.value)
+    };
+    expect(
+        locale.extensions.iter().all(|extension| match extension {
+            Extension::Locale(extension) => extension.keywords.iter().all(is_known),
+            _ => true,
+        }),
+        "an Intl object has an unknown numbering system",
+    )
 }
 
 fn find_key_in_locale_options<'a>(value: &'a mut LocaleOptions, key: &str) -> &'a mut Option<LocaleKey> {
