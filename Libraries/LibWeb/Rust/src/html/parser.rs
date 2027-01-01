@@ -821,10 +821,15 @@ fn move_all_children(host: &mut HostParser<'_>, from: TreeNode, to: TreeNode) {
     // NB: The children of `from` as the call starts, each of which is its first child as its turn comes.
     let child_count = from.children().count();
     for _ in 0..child_count {
-        let child = from.first_child().expect("the children of from stay until they move");
+        // AD-HOC: Removing a child can run script that changes the tree. So, fewer children than that can be left. And
+        //         a child stays out of `to` where that script inserted it again, or where it can't go there any longer.
+        let Some(child) = from.first_child() else {
+            return;
+        };
         remove(main_thread, child, false);
-        let validity = pre_insert(main_thread, child, to, None, &[child]);
-        assert!(validity == PreInsertValidity::Valid, "a moved child is a valid child");
+        if child.parent().is_none() {
+            pre_insert(main_thread, child, to, None, &[child]);
+        }
     }
 }
 

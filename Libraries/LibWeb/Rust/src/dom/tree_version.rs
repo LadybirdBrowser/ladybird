@@ -27,6 +27,7 @@
 //! step that could run script follows.
 
 use super::node_core::COLLECTION_ATTRIBUTE_TYPE_COUNT;
+use super::node_core::NodePointer;
 use super::node_core::TreeVersions;
 use super::node_ref::NodeRef;
 use crate::dom::entry_node::EntryNode;
@@ -110,6 +111,54 @@ mod last_stamp {
 
     pub(super) fn set_of_last_garbage_collection(_main_thread: &mut MainThread<'_>, stamp: u64) {
         LAST_GARBAGE_COLLECTION_STAMP.set(stamp);
+    }
+}
+
+/// The parent whose children are watched, if any, and the last stamp when that began, see watch_child_list().
+type WatchedChildList = (Option<NodePointer>, u64);
+
+#[cfg(not(test))]
+mod watched_child_list {
+    use core::cell::Cell;
+
+    use super::WatchedChildList;
+
+    #[repr(transparent)]
+    struct Watched(Cell<WatchedChildList>);
+
+    // SAFETY: Only the main thread, which alone has nodes, reads or writes it.
+    unsafe impl Sync for Watched {}
+
+    static WATCHED: Watched = Watched(Cell::new((None, 0)));
+
+    #[inline(always)]
+    pub(super) fn get() -> WatchedChildList {
+        WATCHED.0.get()
+    }
+
+    #[inline(always)]
+    pub(super) fn set(watched: WatchedChildList) {
+        WATCHED.0.set(watched);
+    }
+}
+
+// NB: See last_stamp for unit tests.
+#[cfg(test)]
+mod watched_child_list {
+    use core::cell::Cell;
+
+    use super::WatchedChildList;
+
+    std::thread_local! {
+        static WATCHED: Cell<WatchedChildList> = const { Cell::new((None, 0)) };
+    }
+
+    pub(super) fn get() -> WatchedChildList {
+        WATCHED.get()
+    }
+
+    pub(super) fn set(watched: WatchedChildList) {
+        WATCHED.set(watched);
     }
 }
 
@@ -214,6 +263,23 @@ pub(crate) fn later_version(node: NodeRef) -> u64 {
 pub(super) fn child_list_changed(main_thread: &mut MainThread<'_>, parent: NodeRef, elements_changed: bool) {
     let stamp = take_next_stamp(main_thread);
     parent.document_core().set_tree_versions(stamp, elements_changed);
+    if watched_child_list::get().0 == Some(parent.pointer()) {
+        watched_child_list::set((None, 0));
+    }
+}
+
+/// Watches the children of `parent` for changes from now on, in place of those watched before, and answers what
+/// child_list_is_unchanged() takes to tell whether any came.
+pub(super) fn watch_child_list(main_thread: &MainThread<'_>, parent: NodeRef) -> u64 {
+    let stamp = last_stamp(main_thread);
+    watched_child_list::set((Some(parent.pointer()), stamp));
+    stamp
+}
+
+/// Whether the children of `parent` are still those they were when watch_child_list() answered `watch` for it. Also
+/// answers false where others are watched since.
+pub(super) fn child_list_is_unchanged(_main_thread: &MainThread<'_>, parent: NodeRef, watch: u64) -> bool {
+    watched_child_list::get() == (Some(parent.pointer()), watch)
 }
 
 /// Moves both versions of the tree `node` heads to a new stamp, as `node` is adopted into another document, so that a
@@ -285,6 +351,24 @@ mod tests {
     use super::super::node_core::NodeType;
     use super::super::test_tree;
     use super::*;
+
+    #[test]
+    fn a_watch_ends_with_a_change_to_the_children_of_the_parent_or_another_watch() {
+        let mut main_thread = MainThread::for_test();
+        let [parent, other_parent, child, other_child] =
+            [NodeType::ELEMENT_NODE; 4].map(|node_type| NodeRef::from(test_tree::node(&main_thread, node_type)));
+
+        let watch = watch_child_list(&main_thread, parent);
+        insert_child(&mut main_thread, other_parent, other_child, None);
+        assert!(child_list_is_unchanged(&main_thread, parent, watch));
+        assert!(!child_list_is_unchanged(&main_thread, other_parent, watch));
+        insert_child(&mut main_thread, parent, child, None);
+        assert!(!child_list_is_unchanged(&main_thread, parent, watch));
+
+        let watch = watch_child_list(&main_thread, parent);
+        watch_child_list(&main_thread, other_parent);
+        assert!(!child_list_is_unchanged(&main_thread, parent, watch));
+    }
 
     #[test]
     fn a_change_moves_the_version_of_the_tree_it_is_in_only() {

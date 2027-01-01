@@ -14,7 +14,10 @@ use super::element::custom_element_state;
 use super::element::is_custom;
 use super::element_core::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY;
 use super::element_steps::ChildrenChangeKind;
+use super::element_steps::WaitingOptions;
 use super::element_steps::run_children_changed_steps;
+use super::element_steps::run_class_insertion_steps;
+use super::element_steps::run_common_insertion_steps;
 use super::element_steps::run_insertion_steps;
 use super::element_steps::run_post_connection_steps;
 use super::hooks;
@@ -35,9 +38,9 @@ use super::node_core::NodeType;
 use super::node_ref::NodeRef;
 use super::node_ref::RawNodeRef;
 use super::node_ref::RawNullableNodeRef;
+use super::pending_removing_steps::finish_pending_removing_steps;
 use super::pre_insert::can_still_insert;
 use super::range::adjust_live_ranges_for_insertion;
-use super::range::adjust_live_ranges_for_skipped_insertion;
 use super::remove::remove_all_children;
 use super::rooted_nodes::RootedNodes;
 use super::rooted_nodes::with_rooted_nodes;
@@ -53,6 +56,8 @@ use super::tree::for_each_shadow_including_inclusive_descendant;
 use super::tree::shadow_including_inclusive_descendants;
 use super::tree::shadow_including_inclusive_descendants_from;
 use super::tree_version::bump_dom_tree_version;
+use super::tree_version::child_list_is_unchanged;
+use super::tree_version::watch_child_list;
 use crate::css::state_invalidation::invalidate_after_subtree_connecting;
 use crate::css::style::arrivals::record_subtree_connecting;
 use crate::css::style::sheet_input::flush_deferred_style_change_event;
@@ -135,6 +140,14 @@ pub(crate) fn insert(
         return None;
     }
 
+    finish_pending_removing_steps(main_thread, node);
+
+    // AD-HOC: The caller can have run script since it found child, see can_still_insert(). Nothing is inserted before a
+    //         child that has left, and a DocumentFragment then keeps its children.
+    if child.is_some_and(|child| child.parent() != Some(parent)) {
+        return Some(Vec::new());
+    }
+
     // 4. If node is a DocumentFragment node:
     //    1. Remove its children with suppressObservers set to true.
     if node.node_type() == NodeType::DOCUMENT_FRAGMENT_NODE {
@@ -148,14 +161,8 @@ pub(crate) fn insert(
         queue_a_tree_mutation_record(main_thread, node, &[], nodes, None, None);
     }
 
-    // 5. If child is non-null:
-    //    1. For each live range whose start node is parent and start offset is greater than child’s index: increase its
-    //       start offset by count.
-    //    2. For each live range whose end node is parent and end offset is greater than child’s index: increase its end
-    //       offset by count.
-    if let Some(child) = child {
-        adjust_live_ranges_for_insertion(main_thread, parent, child, count);
-    }
+    // 5. If child is non-null: ...
+    // AD-HOC: This step comes as each node is inserted, see insert_adopted_node().
 
     insert_nodes::<DomInserter>(main_thread, parent, node, nodes, child, suppress_observers)
 }
@@ -219,27 +226,29 @@ pub(crate) fn parser_insert(main_thread: &mut MainThread<'_>, node: NodeRef, par
     // 4. If node is a DocumentFragment node: ...
 
     // 5. If child is non-null: ...
-    if let Some(child) = child {
-        adjust_live_ranges_for_insertion(main_thread, parent, child, 1);
-    }
+    // NB: See insert_adopted_node().
 
     insert_nodes::<ParserInserter>(main_thread, parent, node, &nodes, child, false);
 }
 
 /// Inserts `nodes`, which have no parent and are no DocumentFragment, into `parent` before null with suppressObservers
 /// set to true, as inserting a DocumentFragment that holds them would, without making one no one can observe.
+/// Answers which of them it inserted, or none if that's all of them.
 /// https://dom.spec.whatwg.org/#concept-node-insert
 pub(crate) fn insert_as_children_of_unobservable_fragment(
     main_thread: &mut MainThread<'_>,
     nodes: &[NodeRef],
     parent: NodeRef,
-) {
+) -> Option<Vec<NodeRef>> {
     if nodes.is_empty() {
-        return;
+        return None;
+    }
+    for &node in nodes {
+        finish_pending_removing_steps(main_thread, node);
     }
     begin_insertion(main_thread, parent, None);
     // NB: The parent stands in for the fragment.
-    insert_nodes::<DomInserter>(main_thread, parent, parent, nodes, None, true);
+    insert_nodes::<DomInserter>(main_thread, parent, parent, nodes, None, true)
 }
 
 /// Steps 6 and on of inserting `node`, whose nodes are `nodes`, into `parent` before `child`. Answers which of them it
@@ -256,10 +265,14 @@ fn insert_nodes<I: Inserter>(
     hooks::prepare_to_change_children(main_thread, parent);
 
     // 6. Let previousSibling be child’s previous sibling or parent’s last child if child is null.
-    let previous_sibling = match child {
+    // AD-HOC: This is read right before the first node is inserted. Adopting a node comes first, and can take it from
+    //         before child, or run script that changes the siblings.
+    let sibling_before_insertion = || match child {
         Some(child) => child.previous_sibling(),
         None => parent.last_child(),
     };
+    let mut previous_sibling = None;
+    let mut child_index = None;
 
     // NB: Set by the insertion steps below where a node they connected awaits its post-connection steps.
     let mut any_node_has_post_connection_steps = false;
@@ -269,14 +282,21 @@ fn insert_nodes<I: Inserter>(
     let mut inserted: Option<Vec<NodeRef>> = None;
 
     // 7. For each node in nodes, in tree order:
+    // NB: Adopting a node does this too, but the insertion of a single node can leave that out. A DocumentFragment's
+    //     only child can have left it since insert() did this for the fragment.
+    if I::KIND == InsertionKind::Dom
+        && let [only] = nodes
+    {
+        finish_pending_removing_steps(main_thread, *only);
+    }
     if let [only] = nodes
         && only.parent().is_none()
         && only.document() == parent.document()
     {
         if I::KIND == InsertionKind::Dom && !can_still_insert(main_thread, *only, parent, child) {
-            adjust_live_ranges_for_skipped_insertion(main_thread, parent, child, 1);
             return Some(Vec::new());
         }
+        previous_sibling = Some(sibling_before_insertion());
         // OPTIMIZATION: Adoption does nothing for a detached node in the same document.
         //               The insertion scope opens after linking the node.
         insert_adopted_node::<I>(
@@ -284,45 +304,42 @@ fn insert_nodes<I: Inserter>(
             parent,
             *only,
             child,
+            &mut child_index,
             None,
             &mut any_node_has_post_connection_steps,
         );
     } else {
         let scope =
             (I::KIND == InsertionKind::Dom && parent.is_connected()).then(|| SubtreeInsertionScope::new(parent));
+        let comes_alone = nodes == [node];
         for (index, &node) in nodes.iter().enumerate() {
-            // 1. Adopt node into parent’s node document.
-            // NB: The script that this can run can also move parent to another document.
-            let can_insert = loop {
+            // NB: Any other node than one that comes alone has a parent only where script inserted it meanwhile.
+            if comes_alone || node.parent().is_none() {
+                // 1. Adopt node into parent’s node document.
                 adopt(main_thread, node, parent.document());
-                if !can_still_insert(main_thread, node, parent, child) {
-                    break false;
-                }
-                if node.document() == parent.document() {
-                    break true;
-                }
-            };
-            if !can_insert {
+            }
+            if !can_still_insert(main_thread, node, parent, child) {
                 inserted.get_or_insert_with(|| nodes[..index].to_vec());
                 continue;
             }
+            // NB: Script can have moved parent to another document too. This runs none, as node has no parent.
+            adopt(main_thread, node, parent.document());
             if let Some(inserted) = &mut inserted {
                 inserted.push(node);
             }
+            previous_sibling.get_or_insert_with(&sibling_before_insertion);
             insert_adopted_node::<I>(
                 main_thread,
                 parent,
                 node,
                 child,
+                &mut child_index,
                 scope.as_ref(),
                 &mut any_node_has_post_connection_steps,
             );
         }
     }
 
-    if let Some(inserted) = &inserted {
-        adjust_live_ranges_for_skipped_insertion(main_thread, parent, child, nodes.len() - inserted.len());
-    }
     let nodes = inserted.as_deref().unwrap_or(nodes);
     if nodes.is_empty() {
         return inserted;
@@ -331,7 +348,7 @@ fn insert_nodes<I: Inserter>(
     // 8. If suppressObservers is false, then queue a tree mutation record for parent with nodes, « », previousSibling,
     //    and child.
     if !suppress_observers {
-        queue_a_tree_mutation_record(main_thread, parent, nodes, &[], previous_sibling, child);
+        queue_a_tree_mutation_record(main_thread, parent, nodes, &[], previous_sibling.flatten(), child);
     }
 
     // 9. Run the children changed steps for parent.
@@ -538,6 +555,15 @@ fn mark_layout_tree_for_inserted_nodes(main_thread: &mut MainThread<'_>, parent:
     }
 }
 
+/// The index of the child that nodes are inserted before, which holds until the parent's children change again.
+// OPTIMIZATION: Working out the index walks all preceding siblings, so that doing it anew for each of many nodes would
+//               take quadratic time.
+#[derive(Clone, Copy)]
+struct KnownIndex {
+    index: u32,
+    watch: u64,
+}
+
 /// Link a node already adopted into the parent's document and run its insertion steps.
 /// A scope can serve several subtrees that join a connected parent.
 /// https://dom.spec.whatwg.org/#concept-node-insert
@@ -546,16 +572,36 @@ fn insert_adopted_node<I: Inserter>(
     parent: NodeRef,
     node: NodeRef,
     child: Option<NodeRef>,
+    child_index: &mut Option<KnownIndex>,
     scope: Option<&SubtreeInsertionScope>,
     any_node_has_post_connection_steps: &mut bool,
 ) {
     // AD-HOC: A document leaves out a child it does not allow where the parser appends one.
     if child.is_some() || document_allows_child(parent, node) {
+        // 5. If child is non-null:
+        //    1. For each live range whose start node is parent and start offset is greater than child’s index:
+        //       increase its start offset by count.
+        //    2. For each live range whose end node is parent and end offset is greater than child’s index: increase
+        //       its end offset by count.
+        // AD-HOC: The spec does this for all nodes at once, before it adopts any. Here, each node has been adopted, so
+        //         that the ranges are adjusted for its removal first, script which that runs finds them as they are,
+        //         and a node left out moves none of them.
+        let mut index = child_index
+            .filter(|known| child_list_is_unchanged(main_thread, parent, known.watch))
+            .map(|known| known.index);
+        if let Some(child) = child {
+            adjust_live_ranges_for_insertion(main_thread, parent, child, &mut index);
+        }
+
         // 2. If child is null, then append node to parent’s children.
         // 3. Otherwise, insert node into parent’s children before child’s index.
         // Give the descendants their roots as we check for slots or run insertion steps,
         // before any hook can read them.
         links::insert_child_with_subtree_roots(main_thread, parent, node, child, SubtreeRoots::RootOnly);
+        *child_index = index.map(|index| KnownIndex {
+            index: index + 1,
+            watch: watch_child_list(main_thread, parent),
+        });
 
         // 4. If parent is a shadow host whose shadow root’s slot assignment is "named" and node is a slottable,
         //    then assign a slot for node.
@@ -736,6 +782,7 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
             note_connected_auto_directionality(main_thread, descendant);
         }
     }
+    let mut waiting_options = WaitingOptions::default();
     for_each_shadow_including_inclusive_descendant(node, &mut |inclusive_descendant| {
         let has_post_connection_steps =
             inclusive_descendant.class_id().steps() & NODE_CLASS_HAS_POST_CONNECTION_STEPS != 0;
@@ -769,7 +816,10 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
         {
             return;
         }
-        run_insertion_steps(main_thread, inclusive_descendant, subtree_insertion_root);
+        run_common_insertion_steps(main_thread, inclusive_descendant, subtree_insertion_root);
+        if !waiting_options.add(inclusive_descendant) {
+            run_class_insertion_steps(main_thread, inclusive_descendant);
+        }
         // NB: The parser's insertions leave out the custom element steps, see InsertionKind::Parser.
         if matches!(I::KIND, InsertionKind::Dom) && inclusive_descendant.is_connected() {
             run_custom_element_steps_of_insertion(main_thread, inclusive_descendant);
@@ -786,6 +836,7 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
             *any_node_has_post_connection_steps = true;
         }
     });
+    waiting_options.run(main_thread, node, run_class_insertion_steps);
 }
 
 /// Steps 7.7.1 and 7.7.2 of inserting nodes, for `inclusive_descendant`, which is connected.

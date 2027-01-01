@@ -417,12 +417,7 @@ fn replace_with(
     // 5. If this’s parent is parent, replace this with node within parent.
     //    NOTE: This could have been inserted into node.
     if this.parent() == Some(parent) {
-        return check(with_nodes_to_insert(
-            main_thread,
-            node,
-            Some(list),
-            |main_thread, nodes| replace(main_thread, this, node, parent, nodes),
-        ));
+        return check(replace(main_thread, this, node, parent));
     }
 
     // 6. Otherwise, pre-insert node into parent before viableNextSibling.

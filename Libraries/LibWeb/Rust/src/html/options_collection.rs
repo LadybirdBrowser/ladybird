@@ -200,7 +200,7 @@ pub(crate) fn set_value_of_indexed_property(
     }
     let child = item(main_thread, select, index).expect("the index is less than the length");
     let parent = child.parent().expect("a node in the collection has a parent");
-    match replace(main_thread, child, option, parent, &[option]) {
+    match replace(main_thread, child, option, parent) {
         PreInsertValidity::Valid => Ok(()),
         validity => Err(OptionsException::PreInsert(validity)),
     }

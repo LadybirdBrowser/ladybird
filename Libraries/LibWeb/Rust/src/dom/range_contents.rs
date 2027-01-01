@@ -324,6 +324,7 @@ fn child_that_is_an_inclusive_ancestor_of<'a>(ancestor: Node<'a>, node: Node<'a>
 /// The children of the common ancestor of a range that extracting and cloning the contents act on, see
 /// find_children().
 struct ChildrenOfCommonAncestor {
+    common_ancestor: NodeRef,
     first_partially_contained_child: Option<NodeRef>,
     last_partially_contained_child: Option<NodeRef>,
     /// Where the list holds the contained children, from this index to its end.
@@ -394,6 +395,7 @@ fn find_children(
     }
 
     Ok(ChildrenOfCommonAncestor {
+        common_ancestor: NodeRef::from(common_ancestor),
         first_partially_contained_child: first_partially_contained_child.map(NodeRef::from),
         last_partially_contained_child: last_partially_contained_child.map(NodeRef::from),
         contained_children,
@@ -498,6 +500,7 @@ fn extract(
     // 5. to 11.
     // NB: Range is start to end here, as nothing has changed it since step 3.
     let ChildrenOfCommonAncestor {
+        common_ancestor,
         first_partially_contained_child,
         last_partially_contained_child,
         contained_children,
@@ -564,10 +567,20 @@ fn extract(
     }
 
     // 18. For each contained child of containedChildren: append contained child to fragment.
+    // AD-HOC: Appending a contained child takes it out of its tree, which can run script that changes the tree. What
+    //         that script moved away from commonAncestor then stays where it is, here and in steps 19 and 20.
     for index in contained_children..contained_children_end {
         let contained_child = contents.list.get(index);
-        contents.append(main_thread, contained_child, fragment)?;
+        if contained_child.parent() == Some(common_ancestor) {
+            contents.append(main_thread, contained_child, fragment)?;
+        }
     }
+    let last_partially_contained_child = last_partially_contained_child.filter(|child| {
+        child.parent() == Some(common_ancestor)
+            && child
+                .read(main_thread)
+                .is_inclusive_ancestor_of(original_end_node.read(main_thread))
+    });
 
     // 19. If lastPartiallyContainedChild is a CharacterData node:
     if let Some(last_partially_contained_child) = last_partially_contained_child {
@@ -659,6 +672,7 @@ fn clone_the_contents(
         first_partially_contained_child,
         last_partially_contained_child,
         contained_children,
+        ..
     } = find_children(main_thread, start, end, contents.list)?;
     let contained_children_end = contents.list.len();
 
@@ -832,7 +846,12 @@ fn delete_contents(
     //    whose parent is also contained in this.
     let nodes_to_remove = list.len();
     push_nodes_to_remove(main_thread, start, end, list);
-    let nodes_to_remove_end = list.len();
+    let node_count = list.len() - nodes_to_remove;
+    // NB: Their parents follow them in the list, for step 10.
+    for index in nodes_to_remove..nodes_to_remove + node_count {
+        let parent = list.get(index).parent();
+        list.push(parent.expect("a node contained in a range has a parent"));
+    }
 
     // 5. to 7.
     let new_boundary_point = new_boundary_point(main_thread, start, original_end_node);
@@ -853,8 +872,12 @@ fn delete_contents(
     }
 
     // 10. For each node of nodesToRemove, in tree order: remove node.
-    for index in nodes_to_remove..nodes_to_remove_end {
-        remove(main_thread, list.get(index), false);
+    // AD-HOC: Removing a node can run script that moves another one, which then stays where that script put it.
+    for index in nodes_to_remove..nodes_to_remove + node_count {
+        let node = list.get(index);
+        if node.parent() == Some(list.get(index + node_count)) {
+            remove(main_thread, node, false);
+        }
     }
     list.truncate(nodes_to_remove);
 
@@ -933,6 +956,11 @@ fn insert(
     // 9. If node’s parent is non-null, then remove node.
     if node.parent().is_some() {
         remove(main_thread, node, false);
+
+        // AD-HOC: The removal can run script that inserts node again. Node then stays where that script put it.
+        if node.parent().is_some() {
+            return Ok(());
+        }
     }
 
     // 10. Let newOffset be parent’s length if referenceNode is null; otherwise referenceNode’s index.
