@@ -414,6 +414,7 @@ async fn intercept_start(service: &mut TestService) {
             finished: false,
             request_body_url_patterns: Vec::new(),
             observed_url_patterns: Vec::new(),
+            proxy_url_patterns: Vec::new(),
         })
         .await;
 }
@@ -1690,6 +1691,7 @@ fn cookies_stored_after_listener(
             finished: false,
             request_body_url_patterns: Vec::new(),
             observed_url_patterns: Vec::new(),
+            proxy_url_patterns: Vec::new(),
         });
         client.post(cacheable_request(1));
         let finished = client.wait_for_request_finished(1);

@@ -35,6 +35,7 @@ pub mod permission_text;
 pub mod permissions;
 pub mod popup;
 pub mod profile_files;
+pub mod proxy;
 pub mod registered_content_scripts;
 pub mod registry;
 pub mod resource_path;

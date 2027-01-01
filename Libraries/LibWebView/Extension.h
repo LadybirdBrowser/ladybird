@@ -42,6 +42,12 @@ struct WindowModel;
 
 }
 
+namespace Requests {
+
+struct ProxyChoice;
+
+}
+
 namespace WebView {
 
 class ExtensionToolbarIcons;
@@ -249,8 +255,8 @@ struct ExtensionWebRequest {
     // one, and the ID of its parent, or -1.
     u64 frame_id { 0 };
     i64 parent_frame_id { -1 };
-    // Whether a document of the background page of an extension, or of a frame in it, made the request.
-    bool is_of_background_page { false };
+    // The UUID of the extension whose background page, or a frame in it, made the request, if any.
+    Optional<String> background_page_extension_uuid {};
     // The child process that made the request, as the Hub knows it from the connection, if any.
     Optional<u64> child_id_of_requester {};
     // The body of the request, for onBeforeRequest, if a listener asked for it.
@@ -628,6 +634,11 @@ public:
     // The match patterns of the URLs of the requests whose body an onBeforeRequest listener of a page of the extension
     // reads, or of more URLs.
     Vector<String> web_request_body_url_patterns() const;
+    // The match patterns of the URLs whose proxies a proxy.onRequest listener of a page of the extension chooses, or of
+    // more URLs.
+    Vector<String> proxy_url_patterns() const;
+    // What the JSON answer of a proxy.onRequest listener chooses, or why it is not valid.
+    static Vector<Requests::ProxyChoice> parse_proxy_answers(StringView json, Function<void(String)> on_error);
     // Whether webRequest.filterResponseData() of the extension may filter the response to the request to the URL, of the
     // type and the document.
     bool may_filter_response(URL::URL const&, StringView resource_type, Optional<URL::URL> const& document_url) const;
@@ -641,8 +652,14 @@ public:
     // Whether a blocking webRequest listener of the extension may still answer the event of the request, as its
     // permissions are now.
     bool web_request_may_block(StringView event_name, URL::URL const&, StringView resource_type, Optional<URL::URL> const& document_url) const;
-    // Stops holding requests for the listeners of the last session. Returns whether it held any.
-    bool clear_primed_web_request_listeners();
+    // Stops holding requests for the recorded listeners. Returns whether it held any.
+    enum class KeepThoseOfProxies : u8 {
+        No,
+        Yes,
+    };
+    bool clear_primed_web_request_listeners(KeepThoseOfProxies);
+    // Whether the extension starts, and had listeners that choose proxies.
+    bool awaits_proxy_listeners() const;
     // Forgets the webRequest listeners, and the content scripts that contentScripts.register() registered, of the
     // documents of the extension that are not among the documents.
     void retain_documents(ReadonlySpan<Web::HTML::CrossProcessId> documents);

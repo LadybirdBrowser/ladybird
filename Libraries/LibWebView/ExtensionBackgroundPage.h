@@ -55,7 +55,15 @@ public:
     // What waits for the page to start goes on without it if its process stops responding first.
     void message_or_port_waits_for_start();
     void request_waits_for_start();
-    void stop_holding_requests();
+    enum class StartFailed : u8 {
+        No,
+        Yes,
+    };
+    void stop_holding_requests(StartFailed);
+    // Whether the page did not start, or stopped for good. The requests that its proxy.onRequest listeners were to choose
+    // proxies for then fail, as they may not go out directly.
+    bool start_has_failed() const { return m_start_has_failed; }
+    void documents_may_have_gone_away();
     // The page of the extension if what the document sends to the extension has to wait for the page to start. The page's
     // own document never waits, as it doesn't get what it sends.
     static ExtensionBackgroundPage* page_holding_messages_of(Extension&, Web::HTML::CrossProcessId sender_document_id);
@@ -110,6 +118,7 @@ private:
     Optional<Web::HTML::CrossProcessId> m_started_document_id;
     // Whether the start of the page ended, as its scripts ran, or it went to a page of another origin.
     bool m_start_has_ended { false };
+    bool m_start_has_failed { false };
     // Whether messages and ports wait for the page to start. That can end before the start does.
     bool m_holds_messages { true };
     size_t m_size_of_held_arguments { 0 };

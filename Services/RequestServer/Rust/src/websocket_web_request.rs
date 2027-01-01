@@ -9,6 +9,7 @@
 
 use libhttp_rust::header::Header;
 use libipc_rust::wire::ByteString;
+use liburl_rust::Url;
 
 use crate::ipc_types::{HTTP_Header, Requests_NetworkError, URL_URL, request_server_control_client::messages};
 use crate::request::{WebRequestDecision, WebRequestHints};
@@ -72,6 +73,38 @@ impl WebSocketWebRequest {
             extension_request_id: 0,
             was_seen: false,
             is_finish_reported: false,
+        }
+    }
+
+    /// The question which proxy the proxy.onRequest listeners of extensions choose for a WebSocket, which may be one that
+    /// the browser itself opens, that no webRequest listener sees.
+    pub fn choose_proxy_message(
+        web_request: Option<&Self>,
+        client_id: i32,
+        page_id: u64,
+        web_request_id: u64,
+        url: &Url,
+        headers: &[Header],
+    ) -> messages::WebRequestChooseProxy {
+        let hints = web_request.map(|web_request| &web_request.hints);
+        messages::WebRequestChooseProxy {
+            client_id,
+            page_id: Some(page_id),
+            web_request_id,
+            web_request_chain_id: 0,
+            extension_request_id: web_request.map_or(0, |web_request| web_request.extension_request_id),
+            url: URL_URL {
+                serialized: ByteString(url.as_str().as_bytes().to_vec()),
+                blob_url_entry: None,
+            },
+            method: ByteString(b"GET".to_vec()),
+            resource_type: ByteString(b"websocket".to_vec()),
+            document_url: hints.and_then(|hints| hints.document_url.clone()),
+            document_namespace_id: hints
+                .and_then(|hints| hints.document_id)
+                .map(|(namespace_id, _)| namespace_id),
+            document_local_id: hints.and_then(|hints| hints.document_id).map(|(_, local_id)| local_id),
+            request_headers: to_wire_headers(headers),
         }
     }
 
@@ -201,7 +234,7 @@ impl WebSocketWebRequest {
         //     reports no failure later on. The UI process hears of the end of a request whose decision it awaits even
         //     with no listener of its end, so that it tells no listener of a later step.
         if std::mem::replace(&mut self.is_finish_reported, true)
-            || (was_stopped && !self.was_seen)
+            || (was_stopped && !self.was_seen && awaited_web_request_id == 0)
             || (!server.websocket_interception(&self.url).finished && awaited_web_request_id == 0)
         {
             return;

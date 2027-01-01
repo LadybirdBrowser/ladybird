@@ -687,6 +687,7 @@ fn response_from_the_cache_that_a_listener_cancels_releases_its_entry() {
             finished: false,
             request_body_url_patterns: Vec::new(),
             observed_url_patterns: vec!["*://*/resource".into()],
+            proxy_url_patterns: Vec::new(),
         });
         service.wait_until_messages_are_handled().await;
         client.post(request_server::messages::StartRequest {
@@ -729,6 +730,7 @@ fn response_from_the_cache_that_a_listener_cancels_releases_its_entry() {
             finished: false,
             request_body_url_patterns: Vec::new(),
             observed_url_patterns: Vec::new(),
+            proxy_url_patterns: Vec::new(),
         });
         client.post(request_server::messages::StartRequest {
             request_headers: vec![header(TEST_CACHE_ENABLED_HEADER, "1")],
@@ -762,6 +764,7 @@ fn response_from_the_cache_that_an_unsafe_request_invalidates_while_a_listener_d
             finished: false,
             request_body_url_patterns: Vec::new(),
             observed_url_patterns: Vec::new(),
+            proxy_url_patterns: Vec::new(),
         });
         client.post(request_server::messages::StartRequest {
             request_headers: vec![header(TEST_CACHE_ENABLED_HEADER, "1")],

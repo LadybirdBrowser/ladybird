@@ -1752,7 +1752,7 @@ void WebContentPage::did_request_extension_resource(URL::URL url, ByteString met
     //     one the Hub knows. A process can name any document that it hosts, which site isolation keeps to documents of
     //     one site, so it can claim to be another document of that site, but never one of another site.
     ExtensionResourceRequester requester;
-    ExtensionWebRequest web_request { .id = 0, .url = url, .method = move(method), .resource_type = move(web_request_type), .document_url = {}, .request_headers = {}, .status_code = {}, .response_headers = {}, .from_cache = false, .tab_id = ExtensionTabs::tab_of_page(*this), .redirect_url = {}, .error = {}, .frame_id = 0, .parent_frame_id = -1, .is_of_background_page = false };
+    ExtensionWebRequest web_request { .id = 0, .url = url, .method = move(method), .resource_type = move(web_request_type), .document_url = {}, .request_headers = {}, .status_code = {}, .response_headers = {}, .from_cache = false, .tab_id = ExtensionTabs::tab_of_page(*this), .redirect_url = {}, .error = {}, .frame_id = 0, .parent_frame_id = -1, .background_page_extension_uuid = {} };
     if (client_document_id.has_value()) {
         if (auto document = hosted_document_with_id(*client_document_id)) {
             requester.origin = document->origin();
@@ -2038,9 +2038,9 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     }
 
     auto answer = extension->handle_api_request(document_id, Extension::APIRequester::ExtensionPage, namespace_name, function_name, arguments_json);
-    if (namespace_name.is_one_of("webRequest"sv, "contentScripts"sv, "userScripts"sv, "declarativeNetRequest"sv))
+    if (namespace_name.is_one_of("webRequest"sv, "proxy"sv, "contentScripts"sv, "userScripts"sv, "declarativeNetRequest"sv))
         ExtensionWebRequests::listeners_may_have_changed();
-    if (auto* background_page = extension->background_page(); background_page && namespace_name == "webRequest"sv)
+    if (auto* background_page = extension->background_page(); background_page && namespace_name.is_one_of("webRequest"sv, "proxy"sv))
         background_page->web_request_listeners_did_change(document_id);
     if (namespace_name == "alarms"sv)
         extension->schedule_alarms();

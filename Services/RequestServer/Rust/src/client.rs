@@ -27,8 +27,8 @@ use crate::ipc_types::{
     request_server_control_client,
 };
 use crate::request::{
-    FetchParameters, Request, RequestRef, RequestType, WebRequestDecision, addresses_to_connect_to,
-    build_curl_resolve_list, can_pin_host_in_curl_resolve_list, port_or_default,
+    FetchParameters, ProxyCandidate, Request, RequestRef, RequestType, WebRequestDecision, addresses_to_connect_to,
+    build_curl_resolve_list, can_pin_host_in_curl_resolve_list, port_or_default, proxy_candidates,
 };
 use crate::server::{HttpConnections, Server, Transfer, WebSocketSite};
 use crate::tls;
@@ -64,6 +64,15 @@ pub struct PendingWebSocket {
     pub cookie_context: Option<CookieContext>,
     /// What the webRequest listeners of extensions see of the WebSocket, unless the browser itself opens it.
     pub web_request: Option<WebSocketWebRequest>,
+    pub proxy_choice: WebSocketProxyChoice,
+}
+
+/// Which proxy the proxy.onRequest listeners of extensions choose for a WebSocket.
+#[derive(Default)]
+pub enum WebSocketProxyChoice {
+    #[default]
+    NotAsked,
+    Decided(Option<ProxyCandidate>),
 }
 
 impl PendingWebSocket {
@@ -550,6 +559,74 @@ impl Client {
         }
     }
 
+    /// Asks the UI process which proxy the proxy.onRequest listeners of extensions choose for a WebSocket, before its
+    /// host is looked up, and then connects it.
+    fn choose_proxy_and_connect_websocket(
+        &self,
+        server: &Rc<Server>,
+        websocket_id: u64,
+        mut pending: PendingWebSocket,
+    ) {
+        let web_request_id = server.allocate_web_request_id();
+        let message = WebSocketWebRequest::choose_proxy_message(
+            pending.web_request.as_ref(),
+            self.id,
+            pending.originating_page_id,
+            web_request_id,
+            &pending.url,
+            &pending.web_request_headers(),
+        );
+        let socket = self.pending_websockets.borrow()[&websocket_id].clone();
+        let weak_socket = Rc::downgrade(&socket);
+        let this = self.this.clone();
+        let is_sent = server
+            .control
+            .call_local(message, move |response| {
+                let Some(client) = this.upgrade() else { return };
+                let Some(server) = client.server.upgrade() else { return };
+                let Some((_, mut pending)) = weak_socket.upgrade().and_then(|socket| socket.take()) else {
+                    return;
+                };
+                // NB: Without an answer, nobody knows whether the WebSocket may connect directly.
+                let Ok(response) = response else {
+                    return client.fail_pending_websocket(
+                        &server,
+                        websocket_id,
+                        pending.web_request.as_mut(),
+                        Requests_NetworkError::UnableToResolveProxy,
+                    );
+                };
+                if let Some(web_request) = pending.web_request.as_mut() {
+                    web_request.note_extension_request_id(response.decision.extension_request_id);
+                }
+                if response.decision.cancel {
+                    // NB: The UI process reports a request that a listener canceled itself.
+                    if let Some(web_request) = pending.web_request.as_mut() {
+                        web_request.did_cancel();
+                    }
+                    if client.take_pending_websocket(websocket_id) {
+                        client.fail_websocket(websocket_id, WebSocketError::CouldNotEstablishConnection);
+                    }
+                    return;
+                }
+                // FIXME: Try the other proxies if the first cannot be reached.
+                let chosen = proxy_candidates(&server, &pending.url, response.decision.proxy_choice)
+                    .and_then(|mut candidates| candidates.pop_front());
+                pending.proxy_choice = WebSocketProxyChoice::Decided(chosen);
+                client.connect_websocket(&server, websocket_id, pending);
+            })
+            .is_ok();
+        if !is_sent {
+            return self.fail_pending_websocket(
+                server,
+                websocket_id,
+                pending.web_request.as_mut(),
+                Requests_NetworkError::UnableToResolveProxy,
+            );
+        }
+        socket.set(Some((web_request_id, pending)));
+    }
+
     /// Opens a WebSocket, once the hosts that it connects to are resolved.
     pub fn connect_websocket(&self, server: &Rc<Server>, websocket_id: u64, mut pending: PendingWebSocket) {
         let host = pending.url.serialized_host().unwrap_or_default().to_owned();
@@ -562,11 +639,21 @@ impl Client {
             );
         }
 
-        let proxy = server
-            .proxy_configuration
-            .borrow()
-            .proxy_for(pending.url.scheme(), Some(&host))
-            .cloned();
+        let chosen = match std::mem::take(&mut pending.proxy_choice) {
+            WebSocketProxyChoice::NotAsked if server.extensions_may_choose_proxy_for(&pending.url) => {
+                return self.choose_proxy_and_connect_websocket(server, websocket_id, pending);
+            }
+            WebSocketProxyChoice::NotAsked => None,
+            WebSocketProxyChoice::Decided(chosen) => chosen,
+        };
+        let proxy = match &chosen {
+            Some(candidate) => candidate.proxy.clone(),
+            None => server
+                .proxy_configuration
+                .borrow()
+                .proxy_for(pending.url.scheme(), Some(&host))
+                .cloned(),
+        };
 
         self.keep_lookup_web_request(websocket_id, pending.web_request.take());
         let (this, server) = (self.this.clone(), server.clone());
@@ -654,6 +741,7 @@ impl Client {
                     headers: pending.headers,
                     originating_page_id: pending.originating_page_id,
                     proxy,
+                    chosen_proxy: chosen,
                     resolve_entry,
                     cookie_context: pending.cookie_context,
                     web_request: pending.web_request,
@@ -725,7 +813,8 @@ impl Client {
             .serialized_host()
             .filter(|host| can_pin_host_in_curl_resolve_list(host))?
             .to_owned();
-        if parsed.includes_credentials() {
+        // NB: A certificate is not fetched around the proxies that an extension may choose.
+        if parsed.includes_credentials() || server.extensions_may_choose_proxy_for(&parsed) {
             return None;
         }
         let port = port_or_default(&parsed);

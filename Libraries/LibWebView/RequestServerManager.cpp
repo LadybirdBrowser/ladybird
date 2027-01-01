@@ -533,7 +533,7 @@ void RequestServerManager::web_request_interception_changed()
     for (auto& instance : m_instances) {
         auto events = ExtensionWebRequests::observed_events(instance->session()->is_private());
         // Requests arrive on other connections, so the filter must be in place before the Hub answers the extension.
-        (void)send_sync_to_helper<Messages::RequestServerControl::SetWebRequestInterception>(instance->control_client(), events.before_request, events.before_send_headers, events.headers_received, events.finished, events.request_body_url_patterns, events.observed_url_patterns);
+        (void)send_sync_to_helper<Messages::RequestServerControl::SetWebRequestInterception>(instance->control_client(), events.before_request, events.before_send_headers, events.headers_received, events.finished, events.request_body_url_patterns, events.observed_url_patterns, events.proxy_url_patterns);
     }
 }
 

@@ -404,6 +404,14 @@ impl MatchPattern {
     }
 
     fn matches_host_of_url(&self, url: &MatchingUrl<'_>) -> bool {
+        self.matches_host_of_url_on_any_port(url)
+            && (self.schemes == Schemes::AllUrls
+                || self
+                    .port
+                    .is_none_or(|port| url.port.or_else(|| default_port(url.scheme)) == Some(port)))
+    }
+
+    fn matches_host_of_url_on_any_port(&self, url: &MatchingUrl<'_>) -> bool {
         let scheme = url.scheme;
         if !self.schemes.contains(scheme) {
             return false;
@@ -411,11 +419,7 @@ impl MatchPattern {
         if self.schemes == Schemes::AllUrls {
             return true;
         }
-        if !self.host.matches(url) {
-            return false;
-        }
-        self.port
-            .is_none_or(|port| url.port.or_else(|| default_port(scheme)) == Some(port))
+        self.host.matches(url)
     }
 
     /// Whether the pattern, as a host permission, grants the cookies of the domain, as other browsers grant them: those
@@ -796,6 +800,15 @@ impl MatchPatternSet {
         let url = url.into();
         let url = MatchingUrl::new(&url);
         self.patterns.iter().any(|pattern| pattern.matches_host_of_url(&url))
+    }
+
+    /// As grants_host_of(), but whatever the port of the URL.
+    pub fn grants_host_on_any_port<'a>(&self, url: impl Into<UrlRef<'a>>) -> bool {
+        let url = url.into();
+        let url = MatchingUrl::new(&url);
+        self.patterns
+            .iter()
+            .any(|pattern| pattern.matches_host_of_url_on_any_port(&url))
     }
 
     /// Whether any of the patterns, as a host permission, grants the cookies of the domain, see

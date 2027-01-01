@@ -122,7 +122,7 @@ fn ipv6_address_matches(address: Ipv6Addr, entry: &str) -> bool {
 }
 
 /// Whether a serialized host is the user's own computer, which a proxy would take to mean itself.
-fn is_loopback(host: &str) -> bool {
+pub fn is_loopback(host: &str) -> bool {
     if let Some(address) = host.strip_prefix('[').and_then(|host| host.strip_suffix(']')) {
         return address.parse::<Ipv6Addr>().is_ok_and(|address| address.is_loopback());
     }

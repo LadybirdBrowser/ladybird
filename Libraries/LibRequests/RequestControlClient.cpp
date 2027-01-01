@@ -83,6 +83,16 @@ void RequestControlClient::web_request_will_send_headers(int client_id, Optional
     on_web_request_will_send_headers(client_id, page_id, web_request_id, extension_request_id, url, method, resource_type, document_url, document_namespace_id, document_local_id, request_headers, move(reply));
 }
 
+void RequestControlClient::web_request_choose_proxy(int client_id, Optional<u64> page_id, u64 web_request_id, u64 web_request_chain_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, Vector<HTTP::Header> request_headers, IPC::Reply<WebRequestDecision> reply)
+{
+    if (!on_web_request_choose_proxy) {
+        WebRequestDecision decision;
+        decision.cancel = true;
+        return reply(decision);
+    }
+    on_web_request_choose_proxy(client_id, page_id, web_request_id, web_request_chain_id, extension_request_id, url, method, resource_type, document_url, document_namespace_id, document_local_id, request_headers, move(reply));
+}
+
 void RequestControlClient::web_request_finished(int client_id, Optional<u64> page_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, u32 status_code, ByteString status_line, ByteString ip, Vector<HTTP::Header> response_headers, Optional<NetworkError> network_error, bool was_stopped, u64 awaited_web_request_id, bool from_cache)
 {
     if (on_web_request_finished)
