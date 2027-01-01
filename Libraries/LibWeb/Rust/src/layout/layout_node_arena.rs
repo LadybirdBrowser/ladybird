@@ -3042,6 +3042,17 @@ impl LayoutNodeArena {
         }
     }
 
+    /// Marks the box that the contents of `element`, which has no box itself, are laid out in for relayout.
+    pub(crate) fn relayout_box_around(&mut self, element: StyleNodeID) {
+        let row = std::iter::successors(Some(element), |&element| self.style_node_flat_tree_parent(element))
+            .map(|element| self.bound_row(element))
+            .find(|&row| self.slot_is_live(row));
+        if let Some(row) = row {
+            self.record_partial_relayout_escape();
+            self.set_needs_layout_update(row, true);
+        }
+    }
+
     /// The shadow host of the tree scope that the anchor-scope of `element` was declared in, or none for the document.
     pub(crate) fn tree_scope_host_of_anchor_scope(&self, element: StyleNodeID) -> Option<StyleNodeID> {
         let scopes = self.style_node_tables.anchor_tree_scopes.get(&element);

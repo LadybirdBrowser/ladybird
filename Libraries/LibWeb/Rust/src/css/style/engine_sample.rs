@@ -504,13 +504,17 @@ fn post_compute_adjusts(property: u16, facts: u32) -> bool {
     }
 }
 
-// Only the host can publish a change of anchor names to the tree scope.
+// Only the host can publish a change of anchor names or of the scope that limits them.
 fn keeps_anchor_names(old: Option<&StyleGroups>, new: &StyleGroups) -> bool {
-    let names = ComputedValuesView::of(new).anchor().anchor_names.raws();
-    match old {
-        Some(old) => ComputedValuesView::of(old).anchor().anchor_names.raws() == names,
-        None => names.is_empty(),
+    fn names_and_scope(groups: &StyleGroups) -> (&[usize], bool, &[usize]) {
+        let values = ComputedValuesView::of(groups).anchor();
+        (
+            values.anchor_names.raws(),
+            values.anchor_scope_all,
+            values.anchor_scope_names.raws(),
+        )
     }
+    old.map_or((&[][..], false, &[][..]), names_and_scope) == names_and_scope(new)
 }
 
 /// The overlay a sample writes, which the host's working set would hold.

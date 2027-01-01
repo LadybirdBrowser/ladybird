@@ -1,0 +1,8 @@
+the scope is for names of the shadow tree: 50
+the scope is for names of the document: 1
+the scope is for names of the shadow tree again: 50
+--a: 40
+--b: 1
+none: 40
+all: 1
+none: 40

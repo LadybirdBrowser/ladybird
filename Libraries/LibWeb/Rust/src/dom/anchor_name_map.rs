@@ -16,12 +16,14 @@ use super::tree_scoped_names::root_of_declaring_tree;
 use crate::css::computed_value_types::AnchorValues;
 use crate::css::property_metadata::property_id;
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
+use crate::css::style::pipeline::Record;
 use crate::css::style::sheet_input::host_if_made;
 use crate::css::style::tree::StyleNodeID;
 use crate::fast_hash::FastMap;
 use crate::layout::AnchorTreeScopes;
 use crate::layout::layout_changes::{
-    AnchorChange, change_anchor_name, render_state_relayout_element_after_style_change, set_anchor_tree_scopes,
+    AnchorChange, change_anchor_name, relayout_box_around, render_state_relayout_element_after_style_change,
+    set_anchor_tree_scopes,
 };
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
@@ -31,6 +33,14 @@ struct Registration {
     scope_host: Option<StyleNodeID>,
     names: SmallVec<[RetainedUtf16FlyString; 1]>,
     scopes: AnchorTreeScopes,
+    boxless_scope: Option<BoxlessScope>,
+}
+
+/// The anchor-scope of a display:contents element, whose change of style marks no box for layout.
+#[derive(PartialEq, Eq)]
+struct BoxlessScope {
+    covers_all: bool,
+    names: SmallVec<[RetainedUtf16FlyString; 1]>,
 }
 
 #[derive(Default)]
@@ -42,7 +52,11 @@ impl AnchorRegistrations {
         crate::heap_size::map_bytes(&entries)
             + entries
                 .values()
-                .map(|entry| crate::heap_size::small_vec_bytes(&entry.names))
+                .map(|entry| {
+                    let scope = entry.boxless_scope.as_ref();
+                    crate::heap_size::small_vec_bytes(&entry.names)
+                        + scope.map_or(0, |scope| crate::heap_size::small_vec_bytes(&scope.names))
+                })
                 .sum::<usize>()
     }
 }
@@ -82,11 +96,16 @@ impl Registration {
         if old.scopes != self.scopes {
             set_anchor_tree_scopes(host, node, self.scopes);
         }
+        if old.boxless_scope != self.boxless_scope
+            || (self.boxless_scope.is_some() && old.scopes.anchor_scope != self.scopes.anchor_scope)
+        {
+            relayout_box_around(host, node);
+        }
         if !old.names.is_empty() && self.names.is_empty() {
             // Once the last name goes, the partial relayout planner can't see dependencies outside this subtree.
             crate::layout::layout_changes::render_state_record_partial_relayout_escape(host);
         }
-        if self.names.is_empty() && self.scopes == AnchorTreeScopes::default() {
+        if self == Self::default() {
             entries.remove(&node);
         } else {
             entries.insert(node, self);
@@ -99,7 +118,7 @@ pub(crate) fn holds_anchor_names(values: &AnchorValues) -> bool {
     !values.anchor_names.as_slice().is_empty() || holds_anchor_scope(values) || references_anchor_by_name(values)
 }
 
-fn holds_anchor_scope(values: &AnchorValues) -> bool {
+pub(crate) fn holds_anchor_scope(values: &AnchorValues) -> bool {
     values.anchor_scope_all || !values.anchor_scope_names.raws().is_empty()
 }
 
@@ -113,7 +132,8 @@ pub(crate) fn unregister(host: &DocumentHost, node: StyleNodeID) {
     }
 }
 
-fn registration(values: &AnchorValues, element: NodeRef, root: impl Fn(u16) -> NodeRef) -> Registration {
+fn registration(style: &Record, element: NodeRef, root: impl Fn(u16) -> NodeRef) -> Registration {
+    let values = style.computed_values().anchor();
     let mut names: SmallVec<[RetainedUtf16FlyString; 1]> = values.anchor_names.as_slice().iter().cloned().collect();
     let scope_host = if names.is_empty() {
         None
@@ -142,10 +162,15 @@ fn registration(values: &AnchorValues, element: NodeRef, root: impl Fn(u16) -> N
             .then(|| scope_host_of(property_id::POSITION_ANCHOR))
             .flatten(),
     };
+    let has_boxless_scope = holds_anchor_scope(values) && style.computed_values().display().is_contents();
     Registration {
         scope_host,
         names,
         scopes,
+        boxless_scope: has_boxless_scope.then(|| BoxlessScope {
+            covers_all: values.anchor_scope_all,
+            names: values.anchor_scope_names.as_slice().iter().cloned().collect(),
+        }),
     }
 }
 
@@ -160,7 +185,7 @@ pub(super) fn update(main_thread: &MainThread<'_>, read: Option<&BegunRead>, ele
         unregister(host, node);
         return;
     };
-    registration(style.computed_values().anchor(), element, |property| {
+    registration(style, element, |property| {
         root_of_declaring_tree(main_thread, read, element, property)
     })
     .publish(host, node);
@@ -186,7 +211,7 @@ pub(super) fn register_again_after_move(
     let tree_root = element.root();
     if tree_root != old_root && tree_root == moved_root.root() {
         // Until the cascade in the destination runs, the held style belongs to the element's own tree.
-        registration(values, element, |_| tree_root).publish(host, node);
+        registration(style, element, |_| tree_root).publish(host, node);
     } else {
         update(main_thread, None, element);
     }

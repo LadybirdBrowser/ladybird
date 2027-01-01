@@ -1,0 +1,54 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    #host::part(anchor) {
+        anchor-name: --a;
+        width: 50px;
+    }
+    #host.scoped::part(scope) {
+        anchor-scope: --a;
+    }
+    #wrapper {
+        display: contents;
+    }
+    #inner {
+        anchor-name: --b;
+        width: 40px;
+    }
+    .target {
+        position: absolute;
+        position-anchor: --a;
+        width: anchor-size(width, 1px);
+    }
+    #other {
+        position-anchor: --b;
+    }
+</style>
+<div id="host"></div>
+<div id="wrapper"><div id="inner"></div></div>
+<div class="target" id="target"></div>
+<div class="target" id="other"></div>
+<script>
+    test(() => {
+        host.attachShadow({ mode: "open" }).innerHTML = `
+            <style>
+                div {
+                    display: contents;
+                    anchor-scope: --a;
+                }
+            </style>
+            <div part="scope"><p part="anchor"></p></div>`;
+        // Printing a line would cause a layout of its own.
+        const lines = [`the scope is for names of the shadow tree: ${target.offsetWidth}`];
+        host.className = "scoped";
+        lines.push(`the scope is for names of the document: ${target.offsetWidth}`);
+        host.className = "";
+        lines.push(`the scope is for names of the shadow tree again: ${target.offsetWidth}`);
+
+        for (const scope of ["--a", "--b", "none", "all", "none"]) {
+            wrapper.style.anchorScope = scope;
+            lines.push(`${scope}: ${other.offsetWidth}`);
+        }
+        lines.forEach(line => println(line));
+    });
+</script>
