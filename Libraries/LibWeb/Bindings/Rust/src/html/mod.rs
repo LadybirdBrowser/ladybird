@@ -198,6 +198,7 @@ pub(crate) mod preload_entry;
 pub(crate) mod promise_rejection_event;
 pub(crate) mod promise_rejection_tracking;
 pub(crate) mod radio_node_list;
+pub(crate) mod rendering_update;
 pub(crate) mod running_scripts;
 pub(crate) mod sanitizer;
 pub(crate) mod sanitizer_configuration;

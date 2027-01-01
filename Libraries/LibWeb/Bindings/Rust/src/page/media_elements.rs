@@ -7,20 +7,19 @@
 //! The media elements of the documents of a page, whether they are in a document tree or not.
 
 use core::cell::RefCell;
-use core::ffi::c_void;
-use core::ptr::NonNull;
 
 use libjs_rust::api::{MarkedVec, Trace, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, MediaFlag};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
 use libweb_rust::dom::node_directory::{live_node_from_unique_id, unique_id_of};
+use libweb_rust::dom::node_ref::NodeRef;
 
 use super::state::{PageState, PageStateRef};
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::on_main_thread;
-use crate::dom::document::{CppDocument, document_of};
+use crate::dom::document::{CppDocument, document_from, document_of};
 use crate::html::timers::document_audio_play_state_changed;
 use crate::media_session::active_media_session;
 
@@ -143,20 +142,23 @@ pub extern "C" fn web_html_document_release_video_frames_held_for_callbacks(
     });
 }
 
-/// Decides for each media element of the page whether its video sink ticks, now that the given documents are laid out.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_sync_video_sink_ticking(
-    page: PageStateRef,
-    laid_out_documents: ak::Span<'_, NonNull<c_void>>,
-) {
+/// Decides for each media element of the pages of the active ones of the documents whether its video sink ticks, now that
+/// the documents are laid out.
+pub(crate) fn sync_video_sink_ticking(laid_out_documents: &[NodeRef]) {
     let vm = Vm::of_this_thread();
-    for element in page.all_media_elements(vm).values().iter() {
-        let document = document_of(vm, element.cell()).as_ptr();
-        let document_was_laid_out = laid_out_documents
-            .as_slice()
-            .iter()
-            .any(|laid_out| laid_out.as_ptr() == document);
-        dom_bindings::sync_video_sink_ticking(on_main_thread(vm), element.cell(), document_was_laid_out);
+    let cx = on_main_thread(vm);
+    let pages = MarkedVec::new(vm);
+    for document in laid_out_documents {
+        let page = PageState::of_document(&document_from(*document));
+        if dom_bindings::is_in_an_active_document(cx, document.cell()) && !pages.values().contains(&page) {
+            pages.push(page);
+        }
+    }
+    for page in pages.values().iter() {
+        for element in page.all_media_elements(vm).values().iter() {
+            let document = dom_bindings::node_document(cx, element.cell());
+            dom_bindings::sync_video_sink_ticking(cx, element.cell(), laid_out_documents.contains(&document));
+        }
     }
 }
 

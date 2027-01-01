@@ -682,7 +682,7 @@ fn has_pending_event_timing_entries(vm: &Vm, window: &CppWindow) -> bool {
 }
 
 // https://w3c.github.io/event-timing/#dispatch-pending-event-timing-entries
-fn dispatch_pending_event_timing_entries(vm: &Vm, window: &CppWindow) {
+pub(crate) fn dispatch_pending_event_timing_entries(vm: &Vm, window: &CppWindow) {
     // 1. Let window be doc's relevant global object.
     let state = window.event_timing_state(vm);
 
@@ -869,12 +869,4 @@ pub extern "C" fn web_rust_event_timing_has_pending_event_timing_entries(
     let vm = window.vm();
     let window = CppWindow::from_lent(window);
     has_pending_event_timing_entries(vm, &window)
-}
-
-/// https://w3c.github.io/event-timing/#dispatch-pending-event-timing-entries
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_event_timing_dispatch_pending_event_timing_entries(window: &LentCppCell<cpp_class::Window>) {
-    let vm = window.vm();
-    let window = CppWindow::from_lent(window);
-    dispatch_pending_event_timing_entries(vm, &window);
 }

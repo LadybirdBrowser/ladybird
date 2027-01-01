@@ -38,7 +38,7 @@ use crate::html::link::LinkedResourceSteps;
 use crate::html::media_data::MediaElementOps;
 use crate::html::navigable_container::EmbeddedContentHooks;
 use crate::html::navigation_hooks::NavigationHooks;
-use crate::html::rendering_update::ResizeObserverHooks;
+use crate::html::rendering_update::RenderingUpdateHooks;
 use crate::html::script::{InlineScriptPosition, ScriptElementFetchOptions};
 use crate::html::window_hooks::WindowHooks;
 use crate::page::PageHooks;
@@ -182,7 +182,7 @@ pub struct BindingsHooks {
     pub promises: PromiseHooks,
     /// Runs the steps for the link element. Can start fetches, and run script.
     pub run_linked_resource_steps: fn(link: &NodeCell, LinkedResourceSteps),
-    pub resize_observers: ResizeObserverHooks,
+    pub rendering_update: RenderingUpdateHooks,
     pub resource_documents: ResourceDocumentHooks,
     pub scripts: ScriptHooks,
     pub scrolling: ScrollHooks,

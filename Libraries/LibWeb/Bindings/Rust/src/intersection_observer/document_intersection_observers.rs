@@ -8,6 +8,7 @@
 //! The intersection observers of a document, the steps of the rendering update that update their observations, and
 //! the task that notifies them.
 
+use ak::time::MonotonicTime;
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -16,7 +17,7 @@ use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell,
 
 use super::intersection_observer::IntersectionObserver;
 use super::intersection_observer_entry::IntersectionObserverEntry;
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{Ref, Wrapped, allocate};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::on_main_thread;
@@ -236,14 +237,12 @@ impl DocumentIntersectionObservers {
     }
 
     // https://www.w3.org/TR/intersection-observer/#run-the-update-intersection-observations-steps
-    /// Says whether the document still needs the cell: it has intersection observers, or a task that notifies them is
-    /// queued.
     fn run_the_update_intersection_observations_steps(
         &self,
         vm: &Vm,
         document: &CppDocument,
         update: &ObservationUpdate,
-    ) -> bool {
+    ) {
         // 1. Let observer list be a list of all IntersectionObservers whose root is in the DOM tree of document.
         //    For the top-level browsing context, this includes implicit root observers.
         // 2. For each observer in observer list:
@@ -270,8 +269,6 @@ impl DocumentIntersectionObservers {
         }
 
         self.scratch_observers.borrow_mut(vm).clear();
-
-        !self.observers.borrow().is_empty() || self.intersection_observer_task_queued.get()
     }
 
     fn update_observations_of(
@@ -495,29 +492,30 @@ pub extern "C" fn web_rust_document_intersection_observers_any_root(
         .any(|observer| observer.root_of_targets_matches(|node| matches(context, node)))
 }
 
-/// Runs the update intersection observations steps for the document, which lends its intersection observers, and says
-/// whether the document still needs them. A document that does not lets go of the cell, so that its rendering updates
-/// make no call here.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_document_intersection_observers_run_update_steps(
-    document: &LentCppCell<cpp_class::Document>,
-    observers: *mut c_void,
+/// Run the update intersection observations steps for the document.
+/// https://www.w3.org/TR/intersection-observer/#run-the-update-intersection-observations-steps
+pub(crate) fn run_the_update_intersection_observations_steps(
+    vm: &Vm,
+    document: &CppDocument,
     time: f64,
     rendering_update_serial: u64,
-    visual_animation_sample_time_ns: i64,
-) -> bool {
-    let vm = document.vm();
-    let document = CppDocument::from_lent(document);
-    // SAFETY: The document lends its live intersection observers.
-    unsafe { observers_from_abi(observers) }.run_the_update_intersection_observations_steps(
+) {
+    // AD-HOC: With no observer there is nothing to observe, and nothing to prepare the paint state for: the rendering
+    //         update prepares it when it paints.
+    let Some(observers) = intersection_observers_of(document) else {
+        return;
+    };
+    observers.run_the_update_intersection_observations_steps(
         vm,
-        &document,
+        document,
         &ObservationUpdate {
             time,
             rendering_update_serial,
-            visual_animation_sample_time_ns,
+            // Every document the observers read is mapped with the compositor's animations sampled at one time, as the
+            // screen shows them then.
+            visual_animation_sample_time_ns: MonotonicTime::now().nanoseconds(),
         },
-    )
+    );
 }
 
 /// See IntersectionObserverHooks::collect_observers.

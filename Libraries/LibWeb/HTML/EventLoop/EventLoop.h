@@ -22,6 +22,12 @@
 #include <LibWeb/HTML/EventLoop/TaskQueue.h>
 #include <LibWebCommon/HighResolutionTime/DOMHighResTimeStamp.h>
 
+namespace Web::DOM::RustFFI {
+
+enum class TakenLayout : uint8_t;
+
+}
+
 namespace Web::HTML {
 
 // Where the event loop follows the pointer at rest: between two tasks, or as a rendering update begins, which brings
@@ -235,6 +241,9 @@ public:
     // Notes that the hover of `navigable` may be stale, which the event loop updates between two tasks, or as the next
     // rendering update begins.
     void note_hover_may_be_stale(LocalNavigable&);
+
+    // Step 22 of updating the rendering, for one doc of docs.
+    void paint_in_rendering_update(DOM::Document&, bool lays_out_first);
     // Whether a rendering update has let its frame fly and has not run its steps from its style and layout on yet.
     bool has_rendering_update_in_flight() const { return m_rendering_update_in_flight; }
     bool has_rendering_update_in_flight_of(DOM::Document const&) const;
@@ -293,16 +302,9 @@ private:
     void process_input_events() const;
     Vector<GC::Root<DOM::Document>> take_clock_lanes_and_input_events_in(Optional<u64> update_serial);
     void update_the_rendering();
-    // How the steps after style and layout take the layout of the docs: up to date, or as the update's layout that flew
-    // left it, whatever was written since.
-    enum class TakenLayout : u8 {
-        UpToDate,
-        AsItFlew,
-    };
     struct RenderingUpdateInFlight;
     // `update_in_flight` is the rendering update whose steps go on, if it flew.
-    void update_the_rendering_after_style_and_layout(Vector<GC::Root<DOM::Document>> const& docs, double frame_timestamp, u64 update_serial, TakenLayout = TakenLayout::UpToDate, RenderingUpdateInFlight const* update_in_flight = nullptr);
-    void update_whether_font_face_sets_are_pending_on_the_environment(Vector<GC::Root<DOM::Document>> const& docs, TakenLayout);
+    void update_the_rendering_after_style_and_layout(Vector<GC::Root<DOM::Document>> const& docs, double frame_timestamp, u64 update_serial, DOM::RustFFI::TakenLayout, RenderingUpdateInFlight const* update_in_flight = nullptr);
     void finish_rendering_update(double update_start_time);
     void resume_rendering_update_in_flight();
     void finish_ended_rendering_update_in_flight();

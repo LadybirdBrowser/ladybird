@@ -346,13 +346,21 @@ pub extern "C" fn animations_document_run_pending_css_play_tasks(
     ends_rendering_update: EndsRenderingUpdate,
 ) {
     let (mut main_thread, document) = document.enter();
+    run_pending_css_play_tasks(&mut main_thread, document, ends_rendering_update);
+}
+
+pub(crate) fn run_pending_css_play_tasks(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    ends_rendering_update: EndsRenderingUpdate,
+) {
     // NB: A play task resolves the animation's ready promise.
-    with_temporary_execution_context(&mut main_thread, document, |_| {
-        run_pending_css_play_tasks(document, ends_rendering_update);
+    with_temporary_execution_context(main_thread, document, |_| {
+        run_pending_css_play_tasks_of(document, ends_rendering_update);
     });
 }
 
-fn run_pending_css_play_tasks(document: NodeRef, ends_rendering_update: EndsRenderingUpdate) {
+fn run_pending_css_play_tasks_of(document: NodeRef, ends_rendering_update: EndsRenderingUpdate) {
     let animations = animations_of(document);
     // SAFETY: The document is live, and the borrow ends here.
     let timelines = unsafe { &*animations }.timelines.clone();

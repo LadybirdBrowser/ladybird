@@ -38,7 +38,6 @@ use libweb_rust::html::image_hooks::{ImageClient, ImageUpdate, StyleValueData};
 use libweb_rust::image_resource_key::{ImageResourceKey, ImageResourceSource, ResolvedImage, image_resource_key};
 
 use super::fetch::StyleResourceContext;
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::promise::OnceSteps;
 use crate::dom::document::{CppDocument, document_of};
 use crate::fetch::infrastructure::http::requests::materialize;
@@ -668,10 +667,9 @@ pub(crate) fn drop_client_set(document: &NodeCell, id: u64) {
 
 /// Removes the resources of the document whose last client left since the rendering was last updated, and that took no
 /// new client since.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_css_image_resources_remove_unused(document: &LentCppCell<cpp_class::Document>) {
-    if let Some(resources) = resources_of(&CppDocument::from_lent(document)) {
-        resources.remove_unused(document.vm());
+pub(crate) fn remove_unused_image_resources(vm: &Vm, document: &CppDocument) {
+    if let Some(resources) = resources_of(document) {
+        resources.remove_unused(vm);
     }
 }
 

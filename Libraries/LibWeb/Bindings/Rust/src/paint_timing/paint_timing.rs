@@ -171,7 +171,7 @@ pub(crate) fn process_an_image_that_finished_loading(
 }
 
 // https://w3c.github.io/paint-timing/#mark-paint-timing
-fn mark_paint_timing(vm: &Vm, document: &CppDocument) {
+pub(crate) fn mark_paint_timing(vm: &Vm, document: &CppDocument) {
     let cx = on_main_thread(vm);
     // 1. If the document's browsing context is not paint-timing eligible, return.
     // NB: We configure every nested browsing context to report paint timing, so every browsing context is eligible.
@@ -321,12 +321,6 @@ fn mark_paint_timing(vm: &Vm, document: &CppDocument) {
     //     return.
     // NB: The frame is presented by another process, which does not report back when it was presented.
     flush_paint_timings();
-}
-
-/// https://w3c.github.io/paint-timing/#mark-paint-timing
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_paint_timing_mark_paint_timing(document: &LentCppCell<cpp_class::Document>) {
-    mark_paint_timing(document.vm(), &CppDocument::from_lent(document));
 }
 
 /// Whether the document has reported its first contentful paint, or else its first paint.
