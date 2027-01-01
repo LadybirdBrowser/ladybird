@@ -7,7 +7,8 @@
 use super::*;
 use crate::tests::read_counting_cursor::ReadCountingCursor;
 use crate::tests::{HEVC_HDR10_PLUS_IN_SEI_SCENE_PEAKS, ScenePeakChecker, read_test_file};
-use libmedia_rust::frame_flags::has_flag;
+use libmedia_rust::coded_frame::CodedFrame;
+use libmedia_rust::frame_flags::{FrameFlags, has_flag};
 use libmedia_rust::readonly_bytes_cursor::ReadonlyBytesCursor;
 
 fn parse_every_coded_frame(path: &str) -> Vec<CodedFrame> {
@@ -252,12 +253,12 @@ fn vp9_in_webm_parses_to_the_reference_values() {
     assert_eq!(parser.audio_tracks().len(), 1);
     assert_eq!(parser.audio_tracks()[0].identifier(), 2);
     assert!(parser.text_tracks().is_empty());
-    assert!(codec_initialization_data_for_track(&parser.track_entries, 1).is_empty());
+    assert!(parser.track_entries.get(1).unwrap().codec_private_data().is_empty());
     let opus_head = [
         0x4f, 0x70, 0x75, 0x73, 0x48, 0x65, 0x61, 0x64, 0x01, 0x02, 0x38, 0x01, 0x80, 0xbb, 0x00, 0x00, 0x00, 0x00,
         0x00,
     ];
-    assert_eq!(codec_initialization_data_for_track(&parser.track_entries, 2), opus_head);
+    assert_eq!(parser.track_entries.get(2).unwrap().codec_private_data(), opus_head);
 
     parser.skip_ignored_bytes(&mut cursor).unwrap();
     assert!(parser.sniff_segment_type(&mut cursor).unwrap() == SegmentType::MediaSegment);
@@ -516,10 +517,25 @@ fn parsing_stops_before_a_block_until_the_next_block_of_its_track_is_buffered() 
     );
     assert_eq!(cursor.position(), video_block_position);
 
-    let mut cursor = ReadonlyBytesCursor::new(&data);
-    cursor.seek_to_position(video_block_position).unwrap();
+    let waiting = parser
+        .current_media_segment_data
+        .as_ref()
+        .unwrap()
+        .block_waiting_for_duration
+        .as_ref()
+        .unwrap();
+    let payload = waiting.frame.coded_frame.data().as_ptr();
+
+    let mut cursor = ReadonlyBytesCursor::new(&data[video_block_position..data.len() - 6]);
+    let result = parser.parse_media_segment(&mut cursor).unwrap();
+    assert!(!result.completed_segment);
+    assert!(result.coded_frames.is_empty());
+    assert_eq!(cursor.position(), 0);
+
+    let mut cursor = ReadonlyBytesCursor::new(&data[video_block_position..]);
     let result = parser.parse_media_segment(&mut cursor).unwrap();
     assert!(result.completed_segment);
+    assert_eq!(result.coded_frames[0].coded_frame.data().as_ptr(), payload);
     assert_eq!(
         timestamps_and_durations(&result.coded_frames),
         [
@@ -553,6 +569,8 @@ fn resetting_the_parser_state_discards_a_block_waiting_for_the_next_block_of_its
     assert!(parser.sniff_segment_type(&mut cursor).unwrap() == SegmentType::MediaSegment);
     let result = parser.parse_media_segment(&mut cursor).unwrap();
     assert!(result.completed_segment);
+    assert!(result.coded_frames[1].coded_frame.new_codec_configuration().is_some());
+    assert!(result.coded_frames[2].coded_frame.new_codec_configuration().is_none());
     assert_eq!(
         timestamps_and_durations(&result.coded_frames),
         [
@@ -862,4 +880,53 @@ fn a_corrupt_track_element_is_an_error_once_it_is_buffered_to_its_declared_end()
     let error = parser.parse_initialization_segment(&mut cursor).unwrap_err();
     assert_eq!(error.category(), DecoderErrorCategory::Corrupted);
     assert_eq!(cursor.position(), 0);
+}
+
+#[test]
+fn laced_opus_packets_keep_their_individual_timestamps_across_partial_appends() {
+    for (flags, header) in [(0x82, &[1u8, 1][..]), (0x84, &[1][..]), (0x86, &[1, 0x81][..])] {
+        let mut contents = timecode_element(0);
+        contents.extend_from_slice(&[0xa3, 0x86 + header.len() as u8, 0x82, 0, 10, flags]);
+        contents.extend_from_slice(header);
+        contents.extend_from_slice(&[0xf0, 0xf8]);
+        contents.extend(simple_block_element_at(1, 15));
+        contents.extend(simple_block_element_at(1, 55));
+        let mut data = Vec::new();
+        append_cluster(&mut data, contents.len() as u64, &contents);
+        for chunk in [1, data.len()] {
+            let frames = parse_media_segments_appended_in_pieces(&data, chunk);
+            let ms = Duration::from_milliseconds;
+            assert_eq!(
+                timestamps_and_durations(&frames),
+                [
+                    (2, ms(10) - OPUS_CODEC_DELAY, ms(10)),
+                    (2, ms(20) - OPUS_CODEC_DELAY, ms(20)),
+                    (1, ms(15), ms(40)),
+                    (1, ms(55), ms(40)),
+                ]
+            );
+            assert_eq!(frames[0].coded_frame.data(), [0xf0]);
+            assert_eq!(frames[1].coded_frame.data(), [0xf8]);
+            assert!(frames[0].coded_frame.new_codec_configuration().is_some());
+            assert!(frames[1].coded_frame.new_codec_configuration().is_none());
+            assert!(frames[2].coded_frame.new_codec_configuration().is_some());
+        }
+    }
+}
+
+#[test]
+fn a_lace_without_frame_durations_is_rejected_even_with_a_following_block() {
+    let mut contents = timecode_element(0);
+    contents.extend_from_slice(&[0xa3, 0x87, 0x81, 0, 0, 0x84, 1, 0, 0]);
+    contents.extend(simple_block_element_at(2, 10));
+    contents.extend(simple_block_element_at(1, 80));
+    let mut data = vp9_in_webm_initialization_segment_without_a_default_duration();
+    append_cluster(&mut data, contents.len() as u64, &contents);
+    let mut parser = WebMByteStreamParser::new();
+    let mut cursor = ReadonlyBytesCursor::new(&data);
+    parse_up_to_the_first_media_segment(&mut parser, &mut cursor);
+    let Err(error) = parser.parse_media_segment(&mut cursor) else {
+        panic!("The media segment was parsed");
+    };
+    assert_eq!(error.category(), DecoderErrorCategory::NotImplemented);
 }

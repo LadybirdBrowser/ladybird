@@ -90,6 +90,10 @@ impl CodedFrame {
         self.duration
     }
 
+    pub fn set_duration(&mut self, duration: Duration) {
+        self.duration = duration;
+    }
+
     pub fn offset_timestamps(&mut self, offset: Duration) {
         self.presentation_timestamp += offset;
         self.decode_timestamp += offset;

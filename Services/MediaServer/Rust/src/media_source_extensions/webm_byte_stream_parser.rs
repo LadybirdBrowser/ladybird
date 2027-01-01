@@ -9,19 +9,16 @@ use super::byte_stream_parser::{
 };
 use ak::math::clamp_to;
 use ak::time::Duration;
-use libmedia_rust::codec_id::CodecID;
-use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::container_id::ContainerID;
+use libmedia_rust::containers::matroska::block_frame_reader::BlockFrameReader;
 use libmedia_rust::containers::matroska::document::{
-    self, Block, Lacing, SegmentInformation, TrackEntry, TrackType, codec_id_from_matroska_track_entry,
-    track_from_track_entry,
+    Block, SegmentInformation, TrackEntry, TrackType, track_from_track_entry,
 };
 use libmedia_rust::containers::matroska::element_ids::*;
 use libmedia_rust::containers::matroska::reader::{ElementIterationDecision, Reader, block_timestamp_to_duration};
 use libmedia_rust::containers::matroska::streamer::Streamer;
 use libmedia_rust::containers::matroska::track_block_context::{TrackBlockContext, TrackBlockContexts};
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
-use libmedia_rust::frame_flags::FrameFlags;
 use libmedia_rust::insertion_ordered_map::InsertionOrderedMap;
 use libmedia_rust::media_stream::{MediaStreamCursor, StreamSeekMode};
 use libmedia_rust::track::Track;
@@ -40,8 +37,9 @@ struct MediaSegmentParsingData {
     block_waiting_for_duration: Option<BlockWaitingForDuration>,
 }
 
-// The block at the parsing position, which has no duration and waits for the next block of its track.
 struct BlockWaitingForDuration {
+    frame: DemuxedCodedFrame,
+    block_size: usize,
     // Counted from the start of the waiting block to the next element to look at.
     scanned_length: usize,
 }
@@ -62,30 +60,9 @@ pub struct WebMByteStreamParser {
     cluster_has_been_read: bool,
 }
 
-#[derive(Default)]
 struct TrackParsingState {
-    needs_codec_configuration: bool,
-    previous_duration_from_next_block: Duration,
-}
-
-fn codec_id_for_track(track_entries: &TrackEntries, track_number: u64) -> CodecID {
-    let Some(entry) = track_entries.get(track_number) else {
-        return CodecID::Unknown;
-    };
-    codec_id_from_matroska_track_entry(entry)
-}
-
-fn track_has_alpha_in_block_additions(track_entries: &TrackEntries, track_number: u64) -> bool {
-    track_entries
-        .get(track_number)
-        .is_some_and(|entry| document::track_has_alpha_in_block_additions(entry))
-}
-
-fn codec_initialization_data_for_track(track_entries: &TrackEntries, track_number: u64) -> &[u8] {
-    let Some(entry) = track_entries.get(track_number) else {
-        return &[];
-    };
-    entry.codec_private_data()
+    frame_reader: BlockFrameReader,
+    last_inferred_frame_duration: Duration,
 }
 
 fn seek_cursor_to(cursor: &mut dyn MediaStreamCursor, position: usize) -> DecoderErrorOr<()> {
@@ -208,6 +185,7 @@ impl WebMByteStreamParser {
         self.audio_tracks.clear();
         self.text_tracks.clear();
         self.track_block_contexts.clear();
+        self.track_parsing_states.clear();
         let timestamp_scale = self.segment_information.as_ref().unwrap().timestamp_scale();
 
         for (track_number, track_entry) in self.track_entries.iter() {
@@ -222,17 +200,21 @@ impl WebMByteStreamParser {
             };
             let is_first_of_type = tracks_for_type.is_empty();
             tracks_for_type.push(track_from_track_entry(track_entry, is_first_of_type));
-            // AD-HOC: Round the default duration down to a whole timestamp tick. Otherwise, a block can end past the
-            //         next one, which would remove future GOPs that are contiguous in the source media.
-            let mut track_block_context = TrackBlockContext::from_track_entry(track_entry);
-            if let Some(remainder) = track_block_context.default_duration.checked_rem(timestamp_scale) {
-                track_block_context.default_duration = track_block_context.default_duration.wrapping_sub(remainder);
-            }
-            self.track_block_contexts.insert(track_number, track_block_context);
-            self.track_parsing_states
-                .entry(track_number)
-                .or_default()
-                .needs_codec_configuration = true;
+            let mut frame_reader = BlockFrameReader::new(
+                track_entry.clone(),
+                Duration::from_nanoseconds(clamp_to::<i64, _>(timestamp_scale)),
+            );
+            // AD-HOC: Rounding up could overlap the next GOP and remove it from the source buffer.
+            frame_reader.round_default_duration_to_timestamp_precision();
+            self.track_block_contexts
+                .insert(track_number, TrackBlockContext::from_track_entry(track_entry));
+            self.track_parsing_states.insert(
+                track_number,
+                TrackParsingState {
+                    frame_reader,
+                    last_inferred_frame_duration: Duration::zero(),
+                },
+            );
         }
 
         self.current_media_segment_data = None;
@@ -364,21 +346,15 @@ fn read_look_ahead_element(
 }
 
 // Fails with EndOfStream until the next block of the track or the end of the cluster is buffered.
-fn duration_until_next_block_of_track(
+fn finish_block_waiting_for_duration(
     streamer: &mut Streamer<'_>,
     state: &mut BlockReadingState<'_>,
     block_position: usize,
-    block_end: usize,
-    track_number: u64,
-    timestamp: Duration,
-) -> DecoderErrorOr<Duration> {
+) -> DecoderErrorOr<ControlFlow<()>> {
     let media_segment_data = &mut *state.media_segment_data;
     let remaining_bytes = media_segment_data.remaining_bytes;
-    let look_ahead = media_segment_data
-        .block_waiting_for_duration
-        .get_or_insert_with(|| BlockWaitingForDuration {
-            scanned_length: block_end.wrapping_sub(block_position),
-        });
+    let look_ahead = media_segment_data.block_waiting_for_duration.as_mut().unwrap();
+    let track_number = look_ahead.frame.track_number;
 
     let next_block_timestamp = loop {
         if remaining_bytes.is_some_and(|remaining_bytes| look_ahead.scanned_length >= remaining_bytes) {
@@ -414,23 +390,22 @@ fn duration_until_next_block_of_track(
             }
         }
     };
-    media_segment_data.block_waiting_for_duration = None;
-    seek_cursor_to(streamer.cursor(), block_end)?;
+    seek_cursor_to(streamer.cursor(), block_position.saturating_add(look_ahead.block_size))?;
 
-    let track_parsing_state = state.track_parsing_states.entry(track_number).or_default();
-    let Some(next_block_timestamp) = next_block_timestamp else {
-        return Ok(track_parsing_state.previous_duration_from_next_block);
-    };
-    let duration = max(next_block_timestamp - timestamp, Duration::zero());
-    track_parsing_state.previous_duration_from_next_block = duration;
-    Ok(duration)
+    let track = state.track_parsing_states.get_mut(&track_number).unwrap();
+    if let Some(timestamp) = next_block_timestamp {
+        track.last_inferred_frame_duration = max(timestamp - media_segment_data.last_block_timestamp, Duration::zero());
+    }
+    let mut frame = media_segment_data.block_waiting_for_duration.take().unwrap().frame;
+    frame.coded_frame.set_duration(track.last_inferred_frame_duration);
+    state.result.coded_frames.push(frame);
+    Ok(ControlFlow::Continue(()))
 }
 
 struct BlockReadingState<'a> {
     segment_information: &'a SegmentInformation,
-    track_entries: &'a TrackEntries,
     track_parsing_states: &'a mut HashMap<u64, TrackParsingState>,
-    track_block_contexts: &'a mut TrackBlockContexts,
+    track_block_contexts: &'a TrackBlockContexts,
     media_segment_data: &'a mut MediaSegmentParsingData,
     result: &'a mut ParseMediaSegmentResult,
 }
@@ -440,6 +415,10 @@ fn try_read_block(
     state: &mut BlockReadingState<'_>,
     block_position: usize,
 ) -> DecoderErrorOr<ControlFlow<()>> {
+    if state.media_segment_data.block_waiting_for_duration.is_some() {
+        return finish_block_waiting_for_duration(streamer, state, block_position);
+    }
+
     let element_id = streamer.read_element_id()?;
 
     if element_id == SIMPLE_BLOCK_ID || element_id == BLOCK_GROUP_ID {
@@ -484,74 +463,33 @@ fn try_read_block(
         //   tracks MUST be present.
         state.media_segment_data.seen_track_numbers.insert(block.track_number());
 
-        let data_position = block.data_position();
-        let data_size = block.data_size();
-        // AD-HOC: Skip blocks that contain no data, as they are invalid for any codec we support.
-        if data_size == 0 {
+        if block.data_size() == 0 {
             return Ok(ControlFlow::Continue(()));
         }
-        let current_position = streamer.position();
-        let duration = match block.duration() {
-            Some(duration) => duration,
-            None => duration_until_next_block_of_track(
-                streamer,
-                state,
-                block_position,
-                current_position,
-                block.track_number(),
-                timestamp,
-            )?,
-        };
-        seek_cursor_to(streamer.cursor(), data_position)?;
-
-        // FIXME: Support lacing.
-        if block.lacing() != Lacing::None {
-            return Err(DecoderError::with_description(
-                DecoderErrorCategory::NotImplemented,
-                "Block lacing is not supported",
-            ));
+        let block_end = streamer.position();
+        let track_number = block.track_number();
+        let track = state.track_parsing_states.get_mut(&track_number).unwrap();
+        let mut frames = track.frame_reader.read_frames(streamer, &block)?;
+        if frames.len() == 1 && frames[0].duration().is_zero() {
+            let block_size = block_end.wrapping_sub(block_position);
+            state.media_segment_data.block_waiting_for_duration = Some(BlockWaitingForDuration {
+                frame: DemuxedCodedFrame {
+                    track_number,
+                    coded_frame: frames.pop().unwrap(),
+                },
+                block_size,
+                scanned_length: block_size,
+            });
+            return finish_block_waiting_for_duration(streamer, state, block_position);
         }
-        let frame_data = streamer.read_raw_octets(data_size)?;
-        let mut flags = if block.only_keyframes() {
-            FrameFlags::Keyframe
-        } else {
-            FrameFlags::None
-        };
-        let mut alpha_data: Option<Box<[u8]>> = None;
-        if track_has_alpha_in_block_additions(state.track_entries, block.track_number()) {
-            flags |= FrameFlags::AlphaIsCodedBesidePictures;
-            alpha_data = Reader::read_alpha_of_block(streamer, &block)?;
-        }
-        seek_cursor_to(streamer.cursor(), current_position)?;
-
-        // Every decode sequence begins with the track's configuration, so that a decoder can be created
-        // for the frame that starts it.
-        let track_parsing_state = state.track_parsing_states.entry(block.track_number()).or_default();
-        let mut codec_configuration: Option<Box<[u8]>> = None;
-        if std::mem::take(&mut track_parsing_state.needs_codec_configuration) {
-            codec_configuration = Some(Box::from(codec_initialization_data_for_track(
-                state.track_entries,
-                block.track_number(),
-            )));
-        }
-
-        let mut coded_frame = CodedFrame::new(
-            codec_id_for_track(state.track_entries, block.track_number()),
-            timestamp,
-            timestamp,
-            duration,
-            flags,
-            frame_data,
-            codec_configuration,
-        );
-        coded_frame.set_maximum_scene_luminance(block.maximum_scene_luminance());
-        if let Some(alpha_data) = alpha_data {
-            coded_frame.set_alpha_data(alpha_data);
-        }
-        state.result.coded_frames.push(DemuxedCodedFrame {
-            track_number: block.track_number(),
-            coded_frame,
-        });
+        seek_cursor_to(streamer.cursor(), block_end)?;
+        state
+            .result
+            .coded_frames
+            .extend(frames.into_iter().map(|coded_frame| DemuxedCodedFrame {
+                track_number,
+                coded_frame,
+            }));
         return Ok(ControlFlow::Continue(()));
     }
 
@@ -692,7 +630,7 @@ impl ByteStreamParser for WebMByteStreamParser {
             self.current_media_segment_data = Some(cluster_header);
             self.cluster_has_been_read = true;
             for track_parsing_state in self.track_parsing_states.values_mut() {
-                track_parsing_state.previous_duration_from_next_block = Duration::zero();
+                track_parsing_state.last_inferred_frame_duration = Duration::zero();
             }
         }
 
@@ -701,9 +639,8 @@ impl ByteStreamParser for WebMByteStreamParser {
         // NB: Read all the blocks we can until we reach the end of the cluster.
         let mut state = BlockReadingState {
             segment_information,
-            track_entries: &self.track_entries,
             track_parsing_states: &mut self.track_parsing_states,
-            track_block_contexts: &mut self.track_block_contexts,
+            track_block_contexts: &self.track_block_contexts,
             media_segment_data: self.current_media_segment_data.as_mut().unwrap(),
             result: &mut result,
         };
@@ -758,9 +695,15 @@ impl ByteStreamParser for WebMByteStreamParser {
     }
 
     fn reset_parser_state(&mut self) {
-        self.current_media_segment_data = None;
-        for context in self.track_block_contexts.values_mut() {
-            context.packet_duration_parser.reset();
+        if let Some(segment) = self.current_media_segment_data.take()
+            && let Some(waiting) = segment.block_waiting_for_duration
+            && waiting.frame.coded_frame.new_codec_configuration().is_some()
+        {
+            let track = self.track_parsing_states.get_mut(&waiting.frame.track_number).unwrap();
+            track.frame_reader.request_codec_configuration();
+        }
+        for state in self.track_parsing_states.values_mut() {
+            state.frame_reader.reset();
         }
     }
 

@@ -67,6 +67,16 @@ impl AudioPacketDurationParser {
         self.implementation.is_some()
     }
 
+    pub(crate) fn needs_packet_history(&self) -> bool {
+        matches!(self.implementation, Some(Implementation::Vorbis(_)))
+    }
+
+    pub(crate) fn update_packet_history(&mut self, cursor: &mut dyn MediaStreamCursor, packet_size: usize) {
+        if self.parse_duration_in_samples(cursor, packet_size).is_err() {
+            self.reset();
+        }
+    }
+
     fn samples_per_second(&self) -> u32 {
         match self.implementation.as_ref().unwrap() {
             Implementation::AAC { rate, .. } => *rate,

@@ -8,14 +8,12 @@
 pub use libmedia_rust::test_support::streams::*;
 
 use ak::time::Duration;
-use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::color::color_metadata::ColorMetadata;
-use libmedia_rust::containers::matroska::document::{
-    TrackEntry, TrackType as TrackEntryType, codec_id_from_matroska_track_entry,
-};
+use libmedia_rust::containers::matroska::block_frame_reader::BlockFrameReader;
+use libmedia_rust::containers::matroska::document::{TrackEntry, TrackType as TrackEntryType};
 use libmedia_rust::containers::matroska::reader::Reader as MatroskaReader;
+use libmedia_rust::containers::matroska::streamer::Streamer;
 use libmedia_rust::decoder_error::DecoderErrorCategory;
-use libmedia_rust::frame_flags::FrameFlags;
 use libmedia_rust::media_stream::MediaStream;
 use libmedia_rust::video_decoder::{DecodeIntent, VideoDecoder};
 use std::ops::ControlFlow;
@@ -37,7 +35,6 @@ pub fn decode_video(
     assert!(video_track_entry.is_some());
     let video_track_entry = video_track_entry.unwrap();
 
-    let codec_id = codec_id_from_matroska_track_entry(&video_track_entry);
     let mut cursor = stream.create_cursor();
     let mut iterator = matroska_reader
         .create_sample_iterator(Some(video_track_entry.track_number()))
@@ -45,6 +42,7 @@ pub fn decode_video(
     let mut frame_count: usize = 0;
     let mut decoder = create_decoder(&video_track_entry);
 
+    let mut frame_reader = BlockFrameReader::new(video_track_entry.into(), iterator.timestamp_precision());
     let mut last_timestamp = Duration::min();
 
     while frame_count <= expected_frame_count {
@@ -57,17 +55,10 @@ pub fn decode_video(
         }
 
         let block = block_result.unwrap();
-        assert!(block.timestamp().is_some());
-        let timestamp = block.timestamp().unwrap();
-        let duration = block.duration().unwrap_or(Duration::zero());
-        let flags = if block.only_keyframes() {
-            FrameFlags::Keyframe
-        } else {
-            FrameFlags::None
-        };
-        let frames = iterator.get_frames(&mut *cursor, block).unwrap();
-        for frame in frames {
-            let coded_frame = CodedFrame::new(codec_id, timestamp, timestamp, duration, flags, frame, None);
+        for coded_frame in frame_reader
+            .read_frames(&mut Streamer::new(&mut *cursor), &block)
+            .unwrap()
+        {
             decoder.receive_coded_data(&coded_frame, DecodeIntent::Output).unwrap();
             loop {
                 let decoded_frame_result = decoder.take_next_output(&ColorMetadata::default(), None);

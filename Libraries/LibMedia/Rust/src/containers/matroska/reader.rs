@@ -6,6 +6,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use super::block_frame_reader::BlockFrameReader;
 use super::document::{
     AudioTrack, Block, Cluster, ColorFormat, ColorRange, CuePoint, CueTrackPosition, DataExtent, EBMLHeader, Lacing,
     SegmentInformation, TrackEntry, TrackType, VideoTrack, aac_codec_identifier, codec_id_from_matroska_track_entry,
@@ -60,7 +61,27 @@ struct BufferedRange {
     start: usize,
     end: usize,
     iterator: Option<SampleIterator>,
-    track_intervals: HashMap<u64, Range>,
+    tracks: HashMap<u64, BufferedTrack>,
+}
+
+#[derive(Clone)]
+struct BufferedTrack {
+    interval: Range,
+    frame_reader: BlockFrameReader,
+    last_block: Option<Block>,
+}
+
+impl BufferedTrack {
+    fn extend_to_block_end(&mut self, cursor: &mut dyn MediaStreamCursor, block: &Block) {
+        let duration = self
+            .frame_reader
+            .buffered_duration(&mut Streamer::new(cursor), block)
+            .unwrap_or_else(|_| {
+                self.frame_reader.reset();
+                block.duration().unwrap_or(Duration::zero())
+            });
+        self.interval.end = self.interval.end.max(block.timestamp().unwrap() + duration);
+    }
 }
 
 /// The cue points of each track that has any, sorted by timestamp.
@@ -1078,7 +1099,7 @@ impl Reader {
         streamer: &mut Streamer<'_>,
         cluster_timestamp: Duration,
         segment_timestamp_scale: u64,
-        contexts: &mut TrackBlockContexts,
+        contexts: &TrackBlockContexts,
     ) -> DecoderErrorOr<Block> {
         let mut block = Block::default();
 
@@ -1108,21 +1129,13 @@ impl Reader {
 
         streamer.read_and_discard_octets(data_size)?;
 
-        if let Some(context) = contexts.get_mut(&block.track_number()) {
+        if let Some(context) = contexts.get(&block.track_number()) {
             block.set_timestamp(block_timestamp_to_duration(
                 cluster_timestamp,
                 segment_timestamp_scale,
                 context,
                 timestamp_offset,
             ));
-
-            if context.packet_duration_parser.parses_durations() {
-                streamer.seek_to_position(data_position)?;
-                parse_packet_duration(streamer, &mut block, context)?;
-                streamer.seek_to_position(content_end)?;
-            }
-
-            set_unknown_block_duration_to_default(&mut block, context);
         }
 
         Ok(block)
@@ -1132,7 +1145,7 @@ impl Reader {
         streamer: &mut Streamer<'_>,
         cluster_timestamp: Duration,
         segment_timestamp_scale: u64,
-        contexts: &mut TrackBlockContexts,
+        contexts: &TrackBlockContexts,
     ) -> DecoderErrorOr<Block> {
         let mut block = Block::default();
         let mut timestamp_offset: i16 = 0;
@@ -1199,21 +1212,13 @@ impl Reader {
         // using any other Block data.
         block.set_only_keyframes(!has_reference_block);
 
-        if let Some(context) = contexts.get_mut(&block.track_number()) {
+        if let Some(context) = contexts.get(&block.track_number()) {
             block.set_timestamp(block_timestamp_to_duration(
                 cluster_timestamp,
                 segment_timestamp_scale,
                 context,
                 timestamp_offset,
             ));
-
-            // A stated duration takes precedence, but the parser must still see every packet.
-            if context.packet_duration_parser.parses_durations() {
-                let position_after_block_group = streamer.position();
-                streamer.seek_to_position(block.data_position())?;
-                parse_packet_duration(streamer, &mut block, context)?;
-                streamer.seek_to_position(position_after_block_group)?;
-            }
 
             if let Some(raw_block_duration) = raw_block_duration {
                 let mut duration_nanoseconds =
@@ -1222,8 +1227,6 @@ impl Reader {
                     duration_nanoseconds = clamp_to::<i64, _>(duration_nanoseconds as f64 * context.timestamp_scale);
                 }
                 block.set_duration(Duration::from_nanoseconds(duration_nanoseconds));
-            } else {
-                set_unknown_block_duration_to_default(&mut block, context);
             }
         }
 
@@ -1586,7 +1589,7 @@ impl Reader {
                     start: byte_range.start,
                     end: byte_range.end,
                     iterator: create_iterator(self, cursor, byte_range.start),
-                    track_intervals: HashMap::new(),
+                    tracks: HashMap::new(),
                 };
                 self.buffered_ranges.insert(cached_range_index, new_cached_range);
                 cached_range_index = cached_range_index.wrapping_add(1);
@@ -1609,7 +1612,7 @@ impl Reader {
                         start: byte_range.start,
                         end: byte_range.end,
                         iterator: create_iterator(self, cursor, byte_range.start),
-                        track_intervals: HashMap::new(),
+                        tracks: HashMap::new(),
                     };
                 }
                 cached_range_index = cached_range_index.wrapping_add(1);
@@ -1647,8 +1650,8 @@ impl Reader {
                         cached_range.end = byte_range.end;
                         // The evicted front may have carried any track's earliest blocks; the first
                         // block remaining is the earliest coverage still claimable for every track.
-                        for interval in cached_range.track_intervals.values_mut() {
-                            interval.start = interval.start.max(new_time_start);
+                        for track in cached_range.tracks.values_mut() {
+                            track.interval.start = track.interval.start.max(new_time_start);
                         }
                         cached_range_index = cached_range_index.wrapping_add(1);
                         byte_range_index = byte_range_index.wrapping_add(1);
@@ -1662,7 +1665,7 @@ impl Reader {
                 start: byte_range.start,
                 end: byte_range.end,
                 iterator: new_iterator,
-                track_intervals: HashMap::new(),
+                tracks: HashMap::new(),
             };
             cached_range_index = cached_range_index.wrapping_add(1);
             byte_range_index = byte_range_index.wrapping_add(1);
@@ -1692,16 +1695,36 @@ impl Reader {
                         *iterator = iterator_before_block;
                         break;
                     }
-                    if let Some(timestamp) = block.timestamp() {
-                        let block_end = timestamp + block.duration().unwrap_or(Duration::zero());
-                        let interval = cached_range
-                            .track_intervals
-                            .entry(block.track_number())
-                            .or_insert(Range {
+                    let Some(timestamp) = block.timestamp() else { continue };
+                    let Some(entry) = self.tracks.get(block.track_number()) else {
+                        continue;
+                    };
+                    let track = cached_range
+                        .tracks
+                        .entry(block.track_number())
+                        .or_insert_with(|| BufferedTrack {
+                            interval: Range {
                                 start: timestamp,
-                                end: block_end,
-                            });
-                        interval.end = interval.end.max(block_end);
+                                end: timestamp,
+                            },
+                            frame_reader: BlockFrameReader::new(entry.clone(), iterator.timestamp_precision()),
+                            last_block: None,
+                        });
+                    if track.frame_reader.needs_packet_history() {
+                        track.extend_to_block_end(cursor, &block);
+                    } else if let Some(duration) = block.duration() {
+                        track.interval.end = track.interval.end.max(timestamp + duration);
+                    } else if track
+                        .last_block
+                        .as_ref()
+                        .is_none_or(|last| block.timestamp() >= last.timestamp())
+                    {
+                        track.last_block = Some(block);
+                    }
+                }
+                for track in cached_range.tracks.values_mut() {
+                    if let Some(block) = track.last_block.take() {
+                        track.extend_to_block_end(cursor, &block);
                     }
                 }
             }
@@ -1719,9 +1742,10 @@ impl Reader {
                 ..Default::default()
             };
             for cached_range in &self.buffered_ranges {
-                let Some(interval) = cached_range.track_intervals.get(&track_number) else {
+                let Some(track) = cached_range.tracks.get(&track_number) else {
                     continue;
                 };
+                let interval = &track.interval;
                 // Data from the first cluster onward is playable from the start of the timeline.
                 let mut start = Duration::zero().max(interval.start);
                 if cached_range.start <= self.first_cluster_position {
@@ -1732,7 +1756,7 @@ impl Reader {
             scan.last_byte_range_has_samples = self
                 .buffered_ranges
                 .last()
-                .is_some_and(|last| last.track_intervals.contains_key(&track_number));
+                .is_some_and(|last| last.tracks.contains_key(&track_number));
             scans.push(scan);
         }
         scans
@@ -2052,32 +2076,6 @@ pub fn block_timestamp_to_duration(
     // https://www.matroska.org/technical/elements.html
     timestamp_offset_in_cluster_offset = timestamp_offset_in_cluster_offset.saturating_add(context.timestamp_offset);
     cluster_timestamp + Duration::from_nanoseconds(timestamp_offset_in_cluster_offset)
-}
-
-fn set_unknown_block_duration_to_default(block: &mut Block, context: &TrackBlockContext) {
-    if block.duration().is_none() && context.default_duration != 0 {
-        block.set_duration(Duration::from_nanoseconds(clamp_to::<i64, _>(context.default_duration)));
-    }
-}
-
-fn parse_packet_duration(
-    streamer: &mut Streamer<'_>,
-    block: &mut Block,
-    context: &mut TrackBlockContext,
-) -> DecoderErrorOr<()> {
-    if block.lacing() != Lacing::None {
-        return Ok(());
-    }
-    if !context.packet_duration_parser.parses_durations() {
-        return Ok(());
-    }
-
-    block.set_duration(
-        context
-            .packet_duration_parser
-            .parse_duration(streamer.cursor(), block.data_size())?,
-    );
-    Ok(())
 }
 
 // https://www.matroska.org/technical/codec_specs.html#block-addition-mappings
