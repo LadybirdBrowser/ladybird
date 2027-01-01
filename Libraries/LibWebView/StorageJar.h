@@ -111,9 +111,9 @@ private:
         Database::StatementID clear { 0 };
         Database::StatementID get_keys { 0 };
         Database::StatementID get_items { 0 };
-        Database::StatementID calculate_size_excluding_bottle_key { 0 };
         Database::StatementID calculate_size { 0 };
         Database::StatementID calculate_bottle_size { 0 };
+        Database::StatementID data_version { 0 };
         Database::StatementID estimate_storage_size_accessed_since { 0 };
         Database::StatementID storage_keys_in_range { 0 };
         Database::StatementID storage_keys_for_endpoint { 0 };
@@ -159,7 +159,7 @@ private:
         ErrorOr<Optional<Utf16String>> get_item(StorageLocation const& key);
         ErrorOr<Vector<StorageItem>> get_items(StorageEndpointType storage_endpoint, String const& storage_key);
         StorageSetResult set_item(StorageLocation const& key, Utf16String const& value);
-        ErrorOr<void> delete_item(StorageLocation const& key);
+        ErrorOr<void> delete_item(StorageLocation const& key, Utf16String const& value);
         // Returns the bottles that lost at least one item.
         ErrorOr<Vector<StorageBottleLocation>> delete_items_accessed_since(UnixDateTime);
         ErrorOr<void> clear(StorageEndpointType storage_endpoint, String const& storage_key);
@@ -176,6 +176,10 @@ private:
 
         NonnullRefPtr<Database::Database> database;
         Statements statements;
+        // The sums of the quota sizes of the items of bottles, so a set need not add them up again. They hold for one
+        // data version of the database, which changes when another browser process on the same profile writes to it.
+        HashMap<StorageBottleLocation, u64> bottle_usages {};
+        i64 bottle_usages_data_version { 0 };
         mutable bool has_warned_of_failure { false };
     };
 
