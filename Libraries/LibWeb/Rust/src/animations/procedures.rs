@@ -1856,7 +1856,10 @@ impl Procedures<'_> {
                     effect: effect.clone(),
                 });
             }
-            if let Some(element) = new_target {
+            // NB: A removed animation is associated with the target that its effect has once script has it persist.
+            if let Some(element) = new_target
+                && self.playback().replace_state != AnimationReplaceState::Removed
+            {
                 self.emit(HostEffectKind::AssociateWithTarget { element });
             }
         }
@@ -2187,7 +2190,10 @@ pub(crate) fn set_effect_target(effect: &EffectHandle, element: Option<NonNull<c
                 },
             );
         }
-        if let Some(element) = element {
+        let is_removed = animation.borrow().playback().replace_state == AnimationReplaceState::Removed;
+        if let Some(element) = element
+            && !is_removed
+        {
             effects.push(&animation, HostEffectKind::AssociateWithTarget { element });
         }
     }

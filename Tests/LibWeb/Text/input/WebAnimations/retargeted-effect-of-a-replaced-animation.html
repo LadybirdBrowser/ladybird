@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<div id="newTarget"></div>
+<div id="targetOfNewEffect"></div>
+<script>
+    promiseTest(async () => {
+        const twoFrames = async () => {
+            await animationFrame();
+            await animationFrame();
+        };
+        const fillWithOpacity = opacity => {
+            const animation = target.animate({ opacity: [0, opacity] }, { duration: 1000, fill: "forwards" });
+            animation.finish();
+            return animation;
+        };
+        const retargeted = fillWithOpacity(0.5);
+        const givenANewEffect = fillWithOpacity(0.5);
+        fillWithOpacity(0.25);
+        await twoFrames();
+
+        const print = (title, animation, element) => {
+            const isListed = element.getAnimations().includes(animation);
+            println(`${title}: ${animation.replaceState}, ${getComputedStyle(element).opacity}, listed: ${isListed}`);
+        };
+        const printAndPersist = async (title, animation, element) => {
+            print(title, animation, element);
+            await twoFrames();
+            print(`${title}, two frames later`, animation, element);
+            animation.persist();
+            print(`${title}, persisted`, animation, element);
+        };
+
+        retargeted.effect.target = newTarget;
+        await printAndPersist("new target", retargeted, newTarget);
+
+        givenANewEffect.effect = new KeyframeEffect(
+            targetOfNewEffect,
+            { opacity: [0, 0.75] },
+            { duration: 1000, fill: "forwards" }
+        );
+        await printAndPersist("new effect", givenANewEffect, targetOfNewEffect);
+    });
+</script>
