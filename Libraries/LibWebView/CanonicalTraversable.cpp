@@ -2077,8 +2077,11 @@ bool CanonicalTraversable::update_nonchanging_navigable_history_step_state(Apply
     if (!endpoint || !endpoint->is_open())
         return false;
     add_history_operation_completion_endpoint(operation, *endpoint);
+    Optional<Web::HTML::SessionHistoryEntryIdentity> oldest_entry;
+    if (auto entries = m_session_history.get_session_history_entries(*navigable); entries.has_value() && !entries->is_empty())
+        oldest_entry = entries->first()->identity();
     endpoint->async_update_nonchanging_navigable_history_state(navigable_id,
-        history_object_length_and_index.script_history_length, history_object_length_and_index.script_history_index,
+        history_object_length_and_index.script_history_length, history_object_length_and_index.script_history_index, oldest_entry,
         endpoint->history_requests().track([weak_this = make_weak_ptr<CanonicalTraversable>(), operation_id = operation.operation_id, endpoint](IPC::ReplyOr<void> reply) {
             if (!weak_this || ((reply.is_error() || !endpoint->is_open()) && !weak_this->display_page()->is_open()))
                 return;

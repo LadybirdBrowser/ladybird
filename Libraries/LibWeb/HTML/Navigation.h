@@ -14,6 +14,7 @@
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/StructuredSerializeTypes.h>
 #include <LibWebCommon/Bindings/Navigation.h>
+#include <LibWebCommon/HTML/SessionHistoryEntryIdentity.h>
 #include <LibWebCommon/HTML/UserNavigationInvolvement.h>
 
 namespace Web::HTML {
@@ -40,6 +41,9 @@ public:
     bool fire_a_traverse_navigate_event(SessionHistoryEntry& destination_she, UserNavigationInvolvement);
 
     void initialize_the_navigation_api_entries_for_reconstructed_session_history(Vector<NonnullRefPtr<SessionHistoryEntry>> const& new_shes, SessionHistoryEntry& initial_she);
+
+    // Removes the entries before the one for the session history entry, if the navigation has one, and tells them so.
+    void dispose_entries_before(SessionHistoryEntryIdentity const&);
 };
 
 }

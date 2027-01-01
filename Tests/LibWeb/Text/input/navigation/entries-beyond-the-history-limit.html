@@ -1,0 +1,54 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // navigation.entries() lists no entries that the browser dropped from the session history because it got too long.
+    promiseTest(async () => {
+        const disposed = [];
+        const hashOf = entry => new URL(entry.url).hash;
+        const push = step => {
+            history.pushState(null, "", `#${step}`);
+            navigation.currentEntry.addEventListener("dispose", event => disposed.push(hashOf(event.target)));
+        };
+        const untilTheOldestEntryIsDisposed = () =>
+            new Promise(resolve => navigation.entries()[0].addEventListener("dispose", resolve));
+        const printEntries = title => {
+            const entries = navigation.entries();
+            println(
+                `${title}: ${entries.length} entries from ${hashOf(entries[0])} to ${hashOf(entries.at(-1))}, ` +
+                    `current index ${navigation.currentEntry.index}, history.length ${history.length}`
+            );
+        };
+
+        for (let step = 1; step < 50; ++step) push(step);
+        for (let step = 50; step <= 52; ++step) {
+            const oldestEntryIsDisposed = untilTheOldestEntryIsDisposed();
+            push(step);
+            await oldestEntryIsDisposed;
+            printEntries(`#${step} pushed alone`);
+        }
+
+        for (let step = 53; step <= 72; ++step) push(step);
+        // NB: The browser takes the traversal once it took all the entries.
+        const lastKey = navigation.currentEntry.key;
+        await navigation.back().finished;
+        await navigation.traverseTo(lastKey).finished;
+        printEntries("#53 to #72 pushed at once");
+
+        const frame = document.createElement("iframe");
+        frame.srcdoc = "frame";
+        const frameIsLoaded = new Promise(resolve => (frame.onload = resolve));
+        document.body.append(frame);
+        await frameIsLoaded;
+        const oldestEntryIsDisposed = untilTheOldestEntryIsDisposed();
+        frame.contentWindow.history.pushState(null, "");
+        await oldestEntryIsDisposed;
+        printEntries("a frame pushed an entry");
+
+        println(`disposed: ${disposed.length} entries from ${disposed.at(0)} to ${disposed.at(-1)}`);
+
+        const [first] = navigation.entries();
+        await navigation.traverseTo(first.key).finished;
+        println(`went to the first entry: ${navigation.currentEntry === first}, ${location.hash}`);
+        println(`canGoBack: ${navigation.canGoBack}`);
+    });
+</script>

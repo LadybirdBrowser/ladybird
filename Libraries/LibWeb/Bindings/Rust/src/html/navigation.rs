@@ -2195,12 +2195,8 @@ impl Navigation {
             );
 
             // 13. For each disposedNHE of disposedNHEs:
-            for index in 0..disposed_nhes.len() {
-                let disposed_nhe = disposed_nhes.get(index).expect("the index is in bounds");
-                // 1. Fire an event named dispose at disposedNHE.
-                let dispose = Event::create("dispose", false, false, false);
-                disposed_nhe.event_target().dispatch_event(dispose);
-            }
+            //     1. Fire an event named dispose at disposedNHE.
+            fire_dispose_at_each(&disposed_nhes);
 
             // 14. Run the navigate event intercept commit handler steps given navigation, navigateEvent, and apiMethodTracker.
             if let Some(navigate_event) = navigate_event
@@ -2213,6 +2209,34 @@ impl Navigation {
             // 15. Clean up after running script given navigation's relevant settings object.
             // NB: Done when the temporary execution context from step 11 goes.
         });
+    }
+
+    /// Removes the entries before the one for `oldest_she`, as the session history has none of them anymore.
+    pub(crate) fn dispose_entries_before(&self, vm: &Vm, oldest_she: &Rc<SessionHistoryEntry>) {
+        let oldest_index = self.get_the_navigation_api_entry_index(oldest_she);
+        if oldest_index <= 0 || oldest_index > self.current_entry_index.get() {
+            return;
+        }
+
+        let disposed_nhes = MarkedVec::new(vm);
+        {
+            let disposed = ..usize::try_from(oldest_index).expect("the index is positive");
+            let mut entry_list = self.entry_list.borrow_mut(vm);
+            disposed_nhes.extend_from_slice(&entry_list[disposed]);
+            entry_list.drain(disposed);
+        }
+        self.current_entry_index
+            .set(self.current_entry_index.get() - oldest_index);
+
+        with_temporary_execution_context_and_callbacks(self.realm(), || fire_dispose_at_each(&disposed_nhes));
+    }
+}
+
+fn fire_dispose_at_each(disposed_nhes: &MarkedVec<'_, Ref<NavigationHistoryEntry>>) {
+    for index in 0..disposed_nhes.len() {
+        let disposed_nhe = disposed_nhes.get(index).expect("the index is in bounds");
+        let dispose = Event::create("dispose", false, false, false);
+        disposed_nhe.event_target().dispatch_event(dispose);
     }
 }
 
@@ -2282,6 +2306,18 @@ pub extern "C" fn web_rust_navigation_initialize_the_navigation_api_entries_for_
     // SAFETY: LibWeb passes a live session history entry.
     let initial_she = unsafe { SessionHistoryEntry::from_raw(initial_she) };
     navigation.initialize_the_navigation_api_entries_for_a_new_document(vm, new_shes.as_slice(), &initial_she);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_navigation_dispose_entries_before(
+    navigation: &InterfaceCell,
+    oldest_she: *const SessionHistoryEntry,
+) {
+    // SAFETY: LibWeb passes a live session history entry.
+    let oldest_she = unsafe { SessionHistoryEntry::from_raw(oldest_she) };
+    navigation
+        .object::<Navigation>()
+        .dispose_entries_before(navigation.vm(), &oldest_she);
 }
 
 /// Queues a global task on the navigation and traversal task source given navigation's relevant global object to reject

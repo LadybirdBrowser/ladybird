@@ -630,11 +630,11 @@ void LocalNavigable::activate_history_entry(NonnullRefPtr<SessionHistoryEntry> e
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#apply-the-history-step
 // The steps queued for one navigable of nonchangingNavigablesThatStillNeedUpdates.
-void LocalNavigable::update_nonchanging_navigable_history_step_state(HistoryObjectLengthAndIndex history_object_length_and_index, GC::Ref<GC::Function<void()>> on_complete)
+void LocalNavigable::update_nonchanging_navigable_history_step_state(HistoryObjectLengthAndIndex history_object_length_and_index, Optional<SessionHistoryEntryIdentity> oldest_entry, GC::Ref<GC::Function<void()>> on_complete)
 {
     // AD-HOC: Queue with null document instead of using queue_global_task. A document-associated task can become
     //         unrunnable while the UI process waits for completion, so validate the document when the task runs.
-    queue_a_task(Task::Source::NavigationAndTraversal, nullptr, nullptr, GC::create_function(heap(), GC::captures(GC::Ref { *this }, history_object_length_and_index.script_history_index, history_object_length_and_index.script_history_length, on_complete), [](auto& navigable, auto& script_history_index, auto& script_history_length, auto& on_complete) {
+    queue_a_task(Task::Source::NavigationAndTraversal, nullptr, nullptr, GC::create_function(heap(), GC::captures(GC::Ref { *this }, history_object_length_and_index.script_history_index, history_object_length_and_index.script_history_length, move(oldest_entry), on_complete), [](auto& navigable, auto& script_history_index, auto& script_history_length, auto& oldest_entry, auto& on_complete) {
         // 1. Let document be navigable's active document.
         auto document = navigable->active_document();
         if (navigable->has_been_destroyed() || !document || !document->is_fully_active()) {
@@ -647,6 +647,11 @@ void LocalNavigable::update_nonchanging_navigable_history_step_state(HistoryObje
 
         // 3. Set document's history object's length to scriptHistoryLength.
         document->history()->set_length(script_history_length);
+
+        // AD-HOC: The UI process caps the session history, and drops its oldest entries when a new one goes beyond that.
+        //         See: https://github.com/whatwg/html/issues/8620
+        if (oldest_entry.has_value())
+            document->window()->navigation()->dispose_entries_before(*oldest_entry);
 
         // 4. Increment completedNonchangingJobs.
         on_complete->function()();
