@@ -4185,6 +4185,13 @@ void ViewImplementation::debug_request(ByteString const& request, ByteString con
     page().async_debug_request(request, argument);
 }
 
+void ViewImplementation::debug_request_to_every_page(ByteString const& request, ByteString const& argument)
+{
+    traversable().for_each_hosting_page([&](WebContentPage& page) {
+        page.async_debug_request(request, argument);
+    });
+}
+
 void ViewImplementation::run_javascript(String const& js_source)
 {
     page().async_run_javascript(js_source);

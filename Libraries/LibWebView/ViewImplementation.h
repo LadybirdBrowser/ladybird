@@ -643,6 +643,7 @@ public:
     ContentBlockingSnapshot content_blocking_snapshot() const;
 
     void debug_request(ByteString const& request, ByteString const& argument = {});
+    void debug_request_to_every_page(ByteString const& request, ByteString const& argument = {});
 
     void run_javascript(String const&);
     void js_console_input(String const&, DevTools::DevToolsDelegate::OnScriptEvaluationComplete);

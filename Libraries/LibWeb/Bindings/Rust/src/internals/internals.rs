@@ -4436,6 +4436,15 @@ impl Internals {
         Ok(())
     }
 
+    pub(crate) fn set_blocks_pop_ups_through_ui_process(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        blocks: bool,
+    ) -> WebIdlResult<()> {
+        request(cx, "set-blocks-pop-ups", [text(blocks)]);
+        Ok(())
+    }
+
     pub(crate) fn spoof_current_url(&self, _: &BrandedCallContext<'_>, url: UsvString) -> WebIdlResult<()> {
         let url = Utf16String::from(url);
         // SAFETY: The window is live, and the URL is lent for the call.

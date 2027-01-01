@@ -328,6 +328,12 @@ void WebContentTestClient::retire_picture_in_picture_window_for_testing(Web::Pag
         page->retire_picture_in_picture_window_for_testing();
 }
 
+void WebContentTestClient::set_blocks_pop_ups_for_testing(Web::PageId page_id, bool blocks)
+{
+    if (auto* page = m_client.page(page_id))
+        page->view().debug_request_to_every_page("block-pop-ups"sv, blocks ? "on"sv : "off"sv);
+}
+
 Messages::WebContentTestClient::DidRequestTabAudibilityTransitionsForTestingResponse WebContentTestClient::did_request_tab_audibility_transitions_for_testing(Web::PageId page_id)
 {
     if (auto* page = m_client.page(page_id))

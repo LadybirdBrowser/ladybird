@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script>
+    // The user can have pop-ups blocked and allowed again while a page is open. An iframe that another process hosts
+    // goes by that like the page that embeds it.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const iframeURL = new URL(
+            await server.createEcho("GET", `/pop-up-blocking-${uniqueID()}`, {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: `<!DOCTYPE html><script>
+                    onmessage = () => {
+                        const popup = open("about:blank");
+                        popup?.close();
+                        parent.postMessage(popup ? "opens" : "is blocked", "*");
+                    };
+                    parent.postMessage("ready", "*");
+                <\/script>`,
+            })
+        );
+        iframeURL.hostname = uniqueLocalhostHostname("pop-up-blocking");
+
+        const nextMessage = () =>
+            new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        const ready = nextMessage();
+        const iframe = document.createElement("iframe");
+        iframe.src = iframeURL;
+        document.body.appendChild(iframe);
+        await ready;
+
+        const openPopups = async label => {
+            const report = nextMessage();
+            iframe.contentWindow.postMessage("open a pop-up", "*");
+            println(`${label}: a pop-up of the iframe ${await report}`);
+            // The UI process told this process of the change before it passed on the message from the iframe.
+            const popup = open("about:blank");
+            popup?.close();
+            println(`${label}: a pop-up of the page ${popup ? "opens" : "is blocked"}`);
+        };
+
+        try {
+            internals.setBlocksPopUpsThroughUIProcess(true);
+            await openPopups("Blocked");
+        } finally {
+            internals.setBlocksPopUpsThroughUIProcess(false);
+        }
+        await openPopups("Allowed");
+    });
+</script>
