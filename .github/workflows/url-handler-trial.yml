@@ -1,0 +1,124 @@
+name: Windows URL handler trial
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  trial:
+    runs-on: blacksmith-16vcpu-windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: $/.github/actions/setup
+        id: setup
+        with:
+          os: Windows
+          arch: x86_64
+          toolchain: ClangCL
+          build_preset: Sanitizer
+          use_caches: restore
+
+      - uses: $/.github/actions/cache-restore
+        with:
+          os: Windows
+          arch: x86_64
+          toolchain: ClangCL
+          cache_key_extra: Sanitizer
+          ccache_path: ${{ steps.setup.outputs.ccache_path }}
+          sccache_path: ${{ steps.setup.outputs.sccache_path }}
+          vcpkg_cache_path: ${{ steps.setup.outputs.vcpkg_cache_path }}
+
+      - name: Build the three tests
+        shell: pwsh
+        env:
+          CCACHE_COMPILERCHECK: '%compiler% -v'
+        run: |
+          cmake --preset Sanitizer -B Build -DLADYBIRD_BASELINE_CPU_TARGET=ON "-DLADYBIRD_VERSION="
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build Build --target `
+            TestExternalURLHandlerWindows `
+            TestExternalURLHandlerWindowsCounting `
+            TestExternalURLHandlerWindowsWaiting
+
+      - name: Compare launches with and without CPU load
+        continue-on-error: true
+        shell: python -u {0}
+        run: |
+          import os
+          import re
+          import subprocess
+          import sys
+          import time
+          from collections import Counter
+          from pathlib import Path
+
+          sys.stdout.reconfigure(encoding="utf-8")
+          versions = ["old", "counting", "waiting"]
+          results = {(load, version): Counter() for load in ("idle", "busy") for version in versions}
+          deadline = time.monotonic() + 25 * 60
+
+          def run_test(round_number, load, version, remaining):
+              name = "TestExternalURLHandlerWindows" + ("" if version == "old" else version.title())
+              prefix = Path("Build").resolve() / f"{round_number}-{version}"
+              env = os.environ.copy()
+              for sanitizer in ("ASAN", "UBSAN"):
+                  env[sanitizer + "_OPTIONS"] = f'log_path="{prefix.as_posix()}.{sanitizer}.log"'
+              run = subprocess.run(
+                  ["ctest", "--preset", "Sanitizer", "--test-dir", "Build", "-V",
+                   "--timeout", str(min(90, remaining)), "-R", f"^{name}$"],
+                  env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+              )
+              log = run.stdout.decode("utf-8", errors="replace")
+              if remaining < 90 and "***Timeout" in log:
+                  print(f"::group::Round {round_number} | {load} | {version} | trial deadline, excluded")
+                  print(log)
+                  print("::endgroup::")
+                  return
+              counts = results[load, version]
+              counts["runs"] += 1
+              if run.returncode == 0:
+                  return
+              counts["failed"] += 1
+              launches = set(re.findall(r"Failed launch ([1-4]):", log))
+              counts.update(launches or {"other"})
+              print(f"::group::Round {round_number} | {load} | {version} | exit {run.returncode}")
+              print(log)
+              for path in prefix.parent.glob(prefix.name + ".*.log.*"):
+                  print(path.name, path.read_text(encoding="utf-8", errors="replace"))
+              print("::endgroup::")
+
+          for index in range(150):
+              if deadline - time.monotonic() < 1:
+                  break
+              load = "busy" if index % 2 else "idle"
+              workers = []
+              try:
+                  if load == "busy":
+                      for _ in range(8):
+                          workers.append(subprocess.Popen([sys.executable, "-c", "while True: pass"]))
+                  offset = index % len(versions)
+                  for version in versions[offset:] + versions[:offset]:
+                      remaining = int(deadline - time.monotonic())
+                      if remaining < 1:
+                          break
+                      run_test(index + 1, load, version, remaining)
+              finally:
+                  for worker in workers:
+                      worker.terminate()
+                  for worker in workers:
+                      worker.wait()
+
+          print("Load  Version    Runs  Failed  1-plain  2-quoted  3-blocked  4-changed  Other")
+          for (load, version), counts in results.items():
+              print(f"{load:5} {version:9} {counts['runs']:5} {counts['failed']:7} "
+                    f"{counts['1']:8} {counts['2']:9} {counts['3']:10} {counts['4']:10} {counts['other']:6}")

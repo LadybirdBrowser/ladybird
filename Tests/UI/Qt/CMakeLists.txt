@@ -37,6 +37,22 @@ if (WIN32)
     )
     target_compile_definitions(TestExternalURLHandlerWindows PRIVATE URL_HANDLER_HELPER="$<TARGET_FILE:ExternalURLHandlerHelper>")
     add_dependencies(TestExternalURLHandlerWindows ExternalURLHandlerHelper)
+
+    foreach(variant IN ITEMS Counting Waiting)
+        set(helper ExternalURLHandlerHelper${variant})
+        set(test TestExternalURLHandlerWindows${variant})
+        add_executable(${helper} ExternalURLHandlerHelperCounting.cpp)
+        target_link_libraries(${helper} PRIVATE Qt::Core)
+        ladybird_windows_bin(${helper} CONSOLE)
+        ladybird_test("TestExternalURLHandlerWindowsCounting.cpp" UI/Qt
+            NAME ${test}
+            CUSTOM_MAIN "$<TARGET_OBJECTS:QtEventLoopTestMain>"
+            LIBS LibURL LibWebView ladybird_impl advapi32 ole32 shell32 shlwapi
+        )
+        target_compile_definitions(${test} PRIVATE URL_HANDLER_HELPER="$<TARGET_FILE:${helper}>")
+        add_dependencies(${test} ${helper})
+    endforeach()
+    target_compile_definitions(TestExternalURLHandlerWindowsWaiting PRIVATE WAIT_FOR_HELPER_EXIT)
 endif()
 
 set(TEST_SOURCES

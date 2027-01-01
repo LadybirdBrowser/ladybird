@@ -78,6 +78,11 @@ workflows:
     '.github/workflows/notes-push.yml':
         - 'actions/checkout@v7.0.1'
         - 'fregante/setup-git-user@v2.0.2'
+    '.github/workflows/url-handler-trial.yml':
+        - 'actions/cache@v6.1.0'
+        - 'actions/checkout@v7.0.1'
+        - 'actions/setup-python@v7.1.0'
+        - 'maxim-lobanov/setup-xcode@v1.7.0'
     '.github/workflows/web-benchmarks.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'

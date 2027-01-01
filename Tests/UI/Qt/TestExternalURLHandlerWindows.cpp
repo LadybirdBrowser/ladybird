@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include "ExternalURLHandlerTrial.h"
 #include <AK/Random.h>
 #include <AK/ScopeGuard.h>
 #include <LibCore/EventLoop.h>
@@ -180,16 +181,19 @@ static void check_arguments(QString const& path, QByteArray const& bytes, URL::U
         EXPECT_EQ(arguments.at(2).toString(), qstring_from_ak_string(*expected));
 }
 
-static Optional<bool> launch(WebView::ExternalURLHandler& handler, URL::URL const& url, QString const& output, QString const& changed_output = {})
+static Optional<bool> launch(int number, WebView::ExternalURLHandler& handler, URL::URL const& url, QString const& output, QString const& changed_output = {})
 {
     auto earlier_launches = recorded_launches(output).size();
     auto result = QSharedPointer<Optional<bool>>::create();
+    LaunchDiagnostics diagnostics(number);
     handler.launch(url, [result](bool success) { *result = success; });
     if (!wait_for([&] { return result->has_value(); })) {
         warnln("{}: timed out waiting for launch()", url.serialize());
         EXPECT(result->has_value());
+        diagnostics.report_failure();
         return {};
     }
+    diagnostics.callback_ms = diagnostics.timer.elapsed();
 
     auto was_recorded = [&] { return recorded_launches(output).size() > earlier_launches; };
     auto change_was_recorded = [&] { return !changed_output.isEmpty() && !recorded_launches(changed_output).isEmpty(); };
@@ -201,6 +205,8 @@ static Optional<bool> launch(WebView::ExternalURLHandler& handler, URL::URL cons
         auto const& path = was_recorded() ? output : changed_output;
         check_arguments(path, recorded_launches(path).last(), url);
     }
+    if (result->value() != (number <= 2) || received != result->value() || Test::current_test_result() != diagnostics.initial_result)
+        diagnostics.report_failure();
     return *result;
 }
 
@@ -241,15 +247,17 @@ TEST_CASE(windows_external_url_handlers)
         if (!handler)
             return;
         EXPECT(!handler->is_ladybird());
+        int number = 0;
         for (auto payload : { "plain"sv, "a\" quoted \"word 100% \xc3\xa9\\"sv }) {
+            ++number;
             auto url = parse_url(scheme, payload);
             if (url.has_value())
-                EXPECT_EQ(launch(*handler, *url, output), true);
+                EXPECT_EQ(launch(number, *handler, *url, output), true);
         }
 
         auto blocked = parse_url(scheme, "a%00b"sv);
         if (blocked.has_value())
-            EXPECT_EQ(launch(*handler, *blocked, output), false);
+            EXPECT_EQ(launch(3, *handler, *blocked, output), false);
 
         auto changed_output = directory.filePath("changed command.json");
         if (!set_command(key, helper, changed_output))
@@ -257,6 +265,6 @@ TEST_CASE(windows_external_url_handlers)
         log_associations(scheme);
         auto changed = parse_url(scheme, "changed"sv);
         if (changed.has_value())
-            EXPECT_EQ(launch(*handler, *changed, output, changed_output), false);
+            EXPECT_EQ(launch(4, *handler, *changed, output, changed_output), false);
     });
 }

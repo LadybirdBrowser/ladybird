@@ -23,7 +23,7 @@ inputs:
     required: false
     default: 'Release'
   use_caches:
-    description: 'Whether to restore and save caches of downloaded files'
+    description: 'Use true to restore and save caches, restore to read them only, or false to disable them'
     required: false
     default: 'true'
 outputs:
@@ -211,7 +211,7 @@ runs:
 
     - name: 'Restore wasm-tools'
       id: 'wasm-tools-cache'
-      if: ${{ inputs.use_caches == 'true' && inputs.type == 'build' && inputs.os != 'Linux' }}
+      if: ${{ (inputs.use_caches == 'true' || inputs.use_caches == 'restore') && inputs.type == 'build' && inputs.os != 'Linux' }}
       uses: actions/cache/restore@v6.1.0
       with:
         path: ${{ github.workspace }}/wasm-tools
@@ -263,7 +263,7 @@ runs:
 
     - name: 'Restore cargo registry'
       id: 'cargo-registry'
-      if: ${{ inputs.use_caches == 'true' }}
+      if: ${{ inputs.use_caches == 'true' || inputs.use_caches == 'restore' }}
       uses: actions/cache/restore@v6.1.0
       with:
         path: |
