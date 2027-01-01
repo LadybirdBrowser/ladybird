@@ -193,7 +193,7 @@ impl NavigableScrolling {
         }
     }
 
-    fn release_wheel_user_scroll_gesture_hold(&self) {
+    pub(super) fn release_wheel_user_scroll_gesture_hold(&self) {
         self.set_deadline(Deadline::WheelUserScrollGestureHoldExpiry, None);
         let hold = self.state.borrow_mut().wheel_user_scroll_gesture_hold.take();
         drop(hold);

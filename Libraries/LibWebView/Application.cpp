@@ -2528,7 +2528,7 @@ ErrorOr<void> Application::connect_web_content_to_compositor(WebContentClient& w
         if (screenshot.client.ptr() == &web_content_client)
             ask_compositor_for_screenshot(request_id, web_content_connection_id);
     }
-    web_content_client.async_connect_to_compositor_process(channel.second, render_clock_channel.second, web_content_client.last_keyboard_dispatch_id());
+    web_content_client.async_connect_to_compositor_process(web_content_connection_id, channel.second, render_clock_channel.second, web_content_client.last_keyboard_dispatch_id());
     return {};
 }
 
@@ -3716,6 +3716,15 @@ void Application::send_motion_preference_to_compositor()
     m_compositor_presentation_client->async_set_reduces_motion(reduces_motion);
 }
 
+void Application::discard_input_events_routed_through_lost_compositor(WebContentClient& client)
+{
+    client.for_each_page([](WebContentPage& page) {
+        if (page.displays_tab())
+            page.view().discard_input_events_routed_through_lost_compositor({});
+        return IterationDecision::Continue;
+    });
+}
+
 void Application::handle_compositor_process_death()
 {
     m_compositor_client = nullptr;
@@ -3724,12 +3733,8 @@ void Application::handle_compositor_process_death()
     m_compositor_presentation_client = nullptr;
 
     // Nothing will forward or hand back the input events the dead compositor still held.
-    WebContentClient::for_each_client([](WebContentClient& client) {
-        client.for_each_page([](WebContentPage& page) {
-            if (page.displays_tab())
-                page.view().discard_input_events_routed_through_lost_compositor({});
-            return IterationDecision::Continue;
-        });
+    WebContentClient::for_each_client([this](WebContentClient& client) {
+        discard_input_events_routed_through_lost_compositor(client);
         return IterationDecision::Continue;
     });
 
@@ -3838,11 +3843,52 @@ void Application::bring_up_compositor_process()
 
     Vector<NonnullRefPtr<WebContentClient>> clients;
     WebContentClient::for_each_client([&](WebContentClient& client) {
+        client.compositor_connection_losses({}).forget();
         if (client.is_open())
             clients.append(NonnullRefPtr { client });
         return IterationDecision::Continue;
     });
+    if (!reconnect_to_compositor(move(clients)))
+        return;
 
+    auto workers = move(m_workers_awaiting_compositor);
+    for (auto& [weak_worker, client, reply] : workers) {
+        if (auto worker = weak_worker.strong_ref(); worker && worker->is_open())
+            connect_worker_to_compositor(*worker, move(client), move(reply));
+    }
+    WorkerAgentManager::the().notify_compositor_process_reconnected(m_compositor_generation);
+}
+
+void Application::reconnect_after_compositor_connection_loss(WebContentClient& client)
+{
+    // NB: A Compositor that is gone itself is replaced, which reconnects every process.
+    if (m_compositor_recovery_state != CompositorRecoveryState::Idle || !can_send_compositor_process_ipc(m_compositor_client))
+        return;
+
+    if (!client.compositor_connection_losses({}).may_reconnect_after_another()) {
+        warnln("WebContent process {} keeps losing its connection to the Compositor", client.pid());
+        end_process_that_cannot_show_anything(client);
+        return;
+    }
+
+    dbgln("WebContent process {} lost its connection to the Compositor, connecting it again", client.pid());
+    discard_input_events_routed_through_lost_compositor(client);
+    // NB: The Compositor may have yet to hear of the loss, and lets go of the contexts that are made anew here first.
+    m_compositor_client->async_disconnect_web_content(*client.compositor_connection_id({}));
+    Vector<NonnullRefPtr<WebContentClient>> clients;
+    clients.append(NonnullRefPtr { client });
+    (void)reconnect_to_compositor(move(clients));
+}
+
+void Application::end_process_that_cannot_show_anything(WebContentClient& client)
+{
+    (void)process_manager().terminate_child(client.child_id(), Core::Process::TerminationMode::Forceful);
+    client.shutdown();
+}
+
+// Answers whether the Compositor was there to the end.
+bool Application::reconnect_to_compositor(Vector<NonnullRefPtr<WebContentClient>> clients)
+{
     Vector<NonnullRefPtr<WebContentClient>> unreachable_clients;
     for (auto& client : clients) {
         if (auto result = client->reconnect_to_compositor_process({}); result.is_error()) {
@@ -3860,29 +3906,22 @@ void Application::bring_up_compositor_process()
             unreachable_clients.append(client);
         }
     }
-    m_compositor_context_nesting.compositor_did_restart();
+    m_compositor_context_nesting.nest_contexts_made_anew();
     // A Compositor that died while the pages reconnected has its own recovery queued, which reconnects them again.
     if (!can_send_compositor_process_ipc(m_compositor_client))
-        return;
+        return false;
 
     // A page process that can't reach the Compositor can't show anything, so it's ended, and its tabs show the crashed
     // page, from which a reload starts a process that connects afresh.
     for (auto& client : unreachable_clients) {
         clients.remove_first_matching([&](auto& other) { return other.ptr() == client.ptr(); });
-        (void)process_manager().terminate_child(client->child_id(), Core::Process::TerminationMode::Forceful);
-        client->shutdown();
+        end_process_that_cannot_show_anything(client);
     }
     for (auto& client : clients)
         client->replay_compositor_view_state_after_reconnect({});
     for (auto& client : clients)
         client->notify_compositor_process_reconnected({});
-
-    auto workers = move(m_workers_awaiting_compositor);
-    for (auto& [weak_worker, client, reply] : workers) {
-        if (auto worker = weak_worker.strong_ref(); worker && worker->is_open())
-            connect_worker_to_compositor(*worker, move(client), move(reply));
-    }
-    WorkerAgentManager::the().notify_compositor_process_reconnected(m_compositor_generation);
+    return true;
 }
 
 static Function<void()> post_report_through_request_server(URL::URL url, Vector<HTTP::Header> headers, ByteString body, Function<void(ReportSubmission::PostResponse)> on_response)

@@ -13,6 +13,9 @@ endpoint CompositorControlServer
     set_window_server_may_show_high_dynamic_range(bool may_show) =|
 
     connect_web_content(i32 web_content_connection_id, IPC::ChannelEnd<CompositorWebContentServerEndpoint> client) =|
+    // The process lost this connection, whose end may have yet to be heard of here. Its contexts can be made anew for
+    // another connection after this.
+    disconnect_web_content(i32 web_content_connection_id) =|
     connect_render_clock(i32 web_content_connection_id, IPC::ChannelEnd<RenderClockServerEndpoint> client) =|
     connect_video_presentation(i32 web_content_connection_id, IPC::ChannelEnd<VideoPresentationClientEndpoint> end) =|
     // Synchronous, so that the browser finds out as it launches the Compositor if that one ends before it is up.

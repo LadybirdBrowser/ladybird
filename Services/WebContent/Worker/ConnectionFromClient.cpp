@@ -87,29 +87,52 @@ void ConnectionFromClient::simulate_request_server_connection_loss_and_reconnect
     connect_to_request_server(move(replacement_end), client_id, move(top_level_site));
 }
 
-void ConnectionFromClient::connect_to_compositor()
+void ConnectionFromClient::connect_to_compositor(ReplacesLostConnection replaces_lost_connection)
 {
     // NB: This process may host a page too, so a worker without a compositor goes on without one.
     auto channel = IPC::create_channel<CompositorWebContentClientEndpoint, CompositorWebContentServerEndpoint>();
-    auto connection = channel.is_error() ? channel.release_error() : Web::Compositor::CompositorConnection::create(channel.value().first, *this);
-    if (connection.is_error()) {
-        dbgln("Failed to connect to the compositor: {}", connection.error());
+    if (channel.is_error()) {
+        dbgln("Failed to connect to the compositor: {}", channel.error());
         m_did_ask_for_compositor_connection = false;
         return;
     }
-    m_compositor_connection = connection.release_value();
+    // NB: What the worker draws first waits in the channel. After a loss it draws again once it is told of the new
+    //     connection, which would be lost as well while the browser has yet to notice that the Compositor is gone.
+    if (replaces_lost_connection == ReplacesLostConnection::No && !take_up_compositor_connection(channel.value().first))
+        return;
     m_compositor_generation = {};
-    async_request_compositor_connection(channel.value().second, agent_requests().track([this](IPC::ReplyOr<u64> compositor_generation) {
-        if (compositor_generation.is_error())
+    auto request = ++m_last_compositor_connection_request;
+    async_request_compositor_connection(channel.value().second, agent_requests().track([this, request, replaces_lost_connection, end = move(channel.value().first)](IPC::ReplyOr<u64> compositor_generation) {
+        if (request != m_last_compositor_connection_request)
+            return;
+        if (compositor_generation.is_error()) {
             m_did_ask_for_compositor_connection = false;
-        else
-            m_compositor_generation = compositor_generation.value();
+            return;
+        }
+        m_compositor_generation = compositor_generation.value();
+        if (replaces_lost_connection == ReplacesLostConnection::Yes && take_up_compositor_connection(end))
+            m_page_host->compositor_process_reconnected();
     }));
+}
+
+bool ConnectionFromClient::take_up_compositor_connection(IPC::ChannelEnd<CompositorWebContentClientEndpoint> const& end)
+{
+    auto connection = Web::Compositor::CompositorConnection::create(end, *this);
+    if (connection.is_error()) {
+        dbgln("Failed to connect to the compositor: {}", connection.error());
+        m_did_ask_for_compositor_connection = false;
+        return false;
+    }
+    m_compositor_connection = connection.release_value();
+    return true;
 }
 
 void ConnectionFromClient::compositor_was_lost()
 {
     m_page_host->compositor_process_lost();
+    // NB: Without another connection, the worker waits for the next Compositor.
+    if (m_compositor_connection_losses.may_reconnect_after_another())
+        connect_to_compositor(ReplacesLostConnection::Yes);
 }
 
 void ConnectionFromClient::compositor_process_reconnected(u64 compositor_generation)
@@ -123,6 +146,7 @@ void ConnectionFromClient::compositor_process_reconnected(u64 compositor_generat
         m_compositor_connection->stop_telling_client();
     m_page_host->compositor_process_lost();
     m_compositor_connection = nullptr;
+    m_compositor_connection_losses.forget();
     m_did_ask_for_compositor_connection = false;
     m_page_host->compositor_process_reconnected();
 }
@@ -130,9 +154,9 @@ void ConnectionFromClient::compositor_process_reconnected(u64 compositor_generat
 Web::Compositor::CompositorConnection* ConnectionFromClient::compositor_process_connection()
 {
     // NB: Few workers ever draw, so a worker connects when it first has something for the compositor. It asks once for
-    //     each Compositor process.
+    //     each Compositor process, and again when it loses the connection to one.
     if (!exchange(m_did_ask_for_compositor_connection, true))
-        connect_to_compositor();
+        connect_to_compositor(ReplacesLostConnection::No);
     if (!m_compositor_connection || !m_compositor_connection->is_open())
         return nullptr;
     return m_compositor_connection.ptr();

@@ -375,6 +375,10 @@ void WebContentClient::did_host_document(CanonicalDocument const& document)
 {
     VERIFY(IsolationKey::allows_hosting(m_isolation_key, document));
 
+    // NB: What kept ending the connections can have been the page that a tab leaves for this document.
+    if (document.is_top_level())
+        m_compositor_connection_losses.forget();
+
     // The process makes the document's requests through the RequestServer of the document's top-level site.
     m_request_server_site_bindings.bind_sites_of(document);
 
@@ -1022,6 +1026,13 @@ ErrorOr<void> WebContentClient::recreate_compositor_contexts(Badge<Application>)
         TRY(Application::the().try_register_compositor_context(*this, context_id, page_id));
 
     return {};
+}
+
+void WebContentClient::did_lose_compositor_connection(i32 connection_id)
+{
+    // NB: A Compositor that took the place of another one may have connected the process again by now.
+    if (m_compositor_connection_id == connection_id)
+        Application::the().reconnect_after_compositor_connection_loss(*this);
 }
 
 void WebContentClient::replay_compositor_view_state_after_reconnect(Badge<Application>)

@@ -99,6 +99,7 @@ endpoint WebContentClient routed by Web::PageId page_id
 
     [NotRouted] allocate_compositor_context_id(Web::PageId page_id, Web::PagePresentationRegistration page_presentation_registration) => (Web::CompositorContextId context_id)
     did_destroy_compositor_context(Web::CompositorContextId context_id) =|
+    did_lose_compositor_connection(i32 connection_id) =|
 
     did_request_navigation_start(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, URL::URL url, Utf16String navigation_id, Optional<Web::HTML::NavigationStartRequest> start_request) =|
     did_request_navigation_of_navigable(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId source_navigable_id, Web::HTML::CrossProcessId source_document_id, Web::HTML::PreparedNavigationDescriptor navigation) =|

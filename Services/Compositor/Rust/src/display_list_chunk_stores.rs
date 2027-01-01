@@ -29,7 +29,8 @@ pub struct DisplayListChunkStores {
 #[derive(Default)]
 struct StoreState {
     clients: HashMap<WebContentClientId, HashMap<CompositorContextId, ContextChunks>>,
-    /// Contexts that were destroyed, whose ids never come back: what a client still sends for one goes nowhere.
+    /// Contexts that were destroyed: what a client still sends for one goes nowhere. The id of one comes back only for a
+    /// process that lost its connection, once the client at the other end of that is forgotten.
     destroyed_contexts: HashSet<CompositorContextId>,
 }
 
@@ -98,6 +99,11 @@ impl DisplayListChunkStores {
         };
         contexts.insert(context, chunks);
         result.map(Some)
+    }
+
+    /// Takes in what is sent for `context` from now on, also where one with its id was destroyed before.
+    pub fn begin_context(&self, context: CompositorContextId) {
+        self.state.lock().unwrap().destroyed_contexts.remove(&context);
     }
 
     /// Forgets the chunks every client sent for `context`, which was destroyed.

@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    body { margin: 0; }
+    #box { width: 200px; height: 200px; overflow: auto; }
+    #content { height: 4000px; }
+</style>
+<div id="box"><div id="content"></div></div>
+<canvas id="canvas"></canvas>
+<script>
+    function drawGreenAndReadItBack(gl) {
+        gl.clearColor(0, 1, 0, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        const pixel = new Uint8Array(4);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        return Array.from(pixel).join(",");
+    }
+
+    function eventsOfLostContext(canvas, gl) {
+        const events = [];
+        canvas.addEventListener("webglcontextlost", event => {
+            events.push(event.type);
+            event.preventDefault();
+        }, { once: true });
+        return new Promise(resolve => canvas.addEventListener("webglcontextrestored", event => {
+            events.push(event.type, drawGreenAndReadItBack(gl));
+            resolve(events.join(" "));
+        }, { once: true }));
+    }
+
+    async function runInWorker() {
+        const canvas = new OffscreenCanvas(10, 10);
+        const gl = canvas.getContext("webgl");
+        drawGreenAndReadItBack(gl);
+        const events = eventsOfLostContext(canvas, gl);
+        postMessage("ready");
+        postMessage(await events);
+    }
+
+    const nextEvent = (target, type) => new Promise(resolve => target.addEventListener(type, resolve, { once: true }));
+
+    promiseTest(async () => {
+        const gl = canvas.getContext("webgl");
+        drawGreenAndReadItBack(gl);
+        const events = eventsOfLostContext(canvas, gl);
+
+        const workerSource = [drawGreenAndReadItBack, eventsOfLostContext, runInWorker].join("\n") + "\nrunInWorker();";
+        const worker = new Worker(URL.createObjectURL(new Blob([workerSource])));
+        await nextEvent(worker, "message");
+        const eventsOfWorker = nextEvent(worker, "message");
+
+        await animationFrame();
+        await animationFrame();
+        const scrollEnd = nextEvent(box, "scrollend");
+        const scroll = nextEvent(box, "scroll");
+        box.scrollTo({ top: 2000, behavior: "smooth" });
+        await scroll;
+
+        internals.disconnectCompositor();
+        println(`Page: ${await events}`);
+        println(`Worker: ${(await eventsOfWorker).data}`);
+        await scrollEnd;
+        println("The smooth scroll ended");
+
+        await animationFrame();
+        await animationFrame();
+        const click = nextEvent(box, "click");
+        await internals.clickThroughUIProcess(50, 50);
+        await click;
+        println("The box was clicked");
+
+        const scrollOfGesture = nextEvent(box, "scroll");
+        await internals.wheelThroughUIProcess(50, 50, 0, 50, true, "ongoing");
+        await scrollOfGesture;
+        const gestureEnd = nextEvent(box, "scrollend");
+        internals.disconnectCompositor();
+        await gestureEnd;
+        println("The gesture of the user ended");
+    });
+</script>

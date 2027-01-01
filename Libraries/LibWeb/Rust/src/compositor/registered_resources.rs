@@ -209,6 +209,17 @@ pub(super) fn start_registering(poster: Poster) {
     });
 }
 
+/// Each thread hears of it as it does where the compositor closes its connection.
+pub fn close_connections_of_every_thread() {
+    let posters: Vec<Poster> = compositors()
+        .iter()
+        .map(|compositor| compositor.poster.clone())
+        .collect();
+    for poster in posters {
+        poster.0.close();
+    }
+}
+
 pub(super) fn stop_registering(poster: &Poster) {
     compositors().retain(|compositor| compositor.poster != *poster);
 }

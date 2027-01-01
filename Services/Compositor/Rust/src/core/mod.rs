@@ -295,6 +295,7 @@ impl CompositorCore {
         let _entered = Entered::new(&self.is_entered);
 
         assert!(!self.contexts.contains_key(&context_id));
+        self.display_list_chunk_stores.begin_context(context_id);
         if let Some(page_id) = page_id {
             assert!(page_id > 0);
             assert_eq!(context_id.0, page_id);
