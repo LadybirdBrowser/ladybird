@@ -589,6 +589,7 @@ fn containing_block_fragment(arena: &impl GeometryRead, slot: NodeSlotId, data: 
     arena.committed_side_data(slot).containing_block_fragment
 }
 
+#[inline]
 pub(crate) fn fragment_count(arena: &impl GeometryRead, slot: NodeSlotId) -> usize {
     if !arena
         .paintable_data(slot)

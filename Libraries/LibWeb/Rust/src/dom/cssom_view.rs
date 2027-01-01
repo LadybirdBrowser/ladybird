@@ -310,6 +310,7 @@ pub(crate) fn host_of<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> 
 }
 
 /// The row of the layout node of `element`, if it has one: the row the document's layout bound the element to.
+#[inline]
 pub(crate) fn layout_node(main_thread: &MainThread<'_>, host: &DocumentHost, element: NodeRef) -> Option<NodeSlotId> {
     let style_node = element.read(main_thread).core().style_node_id()?;
     let identities = host.row_identities(forced_read());
@@ -318,6 +319,7 @@ pub(crate) fn layout_node(main_thread: &MainThread<'_>, host: &DocumentHost, ele
 
 /// The row of the principal box of the element whose layout node is in `slot`.
 /// https://drafts.csswg.org/css-tables-3/#table-wrapper-box
+#[inline]
 pub(crate) fn principal_box(rows: &impl PaintRead, slot: NodeSlotId) -> NodeSlotId {
     // The table wrapper box is the principal box of a table, and contains its caption boxes.
     if !style_queries::display(rows, slot).is_table_inside() {
