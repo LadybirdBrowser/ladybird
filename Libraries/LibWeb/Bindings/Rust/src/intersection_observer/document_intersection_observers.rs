@@ -10,8 +10,6 @@
 
 use ak::time::MonotonicTime;
 use core::cell::{Cell, RefCell};
-use core::ffi::c_void;
-use core::ptr::NonNull;
 
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, GcWeak, MarkedVec, Trace, Vm};
 
@@ -136,16 +134,6 @@ pub(super) fn register_intersection_observer(vm: &Vm, document: &CppDocument, ob
     observers.push(GcWeak::new(vm.heap(), observer));
 }
 
-/// The cell of the document's intersection observers that C++ lends an export.
-///
-/// # Safety
-///
-/// `observers` must be a live cell of the class, which stays live for the call.
-unsafe fn observers_from_abi(observers: *mut c_void) -> DocumentIntersectionObserversRef {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { Gc::from_non_null(NonNull::new(observers.cast()).expect("C++ passes the intersection observers")) }
-}
-
 fn dom_rect(vm: &Vm, rect: Rect) -> Ref<DOMRectReadOnly> {
     allocate(vm, |_| DOMRectReadOnly::new(rect.x, rect.y, rect.width, rect.height))
 }
@@ -161,16 +149,13 @@ struct ObservationUpdate {
 }
 
 impl DocumentIntersectionObservers {
-    fn has_observers(&self) -> bool {
-        self.observers.borrow().iter().any(|observer| observer.get().is_some())
-    }
-
-    pub(super) fn has_observation_targets(&self) -> bool {
-        self.observers.borrow().iter().any(|observer| {
-            observer
-                .get()
-                .is_some_and(|observer| !observer.observation_targets().borrow().is_empty())
-        })
+    /// Whether `predicate` holds for an observer of the document.
+    pub(super) fn any_observer(&self, predicate: impl Fn(&IntersectionObserver) -> bool) -> bool {
+        self.observers
+            .borrow()
+            .iter()
+            .filter_map(|observer| observer.get())
+            .any(|observer| predicate(&observer))
     }
 
     // https://www.w3.org/TR/intersection-observer/#queue-an-intersection-observer-task
@@ -446,50 +431,6 @@ fn notify_intersection_observers(vm: &Vm, document: CppDocument) {
         // 5. Invoke callback with queue as the first argument, observer as the second argument, and observer as the callback this value. If this throws an exception, report the exception.
         IntersectionObserver::invoke_callback(observer, vm, &queue);
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_document_intersection_observers_has_observers(observers: *mut c_void) -> bool {
-    // SAFETY: The document lends its live intersection observers.
-    unsafe { observers_from_abi(observers) }.has_observers()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_document_intersection_observers_has_observation_targets(observers: *mut c_void) -> bool {
-    // SAFETY: The document lends its live intersection observers.
-    unsafe { observers_from_abi(observers) }.has_observation_targets()
-}
-
-/// Whether `matches`, called with `context`, answers yes for a target of an observer of the document.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_document_intersection_observers_any_target(
-    observers: *mut c_void,
-    context: *const c_void,
-    matches: extern "C" fn(*const c_void, *mut c_void) -> bool,
-) -> bool {
-    // SAFETY: The document lends its live intersection observers.
-    unsafe { observers_from_abi(observers) }
-        .observers
-        .borrow()
-        .iter()
-        .filter_map(|observer| observer.get())
-        .any(|observer| observer.any_target(|node| matches(context, node)))
-}
-
-/// Whether `matches`, called with `context`, answers yes for the root of an observer of the document that has a target.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_document_intersection_observers_any_root(
-    observers: *mut c_void,
-    context: *const c_void,
-    matches: extern "C" fn(*const c_void, *mut c_void) -> bool,
-) -> bool {
-    // SAFETY: The document lends its live intersection observers.
-    unsafe { observers_from_abi(observers) }
-        .observers
-        .borrow()
-        .iter()
-        .filter_map(|observer| observer.get())
-        .any(|observer| observer.root_of_targets_matches(|node| matches(context, node)))
 }
 
 /// Run the update intersection observations steps for the document.

@@ -908,10 +908,10 @@ static HeldTasks tasks_rendering_update_holds(Vector<GC::Root<DOM::Document>> co
     // The layout of an update of one doc is observed as it flew, whatever script writes beside it. The style it flies
     // with, the layout of an earlier doc, or the rounds of a layout that goes on after the one that flew, are not kept
     // apart from what script writes.
-    if ((style_taken_in == StyleTakenIn::No || docs.size() > 1 || DOM::RustFFI::rust_dom_document_flown_layout_may_go_on(docs.last().ptr())) && any_of(docs, [](auto const& document) { return document->has_intersection_observation_targets(); }))
+    if ((style_taken_in == StyleTakenIn::No || docs.size() > 1 || DOM::RustFFI::rust_dom_document_flown_layout_may_go_on(docs.last().ptr())) && any_of(docs, [](auto const& document) { return DOM::RustFFI::rust_dom_document_has_intersection_observation_targets(document.ptr()); }))
         return HeldTasks::All;
     // Only the writes to the docs of the update are kept apart from its layout.
-    if (docs.last()->observes_intersections_in_other_documents())
+    if (DOM::RustFFI::rust_dom_document_observes_intersections_in_other_documents(docs.last().ptr()))
         return HeldTasks::All;
     // The focus fixup of every doc whose focused area is not its viewport reads that area as the update leaves it, and
     // the Event Timing entries pending for a doc are reported as the update reaches them.
@@ -930,7 +930,7 @@ static HeldTasks tasks_rendering_update_holds(Vector<GC::Root<DOM::Document>> co
     if (style_taken_in == StyleTakenIn::No && CSS::StyleEngineFFI::style_engine_style_may_follow_scrolling(document.render_host()))
         return HeldTasks::All;
     // NB: Only an update that holds no tasks is observed before script changes what it observes, and script of any doc may.
-    auto held_tasks = document.has_intersection_observation_targets() ? HeldTasks::All : HeldTasks::OfLastDocument;
+    auto held_tasks = DOM::RustFFI::rust_dom_document_has_intersection_observation_targets(&document) ? HeldTasks::All : HeldTasks::OfLastDocument;
     if (document.has_resize_observers() || EventTiming::has_pending_event_timing_entries(document))
         return held_tasks;
     if (lanes_wait(document))
@@ -1208,7 +1208,7 @@ void EventLoop::update_the_rendering()
             return false;
         return !web_html_global_scope_has_animation_frame_callbacks(*document->window())
             && !document->has_associated_animations()
-            && !document->has_intersection_observers()
+            && !DOM::RustFFI::rust_dom_document_has_intersection_observers(document.ptr())
             && !document->has_resize_observers()
             && !document->needs_media_query_list_evaluation()
             && !DOM::RustFFI::rust_dom_has_resize_steps_to_run(document);
@@ -1396,7 +1396,7 @@ void EventLoop::observe_intersections_in_layout_in_flight_of(DOM::Document& docu
         return;
     auto& update = *m_rendering_update_in_flight;
     if (!update.layout_flew || !update.ended() || update.took_layout_in_to_observe_intersections
-        || document.reads_layout_as_it_flew() || !document.has_intersection_observation_targets())
+        || document.reads_layout_as_it_flew() || !DOM::RustFFI::rust_dom_document_has_intersection_observation_targets(&document))
         return;
 
     // NB: Taking the layout in may update style, which comes here again.
@@ -1410,7 +1410,7 @@ void EventLoop::prepare_to_disconnect(DOM::Node& node)
     // NB: Intersections are observed through the boxes of the targets and roots, which they lose as they leave the tree.
     auto& document = node.document();
     if (has_rendering_update_in_flight_of(document) && m_rendering_update_in_flight->layout_flew
-        && !m_rendering_update_in_flight->took_layout_in_to_observe_intersections && document.observes_intersections_within(node))
+        && !m_rendering_update_in_flight->took_layout_in_to_observe_intersections && DOM::RustFFI::rust_dom_observes_intersections_within(&node))
         observe_intersections_in_layout_in_flight_of(document);
 }
 
@@ -1643,7 +1643,7 @@ bool EventLoop::rendering_task_yields_to_intersection_observations() const
         return false;
     auto const& update = *m_rendering_update_in_flight;
     return update.layout_flew && update.ended() && !update.took_layout_in_to_observe_intersections
-        && update.docs.last()->has_intersection_observation_targets();
+        && DOM::RustFFI::rust_dom_document_has_intersection_observation_targets(update.docs.last().ptr());
 }
 
 bool EventLoop::holds_rendering_opportunity() const

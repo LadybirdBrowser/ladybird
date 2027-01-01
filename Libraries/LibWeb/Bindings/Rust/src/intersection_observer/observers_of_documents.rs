@@ -33,11 +33,32 @@ pub(crate) const HOOKS: IntersectionObserverHooks = IntersectionObserverHooks {
     video_is_near_the_viewport,
     is_intersection_observation_target,
     has_observation_targets: |document| {
-        intersection_observers_of(&document_of(Vm::of_this_thread(), document))
-            .is_some_and(|observers| observers.has_observation_targets())
+        any_observer(document, |observer| !observer.observation_targets().borrow().is_empty())
+    },
+    has_observers: |document| any_observer(document, |_| true),
+    any_target: |document, predicate| {
+        any_observer(document, |observer| {
+            observer
+                .observation_targets()
+                .borrow()
+                .iter()
+                .filter_map(|observed_target| observed_target.target.get())
+                .any(|target| predicate(element_node_cell(&target)))
+        })
+    },
+    any_root_of_targets: |document, predicate| {
+        any_observer(document, |observer| {
+            !observer.observation_targets().borrow().is_empty()
+                && observer.with_view(|view| view.root.is_some_and(predicate))
+        })
     },
     collect_observers,
 };
+
+fn any_observer(document: &NodeCell, predicate: impl Fn(&IntersectionObserver) -> bool) -> bool {
+    intersection_observers_of(&document_of(Vm::of_this_thread(), document))
+        .is_some_and(|observers| observers.any_observer(predicate))
+}
 
 /// Which of its own observers a document observes with.
 type OwnObserver = fn(&DocumentIntersectionObservers) -> &GcRefCell<Option<Ref<IntersectionObserver>>>;

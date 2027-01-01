@@ -1602,7 +1602,7 @@ pub const ELEMENT_STYLE_IS_SIZE_QUERY_CONTAINER: u16 = 1 << 7;
 pub const ELEMENT_STYLE_USES_TREE_COUNTING_FUNCTION: u16 = 1 << 8;
 /// Whether an intersection observer was made with the element as its root.
 // NB: This is no style state, but the other flags of an element are full.
-pub const ELEMENT_STYLE_IS_INTERSECTION_OBSERVER_ROOT: u16 = 1 << 9;
+pub(crate) const ELEMENT_STYLE_IS_INTERSECTION_OBSERVER_ROOT: u16 = 1 << 9;
 
 /// A reference to the record of a style, or null.
 #[repr(transparent)]

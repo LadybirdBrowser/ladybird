@@ -163,11 +163,6 @@ public:
     // https://dom.spec.whatwg.org/#concept-element-is-value
     Optional<Utf16FlyString> is_value() const;
 
-    // Whether an intersection observer of any document observes the element.
-    bool is_intersection_observation_target() const;
-    // Whether an intersection observer was made with this element as its root.
-    bool is_intersection_observer_root() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_IS_INTERSECTION_OBSERVER_ROOT); }
-
     enum class Directionality {
         Ltr,
         Rtl,

@@ -753,6 +753,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/dom/document.rs"),
             manifest_dir.join("src/dom/document_shadow_roots.rs"),
             manifest_dir.join("src/dom/flown_layout.rs"),
+            manifest_dir.join("src/dom/intersection_observation.rs"),
             manifest_dir.join("src/dom/rendering_pending.rs"),
             manifest_dir.join("src/html/rendering_update.rs"),
             manifest_dir.join("src/dom/editability.rs"),

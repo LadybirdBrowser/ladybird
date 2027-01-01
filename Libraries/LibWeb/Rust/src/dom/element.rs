@@ -841,12 +841,6 @@ pub(crate) fn is_intersection_observation_target(element: NodeRef) -> bool {
             .is_intersection_observation_target)(element.cell())
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_is_intersection_observation_target(element: EntryNode<'_>) -> bool {
-    let (_, element) = element.enter();
-    is_intersection_observation_target(element)
-}
-
 pub fn set_registered_intersection_observers(cx: impl OnMainThread, element: &NodeCell, observers: NonNull<c_void>) {
     let (mut main_thread, element) = main_thread_and_node(cx, element);
     ensure_rare_core(&mut main_thread, &element)
