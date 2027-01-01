@@ -64,6 +64,24 @@ describe("normal behavior", () => {
         expect(wasRejected).toBeFalse();
     });
 
+    test("settlement records have ordinary data properties in creation order", () => {
+        let results;
+        Promise.allSettled([42, Promise.reject("oops")]).then(values => {
+            results = values;
+        });
+        runQueuedPromiseJobs();
+
+        const expected = [
+            { status: "fulfilled", value: 42 },
+            { status: "rejected", reason: "oops" },
+        ];
+        for (const [index, result] of results.entries()) {
+            expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+            expect(Reflect.ownKeys(result)).toEqual(Reflect.ownKeys(expected[index]));
+            expect(Object.getOwnPropertyDescriptors(result)).toEqual(Object.getOwnPropertyDescriptors(expected[index]));
+        }
+    });
+
     test("paired callbacks share their already-called state", () => {
         const pending = new Promise(() => {});
         const attacker = Promise.resolve("original");

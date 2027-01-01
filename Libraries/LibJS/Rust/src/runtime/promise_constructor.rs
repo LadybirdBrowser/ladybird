@@ -788,22 +788,16 @@ impl PromiseConstructor {
         let promise_capability = new_promise_capability(vm, constructor)?;
 
         // 3. Let obj be OrdinaryObjectCreate(%Object.prototype%).
-        let object = Object::create(vm, realm, Some(realm.intrinsics().object_prototype(vm)));
+        let object = Object::create_with_premade_shape(vm, realm.intrinsics().promise_with_resolvers_shape(vm));
 
         // 4. Perform ! CreateDataPropertyOrThrow(obj, "promise", promiseCapability.[[Promise]]).
-        object
-            .create_data_property_or_throw(vm, &NAMES.promise, Value::from_object(promise_capability.promise()))
-            .must();
-
         // 5. Perform ! CreateDataPropertyOrThrow(obj, "resolve", promiseCapability.[[Resolve]]).
-        object
-            .create_data_property_or_throw(vm, &NAMES.resolve, Value::from_object(promise_capability.resolve()))
-            .must();
-
         // 6. Perform ! CreateDataPropertyOrThrow(obj, "reject", promiseCapability.[[Reject]]).
-        object
-            .create_data_property_or_throw(vm, &NAMES.reject, Value::from_object(promise_capability.reject()))
-            .must();
+        object.initialize_direct_values(&[
+            Value::from_object(promise_capability.promise()),
+            Value::from_object(promise_capability.resolve()),
+            Value::from_object(promise_capability.reject()),
+        ]);
 
         // 7. Return obj.
         Ok(Value::from_object(object))

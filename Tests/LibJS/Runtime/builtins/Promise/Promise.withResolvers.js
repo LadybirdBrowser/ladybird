@@ -11,6 +11,16 @@ describe("normal behavior", () => {
         expect(Promise.withResolvers).toHaveLength(0);
     });
 
+    test("returns an ordinary object with the capability's own data properties", () => {
+        const result = Promise.withResolvers();
+        const { promise, resolve, reject } = result;
+        expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+        expect(Reflect.ownKeys(result)).toEqual(["promise", "resolve", "reject"]);
+        expect(Object.getOwnPropertyDescriptors(result)).toEqual(
+            Object.getOwnPropertyDescriptors({ promise, resolve, reject })
+        );
+    });
+
     test("returned promise is a Promise", () => {
         const { promise, resolve, reject } = Promise.withResolvers();
         expect(promise).toBeInstanceOf(Promise);
