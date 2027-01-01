@@ -315,6 +315,31 @@ TEST_CASE(worker_does_not_keep_a_blob_url_entry_of_another_origin)
     }
 }
 
+TEST_CASE(shared_worker_loads_an_empty_blob_script)
+{
+    Test::HeadlessTestEnvironment environment { "TestWorkerSettings"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    Test::PageServer server { [](StringView) -> Test::PageResponse {
+        return { .body = R"html(<!DOCTYPE html><script>
+            const url = URL.createObjectURL(new Blob([], { type: "text/javascript" }));
+            const worker = new SharedWorker(url);
+            URL.revokeObjectURL(url);
+        </script>)html"sv };
+    } };
+    auto view = Test::create_view();
+    view->load_from_browser_ui(server.url("localhost"sv, "/"sv));
+
+    // An empty script can't signal that it loaded by posting a message.
+    EXPECT(Test::spin_until([] {
+        bool ready = false;
+        WebView::WorkerAgentManager::the().for_each_agent_environment([&](auto&, auto const& settings, auto const*, auto type) {
+            if (type == Web::HTML::AgentType::SharedWorker)
+                ready = settings.execution_ready_flag();
+        });
+        return ready;
+    }));
+}
+
 // A worker, and a service worker job, takes the Hub's records of the environment that starts it, which its process
 // names by ID, whatever that process says of it.
 TEST_CASE(worker_settings_are_the_hubs)

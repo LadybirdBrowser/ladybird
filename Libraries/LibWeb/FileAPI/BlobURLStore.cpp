@@ -46,12 +46,18 @@ void forget_blob_url_store_of_this_agent()
     s_blob_url_store = nullptr;
 }
 
-// The entry as the user agent's blob URL store has it: a Blob's bytes in shared memory, and the environment's origin.
+static ErrorOr<BlobURLData> bytes_for_blob_url(Blob& blob)
+{
+    if (blob.size() < BlobURLData::minimum_shared_size)
+        return BlobURLData { TRY(blob.immutable_bytes()) };
+    return BlobURLData { TRY(blob.shared_bytes()) };
+}
+
 static ErrorOr<SerializedBlobURLEntry> serialize_blob_url_entry(BlobURLEntry const& entry)
 {
     auto object = TRY(entry.object.visit(
         [](GC::Ref<Blob> const& blob) -> ErrorOr<SerializedBlobURLEntry::Object> {
-            return SerializedBlobURLEntry::Blob { .type = blob->type().to_utf8(), .data = TRY(blob->shared_bytes()) };
+            return SerializedBlobURLEntry::Blob { .type = blob->type().to_utf8(), .data = TRY(bytes_for_blob_url(*blob)) };
         },
         [](GC::Ref<MediaSourceExtensions::MediaSource> const&) -> ErrorOr<SerializedBlobURLEntry::Object> {
             return SerializedBlobURLEntry::MediaSource {};
@@ -153,7 +159,7 @@ Optional<URL::BlobURLEntry> resolve_a_blob_url(URL::URL const& url)
 
     auto object = entry->object.visit(
         [&](GC::Ref<Blob> const& blob) -> ErrorOr<URL::BlobURLEntry::Object> {
-            return URL::BlobURLEntry::Blob { entry->token, BlobURLObject::create(blob->type().to_utf8(), TRY(blob->shared_bytes())) };
+            return URL::BlobURLEntry::Blob { entry->token, BlobURLObject::create(blob->type().to_utf8(), TRY(bytes_for_blob_url(*blob))) };
         },
         [](GC::Ref<MediaSourceExtensions::MediaSource> const&) -> ErrorOr<URL::BlobURLEntry::Object> {
             return URL::BlobURLEntry::MediaSource {};

@@ -502,6 +502,11 @@ void ConnectionFromClient::read_script_body(Web::HTML::WorkerScriptBody body, Fu
         return;
     }
 
+    if (auto* bytes = body.get_pointer<ByteBuffer>()) {
+        steps(Core::ImmutableBytes::adopt(move(*bytes)));
+        return;
+    }
+
     if (auto* blob = body.get_pointer<IPC::BufferCopiedOnReceipt>()) {
         if (blob->is_valid())
             steps(Core::ImmutableBytes::adopt_anonymous_buffer(blob->buffer()));

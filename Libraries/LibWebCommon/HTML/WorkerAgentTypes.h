@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/ByteBuffer.h>
 #include <AK/Utf16String.h>
 #include <AK/Vector.h>
 #include <LibCore/AnonymousBuffer.h>
@@ -40,7 +41,7 @@ struct WEBCOMMON_API WorkerAgentStartRequest {
     WorkerAgentOwnerToken owner_token { 0 };
 };
 
-using WorkerScriptBody = Variant<NavigationResponseBodyHandle, IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint>, Core::AnonymousBuffer, IPC::BufferCopiedOnReceipt>;
+using WorkerScriptBody = Variant<NavigationResponseBodyHandle, IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint>, Core::AnonymousBuffer, IPC::BufferCopiedOnReceipt, ByteBuffer>;
 
 struct WEBCOMMON_API WorkerScriptResponse {
     GC_HOLDS_NO_CELL_EDGES;

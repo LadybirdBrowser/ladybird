@@ -1,0 +1,22 @@
+0: fetch true, worker 0, type image/svg+xml
+image EncodingError
+retained request: true
+revoked URL: TypeError
+65535: fetch true, worker 65535, type image/svg+xml
+image 7x9
+range 206 svg
+connected
+retained request: true
+revoked URL: TypeError
+65536: fetch true, worker 65536, type image/svg+xml
+image 7x9
+range 206 svg
+connected
+retained request: true
+revoked URL: TypeError
+65537: fetch true, worker 65537, type image/svg+xml
+image 7x9
+range 206 svg
+connected
+retained request: true
+revoked URL: TypeError
