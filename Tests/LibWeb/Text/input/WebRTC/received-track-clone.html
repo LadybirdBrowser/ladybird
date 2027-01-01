@@ -67,10 +67,14 @@ asyncTest(async done => {
             resolve({ remote: track, first, second, firstUnmute });
         }, { once: true }));
         a.addTrack(canvas.captureStream().getVideoTracks()[0]);
-        await a.setLocalDescription(await a.createOffer());
-        await b.setRemoteDescription(a.localDescription);
-        await b.setLocalDescription(await b.createAnswer());
-        await a.setRemoteDescription(b.localDescription);
+        const negotiate = async direction => {
+            a.getTransceivers()[0].direction = direction;
+            await a.setLocalDescription(await a.createOffer());
+            await b.setRemoteDescription(a.localDescription);
+            await b.setLocalDescription(await b.createAnswer());
+            await a.setRemoteDescription(b.localDescription);
+        };
+        await negotiate("sendrecv");
         const { remote, first, second, firstUnmute } = await within(received, "no track event");
         const clone = await within(firstUnmute, "no unmute event");
         first.stop();
@@ -92,6 +96,11 @@ asyncTest(async done => {
 
         // Change the color to verify that the clone receives new frames after the original stops.
         remote.stop();
+        await negotiate("inactive");
+        println(`surviving clone muted: ${clone.muted}`);
+        const unmuted = new Promise(resolve => clone.onunmute = resolve);
+        await negotiate("sendrecv");
+        await within(unmuted, "the surviving clone didn't unmute");
         color = "blue";
         await shows(cloneVideo, "blue");
         println(`received track stopped: the clone is ${clone.readyState} and shows what is sent now`);

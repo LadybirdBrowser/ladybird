@@ -2035,16 +2035,22 @@ fn wire_pc_events(state: &Arc<State>, pc_id: u64, pc: &Arc<RTCPeerConnection>) {
                 track_mid,
                 track_rid,
             );
-            if kind == "video" {
-                let _ = writer.post(Client::OnTrack { pc_id, receiver_id, transceiver_id, kind: kind.as_str().into() });
+            let notifier = writer.clone();
+            let mut on_packet = move || {
+                if negotiation.has_changed().unwrap_or(false) {
+                    negotiation.mark_unchanged();
+                    let _ = notifier.post(Client::OnTrack { pc_id, receiver_id, transceiver_id, kind: kind.as_str().into() });
+                }
+            };
+            if track.kind() == webrtc::rtp_transceiver::rtp_codec::RTPCodecType::Video {
                 let writer = writer.clone();
                 let weak_pc = weak_pc.clone();
                 tokio::spawn(async move {
-                    forward_video_track(pc_id, receiver_id, track, weak_pc, writer).await;
+                    forward_video_track(pc_id, receiver_id, track, weak_pc, writer, on_packet).await;
                 });
                 return;
             }
-            if kind == "audio" {
+            if track.kind() == webrtc::rtp_transceiver::rtp_codec::RTPCodecType::Audio {
                 let writer = writer.clone();
                 tokio::spawn(async move {
                     let parameters = track.params();
@@ -2075,10 +2081,7 @@ fn wire_pc_events(state: &Arc<State>, pc_id: u64, pc: &Arc<RTCPeerConnection>) {
                                 if packet.payload.is_empty() {
                                     continue;
                                 }
-                                if negotiation.has_changed().unwrap_or(false) {
-                                    negotiation.mark_unchanged();
-                                    let _ = writer.post(Client::OnTrack { pc_id, receiver_id, transceiver_id, kind: "audio".into() });
-                                }
+                                on_packet();
                                 let Some(received_audio_writer) = &received_audio_writer else {
                                     continue;
                                 };
@@ -2181,6 +2184,7 @@ async fn forward_video_track(
     track: Arc<webrtc::track::track_remote::TrackRemote>,
     weak_pc: std::sync::Weak<RTCPeerConnection>,
     writer: SharedWriter,
+    mut on_packet: impl FnMut(),
 ) {
     use crate::video::{FrameAssembler, VideoCodec};
 
@@ -2208,6 +2212,7 @@ async fn forward_video_track(
             continue;
         }
 
+        on_packet();
         let ssrc = packet.header.ssrc;
         let payload_type = packet.header.payload_type;
         if assembler
@@ -2881,6 +2886,107 @@ mod tests {
             1,
             "peer callbacks must not retain the service"
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn resumed_video_is_reported_before_the_frame_is_complete() {
+        use crate::ipc::ClientMessage;
+        use webrtc::api::media_engine::MIME_TYPE_VP8;
+        use webrtc::rtp::packet::Packet;
+        use webrtc::rtp_transceiver::rtp_codec::RTCRtpCodecCapability;
+        use webrtc::rtp_transceiver::rtp_transceiver_direction::RTCRtpTransceiverDirection as Direction;
+        use webrtc::track::track_local::TrackLocalWriter;
+        use webrtc::track::track_local::track_local_static_rtp::TrackLocalStaticRTP;
+
+        let (state, renderer) = new_state(NetworkAccess::Allowed);
+        command(
+            &state,
+            Server::CreatePeerConnection {
+                pc_id: 1,
+                configuration: CONFIG.to_owned().into(),
+            },
+        )
+        .await;
+        let local = find_pc(&state, 1).await.unwrap();
+        let remote = crate::peer::build_default_api()
+            .unwrap()
+            .new_peer_connection(RTCConfiguration::default())
+            .await
+            .unwrap();
+        let track = Arc::new(TrackLocalStaticRTP::new(
+            RTCRtpCodecCapability {
+                mime_type: MIME_TYPE_VP8.into(),
+                clock_rate: 90000,
+                ..Default::default()
+            },
+            "video".into(),
+            "stream".into(),
+        ));
+        remote.add_track(track.clone()).await.unwrap();
+        let sender = remote.get_transceivers().await.remove(0);
+        let mut sequence = 0;
+        let mut first_source = None;
+        let mut renderer = renderer;
+        for direction in [Direction::Sendonly, Direction::Inactive, Direction::Sendonly] {
+            sender.set_direction(direction).await;
+            let mut gathered = remote.gathering_complete_promise().await;
+            remote
+                .set_local_description(remote.create_offer(None).await.unwrap())
+                .await
+                .unwrap();
+            let _ = gathered.recv().await;
+            local
+                .set_remote_description(remote.local_description().await.unwrap())
+                .await
+                .unwrap();
+            let mut gathered = local.gathering_complete_promise().await;
+            local
+                .set_local_description(local.create_answer(None).await.unwrap())
+                .await
+                .unwrap();
+            let _ = gathered.recv().await;
+            remote
+                .set_remote_description(local.local_description().await.unwrap())
+                .await
+                .unwrap();
+            if direction == Direction::Inactive {
+                continue;
+            }
+            let (notify, mut notification) = oneshot::channel();
+            std::thread::spawn(move || {
+                loop {
+                    match receive(&renderer) {
+                        Ok(ClientMessage::OnTrack(message)) => {
+                            let _ = notify.send((renderer, message.receiver_id));
+                            break;
+                        }
+                        Ok(ClientMessage::OnEncodedVideoFrame(_)) => panic!("no packet completed a frame"),
+                        _ => {}
+                    }
+                }
+            });
+            let result = tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    let mut packet = Packet::default();
+                    packet.header.version = 2;
+                    packet.header.sequence_number = sequence;
+                    packet.header.timestamp = 3000;
+                    packet.payload = vec![0x10, 0x11, 0, 0].into();
+                    track.write_rtp(&packet).await.unwrap();
+                    sequence += 1;
+                    tokio::select! {
+                        result = &mut notification => break result.unwrap(),
+                        () = tokio::time::sleep(Duration::from_millis(30)) => {}
+                    }
+                }
+            })
+            .await
+            .expect("no notification for a partial frame");
+            renderer = result.0;
+            assert_eq!(*first_source.get_or_insert(result.1), result.1);
+        }
+        local.close().await.unwrap();
+        remote.close().await.unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread")]

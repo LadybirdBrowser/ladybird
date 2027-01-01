@@ -3,4 +3,5 @@ clone made during unmute is unmuted: true
 clone of the received track: red
 clone disabled: black, while the received track shows red
 clone enabled again: red
+surviving clone muted: true
 received track stopped: the clone is live and shows what is sent now

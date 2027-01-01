@@ -40,6 +40,7 @@ unsafe extern "C" {
     /// Lets go of a reference to an IncomingAudioReceiver.
     fn web_rtc_rtp_receiver_release_incoming_audio(incoming_audio: NonNull<c_void>);
     fn web_rtc_rtp_receiver_create_video_source(receiver: *mut c_void);
+    fn web_rtc_rtp_receiver_request_key_frame(receiver: *mut c_void);
     fn web_rtc_rtp_receiver_set_muted(receiver: *mut c_void, muted: bool);
     fn web_rtc_rtp_receiver_transform_changed(receiver: *mut c_void);
 }
@@ -150,6 +151,10 @@ impl RTCRtpReceiver {
             unsafe { web_rtc_rtp_receiver_create_video_source(cell_into_abi(receiver)) };
         }
         receiver
+    }
+
+    pub(super) fn request_key_frame(receiver: Ref<Self>) {
+        unsafe { web_rtc_rtp_receiver_request_key_frame(cell_into_abi(receiver)) };
     }
 
     pub(super) fn set_muted(receiver: Ref<Self>, muted: bool) {

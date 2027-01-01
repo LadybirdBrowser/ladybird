@@ -30,6 +30,7 @@ void web_rtc_rtp_receiver_release_encoded_video_source(MediaCapture::EncodedVide
 IncomingAudioReceiver* web_rtc_rtp_receiver_create_incoming_audio(RTCRtpReceiver*);
 void web_rtc_rtp_receiver_release_incoming_audio(IncomingAudioReceiver*);
 void web_rtc_rtp_receiver_create_video_source(RTCRtpReceiver*);
+void web_rtc_rtp_receiver_request_key_frame(RTCRtpReceiver*);
 void web_rtc_rtp_receiver_set_muted(RTCRtpReceiver*, bool);
 void web_rtc_rtp_receiver_transform_changed(RTCRtpReceiver*);
 }
@@ -90,6 +91,12 @@ void web_rtc_rtp_receiver_create_video_source(RTCRtpReceiver* receiver)
     auto source = MediaCapture::EncodedVideoSource::create({});
     receiver->set_encoded_video_source(source);
     receiver->track()->media().set_encoded_video_source(source);
+}
+
+void web_rtc_rtp_receiver_request_key_frame(RTCRtpReceiver* receiver)
+{
+    if (auto source = receiver->encoded_video_source())
+        source->request_key_frame();
 }
 
 void web_rtc_rtp_receiver_set_muted(RTCRtpReceiver* receiver, bool muted)

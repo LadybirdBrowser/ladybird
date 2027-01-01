@@ -193,7 +193,9 @@ impl RTCRtpTransceiver {
     }
 
     pub(super) fn set_receptive(&self, receptive: bool) {
-        self.receptive.set(receptive);
+        if !self.receptive.replace(receptive) && receptive && self.kind == MediaStreamTrackKind::Video {
+            RTCRtpReceiver::request_key_frame(self.receiver);
+        }
     }
 
     pub(super) fn is_receptive(&self) -> bool {
