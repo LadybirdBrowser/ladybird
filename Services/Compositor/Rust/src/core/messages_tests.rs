@@ -9,7 +9,8 @@
 use super::CompositorCore;
 use super::messages::{MessagesFromControl, MessagesFromWebContent};
 use super::video_sinks::VideoSinks;
-use crate::host::{FfiCompositorCoreHost, FfiOverlayLabel, Host, WebContentClientId};
+use crate::context_scene::tests::scene_fading_box_in_transparent_element;
+use crate::host::{FfiCompositorCoreHost, FfiOverlayLabel, Host, PresentationId, WebContentClientId};
 use crate::raster_host::{FfiRasterHost, NativeHandle, RasterHost};
 use crate::resources::Resources;
 use ak::time::MonotonicTime;
@@ -19,6 +20,11 @@ use libcompositing_rust::ipc_types::compositor_web_content_server::{
     self,
     messages::{DragImageForTesting, SetDelayBeforeDecodingStillImagesSmallerForTesting, SetParentContext},
 };
+use libcompositing_rust::scrolling::{
+    DevicePixelPoint, KeyModifier, MouseButton, MouseEvent, MouseEventType, PointerInputData, ScrollGesturePhase,
+    WheelDeltaPrecision,
+};
+use libcompositing_rust::visual_context::EffectNodeData;
 use libcore_rust::test_support::ManuallyPumpedEventLoop;
 use libgfx_rust::font::FontFacts;
 use libipc_rust::transport_handle_ffi::FfiTransportHandle;
@@ -50,6 +56,32 @@ const FRAME: CompositorContextId = CompositorContextId(2);
 const FRAME_OF_PAGE_PROCESS: CompositorContextId = CompositorContextId(3);
 const PAGE_OF_FRAME_PROCESS: CompositorContextId = CompositorContextId(4);
 const GONE: CompositorContextId = CompositorContextId(99);
+
+fn mouse_move() -> MouseEvent {
+    MouseEvent {
+        r#type: MouseEventType::MouseMove,
+        position: DevicePixelPoint { x: 10, y: 10 },
+        screen_position: DevicePixelPoint { x: 10, y: 10 },
+        button: MouseButton::None,
+        buttons: MouseButton::None,
+        modifiers: KeyModifier::Mod_None,
+        wheel_delta_x: 0.0,
+        wheel_delta_y: 0.0,
+        wheel_tick_120ths_x: 0.0,
+        wheel_tick_120ths_y: 0.0,
+        wheel_delta_precision: WheelDeltaPrecision::Discrete,
+        scroll_gesture_phase: ScrollGesturePhase::None,
+        click_count: 0,
+        async_scroll_performed_default_action: false,
+        id: 1,
+        scrollbar_dragged_by_compositor: None,
+        pointer_data: PointerInputData { properties: None },
+        wheel_gesture_mark: None,
+        locked_pointer_movement: None,
+        ends_middle_button_scroll: false,
+        ui_took_over_scroll_gesture: false,
+    }
+}
 
 struct TestCore {
     core: *mut CompositorCore,
@@ -332,4 +364,50 @@ fn every_testing_message_is_refused_when_not_testing() {
             .is_err(),
     ];
     assert!(refusals.iter().all(|&refused| refused));
+}
+
+// No frame samples such an animation, and input that one context takes can be routed through the others of its page.
+#[test]
+fn a_mouse_event_samples_animations_in_transparent_elements_in_all_contexts_of_the_page() {
+    use compositor_web_content_server::Handler as _;
+    let mut test = TestCore::new(false);
+    test.create_page_context(PAGE, PAGE_PROCESS);
+    test.create_context(FRAME_OF_PAGE_PROCESS, PAGE_PROCESS);
+    test.create_page_context(PAGE_OF_FRAME_PROCESS, FRAME_PROCESS);
+    assert!(
+        test.from_process(PAGE_PROCESS)
+            .set_parent_context(set_parent(FRAME_OF_PAGE_PROCESS, Some(PAGE)))
+            .is_ok()
+    );
+    let mut fading = None;
+    for context_id in [PAGE, FRAME_OF_PAGE_PROCESS, PAGE_OF_FRAME_PROCESS] {
+        let (scene, viewport_size, effect) = scene_fading_box_in_transparent_element();
+        fading = Some(effect);
+        let context = test.core().context_if_present(context_id).unwrap();
+        context.borrow_mut().take_scene_for_testing(scene, viewport_size);
+        context.borrow_mut().set_bound_presentation(Some(PresentationId(1)));
+    }
+    let fading = fading.unwrap();
+    let mut opacities_after_mouse_event_at = |milliseconds: i64, context_id: CompositorContextId| {
+        test.core().handle_and_dispatch_mouse_event(
+            context_id,
+            mouse_move(),
+            MonotonicTime::from_nanoseconds(milliseconds * 1_000_000),
+        );
+        [PAGE, FRAME_OF_PAGE_PROCESS, PAGE_OF_FRAME_PROCESS].map(|context_id| {
+            let context = test.core().context_if_present(context_id).unwrap();
+            let tree = context.borrow_mut().sampled_visual_context_tree_for_testing();
+            let EffectNodeData::Effects(effects) = &tree.effect_nodes[fading.0 as usize].data else {
+                unreachable!();
+            };
+            effects.opacity
+        })
+    };
+    let [page, frame, other_page] = opacities_after_mouse_event_at(250, PAGE);
+    assert_eq!([page, frame], [0.75, 0.75]);
+    assert_ne!(other_page, 0.75);
+    assert_eq!(
+        opacities_after_mouse_event_at(500, PAGE_OF_FRAME_PROCESS),
+        [0.75, 0.75, 0.5]
+    );
 }

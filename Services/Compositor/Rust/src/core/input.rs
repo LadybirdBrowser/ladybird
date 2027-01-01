@@ -85,6 +85,18 @@ impl CompositorCore {
         );
     }
 
+    /// Has input that arrives at `now` for the context, or for any it is nested in or that are nested in it, find content
+    /// where the visual animations have moved it by then. The frames that animations need keep them sampled, but one in
+    /// a transparent element needs none, and its content still takes input.
+    pub(super) fn sample_visual_animations_for_input(&self, context_id: CompositorContextId, now: MonotonicTime) {
+        let root_context_id = self.root_context_id_of(context_id);
+        for (&id, context) in &self.contexts {
+            if self.root_context_id_of(id) == root_context_id {
+                context.borrow_mut().sample_visual_animations_that_need_no_frame(now);
+            }
+        }
+    }
+
     pub fn handle_and_dispatch_mouse_event(
         &self,
         context_id: CompositorContextId,
@@ -92,6 +104,7 @@ impl CompositorCore {
         now: MonotonicTime,
     ) {
         let _entered = self.enter();
+        self.sample_visual_animations_for_input(context_id, now);
 
         let context = self.context_if_present(context_id).expect("context exists");
         let record_routing = |decision| context.borrow_mut().input_trace_mut().record(event.id, decision, None);
@@ -529,8 +542,14 @@ impl CompositorCore {
         true
     }
 
-    pub fn handle_and_dispatch_pinch_event(&self, context_id: CompositorContextId, mut event: PinchEvent) {
+    pub fn handle_and_dispatch_pinch_event(
+        &self,
+        context_id: CompositorContextId,
+        mut event: PinchEvent,
+        now: MonotonicTime,
+    ) {
         let _entered = self.enter();
+        self.sample_visual_animations_for_input(context_id, now);
 
         let context = self.context_if_present(context_id).expect("context exists");
         let Some(presentation_id) = self.presentation_of_input_to_dispatch(context_id, context, event.id) else {

@@ -444,6 +444,25 @@ impl ContextState {
             .visual_animations_need_frame(&self.scroll_state_snapshot, self.viewport_size, now)
     }
 
+    /// Samples the visual animations at `now` if they are running and need no frames, as no frame then does it.
+    pub fn sample_visual_animations_that_need_no_frame(&mut self, now: MonotonicTime) {
+        self.scene
+            .sample_visual_animations_that_need_no_frame(&self.scroll_state_snapshot, self.viewport_size, now);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn take_scene_for_testing(&mut self, scene: crate::context_scene::ContextScene, viewport_size: IntSize) {
+        self.scene = scene;
+        self.viewport_size = viewport_size;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn sampled_visual_context_tree_for_testing(
+        &mut self,
+    ) -> std::sync::Arc<libcompositing_rust::visual_context::VisualContextTree> {
+        self.scene.visual_context_tree_for_compositing().clone()
+    }
+
     /// Samples the visual animations at `now`, for a frame that shows them as of then, and answers whether any of them
     /// took another value than at the sample before.
     pub fn advance_visual_animations(&mut self, now: MonotonicTime) -> bool {

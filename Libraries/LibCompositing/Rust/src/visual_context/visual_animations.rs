@@ -107,6 +107,26 @@ impl VisualContextTree {
             .opacity_or_filter_is_animated
     }
 
+    /// Whether nothing shows at any sample of what is drawn in the effect node and the effects around it, since one of
+    /// them always has zero opacity. A filter or a backdrop filter around that one can still draw something of its own,
+    /// as a flood does, which animations can change.
+    pub fn nothing_ever_shows_in_effect(&self, effect: EffectNodeIndex) -> bool {
+        let mut nothing_shows = false;
+        for effect in self.effect_chain_from(effect) {
+            let EffectNodeData::Effects(effects) = &self.effect_nodes[effect.0 as usize].data else {
+                continue;
+            };
+            if effects.backdrop_filter.is_some() {
+                nothing_shows = false;
+            } else if effects.opacity <= 0.0 && !self.effect_opacity_or_filter_is_animated(effect) {
+                nothing_shows = true;
+            } else if effects.filter.is_some() || self.effect_filter_is_animated(effect) {
+                nothing_shows = false;
+            }
+        }
+        nothing_shows
+    }
+
     /// Whether a filter animation of the tree animates the effect node.
     pub fn effect_filter_is_animated(&self, effect: EffectNodeIndex) -> bool {
         self.visual_animation_targets.effect(effect).filter_is_animated

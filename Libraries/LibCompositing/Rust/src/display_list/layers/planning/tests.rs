@@ -2747,6 +2747,59 @@ fn a_static_blend_composites_around_the_swept_reach_of_its_rotating_child() {
 }
 
 #[test]
+fn a_spinner_in_a_transparent_element_shows_nowhere() {
+    let bounds = FloatRect::new(50.0, 50.0, 40.0, 40.0);
+    let spinner_shows = |opacity: f32, opacity_is_animated: bool| {
+        let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+        let element = tree.append_effect_node_under(viewport, effects(opacity, CompositingAndBlendingOperator::Normal));
+        let group = tree.append_effect_node_under(element, effects(1.0, CompositingAndBlendingOperator::Normal));
+        let spinner = spinner_in(&mut tree, group, bounds);
+        let mut animations = vec![spinning(spinner.spatial)];
+        if opacity_is_animated {
+            animations.push(opacity_animation_of(element.effect, 0.0, 1.0));
+        }
+        tree.set_visual_animations(animations);
+        let stack = ListOfOneChunk::default()
+            .with(fill(VIEWPORT, GREEN), viewport)
+            .with(fill(IntRect::new(50, 50, 40, 40), GREEN), spinner)
+            .stack(&tree, &[]);
+        assert!(stack.why_list_is_one_layer.is_none());
+        stack.running_animations_can_show_within(|index| index == 0, &stack.composite_offsets(&[]), VIEWPORT)
+    };
+    assert!(!spinner_shows(0.0, false));
+    assert!(spinner_shows(0.5, false));
+    // The opacity animation can show the spinner at any sample.
+    assert!(spinner_shows(0.0, true));
+}
+
+#[test]
+fn a_flood_around_a_transparent_element_shows() {
+    let fading_flood_shows = |opacity_around_flood: f32| {
+        let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+        let around_flood = tree.append_effect_node_under(
+            viewport,
+            effects(opacity_around_flood, CompositingAndBlendingOperator::Normal),
+        );
+        let fading = tree.append_effect_node_under(around_flood, effects(1.0, CompositingAndBlendingOperator::Normal));
+        let flood = libgfx_rust::filter::Filter::Flood {
+            color: GREEN,
+            opacity: 1.0,
+        };
+        let flooded = element_with_filter(&mut tree, fading, Some(Arc::new(flood.serialize())));
+        let transparent = tree.append_effect_node_under(flooded, effects(0.0, CompositingAndBlendingOperator::Normal));
+        tree.set_visual_animations(vec![opacity_animation_of(fading.effect, 0.0, 1.0)]);
+        let stack = ListOfOneChunk::default()
+            .with(fill(VIEWPORT, GREEN), viewport)
+            .with(fill(IntRect::new(50, 50, 40, 40), GREEN), transparent)
+            .stack(&tree, &[]);
+        assert!(stack.why_list_is_one_layer.is_none());
+        stack.running_animations_can_show_within(|index| index == 0, &stack.composite_offsets(&[]), VIEWPORT)
+    };
+    assert!(fading_flood_shows(1.0));
+    assert!(!fading_flood_shows(0.0));
+}
+
+#[test]
 fn animated_content_follows_clip_nodes_in_other_spaces() {
     let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
     let scroll = scroll_node(&mut tree, VISUAL_VIEWPORT_NODE_INDEX);
