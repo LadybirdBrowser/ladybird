@@ -12,8 +12,8 @@ use std::sync::Arc;
 use ak::Utf16String;
 use libjs_rust::api::{MarkedVec, Vm};
 use libweb_rust::typed_om::{
-    self, CalcNode, CalcReificationNode, DimensionType, NumericType, NumericValue, Reification,
-    ReifiedUnresolvedSegment, RetainedStyleValue, calculation_nodes, reification_of,
+    self, CalcNode, CalcNumericValue, NumericType, NumericValue, Reification, ReifiedUnresolvedSegment,
+    RetainedStyleValue, calculation_of, reification_of,
 };
 pub(crate) use libweb_rust::typed_om::{TypedOmValueType, property_accepts_type};
 
@@ -26,6 +26,7 @@ use super::css_math_min::CSSMathMin;
 use super::css_math_negate::CSSMathNegate;
 use super::css_math_product::CSSMathProduct;
 use super::css_math_sum::CSSMathSum;
+use super::css_math_value::{add_all_types, multiply_all_types};
 use super::css_numeric_array::CSSNumericArray;
 use super::css_numeric_value::AnyCSSNumericValue;
 use super::css_style_value::{AnyCSSStyleValue, CSSStyleValue, PerformTypeCheck};
@@ -263,83 +264,95 @@ fn reify_a_list_of_component_values(vm: &Vm, segments: &[ReifiedUnresolvedSegmen
     CSSUnparsedValue::create(vm, &members)
 }
 
-fn unit_name_of(node: &CalcReificationNode) -> &'static str {
-    match node.numeric_kind {
-        0 => "number",
-        1 => DimensionType::Angle.unit_name(node.unit),
-        2 => DimensionType::Flex.unit_name(node.unit),
-        3 => DimensionType::Frequency.unit_name(node.unit),
-        4 => DimensionType::Length.unit_name(node.unit),
-        5 => "percent",
-        6 => DimensionType::Resolution.unit_name(node.unit),
-        7 => DimensionType::Time.unit_name(node.unit),
-        kind => unreachable!("invalid numeric kind {kind}"),
-    }
-}
-
 // https://drafts.css-houdini.org/css-typed-om-1/#reify-a-math-expression
 pub(crate) fn reify_a_math_expression(vm: &Vm, calculated: &RetainedStyleValue) -> Option<AnyCSSNumericValue> {
-    let (nodes, child_indices) = calculation_nodes(calculated)?;
-    let reified_nodes: MarkedVec<'_, AnyCSSNumericValue> = MarkedVec::with_capacity(vm, nodes.len());
-    for node in &nodes {
-        let numeric_type = node.numeric_type.to_calc();
-        let children = &child_indices[node.child_start..node.child_start + node.child_count];
-        let child = |index: usize| {
-            reified_nodes
-                .get(children[index])
-                .expect("a child comes before its parent")
-        };
+    let (root, percentage_leaf_type) = calculation_of(calculated);
+    reify_a_calculation_node(vm, root, &percentage_leaf_type)
+}
 
-        // NB: The reified objects get the types that their constructors would give them, computed from their reified
-        //     children. The internal calculation's type may differ, for example by carrying a percent hint from the
-        //     property that it belongs to.
-        let combined_type_of_children = |combine: fn(&NumericType, &NumericType) -> Option<NumericType>| {
-            let mut result: Option<NumericType> = None;
-            for index in 0..children.len() {
-                let child_type = child(index).numeric_type();
-                match result {
-                    Some(numeric_type_so_far) => match combine(&numeric_type_so_far, &child_type) {
-                        Some(combined) => result = Some(combined),
-                        None => return numeric_type,
-                    },
-                    None => result = Some(child_type),
-                }
-            }
-            result.unwrap_or(numeric_type)
-        };
-        let added_types_of_children = || combined_type_of_children(NumericType::added_to);
-        let multiplied_types_of_children = || combined_type_of_children(NumericType::multiplied_by);
-        let reify_children = || {
-            let values = MarkedVec::with_capacity(vm, children.len());
-            for index in 0..children.len() {
-                values.push(child(index));
-            }
-            CSSNumericArray::create(vm, &values)
-        };
+/// The object for the node of a calculation, or none if it has a math function that is not reifiable yet.
+fn reify_a_calculation_node(
+    vm: &Vm,
+    node: &CalcNode,
+    percentage_leaf_type: &NumericType,
+) -> Option<AnyCSSNumericValue> {
+    let reify_child = |child: &CalcNode| reify_a_calculation_node(vm, child, percentage_leaf_type);
+    let reify_children = |children: &[Arc<CalcNode>]| {
+        let values = MarkedVec::with_capacity(vm, children.len());
+        for child in children {
+            values.push(reify_child(child)?);
+        }
+        Some(values)
+    };
 
-        reified_nodes.push(match node.kind {
-            0 => AnyCSSNumericValue::CSSUnitValue(CSSUnitValue::create(vm, node.value, unit_name_of(node))),
-            2 => AnyCSSNumericValue::CSSMathSum(CSSMathSum::create(vm, added_types_of_children(), reify_children())),
-            3 => AnyCSSNumericValue::CSSMathProduct(CSSMathProduct::create(
+    // NB: The reified objects get the types that their constructors would give them, computed from their reified
+    //     children. The internal calculation's type may differ, for example by carrying a percent hint from the
+    //     property that it belongs to.
+    let type_or_own = |combined_type: Option<NumericType>| {
+        combined_type
+            .or_else(|| node.numeric_type(percentage_leaf_type))
+            .unwrap_or_default()
+    };
+
+    Some(match node {
+        CalcNode::Numeric(value) => {
+            let unit = match value {
+                CalcNumericValue::Number { .. } => "number",
+                CalcNumericValue::Percentage(_) => "percent",
+                dimension => dimension.unit_name(),
+            };
+            AnyCSSNumericValue::CSSUnitValue(CSSUnitValue::create(vm, value.raw(), unit))
+        }
+        CalcNode::Sum(children) => {
+            let values = reify_children(children)?;
+            let numeric_type = type_or_own(add_all_types(&values.values()));
+            AnyCSSNumericValue::CSSMathSum(CSSMathSum::create(
                 vm,
-                multiplied_types_of_children(),
-                reify_children(),
-            )),
-            4 => AnyCSSNumericValue::CSSMathNegate(CSSMathNegate::create(vm, child(0))),
-            5 => AnyCSSNumericValue::CSSMathInvert(CSSMathInvert::create(vm, child(0))),
-            6 => AnyCSSNumericValue::CSSMathMin(CSSMathMin::create(vm, added_types_of_children(), reify_children())),
-            7 => AnyCSSNumericValue::CSSMathMax(CSSMathMax::create(vm, added_types_of_children(), reify_children())),
-            8 => AnyCSSNumericValue::CSSMathClamp(CSSMathClamp::create(
+                numeric_type,
+                CSSNumericArray::create(vm, &values),
+            ))
+        }
+        CalcNode::Product(children) => {
+            let values = reify_children(children)?;
+            let numeric_type = type_or_own(multiply_all_types(&values.values()));
+            let values = CSSNumericArray::create(vm, &values);
+            AnyCSSNumericValue::CSSMathProduct(CSSMathProduct::create(vm, numeric_type, values))
+        }
+        CalcNode::Negate(child) => AnyCSSNumericValue::CSSMathNegate(CSSMathNegate::create(vm, reify_child(child)?)),
+        CalcNode::Invert(child) => AnyCSSNumericValue::CSSMathInvert(CSSMathInvert::create(vm, reify_child(child)?)),
+        CalcNode::Min(children) => {
+            let values = reify_children(children)?;
+            let numeric_type = type_or_own(add_all_types(&values.values()));
+            AnyCSSNumericValue::CSSMathMin(CSSMathMin::create(
                 vm,
-                added_types_of_children(),
-                child(0),
-                child(1),
-                child(2),
-            )),
-            kind => unreachable!("invalid reification node kind {kind}"),
-        });
-    }
-    reified_nodes.pop()
+                numeric_type,
+                CSSNumericArray::create(vm, &values),
+            ))
+        }
+        CalcNode::Max(children) => {
+            let values = reify_children(children)?;
+            let numeric_type = type_or_own(add_all_types(&values.values()));
+            AnyCSSNumericValue::CSSMathMax(CSSMathMax::create(
+                vm,
+                numeric_type,
+                CSSNumericArray::create(vm, &values),
+            ))
+        }
+        CalcNode::Clamp {
+            min: Some(min),
+            center,
+            max: Some(max),
+        } => {
+            let values = MarkedVec::with_capacity(vm, 3);
+            for child in [min, center, max] {
+                values.push(reify_child(child)?);
+            }
+            let numeric_type = type_or_own(add_all_types(&values.values()));
+            let child = |index| values.get(index).expect("a clamp has three children");
+            AnyCSSNumericValue::CSSMathClamp(CSSMathClamp::create(vm, numeric_type, child(0), child(1), child(2)))
+        }
+        _ => return None,
+    })
 }
 
 // https://drafts.css-houdini.org/css-typed-om-1/#reify-a-numeric-value

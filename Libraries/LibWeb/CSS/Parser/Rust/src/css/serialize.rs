@@ -27,9 +27,14 @@ mod declarations;
 pub(crate) use declarations::required_webkit_box_alias;
 mod shorthand;
 
+use crate::css::calc::{
+    ANGLE_UNIT_CANONICAL_RATIOS, CalcNumericValue, FLEX_UNIT_CANONICAL_RATIOS, FREQUENCY_UNIT_CANONICAL_RATIOS,
+    RESOLUTION_UNIT_CANONICAL_RATIOS, TIME_UNIT_CANONICAL_RATIOS, serialize_calculation,
+};
 use crate::css::css_enums::{keyword, keyword_from_ascii_case_insensitive};
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::display::FfiDisplay;
+use crate::css::style_compute::{absolute_length_to_px, px_length_unit};
 pub use declarations::serialize_a_css_declaration_block;
 pub use declarations::{shorthand_value, shorthand_value_of_longhands};
 
@@ -60,7 +65,7 @@ impl SerializationMode {
         }
     }
 
-    fn is_resolved(self) -> bool {
+    pub(crate) fn is_resolved(self) -> bool {
         !matches!(self, Self::Normal | Self::NormalForReparse)
     }
 
@@ -458,7 +463,7 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
                 sink.push_sink(&vertical_sink);
             }
         }
-        StyleValueData::Calculated { .. } => serialize_calculated(sink, value, mode),
+        StyleValueData::Calculated(calculation) => serialize_calculation(sink, calculation, mode, false),
         StyleValueData::Display { raw } => {
             serialize_display(sink, FfiDisplay::from_raw(*raw));
         }
@@ -662,9 +667,7 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
             sink.push_ascii("calc-size(");
             if let StyleValueData::ValueList { values, .. } = value.data() {
                 sink.push_separated(values.as_slice(), ", ", |sink, argument| match argument.data() {
-                    argument @ StyleValueData::Calculated { .. } => {
-                        serialize_calculated_pieces(sink, argument, mode, true);
-                    }
+                    StyleValueData::Calculated(calculation) => serialize_calculation(sink, calculation, mode, true),
                     argument => serialize_style_value(sink, argument, mode),
                 });
             }
@@ -2002,53 +2005,55 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
     }
 }
 
-/// Serializes one numeric calc leaf using the `CalcNumericValue::leaf_parts` encoding:
-/// 0 = number (with the Number::Type in `unit`), 1 = angle, 2 = flex, 3 = frequency,
-/// 4 = length, 5 = percentage, 6 = resolution, 7 = time.
-fn serialize_numeric_leaf(sink: &mut TextSink, numeric_kind: u8, value: f64, unit: u8, mode: SerializationMode) {
-    use crate::css::calc::{
-        ANGLE_UNIT_CANONICAL_RATIOS, ANGLE_UNIT_NAMES, FLEX_UNIT_CANONICAL_RATIOS, FLEX_UNIT_NAMES,
-        FREQUENCY_UNIT_CANONICAL_RATIOS, FREQUENCY_UNIT_NAMES, RESOLUTION_UNIT_CANONICAL_RATIOS, RESOLUTION_UNIT_NAMES,
-        TIME_UNIT_CANONICAL_RATIOS, TIME_UNIT_NAMES,
-    };
-    use crate::css::style_compute::{LENGTH_UNIT_NAMES, absolute_length_to_px, px_length_unit};
-
-    let resolved = mode.is_resolved();
-    match numeric_kind {
-        0 => serialize_number_with_type(sink, value, unit, mode),
-        1 if resolved => serialize_a_dimension(sink, value * ANGLE_UNIT_CANONICAL_RATIOS[unit as usize], "deg", mode),
-        1 => serialize_a_dimension(sink, value, ANGLE_UNIT_NAMES[unit as usize], mode),
-        2 if resolved => serialize_a_dimension(sink, value * FLEX_UNIT_CANONICAL_RATIOS[unit as usize], "fr", mode),
-        2 => serialize_a_dimension(sink, value, FLEX_UNIT_NAMES[unit as usize], mode),
-        3 if resolved => {
-            serialize_a_dimension(sink, value * FREQUENCY_UNIT_CANONICAL_RATIOS[unit as usize], "hz", mode);
-        }
-        3 => serialize_a_dimension(sink, value, FREQUENCY_UNIT_NAMES[unit as usize], mode),
-        4 => {
-            if resolved
-                && unit != px_length_unit()
-                && let Some(px) = absolute_length_to_px(value, unit)
-            {
-                let rounded = crate::css::css_pixels::CssPixels::nearest_value_for(px).to_double();
-                serialize_a_dimension(sink, rounded, "px", mode);
-            } else {
-                serialize_a_dimension(sink, value, LENGTH_UNIT_NAMES[unit as usize], mode);
-            }
-        }
-        5 => {
+/// Serializes a numeric value of a calculation, in its canonical unit for a resolved value. A length in a relative unit
+/// keeps its unit.
+pub(crate) fn serialize_numeric_value(sink: &mut TextSink, value: CalcNumericValue, mode: SerializationMode) {
+    let (raw, resolved) = (value.raw(), mode.is_resolved());
+    match value {
+        CalcNumericValue::Number { value, number_type } => serialize_number_with_type(sink, value, number_type, mode),
+        CalcNumericValue::Percentage(value) => {
             serialize_a_number(sink, value, mode);
             sink.push_ascii("%");
         }
-        6 if resolved => serialize_a_dimension(
-            sink,
-            value * RESOLUTION_UNIT_CANONICAL_RATIOS[unit as usize],
-            "dppx",
-            mode,
-        ),
-        6 => serialize_a_dimension(sink, value, RESOLUTION_UNIT_NAMES[unit as usize], mode),
-        7 if resolved => serialize_a_dimension(sink, value * TIME_UNIT_CANONICAL_RATIOS[unit as usize], "s", mode),
-        7 => serialize_a_dimension(sink, value, TIME_UNIT_NAMES[unit as usize], mode),
-        _ => unreachable!("invalid numeric leaf kind"),
+        CalcNumericValue::Length { value, unit }
+            if resolved
+                && unit != px_length_unit()
+                && let Some(px) = absolute_length_to_px(value, unit) =>
+        {
+            let rounded = crate::css::css_pixels::CssPixels::nearest_value_for(px).to_double();
+            serialize_a_dimension(sink, rounded, "px", mode);
+        }
+        CalcNumericValue::Angle { unit, .. } if resolved => {
+            serialize_a_dimension(sink, raw * ANGLE_UNIT_CANONICAL_RATIOS[usize::from(unit)], "deg", mode);
+        }
+        CalcNumericValue::Flex { unit, .. } if resolved => {
+            serialize_a_dimension(sink, raw * FLEX_UNIT_CANONICAL_RATIOS[usize::from(unit)], "fr", mode);
+        }
+        CalcNumericValue::Frequency { unit, .. } if resolved => {
+            serialize_a_dimension(
+                sink,
+                raw * FREQUENCY_UNIT_CANONICAL_RATIOS[usize::from(unit)],
+                "hz",
+                mode,
+            );
+        }
+        CalcNumericValue::Resolution { unit, .. } if resolved => {
+            serialize_a_dimension(
+                sink,
+                raw * RESOLUTION_UNIT_CANONICAL_RATIOS[usize::from(unit)],
+                "dppx",
+                mode,
+            );
+        }
+        CalcNumericValue::Time { unit, .. } if resolved => {
+            serialize_a_dimension(sink, raw * TIME_UNIT_CANONICAL_RATIOS[usize::from(unit)], "s", mode);
+        }
+        CalcNumericValue::Angle { .. }
+        | CalcNumericValue::Flex { .. }
+        | CalcNumericValue::Frequency { .. }
+        | CalcNumericValue::Length { .. }
+        | CalcNumericValue::Resolution { .. }
+        | CalcNumericValue::Time { .. } => serialize_a_dimension(sink, raw, value.unit_name(), mode),
     }
 }
 
@@ -2079,47 +2084,6 @@ fn serialize_number_with_type(sink: &mut TextSink, value: f64, number_type: u8, 
         return;
     }
     serialize_a_number(sink, value, mode);
-}
-
-/// https://drafts.csswg.org/css-values-4/#serialize-a-math-function, by walking the piece
-/// batch the calc serializer in calc.rs produces.
-fn serialize_calculated(sink: &mut TextSink, value: &StyleValueData, mode: SerializationMode) {
-    serialize_calculated_pieces(sink, value, mode, false);
-}
-
-/// Serializes a calculation, as a whole math function, or as a bare calculation without a calc() around it.
-fn serialize_calculated_pieces(sink: &mut TextSink, value: &StyleValueData, mode: SerializationMode, bare: bool) {
-    use crate::css::css_enums::channel_keyword;
-
-    let pieces = crate::css::calc::serialize_calculation_pieces(value, mode.is_resolved(), bare);
-    let mut previous_piece_appended = false;
-    for piece in &pieces {
-        let start_length = sink.len();
-        match piece.kind {
-            0 => sink.push_ascii(literal_piece_text(piece.bytes, piece.length)),
-            1 => serialize_numeric_leaf(sink, piece.numeric_kind, piece.value, piece.unit_or_channel, mode),
-            2 => {
-                // SAFETY: Style value pieces point at data retained by the calculation tree,
-                // which outlives this walk.
-                let child = unsafe { &*piece.style_value.cast::<StyleValueData>() };
-                serialize_style_value(sink, child, mode);
-            }
-            3 => sink.push_ascii(channel_keyword::NAMES[piece.unit_or_channel as usize]),
-            4 => {
-                if previous_piece_appended {
-                    sink.push_ascii(literal_piece_text(piece.bytes, piece.length));
-                }
-            }
-            _ => unreachable!("invalid calc serialization piece kind"),
-        }
-        previous_piece_appended = sink.len() > start_length;
-    }
-}
-
-/// Literal pieces are produced from static ASCII strings in calc.rs.
-fn literal_piece_text(bytes: *const u8, length: usize) -> &'static str {
-    // SAFETY: Literal pieces borrow 'static ASCII strings.
-    unsafe { std::str::from_utf8_unchecked(ak::slice_from_raw_parts(bytes, length)) }
 }
 
 /// Port of Web::CSS::serialize_a_positional_value_list: 2 or 4 values with equal-serialization
