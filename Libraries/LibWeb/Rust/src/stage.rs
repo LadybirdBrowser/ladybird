@@ -229,6 +229,7 @@ ffi_entry!(crate::dom::element_tree_positions::MainThreadFfiEntry);
 ffi_entry!(crate::mathml::MainThreadFfiEntry);
 ffi_entry!(crate::html::custom_element_reactions::MainThreadFfiEntry);
 ffi_entry!(crate::html::custom_element_registry::MainThreadFfiEntry);
+ffi_entry!(crate::html::event_loop::documents::MainThreadFfiEntry);
 ffi_entry!(crate::html::focus::MainThreadFfiEntry);
 ffi_entry!(crate::html::image_provider::MainThreadFfiEntry);
 ffi_entry!(crate::html::the_end::MainThreadFfiEntry);

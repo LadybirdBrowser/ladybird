@@ -5,4 +5,5 @@
  */
 
 pub(crate) mod clock_plan;
+pub(crate) mod documents;
 pub mod task;
