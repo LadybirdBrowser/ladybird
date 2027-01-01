@@ -33,6 +33,7 @@ use crate::ir::Op;
 use crate::ir::PropertyTest;
 use crate::ir::ShapeCheck;
 use crate::ir::value;
+use crate::snapshot::ArgumentShapeSnapshot;
 use crate::snapshot::CellId;
 use crate::snapshot::Forwarding;
 use crate::snapshot::HelperOperand;
@@ -2610,22 +2611,48 @@ impl<'a> GraphBuilder<'a, '_> {
             self.write(*dst, result)?;
             return Ok(Some(Flow::Continue));
         }
-        // A null prototype needs no transition or prototype bookkeeping.
         // The helper call checks above ensure we have the builtin of this realm.
         if intrinsic == Intrinsic::ObjectCreate
-            && let Some(shape) = self.function.executable.null_prototype_shape
+            && let Some(null_shape) = self.function.executable.null_prototype_shape
             && let [prototype, rest @ ..] = arguments
         {
             let prototype = self.read(*prototype)?;
             let empty = match rest {
                 [] => true,
-                [properties] => {
+                [properties, ..] => {
                     let properties = self.read(*properties)?;
                     self.graph.constant_value(properties) == Some(value::UNDEFINED)
                 }
-                _ => false,
             };
-            if empty && self.graph.constant_value(prototype) == Some(value::NULL) {
+            let shape = if !empty {
+                None
+            } else if self.graph.constant_value(prototype) == Some(value::NULL) {
+                Some(null_shape)
+            } else if matches!(callee_check, HelperCallee::Feedback)
+                && self.may_speculate(ExitKind::UnexpectedValue)
+                && let Some(feedback) = self.call_feedback(*call_feedback)
+                && let Some(ArgumentShapeSnapshot::Create {
+                    prototype: expected,
+                    shape,
+                }) = self.snapshot.optional(feedback.argument_shape)
+            {
+                let expected = expected.map_or(value::NULL, |object| self.boxed_object(object));
+                if self.graph.constant_value(prototype) != Some(expected) {
+                    self.embed_value(expected);
+                    self.emit_checked(
+                        Op::CheckValue {
+                            expected,
+                            kind: ExitKind::UnexpectedValue,
+                        },
+                        &[prototype],
+                        None,
+                    );
+                }
+                Some(shape)
+            } else {
+                None
+            };
+            if let Some(shape) = shape {
                 let object = self.allocate_object(shape, 0);
                 self.write(*dst, object)?;
                 return Ok(Some(Flow::Continue));
@@ -2977,7 +3004,13 @@ impl<'a> GraphBuilder<'a, '_> {
         if !self.may_speculate(ExitKind::BadShape) || !self.may_speculate(ExitKind::NotObject) {
             return None;
         }
-        self.snapshot.optional(self.call_feedback(call_feedback)?.own_keys)
+        let ArgumentShapeSnapshot::OwnKeys(keys) = self
+            .snapshot
+            .optional(self.call_feedback(call_feedback)?.argument_shape)?
+        else {
+            return None;
+        };
+        Some(keys)
     }
 
     fn allocate_own_property_array(&mut self, object: NodeId, keys: OwnKeysSnapshot) -> NodeId {

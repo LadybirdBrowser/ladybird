@@ -26,6 +26,7 @@ use crate::layout::cell::Gc;
 use crate::layout::execution_context::ExecutionContext;
 use crate::layout::feedback::CallFeedbackForwarding;
 use crate::layout::object::{IndexedStorageKind, Object};
+use crate::layout::shape::Shape;
 use crate::layout::value::Value;
 use crate::runtime::array_iterator::ArrayIterator;
 use crate::runtime::byte_length::ByteLength;
@@ -310,6 +311,15 @@ pub fn record_forwarded_call_from_native(
 ) {
     with_native_call_site(vm, |call| {
         call.record_forwarded_call(target, forwarding, argument_count);
+    });
+}
+
+/// Record the empty shape obtained for Object.create's prototype argument.
+pub fn record_object_create_shape(vm: &Vm, shape: Gc<Shape>) {
+    with_native_call_site(vm, |call| {
+        if call.flags.get() & call_feedback_flags::NO_SINGLE_ARGUMENT_SHAPE == 0 {
+            call.record_argument_shape(Some(shape));
+        }
     });
 }
 

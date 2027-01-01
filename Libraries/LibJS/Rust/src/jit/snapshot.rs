@@ -15,16 +15,16 @@ use libjs_jit::bytecode::{EnvironmentCoordinate, ExceptionHandler, FrameLayout, 
 use libjs_jit::code::ExitKind;
 use libjs_jit::snapshot::FinalBindingSnapshot;
 use libjs_jit::snapshot::{
-    AccessorFunctionSnapshot, CallFeedbackSnapshot, CellId, ClosureTemplateSnapshot, CompileOptions, ConstructTarget,
-    DescriptorLiteralSnapshot, DirectCallTarget, EnvironmentTemplateSnapshot, ExecutableSnapshot, FeedbackSnapshot,
-    FieldDefinitionSnapshot, FieldInitializersSnapshot, ForwardedCallSnapshot, Forwarding, FunctionFrameFields,
-    GlobalCacheSnapshot, GlobalValueSnapshot, GlobalsSnapshot, ImportSnapshot, InlinedFunctionSnapshot, InliningLimits,
-    Intrinsic, KeyedFeedbackSnapshot, LexicalEnvironmentTemplateSnapshot, List, LiteralPropertySnapshot,
-    ModuleBindingSnapshot, NamespaceExportSnapshot, NativeCallTarget, OrdinaryHasInstanceSnapshot, OwnKeysSnapshot,
-    OwnValueSlot, PrimitivePropertySnapshot, PrimitiveReceiver, PrivateMethodSnapshot, PropertyCacheEntrySnapshot,
-    PropertyCacheEntryType, PropertyCacheKind, PropertyCacheSnapshot, ProxyGetSnapshot, Row, ShapeSnapshot, Snapshot,
-    SnapshotWriter, StressOptions, StringIterationSnapshot, SuperBaseSnapshot, SuperConstructTarget,
-    TypedArraySnapshot,
+    AccessorFunctionSnapshot, ArgumentShapeSnapshot, CallFeedbackSnapshot, CellId, ClosureTemplateSnapshot,
+    CompileOptions, ConstructTarget, DescriptorLiteralSnapshot, DirectCallTarget, EnvironmentTemplateSnapshot,
+    ExecutableSnapshot, FeedbackSnapshot, FieldDefinitionSnapshot, FieldInitializersSnapshot, ForwardedCallSnapshot,
+    Forwarding, FunctionFrameFields, GlobalCacheSnapshot, GlobalValueSnapshot, GlobalsSnapshot, ImportSnapshot,
+    InlinedFunctionSnapshot, InliningLimits, Intrinsic, KeyedFeedbackSnapshot, LexicalEnvironmentTemplateSnapshot,
+    List, LiteralPropertySnapshot, ModuleBindingSnapshot, NamespaceExportSnapshot, NativeCallTarget,
+    OrdinaryHasInstanceSnapshot, OwnKeysSnapshot, OwnValueSlot, PrimitivePropertySnapshot, PrimitiveReceiver,
+    PrivateMethodSnapshot, PropertyCacheEntrySnapshot, PropertyCacheEntryType, PropertyCacheKind,
+    PropertyCacheSnapshot, ProxyGetSnapshot, Row, ShapeSnapshot, Snapshot, SnapshotWriter, StressOptions,
+    StringIterationSnapshot, SuperBaseSnapshot, SuperConstructTarget, TypedArraySnapshot,
 };
 
 use super::allocation::{
@@ -1594,8 +1594,24 @@ impl SnapshotBuilder<'_> {
                 snapshot.construct = self.construct_target(target, entry);
             }
             if !foreign_builtin && flags & call_feedback_flags::NO_SINGLE_ARGUMENT_SHAPE == 0 {
-                let keys = self.own_keys(call, snapshot.target_intrinsic);
-                snapshot.own_keys = self.snapshot.add_optional(keys);
+                let argument_shape = if snapshot.target_intrinsic == Some(Intrinsic::ObjectCreate) {
+                    call.argument_shape()
+                        .filter(|shape| {
+                            shape.realm() == entry.realm
+                                && shape.property_count() == 0
+                                && !shape.is_dictionary()
+                                && !shape.is_prototype_shape()
+                                && !shape.is_non_extensible()
+                        })
+                        .map(|shape| ArgumentShapeSnapshot::Create {
+                            prototype: self.optional_cell(shape.prototype()),
+                            shape: self.cell(shape),
+                        })
+                } else {
+                    self.own_keys(call, snapshot.target_intrinsic)
+                        .map(ArgumentShapeSnapshot::OwnKeys)
+                };
+                snapshot.argument_shape = self.snapshot.add_optional(argument_shape);
             }
             if target.is_some() && !foreign_builtin && flags & call_feedback_flags::FORWARDED_POLYMORPHIC == 0 {
                 let forwarded = self.forwarded_call(call, entry);
