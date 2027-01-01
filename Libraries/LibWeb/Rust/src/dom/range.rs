@@ -31,7 +31,7 @@ use super::node_core::NodePointer;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
 use super::pre_insert::{is_character_data, is_text};
-use super::queries::ConcatenatedUnits;
+use super::queries::{ConcatenatedUnits, is_shadow_including_inclusive_descendant_of};
 use super::strings::units_slice;
 use super::weak_cells::WeakCoreListField;
 use crate::selection::changes;
@@ -362,7 +362,7 @@ pub(super) fn move_live_ranges(main_thread: &MainThread<'_>, old_document: NodeR
             .points(main_thread)
             .is_some_and(|((start_node, _), _)| start_node.document() == document)
     {
-        selection.forget_composed_range();
+        selection.follow_range_for_script();
     }
 }
 
@@ -389,12 +389,12 @@ fn update_associated_selection(main_thread: &mut MainThread<'_>, range: &LiveRan
     }
 }
 
-/// Has the selection of `document` be what `range` holds, if that is its range.
-fn forget_composed_range_of_selection_with(document: NodeRef, range: NonNull<RangeCell>) {
+/// Has the selection of `document` be what `range` holds, if that is its range as script sees it.
+fn have_selection_follow(document: NodeRef, range: NonNull<RangeCell>) {
     if let Some(selection) = selection_object_of(document)
-        && selection.range() == Some(range)
+        && selection.range_for_script() == Some(range)
     {
-        selection.forget_composed_range();
+        selection.follow_range_for_script();
     }
 }
 
@@ -410,7 +410,7 @@ pub(crate) fn boundary_points_set(main_thread: &mut MainThread<'_>, range: NonNu
     // SAFETY: The caller keeps the range alive.
     let core = unsafe { range.as_ref() }.live_core();
     let previous_owner_document = core.owner_document();
-    forget_composed_range_of_selection_with(previous_owner_document, range);
+    have_selection_follow(previous_owner_document, range);
     update_owner_document(main_thread, core);
     update_associated_selection(main_thread, core);
     highlighted_range_changed(main_thread, previous_owner_document, range);
@@ -694,6 +694,8 @@ pub(crate) fn live_range_pre_remove_steps(main_thread: &mut MainThread<'_>, node
     if run_live_range_pre_remove_steps(main_thread, node.read(main_thread)) {
         live_range_boundary_points_set(main_thread, node.document());
     }
+    let parent = node.parent().expect("a node that is removed has a parent");
+    selection_leaves_removed_shadow_host(main_thread, parent, Some(node));
 }
 
 /// The live range pre-remove steps for each child of `parent`, which are all removed, run at once before the first is
@@ -707,10 +709,59 @@ pub(crate) fn live_range_pre_remove_steps_for_all_children(main_thread: &mut Mai
     if run_live_range_pre_remove_steps_for_all_children(main_thread, parent.read(main_thread)) {
         live_range_boundary_points_set(main_thread, parent.document());
     }
+    selection_leaves_removed_shadow_host(main_thread, parent, None);
 }
 
-fn shadow_including_inclusive_ancestors(node: Node<'_>) -> impl Iterator<Item = NodeRef> {
-    core::iter::successors(Some(NodeRef::from(node)), |node| node.parent_or_shadow_host())
+/// Has the selection of `document` be where script sees it, if that is elsewhere because the user selected something in a
+/// shadow tree of the user agent, and `is_leaving` holds for the node there that the range of the selection starts in.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+fn selection_leaves_user_agent_shadow_tree(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    is_leaving: impl FnOnce(NodeRef) -> bool,
+) {
+    let Some(selection) = selection_object_of(document) else {
+        return;
+    };
+    if selection.range() == selection.range_for_script() {
+        return;
+    }
+    let start = selection.points(main_thread).map(|(start, _)| start);
+    if start.is_some_and(|(start_node, _)| is_leaving(start_node)) {
+        selection.follow_range_for_script();
+        changes::selection_left_user_agent_shadow_tree(main_thread, document);
+    }
+}
+
+/// Has the selection leave `shadow_root`, a shadow tree of the user agent that its host is about to drop.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+pub(super) fn selection_leaves_dropped_shadow_tree(main_thread: &mut MainThread<'_>, shadow_root: NodeRef) {
+    selection_leaves_user_agent_shadow_tree(main_thread, shadow_root.document(), |start_node| {
+        is_shadow_including_inclusive_descendant_of(start_node, shadow_root)
+    });
+}
+
+/// Has the selection leave the shadow tree of the user agent whose host is about to be removed with `node`, or with the
+/// children of `parent` without one.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+fn selection_leaves_removed_shadow_host(main_thread: &mut MainThread<'_>, parent: NodeRef, node: Option<NodeRef>) {
+    selection_leaves_user_agent_shadow_tree(main_thread, parent.document(), |start_node| {
+        let host = start_node.root().host();
+        host.is_some_and(|host| is_removed_with(host, parent, node))
+    });
+}
+
+fn shadow_including_inclusive_ancestors(node: NodeRef) -> impl Iterator<Item = NodeRef> {
+    core::iter::successors(Some(node), |node| node.parent_or_shadow_host())
+}
+
+/// Whether `other` is removed with `node`, or with the children of `parent` without one.
+fn is_removed_with(other: NodeRef, parent: NodeRef, node: Option<NodeRef>) -> bool {
+    shadow_including_inclusive_ancestors(other)
+        .any(|ancestor| node.map_or(ancestor.parent() == Some(parent), |node| ancestor == node))
 }
 
 /// The live range pre-remove steps for the range of the selection that holds an anchor and focus in different trees,
@@ -718,15 +769,14 @@ fn shadow_including_inclusive_ancestors(node: Node<'_>) -> impl Iterator<Item = 
 fn update_composed_range(main_thread: &MainThread<'_>, parent: Node<'_>, node: Option<Node<'_>>) -> Option<()> {
     let selection = selection_object_of(NodeRef::from(parent.document()))?;
     let range = selection.composed_range()?.core();
-    let is_removed =
-        |ancestor: NodeRef| node.map_or(ancestor.parent() == Some(parent.into()), |node| ancestor == node.into());
+    let is_removed = |other: Node<'_>| is_removed_with(other.into(), parent.into(), node.map(NodeRef::from));
     let index = || node.map_or(0, |node| offset(node.index()));
     let points = || (range.start(main_thread), range.end(main_thread));
     let (start, end) = points();
-    if shadow_including_inclusive_ancestors(start.0).any(is_removed) {
+    if is_removed(start.0) {
         range.set_start(parent.pointer(), index());
     }
-    if shadow_including_inclusive_ancestors(end.0).any(is_removed) {
+    if is_removed(end.0) {
         range.set_end(parent.pointer(), index());
     }
 
@@ -734,7 +784,7 @@ fn update_composed_range(main_thread: &MainThread<'_>, parent: Node<'_>, node: O
     // tree that the start is in.
     let ((start_node, start_offset), (end_node, end_offset)) = points();
     if (end_node, end_offset) == (parent, 0)
-        && shadow_including_inclusive_ancestors(start_node)
+        && shadow_including_inclusive_ancestors(start_node.into())
             .skip(1)
             .any(|ancestor| ancestor == NodeRef::from(parent))
     {
@@ -1711,7 +1761,7 @@ pub unsafe fn range_set_boundary_points(
 pub fn range_collapse(cx: impl OnMainThread, this: &RangeCell, to_start: bool) {
     let mut main_thread = MainThread::of(cx);
     collapse(this.core(), to_start);
-    forget_composed_range_of_selection_with(this.live_core().owner_document(), NonNull::from(this));
+    have_selection_follow(this.live_core().owner_document(), NonNull::from(this));
     boundary_points_set_in_owner_document(&mut main_thread, NonNull::from(this));
 }
 

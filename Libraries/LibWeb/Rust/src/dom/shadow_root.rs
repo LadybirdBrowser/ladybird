@@ -28,6 +28,7 @@ use super::prefix::CUSTOM_ELEMENT_STATE_CUSTOM;
 use super::prefix::CUSTOM_ELEMENT_STATE_PRECUSTOMIZED;
 use super::prefix::ElementPrefix;
 use super::qualified_name::is_valid_element_local_name;
+use super::range::selection_leaves_dropped_shadow_tree;
 use super::remove::detach_remaining_layout_nodes;
 use super::remove::remove_all_children;
 use super::slots::SHADOW_ROOT_AVAILABLE_TO_ELEMENT_INTERNALS;
@@ -403,6 +404,9 @@ pub(super) fn create_view_transition_tree_root(main_thread: &mut MainThread<'_>,
 
 /// Removes the shadow root of `host`, an element, if it has one, which is internal to the user agent.
 pub(crate) fn remove_shadow_root(main_thread: &mut MainThread<'_>, host: NodeRef) {
+    if let Some(shadow_root) = host.shadow_root() {
+        selection_leaves_dropped_shadow_tree(main_thread, shadow_root);
+    }
     set_shadow_root(main_thread, host, None);
 }
 

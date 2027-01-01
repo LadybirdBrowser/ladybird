@@ -18,7 +18,7 @@ use libweb_rust::dom::node::NodeCell;
 use libweb_rust::selection::caret_navigation::SelectionAlteration;
 use libweb_rust::selection::core::{
     self as selection_core, SELECTION_CORE_OFFSET, SelectionCore, SelectionDirection, SelectionError,
-    SelectionException, SelectionPoints, SelectionResult,
+    SelectionException, SelectionResult,
 };
 
 use crate::bindings::conversions::CppInterface;
@@ -96,53 +96,44 @@ const _: () = assert!(Wrapped::<Selection>::IMPLEMENTATION_OFFSET_IN_CELL == SEL
 impl Wrappable for Selection {}
 
 impl Selection {
-    fn anchor(&self, points: SelectionPoints) -> Option<BoundaryPoint<'_>> {
+    fn anchor(&self) -> Option<BoundaryPoint<'_>> {
         // SAFETY: The selection is live, and the bindings run on the main thread.
-        unsafe { selection_core::anchor(OnMainThreadByContract::new(), &self.core, points) }
+        unsafe { selection_core::anchor(OnMainThreadByContract::new(), &self.core) }
     }
 
-    fn focus(&self, points: SelectionPoints) -> Option<BoundaryPoint<'_>> {
+    fn focus(&self) -> Option<BoundaryPoint<'_>> {
         // SAFETY: The selection is live, and the bindings run on the main thread.
-        unsafe { selection_core::focus(OnMainThreadByContract::new(), &self.core, points) }
+        unsafe { selection_core::focus(OnMainThreadByContract::new(), &self.core) }
     }
 
     fn range_cell(&self) -> Option<&RangeCell> {
         // SAFETY: The selection keeps its range alive.
-        self.core.range().map(|range| unsafe { range.as_ref() })
-    }
-
-    fn is_collapsed_steps(&self, points: SelectionPoints) -> bool {
-        // SAFETY: The selection is live, and the bindings run on the main thread.
-        unsafe { selection_core::is_collapsed(OnMainThreadByContract::new(), &self.core, points) }
+        self.core.range_for_script().map(|range| unsafe { range.as_ref() })
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-anchornode
     pub(crate) fn anchor_node(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
-        Ok(self
-            .anchor(SelectionPoints::OfRange)
-            .map(|(node, _)| node_to_js(cx, node)))
+        Ok(self.anchor().map(|(node, _)| node_to_js(cx, node)))
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-anchoroffset
     pub(crate) fn anchor_offset(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
-        Ok(self.anchor(SelectionPoints::OfRange).map_or(0, |(_, offset)| offset))
+        Ok(self.anchor().map_or(0, |(_, offset)| offset))
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-focusnode
     pub(crate) fn focus_node(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
-        Ok(self
-            .focus(SelectionPoints::OfRange)
-            .map(|(node, _)| node_to_js(cx, node)))
+        Ok(self.focus().map(|(node, _)| node_to_js(cx, node)))
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-focusoffset
     pub(crate) fn focus_offset(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
-        Ok(self.focus(SelectionPoints::OfRange).map_or(0, |(_, offset)| offset))
+        Ok(self.focus().map_or(0, |(_, offset)| offset))
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-iscollapsed
-    pub(crate) fn is_collapsed(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-        Ok(self.is_collapsed_steps(SelectionPoints::OfRange))
+    pub(crate) fn is_collapsed(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+        Ok(selection_core::is_collapsed(cx, &self.core))
     }
 
     // https://w3c.github.io/selection-api/#dom-selection-rangecount
@@ -379,7 +370,7 @@ impl Selection {
         };
 
         // 4. If this selection is empty, abort these steps.
-        if this.core.is_empty() || this.focus(SelectionPoints::OfRange).is_none() {
+        if this.core.is_empty() || this.focus().is_none() {
             return Ok(());
         }
 

@@ -11,6 +11,7 @@ use core::ptr::NonNull;
 use crate::dom::document_highlights::selection_changed as repaint_selection;
 use crate::dom::editability::editing_host;
 use crate::dom::element_visibility::update_relevance_to_the_user_of_selection;
+use crate::dom::node_core::DOCUMENT_HIGHLIGHT_SELECTION_STYLE_NEEDS_UPDATE;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::range::{RangeCell, range_boundary_points, set_is_associated_with_selection};
 use crate::dom::selectionchange_event_dispatching::schedule_a_selectionchange_event;
@@ -49,6 +50,20 @@ fn selected_range_changed_steps(main_thread: &mut MainThread<'_>, document: Node
 /// Allocates. Runs no script, and leaves the tree as it is.
 pub(crate) fn selected_range_changed(main_thread: &mut MainThread<'_>, document: NodeRef) {
     selected_range_changed_steps(main_thread, document);
+    update_relevance_to_the_user_of_selection(main_thread, document, None);
+}
+
+/// Tells `document` that its selection left a shadow tree of the user agent for where script saw it all along, which is
+/// why no selectionchange event is due.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+pub(crate) fn selection_left_user_agent_shadow_tree(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    document
+        .document_core()
+        .add_highlight_flags(DOCUMENT_HIGHLIGHT_SELECTION_STYLE_NEEDS_UPDATE);
+    note_selection_changed(main_thread, document);
+    cursor_moved_and_blinks_anew(main_thread, document);
+    history::selection_changed(main_thread, document);
     update_relevance_to_the_user_of_selection(main_thread, document, None);
 }
 
