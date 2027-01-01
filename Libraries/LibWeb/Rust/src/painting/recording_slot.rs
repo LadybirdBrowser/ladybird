@@ -712,6 +712,8 @@ impl FlightLicense {
             || has_size_dependent_starting_style(document)
             // An element's `content-visibility: auto` is determined after layout, and styles it again.
             || host_if_made(document).is_some_and(|host| document_host_has_boxes_with_auto_content_visibility(host))
+            // Whether a box hides with its anchor is determined after layout, and lays it out again.
+            || host_if_made(document).is_some_and(|host| host.last_layout_had_default_anchors())
             // A scroll-driven timeline takes its time from the layout of the update it is stale in.
             || has_scroll_timelines(document);
         (!is_blocked).then_some(Self { _private: () })

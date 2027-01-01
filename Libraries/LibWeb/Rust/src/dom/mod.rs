@@ -10,6 +10,7 @@
 pub(crate) mod abstract_element;
 pub mod adopt;
 pub mod anchor_name_map;
+pub mod anchor_visibility;
 pub mod attr;
 pub mod attributes;
 pub mod bindings;

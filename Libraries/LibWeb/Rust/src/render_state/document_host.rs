@@ -978,6 +978,12 @@ impl DocumentHost {
         self.facts_where(|moves| !moves.arena_facts).map(|facts| facts.arena)
     }
 
+    /// Whether the last layout had boxes with a default anchor box.
+    pub(crate) fn last_layout_had_default_anchors(&self) -> bool {
+        self.facts_where(|_| true)
+            .is_some_and(|facts| facts.arena.may_have_default_scroll_shift_anchor)
+    }
+
     /// Whether the document's layout is up to date as of every write the host made, unless its layout tree update marks
     /// ask for a build of it, where the host knows: a write only ever leaves layout staler, and only a layout round, or
     /// a frame's, lays it out, so stale layout stays stale until one runs, and fresh layout stays fresh until the host

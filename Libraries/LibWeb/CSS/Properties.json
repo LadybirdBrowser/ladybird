@@ -5028,12 +5028,12 @@
     "style-group": "AnchorValues",
     "animation-type": "discrete",
     "inherited": false,
-    "initial": "anchors-visible",
+    "initial": "anchor-visible",
     "requires-computation": "never",
     "valid-identifiers": [
       "always",
-      "anchors-valid",
-      "anchors-visible",
+      "anchor-valid",
+      "anchor-visible",
       "no-overflow"
     ]
   },

@@ -463,6 +463,7 @@ impl IntrinsicSizeCaches {
 struct DefaultScrollShiftAnchorSlot {
     generation: u8,
     anchor: NodeSlotId,
+    anchor_is_clipped: bool,
 }
 
 /// A text slot: the generation of the row last using it in the top 8 bits, and where its state is in
@@ -3101,12 +3102,17 @@ impl LayoutNodeArena {
             .filter(|&node| self.slot_is_live(node))
             .collect();
         for node in scrolled {
-            let confined = self.node_is_partial_relayout_boundary(node);
-            if confined {
-                self.set_node_flag(node, NodeFlag::NeedsOwnGeometryUpdate, true);
-            }
-            self.set_needs_layout_update(node, !confined);
+            self.mark_positioned_box_for_layout(node);
         }
+    }
+
+    /// Marks an absolutely positioned box for relayout, which its containing block places anew.
+    fn mark_positioned_box_for_layout(&mut self, node: NodeSlotId) {
+        let confined = self.node_is_partial_relayout_boundary(node);
+        if confined {
+            self.set_node_flag(node, NodeFlag::NeedsOwnGeometryUpdate, true);
+        }
+        self.set_needs_layout_update(node, !confined);
     }
 
     /// The scroll state reads the offsets the rows hold, so it is read again before it is published next whenever one
@@ -6566,9 +6572,13 @@ impl LayoutNodeArena {
                 if slots.len() <= index {
                     slots.resize_with(index + 1, DefaultScrollShiftAnchorSlot::default);
                 }
+                let previous = &slots[index];
                 slots[index] = DefaultScrollShiftAnchorSlot {
                     generation: id.generation(),
                     anchor,
+                    anchor_is_clipped: previous.anchor_is_clipped
+                        && previous.generation == id.generation()
+                        && previous.anchor == anchor,
                 };
             } else if let Some(slot) = slots.get_mut(index) {
                 *slot = DefaultScrollShiftAnchorSlot::default();
@@ -6604,8 +6614,32 @@ impl LayoutNodeArena {
         slot.anchor
     }
 
+    /// Whether the default anchor box of the positioned box `id` was found to be clipped by intervening boxes.
+    /// https://drafts.csswg.org/css-anchor-position-1/#clipped-by-intervening-boxes
+    pub(crate) fn default_anchor_is_clipped(&self, id: NodeSlotId) -> bool {
+        self.default_scroll_shift_anchors
+            .get(id.slot_index() as usize)
+            .is_some_and(|slot| slot.generation == id.generation() && slot.anchor_is_clipped)
+    }
+
+    /// Records whether the default anchor box of the positioned box `id` is clipped by intervening boxes, for the next
+    /// layout to hide or show the box.
+    pub(crate) fn set_default_anchor_is_clipped(&mut self, id: NodeSlotId, is_clipped: bool) {
+        if self.default_scroll_shift_anchor(id).is_invalid() || self.default_anchor_is_clipped(id) == is_clipped {
+            return;
+        }
+        self.default_scroll_shift_anchors[id.slot_index() as usize].anchor_is_clipped = is_clipped;
+        self.mark_positioned_box_for_layout(id);
+    }
+
     pub(crate) fn may_have_default_scroll_shift_anchor(&self) -> bool {
         !self.default_scroll_shift_anchors.is_empty()
+    }
+
+    /// As `may_have_default_scroll_shift_anchor`, but false again once the last such box is gone.
+    pub(crate) fn has_default_scroll_shift_anchor(&self) -> bool {
+        let slots = &self.default_scroll_shift_anchors;
+        slots.iter().any(|slot| !slot.anchor.is_invalid())
     }
 
     pub(crate) fn for_each_default_scroll_shift_anchor(&self, mut visit: impl FnMut(NodeSlotId, NodeSlotId)) {

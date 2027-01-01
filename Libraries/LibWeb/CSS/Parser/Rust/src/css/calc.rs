@@ -4481,6 +4481,22 @@ pub fn style_value_contains_anchor_function(value: &crate::css::style_value::Sty
     }
 }
 
+/// See [`CalcNode::references_default_anchor`].
+pub fn style_value_references_default_anchor(value: &crate::css::style_value::StyleValueData) -> bool {
+    use crate::css::style_value::StyleValueData;
+    if let StyleValueData::Calculated(calculated) = value {
+        return calculated.rust_calculation.node().references_default_anchor();
+    }
+    value
+        .anchor_name_and_fallback()
+        .is_some_and(|(names_anchor, _, fallback)| {
+            !names_anchor
+                || fallback
+                    .optional_data()
+                    .is_some_and(style_value_references_default_anchor)
+        })
+}
+
 /// The value of a computed `<length-percentage>` whose anchor() and anchor-size() functions are unresolvable: one
 /// strong reference to it with the functions replaced by their fallback values, or null when it holds no anchor
 /// functions or when one of them has no fallback value, which `is_invalid` tells apart.
@@ -4749,6 +4765,17 @@ impl CalcNode {
         let mut contains_anchor = false;
         self.for_each_child(&mut |child| contains_anchor |= child.contains_anchor_function());
         contains_anchor
+    }
+
+    /// Whether an anchor() or anchor-size() function in the calculation, or in the fallback value of one, names no
+    /// anchor and so refers to the default anchor box.
+    pub fn references_default_anchor(&self) -> bool {
+        if let CalcNode::NonMathFunction { value, .. } = self {
+            return style_value_references_default_anchor(value.data());
+        }
+        let mut references = false;
+        self.for_each_child(&mut |child| references |= child.references_default_anchor());
+        references
     }
 }
 

@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/position-visibility-anchor-hidden-by-missing-anchor-ref.html">
+<style>
+    div { position: absolute; width: 100px; height: 100px; background: red; }
+    #hidden { anchor-name: --a; position-anchor: --missing; top: anchor(top, 0px); position-visibility: anchor-valid; }
+    #chained { position-anchor: --a; top: anchor(bottom); position-visibility: anchor-visible; }
+    #shown { background: green; left: 200px; top: 0; }
+</style>
+<div id="hidden"></div>
+<div id="chained"></div>
+<div id="shown"></div>

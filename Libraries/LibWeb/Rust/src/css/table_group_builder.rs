@@ -2985,15 +2985,15 @@ fn build_anchor_group(
     };
 
     // position-visibility, with the extractor's keyword fan-out; the
-    // anchors-visible default flips to false before the keywords apply.
+    // anchor-visible default flips to false before the keywords apply.
     let mut always = false;
-    let mut anchors_valid = false;
-    let mut anchors_visible = false;
+    let mut anchor_valid = false;
+    let mut anchor_visible = false;
     let mut no_overflow = false;
     {
         let mut apply_keyword = |code: u16| match code {
-            keyword::ANCHORS_VALID => anchors_valid = true,
-            keyword::ANCHORS_VISIBLE => anchors_visible = true,
+            keyword::ANCHOR_VALID => anchor_valid = true,
+            keyword::ANCHOR_VISIBLE => anchor_visible = true,
             keyword::NO_OVERFLOW => no_overflow = true,
             _ => {}
         };
@@ -3024,8 +3024,8 @@ fn build_anchor_group(
         has_position_try_order: position_try_order.is_some(),
         position_try_order: position_try_order.unwrap_or(0),
         position_visibility_always: always,
-        position_visibility_anchors_valid: anchors_valid,
-        position_visibility_anchors_visible: anchors_visible,
+        position_visibility_anchor_valid: anchor_valid,
+        position_visibility_anchor_visible: anchor_visible,
         position_visibility_no_overflow: no_overflow,
     };
     builder.finish_with(|payload: &mut AnchorValues| *payload = built, parent)

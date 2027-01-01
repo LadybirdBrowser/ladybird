@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 389 tests
 
-378 Pass
-11 Fail
+379 Pass
+10 Fail
 Pass	Setup
 Pass	isolation (type: discrete) has testAddition function
 Pass	isolation: "isolate" onto "auto"
@@ -173,7 +173,7 @@ Pass	position-anchor (type: discrete) has testAddition function
 Pass	position-anchor: "--anchor" onto "auto"
 Pass	position-anchor: "auto" onto "--anchor"
 Pass	position-visibility (type: discrete) has testAddition function
-Fail	position-visibility: "anchor-valid" onto "always"
+Pass	position-visibility: "anchor-valid" onto "always"
 Pass	position-visibility: "always" onto "anchor-valid"
 Pass	position-try-fallbacks (type: discrete) has testAddition function
 Pass	position-try-fallbacks: "flip-block" onto "none"

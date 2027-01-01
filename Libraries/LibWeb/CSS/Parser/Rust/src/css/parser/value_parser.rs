@@ -1409,9 +1409,19 @@ fn keyword_value_list(keywords: Vec<u16>) -> StyleValueData {
 
 /// Parses a value that is either one of some keywords, or a combination of others in any order.
 fn parse_keyword_combination_property(property: u16, values: &[ComponentValue]) -> ParseOutcome {
-    let Some(keywords) = keyword_sequence(values) else {
+    let Some(mut keywords) = keyword_sequence(values) else {
         return ParseOutcome::Invalid;
     };
+    if property == property_id::POSITION_VISIBILITY {
+        // INTEROP: The specification renamed these keywords, and other engines still take the old names.
+        for value in &mut keywords {
+            *value = match *value {
+                keyword::ANCHORS_VALID => keyword::ANCHOR_VALID,
+                keyword::ANCHORS_VISIBLE => keyword::ANCHOR_VISIBLE,
+                value => value,
+            };
+        }
+    }
 
     // The keywords that make a value on their own, those that combine, in canonical order, and the groups of these that
     // a value has at most one of.
@@ -1434,7 +1444,7 @@ fn parse_keyword_combination_property(property: u16, values: &[ComponentValue]) 
         ),
         property_id::POSITION_VISIBILITY => (
             &[keyword::ALWAYS],
-            &[keyword::ANCHORS_VALID, keyword::ANCHORS_VISIBLE, keyword::NO_OVERFLOW],
+            &[keyword::ANCHOR_VALID, keyword::ANCHOR_VISIBLE, keyword::NO_OVERFLOW],
             &[],
         ),
         property_id::TOUCH_ACTION => (
@@ -7873,7 +7883,7 @@ mod tests {
         for (property, source) in [
             (property_id::CONTAIN, "paint inline-size layout"),
             (property_id::CONTAINER_TYPE, "scroll-state size"),
-            (property_id::POSITION_VISIBILITY, "no-overflow anchors-valid"),
+            (property_id::POSITION_VISIBILITY, "no-overflow anchor-valid"),
             (property_id::TEXT_DECORATION_LINE, "overline underline"),
             (property_id::TOUCH_ACTION, "pinch-zoom pan-y pan-left"),
             (property_id::WHITE_SPACE_TRIM, "discard-inner discard-before"),
@@ -7885,7 +7895,7 @@ mod tests {
         for (property, source) in [
             (property_id::CONTAIN, "size inline-size"),
             (property_id::CONTAINER_TYPE, "normal size"),
-            (property_id::POSITION_VISIBILITY, "anchors-valid anchors-valid"),
+            (property_id::POSITION_VISIBILITY, "anchor-valid anchors-valid"),
             (property_id::TEXT_DECORATION_LINE, "spelling-error underline"),
             (property_id::TOUCH_ACTION, "pan-left pan-right"),
             (property_id::WHITE_SPACE_TRIM, "none discard-inner"),
