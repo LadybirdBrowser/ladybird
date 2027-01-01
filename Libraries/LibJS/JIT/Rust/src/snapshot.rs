@@ -572,15 +572,17 @@ pub struct CallFeedbackSnapshot {
     pub construct: Option<ConstructTarget>,
 }
 
-/// The named keys a builtin returns for an object of this non-dictionary shape.
+/// The named properties a builtin enumerates on an object of this non-dictionary shape.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OwnKeysSnapshot {
     pub shape: CellId,
     pub count: i32,
     /// A shared ValueStorage containing the keys in enumeration order.
     pub storage: Option<CellId>,
-    /// Individual strings and symbols for small lists with no single backing cell.
+    /// Individual strings and symbols for key lists or the keys of entry pairs.
     pub keys: List<u64>,
+    /// Slots whose current values have to be read, in enumeration order.
+    pub value_offsets: List<u32>,
 }
 
 /// A constructor whose construct JIT code can inline: a base constructor
@@ -3216,8 +3218,8 @@ pub struct RuntimeLayout {
     pub object_flag_is_global_object: u16,
     /// The flag of objects with other properties than those of their shape.
     pub object_flag_has_properties_beyond_shape: u16,
-    /// `Object::Flag::HasUnimplementedProperties`.
-    pub object_flag_has_unimplemented_properties: u16,
+    /// Plain objects with these flags can have unimplemented or lazily initialized properties.
+    pub object_flags_preventing_direct_enumeration: u16,
     /// `Object::Flag::RequiresSlowAddOwnProperty`.
     pub object_flag_requires_slow_add_own_property: u16,
     /// The capacity (u32) of heap named property storage, relative to the

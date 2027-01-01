@@ -1482,8 +1482,10 @@ impl SnapshotBuilder<'_> {
 
     fn own_keys(&mut self, call: CallSite<'_>, intrinsic: Option<Intrinsic>) -> Option<OwnKeysSnapshot> {
         use crate::runtime::object_constructor::OwnPropertyList;
-        let types = match intrinsic? {
+        let list = match intrinsic? {
             Intrinsic::ObjectKeys => OwnPropertyList::Keys,
+            Intrinsic::ObjectValues => OwnPropertyList::Values,
+            Intrinsic::ObjectEntries => OwnPropertyList::Entries,
             Intrinsic::ObjectGetOwnPropertyNames => OwnPropertyList::Names,
             Intrinsic::ObjectGetOwnPropertySymbols => OwnPropertyList::Symbols,
             Intrinsic::ReflectOwnKeys => OwnPropertyList::AllKeys,
@@ -1493,34 +1495,55 @@ impl SnapshotBuilder<'_> {
         if shape.is_dictionary() {
             return None;
         }
-        let count = i32::try_from(shape.own_key_count(types)).ok()?;
+        let count = i32::try_from(shape.own_key_count(list)).ok()?;
+        let mut result = OwnKeysSnapshot {
+            shape: self.cell(shape),
+            count,
+            storage: None,
+            keys: Default::default(),
+            value_offsets: Default::default(),
+        };
+        if list.reads_values() {
+            // Each value needs a load and an accessor check. Each pair
+            // also needs its own allocation and initialization.
+            if count > 16 || (list == OwnPropertyList::Entries && count > 8) {
+                return None;
+            }
+            result.value_offsets = if shape.has_default_string_properties_in_order() {
+                self.list(0..shape.property_count())
+            } else {
+                let plan = shape.enumerable_string_offsets(self.vm);
+                self.list(plan.offsets.iter().copied())
+            };
+            if list == OwnPropertyList::Values {
+                return Some(result);
+            }
+        }
+
         // A shared buffer needs just one embedded cell. For short lists that
         // have needed private copies before, or span two buffers, the code
         // can initialize the individual elements directly.
         const MAX_INLINED_KEYS: i32 = 32;
-        let mut storage = None;
-        let keys = self.snapshot.begin();
-        if let Some([first, second]) = shape.cached_own_keys(types) {
-            if second.is_empty()
-                && let Some(cell) = first.storage()
-                && (count > MAX_INLINED_KEYS || !cell.has_been_copied())
-            {
-                storage = Some(self.cell(cell));
-            } else if count <= MAX_INLINED_KEYS {
-                for buffer in [first, second] {
-                    for &value in buffer.values() {
-                        let bits = self.value_bits(value);
-                        self.snapshot.push(bits);
-                    }
+        let Some([first, second]) = shape.cached_own_keys(list) else {
+            return Some(result);
+        };
+        if list != OwnPropertyList::Entries
+            && second.is_empty()
+            && let Some(cell) = first.storage()
+            && (count > MAX_INLINED_KEYS || !cell.has_been_copied())
+        {
+            result.storage = Some(self.cell(cell));
+        } else if count <= MAX_INLINED_KEYS {
+            let keys = self.snapshot.begin();
+            for buffer in [first, second] {
+                for &value in buffer.values() {
+                    let bits = self.value_bits(value);
+                    self.snapshot.push(bits);
                 }
             }
+            result.keys = self.snapshot.end(keys);
         }
-        Some(OwnKeysSnapshot {
-            shape: self.cell(shape),
-            count,
-            storage,
-            keys: self.snapshot.end(keys),
-        })
+        Some(result)
     }
 
     fn call_feedback(&mut self, call: CallSite<'_>, entry: &Entry) -> CallFeedbackSnapshot {

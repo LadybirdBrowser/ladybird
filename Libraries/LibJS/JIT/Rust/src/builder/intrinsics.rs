@@ -2571,7 +2571,9 @@ impl<'a> GraphBuilder<'a, '_> {
         if matches!(callee_check, HelperCallee::Feedback)
             && let [object, ..] = arguments
             && let Some(keys) = self.own_key_shape(*call_feedback)
-            && (keys.storage.is_some() || self.snapshot[keys.keys].len() == keys.count as usize)
+            && (keys.storage.is_some()
+                || intrinsic == Intrinsic::ObjectValues
+                || self.snapshot[keys.keys].len() == keys.count as usize)
             && self.can_allocate_array(keys.count as usize)
         {
             let argument = self.read(*object)?;
@@ -2591,19 +2593,7 @@ impl<'a> GraphBuilder<'a, '_> {
                 &[address],
                 true,
             );
-            let array = if let Some(storage) = keys.storage {
-                self.embed(storage);
-                self.allocate_array_storage(keys.count as u32, Some(storage))
-            } else {
-                let mut values = self.node_list();
-                for &key in &self.snapshot[keys.keys] {
-                    self.embed_value(key);
-                    values.push(self.constant(key));
-                }
-                let array = self.allocate_array(&values);
-                self.release_node_list(values);
-                array
-            };
+            let array = self.allocate_own_property_array(object, keys);
             return self.finish(slow_paths, array, *dst).map(Some);
         }
         if matches!(
@@ -2990,6 +2980,34 @@ impl<'a> GraphBuilder<'a, '_> {
         self.snapshot.optional(self.call_feedback(call_feedback)?.own_keys)
     }
 
+    fn allocate_own_property_array(&mut self, object: NodeId, keys: OwnKeysSnapshot) -> NodeId {
+        if let Some(storage) = keys.storage {
+            self.embed(storage);
+            return self.allocate_array_storage(keys.count as u32, Some(storage));
+        }
+
+        // Load all values before allocating any pairs. A load can still
+        // exit to run a getter, in which case we redo the whole call.
+        let mut elements = self.node_list();
+        for &offset in &self.snapshot[keys.value_offsets] {
+            elements.push(self.load_named(object, offset));
+        }
+        let has_values = !elements.is_empty();
+        for (index, &key) in self.snapshot[keys.keys].iter().enumerate() {
+            self.embed_value(key);
+            let key = self.constant(key);
+            if has_values {
+                elements[index] = self.allocate_array(&[key, elements[index]]);
+            } else {
+                elements.push(key);
+            }
+        }
+        debug_assert_eq!(elements.len(), keys.count as usize);
+        let array = self.allocate_array(&elements);
+        self.release_node_list(elements);
+        array
+    }
+
     /// A non-dictionary shape fixes the named keys. Objects of other
     /// classes can share the shape and have additional own keys, and
     /// adding an index does not cause a shape transition.
@@ -3012,6 +3030,11 @@ impl<'a> GraphBuilder<'a, '_> {
             true,
         );
         self.join_slow_paths(slow_paths, None);
+        // Accessors can replace data properties without a shape change.
+        // Perform the checks even if the caller only wants the length.
+        for &offset in &self.snapshot[keys.value_offsets] {
+            self.load_named(object, offset);
+        }
         Ok(())
     }
 

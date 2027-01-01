@@ -313,7 +313,7 @@ pub fn record_forwarded_call_from_native(
     });
 }
 
-/// Record the shape when a builtin is asked for the own keys of a plain
+/// Record the shape when a builtin enumerates own properties of a plain
 /// object without indices. JIT code checks both facts at the call site.
 pub fn record_own_keys_argument(vm: &Vm, argument: Value) {
     with_native_call_site(vm, |call| {
@@ -324,6 +324,7 @@ pub fn record_own_keys_argument(vm: &Vm, argument: Value) {
             && core::ptr::eq(object.class(), Object::CLASS)
             && object.indexed_array_like_size() == 0
             && !object.has_unimplemented_properties()
+            && !object.has_static_placeholders()
             && !object.shape().is_dictionary()
         {
             Some(object.shape())

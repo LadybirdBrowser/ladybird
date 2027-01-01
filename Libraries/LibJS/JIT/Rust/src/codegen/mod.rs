@@ -3354,7 +3354,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.branch_on_object_flags(
                     Condition::NonZero,
                     input,
-                    layout.object_flag_has_unimplemented_properties,
+                    layout.object_flags_preventing_direct_enumeration,
                     fail,
                 );
                 self.masm.branch32_memory_imm(
