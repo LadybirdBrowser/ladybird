@@ -2130,12 +2130,12 @@ impl Object {
             if target_shape.property_count() != 0
                 || target_shape.is_non_extensible()
                 || !from_shape.has_only_default_properties()
-                || !self.can_add_copied_properties(vm, from, copy_with)
+                || !self.can_add_copied_properties(vm, from, copy_with == CopyPropertiesWith::Set)
             {
                 return false;
             }
-            self.unsafe_set_shape(target_shape.create_dictionary_transition_with_properties_of(vm, &from_shape));
-            self.copy_direct_from(from, from_shape.property_count());
+            let result_shape = target_shape.create_dictionary_transition_with_properties_of(vm, &from_shape);
+            self.clone_named_properties(result_shape, from);
             return true;
         }
         // Copy plans do not transition to a dictionary.
@@ -2182,9 +2182,9 @@ impl Object {
         true
     }
 
-    fn can_add_copied_properties(&self, vm: &Vm, from: &Object, copy_with: CopyPropertiesWith) -> bool {
+    fn can_add_copied_properties(&self, vm: &Vm, from: &Object, needs_prototype_check: bool) -> bool {
         !self.requires_slow_add_own_property()
-            && (copy_with != CopyPropertiesWith::Set || self.set_of_properties_of_creates_them(vm, from))
+            && (!needs_prototype_check || self.set_of_properties_of_creates_them(vm, from))
     }
 
     /// The copy of the own enumerable properties of `from` onto this object, which has the same shape, like `from`
@@ -2235,27 +2235,27 @@ impl Object {
         target_shape: Gc<Shape>,
         from_shape: Gc<Shape>,
     ) -> bool {
-        let property_count = from_shape.property_count();
-        let (plan_index, result_shape, facts) = match from_shape.find_copy_plan(target_shape) {
-            Some(found) => found,
-            None => {
-                let onto_new_object_shape = vm
-                    .current_realm()
-                    .is_some_and(|realm| realm.new_object_shape() == target_shape);
-                let Some(index) = from_shape.place_for_copy_plan(onto_new_object_shape) else {
-                    return false;
-                };
-                let (plan, result_shape) = Self::make_copy_plan(vm, target_shape, &from_shape);
-                let facts = plan.facts;
-                from_shape.keep_copy_plan(vm, index, plan);
-                (index, result_shape, facts)
-            }
-        };
+        let (plan_index, result_shape, facts, needs_prototype_check) =
+            match from_shape.find_copy_plan(target_shape, copy_with) {
+                Some(found) => found,
+                None => {
+                    let onto_new_object_shape = vm
+                        .current_realm()
+                        .is_some_and(|realm| realm.new_object_shape() == target_shape);
+                    let Some(index) = from_shape.place_for_copy_plan(onto_new_object_shape) else {
+                        return false;
+                    };
+                    let (plan, result_shape) = Self::make_copy_plan(vm, target_shape, &from_shape);
+                    let facts = plan.facts;
+                    from_shape.keep_copy_plan(vm, index, plan);
+                    (index, result_shape, facts, copy_with == CopyPropertiesWith::Set)
+                }
+            };
         if !facts.takes_existing(copy_with) {
             return false;
         }
         let adds = result_shape != target_shape;
-        if adds && !self.can_add_copied_properties(vm, from, copy_with) {
+        if adds && !self.can_add_copied_properties(vm, from, needs_prototype_check) {
             return false;
         }
 
@@ -2263,8 +2263,7 @@ impl Object {
         //     leaves it without a transition away from it.
         debug_assert!(!adds || !target_shape.is_stable());
         if facts.keeps_slots {
-            self.unsafe_set_shape(result_shape);
-            self.copy_direct_from(from, property_count);
+            self.clone_named_properties(result_shape, from);
             return true;
         }
         let existing_count = target_shape.property_count();
@@ -4987,8 +4986,24 @@ impl Object {
         }
     }
 
+    /// Give an object with no named properties a copy of all the named slots of `from`.
+    #[inline(always)]
+    fn clone_named_properties(&self, shape: Gc<Shape>, from: &Object) {
+        debug_assert_eq!(self.shape().property_count(), 0);
+        let count = shape.property_count();
+        debug_assert_eq!(count, from.shape().property_count());
+        let capacity = self.named_storage_capacity();
+        if count <= capacity {
+            self.copy_direct_from(from, count);
+        } else {
+            self.move_named_storage_out_of_line(capacity, count, Some(from));
+        }
+        self.shape.set(shape);
+    }
+
     /// Copy the first `count` slots into freshly initialized storage, or overwrite slots whose
     /// replacement cannot be observed by a watchpoint or a dependency on the global object.
+    #[inline]
     fn copy_direct_from(&self, from: &Object, count: u32) {
         debug_assert!(!self.shape().has_watched_slots() && !self.has_global_object_flag());
         assert!(!core::ptr::eq(self, from));
@@ -5130,13 +5145,13 @@ impl Object {
         // Start with four values. Objects without inline slots would
         // otherwise allocate three times for their first three properties.
         let new_capacity = needed.max(old_capacity.saturating_mul(2).clamp(4, value_storage::MAX_CAPACITY));
-        self.move_named_storage_out_of_line(old_capacity, new_capacity);
+        self.move_named_storage_out_of_line(old_capacity, new_capacity, None);
     }
 
     /// NB: The capacity of the storage never shrinks, which JIT code that added properties to an object it allocated
     ///     relies on.
     #[inline(never)]
-    fn move_named_storage_out_of_line(&self, old_capacity: u32, new_capacity: u32) {
+    fn move_named_storage_out_of_line(&self, old_capacity: u32, new_capacity: u32, clone_from: Option<&Object>) {
         let overlapped_indexed_elements = self.named_storage_overlaps_indexed_elements();
 
         // NB: Callers may have given the object a shape with more properties than its storage has room for already, so
@@ -5145,18 +5160,21 @@ impl Object {
         let heap = self.vm().heap();
         let old_storage = self.named_properties.get();
         let large = old_capacity > value_storage::MAX_CELL_CAPACITY;
-        if large {
-            // SAFETY: Named storage above this size is a separate large cell owned exclusively by the object.
-            //         No borrower of its slots can grow the storage.
-            if unsafe { value_storage::try_resize(heap, old_storage, new_capacity, Value::UNDEFINED) } {
-                return;
+        let values = if let Some(from) = clone_from {
+            // SAFETY: Allocation cannot collect and the new storage does not alias the source.
+            unsafe { from.named_property_values() }
+        } else {
+            if large {
+                // SAFETY: Named storage above this size is a separate large cell owned exclusively by the object.
+                //         No borrower of its slots can grow the storage.
+                if unsafe { value_storage::try_resize(heap, old_storage, new_capacity, Value::UNDEFINED) } {
+                    return;
+                }
             }
-        }
-        let new_storage = value_storage::allocate(heap, new_capacity, Value::UNDEFINED);
-        // SAFETY: Both storages hold at least old_capacity values, and they do not overlap.
-        unsafe {
-            core::ptr::copy_nonoverlapping(old_storage, new_storage, old_capacity as usize);
-        }
+            // SAFETY: The object owns the old storage and storage allocation cannot collect.
+            unsafe { ak::slice_from_raw_parts(old_storage, old_capacity as usize) }
+        };
+        let new_storage = value_storage::allocate_with_values(heap, new_capacity, values, Value::UNDEFINED);
         value_storage::install(&self.named_properties, new_storage);
         if large {
             // SAFETY: The object was the only owner of the previous large storage and has replaced it.
@@ -5178,7 +5196,7 @@ impl Object {
     #[cold]
     fn move_overlapping_named_storage_out_of_line(&self) {
         let capacity = self.named_storage_capacity();
-        self.move_named_storage_out_of_line(capacity, capacity);
+        self.move_named_storage_out_of_line(capacity, capacity, None);
     }
 
     // Indexed property storage
