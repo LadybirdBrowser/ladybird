@@ -292,8 +292,8 @@ impl<'w> Loops<'w> {
     }
 
     /// Whether `loop_` leaves `value`, which is live into its header, in its stack slot throughout, so that its register
-    /// is free for the loop: a value that the loop only carries through (no node of it uses the value), and that has a
-    /// slot from its definition on or does not fit in the registers along with the other values live in the loop.
+    /// is free for the loop. No node in the loop needs the value in a register, and the value has a slot from its
+    /// definition on or does not fit in the registers along with the other values live in the loop.
     ///
     /// OPTIMIZATION: Without this, the loop would evict such a value in each iteration and load it again at its end.
     pub fn leaves_in_stack(&self, loop_: &Loop, value: NodeId) -> bool {
