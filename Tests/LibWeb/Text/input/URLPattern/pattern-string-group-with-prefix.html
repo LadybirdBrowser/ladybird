@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const component of ["protocol", "username", "password", "hostname", "pathname", "search", "hash"]) {
+            const pattern = new URLPattern({ [component]: "{foo:bar}?" });
+            const reparsed = new URLPattern({ [component]: pattern[component] });
+            println(`${component}: ${pattern[component]}`);
+            for (const input of ["foobar", "foo"]) {
+                println(`  ${input}: ${pattern.test({ [component]: input })} ${reparsed.test({ [component]: input })}`);
+            }
+        }
+    });
+</script>

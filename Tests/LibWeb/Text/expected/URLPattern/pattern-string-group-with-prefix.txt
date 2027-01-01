@@ -1,0 +1,21 @@
+protocol: {foo:bar}?
+  foobar: true true
+  foo: false false
+username: {foo:bar}?
+  foobar: true true
+  foo: false false
+password: {foo:bar}?
+  foobar: true true
+  foo: false false
+hostname: {foo:bar}?
+  foobar: true true
+  foo: false false
+pathname: {foo:bar}?
+  foobar: true true
+  foo: false false
+search: {foo:bar}?
+  foobar: true true
+  foo: false false
+hash: {foo:bar}?
+  foobar: true true
+  foo: false false
