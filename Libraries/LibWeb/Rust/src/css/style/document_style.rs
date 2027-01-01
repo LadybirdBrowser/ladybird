@@ -38,6 +38,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::fast_hash::{FastMap, FastSet};
 use crate::html::body::LinkColors;
 use crate::html::navigable_container::is_top_level_document;
+use crate::html::offset_parent::flat_tree_parent_element;
 use crate::layout::host_reads::read_arena;
 use crate::layout::viewport_propagation::root_background_source;
 use crate::painting::force_dark::canvas_is_already_dark;
@@ -678,7 +679,7 @@ pub(super) fn note_animated_custom_properties_moved_in_stabilization_epoch(docum
 
 /// Whether the dependents of a size container whose box moved are computed again, as they are for its first few moves in
 /// a style stabilization epoch.
-pub(crate) fn note_size_container_moved_in_stabilization_epoch(document: NodeRef, style_node: StyleNodeID) -> bool {
+pub(crate) fn note_size_container_moved_in_stabilization_epoch(element: NodeRef, style_node: StyleNodeID) -> bool {
     // Inline-size containment keeps a container's content out of its intrinsic inline size, but the content can still
     // move its inline size through its block size: a grid item with a preferred aspect ratio stretched in its row has
     // its column sized from the row again, and the row grows to fit the content. Content sized in container-relative
@@ -686,16 +687,34 @@ pub(crate) fn note_size_container_moved_in_stabilization_epoch(document: NodeRef
     // dependents keep the style they computed against its box from the moves before.
     const MOVES_OF_A_SIZE_CONTAINER_IN_AN_EPOCH: u64 = 8;
 
+    let document = element.document();
     if !is_in_style_stabilization_epoch(document) {
         return true;
     }
     let mut moves = style_of(&document)
         .size_container_moves_in_stabilization_epoch
         .borrow_mut();
-    let moves = moves.entry(style_node).or_default();
-    *moves += 1;
-    if *moves == MOVES_OF_A_SIZE_CONTAINER_IN_AN_EPOCH + 1 {
+    let moves_of_container = moves.entry(style_node).or_default();
+    *moves_of_container += 1;
+    let moves_of_container = *moves_of_container;
+    if moves_of_container <= MOVES_OF_A_SIZE_CONTAINER_IN_AN_EPOCH {
+        return true;
+    }
+
+    // NB: Nested containers settle from the outermost one inward, and each one that settles can move all of those inside
+    //     of it. So a container gets one more move for each container around it that moved.
+    let containers_around_that_moved = std::iter::successors(flat_tree_parent_element(element), |&ancestor| {
+        flat_tree_parent_element(ancestor)
+    })
+    .filter(|ancestor| {
+        ancestor
+            .style_node_id()
+            .is_some_and(|style_node| moves.contains_key(&style_node))
+    })
+    .count() as u64;
+    let move_limit = MOVES_OF_A_SIZE_CONTAINER_IN_AN_EPOCH + containers_around_that_moved;
+    if moves_of_container == move_limit + 1 {
         note_rendering_trace_event("size container move guard");
     }
-    *moves <= MOVES_OF_A_SIZE_CONTAINER_IN_AN_EPOCH
+    moves_of_container <= move_limit
 }
