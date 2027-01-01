@@ -67,7 +67,7 @@ public:
     };
     StartedWorkerAgent start_worker_agent(WebContentClient&, Web::PageId page_id, CanonicalEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest);
 
-    void register_dedicated_worker(WebContentClient& host, RequestServerSiteBindings const& owner_bindings, CanonicalEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest, IPC::ChannelEnd<WebWorkerClientEndpoint> end);
+    void register_dedicated_worker(WebContentClient& host, RequestServerSiteBindings const& owner_bindings, CanonicalDocument const* owner_document, CanonicalEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest, IPC::ChannelEnd<WebWorkerClientEndpoint> end);
     void owner_did_terminate_dedicated_worker(WebContentClient const& host, Web::HTML::WorkerAgentOwnerToken);
 
     // A service worker runs on a thread of a WebContent process of its own, which has no pages.
@@ -96,6 +96,8 @@ public:
     void post_broadcast_channel_message(Web::HTML::PostedBroadcastChannelMessage, CanonicalEnvironmentSettingsObject const& source_settings, IPC::ConnectionBase const& source_connection, IsPrivate);
     void for_each_request_server_site_bindings(Function<IterationDecision(RequestServerSiteBindings&)> const&);
     WebContentClient* host_of_request_server_client(int client_id) const;
+    // The document that the dedicated worker with the RequestServer client belongs to, if the client is of one.
+    CanonicalDocument const* owner_document_of_request_server_client(int client_id) const;
     ErrorOr<void> simulate_request_server_connection_loss_for_testing(WebContentClient&, Web::PageId page_id);
 
     // Those of a private session that is over, whose workers only their extended lifetime keeps, are not to meet the next

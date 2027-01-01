@@ -33,5 +33,12 @@ browser.runtime.onMessage.addListener(token => {
     lines.push(`image of the cross-site frame: ${image.type}`);
     lines.push(`    frameId: ${image.frameId === request("cross").frameId}`);
     lines.push(`    parentFrameId: ${image.parentFrameId === 0}`);
+    for (const name of ["worker", "innerworker", "fetched"]) {
+        const details = request(name);
+        lines.push(`${name} of the cross-site frame: ${details.type}`);
+        lines.push(`    frameId: ${details.frameId === request("cross").frameId}`);
+        lines.push(`    parentFrameId: ${details.parentFrameId === 0}`);
+        lines.push(`    tab: ${details.tabId === top.tabId}`);
+    }
     return Promise.resolve(lines);
 });

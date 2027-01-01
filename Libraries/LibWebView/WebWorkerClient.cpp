@@ -632,7 +632,7 @@ void WebWorkerClient::register_dedicated_worker(Web::HTML::WorkerAgentStartReque
     auto outside_settings = hosted_environment(request.outside_settings.id);
     if (!outside_settings.has_value() || !m_host)
         return;
-    WorkerAgentManager::the().register_dedicated_worker(*m_host, m_request_server_site_bindings, *outside_settings, move(request), move(end));
+    WorkerAgentManager::the().register_dedicated_worker(*m_host, m_request_server_site_bindings, owner_document(), *outside_settings, move(request), move(end));
 }
 
 void WebWorkerClient::did_terminate_dedicated_worker(Web::HTML::WorkerAgentOwnerToken owner_token)

@@ -221,7 +221,7 @@ WorkerAgentManager::StartedWorkerAgent WorkerAgentManager::start_worker_agent(We
 }
 
 // NB: A worker that is not taken up here loses its connection before it starts, and its owner fires an error at it.
-void WorkerAgentManager::register_dedicated_worker(WebContentClient& host, RequestServerSiteBindings const& owner_bindings, CanonicalEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest request, IPC::ChannelEnd<WebWorkerClientEndpoint> end)
+void WorkerAgentManager::register_dedicated_worker(WebContentClient& host, RequestServerSiteBindings const& owner_bindings, CanonicalDocument const* owner_document, CanonicalEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest request, IPC::ChannelEnd<WebWorkerClientEndpoint> end)
 {
     if (request.agent_type != Web::HTML::AgentType::DedicatedWorker)
         return;
@@ -239,6 +239,7 @@ void WorkerAgentManager::register_dedicated_worker(WebContentClient& host, Reque
 
     auto client = client_or_error.release_value();
     client->set_owner_token(request.owner_token);
+    client->set_owner_document(owner_document);
     set_up_worker(*client, request, outside_settings);
     auto serialized_outside_settings = outside_settings.serialize(request.outside_settings);
     start_worker(*client, move(request), serialized_outside_settings, false, Web::HighResolutionTime::unsafe_shared_current_time(), {});
@@ -866,6 +867,15 @@ WebContentClient* WorkerAgentManager::host_of_request_server_client(int client_i
     for (auto const& client : m_clients) {
         if (client->request_server_site_bindings().has_client(client_id))
             return client->host();
+    }
+    return nullptr;
+}
+
+CanonicalDocument const* WorkerAgentManager::owner_document_of_request_server_client(int client_id) const
+{
+    for (auto const& client : m_clients) {
+        if (client->request_server_site_bindings().has_client(client_id))
+            return client->owner_document();
     }
     return nullptr;
 }

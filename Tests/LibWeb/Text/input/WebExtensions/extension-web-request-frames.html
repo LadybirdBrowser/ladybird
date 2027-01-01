@@ -2,7 +2,7 @@
 <script src="../include.js"></script>
 <script>
     // The requests of a tab name the frame that they are for with the IDs that webNavigation gives the frame: those of
-    // a navigation the frame that it loads, and those of a document its own frame.
+    // a navigation the frame that it loads, and those of a document or its dedicated workers the document's frame.
     promiseTest(async () => {
         const { uuid } = JSON.parse(await internals.loadTestExtension("web-request-frames"));
         const server = httpTestServer();
@@ -20,13 +20,30 @@
         };
         const image = await page("image", "b", "<svg xmlns='http://www.w3.org/2000/svg'/>", "image/svg+xml");
         const nested = await page("nested", "c", "nested");
-        const cross = await page("cross", "b", `<img src="${image}"><iframe src="${nested}"></iframe>`);
+        const fetched = await page("fetched", "b", "fetched", "text/plain");
+        const innerWorker = await page("innerworker", "b", `fetch("${fetched}").then(() => postMessage("fetched"));`, "text/javascript");
+        const worker = await page(
+            "worker",
+            "b",
+            `new Worker("${innerWorker}").onmessage = event => postMessage(event.data);`,
+            "text/javascript"
+        );
+        const cross = await page(
+            "cross",
+            "b",
+            `<img src="${image}"><iframe src="${nested}"></iframe>
+            <script>new Worker("${worker}").onmessage = () => top.postMessage("worker", "*");<\/script>`
+        );
         const same = await page("same", "a", "same");
         const top = await page(
             "top",
             "a",
             `<iframe src="${same}"></iframe><iframe src="${cross}"></iframe>
-            <script>addEventListener("load", () => opener.postMessage("loaded", "*"));<\/script>`
+            <script>
+                const loaded = new Promise(resolve => addEventListener("load", resolve));
+                const fetched = new Promise(resolve => addEventListener("message", resolve));
+                Promise.all([loaded, fetched]).then(() => opener.postMessage("loaded", "*"));
+            <\/script>`
         );
 
         const message = () => new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
