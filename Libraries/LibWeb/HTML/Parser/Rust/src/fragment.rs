@@ -201,7 +201,6 @@ macro_rules! supported_tags {
         }
 
         /// The identity of the `Utf16FlyString` of every supported tag, by tag id.
-        #[cfg(not(test))]
         fn tag_names() -> &'static [usize; TAG_ID_COUNT] {
             static TAG_NAMES: std::sync::OnceLock<[usize; TAG_ID_COUNT]> = std::sync::OnceLock::new();
             TAG_NAMES.get_or_init(|| {
@@ -301,7 +300,6 @@ fn scan<T: CodeUnit>(input: &[T], tape: &mut RustHtmlFragmentTape) -> bool {
     Scanner {
         input,
         offset: 0,
-        #[cfg(not(test))]
         tag_names: tag_names(),
         tape,
     }
@@ -311,7 +309,6 @@ fn scan<T: CodeUnit>(input: &[T], tape: &mut RustHtmlFragmentTape) -> bool {
 struct Scanner<'a, T> {
     input: &'a [T],
     offset: usize,
-    #[cfg(not(test))]
     tag_names: &'static [usize; TAG_ID_COUNT],
     tape: &'a mut RustHtmlFragmentTape,
 }
@@ -660,15 +657,7 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
     }
 
     fn tag_name(&self, tag: TagId) -> usize {
-        #[cfg(not(test))]
-        {
-            self.tag_names[tag.index()]
-        }
-        // NB: There are no fly strings in the standalone tests, which get the tag id in place of one.
-        #[cfg(test)]
-        {
-            tag.index()
-        }
+        self.tag_names[tag.index()]
     }
 
     /// The tag slot of `tag`, which is the next one if the fragment has had no element with this tag yet.
@@ -714,27 +703,17 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
 }
 
 fn known_attribute_name_identity<T: CodeUnit>(name: &[T]) -> usize {
-    #[cfg(not(test))]
-    {
-        scan::ascii_name_bytes(name, &mut [0; 32])
-            .and_then(known_attribute_name)
-            .map_or(0, |name| name.raw_identity())
-    }
-    // NB: There are no fly strings in the standalone tests, which only tell known names from other names.
-    #[cfg(test)]
-    {
-        usize::from(
-            scan::ascii_name_bytes(name, &mut [0; 32])
-                .and_then(known_attribute_name)
-                .is_some(),
-        )
-    }
+    scan::ascii_name_bytes(name, &mut [0; 32])
+        .and_then(known_attribute_name)
+        .map_or(0, |name| name.raw_identity())
 }
 
 #[cfg(test)]
 mod tests {
     use super::RustFfiHtmlFragmentOperationKind::*;
     use super::*;
+    use crate::known_names::tag_name;
+    use crate::token::KnownName;
 
     /// What the scanner makes of `input`, in tree order with the matching end tags, or `None` if it turns the input down.
     fn scan_to_text<T: CodeUnit>(input: &[T]) -> Option<String> {
@@ -757,7 +736,9 @@ mod tests {
             match operation.kind {
                 AppendElement { tag_slot, is_void } => {
                     text.push_str(if is_void { "void" } else { "open" });
-                    text.push_str(&format!(" #{}", tape.tag_names[tag_slot as usize]));
+                    // SAFETY: The identities of tag names are those of constant fly strings.
+                    let tag_name = unsafe { ak::Utf16FlyString::from_raw_borrowed(tape.tag_names[tag_slot as usize]) };
+                    text.push_str(&format!(" {}", String::from_utf16_lossy(&tag_name.to_utf16())));
                     let attributes = &tape.attributes[operation.start as usize..][..operation.length as usize];
                     for attribute in attributes {
                         text.push_str(&format!(
@@ -806,14 +787,10 @@ mod tests {
 
     #[test]
     fn elements_attributes_and_text_become_operations() {
-        let div = tag_id!("div").index();
-        let input = tag_id!("input").index();
         assert_eq!(
             scan_str("a<div class=\"x y\" data-id='7' hidden>caf\u{E9}<input type = \"checkbox\" /></div >").unwrap(),
-            format!(
-                "text \"a\"\nopen #{div} class!=\"x y\" data-id=\"7\" hidden!=\"\"\ntext \"caf\u{E9}\"~\n\
-                 void #{input} type!=\"checkbox\"\nclose\n"
-            )
+            "text \"a\"\nopen div class!=\"x y\" data-id=\"7\" hidden!=\"\"\ntext \"caf\u{E9}\"~\n\
+             void input type!=\"checkbox\"\nclose\n"
         );
         assert_eq!(scan_str("").unwrap(), "");
         assert_eq!(scan_str("x > y").unwrap(), "text \"x > y\"\n");
@@ -851,12 +828,15 @@ mod tests {
         assert_eq!(slots(&tape), [0, 1, 2, 0, 1]);
         assert_eq!(
             tape.tag_names,
-            [tag_id!("div").index(), tag_id!("b").index(), tag_id!("br").index()]
+            [tag_name!("div"), tag_name!("b"), tag_name!("br")].map(KnownName::raw_identity)
         );
         assert!(!scan(b"<span><i>".as_slice(), &mut tape));
         assert!(scan(b"<i></i><div></div>".as_slice(), &mut tape));
         assert_eq!(slots(&tape), [0, 1]);
-        assert_eq!(tape.tag_names, [tag_id!("i").index(), tag_id!("div").index()]);
+        assert_eq!(
+            tape.tag_names,
+            [tag_name!("i"), tag_name!("div")].map(KnownName::raw_identity)
+        );
     }
 
     #[test]
@@ -939,7 +919,7 @@ mod tests {
             assert_eq!(marks(&format!("{indent}x<br>")), [(length + 1, false)]);
             assert_eq!(
                 scan_str(&format!("<b>{indent}</b>")).unwrap(),
-                format!("open #{}\ntext {indent:?}\nclose\n", tag_id!("b").index())
+                format!("open b\ntext {indent:?}\nclose\n")
             );
         }
     }
@@ -1001,10 +981,9 @@ mod tests {
 
     #[test]
     fn character_references_keep_their_context_and_text_node() {
-        let div = tag_id!("div").index();
         assert_eq!(
             scan_str("<div title='&notit;' data-id=&#65;>a &notit; &lt;b&gt;&#x1f600;&amp;z</div>").unwrap(),
-            format!("open #{div} title!=\"&notit;\" data-id=\"A\"\ntext \"a ¬it; <b>😀&z\"\nclose\n")
+            "open div title!=\"&notit;\" data-id=\"A\"\ntext \"a ¬it; <b>😀&z\"\nclose\n"
         );
         assert_eq!(scan_str("a &amp; b&#65;").unwrap(), "text \"a & bA\"\n");
         assert_eq!(scan_str("水 &bogus; &").unwrap(), "text \"水 &bogus; &\"\n");

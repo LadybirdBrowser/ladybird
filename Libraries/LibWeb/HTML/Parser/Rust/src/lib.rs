@@ -12,6 +12,9 @@ pub mod meta_charset_scanner;
 pub mod parser;
 pub mod preload_scanner;
 mod scan;
+#[cfg(test)]
+#[path = "../../../../../../AK/Rust/strings_without_ak.rs"]
+mod strings_without_ak;
 pub mod token;
 pub mod token_dump;
 pub mod tokenizer;
