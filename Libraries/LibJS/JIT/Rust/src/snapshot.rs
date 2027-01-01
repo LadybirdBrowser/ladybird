@@ -1152,8 +1152,14 @@ intrinsics! {
     //     shape of that object a prototype shape, and the transition
     //     to the shape of objects with that prototype leaves the
     //     realm's empty object shape unstable.
+    //     An optional descriptor map contributes named and indexed reads.
     ObjectCreate: helper(
-        Value; [Value, OptionalValue] => Value, reads(SHAPES), writes(SHAPES), facts(extra_arguments_are_observable)
+        Value; [Value, OptionalValue] => Value, reads(NAMED | ELEMENTS_AND_COUNTS), writes(SHAPES), facts(extra_arguments_are_observable, declines_for_whole_kinds)
+    );
+    /// `Object.defineProperties`. The helper only adds properties to empty ordinary objects.
+    ObjectDefineProperties: helper(
+        Value; [Value, Value] => Value, reads(NAMED | ELEMENTS_AND_COUNTS),
+        writes(NAMED | ELEMENTS_AND_COUNTS), facts(declines_for_whole_kinds)
     );
     /// `Object.assign`.
     // NB: The helper declines where the target does not take all

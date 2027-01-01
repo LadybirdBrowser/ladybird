@@ -4814,7 +4814,8 @@ impl Object {
 
     /// On an extensible, empty ordinary object all keys are new and
     /// defining them cannot fail or run user code.
-    fn can_add_all_properties(&self) -> bool {
+    #[inline]
+    pub(crate) fn can_add_all_properties(&self) -> bool {
         let shape = self.shape();
         shape.property_count() == 0
             && self.indexed_storage_kind() == IndexedStorageKind::None
@@ -4836,6 +4837,9 @@ impl Object {
         // SAFETY: Collection is deferred, and the conversion below does
         // not call user code or change any of the input slots.
         let input = unsafe { props.named_property_values() };
+        if input.is_empty() {
+            return true;
+        }
         const INLINE_CAPACITY: usize = 16;
         let mut values = defer_gc.cover(SmallVec::<[Value; INLINE_CAPACITY]>::new());
         let mut attributes = SmallVec::<[PropertyAttributes; INLINE_CAPACITY]>::new();
@@ -4861,7 +4865,25 @@ impl Object {
         true
     }
 
-    fn try_add_all_properties(&self, vm: &Vm, props: &Object, capacity: usize) -> bool {
+    fn definition_capacity(&self) -> usize {
+        let shape = self.shape();
+        if shape.has_default_string_properties_in_order() {
+            shape.property_count() as usize
+        } else {
+            0
+        }
+    }
+
+    /// The JIT can fall back to the builtin if the target is still
+    /// unchanged and none of the descriptor reads have run user code.
+    #[cfg(feature = "jit")]
+    pub(crate) fn try_define_properties_in_storage(&self, vm: &Vm, properties: Value) -> bool {
+        properties.is_object()
+            && self.can_add_all_properties()
+            && self.try_add_all_properties(vm, &properties.as_object())
+    }
+
+    fn try_add_all_properties(&self, vm: &Vm, props: &Object) -> bool {
         debug_assert!(self.can_add_all_properties());
         DeferGc::scope(vm, |defer_gc| {
             if props.own_property_keys_are_those_of_its_shape()
@@ -4871,6 +4893,7 @@ impl Object {
             {
                 return self.try_add_named_properties(vm, defer_gc, props);
             }
+            let capacity = props.definition_capacity();
             let mut list = defer_gc.cover(SmallVec::<[(PropertyKey, PropertyDescriptor); 8]>::with_capacity(
                 capacity,
             ));
@@ -4899,15 +4922,10 @@ impl Object {
             return Ok(self.as_gc());
         }
         // 3. Let descriptors be a new empty List.
-        let capacity = if shape.has_default_string_properties_in_order() {
-            shape.property_count() as usize
-        } else {
-            0
-        };
         let add_all = self.can_add_all_properties();
-        let descriptors = MarkedVec::with_capacity(vm, if add_all { 0 } else { capacity });
+        let descriptors = MarkedVec::with_capacity(vm, if add_all { 0 } else { props.definition_capacity() });
         let collected = if add_all {
-            self.try_add_all_properties(vm, &props, capacity)
+            self.try_add_all_properties(vm, &props)
         } else {
             // Keep collection deferred while appending to the list under the
             // source shape's borrow. Definitions below can run user code.

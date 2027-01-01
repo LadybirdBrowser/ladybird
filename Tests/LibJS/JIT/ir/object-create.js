@@ -30,8 +30,9 @@ if (Object.getPrototypeOf(createWithUndefined(1)) !== prototype) throw new Error
 // CHECK: CallIntrinsic ObjectCreate
 // CHECK-NOT: CallNative
 
-// Making an object may change the shape of its prototype. The second
-// load must check that the stable shape dependency still holds.
+// Making an object may change the shape of its prototype. Check that the
+// stable shape dependency still holds. The helper does not change the
+// value of m, so the first load also supplies the second read.
 const q = { m: 1 };
 function createAndRead() {
     const before = q.m;
@@ -68,7 +69,8 @@ if (createAndRead() !== 2 || createWithoutPrototype() !== null) throw new Error(
 // CHECK: LoadNamed +0 ([[Q:#0x[0-9a-f]+]],
 // CHECK: CallIntrinsic ObjectCreate ({{[^,]+}}, [[Q]], #empty)
 // CHECK: AssumeValid
-// CHECK-NEXT: LoadNamed +0 ([[Q]],
+// CHECK-NOT: LoadNamed +0 ([[Q]],
+// CHECK: Return
 
 // CHECK-FUNCTION: createWithExtraArgument
 // CHECK-PASS: frame initialization

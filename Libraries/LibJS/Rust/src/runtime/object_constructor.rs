@@ -58,6 +58,8 @@ pub(crate) static PREVENT_EXTENSIONS_FUNCTION: RawNativeFunctionPointer =
 pub(crate) static IS_FROZEN_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::is_frozen);
 pub(crate) static IS_SEALED_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::is_sealed);
 pub(crate) static ASSIGN_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::assign);
+pub(crate) static DEFINE_PROPERTIES_FUNCTION: RawNativeFunctionPointer =
+    raw_native!(ObjectConstructor::define_properties);
 pub(crate) static DEFINE_PROPERTY_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::define_property);
 pub(crate) static GET_OWN_PROPERTY_NAMES_FUNCTION: RawNativeFunctionPointer =
     raw_native!(ObjectConstructor::get_own_property_names);
@@ -77,7 +79,7 @@ impl ObjectConstructor {
                 // 20.1.2.21 Object.prototype, https://tc39.es/ecma262/#sec-object.prototype
                 prototype(|_vm, realm| { Value::from_object(realm.object_prototype()) }),
                 method("defineProperty", DEFINE_PROPERTY_FUNCTION, 3),
-                method("defineProperties", raw_native!(ObjectConstructor::define_properties), 2),
+                method("defineProperties", DEFINE_PROPERTIES_FUNCTION, 2),
                 method("is", IS_FUNCTION, 2),
                 method("getOwnPropertyDescriptor", GET_OWN_PROPERTY_DESCRIPTOR_FUNCTION, 2),
                 method("getOwnPropertyDescriptors", GET_OWN_PROPERTY_DESCRIPTORS_FUNCTION, 1),
@@ -820,6 +822,13 @@ pub(crate) fn try_define_property_without_running_code(
         return None;
     }
     let key = PropertyKey::from_value_without_coercion(vm, key)?;
+    if target.can_add_all_properties() {
+        let (value, attributes) = vm
+            .descriptor_field_cache()
+            .read_new_property(vm, &attributes.as_object())?;
+        target.storage_add(vm, &key, ValueAndAttributes::new(value, attributes));
+        return Some(true);
+    }
     if !target.can_define_own_property_in_storage(&key) {
         return None;
     }
