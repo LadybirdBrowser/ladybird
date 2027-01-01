@@ -1,5 +1,5 @@
-// Object.getPrototypeOf and Reflect.getPrototypeOf look up the prototype through a runtime helper, without a native
-// frame, and exit where the helper declines.
+// Object.getPrototypeOf and Reflect.getPrototypeOf look up the prototype inline, without a native
+// frame, and exit for objects with exotic [[GetPrototypeOf]].
 
 class A {}
 const objects = [new A(), {}, []];
@@ -19,11 +19,11 @@ if (count(6) !== 6) throw new Error("wrong prototypes");
 
 // CHECK-FUNCTION: count
 // CHECK-PASS: frame initialization
-// CHECK: CallIntrinsic GetPrototypeOf
-// CHECK: CallIntrinsic GetPrototypeOf
+// CHECK: GetPrototypeOf
+// CHECK: GetPrototypeOf
 // CHECK-NOT: CallNative
 
-// A site that got a value the helper declines for exits once, and keeps the helper in the next code, with the call's
+// A site that got a proxy exits once, and keeps the inline lookup in the next code, with the call's
 // slow path for such values.
 
 function prototypeOf(value) {
@@ -32,14 +32,17 @@ function prototypeOf(value) {
 jit.prepare(prototypeOf);
 for (let i = 0; i < 10; ++i) prototypeOf(objects[i % 3]);
 jit.compile(prototypeOf);
-if (prototypeOf("string") !== String.prototype) throw new Error("wrong primitive");
+if (prototypeOf("string") !== String.prototype || prototypeOf(1.5) !== Number.prototype)
+    throw new Error("wrong primitive");
+if (jit.exitCount(prototypeOf)) throw new Error("exited for a primitive");
+if (prototypeOf(new Proxy([], {})) !== Array.prototype) throw new Error("wrong proxy");
 jit.discard(prototypeOf);
 jit.compile(prototypeOf);
 if (prototypeOf(objects[0]) !== A.prototype) throw new Error("wrong object");
 
 // CHECK-FUNCTION: prototypeOf
 // CHECK-PASS: frame initialization
-// CHECK: CallIntrinsic GetPrototypeOf
+// CHECK: GetPrototypeOf
 // CHECK: CallSlowPath
 // CHECK-NOT: Exit SlowPath
 
@@ -50,14 +53,14 @@ function prototypeOfInlined(value) {
 jit.prepare(prototypeOfInlined);
 for (let i = 0; i < 10; ++i) prototypeOfInlined(objects[i % 3]);
 jit.compile(prototypeOfInlined);
-if (prototypeOfInlined("string") !== String.prototype) throw new Error("wrong primitive");
+if (prototypeOfInlined(new Proxy({}, {})) !== Object.prototype) throw new Error("wrong proxy");
 jit.discard(prototypeOfInlined);
 jit.compile(prototypeOfInlined);
 if (prototypeOfInlined(new Proxy([], {})) !== Array.prototype) throw new Error("wrong proxy");
 
 // CHECK-FUNCTION: prototypeOfInlined
 // CHECK-PASS: frame initialization
-// CHECK: [[RESULT:v[0-9]+]] = CallIntrinsic GetPrototypeOf
+// CHECK: [[RESULT:v[0-9]+]] = GetPrototypeOf
 // CHECK-NEXT: BranchTaggedEquals ([[RESULT]], #empty) -> [[COLD:b[0-9]+]], {{b[0-9]+}}
 // CHECK: [[COLD]] <- {{b[0-9]+}} cold:
 // CHECK: CallNative {{@e1:[0-9]+}} without inlined frames

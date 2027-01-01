@@ -44,7 +44,7 @@ if (lookUp(3) !== 3) throw new Error("wrong lookups");
 
 // CHECK-FUNCTION: lookUp
 // CHECK-PASS: frame initialization
-// CHECK: CallIntrinsic ObjectPrototypeProtoGetter
+// CHECK: GetPrototypeOf
 // CHECK: CallIntrinsic ReflectGet
 // CHECK: CallIntrinsic ErrorIsError
 // CHECK-NOT: CallNative

@@ -1,6 +1,5 @@
-// Compiled code looks up Object.getPrototypeOf and Reflect.getPrototypeOf of objects through a runtime helper, and
-// leaves primitives and proxies to the builtins. What they return must be the interpreter's for values of every kind,
-// also when the prototypes of the objects change after the code was compiled.
+// Compiled code loads ordinary prototypes inline. Object also knows primitive wrapper prototypes, while
+// Reflect throws for those inputs. Exercise exotic objects and changes of prototype after compilation.
 
 class A {}
 class B extends A {}
@@ -106,3 +105,11 @@ function changeInLoop(n) {
 let changes = 0;
 for (let i = 0; i < 30; ++i) changes += changeInLoop(100).length;
 console.log("changes in the loop", changes, changeInLoop(6).join(" "));
+
+// The extracted __proto__ getter also converts its receiver.
+const getter = Object.getOwnPropertyDescriptor(Object.prototype, "__proto__").get;
+function viaGetter(value) {
+    return getter.call(value);
+}
+for (let i = 0; i < 50; ++i) viaGetter(i);
+for (const value of values()) console.log(call(viaGetter, value));

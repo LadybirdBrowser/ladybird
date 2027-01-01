@@ -1164,6 +1164,9 @@ define_ops! {
         CheckPrototypeChainValid {
             validity: CellId,
         },
+        /// The [[Prototype]] of input 0, or the prototype of its wrapper in the realm of `executable`
+        /// for a primitive if given. Empty where the builtin must handle the lookup, including proxies.
+        GetPrototypeOf { executable: Option<u32> },
         /// Whether the `[[Prototype]]` chain of input 0 contains input 1, like
         /// the loop of OrdinaryHasInstance: false for values that are not
         /// objects, as a `Repr::Bool`. Exits with `ExitKind::BadType` unless
