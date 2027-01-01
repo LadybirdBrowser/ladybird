@@ -12,6 +12,7 @@ use crate::css::style::reaction_application::{
     DisplayListInvalidation, request_document_repaint, set_needs_to_record_display_list,
 };
 use crate::dom::cssom_view::report_clamped_scroll_offset;
+use crate::dom::flown_layout::svg_paint_resources_are_as_painted_frame_saw_them;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::visual_viewport::visual_context_tree_inputs;
@@ -418,8 +419,6 @@ impl PaintPreparationFacts {
 
 unsafe extern "C" {
     fn web_dom_document_paint_preparation_facts(document: &NodeCell, facts: &mut PaintPreparationFacts);
-    /// Whether the SVG paint resources of the document are those that the layout being painted saw.
-    fn web_dom_document_svg_paint_resources_are_as_painted_frame_saw_them(document: &NodeCell) -> bool;
 }
 
 fn paint_preparation_facts(_: &MainThread<'_>, document: NodeRef) -> PaintPreparationFacts {
@@ -615,9 +614,7 @@ fn sync_svg_paint_resources(
     // A frame whose layout flew beside the event loop is painted as its style and layout saw the DOM, while the URLs
     // resolve in the DOM as it is now. So once script has changed an SVG paint resource since, the frame keeps the
     // resources resolved for it before.
-    // SAFETY: The document is live.
-    let snapshot = unsafe { web_dom_document_svg_paint_resources_are_as_painted_frame_saw_them(document.cell()) }
-        .then(|| host.fresh_rows(read));
+    let snapshot = svg_paint_resources_are_as_painted_frame_saw_them(document, host).then(|| host.fresh_rows(read));
     let mut not_yet = false;
     let mut resolve = |main_thread: &mut MainThread, rows: &crate::painting::paint_read::PaintSource<'_>, request| {
         let Some(snapshot) = &snapshot else {

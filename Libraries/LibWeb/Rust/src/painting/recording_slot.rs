@@ -16,11 +16,16 @@
 //! the document host's, on the host's thread: only the recording entries, the publication and the
 //! trace reach it, through [`crate::render_state::DocumentHost::recording`].
 
+use crate::animations::rendering_update::has_scroll_timelines;
+use crate::css::style::computation_inputs::has_size_dependent_starting_style;
+use crate::css::style::sheet_input::host_if_made;
+use crate::dom::entry_node::EntryNode;
+use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::layout::node_data::NodeSlotId;
 use crate::layout::{LayoutNodeArena, RowsVersion};
 use crate::paint_stage::Presenting;
 use crate::painting::display_list::commands::UniqueNodeId;
-use crate::painting::ffi::FfiFlightBlocker;
+use crate::painting::ffi::document_host_has_boxes_with_auto_content_visibility;
 use crate::painting::paint_read::PaintSource;
 use crate::painting::paint_state::{PendingRecording, PendingRecordingTrace};
 use crate::painting::presentation::Presentation;
@@ -678,16 +683,38 @@ pub(crate) fn freeze_recording_frame(arena: &mut LayoutNodeArena, inputs: FrameI
     })
 }
 
+unsafe extern "C" {
+    /// Whether the update runs in a nested event loop, and so finishes before the task that spins it goes on, or a view
+    /// transition of the document captures its rendering in step with the update.
+    fn web_html_rendering_update_stays_in_step(document: RawNodeRef) -> bool;
+}
+
+/// Whether the style or the layout of a rendering update of `document` may fly beside the event loop.
+#[unsafe(no_mangle)]
+pub extern "C" fn document_rendering_update_may_fly(document: EntryNode<'_>) -> bool {
+    FlightLicense::of_rendering_update(document.enter().1).is_some()
+}
+
 /// The right of a rendering update's frame to fly beside the event loop: the document had no
-/// flight blocker. Only [`FlightLicense::for_blocker`] mints one.
+/// flight blocker. Only [`FlightLicense::of_rendering_update`] mints one.
 pub(crate) struct FlightLicense {
     _private: (),
 }
 
 impl FlightLicense {
-    /// The license of a recording whose document has `blocker`, if it has none.
-    pub(crate) fn for_blocker(blocker: FfiFlightBlocker) -> Option<Self> {
-        (blocker == FfiFlightBlocker::None).then_some(Self { _private: () })
+    /// The license of the rendering update's frame of `document`, unless something reads what the frame computes before
+    /// the next task.
+    pub(crate) fn of_rendering_update(document: NodeRef) -> Option<Self> {
+        // SAFETY: The document is live.
+        let is_blocked = unsafe { web_html_rendering_update_stays_in_step(document) }
+            // Scroll-state container queries read the scroll state the update snapshots after layout.
+            || document.document_core().has_scroll_state_query_containers()
+            || has_size_dependent_starting_style(document)
+            // An element's `content-visibility: auto` is determined after layout, and styles it again.
+            || host_if_made(document).is_some_and(|host| document_host_has_boxes_with_auto_content_visibility(host))
+            // A scroll-driven timeline takes its time from the layout of the update it is stale in.
+            || has_scroll_timelines(document);
+        (!is_blocked).then_some(Self { _private: () })
     }
 }
 

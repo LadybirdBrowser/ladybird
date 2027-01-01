@@ -829,6 +829,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/dom/anchor_name_map.rs"),
             manifest_dir.join("src/dom/document.rs"),
             manifest_dir.join("src/dom/document_shadow_roots.rs"),
+            manifest_dir.join("src/dom/flown_layout.rs"),
             manifest_dir.join("src/dom/editability.rs"),
             manifest_dir.join("src/dom/element.rs"),
             manifest_dir.join("src/dom/pseudo_element.rs"),
@@ -1253,15 +1254,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     );
     // The host queues the engine's changes on the document host, which the layout header declares.
     declare_document_host_of_layout_header(&mut style_engine_config);
-    // A style update flies only where nothing blocks it, which the layout header names as it does for a recording.
-    style_engine_config.export.rename.insert(
-        "FfiFlightBlocker".to_string(),
-        "Web::Layout::RustFFI::FfiFlightBlocker".to_string(),
-    );
-    style_engine_config
-        .after_includes
-        .get_or_insert_with(String::new)
-        .push_str("\nnamespace Web::Layout::RustFFI { enum class FfiFlightBlocker : uint8_t; }");
 
     // The host's objects a style reaction is applied through cross as the host's own types, except an element a struct
     // holds, which crosses opaque. A box kind crosses as the byte of the host's own enum.
@@ -1658,7 +1650,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/layout/paint_timing.rs"),
             manifest_dir.join("src/layout/viewport_propagation.rs"),
             manifest_dir.join("src/layout/update_layout.rs"),
-            manifest_dir.join("src/layout/update_layout/main_thread_entries.rs"),
             manifest_dir.join("src/layout/flex_formatting_context.rs"),
             manifest_dir.join("src/layout/grid_formatting_context.rs"),
             manifest_dir.join("src/layout/svg_formatting_context.rs"),
@@ -1691,6 +1682,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/painting/presentation.rs"),
             manifest_dir.join("src/painting/vector_image_cache.rs"),
             manifest_dir.join("src/painting/recorded_scrolling.rs"),
+            manifest_dir.join("src/painting/recording_slot.rs"),
             manifest_dir.join("src/painting/rasterize.rs"),
             manifest_dir.join("src/svg/filter.rs"),
             manifest_dir.join("src/svg/geometry.rs"),

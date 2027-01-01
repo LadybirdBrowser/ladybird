@@ -100,6 +100,10 @@ use crate::css::style::style_update::can_keep_style_for_geometry_read;
 use crate::css::style::style_update::drain_flown_style_update;
 use crate::css::style::style_update::update_style;
 use crate::css::style::transaction;
+use crate::dom::flown_layout::{
+    hand_svg_root_natural_size_to_container, note_svg_paint_resources_changed, request_wanted_font_faces,
+    take_requested_font_faces,
+};
 use crate::dom::range::RangeCell;
 use crate::domurl;
 use crate::encoding_detection::get_an_encoding;
@@ -145,7 +149,6 @@ use crate::selection::core::selection_range_of;
 use crate::stage::MainThread;
 use crate::stage::OnMainThread;
 use crate::svg::referrers;
-use crate::svg::svg_element;
 
 unsafe extern "C" {
     /// Has the cookie version of `document` follow its URL, which changed from `old_url` to `new_url`.
@@ -208,7 +211,7 @@ pub(super) fn element_id_changed(
     form_owner::reset_form_owners_after_id_change(main_thread, document);
 
     let new_id = id_of(element);
-    svg_element::note_paint_resources_changed(document);
+    note_svg_paint_resources_changed(main_thread, document);
     if let Some(old_id) = old_id {
         referrers::resource_id_changed(main_thread, document, &old_id);
     }
@@ -225,7 +228,7 @@ pub(super) fn element_with_id_was_added_or_removed(
     form_owner::reset_form_owners_after_id_change(main_thread, document);
 
     if let Some(id) = id_of(element) {
-        svg_element::note_paint_resources_changed(document);
+        note_svg_paint_resources_changed(main_thread, document);
         referrers::resource_id_changed(main_thread, document, &id);
     }
 }
@@ -256,7 +259,7 @@ pub(super) fn subtree_was_moved(
         moved_ids,
     );
     if moved_ids {
-        svg_element::note_paint_resources_changed(document);
+        note_svg_paint_resources_changed(main_thread, document);
         for id in &ids {
             referrers::resource_id_changed(main_thread, document, id);
         }
@@ -1599,12 +1602,6 @@ pub enum DocumentLayoutStep {
     ObserveIntersectionsInLayoutInFlight,
     NoteStyleReadBetweenRenderingUpdates,
     DidDrainStyleUpdateBesideRenderingUpdate,
-    /// Answers whether a read of an element's style wanted any, which may be there by now.
-    RequestFontFacesWantedByStyleRead,
-    RequestWantedFontFaces,
-    /// Answers whether a font face that the last layout update went without may be there by now.
-    TakeRequestedFontFace,
-    HandSvgRootNaturalSizeToContainer,
     FlushPendingDomMutations,
 }
 
@@ -2349,9 +2346,7 @@ fn update_layout_sampling(
     // update reached before can leave one behind again, so this settles.
     let update_style_and_layout = |main_thread: &mut MainThread<'_>| {
         update_style_and_layout_once(main_thread, document, reason, animation_sampling_scope);
-        while document.document_core().owed_image_arrived.take()
-            || layout_step(main_thread, document, DocumentLayoutStep::TakeRequestedFontFace)
-        {
+        while document.document_core().owed_image_arrived.take() || take_requested_font_faces(document) {
             update_style_and_layout_once(main_thread, document, reason, animation_sampling_scope);
         }
     };
@@ -2401,7 +2396,7 @@ fn update_style_and_layout_once(
     style_engine_begin_style_record_view_epoch(host);
 
     run_layout_update(
-        &mut main_thread.with_host(host),
+        main_thread,
         host,
         begin_layout_read(document).1,
         reason == UpdateLayoutReason::InspectDevToolsLayoutData,
@@ -2410,9 +2405,9 @@ fn update_style_and_layout_once(
     // font-display timer and the load-event delayer are all document state. It leaves the face's number behind instead,
     // and the request happens here, once the pass has ended and in the same rendering update. A face that resolves as it
     // is requested, as a local() one does, changes the fonts the pass picked.
-    layout_step(main_thread, document, Step::RequestWantedFontFaces);
+    request_wanted_font_faces(main_thread, host);
 
-    layout_step(main_thread, document, Step::HandSvgRootNaturalSizeToContainer);
+    hand_svg_root_natural_size_to_container(main_thread, document);
 
     style_engine_end_style_record_view_epoch(host);
     if document.document_core().needs_scroll_container_resnap.get() && is_active(document) {

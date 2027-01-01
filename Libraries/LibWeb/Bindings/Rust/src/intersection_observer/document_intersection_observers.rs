@@ -164,7 +164,7 @@ impl DocumentIntersectionObservers {
         self.observers.borrow().iter().any(|observer| observer.get().is_some())
     }
 
-    fn has_observation_targets(&self) -> bool {
+    pub(super) fn has_observation_targets(&self) -> bool {
         self.observers.borrow().iter().any(|observer| {
             observer
                 .get()

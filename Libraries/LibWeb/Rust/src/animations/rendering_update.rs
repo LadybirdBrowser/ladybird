@@ -235,9 +235,7 @@ pub extern "C" fn animations_document_has_associated_animations(document: EntryN
 
 /// Whether a scroll timeline is associated with `document`, or an animation looked up the timelines its elements
 /// declare by name.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_document_has_scroll_timelines(document: EntryNode<'_>) -> bool {
-    let (_, document) = document.enter();
+pub(crate) fn has_scroll_timelines(document: NodeRef) -> bool {
     // SAFETY: The document is live, and the borrow ends with this function.
     let animations = unsafe { &*animations_of(document) };
     animations.named_timelines.is_some()

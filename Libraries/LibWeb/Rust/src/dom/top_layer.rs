@@ -211,12 +211,6 @@ pub(crate) fn has_pending_top_layer_changes(document: NodeRef) -> bool {
     top_layer_lists(document).is_some_and(|lists| !lists.pending_membership_changes.is_empty())
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_has_pending_top_layer_changes(document: EntryNode<'_>) -> bool {
-    let (_, document) = document.enter();
-    has_pending_top_layer_changes(document)
-}
-
 /// A membership change builds the element's box again: the layout tree build plans the child list of the viewport, where
 /// the boxes of the top layer members are, and the list the element's box was in before. Runs after style update so
 /// that the build sees the elements' up-to-date computed display.

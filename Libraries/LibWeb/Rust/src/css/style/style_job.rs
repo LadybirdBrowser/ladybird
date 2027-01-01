@@ -16,7 +16,6 @@ use super::tree::StyleNodeID;
 use crate::css::custom_properties::{CustomPropertyRegistry, retain_custom_property_registry};
 use crate::css::media_features::MediaFeatureEnvironment;
 use crate::css::rule::CompiledFunction;
-use crate::painting::ffi::FfiFlightBlocker;
 use crate::painting::recording_slot::FlightLicense;
 use crate::render_state::{BegunRead, DocumentHost, FrameJob, RenderState, TaskBoundary, fly};
 use std::sync::Arc;
@@ -341,11 +340,8 @@ pub(super) unsafe fn let_style_job_fly(
     host: &DocumentHost,
     root: StyleNodeID,
     computation_inputs: FfiDocumentStyleComputationInputs,
-    blocker: FfiFlightBlocker,
+    license: &FlightLicense,
 ) -> bool {
-    let Some(license) = FlightLicense::for_blocker(blocker) else {
-        return false;
-    };
     if host.has_flown_style() {
         return false;
     }
@@ -356,7 +352,7 @@ pub(super) unsafe fn let_style_job_fly(
         flies: true,
     };
     host.keep_style_inputs(root, Arc::clone(&job.computation_inputs));
-    fly(host, FrameJob::Style(job), &license);
+    fly(host, FrameJob::Style(job), license);
     true
 }
 

@@ -1175,14 +1175,6 @@ pub(crate) fn has_size_containers_needing_evaluation_after_layout(host: &Documen
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_has_size_containers_needing_evaluation_after_layout(
-    host: &DocumentHost,
-    read: &BegunRead,
-) -> bool {
-    has_size_containers_needing_evaluation_after_layout(host, read)
-}
-
 /// Whether an element of the document of `host` may remember its size.
 pub(crate) fn may_have_elements_remembering_size(host: &DocumentHost, read: &BegunRead) -> bool {
     match host.known_engine_facts() {

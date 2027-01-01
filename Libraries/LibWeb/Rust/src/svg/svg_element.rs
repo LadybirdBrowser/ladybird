@@ -15,19 +15,21 @@ use crate::css::parser::value_parser::parse_attribute_as_css_value;
 use crate::css::property_metadata::property_id;
 use crate::css::style::document_style::presentation_attribute_style_changed;
 use crate::css::style::pipeline::Record;
+use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
 use crate::css::style_value_arc::StyleValueArc;
 use crate::dom::abstract_element::AbstractElement;
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::element::{Element, as_element};
 use crate::dom::element_steps::{ChildrenChangeKind, PresentationalHints};
 use crate::dom::event_handlers::global_event_handler_attribute_change_steps;
+use crate::dom::flown_layout::note_svg_paint_resources_changed;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::language::parent_or_shadow_host_element;
 use crate::dom::layout_invalidation::{LayoutTreeUpdateReason, set_needs_layout_tree_update};
 use crate::dom::layout_invalidation::{LayoutUpdateReason, set_needs_layout_update};
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DOCUMENT_OPEN_HAS_HAD_SVG_PAINT_RESOURCE;
-use crate::dom::node_ref::{NodeRef, RawNodeRef};
+use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::weak_node::WeakNode;
 use crate::fast_hash::FastMap;
@@ -45,14 +47,6 @@ use crate::svg::use_element;
 use ak::Utf16StringUnits;
 use core::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
-
-unsafe extern "C" {
-    /// Has the changed presentation attribute style of the connected `element` published.
-    /// Notes that what the paint servers and the filters of `document` describe may have changed.
-    fn web_svg_note_paint_resources_changed(document: RawNodeRef);
-    /// Has `document` painted again without a resource element that left it.
-    fn web_svg_resource_element_removed(document: RawNodeRef);
-}
 
 /// What an SVG element keeps after the prefix of DOM::Element.
 #[derive(Default)]
@@ -381,7 +375,7 @@ pub(crate) fn attribute_change_steps(
     if value_changed {
         use_element::svg_element_changed(main_thread, element);
         if element.is_connected() {
-            note_paint_resource_description_may_have_changed(element);
+            note_paint_resource_description_may_have_changed(main_thread, element);
         }
         if layout_reads_attribute(element.class_id(), local_name) {
             republish_attribute_facts(main_thread, element);
@@ -468,7 +462,7 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, element: NodeRef
             .document_core()
             .set_open_flag(DOCUMENT_OPEN_HAS_HAD_SVG_PAINT_RESOURCE, true);
     }
-    note_paint_resource_description_may_have_changed(element);
+    note_paint_resource_description_may_have_changed(main_thread, element);
 }
 
 pub(crate) fn removing_steps(
@@ -478,7 +472,7 @@ pub(crate) fn removing_steps(
     _old_ancestor: NodeRef,
     old_root: NodeRef,
 ) {
-    note_paint_resource_description_may_have_changed(element);
+    note_paint_resource_description_may_have_changed(main_thread, element);
 
     if !use_element::svg_element_removed_from_tree(main_thread, element, old_root) {
         return;
@@ -497,19 +491,18 @@ pub(crate) fn removing_steps(
 
     // NB: A reference to a gradient or a filter builds no resource box, and resolves as the display list is recorded.
     if element.element_core().and_then(|core| core.id()).is_some() {
-        // SAFETY: The document is live.
-        unsafe { web_svg_resource_element_removed(element.document()) };
+        request_document_repaint(main_thread, element.document(), DisplayListInvalidation::PaintCommands);
     }
 }
 
 pub(crate) fn moving_steps(
-    _main_thread: &mut MainThread<'_>,
+    main_thread: &mut MainThread<'_>,
     element: NodeRef,
     _is_subtree_root: IsSubtreeRoot,
     old_ancestor: NodeRef,
 ) {
     if describes_paint_resource(element) || describes_paint_resource(old_ancestor) {
-        note_paint_resources_changed(element.document());
+        note_svg_paint_resources_changed(main_thread, element.document());
     }
 }
 
@@ -521,7 +514,7 @@ pub(crate) fn children_changed_steps(
     _: Option<NodeRef>,
 ) {
     use_element::svg_element_changed(main_thread, element);
-    note_paint_resource_description_may_have_changed(element);
+    note_paint_resource_description_may_have_changed(main_thread, element);
 }
 
 pub(crate) fn adopting_steps(_main_thread: &mut MainThread<'_>, element: NodeRef, _old_document: NodeRef) {
@@ -562,14 +555,9 @@ fn describes_paint_resource(node: NodeRef) -> bool {
         && inclusive_svg_ancestors(node).any(is_paint_resource_element)
 }
 
-pub(crate) fn note_paint_resources_changed(document: NodeRef) {
-    // SAFETY: The document is live.
-    unsafe { web_svg_note_paint_resources_changed(document) };
-}
-
-pub(crate) fn note_paint_resource_description_may_have_changed(element: NodeRef) {
+pub(crate) fn note_paint_resource_description_may_have_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
     if describes_paint_resource(element) {
-        note_paint_resources_changed(element.document());
+        note_svg_paint_resources_changed(main_thread, element.document());
     }
 }
 

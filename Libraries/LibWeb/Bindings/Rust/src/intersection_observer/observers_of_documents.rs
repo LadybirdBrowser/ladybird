@@ -32,6 +32,10 @@ pub(crate) const HOOKS: IntersectionObserverHooks = IntersectionObserverHooks {
     unobserve_a_video,
     video_is_near_the_viewport,
     is_intersection_observation_target,
+    has_observation_targets: |document| {
+        intersection_observers_of(&document_of(Vm::of_this_thread(), document))
+            .is_some_and(|observers| observers.has_observation_targets())
+    },
     collect_observers,
 };
 

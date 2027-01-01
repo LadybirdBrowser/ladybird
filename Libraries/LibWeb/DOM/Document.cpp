@@ -773,11 +773,6 @@ void Document::invalidate_layout_tree(InvalidateLayoutTreeReason reason)
     tear_down_layout_tree();
 }
 
-bool Document::has_size_containers_needing_evaluation_after_layout(Layout::BegunRead const& read) const
-{
-    return CSS::StyleEngineFFI::style_engine_has_size_containers_needing_evaluation_after_layout(render_host(), &read);
-}
-
 void Document::update_layout(UpdateLayoutReason reason)
 {
     RustFFI::rust_dom_document_update_layout(this, reason);
@@ -801,17 +796,6 @@ bool Document::take_layout_step(RustFFI::DocumentLayoutStep step)
         return false;
     case RustFFI::DocumentLayoutStep::DidDrainStyleUpdateBesideRenderingUpdate:
         HTML::main_thread_event_loop().did_drain_style_update_beside_rendering_update(*this);
-        return false;
-    case RustFFI::DocumentLayoutStep::RequestFontFacesWantedByStyleRead:
-        return CSS::web_css_request_wanted_pending_faces();
-    case RustFFI::DocumentLayoutStep::RequestWantedFontFaces:
-        if (CSS::web_css_request_wanted_pending_faces())
-            m_requested_wanted_font_faces = true;
-        return false;
-    case RustFFI::DocumentLayoutStep::TakeRequestedFontFace:
-        return exchange(m_requested_wanted_font_faces, false);
-    case RustFFI::DocumentLayoutStep::HandSvgRootNaturalSizeToContainer:
-        hand_svg_root_natural_size_to_container(Layout::ForcedReadScope { *this });
         return false;
     case RustFFI::DocumentLayoutStep::FlushPendingDomMutations:
         page().client().flush_pending_dom_mutations();
@@ -1889,15 +1873,6 @@ bool Document::has_style_work(Layout::BegunRead const& read) const
     return CSS::StyleEngineFFI::rust_css_document_has_style_work(this, &read);
 }
 
-bool Document::let_style_update_fly(Layout::RustFFI::FfiFlightBlocker blocker)
-{
-    if (blocker != Layout::RustFFI::FfiFlightBlocker::None || has_flown_style_update())
-        return false;
-    auto flies = CSS::StyleEngineFFI::rust_css_let_style_update_fly(this, blocker);
-    m_svg_paint_resource_changes_when_style_flew = m_svg_paint_resource_changes;
-    return flies;
-}
-
 // https://html.spec.whatwg.org/multipage/dom.html#render-blocked
 bool Document::is_render_blocked() const
 {
@@ -2051,33 +2026,6 @@ void Document::request_frame_for_pending_repaint()
 
     if (auto container = navigable->container())
         container->document().request_frame_for_pending_repaint();
-}
-
-void Document::note_svg_paint_resources_changed()
-{
-    ++m_svg_paint_resource_changes;
-    if (auto* host = render_host_if_created(); host && Layout::RustFFI::render_state_note_svg_paint_resources_changed(host))
-        set_needs_repaint(InvalidateDisplayList::No);
-}
-
-void Document::svg_resource_element_removed()
-{
-    set_needs_repaint(InvalidateDisplayList::PaintCommands);
-}
-
-void RustFFI::web_svg_note_paint_resources_changed(Node* document)
-{
-    as<Document>(*document).note_svg_paint_resources_changed();
-}
-
-void RustFFI::web_svg_resource_element_removed(Node* document)
-{
-    as<Document>(*document).svg_resource_element_removed();
-}
-
-bool Document::svg_paint_resources_are_as_painted_frame_saw_them() const
-{
-    return !reads_layout_as_it_flew() || m_svg_paint_resource_changes == m_svg_paint_resource_changes_when_layout_flew;
 }
 
 void Document::schedule_full_accumulated_visual_context_rebuild(Layout::RustFFI::VisualContextUpdateScope scope)
@@ -2427,16 +2375,20 @@ void web_dom_document_is_ready_for_webdriver_bidi_scripts(Document* document)
 
 }
 
+namespace Web::Layout {
+
+ForcedReadScope::ForcedReadScope(DOM::Document const& document)
+    : m_read(*RustFFI::document_host_begun_read(document.render_host()))
+{
+}
+
+}
+
 namespace Web::Layout::RustFFI {
 
 void web_dom_document_paint_preparation_facts(DOM::Node const* document, PaintPreparationFacts* facts)
 {
     *facts = const_cast<DOM::Document&>(as<DOM::Document>(*document)).paint_preparation_facts();
-}
-
-bool web_dom_document_svg_paint_resources_are_as_painted_frame_saw_them(DOM::Node const* document)
-{
-    return as<DOM::Document>(*document).svg_paint_resources_are_as_painted_frame_saw_them();
 }
 
 }

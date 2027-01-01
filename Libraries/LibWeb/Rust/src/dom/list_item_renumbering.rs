@@ -21,7 +21,6 @@ use std::collections::HashSet;
 use libgc_api::Trace;
 
 use super::abstract_element::AbstractElement;
-use super::entry_node::EntryNode;
 use super::layout_invalidation::LayoutTreeUpdateReason;
 use super::layout_invalidation::has_display_contents;
 use super::layout_invalidation::set_needs_layout_tree_update;
@@ -107,20 +106,8 @@ pub(crate) fn has_pending_list_item_renumbers(document: NodeRef) -> bool {
     list_item_renumbers(document).is_some_and(|renumbers| !renumbers.pending.borrow().is_empty())
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_has_pending_list_item_renumbers(document: EntryNode<'_>) -> bool {
-    let (_, document) = document.enter();
-    has_pending_list_item_renumbers(document)
-}
-
 pub(crate) fn has_stale_list_item_counters(document: NodeRef) -> bool {
     list_item_renumbers(document).is_some_and(|renumbers| !renumbers.stale.borrow().is_empty())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_has_stale_list_item_counters(document: EntryNode<'_>) -> bool {
-    let (_, document) = document.enter();
-    has_stale_list_item_counters(document)
 }
 
 fn is_list_owner(node: NodeRef) -> bool {

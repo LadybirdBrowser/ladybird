@@ -2413,21 +2413,14 @@ pub extern "C" fn rust_dom_document_size_of_content(
     true
 }
 
-/// Writes the natural size of the document's `<svg>` document element as its last layout
-/// negotiated it to `natural_size` and returns true, unless it is what the last call handed over.
-/// The size is all absent if the document element is no `<svg>` with a box.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_take_changed_document_svg_root_natural_size(
+/// The natural size of the document's `<svg>` document element as its last layout negotiated it, unless it is what the
+/// last call answered. The size is all absent if the document element is no `<svg>` with a box.
+pub(crate) fn take_changed_document_svg_root_natural_size(
     host: &crate::render_state::DocumentHost,
     read: &crate::render_state::BegunRead,
-    natural_size: &mut crate::painting::host::FfiNaturalSize,
-) -> bool {
-    let changed = super::host_reads::read_arena(host, read, (), |arena, ()| {
+) -> Option<crate::painting::host::FfiNaturalSize> {
+    super::host_reads::read_arena(host, read, (), |arena, ()| {
         arena.take_changed_document_svg_root_natural_size()
-    });
-    let Some(changed) = changed else {
-        return false;
-    };
-    *natural_size = changed.into();
-    true
+    })
+    .map(Into::into)
 }

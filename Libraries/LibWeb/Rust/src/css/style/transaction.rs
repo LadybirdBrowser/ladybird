@@ -38,7 +38,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::slots::assign_slottables_of_document_if_needed;
 use crate::dom::strings::FlyStringField;
 use crate::html::form_owner::is_form_associated_element;
-use crate::painting::ffi::FfiFlightBlocker;
+use crate::painting::recording_slot::FlightLicense;
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use crate::stage::MainThread;
 use std::time::Instant;
@@ -201,11 +201,9 @@ pub(super) fn end_flown_drain(main_thread: &mut MainThread<'_>, document: NodeRe
 }
 
 /// Queues what a drain that ended while the writes of `document` were set aside left to wait behind them.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_did_queue_style_writes_set_aside(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
+pub(crate) fn did_queue_style_writes_set_aside(main_thread: &mut MainThread<'_>, document: NodeRef) {
     if host_of(document).engine_memo().changes_wait_for_writes_set_aside.take() {
-        queue_changes_that_waited_for_flown_drain(&mut main_thread, document);
+        queue_changes_that_waited_for_flown_drain(main_thread, document);
     }
 }
 
@@ -224,13 +222,13 @@ pub(super) fn take_in_fonts_resolved_against_older_tables(main_thread: &mut Main
     (font_computer_hooks(main_thread).take_in_resolutions_against_older_tables)(document.cell());
 }
 
-/// Lets the pending transaction of `document` under `root`, its document element, fly beside the event loop where
-/// `blocker` is none, and answers whether it flies. The next style update drains it first, with drain_flown().
+/// Lets the pending transaction of `document` under `root`, its document element, fly beside the event loop, and
+/// answers whether it flies. The next style update drains it first, with drain_flown().
 pub(super) fn let_fly(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
     root: StyleNodeID,
-    blocker: FfiFlightBlocker,
+    license: &FlightLicense,
 ) -> bool {
     let host = host_of(document);
     submit_recorded_input(main_thread, document);
@@ -240,7 +238,7 @@ pub(super) fn let_fly(
     // drain_flown() takes them.
     style_engine_begin_style_record_view_epoch(host);
     // SAFETY: Nothing changed the document since the inputs were gathered.
-    let flies = unsafe { style_job::let_style_job_fly(host, root, inputs.inputs, blocker) };
+    let flies = unsafe { style_job::let_style_job_fly(host, root, inputs.inputs, license) };
     if !flies {
         style_engine_end_style_record_view_epoch(host);
     }

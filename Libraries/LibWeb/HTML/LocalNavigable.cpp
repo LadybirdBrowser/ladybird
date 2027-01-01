@@ -70,6 +70,7 @@
 #include <LibWeb/HTML/SessionHistoryEntry.h>
 #include <LibWeb/HTML/SourceSnapshotParams.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
+#include <LibWeb/HTML/TagNames.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/Layout/ForcedReadScope.h>
@@ -3070,6 +3071,50 @@ bool RustFFI::web_html_local_navigable_is_provisional(HTML::LocalNavigable* navi
 void RustFFI::web_html_document_cross_process_id(Node* document, HTML::CrossProcessId* id)
 {
     *id = as<Document>(*document).id();
+}
+
+}
+
+namespace Web {
+
+Layout::RustFFI::FfiLayoutUpdateHostFacts Layout::RustFFI::web_dom_document_layout_update_host_facts(DOM::Node* node)
+{
+    auto& document = as<DOM::Document>(*node);
+    auto navigable = document.navigable();
+    bool document_is_active = navigable && navigable->active_document().ptr() == &document;
+    auto viewport_rect = document_is_active ? navigable->viewport_rect() : CSSPixelRect {};
+    return {
+        .document_is_active = document_is_active,
+        .should_collect_devtools_layout_data = document.page().client().has_active_devtools_client(),
+        .suppresses_viewport_scrolling = document_is_active && navigable->container_suppresses_viewport_scrolling(),
+        .force_dark_enabled = document_is_active && navigable->force_dark_enabled(),
+        .viewport_inline_size_raw = viewport_rect.width().raw_value(),
+        .viewport_block_size_raw = viewport_rect.height().raw_value(),
+        // NB: The popup of an extension is as big as its content, which its layout measures.
+        .measures_content_inline_size = document_is_active && navigable->is_top_level_traversable() && document.page().is_extension_popup(),
+    };
+}
+
+void DOM::RustFFI::web_html_clamp_viewport_scroll_offset(DOM::Node* document)
+{
+    as<DOM::Document>(*document).navigable()->clamp_viewport_scroll_offset();
+}
+
+bool DOM::RustFFI::web_html_remote_container_is_embed_or_object(DOM::Node* document)
+{
+    auto navigable = as<DOM::Document>(*document).navigable();
+    if (!navigable->is_local_root())
+        return false;
+    auto const& local_name = navigable->container_state().element.local_name;
+    return local_name == HTML::TagNames::embed || local_name == HTML::TagNames::object;
+}
+
+void DOM::RustFFI::web_html_set_natural_size_for_remote_container(DOM::Node* document, Layout::RustFFI::FfiNaturalSize const* natural_size)
+{
+    CSS::SizeWithAspectRatio size { natural_size->width, natural_size->height, {} };
+    if (natural_size->has_aspect_ratio)
+        size.aspect_ratio = CSSPixelFraction(natural_size->aspect_ratio_numerator, natural_size->aspect_ratio_denominator);
+    as<DOM::Document>(*document).navigable()->set_natural_size_of_active_document_for_remote_container(size);
 }
 
 }
