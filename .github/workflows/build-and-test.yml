@@ -295,6 +295,20 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: ctest --parallel --output-on-failure -E 'LibWebAccessibilityBridge|AccessibilityBridgeMac' --test-dir Build --timeout 1800
 
+      # Like the Distribution builds, the Fuzzers build links static libraries. There, the linker leaves out each object
+      # file that nothing refers to — and with it, anything that only the file's static constructors register.
+      - name: Test - Load a page with static libraries
+        if: ${{ inputs.build_preset == 'Fuzzers' }}
+        timeout-minutes: 3
+        working-directory: ${{ github.workspace }}
+        shell: bash
+        run: |
+          page=$(mktemp --suffix=.html)
+          echo '<!doctype html><p id="p">Loaded, </p><script>p.append("and ran a script")</script>' > "$page"
+          timeout --kill-after=5 60 \
+              Build/bin/ladybird --headless=text --force-cpu-painting --temporary-profile "file://$page" | tee "$page.txt"
+          grep -q 'Loaded, and ran a script' "$page.txt"
+
       # The AT-SPI2 tests need a Linux build that is neither Sanitizer nor All_Debug:
       # - Sanitizer's ASan-instrumented Qt-on-XCB hits a buffer overflow in libxkbcommon-x11.
       # - All_Debug's ENABLE_ALL_THE_DEBUG_MACROS log volume starves the Qt event loop, so AT-SPI2 registration never
