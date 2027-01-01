@@ -751,6 +751,17 @@ Web::HTML::HistoryObjectLengthAndIndex TraversableSessionHistory::get_the_histor
     };
 }
 
+Web::HTML::HistoryObjectLengthAndIndex TraversableSessionHistory::get_the_history_object_length_and_index(i32 step, CanonicalSessionHistoryEntry const& target_entry, Web::HTML::HistoryEntryUpdates const& target_entry_updates) const
+{
+    auto const& replacement_document_state = target_entry_updates.replacement_document_state;
+    if (!replacement_document_state.has_value() || replacement_document_state->id == target_entry.document_state->id)
+        return get_the_history_object_length_and_index(step);
+
+    TraversableSessionHistory updated_history { m_visits, m_current_session_history_step };
+    updated_history.did_replace_document_state_of(target_entry);
+    return updated_history.get_the_history_object_length_and_index(updated_history.get_the_used_step(step));
+}
+
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#getting-session-history-entries-for-the-navigation-api
 Optional<Vector<Web::HTML::SessionHistoryEntryDescriptor>> TraversableSessionHistory::get_session_history_entries_for_the_navigation_api(CanonicalNavigable const& navigable, i32 target_step, Web::HTML::HistoryEntryUpdates const& target_entry_updates) const
 {

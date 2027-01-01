@@ -1,0 +1,4 @@
+Redirected: true
+Sibling state: null
+Steps removed, as the parent sees it: 1
+Steps removed, as the sibling sees it: 1
