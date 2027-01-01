@@ -27,11 +27,11 @@
 //! merges whose other predecessors do not jump to them start with every value
 //! in its stack slot (see `liveness::state_predecessor()`).
 //!
-//! Loops (see `loops`) keep their registers for what they use: a loop header
-//! leaves the values that the loop only carries through in their stack slots
-//! where they have them already or do not fit in the registers, and inside
-//! a loop, the values it reads again in its next iteration are evicted after
-//! those used only after it.
+//! A loop header (see `loops`) can leave a value on the stack if the
+//! loop only uses it in place or carries it through unused. It does so
+//! if the value has a slot already or the registers cannot hold every
+//! live value. The allocator prefers to evict values needed only after
+//! the loop over those needed in the next iteration.
 //!
 //! Cold blocks (see `Block::is_cold`) come last in linear order and cost the
 //! other blocks nothing: they start with the register state of the block
@@ -777,8 +777,8 @@ impl<'w> Allocator<'_, 'w> {
         }
     }
 
-    /// How soon `value` is needed again, as a key that orders the values by it (smaller is sooner). Inside a loop,
-    /// the uses later in the iteration come first, then the values the next iteration reads (live into the loop and
+    /// How soon `value` is needed in a register again, as a key that orders the values by it (smaller is sooner).
+    /// Inside a loop, later uses in this iteration come first, then values used on the next one (live into the loop and
     /// used in it before here), in the order it reads them, then the values used after the loop.
     fn next_use(&self, value: NodeId, at: u32) -> (u8, u32) {
         let uses = self.liveness.use_positions(value);

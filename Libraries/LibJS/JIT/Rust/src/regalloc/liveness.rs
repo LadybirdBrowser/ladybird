@@ -59,7 +59,7 @@ pub(super) struct ValueLiveness<'w> {
     /// For each block, the most registers of each class (indexed by `RegisterClass`) that a node of it needs with every
     /// value live there in one.
     pub pressure: ZoneVec<'w, [u32; 2]>,
-    /// For each value, the positions of the nodes that use it as an input, in order. A phi input is used
+    /// For each value, the positions of the nodes that use it in a register, in order. A phi input is used
     /// at the control node of its predecessor, where the moves into the phis are.
     uses: Lists<'w, u32>,
     // NB: Only fill() reads what is below.
@@ -202,7 +202,7 @@ impl<'w> ValueLiveness<'w> {
         self.flags[value.index()] & NEEDS_SPILL != 0
     }
 
-    /// The positions of the nodes that use `value` as an input, in order.
+    /// The positions of the nodes that use `value` in a register, in order.
     pub fn use_positions(&self, value: NodeId) -> &[u32] {
         self.uses.get(value.index())
     }
@@ -221,12 +221,6 @@ impl<'w> ValueLiveness<'w> {
         self.frame_runs[frame.index()] = Run::new(start, self.frame_uses.len());
         // NB: How many values the frame states of a graph have in all is known only when they are listed.
         check_items(self.frame_uses.len())
-    }
-
-    fn note_use(&mut self, value: NodeId, position: u32, block: usize) -> Result<(), CompileFailure> {
-        self.uses.count(value.index());
-        self.use_pairs.push(pair(value.0, position));
-        self.add_seed(value, block)
     }
 
     /// Start a walk up from a use in this block unless it also defines the value.
@@ -272,15 +266,13 @@ impl<'w> ValueLiveness<'w> {
             }
         }
 
-        // The uses of each value: where it is an input, and the blocks it is used in that are not its own.
-        self.uses.begin_counts(graph.nodes.len());
+        // Each value is live into the blocks that use it, except for the one that defines it.
         for (index, block) in graph.blocks.iter().enumerate() {
             for node_id in block.body.iter().chain(&block.control) {
                 let node = graph.node(*node_id);
-                let position = self.positions[node_id.index()];
                 for input in &node.inputs {
                     if is_allocated_value(graph, *input) {
-                        self.note_use(*input, position, index)?;
+                        self.add_seed(*input, index)?;
                     }
                 }
                 if let Some(frame) = node.frame_state {
@@ -293,21 +285,14 @@ impl<'w> ValueLiveness<'w> {
             let block_id = BlockId::from_index(index);
             // The predecessor of a block with phis has only one outgoing edge (see verify_edges()).
             if let [successor] = *graph.successors(block_id) {
-                let end = self.positions[graph.control_id(block_id).index()];
                 for (_, input) in phi_inputs_from(graph, block_id, successor) {
                     if is_allocated_value(graph, input) {
-                        self.note_use(input, end, index)?;
+                        self.add_seed(input, index)?;
                     }
                 }
             }
         }
 
-        // We collected the uses in linear order, so the positions of each value come out sorted.
-        self.uses.end_counts(0);
-        for &entry in &self.use_pairs {
-            self.uses.fill(high(entry) as usize, low(entry));
-        }
-        self.uses.end_fill();
         self.live.fill(0);
 
         // Walk up from the uses of each value, as far as the block of its definition.
@@ -350,11 +335,19 @@ impl<'w> ValueLiveness<'w> {
         }
         self.live_in.end_fill();
 
+        // Collect the register uses here, where we already look up each node's input constraints.
+        self.uses.begin_counts(graph.nodes.len());
+
         // OPTIMIZATION: Rather than marking every value live across each call there, which takes time quadratic in
         //               the size of code that keeps many values live past many of them (like a large array literal
         //               of arrays), the walk counts the calls, notes the count where each value becomes live, and
         //               compares it where the value is defined or the block starts.
         for (index, block) in graph.blocks.iter().enumerate() {
+            let first_use = self.use_pairs.len();
+            let mut note_register_use = |value: NodeId, user: NodeId| {
+                self.uses.count(value.index());
+                self.use_pairs.push(pair(value.0, self.positions[user.index()]));
+            };
             let mut calls = 0u32;
             // How many values of each class are live where the walk is.
             let mut live_counts = [0u32; 2];
@@ -385,6 +378,7 @@ impl<'w> ValueLiveness<'w> {
                 for (_, input) in phi_inputs_from(graph, block_id, successor) {
                     if is_allocated_value(graph, input) {
                         mark_live_out(&mut self.live, &mut self.live_since, input);
+                        note_register_use(input, graph.control_id(block_id));
                     }
                 }
             }
@@ -438,6 +432,11 @@ impl<'w> ValueLiveness<'w> {
                     if !is_allocated_value(graph, input) {
                         continue;
                     }
+                    // A use that can read the value in place keeps it live. Only a use that requires a register
+                    // should influence when the allocator expects to reload the value.
+                    if index < info.inputs.len() && info.inputs.get(index) != InputConstraint::Anywhere {
+                        note_register_use(input, *node_id);
+                    }
                     let dies_here = use_value(input);
                     if dies_here && index < info.in_place.input_count() {
                         reusable |= REUSE_INPUT << index;
@@ -469,6 +468,8 @@ impl<'w> ValueLiveness<'w> {
                     *most = (*most).max(needed);
                 }
             }
+            // The walk saw this block's uses last to first. Keep each value's positions in linear order.
+            self.use_pairs[first_use..].reverse();
             self.pressure.push(pressure);
             for phi in &block.phis {
                 if self.live[phi.index()] != mark {
@@ -499,6 +500,11 @@ impl<'w> ValueLiveness<'w> {
             // NB: The frame states of the nodes give a block deaths that its inputs do not tell.
             check_items(self.dying.len())?;
         }
+        self.uses.end_counts(0);
+        for &entry in &self.use_pairs {
+            self.uses.fill(high(entry) as usize, low(entry));
+        }
+        self.uses.end_fill();
         Ok(())
     }
 }
@@ -601,6 +607,33 @@ mod tests {
         assert!(liveness.is_live_in(BlockId(2), phi));
         assert!(liveness.needs_spill(phi));
         assert!(!liveness.needs_spill(input));
+    }
+
+    #[test]
+    fn an_input_read_in_place_keeps_a_value_live_without_needing_a_register() {
+        let mut graph = Graph::default();
+        let entry = graph.add_block(Block::default());
+        let target = graph.add_block(Block::default());
+        let guarded = graph.add(Op::LoadSlot { slot: 0 }, &[], Some(Repr::Tagged));
+        let object = graph.add(Op::LoadSlot { slot: 1 }, &[], Some(Repr::Tagged));
+        graph.blocks[entry.index()].body.extend_from_slice(&[guarded, object]);
+        graph.blocks[entry.index()].control = Some(graph.add(Op::Jump { target }, &[], None));
+
+        let check = graph.add(Op::CheckNoAlias, &[guarded, object], None);
+        let returned = graph.add(Op::Return, &[object], None);
+        graph.blocks[target.index()].predecessors.push(entry);
+        graph.blocks[target.index()].body.push(check);
+        graph.blocks[target.index()].control = Some(returned);
+
+        let size = Size::of(&graph).unwrap();
+        let liveness = ValueLiveness::compute(&graph, &size, crate::test_zone()).unwrap();
+        assert!(liveness.is_live_in(target, guarded));
+        assert_eq!(liveness.dies_at(check), [guarded]);
+        assert!(liveness.use_positions(guarded).is_empty());
+        assert_eq!(
+            liveness.use_positions(object),
+            [liveness.positions[check.index()], liveness.positions[returned.index()]]
+        );
     }
 
     #[test]
