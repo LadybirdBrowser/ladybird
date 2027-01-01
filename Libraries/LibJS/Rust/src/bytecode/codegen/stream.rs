@@ -73,6 +73,7 @@ const UNBOUND: u32 = u32::MAX;
 #[derive(Clone, Copy, Debug)]
 pub enum ValKind {
     Value(Operand),
+    NegatedTest(Operand),
     Callee {
         callee: Operand,
         this_value: Operand,
@@ -187,7 +188,11 @@ impl Val {
             | ValKind::Callee { callee: operand, .. }
             | ValKind::ObjectLiteral { object: operand, .. }
             | ValKind::ArrayList { array: operand, .. } => operand,
-            ValKind::Target(_) | ValKind::SuperThis | ValKind::BuiltinCallee(_) | ValKind::FrameArguments(_) => {
+            ValKind::NegatedTest(_)
+            | ValKind::Target(_)
+            | ValKind::SuperThis
+            | ValKind::BuiltinCallee(_)
+            | ValKind::FrameArguments(_) => {
                 unreachable!("this is no value")
             }
         }
@@ -198,6 +203,7 @@ impl Val {
     fn for_each_read_operand(&mut self, mut visit: impl FnMut(&mut Operand)) {
         match &mut self.kind {
             ValKind::Value(operand)
+            | ValKind::NegatedTest(operand)
             | ValKind::DirectIterator(operand)
             | ValKind::ObjectLiteral { object: operand, .. }
             | ValKind::ArrayList { array: operand, .. } => visit(operand),
@@ -716,9 +722,18 @@ pub(super) struct BranchExpression {
     shared: Option<LogicalOp>,
 }
 
+fn negated_logical_operator(operator: LogicalOp) -> LogicalOp {
+    match operator {
+        LogicalOp::And => LogicalOp::Or,
+        LogicalOp::Or => LogicalOp::And,
+        LogicalOp::NullishCoalescing => unreachable!("a nullish test does not decide truthiness"),
+    }
+}
+
 /// The test of a loop, with the branches of a logical expression that it took over.
 pub(super) struct Test {
     value: Operand,
+    negated: bool,
     shared: Option<(LogicalOp, Label)>,
 }
 
@@ -2633,10 +2648,30 @@ impl Generator<'_> {
         }
     }
 
+    fn pop_test_operand(&mut self) -> (Operand, u32, bool) {
+        if let ValKind::NegatedTest(operand) = self.top_value_kind() {
+            return (operand, self.pop_value().first_temporary, true);
+        }
+        let (operand, first_temporary) = self.pop_operand();
+        (operand, first_temporary, false)
+    }
+
+    pub(super) fn negate_test(&mut self) {
+        let value = self.context.stream.values.last_mut().expect("a test was evaluated");
+        value.kind = match value.kind {
+            ValKind::NegatedTest(operand) => ValKind::Value(operand),
+            _ => ValKind::NegatedTest(value.operand()),
+        };
+        // In !(a || b) the pending jump on a now leads to the false arm, and vice versa for &&.
+        if let Some(operator) = self.shared_branches() {
+            self.share_branches(negated_logical_operator(operator));
+        }
+    }
+
     /// When a test ends in `&&` or `||`, its left operand already branched. Send that
     /// branch directly to its arm and test only the right operand here.
     fn branch_on_test(&mut self, expression: bool) -> (Label, u32) {
-        let (test, first_temporary) = self.pop_operand();
+        let (test, first_temporary, negated) = self.pop_test_operand();
         let (else_label, then_label, first_temporary) = if let Some(operator) = self.shared_branches() {
             // logical_after_left already copied the locals on the stack.
             let BranchExpression {
@@ -2655,7 +2690,7 @@ impl Generator<'_> {
             }
             (self.new_label(), None, first_temporary)
         };
-        self.jump_unless(test, else_label);
+        self.branch(test, negated, else_label);
         if let Some(then_label) = then_label {
             self.bind_branch_label(then_label);
         }
@@ -2663,23 +2698,23 @@ impl Generator<'_> {
     }
 
     pub(super) fn pop_test(&mut self) -> Test {
-        let (value, _) = self.pop_operand();
+        let (value, _, negated) = self.pop_test_operand();
         let shared = self
             .shared_branches()
             .map(|operator| (operator, self.pop_branch_expression().pending));
-        Test { value, shared }
+        Test { value, negated, shared }
     }
 
     pub(super) fn jump_if_test(&mut self, test: Test, target: Label) {
         match test.shared {
-            None => self.jump_if(test.value, target),
+            None => self.branch(test.value, !test.negated, target),
             Some((LogicalOp::And, pending)) => {
-                self.jump_if(test.value, target);
+                self.branch(test.value, !test.negated, target);
                 self.bind_branch_label(pending);
             }
             Some((LogicalOp::Or, pending)) => {
                 let next = self.new_label();
-                self.jump_unless(test.value, next);
+                self.branch(test.value, test.negated, next);
                 self.bind_branch_label(pending);
                 self.jump(target);
                 self.bind_label(next);
@@ -2718,7 +2753,7 @@ impl Generator<'_> {
 
     /// The value on top of the stack is the left side of `&&`, `||` or `??`.
     pub(super) fn logical_after_left(&mut self, operator: LogicalOp, result_use: ResultUse) {
-        let (left, first_temporary) = self.pop_operand();
+        let (left, first_temporary, negated) = self.pop_test_operand();
         let expression = if self.shared_branches().is_some() {
             BranchExpression {
                 shared: None,
@@ -2741,6 +2776,11 @@ impl Generator<'_> {
             dst
         } else {
             left
+        };
+        let operator = if negated {
+            negated_logical_operator(operator)
+        } else {
+            operator
         };
         self.jump_if_short_circuited(operator, condition, expression.pending);
         self.push_branch_expression(expression);

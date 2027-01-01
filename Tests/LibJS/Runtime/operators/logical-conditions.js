@@ -60,3 +60,57 @@ test("nested branches preserve earlier values and the selected result", () => {
     expect(choose(0, false, 3)).toEqual([0, false, 0]);
     expect(choose(0, true, 3)).toEqual([0, 3, 3]);
 });
+
+test("a negated condition can also supply the result of a logical expression", () => {
+    function choose(x, y) {
+        return [!x && y, !x || y, !(x < y) && x, !(x < y) || y];
+    }
+
+    expect(choose(0, 2)).toEqual([2, true, false, 2]);
+    expect(choose(3, 2)).toEqual([false, 2, 3, true]);
+});
+
+test("negating a comparison in a condition coerces its operands once", () => {
+    let calls = 0;
+    const value = {
+        valueOf() {
+            ++calls;
+            return 2;
+        },
+    };
+
+    let result;
+    if (!(value < 1)) result = 42;
+    expect(result).toBe(42);
+    expect(calls).toBe(1);
+});
+
+test("negated tests keep the short-circuit order of a logical expression", () => {
+    let calls = 0;
+    function choose(x, y) {
+        if (!x && !!(++calls, y)) return 1;
+        return 2;
+    }
+
+    expect(choose(1, 1)).toBe(2);
+    expect(calls).toBe(0);
+    expect(choose(0, 1)).toBe(1);
+    expect(choose(0, 0)).toBe(2);
+    expect(calls).toBe(2);
+});
+
+test("negating a logical test reverses its short-circuit branch", () => {
+    let calls = 0;
+    function choose(a, b) {
+        if (!(a || (++calls, b))) return 1;
+        if (!(a && !b)) return 2;
+        return 3;
+    }
+
+    expect(choose(true, false)).toBe(3);
+    expect(choose(true, true)).toBe(2);
+    expect(calls).toBe(0);
+    expect(choose(false, false)).toBe(1);
+    expect(choose(false, true)).toBe(2);
+    expect(calls).toBe(2);
+});

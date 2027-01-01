@@ -118,6 +118,8 @@ pub mod tag {
     pub const PRIVATE_MEMBER_READ_TARGET: u8 = 238;
     // A call of a name that makes it a direct `eval` if the name turns out to mean that, in a tree that only a sweep reads.
     pub const CALL_DIRECT_EVAL: u8 = 239; pub const CALL_DIRECT_EVAL_ARRAY: u8 = 240;
+    // A logical negation whose result is only tested. b = the use of the enclosing test.
+    pub const NEGATED_TEST: u8 = 242;
 }
 
 /// The tree that a parse makes, as columns that grow in the work zone of the parse.

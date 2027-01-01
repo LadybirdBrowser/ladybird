@@ -1155,6 +1155,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
             self.ast.tag[node as usize],
             tag::PAREN
                 | tag::SEQUENCE
+                | tag::UNARY
                 | tag::CONDITIONAL
                 | tag::PREFIX_UPDATE
                 | tag::POSTFIX_UPDATE
@@ -1177,6 +1178,12 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
                 self.note_result_use(last, result_use);
             }
             LOGICAL_AND | LOGICAL_OR if is_test => self.note_result_use_of_logical(row, result_use),
+            tag::UNARY if is_test => {
+                let operand = self.note_negated_test(row, result_use);
+                if matches!(self.ast.tag[operand], LOGICAL_AND | LOGICAL_OR) {
+                    self.note_result_use_of_logical(operand, result_use);
+                }
+            }
             _ if is_test => {}
             LOGICAL_AND | LOGICAL_OR | NULLISH => {
                 self.note_result_use_of_logical(row, result_use);
@@ -1197,10 +1204,31 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
 
     fn note_result_use_of_logical(&mut self, mut row: usize, result_use: u32) {
         let operator = self.ast.tag[row];
+        let is_test = matches!(result_use, result_use::TEST | result_use::IF_TEST);
         while self.ast.tag[row] == operator {
+            if is_test {
+                self.note_negated_test(self.ast.b[row] as usize, result_use);
+            }
             row = self.ast.a[row] as usize;
             debug_assert!(self.ast.tag[row + 1] == tag::MARK_LOGICAL);
             self.ast.b[row + 1] = result_use;
+        }
+        if is_test {
+            self.note_negated_test(row, result_use);
+        }
+    }
+
+    fn note_negated_test(&mut self, mut row: usize, result_use: u32) -> usize {
+        loop {
+            match self.ast.tag[row] {
+                tag::PAREN => {}
+                tag::UNARY if self.ast.b[row] == T::Not as u32 => {
+                    self.ast.tag[row] = tag::NEGATED_TEST;
+                    self.ast.b[row] = result_use;
+                }
+                _ => return row,
+            }
+            row = self.ast.a[row] as usize;
         }
     }
 

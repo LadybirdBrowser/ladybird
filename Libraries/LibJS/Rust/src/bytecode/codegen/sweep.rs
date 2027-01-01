@@ -306,6 +306,8 @@ impl Generator<'_> {
                 tag::MARK_LOGICAL_ASSIGNMENT => {
                     self.logical_assignment_after_read(logical_operator_of_assignment(a as u8));
                 }
+                tag::NEGATED_TEST if self.result_use(b) == ResultUse::Test => self.negate_test(),
+                tag::NEGATED_TEST => self.unary(UnaryOp::Not),
                 tag::UNARY => {
                     let operator = UnaryOp::from_token(b);
                     match operator {
