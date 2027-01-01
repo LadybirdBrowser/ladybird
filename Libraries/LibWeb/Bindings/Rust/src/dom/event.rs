@@ -132,7 +132,7 @@ unsafe fn event_target_to_js(
             return window_proxy.wrapper();
         }
     }
-    // SAFETY: An event target is a live Bindings::GCAllocatedWrappable.
+    // SAFETY: An event target is a live Bindings::Wrappable.
     unsafe { wrap_wrappable(cx, target.cast()) }
 }
 

@@ -41,11 +41,11 @@ EventTarget::EventTarget()
 
     // NB: The fields libweb_rust reads start after all of the base class, where every C++ ABI places them, and not in
     //     its tail padding, where only the Itanium ABI could.
-    static_assert(offsetof(EventTarget, m_event_target_core) >= sizeof(Bindings::GCAllocatedWrappable));
+    static_assert(offsetof(EventTarget, m_event_target_core) >= sizeof(Bindings::Wrappable));
 }
 
 EventTarget::EventTarget(RustMadePrefix)
-    : GCAllocatedWrappable(EmbedderTypeIdIsWritten {})
+    : Wrappable(EmbedderTypeIdIsWritten {})
 {
 }
 

@@ -103,7 +103,7 @@ impl Touch {
 
     pub(crate) fn target(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
         let target = NonNull::new(self.target.as_ptr()).expect("an EventTarget is a cell");
-        // SAFETY: The Touch keeps its target alive, an EventTarget, which is a Bindings::GCAllocatedWrappable.
+        // SAFETY: The Touch keeps its target alive, an EventTarget, which is a Bindings::Wrappable.
         Ok(unsafe { CppInterface::from_wrapper(wrap_wrappable(cx, target)) })
     }
 

@@ -459,7 +459,7 @@ impl MouseEvent {
     pub(crate) fn related_target(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
         Ok(self.event().related_target().map(|target| {
             // SAFETY: The event keeps its related target alive, an EventTarget, which is a
-            //         Bindings::GCAllocatedWrappable.
+            //         Bindings::Wrappable.
             unsafe { CppInterface::from_wrapper(wrap_wrappable(cx, target.cast())) }
         }))
     }
@@ -482,7 +482,7 @@ impl MouseEvent {
         };
         // SAFETY: The event keeps its targets alive.
         let node = endpoint.filter(|endpoint| unsafe { dom_bindings::event_target_is_node(cx, endpoint.as_ref()) })?;
-        // SAFETY: The node is live, and a Node is a Bindings::GCAllocatedWrappable.
+        // SAFETY: The node is live, and a Node is a Bindings::Wrappable.
         Some(unsafe { CppInterface::from_wrapper(wrap_wrappable(cx, node.cast())) })
     }
 

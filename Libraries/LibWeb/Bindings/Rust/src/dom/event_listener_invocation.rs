@@ -41,7 +41,7 @@ fn non_node_target_global(
     if unsafe { dom_bindings::event_target_is_window(cx, current_target.as_ref()) } {
         return Some(current_target);
     }
-    // SAFETY: An event target is a live Bindings::GCAllocatedWrappable.
+    // SAFETY: An event target is a live Bindings::Wrappable.
     let wrapper = unsafe { with_call_context(vm, callback_realm, |cx| wrap_wrappable(cx, current_target.cast())) };
     window_cell_of_global_object(wrapper.shape().realm().global_object())
 }

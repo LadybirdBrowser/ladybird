@@ -374,7 +374,7 @@ pub(crate) fn preserve_wrapper(vm: &Vm, wrapper: Gc<Object>) {
             "a wrapper in the main world is the wrapper of its wrappable there"
         );
         // SAFETY: As above, and a wrappable that no object of an interface implemented in Rust owns is a
-        //         Bindings::GCAllocatedWrappable.
+        //         Bindings::Wrappable.
         unsafe { dom_bindings::preserve_wrappable_main_world_wrapper(wrappable) };
         return;
     }

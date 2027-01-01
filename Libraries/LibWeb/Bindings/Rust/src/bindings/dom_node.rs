@@ -328,12 +328,12 @@ pub(crate) unsafe fn wrap_wrappable(cx: &BrandedCallContext<'_>, wrappable: NonN
     unsafe { wrap_wrappable_in_realm(cx.vm(), cx.realm(), wrappable) }
 }
 
-/// The object that LibWeb returned, a Bindings::GCAllocatedWrappable whose cell starts at `wrappable`, as its wrapper in
+/// The object that LibWeb returned, a Bindings::Wrappable whose cell starts at `wrappable`, as its wrapper in
 /// the wrapper world of the realm of the call context, if it is not null.
 ///
 /// # Safety
 ///
-/// `wrappable` must be null or the start of the cell of a live Bindings::GCAllocatedWrappable that implements the
+/// `wrappable` must be null or the start of the cell of a live Bindings::Wrappable that implements the
 /// interface that the IDL names where the value is used.
 #[inline(always)]
 pub(crate) unsafe fn wrapped_cpp_object(cx: &BrandedCallContext<'_>, wrappable: *mut c_void) -> Option<CppInterface> {

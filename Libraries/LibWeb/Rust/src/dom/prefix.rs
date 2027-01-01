@@ -21,16 +21,16 @@
 //! |---|---|---|---|
 //! | WrappablePrefix | vtable | GC::Cell's vtable pointer | Rust defining the object, with C++ as a payload |
 //! | WrappablePrefix | cell_header | GC::Cell's identity hash state, State and CellKind | the GC API crate |
-//! | WrappablePrefix | preservation_flags | GC::Cell's embedder flags, which Bindings::GCAllocatedWrappable keeps its wrapper preservation flags in, and DOM::EventTarget whether it is an event target that is no node | wrapper preservation in Rust |
+//! | WrappablePrefix | preservation_flags | GC::Cell's embedder flags, which Bindings::Wrappable keeps its wrapper preservation flags in, and DOM::EventTarget whether it is an event target that is no node | wrapper preservation in Rust |
 //! | WrappablePrefix | main_world_wrapper | Bindings::Wrappable::m_main_world_wrapper, a GC::Weak<JS::HostObject> | the GC API crate's weak references |
 //! | ElementPrefix | animations | DOM::Element::m_animations, a pointer to the element's animations in Rust | the animations kept in a typed field |
 //!
 //! Each level starts after all of the level above it, padding included, which is where #[repr(C)] places a nested
 //! struct's successor, and where every C++ ABI places the members of a derived class. The Itanium ABI could also place
 //! them in the padding at the end of the base class, which the MSVC ABI never does, so the C++ classes assert that none
-//! of the fields a prefix describes is there. GC::Cell, JS::Cell and Bindings::GCAllocatedWrappable are no levels of
-//! their own: WrappablePrefix covers the cell's header, whose last bytes GC::Cell keeps for the embedder, which keeps
-//! the wrapper preservation flags and the class id there, and GCAllocatedWrappable has no fields.
+//! of the fields a prefix describes is there. GC::Cell is no level of its own: WrappablePrefix covers the cell's
+//! header, whose last bytes GC::Cell keeps for the embedder, which keeps the wrapper preservation flags and the class
+//! id there.
 
 use core::cell::Cell;
 use core::cell::UnsafeCell;
@@ -278,7 +278,7 @@ impl WrappablePrefix {
     ///
     /// # Safety
     ///
-    /// As for main_world_wrapper(), and the wrappable must be a Bindings::GCAllocatedWrappable.
+    /// As for main_world_wrapper(), and the wrappable must be a Bindings::Wrappable.
     #[inline(always)]
     pub(crate) unsafe fn set_preservation_flag(&self, flag: u8) {
         // SAFETY: Guaranteed by the caller. The embedder flags of a cell are plain bits that only its thread touches.

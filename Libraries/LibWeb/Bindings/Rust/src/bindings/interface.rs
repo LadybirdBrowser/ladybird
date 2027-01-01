@@ -688,7 +688,7 @@ pub(crate) fn construct_wrapper<T: Interface>(
 
 /// A new object of an interface implemented in C++ that the constructor steps of the interface create in Rust.
 pub(crate) trait ConstructedCppObject {
-    /// The start of the cell of the object, a Bindings::GCAllocatedWrappable.
+    /// The start of the cell of the object, a Bindings::Wrappable.
     fn wrappable(&self) -> NonNull<c_void>;
 }
 
