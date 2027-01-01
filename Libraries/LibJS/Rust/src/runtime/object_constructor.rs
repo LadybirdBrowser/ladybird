@@ -376,12 +376,8 @@ impl ObjectConstructor {
     // 20.1.2.12 Object.getPrototypeOf ( O ), https://tc39.es/ecma262/#sec-object.getprototypeof
     fn get_prototype_of(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let obj be ? ToObject(O).
-        let object = vm.argument(0).to_object(vm)?;
-
         // 2. Return ? obj.[[GetPrototypeOf]]().
-        Ok(object
-            .internal_get_prototype_of(vm)?
-            .map_or(Value::NULL, Value::from_object))
+        vm.argument(0).prototype_of_to_object(vm)
     }
 
     // 20.1.2.13 Object.groupBy ( items, callbackfn ), https://tc39.es/ecma262/#sec-object.groupby
