@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        removeTestErrorHandler();
+        // Without a stack trace, nothing tells which script the error of the extension comes from.
+        internals.evaluateInWorld("extension", `
+            Error.stackTraceLimit = 0;
+            var messages = [];
+            addEventListener("error", event => messages.push(event.message));
+            document.addEventListener("probe", { handleEvent: 5 });
+        `);
+
+        const url = new URL(await httpTestServer().createEcho("GET", "/dispatch-with-muted-errors.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `document.dispatchEvent(new Event("probe"));`,
+        }));
+        url.hostname = uniqueLocalhostHostname("muted-errors");
+        await new Promise((resolve, reject) => {
+            const script = document.createElement("script");
+            script.src = url;
+            script.onload = resolve;
+            script.onerror = reject;
+            document.head.append(script);
+        });
+        println(`messages that the extension got: ${internals.evaluateInWorld("extension", `messages.join()`)}`);
+    });
+</script>
