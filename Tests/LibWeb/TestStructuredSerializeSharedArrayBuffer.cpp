@@ -227,6 +227,22 @@ TEST_CASE(clone_has_the_lengths_of_the_buffer_that_it_shares)
     }
 }
 
+TEST_CASE(record_of_a_buffer_missing_from_its_side_table_is_rejected)
+{
+    auto shared = make_shared_array_buffer(source_settings(), "shared"sv);
+    for (auto options : { ""sv, ", { maxByteLength: 8 }"sv }) {
+        auto buffers = create_test_value(source_settings(), ByteString::formatted("[1, 2].map(() => new SharedArrayBufferForTesting(4{}))", options));
+        auto record = serialize_same_agent(buffers);
+        EXPECT(!structured_deserialize(record, target_settings()).is_error());
+
+        record.same_agent_side_table = serialize_same_agent(shared).same_agent_side_table;
+        EXPECT(structured_deserialize(record, target_settings()).is_error());
+
+        record.same_agent_side_table = nullptr;
+        EXPECT(!structured_deserialize(record, target_settings()).is_error());
+    }
+}
+
 TEST_CASE(growable_shared_array_buffer_that_grew_after_serialization_is_shared)
 {
     auto source = make_shared_array_buffer(source_settings(), "growable"sv, 128);

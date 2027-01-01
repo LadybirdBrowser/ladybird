@@ -187,10 +187,12 @@ TEST_CASE(storage_reader_rejects_invalid_value_tags)
 
 TEST_CASE(storage_reader_rejects_an_object_reference_past_the_memory)
 {
-    // Nothing has been deserialized yet, so there is no object for index 0 to name.
-    Vector<u8> value { to_underlying(ValueTag::ObjectReference) };
-    append_storage_leb128(value, 0);
-    EXPECT(storage_deserialize(storage_record_with_value(value)).is_error());
+    // Nothing has been deserialized yet, so there is no object for any index to name.
+    for (u32 index : { 0u, NumericLimits<u32>::max() }) {
+        Vector<u8> value { to_underlying(ValueTag::ObjectReference) };
+        append_storage_leb128(value, index);
+        EXPECT(storage_deserialize(storage_record_with_value(value)).is_error());
+    }
 }
 
 TEST_CASE(storage_reader_rejects_a_resizable_array_buffer_longer_than_its_max_byte_length)
