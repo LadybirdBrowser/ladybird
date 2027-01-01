@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    promiseTest(async () => {
+        const openDatabase = async () => {
+            const request = indexedDB.open("database");
+            await new Promise(resolve => (request.onsuccess = resolve));
+            return request.result;
+        };
+
+        const database = await openDatabase();
+        const iframe = document.createElement("iframe");
+        document.body.append(iframe);
+        const deletion = iframe.contentWindow.indexedDB.deleteDatabase("database");
+        await new Promise(resolve => (deletion.onblocked = resolve));
+        iframe.remove();
+        database.close();
+
+        // The database opens once it is deleted.
+        (await openDatabase()).close();
+        println(`deletion: ${deletion.readyState}`);
+    });
+</script>
