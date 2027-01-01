@@ -9,6 +9,7 @@
 //! code then exits to the interpreter, which runs the instruction itself.
 
 use ak::Utf16FlyString;
+use libjs_jit::ir::PropertyTest;
 use libjs_runtime_macros::jit_abi;
 
 use crate::bytecode::executable::{KeyedPropertyLookup, PropertyLookupCacheEntryType};
@@ -19,6 +20,7 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::array::Array;
 use crate::runtime::array_prototype::{clamp_array_index, has_unobservable_element_writes};
+use crate::runtime::canonical_index::{CanonicalIndex, CanonicalIndexType};
 use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
 use crate::runtime::module_namespace_object::ModuleNamespaceObject;
 use crate::runtime::primitive_string::PrimitiveString;
@@ -26,6 +28,7 @@ use crate::runtime::property_key::PropertyKey;
 use crate::runtime::proxy_object::ProxyObject;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::shape::ShapeKey;
+use crate::runtime::typed_array::{is_valid_integer_index, typed_array_of_object};
 
 /// The primitive string for an already mapped ASCII word.
 ///
@@ -150,16 +153,6 @@ fn has_ordinary_lookups(object: Gc<Object>) -> bool {
     !core::ptr::eq(class, ProxyObject::CLASS) && !core::ptr::eq(class, ModuleNamespaceObject::CLASS)
 }
 
-/// Reject exotic receivers before converting a key that the interpreter would have to convert again.
-fn start_property_lookup(vm: &Vm, object: u64, key: u64) -> Option<(Gc<Object>, PropertyKey)> {
-    let object = Value::from_bits(object);
-    if !object.is_object() || !has_ordinary_lookups(object.as_object()) {
-        return None;
-    }
-    let key = PropertyKey::from_value_without_coercion(vm, Value::from_bits(key))?;
-    Some((object.as_object(), key))
-}
-
 /// Whether the object is an ECMAScript function that has the property `key` without having made it yet.
 fn has_lazy_function_property(object: Gc<Object>, key: &PropertyKey) -> bool {
     as_ecmascript_function_object(object).is_some_and(|function| function.has_lazy_property(key))
@@ -241,34 +234,89 @@ fn test_primitive_property(vm: &Vm, receiver: Value, key: u64, enumerable_only: 
     Value::from_bool(receiver.primitive_has_own_property(&key, enumerable_only)).0
 }
 
-/// `Object.prototype.hasOwnProperty` called on `object` with `key`.
-///
-/// JIT code calls this with its VM.
-#[jit_abi]
-pub extern "C" fn libjs_jit_has_own_property(vm: &Vm, object: u64, key: u64) -> u64 {
+/// The inline probe leaves typed arrays without cached data and
+/// dictionaries to the runtime. Neither needs a PropertyKey for an
+/// int32 index. For "in", keep walking while storage answers for
+/// indexed properties and [[GetPrototypeOf]] is ordinary.
+#[inline]
+fn test_indexed_property(mut object: Gc<Object>, index: u32, test: PropertyTest) -> Option<bool> {
+    loop {
+        if object.is_typed_array() {
+            return Some(is_valid_integer_index(
+                typed_array_of_object(&object),
+                CanonicalIndex::new(CanonicalIndexType::Index, index),
+            ));
+        }
+        if object.may_interfere_with_indexed_property_access() {
+            return None;
+        }
+        if test == PropertyTest::Enumerable {
+            return Some(
+                object
+                    .indexed_get(index)
+                    .is_some_and(|entry| entry.attributes.is_enumerable()),
+            );
+        }
+        let present = object.indexed_has(index);
+        if present || test == PropertyTest::Own {
+            return Some(present);
+        }
+        if !object.has_ordinary_get_prototype_of() {
+            return None;
+        }
+        let Some(prototype) = object.prototype() else {
+            return Some(false);
+        };
+        object = prototype;
+    }
+}
+
+#[inline]
+fn test_property(vm: &Vm, object: u64, key: u64, test: PropertyTest) -> u64 {
     let receiver = Value::from_bits(object);
     if !receiver.is_object() {
-        return test_primitive_property(vm, receiver, key, false);
+        return if test == PropertyTest::Any {
+            Value::EMPTY.0
+        } else {
+            test_primitive_property(vm, receiver, key, test == PropertyTest::Enumerable)
+        };
     }
-    start_property_lookup(vm, object, key)
-        .and_then(|(object, key)| has_own_property(vm, object, &key))
-        .map_or(Value::EMPTY, Value::from_bool)
-        .0
+
+    let object = receiver.as_object();
+    let key = Value::from_bits(key);
+    if key.is_non_negative_int32()
+        && let Some(result) = test_indexed_property(object, key.as_i32() as u32, test)
+    {
+        return Value::from_bool(result).0;
+    }
+    // Reject exotic receivers before converting a key that the
+    // interpreter would have to convert again.
+    if !has_ordinary_lookups(object) {
+        return Value::EMPTY.0;
+    }
+    let Some(key) = PropertyKey::from_value_without_coercion(vm, key) else {
+        return Value::EMPTY.0;
+    };
+    let answer = match test {
+        PropertyTest::Own => has_own_property(vm, object, &key),
+        PropertyTest::Enumerable => {
+            has_own_named_property(vm, object, &key, true).or_else(|| object.own_property_is_enumerable(&key))
+        }
+        PropertyTest::Any => return has_property(vm, object, key),
+    };
+    answer.map_or(Value::EMPTY, Value::from_bool).0
+}
+
+/// `Object.prototype.hasOwnProperty` called on `object` with `key`.
+#[jit_abi]
+pub extern "C" fn libjs_jit_has_own_property(vm: &Vm, object: u64, key: u64) -> u64 {
+    test_property(vm, object, key, PropertyTest::Own)
 }
 
 /// `Object.prototype.propertyIsEnumerable` called on `object` with `key`.
 #[jit_abi]
 pub extern "C" fn libjs_jit_property_is_enumerable(vm: &Vm, object: u64, key: u64) -> u64 {
-    let receiver = Value::from_bits(object);
-    if !receiver.is_object() {
-        return test_primitive_property(vm, receiver, key, true);
-    }
-    start_property_lookup(vm, object, key)
-        .and_then(|(object, key)| {
-            has_own_named_property(vm, object, &key, true).or_else(|| object.own_property_is_enumerable(&key))
-        })
-        .map_or(Value::EMPTY, Value::from_bool)
-        .0
+    test_property(vm, object, key, PropertyTest::Enumerable)
 }
 
 /// `key in object`.
@@ -276,9 +324,10 @@ pub extern "C" fn libjs_jit_property_is_enumerable(vm: &Vm, object: u64, key: u6
 /// JIT code calls this with its VM.
 #[jit_abi]
 pub extern "C" fn libjs_jit_has_property(vm: &Vm, key: u64, object: u64) -> u64 {
-    let Some((mut current, key)) = start_property_lookup(vm, object, key) else {
-        return Value::EMPTY.0;
-    };
+    test_property(vm, object, key, PropertyTest::Any)
+}
+
+fn has_property(vm: &Vm, mut current: Gc<Object>, key: PropertyKey) -> u64 {
     loop {
         // NB: A typed array never inherits an integer index. Let its [[HasProperty]] decide
         //     whether other strings (such as "-1") are canonical numeric index strings.
