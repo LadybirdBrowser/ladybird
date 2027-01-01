@@ -24,7 +24,9 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::html::text_control::{self, SELECTION_DIRECTION_NONE, SelectionSource};
-use crate::html::{focus, form_controls, html_input_element, input_state, option, pointer_input, radio_button_group};
+use crate::html::{
+    focus, form_controls, html_input_element, input_state, option, pointer_input, radio_button_group, select_rendering,
+};
 use crate::painting::paint_read::{GeometryRead as _, PaintRead as _};
 
 fn is_input_in_state(element: NodeRef, states: &[u8]) -> bool {
@@ -233,6 +235,11 @@ pub fn select_option(cx: impl OnMainThread, option: &NodeCell, container_has_mul
     //    Otherwise, set the element’s selectedness state to true.
     let selectedness = !container_has_multiple || !previous_selectedness;
     option::set_selected(&mut main_thread, option, selectedness);
+
+    // NB: Picking an option closes the drop-down box that a click on the select opened before.
+    if let Some(select) = option::nearest_ancestor_select(option) {
+        select_rendering::close_the_picker(&mut main_thread, select);
+    }
 
     previous_selectedness
 }
