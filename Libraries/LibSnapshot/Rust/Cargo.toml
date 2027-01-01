@@ -15,9 +15,13 @@ ak = { path = "../../../AK/Rust" }
 flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
 # NB: This calls OpenSSL, which it leaves linking to its users.
 libcrypto_rust = { path = "../../LibCrypto/Rust" }
+libsnapshot_rust_macros = { path = "macros" }
 
 [dev-dependencies]
 ladybird_test_links = { path = "../../../Meta/RustTestLinks", features = ["openssl"] }
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "3", features = ["full"] }
 
 [lints]
 workspace = true

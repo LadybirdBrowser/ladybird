@@ -52,7 +52,7 @@ impl Refusal {
         Self::damaged("it ends too early")
     }
 
-    pub(crate) fn unknown_choice() -> Self {
+    pub fn unknown_choice() -> Self {
         Self::damaged("a choice is out of bounds")
     }
 }

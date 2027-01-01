@@ -35,6 +35,7 @@ members = [
     "Libraries/LibRegex/Rust",
     "Libraries/LibScreenCapture/Rust",
     "Libraries/LibSnapshot/Rust",
+    "Libraries/LibSnapshot/Rust/macros",
     "Libraries/LibTest/Rust",
     "Libraries/LibTextCodec/Rust",
     "Libraries/LibUnicode/Rust",
