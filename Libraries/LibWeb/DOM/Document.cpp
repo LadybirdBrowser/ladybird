@@ -441,7 +441,6 @@ Layout::RenderDocument& Document::layout_node_arena()
     if (!m_layout_node_arena) {
         m_layout_node_arena = style_computer().style_engine().render_document();
         Layout::RustFFI::document_host_set_document(m_layout_node_arena->host(), this);
-        Layout::RustFFI::document_host_set_paint_preparation_host(m_layout_node_arena->host(), paint_preparation_host_callbacks());
     }
     return *m_layout_node_arena;
 }
@@ -881,31 +880,17 @@ bool Document::needs_animated_style_update() const
     return Animations::RustFFI::animations_document_needs_animated_style_update(this);
 }
 
-// What preparing the paint and hit testing properties, which the render state does as they are read, asks of the
-// document and tells it.
-Layout::RustFFI::FfiPaintPreparationHostCallbacks Document::paint_preparation_host_callbacks()
+Layout::RustFFI::PaintPreparationFacts Document::paint_preparation_facts()
 {
+    auto navigable = this->navigable();
+    // A pointer event can prepare these after a listener made layout stale — so, the last answer stands until layout
+    // is up to date again.
+    if (!layout_is_known_stale())
+        m_force_dark_applied_to_visual_contexts = navigable && navigable->force_dark_applies_to_active_document();
     return {
-        .context = this,
-        .viewport = [](void* context, Layout::RustFFI::FfiPaintPreparationViewport* viewport) {
-            auto& document = *static_cast<Document*>(context);
-            viewport->visual_context_tree_inputs = Painting::visual_context_tree_inputs(document);
-            auto navigable = document.navigable();
-            // A pointer event can prepare these after a listener made layout stale — so, the last answer stands until layout
-            // is up to date again.
-            if (!document.layout_is_known_stale())
-                document.m_force_dark_applied_to_visual_contexts = navigable && navigable->force_dark_applies_to_active_document();
-            viewport->visual_context_tree_inputs.force_dark = document.m_force_dark_applied_to_visual_contexts;
-            viewport->device_viewport_size = navigable ? navigable->viewport_size_in_device_pixels() : Gfx::IntSize {}; },
-        .svg_paint_resources_document = [](void* context) -> Node const* {
-            auto const& document = *static_cast<Document*>(context);
-            return document.svg_paint_resources_are_as_painted_frame_saw_them() ? &document : nullptr; },
-        .require_display_list_recording = [](void* context, bool request_frame) {
-            auto& document = *static_cast<Document*>(context);
-            if (request_frame)
-                document.set_needs_repaint();
-            else
-                document.set_needs_to_record_display_list(); },
+        .device_pixels_per_css_pixel = page().client().device_pixels_per_css_pixel(),
+        .device_viewport_size = navigable ? navigable->viewport_size_in_device_pixels() : Gfx::IntSize {},
+        .force_dark = m_force_dark_applied_to_visual_contexts,
     };
 }
 
@@ -2467,6 +2452,20 @@ void web_dom_document_is_ready_for_webdriver_bidi_scripts(Document* document)
     if (WebDriver::BiDi::is_active() && document->navigable())
         WebDriver::BiDi::document_is_ready_for_scripts(*document);
 }
+}
+
+}
+
+namespace Web::Layout::RustFFI {
+
+void web_dom_document_paint_preparation_facts(DOM::Node const* document, PaintPreparationFacts* facts)
+{
+    *facts = const_cast<DOM::Document&>(as<DOM::Document>(*document)).paint_preparation_facts();
+}
+
+bool web_dom_document_svg_paint_resources_are_as_painted_frame_saw_them(DOM::Node const* document)
+{
+    return as<DOM::Document>(*document).svg_paint_resources_are_as_painted_frame_saw_them();
 }
 
 }

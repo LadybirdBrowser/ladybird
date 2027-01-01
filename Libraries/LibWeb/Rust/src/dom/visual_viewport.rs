@@ -92,6 +92,24 @@ pub struct VisualViewportMetrics {
     pub height: f64,
 }
 
+/// What the visual context tree of `document` is built from, where its page has the scale and the force dark setting
+/// given.
+pub(crate) fn visual_context_tree_inputs(
+    document: NodeRef,
+    device_pixels_per_css_pixel: f64,
+    force_dark: bool,
+) -> FfiVisualContextTreeInputs {
+    let visual_viewport = document.document_core().visual_viewport();
+    let offset = CssPixelPoint::from(visual_viewport.offset.get());
+    FfiVisualContextTreeInputs {
+        device_pixels_per_css_pixel,
+        visual_viewport_offset_x: offset.x.to_double(),
+        visual_viewport_offset_y: offset.y.to_double(),
+        visual_viewport_scale: visual_viewport.scale.get(),
+        force_dark,
+    }
+}
+
 /// The visual viewport of a document that the caller keeps alive.
 /// https://drafts.csswg.org/cssom-view/#visualviewport
 pub struct DocumentVisualViewport {
@@ -240,18 +258,9 @@ impl DocumentVisualViewport {
         if let Some(host) = self.document.document_core().style_engine_host() {
             let read = host.begun_read_of_script_call(forced_read());
             if self.document.cpp_flags().is_rendered() && render_state_has_visual_context_tree(host, read) {
-                let offset = self.offset();
-                update_visual_viewport_transform(
-                    host,
-                    read,
-                    FfiVisualContextTreeInputs {
-                        device_pixels_per_css_pixel: viewport_and_page_facts(self.document).device_pixels_per_css_pixel,
-                        visual_viewport_offset_x: offset.x.to_double(),
-                        visual_viewport_offset_y: offset.y.to_double(),
-                        visual_viewport_scale: self.scale(),
-                        force_dark: false,
-                    },
-                );
+                let device_pixels_per_css_pixel = viewport_and_page_facts(self.document).device_pixels_per_css_pixel;
+                let inputs = visual_context_tree_inputs(self.document, device_pixels_per_css_pixel, false);
+                update_visual_viewport_transform(host, read, inputs);
             } else {
                 render_state_visual_context_request_full_rebuild(host, VisualContextUpdateScope::FreshTree);
             }

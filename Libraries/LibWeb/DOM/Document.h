@@ -698,6 +698,8 @@ public:
 
     GC::Ptr<Element const> scrolling_element() const;
 
+    // What the paint and hit testing properties of the document are prepared for.
+    Layout::RustFFI::PaintPreparationFacts paint_preparation_facts();
     void note_svg_paint_resources_changed();
     void svg_resource_element_removed();
     // Whether the DOM's SVG paint resources are as the frame being painted saw them: as they were when its layout flew,
@@ -882,7 +884,6 @@ private:
     [[nodiscard]] bool has_layout_root() const { return has_layout_box(); }
     void tear_down_layout_tree();
 
-    Layout::RustFFI::FfiPaintPreparationHostCallbacks paint_preparation_host_callbacks();
 
     void destroy_navigables_of_containers();
 
