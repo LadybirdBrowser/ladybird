@@ -56,3 +56,8 @@ fn aac_without_a_configuration_is_left_to_another_decoder() {
 fn input_after_the_end_of_stream_is_rejected_until_flushed() {
     platform_aac_decoding::input_after_the_end_of_stream_is_rejected_until_flushed(DECODER);
 }
+
+#[test]
+fn delayed_output_is_trimmed_before_overlapping_input() {
+    platform_aac_decoding::delayed_output_is_trimmed_before_overlapping_input(DECODER);
+}

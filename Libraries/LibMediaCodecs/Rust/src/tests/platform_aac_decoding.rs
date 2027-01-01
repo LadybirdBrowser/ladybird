@@ -366,3 +366,35 @@ pub fn input_after_the_end_of_stream_is_rejected_until_flushed(platform: Platfor
     decoder.flush();
     decoder.receive_coded_data(&stream.samples[0]).unwrap();
 }
+
+pub fn delayed_output_is_trimmed_before_overlapping_input(platform: PlatformAACDecoder) {
+    let mut he = read_coded_stream("./he_aac_in_matroska.mka");
+    let lc = read_coded_stream("./aac_lc_in_matroska.mka");
+    for (mut next, frames) in [(he.samples[6].clone(), 2048), (lc.samples[0].clone(), 1024)] {
+        let mut decoder = platform.create_decoder(&he.track);
+        let mut blocks = Vec::new();
+        let cut = he.samples[6].presentation_timestamp() - Duration::from_time_units(512, 1, 48000);
+        for sample in &mut he.samples[..6] {
+            sample.constrain_output(Duration::zero()..cut);
+            decoder.receive_coded_data(sample).unwrap();
+            assert_eq!(
+                write_available_blocks(&mut *decoder, &mut blocks, None),
+                DecoderErrorCategory::NeedsMoreInput
+            );
+        }
+
+        next.offset_timestamps(cut - Duration::from_time_units(256, 1, 48000) - next.presentation_timestamp());
+        next.constrain_output(cut..Duration::max());
+        decoder.receive_coded_data(&next).unwrap();
+        decoder.signal_end_of_stream();
+        assert_eq!(
+            write_available_blocks(&mut *decoder, &mut blocks, None),
+            DecoderErrorCategory::EndOfStream
+        );
+        expect_contiguous_output(&blocks, he.samples[0].presented_start_timestamp());
+        assert_eq!(
+            total_frame_count(&blocks),
+            6 * 2048 - priming_frames(&he) - 512 + frames - 256
+        );
+    }
+}

@@ -58,3 +58,56 @@ fn decoder_drops_the_discarded_output_of_its_frames() {
     assert_eq!(sample_value(samples[600]), 1000);
     assert_eq!(sample_value(*samples.last().unwrap()), 1499);
 }
+
+#[test]
+fn a_discontinuity_preserves_unread_output_with_its_original_trim() {
+    load_bundled_ffmpeg().unwrap();
+    let mut decoder = FFmpegAudioDecoder::try_create(
+        CodecID::S16LE,
+        &SampleSpecification::new(SAMPLE_RATE, ChannelMap::mono()),
+        &[],
+    )
+    .unwrap();
+    let first = numbered_pcm_frame(0, Duration::zero(), Duration::zero(), frames(100));
+    let second = numbered_pcm_frame(1000, frames(600), frames(100), Duration::zero());
+    decoder.receive_coded_data(&first).unwrap();
+    decoder.receive_coded_data(&second).unwrap();
+    decoder.signal_end_of_stream();
+
+    let mut block = Box::<AudioBlock>::default();
+    decoder.write_next_block(&mut block).unwrap();
+    assert_eq!(block.first_frame_index(), 0);
+    assert_eq!(block.end_frame_index(), 700);
+    assert_eq!(sample_value(block.channel_data(0)[699]), 699);
+    decoder.write_next_block(&mut block).unwrap();
+    assert_eq!(block.first_frame_index(), 700);
+    assert_eq!(block.end_frame_index(), 1400);
+    assert_eq!(sample_value(block.channel_data(0)[0]), 1100);
+    assert_eq!(
+        decoder.write_next_block(&mut block).unwrap_err().category(),
+        libmedia_rust::decoder_error::DecoderErrorCategory::EndOfStream
+    );
+}
+
+#[test]
+fn a_discontinuity_drains_both_unread_packets() {
+    load_bundled_ffmpeg().unwrap();
+    let mut decoder = FFmpegAudioDecoder::try_create(
+        CodecID::S16LE,
+        &SampleSpecification::new(SAMPLE_RATE, ChannelMap::mono()),
+        &[],
+    )
+    .unwrap();
+
+    for start in [0, 800, 1800] {
+        let packet = numbered_pcm_frame(start as i16, frames(start), Duration::zero(), Duration::zero());
+        decoder.receive_coded_data(&packet).unwrap();
+    }
+    let mut block = Box::<AudioBlock>::default();
+    for start in [0, 800, 1800] {
+        decoder.write_next_block(&mut block).unwrap();
+        assert_eq!(block.first_frame_index(), start);
+        assert_eq!(block.end_frame_index(), start + 800);
+        assert_eq!(sample_value(block.channel_data(0)[0]), start as i16);
+    }
+}

@@ -24,6 +24,7 @@ use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::decoder_capabilities::DecoderCapabilities;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
 use libmedia_rust::track_type::TrackType;
+use std::collections::VecDeque;
 
 pub struct FFmpegAudioDecoder {
     codec_id: CodecID,
@@ -35,6 +36,8 @@ pub struct FFmpegAudioDecoder {
     frame_sample_specification: SampleSpecification,
     frame_timestamp: Duration,
     frame_end_timestamp: Duration,
+    drained_blocks: VecDeque<Box<AudioBlock>>,
+    end_of_stream_signaled: bool,
     discard_intervals: AudioDiscardIntervals,
 }
 
@@ -217,6 +220,8 @@ impl FFmpegAudioDecoder {
             frame_sample_specification: SampleSpecification::default(),
             frame_timestamp: Duration::zero(),
             frame_end_timestamp: Duration::zero(),
+            drained_blocks: VecDeque::new(),
+            end_of_stream_signaled: false,
             discard_intervals: AudioDiscardIntervals::default(),
         })
     }
@@ -240,6 +245,34 @@ impl FFmpegAudioDecoder {
             sample_specification,
             codec_initialization_data,
         )?))
+    }
+
+    fn drain_and_flush(&mut self) -> DecoderErrorOr<()> {
+        if !self.drained_blocks.is_empty() {
+            return Err(DecoderError::with_description(
+                DecoderErrorCategory::TryAgain,
+                "FFmpeg decoder still has output from the previous discontinuity",
+            ));
+        }
+        let mut blocks = VecDeque::new();
+        loop {
+            let mut block = Box::<AudioBlock>::default();
+            if let Err(error) = self.write_next_block(&mut block) {
+                // Older FFmpeg bitstream filters can drop a buffered packet on EOF.
+                if error.category() == DecoderErrorCategory::NeedsMoreInput && !self.end_of_stream_signaled {
+                    self.signal_end_of_stream();
+                    continue;
+                }
+                self.flush();
+                self.drained_blocks = blocks;
+                if error.category() == DecoderErrorCategory::EndOfStream {
+                    return Ok(());
+                }
+                return Err(error);
+            }
+            libmedia_rust::decoder_try_alloc!(blocks.try_reserve(1));
+            blocks.push_back(block);
+        }
     }
 
     fn receive_next_frame(&mut self) -> DecoderErrorOr<()> {
@@ -433,6 +466,10 @@ impl AudioDecoder for FFmpegAudioDecoder {
         if let Some(replacement_configuration) = &replacement_configuration {
             new_codec_configuration = replacement_configuration;
         }
+        if !self.end_of_stream_signaled && self.discard_intervals.needs_flush_before(coded_frame) {
+            self.drain_and_flush()?;
+        }
+
         let packet = FFmpegPacket {
             data: ak::Span::new(coded_data),
             presentation_timestamp: coded_frame
@@ -450,7 +487,7 @@ impl AudioDecoder for FFmpegAudioDecoder {
         let result = self.session.send_packet(&packet);
         match result.status() {
             FFmpegStatus::Success => {
-                self.discard_intervals.add_intervals_for_frame(coded_frame);
+                self.discard_intervals.register_frame(coded_frame);
                 Ok(())
             }
             FFmpegStatus::TryAgain => Err(DecoderError::with_description(
@@ -478,6 +515,7 @@ impl AudioDecoder for FFmpegAudioDecoder {
     }
 
     fn signal_end_of_stream(&mut self) {
+        self.end_of_stream_signaled = true;
         let result = self.session.send_end_of_stream();
         assert!(matches!(
             result.status(),
@@ -486,6 +524,11 @@ impl AudioDecoder for FFmpegAudioDecoder {
     }
 
     fn write_next_block(&mut self, block: &mut AudioBlock) -> DecoderErrorOr<()> {
+        if let Some(drained) = self.drained_blocks.pop_front() {
+            *block = *drained;
+            return Ok(());
+        }
+
         loop {
             self.write_block_up_to_next_discard_boundary(block)?;
             if !self.discard_intervals.should_discard(block) {
@@ -495,11 +538,13 @@ impl AudioDecoder for FFmpegAudioDecoder {
     }
 
     fn flush(&mut self) {
+        self.end_of_stream_signaled = false;
         self.session.flush();
         self.session.release_frame();
         self.frame_read_offset = 0;
         self.frame_end_timestamp = Duration::zero();
         self.discard_intervals.clear();
+        self.drained_blocks.clear();
     }
 
     fn name(&self) -> String {
