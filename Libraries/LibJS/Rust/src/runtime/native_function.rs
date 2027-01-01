@@ -12,6 +12,7 @@ use ak::{Utf16FlyString, Utf16String};
 use libgc_api::Trace;
 use libjs_abi::Builtin;
 use libjs_abi::direct_getter::{DirectGetter, FieldKind, WrapperLink};
+use libsnapshot_rust::{Field, Kind, Loader, Refusal, Snapshot, SnapshotField, Writer};
 
 use crate::gc::class::{Class, GcCell, cast_ref, define_cell};
 use crate::interpreter::vm::Vm;
@@ -36,6 +37,8 @@ use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFun
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ObjectMethods, allocate_object};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::snapshot::object::make_object;
+use crate::snapshot::{RealmLoader, RealmWriter};
 
 /// The methods of a NativeFunction that the classes extending it override.
 pub struct NativeFunctionMethods {
@@ -966,5 +969,88 @@ impl DirectGetterFunction {
             function.set_is_direct_getter_function();
         }
         function
+    }
+}
+
+// SAFETY: The function is a whole object first. All of its own fields get values.
+unsafe impl Snapshot for NativeFunction {
+    const KIND: &'static str = "NativeFunction";
+
+    fn fields(fields: &mut Vec<Field>) {
+        Object::fields(fields);
+        fields.push(Field::new("name on call stacks", Option::<Utf16FlyString>::wire()));
+        fields.push(Field::new("[[InitialName]]", Option::<Utf16FlyString>::wire()));
+    }
+
+    fn write_state(&self, writer: &mut Writer<'_>) {
+        let Self {
+            base,
+            inline_named_storage: _,
+            name,
+            initial_name,
+            realm,
+            raw_native_function_index: _,
+        } = self;
+        base.write_state(writer);
+        if realm.get() != RealmWriter::of(writer).realm {
+            writer.refuse("a function of another realm");
+        }
+        writer.enter_field("name on call stacks");
+        name.get().write(writer);
+        writer.enter_field("[[InitialName]]");
+        initial_name.get().write(writer);
+    }
+
+    unsafe fn read_state(this: *mut Self, loader: &mut Loader<'_>) -> Result<(), Refusal> {
+        // SAFETY: The caller passes storage of a function that starts with a whole object, whose named properties are
+        //         outside of it.
+        unsafe {
+            Object::read_state(this.cast(), loader)?;
+            let no_values = [const { Cell::new(Value::UNDEFINED) }; FUNCTION_LENGTH_AND_NAME_SLOTS];
+            (&raw mut (*this).inline_named_storage).write(no_values);
+            (&raw mut (*this).name).write(FlyStringSlot::new(Option::read(loader)?));
+            (&raw mut (*this).initial_name).write(FlyStringSlot::new(Option::read(loader)?));
+            (&raw mut (*this).realm).write(Member::new(RealmLoader::of(loader).realm));
+            (&raw mut (*this).raw_native_function_index).write(Cell::new(0));
+        }
+        Ok(())
+    }
+
+    fn after_load(&self, _: &mut Loader<'_>) -> Result<(), Refusal> {
+        Ok(())
+    }
+}
+
+/// The kind of the native functions whose steps are values of S.
+pub(crate) const fn kind_of_closures<S: NativeClosure + SnapshotField>(name: &'static str) -> Kind {
+    Kind {
+        name,
+        fields: || {
+            let mut fields = Vec::new();
+            <NativeFunction as Snapshot>::fields(&mut fields);
+            fields.push(Field::new("captures", S::wire()));
+            fields
+        },
+        write: |cell, writer| {
+            // SAFETY: The cell is one of the kind, and all of those have the class.
+            let function = unsafe { cell.cast::<CapturingNativeFunction>().as_ref() };
+            function.base.write_state(writer);
+            writer.enter_field("captures");
+            let steps: &dyn Any = &*function.steps;
+            let steps: &S = steps.downcast_ref().expect("the kind is that of the steps");
+            steps.write(writer);
+        },
+        holds_weakly: false,
+        make: make_object::<CapturingNativeFunction>,
+        read: |cell, loader| {
+            let function = cell.cast::<CapturingNativeFunction>().as_ptr();
+            // SAFETY: The cell is one that `make` made, whose steps have no value yet.
+            unsafe {
+                NativeFunction::read_state(function.cast(), loader)?;
+                (&raw mut (*function).steps).write(Box::new(S::read(loader)?));
+            }
+            Ok(())
+        },
+        after_load: |_, _| Ok(()),
     }
 }

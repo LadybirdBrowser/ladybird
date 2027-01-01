@@ -5,6 +5,7 @@
  */
 
 use libgc_api::Trace;
+use libsnapshot_rust::{Loader, Refusal, Snapshot};
 
 use crate::gc::class::{GcCell, cast_ref, define_cell};
 use crate::interpreter::vm::Vm;
@@ -18,16 +19,20 @@ use crate::runtime::native_function::{
     NATIVE_FUNCTION_METHODS, NATIVE_FUNCTION_VIRTUAL_METHODS, NativeFunction, NativeFunctionMethods,
 };
 use crate::runtime::object::{ObjectMethods, allocate_object};
-use crate::runtime::promise::{Promise, ResolvingFunctions, ThenCallTiming};
+use crate::runtime::promise::{Promise, PromiseState, ResolvingFunctions, ThenCallTiming};
 use crate::runtime::realm::Realm;
+use crate::snapshot::expect;
 
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "PromiseResolvingFunction", after = PromiseResolvingFunction::check_loaded)]
 pub struct PromiseResolvingFunction {
     base: NativeFunction,
     /// Only the resolve function holds the promise. The first call to either function takes it.
+    #[snapshot("[[Promise]], unless [[AlreadyResolved]]")]
     promise: NullableMember<Promise>,
     /// Only the reject function holds the resolve function.
+    #[snapshot("the resolve function, for a reject function")]
     resolve_function: NullableMember<PromiseResolvingFunction>,
 }
 
@@ -54,6 +59,19 @@ define_cell!(
 );
 
 impl PromiseResolvingFunction {
+    fn check_loaded(&self, _: &mut Loader<'_>) -> Result<(), Refusal> {
+        let resolve_function = self.resolve_function.get();
+        expect(
+            resolve_function.is_none_or(|resolve| self.promise.is_null() && resolve.resolve_function.is_null()),
+            "the function that rejects a promise does not go by the one that resolves it",
+        )?;
+        let promise = self.promise.get();
+        expect(
+            promise.is_none_or(|promise| promise.state() == PromiseState::Pending),
+            "a promise is settled, and its resolving functions were not called yet",
+        )
+    }
+
     // 27.2.1.3 CreateResolvingFunctions ( promise ), https://tc39.es/ecma262/#sec-createresolvingfunctions
     /// Pass None for a pair that has already resolved its promise.
     pub(super) fn create_pair(vm: &Vm, realm: Gc<Realm>, promise: Option<Gc<Promise>>) -> ResolvingFunctions {

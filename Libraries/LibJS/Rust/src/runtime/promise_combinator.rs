@@ -7,6 +7,7 @@
 use core::cell::Cell;
 
 use libgc_api::Trace;
+use libsnapshot_rust::{Loader, Refusal, Snapshot, SnapshotField, Wire, Writer};
 
 use crate::gc::class::{GcCell, cast_ref, define_cell};
 use crate::interpreter::vm::Vm;
@@ -41,8 +42,9 @@ use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::regexp_constructor::is_raw_native_function_running;
+use crate::snapshot::{RealmLoader, expect};
 
-#[derive(Clone, Copy, PartialEq, Eq, Trace)]
+#[derive(Clone, Copy, PartialEq, Eq, Trace, Snapshot)]
 pub(super) enum CombinatorKind {
     All,
     AllSettled,
@@ -50,23 +52,95 @@ pub(super) enum CombinatorKind {
     Race,
 }
 
+/// The List `values` of a combinator, in the array that script gets once it is complete.
+#[derive(Trace)]
+struct CollectedValues(NullableMember<Array>);
+
+/// Nothing but the combinator has the array, so the file doesn't say that there is one.
+impl SnapshotField for CollectedValues {
+    fn wire() -> Wire {
+        Wire::optional(Wire::list(Value::wire()))
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        let values = self.0.get();
+        writer.write_boolean(values.is_some());
+        let Some(values) = values else { return };
+        let count = values.indexed_array_like_size();
+        writer.write_unsigned(u64::from(count));
+        for index in 0..count {
+            writer.enter_entry(|| format!("[{index}]"));
+            let element = values.indexed_get(index).expect("each element has a slot");
+            element.value.write(writer);
+        }
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        if !loader.read_boolean()? {
+            return Ok(Self(NullableMember::null()));
+        }
+        let RealmLoader {
+            vm, defer_gc, realm, ..
+        } = RealmLoader::of(loader);
+        let count = loader.read_count()?;
+        let mut values = defer_gc.cover(Vec::with_capacity(count));
+        for _ in 0..count {
+            values.push(Value::read(loader)?);
+        }
+        let array = Array::create_from(vm, *realm, &values);
+        Ok(Self(NullableMember::new(Some(array))))
+    }
+}
+
 /// The state shared by all element functions of one call to a promise combinator.
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "PromiseCombinator", after = PromiseCombinator::check_loaded)]
 pub struct PromiseCombinator {
     header: CellHeader,
+    #[snapshot("what it waits for")]
     kind: CombinatorKind,
+    #[snapshot("realm")]
     realm: Member<Realm>,
+    #[snapshot("[[Capability]]")]
     capability: Member<PromiseCapability>,
-    values: NullableMember<Array>,
+    #[snapshot("values")]
+    values: CollectedValues,
+    #[snapshot("HostMakeJobCallback of [[Resolve]]")]
     resolve_job: NullableMember<JobCallback>,
+    #[snapshot("HostMakeJobCallback of [[Reject]]")]
     reject_job: NullableMember<JobCallback>,
+    #[snapshot("remainingElementsCount")]
     remaining: Cell<u64>,
 }
 
 define_cell!(PromiseCombinator, Other);
 
 impl PromiseCombinator {
+    fn check_loaded(&self, _: &mut Loader<'_>) -> Result<(), Refusal> {
+        let remaining = self.remaining.get();
+        let can_go_on = match self.values.0.get() {
+            // NB: One is for the iterable, and stays if that threw.
+            Some(values) => {
+                self.kind != CombinatorKind::Race
+                    && (1..=u64::from(values.indexed_array_like_size()) + 1).contains(&remaining)
+            }
+            None => self.kind == CombinatorKind::Race || remaining == 0,
+        };
+        expect(
+            can_go_on,
+            "a combinator does not wait for as many promises as it has values",
+        )
+    }
+
+    pub(super) fn check_loaded_index(&self, index: u32) -> Result<(), Refusal> {
+        let values = self.values.0.get();
+        expect(
+            values.is_none_or(|values| index < values.indexed_array_like_size()),
+            "a combinator has no value with the index of a promise it waits for",
+        )
+    }
+
     pub(super) fn realm(&self) -> Gc<Realm> {
         self.realm.get()
     }
@@ -97,7 +171,7 @@ impl PromiseCombinator {
             kind,
             realm: Member::new(realm),
             capability: Member::new(capability),
-            values: NullableMember::new(values),
+            values: CollectedValues(NullableMember::new(values)),
             resolve_job: NullableMember::null(),
             reject_job: NullableMember::null(),
             remaining: Cell::new(1),
@@ -260,7 +334,7 @@ impl PromiseCombinator {
         ) {
             return Some((reaction_type, value));
         }
-        let values = self.values.get()?;
+        let values = self.values.0.get()?;
         let value = if self.kind == CombinatorKind::AllSettled {
             // NB: The two callbacks share this slot as their [[AlreadyCalled]] flag. Both outcomes
             //     store an object, even when the input settles with undefined.
@@ -294,7 +368,7 @@ impl PromiseCombinator {
         // Let valuesArray be CreateArrayFromList(values).
         // NB: Detach the array before calling out. A saved allSettled callback must never read
         //     or write it after script gets a chance to change it.
-        let values = self.values.take().expect("this combinator collects values");
+        let values = self.values.0.take().expect("this combinator collects values");
         if self.kind != CombinatorKind::Any {
             return Some((Fulfill, Value::from_object(values)));
         }
@@ -340,11 +414,15 @@ fn settlement_record(vm: &Vm, realm: Gc<Realm>, reaction_type: PromiseReactionTy
 
 /// An element function exposed to script by an observable call to then.
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "PromiseResolvingElementFunction", after = PromiseResolvingElementFunction::check_loaded)]
 pub struct PromiseResolvingElementFunction {
     base: NativeFunction,
+    #[snapshot("the combinator, unless [[AlreadyCalled]]")]
     state: NullableMember<PromiseCombinator>,
+    #[snapshot("[[Index]]")]
     index: u32,
+    #[snapshot("what the promise did")]
     reaction_type: PromiseReactionType,
 }
 
@@ -366,6 +444,11 @@ define_cell!(
 );
 
 impl PromiseResolvingElementFunction {
+    fn check_loaded(&self, _: &mut Loader<'_>) -> Result<(), Refusal> {
+        let state = self.state.get();
+        state.map_or(Ok(()), |state| state.check_loaded_index(self.index))
+    }
+
     fn create(vm: &Vm, state: Gc<PromiseCombinator>, index: u32, reaction_type: PromiseReactionType) -> Gc<Self> {
         let realm = state.realm();
         allocate_object(vm, |_| Self {

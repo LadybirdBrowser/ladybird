@@ -18,6 +18,7 @@ use crate::runtime::proxy_object::ProxyObject;
 use crate::runtime::realm::Realm;
 use crate::runtime::static_properties::{length, method, static_property_table, string};
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 // 10.5.14 ProxyCreate ( target, handler ), https://tc39.es/ecma262/#sec-proxycreate
 pub(crate) fn proxy_create(vm: &Vm, target: Value, handler: Value) -> ThrowCompletionOr<Gc<ProxyObject>> {
@@ -112,8 +113,9 @@ impl ProxyConstructor {
 }
 
 /// Proxy.revocable: revokerClosure
-#[derive(Trace)]
-struct Revoker {
+#[derive(Trace, Snapshot)]
+pub(crate) struct Revoker {
+    #[snapshot("[[RevocableProxy]]")]
     proxy: Gc<ProxyObject>,
 }
 
