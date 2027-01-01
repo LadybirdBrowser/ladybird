@@ -82,6 +82,7 @@ use crate::painting::paint_read::GeometryRead as _;
 use crate::painting::paintable_geometry;
 use crate::stage::MainThread;
 use core::ptr::NonNull;
+use libwebcommon_rust::referrer_policy::ReferrerPolicy;
 
 pub(super) struct ImageCore {
     /// The number of times "update the image data" started for the img element, which tells an instance of it whether
@@ -1939,24 +1940,9 @@ pub fn cors_setting_attribute_from_keyword(value: Option<Utf16StringUnits<'_>>) 
 /// its keyword, where the empty string and invalid values are the empty string state.
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#referrer-policy-attribute
 pub fn referrer_policy_attribute_state(value: Option<Utf16StringUnits<'_>>) -> usize {
-    // https://w3c.github.io/webappsec-referrer-policy/#referrer-policies
-    const REFERRER_POLICIES: [&str; 8] = [
-        "no-referrer",
-        "no-referrer-when-downgrade",
-        "same-origin",
-        "origin",
-        "strict-origin",
-        "origin-when-cross-origin",
-        "strict-origin-when-cross-origin",
-        "unsafe-url",
-    ];
     value
-        .and_then(|value| {
-            REFERRER_POLICIES
-                .iter()
-                .position(|policy| value.eq_ignore_ascii_case(policy))
-        })
-        .map_or(0, |index| index + 1)
+        .and_then(ReferrerPolicy::from_keyword)
+        .unwrap_or(ReferrerPolicy::EmptyString) as usize
 }
 
 /// Runs "update the image data" for `image` as a relevant mutation of its img element, with the

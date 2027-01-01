@@ -396,7 +396,6 @@ public:
 
     // Reports the state of the containers of this document's child navigables to the UI process, which forwards it to
     // the processes that host child navigables whose documents are in another process.
-    void report_container_state_of_child_navigables();
 
     bool is_fully_active() const;
     bool is_active() const;

@@ -5,6 +5,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use ak::Utf16StringUnits;
+
 /// https://w3c.github.io/webappsec-referrer-policy/#enumdef-referrerpolicy
 #[repr(i32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -18,6 +20,29 @@ pub enum ReferrerPolicy {
     OriginWhenCrossOrigin,
     StrictOriginWhenCrossOrigin,
     UnsafeUrl,
+}
+
+impl ReferrerPolicy {
+    /// The referrer policies that are not the empty string, in the order of their keywords.
+    const KEYWORDS: [(&'static str, Self); 8] = [
+        ("no-referrer", Self::NoReferrer),
+        ("no-referrer-when-downgrade", Self::NoReferrerWhenDowngrade),
+        ("same-origin", Self::SameOrigin),
+        ("origin", Self::Origin),
+        ("strict-origin", Self::StrictOrigin),
+        ("origin-when-cross-origin", Self::OriginWhenCrossOrigin),
+        ("strict-origin-when-cross-origin", Self::StrictOriginWhenCrossOrigin),
+        ("unsafe-url", Self::UnsafeUrl),
+    ];
+
+    /// The referrer policy that `value` names in any ASCII case, if it names one that is not the empty string.
+    #[must_use]
+    pub fn from_keyword(value: Utf16StringUnits<'_>) -> Option<Self> {
+        Self::KEYWORDS
+            .into_iter()
+            .find(|(keyword, _)| value.eq_ignore_ascii_case(keyword))
+            .map(|(_, policy)| policy)
+    }
 }
 
 /// https://w3c.github.io/webappsec-referrer-policy/#default-referrer-policy

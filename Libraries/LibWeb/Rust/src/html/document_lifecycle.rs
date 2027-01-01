@@ -31,7 +31,7 @@ use super::navigable::RawNavigableRef;
 use super::navigable::ReceiveNavigable;
 use super::navigable::root_navigables;
 use super::navigable::rooted_navigable;
-use super::navigable_container::node_navigable;
+use super::navigable_container::{node_navigable, report_container_state_of_child_navigables};
 use super::parser::active_parser;
 use super::script;
 use super::the_end;
@@ -86,7 +86,6 @@ pub enum DocumentLifecycleOperation {
 
     // Completely finishing loading.
     ForgetNavigationFetch,
-    ReportContainerStateOfChildNavigables,
     ReportHostedNavigableState,
     ReportCompletelyFinishedLoading,
     TellObserversDocumentCompletelyLoaded,
@@ -872,7 +871,7 @@ fn abort(main_thread: &mut MainThread<'_>, document: NodeRef) {
     if core.navigation_cache_mode().replace(CacheMode::Default) != CacheMode::Default
         && !core.has_lifecycle_flag(DocumentLifecycleFlag::IsCompletelyLoaded)
     {
-        run(main_thread, document, Operation::ReportContainerStateOfChildNavigables);
+        report_container_state_of_child_navigables(main_thread, document);
     }
     the_end::stop_sharing_responses(document.cell());
 
