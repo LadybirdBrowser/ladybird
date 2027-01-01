@@ -321,7 +321,9 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
         return;
     }
 
-    if (is_top_level_traversable() && user_involvement == Web::HTML::UserNavigationInvolvement::BrowserUI)
+    // NB: A javascript: URL does nothing if the document is lost, so the traversal bringing that document back goes on.
+    auto is_javascript_url_without_document = url.scheme() == "javascript"sv && !active_document().host();
+    if (is_top_level_traversable() && user_involvement == Web::HTML::UserNavigationInvolvement::BrowserUI && !is_javascript_url_without_document)
         traversable.end_earlier_traversals();
 
     // NB: The page hosting navigable's active document, which has its container if any process does, runs steps 11,
@@ -2160,15 +2162,27 @@ void CanonicalNavigable::begin_handoff(Web::HTML::CrossProcessId operation_id)
 }
 
 // The history job handing the navigable over ended, just before the page it was handed to activates its document, if
-// it does. The waiting navigations continue in arrival order, behind any arriving until then, once that is handled.
+// it does.
 void CanonicalNavigable::end_handoff(Web::HTML::CrossProcessId operation_id)
 {
     if (!m_handoff.has_value() || m_handoff->operation_id != operation_id || m_handoff->is_over)
         return;
     m_handoff->is_over = true;
+    continue_navigations_waiting_for_handoff();
+}
 
-    Core::deferred_invoke([weak_this = make_weak_ptr(), operation_id] {
+// The waiting navigations continue in arrival order, behind any arriving until then, once this task is over.
+void CanonicalNavigable::continue_navigations_waiting_for_handoff()
+{
+    if (!m_handoff.has_value() || !m_handoff->is_over)
+        return;
+
+    Core::deferred_invoke([weak_this = make_weak_ptr(), operation_id = m_handoff->operation_id] {
         if (!weak_this || !weak_this->m_handoff.has_value() || weak_this->m_handoff->operation_id != operation_id)
+            return;
+        // NB: If the tab was handed to a page whose process is lost, they wait for the page that stands in for the lost
+        //     document.
+        if (weak_this->is_top_level_traversable() && !weak_this->top_level_traversable().page_hosting(*weak_this))
             return;
         auto handoff = weak_this->m_handoff.release_value();
         weak_this->continue_navigation_waiting_for_worker();
@@ -2179,6 +2193,14 @@ void CanonicalNavigable::end_handoff(Web::HTML::CrossProcessId operation_id)
         }
         if (weak_this)
             weak_this->top_level_traversable().run_webdriver_commands_waiting_for_a_document();
+    });
+}
+
+bool CanonicalNavigable::has_waiting_navigation_away_from_lost_document() const
+{
+    // NB: A lost document is not there to evaluate a javascript: URL against.
+    return m_handoff.has_value() && any_of(m_handoff->waiting_navigations, [](auto const& waiting) {
+        return waiting.navigation.url.scheme() != "javascript"sv;
     });
 }
 

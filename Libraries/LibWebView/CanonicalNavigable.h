@@ -283,6 +283,8 @@ public:
     bool is_being_handed_over() const { return m_handoff.has_value(); }
     void begin_handoff(Web::HTML::CrossProcessId operation_id);
     void end_handoff(Web::HTML::CrossProcessId operation_id);
+    bool has_waiting_navigation_away_from_lost_document() const;
+    void continue_navigations_waiting_for_handoff();
     void cancel_navigations_waiting_for_handoff();
 
     // Held so that revoking a blob URL cannot take the entry away from a navigation on its way to this navigable, or
