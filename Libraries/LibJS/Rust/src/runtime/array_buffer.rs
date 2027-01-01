@@ -650,6 +650,16 @@ impl DataBlock {
         core::ptr::eq(self.data(), other.data())
     }
 
+    /// The bits of a typed array element, as read by GetValueFromBuffer
+    /// with unordered access and little-endian byte order.
+    pub(super) fn load_typed_element(&self, byte_index: usize, size: usize) -> u64 {
+        if self.is_shared == Shared::Yes {
+            self.atomic_load(byte_index, size, Ordering::Relaxed)
+        } else {
+            self.load(byte_index, size)
+        }
+    }
+
     /// Loads the element of `size` bytes at `byte_index`, which needs no alignment, as a little-endian integer.
     fn load(&self, byte_index: usize, size: usize) -> u64 {
         // SAFETY: The block has the element's bytes.
@@ -2611,7 +2621,8 @@ pub fn raw_bytes_to_numeric(vm: &Vm, element_type: ElementType, raw_bytes: u64, 
 
 /// Steps 3 to 7 and 9 of RawBytesToNumeric, for a Number element type and the element's bytes concatenated as a
 /// little-endian bit string.
-fn number_from_element_bits(element_type: ElementType, little_endian_value: u64) -> f64 {
+#[inline]
+pub(super) fn number_from_element_bits(element_type: ElementType, little_endian_value: u64) -> f64 {
     match element_type {
         // 3. If type is Float16, then
         ElementType::Float16 => {
