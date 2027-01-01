@@ -291,13 +291,11 @@ pub(crate) fn needs_preparation_for_style_computation(main_thread: &MainThread<'
     alt_text_node(img).is_none() && shows_alternative_text(as_element(main_thread, img))
 }
 
-/// Makes the shadow tree that shows the alternative text of `img`, if it needs one and has none yet. C++ calls this as
-/// it prepares the element for style computation.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_image_create_alt_text_shadow_tree_if_needed(img: EntryNode<'_>) {
-    let (mut main_thread, img) = img.enter();
-    if needs_preparation_for_style_computation(&main_thread, img) {
-        create_alt_text_shadow_tree(&mut main_thread, img);
+/// Makes the shadow tree that shows the alternative text of `img`, if it needs one and has none yet, as the element is
+/// prepared for its style computation.
+pub(crate) fn create_alt_text_shadow_tree_if_needed(main_thread: &mut MainThread<'_>, img: NodeRef) {
+    if needs_preparation_for_style_computation(main_thread, img) {
+        create_alt_text_shadow_tree(main_thread, img);
     }
 }
 

@@ -57,39 +57,6 @@ StyleComputer::StyleComputer(DOM::Document& document)
 {
 }
 
-// Registration is where an element's publications keyed by its style node begin: an attribute written before it had one
-// published nothing.
-void StyleEngineFFI::web_css_publish_attribute_facts_of_registered_element(DOM::Node const* node)
-{
-    auto& element = const_cast<DOM::Element&>(as<DOM::Element>(*node));
-    if (element.is_svg_element())
-        Layout::RustFFI::rust_svg_publish_attribute_facts(element.document().layout_node_arena().host(), &element);
-    else if (auto* mathml_element = as_if<MathML::MathMLElement>(element))
-        DOM::RustFFI::rust_mathml_publish_attribute_facts(mathml_element->document().layout_node_arena().host(), mathml_element);
-}
-
-void StyleComputer::prepare_elements_for_style_computation()
-{
-    HTML::ForbidScript forbid_script { HTML::main_thread_event_loop() };
-
-    for (;;) {
-        auto elements = m_style_engine.take_elements_awaiting_preparation_for_style_computation();
-        if (elements.is_empty())
-            break;
-        for (auto style_node : elements) {
-            auto element = element_for_style_node(style_node);
-            if (!element || !element->is_connected())
-                continue;
-            if (is<SVG::SVGUseElement>(*element))
-                DOM::RustFFI::rust_svg_use_element_prepare_for_style_computation(element.ptr());
-            else if (is<HTML::HTMLDetailsElement>(*element))
-                DOM::RustFFI::rust_html_details_create_default_summary_if_needed(element.ptr());
-            else if (is<HTML::HTMLImageElement>(*element))
-                DOM::RustFFI::rust_html_image_create_alt_text_shadow_tree_if_needed(element.ptr());
-        }
-    }
-}
-
 void StyleComputer::visit_edges(Visitor& visitor)
 {
     Base::visit_edges(visitor);

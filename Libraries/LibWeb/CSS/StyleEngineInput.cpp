@@ -43,6 +43,16 @@ void StyleEngineFFI::web_css_leave_style_stabilization_epoch(DOM::Node const*)
     HTML::ForbidScript::end(HTML::main_thread_event_loop());
 }
 
+void StyleEngineFFI::web_html_forbid_script()
+{
+    HTML::ForbidScript::begin(HTML::main_thread_event_loop());
+}
+
+void StyleEngineFFI::web_html_allow_script()
+{
+    HTML::ForbidScript::end(HTML::main_thread_event_loop());
+}
+
 bool StyleEngineFFI::web_css_streams_rule_writes(DOM::Node const* document_node)
 {
     auto& document = document_of(document_node);

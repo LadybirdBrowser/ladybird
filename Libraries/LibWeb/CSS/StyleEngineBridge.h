@@ -54,8 +54,6 @@ public:
 
     void visit_edges(GC::Cell::Visitor&);
 
-    Vector<StyleNodeID> take_elements_awaiting_preparation_for_style_computation();
-
     [[nodiscard]] bool has_starting_style_rules();
     [[nodiscard]] bool has_size_dependent_starting_style();
 

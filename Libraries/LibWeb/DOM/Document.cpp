@@ -815,9 +815,6 @@ bool Document::take_layout_step(RustFFI::DocumentLayoutStep step)
         if (!HTML::main_thread_event_loop().running_rendering_task())
             Animations::RustFFI::animations_document_note_style_read(this);
         return false;
-    case RustFFI::DocumentLayoutStep::PrepareElementsForStyleComputation:
-        style_computer().prepare_elements_for_style_computation();
-        return false;
     case RustFFI::DocumentLayoutStep::DidDrainStyleUpdateBesideRenderingUpdate:
         HTML::main_thread_event_loop().did_drain_style_update_beside_rendering_update(*this);
         return false;

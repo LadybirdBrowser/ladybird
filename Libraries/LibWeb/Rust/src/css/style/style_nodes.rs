@@ -20,17 +20,9 @@ use libgc_api::capi::GCVisitor;
 
 use super::sheet_input::host_of;
 use super::tree::{StyleNodeID, TreeScopeID};
-use crate::dom::node::NodeCell;
-use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::{NodeRef, RawNullableNodeRef};
 use crate::render_state::DocumentHost;
-
-unsafe extern "C" {
-    /// Publishes what the attributes of `element`, an SVG or MathML element, say beyond its style, which its
-    /// registration under its first style node starts.
-    fn web_css_publish_attribute_facts_of_registered_element(element: &NodeCell);
-}
 
 #[derive(Default)]
 pub(crate) struct StyleNodes {
@@ -64,14 +56,6 @@ impl StyleNodes {
             return;
         }
         register_node(&mut self.elements.borrow_mut(), style_node.element_slot(), node);
-        // NB: An HTML element is neither of the kinds that publish facts here, which most elements are spared asking.
-        if node.class_id().is_a(NodeClassId::HTMLElement)
-            || !(node.class_id().is_a(NodeClassId::SVGElement) || node.class_id().is_a(NodeClassId::MathMLElement))
-        {
-            return;
-        }
-        // SAFETY: The node is live, and the table now keeps it alive.
-        unsafe { web_css_publish_attribute_facts_of_registered_element(node.cell()) };
     }
 
     /// Forgets the node `style_node` names, as it leaves its node.
