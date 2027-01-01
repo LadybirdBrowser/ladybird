@@ -1293,6 +1293,16 @@ impl DocumentHost {
         self.changes.set_aside();
     }
 
+    /// Whether a write the host set aside marks the box of the row `row`, or the box `marked_box`, for layout: the host
+    /// then reads that box as a frame that flew laid it out, without the write.
+    pub(crate) fn sets_aside_layout_of(
+        &self,
+        row: crate::layout::node_data::NodeSlotId,
+        marked_box: crate::layout::tree_update_marks::MarkedBox,
+    ) -> bool {
+        self.changes.sets_aside_layout_of(row, marked_box)
+    }
+
     /// Queues the writes the host set aside behind those it queued meanwhile. Returns whether any of them stales the
     /// paint and hit testing properties.
     pub(crate) fn queue_writes_set_aside(&self) -> bool {

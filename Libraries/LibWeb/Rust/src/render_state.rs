@@ -700,6 +700,23 @@ impl ChangeQueue {
         self.moves.get()
     }
 
+    /// Whether a write set aside marks the box of the row `row`, or the box `marked_box`, for layout.
+    fn sets_aside_layout_of(
+        &self,
+        row: crate::layout::node_data::NodeSlotId,
+        marked_box: crate::layout::tree_update_marks::MarkedBox,
+    ) -> bool {
+        use crate::layout::layout_changes::LayoutChange;
+        use crate::layout::tree_update_marks::MarkedBox;
+        self.set_aside.borrow().iter().any(|change| match change {
+            ArenaChange::Layout(LayoutChange::SetNeedsLayoutUpdate { node }) => *node == row,
+            ArenaChange::Layout(LayoutChange::MarkBox { target, marks }) => {
+                marks.layout_update && (*target == marked_box || *target == MarkedBox::Row(row))
+            }
+            _ => false,
+        })
+    }
+
     /// Notes what `change`, a write queued, may move.
     fn note(&self, change: &ArenaChange) {
         match change {
