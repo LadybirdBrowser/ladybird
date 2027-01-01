@@ -1,0 +1,6 @@
+request, coalesced x2
+updates before injection: 0
+callbacks before injection: 0
+callbacks: before, first, second
+callback without another request: injected
+automatic callback ran

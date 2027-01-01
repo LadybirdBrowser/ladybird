@@ -1,14 +1,7 @@
 <!DOCTYPE html>
 <script src="../include.js"></script>
+<script src="frame-in-flight/frame-in-flight.js"></script>
 <script>
-    function nextTask() {
-        const { promise, resolve } = Promise.withResolvers();
-        const channel = new MessageChannel();
-        channel.port1.onmessage = resolve;
-        channel.port2.postMessage(null);
-        return promise;
-    }
-
     function printRenderingSchedule(title, trace, pattern) {
         println(title);
         for (const line of trace.split("\n")) {
@@ -17,10 +10,7 @@
         }
     }
 
-    asyncTest(async done => {
-        internals.setManualRenderingOpportunities(true);
-        await nextTask();
-
+    async function checkCoalescing() {
         // The requests are traced apart from the opportunity, since the rendering work it starts can request frames of
         // its own, and that work can finish before the trace of the opportunity is taken.
         internals.beginRenderingTrace();
@@ -33,11 +23,11 @@
         internals.injectRenderingOpportunity(performance.now());
         await nextTask();
         const rendering = internals.takeRenderingTrace();
-        internals.setManualRenderingOpportunities(false);
 
         println(`callbacks after one opportunity: ${callbackCount}`);
         printRenderingSchedule("requests:", requests, /^(request|opportunity|update$)/);
         printRenderingSchedule("rendering:", rendering, /^(opportunity|update$)/);
-        done();
-    });
+    }
+
+    promiseTest(() => withRenderingRequestsDrained(window, checkCoalescing));
 </script>
