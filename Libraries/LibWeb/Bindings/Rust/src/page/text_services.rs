@@ -12,8 +12,9 @@ use core::cell::{Cell, RefCell};
 use core::ptr::NonNull;
 use std::collections::HashSet;
 
-use ak::{Span, Utf16String};
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, GcRefCell, Trace, Vm};
+use ak::Utf16String;
+use libipc_rust::wire::{Decode, Encode};
+use libjs_rust::api::{CellRoot, EmbedderCell, EmbedderClass, EmbedderValue, GcRefCell, Trace, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::editing::document_editing::{
@@ -25,7 +26,7 @@ use libweb_rust::editing::writing_suggestions::{self, Suggestion};
 use libweb_rust::html::key_input::{self, EventResult};
 
 use super::state::{PageState, PageStateRef, run_all};
-use crate::bindings::cpp_cell::{CppCell, WeakCppCell, vm_of_cell};
+use crate::bindings::cpp_cell::{CppCell, WeakCppCell};
 use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::promise::{OnceSteps, TaskSource, queue_an_element_task};
 use crate::bindings::world::on_main_thread;
@@ -96,7 +97,7 @@ enum Request {
 }
 
 #[derive(Trace)]
-pub(super) struct PendingRequest {
+struct PendingRequest {
     page: PageStateRef,
     request: Request,
 }
@@ -107,14 +108,15 @@ impl EmbedderValue for PendingRequest {
     const CLASS: &'static EmbedderClass<Self> = &PENDING_REQUEST_CLASS;
 }
 
-pub(super) type LentRequest = EmbedderCell<PendingRequest>;
+/// Keeps the request alive until its answer comes.
+type RequestRoot = CellRoot<EmbedderCell<PendingRequest>>;
 
-/// What the UI process suggests or replaces text with, if it does, as C++ lends it.
-#[repr(C)]
-pub(super) struct LentSuggestion<'a> {
+/// What the UI process replaces a run of the text that it was sent with.
+#[derive(Encode, Decode)]
+pub(crate) struct TextReplacement {
     start: u32,
     length: u32,
-    text: LentUtf16String<'a>,
+    text: Utf16String,
 }
 
 fn node_of(text: &CppCell) -> &NodeCell {
@@ -227,12 +229,10 @@ impl PageState {
         documents.values().iter().find_map(showing)
     }
 
-    fn begin_request(page: PageStateRef, vm: &Vm, service: TextService, request: Request) -> CppCell {
+    fn begin_request(page: PageStateRef, vm: &Vm, service: TextService, request: Request) -> RequestRoot {
         let in_flight = &page.requests(service).in_flight;
         in_flight.set(in_flight.get() + 1);
-        let request = PENDING_REQUEST_CLASS.allocate(vm, |_| PendingRequest { page, request });
-        // SAFETY: The cell is live.
-        unsafe { CppCell::from_raw(request.as_ptr().cast()) }
+        CellRoot::new(PENDING_REQUEST_CLASS.allocate(vm, |_| PendingRequest { page, request }))
     }
 
     fn end_request(&self, service: TextService) {
@@ -242,7 +242,8 @@ impl PageState {
 
     fn check_spelling(page: PageStateRef, vm: &Vm, text: &Utf16String, request: Request) {
         let request = Self::begin_request(page, vm, TextService::SpellChecking, request);
-        page.client.request_spell_check(text, &request);
+        page.client
+            .request_spell_check(text, move |errors| did_check_spelling(&request.cell(), &errors));
     }
 
     pub(crate) fn check_spelling_for_testing(page: PageStateRef, vm: &Vm, text: &Utf16String, answer: PendingAnswer) {
@@ -251,7 +252,10 @@ impl PageState {
 
     fn suggest_writing(page: PageStateRef, vm: &Vm, text: &Utf16String, caret_offset: u32, request: Request) {
         let request = Self::begin_request(page, vm, TextService::WritingSuggestions, request);
-        page.client.request_writing_suggestion(text, caret_offset, &request);
+        page.client
+            .request_writing_suggestion(text, caret_offset, move |suggestion| {
+                did_suggest_writing(&request.cell(), suggestion);
+            });
         run_all(vm, &page.text_services.on_writing_suggestion_requested);
     }
 
@@ -290,7 +294,7 @@ impl PageState {
         text: &CppCell,
         word: &TypedWord,
         last_shift_serial: u64,
-        replacement: &LentSuggestion<'_>,
+        replacement: &TextReplacement,
     ) {
         let sent_length = word.sent_text.length_in_code_units();
         let length = replacement.length as usize;
@@ -300,8 +304,8 @@ impl PageState {
         let node = node_of(text);
         // A replacement of an earlier word can have moved this one.
         let shift = self.shift_since(text, last_shift_serial, word.context_start + sent_length - length);
-        let replacement = replacement.text.to_utf16_string();
-        let insert = || insert_replacement_text(vm, node, &replacement);
+        let replacement = &replacement.text;
+        let insert = || insert_replacement_text(vm, node, replacement);
         if let Some(old_end) =
             text_replacement::replace_typed_word(on_main_thread(vm), node, word, length, shift, insert)
         {
@@ -383,13 +387,13 @@ pub(super) fn replace_word_after_typing(typed_into: &NodeCell, typed_code_point:
         last_shift_serial: page.text_services.last_shift_serial.get(),
     };
     let request = PageState::begin_request(page, vm, TextService::TextReplacement, request);
-    page.client.request_text_replacement(&sent_text, &request);
+    page.client.request_text_replacement(&sent_text, move |replacement| {
+        did_find_text_replacement(&request.cell(), replacement);
+    });
 }
 
-pub(super) unsafe extern "C" fn did_check_spelling(pending: &LentRequest, errors: Span<'_, SpellingError>) {
-    // SAFETY: The request is a live cell.
-    let vm = unsafe { vm_of_cell(core::ptr::from_ref(pending).cast()) };
-    let errors = errors.as_slice();
+fn did_check_spelling(pending: &PendingRequest, errors: &[SpellingError]) {
+    let vm = Vm::of_this_thread();
     pending.page.end_request(TextService::SpellChecking);
     match &pending.request {
         Request::OfDocument(document, request_id) => {
@@ -411,14 +415,8 @@ pub(super) unsafe extern "C" fn did_check_spelling(pending: &LentRequest, errors
     pending.page.run_steps_if_settled(vm, TextService::SpellChecking);
 }
 
-pub(super) unsafe extern "C" fn did_suggest_writing(pending: &LentRequest, suggestion: Option<&LentSuggestion<'_>>) {
-    // SAFETY: The request is a live cell.
-    let vm = unsafe { vm_of_cell(core::ptr::from_ref(pending).cast()) };
-    let suggestion = suggestion.map(|suggestion| Suggestion {
-        replacement_start: suggestion.start,
-        replacement_length: suggestion.length,
-        text: suggestion.text.to_utf16_string(),
-    });
+fn did_suggest_writing(pending: &PendingRequest, suggestion: Option<Suggestion>) {
+    let vm = Vm::of_this_thread();
     pending.page.end_request(TextService::WritingSuggestions);
     match &pending.request {
         Request::OfDocument(document, request_id) => {
@@ -446,12 +444,8 @@ pub(super) unsafe extern "C" fn did_suggest_writing(pending: &LentRequest, sugge
     pending.page.run_steps_if_settled(vm, TextService::WritingSuggestions);
 }
 
-pub(super) unsafe extern "C" fn did_find_text_replacement(
-    pending: &LentRequest,
-    replacement: Option<&LentSuggestion<'_>>,
-) {
-    // SAFETY: The request is a live cell.
-    let vm = unsafe { vm_of_cell(core::ptr::from_ref(pending).cast()) };
+fn did_find_text_replacement(pending: &PendingRequest, replacement: Option<TextReplacement>) {
+    let vm = Vm::of_this_thread();
     pending.page.end_request(TextService::TextReplacement);
     if let Request::ReplaceTypedWord {
         text,
@@ -463,7 +457,7 @@ pub(super) unsafe extern "C" fn did_find_text_replacement(
     {
         pending
             .page
-            .replace_typed_word(vm, &text, word, *last_shift_serial, replacement);
+            .replace_typed_word(vm, &text, word, *last_shift_serial, &replacement);
     }
     if pending.page.text_services.text_replacements.in_flight.get() == 0 {
         // No answer is left to find a word that a replacement moved.

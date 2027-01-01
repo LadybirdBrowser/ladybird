@@ -14,6 +14,7 @@
 
 use crate::dom::node::NodeCell;
 use core::cell::RefCell;
+use libipc_rust::wire::{Decode, Encode};
 
 use ak::{Utf16String, Utf16StringUnits};
 use libgc_api::{Trace, Visitor};
@@ -501,6 +502,7 @@ pub(crate) fn run_request(main_thread: &mut MainThread<'_>, document: NodeRef, s
 
 /// A predicted continuation of the text around the caret: The text replaces the UTF-16 code units
 /// [replacement_start, replacement_start + replacement_length) of the text that was sent.
+#[derive(Encode, Decode)]
 pub struct Suggestion {
     pub replacement_start: u32,
     pub replacement_length: u32,

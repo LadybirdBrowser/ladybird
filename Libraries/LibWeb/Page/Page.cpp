@@ -12,6 +12,7 @@
 #include <AK/Utf16StringBuilder.h>
 #include <LibAudio/RecordStream.h>
 #include <LibCamera/CaptureStream.h>
+#include <LibCore/ForeignCallbackContext.h>
 #include <LibGC/Heap.h>
 #include <LibGC/HeapVector.h>
 #include <LibGfx/Bitmap.h>
@@ -20,6 +21,7 @@
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
 #include <LibIPC/RawAttachment.h>
+#include <LibIPC/RawMessage.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -1928,13 +1930,6 @@ struct FindInPageQueryABI {
     bool dims_page;
 };
 
-// Mirrors LentSuggestion in Bindings/Rust/src/page/text_services.rs.
-struct SuggestionABI {
-    u32 start;
-    u32 length;
-    FlatPtr text;
-};
-
 // Mirrors FindInPageResult in Bindings/Rust/src/page/find_in_page.rs.
 struct FindInPageResultABI {
     size_t current_match_index;
@@ -2082,13 +2077,6 @@ void Page::stop_translation()
     web_page_stop_translation(m_state);
 }
 
-// Mirrors LentRun in Bindings/Rust/src/page/translation.rs.
-struct TranslationRunABI {
-    FlatPtr text;
-    u32 token;
-    bool keep_as_is;
-};
-
 extern "C" {
 
 // For the Rust bindings of Internals, see Bindings/Rust/src/internals/internals.rs.
@@ -2111,6 +2099,7 @@ void web_page_hosted_navigables(Page const&, void* navigables, void (*on_navigab
 u64 web_page_client_id(PageClient const&);
 void web_page_client_allocate_cross_process_id(PageClient&, HTML::CrossProcessId&);
 void web_page_client_post_to_browser(PageClient&, ReadonlyBytes message, ReadonlySpan<IPC::RawAttachment>);
+void web_page_client_request_from_browser(PageClient&, ReadonlyBytes request, ReadonlySpan<IPC::RawAttachment>, i32 response_message_id, void* context, void (*on_reply)(void* context, IPC::FfiRawMessage const*), void (*destroy_context)(void*));
 double web_page_client_device_pixels_per_css_pixel(PageClient const&);
 u64 web_page_client_audio_playback_group(PageClient&);
 double web_page_client_maximum_frames_per_second(PageClient const&);
@@ -2137,10 +2126,6 @@ void web_page_client_page_did_complete_container_unfullscreen(PageClient&, HTML:
 void web_page_client_page_did_request_geolocation_position(PageClient&, u64 request_id, HTML::CrossProcessId const& document_id);
 void web_page_client_page_did_cancel_geolocation_position_request(PageClient&);
 void web_page_client_request_permission(PageClient&, DOM::Document&, Permissions::PermissionName, bool names_device, GC::Cell& request, void (*on_answer)(GC::Cell*, Permissions::EffectiveState));
-void web_page_client_request_spell_check(PageClient&, FlatPtr text, GC::Cell& request, void (*on_answer)(GC::Cell*, ReadonlySpan<SpellingError>));
-void web_page_client_request_writing_suggestion(PageClient&, FlatPtr text, u32 caret_offset, GC::Cell& request, void (*on_answer)(GC::Cell*, SuggestionABI const*));
-void web_page_client_request_text_replacement(PageClient&, FlatPtr text, GC::Cell& request, void (*on_answer)(GC::Cell*, SuggestionABI const*));
-void web_page_client_request_translation(PageClient&, ReadonlySpan<TranslationRunABI>, GC::Cell& unit, void (*on_answer)(GC::Cell*, ReadonlySpan<TranslationRunABI> const*));
 void web_page_client_close_select_dropdown(DOM::Node&);
 void web_page_client_withdraw_picker(DOM::Node&);
 void web_page_client_request_color_picker(DOM::Node& input, u64 request_id, u32 color);
@@ -2244,6 +2229,14 @@ void web_page_client_post_to_browser(PageClient& page_client, ReadonlyBytes mess
 {
     auto buffer = IPC::adopt_encoded_message(message, attachments);
     page_client.post_to_browser(buffer);
+}
+
+void web_page_client_request_from_browser(PageClient& page_client, ReadonlyBytes request, ReadonlySpan<IPC::RawAttachment> attachments, i32 response_message_id, void* context, void (*on_reply)(void* context, IPC::FfiRawMessage const*), void (*destroy_context)(void*))
+{
+    auto buffer = IPC::adopt_encoded_message(request, attachments);
+    page_client.request_from_browser(buffer, response_message_id, [context = Core::ForeignCallbackContext { context, destroy_context }, on_reply](IPC::ReplyOr<IPC::FfiRawMessage> reply) {
+        on_reply(context.context(), reply.is_error() ? nullptr : &reply.value());
+    });
 }
 
 double web_page_client_device_pixels_per_css_pixel(PageClient const& page_client)
@@ -2395,29 +2388,6 @@ void web_page_client_request_permission(PageClient& page_client, DOM::Document& 
     }));
 }
 
-void web_page_client_request_spell_check(PageClient& page_client, FlatPtr text, GC::Cell& request, void (*on_answer)(GC::Cell*, ReadonlySpan<SpellingError>))
-{
-    page_client.page_did_request_spell_check(Utf16String::from_raw(text), GC::create_function(page_client.heap(), GC::captures(GC::Ref { request }, on_answer), [](auto& request, auto& on_answer, Vector<SpellingError> errors) {
-        on_answer(request.ptr(), errors.span());
-    }));
-}
-
-void web_page_client_request_writing_suggestion(PageClient& page_client, FlatPtr text, u32 caret_offset, GC::Cell& request, void (*on_answer)(GC::Cell*, SuggestionABI const*))
-{
-    page_client.page_did_request_writing_suggestion(Utf16String::from_raw(text), caret_offset, GC::create_function(page_client.heap(), GC::captures(GC::Ref { request }, on_answer), [](auto& request, auto& on_answer, Optional<WritingSuggestion> suggestion) {
-        auto abi = suggestion.map([](auto const& it) { return SuggestionABI { it.replacement_start, it.replacement_length, it.text.raw_identity() }; });
-        on_answer(request.ptr(), abi.has_value() ? &abi.value() : nullptr);
-    }));
-}
-
-void web_page_client_request_text_replacement(PageClient& page_client, FlatPtr text, GC::Cell& request, void (*on_answer)(GC::Cell*, SuggestionABI const*))
-{
-    page_client.page_did_request_text_replacement(Utf16String::from_raw(text), GC::create_function(page_client.heap(), GC::captures(GC::Ref { request }, on_answer), [](auto& request, auto& on_answer, Optional<TextReplacement> replacement) {
-        auto abi = replacement.map([](auto const& it) { return SuggestionABI { it.start, it.length, it.text.raw_identity() }; });
-        on_answer(request.ptr(), abi.has_value() ? &abi.value() : nullptr);
-    }));
-}
-
 void web_page_client_close_select_dropdown(DOM::Node& document)
 {
     document.document().page().client().page_did_close_select_dropdown();
@@ -2440,23 +2410,6 @@ void web_page_client_request_date_picker(DOM::Node& input, FlatPtr input_type, F
     page.client().page_did_request_date_picker(Utf16FlyString::from_raw(input_type).to_utf16_string(), Utf16String::from_raw(value), element.get_attribute(HTML::AttributeNames::min).value_or({}), element.get_attribute(HTML::AttributeNames::max).value_or({}), GC::create_function(page.heap(), GC::captures(page.state()), [](auto& state, Optional<Utf16String> picked) {
         auto value = picked.map([](auto const& value) { return Utf16String { value }.into_raw(); });
         web_page_date_picker_closed(state, value.has_value() ? &value.value() : nullptr);
-    }));
-}
-
-void web_page_client_request_translation(PageClient& page_client, ReadonlySpan<TranslationRunABI> runs, GC::Cell& unit, void (*on_answer)(GC::Cell*, ReadonlySpan<TranslationRunABI> const*))
-{
-    TranslationUnit translation_unit;
-    for (auto const& run : runs)
-        translation_unit.runs.append({ Utf16String::from_raw(run.text), run.token, run.keep_as_is });
-    page_client.page_did_request_translation(translation_unit, GC::create_function(page_client.heap(), GC::captures(GC::Ref { unit }, on_answer), [](auto& unit, auto& on_answer, Optional<Vector<TranslationRun>> translated) {
-        if (!translated.has_value())
-            return on_answer(unit.ptr(), nullptr);
-        Vector<TranslationRunABI> runs;
-        for (auto const& run : *translated)
-            runs.append({ run.text.raw_identity(), run.token, run.keep_as_is });
-        auto span = runs.span();
-        ReadonlySpan<TranslationRunABI> const_span = span;
-        on_answer(unit.ptr(), &const_span);
     }));
 }
 

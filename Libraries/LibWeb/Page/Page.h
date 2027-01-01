@@ -101,15 +101,11 @@
 #include <LibWebCommon/Page/MediaContextMenu.h>
 #include <LibWebCommon/Page/PageId.h>
 #include <LibWebCommon/Page/PendingDialog.h>
-#include <LibWebCommon/Page/PointerLockResponse.h>
 #include <LibWebCommon/Page/QueuedInputEvent.h>
 #include <LibWebCommon/Page/ScreenWakeLockState.h>
-#include <LibWebCommon/Page/SpellingError.h>
 #include <LibWebCommon/Page/TextEditingCommand.h>
-#include <LibWebCommon/Page/TextReplacement.h>
 #include <LibWebCommon/Page/Translation.h>
 #include <LibWebCommon/Page/ViewportIsFullscreen.h>
-#include <LibWebCommon/Page/WritingSuggestion.h>
 #include <LibWebCommon/Permissions/Permissions.h>
 #include <LibWebCommon/PixelUnits.h>
 #include <LibWebCommon/ServiceWorker/CacheStorageTypes.h>
@@ -427,16 +423,12 @@ public:
     // Has the client show the items below the element, in the drop-down box that already shows if the ID is 0.
     CSSPixelRect request_select_dropdown(HTML::HTMLElement& target, Vector<HTML::SelectItem> items, CSSPixelRect target_rect, CSSPixels item_font_size, u64 request_id);
 
-    using SpellCheckRequest = GC::Ref<GC::Function<void(Vector<SpellingError>)>>;
     void set_spell_checking_available(bool available);
     // NB: The bindings translate the documents of the page, see Bindings/Rust/src/page/translation.rs.
-    using TranslationCallback = GC::Ref<GC::Function<void(Optional<Vector<TranslationRun>>)>>;
     TranslationLanguageSample translation_language_sample();
     void start_translation(String const& source_language, String const& target_language);
     void stop_translation();
-    using WritingSuggestionRequest = GC::Ref<GC::Function<void(Optional<WritingSuggestion>)>>;
     void set_writing_suggestions_available(bool available);
-    using TextReplacementRequest = GC::Ref<GC::Function<void(Optional<TextReplacement>)>>;
     void receive_geolocation_position(u64 request_id, Geolocation::GeolocationPositionResult const&);
 
     // Asks the UI process to have the user select a display to capture for the document, of the kinds of surface given,
@@ -743,6 +735,8 @@ public:
 
     // Posts a message of the WebContentClient endpoint that Rust encoded. Only the page of a tab has a Browser to hear it.
     virtual void post_to_browser(IPC::MessageBuffer&) { }
+    // The same for a request, whose callback gets the response, or an error once the page or the Browser is gone.
+    virtual void request_from_browser(IPC::MessageBuffer&, [[maybe_unused]] i32 response_message_id, Function<void(IPC::ReplyOr<IPC::FfiRawMessage>)>) { }
 
     virtual bool has_active_devtools_client() const { return false; }
 
@@ -833,7 +827,6 @@ public:
     virtual void page_did_request_maximize_window(Function<void()>) { }
     virtual void page_did_request_minimize_window() { }
     virtual void page_did_stop_middle_button_scroll(u64) { }
-    virtual void page_did_request_pointer_lock([[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] bool has_transient_activation, Function<void(Web::PointerLockResponse)>) { }
     virtual void page_did_change_picture_in_picture_player_controls_visibility(bool) { }
     virtual void page_did_change_active_document_in_top_level_browsing_context(Web::DOM::Document&) { }
     virtual void page_did_change_active_document_in_child_navigable(Web::DOM::Document&) { }
@@ -987,10 +980,6 @@ public:
     virtual void page_did_request_clipboard_entries_for_paste(ClipboardRequest) { }
     virtual void page_did_request_clipboard_entries([[maybe_unused]] HTML::CrossProcessId reading_document_id, ClipboardRequest) { }
     virtual void page_did_set_site_compatibility_data_for_testing(JsonValue const&) { }
-    virtual void page_did_request_spell_check([[maybe_unused]] Utf16String const& text, Page::SpellCheckRequest) { }
-    virtual void page_did_request_translation([[maybe_unused]] TranslationUnit const&, Page::TranslationCallback) { }
-    virtual void page_did_request_writing_suggestion([[maybe_unused]] Utf16String const& text, [[maybe_unused]] u32 caret_offset, Page::WritingSuggestionRequest) { }
-    virtual void page_did_request_text_replacement([[maybe_unused]] Utf16String const& text, Page::TextReplacementRequest) { }
     virtual void page_did_request_primary_paste() { }
     virtual void page_did_complete_paste_action() { }
     // The focused area changed, or the focused text control changed in a way that the platform input method must know.

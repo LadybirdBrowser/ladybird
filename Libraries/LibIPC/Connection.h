@@ -85,6 +85,8 @@ public:
     // Sends a request that the peer answers when it can. The callback runs once, in order with the messages that arrive,
     // or from the event loop once it is clear that no reply comes. It never runs before this returns, nor inside die().
     void send_request(MessageBuffer&, i32 response_message_id, ReplyCallback<NonnullOwnPtr<Message>>);
+    // Sends a request of Rust, which decodes the response as it is called back.
+    void send_raw_request(MessageBuffer&, i32 response_message_id, ReplyCallback<FfiRawMessage>);
 
     void shutdown();
     virtual void die() { }
@@ -199,6 +201,7 @@ protected:
 
     void handle_messages();
 
+    bool hand_response_to_rust(Message& response, Function<void(FfiRawMessage)> const& hand_over_response);
     bool send_raw_sync_request(MessageBuffer&, u32 response_endpoint_magic, i32 response_message_id, Function<void(FfiRawMessage)> const& hand_over_response);
     static bool send_sync_request_from_rust(void* connection, ReadonlyBytes, ReadonlySpan<RawAttachment>, u32 response_endpoint_magic, i32 response_message_id, void* response_sink, void (*take_response)(void* response_sink, FfiRawMessage));
     static void ref_from_rust(void* connection);

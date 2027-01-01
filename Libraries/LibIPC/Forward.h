@@ -28,6 +28,7 @@ class Stub;
 class SyncRequestCanceller;
 class ThreadSafeMessagePoster;
 class TransportHandle;
+struct FfiRawMessage;
 struct RawAttachment;
 
 #if defined(AK_OS_MACOS) || defined(AK_OS_IOS)

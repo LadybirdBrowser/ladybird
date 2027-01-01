@@ -262,7 +262,6 @@ private:
     virtual void page_did_request_maximize_window(Function<void()> on_complete) override;
     virtual void page_did_request_minimize_window() override;
     virtual void page_did_stop_middle_button_scroll(u64 input_event_id) override;
-    virtual void page_did_request_pointer_lock(Web::HTML::CrossProcessId document_id, bool has_transient_activation, Function<void(Web::PointerLockResponse)>) override;
     virtual void page_did_change_picture_in_picture_player_controls_visibility(bool shown) override;
     virtual void page_did_enter_tooltip_area(ByteString const&) override;
     virtual void page_did_leave_tooltip_area() override;
@@ -369,10 +368,6 @@ private:
     virtual void page_did_request_clipboard_entries_for_paste(ClipboardRequest) override;
     virtual void page_did_request_clipboard_entries(Web::HTML::CrossProcessId reading_document_id, ClipboardRequest) override;
     virtual void page_did_set_site_compatibility_data_for_testing(JsonValue const&) override;
-    virtual void page_did_request_spell_check(Utf16String const& text, Web::Page::SpellCheckRequest) override;
-    virtual void page_did_request_translation(Web::TranslationUnit const&, Web::Page::TranslationCallback) override;
-    virtual void page_did_request_writing_suggestion(Utf16String const& text, u32 caret_offset, Web::Page::WritingSuggestionRequest) override;
-    virtual void page_did_request_text_replacement(Utf16String const& text, Web::Page::TextReplacementRequest) override;
     virtual void page_did_request_primary_paste() override;
     virtual void page_did_complete_paste_action() override;
     virtual void page_did_change_input_method_context() override;
@@ -422,6 +417,7 @@ private:
     void setup_palette();
     ConnectionFromClient& client() const;
     virtual void post_to_browser(IPC::MessageBuffer&) override;
+    virtual void request_from_browser(IPC::MessageBuffer&, i32 response_message_id, Function<void(IPC::ReplyOr<IPC::FfiRawMessage>)>) override;
     void send_dom_mutation(Web::DOM::Node const& target, WebView::Mutation mutation);
     Optional<u64> prepare_text_fragment_generation(GC::Ptr<Web::DOM::Range>);
 

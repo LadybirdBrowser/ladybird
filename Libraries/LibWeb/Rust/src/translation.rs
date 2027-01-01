@@ -13,6 +13,7 @@
 
 use crate::dom::entry_node::EntryNode;
 use core::cell::{Cell, RefCell};
+use libipc_rust::wire::{Decode, Encode};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -186,7 +187,7 @@ enum UnitKind {
 }
 
 /// A stretch of a unit's text that comes from one place in the document.
-#[derive(Clone)]
+#[derive(Clone, Encode, Decode)]
 pub struct Run {
     pub text: ak::Utf16String,
     pub token: u32,
