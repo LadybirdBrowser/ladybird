@@ -4,31 +4,23 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use core::mem::MaybeUninit;
+
 use ak::base64::{self, Alphabet, LastChunkHandling};
+use ak::{Utf16String, Utf16StringUnits};
 
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{checked_js_string_length_product, get_options_object, max_js_string_length};
-use crate::runtime::array_buffer::{ArrayBuffer, Order, Shared};
+use crate::runtime::array_buffer::{ArrayBuffer, Shared};
 use crate::runtime::common_property_names::NAMES;
-use crate::runtime::completion::{Must, Throw, ThrowCompletionOr};
+use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
-use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::typed_array::{
-    Kind, TypedArrayBase, Uint8Array, is_typed_array_out_of_bounds, make_typed_array_with_buffer_witness_record,
-    typed_array_length, validate_typed_array_bounds,
-};
-use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
-use crate::utf16::{Utf16StringBuilder, Utf16View};
-
-fn append_lowercase_hex_byte(builder: &mut Utf16StringBuilder, byte: u8) {
-    const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
-    builder.append_code_unit(u16::from(HEX_DIGITS[usize::from(byte >> 4)]));
-    builder.append_code_unit(u16::from(HEX_DIGITS[usize::from(byte & 0xf)]));
-}
+use crate::runtime::typed_array::{Kind, TypedArrayBase, Uint8Array};
+use crate::utf16::Utf16View;
 
 /// The Uint8Array constructor's functions.
 pub struct Uint8ArrayConstructorHelpers;
@@ -36,99 +28,61 @@ pub struct Uint8ArrayConstructorHelpers;
 /// The functions of %Uint8Array.prototype%.
 pub struct Uint8ArrayPrototypeHelpers;
 
-pub struct DecodeResult {
-    pub read: usize,          // [[Read]]
-    pub bytes: Vec<u8>,       // [[Bytes]]
-    pub error: Option<Throw>, // [[Error]]
+struct DecodeResult {
+    read: usize,
+    written: usize,
+    error: Option<String>,
 }
 
 impl Uint8ArrayConstructorHelpers {
     // 23.3.1.1 Uint8Array.fromBase64 ( string [ , options ] ), https://tc39.es/ecma262/#sec-uint8array.frombase64
     pub(super) fn from_base64(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let realm = vm.current_realm().expect("a builtin runs in a realm");
-
-        let string_value = vm.argument(0);
-        let options_value = vm.argument(1);
-
-        // 1. If string is not a String, throw a TypeError exception.
-        if !string_value.is_string() {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAString, &[&string_value]);
-        }
-
-        // 2. - 8.
-        let (alphabet, last_chunk_handling) = base64_decode_options(vm, options_value)?;
-
-        // 9. Let result be FromBase64(string, alphabet, lastChunkHandling).
-        let string = string_value.as_string().utf16_string();
-        let input = ak::Utf16View::from(string.as_units());
-        // OPTIMIZATION: Decode into the backing store of the new array and discard it on error.
-        let array_buffer =
-            ArrayBuffer::try_create_written_prefix(vm, realm, base64::decoded_capacity(input), Shared::No, |output| {
-                let result = base64::decode_into(input, output, alphabet, last_chunk_handling);
-
-                // 10. If result.[[Error]] is not NONE, then
-                if let Some(error) = result.error {
-                    // a. Throw result.[[Error]].
-                    return vm.throw_completion_with_message(ErrorKind::SyntaxError, error.to_string());
-                }
-                Ok(result.written)
-            })?;
-
-        // 11. Let resultLength be the number of elements in result.[[Bytes]].
-        let result_length = array_buffer.byte_length();
-
-        // 12. Let ta be ? AllocateTypedArray("Uint8Array", %Uint8Array%, "%Uint8Array.prototype%", resultLength).
-        // 14. Set the value at each index of ta.[[ViewedArrayBuffer]].[[ArrayBufferData]] to the value at the corresponding
-        //     index of result.[[Bytes]].
-        let typed_array = Uint8Array::create_on_buffer(vm, realm, result_length, array_buffer);
-
-        // 13. Assert: ta.[[ViewedArrayBuffer]].[[ArrayBufferByteLength]] is the number of elements in result.[[Bytes]].
-        assert!(typed_array.viewed_array_buffer().byte_length() == result_length);
-
-        // 15. Return ta.
-        Ok(Value::from_object(typed_array))
+        decode_base64(vm, None)
     }
 
     // 23.3.1.2 Uint8Array.fromHex ( string ), https://tc39.es/ecma262/#sec-uint8array.fromhex
     pub(super) fn from_hex(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let realm = vm.current_realm().expect("a builtin runs in a realm");
-
-        let string_value = vm.argument(0);
-
-        // 1. If string is not a String, throw a TypeError exception.
-        if !string_value.is_string() {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAString, &[&string_value]);
-        }
-
-        // 2. Let result be FromHex(string).
-        let string = string_value.as_string().utf16_string();
-        let result = from_hex(vm, Utf16View::of_string(&string), None);
-
-        // 3. If result.[[Error]] is not NONE, then
-        if let Some(error) = result.error {
-            // a. Return ThrowCompletion(result.[[Error]]).
-            return Err(error);
-        }
-
-        // 4. Let resultLength be the number of elements in result.[[Bytes]].
-        let result_length = result.bytes.len();
-
-        // 5. Let ta be ? AllocateTypedArray("Uint8Array", %Uint8Array%, "%Uint8Array.prototype%", resultLength).
-        let typed_array = Uint8Array::create(vm, realm, result_length)?;
-
-        // 6. Assert: ta.[[ViewedArrayBuffer]].[[ArrayBufferByteLength]] is the number of elements in result.[[Bytes]].
-        assert!(typed_array.viewed_array_buffer().byte_length() == result_length);
-
-        // 7. Set the value at each index of ta.[[ViewedArrayBuffer]].[[ArrayBufferData]] to the value at the corresponding
-        //    index of result.[[Bytes]].
-        typed_array.viewed_array_buffer().overwrite(0, &result.bytes);
-
-        // 8. Return ta.
-        Ok(Value::from_object(typed_array))
+        decode_hex(vm, None)
     }
 }
 
-/// Steps 2 to 8 of Uint8Array.fromBase64() and 4 to 10 of Uint8Array.prototype.setFromBase64().
+fn decode_base64(vm: &Vm, into: Option<Gc<TypedArrayBase>>) -> ThrowCompletionOr<Value> {
+    let string = vm.argument(0);
+    if !string.is_string() {
+        return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAString, &[&string]);
+    }
+
+    // NB: Reading options can detach or resize the destination, so do it before checking its length.
+    let (alphabet, last_chunk_handling) = base64_decode_options(vm, vm.argument(1))?;
+    let string = string.as_string().utf16_string();
+    let input = ak::Utf16View::from(string.as_units());
+    decode_bytes(vm, into, base64::decoded_capacity(input), |output| {
+        let result = base64::decode_into(input, output, alphabet, last_chunk_handling);
+        DecodeResult {
+            read: result.read,
+            written: result.written,
+            error: result.error.map(|error| error.to_string()),
+        }
+    })
+}
+
+fn decode_hex(vm: &Vm, into: Option<Gc<TypedArrayBase>>) -> ThrowCompletionOr<Value> {
+    let string = vm.argument(0);
+    if !string.is_string() {
+        return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAString, &[&string]);
+    }
+
+    let string = string.as_string().utf16_string();
+    let input = string.as_units();
+    // NB: Don't allocate space for a result if we already know the length is invalid.
+    let capacity = if input.len().is_multiple_of(2) {
+        input.len() / 2
+    } else {
+        0
+    };
+    decode_bytes(vm, into, capacity, |output| from_hex(input, output))
+}
+
 fn base64_decode_options(vm: &Vm, options: Value) -> ThrowCompletionOr<(Alphabet, LastChunkHandling)> {
     // OPTIMIZATION: Avoid allocating an empty options object if none was provided.
     if options.is_undefined() {
@@ -200,102 +154,16 @@ fn parse_last_chunk_handling(vm: &Vm, options: &Object) -> ThrowCompletionOr<Las
 impl Uint8ArrayPrototypeHelpers {
     // 23.3.2.1 Uint8Array.prototype.setFromBase64 ( string [ , options ] ), https://tc39.es/ecma262/#sec-uint8array.prototype.setfrombase64
     pub(super) fn set_from_base64(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let string_value = vm.argument(0);
-        let options_value = vm.argument(1);
-
         // 1. Let into be the this value.
         // 2. Perform ? ValidateUint8Array(into).
-        let into = validate_uint8_array(vm)?;
-
-        // 3. If string is not a String, throw a TypeError exception.
-        if !string_value.is_string() {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAString, &[&string_value]);
-        }
-
-        // 4. - 10.
-        let (alphabet, last_chunk_handling) = base64_decode_options(vm, options_value)?;
-
-        // 11. Let taRecord be ? ValidateTypedArrayBounds(into, SEQ-CST).
-        let Some(typed_array_record) = validate_typed_array_bounds(&into, Order::SeqCst) else {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::BufferOutOfBounds, &[&"TypedArray"]);
-        };
-
-        // 12. Let byteLength be TypedArrayLength(taRecord).
-        let byte_length = typed_array_length(&typed_array_record);
-
-        // 13. Let result be FromBase64(string, alphabet, lastChunkHandling, byteLength).
-        let string = string_value.as_string().utf16_string();
-        let buffer = into.viewed_array_buffer();
-        // 14. Let bytes be result.[[Bytes]].
-        // 15. Let written be the number of elements in bytes.
-        // 16. NOTE: FromBase64 does not invoke any user code, so the ArrayBuffer backing into cannot have been detached or shrunk.
-        // 17. Assert: written ≤ byteLength.
-        // 18. Perform SetUint8ArrayBytes(into, bytes).
-        // OPTIMIZATION: An unshared array can receive each complete chunk directly,
-        //               including the valid prefix before a syntax error.
-        let result = if buffer.is_shared_array_buffer() || buffer.is_external() {
-            let input = string.as_units().into();
-            let capacity = byte_length.min(base64::decoded_capacity(input));
-            let mut bytes = Vec::with_capacity(capacity);
-            let result = base64::decode_into(
-                input,
-                &mut bytes.spare_capacity_mut()[..capacity],
-                alphabet,
-                last_chunk_handling,
-            );
-            // SAFETY: Even on error the decoder initializes the complete chunks before the error.
-            set_uint8_array_bytes(vm, &into, unsafe {
-                bytes.spare_capacity_mut()[..result.written].assume_init_ref()
-            });
-            result
-        } else {
-            buffer.with_data_block(|block| {
-                let data = block.unshared_bytes(into.byte_offset(), 1, byte_length);
-                // SAFETY: This thread owns the storage, the range is checked above and the
-                //         decoder cannot re-enter the VM or move the backing store.
-                let output = unsafe { ak::slice_from_raw_parts_mut(data.cast(), byte_length) };
-                base64::decode_into(string.as_units().into(), output, alphabet, last_chunk_handling)
-            })
-        };
-
-        // 19. If result.[[Error]] is not NONE, then
-        if let Some(error) = result.error {
-            // a. Throw result.[[Error]].
-            return vm.throw_completion_with_message(ErrorKind::SyntaxError, error.to_string());
-        }
-        Ok(set_from_result(vm, result.read, result.written))
+        decode_base64(vm, Some(validate_uint8_array(vm)?))
     }
 
     // 23.3.2.2 Uint8Array.prototype.setFromHex ( string ), https://tc39.es/ecma262/#sec-uint8array.prototype.setfromhex
     pub(super) fn set_from_hex(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let string_value = vm.argument(0);
-
         // 1. Let into be the this value.
         // 2. Perform ? ValidateUint8Array(into).
-        let into = validate_uint8_array(vm)?;
-
-        // 3. If string is not a String, throw a TypeError exception.
-        if !string_value.is_string() {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAString, &[&string_value]);
-        }
-
-        // 4. Let taRecord be MakeTypedArrayWithBufferWitnessRecord(into, SEQ-CST).
-        let typed_array_record = make_typed_array_with_buffer_witness_record(&into, Order::SeqCst);
-
-        // 5. If IsTypedArrayOutOfBounds(taRecord) is true, throw a TypeError exception.
-        if is_typed_array_out_of_bounds(&typed_array_record) {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::BufferOutOfBounds, &[&"TypedArray"]);
-        }
-
-        // 6. Let byteLength be TypedArrayLength(taRecord).
-        let byte_length = typed_array_length(&typed_array_record) as usize;
-
-        // 7. Let result be FromHex(string, byteLength).
-        let string = string_value.as_string().utf16_string();
-        let result = from_hex(vm, Utf16View::of_string(&string), Some(byte_length));
-
-        // 8. - 17.
-        write_decoded_bytes(vm, &into, byte_length, result)
+        decode_hex(vm, Some(validate_uint8_array(vm)?))
     }
 
     // 23.3.2.3 Uint8Array.prototype.toBase64 ( [ options ] ), https://tc39.es/ecma262/#sec-uint8array.prototype.tobase64
@@ -323,13 +191,7 @@ impl Uint8ArrayPrototypeHelpers {
         }
 
         // 8. Let toEncode be ? GetUint8ArrayBytes(O).
-        let typed_array_record = make_typed_array_with_buffer_witness_record(&typed_array, Order::SeqCst);
-        if is_typed_array_out_of_bounds(&typed_array_record) {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::BufferOutOfBounds, &[&"TypedArray"]);
-        }
-
-        let length = typed_array_length(&typed_array_record);
-        let byte_offset = typed_array.byte_offset();
+        let length = typed_array.validated_length(vm)?;
 
         // NB: Reject a result too long for a string before copying or encoding any bytes.
         if base64::encoded_length(length, omit_padding).is_none_or(|length| length > max_js_string_length()) {
@@ -343,19 +205,9 @@ impl Uint8ArrayPrototypeHelpers {
         //     a. Assert: alphabet is "base64url".
         //     b. Let outAscii be the sequence of code points which results from encoding toEncode according to the base64url
         //        encoding specified in section 5 of RFC 4648. Padding is included if and only if omitPadding is false.
-        let buffer = typed_array.viewed_array_buffer();
-        let out_ascii = if buffer.is_shared_array_buffer() || buffer.is_external() {
-            let to_encode = buffer.copy_to_byte_buffer(byte_offset, length);
-            base64::encode(&to_encode, alphabet, omit_padding)
-        } else {
-            buffer.with_data_block(|block| {
-                let data = block.unshared_bytes(byte_offset, 1, length);
-                // SAFETY: The checked range of the unshared backing store stays live and
-                //         unchanged while the encoder runs without re-entering the VM.
-                let to_encode = unsafe { &*data };
-                base64::encode(to_encode, alphabet, omit_padding)
-            })
-        };
+        let out_ascii = encode_bytes(&typed_array, length, |bytes| {
+            base64::encode(bytes, alphabet, omit_padding)
+        });
 
         // 11. Return CodePointsToString(outAscii).
         Ok(Value::from_utf16_string(vm, out_ascii))
@@ -368,39 +220,28 @@ impl Uint8ArrayPrototypeHelpers {
         let typed_array = validate_uint8_array(vm)?;
 
         // 3. Let toEncode be ? GetUint8ArrayBytes(O).
-        let typed_array_record = make_typed_array_with_buffer_witness_record(&typed_array, Order::SeqCst);
-        if is_typed_array_out_of_bounds(&typed_array_record) {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::BufferOutOfBounds, &[&"TypedArray"]);
-        }
-
-        let length = typed_array_length(&typed_array_record) as usize;
-        let byte_offset = typed_array.byte_offset() as usize;
+        let length = typed_array.validated_length(vm)?;
 
         // NB: Every byte becomes 2 characters. Reject a result too long for a string before copying or encoding any bytes.
         let out_length = checked_js_string_length_product(vm, length, 2, ErrorType::StringSizeMustNotOverflow)?;
 
-        // 4. Let out be the empty String.
-        let mut out = Utf16StringBuilder::with_capacity(out_length);
-
-        let to_encode = typed_array
-            .viewed_array_buffer()
-            .copy_to_byte_buffer(byte_offset, length);
-
-        // 5. For each byte byte of toEncode, do
-        for byte in to_encode {
-            // a. Let hex be Number::toString(𝔽(byte), 16).
-            // b. Set hex to StringPad(hex, 2, "0", START).
-            // c. Set out to the string-concatenation of out and hex.
-            append_lowercase_hex_byte(&mut out, byte);
-        }
+        // OPTIMIZATION: Write both digits of each byte directly into the result.
+        let out = encode_bytes(&typed_array, length, |bytes| {
+            Utf16String::from_ascii_with(out_length, |output| {
+                let digit = |n: u8| n + if n < 10 { b'0' } else { b'a' - 10 };
+                for (pair, &byte) in output.as_chunks_mut::<2>().0.iter_mut().zip(bytes) {
+                    *pair = [digit(byte >> 4), digit(byte & 0xf)];
+                }
+            })
+        });
 
         // 6. Return out.
-        Ok(Value::from_string(PrimitiveString::create_from_builder(vm, out)))
+        Ok(Value::from_utf16_string(vm, out))
     }
 }
 
 // 23.3.3.1 ValidateUint8Array ( ta ), https://tc39.es/ecma262/#sec-validateuint8array
-pub fn validate_uint8_array(vm: &Vm) -> ThrowCompletionOr<Gc<TypedArrayBase>> {
+fn validate_uint8_array(vm: &Vm) -> ThrowCompletionOr<Gc<TypedArrayBase>> {
     let this_object = vm.this_value().to_object(vm)?;
 
     // 1. Perform ? RequireInternalSlot(ta, [[TypedArrayName]]).
@@ -422,64 +263,66 @@ pub fn validate_uint8_array(vm: &Vm) -> ThrowCompletionOr<Gc<TypedArrayBase>> {
 }
 
 // 23.3.3.2 GetUint8ArrayBytes ( ta ), https://tc39.es/ecma262/#sec-getuint8arraybytes
+fn encode_bytes(array: &TypedArrayBase, length: usize, encode: impl FnOnce(&[u8]) -> Utf16String) -> Utf16String {
+    let buffer = array.viewed_array_buffer();
+    let offset = array.byte_offset();
+    if buffer.is_shared_array_buffer() || buffer.is_external() {
+        return encode(&buffer.copy_to_byte_buffer(offset, length));
+    }
+
+    buffer.with_data_block(|block| {
+        // SAFETY: The checked range stays live and cannot change while the encoder runs.
+        encode(unsafe { &*block.unshared_bytes(offset, 1, length) })
+    })
+}
 
 // 23.3.3.3 SetUint8ArrayBytes ( into, bytes ), https://tc39.es/ecma262/#sec-setuint8arraybytes
-pub fn set_uint8_array_bytes(vm: &Vm, into: &TypedArrayBase, bytes: &[u8]) {
-    // 1. Let offset be into.[[ByteOffset]].
-    let offset = into.byte_offset();
-
-    // 2. Let len be the number of elements in bytes.
-    // 3. Let index be 0.
-    // 4. Repeat, while index < len,
-    for (index, byte) in bytes.iter().enumerate() {
-        // a. Let byte be bytes[index].
-        // b. Let byteIndexInBuffer be index + offset.
-        let byte_index_in_buffer = index + offset;
-
-        // c. Perform SetValueInBuffer(into.[[ViewedArrayBuffer]], byteIndexInBuffer, uint8, 𝔽(byte), true, unordered).
-        into.set_value_in_buffer(
-            vm,
-            byte_index_in_buffer,
-            Value::from_i32(i32::from(*byte)),
-            Order::Unordered,
-        );
-
-        // d. Set index to index + 1.
-    }
-
-    // 5. Return UNUSED.
-}
-
-/// Steps 8 to 17 of Uint8Array.prototype.setFromHex().
-fn write_decoded_bytes(
+fn decode_bytes(
     vm: &Vm,
-    into: &TypedArrayBase,
-    byte_length: usize,
-    result: DecodeResult,
+    into: Option<Gc<TypedArrayBase>>,
+    capacity: usize,
+    decode: impl FnOnce(&mut [MaybeUninit<u8>]) -> DecodeResult,
 ) -> ThrowCompletionOr<Value> {
-    // 8. Let bytes be result.[[Bytes]].
-    let bytes = result.bytes;
+    // OPTIMIZATION: Decode into the backing store of the new array and discard it on error.
+    let Some(into) = into else {
+        let realm = vm.current_realm().expect("a builtin runs in a realm");
+        let buffer = ArrayBuffer::try_create_written_prefix(vm, realm, capacity, Shared::No, |output| {
+            let result = decode(output);
+            if let Some(error) = result.error {
+                return vm.throw_completion_with_message(ErrorKind::SyntaxError, error);
+            }
+            Ok(result.written)
+        })?;
+        let array = Uint8Array::create_on_buffer(vm, realm, buffer.byte_length(), buffer);
+        return Ok(Value::from_object(array));
+    };
 
-    // 9. Let written be the number of elements in bytes.
-    let written = bytes.len();
-
-    // 10. NOTE: FromHex does not invoke any user code, so the ArrayBuffer backing into cannot have been detached or shrunk.
-    // 11. Assert: written ≤ byteLength.
-    assert!(written <= byte_length);
-
-    // 12. Perform SetUint8ArrayBytes(into, bytes).
-    set_uint8_array_bytes(vm, into, &bytes);
-
-    // 13. If result.[[Error]] is not NONE, then
+    // NB: An existing array must receive the valid prefix even on a syntax error.
+    let length = into.validated_length(vm)?;
+    let offset = into.byte_offset();
+    let buffer = into.viewed_array_buffer();
+    let result = if buffer.is_shared_array_buffer() || buffer.is_external() {
+        let capacity = length.min(capacity);
+        let mut bytes = Vec::with_capacity(capacity);
+        let result = decode(&mut bytes.spare_capacity_mut()[..capacity]);
+        // SAFETY: The decoder initialized the complete chunks before any error.
+        buffer.overwrite(offset, unsafe {
+            bytes.spare_capacity_mut()[..result.written].assume_init_ref()
+        });
+        result
+    } else {
+        buffer.with_data_block(|block| {
+            let output = block.unshared_bytes(offset, 1, length) as *mut [MaybeUninit<u8>];
+            // SAFETY: Decoding cannot run script and only writes initialized bytes.
+            decode(unsafe { &mut *output })
+        })
+    };
     if let Some(error) = result.error {
-        // a. Return ThrowCompletion(result.[[Error]]).
-        return Err(error);
+        return vm.throw_completion_with_message(ErrorKind::SyntaxError, error);
     }
-
-    Ok(set_from_result(vm, result.read, written))
+    Ok(set_from_result(vm, result.read, result.written))
 }
 
-/// Steps 14 to 17 of Uint8Array.prototype.setFromHex() and 20 to 23 of setFromBase64().
 fn set_from_result(vm: &Vm, read: usize, written: usize) -> Value {
     let realm = vm.current_realm().expect("a builtin runs in a realm");
 
@@ -501,77 +344,80 @@ fn set_from_result(vm: &Vm, read: usize, written: usize) -> Value {
 }
 
 // 23.3.3.8 FromHex ( string [ , maxLength ] ), https://tc39.es/ecma262/#sec-fromhex
-pub fn from_hex(vm: &Vm, string: Utf16View<'_>, max_length: Option<usize>) -> DecodeResult {
-    // 1. If maxLength is not present, set maxLength to 2**53 - 1.
-    let max_length = max_length.unwrap_or(MAX_ARRAY_LIKE_INDEX as usize);
+fn from_hex(input: Utf16StringUnits<'_>, output: &mut [MaybeUninit<u8>]) -> DecodeResult {
+    fn hex_digit(unit: u16) -> u8 {
+        let byte = u8::try_from(unit).unwrap_or(0xff);
+        match byte {
+            b'0'..=b'9' => byte - b'0',
+            b'a'..=b'f' => byte - b'a' + 10,
+            b'A'..=b'F' => byte - b'A' + 10,
+            _ => 0xff,
+        }
+    }
 
-    // 2. Let length be the length of string.
-    let length = string.length_in_code_units();
+    fn hex_byte<T: Copy + Into<u16>>([high, low]: [T; 2]) -> (u8, bool) {
+        let high = hex_digit(high.into());
+        let low = hex_digit(low.into());
+        (high << 4 | low, (high | low) < 16)
+    }
 
-    // 3. Let bytes be a new empty List.
-    let mut bytes = Vec::new();
+    fn decode<T: Copy + Into<u16>>(input: &[T], output: &mut [MaybeUninit<u8>]) -> usize {
+        let pairs = input.as_chunks::<2>().0;
+        let mut written = 0;
 
-    // 4. Let read be 0.
-    let mut read = 0;
+        // OPTIMIZATION: Validate a chunk of pairs together so the compiler can
+        //               vectorize both the conversion and the validity check.
+        const CHUNK_SIZE: usize = 32;
+        for (input, chunk) in pairs
+            .as_chunks::<CHUNK_SIZE>()
+            .0
+            .iter()
+            .zip(output.as_chunks_mut::<CHUNK_SIZE>().0)
+        {
+            let mut valid = true;
+            let mut decoded = [0; CHUNK_SIZE];
+            for (&pair, slot) in input.iter().zip(&mut decoded) {
+                let (byte, is_hex) = hex_byte(pair);
+                valid &= is_hex;
+                *slot = byte;
+            }
+            if !valid {
+                break;
+            }
+            chunk.write_copy_of_slice(&decoded);
+            written += CHUNK_SIZE;
+        }
 
-    // 5. If length modulo 2 ≠ 0, then
-    if !length.is_multiple_of(2) {
-        // a. Let error be a newly created SyntaxError object.
-        let error = vm
-            .throw_completion_with_message::<()>(
-                ErrorKind::SyntaxError,
-                "Hex string must have an even length".to_string(),
-            )
-            .expect_err("throwing a completion throws");
+        // NB: Decode the tail or the first invalid chunk one pair at a time
+        //     so setFromHex also writes the valid prefix of that chunk.
+        for (&pair, byte) in pairs[written..].iter().zip(&mut output[written..]) {
+            let (value, valid) = hex_byte(pair);
+            if !valid {
+                break;
+            }
+            byte.write(value);
+            written += 1;
+        }
+        written
+    }
 
-        // b. Return the Record { [[Read]]: read, [[Bytes]]: bytes, [[Error]]: error }.
+    // NB: Odd length is an error even when the destination is already full.
+    if !input.len().is_multiple_of(2) {
         return DecodeResult {
-            read,
-            bytes,
-            error: Some(error),
+            read: 0,
+            written: 0,
+            error: Some("Hex string must have an even length".to_string()),
         };
     }
 
-    // 6. Repeat, while read < length and the number of elements in bytes < maxLength,
-    while read < length && bytes.len() < max_length {
-        // a. Let hexits be the substring of string from read to read + 2.
-        // d. Let byte be the integer value represented by hexits in base-16 notation, using the letters A through F and
-        //    a through f for digits with values 10 through 15.
-        // NOTE: We do this early so that we don't have to effectively parse hexits twice.
-        let hexit = |index: usize| char::from_u32(u32::from(string.code_unit_at(index)))?.to_digit(16);
-        let byte = hexit(read)
-            .zip(hexit(read + 1))
-            .map(|(high, low)| (high * 16 + low) as u8);
-
-        // b. If hexits contains any code units which are not in "0123456789abcdefABCDEF", then
-        let Some(byte) = byte else {
-            // i. Let error be a newly created SyntaxError object.
-            let error = vm
-                .throw_completion_with_message::<()>(
-                    ErrorKind::SyntaxError,
-                    "Hex string must only contain hex characters".to_string(),
-                )
-                .expect_err("throwing a completion throws");
-
-            // ii. Return the Record { [[Read]]: read, [[Bytes]]: bytes, [[Error]]: error }.
-            return DecodeResult {
-                read,
-                bytes,
-                error: Some(error),
-            };
-        };
-
-        // c. Set read to read + 2.
-        read += 2;
-
-        // e. Append byte to bytes.
-        bytes.push(byte);
-    }
-
-    // 7. Return the Record { [[Read]]: read, [[Bytes]]: bytes, [[Error]]: none }.
+    let count = output.len().min(input.len() / 2);
+    let written = match input {
+        Utf16StringUnits::Ascii(bytes) | Utf16StringUnits::Latin1(bytes) => decode(bytes, output),
+        Utf16StringUnits::Utf16(units) => decode(units, output),
+    };
     DecodeResult {
-        read,
-        bytes,
-        error: None,
+        read: written * 2,
+        written,
+        error: (written < count).then(|| "Hex string must only contain hex characters".to_string()),
     }
 }
