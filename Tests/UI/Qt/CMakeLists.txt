@@ -29,7 +29,8 @@ ladybird_test("TestFullscreenDebounce.cpp" UI/Qt
 if (WIN32)
     add_executable(ExternalURLHandlerHelper ExternalURLHandlerHelper.cpp)
     target_link_libraries(ExternalURLHandlerHelper PRIVATE Qt::Core)
-    ladybird_windows_bin(ExternalURLHandlerHelper CONSOLE)
+    # Not a console program: Windows sometimes stopped one before its main() ran, right after another one had exited.
+    ladybird_windows_bin(ExternalURLHandlerHelper)
 
     ladybird_test("TestExternalURLHandlerWindows.cpp" UI/Qt
         CUSTOM_MAIN "$<TARGET_OBJECTS:QtEventLoopTestMain>"
