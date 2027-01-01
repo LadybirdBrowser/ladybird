@@ -1497,7 +1497,26 @@ impl<'pass> FlexFormattingContext<'pass> {
             self.available_space.unwrap(),
         ) || style.width().is_fit_content()
         {
-            self.calculate_fit_content_size(index, SizingAxis::Inline, self.available_space_for_items.unwrap().space)
+            let fit_content_size = self.calculate_fit_content_size(
+                index,
+                SizingAxis::Inline,
+                self.available_space_for_items.unwrap().space,
+            );
+            // https://drafts.csswg.org/css-flexbox-1/#algo-main-item
+            // When determining the flex base size, the item’s min and max main size properties are ignored (no clamping
+            // occurs).
+            // NB: So a minimum height doesn't widen an image that its flex base size is the height of.
+            if self.cross_axis_is_horizontal()
+                && self.flex_item_details[index].inputs.auto_content_size.width.is_some()
+                && let Some(natural_size) = self.sizing().replaced_inline_size_without_transferred_limits(
+                    sizing_context::SizedBox::new(node, &self.flex_item_details[index].cells),
+                    self.item_containing_block_constraints(),
+                )
+            {
+                fit_content_size.min(natural_size)
+            } else {
+                fit_content_size
+            }
         } else if style.width().is_min_content() {
             self.calculate_min_content_inline_size(index)
         } else if style.width().is_max_content() {

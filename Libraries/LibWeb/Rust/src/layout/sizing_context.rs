@@ -3374,6 +3374,27 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         Some(answer.size)
     }
 
+    /// The max-content inline size of a replaced box with a preferred aspect ratio, before its minimum and maximum block
+    /// sizes transfer to it. None for any other box.
+    pub(crate) fn replaced_inline_size_without_transferred_limits(
+        &self,
+        sized: SizedBox<'_>,
+        constraints: ContainingBlockConstraints,
+    ) -> Option<CssPixels> {
+        let facts = self.facts(sized.node);
+        if !facts.is_replaced_box() || !facts.has_preferred_aspect_ratio() {
+            return None;
+        }
+        let answer = self.max_content_inline_size_answered_without_measuring_content(
+            sized,
+            constraints,
+            self.definite_block_size_of_replaced_box_in_held_metrics(sized),
+            None,
+        )?;
+        self.charge_content_sizing_scope_with(sized.node, answer.dependencies);
+        Some(answer.size)
+    }
+
     // https://drafts.csswg.org/css2/#inline-replaced-width
     /// The inline size of a replaced box with automatic sizes, transferred through its aspect ratio from a definite block
     /// size that its parent assigned it, such as the stretched cross size of a flex item: its used height.
