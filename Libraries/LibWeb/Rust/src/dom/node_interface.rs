@@ -286,15 +286,6 @@ pub extern "C" fn rust_dom_heap_region_base_copy() -> *mut usize {
     heap_region_base_copy()
 }
 
-/// The raw word of a reference to the result of the textContent getter on the node, which passes to the caller, or 0
-/// for null.
-/// https://dom.spec.whatwg.org/#dom-node-textcontent
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_text_content(node: EntryNode<'_>) -> usize {
-    let (mut main_thread, node) = node.enter();
-    text_content(&mut main_thread, node).map_or(0, ak::Utf16String::into_raw)
-}
-
 /// The textContent setter on the node, with the string whose raw word is `value`, or null where it is 0, which answers
 /// false where it threw, whose exception `exception` then holds.
 /// https://dom.spec.whatwg.org/#dom-node-textcontent

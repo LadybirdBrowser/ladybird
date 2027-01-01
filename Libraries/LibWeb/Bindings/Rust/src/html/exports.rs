@@ -97,17 +97,6 @@ pub extern "C" fn web_image_bitmap_close(image_bitmap: &InterfaceCell) {
     image_bitmap.object::<ImageBitmap>().close_bitmap();
 }
 
-/// https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-origin-clean
-#[unsafe(no_mangle)]
-pub extern "C" fn web_image_bitmap_origin_clean(image_bitmap: &InterfaceCell) -> bool {
-    image_bitmap.object::<ImageBitmap>().origin_clean()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_image_bitmap_set_origin_clean(image_bitmap: &InterfaceCell, origin_clean: bool) {
-    image_bitmap.object::<ImageBitmap>().set_origin_clean(origin_clean);
-}
-
 /// The Gfx::DecodedImageFrame of the bitmap data of the ImageBitmap, or null if it has none. The frame is valid until
 /// the bitmap data is unset, by close() or a transfer.
 #[unsafe(no_mangle)]

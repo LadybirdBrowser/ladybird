@@ -1505,8 +1505,7 @@ fn update_layout(
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn document_host_update_layout_is_running(host: &DocumentHost) -> bool {
+pub(crate) fn document_host_update_layout_is_running(host: &DocumentHost) -> bool {
     host.host_tables().update_layout_running.get()
 }
 

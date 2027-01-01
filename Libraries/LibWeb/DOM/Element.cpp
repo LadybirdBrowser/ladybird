@@ -117,16 +117,6 @@ OwnPtr<Node::RareData> Element::create_rare_data() const
     return make<RareData>();
 }
 
-Element::RareData* Element::element_rare_data()
-{
-    return static_cast<RareData*>(rare_data());
-}
-
-Element::RareData const* Element::element_rare_data() const
-{
-    return static_cast<RareData const*>(rare_data());
-}
-
 // NB: Leaves the core of the element as libweb_rust made it. The default member initializers give the other members the
 //     values libweb_rust gave them.
 Element::Element(RustMadePrefix prefix)
@@ -284,11 +274,6 @@ bool Element::has_attribute(Utf16FlyString const& name) const
     return find_attribute_index(name).has_value();
 }
 
-u64 Element::animation_style_generation() const
-{
-    return RustFFI::rust_dom_element_animation_style_generation(this);
-}
-
 extern "C" {
 // Defined in Bindings/Rust/src/dom/element.rs.
 bool web_rust_dom_element_set_outer_html(Node*, FlatPtr html);
@@ -305,13 +290,6 @@ bool Element::is_document_element() const
 {
     // The document element of a document is the element whose parent is that document, if it exists; otherwise null.
     return parent() == &document();
-}
-
-// https://dom.spec.whatwg.org/#element-shadow-host
-bool Element::is_shadow_host() const
-{
-    // An element is a shadow host if its shadow root is non-null.
-    return m_element_core.shadow_root != nullptr;
 }
 
 bool RustFFI::web_dom_page_listens_for_dom_mutations(Node* document)
@@ -360,13 +338,6 @@ void Element::request_fullscreen_for_webdriver(GC::Ref<WebIDL::Promise> promise)
     web_page_request_fullscreen_for_webdriver(*this, *promise);
 }
 
-// https://dom.spec.whatwg.org/#concept-element-custom
-bool Element::is_custom() const
-{
-    // An element whose custom element state is "custom" is said to be custom.
-    return custom_element_state() == CustomElementState::Custom;
-}
-
 void Element::for_each_attribute(Function<void(Utf16FlyString, Utf16String)> callback) const
 {
     synchronize_all_attributes();
@@ -385,12 +356,6 @@ void Element::for_each_attribute(Function<void(QualifiedName, Utf16String)> call
         auto value = m_element_core.data.at(index).value;
         callback(move(name), move(value));
     }
-}
-
-bool Element::has_attributes() const
-{
-    synchronize_all_attributes();
-    return !m_element_core.data.is_empty();
 }
 
 size_t Element::attribute_list_size() const

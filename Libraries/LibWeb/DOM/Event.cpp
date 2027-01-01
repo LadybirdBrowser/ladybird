@@ -58,15 +58,6 @@ GC::Ref<Event> Event::create(Utf16FlyString const& event_name, EventInit const& 
     return *web_dom_event_create(event_name.raw_identity(), event_init.bubbles, event_init.cancelable, event_init.composed);
 }
 
-void Event::prevent_default()
-{
-    // The preventDefault() method steps are to set the canceled flag with this.
-
-    // https://dom.spec.whatwg.org/#set-the-canceled-flag
-    if (core().cancelable && !core().in_passive_listener)
-        core().canceled = true;
-}
-
 enum class EventWindowValue : u8 {
     TargetOrComposedPath,
     CurrentTarget,

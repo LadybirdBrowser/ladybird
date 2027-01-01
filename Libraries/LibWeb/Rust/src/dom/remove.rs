@@ -721,13 +721,6 @@ pub extern "C" fn rust_dom_remove(node: EntryNode<'_>, suppress_observers: bool)
     remove(&mut main_thread, node, suppress_observers);
 }
 
-/// Removes all of `parent`'s children, for DOM::Node.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_remove_all_children(parent: EntryNode<'_>, suppress_observers: bool) {
-    let (mut main_thread, parent) = parent.enter();
-    remove_all_children(&mut main_thread, parent, suppress_observers);
-}
-
 /// Pre-removes `child` from `parent`, for DOM::Node, and answers false where that throws a "NotFoundError"
 /// DOMException.
 #[unsafe(no_mangle)]

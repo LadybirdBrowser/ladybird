@@ -216,7 +216,6 @@ public:
     // https://www.w3.org/TR/SVG2/struct.html#InterfaceDocumentExtensions
 
     HTML::HTMLHtmlElement* html_element();
-    HTML::HTMLHeadElement* head();
     GC::Ptr<HTML::HTMLTitleElement> title_element();
 
     HTML::HTMLElement* body();
@@ -224,11 +223,6 @@ public:
     HTML::HTMLHtmlElement const* html_element() const
     {
         return const_cast<Document*>(this)->html_element();
-    }
-
-    HTML::HTMLHeadElement const* head() const
-    {
-        return const_cast<Document*>(this)->head();
     }
 
     GC::Ptr<HTML::HTMLTitleElement const> title_element() const
@@ -272,7 +266,6 @@ public:
     // Restyle the elements whose style computed from what `changes` names of the document's environment.
     void record_style_environment_change(StyleEnvironmentChange changes);
     void update_layout(UpdateLayoutReason);
-    void update_layout_if_needed_for_node(Node const&, UpdateLayoutReason);
     [[nodiscard]] bool layout_is_up_to_date() const;
     bool reads_layout_as_it_flew() const { return m_document_core.reads_layout_as_it_flew; }
     // Whether anything the document's style depends on may have moved since its last style update.
@@ -284,7 +277,6 @@ public:
     void clear_devtools_layout_inspection_data();
     bool needs_animated_style_update() const;
     [[nodiscard]] bool take_cursor_may_be_stale() { return exchange(m_document_core.cursor_may_be_stale, false); }
-    [[nodiscard]] bool is_running_update_layout() const;
 
     // Writes the selection and find-in-page match states left stale to the paint state.
     void update_highlight_states_if_needed(Layout::BegunRead const&);
@@ -364,7 +356,6 @@ public:
 
     bool ready_for_post_load_tasks() const { return m_document_core.ready_for_post_load_tasks; }
     bool active_parser_was_aborted() const { return has_loading_flag(RustFFI::DocumentLoadingFlag::ActiveParserWasAborted); }
-    void set_ready_for_post_load_tasks(bool ready);
 
     // https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#print-when-loaded
     void set_print_when_loaded() { set_loading_flag(RustFFI::DocumentLoadingFlag::PrintWhenLoaded, true); }
@@ -422,7 +413,6 @@ public:
     }
 
     double visual_viewport_scale() const { return m_document_core.visual_viewport.scale; }
-    CSSPixelPoint visual_viewport_offset() const { return m_document_core.visual_viewport.offset; }
     [[nodiscard]] CSSPixelRect viewport_rect() const;
 
     bool has_focus() const;
@@ -439,8 +429,6 @@ public:
     void register_document_observer(Badge<DocumentObserver>, DocumentObserver&);
 
     bool has_completed_style_update() const { return m_document_core.style_update_flags & RustFFI::DOCUMENT_STYLE_UPDATE_HAS_COMPLETED; }
-
-    void set_needs_registered_properties_cache_update() { set_extra_flag(RustFFI::DOCUMENT_EXTRA_NEEDS_REGISTERED_PROPERTIES_CACHE_UPDATE, true); }
 
     // The size that the content of the document asks for, see rust_dom_document_size_of_content().
     [[nodiscard]] Optional<CSSPixelSize> size_of_content() const;
@@ -676,20 +664,12 @@ private:
     // record.
     bool prepare_to_record_element(Layout::BegunRead const&, Element&);
 
-    void set_extra_flag(u8 flag, bool value)
-    {
-        m_document_core.extra_flags = static_cast<u8>(value ? (m_document_core.extra_flags | flag) : (m_document_core.extra_flags & ~flag));
-    }
-
     // Records the document's viewport for the host to publish, or, given `committed`, commits the recording.
     Optional<Painting::DisplayListRecording> start_recording(Layout::BegunRead const&, HTML::PaintConfig, Painting::PaintCommandCacheMode, Optional<Compositor::FlightPresentation>&& committed);
 
     void set_needs_repaint(InvalidateDisplayList = InvalidateDisplayList::PaintCommandsAndHitTestList);
 
     virtual void finalize() override final;
-
-    // The layout node arena reports the presence of the viewport's box, the layout tree's root, as it builds it.
-    [[nodiscard]] bool has_layout_root() const { return has_layout_box(); }
 
     template<typename GetNotifier, typename... Args>
     void notify_each_document_observer(GetNotifier&& get_notifier, Args&&... args)
@@ -703,8 +683,6 @@ private:
                 notifier->function()(forward<Args>(args)...);
         }
     }
-
-    bool has_open_flag(u8 flag) const { return m_document_core.open_flags & flag; }
 
     bool has_lifecycle_flag(RustFFI::DocumentLifecycleFlag flag) const { return m_document_core.lifecycle_flags & to_underlying(flag); }
 

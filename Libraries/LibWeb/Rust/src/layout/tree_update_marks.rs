@@ -305,8 +305,7 @@ pub(crate) fn render_state_layout_tree_update_marks_need_build(host: &DocumentHo
 }
 
 /// Whether the node `style_node` names holds a layout tree update mark of its own.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_needs_layout_tree_update(host: &DocumentHost, style_node: u32) -> bool {
+pub(crate) fn render_state_needs_layout_tree_update(host: &DocumentHost, style_node: u32) -> bool {
     read_marks(host, style_node, LayoutTreeUpdateMarks::needs)
 }
 

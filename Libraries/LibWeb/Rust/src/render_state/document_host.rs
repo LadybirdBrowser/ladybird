@@ -1988,13 +1988,6 @@ pub extern "C" fn document_host_begun_read(host: &DocumentHost) -> &BegunRead {
     &host.begun_read
 }
 
-/// Whether the host waits for the document's frame: it flies beside the host, or a layout round it flew with or the
-/// ticks of a clock lease ran is not paid yet.
-#[unsafe(no_mangle)]
-pub extern "C" fn document_host_waits_for_frame(host: &DocumentHost) -> bool {
-    host.waits_for_frame.get()
-}
-
 /// Whether the frame of `host`'s document flies, where the host has not taken it in yet, whether or not it landed.
 #[unsafe(no_mangle)]
 pub extern "C" fn document_host_frame_flies(host: &DocumentHost) -> bool {

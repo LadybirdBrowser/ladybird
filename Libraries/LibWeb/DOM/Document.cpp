@@ -443,12 +443,6 @@ Optional<CSSPixelSize> Document::size_of_content() const
     return size;
 }
 
-bool Document::is_running_update_layout() const
-{
-    auto const* host = render_host_if_created();
-    return host && Layout::RustFFI::document_host_update_layout_is_running(host);
-}
-
 void Document::finalize()
 {
     Layout::RustFFI::rust_dom_document_finalize(this);
@@ -592,17 +586,6 @@ HTML::HTMLHtmlElement* Document::html_element()
     return as_if<HTML::HTMLHtmlElement>(html);
 }
 
-// https://html.spec.whatwg.org/multipage/dom.html#the-head-element-2
-HTML::HTMLHeadElement* Document::head()
-{
-    // The head element of a document is the first head element that is a child of the html element, if there is one,
-    // or null otherwise.
-    auto* html = html_element();
-    if (!html)
-        return nullptr;
-    return html->first_child_of_type<HTML::HTMLHeadElement>();
-}
-
 // https://html.spec.whatwg.org/multipage/dom.html#the-title-element-2
 // NB: libweb_rust finds the title element, see Rust/src/html/title.rs.
 GC::Ptr<HTML::HTMLTitleElement> Document::title_element()
@@ -722,11 +705,6 @@ Optional<URL::URL> Document::encoding_parse_url(Utf16View url) const
 void Document::update_layout(UpdateLayoutReason reason)
 {
     RustFFI::rust_dom_document_update_layout(this, reason);
-}
-
-void Document::update_layout_if_needed_for_node(Node const& node, UpdateLayoutReason reason)
-{
-    RustFFI::rust_dom_document_update_layout_if_needed_for_node(&node, reason);
 }
 
 bool Document::take_layout_step(RustFFI::DocumentLayoutStep step)
@@ -1115,11 +1093,6 @@ bool Document::allow_focus() const
 void Document::register_document_observer(Badge<DocumentObserver>, DocumentObserver& document_observer)
 {
     m_document_observers.set(document_observer);
-}
-
-void Document::set_ready_for_post_load_tasks(bool ready)
-{
-    RustFFI::rust_dom_document_set_ready_for_post_load_tasks(this, ready);
 }
 
 void Document::set_window(HTML::Window& window)
@@ -1599,7 +1572,6 @@ void Document::exit_fullscreen(HTML::CrossProcessId const& requesting_navigable_
     web_page_exit_fullscreen(*this, requesting_navigable_id);
 }
 
-// https://dom.spec.whatwg.org/#document-allow-declarative-shadow-roots
 void Document::set_allow_declarative_shadow_roots(HTML::HTMLParser::AllowDeclarativeShadowRoots allow)
 {
     set_loading_flag(RustFFI::DocumentLoadingFlag::AllowDeclarativeShadowRoots, allow == HTML::HTMLParser::AllowDeclarativeShadowRoots::Yes);
