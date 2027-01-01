@@ -663,6 +663,20 @@ pub unsafe fn allocate_object_in_allocator_of_subclass<T: GcCell + Extends<Objec
     set_up_named_storage(unsafe { vm.heap().allocate_in_allocator_of_subclass(allocator, build) })
 }
 
+/// Check eight named slots at a time. Function placeholders also have the accessor tag.
+fn contains_accessor(mut values: &[Value]) -> bool {
+    use wide::u64x8;
+
+    while let Some((chunk, rest)) = values.split_first_chunk::<8>() {
+        let tags = u64x8::from_array(chunk.map(Value::tag));
+        if tags.simd_eq(libjs_abi::value::ACCESSOR_TAG).any() {
+            return true;
+        }
+        values = rest;
+    }
+    values.iter().any(|value| value.is_accessor())
+}
+
 /// The elements of an object that is being built, in storage that no object keeps yet: collections must stay deferred
 /// until the object is in the heap.
 pub(crate) struct NewElements {
@@ -1484,7 +1498,26 @@ impl Object {
         assert!(count <= self.named_storage_capacity());
         // SAFETY: The named storage holds at least `count` values, and nothing writes it meanwhile.
         let values = unsafe { ak::slice_from_raw_parts(self.named_properties.get(), count as usize) };
-        values.iter().all(|value| !value.is_accessor())
+        !contains_accessor(values)
+    }
+
+    /// Copy the packed elements and named values of an object that passed
+    /// can_read_enumerable_own_properties_directly() and whose slots are in enumeration order.
+    #[inline]
+    pub(crate) fn packed_property_values(&self, vm: &Vm, defer_gc: &DeferGc<'_>) -> NewElements {
+        let count = self.shape().property_count();
+        assert!(count <= self.named_storage_capacity());
+        // SAFETY: Both slices are within the storage of this object and we only write to the new storage.
+        unsafe {
+            let named = ak::slice_from_raw_parts(self.named_properties.get(), count as usize);
+            self.with_dense_elements(|elements| {
+                if named.is_empty() {
+                    NewElements::packed(vm, defer_gc, &[elements])
+                } else {
+                    NewElements::packed(vm, defer_gc, &[elements, named])
+                }
+            })
+        }
     }
 
     /// Whether [[IsExtensible]] of this object is the ordinary one and the object is currently extensible.

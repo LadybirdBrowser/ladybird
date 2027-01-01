@@ -64,12 +64,15 @@ mod shape_flag {
     pub const NON_EXTENSIBLE: u8 = 1 << 3;
     /// At least one property of the shape was added or reconfigured with `configurable: false`.
     pub const HAS_NON_CONFIGURABLE_PROPERTIES: u8 = 1 << 4;
-    /// The flags a shape gets from the shape it comes from.
-    pub const INHERITED: u8 = HAS_PARAMETER_MAP | NON_EXTENSIBLE | HAS_NON_CONFIGURABLE_PROPERTIES;
     /// An object may have left the shape (see `Shape::is_stable()`).
     pub const UNSTABLE: u8 = 1 << 5;
     /// JIT code depends on the shape staying stable.
     pub const HAS_DEPENDENT_CODE: u8 = 1 << 6;
+    /// A symbol, non-default attributes or a dictionary deletion may require filtering or reordering the slots.
+    pub const NEEDS_PROPERTY_FILTER: u8 = 1 << 7;
+    /// The flags a shape gets from the shape it comes from.
+    pub const INHERITED: u8 =
+        HAS_PARAMETER_MAP | NON_EXTENSIBLE | HAS_NON_CONFIGURABLE_PROPERTIES | NEEDS_PROPERTY_FILTER;
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -853,12 +856,12 @@ impl Shape {
     ) -> Gc<Shape> {
         self.mark_unstable(vm);
         let new_shape = Self::create(vm, self.realm());
-        new_shape
-            .flags
-            .set(new_shape.flags.get() | (self.flags.get() & shape_flag::INHERITED));
+        // Static tables can contain symbols and non-enumerable properties.
+        let mut flags = shape_flag::NEEDS_PROPERTY_FILTER | (self.flags.get() & shape_flag::INHERITED);
         if table.has_non_configurable_properties() {
-            new_shape.set_has_non_configurable_properties();
+            flags |= shape_flag::HAS_NON_CONFIGURABLE_PROPERTIES;
         }
+        new_shape.flags.set(new_shape.flags.get() | flags);
         new_shape.prototype.set(self.prototype());
         if is_global_object {
             // NB: A dictionary changes its descriptors in place, so it does not share those of the VM.
@@ -884,9 +887,11 @@ impl Shape {
         self.mark_unstable(vm);
         let new_shape = Self::create(vm, self.realm());
         new_shape.set_dictionary_properties(source.copy_descriptors(vm));
-        new_shape
-            .flags
-            .set(new_shape.flags.get() | (self.flags.get() & shape_flag::INHERITED));
+        new_shape.flags.set(
+            new_shape.flags.get()
+                | (self.flags.get() & shape_flag::INHERITED)
+                | (source.flags.get() & shape_flag::NEEDS_PROPERTY_FILTER),
+        );
         new_shape.prototype.set(self.prototype());
         self.invalidate_prototype_if_needed_for_new_prototype(vm, new_shape);
         new_shape
@@ -992,9 +997,7 @@ impl Shape {
         let new_shape = vm
             .heap()
             .allocate(|defer_gc| Self::new_from_previous_shape(defer_gc, self, PropertyCountChange::Increment));
-        if !attributes.is_configurable() {
-            new_shape.set_has_non_configurable_properties();
-        }
+        new_shape.note_property(property_key, attributes);
 
         let descriptors = match self.descriptors.get() {
             Some(descriptors)
@@ -1026,9 +1029,7 @@ impl Shape {
         let new_shape = vm
             .heap()
             .allocate(|defer_gc| Self::new_from_previous_shape(defer_gc, self, PropertyCountChange::Preserve));
-        if !attributes.is_configurable() {
-            new_shape.set_has_non_configurable_properties();
-        }
+        new_shape.note_property(property_key, attributes);
         let descriptors = self.copy_descriptors(vm);
         new_shape.descriptors.set(Some(descriptors));
         descriptors.set_attributes(vm, property_key, attributes);
@@ -1165,9 +1166,7 @@ impl Shape {
     pub fn add_property_without_transition(&self, vm: &Vm, property_key: &PropertyKey, attributes: PropertyAttributes) {
         debug_assert!(!property_key.is_number());
         self.invalidate_prototype_if_needed_for_change_without_transition(vm);
-        if !attributes.is_configurable() {
-            self.set_has_non_configurable_properties();
-        }
+        self.note_property(property_key, attributes);
         // NB: Apart from dictionaries only the premade shapes of intrinsics get properties this way,
         //     before any object has them, so nothing can have cached them.
         let descriptors = self.descriptors.get().unwrap_or_else(|| {
@@ -1193,9 +1192,7 @@ impl Shape {
     ) {
         self.invalidate_prototype_if_needed_for_change_without_transition(vm);
         assert!(self.is_dictionary());
-        if !attributes.is_configurable() {
-            self.set_has_non_configurable_properties();
-        }
+        self.note_property(property_key, attributes);
         self.descriptors
             .get()
             .expect("a dictionary has descriptors")
@@ -1210,6 +1207,7 @@ impl Shape {
             .get()
             .expect("a dictionary has descriptors")
             .swap_remove(vm, offset);
+        self.flags.set(self.flags.get() | shape_flag::NEEDS_PROPERTY_FILTER);
         self.property_count.set(self.property_count() - 1);
         self.increment_dictionary_generation();
     }
@@ -1591,9 +1589,20 @@ impl Shape {
         self.flags.get() & shape_flag::HAS_NON_CONFIGURABLE_PROPERTIES != 0
     }
 
-    fn set_has_non_configurable_properties(&self) {
-        self.flags
-            .set(self.flags.get() | shape_flag::HAS_NON_CONFIGURABLE_PROPERTIES);
+    fn note_property(&self, key: &PropertyKey, attributes: PropertyAttributes) {
+        if attributes != DEFAULT_ATTRIBUTES || !key.is_string() {
+            let mut flags = self.flags.get() | shape_flag::NEEDS_PROPERTY_FILTER;
+            if !attributes.is_configurable() {
+                flags |= shape_flag::HAS_NON_CONFIGURABLE_PROPERTIES;
+            }
+            self.flags.set(flags);
+        }
+    }
+
+    /// A sufficient condition for copying all named slots in order. As with has_non_configurable_properties(),
+    /// changing or deleting a property can leave the flag set.
+    pub(crate) fn has_default_string_properties_in_order(&self) -> bool {
+        self.flags.get() & shape_flag::NEEDS_PROPERTY_FILTER == 0
     }
 
     pub fn has_parameter_map(&self) -> bool {
