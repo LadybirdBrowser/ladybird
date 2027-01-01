@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<button id="button">Button</button>
+<iframe id="frame" style="display: none" srcdoc="<button>Inside</button>"></iframe>
+<script>
+    asyncTest(done => {
+        window.onload = () => {
+            button.focus();
+            frame.contentWindow.focus();
+            println(`Hidden iframe is focused after focusing its window: ${document.activeElement === frame}`);
+            done();
+        };
+    });
+</script>

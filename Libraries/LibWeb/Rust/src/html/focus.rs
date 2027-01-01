@@ -2407,7 +2407,16 @@ pub(crate) fn run_focus_update_steps(
                     designate_document_viewport_as_focused_area(main_thread, entry);
                 } else if focused_area(document) != Some(entry) {
                     transition.restore_focus_state_for_focusability_check();
-                    if is_focusable_area(main_thread, entry) {
+                    // INTEROP: A container that has focus somewhere in its content navigable is the focused area of its
+                    //          document in other engines even if it is inert, and so no focusable area. Its content
+                    //          navigable's active document isn't inert then.
+                    let is_inert_container_with_focus_inside = |main_thread: &mut MainThread<'_>| {
+                        index > 0
+                            && entry.class_id().is_a(NodeClassId::NavigableContainer)
+                            && is_inert(entry)
+                            && is_being_rendered(main_thread, entry)
+                    };
+                    if is_focusable_area(main_thread, entry) || is_inert_container_with_focus_inside(main_thread) {
                         set_focus_changed_during_ongoing_navigation(main_thread, entry, true);
 
                         // 2. Designate entry as the focused area of the document.
