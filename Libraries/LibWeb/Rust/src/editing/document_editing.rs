@@ -151,7 +151,11 @@ pub(crate) fn ensure_editing(document: &NodeRef) -> &DocumentEditing {
 pub(crate) fn host_outside_user_agent_shadow_trees(node: NodeRef) -> NodeRef {
     let mut current = node;
     while current.root().is_user_agent_internal_shadow_root() {
-        current = current.root().host().expect("a shadow root has a host");
+        // NB: A host can drop its shadow tree, which a range can still be in.
+        let Some(host) = current.root().host() else {
+            break;
+        };
+        current = host;
     }
     current
 }

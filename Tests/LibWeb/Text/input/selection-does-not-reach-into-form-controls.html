@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    body { margin: 0; }
+    input, textarea, progress, meter, details, summary, img, svg, span { display: block; width: 240px; height: 24px; font: 20px monospace; }
+    details[open] { height: 48px; }
+</style>
+<body>
+<p id="before"></p>
+<div id="text"><input value="one two three"></div>
+<div id="empty"><input placeholder="placeholder"></div>
+<div id="disabled"><input disabled value="one two three"></div>
+<div id="number"><input type="number" value="12345"></div>
+<div id="password"><input type="password" value="one two three"></div>
+<div id="range"><input type="range"></div>
+<div id="date"><input type="date" value="2026-01-02"></div>
+<div id="button"><input type="button" value="button"></div>
+<div id="textarea"><textarea>one two three</textarea></div>
+<div id="progress"><progress value="0.5"></progress></div>
+<div id="meter"><meter value="0.5"></meter></div>
+<div id="default summary"><details>content</details></div>
+<div id="summary"><details><summary><span>one two three</span></summary>content</details></div>
+<div id="content of details"><details open><span>one two three</span></details></div>
+<div id="alternative text"><img alt="alternative text" draggable="false" src="data:text/plain,none"></div>
+<div id="used text"><svg><defs><text id="used" y="20">used text</text></defs><use href="#used" /></svg></div>
+<div id="author shadow tree"></div>
+<div id="editing host" contenteditable>editable <input value="one two three"></div>
+<div id="beside"><span>beside</span></div>
+<script>
+    const selection = getSelection();
+
+    function describe(node, offset) {
+        if (node?.nodeType === Node.TEXT_NODE)
+            return `"${node.data}" ${offset}`;
+        const next = node?.childNodes[offset];
+        return next ? `before ${next.nodeName}` : `${node?.nodeName} ${offset}`;
+    }
+
+    function printSelection(label) {
+        if (!selection.rangeCount) {
+            println(`${label}: nothing is selected`);
+            return;
+        }
+        const range = selection.getRangeAt(0);
+        const places = new Set([
+            describe(selection.anchorNode, selection.anchorOffset),
+            describe(selection.focusNode, selection.focusOffset),
+            describe(range.startContainer, range.startOffset),
+            describe(range.endContainer, range.endOffset),
+        ]);
+        println(`${label}: ${[...places].join(", ")}, ${selection.type}, isCollapsed=${selection.isCollapsed}`);
+    }
+
+    function selectionIsWhereRangeIs() {
+        const range = selection.getRangeAt(0);
+        const [composedRange] = selection.getComposedRanges();
+        return ["startContainer", "startOffset", "endContainer", "endOffset"].every(name => composedRange?.[name] === range[name]);
+    }
+
+    function drag(element) {
+        const { left, top, height } = element.getBoundingClientRect();
+        const y = top + height / 2;
+        internals.mouseMove(left + 32, y);
+        internals.mouseDown(left + 32, y);
+        internals.mouseMove(left + 70, y, 0, 1);
+        internals.mouseUp(left + 70, y);
+    }
+
+    function nextSelectionChange(change) {
+        const { promise, resolve } = Promise.withResolvers();
+        document.onselectionchange = event => event.target === document && resolve();
+        change();
+        return promise;
+    }
+
+    promiseTest(async () => {
+        document.getElementById("author shadow tree").attachShadow({ mode: "open" }).innerHTML = '<input value="one two three">';
+        await new Promise(resolve => addEventListener("load", resolve, { once: true }));
+
+        for (const parent of document.querySelectorAll("body > div")) {
+            selection.removeAllRanges();
+            const element = (parent.shadowRoot ?? parent).lastElementChild;
+            drag(element.querySelector("use, span") ?? element);
+            printSelection(parent.id);
+        }
+
+        const parent = text;
+        const input = parent.firstChild;
+        const textBeside = beside.firstChild.firstChild;
+        drag(input);
+        println(`the same range each time: ${selection.getRangeAt(0) === selection.getRangeAt(0)}`);
+        parent.prepend("inserted ", "text ");
+        printSelection("nodes inserted at the start of the parent");
+        parent.firstChild.remove();
+        printSelection("one of them removed");
+        selection.deleteFromDocument();
+        println(`deleteFromDocument() leaves the value: ${input.value}`);
+        selection.extend(textBeside, 3);
+        printSelection("extend()");
+
+        const changesOfRange = {
+            setStart: range => range.setStart(before, 0),
+            setEnd: range => range.setEnd(textBeside, 2),
+            collapse: range => range.collapse(true),
+            selectNode: range => range.selectNode(input),
+            selectNodeContents: range => range.selectNodeContents(input),
+            insertNode: range => range.insertNode(new Text("inserted")),
+            deleteContents: range => range.deleteContents(),
+        };
+        for (const [name, change] of Object.entries(changesOfRange)) {
+            drag(input);
+            const range = selection.getRangeAt(0);
+            change(range);
+            printSelection(name);
+            println(`    the selection is where the range is: ${selectionIsWhereRangeIs()}, the same range: ${range === selection.getRangeAt(0)}, value: ${input.value}`);
+        }
+
+        drag(input);
+        selection.collapseToEnd();
+        printSelection("collapseToEnd()");
+
+        const waysOutOfTheControl = {
+            "control removed": () => input.remove(),
+            "parent removed": () => parent.remove(),
+            "children of the parent removed": () => parent.replaceChildren(),
+            "control moved": () => beside.append(input),
+            "control moved with moveBefore()": () => beside.moveBefore(input, null),
+            "control moved to another document": () => document.implementation.createHTMLDocument().body.append(input),
+            "control of another type": () => { input.type = "checkbox"; },
+        };
+        for (const [name, leaveControl] of Object.entries(waysOutOfTheControl)) {
+            input.type = "text";
+            parent.replaceChildren(input, "text");
+            before.after(parent);
+            await nextSelectionChange(() => drag(input));
+            const range = selection.getRangeAt(0);
+            let eventCount = 0;
+            document.onselectionchange = event => eventCount += event.target === document;
+            leaveControl();
+            await timeout(0);
+            printSelection(name);
+            println(`    the selection is where the range is: ${selectionIsWhereRangeIs()}, the same range: ${range === selection.getRangeAt(0)}, selectionchange events: ${eventCount}`);
+        }
+        input.type = "text";
+
+        parent.append(input);
+        drag(input);
+        input.remove();
+        println(`the selection is in the parent: ${selection.containsNode(parent, true)}`);
+        selection.collapseToStart();
+        printSelection("collapseToStart() without the control");
+
+        parent.append(input);
+        drag(input);
+        input.remove();
+        selection.extend(textBeside, 3);
+        printSelection("extend() without the control");
+
+        for (const id of ["textarea", "disabled", "editing host"]) {
+            drag(document.getElementById(id).lastElementChild);
+            const range = selection.getRangeAt(0);
+            const selected = selection.toString();
+            selection.removeAllRanges();
+            selection.addRange(range);
+            printSelection(`${id}, selection restored from its range`);
+            println(`    focused: ${document.activeElement.nodeName}, selected before: "${selected}", after: "${selection}"`);
+        }
+
+        drag(textarea.firstChild);
+        selection.removeRange(selection.getRangeAt(0));
+        println(`rangeCount after removeRange(): ${selection.rangeCount}`);
+    });
+</script>

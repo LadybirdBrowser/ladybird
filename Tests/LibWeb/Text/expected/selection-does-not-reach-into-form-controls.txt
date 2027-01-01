@@ -1,0 +1,63 @@
+text: before INPUT, Caret, isCollapsed=true
+empty: before INPUT, Caret, isCollapsed=true
+disabled: before INPUT, Caret, isCollapsed=true
+number: before INPUT, Caret, isCollapsed=true
+password: before INPUT, Caret, isCollapsed=true
+range: before INPUT, Caret, isCollapsed=true
+date: before INPUT, Caret, isCollapsed=true
+button: nothing is selected
+textarea: before TEXTAREA, Caret, isCollapsed=true
+progress: nothing is selected
+meter: nothing is selected
+default summary: before DETAILS, Caret, isCollapsed=true
+summary: "one two three" 3, "one two three" 6, Range, isCollapsed=false
+content of details: "one two three" 3, "one two three" 6, Range, isCollapsed=false
+alternative text: before IMG, Caret, isCollapsed=true
+used text: before use, Caret, isCollapsed=true
+author shadow tree: before INPUT, Caret, isCollapsed=true
+editing host: before INPUT, Caret, isCollapsed=true
+beside: "beside" 3, "beside" 6, Range, isCollapsed=false
+the same range each time: true
+nodes inserted at the start of the parent: before #text, Caret, isCollapsed=true
+one of them removed: before #text, Caret, isCollapsed=true
+deleteFromDocument() leaves the value: one two three
+extend(): before #text, "beside" 3, Range, isCollapsed=false
+setStart: P 0, before INPUT, Range, isCollapsed=false
+    the selection is where the range is: true, the same range: true, value: one two three
+setEnd: before INPUT, "beside" 2, Range, isCollapsed=false
+    the selection is where the range is: true, the same range: true, value: one two three
+collapse: before INPUT, Caret, isCollapsed=true
+    the selection is where the range is: true, the same range: true, value: one two three
+selectNode: before INPUT, DIV 2, Range, isCollapsed=false
+    the selection is where the range is: true, the same range: true, value: one two three
+selectNodeContents: INPUT 0, Caret, isCollapsed=true
+    the selection is where the range is: true, the same range: true, value: one two three
+insertNode: before #text, before INPUT, Range, isCollapsed=false
+    the selection is where the range is: true, the same range: true, value: one two three
+deleteContents: before INPUT, Caret, isCollapsed=true
+    the selection is where the range is: false, the same range: true, value: one two three
+collapseToEnd(): before INPUT, Caret, isCollapsed=true
+control removed: before #text, Caret, isCollapsed=true
+    the selection is where the range is: true, the same range: true, selectionchange events: 0
+parent removed: before #text, Caret, isCollapsed=true
+    the selection is where the range is: true, the same range: true, selectionchange events: 1
+children of the parent removed: DIV 0, Caret, isCollapsed=true
+    the selection is where the range is: true, the same range: true, selectionchange events: 0
+control moved: before #text, Caret, isCollapsed=true
+    the selection is where the range is: true, the same range: true, selectionchange events: 0
+control moved with moveBefore(): before #text, Caret, isCollapsed=true
+    the selection is where the range is: true, the same range: true, selectionchange events: 0
+control moved to another document: before #text, Caret, isCollapsed=true
+    the selection is where the range is: true, the same range: true, selectionchange events: 0
+control of another type: before INPUT, Caret, isCollapsed=true
+    the selection is where the range is: true, the same range: true, selectionchange events: 0
+the selection is in the parent: true
+collapseToStart() without the control: DIV 1, Caret, isCollapsed=true
+extend() without the control: DIV 1, "beside" 3, Range, isCollapsed=false
+textarea, selection restored from its range: before TEXTAREA, Caret, isCollapsed=true
+    focused: TEXTAREA, selected before: "e tw", after: "e tw"
+disabled, selection restored from its range: before INPUT, Caret, isCollapsed=true
+    focused: BODY, selected before: "e tw", after: ""
+editing host, selection restored from its range: before INPUT, Caret, isCollapsed=true
+    focused: DIV, selected before: "e tw", after: ""
+rangeCount after removeRange(): 0
