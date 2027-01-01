@@ -1706,7 +1706,7 @@ String PageClient::page_did_make_request_for_testing(StringView action, Readonly
     } else if (action == "crash-remote-frame-processes"sv) {
         test_connection->async_did_request_crash_of_remote_frame_processes_for_testing(m_id);
     } else if (action == "close-tab"sv) {
-        test_connection->async_did_request_close_tab_for_testing(m_id);
+        test_connection->async_did_request_close_tab_for_testing(m_id, arguments[0] == "true"sv);
     } else if (action == "stop-loading"sv) {
         test_connection->async_did_request_stop_loading_for_testing(m_id);
     } else if (action == "reload"sv) {

@@ -73,8 +73,8 @@ void PictureInPictureWindow::close_page()
 {
     if (!m_page_view)
         return;
-    if (auto& page = m_page_view->page(); page.is_open())
-        page.async_request_close_without_prompting();
+    if (m_page_view->page().is_open())
+        m_page_view->traversable().close_top_level_traversable(false);
 }
 
 void PictureInPictureWindow::act_for_document(CanonicalDocument const& document)

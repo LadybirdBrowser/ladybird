@@ -7734,11 +7734,17 @@ void ViewImplementation::request_close()
         end_extension_discard();
         m_was_asked_to_close = true;
         did_change_activity();
-        page().async_request_close();
-        return;
+    } else {
+        // The frontend may destroy the view immediately after this for pages that cannot prompt during beforeunload.
+        // Keep owning the WebContent close until the page reports that its top-level traversable has been closed.
+        page().set_detached_close_pending(true);
+        page().client().did_change_activity();
     }
 
-    page().request_close();
+    // https://html.spec.whatwg.org/multipage/speculative-loading.html#nav-traversal-ui:close-a-top-level-traversable
+    // Browser user agents should offer users the ability to arbitrarily close any top-level traversable in their top-level traversable set.
+    // For example, by clicking a "close tab" button.
+    traversable().close_top_level_traversable(true);
 }
 
 void ViewImplementation::force_close()
@@ -7746,7 +7752,7 @@ void ViewImplementation::force_close()
     end_extension_discard();
     m_was_asked_to_close = true;
     did_change_activity();
-    page().async_force_close();
+    traversable().close_top_level_traversable(false);
 }
 
 void ViewImplementation::request_close_preflight(Function<void(bool)> on_complete)
@@ -7775,10 +7781,10 @@ Function<void()> ViewImplementation::prepare_for_close_without_prompting()
     }
 
     did_change_activity();
-    NonnullRefPtr closing_page = page();
-    closing_page->set_detached_close_pending(true);
-    return [closing_page = move(closing_page)] {
-        closing_page->async_request_close_without_prompting();
+    page().set_detached_close_pending(true);
+    return [weak_this = make_weak_ptr()] {
+        if (weak_this)
+            weak_this->traversable().close_top_level_traversable(false);
     };
 }
 

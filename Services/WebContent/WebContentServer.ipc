@@ -368,10 +368,8 @@ endpoint WebContentServer routed by Web::PageId page_id
     did_worker_agent_close(Web::HTML::WorkerAgentOwnerToken owner_token) =|
     did_worker_agent_die(Web::HTML::WorkerAgentOwnerToken owner_token) =|
 
-    request_close(Web::PageId page_id) =|
-    request_close_without_prompting(Web::PageId page_id) =|
+    traversable_close_requested(Web::PageId page_id) =|
     traversable_close_canceled(Web::PageId page_id) =|
-    force_close(Web::PageId page_id) =|
 
     exit_fullscreen(Web::PageId page_id) =|
 
