@@ -360,6 +360,7 @@ jit_intrinsics! {
             helper(object_get_own_property_descriptor);
         ObjectDefineProperty: native(object_constructor::DEFINE_PROPERTY_FUNCTION) helper(object_define_property);
         ReflectDefineProperty: native(reflect_object::DEFINE_PROPERTY_FUNCTION) helper(reflect_define_property);
+        ObjectPrototypePropertyIsEnumerable: native(object_prototype::PROPERTY_IS_ENUMERABLE_FUNCTION);
         ObjectPrototypeHasOwnProperty: native(object_prototype::HAS_OWN_PROPERTY_FUNCTION);
         ObjectPrototypeIsPrototypeOf: native(object_prototype::IS_PROTOTYPE_OF_FUNCTION);
         ObjectPrototypeProtoGetter: native(object_prototype::PROTO_GETTER) helper(proto_getter);

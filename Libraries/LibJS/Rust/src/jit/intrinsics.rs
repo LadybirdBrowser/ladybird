@@ -167,7 +167,7 @@ fn has_lazy_function_property(object: Gc<Object>, key: &PropertyKey) -> bool {
 
 /// Whether the shape of the object has the own named property `key`. Remember hits and misses in the VM's
 /// keyed property lookup cache. Array indices and objects with other properties need a full lookup.
-fn has_own_named_property(vm: &Vm, object: Gc<Object>, key: &PropertyKey) -> Option<bool> {
+fn has_own_named_property(vm: &Vm, object: Gc<Object>, key: &PropertyKey, enumerable_only: bool) -> Option<bool> {
     if !crate::bytecode::property_access::can_cache_keyed_property(&object, key)
         || !object.own_string_keyed_properties_are_in_shape()
         || (key.is_symbol() && !object.has_ordinary_get_own_property_for(key))
@@ -179,7 +179,7 @@ fn has_own_named_property(vm: &Vm, object: Gc<Object>, key: &PropertyKey) -> Opt
     if let Some(entry) = cache.lookup(shape, key) {
         // NB: Only names that are no array indices have entries, since the shape does not hold indexed properties.
         match entry.entry_type {
-            PropertyLookupCacheEntryType::GetOwnProperty => return Some(true),
+            PropertyLookupCacheEntryType::GetOwnProperty => return Some(!enumerable_only || entry.enumerable),
             PropertyLookupCacheEntryType::GetPropertyInPrototypeChain
             | PropertyLookupCacheEntryType::GetMissingProperty
             | PropertyLookupCacheEntryType::MissingOwnProperty => return Some(false),
@@ -187,6 +187,7 @@ fn has_own_named_property(vm: &Vm, object: Gc<Object>, key: &PropertyKey) -> Opt
         }
     }
     let metadata = shape.lookup(key);
+    let enumerable = metadata.is_some_and(|metadata| metadata.attributes.is_enumerable());
     cache.set_entry(
         KeyedPropertyLookup {
             entry_type: if metadata.is_some() {
@@ -194,12 +195,17 @@ fn has_own_named_property(vm: &Vm, object: Gc<Object>, key: &PropertyKey) -> Opt
             } else {
                 PropertyLookupCacheEntryType::MissingOwnProperty
             },
+            enumerable,
             property_offset: metadata.map_or(0, |metadata| metadata.offset),
             ..KeyedPropertyLookup::for_shape(ShapeKey::of(shape))
         },
         key,
     );
-    Some(metadata.is_some())
+    Some(if enumerable_only {
+        enumerable
+    } else {
+        metadata.is_some()
+    })
 }
 
 /// Check one object that passed has_ordinary_lookups(). Return None before an observable lookup.
@@ -208,7 +214,7 @@ fn has_own_property(vm: &Vm, object: Gc<Object>, key: &PropertyKey) -> Option<bo
         // NB: String objects and typed arrays answer this without making a substring or a BigInt.
         return object.has_own_property(vm, key).ok();
     }
-    if let Some(result) = has_own_named_property(vm, object, key) {
+    if let Some(result) = has_own_named_property(vm, object, key, false) {
         return Some(result);
     }
     if has_lazy_function_property(object, key) {
@@ -227,6 +233,17 @@ fn has_own_property(vm: &Vm, object: Gc<Object>, key: &PropertyKey) -> Option<bo
 pub extern "C" fn libjs_jit_has_own_property(vm: &Vm, object: u64, key: u64) -> u64 {
     start_property_lookup(vm, object, key)
         .and_then(|(object, key)| has_own_property(vm, object, &key))
+        .map_or(Value::EMPTY, Value::from_bool)
+        .0
+}
+
+/// `Object.prototype.propertyIsEnumerable` called on `object` with `key`.
+#[jit_abi]
+pub extern "C" fn libjs_jit_property_is_enumerable(vm: &Vm, object: u64, key: u64) -> u64 {
+    start_property_lookup(vm, object, key)
+        .and_then(|(object, key)| {
+            has_own_named_property(vm, object, &key, true).or_else(|| object.own_property_is_enumerable(&key))
+        })
         .map_or(Value::EMPTY, Value::from_bool)
         .0
 }

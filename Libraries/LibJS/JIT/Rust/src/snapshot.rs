@@ -1187,6 +1187,8 @@ intrinsics! {
     ReflectDefineProperty: like(ObjectDefineProperty);
     /// `Object.prototype.hasOwnProperty`.
     ObjectPrototypeHasOwnProperty;
+    /// `Object.prototype.propertyIsEnumerable`.
+    ObjectPrototypePropertyIsEnumerable;
     /// `Object.prototype.isPrototypeOf`.
     ObjectPrototypeIsPrototypeOf;
     /// The getter of `Object.prototype.__proto__`.
@@ -1914,6 +1916,8 @@ pub struct IntrinsicHelpers {
     /// `u64 (VM*, u64 object, u64 key)`: `Object.prototype.hasOwnProperty`
     /// called on an object with a string or symbol key, as a boolean.
     pub has_own_property: u64,
+    /// `u64 (VM*, u64 object, u64 key)`: whether the property is own and enumerable.
+    pub property_is_enumerable: u64,
     /// `u64 (VM*, u64 key, u64 object)`: `key in object` for a string or
     /// symbol key, as a boolean.
     pub has_property: u64,
@@ -3390,9 +3394,10 @@ pub struct RuntimeLayout {
     /// The VM's shared store cache, laid out and probed like the lookup
     /// cache. It records additions and changes to writable data properties.
     pub keyed_store_cache_entries: u64,
-    /// The offset of the name in a shared entry. Its other fields have
-    /// the same offsets as in a `PropertyLookupCacheEntry`.
+    /// The offsets of the name and enumerability in a shared entry. Its other
+    /// fields have the same offsets as in a `PropertyLookupCacheEntry`.
     pub keyed_lookup_cache_name: u32,
+    pub keyed_lookup_cache_enumerable: u32,
     /// The tag bits of `PropertyLookupCache::data` of a polymorphic cache,
     /// whose entries follow its most recently used one.
     pub property_lookup_cache_polymorphic_tag: u64,

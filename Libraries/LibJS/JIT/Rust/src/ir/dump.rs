@@ -11,6 +11,7 @@ use super::BranchCondition;
 use super::Graph;
 use super::NodeId;
 use super::Op;
+use super::PropertyTest;
 use super::ShapeCheck;
 use super::SuspendKind;
 use super::VirtualObjectKind;
@@ -451,8 +452,15 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
         Op::AtomicsAccess { op, element } => inputs.after(f, format_args!("Atomics{op:?} {element:?}")),
         Op::ConcatenateStrings { key: false } => inputs.after(f, format_args!("ConcatenateStrings")),
         Op::ConcatenateStrings { key: true } => inputs.after(f, format_args!("ConcatenateKeyStrings")),
-        Op::ProbeHasProperty { own: true } => inputs.after(f, format_args!("ProbeHasOwnProperty")),
-        Op::ProbeHasProperty { own: false } => inputs.after(f, format_args!("ProbeHasProperty")),
+        Op::ProbeHasProperty {
+            test: PropertyTest::Own,
+        } => inputs.after(f, format_args!("ProbeHasOwnProperty")),
+        Op::ProbeHasProperty {
+            test: PropertyTest::Enumerable,
+        } => inputs.after(f, format_args!("ProbePropertyIsEnumerable")),
+        Op::ProbeHasProperty {
+            test: PropertyTest::Any,
+        } => inputs.after(f, format_args!("ProbeHasProperty")),
         Op::ProbeGlobalCache { cache } | Op::ProbeGlobalStore { cache } => {
             inputs.after(f, format_args!("{name} cache {cache}"))
         }
