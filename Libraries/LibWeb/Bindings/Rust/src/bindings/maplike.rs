@@ -126,17 +126,14 @@ pub(crate) fn map_for_each<T: Maplike>(vm: &Vm) -> ThrowCompletionOr<Value> {
     let this_arg = vm.argument(1);
 
     // 6. For each key → value of map:
-    let iterator = map.begin();
-    while !iterator.is_end() {
+    for (key, value) in map.entries() {
         // 1. Let jsKey be key converted to a JavaScript value.
         // 2. Let jsValue be value converted to a JavaScript value.
         // NB: The keys are strings.
-        let entry = iterator.current();
-        let value = cx.with_brand(|cx| StoredValue::from(entry.value).load(cx).raw());
+        let value = cx.with_brand(|cx| StoredValue::from(value).load(cx).raw());
 
         // 3. Perform ? Call(callbackFn, thisArg, « jsValue, jsKey, O »).
-        call(vm, callback, this_arg, &[value, entry.key, Value::from_object(wrapper)])?;
-        iterator.advance();
+        call(vm, callback, this_arg, &[value, key, Value::from_object(wrapper)])?;
     }
 
     // 7. Return undefined.

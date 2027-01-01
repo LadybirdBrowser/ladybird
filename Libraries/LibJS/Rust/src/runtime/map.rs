@@ -213,26 +213,6 @@ impl<V: StoredValue> Storage<V> {
         result
     }
 
-    /// Calls the callback with the key and value of every entry, in insertion order.
-    /// The callback must not modify the collection.
-    pub(crate) fn for_each_entry(storage: &GcRefCell<Self>, mut callback: impl FnMut(Value, V)) {
-        let (generation, entry_count) = {
-            let storage = storage.borrow();
-            (storage.generation, storage.entries.len())
-        };
-        for index in 0..entry_count {
-            let (key, value) = {
-                let entry = &storage.borrow().entries[index];
-                (entry.key, entry.value)
-            };
-            if !key.is_empty() {
-                callback(key, value);
-            }
-        }
-        let storage = storage.borrow();
-        assert!(generation == storage.generation && entry_count == storage.entries.len());
-    }
-
     pub(crate) fn external_memory_size(&self) -> usize {
         let indices_size = self.indices.as_ref().map_or(0, |indices| {
             size_of::<Indices>().saturating_add(indices.positions.allocation_size())
@@ -247,11 +227,7 @@ impl<V: StoredValue> Storage<V> {
         &self,
         insertion_id: u64,
     ) -> (usize, impl Iterator<Item = (Value, V)> + Clone + '_) {
-        let start = if insertion_id == 0 {
-            0
-        } else {
-            self.index_of_first_entry_not_inserted_before(insertion_id)
-        };
+        let start = self.index_of_first_entry_not_inserted_before(insertion_id);
         let entries = self.entries[start..]
             .iter()
             .filter(|entry| !entry.is_removed())
@@ -390,6 +366,9 @@ impl<V: StoredValue> Storage<V> {
     }
 
     fn index_of_first_entry_not_inserted_before(&self, insertion_id: u64) -> usize {
+        if insertion_id == 0 {
+            return 0;
+        }
         // Entries are stored in insertion order, so their insertion IDs are increasing.
         self.entries.partition_point(|entry| entry.insertion_id < insertion_id)
     }
@@ -434,90 +413,39 @@ impl<V: StoredValue> Storage<V> {
 /// A position in the entries of a collection that stays valid while the collection is modified, with the visiting rules
 /// of the spec's index-based loops: entries added during iteration are visited, removed entries are skipped, and
 /// entries that were moved by a compaction or cleared are found again by their insertion ID.
-#[derive(Trace)]
+#[derive(Default, Trace)]
 pub(crate) struct Position {
-    /// The position of the current entry in the entries. Only meaningful while generation matches the storage.
+    /// The index of the next entry to examine, valid until the storage is compacted or cleared.
     index: Cell<usize>,
     generation: Cell<u64>,
-
-    /// Every entry with a smaller insertion ID has already been visited or skipped.
     next_insertion_id: Cell<u64>,
-    current_insertion_id: Cell<Option<u64>>,
 }
 
 impl Position {
-    pub(crate) fn first<V: StoredValue>(storage: &Storage<V>) -> Self {
-        Self {
-            index: Cell::new(0),
-            generation: Cell::new(storage.generation),
-            next_insertion_id: Cell::new(0),
-            current_insertion_id: Cell::new(None),
-        }
-    }
-
     pub(super) fn next_insertion_id(&self) -> u64 {
         self.next_insertion_id.get()
     }
 
-    pub(crate) fn is_end<V: StoredValue>(&self, storage: &Storage<V>) -> bool {
-        self.find_current_entry(storage);
-        self.index.get() >= storage.entries.len()
-    }
-
-    /// This moves past the entry that is_end() or current() found last, even if that entry has been removed since, so
-    /// removing the current entry during iteration does not skip the entry after it.
-    pub(crate) fn advance<V: StoredValue>(&self, storage: &Storage<V>) {
-        if self.current_insertion_id.get().is_none() {
-            self.find_current_entry(storage);
-            if self.current_insertion_id.get().is_none() {
-                return;
-            }
-        }
-        let current_insertion_id = self
-            .current_insertion_id
-            .take()
-            .expect("the current entry was just found");
-        self.next_insertion_id.set(current_insertion_id + 1);
-        let index = self.index.get();
-        if self.generation.get() == storage.generation
-            && index < storage.entries.len()
-            && storage.entries[index].insertion_id < self.next_insertion_id.get()
-        {
-            self.index.set(index + 1);
-        }
-    }
-
-    pub(crate) fn current<V: StoredValue>(&self, storage: &Storage<V>) -> (Value, V) {
-        self.find_current_entry(storage);
-        let entry = &storage.entries[self.index.get()];
-        (entry.key, entry.value)
-    }
-
-    fn find_current_entry<V: StoredValue>(&self, storage: &Storage<V>) {
-        let entries = &storage.entries;
+    /// Read and advance in one borrow. By the time the caller can run JavaScript, the position already
+    /// describes the next entry, even if the caller removes the one we just returned.
+    #[inline]
+    pub(super) fn next<V: StoredValue>(&self, storage: &Storage<V>) -> Option<(Value, V)> {
         if self.generation.get() != storage.generation {
             self.index
                 .set(storage.index_of_first_entry_not_inserted_before(self.next_insertion_id.get()));
             self.generation.set(storage.generation);
         }
         let mut index = self.index.get();
-        while index < entries.len() && entries[index].is_removed() {
+        loop {
+            let entry = storage.entries.get(index)?;
             index += 1;
-        }
-        self.index.set(index);
-        if index < entries.len() {
-            self.current_insertion_id.set(Some(entries[index].insertion_id));
-        } else {
-            self.current_insertion_id.set(None);
+            if !entry.is_removed() {
+                self.index.set(index);
+                self.next_insertion_id.set(entry.insertion_id + 1);
+                return Some((entry.key, entry.value));
+            }
         }
     }
-}
-
-/// The key and value of a Map entry.
-#[derive(Clone, Copy)]
-pub struct Entry {
-    pub key: Value,
-    pub value: Value,
 }
 
 #[repr(C)]
@@ -601,44 +529,19 @@ impl Map {
         self.storage.borrow().len()
     }
 
-    /// Calls the callback with the key and value of every entry, in insertion order.
-    /// The callback must not modify the map.
-    pub fn for_each_entry(&self, callback: impl FnMut(Value, Value)) {
-        Storage::for_each_entry(&self.storage, callback);
+    pub(super) fn next_entry(&self, position: &Position) -> Option<(Value, Value)> {
+        position.next(&self.storage.borrow())
     }
 
-    pub fn begin(&self) -> ConstIterator {
-        ConstIterator {
-            map: Gc::from_ref(self),
-            position: Position::first(&self.storage.borrow()),
+    /// Visit entries in insertion order, including entries added during iteration.
+    pub fn entries(&self) -> impl Iterator<Item = (Value, Value)> {
+        let position = Position::default();
+        core::iter::from_fn(move || self.next_entry(&position))
+    }
+
+    pub fn for_each_entry(&self, mut callback: impl FnMut(Value, Value)) {
+        for (key, value) in self.entries() {
+            callback(key, value);
         }
-    }
-}
-
-/// An iterator that stays valid while the map is modified, with the visiting rules of Position.
-#[derive(Trace)]
-pub struct ConstIterator {
-    map: Gc<Map>,
-    position: Position,
-}
-
-impl ConstIterator {
-    pub(super) fn next_insertion_id(&self) -> u64 {
-        self.position.next_insertion_id()
-    }
-
-    pub fn is_end(&self) -> bool {
-        self.position.is_end(&self.map.storage.borrow())
-    }
-
-    /// operator++.
-    pub fn advance(&self) {
-        self.position.advance(&self.map.storage.borrow());
-    }
-
-    /// operator*.
-    pub fn current(&self) -> Entry {
-        let (key, value) = self.position.current(&self.map.storage.borrow());
-        Entry { key, value }
     }
 }

@@ -300,22 +300,16 @@ impl SetPrototype {
         // 5. Let numEntries be the number of elements in entries.
         // 6. Let index be 0.
         // 7. Repeat, while index < numEntries,
-        let iterator = set.begin();
-        while !iterator.is_end() {
-            let value = iterator.current();
-
+        for value in set.values() {
             // a. Let e be entries[index].
             // b. Set index to index + 1.
             // c. If e is not empty, then
-            // NOTE: This is handled in Map::IteratorImpl.
 
             // i. Perform ? Call(callbackfn, thisArg, « e, e, S »).
             call(vm, callback_fn, this_arg, &[value, value, Value::from_object(set)])?;
 
             // ii. NOTE: The number of elements in entries may have increased during execution of callbackfn.
             // iii. Set numEntries to the number of elements in entries.
-            // NOTE: This is handled in Map::IteratorImpl.
-            iterator.advance();
         }
 
         // 8. Return undefined.
@@ -358,11 +352,8 @@ impl SetPrototype {
             // a. Let thisSize be the number of elements in O.[[SetData]].
             // b. Let index be 0.
             // c. Repeat, while index < thisSize,
-            let iterator = set.begin();
-            while !iterator.is_end() {
+            for e in set.values() {
                 // i. Let e be O.[[SetData]][index].
-                let e = iterator.current();
-
                 // ii. Set index to index + 1.
                 // iii. If e is not empty, then
                 //     1. Let inOther be ToBoolean(? Call(otherRec.[[Has]], otherRec.[[SetObject]], « e »)).
@@ -382,7 +373,6 @@ impl SetPrototype {
 
                 //     3. NOTE: The number of elements in O.[[SetData]] may have increased during execution of otherRec.[[Has]].
                 //     4. Set thisSize to the number of elements in O.[[SetData]].
-                iterator.advance();
             }
         }
         // 6. Else,
@@ -436,11 +426,8 @@ impl SetPrototype {
             // a. Let thisSize be the number of elements in O.[[SetData]].
             // b. Let index be 0.
             // c. Repeat, while index < thisSize,
-            let iterator = set.begin();
-            while !iterator.is_end() {
+            for e in set.values() {
                 // i. Let e be O.[[SetData]][index].
-                let e = iterator.current();
-
                 // ii. Set index to index + 1.
                 // iii. If e is not empty, then
                 //     1. Let inOther be ToBoolean(? Call(otherRec.[[Has]], otherRec.[[SetObject]], « e »)).
@@ -455,7 +442,6 @@ impl SetPrototype {
 
                 //     3. NOTE: The number of elements in O.[[SetData]] may have increased during execution of otherRec.[[Has]].
                 //     4. Set thisSize to the number of elements in O.[[SetData]].
-                iterator.advance();
             }
         }
         // 5. Else,
@@ -502,11 +488,8 @@ impl SetPrototype {
         // 5. Let thisSize be the number of elements in O.[[SetData]].
         // 6. Let index be 0.
         // 7. Repeat, while index < thisSize,
-        let iterator = set.begin();
-        while !iterator.is_end() {
+        for e in set.values() {
             // a. Let e be O.[[SetData]][index].
-            let e = iterator.current();
-
             // b. Set index to index + 1.
             // c. If e is not empty, then
             //     i. Let inOther be ToBoolean(? Call(otherRec.[[Has]], otherRec.[[SetObject]], « e »)).
@@ -521,7 +504,6 @@ impl SetPrototype {
 
             //     iii. NOTE: The number of elements in O.[[SetData]] may have increased during execution of otherRec.[[Has]].
             //     iv. Set thisSize to the number of elements in O.[[SetData]].
-            iterator.advance();
         }
 
         // 8. Return true.

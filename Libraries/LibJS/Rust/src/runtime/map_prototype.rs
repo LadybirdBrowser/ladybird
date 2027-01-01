@@ -199,26 +199,16 @@ impl MapPrototype {
         // 5. Let numEntries be the number of elements in entries.
         // 6. Let index be 0.
         // 7. Repeat, while index < numEntries,
-        let iterator = map.begin();
-        while !iterator.is_end() {
-            let entry = iterator.current();
-
+        for (key, value) in map.entries() {
             // i. Let e be entries[index].
             // b. Set index to index + 1.
             // c. If e.[[Key]] is not empty, then
-            // NOTE: This is handled by Map's IteratorImpl.
 
             // i. Perform ? Call(callbackfn, thisArg, « e.[[Value]], e.[[Key]], M »).
-            call(
-                vm,
-                callbackfn,
-                this_arg,
-                &[entry.value, entry.key, Value::from_object(map)],
-            )?;
+            call(vm, callbackfn, this_arg, &[value, key, Value::from_object(map)])?;
 
             // ii. NOTE: The number of elements in entries may have increased during execution of callbackfn.
             // iii. Set numEntries to the number of elements in entries.
-            iterator.advance();
         }
 
         // 8. Return undefined.

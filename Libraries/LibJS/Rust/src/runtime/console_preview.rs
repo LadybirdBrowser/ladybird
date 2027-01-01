@@ -217,22 +217,17 @@ impl Preview<'_> {
 
         if let Some(map) = object.downcast::<Map>() {
             self.append(" {");
-            let iterator = map.begin();
-            for index in 0..MAX_ITEMS {
-                if iterator.is_end() || self.full() {
+            for (index, (key, value)) in map.entries().enumerate() {
+                if index == MAX_ITEMS || self.full() {
+                    self.append(", ...");
                     break;
                 }
                 if index > 0 {
                     self.append(", ");
                 }
-                let entry = iterator.current();
-                self.value(entry.key, depth + 1, false);
+                self.value(key, depth + 1, false);
                 self.append(" => ");
-                self.value(entry.value, depth + 1, false);
-                iterator.advance();
-            }
-            if !iterator.is_end() {
-                self.append(", ...");
+                self.value(value, depth + 1, false);
             }
             self.append("}");
             return;
@@ -240,19 +235,15 @@ impl Preview<'_> {
 
         if let Some(set) = object.downcast::<Set>() {
             self.append(" {");
-            let iterator = set.begin();
-            for index in 0..MAX_ITEMS {
-                if iterator.is_end() || self.full() {
+            for (index, value) in set.values().enumerate() {
+                if index == MAX_ITEMS || self.full() {
+                    self.append(", ...");
                     break;
                 }
                 if index > 0 {
                     self.append(", ");
                 }
-                self.value(iterator.current(), depth + 1, false);
-                iterator.advance();
-            }
-            if !iterator.is_end() {
-                self.append(", ...");
+                self.value(value, depth + 1, false);
             }
             self.append("}");
             return;
