@@ -47,13 +47,18 @@ pub(crate) fn animations_of(document: NodeRef) -> *mut DocumentAnimations {
     document.document_core().animations().get().as_ptr()
 }
 
+/// Reads flags of the updates in place, for the checks that each read of layout makes.
+fn read_updates<T>(document: NodeRef, read: impl FnOnce(&Rc<AnimatedStyleUpdates>) -> T) -> T {
+    // SAFETY: The document is live, and the borrow ends here, as `read` only reads flags or counts a reference.
+    read(unsafe { &(*animations_of(document)).style_updates })
+}
+
 fn updates_of(document: NodeRef) -> Rc<AnimatedStyleUpdates> {
-    // SAFETY: The document is live, and the borrow ends here.
-    unsafe { &*animations_of(document) }.style_updates.clone()
+    read_updates(document, Rc::clone)
 }
 
 pub(crate) fn needs_animated_style_update(document: NodeRef) -> bool {
-    updates_of(document).needed.get()
+    read_updates(document, |updates| updates.needed.get())
 }
 
 #[unsafe(no_mangle)]
@@ -120,11 +125,18 @@ fn finish_update(document: NodeRef) {
     unsafe { DocumentAnimations::request_samples_asked_for_during_update(animations_of(document)) };
 }
 
+fn has_throttled_animations(document: NodeRef) -> bool {
+    read_updates(document, |updates| updates.has_throttled.get())
+}
+
 fn note_animations_that_can_skip_per_frame_style_updates(document: NodeRef) {
-    let updates = updates_of(document);
-    if !updates.needs_throttled_check.get() || updates.has_throttled.get() || !layout_is_up_to_date(document) {
+    let is_check_due = read_updates(document, |updates| {
+        updates.needs_throttled_check.get() && !updates.has_throttled.get()
+    });
+    if !is_check_due || !layout_is_up_to_date(document) {
         return;
     }
+    let updates = updates_of(document);
     updates.needs_throttled_check.set(false);
     // SAFETY: The document is live, and the borrow ends here.
     let associated = unsafe { &mut *animations_of(document) }.associated_animations();
@@ -140,10 +152,10 @@ fn note_animations_that_can_skip_per_frame_style_updates(document: NodeRef) {
 /// Has the next animated style update of `document` sample its throttled effects, once per task.
 pub(crate) fn flush_throttled_animation_style_update(main_thread: &mut MainThread<'_>, document: NodeRef) {
     note_animations_that_can_skip_per_frame_style_updates(document);
-    let updates = updates_of(document);
-    if !updates.has_throttled.get() {
+    if !has_throttled_animations(document) {
         return;
     }
+    let updates = updates_of(document);
     if !updates.needed.get()
         && updates.last_forced_task_generation.get() == Some(main_thread_task_generation(main_thread))
     {
@@ -163,11 +175,11 @@ pub(crate) fn flush_throttled_animation_style_update_for_node(main_thread: &mut 
     // associated animation to find none is wasted on every synchronous geometry read of a page that
     // animates.
     note_animations_that_can_skip_per_frame_style_updates(document);
-    let updates = updates_of(document);
-    if !updates.has_throttled.get() {
+    if !has_throttled_animations(document) {
         return;
     }
 
+    let updates = updates_of(document);
     let task_generation = main_thread_task_generation(main_thread);
     let flush_animations_targeting = |target: NodeRef| {
         if let Some(animations) = target.element_animations() {
@@ -263,5 +275,5 @@ pub fn run_empty_animation_style_update_for_testing(cx: impl OnMainThread, docum
     clear_needs_animated_style_update(document);
     updates_of(document).needed.set(true);
     sample_effects_needing_style_update(&mut main_thread, document);
-    updates_of(document).has_throttled.get()
+    has_throttled_animations(document)
 }
