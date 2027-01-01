@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const tooLarge = 2 ** 31;
+        for (const type of ["webgl", "webgl2"]) {
+            const gl = document.createElement("canvas").getContext(type);
+            const nameOf = error => ["NO_ERROR", "INVALID_ENUM", "INVALID_VALUE", "INVALID_OPERATION", "OUT_OF_MEMORY"]
+                .find(name => gl[name] === error) ?? error;
+            const check = (label, call) => {
+                call();
+                println(`${type} ${label}: ${nameOf(gl.getError())}`);
+            };
+            const buffer = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+            check("bufferData", () => gl.bufferData(gl.ARRAY_BUFFER, 16, gl.STATIC_DRAW));
+            check("bufferData, negative", () => gl.bufferData(gl.ARRAY_BUFFER, -1, gl.STATIC_DRAW));
+            check("bufferData, too large", () => gl.bufferData(gl.ARRAY_BUFFER, tooLarge, gl.STATIC_DRAW));
+            println(`${type} size afterward: ${gl.getBufferParameter(gl.ARRAY_BUFFER, gl.BUFFER_SIZE)}`);
+            if (type === "webgl")
+                continue;
+
+            const other = gl.createBuffer();
+            gl.bindBuffer(gl.COPY_WRITE_BUFFER, other);
+            gl.bufferData(gl.COPY_WRITE_BUFFER, 16, gl.STATIC_DRAW);
+            const copy = size => gl.copyBufferSubData(gl.ARRAY_BUFFER, gl.COPY_WRITE_BUFFER, 0, 0, size);
+            check("copyBufferSubData", () => copy(16));
+            check("copyBufferSubData, too large", () => copy(tooLarge));
+            const bind = size => gl.bindBufferRange(gl.UNIFORM_BUFFER, 0, other, 0, size);
+            check("bindBufferRange", () => bind(16));
+            check("bindBufferRange, too large", () => bind(tooLarge));
+            println(`${type} bound size afterward: ${gl.getIndexedParameter(gl.UNIFORM_BUFFER_SIZE, 0)}`);
+
+            gl.bufferSubData(gl.UNIFORM_BUFFER, 0, new Float32Array([0, 1, 0, 1]));
+            for (const [label, length] of [["as large as the buffer", 1], ["larger than the buffer", 2]]) {
+                const program = gl.createProgram();
+                const attach = (type, source) => {
+                    const shader = gl.createShader(type);
+                    gl.shaderSource(shader, `#version 300 es\nprecision highp float;\n${source}`);
+                    gl.compileShader(shader);
+                    gl.attachShader(program, shader);
+                };
+                attach(gl.VERTEX_SHADER, "void main() { gl_Position = vec4(0, 0, 0, 1); gl_PointSize = 1000.0; }");
+                attach(gl.FRAGMENT_SHADER, `
+                    layout(std140) uniform Colors { vec4 colors[${length}]; };
+                    out vec4 color;
+                    void main() { color = colors[${length - 1}]; }
+                `);
+                gl.linkProgram(program);
+                gl.useProgram(program);
+                gl.clear(gl.COLOR_BUFFER_BIT);
+                check(`draw with a uniform block ${label}`, () => gl.drawArrays(gl.POINTS, 0, 1));
+                const pixel = new Uint8Array(4);
+                gl.readPixels(gl.drawingBufferWidth / 2, gl.drawingBufferHeight / 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+                println(`${type} pixel: ${pixel}`);
+            }
+
+            check("bindBufferRange, too large, without a buffer",
+                () => gl.bindBufferRange(gl.UNIFORM_BUFFER, 0, null, 0, tooLarge));
+            println(`${type} buffer afterward: ${gl.getIndexedParameter(gl.UNIFORM_BUFFER_BINDING, 0)}`);
+        }
+    });
+</script>

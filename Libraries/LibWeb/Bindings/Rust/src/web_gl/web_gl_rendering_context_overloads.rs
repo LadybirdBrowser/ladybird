@@ -10,8 +10,8 @@
 
 use libjs_rust::api::{Gc, TypedArrayBase, TypedArrayKind};
 
-use super::buffer_source::{destination_bytes, source_bytes, write_checked};
-use super::byte_ranges::size_of_zero_filled_texture;
+use super::buffer_source::{destination_bytes, source_bytes, source_is_too_large_for_a_buffer, write_checked};
+use super::byte_ranges::{is_within_buffer_size_limit, size_of_zero_filled_texture};
 use super::constants::{
     GL_ALPHA, GL_FLOAT, GL_HALF_FLOAT_OES, GL_INVALID_ENUM, GL_INVALID_OPERATION, GL_INVALID_VALUE, GL_LUMINANCE,
     GL_LUMINANCE_ALPHA, GL_OUT_OF_MEMORY, GL_RGB, GL_RGBA, GL_RGBA32F, GL_UNSIGNED_BYTE, GL_UNSIGNED_SHORT_4_4_4_4,
@@ -441,6 +441,12 @@ impl<V: Version> RenderingContext<V> {
         size: i64,
         usage: u32,
     ) -> WebIdlResult<()> {
+        // https://registry.khronos.org/OpenGL-Refpages/es3.0/html/glBufferData.xhtml
+        // GL_OUT_OF_MEMORY is generated if the GL is unable to create a data store with the specified size.
+        if !is_within_buffer_size_limit(size) {
+            self.set_error(GL_OUT_OF_MEMORY);
+            return Ok(());
+        }
         self.count_buffer_memory(target, size);
         self.proxy.buffer_data(target, size, None, usage);
         Ok(())
@@ -472,7 +478,11 @@ impl<V: Version> RenderingContext<V> {
         usage: u32,
     ) {
         let Ok(bytes) = source_bytes(source, src_offset, length) else {
-            self.set_error(GL_INVALID_VALUE);
+            self.set_error(if source_is_too_large_for_a_buffer(source, src_offset, length) {
+                GL_OUT_OF_MEMORY
+            } else {
+                GL_INVALID_VALUE
+            });
             return;
         };
         let size = i64::from(bytes.gl_size());

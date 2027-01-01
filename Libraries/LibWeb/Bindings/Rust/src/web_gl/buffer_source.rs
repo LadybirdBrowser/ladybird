@@ -14,8 +14,8 @@ use libjs_rust::api::{ArrayBuffer, Gc, TypedArrayBase};
 
 use super::byte_ranges::{
     Extent, GlSize, ListTail, OutOfRange, UploadRange, destination_range, destination_range_of_get_buffer_sub_data,
-    list_range, offset_in_buffer_of_checked_write, sequence_list_tail, typed_array_list_range, typed_array_list_tail,
-    upload_range, upload_range_of_2d_texture,
+    is_too_large_for_a_buffer, list_range, offset_in_buffer_of_checked_write, sequence_list_tail,
+    typed_array_list_range, typed_array_list_tail, upload_range, upload_range_of_2d_texture,
 };
 use super::pixel_unpacking::{ImageUnpackConversion, is_valid_2d_pixel_unpack_state, required_2d_texture_data_size};
 use super::proxy::recorder::{PlainNumber, bytes_of};
@@ -64,6 +64,14 @@ pub(crate) fn source_bytes(
     let (buffer, extent) = buffer_and_extent_of(&source);
     let range = upload_range(&extent, src_offset, src_length_override)?;
     Ok(SourceBytes { buffer, range })
+}
+
+pub(crate) fn source_is_too_large_for_a_buffer(
+    source: BufferSource,
+    src_offset: u64,
+    src_length_override: u32,
+) -> bool {
+    is_too_large_for_a_buffer(&extent_of(&source), src_offset, src_length_override)
 }
 
 impl SourceBytes {

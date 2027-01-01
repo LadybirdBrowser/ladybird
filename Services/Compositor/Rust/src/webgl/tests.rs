@@ -276,6 +276,29 @@ fn data_that_may_be_null_is_either_there_or_empty() {
     );
 }
 
+#[test]
+fn buffer_sizes_have_a_limit() {
+    let host = FakeHost::default();
+    let (mut contexts, canvas_id) = contexts_with_one(&host, false);
+    let limit = i64::from(i32::MAX);
+    let buffer_data = |size| {
+        record_of(
+            &commands::BufferData {
+                target: GL_ARRAY_BUFFER,
+                size,
+                usage: GL_STATIC_DRAW,
+                ..commands::BufferData::ZEROED
+            },
+            InlineData::NONE,
+        )
+    };
+    replay(&mut contexts, &host, canvas_id, &[buffer_data(limit)], &[]).unwrap();
+    assert_eq!(
+        replay(&mut contexts, &host, canvas_id, &[buffer_data(limit + 1)], &[]),
+        Err(ReplayError("WebGL buffer size is out of range"))
+    );
+}
+
 struct DataCall {
     data_address: usize,
     first_byte: u8,
