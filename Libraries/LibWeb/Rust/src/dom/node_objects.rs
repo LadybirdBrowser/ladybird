@@ -64,6 +64,7 @@ use super::qualified_name::QualifiedNameImpl;
 use super::shadow_root;
 use super::slots::ShadowRootCore;
 use super::trace::configure_write_barriers;
+use crate::html::event_loop::documents::register_document;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -1083,12 +1084,14 @@ pub unsafe extern "C" fn rust_dom_create_document(
     // SAFETY: Guaranteed by the caller.
     unsafe {
         let mut main_thread = main_thread();
-        create_document(
+        let document = create_document(
             &mut main_thread,
             class_id,
             relevant_global_event_target.cast(),
             url.to_url(),
-        )
+        );
+        register_document(NodeRef::from_cell(document.as_ref(), &main_thread));
+        document
     }
 }
 

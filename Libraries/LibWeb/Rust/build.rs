@@ -854,6 +854,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/html/navigable_container.rs"),
             manifest_dir.join("src/html/unloading_check.rs"),
             manifest_dir.join("src/html/embed.rs"),
+            manifest_dir.join("src/html/event_loop/documents.rs"),
             manifest_dir.join("src/html/event_loop/task.rs"),
             manifest_dir.join("src/html/object.rs"),
             manifest_dir.join("src/html/iframe.rs"),

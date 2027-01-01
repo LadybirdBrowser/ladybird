@@ -189,9 +189,7 @@ public:
         --m_microtask_checkpoint_state.microtask_checkpoint_deferrals;
     }
 
-    void register_document(Badge<DOM::Document>, DOM::Document&);
     void unregister_document(Badge<DOM::Document>, DOM::Document&);
-    void document_navigable_did_change(Badge<DOM::Document>);
 
     // An SVG image document with animations asked for a frame, so the next rendering update updates its animations.
     void decoded_svg_document_with_animations_did_request_frame(DOM::Document&);
@@ -351,10 +349,6 @@ private:
     bool m_idle_callback_requested_outside_idle_period { false };
     bool m_may_have_idle_callbacks { false };
     bool m_turn_requested_without_a_task { false };
-
-    mutable Vector<GC::Weak<DOM::Document>> m_documents;
-    mutable bool m_documents_sort_dirty { false };
-    void ensure_documents_sorted() const;
 
     // NB: A document removes itself from this through unregister_document() when it is finalized.
     OrderedHashTable<RawPtr<DOM::Document>> m_decoded_svg_documents_that_requested_frames;

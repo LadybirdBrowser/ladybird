@@ -421,9 +421,9 @@ bool EventLoop::run_one_turn_of_the_processing_model()
             break;
         }
         // NB: same_loop_windows() leaves out a document that is not fully active, whose callbacks wait for it to come back.
-        bool has_callbacks_of_inactive_document = any_of(m_documents, [](auto const& document) {
-            return document && !document->is_fully_active() && document->window() && web_html_window_has_idle_callbacks(*document->window());
-        });
+        bool has_callbacks_of_inactive_document = !documents_in_this_event_loop_matching([](auto const& document) {
+            return !document.is_fully_active() && document.window() && web_html_window_has_idle_callbacks(*document.window());
+        }).is_empty();
         // OPTIMIZATION: Nothing is looked at here again until an idle callback is asked for.
         m_may_have_idle_callbacks = has_idle_callbacks || has_callbacks_of_hidden_document || has_callbacks_of_inactive_document;
         if (has_idle_callbacks) {
@@ -1537,14 +1537,7 @@ bool EventLoop::rendering_task_yields_to_document_loading() const
 
     if (m_spin_depth > 0 || MonotonicTime::now() - m_rendering_task_queued_time >= maximum_time_to_yield)
         return false;
-    return any_of(m_documents, [](auto const& document) {
-        return document
-            && document->readiness() != DocumentReadyState::Complete
-            && document->load_timing_info().dom_content_loaded_event_start_time == 0
-            && !document->has_layout_box()
-            && !document->is_initial_about_blank()
-            && document->is_fully_active();
-    });
+    return DOM::RustFFI::rust_html_a_document_loads_before_its_first_layout();
 }
 
 bool EventLoop::rendering_task_yields_to_intersection_observations() const
@@ -1896,51 +1889,44 @@ void EventLoop::release_rendering_of_hidden_documents()
     // NB: A rendering update that runs a nested event loop still reads the layout of its documents after that.
     if (m_running_rendering_task)
         return;
-    for (auto& document : documents_in_this_event_loop_matching([](auto const& document) { return document.hidden(); }))
-        Layout::RustFFI::rust_dom_document_release_rendering_while_hidden(document.ptr());
+    DOM::RustFFI::rust_html_release_rendering_of_hidden_documents();
+}
+
+static Vector<GC::Root<DOM::Document>> all_documents()
+{
+    Vector<GC::Root<DOM::Document>> documents;
+    DOM::RustFFI::rust_html_for_each_document_of_event_loop(&documents, [](void* documents, DOM::Node* document) {
+        static_cast<Vector<GC::Root<DOM::Document>>*>(documents)->append(GC::make_root(as<DOM::Document>(*document)));
+    });
+    return documents;
 }
 
 Vector<GC::Root<DOM::Document>> EventLoop::documents_in_this_event_loop_matching(Function<bool(DOM::Document&)> callback) const
 {
-    ensure_documents_sorted();
-    Vector<GC::Root<DOM::Document>> documents;
-    for (auto& document : m_documents) {
-        VERIFY(document);
-        if (document->is_decoded_svg())
-            continue;
-        if (!callback(*document))
-            continue;
-        documents.append(GC::make_root(*document));
-    }
+    auto documents = all_documents();
+    documents.remove_all_matching([&](auto const& document) { return document->is_decoded_svg() || !callback(*document); });
     return documents;
-}
-
-void EventLoop::register_document(Badge<DOM::Document>, DOM::Document& document)
-{
-    m_documents.append(&document);
-    m_documents_sort_dirty = true;
 }
 
 void EventLoop::add_stats(JsonObject& values) const
 {
-    // NB: Read container sizes from the existing document registry, without sorting it or walking any trees.
+    // NB: Read container sizes from the existing documents, without walking any trees.
     size_t available_images = 0;
     size_t shared_image_requests = 0;
     size_t style_sheets = 0;
     size_t font_faces = 0;
     size_t destroyed_documents = 0;
-    for (auto const& document : m_documents) {
-        if (!document)
-            continue;
+    auto const documents = all_documents();
+    for (auto const& document : documents) {
         // NB: Unless script still holds its objects, a destroyed document that survives a collection is leaked.
         if (document->has_been_destroyed())
             ++destroyed_documents;
-        available_images += DOM::RustFFI::rust_html_available_images_count(document.ptr().ptr());
+        available_images += DOM::RustFFI::rust_html_available_images_count(document.ptr());
         shared_image_requests += web_rust_shared_resource_requests_count(*document);
-        style_sheets += CSS::StyleEngineFFI::rust_css_number_of_style_sheets(document.ptr().ptr());
+        style_sheets += CSS::StyleEngineFFI::rust_css_number_of_style_sheets(document.ptr());
         font_faces += CSS::web_css_font_computer_font_face_count(document->font_computer());
     }
-    values.set("dom.documents"sv, m_documents.size());
+    values.set("dom.documents"sv, documents.size());
     values.set("dom.destroyed_documents"sv, destroyed_documents);
     values.set("images.available_entries"sv, available_images);
     values.set("images.shared_requests"sv, shared_image_requests);
@@ -1954,9 +1940,6 @@ void EventLoop::add_stats(JsonObject& values) const
 void EventLoop::unregister_document(Badge<DOM::Document>, DOM::Document& document)
 {
     forget_rendering_stats(document);
-    // This runs from the document's finalizer, so the GC may already have cleared our weak pointer to it, as well as to
-    // any other document dying in the same collection.
-    m_documents.remove_all_matching([&](auto const& entry) { return !entry || entry.ptr().ptr() == &document; });
     m_decoded_svg_documents_that_requested_frames.remove(&document);
 }
 
@@ -1964,51 +1947,6 @@ void EventLoop::decoded_svg_document_with_animations_did_request_frame(DOM::Docu
 {
     VERIFY(document.is_decoded_svg());
     m_decoded_svg_documents_that_requested_frames.set(&document);
-}
-
-void EventLoop::document_navigable_did_change(Badge<DOM::Document>)
-{
-    m_documents_sort_dirty = true;
-}
-
-void EventLoop::ensure_documents_sorted() const
-{
-    // https://html.spec.whatwg.org/multipage/webappapis.html#update-the-rendering step 3.2:
-    // - Any Document B whose container document is A must be listed after A in the list.
-    // - If there are two documents A and B that both have the same non-null container document
-    //   C, then the order of A and B in the list must match the shadow-including tree order
-    //   of their respective navigable containers in C's node tree.
-
-    if (!m_documents_sort_dirty)
-        return;
-    m_documents_sort_dirty = false;
-
-    GC::RootHashMap<DOM::Document*, size_t> doc_to_index;
-    doc_to_index.ensure_capacity(m_documents.size());
-    for (size_t i = 0; i < m_documents.size(); ++i)
-        doc_to_index.set(m_documents[i].ptr().ptr(), i);
-
-    Vector<bool> visited;
-    visited.resize(m_documents.size());
-    Vector<GC::Weak<DOM::Document>> sorted;
-    sorted.ensure_capacity(m_documents.size());
-
-    auto visit = [&](auto& self, size_t idx) -> void {
-        if (visited[idx])
-            return;
-        visited[idx] = true;
-        if (auto navigable = m_documents[idx]->navigable()) {
-            if (auto container_doc = navigable->container_document()) {
-                if (auto container_idx = doc_to_index.get(container_doc.ptr()); container_idx.has_value())
-                    self(self, *container_idx);
-            }
-        }
-        sorted.append(m_documents[idx]);
-    };
-    for (size_t i = 0; i < m_documents.size(); ++i)
-        visit(visit, i);
-
-    m_documents = move(sorted);
 }
 
 void EventLoop::register_environment_settings_object(Badge<EnvironmentSettingsObject>, EnvironmentSettingsObject& environment_settings_object)

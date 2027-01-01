@@ -15,6 +15,7 @@ use crate::dom::cssom_view::forced_read;
 use crate::dom::document::is_fully_active;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::node_ref::NodeRef;
+use crate::html::event_loop::documents::unregister_document;
 use crate::layout::layout_changes::{LayoutWrite, set_needs_full_layout_tree_update};
 use crate::painting::paint_read::GeometryRead;
 use crate::render_state::DocumentHost;
@@ -167,10 +168,12 @@ pub(crate) fn tear_down_layout_tree(_: &mut MainThread<'_>, document: NodeRef) {
     set_needs_full_layout_tree_update(host);
 }
 
-/// Lets go of the layout tree of `document`, which is being finalized, and has its host forget it.
+/// Has the event loop forget `document`, which is being finalized, lets go of its layout tree, and has its host forget
+/// it.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_finalize_layout(document: EntryNode<'_>) {
+pub extern "C" fn rust_dom_document_finalize(document: EntryNode<'_>) {
     let (mut main_thread, document) = document.enter();
+    unregister_document(document);
     let Some(host) = host_if_made(document) else {
         return;
     };
@@ -181,16 +184,14 @@ pub extern "C" fn rust_dom_document_finalize_layout(document: EntryNode<'_>) {
 }
 
 /// Lets go of the layout tree of a hidden document, and of what it was painted with, until something needs them again.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_release_rendering_while_hidden(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
+pub(crate) fn release_rendering_while_hidden(main_thread: &mut MainThread<'_>, document: NodeRef) {
     // NB: Nothing renders a hidden document, and the next layout makes everything again. Its style stays, as scripts ask
     //     for that without a layout.
     if !document.document_core().is_hidden() || !is_fully_active(document) || !document.cpp_flags().has_layout_box() {
         return;
     }
     stop_compositor_animation_timers(document);
-    tear_down_layout_tree_and_release_frames(&mut main_thread, document);
+    tear_down_layout_tree_and_release_frames(main_thread, document);
 }
 
 /// Tears down the layout tree of `document`, and lets go of the frames it presented and published.

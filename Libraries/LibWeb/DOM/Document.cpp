@@ -407,8 +407,6 @@ Document::Document(Page& page, GC::Ref<EventTarget> relevant_global_event_target
 {
     m_document_core.is_decoded_svg = m_page->client().is_svg_page_client();
 
-    HTML::main_thread_event_loop().register_document({}, *this);
-
     // NB: libweb_rust reads a document as the DocumentPrefix it starts with.
     static_assert(offsetof(Document, m_tree_versions) == offsetof(RustFFI::DocumentPrefix, tree_versions));
     static_assert(offsetof(Document, m_document_core) == offsetof(RustFFI::DocumentPrefix, core));
@@ -453,7 +451,7 @@ bool Document::is_running_update_layout() const
 
 void Document::finalize()
 {
-    Layout::RustFFI::rust_dom_document_finalize_layout(this);
+    Layout::RustFFI::rust_dom_document_finalize(this);
     Base::finalize();
     HTML::main_thread_event_loop().unregister_document({}, *this);
 }
@@ -1653,7 +1651,6 @@ void Document::set_navigable(GC::Ptr<HTML::LocalNavigable> navigable)
 
 void Document::node_navigable_did_change(GC::Ptr<HTML::Navigable> previous_navigable, GC::Ptr<HTML::Navigable> navigable)
 {
-    HTML::main_thread_event_loop().document_navigable_did_change({});
     rendering_pending_document_changed(*this);
 
     // NB: A page without user edits keeps none as a document without any comes or goes.

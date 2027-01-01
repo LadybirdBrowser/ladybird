@@ -111,6 +111,7 @@ use crate::html::body::body_element;
 use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::document_accessibility;
 use crate::html::document_lifecycle::web_html_run_function;
+use crate::html::event_loop;
 use crate::html::event_loop::task::TaskSource;
 use crate::html::event_loop::task::queue_a_global_task;
 use crate::html::form_owner;
@@ -1250,6 +1251,7 @@ pub extern "C" fn rust_dom_document_set_node_navigable(document: EntryNode<'_>, 
             core.navigable_awaiting_activation().set(&main_thread, None);
         }
         invalidate_full_activity();
+        event_loop::documents::node_navigable_changed();
         // SAFETY: The document and the navigables are live.
         unsafe {
             web_dom_document_node_navigable_changed(
