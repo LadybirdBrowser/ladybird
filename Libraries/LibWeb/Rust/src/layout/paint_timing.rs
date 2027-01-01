@@ -612,13 +612,35 @@ fn element_which_determines_the_containing_block_of(
     None
 }
 
+/// An element that shows an image, and the kind of its pseudo-element whose box does, or 0 for its own box.
+#[derive(Clone, Copy)]
+pub struct ImageElement<'a> {
+    pub element: &'a NodeCell,
+    pub generated_for: u8,
+}
+
+/// The row of the box that shows the image of `element`, or of its kind of pseudo-element `generated_for`.
+fn image_row(
+    main_thread: &MainThread<'_>,
+    host: &DocumentHost,
+    element: NodeRef,
+    generated_for: u8,
+) -> Option<NodeSlotId> {
+    if generated_for == 0 {
+        return layout_node(main_thread, host, element);
+    }
+    let style_node = element.style_node_id()?;
+    host.row_identities(forced_read())
+        .bound_pseudo_element_row(style_node, generated_for)
+}
+
 /// Answers which of `images` and of the text nodes of `document` that were not painted yet have paintable boxes, and,
 /// where `painted_content` does not have both already, what the document paints. `takes_noted_text` says whether its
 /// layout may have noted text rows since the last frame.
 pub fn paint_timing_frame(
     cx: impl OnMainThread,
     document: &NodeCell,
-    images: &[&NodeCell],
+    images: &[ImageElement<'_>],
     takes_noted_text: bool,
     painted_content: PaintedContent,
 ) -> PaintedFrame {
@@ -640,8 +662,9 @@ pub fn paint_timing_frame(
     //     element is paintable.
     let image_rows: Vec<Option<usize>> = images
         .iter()
-        .map(|&element| {
-            let row = layout_node(&main_thread, host, crate::dom::bindings::node(cx, element))?;
+        .map(|image| {
+            let element = crate::dom::bindings::node(cx, image.element);
+            let row = image_row(&main_thread, host, element, image.generated_for)?;
             rows.push(PaintTimingRow::new(row, 0));
             Some(rows.len() - 1)
         })
@@ -768,15 +791,18 @@ pub fn paint_timing_frame(
     frame
 }
 
-/// The bounding client rect of the element `element`, as of layout that is up to date, and the content box of its box
-/// within it, or the bounding client rect where its box was not laid out.
-pub fn bounding_client_rect_and_content_box(cx: impl OnMainThread, element: &NodeCell) -> (CssPixelRect, CssPixelRect) {
-    let (main_thread, element) = main_thread_and_node(cx, element);
+/// The bounding client rect of the box that shows the image of `image`, as of layout that is up to date, and the content
+/// box within it, or the bounding client rect where its box was not laid out.
+pub fn bounding_client_rect_and_content_box(
+    cx: impl OnMainThread,
+    image: ImageElement<'_>,
+) -> (CssPixelRect, CssPixelRect) {
+    let (main_thread, element) = main_thread_and_node(cx, image.element);
     let document = element.document();
     let Some(host) = host_of(&main_thread, element).filter(|_| node_navigable(document).is_some()) else {
         return Default::default();
     };
-    let Some(slot) = layout_node(&main_thread, host, element) else {
+    let Some(slot) = image_row(&main_thread, host, element, image.generated_for) else {
         return Default::default();
     };
     let read = host.begun_read_of_script_call(forced_read());

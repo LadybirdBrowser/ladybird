@@ -539,6 +539,7 @@ impl Image<'_> {
     fn process_an_image_that_finished_loading(self, main_thread: &mut MainThread<'_>, request: &ImageRequest) {
         (image_hooks::hooks(main_thread).process_an_image_that_finished_loading)(
             self.img.cell(),
+            0,
             request.current_url(),
             request.image_data(),
         );
@@ -1144,8 +1145,11 @@ fn no_selected_source_task(main_thread: &mut MainThread<'_>, image: Image<'_>, s
     }
 
     // 1. Change the current request's current URL to the empty string.
+    // NB: A later update of the image data can have replaced the current request, whose URL stays.
     let current_request = image.current_request();
-    current_request.current_url.replace(ak::Utf16String::default());
+    if state.update_the_image_data_count == image.core.update_the_image_data_count.get() {
+        current_request.current_url.replace(ak::Utf16String::default());
+    }
 
     // 2. If all of the following conditions are true:
     //    - element has a src attribute or it uses srcset or picture; and
@@ -1170,9 +1174,12 @@ fn invalid_selected_source_task(main_thread: &mut MainThread<'_>, image: Image<'
     }
 
     // 1. Change the current request's current URL to selected source.
+    // NB: As in no_selected_source_task(), only where that request is still the current one.
     let selected_source = &state.selected_source;
     let current_request = image.current_request();
-    current_request.current_url.replace(selected_source.clone());
+    if state.update_the_image_data_count == image.core.update_the_image_data_count.get() {
+        current_request.current_url.replace(selected_source.clone());
+    }
 
     // 2. If maybe omit events is not set or previousURL is not equal to selected source, then fire an event named error
     //    at element.
@@ -2160,6 +2167,9 @@ pub(super) fn process_shown_image_that_finished_loading(main_thread: &mut MainTh
     let image = image_of(img);
     if let Some(request) = image.core.current_request_if_made()
         && request.state() == IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE
+        // NB: An image from the list of available images has no URL until available_image_task() runs, which tells paint
+        //     timing of it.
+        && !request.current_url().is_empty()
     {
         image.process_an_image_that_finished_loading(main_thread, &request);
     }

@@ -100,6 +100,8 @@ pub(super) struct NodesOfBox {
     pub(super) node: Option<NodeRef>,
     /// The element that generated the box, where it is one of a pseudo-element.
     pub(super) generator: Option<NodeRef>,
+    /// The kind of pseudo-element the box is of, or 0.
+    pub(super) generated_for: u8,
 }
 
 impl NodesOfBox {
@@ -117,6 +119,7 @@ impl NodesOfBox {
                 _ => styled_node,
             },
             generator: styled_node.filter(|_| identities.generated_for(facts.id) != 0),
+            generated_for: identities.generated_for(facts.id),
         }
     }
 }
@@ -155,18 +158,25 @@ struct StyledBox<'a> {
     kind: NodeKind,
     node: Option<NodeRef>,
     generator: Option<NodeRef>,
+    generated_for: u8,
 }
 
 impl<'a> StyledBox<'a> {
     fn of_row(host: &'a DocumentHost, facts: RowFacts) -> Self {
         let read = host.begun_read_of_held_node(node_read());
-        let NodesOfBox { node, generator, .. } = NodesOfBox::of(host, &host.row_identities(read), facts);
+        let NodesOfBox {
+            node,
+            generator,
+            generated_for,
+            ..
+        } = NodesOfBox::of(host, &host.row_identities(read), facts);
         Self {
             host,
             row: facts.id,
             kind: facts.kind,
             node,
             generator,
+            generated_for,
         }
     }
 
@@ -306,7 +316,7 @@ impl<'a> StyledBox<'a> {
             self.kind,
             Some(style),
             self.node,
-            self.generator,
+            style_images::PaintTimingElement::of_box(self.node, self.generator, self.generated_for),
         );
     }
 

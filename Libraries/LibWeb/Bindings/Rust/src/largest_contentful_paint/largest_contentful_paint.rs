@@ -290,8 +290,7 @@ fn compute_a_new_largest_contentful_paint_candidate(
 
         // 3. Let intersectionRect be the value returned by the intersection rect algorithm using imageElement as the
         //    target and viewport as the root.
-        let (bounding_client_rect, content_box) =
-            bounding_client_rect_and_content_box(cx, element_node_cell(image_element));
+        let (bounding_client_rect, content_box) = bounding_client_rect_and_content_box(cx, record.image_element());
         let intersection_rect = bounding_client_rect.intersected(viewport_rect);
 
         // 4. Let result be the effective visual size of imageElement given intersectionRect and record's request.

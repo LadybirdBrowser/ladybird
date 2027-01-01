@@ -14,7 +14,8 @@ use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell,
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::decoded_image::DecodedImageDataRef;
 use libweb_rust::paint_timing::{
-    PaintedContent, paint_timing_frame, root_is, stop_noting_text_for_first_paint, text_may_await_first_paint,
+    ImageElement, PaintedContent, paint_timing_frame, root_is, stop_noting_text_for_first_paint,
+    text_may_await_first_paint,
 };
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
@@ -47,10 +48,21 @@ pub(crate) struct ImageRequestInfo {
 pub(crate) struct PendingImageRecord {
     /// element, an Element
     pub(crate) element: CppCell,
+    /// NB: The kind of pseudo-element of the element whose box shows the image, or 0 for the box of the element itself.
+    pub(crate) generated_for: u8,
     /// request, an image request
     pub(crate) request: ImageRequestInfo,
     /// loadTime, a DOMHighResTimeStamp
     pub(crate) load_time: f64,
+}
+
+impl PendingImageRecord {
+    pub(crate) fn image_element(&self) -> ImageElement<'_> {
+        ImageElement {
+            element: element_node_cell(&self.element),
+            generated_for: self.generated_for,
+        }
+    }
 }
 
 /// An element whose first owned text nodes were painted, and the union of the client rects of those.
@@ -136,6 +148,7 @@ fn window_tracking_painted_images_and_text(vm: &Vm, document: &CppDocument) -> O
 /// https://w3c.github.io/paint-timing/#process-an-image-that-finished-loading
 pub(crate) fn process_an_image_that_finished_loading(
     element: &NodeCell,
+    generated_for: u8,
     url: Utf16String,
     image_data: Option<DecodedImageDataRef>,
 ) {
@@ -165,6 +178,7 @@ pub(crate) fn process_an_image_that_finished_loading(
         .borrow_mut(vm)
         .push(PendingImageRecord {
             element: CppCell::of_node(element),
+            generated_for,
             request: ImageRequestInfo { url, natural_size },
             load_time: now,
         });
@@ -233,10 +247,7 @@ pub(crate) fn mark_paint_timing(vm: &Vm, document: &CppDocument) {
     let records = MarkedVec::new(vm);
     records.extend_from_slice(&state.images_pending_rendering.borrow());
     let records = records.values();
-    let image_elements: Vec<&NodeCell> = records
-        .iter()
-        .map(|record| element_node_cell(&record.element))
-        .collect();
+    let image_elements: Vec<ImageElement<'_>> = records.iter().map(PendingImageRecord::image_element).collect();
     let frame = paint_timing_frame(
         cx,
         document_cell,
