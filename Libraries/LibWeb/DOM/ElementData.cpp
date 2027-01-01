@@ -44,15 +44,8 @@ size_t ElementData::allocation_size() const
 {
     if (!m_data)
         return 0;
-    return (attribute_map_slot() ? RustFFI::ELEMENT_DATA_PREFIX_SIZE : 0) + sizeof(Header) + capacity() * sizeof(Attribute);
-}
-
-GC::Member<NamedNodeMap>* ElementData::attribute_map_slot() const
-{
-    if (!m_data || !(m_data->capacity & RustFFI::ELEMENT_DATA_HAS_ATTRIBUTE_MAP))
-        return nullptr;
-    // NB: The list keeps the field just before its header.
-    return reinterpret_cast<GC::Member<NamedNodeMap>*>(reinterpret_cast<u8*>(m_data) - RustFFI::ELEMENT_DATA_PREFIX_SIZE);
+    bool has_prefix = m_data->capacity & RustFFI::ELEMENT_DATA_HAS_ATTRIBUTE_MAP;
+    return (has_prefix ? RustFFI::ELEMENT_DATA_PREFIX_SIZE : 0) + sizeof(Header) + capacity() * sizeof(Attribute);
 }
 
 }

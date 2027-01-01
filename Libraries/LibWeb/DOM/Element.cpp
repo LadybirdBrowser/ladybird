@@ -31,7 +31,6 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/ElementRareData.h>
-#include <LibWeb/DOM/NamedNodeMap.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
@@ -405,21 +404,6 @@ Optional<Utf16String> Element::lang() const
 {
     auto language = RustFFI::rust_dom_element_language(this);
     return language ? Optional<Utf16String> { Utf16String::from_raw(language) } : OptionalNone {};
-}
-
-GC::Ptr<NamedNodeMap> Element::attributes()
-{
-    if (auto* attribute_map = m_element_core.data.attribute_map_slot())
-        return *attribute_map;
-    auto attribute_map = NamedNodeMap::create(*this);
-    // NB: The element keeps its map in its attribute list, see Rust/src/dom/attr.rs.
-    *reinterpret_cast<GC::Member<NamedNodeMap>*>(RustFFI::rust_dom_element_ensure_attribute_map_slot(this)) = attribute_map;
-    return attribute_map;
-}
-
-GC::Ptr<NamedNodeMap const> Element::attributes() const
-{
-    return const_cast<Element&>(*this).attributes();
 }
 
 // https://dom.spec.whatwg.org/#element-html-uppercased-qualified-name

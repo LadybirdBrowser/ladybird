@@ -111,9 +111,6 @@ public:
     // The element's attributes in order, borrowed until they next change.
     ReadonlySpan<Attribute> attribute_list() const;
 
-    GC::Ptr<NamedNodeMap const> attributes() const;
-    GC::Ptr<NamedNodeMap> attributes();
-
     void for_each_attribute(Function<void(QualifiedName, Utf16String)>) const;
     void for_each_attribute(Function<void(Utf16FlyString, Utf16String)>) const;
     void synchronize_all_attributes() const;

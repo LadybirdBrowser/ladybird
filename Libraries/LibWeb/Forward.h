@@ -174,7 +174,6 @@ class Element;
 class Event;
 class EventHandler;
 class EventTarget;
-class NamedNodeMap;
 class Node;
 class ParentNode;
 class ProcessingInstruction;

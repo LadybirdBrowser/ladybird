@@ -85,9 +85,6 @@ public:
     void const* memory() const { return m_data; }
     size_t allocation_size() const;
 
-    // The field of the element's NamedNodeMap, which the list has once script asked for the map, or null.
-    GC::Member<NamedNodeMap>* attribute_map_slot() const;
-
 private:
     void destroy_data();
 
