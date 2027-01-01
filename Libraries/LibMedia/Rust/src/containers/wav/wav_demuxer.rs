@@ -289,8 +289,8 @@ impl DemuxerTrackReader for TrackContext {
             1,
             sample_format.sample_rate,
         );
-        let duration = Duration::from_time_units(
-            ak::math::clamp_to::<i64, _>(read_frame_count),
+        let end = Duration::from_time_units(
+            ak::math::clamp_to::<i64, _>(first_frame_index.saturating_add(read_frame_count)),
             1,
             sample_format.sample_rate,
         );
@@ -302,7 +302,7 @@ impl DemuxerTrackReader for TrackContext {
             sample_format.codec_id,
             timestamp,
             timestamp,
-            duration,
+            end - timestamp,
             FrameFlags::Keyframe,
             data.into_boxed_slice(),
             codec_configuration,
