@@ -148,3 +148,26 @@ test("key-value pairs stay independent across enumerations and collections", () 
         ["b", 5],
     ]);
 });
+
+test("enumerating primitives reads UTF-16 code units and creates independent arrays", () => {
+    for (const text of ["", "abc", "abcdefghijklmnopqrstuvw".repeat(5), "à\ud800x💜ö\udfff"]) {
+        const units = text.split("");
+        const indices = units.map((_, i) => String(i));
+        expect(Object.keys(text)).toEqual(indices);
+        expect(Object.getOwnPropertyNames(text)).toEqual([...indices, "length"]);
+        expect(Object.getOwnPropertySymbols(text)).toEqual([]);
+        expect(Object.values(text)).toEqual(units);
+        expect(Object.entries(text)).toEqual(units.map((v, i) => [String(i), v]));
+        expect(() => Reflect.ownKeys(text)).toThrow(TypeError);
+    }
+    for (const value of [false, 0, 1.25, 1n, Symbol()]) {
+        expect(Object.keys(value)).toEqual([]);
+        expect(Object.entries(value)).toEqual([]);
+        expect(Object.values(value)).toEqual([]);
+        expect(Object.getOwnPropertyNames(value)).toEqual([]);
+        expect(Object.getOwnPropertySymbols(value)).toEqual([]);
+    }
+    const a = Object.entries("abc");
+    a[0][0] = 42;
+    expect(Object.entries("abc")[0]).toEqual(["0", "a"]);
+});
