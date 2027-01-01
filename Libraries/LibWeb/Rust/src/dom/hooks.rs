@@ -179,7 +179,6 @@ pub struct ElementStepHooks {
     /// `policy` is a ReferrerPolicy.
     pub set_referrer_policy: extern "C" fn(document: RawNodeRef, policy: u8),
     pub enforce_meta_content_security_policy: unsafe extern "C" fn(document: RawNodeRef, input: usize),
-    pub appropriate_template_contents_owner_document: extern "C" fn(document: RawNodeRef) -> RawNodeRef,
     pub accessibility_tree_changed: extern "C" fn(node: RawNodeRef),
     pub format_date_time_parts: unsafe extern "C" fn(
         pattern: u8,
@@ -660,21 +659,6 @@ pub(crate) fn remove_task(main_thread: &mut MainThread<'_>, task_id: u64) {
 /// The task_generation() of the main thread's event loop.
 pub(crate) fn main_thread_task_generation(main_thread: &mut MainThread<'_>) -> u64 {
     (hooks(main_thread).element_steps.main_thread_task_generation)()
-}
-
-/// The appropriate template contents owner document of `document`, which this makes, and keeps, the first time it is
-/// asked for.
-/// https://html.spec.whatwg.org/multipage/scripting.html#appropriate-template-contents-owner-document
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn appropriate_template_contents_owner_document(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-) -> NodeRef {
-    (hooks(main_thread)
-        .element_steps
-        .appropriate_template_contents_owner_document)(document)
 }
 
 /// Tells whoever reads the accessibility tree of the document of `node` that it changed, where an assistive technology

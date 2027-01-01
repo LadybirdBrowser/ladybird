@@ -788,10 +788,10 @@ pub const DOCUMENT_EXTRA_HAD_USER_EDITS: u8 = 1 << 1;
 const DOCUMENT_EXTRA_IMAGE_MAP_AREAS_NEED_PUBLICATION: u8 = 1 << 2;
 /// Whether a scroll-state() query asked about a container of the document, which Rust keeps.
 pub const DOCUMENT_EXTRA_HAS_SCROLL_STATE_QUERY_CONTAINERS: u8 = 1 << 6;
-/// Whether the document was created by the algorithm for the appropriate template contents owner document of a document,
-/// which C++ sets as it creates it. It never changes.
+/// Whether the document was created by the algorithm for the appropriate template contents owner document of a
+/// document. It never changes.
 /// https://html.spec.whatwg.org/multipage/scripting.html#appropriate-template-contents-owner-document
-pub const DOCUMENT_EXTRA_CREATED_FOR_APPROPRIATE_TEMPLATE_CONTENTS: u8 = 1 << 3;
+const DOCUMENT_EXTRA_CREATED_FOR_APPROPRIATE_TEMPLATE_CONTENTS: u8 = 1 << 3;
 /// Whether the registered properties of the @property rules of the document's sheets need to be collected again.
 pub const DOCUMENT_EXTRA_NEEDS_REGISTERED_PROPERTIES_CACHE_UPDATE: u8 = 1 << 4;
 /// Whether the counter style registries of the document's style scopes need to be settled again.
@@ -1127,6 +1127,8 @@ pub struct DocumentCore {
     pub(crate) changed_by_content_blocker: Cell<bool>,
     /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#target-element
     target_element: NodeMember,
+    /// https://html.spec.whatwg.org/multipage/scripting.html#associated-inert-template-document
+    pub(crate) associated_inert_template_document: NodeMember,
     /// The node that the mouse hovers, as the boundary events of the mouse moved to it.
     hovered_node: NodeMember,
     /// https://html.spec.whatwg.org/multipage/semantics.html#pragma-set-default-language
@@ -1397,6 +1399,7 @@ impl DocumentCore {
             observes_removals: Cell::new(false),
             changed_by_content_blocker: Cell::new(false),
             target_element: NodeMember::null(),
+            associated_inert_template_document: NodeMember::null(),
             hovered_node: NodeMember::null(),
             pragma_set_default_language: OptionalStringField::none(),
             http_content_language: OptionalStringField::none(),
@@ -2367,6 +2370,11 @@ impl DocumentCore {
     #[inline(always)]
     pub(crate) fn created_for_appropriate_template_contents(&self) -> bool {
         self.extra_flags.get() & DOCUMENT_EXTRA_CREATED_FOR_APPROPRIATE_TEMPLATE_CONTENTS != 0
+    }
+
+    pub(crate) fn set_created_for_appropriate_template_contents(&self) {
+        self.extra_flags
+            .set(self.extra_flags.get() | DOCUMENT_EXTRA_CREATED_FOR_APPROPRIATE_TEMPLATE_CONTENTS);
     }
 
     /// Whether the document has recorded a user edit, see DOCUMENT_EXTRA_HAD_USER_EDITS.

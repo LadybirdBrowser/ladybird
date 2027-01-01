@@ -490,7 +490,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_page);
     visitor.visit(m_relevant_global_event_target);
     visitor.visit(m_inspected_node);
-    visitor.visit(m_associated_inert_template_document);
 
     visitor.visit(m_font_computer);
 
@@ -1479,32 +1478,6 @@ bool Document::is_allowed_to_use_feature(PolicyControlledFeature feature) const
 
     // 4. Return false.
     return false;
-}
-
-// https://html.spec.whatwg.org/multipage/scripting.html#appropriate-template-contents-owner-document
-GC::Ref<DOM::Document> Document::appropriate_template_contents_owner_document()
-{
-    // 1. If document is not a Document created by this algorithm:
-    if (!created_for_appropriate_template_contents()) {
-        // 1. If document does not yet have an associated inert template document:
-        if (!m_associated_inert_template_document) {
-            // 1. Let newDocument be a new Document (whose browsing context is null). This is "a Document created by
-            //    this algorithm" for the purposes of the step above.
-            auto new_document = Document::create(NodeClassId::HTMLDocument, page(), *m_relevant_global_event_target);
-            new_document->m_document_core.extra_flags |= RustFFI::DOCUMENT_EXTRA_CREATED_FOR_APPROPRIATE_TEMPLATE_CONTENTS;
-
-            // 2. If document is an HTML document, then mark newDocument as an HTML document also.
-            if (document_type() == Type::HTML)
-                new_document->set_document_type(Type::HTML);
-
-            // 3. Set document's associated inert template document to newDocument.
-            m_associated_inert_template_document = new_document;
-        }
-        // 2. Set document to document's associated inert template document.
-        return *m_associated_inert_template_document;
-    }
-    // 2. Return document.
-    return *this;
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#make-active
