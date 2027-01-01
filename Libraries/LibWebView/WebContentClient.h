@@ -141,6 +141,7 @@ public:
         m_initial_top_level_document_id = document_id;
         m_initial_top_level_environment_id = move(environment_id);
     }
+    void send_browser_state();
     void set_initialization_state(Badge<Application>, u64 cross_process_id_namespace, Web::HTML::RendererSeed const&);
     Optional<u64> cross_process_id_namespace() const { return m_cross_process_id_namespace; }
     Optional<Web::HTML::RendererSeed> const& renderer_seed() const { return m_renderer_seed; }

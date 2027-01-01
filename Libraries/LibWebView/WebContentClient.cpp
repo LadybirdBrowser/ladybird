@@ -743,6 +743,21 @@ void WebContentClient::remember_compositor_context(Web::CompositorContextId cont
     m_compositor_contexts.set(context_id, page_id);
 }
 
+void WebContentClient::send_browser_state()
+{
+    auto& application = Application::the();
+    if (auto system_font_family = application.system_font_family(); system_font_family.has_value())
+        async_set_system_font_family(system_font_family.release_value());
+    application.send_system_time_zone_to(*this);
+    async_set_site_compatibility_data(application.site_compatibility_data());
+    // A renderer only learns site permissions when it hosts the site and asks.
+    async_set_permission_snapshot(session().permission_manager->snapshot_for(permission_origins()));
+    if (auto* bidi = WebDriverBiDi::the())
+        bidi->push_session_state_for_client(*this);
+    application.send_content_blockers(*this);
+    async_set_urls_that_extensions_observe(Vector<String> { ExtensionWebRequests::urls_that_extensions_observe(is_private()) });
+}
+
 void WebContentClient::set_initialization_state(Badge<Application>, u64 cross_process_id_namespace, Web::HTML::RendererSeed const& renderer_seed)
 {
     VERIFY(!m_cross_process_id_namespace.has_value());

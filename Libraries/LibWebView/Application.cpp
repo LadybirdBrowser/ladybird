@@ -2183,18 +2183,6 @@ ErrorOr<NonnullRefPtr<WebContentClient>> Application::create_web_content_client(
         client->set_initial_top_level_history_entry({}, move(initial_history_entry), initial_document_id, move(initial_environment_id));
 
     TRY(client->request_server_site_bindings().connect(session));
-    client->async_set_site_compatibility_data(m_site_compatibility_data);
-    // A process learns a site's permissions only when it shows that site and asks; at launch, just the defaults.
-    client->async_set_permission_snapshot(client->session().permission_manager->snapshot_for({}));
-
-    // NB: A WebDriver BiDi session gives its state to every process hosting web content when it changes.
-    if (auto* webdriver_bidi = WebDriverBiDi::the(); webdriver_bidi && webdriver_bidi->session_state().is_active)
-        webdriver_bidi->push_session_state_for_client(*client);
-
-    if (m_content_blocker_list_buffer.has_value())
-        send_content_blockers(*client);
-    if (auto observed_urls = ExtensionWebRequests::urls_that_extensions_observe(client->is_private()); !observed_urls.is_empty())
-        client->async_set_urls_that_extensions_observe(Vector<String> { observed_urls });
 
     m_web_content_clients.set(client);
     return client;
