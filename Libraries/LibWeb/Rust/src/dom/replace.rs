@@ -16,7 +16,6 @@ use super::insert::insert_as_children_of_unobservable_fragment;
 use super::insert::push_children;
 use super::insert::with_nodes_to_insert;
 use super::mutation_observers::queue_a_tree_mutation_record;
-use super::node::NodeCell;
 use super::node_ref::NodeRef;
 use super::pre_insert::ChildrenToExclude;
 use super::pre_insert::PreInsertValidity;
@@ -25,7 +24,6 @@ use super::remove::DescendantRemoval;
 use super::remove::remove_all_children_with_steps;
 use super::remove::remove_from;
 use super::rooted_nodes::RootedNodes;
-use crate::dom::entry_node::EntryNode;
 use crate::stage::MayRunScript;
 
 /// https://dom.spec.whatwg.org/#concept-node-replace
@@ -192,14 +190,4 @@ pub(crate) fn replace_all_with_nodes(
     push_children(parent, nodes);
     let (added_nodes, removed_nodes) = nodes.as_slice().split_at(added_count);
     replace_all(main_thread, None, parent, added_nodes, removed_nodes, descendants);
-}
-
-/// Replaces `child` with `node` within `parent`, for DOM::Node, and answers which DOMException to throw if it throws
-/// one.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_replace(parent: EntryNode<'_>, node: &NodeCell, child: &NodeCell) -> PreInsertValidity {
-    let (mut main_thread, parent) = parent.enter_to_run_script();
-    let node = NodeRef::from_cell(node, &main_thread);
-    let child = NodeRef::from_cell(child, &main_thread);
-    replace(&mut main_thread, child, node, parent)
 }

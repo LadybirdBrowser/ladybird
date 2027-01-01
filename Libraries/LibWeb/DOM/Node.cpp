@@ -59,7 +59,6 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/Window.h>
-#include <LibWeb/HTML/XMLSerializer.h>
 #include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/IntersectionObserver/IntersectionObserver.h>
 #include <LibWeb/Layout/ForcedReadScope.h>
@@ -237,42 +236,13 @@ WebIDL::ExceptionOr<void> throw_if_not_valid(RustFFI::PreInsertValidity validity
     VERIFY_NOT_REACHED();
 }
 
-// https://dom.spec.whatwg.org/#concept-node-insert
-void Node::insert_before(GC::Ref<Node> node, GC::Ptr<Node> child, bool suppress_observers)
-{
-    // NB: See Rust/src/dom/insert.rs for the algorithm.
-    RustFFI::rust_dom_insert(this, node.ptr(), child.ptr(), suppress_observers);
-}
-
-// https://dom.spec.whatwg.org/#concept-node-pre-insert
-WebIDL::ExceptionOr<GC::Ref<Node>> Node::pre_insert(GC::Ref<Node> node, GC::Ptr<Node> child)
-{
-    // NB: See Rust/src/dom/pre_insert.rs for the algorithm.
-    TRY(throw_if_not_valid(RustFFI::rust_dom_pre_insert(this, node.ptr(), child.ptr())));
-    return node;
-}
-
-// https://dom.spec.whatwg.org/#dom-node-removechild
-WebIDL::ExceptionOr<GC::Ref<Node>> Node::remove_child(GC::Ref<Node> child)
-{
-    // The removeChild(child) method steps are to return the result of pre-removing child from this.
-    return pre_remove(child);
-}
-
-// https://dom.spec.whatwg.org/#concept-node-pre-remove
-WebIDL::ExceptionOr<GC::Ref<Node>> Node::pre_remove(GC::Ref<Node> child)
-{
-    // NB: libweb_rust runs the algorithm, see Rust/src/dom/remove.rs, and says whether to throw.
-    if (!RustFFI::rust_dom_pre_remove(this, child.ptr()))
-        return WebIDL::NotFoundError::create("Child does not belong to this node"_utf16);
-    return child;
-}
-
 // https://dom.spec.whatwg.org/#concept-node-append
 WebIDL::ExceptionOr<GC::Ref<Node>> Node::append_child(GC::Ref<Node> node)
 {
     // To append a node node to a node parent: pre-insert node into parent before null.
-    return pre_insert(node, nullptr);
+    // NB: See Rust/src/dom/pre_insert.rs for the algorithm.
+    TRY(throw_if_not_valid(RustFFI::rust_dom_pre_insert(this, node.ptr(), nullptr)));
+    return node;
 }
 
 // https://dom.spec.whatwg.org/#concept-node-remove
@@ -281,37 +251,6 @@ void Node::remove(bool suppress_observers)
     // NB: libweb_rust runs the algorithm, see Rust/src/dom/remove.rs, and calls RustDOMHooks for the steps whose state
     //     C++ keeps.
     RustFFI::rust_dom_remove(this, suppress_observers);
-}
-
-// https://dom.spec.whatwg.org/#concept-node-replace
-WebIDL::ExceptionOr<GC::Ref<Node>> Node::replace_child(GC::Ref<Node> node, GC::Ref<Node> child)
-{
-    // NB: See Rust/src/dom/replace.rs for the algorithm.
-    TRY(throw_if_not_valid(RustFFI::rust_dom_replace(this, node.ptr(), child.ptr())));
-    return child;
-}
-
-// https://dom.spec.whatwg.org/#concept-node-clone
-WebIDL::ExceptionOr<GC::Ref<Node>> Node::clone_node(GC::Ptr<Document> document, bool subtree, GC::Ptr<Node> parent, GC::Ptr<HTML::CustomElementRegistry> fallback_registry) const
-{
-    // To clone a node given a node node and an optional document document (default node’s node document),
-    // boolean subtree (default false), node-or-null parent (default null), and null or a CustomElementRegistry object
-    // fallbackRegistry (default null):
-    if (!document)
-        document = m_core.document;
-
-    // 1. Assert: node is not a document or node is document.
-    VERIFY(!is_document() || this == document.ptr());
-
-    // NB: libweb_rust runs the rest, see Rust/src/dom/clone.rs. Deeper walks use the list to root
-    //     suspended parents and their copies.
-    RustFFI::HookException exception {};
-    RootedNodeList copies;
-    GC::Ptr<Node> copy;
-    TRY(throw_if_not_valid(RustFFI::rust_dom_clone_a_node(this, document.ptr(), subtree, parent.ptr(), &exception, fallback_registry.ptr(), &copies.core(), &copy)));
-    if (!copy)
-        return take_hook_exception(exception);
-    return GC::Ref { *copy };
 }
 
 void Node::set_needs_layout_update(RustFFI::LayoutUpdateReason reason)
@@ -404,21 +343,6 @@ bool Node::is_shadow_including_inclusive_ancestor_of(Node const& other) const
 {
     // A shadow-including inclusive ancestor is an object or one of its shadow-including ancestors.
     return other.is_shadow_including_inclusive_descendant_of(*this);
-}
-
-extern "C" {
-// Defined in Bindings/Rust/src/html/html_insertion.rs.
-bool web_rust_fragment_serializing_algorithm_steps(Node const*, bool require_well_formed, bool outer, FlatPtr* result);
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#fragment-serializing-algorithm-steps
-Optional<Utf16String> Node::serialize_fragment(HTML::RequireWellFormed require_well_formed, FragmentSerializationMode fragment_serialization_mode) const
-{
-    // NB: Bindings/Rust/src/html/html_insertion.rs runs the steps.
-    FlatPtr markup = 0;
-    if (!web_rust_fragment_serializing_algorithm_steps(this, require_well_formed == HTML::RequireWellFormed::Yes, fragment_serialization_mode == FragmentSerializationMode::Outer, &markup))
-        return {};
-    return Utf16String::adopt_raw(markup);
 }
 
 // https://dom.spec.whatwg.org/#locate-a-namespace

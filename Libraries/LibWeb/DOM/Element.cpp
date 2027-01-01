@@ -57,7 +57,6 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/Window.h>
-#include <LibWeb/HTML/XMLSerializer.h>
 #include <LibWeb/Layout/ForcedReadScope.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Layout/TreeBuilderRustFFI.h>
@@ -208,28 +207,10 @@ void Element::set_attribute_value(Utf16FlyString const& local_name, Utf16String 
     RustFFI::rust_dom_set_an_attribute_value(this, local_name.raw_identity(), move(value).into_raw(), prefix.has_value() ? prefix->raw_identity() : 0, namespace_.has_value() ? namespace_->raw_identity() : 0);
 }
 
-// https://dom.spec.whatwg.org/#dom-element-removeattribute
-void Element::remove_attribute(Utf16FlyString const& name)
-{
-    // The removeAttribute(qualifiedName) method steps are to remove an attribute given qualifiedName and this, and then return undefined.
-    RustFFI::rust_dom_remove_an_attribute_by_name(this, name.raw_identity());
-}
-
 // https://dom.spec.whatwg.org/#dom-element-hasattribute
 bool Element::has_attribute(Utf16FlyString const& name) const
 {
     return find_attribute_index(name).has_value();
-}
-
-extern "C" {
-// Defined in Bindings/Rust/src/dom/element.rs.
-bool web_rust_dom_element_set_outer_html(Node*, FlatPtr html);
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-innerhtml
-Optional<Utf16String> Element::inner_html() const
-{
-    return serialize_fragment(HTML::RequireWellFormed::No);
 }
 
 bool RustFFI::web_dom_page_listens_for_dom_mutations(Node* document)
@@ -256,19 +237,6 @@ HTML::TaskID Element::queue_an_element_task(HTML::Task::Source source, GC::Ref<G
 bool RustFFI::web_dom_element_is_subject_to_content_security_policies(Node* element)
 {
     return !element->document().relevant_settings_object().policy_container()->csp_list.policies().is_empty();
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-outerhtml
-Optional<Utf16String> Element::outer_html() const
-{
-    return serialize_fragment(HTML::RequireWellFormed::No, FragmentSerializationMode::Outer);
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-outerhtml
-bool Element::set_outer_html(Utf16String const& html)
-{
-    // NB: Bindings/Rust/src/dom/element.rs runs the steps.
-    return web_rust_dom_element_set_outer_html(this, Utf16String { html }.into_raw());
 }
 
 // NB: The bindings run the steps, see Bindings/Rust/src/page/fullscreen.rs.
@@ -331,12 +299,6 @@ Optional<Utf16FlyString> Element::name() const
     if (!name.has_value() || name->is_empty())
         return {};
     return Utf16FlyString::from_utf16(name->utf16_view());
-}
-
-Optional<Utf16FlyString> Element::is_value() const
-{
-    auto is = RustFFI::rust_html_is_value(this);
-    return is ? Optional<Utf16FlyString> { Utf16FlyString::from_raw(is) } : OptionalNone {};
 }
 
 // https://dom.spec.whatwg.org/#element-html-uppercased-qualified-name

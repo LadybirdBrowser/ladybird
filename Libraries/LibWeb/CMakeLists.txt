@@ -29,11 +29,11 @@ set(SOURCES
     DOM/ElementFactory.cpp
     DOM/Event.cpp
     DOM/EventTarget.cpp
+    DOM/InspectorEdits.cpp
     DOM/Node.cpp
     DOM/NodeObjects.cpp
     DOM/QualifiedName.cpp
     DOM/RootedNodeList.cpp
-    DOM/Utils.cpp
     DOMURL/DOMURL.cpp
     Dump.cpp
     EventTiming/EventTiming.cpp

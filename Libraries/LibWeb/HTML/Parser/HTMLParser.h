@@ -12,7 +12,6 @@
 #include <LibGC/Function.h>
 #include <LibURL/Forward.h>
 #include <LibWeb/DOM/DocumentFragment.h>
-#include <LibWeb/DOM/FragmentSerializationMode.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/DocumentReadyState.h>

@@ -41,10 +41,9 @@
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Compositor/RenderClock.h>
 #include <LibWeb/CookieStore/CookieStore.h>
-#include <LibWeb/DOM/CharacterData.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/DOM/ElementFactory.h>
+#include <LibWeb/DOM/InspectorEdits.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/ShadowRoot.h>
@@ -74,7 +73,6 @@
 #include <LibWeb/Layout/ForcedReadScope.h>
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/Loader/SourceHighlighter.h>
-#include <LibWeb/Namespace.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
@@ -2269,238 +2267,68 @@ void ConnectionFromClient::log_console_warning(Web::PageId page_id, Web::HTML::C
 
 void ConnectionFromClient::get_dom_node_inner_html(Web::PageId, Web::UniqueNodeID node_id, IPC::Reply<String> reply)
 {
-    auto* dom_node = Web::DOM::Node::from_unique_id(node_id);
-    if (!dom_node)
-        return;
-
-    Utf16String html;
-
-    if (dom_node->is_element()) {
-        auto const& element = static_cast<Web::DOM::Element const&>(*dom_node);
-        html = element.inner_html().release_value();
-    } else if (dom_node->is_text() || dom_node->is_comment()) {
-        auto const& character_data = static_cast<Web::DOM::CharacterData const&>(*dom_node);
-        html = Web::DOM::data_of(character_data);
-    } else {
-        return;
-    }
-
-    reply(html.to_utf8_but_should_be_ported_to_utf16());
+    if (auto markup = Web::DOM::InspectorEdits::markup(node_id, Web::DOM::InspectorEdits::Markup::Inner); markup.has_value())
+        reply(markup->to_utf8_but_should_be_ported_to_utf16());
 }
 
 void ConnectionFromClient::get_dom_node_outer_html(Web::PageId, Web::UniqueNodeID node_id, IPC::Reply<String> reply)
 {
-    auto* dom_node = Web::DOM::Node::from_unique_id(node_id);
-    if (!dom_node)
-        return;
-
-    Utf16String html;
-
-    if (dom_node->is_element()) {
-        auto const& element = static_cast<Web::DOM::Element const&>(*dom_node);
-        html = element.outer_html().release_value();
-    } else if (dom_node->is_text() || dom_node->is_comment()) {
-        auto const& character_data = static_cast<Web::DOM::CharacterData const&>(*dom_node);
-        html = Web::DOM::data_of(character_data);
-    } else {
-        return;
-    }
-
-    reply(html.to_utf8_but_should_be_ported_to_utf16());
+    if (auto markup = Web::DOM::InspectorEdits::markup(node_id, Web::DOM::InspectorEdits::Markup::Outer); markup.has_value())
+        reply(markup->to_utf8_but_should_be_ported_to_utf16());
 }
 
 void ConnectionFromClient::set_dom_node_outer_html(Web::PageId, Web::UniqueNodeID node_id, String html, IPC::Reply<Optional<Web::UniqueNodeID>> reply)
 {
-    auto* dom_node = Web::DOM::Node::from_unique_id(node_id);
-    if (!dom_node) {
-        reply({});
-        return;
-    }
-
-    if (dom_node->is_element()) {
-        auto& element = static_cast<Web::DOM::Element&>(*dom_node);
-        auto completed_normally = element.set_outer_html(Utf16String::from_utf8(html));
-        VERIFY(completed_normally);
-    } else if (dom_node->is_text() || dom_node->is_comment()) {
-        auto& character_data = static_cast<Web::DOM::CharacterData&>(*dom_node);
-        Web::DOM::set_data(character_data, Utf16String::from_utf8(html));
-    } else {
-        reply({});
-        return;
-    }
-
-    reply(node_id);
+    reply(Web::DOM::InspectorEdits::set_outer_html(node_id, Utf16String::from_utf8(html)));
 }
 
 void ConnectionFromClient::set_dom_node_text(Web::PageId, Web::UniqueNodeID node_id, String text, IPC::Reply<Optional<Web::UniqueNodeID>> reply)
 {
-    auto* dom_node = Web::DOM::Node::from_unique_id(node_id);
-    if (!dom_node || (!dom_node->is_text() && !dom_node->is_comment())) {
-        reply({});
-        return;
-    }
-
-    auto& character_data = static_cast<Web::DOM::CharacterData&>(*dom_node);
-    Web::DOM::set_data(character_data, Utf16String::from_utf8(text));
-
-    reply(character_data.unique_id());
+    reply(Web::DOM::InspectorEdits::set_text(node_id, Utf16String::from_utf8(text)));
 }
 
 void ConnectionFromClient::set_dom_node_tag(Web::PageId, Web::UniqueNodeID node_id, Utf16FlyString name, IPC::Reply<Optional<Web::UniqueNodeID>> reply)
 {
-    auto* dom_node = Web::DOM::Node::from_unique_id(node_id);
-    if (!dom_node || !dom_node->is_element() || !dom_node->parent()) {
-        reply({});
-        return;
-    }
+    reply(Web::DOM::InspectorEdits::set_tag(node_id, name));
+}
 
-    auto& element = static_cast<Web::DOM::Element&>(*dom_node);
-    auto new_element = Web::DOM::create_element(element.document(), move(name), element.namespace_uri(), element.prefix(), element.is_value()).release_value_but_fixme_should_propagate_errors();
-
-    element.for_each_attribute([&](Web::DOM::QualifiedName const& name, Utf16String const& value) {
-        new_element->set_attribute_value(name.local_name(), value, name.prefix(), name.namespace_());
-    });
-
-    while (auto* child_node = element.first_child()) {
-        MUST(element.remove_child(*child_node));
-        MUST(new_element->append_child(*child_node));
-    }
-
-    {
-        // NB: Without an execution context around it, the removal of a document element that is in a view transition would
-        //     perform a microtask checkpoint while it is under way.
-        Web::HTML::TemporaryExecutionContext context { element.document().relevant_settings_object() };
-        element.parent()->replace_child(*new_element, element).release_value_but_fixme_should_propagate_errors();
-    }
-    reply(new_element->unique_id());
+static Optional<Web::UniqueNodeID> set_dom_node_attributes(Web::UniqueNodeID node_id, Vector<WebView::Attribute> const& attributes, Optional<Utf16FlyString> const& replaced)
+{
+    Vector<Web::DOM::InspectorEdits::LentAttribute> lent_attributes;
+    lent_attributes.ensure_capacity(attributes.size());
+    for (auto const& attribute : attributes)
+        lent_attributes.append({ attribute.name.raw_identity(), attribute.value.raw_identity() });
+    return Web::DOM::InspectorEdits::set_attributes(node_id, lent_attributes, replaced);
 }
 
 void ConnectionFromClient::add_dom_node_attributes(Web::PageId, Web::UniqueNodeID node_id, Vector<WebView::Attribute> attributes, IPC::Reply<Optional<Web::UniqueNodeID>> reply)
 {
-    auto* dom_node = Web::DOM::Node::from_unique_id(node_id);
-    if (!dom_node || !dom_node->is_element()) {
-        reply({});
-        return;
-    }
-
-    auto& element = static_cast<Web::DOM::Element&>(*dom_node);
-
-    for (auto const& attribute : attributes) {
-        // NOTE: We ignore invalid attributes for now, but we may want to send feedback to the user that this failed.
-        element.set_attribute_value(attribute.name, attribute.value);
-    }
-
-    reply(element.unique_id());
+    reply(set_dom_node_attributes(node_id, attributes, {}));
 }
 
 void ConnectionFromClient::replace_dom_node_attribute(Web::PageId, Web::UniqueNodeID node_id, Utf16FlyString name, Vector<WebView::Attribute> replacement_attributes, IPC::Reply<Optional<Web::UniqueNodeID>> reply)
 {
-    auto* dom_node = Web::DOM::Node::from_unique_id(node_id);
-    if (!dom_node || !dom_node->is_element()) {
-        reply({});
-        return;
-    }
-
-    auto& element = static_cast<Web::DOM::Element&>(*dom_node);
-    bool should_remove_attribute = true;
-
-    for (auto const& attribute : replacement_attributes) {
-        if (should_remove_attribute && name.equals_ignoring_ascii_case(attribute.name))
-            should_remove_attribute = false;
-
-        // NOTE: We ignore invalid attributes for now, but we may want to send feedback to the user that this failed.
-        element.set_attribute_value(attribute.name, attribute.value);
-    }
-
-    if (should_remove_attribute)
-        element.remove_attribute(name);
-
-    reply(element.unique_id());
+    reply(set_dom_node_attributes(node_id, replacement_attributes, name));
 }
 
 void ConnectionFromClient::create_child_element(Web::PageId, Web::UniqueNodeID node_id, IPC::Reply<Optional<Web::UniqueNodeID>> reply)
 {
-    auto* dom_node = Web::DOM::Node::from_unique_id(node_id);
-    if (!dom_node) {
-        reply({});
-        return;
-    }
-
-    auto element = Web::DOM::create_element(dom_node->document(), Web::HTML::TagNames::div, Web::Namespace::HTML).release_value_but_fixme_should_propagate_errors();
-    dom_node->append_child(element).release_value_but_fixme_should_propagate_errors();
-
-    reply(element->unique_id());
+    reply(Web::DOM::InspectorEdits::create_child(node_id));
 }
 
 void ConnectionFromClient::insert_dom_node_before(Web::PageId, Web::UniqueNodeID node_id, Web::UniqueNodeID parent_node_id, Optional<Web::UniqueNodeID> sibling_node_id, IPC::Reply<Optional<Web::UniqueNodeID>> reply)
 {
-    auto* dom_node = Web::DOM::Node::from_unique_id(node_id);
-    auto* parent_dom_node = Web::DOM::Node::from_unique_id(parent_node_id);
-
-    if (!dom_node || !parent_dom_node) {
-        reply({});
-        return;
-    }
-
-    GC::Ptr<Web::DOM::Node> sibling_dom_node;
-    if (sibling_node_id.has_value()) {
-        sibling_dom_node = Web::DOM::Node::from_unique_id(*sibling_node_id);
-
-        if (!sibling_dom_node) {
-            reply({});
-            return;
-        }
-    }
-
-    parent_dom_node->insert_before(*dom_node, sibling_dom_node);
-    reply(dom_node->unique_id());
+    reply(Web::DOM::InspectorEdits::move(node_id, parent_node_id, sibling_node_id));
 }
 
 void ConnectionFromClient::clone_dom_node(Web::PageId, Web::UniqueNodeID node_id, IPC::Reply<Optional<Web::UniqueNodeID>> reply)
 {
-    auto* dom_node = Web::DOM::Node::from_unique_id(node_id);
-    if (!dom_node || !dom_node->parent_node()) {
-        reply({});
-        return;
-    }
-
-    auto dom_node_clone = MUST(dom_node->clone_node(nullptr, true));
-    dom_node->parent_node()->insert_before(dom_node_clone, dom_node->next_sibling());
-
-    reply(dom_node_clone->unique_id());
+    reply(Web::DOM::InspectorEdits::duplicate(node_id));
 }
 
-void ConnectionFromClient::remove_dom_node(Web::PageId page_id, Web::UniqueNodeID node_id, IPC::Reply<Optional<Web::UniqueNodeID>> reply)
+void ConnectionFromClient::remove_dom_node(Web::PageId, Web::UniqueNodeID node_id, IPC::Reply<Optional<Web::UniqueNodeID>> reply)
 {
-    auto page = this->page(page_id);
-    if (!page.has_value())
-        return;
-
-    auto active_document = page->page().local_top_level_document();
-    if (!active_document) {
-        reply({});
-        return;
-    }
-
-    auto* dom_node = Web::DOM::Node::from_unique_id(node_id);
-    if (!dom_node) {
-        reply({});
-        return;
-    }
-
-    auto* previous_dom_node = dom_node->previous_sibling();
-    if (!previous_dom_node)
-        previous_dom_node = dom_node->parent();
-    auto previous_dom_node_id = previous_dom_node->unique_id();
-
-    {
-        // NB: Without an execution context around it, the removal of a document element that is in a view transition would
-        //     perform a microtask checkpoint while it is under way.
-        Web::HTML::TemporaryExecutionContext context { dom_node->document().relevant_settings_object() };
-        dom_node->remove();
-    }
-
-    reply(previous_dom_node_id);
+    reply(Web::DOM::InspectorEdits::remove(node_id));
 }
 
 void ConnectionFromClient::take_document_screenshot(Web::PageId page_id, Compositing::ScreenshotRequestId request_id, bool from_the_viewport)

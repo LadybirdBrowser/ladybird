@@ -21,7 +21,6 @@
 #include <LibGC/DeferGC.h>
 #include <LibGC/Weak.h>
 #include <LibWeb/DOM/EventTarget.h>
-#include <LibWeb/DOM/FragmentSerializationMode.h>
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/TraversalDecision.h>
@@ -112,13 +111,8 @@ public:
     bool is_html_area_element() const { return fast_is<HTML::HTMLAreaElement>(); }
     bool is_html_iframe_element() const { return fast_is<HTML::HTMLIFrameElement>(); }
 
-    WebIDL::ExceptionOr<GC::Ref<Node>> pre_insert(GC::Ref<Node>, GC::Ptr<Node>);
-    WebIDL::ExceptionOr<GC::Ref<Node>> pre_remove(GC::Ref<Node>);
-
     WebIDL::ExceptionOr<GC::Ref<Node>> append_child(GC::Ref<Node>);
-    WebIDL::ExceptionOr<GC::Ref<Node>> remove_child(GC::Ref<Node>);
 
-    void insert_before(GC::Ref<Node> node, GC::Ptr<Node> child, bool suppress_observers = false);
     void remove(bool suppress_observers = false);
 
     enum DocumentPosition : u16 {
@@ -130,10 +124,6 @@ public:
         DOCUMENT_POSITION_CONTAINED_BY = 16,
         DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC = 32,
     };
-
-    WebIDL::ExceptionOr<GC::Ref<Node>> replace_child(GC::Ref<Node> node, GC::Ref<Node> child);
-
-    WebIDL::ExceptionOr<GC::Ref<Node>> clone_node(GC::Ptr<Document> document = nullptr, bool subtree = false, GC::Ptr<Node> parent = nullptr, GC::Ptr<HTML::CustomElementRegistry> fallback_registry = nullptr) const;
 
     Utf16String node_name() const;
 
@@ -218,9 +208,6 @@ public:
 
     [[nodiscard]] UniqueNodeID unique_id() const;
     static Node* from_unique_id(UniqueNodeID);
-
-    // NB: Empty if the steps threw.
-    Optional<Utf16String> serialize_fragment(HTML::RequireWellFormed, FragmentSerializationMode = FragmentSerializationMode::Inner) const;
 
     size_t length() const;
 

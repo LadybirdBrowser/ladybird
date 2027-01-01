@@ -32,14 +32,12 @@ use super::links;
 use super::links::SubtreeRoots;
 use super::list_item_renumbering;
 use super::mutation_observers::queue_a_tree_mutation_record;
-use super::node::NodeCell;
 use super::node_class::NODE_CLASS_HAS_POST_CONNECTION_STEPS;
 use super::node_class::NodeClassId;
 use super::node_core::CPP_NODE_STYLE_ARRIVAL_PENDING;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
 use super::node_ref::RawNodeRef;
-use super::node_ref::RawNullableNodeRef;
 use super::pre_insert::can_still_insert;
 use super::range::{ReferenceChildIndex, adjust_live_ranges_for_insertion};
 use super::remove::remove_all_children;
@@ -60,7 +58,6 @@ use super::tree_version::bump_dom_tree_version;
 use crate::css::state_invalidation::invalidate_after_subtree_connecting;
 use crate::css::style::arrivals::record_subtree_connecting;
 use crate::css::style::sheet_input::flush_deferred_style_change_event;
-use crate::dom::entry_node::EntryNode;
 use crate::editing::algorithms::is_li;
 use crate::html::custom_element_algorithms::try_to_upgrade;
 use crate::html::custom_element_reactions::enqueue_a_custom_element_callback_reaction;
@@ -938,21 +935,4 @@ fn run_custom_element_steps_of_insertion(main_thread: &mut MainThread<'_>, inclu
     {
         registry.append_scoped_document(inclusive_descendant.document());
     }
-}
-
-/// Inserts `node` into `parent` before `child`, for DOM::Node.
-///
-/// `child` is null or a child of `parent`.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_insert(
-    parent: EntryNode<'_>,
-    node: &NodeCell,
-    child: RawNullableNodeRef,
-    suppress_observers: bool,
-) {
-    let (mut main_thread, parent) = parent.enter_to_run_script();
-    let node = NodeRef::from_cell(node, &main_thread);
-    with_nodes_to_insert(&mut main_thread, node, None, |main_thread, nodes| {
-        insert(main_thread, node, nodes, parent, child.into(), suppress_observers);
-    });
 }

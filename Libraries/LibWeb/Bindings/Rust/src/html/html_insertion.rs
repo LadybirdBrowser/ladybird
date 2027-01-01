@@ -10,8 +10,7 @@
 use ak::Utf16String;
 use libjs_rust::api::{Utf16View, Vm};
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, ElementNamePart, OnMainThread, OnMainThreadByContract, ParserScriptingMode, TreeLink,
-    XmlSerializationException,
+    self as dom_bindings, ElementNamePart, OnMainThread, ParserScriptingMode, TreeLink, XmlSerializationException,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
@@ -480,30 +479,6 @@ pub(crate) fn fragment_serializing_algorithm_steps(
     // NB: Without outer, LibWeb concatenates the XML serializations of the children of node.
     dom_bindings::fragment_xml_serialization(cx, node.cell(), require_well_formed, !outer)
         .map_err(xml_serialization_exception)
-}
-
-/// Runs the fragment serializing algorithm steps for C++, with outer as fragment_serializing_algorithm_steps() takes
-/// it: false if the steps threw, or else true, with the markup in `result`.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_fragment_serializing_algorithm_steps(
-    node: &NodeCell,
-    require_well_formed: bool,
-    outer: bool,
-    result: &mut usize,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let cx = unsafe { OnMainThreadByContract::new() };
-    match fragment_serializing_algorithm_steps(&node_of(node), cx, require_well_formed, outer) {
-        Ok(markup) => {
-            *result = markup.into_raw();
-            true
-        }
-        Err(_) => false,
-    }
 }
 
 /// The exception that the XML serialization of a node throws.
