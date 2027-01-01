@@ -140,17 +140,12 @@ pub fn is_element_mutable_form_control(cx: impl OnMainThread, element: &NodeCell
 pub fn is_element_non_typeable_form_control(cx: impl OnMainThread, element: &NodeCell) -> bool {
     // A non-typeable form control is an input element whose type attribute state causes the primary input mechanism not
     // to be through means of a keyboard, whether virtual or physical.
+    // INTEROP: Other engines send keys to buttons, checkboxes and radio buttons, which the keyboard can activate.
     let states = [
         INPUT_TYPE_STATE_HIDDEN,
         INPUT_TYPE_STATE_RANGE,
         INPUT_TYPE_STATE_COLOR,
-        INPUT_TYPE_STATE_CHECKBOX,
-        INPUT_TYPE_STATE_RADIO_BUTTON,
         INPUT_TYPE_STATE_FILE_UPLOAD,
-        INPUT_TYPE_STATE_SUBMIT_BUTTON,
-        INPUT_TYPE_STATE_IMAGE_BUTTON,
-        INPUT_TYPE_STATE_RESET_BUTTON,
-        INPUT_TYPE_STATE_BUTTON,
     ];
     is_input_in_state(node(cx, element), &states)
 }
