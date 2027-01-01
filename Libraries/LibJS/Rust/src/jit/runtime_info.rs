@@ -192,6 +192,15 @@ fn runtime_layout() -> RuntimeLayout {
         assert!(!DataView::CLASS.shares_allocator());
     }
 
+    // Codegen::emit_has_element uses Holey as a mask for the dense
+    // storage kinds after ruling out None and Dictionary.
+    const {
+        use IndexedStorageKind::*;
+        let holes = Holey as u8;
+        assert!(HoleySealed as u8 & holes != 0 && HoleyFrozen as u8 & holes != 0);
+        assert!((Packed as u8 | Shared as u8 | Sealed as u8 | Frozen as u8) & holes == 0);
+    }
+
     let entry = |field: usize| offset(offset_of!(GlobalVariableCache, entry) + field);
     RuntimeLayout {
         object_indexed_elements: offset(offset_of!(Object, indexed_elements)),

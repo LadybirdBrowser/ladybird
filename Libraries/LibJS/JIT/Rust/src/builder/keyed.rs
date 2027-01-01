@@ -68,6 +68,25 @@ struct KeyPaths {
     named: Option<(BlockId, NodeId)>,
 }
 
+/// A short string has at most seven ASCII bytes, so every canonical
+/// decimal index in one fits in a nonnegative int32.
+fn short_array_index(word: u64) -> Option<i32> {
+    let raw = word as usize;
+    if !ak::has_short_ascii_storage(raw) {
+        return None;
+    }
+    let first = ak::first_byte_of_short_ascii_storage(raw);
+    let length = (raw & ak::SHORT_STRING_LENGTH_MASK) >> ak::SHORT_STRING_LENGTH_SHIFT;
+    if !first.is_ascii_digit() || (first == b'0' && length != 1) {
+        return None;
+    }
+    let start = usize::from(cfg!(target_endian = "little"));
+    core::str::from_utf8(&raw.to_ne_bytes()[start..start + length])
+        .ok()?
+        .parse()
+        .ok()
+}
+
 impl<'a> GraphBuilder<'a, '_> {
     /// What the keyed feedback of `instruction` saw, or everything if it saw
     /// nothing.
@@ -760,7 +779,10 @@ impl<'a> GraphBuilder<'a, '_> {
             _ => 0,
         };
         let object = self.read(object)?;
-        let key = self.read(key)?;
+        let (key, short_name) = match short_array_index(short_name) {
+            Some(index) => (self.constant(value::int32(index)), 0),
+            None => (self.read(key)?, short_name),
+        };
         Ok(self.emit(
             Op::ProbeHasProperty { test, short_name },
             &[object, key],
