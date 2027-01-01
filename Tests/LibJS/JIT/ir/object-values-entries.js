@@ -1,12 +1,9 @@
-// Object.values and Object.entries of objects whose shapes and storage hold their own properties call their runtime
-// helpers, without a native frame. Objects with getters, indexed properties or exotic behavior take the slow path of
-// the call and leave the site its fast path.
-
+// Different shapes at one site use the helpers. A getter or proxy takes the slow path without an exit.
 function valuesAndEntries(object) {
     return [Object.values(object), Object.entries(object)];
 }
 jit.prepare(valuesAndEntries);
-for (let i = 0; i < 10; ++i) valuesAndEntries({ a: i, b: "x" });
+for (let i = 0; i < 10; ++i) valuesAndEntries(i & 1 ? { a: i, b: "x" } : { c: i });
 jit.compile(valuesAndEntries);
 
 // CHECK-FUNCTION: valuesAndEntries
@@ -47,7 +44,7 @@ for (const [object, result] of expected) {
 if (!jit.isCompiled(valuesAndEntries) || jit.discardCount(valuesAndEntries) !== 0) throw new Error("lost the code");
 if (jit.exitSites(valuesAndEntries).length !== 0) throw new Error("the site lost its fast path");
 
-// The helpers read the values: a store before the call is seen, and a store after it does not change the result.
+// The call can forward an earlier store. A later one cannot change the result.
 function storeAndRead(object) {
     object.a = 7;
     const values = Object.values(object);
@@ -62,5 +59,53 @@ if (storeAndRead({ a: 0 }) !== 15) throw new Error("wrong order of stores and re
 // CHECK-FUNCTION: storeAndRead
 // CHECK-PASS: dead code elimination
 // CHECK: StoreNamed
-// CHECK: CallIntrinsic ObjectValues
+// CHECK: BranchPlainNamedObject
+// CHECK: InitializeElement [0] ({{v[0-9]+}}, #7)
 // CHECK: StoreNamed
+
+function values(object) {
+    return Object.values(object);
+}
+function valueCount(object) {
+    return Object.values(object).length;
+}
+const key = Symbol();
+for (const fn of [values, valueCount]) {
+    jit.prepare(fn);
+    for (let i = 0; i < 10; ++i) fn({ a: i, [key]: 0, b: i + 1 });
+    jit.compile(fn);
+}
+
+// CHECK-FUNCTION: values
+// CHECK-PASS: dead code elimination
+// CHECK: BranchPlainNamedObject
+// CHECK: LoadNamed +0 (
+// CHECK: LoadNamed +2 (
+// CHECK: AllocateArray with 2 elements
+// CHECK-COUNT-0: CallIntrinsic ObjectValues
+
+// CHECK-FUNCTION: valueCount
+// CHECK-PASS: dead code elimination
+// CHECK: CheckShape
+// CHECK: BranchPlainNamedObject
+// CHECK: LoadNamed +0 (
+// CHECK: LoadNamed +2 (
+// CHECK-COUNT-0: AllocateArray
+// CHECK-COUNT-0: CallIntrinsic ObjectValuesLength
+
+function entries(object) {
+    return Object.entries(object);
+}
+jit.prepare(entries);
+for (let i = 0; i < 10; ++i) entries({ a: i, [key]: 0, b: i + 1 });
+jit.compile(entries);
+
+// CHECK-FUNCTION: entries
+// CHECK-PASS: dead code elimination
+// CHECK: BranchPlainNamedObject
+// CHECK: LoadNamed +0 (
+// CHECK: LoadNamed +2 (
+// CHECK: AllocateArray with 2 elements
+// CHECK: AllocateArray with 2 elements
+// CHECK: AllocateArray with 2 elements
+// CHECK-COUNT-0: CallIntrinsic ObjectEntries

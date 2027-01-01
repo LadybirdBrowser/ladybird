@@ -223,7 +223,8 @@ fn runtime_layout() -> RuntimeLayout {
         host_class_parent: offset(offset_of!(crate::layout::host_class::JSHostClass, parent)),
         object_flag_is_global_object: object_flag::IS_GLOBAL_OBJECT,
         object_flag_has_properties_beyond_shape: object_flag::HAS_PROPERTIES_BEYOND_SHAPE,
-        object_flag_has_unimplemented_properties: object_flag::HAS_UNIMPLEMENTED_PROPERTIES,
+        object_flags_preventing_direct_enumeration: object_flag::HAS_UNIMPLEMENTED_PROPERTIES
+            | object_flag::HAS_STATIC_PLACEHOLDERS,
         object_flag_requires_slow_add_own_property: object_flag::REQUIRES_SLOW_ADD_OWN_PROPERTY,
         // NB: Named properties beyond the inline storage live in storage with its capacity in front, like indexed
         //     elements.

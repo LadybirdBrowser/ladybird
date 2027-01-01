@@ -682,7 +682,13 @@ have a runtime helper or return their `this` value, where they are of the realm 
 branches on whether the callee is each of them, and makes the call generically for any other
 callee, without exits. The call cache holds the last callee anyway, so this costs no memory.
 
-**Counting own properties.** When only the length of the result of `Object.keys`, `values`,
+**Enumerating own properties.** When the call site has only seen plain objects without indices
+and with one non-dictionary shape, the builder can guard these facts and allocate an array of
+the known keys directly. For short lists of values, load each enumerable string slot and exit
+at the call if it holds an accessor. A data property can become an accessor on the same shape,
+so keep these checks even if only the count is needed.
+
+When only the length of the result of `Object.keys`, `values`,
 `entries`, `getOwnPropertyNames`, `getOwnPropertySymbols` or `Reflect.ownKeys` is used, the builder
 can call a counting helper in place of the call and length load. For values and entries the
 helper checks the property values as well, since those calls must perform any observable gets.
