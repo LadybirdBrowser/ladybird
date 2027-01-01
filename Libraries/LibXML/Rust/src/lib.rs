@@ -11,19 +11,9 @@
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
-#[cfg(feature = "allocator")]
-extern crate ladybird_allocator;
-
-#[path = "../../../RustDemangle.rs"]
-mod rust_demangle;
-
-#[path = "../../../RustPanic.rs"]
-mod rust_panic;
-
 mod chars;
 mod dtd;
 pub mod dump;
-pub mod ffi;
 pub mod names;
 mod parser;
 mod scan;

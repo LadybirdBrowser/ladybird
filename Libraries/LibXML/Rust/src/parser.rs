@@ -91,11 +91,6 @@ pub struct Document {
     pub arena: Vec<u8>,
     pub names: Names,
     pub errors: Vec<Error>,
-    /// Whether the document is XML 1.0, as opposed to a later 1.x.
-    pub version_1_0: bool,
-    /// Whether the parser got as far as the document itself: there is something in it, and its XML declaration, if
-    /// it has one, is in order.
-    pub started: bool,
 }
 
 impl Document {
@@ -167,8 +162,6 @@ pub(crate) struct Parser<'s, 'o> {
     pub(crate) has_parameter_entity_references: bool,
     pub(crate) standalone: bool,
     pub(crate) is_xhtml: bool,
-    version_1_0: bool,
-    started: bool,
     pub(crate) entity_depth: u32,
     expanded: u64,
     /// While an entity's text is being parsed, where in the document the outermost reference is.
@@ -274,8 +267,6 @@ impl<'s, 'o> Parser<'s, 'o> {
             has_parameter_entity_references: false,
             standalone: false,
             is_xhtml: false,
-            version_1_0: true,
-            started: false,
             entity_depth: 0,
             expanded: 0,
             entity_reference_offset: 0,
@@ -318,8 +309,6 @@ impl<'s, 'o> Parser<'s, 'o> {
             arena: self.arena,
             names: self.names,
             errors: self.errors,
-            version_1_0: self.version_1_0,
-            started: self.started,
         }
     }
 
@@ -502,7 +491,6 @@ impl<'s, 'o> Parser<'s, 'o> {
         if bytes[pos..].starts_with(b"<?xml") && chars::is_space(at(bytes, pos + 5)) {
             pos = self.xml_declaration(inp, pos)?;
         }
-        self.started = true;
 
         let mut seen_doctype = false;
         loop {
@@ -563,7 +551,6 @@ impl<'s, 'o> Parser<'s, 'o> {
         if !is_version_number || version[0] != b'1' {
             return self.fail(inp, value_start, format!("Unsupported version '{}'", lossy(version)));
         }
-        self.version_1_0 = version == b"1.0";
         pos = next;
 
         let mut after_spaces = skip_spaces(bytes, pos);

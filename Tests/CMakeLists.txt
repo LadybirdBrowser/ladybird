@@ -36,7 +36,6 @@ add_subdirectory(LibUnicode)
 add_subdirectory(LibURL)
 add_subdirectory(LibWasm)
 add_subdirectory(LibWebSocket)
-add_subdirectory(LibXML)
 add_subdirectory(RequestServer)
 add_subdirectory(Meta)
 

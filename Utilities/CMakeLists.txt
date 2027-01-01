@@ -5,7 +5,6 @@ endif()
 import_js_runtime_program_crate(MANIFEST_PATH wasm/Cargo.toml CRATE_NAME wasm_utility)
 ladybird_utility(wasm SOURCES wasm.cpp LIBS wasm_utility_libraries LibMain)
 
-ladybird_utility(xml SOURCES xml.cpp LIBS LibFileSystem LibMain LibXML LibURL)
 ladybird_utility(dns SOURCES dns.cpp DNSStreamCurl.cpp LIBS LibCore LibDNS LibMain CURL::libcurl)
 
 # FIXME: Increase support for building targets on Windows

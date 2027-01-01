@@ -1318,6 +1318,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "fuzz_xml"
+version = "0.1.0"
+dependencies = [
+ "ak",
+ "ladybird_allocator",
+ "libxml_rust",
+ "rustc-demangle",
+]
+
+[[package]]
 name = "generic-array"
 version = "0.14.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2623,12 +2633,6 @@ dependencies = [
 [[package]]
 name = "libxml_rust"
 version = "0.1.0"
-dependencies = [
- "ak",
- "ladybird_allocator",
- "ladybird_build_support",
- "rustc-demangle",
-]
 
 [[package]]
 name = "linux-raw-sys"

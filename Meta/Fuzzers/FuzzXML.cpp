@@ -4,12 +4,13 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibXML/Parser/Parser.h>
+#include <stddef.h>
+#include <stdint.h>
 
-extern "C" int LLVMFuzzerTestOneInput(u8 const* data, size_t size)
+extern "C" void fuzz_xml(uint8_t const* data, size_t size);
+
+extern "C" int LLVMFuzzerTestOneInput(uint8_t const* data, size_t size)
 {
-    AK::set_debug_enabled(false);
-    XML::Parser parser({ data, size });
-    (void)parser.parse();
+    fuzz_xml(data, size);
     return 0;
 }

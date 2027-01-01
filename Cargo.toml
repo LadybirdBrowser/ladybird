@@ -60,6 +60,7 @@ members = [
     "Meta/AllocationReplay",
     "Meta/Fuzzers/MatroskaReader",
     "Meta/Fuzzers/WOFF",
+    "Meta/Fuzzers/XML",
     "Meta/Fuzzers/WasmParser",
     "Meta/RustBuildSupport",
     "Meta/RustTestLinks",
