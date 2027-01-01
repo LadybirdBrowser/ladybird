@@ -144,3 +144,51 @@ test("keys stay right as objects of the same shape change", () => {
     dictionary.z = 1;
     expect(Object.keys(dictionary)).toEqual(["k198", "k199", "z"]);
 });
+
+test("enumerating a dictionary after removing all named keys", () => {
+    const object = {};
+    for (let i = 0; i < 200; ++i) object["k" + i] = i;
+    object[1] = "one";
+    const symbol = Symbol();
+    object[symbol] = 42;
+    expect(Reflect.ownKeys(object)).toHaveLength(202);
+    delete object[symbol];
+    for (let i = 0; i < 200; ++i) delete object["k" + i];
+    expect(Reflect.ownKeys(object)).toEqual(["1"]);
+    expect(Object.getOwnPropertySymbols(object)).toEqual([]);
+    object.z = 0;
+    object[symbol] = 42;
+    expect(Reflect.ownKeys(object)).toEqual(["1", "z", symbol]);
+});
+
+test("index strings, length, names and symbols occupy consecutive parts of the result", () => {
+    const symbol = Symbol();
+    const array = Array.from({ length: 1025 }, (_, i) => i);
+    array[symbol] = 3;
+    array.name = 1;
+    const indices = array.map(String);
+    expect(Object.keys(array)).toEqual([...indices, "name"]);
+    expect(Reflect.ownKeys(array)).toEqual([...indices, "length", "name", symbol]);
+    delete array[2];
+    Object.defineProperty(array, 3, { enumerable: false });
+    indices.splice(2, 1);
+    expect(Object.getOwnPropertyNames(array)).toEqual([...indices, "length", "name"]);
+    indices.splice(2, 1);
+    expect(Object.keys(array)).toEqual([...indices, "name"]);
+    expect(Object.getOwnPropertySymbols(array)).toEqual([symbol]);
+});
+
+test("consecutive index strings survive collections and do not share array storage", () => {
+    const array = Array.from({ length: 137 }, (_, i) => i);
+    const keys = Object.keys(array);
+    keys[3] = "changed";
+    delete keys[49];
+    keys.length = 99;
+    gc();
+
+    const fresh = Object.keys(array);
+    for (let i = 0; i < array.length; ++i) expect(fresh[i]).toBe(String(i));
+    expect(keys[3]).toBe("changed");
+    expect(keys[49]).toBeUndefined();
+    expect(keys).toHaveLength(99);
+});

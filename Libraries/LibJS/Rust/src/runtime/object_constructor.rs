@@ -27,6 +27,7 @@ use crate::runtime::native_function::{NativeFunction, define_constructor, raw_na
 use crate::runtime::object::{
     CopyPropertiesWith, IndexedStorageKind, IntegrityLevel, NewElements, PropertyKind, ShouldThrowExceptions,
 };
+use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_descriptor::{from_property_descriptor, to_property_descriptor};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
@@ -641,7 +642,6 @@ impl OwnPropertyList {
         Some(value.as_string().length_in_utf16_code_units() + usize::from(self == Self::Names))
     }
 
-    #[cfg(feature = "jit")]
     /// The indices preceding the named properties in the shape. Even for a
     /// length-only query we must rule out getters, proxies and lazy values.
     #[inline(always)]
@@ -693,43 +693,80 @@ impl OwnPropertyList {
             _ => {}
         }
         let object = value.as_object();
+        let (indices, include_length) = self.indexed_prefix(&object)?;
         let enumerable_only = self.enumerable_only();
-        if enumerable_only {
-            if !object.enumerable_own_properties_are_in_storage() {
-                return None;
-            }
-        } else if !object.has_ordinary_own_property_keys() {
-            return None;
-        }
         let array = Array::create_with_elements(vm, realm, |defer_gc| {
-            // NB: Make the index strings before the shape lends its keys. The array constructor
-            //     defers collection until the result owns all of them.
-            let mut keys = Vec::new();
-            if self != Self::Symbols {
-                if object.indexed_storage_kind() != IndexedStorageKind::None {
-                    keys.reserve(object.indexed_real_size() + 1);
-                    object.for_each_indexed_property(|index, property| {
-                        if !enumerable_only || property.attributes.is_enumerable() {
-                            keys.push(PropertyKey::from(index).to_value(vm));
-                        }
-                    });
-                }
-                if !enumerable_only && object.has_magical_length_property() {
-                    keys.push(NAMES.length.to_value(vm));
-                }
+            if self == Self::Symbols && object.shape().has_default_string_properties_in_order() {
+                return NewElements::packed(vm, defer_gc, &[]);
             }
-            object
+            // NB: Copy out the named keys before allocating any strings. The array constructor defers
+            //     collection until the result owns all of them.
+            let prefix = indices + usize::from(include_length);
+            let mut elements = object
                 .shape()
                 .with_own_keys(vm, |strings, enumerable, symbols| match self {
                     Self::Keys | Self::Values | Self::Entries => {
-                        NewElements::packed(vm, defer_gc, &[&keys, enumerable])
+                        NewElements::packed_with_prefix(vm, defer_gc, prefix, &[enumerable])
                     }
-                    Self::Names => NewElements::packed(vm, defer_gc, &[&keys, strings]),
+                    Self::Names => NewElements::packed_with_prefix(vm, defer_gc, prefix, &[strings]),
                     Self::Symbols => NewElements::packed(vm, defer_gc, &[symbols]),
-                    Self::AllKeys => NewElements::packed(vm, defer_gc, &[&keys, strings, symbols]),
-                })
+                    Self::AllKeys => NewElements::packed_with_prefix(vm, defer_gc, prefix, &[strings, symbols]),
+                });
+            if prefix == 0 {
+                return elements;
+            }
+            let values = elements.values_mut(defer_gc);
+            if include_length {
+                values[indices] = NAMES.length.to_value(vm);
+            }
+            let keys = &mut values[..indices];
+            if object.indexed_storage_kind() == IndexedStorageKind::Packed {
+                fill_index_strings(vm, keys);
+            } else if !keys.is_empty() {
+                let mut keys = keys.iter_mut();
+                object.for_each_indexed_property(|index, property| {
+                    if !enumerable_only || property.attributes.is_enumerable() {
+                        *keys.next().expect("counted the index") = index_string(vm, index);
+                    }
+                });
+                debug_assert_eq!(keys.len(), 0);
+            }
+            elements
         });
         Some(Value::from_object(array))
+    }
+}
+
+/// The property keys of indices are strings. Reuse the VM's small integer strings where available.
+#[inline]
+fn index_string(vm: &Vm, index: u32) -> Value {
+    let string = vm
+        .numeric_string_cache()
+        .get(index as usize)
+        .and_then(|slot| slot.get())
+        .unwrap_or_else(|| PrimitiveString::create_from_unsigned_integer(vm, u64::from(index)));
+    Value::from_string(string)
+}
+
+/// Fill a consecutive run of index strings. The cache is weak, so stop at the first incomplete batch.
+fn fill_index_strings(vm: &Vm, keys: &mut [Value]) {
+    use wide::u64x8;
+
+    let cache = vm.numeric_string_cache().as_chunks::<8>().0;
+    let mut filled = 0;
+    for (slots, batch) in cache.iter().zip(keys.as_chunks_mut::<8>().0) {
+        let strings = slots
+            .each_ref()
+            .map(|slot| slot.get().map_or(Value::EMPTY, Value::from_string));
+        let bits = u64x8::from_array(strings.map(Value::to_raw));
+        if bits.simd_eq(Value::EMPTY.to_raw()).any() {
+            break;
+        }
+        *batch = strings;
+        filled += 8;
+    }
+    for (index, key) in keys[filled..].iter_mut().enumerate() {
+        *key = index_string(vm, (filled + index) as u32);
     }
 }
 
