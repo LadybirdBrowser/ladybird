@@ -149,6 +149,7 @@ set(SOURCES
     WebDriverBiDiNetwork.cpp
     WebDriverBiDiNetworkEvents.cpp
     WebDriverBrowserConnection.cpp
+    WebLockRegistry.cpp
     WebUI.cpp
     WebUI/AboutUI.cpp
     WebUI/ApplicationWebUI.cpp
