@@ -36,7 +36,9 @@ use core::ptr::NonNull;
 use ak::Utf16StringUnits;
 use ak::Utf16View;
 use encoding_rs::Encoding;
+use libcore_rust::core_event_loop::CoreEventLoop;
 use libgc_api::CellPointer;
+use libgc_api::ForeignCellRoot;
 use libgc_api::Trace;
 use libgc_api::Visitor;
 use libgc_api::capi::CellTypeInfo;
@@ -170,9 +172,6 @@ pub enum ParserScriptingMode {
 }
 
 unsafe extern "C" {
-    /// Runs rust_html_parser_run_resume_check() for the parser from a deferred invocation.
-    #[expect(improper_ctypes, reason = "C++ holds the parser opaque, by pointer")]
-    fn web_html_parser_defer_resume_check(parser: &HtmlParser);
     /// Records `source`, the raw word of a live string, as the source of `document`.
     fn web_html_parser_set_document_source(document: &NodeCell, source: usize);
 }
@@ -382,8 +381,7 @@ fn create_an_element_for_the_token(host: &mut HostParser<'_>, token: ElementForT
     // NB: Script that runs at the microtask checkpoint of step 15 may change which registry intendedParent looks up, for
     //     example by adopting it into another document, and then nothing else may keep this registry alive.
     // SAFETY: The registry is a live cell of the heap of the main thread, and the root is dropped before this returns.
-    let _registry_root =
-        definition_registry.map(|registry| unsafe { libgc_api::ForeignCellRoot::new(registry.cell()) });
+    let _registry_root = definition_registry.map(|registry| unsafe { ForeignCellRoot::new(registry.cell()) });
 
     // 13. Let willExecuteScript be true if definition is non-null and the parser's fragment context element is null;
     //     otherwise false.
@@ -1864,8 +1862,12 @@ impl HtmlParser {
             return;
         }
         self.resume_check_pending.set(true);
-        // SAFETY: The parser is a live cell.
-        unsafe { web_html_parser_defer_resume_check(self) };
+        // SAFETY: The parser is a live cell, and no task outlives the heap.
+        let parser = unsafe { ForeignCellRoot::new(NonNull::from(self).cast()) };
+        CoreEventLoop::current().deferred_invoke_local(move || {
+            // SAFETY: The root was made from the parser, and keeps it alive.
+            unsafe { parser.cell().cast::<Self>().as_ref() }.run_resume_check();
+        });
     }
 
     fn run_resume_check(&self) {
@@ -2562,7 +2564,7 @@ pub(crate) fn parse_html_fragment_without_adopting(
     );
     // NB: Nothing else keeps the parser alive while the algorithm runs.
     // SAFETY: The parser is a live cell of the heap of the main thread, and the root is dropped before this returns.
-    let _parser_root = unsafe { libgc_api::ForeignCellRoot::new(parser.cast()) };
+    let _parser_root = unsafe { ForeignCellRoot::new(parser.cast()) };
     // SAFETY: The root keeps the parser alive.
     let parser = unsafe { parser.as_ref() };
     parser
@@ -2696,12 +2698,6 @@ pub extern "C" fn rust_html_parser_run(parser: &HtmlParser) {
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_parser_run_and_record_source(parser: &HtmlParser) {
     parser.run_and_record_source();
-}
-
-/// The deferred invocation that web_html_parser_defer_resume_check() asks for.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_run_resume_check(parser: &HtmlParser) {
-    parser.run_resume_check();
 }
 
 /// https://html.spec.whatwg.org/multipage/parsing.html#abort-a-parser
