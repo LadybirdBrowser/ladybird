@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const token = `event-source-body-breaks-off-${crypto.randomUUID()}`;
+        const body = "retry: 0\ndata: one\n\n";
+        // The server closes the connection long before it has sent as much as it promised.
+        const url = await server.createEcho("GET", "/event-source-body-breaks-off", {
+            status: 200,
+            headers: {
+                "Content-Type": "text/event-stream",
+                "Access-Control-Allow-Origin": "*",
+                "Content-Length": "1000",
+            },
+            body,
+        });
+
+        const source = new EventSource(`${url}?chunks=${body.length}&chunk_unblock_tokens=${token}`);
+        source.onmessage = ({ data }) => {
+            println(`message: ${data}`);
+            fetch(`${server.baseURL}/unblock/${token}`);
+        };
+        source.onerror = () => println(`error, connecting again: ${source.readyState === EventSource.CONNECTING}`);
+        await new Promise(resolve => (source.onopen = resolve));
+        println("open");
+        await new Promise(resolve => (source.onopen = resolve));
+        source.close();
+        println("open again");
+    });
+</script>

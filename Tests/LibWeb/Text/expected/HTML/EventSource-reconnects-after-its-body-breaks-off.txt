@@ -1,0 +1,4 @@
+open
+message: one
+error, connecting again: true
+open again
