@@ -60,3 +60,41 @@ describe("errors", () => {
         }).toThrowWithMessage(TypeError, "foo is not an object");
     });
 });
+
+test("a pending cleanup preserves the original completion unless the cleanup rejects", () => {
+    const cleanup = Promise.withResolvers();
+    const failingCleanup = Promise.withResolvers();
+    const log = [];
+    Promise.resolve({ answer: 42 })
+        .finally(() => cleanup.promise)
+        .then(value => log.push(value.answer));
+    Promise.reject("original")
+        .finally(() => cleanup.promise)
+        .catch(reason => log.push(reason));
+    Promise.resolve("ignored")
+        .finally(() => failingCleanup.promise)
+        .catch(reason => log.push(reason));
+    runQueuedPromiseJobs();
+    gc();
+    expect(log).toEqual([]);
+    cleanup.resolve("ignored");
+    failingCleanup.reject("cleanup");
+    runQueuedPromiseJobs();
+    expect(log).toEqual([42, "original", "cleanup"]);
+});
+
+test("finally observes a replacement then on the promise returned by cleanup", () => {
+    const cleanup = Promise.resolve();
+    const log = [];
+    Promise.resolve(42)
+        .finally(() => {
+            cleanup.then = handler => {
+                log.push(handler.length, handler());
+                return 17;
+            };
+            return cleanup;
+        })
+        .then(value => log.push(value));
+    runQueuedPromiseJobs();
+    expect(log).toEqual([0, 42, 17]);
+});
