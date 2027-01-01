@@ -526,12 +526,7 @@ impl AudioBufferSourceRenderNode {
         let samples = &self.buffer.as_ref().unwrap().channels[channel];
         let index = playhead_frames.floor() as i64;
         let fraction = (playhead_frames - index as f64) as f32;
-        let in_loop = self.r#loop && playhead_frames < loop_end_frame;
-        let sample_at = |mut sample_index: i64| -> f32 {
-            // When looping, interpolation across the loop end wraps around to the loop start.
-            if in_loop && sample_index >= loop_end_frame as i64 && loop_end_frame > loop_start_frame {
-                sample_index -= (loop_end_frame - loop_start_frame) as i64;
-            }
+        let sample_at = |sample_index: i64| -> f32 {
             if sample_index < 0 || sample_index >= samples.len() as i64 {
                 return 0.;
             }
@@ -541,6 +536,8 @@ impl AudioBufferSourceRenderNode {
             return sample_at(index);
         }
 
+        // A loop of at most one frame has no other frame to interpolate toward.
+        let in_loop = self.r#loop && playhead_frames < loop_end_frame && loop_end_frame - loop_start_frame > 1.;
         // Past the last frame there is nothing to interpolate toward, so the slope leading into it is continued instead.
         if !in_loop && index == samples.len() as i64 - 1 {
             if index == 0 {
@@ -548,7 +545,13 @@ impl AudioBufferSourceRenderNode {
             }
             return sample_at(index) + fraction * (sample_at(index) - sample_at(index - 1));
         }
-        sample_at(index) + fraction * (sample_at(index + 1) - sample_at(index))
+
+        // When looping, interpolation across the loop end wraps around to the loop start.
+        let mut next_index = index + 1;
+        if in_loop && next_index as f64 >= loop_end_frame {
+            next_index = (playhead_frames + 1. - (loop_end_frame - loop_start_frame)).floor() as i64;
+        }
+        sample_at(index) + fraction * (sample_at(next_index) - sample_at(index))
     }
 
     // https://webaudio.github.io/web-audio-api/#playback-AudioBufferSourceNode
