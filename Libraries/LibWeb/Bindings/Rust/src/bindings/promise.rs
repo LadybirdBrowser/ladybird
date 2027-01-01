@@ -777,14 +777,13 @@ impl PendingSteps {
     }
 }
 
-/// Steps and what they capture, which run once, on the stack of whoever runs them, and without an execution context of
-/// their own.
+/// Waiting steps that run once, on the stack of whoever runs them, and without an execution context of their own.
 #[derive(Clone, Copy, Trace)]
 pub(crate) struct OnceSteps(Gc<EmbedderCell<PendingSteps>>);
 
 impl OnceSteps {
-    pub(crate) fn new<C: Trace + Clone + 'static>(vm: &Vm, captures: C, steps: fn(&Vm, C)) -> Self {
-        Self(PendingSteps::allocate(vm, CapturedSteps { captures, steps }))
+    pub(crate) fn new(vm: &Vm, steps: impl WaitingSteps) -> Self {
+        Self(PendingSteps::allocate(vm, steps))
     }
 
     pub(crate) fn rooted(self) -> RootedOnceSteps {
@@ -826,6 +825,13 @@ impl<C: Trace + Clone, T> Clone for ThreadPoolSteps<C, T> {
     }
 }
 
+impl<C: Trace + Clone, T> WaitingSteps for ThreadPoolSteps<C, T> {
+    fn run(self, vm: &Vm) {
+        let result = self.result.take().expect("the work has a result");
+        (self.on_complete)(vm, self.captures, result);
+    }
+}
+
 /// Runs `work` on the thread pool, and then `on_complete` with the captures and the result on the event loop of this
 /// thread, unless the agent has gone away by then.
 pub(crate) fn run_on_thread_pool<C: Trace + Clone + 'static, T: Send + 'static>(
@@ -835,16 +841,12 @@ pub(crate) fn run_on_thread_pool<C: Trace + Clone + 'static, T: Send + 'static>(
     on_complete: fn(&Vm, C, T),
 ) {
     let result = Rc::new(Cell::new(None));
-    let captures = ThreadPoolSteps {
+    let steps = ThreadPoolSteps {
         captures,
         result: result.clone(),
         on_complete,
     };
-    let steps = OnceSteps::new(vm, captures, |vm, steps: ThreadPoolSteps<C, T>| {
-        let result = steps.result.take().expect("the work has a result");
-        (steps.on_complete)(vm, steps.captures, result);
-    })
-    .rooted();
+    let steps = OnceSteps::new(vm, steps).rooted();
     libweb_rust::thread_pool::run_on_thread_pool(work, move |value| {
         result.set(Some(value));
         steps.run();
@@ -852,7 +854,9 @@ pub(crate) fn run_on_thread_pool<C: Trace + Clone + 'static, T: Send + 'static>(
 }
 
 pub(crate) fn pending_steps<C: Trace + Clone + 'static>(vm: &Vm, captures: C, steps: fn(&Vm, C)) -> *mut c_void {
-    OnceSteps::new(vm, captures, steps).0.as_ptr().cast()
+    PendingSteps::allocate(vm, CapturedSteps { captures, steps })
+        .as_ptr()
+        .cast()
 }
 
 pub(crate) unsafe extern "C" fn run_pending_steps(cell: *mut c_void) {

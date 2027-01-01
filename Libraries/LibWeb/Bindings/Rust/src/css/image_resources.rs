@@ -38,7 +38,7 @@ use libweb_rust::html::image_hooks::{ImageClient, ImageUpdate, StyleValueData};
 use libweb_rust::image_resource_key::{ImageResourceKey, ImageResourceSource, ResolvedImage, image_resource_key};
 
 use super::fetch::StyleResourceContext;
-use crate::bindings::promise::OnceSteps;
+use crate::bindings::promise::{OnceSteps, WaitingSteps};
 use crate::dom::document::{CppDocument, document_of};
 use crate::fetch::infrastructure::http::requests::materialize;
 use crate::html::decoded_image_data::{DecodedImageData, data_from_ref, register_client, unregister_client};
@@ -523,9 +523,12 @@ impl CssImageResources {
         let request = Self::fetch_an_external_image_for_a_stylesheet(vm, &this.document, image, &key.url);
         let id = this.add(vm, key, request);
         *this.last_image.borrow_mut() = source.map(|source| (source, id));
-        let on_finish = OnceSteps::new(vm, LoadCaptures { resources: this, id }, |vm, captures| {
-            CssImageResources::did_load(captures.resources, vm, captures.id);
-        });
+        let on_finish = OnceSteps::new(
+            vm,
+            ImageResourceLoaded {
+                captures: LoadCaptures { resources: this, id },
+            },
+        );
         add_callbacks(vm, request, Some(on_finish), None, None, PixelUse::Drawn, true);
         // Only a new request can have run callbacks since the check for a live resource.
         this.for_new_user(vm, id)
@@ -727,4 +730,17 @@ pub unsafe extern "C" fn web_rust_css_image_resources_image_data_did_update(clie
     // SAFETY: The resources hold the registration, so they are live.
     let resources: ResourcesRef = unsafe { Gc::from_non_null(client.resources.cast()) };
     resources.notify_clients(client.id);
+}
+
+/// When the image resource has finished decoding.
+#[derive(Clone, Trace)]
+struct ImageResourceLoaded {
+    captures: LoadCaptures,
+}
+
+impl WaitingSteps for ImageResourceLoaded {
+    fn run(self, vm: &Vm) {
+        let Self { captures } = self;
+        CssImageResources::did_load(captures.resources, vm, captures.id);
+    }
 }

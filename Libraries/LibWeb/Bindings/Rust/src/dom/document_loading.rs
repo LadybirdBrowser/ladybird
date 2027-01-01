@@ -37,7 +37,7 @@ use super::incremental_document_parser::ParserHost;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::interface::wrap;
 use crate::bindings::promise::{
-    OnceSteps, TaskSource, deferred_invoke, pending_steps, queue_a_global_task, run_pending_steps,
+    OnceSteps, TaskSource, WaitingSteps, deferred_invoke, pending_steps, queue_a_global_task, run_pending_steps,
 };
 use crate::bindings::world::{on_main_thread, with_call_context};
 use crate::dom::custom_event::CustomEvent;
@@ -508,18 +508,16 @@ fn load_media_document(vm: &Vm, document: &CppDocument, navigation_params: &CppN
     //        However, if we don't, then we get stuck in HTMLParser::the_end() waiting for the media file to load, which
     //        never happens.
     let body = fields.body.expect("the response of a navigation has a body");
+    let steps = StopParsingMediaDocument {
+        document: document.clone(),
+    };
     if kind == MediaDocumentKind::Image {
         // INTEROP: All major engines present the image from the response that was navigated to rather than fetching it
         //          again. A second fetch would be subject to the Content-Security-Policy of that same response.
-        let stop_parsing = OnceSteps::new(vm, document.clone(), |vm, document| {
-            dom_bindings::document_run_the_end_without_an_html_parser(on_main_thread(vm), document.cell());
-        });
+        let stop_parsing = OnceSteps::new(vm, steps);
         let request = create_from_image_response_body(vm, document, document.url(), &body, false, Some(stop_parsing));
         set_resource_from_navigation_response(on_main_thread(vm), host.cell(), request);
     } else {
-        let steps = StopParsingMediaDocument {
-            document: document.clone(),
-        };
         fully_read(vm, realm, &body, steps, realm);
     }
 
@@ -529,17 +527,23 @@ fn load_media_document(vm: &Vm, document: &CppDocument, navigation_params: &CppN
     // to be true for the Document.
 }
 
-#[derive(Trace)]
+#[derive(Clone, Trace)]
 struct StopParsingMediaDocument {
     document: CppDocument,
 }
 
 impl ProcessBody for StopParsingMediaDocument {
     fn process_body(&self, vm: &Vm, _data: Vec<u8>) {
-        dom_bindings::document_run_the_end_without_an_html_parser(on_main_thread(vm), self.document.cell());
+        WaitingSteps::run(self.clone(), vm);
     }
 
     fn process_body_error(&self, _vm: &Vm, _error: Value) {}
+}
+
+impl WaitingSteps for StopParsingMediaDocument {
+    fn run(self, vm: &Vm) {
+        dom_bindings::document_run_the_end_without_an_html_parser(on_main_thread(vm), self.document.cell());
+    }
 }
 
 /// Loads the document that shows the PDF of `pdf_response` in the bundled pdf.js viewer, whose page is `viewer_markup`.

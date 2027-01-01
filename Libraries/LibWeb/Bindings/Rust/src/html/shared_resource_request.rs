@@ -50,7 +50,7 @@ use libweb_rust::image_decoder;
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class};
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::promise::OnceSteps;
+use crate::bindings::promise::{OnceSteps, WaitingSteps};
 use crate::bindings::world::on_main_thread;
 use crate::css::image_resources::image_data_shown_by_css;
 use crate::dom::document::{CppDocument, document_of};
@@ -853,27 +853,21 @@ fn fetch_image(element: &NodeCell, request: SharedResourceRequestRef, fetch_id: 
         // NB: The request may outlive the interest of a video element in it, so its callbacks must not keep the element
         //     alive.
         let steps = if is_video {
-            let element = WeakCppCell::new(vm, &CppCell::of_node(element));
             OnceSteps::new(
                 vm,
-                (element, (fetch_id, fetch_end)),
-                |vm, (element, (fetch_id, fetch_end))| {
-                    // SAFETY: A cell that the weak reference still has is the live element.
-                    let element = element
-                        .get()
-                        .and_then(|element| unsafe { DomNode::from_ptr(element.as_ptr()) });
-                    if let Some(element) = element {
-                        image_fetch_ended(on_main_thread(vm), element.cell(), fetch_id, fetch_end);
-                    }
+                PosterFrameFetchEnded {
+                    element: WeakCppCell::new(vm, &CppCell::of_node(element)),
+                    fetch_id,
+                    fetch_end,
                 },
             )
         } else {
-            let element = DomNode::from(element);
             OnceSteps::new(
                 vm,
-                (element, (fetch_id, fetch_end)),
-                |vm, (element, (fetch_id, fetch_end))| {
-                    image_fetch_ended(on_main_thread(vm), element.cell(), fetch_id, fetch_end);
+                ElementImageFetchEnded {
+                    element: DomNode::from(element),
+                    fetch_id,
+                    fetch_end,
                 },
             )
         };
@@ -985,5 +979,44 @@ pub unsafe extern "C" fn web_rust_lend_current_image_resource(
         let mime_type = mime_type.as_deref().unwrap_or_default().as_bytes();
         // SAFETY: Guaranteed by the caller.
         unsafe { steps(context, &RustUrl::from_url(request.url()), ak::Span::new(mime_type)) };
+    }
+}
+
+/// When the fetch of the image that an element shows ended.
+#[derive(Clone, Trace)]
+struct ElementImageFetchEnded {
+    element: DomNode,
+    fetch_id: u64,
+    fetch_end: ImageElementFetchEnd,
+}
+
+impl WaitingSteps for ElementImageFetchEnded {
+    fn run(self, vm: &Vm) {
+        image_fetch_ended(on_main_thread(vm), self.element.cell(), self.fetch_id, self.fetch_end);
+    }
+}
+
+/// When the fetch of the poster frame of a video element ended.
+#[derive(Clone, Trace)]
+struct PosterFrameFetchEnded {
+    element: WeakCppCell,
+    fetch_id: u64,
+    fetch_end: ImageElementFetchEnd,
+}
+
+impl WaitingSteps for PosterFrameFetchEnded {
+    fn run(self, vm: &Vm) {
+        let Self {
+            element,
+            fetch_id,
+            fetch_end,
+        } = self;
+        // SAFETY: A cell that the weak reference still has is the live element.
+        let element = element
+            .get()
+            .and_then(|element| unsafe { DomNode::from_ptr(element.as_ptr()) });
+        if let Some(element) = element {
+            image_fetch_ended(on_main_thread(vm), element.cell(), fetch_id, fetch_end);
+        }
     }
 }
