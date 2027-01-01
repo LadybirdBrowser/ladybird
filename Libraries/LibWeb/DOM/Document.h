@@ -318,9 +318,6 @@ public:
 
     void set_window(HTML::Window&);
 
-    GC::Ptr<HTML::WindowProxy const> default_view() const;
-    GC::Ptr<HTML::WindowProxy> default_view();
-
     Utf16FlyString const& content_type() const { return m_document_core.content_type; }
     void set_content_type(Utf16FlyString content_type) { m_document_core.content_type = move(content_type); }
 

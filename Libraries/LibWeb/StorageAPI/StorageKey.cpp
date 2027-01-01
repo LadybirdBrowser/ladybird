@@ -11,16 +11,6 @@
 
 namespace Web::StorageAPI {
 
-// https://storage.spec.whatwg.org/#obtain-a-storage-key
-Optional<StorageKey> obtain_a_storage_key(HTML::EnvironmentSettingsObject const& environment)
-{
-    // 1. Let key be the result of running obtain a storage key for non-storage purposes with environment.
-    auto key = obtain_a_storage_key_for_non_storage_purposes(environment);
-
-    // 2-4. The rest is the same for every origin; see the overload taking one.
-    return obtain_a_storage_key(key.origin);
-}
-
 // https://storage.spec.whatwg.org/#obtain-a-storage-key-for-non-storage-purposes
 StorageKey obtain_a_storage_key_for_non_storage_purposes(HTML::EnvironmentSettingsObject const& environment)
 {
