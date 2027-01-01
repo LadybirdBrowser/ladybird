@@ -8,14 +8,16 @@ use core::cell::Cell;
 
 use ak::Utf16FlyString;
 use libgc_api::Trace;
+use libsnapshot_rust::{AnyCell, Field, Loader, Refusal, Snapshot, SnapshotField, Wire, Writer};
 
-use crate::gc::class::{Class, GcCell, cast_ref, define_cell};
+use crate::gc::class::{Class, Extends, GcCell, cast_ref, define_cell};
 use crate::gc::defer_gc::DeferGc;
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::member::RecordedCell;
 use crate::layout::object::{Object, TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID, ViewWindow, typed_array_kind};
+use crate::layout::shape::Shape;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{
     CanonicalIndexMode, canonical_numeric_index_string, construct, get_prototype_from_constructor, length_of_array_like,
@@ -47,6 +49,8 @@ use crate::runtime::realm::Realm;
 use crate::runtime::static_properties::{intrinsic, length, method, number, prototype, static_property_table, string};
 use crate::runtime::uint8_array::{Uint8ArrayConstructorHelpers, Uint8ArrayPrototypeHelpers};
 use crate::runtime::value::same_value;
+use crate::snapshot::RealmLoader;
+use crate::snapshot::object::make_object_from;
 
 pub use crate::layout::object::TypedArrayBase;
 
@@ -161,12 +165,95 @@ define_cell!(TypedArrayBase, Object, extends: [Object], methods: TYPED_ARRAY_BAS
 // SAFETY: The viewed buffer in the storage is the only cell a TypedArrayBase adds to its Object.
 libgc_api::trace_fields!(unsafe TypedArrayBase { base, storage; untraced: window, kind, element_size });
 
+/// A typed array of a page that was saved, which has no buffer yet.
+pub fn make_loaded_typed_array<T: GcCell + Extends<TypedArrayBase> + Extends<Object>>(
+    loader: &mut Loader<'_>,
+    kind: Kind,
+) -> Result<AnyCell, Refusal> {
+    let RealmLoader { vm, realm, .. } = RealmLoader::of(loader);
+    let root_shape = realm.intrinsics().typed_array_root_shape(vm);
+    make_object_from::<T, _>(loader, TypedArrayBase::without_buffer(T::CLASS, root_shape, kind))
+}
+
+// SAFETY: make_loaded_typed_array() gives the fields values that no script can change, and read_state() the others.
+unsafe impl Snapshot for TypedArrayBase {
+    const KIND: &'static str = "TypedArray";
+
+    fn fields(fields: &mut Vec<Field>) {
+        Object::fields(fields);
+        fields.push(Field::new("[[ViewedArrayBuffer]]", Wire::Reference));
+        fields.push(Field::new("[[ByteLength]]", ByteLength::wire()));
+        fields.push(Field::new("window", ViewWindow::wire()));
+    }
+
+    fn write_state(&self, writer: &mut Writer<'_>) {
+        let Self {
+            base,
+            window,
+            kind: _,
+            element_size: _,
+            storage,
+        } = self;
+        let TypedArrayBaseStorage {
+            viewed_array_buffer: _,
+            byte_length,
+            content_type: _,
+        } = storage;
+        base.write_state(writer);
+        writer.enter_field("[[ViewedArrayBuffer]]");
+        self.viewed_array_buffer().write(writer);
+        byte_length.get().write(writer);
+        window.write(writer);
+    }
+
+    unsafe fn read_state(this: *mut Self, loader: &mut Loader<'_>) -> Result<(), Refusal> {
+        let (buffer, byte_length, window);
+        // SAFETY: The caller passes a typed array that make_loaded_typed_array() made. Its fields own nothing yet.
+        unsafe {
+            Object::read_state(&raw mut (*this).base, loader)?;
+            (buffer, byte_length, window) = (Gc::read(loader)?, ByteLength::read(loader)?, ViewWindow::read(loader)?);
+            (&raw mut (*this).window).write(window);
+        }
+        // SAFETY: All of its fields have values now.
+        let typed_array = unsafe { &*this };
+        typed_array.storage.viewed_array_buffer.set(Some(buffer));
+        typed_array.set_byte_length(byte_length);
+        Ok(())
+    }
+
+    fn after_load(&self, loader: &mut Loader<'_>) -> Result<(), Refusal> {
+        let buffer = self.viewed_array_buffer();
+        self.window
+            .check_loaded(&buffer, self.byte_length(), self.element_size())?;
+        self.update_cached_data_offset(RealmLoader::of(loader).vm);
+        Ok(())
+    }
+}
+
 /// The typed array an internal method of a typed array was called on.
 fn as_typed_array(object: &Object) -> &TypedArrayBase {
     cast_ref(object)
 }
 
 impl TypedArrayBase {
+    /// What new typed arrays and those of a page that was saved start from.
+    pub(crate) fn without_buffer(class: &'static Class, shape: Gc<Shape>, kind: Kind) -> TypedArrayBase {
+        let object = Object::new_with_shape(class, shape, MayInterfereWithIndexedPropertyAccess::Yes);
+        object.set_is_typed_array();
+        object.class_bits.set(typed_array_kind::TAG | kind as u8);
+        TypedArrayBase {
+            base: object,
+            window: ViewWindow::new(ByteLength::Length(0), 0),
+            kind: kind as u8,
+            element_size: Cell::new(kind.element_type().size() as u8),
+            storage: TypedArrayBaseStorage {
+                viewed_array_buffer: RecordedCell::new(None),
+                byte_length: Cell::new(ByteLength::Length(0)),
+                content_type: Cell::new(kind.content_type()),
+            },
+        }
+    }
+
     /// TypedArray<T>(Object& prototype, size_t array_length, ArrayBuffer& array_buffer, Kind kind), for `class`, which is
     /// the class of the typed array of `kind`. One without a buffer must get it before anything else can see it.
     fn new(
@@ -178,23 +265,9 @@ impl TypedArrayBase {
         array_buffer: Option<Gc<ArrayBuffer>>,
         kind: Kind,
     ) -> TypedArrayBase {
-        let element_size = kind.element_type().size() as u8;
         let shape = realm.intrinsics().shape_for_new_typed_array(vm, prototype);
-        let object = Object::new_with_shape(class, shape, MayInterfereWithIndexedPropertyAccess::Yes);
-        object.set_is_typed_array();
-        object.class_bits.set(typed_array_kind::TAG | kind as u8);
-        let typed_array = TypedArrayBase {
-            base: object,
-            window: ViewWindow::new(ByteLength::Length(0), 0),
-            kind: kind as u8,
-            element_size: Cell::new(element_size),
-            storage: TypedArrayBaseStorage {
-                viewed_array_buffer: RecordedCell::new(None),
-                byte_length: Cell::new(ByteLength::Length(0)),
-                content_type: Cell::new(kind.content_type()),
-            },
-        };
-        assert!(array_length.checked_mul(usize::from(element_size)).is_some());
+        let typed_array = Self::without_buffer(class, shape, kind);
+        assert!(array_length.checked_mul(typed_array.element_size()).is_some());
         // NB: The data offset can only be cached once the view is a cell. Its creators do that with
         //     update_cached_data_offset() right after allocating it.
         typed_array.storage.viewed_array_buffer.set(array_buffer);
@@ -1395,7 +1468,8 @@ macro_rules! define_typed_arrays {
     ($($class:ident, $snake:ident, $prototype:ident, $prototype_accessor:ident, $constructor:ident, $constructor_accessor:ident;)*) => {
         $(
             #[repr(C)]
-            #[derive(Trace)]
+            #[derive(Trace, Snapshot)]
+            #[snapshot(kind)]
             pub struct $class {
                 base: TypedArrayBase,
             }

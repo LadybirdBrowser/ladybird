@@ -9,6 +9,7 @@ use liballocator::Vector;
 
 use ak::Utf16String;
 use libgc_api::Trace;
+use libsnapshot_rust::{Refusal, Snapshot};
 
 use crate::gc::class::{ExternalMemorySize, GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -22,11 +23,15 @@ use crate::runtime::ecmascript_function_object::forwards_its_call;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::weak_map::WeakMap;
+use crate::snapshot::expect;
 use crate::source_range::SourceRange;
 use crate::utf16::{Utf16View, utf16_string_external_memory_size};
 
+#[derive(Snapshot)]
 pub struct TracebackFrame {
+    #[snapshot("function name")]
     pub function_name: Utf16String,
+    #[snapshot("place")]
     pub cached_source_range: Option<SourceRange>,
 }
 
@@ -111,24 +116,37 @@ pub enum SkippedFrames {
 }
 
 /// [[ErrorData]]: the call stack an error was created on.
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
 pub struct ErrorData {
     #[gc(untraced)]
+    #[snapshot("frames")]
     traceback: Vec<TracebackFrame>,
     /// How many of the frames, from the innermost, the stack string shows, or None for an error without a stack, whose
     /// stack is undefined. Such an error has frames only while the VM keeps long stack traces.
+    #[snapshot("frames shown")]
     shown_frame_count: Option<usize>,
     /// How many of the frames, from the innermost, the error would keep if the VM kept no long stack traces. What script
     /// can observe, such as the location of an error event, reads only these, so it does not change while a debugger is
     /// attached. Unlike shown_frame_count, it counts the outermost execution context when the walk got to it inside the
     /// limit.
+    #[snapshot("frames for script")]
     script_visible_frame_count: usize,
+    #[snapshot("stack")]
     cached_string: RecordedCell<Option<Gc<PrimitiveString>>>,
     /// Whether the error data keeps the stack string of its object itself, see ErrorData::set_cached_string().
+    #[snapshot(made_again = "an Error keeps its stack itself", init = true)]
     caches_string: bool,
 }
 
 impl ErrorData {
+    pub(crate) fn check_loaded(&self) -> Result<(), Refusal> {
+        let shown_or_visible = self.shown_frame_count.unwrap_or(0).max(self.script_visible_frame_count);
+        expect(
+            shown_or_visible <= self.traceback.len(),
+            "an error shows more frames than it has",
+        )
+    }
+
     /// Error data of an error of the realm, with the frames that script of the realm may see (see
     /// Vm::realm_may_see_frame()).
     pub fn new(vm: &Vm, realm: Option<Gc<Realm>>) -> Self {

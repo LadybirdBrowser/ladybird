@@ -8,6 +8,7 @@ use liballocator::Vector;
 
 use ak::Utf16String;
 use libjs_abi::Builtin;
+use libsnapshot_rust::{Field, Loader, Refusal, Snapshot, Writer};
 
 use crate::gc::class::{Class, define_cell, downcast_ref};
 use crate::interpreter::vm::Vm;
@@ -203,5 +204,27 @@ impl FunctionObject {
     /// The function as a NativeFunction, if it is one.
     pub fn as_native_function(&self) -> Option<&NativeFunction> {
         downcast_ref(self)
+    }
+}
+
+// SAFETY: A function object adds nothing to its object.
+unsafe impl Snapshot for FunctionObject {
+    const KIND: &'static str = "Function";
+
+    fn fields(fields: &mut Vec<Field>) {
+        Object::fields(fields);
+    }
+
+    fn write_state(&self, writer: &mut Writer<'_>) {
+        self.base.write_state(writer);
+    }
+
+    unsafe fn read_state(this: *mut Self, loader: &mut Loader<'_>) -> Result<(), Refusal> {
+        // SAFETY: Forwarded from the caller.
+        unsafe { Object::read_state(&raw mut (*this).base, loader) }
+    }
+
+    fn after_load(&self, _: &mut Loader<'_>) -> Result<(), Refusal> {
+        Ok(())
     }
 }

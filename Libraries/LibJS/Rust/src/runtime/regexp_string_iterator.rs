@@ -7,6 +7,7 @@
 use core::cell::Cell;
 
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -17,16 +18,22 @@ use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::realm::Realm;
 
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "RegExpStringIterator")]
 pub struct RegExpStringIterator {
     base: Object,
+    #[snapshot("[[IteratingRegExp]]")]
     regexp_object: Gc<Object>,
+    #[snapshot("[[IteratedString]]")]
     string: Gc<PrimitiveString>,
     #[gc(untraced)]
+    #[snapshot("[[Global]]")]
     global: bool,
     #[gc(untraced)]
+    #[snapshot("[[Unicode]]")]
     unicode: bool,
     #[gc(untraced)]
+    #[snapshot("[[Done]]")]
     done: Cell<bool>,
 }
 

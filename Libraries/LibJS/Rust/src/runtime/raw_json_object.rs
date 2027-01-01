@@ -7,6 +7,7 @@
 use core::cell::Cell;
 
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -21,11 +22,13 @@ use crate::runtime::realm::Realm;
 
 /// An object with an [[IsRawJSON]] internal slot, which JSON.rawJSON creates.
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "RawJSONObject")]
 pub struct RawJSONObject {
     base: Object,
     /// OPTIMIZATION: The only named property is "rawJSON".
     #[gc(untraced = "the object traces its inline named storage")]
+    #[snapshot(made_again = "a loaded object has its properties outside of the cell", init = [const { Cell::new(Value::UNDEFINED) }; 1])]
     inline_named_storage: [Cell<Value>; 1],
 }
 

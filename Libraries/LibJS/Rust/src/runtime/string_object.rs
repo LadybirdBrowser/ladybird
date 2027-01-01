@@ -7,6 +7,7 @@
 use core::cell::Cell;
 
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::gc::class::{Class, GcCell, cast_ref, define_cell};
 use crate::gc::root::MarkedVec;
@@ -32,12 +33,15 @@ use crate::runtime::realm_watchpoints;
 
 /// A String exotic object, whose [[StringData]] is `string`.
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "StringObject")]
 pub struct StringObject {
     base: Object,
     /// All String objects have an own "length".
     #[gc(untraced = "the object traces its inline named storage")]
+    #[snapshot(made_again = "a loaded object has its properties outside of the cell", init = [const { Cell::new(Value::UNDEFINED) }; 1])]
     inline_named_storage: [Cell<Value>; 1],
+    #[snapshot("[[StringData]]")]
     string: Gc<PrimitiveString>,
 }
 

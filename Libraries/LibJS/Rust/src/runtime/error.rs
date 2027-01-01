@@ -6,6 +6,7 @@
 
 use ak::Utf16String;
 use libgc_api::Trace;
+use libsnapshot_rust::{Loader, Refusal, Snapshot};
 
 use super::completion::{Throw, ThrowCompletionOr};
 use super::error_types::ErrorType;
@@ -106,9 +107,11 @@ impl Vm {
 
 /// The Error objects, which have an [[ErrorData]] internal slot. The NativeError objects extend it.
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "Error", after = Error::check_loaded)]
 pub struct Error {
     base: Object,
+    #[snapshot("[[ErrorData]]")]
     error_data: ErrorData,
 }
 
@@ -137,6 +140,10 @@ pub fn error_data_of_error(object: &Object) -> Option<&ErrorData> {
 }
 
 impl Error {
+    fn check_loaded(&self, _: &mut Loader<'_>) -> Result<(), Refusal> {
+        self.error_data.check_loaded()
+    }
+
     /// An error with `prototype`, for `class`, which is Error or a class that extends it.
     pub fn new(vm: &Vm, realm: Gc<Realm>, class: &'static Class, prototype: Gc<Object>) -> Error {
         Error {
@@ -228,7 +235,8 @@ macro_rules! define_native_errors {
     ($($class:ident: $prototype:ident;)*) => {
         $(
             #[repr(C)]
-            #[derive(Trace)]
+            #[derive(Trace, Snapshot)]
+            #[snapshot(kind)]
             pub struct $class {
                 base: Error,
             }

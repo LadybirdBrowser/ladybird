@@ -5,6 +5,7 @@
  */
 
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -17,9 +18,11 @@ use crate::runtime::realm::Realm;
 
 /// A BigInt object, whose [[BigIntData]] is `bigint`.
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "BigIntObject")]
 pub struct BigIntObject {
     base: Object,
+    #[snapshot("[[BigIntData]]")]
     bigint: Gc<BigInt>,
 }
 

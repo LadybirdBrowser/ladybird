@@ -5,6 +5,7 @@
  */
 
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::gc::class::{ExternalMemorySize, Finalize, GcCell, define_cell};
 use crate::gc::defer_gc::DeferGc;
@@ -24,9 +25,11 @@ use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
 use crate::runtime::realm::Realm;
 
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "Set")]
 pub struct Set {
     base: Object,
+    #[snapshot("[[SetData]]")]
     storage: GcRefCell<Storage<NoValue>>,
 }
 
@@ -98,6 +101,7 @@ impl Set {
         self.storage.borrow().len()
     }
 
+    #[inline]
     pub(super) fn next_value(&self, position: &Position) -> Option<Value> {
         position.next(&self.storage.borrow()).map(|(key, _)| key)
     }

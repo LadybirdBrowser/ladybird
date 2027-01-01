@@ -9,6 +9,7 @@ use std::collections::HashSet;
 
 use ak::Utf16String;
 use libgc_api::Trace;
+use libsnapshot_rust::{Loader, Refusal, Snapshot};
 
 use crate::bytecode::executable::StaticPropertyLookupCacheSite as Site;
 use crate::gc::class::{GcCell, cast_ref, define_cell};
@@ -39,6 +40,7 @@ use crate::runtime::property_descriptor::{
 use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
 use crate::runtime::realm::Realm;
 use crate::runtime::value::same_value;
+use crate::snapshot::RealmLoader;
 
 // NOTE: We can't rely on native stack overflows to catch infinite recursion in Proxy traps,
 //       since the compiler may decide to optimize tail/sibling calls into loops.
@@ -108,15 +110,31 @@ fn may_have_any_value(target: Gc<Object>, property_key: &PropertyKey) -> bool {
 }
 
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "Proxy", after = ProxyObject::mark_loaded_target)]
 pub struct ProxyObject {
     base: FunctionObject,
-    target: Member<Object>,  // [[ProxyTarget]]
+    #[snapshot("[[ProxyTarget]]")]
+    target: Member<Object>, // [[ProxyTarget]]
+    #[snapshot("[[ProxyHandler]]")]
     handler: Member<Object>, // [[ProxyHandler]]
+    #[snapshot("is revoked")]
     is_revoked: Cell<bool>,
 }
 
 impl ProxyObject {
+    fn mark_loaded_target(&self, loader: &mut Loader<'_>) -> Result<(), Refusal> {
+        if let Some(array) = self.target().downcast::<Array>() {
+            array.set_is_proxy_target(true);
+        }
+        // NB: The target may be a proxy that does not know yet whether it can be called.
+        let target = RealmLoader::of(loader).innermost_object(self.target())?;
+        if target.downcast::<FunctionObject>().is_none() {
+            self.clear_is_function();
+        }
+        Ok(())
+    }
+
     pub(crate) const TARGET_OFFSET: usize = core::mem::offset_of!(Self, target);
     pub(crate) const HANDLER_OFFSET: usize = core::mem::offset_of!(Self, handler);
     pub(crate) const IS_REVOKED_OFFSET: usize = core::mem::offset_of!(Self, is_revoked);

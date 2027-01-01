@@ -17,8 +17,10 @@ use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::member::{Member, NullableMember, RecordedCell};
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::regexp_flags::RegExpFlags;
 use crate::runtime::accessor::Accessor;
 use crate::runtime::big_int::BigInt;
+use crate::runtime::object::{IterationKind, PropertyKind};
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::symbol::Symbol;
@@ -283,5 +285,42 @@ impl<T: SnapshotField> SnapshotField for GcRefCell<T> {
 
     fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
         T::read(loader).map(Self::new)
+    }
+}
+
+impl SnapshotField for IterationKind {
+    fn wire() -> Wire {
+        Wire::Choice(vec![
+            Field::new("key", Wire::NOTHING),
+            Field::new("value", Wire::NOTHING),
+            Field::new("key+value", Wire::NOTHING),
+        ])
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        writer.write_unsigned(self.0 as u64);
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        match loader.read_unsigned()? {
+            0 => Ok(Self(PropertyKind::Key)),
+            1 => Ok(Self(PropertyKind::Value)),
+            2 => Ok(Self(PropertyKind::KeyAndValue)),
+            _ => Err(Refusal::unknown_choice()),
+        }
+    }
+}
+
+impl SnapshotField for RegExpFlags {
+    fn wire() -> Wire {
+        Wire::Unsigned
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        self.bits().write(writer);
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        Ok(Self::from_bits(u8::read(loader)?))
     }
 }

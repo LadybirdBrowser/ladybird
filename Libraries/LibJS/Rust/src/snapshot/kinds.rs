@@ -7,16 +7,43 @@
 //! The kinds of cells that a file can have.
 
 use libsnapshot_rust::stream::{ByteReader, ByteWriter};
-use libsnapshot_rust::{AnyCell, Kind, Refusal, Rule, Snapshot};
+use libsnapshot_rust::{AnyCell, Kind, Loader, Refusal, Rule, Snapshot};
 
-use super::object::{make_array, make_object};
+use super::object::{make_array, make_object, make_object_with_root_shape};
 use super::primitives::{self, BIGINT, GLOBAL_ENVIRONMENT, REALM, STRING, SYMBOL};
 use super::{RealmLoader, RealmWriter, builtins};
 use crate::gc::class::{Extends, GcCell, class_of};
 use crate::gc::class_id::ClassId;
 use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::object::Object;
+use crate::runtime::aggregate_error::AggregateError;
 use crate::runtime::array::Array;
+use crate::runtime::array_buffer::ArrayBuffer;
+use crate::runtime::array_iterator::ArrayIterator;
+use crate::runtime::big_int_object::BigIntObject;
+use crate::runtime::boolean_object::BooleanObject;
+use crate::runtime::data_view::DataView;
+use crate::runtime::date::Date;
+use crate::runtime::error::{
+    Error, EvalError, InternalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError,
+};
+use crate::runtime::map::Map;
+use crate::runtime::map_iterator::MapIterator;
+use crate::runtime::number_object::NumberObject;
+use crate::runtime::proxy_object::ProxyObject;
+use crate::runtime::raw_json_object::RawJSONObject;
+use crate::runtime::regexp_object::RegExpObject;
+use crate::runtime::regexp_string_iterator::RegExpStringIterator;
+use crate::runtime::set::Set;
+use crate::runtime::set_iterator::SetIterator;
+use crate::runtime::string_iterator::StringIterator;
+use crate::runtime::string_object::StringObject;
+use crate::runtime::suppressed_error::SuppressedError;
+use crate::runtime::symbol_object::SymbolObject;
+use crate::runtime::typed_array::{
+    self, BigInt64Array, BigUint64Array, Float16Array, Float32Array, Float64Array, Int8Array, Int16Array, Int32Array,
+    Uint8Array, Uint8ClampedArray, Uint16Array, Uint32Array, make_loaded_typed_array,
+};
 
 /// A kind of cells that other cells need as they are made, and not just to refer to them: a name has to be there for the
 /// properties that have it, and a Map finds its keys by what is in them. So the file has what such cells are made from,
@@ -56,6 +83,12 @@ pub const fn object_kind<T: Snapshot + GcCell + Extends<Object>>() -> Kind {
     Kind::of::<T>(make_object::<T>)
 }
 
+fn make_proxy(loader: &mut Loader<'_>) -> Result<AnyCell, Refusal> {
+    let RealmLoader { vm, realm, .. } = RealmLoader::of(loader);
+    let root_shape = realm.intrinsics().proxy_object_shape(vm);
+    make_object_with_root_shape::<ProxyObject>(loader, root_shape)
+}
+
 /// What becomes of a cell that is not a built-in object.
 pub fn rule_of_cell(cell: Gc<CellHeader>) -> Rule {
     Rule::Written(kind_of_class(class_of(cell).id).unwrap_or(&UNKNOWN))
@@ -93,6 +126,46 @@ kinds! {
     without_heads {
         Object => object_kind::<Object>(),
         Array => Kind::of::<Array>(make_array),
+        Map => object_kind::<Map>(),
+        Set => object_kind::<Set>(),
+        MapIterator => object_kind::<MapIterator>(),
+        SetIterator => object_kind::<SetIterator>(),
+        ArrayIterator => object_kind::<ArrayIterator>(),
+        StringIterator => object_kind::<StringIterator>(),
+        RegExpStringIterator => object_kind::<RegExpStringIterator>(),
+        SymbolObject => object_kind::<SymbolObject>(),
+        NumberObject => object_kind::<NumberObject>(),
+        BooleanObject => object_kind::<BooleanObject>(),
+        BigIntObject => object_kind::<BigIntObject>(),
+        Date => object_kind::<Date>(),
+        RawJSONObject => object_kind::<RawJSONObject>(),
+        RegExpObject => object_kind::<RegExpObject>(),
+        Error => object_kind::<Error>(),
+        EvalError => object_kind::<EvalError>(),
+        InternalError => object_kind::<InternalError>(),
+        RangeError => object_kind::<RangeError>(),
+        ReferenceError => object_kind::<ReferenceError>(),
+        SyntaxError => object_kind::<SyntaxError>(),
+        TypeError => object_kind::<TypeError>(),
+        URIError => object_kind::<URIError>(),
+        AggregateError => object_kind::<AggregateError>(),
+        SuppressedError => object_kind::<SuppressedError>(),
+        ArrayBuffer => object_kind::<ArrayBuffer>(),
+        DataView => object_kind::<DataView>(),
+        StringObject => object_kind::<StringObject>(),
+        ProxyObject => Kind::of::<ProxyObject>(make_proxy),
+        Uint8Array => Kind::of::<Uint8Array>(|loader| make_loaded_typed_array::<Uint8Array>(loader, typed_array::Kind::Uint8Array)),
+        Uint8ClampedArray => Kind::of::<Uint8ClampedArray>(|loader| make_loaded_typed_array::<Uint8ClampedArray>(loader, typed_array::Kind::Uint8ClampedArray)),
+        Uint16Array => Kind::of::<Uint16Array>(|loader| make_loaded_typed_array::<Uint16Array>(loader, typed_array::Kind::Uint16Array)),
+        Uint32Array => Kind::of::<Uint32Array>(|loader| make_loaded_typed_array::<Uint32Array>(loader, typed_array::Kind::Uint32Array)),
+        BigUint64Array => Kind::of::<BigUint64Array>(|loader| make_loaded_typed_array::<BigUint64Array>(loader, typed_array::Kind::BigUint64Array)),
+        Int8Array => Kind::of::<Int8Array>(|loader| make_loaded_typed_array::<Int8Array>(loader, typed_array::Kind::Int8Array)),
+        Int16Array => Kind::of::<Int16Array>(|loader| make_loaded_typed_array::<Int16Array>(loader, typed_array::Kind::Int16Array)),
+        Int32Array => Kind::of::<Int32Array>(|loader| make_loaded_typed_array::<Int32Array>(loader, typed_array::Kind::Int32Array)),
+        BigInt64Array => Kind::of::<BigInt64Array>(|loader| make_loaded_typed_array::<BigInt64Array>(loader, typed_array::Kind::BigInt64Array)),
+        Float16Array => Kind::of::<Float16Array>(|loader| make_loaded_typed_array::<Float16Array>(loader, typed_array::Kind::Float16Array)),
+        Float32Array => Kind::of::<Float32Array>(|loader| make_loaded_typed_array::<Float32Array>(loader, typed_array::Kind::Float32Array)),
+        Float64Array => Kind::of::<Float64Array>(|loader| make_loaded_typed_array::<Float64Array>(loader, typed_array::Kind::Float64Array)),
     }
 }
 
