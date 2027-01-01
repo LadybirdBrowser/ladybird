@@ -286,13 +286,6 @@ Optional<CSS::PseudoElement> Element::associated_shadow_host_pseudo_element() co
     return static_cast<CSS::PseudoElement>(pseudo_element_plus_one - 1);
 }
 
-// https://html.spec.whatwg.org/multipage/dom.html#the-directionality
-// NB: libweb_rust computes the directionality, see Rust/src/html/directionality.rs.
-Element::Directionality Element::directionality() const
-{
-    return static_cast<Directionality>(RustFFI::rust_html_directionality(this));
-}
-
 Optional<Utf16FlyString> Element::name() const
 {
     auto name = get_attribute_ns({}, HTML::AttributeNames::name);

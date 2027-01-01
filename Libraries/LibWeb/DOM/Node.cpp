@@ -186,13 +186,6 @@ GC::Ptr<HTML::LocalNavigable> Node::navigable() const
     return document().navigable();
 }
 
-// https://dom.spec.whatwg.org/#concept-shadow-including-root
-Node& Node::shadow_including_root()
-{
-    // NB: libweb_rust runs the algorithm, see Rust/src/dom/queries.rs.
-    return const_cast<Node&>(*RustFFI::rust_dom_shadow_including_root(this));
-}
-
 // NB: Rust lays out the slot, and C++ alone makes and destroys the exception in its storage.
 static_assert(sizeof(WebIDL::Exception) <= sizeof(RustFFI::HookException::storage));
 static_assert(alignof(WebIDL::Exception) <= alignof(RustFFI::HookException));
@@ -320,13 +313,6 @@ bool Node::is_scripting_disabled() const
 {
     // Scripting is disabled for a node when scripting is not enabled, i.e., when its node document's browsing context is null or when scripting is disabled for its relevant settings object.
     return !document().browsing_context() || HTML::is_scripting_disabled(HTML::relevant_settings_object(*this));
-}
-
-// https://dom.spec.whatwg.org/#concept-shadow-including-inclusive-descendant
-bool Node::is_shadow_including_inclusive_descendant_of(Node const& other) const
-{
-    // A shadow-including inclusive descendant is an object or one of its shadow-including descendants.
-    return RustFFI::rust_dom_is_shadow_including_descendant_of(this, &other, true);
 }
 
 // https://dom.spec.whatwg.org/#locate-a-namespace

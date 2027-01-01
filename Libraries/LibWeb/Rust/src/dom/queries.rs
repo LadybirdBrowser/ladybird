@@ -222,19 +222,6 @@ pub(super) fn shadow_including_root(node: NodeRef) -> NodeRef {
     root
 }
 
-/// The shadow-including root of the node.
-/// https://dom.spec.whatwg.org/#concept-shadow-including-root
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_shadow_including_root(node: EntryNode<'_>) -> &NodeCell {
-    let (_, node) = node.enter();
-    // SAFETY: The root is live as long as the node is.
-    unsafe { &*core::ptr::from_ref(shadow_including_root(node).cell()) }
-}
-
 /// The element that the mouse hovers with `node`: a node that is no element hovers the element it is inside of.
 pub(crate) fn hovered_element_of(node: NodeRef) -> Option<NodeRef> {
     if node.is_element() {
@@ -320,22 +307,6 @@ pub(crate) fn is_shadow_including_inclusive_descendant_of(node: NodeRef, other: 
         };
         current = host;
     }
-}
-
-/// Whether `node` is a shadow-including descendant of `other`, or an inclusive one where `inclusive` says so.
-/// https://dom.spec.whatwg.org/#concept-shadow-including-descendant
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_is_shadow_including_descendant_of(
-    node: EntryNode<'_>,
-    other: &NodeCell,
-    inclusive: bool,
-) -> bool {
-    let (main_thread, node) = node.enter();
-    let other = NodeRef::from_cell(other, &main_thread);
-    if node == other {
-        return inclusive;
-    }
-    is_shadow_including_inclusive_descendant_of(node, other)
 }
 
 /// https://dom.spec.whatwg.org/#concept-closed-shadow-hidden
