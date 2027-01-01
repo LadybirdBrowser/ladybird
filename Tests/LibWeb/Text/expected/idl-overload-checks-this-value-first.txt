@@ -1,0 +1,13 @@
+drawImage() on an object: TypeError: Not an object of type CanvasRenderingContext2D
+drawImage() on another platform object: TypeError: Not an object of type CanvasRenderingContext2D
+drawImage() on undefined: TypeError: Not an object of type CanvasRenderingContext2D
+append() on an object: TypeError: Not an object of type FormData
+drawImage() without arguments: TypeError: Overload resolution failed
+drawImage() with 4 arguments: TypeError: Overload resolution failed
+append() with 1 argument: TypeError: Overload resolution failed
+fill(undefined): no exception
+fill("nonzero"): no exception
+fill(path): no exception
+fill("invalid"): TypeError: Invalid value 'invalid' for enumeration type 'CanvasFillRule'
+fill(path) on an object: TypeError: Not an object of type CanvasRenderingContext2D
+fill(path) on a path: TypeError: Not an object of type CanvasRenderingContext2D
