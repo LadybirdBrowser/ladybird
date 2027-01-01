@@ -18,6 +18,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::pseudo_element::referenced_element;
 use crate::html::offset_parent::flat_tree_parent_element;
 use crate::layout::node_data::{GENERATED_FOR_LAST_SYNTHETIC, NodeSlotId};
+use crate::painting::paint_read::PaintRead as _;
 use crate::painting::style_queries;
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
@@ -86,9 +87,10 @@ fn scroll_timeline_source(main_thread: &MainThread<'_>, source: ScrollTimelineSo
             // NB: The nearest ancestor scroll container is the nearest one along the containing block chain, so an
             //     absolutely positioned box skips the ancestors that don't establish its containing block, as in
             //     other engines.
+            let target_row = host.and_then(|host| row_of(main_thread, host, target, pseudo_element));
             let mut position = host
                 .and_then(|host| {
-                    let row = row_of(main_thread, host, target, pseudo_element)?;
+                    let row = target_row?;
                     Some(host.read_rows(forced_read(), false, |rows| {
                         style_queries::position(rows, principal_box(rows, row))
                     }))
@@ -118,7 +120,11 @@ fn scroll_timeline_source(main_thread: &MainThread<'_>, source: ScrollTimelineSo
                             return false;
                         }
                         position = style_queries::position(rows, principal);
-                        style_queries::is_scroll_container(rows, row)
+                        // NB: The rendered legend of a fieldset is beside the box that scrolls in place of the fieldset.
+                        let scroll_box = rows.fieldset_scroll_box(row).filter(|&scroll_box| {
+                            target_row.is_none_or(|target| rows.is_inclusive_ancestor_of(scroll_box, target))
+                        });
+                        style_queries::is_scroll_container(rows, scroll_box.unwrap_or(row))
                     });
                     if found {
                         break;
@@ -189,7 +195,12 @@ pub(crate) unsafe fn find_scroll_timeline_boxes(source: ScrollTimelineSource, is
         (row, 0)
     } else {
         let row = layout_node(&main_thread, host, element)?;
-        (row, element.style_node_id().map_or(0, StyleNodeID::raw))
+        // NB: The anonymous content box of a fieldset scrolls in place of the fieldset.
+        let scroller = host.read_rows(forced_read(), false, |rows| rows.fieldset_scroll_box(row));
+        (
+            scroller.unwrap_or(row),
+            element.style_node_id().map_or(0, StyleNodeID::raw),
+        )
     };
     let scroll_node = crate::dom::box_description::async_scroll_node_stable_id(
         &mut main_thread,
