@@ -115,6 +115,8 @@ private:
     virtual void update_remote_navigable(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::ReplicatedNavigableState) override;
     virtual void content_navigable_completely_finished_loading(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id) override;
     virtual void update_local_root_container_state(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::ReplicatedContainerState) override;
+    virtual ErrorOr<OwnPtr<IPC::MessageBuffer>> handle_raw(Web::PageId, IPC::RawMessage&) override;
+
     virtual void close_server() override;
     virtual void start_worker_thread(IPC::ChannelEnd<WebWorkerServerEndpoint> worker_end, Web::HTML::AgentType agent_type) override;
     virtual Messages::WebContentServer::GetWindowHandleResponse get_window_handle(Web::PageId page_id) override;
@@ -176,15 +178,12 @@ private:
     virtual void abort_navigable_document(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id) override;
     virtual void unfullscreen_navigable_document(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id) override;
     virtual void fullscreen_navigable_container(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId requesting_navigable_id, Web::Fullscreen::RequestType request_type) override;
-    virtual void container_fullscreen_complete(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id) override;
     virtual void unfullscreen_navigable_container(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id) override;
-    virtual void container_unfullscreen_complete(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id) override;
     virtual void run_traversable_close_unload_task(Web::PageId page_id) override;
     virtual void update_nonchanging_navigable_history_state(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, u64 script_history_length, u64 script_history_index, Optional<Web::HTML::SessionHistoryEntryIdentity> oldest_entry, IPC::Reply<> reply) override;
     virtual void complete_history_operation(Web::PageId page_id, Web::HTML::CrossProcessId operation_id, Web::HistoryOperationOutcome outcome, Optional<i32> target_entry_step, u64 session_history_entry_count) override;
     virtual void set_viewport(Web::PageId page_id, Web::DevicePixelSize, double device_pixel_ratio, Web::ViewportIsFullscreen is_fullscreen) override;
     virtual void set_viewport_is_fullscreen(Web::PageId page_id, Web::ViewportIsFullscreen is_fullscreen) override;
-    virtual void deny_fullscreen_window(Web::PageId page_id) override;
     virtual void end_middle_button_scroll_for_press(Web::PageId page_id, u64 input_event_id) override;
     virtual void take_pointer_lock(Web::PageId page_id) override;
     virtual void key_event(Web::PageId page_id, Web::KeyEvent, u64 dispatch_id, bool wait_for_keyboard_scroll) override;
@@ -284,12 +283,8 @@ private:
     virtual void set_browsing_behavior(Web::PageId page_id, WebView::BrowsingBehavior) override;
     virtual void set_enable_global_privacy_control(Web::PageId page_id, bool) override;
     virtual void set_network_prediction_enabled(Web::PageId page_id, bool) override;
-    virtual void set_spell_checking_available(Web::PageId page_id, bool available) override;
-    virtual void set_writing_suggestions_available(Web::PageId page_id, bool available) override;
     virtual void set_geolocation_emulated_position(Web::PageId page_id, WebView::GeolocationPositionData, Optional<u16> error_code) override;
     virtual void geolocation_position_response(Web::PageId page_id, u64 request_id, WebView::GeolocationPositionData, Optional<u16> error_code) override;
-    virtual void notification_clicked(Web::PageId page_id, u64 notification_id) override;
-    virtual void notification_closed(Web::PageId page_id, u64 notification_id, bool by_user) override;
     virtual void set_has_focus(Web::PageId page_id, bool) override;
     virtual void set_focused_navigable(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id) override;
     virtual void consume_user_activation(Web::PageId page_id, Web::HTML::UserActivationConsumption) override;
@@ -322,19 +317,8 @@ private:
     virtual void run_javascript(Web::PageId page_id, String) override;
 
     virtual void did_open_dialog_in_another_process(Web::PageId page_id, Web::Page::PendingDialog dialog, Utf16String message) override;
-    virtual void color_picker_update(Web::PageId page_id, u64 request_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state) override;
-
-    virtual void request_translation_language_sample(Web::PageId page_id, IPC::Reply<Web::TranslationLanguageSample> reply) override;
-    virtual void start_translation(Web::PageId page_id, String source_language, String target_language) override;
-    virtual void stop_translation(Web::PageId page_id) override;
-    virtual void replace_context_menu_misspelling(Web::PageId page_id, Utf16String replacement) override;
-    virtual void accept_spelling_word(Web::PageId page_id, Utf16String word) override;
-    virtual void forget_accepted_spelling_words(Web::PageId page_id) override;
-    virtual void did_complete_spelling_menu_action_for_testing(Web::PageId page_id, String menu) override;
 
     virtual void copy_context_menu_image(Web::PageId page_id) override;
-    virtual void run_media_context_menu_action(Web::PageId, Web::MediaContextMenuAction) override;
-    virtual void set_media_context_menu_playback_rate(Web::PageId, double playback_rate) override;
 
     virtual void take_document_screenshot(Web::PageId page_id, Compositing::ScreenshotRequestId, bool from_the_viewport) override;
     virtual void take_tab_screenshot(Web::PageId, Compositing::ScreenshotRequestId, Web::HTML::CrossProcessId document_id, Optional<Gfx::IntRect> rect) override;
@@ -397,12 +381,7 @@ private:
 
     virtual void exit_fullscreen(Web::PageId page_id) override;
 
-    virtual void set_has_picture_in_picture_support(Web::PageId page_id, bool has_support) override;
     virtual void set_offers_to_trust_certificates(Web::PageId page_id, bool self_signed, bool invalid) override;
-    virtual void did_open_picture_in_picture_window(Web::PageId page_id, Gfx::IntSize window_size) override;
-    virtual void picture_in_picture_window_did_resize(Web::PageId page_id, Gfx::IntSize window_size) override;
-    virtual void picture_in_picture_window_did_close(Web::PageId page_id, bool pause_video) override;
-    virtual void set_picture_in_picture_window_controls_in_use(Web::PageId page_id, bool in_use) override;
 
     RefPtr<TestConnection> m_test_connection;
     RefPtr<Web::Compositor::CompositorConnection> m_compositor_connection;

@@ -236,6 +236,17 @@ void TestClientPageProxy::async_page_changed(u32 revision) const
         self.assertIn("    virtual void page_changed(u32 revision) = 0;\n", generated)
         self.assertNotIn("async_page_changed", generated)
 
+    def test_the_claim_of_a_routed_message_that_rust_receives_is_verified(self) -> None:
+        header, implementation = generate_files(
+            "endpoint Test routed by Web::PageId page_id { [RustReceiver] update(Web::PageId page_id, u32 value) =| }"
+        )
+        self.assertIn("public IPC::SenderClaimReceivers<Web::PageId>", header)
+        self.assertNotIn("IPC::SenderClaimReceiver<Web::PageId>)", header)
+        self.assertIn("return handle_routed_raw(", implementation)
+        self.assertIn("!IPC::verify_message_argument(*this, page_id.value())", implementation)
+        self.assertIn("handle_raw(Web::PageId page_id, IPC::RawMessage&) = 0;", header)
+        self.assertNotIn("void update(", header.split("class TestPageStub")[1])
+
     def test_a_synchronous_message_returning_values_cannot_be_routed(self) -> None:
         with self.assertRaises(RuntimeError) as raised:
             generate(ROUTED_SYNCHRONOUS_ENDPOINT)

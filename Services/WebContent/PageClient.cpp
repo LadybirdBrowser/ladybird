@@ -1764,11 +1764,6 @@ void PageClient::page_did_request_set_prompt_text(Utf16String const& text)
     client().async_did_request_set_prompt_text(m_id, text);
 }
 
-void PageClient::color_picker_update(u64 request_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state)
-{
-    page().color_picker_update(request_id, picked_color, state);
-}
-
 void PageClient::page_did_request_accept_dialog()
 {
     client().async_did_request_accept_dialog(m_id);

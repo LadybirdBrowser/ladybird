@@ -13,6 +13,7 @@ use core::ptr::NonNull;
 
 use ak::{Span, Utf16FlyString, Utf16String};
 use libcompositing_rust::css_pixels::FfiCssPixelRect;
+use libipc_rust::wire::{Decode, Encode};
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::cssom_view::element_bounding_client_rect;
@@ -368,20 +369,16 @@ pub extern "C" fn web_page_select_dropdown_closed(page: PageStateRef, request_id
     page.select_dropdown_closed(Vm::of_this_thread(), request_id, chosen_id.copied());
 }
 
+/// Web::HTML::ColorPickerUpdateState.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
+pub(crate) enum ColorPickerUpdateState {
+    Update,
+    Closed,
+}
+
 /// The user picked the color, a simple color, if any, and closed the picker if `closed` says so. Runs script.
-///
-/// # Safety
-///
-/// `color` must refer to the raw word of a string, which passes to Rust.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_page_color_picker_update(
-    page: PageStateRef,
-    request_id: u64,
-    color: Option<&usize>,
-    closed: bool,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let color = color.map(|color| unsafe { Utf16String::from_raw_owned(*color) });
+pub(super) fn color_picker_update(page: PageStateRef, request_id: u64, color: Option<Utf16String>, closed: bool) {
     let shown = &page.pickers.shown;
     let (target, value_before) = match &*shown.borrow() {
         Some(picker) => match &picker.picker {

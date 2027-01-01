@@ -20,6 +20,7 @@ use core::ops::Deref;
 use core::ptr::NonNull;
 
 use ak::Utf16FlyString;
+use libipc_rust::wire::{Decode, Encode};
 use libjs_rust::api::NAMES;
 use libjs_rust::api::{
     Attribute, CellHeader, DeferGc, DirectGetter, DirectGetterClass, EmbedderCell, EmbedderClass, EmbedderValue,
@@ -882,7 +883,7 @@ pub(crate) fn realm_is_window(realm: Gc<Realm>) -> bool {
 
 /// The navigator compatibility mode, numbered as Web::NavigatorCompatibilityMode is.
 #[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 pub(crate) enum NavigatorCompatibilityMode {
     Chrome = 0,
     Gecko = 1,

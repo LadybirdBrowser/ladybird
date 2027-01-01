@@ -6,9 +6,11 @@
 
 #pragma once
 
+#include <AK/Types.h>
+
 namespace Web {
 
-enum class NavigatorCompatibilityMode {
+enum class NavigatorCompatibilityMode : u8 {
     Chrome,
     Gecko,
     WebKit

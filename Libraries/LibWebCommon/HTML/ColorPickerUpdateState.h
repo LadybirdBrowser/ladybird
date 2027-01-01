@@ -6,9 +6,11 @@
 
 #pragma once
 
+#include <AK/Types.h>
+
 namespace Web::HTML {
 
-enum class ColorPickerUpdateState {
+enum class ColorPickerUpdateState : u8 {
     Update,
     Closed,
 };

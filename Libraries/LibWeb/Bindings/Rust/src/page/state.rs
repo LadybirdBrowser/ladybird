@@ -99,6 +99,15 @@ impl PageState {
         unsafe { web_page_for_each_hosted_document(self.page.as_ptr(), (&raw mut documents).cast(), append) };
         documents
     }
+
+    /// The active document of the top-level traversable, if this process hosts it.
+    pub(super) fn top_level_document(&self, vm: &Vm) -> Option<CppDocument> {
+        let is_top_level = |document: &&CppDocument| {
+            let navigable = document.navigable();
+            navigable.is_some_and(|navigable| navigable.is_top_level_traversable())
+        };
+        self.hosted_documents(vm).values().iter().find(is_top_level).cloned()
+    }
 }
 
 #[unsafe(no_mangle)]

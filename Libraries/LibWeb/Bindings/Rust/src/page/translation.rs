@@ -11,8 +11,8 @@
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 
-use ak::{Span, Utf16String};
-use libipc_rust::wire::{Decode, Encode};
+use ak::Utf16String;
+use libipc_rust::wire::{Decode, Encode, Utf8String};
 use libjs_rust::api::{CellRoot, EmbedderClass, EmbedderValue, GcRefCell, Trace, Vm};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::translation::{self, Run};
@@ -147,19 +147,12 @@ fn did_translate(unit: &PendingUnit, runs: Option<Vec<Run>>) {
     PageState::translate_next_units(unit.page, vm);
 }
 
-/// Translates the documents of the page from a language to another, which are UTF-8 strings, unless it is translated.
-///
-/// # Safety
-///
-/// The languages must be valid UTF-8.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_page_start_translation(page: PageStateRef, source: Span<'_, u8>, target: Span<'_, u8>) {
+/// Translates the documents of the page from a language to another, unless it is translated.
+pub(super) fn start_translation(page: PageStateRef, source: String, target: String) {
     let vm = Vm::of_this_thread();
     if page.is_translating() {
         return;
     }
-    // SAFETY: Guaranteed by the caller.
-    let [source, target] = [source, target].map(|it| unsafe { str::from_utf8_unchecked(it.as_slice()) }.to_owned());
     *page.translation.languages.borrow_mut() = Some(Languages { source, target });
     // NB: A document still loading starts too: The text its parser adds later is translated as the page adds it.
     let documents = page.hosted_documents(vm);
@@ -171,8 +164,7 @@ pub unsafe extern "C" fn web_page_start_translation(page: PageStateRef, source: 
 
 /// The UI process stops the translation as the tab's document changes, and as the user shows the original. So the page
 /// forgets it, and the next document isn't translated unless the UI process asks again.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_stop_translation(page: PageStateRef) {
+pub(super) fn stop_translation(page: PageStateRef) {
     let vm = Vm::of_this_thread();
     let translation = &page.translation;
     *translation.languages.borrow_mut() = None;
@@ -220,32 +212,23 @@ pub(super) fn schedule_translation_rescan(node: &NodeCell) {
     );
 }
 
-/// What tells which language the page is in, as strings whose references pass to C++, or 0 for none.
-#[repr(C)]
-pub struct LanguageSample {
-    declared_language: usize,
-    text: usize,
+/// What tells which language the page is in.
+#[derive(Encode, Decode)]
+pub(crate) struct LanguageSample {
+    declared_language: Option<Utf8String>,
+    text: Utf16String,
 }
 
 /// The UI process asks for the language of the tab's document, which a page hosting it answers.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_translation_language_sample(page: PageStateRef) -> LanguageSample {
+pub(super) fn language_sample(page: PageStateRef) -> LanguageSample {
     let vm = Vm::of_this_thread();
-    let is_top_level = |document: &&CppDocument| {
-        let navigable = document.navigable();
-        navigable.is_some_and(|navigable| navigable.is_top_level_traversable())
-    };
-    let (declared_language, text) = page
-        .hosted_documents(vm)
-        .values()
-        .iter()
-        .find(is_top_level)
-        .map_or((None, None), |document| {
-            translation::language_sample(on_main_thread(vm), document.cell())
-        });
-    let [declared_language, text] = [declared_language, text].map(|it| it.map_or(0, Utf16String::into_raw));
+    let (declared_language, text) = page.top_level_document(vm).map_or((None, None), |document| {
+        translation::language_sample(on_main_thread(vm), document.cell())
+    });
     LanguageSample {
-        declared_language,
-        text,
+        declared_language: declared_language
+            .filter(|language| !language.is_empty())
+            .map(|language| language.to_utf8().into()),
+        text: text.unwrap_or_default(),
     }
 }

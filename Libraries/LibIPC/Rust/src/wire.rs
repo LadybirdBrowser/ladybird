@@ -463,6 +463,12 @@ impl From<&ak::Utf16String> for Utf16String {
     }
 }
 
+impl From<Utf16String> for ak::Utf16String {
+    fn from(string: Utf16String) -> Self {
+        Self::from_utf16(&string.0)
+    }
+}
+
 impl Utf16String {
     pub fn to_string_lossy(&self) -> String {
         ak::Utf16View::Utf16(&self.0).to_utf8()

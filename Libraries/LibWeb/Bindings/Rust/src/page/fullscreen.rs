@@ -440,7 +440,7 @@ impl PageState {
     }
 
     /// Goes on with the operation under way, as the process that holds the container of the navigable with the ID is done.
-    fn did_complete_containers(page: PageStateRef, hosted_root: CrossProcessId, enters: bool) {
+    pub(super) fn did_complete_containers(page: PageStateRef, hosted_root: CrossProcessId, enters: bool) {
         let vm = Vm::of_this_thread();
         {
             let mut operations = page.fullscreen.operations.borrow_mut(vm);
@@ -537,8 +537,7 @@ pub extern "C" fn web_page_set_viewport_is_fullscreen(page: PageStateRef, is_ful
 
 // AD-HOC: The UI process makes the window fullscreen only for user activation from input it delivered. A request it
 //         refuses fails as one without transient activation does, instead of waiting for the window forever.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_did_deny_fullscreen_window(page: PageStateRef) {
+pub(super) fn did_deny_fullscreen_window(page: PageStateRef) {
     let vm = Vm::of_this_thread();
     let fullscreen = &page.fullscreen;
     if !fullscreen.is_window_changing.get() || fullscreen.viewport_is_fullscreen.get() {
@@ -554,14 +553,4 @@ pub extern "C" fn web_page_did_deny_fullscreen_window(page: PageStateRef) {
     }
     fullscreen.is_window_changing.set(false);
     process_operations(vm, page);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_container_fullscreen_complete(page: PageStateRef, hosted_root: &CrossProcessId) {
-    PageState::did_complete_containers(page, *hosted_root, true);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_container_unfullscreen_complete(page: PageStateRef, hosted_root: &CrossProcessId) {
-    PageState::did_complete_containers(page, *hosted_root, false);
 }

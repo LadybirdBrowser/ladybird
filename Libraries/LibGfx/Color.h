@@ -172,7 +172,6 @@ public:
     }
 
     [[nodiscard]] String to_string() const;
-    Utf16String to_utf16_string_without_alpha() const;
 
     void serialize_a_srgb_value(StringBuilder&) const;
     String serialize_a_srgb_value() const;

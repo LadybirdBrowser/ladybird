@@ -1534,12 +1534,6 @@ void Page::run_steps_after_dialog_closed()
         on_closed->function()();
 }
 
-void Page::color_picker_update(u64 request_id, Optional<Color> picked_color, HTML::ColorPickerUpdateState state)
-{
-    auto color = picked_color.map([](auto const& color) { return color.to_utf16_string_without_alpha().into_raw(); });
-    web_page_color_picker_update(m_state, request_id, color.has_value() ? &color.value() : nullptr, state == HTML::ColorPickerUpdateState::Closed);
-}
-
 CSSPixelRect Page::request_select_dropdown(HTML::HTMLElement& target, Vector<HTML::SelectItem> items, CSSPixelRect target_rect, CSSPixels item_font_size, u64 request_id)
 {
     auto navigable = target.document().navigable();
@@ -1560,36 +1554,6 @@ CSSPixelRect Page::request_select_dropdown(HTML::HTMLElement& target, Vector<HTM
     }
     m_client->page_did_request_select_dropdown(navigable->local_root()->id(), device_rect, item_font_size, move(items), on_close);
     return device_to_css_rect(device_rect);
-}
-
-void Page::replace_context_menu_misspelling(Utf16String const& replacement)
-{
-    web_page_replace_context_menu_misspelling(m_state, replacement.raw_identity());
-}
-
-void Page::accept_spelling_word(Utf16String const& word)
-{
-    web_page_accept_spelling_word(m_state, word.raw_identity());
-}
-
-void Page::set_spell_checking_available(bool available)
-{
-    web_page_set_editing_service_available(m_state, DOM::RustFFI::EDITING_SERVICE_SPELL_CHECKING, available);
-}
-
-void Page::set_writing_suggestions_available(bool available)
-{
-    web_page_set_editing_service_available(m_state, DOM::RustFFI::EDITING_SERVICE_WRITING_SUGGESTIONS, available);
-}
-
-void Page::forget_accepted_spelling_words()
-{
-    web_page_forget_accepted_spelling_words(m_state);
-}
-
-void Page::did_complete_spelling_menu_action_for_testing(String const& menu)
-{
-    web_page_did_complete_spelling_menu_action_for_testing(m_state, Utf16String::from_utf8(menu).raw_identity());
 }
 
 void Page::receive_notification_report(u64 notification_id, NotificationReport report)
@@ -1685,6 +1649,11 @@ void Page::did_finish_reconnecting_compositor()
         if (auto retry = move(it->value.retry))
             retry(*this);
     }
+}
+
+void Page::handle_message_from_browser(IPC::FfiRawMessage message)
+{
+    web_page_handle_message_from_browser(m_state, message);
 }
 
 void Page::restore_all_media_element_video_sinks()
@@ -1790,54 +1759,11 @@ void Page::copy_context_menu_image()
     client().page_did_insert_clipboard_item({ move(representations) }, "unspecified"sv, {});
 }
 
-void Page::run_media_context_menu_action(MediaContextMenuAction action)
-{
-    web_page_run_media_context_menu_action(state(), action);
-}
-
-void Page::set_media_context_menu_playback_rate(double playback_rate)
-{
-    web_page_set_media_context_menu_playback_rate(state(), playback_rate);
-}
-
-void Page::set_has_picture_in_picture_support(bool has_support)
-{
-    web_page_set_has_picture_in_picture_support(state(), has_support);
-}
-
-void Page::did_open_picture_in_picture_window(Gfx::IntSize window_size)
-{
-    web_page_did_open_picture_in_picture_window(state(), window_size);
-}
-
-void Page::picture_in_picture_window_did_resize(Gfx::IntSize window_size)
-{
-    web_page_picture_in_picture_window_did_resize(state(), window_size);
-}
-
-void Page::picture_in_picture_window_did_close(bool pause_video)
-{
-    web_page_picture_in_picture_window_did_close(state(), pause_video);
-}
-
 void Page::set_autoplay_settings(HTML::AutoplayPolicy policy, OrderedHashMap<String, HTML::AutoplayPolicy> const& site_policies)
 {
     web_html_set_autoplay_policy(policy);
     for (auto const& [site, site_policy] : site_policies)
         web_html_add_autoplay_policy_of_site(Utf16String::from_utf8(site).raw_identity(), site_policy);
-}
-
-// The browser's controls over a Picture-in-Picture window keep the controls of the player that its page shows up while
-// they are hovered or pressed, as the player's own controls do.
-void Page::set_picture_in_picture_window_controls_in_use(bool in_use)
-{
-    if (!has_local_traversable())
-        return;
-    auto document = local_traversable()->active_document();
-    if (!document)
-        return;
-
-    DOM::RustFFI::rust_html_set_picture_in_picture_window_controls_in_use(document.ptr(), in_use);
 }
 
 void Page::set_user_style(Utf16String source)
@@ -2018,21 +1944,6 @@ void Page::set_viewport_is_fullscreen(ViewportIsFullscreen is_fullscreen)
     web_page_set_viewport_is_fullscreen(m_state, is_fullscreen == ViewportIsFullscreen::Yes);
 }
 
-void Page::did_deny_fullscreen_window()
-{
-    web_page_did_deny_fullscreen_window(m_state);
-}
-
-void Page::container_fullscreen_complete(HTML::CrossProcessId hosted_root_id)
-{
-    web_page_container_fullscreen_complete(m_state, &hosted_root_id);
-}
-
-void Page::container_unfullscreen_complete(HTML::CrossProcessId hosted_root_id)
-{
-    web_page_container_unfullscreen_complete(m_state, &hosted_root_id);
-}
-
 Optional<MediaSession::MediaSessionState> PageClient::page_did_request_now_playing_state_for_testing()
 {
     return {};
@@ -2046,30 +1957,6 @@ void PageClient::request_navigation_start(HTML::LocalNavigable&, URL::URL const&
 Audio::PlaybackGroupId PageClient::audio_playback_group()
 {
     VERIFY_NOT_REACHED();
-}
-
-TranslationLanguageSample Page::translation_language_sample()
-{
-    auto sample = web_page_translation_language_sample(m_state);
-    TranslationLanguageSample result;
-    if (sample.text)
-        result.text = Utf16String::adopt_raw(sample.text);
-    if (sample.declared_language) {
-        auto declared_language = Utf16String::adopt_raw(sample.declared_language);
-        if (!declared_language.is_empty())
-            result.declared_language = declared_language.to_utf8_but_should_be_ported_to_utf16();
-    }
-    return result;
-}
-
-void Page::start_translation(String const& source_language, String const& target_language)
-{
-    web_page_start_translation(m_state, source_language.bytes(), target_language.bytes());
-}
-
-void Page::stop_translation()
-{
-    web_page_stop_translation(m_state);
 }
 
 extern "C" {
