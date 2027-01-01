@@ -874,32 +874,9 @@ impl<'a> GraphBuilder<'a, '_> {
         });
         // A non-string is never strictly equal to a string. In particular, a switch on string
         // literals needs no generic comparison path for every case.
-        if !constant_compares_by_identity && (self.is_constant_string(lhs) || self.is_constant_string(rhs)) {
-            let (string, string_operand, other) = if self.is_constant_string(lhs) {
-                (lhs, lhs_operand, rhs)
-            } else {
-                (rhs, rhs_operand, lhs)
-            };
-            let executable = &self.function.executable;
-            let (interned, short_string) = match self.function.layout.slot_kind(string_operand) {
-                SlotKind::Constant(index) => (
-                    executable.string_constants_are_interned,
-                    self.snapshot[executable.short_string_constants]
-                        .get(index as usize)
-                        .copied()
-                        .unwrap_or(0),
-                ),
-                _ => (false, 0),
-            };
-            let result = self.emit(
-                Op::StringEqualsValue {
-                    equal,
-                    interned,
-                    short_string,
-                },
-                &[string, other],
-                Some(Repr::Bool),
-            );
+        if !constant_compares_by_identity
+            && let Some(result) = self.compare_constant_string(equal, (lhs, lhs_operand), (rhs, rhs_operand))
+        {
             return self.finish_comparison(result, outcome).map(Some);
         }
         let (lhs, rhs) = if constant_compares_by_identity {
@@ -923,6 +900,72 @@ impl<'a> GraphBuilder<'a, '_> {
         };
         let result = self.emit(Op::TaggedEquals { equal }, &[lhs, rhs], Some(Repr::Bool));
         self.finish_comparison(result, outcome).map(Some)
+    }
+
+    /// SameValue always holds for identical bits. The converse holds
+    /// for identity comparisons and for doubles without an int32 form,
+    /// including NaN and negative zero.
+    pub(super) fn same_value(&mut self, lhs: NodeId, rhs: NodeId, arguments: &[Operand]) -> NodeId {
+        let operands = [lhs, rhs];
+        if let (Some(a), Some(b)) = (self.int32_value_of(lhs), self.int32_value_of(rhs)) {
+            return self.emit(
+                Op::Int32Compare {
+                    comparison: Comparison::StrictlyEquals,
+                },
+                &[a, b],
+                Some(Repr::Bool),
+            );
+        }
+        if lhs == rhs
+            || operands.iter().any(|&id| {
+                self.graph.constant_value(id).is_some_and(|bits| {
+                    value::is_identity_comparable(bits)
+                        || (value::is_double(bits) && value::number(f64::from_bits(bits)) == bits)
+                })
+            })
+        {
+            return self.emit(Op::TaggedEquals { equal: true }, &operands, Some(Repr::Bool));
+        }
+        if let Some(result) = self.compare_constant_string(true, (lhs, arguments[0]), (rhs, arguments[1])) {
+            return result;
+        }
+        self.emit(Op::SameValue, &operands, Some(Repr::Bool))
+    }
+
+    /// Strict equality and SameValue both compare strings by contents.
+    fn compare_constant_string(
+        &mut self,
+        equal: bool,
+        (lhs, lhs_operand): (NodeId, Operand),
+        (rhs, rhs_operand): (NodeId, Operand),
+    ) -> Option<NodeId> {
+        let (string, string_operand, other) = if self.is_constant_string(lhs) {
+            (lhs, lhs_operand, rhs)
+        } else if self.is_constant_string(rhs) {
+            (rhs, rhs_operand, lhs)
+        } else {
+            return None;
+        };
+        let executable = &self.function.executable;
+        let (interned, short_string) = match self.function.layout.slot_kind(string_operand) {
+            SlotKind::Constant(index) => (
+                executable.string_constants_are_interned,
+                self.snapshot[executable.short_string_constants]
+                    .get(index as usize)
+                    .copied()
+                    .unwrap_or(0),
+            ),
+            _ => (false, 0),
+        };
+        Some(self.emit(
+            Op::StringEqualsValue {
+                equal,
+                interned,
+                short_string,
+            },
+            &[string, other],
+            Some(Repr::Bool),
+        ))
     }
 
     fn is_constant_string(&self, id: NodeId) -> bool {
