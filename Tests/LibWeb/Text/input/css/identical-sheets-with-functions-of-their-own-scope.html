@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    // https://drafts.csswg.org/css-mixins-1/#evaluating-custom-functions
+    // https://drafts.csswg.org/css-shadow-1/#tree-scoped-name-global
+    // A function call in the body of a custom function is looked up from the shadow tree that the custom function is
+    // defined in. So identical style sheets in several shadow trees call what each of these trees defines.
+    test(() => {
+        const text = `
+            @function --pick() { result: --tone(); }
+            p { color: --pick(); background-color: --tone(); }
+        `;
+        const tones = ["rgb(255, 0, 0)", "rgb(0, 0, 255)"];
+        const toneFunction = tone => `@function --tone() { result: ${tone}; }`;
+        const addShadowRoot = (parent, content) => {
+            const root = parent.appendChild(document.createElement("div")).attachShadow({ mode: "open" });
+            root.innerHTML = content;
+            return root;
+        };
+        const report = (what, roots) => {
+            const colors = roots.map(root => {
+                const { color, backgroundColor } = getComputedStyle(root.querySelector("p"));
+                return `${color} on ${backgroundColor}`;
+            });
+            println(`${what}: ${colors.join(", ")}`);
+        };
+
+        report(
+            "Style elements with the same text",
+            tones.map(tone =>
+                addShadowRoot(document.body, `<style>${text}</style><style>${toneFunction(tone)}</style><p></p>`)
+            )
+        );
+
+        const adopted = new CSSStyleSheet();
+        adopted.replaceSync(text);
+        report(
+            "One adopted sheet",
+            tones.map(tone => {
+                const root = addShadowRoot(document.body, `<style>${toneFunction(tone)}</style><p></p>`);
+                root.adoptedStyleSheets = [adopted];
+                return root;
+            })
+        );
+
+        const outer = addShadowRoot(document.body, `<style>${text}</style><style>${toneFunction(tones[0])}</style><p></p>`);
+        const inner = addShadowRoot(outer, `<style>${text}</style><style>${toneFunction(tones[1])}</style><p></p>`);
+        report("A shadow tree in another", [outer, inner]);
+    });
+</script>

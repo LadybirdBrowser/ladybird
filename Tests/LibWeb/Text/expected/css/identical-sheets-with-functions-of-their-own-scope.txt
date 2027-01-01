@@ -1,0 +1,3 @@
+Style elements with the same text: rgb(255, 0, 0) on rgb(255, 0, 0), rgb(0, 0, 255) on rgb(0, 0, 255)
+One adopted sheet: rgb(255, 0, 0) on rgb(255, 0, 0), rgb(0, 0, 255) on rgb(0, 0, 255)
+A shadow tree in another: rgb(255, 0, 0) on rgb(255, 0, 0), rgb(0, 0, 255) on rgb(0, 0, 255)

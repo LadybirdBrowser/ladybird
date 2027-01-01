@@ -344,11 +344,16 @@ pub(crate) struct RegisteredCustomProperty {
     pub(crate) specified_initial: Option<RetainedStyleValueData>,
 }
 
-type CustomFunctionIdentity = u64;
+/// The `@function` rule of a definition and the scope that defines it. Several scopes can define the same rule, as those
+/// that adopt one sheet do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct CustomFunctionIdentity {
+    pub rule: u64,
+    pub scope: usize,
+}
 
 pub(crate) struct PreparedCustomFunction<'a> {
     pub(crate) identity: CustomFunctionIdentity,
-    pub(crate) scope_identity: usize,
     pub(crate) signature: &'a FunctionSignature,
     pub(crate) parameter_defaults: &'a [Option<ComponentValueList>],
     pub(crate) declarations: Vec<&'a SubstitutionFunctionDeclaration>,
@@ -424,7 +429,7 @@ pub(crate) struct CustomFunctionVisibility {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SubstitutionFunctionVisibility {
     pub caller_scope_identity: usize,
-    pub function_identity: u64,
+    pub function_identity: CustomFunctionIdentity,
 }
 
 impl CustomPropertyRegistry {
@@ -3500,14 +3505,7 @@ fn replace_a_dashed_function(
     let caller_scope_identity = context
         .function_local_scopes
         .last()
-        .and_then(|scope| {
-            functions
-                .definitions
-                .iter()
-                .find(|definition| definition.identity == scope.function_identity)
-                .map(|definition| definition.scope_identity)
-        })
-        .unwrap_or(functions.caller_scope_identity);
+        .map_or(functions.caller_scope_identity, |scope| scope.function_identity.scope);
     let definition = functions
         .visible
         .iter()
@@ -4665,7 +4663,11 @@ mod tests {
         ));
         let (attribute_context, _attribute_guard) =
             guard(SubstitutionContextDependency::Attribute(utf16("data-value")));
-        let (function_context, _function_guard) = guard(SubstitutionContextDependency::Function(1));
+        let (function_context, _function_guard) =
+            guard(SubstitutionContextDependency::Function(CustomFunctionIdentity {
+                rule: 1,
+                scope: 1,
+            }));
 
         let duplicate = SubstitutionContext::new(SubstitutionContextDependency::Attribute(utf16("data-value")));
         assert!(guarded_contexts.guard(&duplicate).is_none());
@@ -4706,8 +4708,10 @@ mod tests {
         let functions = CustomFunctionRegistry {
             caller_scope_identity: 1,
             definitions: vec![PreparedCustomFunction {
-                identity: function.identity,
-                scope_identity: 1,
+                identity: CustomFunctionIdentity {
+                    rule: function.identity,
+                    scope: 1,
+                },
                 signature: &function.signature,
                 parameter_defaults: &function.parameter_defaults,
                 declarations: function.inputs.iter().flat_map(|input| &input.declarations).collect(),
@@ -4748,9 +4752,11 @@ mod tests {
             definitions: definitions
                 .iter()
                 .zip([2, 2, 1])
-                .map(|(function, scope_identity)| PreparedCustomFunction {
-                    identity: function.identity,
-                    scope_identity,
+                .map(|(function, scope)| PreparedCustomFunction {
+                    identity: CustomFunctionIdentity {
+                        rule: function.identity,
+                        scope,
+                    },
                     signature: &function.signature,
                     parameter_defaults: &function.parameter_defaults,
                     declarations: function.inputs.iter().flat_map(|input| &input.declarations).collect(),
