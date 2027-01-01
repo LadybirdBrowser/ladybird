@@ -107,7 +107,7 @@ impl CommitNotifications {
         document_host: &crate::render_state::DocumentHost,
         read: &crate::render_state::BegunRead,
     ) {
-        if self.viewport_recommitted && document_host.host_tables().has_layout_arena() {
+        if self.viewport_recommitted {
             crate::painting::ffi::viewport_row_was_reset(document_host);
         }
         super::commit_messages::apply(main_thread, document, document_host, read, &self.messages);

@@ -26,7 +26,7 @@ use super::non_author_sheets::{non_author_sheets_are_recorded, record_non_author
 use super::reaction_application::{
     self, FfiStyleUpdateMode, TargetedStyleAnswer, first_element_of_inheritance_chain, set_needs_to_record_display_list,
 };
-use super::scope_sheets::{layout_node_arena_host, settle_counter_style_scopes};
+use super::scope_sheets::settle_counter_style_scopes;
 use super::sheet_input::host_of;
 use super::style_computer::{style_engine_begin_style_record_view_epoch, style_engine_end_style_record_view_epoch};
 use super::style_invalidation::StyleInvalidation;
@@ -43,6 +43,7 @@ use crate::css::custom_property_registration::{
 };
 use crate::css::ffi_stats::{begin_complete_style_update, end_complete_style_update};
 use crate::css::style::environment_changes::evaluate_media_rules;
+use crate::css::style::sheet_input::host_if_made;
 use crate::dom::abstract_element::AbstractElement;
 use crate::dom::cssom_view::{document_element, viewport_rect};
 use crate::dom::document::{
@@ -405,7 +406,7 @@ fn take_transactions(
         sample_effects_needing_style_update(main_thread, document);
     }
     // NB: No element holds the style of its ::first-line, so a change to just the rules for it has no reactions.
-    if let Some(host) = layout_node_arena_host(document, false) {
+    if let Some(host) = host_if_made(document) {
         render_state_refresh_line_and_letter_styles(host);
     }
 

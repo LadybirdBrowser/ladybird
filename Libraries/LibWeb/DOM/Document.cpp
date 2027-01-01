@@ -841,14 +841,6 @@ KnownLayoutStaleness Document::known_layout_staleness() const
     return RustFFI::rust_dom_document_known_layout_staleness(this);
 }
 
-RustFFI::DocumentLayoutState Document::layout_state() const
-{
-    return {
-        .reads_layout_as_it_flew = m_reads_layout_as_it_flew,
-        .has_layout_node_arena = render_host_if_created() != nullptr,
-    };
-}
-
 void Document::record_style_environment_change(StyleEnvironmentChange changes)
 {
     CSS::StyleEngineFFI::rust_css_record_style_environment_change(this, to_underlying(changes));
@@ -2085,7 +2077,7 @@ void RustFFI::web_svg_resource_element_removed(Node* document)
 
 bool Document::svg_paint_resources_are_as_painted_frame_saw_them() const
 {
-    return !m_reads_layout_as_it_flew || m_svg_paint_resource_changes == m_svg_paint_resource_changes_when_layout_flew;
+    return !reads_layout_as_it_flew() || m_svg_paint_resource_changes == m_svg_paint_resource_changes_when_layout_flew;
 }
 
 void Document::schedule_full_accumulated_visual_context_rebuild(Layout::RustFFI::VisualContextUpdateScope scope)
@@ -2459,11 +2451,6 @@ void web_dom_document_run_lifecycle_operation(Node* document, DocumentLifecycleO
 bool web_dom_document_answer_lifecycle_query(Node* document, DocumentLifecycleQuery query)
 {
     return as<Document>(*document).answer_lifecycle_query(query);
-}
-
-void web_dom_document_layout_state(Node* document, DocumentLayoutState* state)
-{
-    *state = as<Document>(*document).layout_state();
 }
 
 void web_dom_document_report_scroll_offset(Node* document, AsyncScrollNodeStableID const* id, CSSPixelPoint offset)

@@ -19,7 +19,7 @@ use super::ffi::element_tree_order;
 use crate::css::custom_property_registration::registered_custom_property_initial_value;
 use crate::css::property_metadata::{expanded_longhands_for_shorthand, property_id};
 use crate::css::style::computed_style_read::{is_in_display_none_subtree, unscaled_by_zoom};
-use crate::css::style::scope_sheets::layout_node_arena_host;
+use crate::css::style::sheet_input::host_of;
 use crate::css::style::style_computer::compute_style_for_animation_commit;
 use crate::css::style_compute::map_logical_alias_to_physical;
 use crate::css::style_value::RetainedStyleValueData;
@@ -93,8 +93,8 @@ pub fn commit_computed_styles(
     let document = target.document();
     update_layout(main_thread, document, UpdateLayoutReason::AnimationCommitStyles);
     let element = AbstractElement::of_element(target);
-    let (Some(host), Some(computed_style)) = (layout_node_arena_host(document, true), element.held_style(main_thread))
-    else {
+    let host = host_of(document);
+    let Some(computed_style) = element.held_style(main_thread) else {
         return Err(CommitStylesError::TargetIsNotBeingRendered);
     };
     let computed_values = computed_style.computed_values();

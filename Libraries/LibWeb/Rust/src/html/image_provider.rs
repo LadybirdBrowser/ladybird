@@ -21,7 +21,7 @@ use crate::bindings_hooks::bindings_hooks;
 use crate::css::css_pixels::CssPixels;
 use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
 use crate::css::style::replaced_content::record_replaced_content_input;
-use crate::css::style::scope_sheets::layout_node_arena_host;
+use crate::css::style::sheet_input::{host_if_made, host_of};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -364,9 +364,7 @@ impl DecodedImageDataRef {
                 let main_thread = unsafe { main_thread() };
                 // SAFETY: The content of an SVG image is its root element, which the image data keeps alive.
                 let root = unsafe { NodeRef::from_cell(&*facts.content.cast::<NodeCell>(), &main_thread) };
-                let image = crate::css::style::scope_sheets::layout_node_arena_host(root.document(), true)
-                    .expect("an SVG image's document has a layout node arena once asked for")
-                    .shown_vector_image();
+                let image = host_of(root.document()).shown_vector_image();
                 return ImageContent::of_vector_image(image, active_view_box(&main_thread, root));
             }
             DecodedImageKind::Bitmap => {
@@ -434,10 +432,7 @@ pub(crate) fn push_shown_image_paint_facts(main_thread: &mut MainThread<'_>, ele
     if !element.cpp_flags().has_layout_box() {
         return;
     }
-    if let (Some(node), Some(host)) = (
-        element.style_node_id(),
-        layout_node_arena_host(element.document(), false),
-    ) {
+    if let (Some(node), Some(host)) = (element.style_node_id(), host_if_made(element.document())) {
         queue_shown_image_paint_facts(host, node, element);
     }
     request_document_repaint(main_thread, element.document(), DisplayListInvalidation::PaintCommands);

@@ -14,13 +14,13 @@
 use crate::css::selector::PseudoElementType;
 use crate::css::style::boundary::StyleChange;
 use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
-use crate::css::style::scope_sheets::layout_node_arena_host;
+use crate::css::style::sheet_input;
 use crate::css::style::tree::StyleNodeID;
 use crate::dom::blocking_wheel_handlers::is_inside_blocking_wheel_event_handler;
+use crate::dom::cssom_view::host_of;
 use crate::dom::editability::is_editable_or_editing_host;
 use crate::dom::element::Element;
 use crate::dom::element_core::{ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER, ELEMENT_STATE_CAPTURED_IN_A_VIEW_TRANSITION};
-use crate::dom::element_style::host_with_layout_arena;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::language::parent_or_shadow_host_element;
 use crate::dom::node_class::NodeClassId;
@@ -140,7 +140,7 @@ pub(crate) fn may_have_layout_box(node: NodeRef) -> bool {
     }
     node.document_core()
         .style_engine_host()
-        .is_some_and(|host| host.host_tables().has_layout_arena() && host.layout_waits_for_no_frame().is_none())
+        .is_some_and(|host| host.layout_waits_for_no_frame().is_none())
 }
 
 pub(super) fn contributes_to_layout_tree(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
@@ -170,7 +170,7 @@ pub(crate) fn mark_box(main_thread: &mut MainThread<'_>, node: NodeRef, marks: F
     let Some(box_owner) = box_owner(node) else {
         return;
     };
-    let Some(host) = host_with_layout_arena(main_thread, node) else {
+    let Some(host) = host_of(main_thread, node) else {
         return;
     };
     // The node is marked whether or not the host knows of a box for it: a frame in flight may have built one.
@@ -221,7 +221,7 @@ pub(crate) fn set_needs_layout_tree_update(
     };
 
     let document = node.document();
-    let host = layout_node_arena_host(document, true).expect("the document makes its layout node arena");
+    let host = sheet_input::host_of(document);
     let reuse_reason = reason.reuse_reason();
     // NB: Every pending reason must permit reuse. Once a full rebuild is requested, later
     //     incremental changes cannot narrow it again. The arena folds both, and answers whether

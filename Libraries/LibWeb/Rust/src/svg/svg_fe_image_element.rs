@@ -8,7 +8,7 @@
 //! https://drafts.csswg.org/filter-effects-1/#feImageElement
 
 use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
-use crate::css::style::scope_sheets::layout_node_arena_host;
+use crate::css::style::sheet_input::host_if_made;
 use crate::dom::document::is_temporary_document_for_fragment_parsing;
 use crate::dom::element::as_element;
 use crate::dom::node_ref::NodeRef;
@@ -74,7 +74,7 @@ pub(crate) fn fetch_ended(main_thread: &mut MainThread<'_>, fe_image: NodeRef, f
     }
     let document = fe_image.document();
     note_paint_resources_changed(document);
-    if let Some(host) = layout_node_arena_host(document, false) {
+    if let Some(host) = host_if_made(document) {
         render_state_visual_context_request_full_rebuild(host, VisualContextUpdateScope::EveryBox);
     }
     request_document_repaint(main_thread, document, DisplayListInvalidation::PaintCommands);

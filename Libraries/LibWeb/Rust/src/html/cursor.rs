@@ -16,10 +16,11 @@ use crate::css::computed_value_types::{ComputedCursor, ComputedStyleValueHandle}
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_enums::{image_rendering, user_select};
 use crate::css::css_pixels::{CssPixelSize, CssPixels};
+use crate::css::style::sheet_input::host_if_made;
 use crate::css::style::style_computer::preferred_color_scheme;
 use crate::css::style_value::StyleValueData;
 use crate::dom::bindings::{OnMainThread, main_thread_and_node};
-use crate::dom::cssom_view::{document_and_host, forced_read, layout_node, viewport_and_page_facts};
+use crate::dom::cssom_view::{forced_read, layout_node, viewport_and_page_facts};
 use crate::dom::editability::is_editable_or_editing_host;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -308,7 +309,7 @@ fn is_over_text_control(node: NodeRef) -> bool {
 /// image instead.
 pub fn cursor_over(cx: impl OnMainThread, document: &NodeCell, target: &CursorTarget<'_>) -> Option<StandardCursor> {
     let (mut main_thread, document) = main_thread_and_node(cx, document);
-    let Some(host) = document_and_host(&main_thread, document) else {
+    let Some(host) = host_if_made(document) else {
         return Some(StandardCursor::Arrow);
     };
     if let Some(cursor) = target.resize_handle.and_then(|slot| resizer_cursor(host, slot)) {

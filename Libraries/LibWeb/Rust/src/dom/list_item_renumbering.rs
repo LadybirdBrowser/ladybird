@@ -38,9 +38,9 @@ use super::slots::is_slot;
 use super::slots::uses_document_style_sheets;
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::selector::PseudoElementType;
-use crate::css::style::scope_sheets::layout_node_arena_host;
 use crate::css::style::scope_sheets::list_style_type_depends_on_counter_value;
 use crate::css::style::scope_sheets::style_scope_of;
+use crate::css::style::sheet_input::host_if_made;
 use crate::css::style::style_nodes::node_for_style_node;
 use crate::editing::algorithms::is_li;
 use crate::html::offset_parent::flat_tree_parent_element;
@@ -436,9 +436,7 @@ pub(super) fn pending_tree_build_may_reconcile_stale_list_above(
         return false;
     };
     let stale = renumbers.stale.borrow();
-    if stale.is_empty()
-        || !layout_node_arena_host(document, false).is_some_and(render_state_layout_tree_update_marks_need_build)
-    {
+    if stale.is_empty() || !host_if_made(document).is_some_and(render_state_layout_tree_update_marks_need_build) {
         return false;
     }
     // NB: A read that the committed layout answers leaves the build pending, so the next read checks the lists again.

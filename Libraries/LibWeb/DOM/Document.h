@@ -362,12 +362,11 @@ public:
     void update_layout(UpdateLayoutReason);
     void update_layout_if_needed_for_node(Node const&, UpdateLayoutReason);
     [[nodiscard]] bool layout_is_up_to_date() const;
-    bool reads_layout_as_it_flew() const { return m_reads_layout_as_it_flew; }
+    bool reads_layout_as_it_flew() const { return m_document_core.reads_layout_as_it_flew; }
     // Whether anything the document's style depends on may have moved since its last style update.
     [[nodiscard]] bool has_style_work(Layout::BegunRead const&) const;
     [[nodiscard]] bool layout_is_known_stale() const;
     [[nodiscard]] KnownLayoutStaleness known_layout_staleness() const;
-    [[nodiscard]] RustFFI::DocumentLayoutState layout_state() const;
     // Answers what the step answers, or false where it answers nothing.
     bool take_layout_step(RustFFI::DocumentLayoutStep);
     void clear_devtools_layout_inspection_data();

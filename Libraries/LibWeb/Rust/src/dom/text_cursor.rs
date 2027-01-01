@@ -7,7 +7,7 @@
 //! The text cursor of a document: where it is, where it paints, and scrolling it into view.
 
 use super::box_description::async_scroll_node_stable_id;
-use super::cssom_view::{document_and_host, forced_read, layout_node, viewport_mapping_of};
+use super::cssom_view::{forced_read, layout_node, viewport_mapping_of};
 use super::document::{UpdateLayoutReason, update_layout};
 use super::editability::is_editable_or_editing_host;
 use super::entry_node::EntryNode;
@@ -18,6 +18,7 @@ use super::scroll_hooks;
 use super::weak_node::WeakNode;
 use crate::css::css_enums::visibility;
 use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
+use crate::css::style::sheet_input::host_if_made;
 use crate::editing::algorithms::{child_at_index, is_text};
 use crate::editing::exec_command::is_mutable;
 use crate::editing::writing_suggestions::dismiss_suggestion;
@@ -120,7 +121,7 @@ fn caret_paint(main_thread: &MainThread<'_>, document: NodeRef) -> Option<FfiCar
         return None;
     }
 
-    let host = document_and_host(main_thread, document)?;
+    let host = host_if_made(document)?;
     let caret = caret_at(main_thread, host, position, &ResolvedViewportMapping::unmapped())?;
     let color = host.read_rows(forced_read(), false, |rows| {
         let style = rows.node_style_if_live(caret.style_source)?;
@@ -166,7 +167,7 @@ pub extern "C" fn rust_dom_document_caret_rect(document: EntryNode<'_>, out: &mu
     };
     update_layout(&mut main_thread, document, UpdateLayoutReason::InputCaretRect);
 
-    let caret = document_and_host(&main_thread, document).and_then(|host| {
+    let caret = host_if_made(document).and_then(|host| {
         let viewport_mapping = viewport_mapping_of(&main_thread, host, document);
         caret_at(&main_thread, host, position, &viewport_mapping)
     });
@@ -233,7 +234,7 @@ pub(crate) fn scroll_text_offset_into_view(
 ) {
     let document = text.document();
     update_layout(main_thread, document, UpdateLayoutReason::ScrollCursorIntoView);
-    let Some(host) = document_and_host(main_thread, document) else {
+    let Some(host) = host_if_made(document) else {
         return;
     };
     let Some(row) = layout_node(main_thread, host, text) else {

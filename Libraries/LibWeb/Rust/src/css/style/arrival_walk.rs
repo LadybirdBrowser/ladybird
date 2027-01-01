@@ -164,10 +164,8 @@ fn mint_elements(host: &DocumentHost, count: usize) -> MintedElements {
     let nodes = super::engine_calls::mint_style_nodes(host, count);
     // The layout tree keys marks by identity alone. Clear the previous holders' marks
     // before any element or shadow root takes one of their identities.
-    if !nodes.reused.is_empty() && host.host_tables().has_layout_arena() {
-        for node in &nodes.reused {
-            crate::layout::tree_update_marks::render_state_clear_layout_tree_update_marks(host, *node);
-        }
+    for node in &nodes.reused {
+        crate::layout::tree_update_marks::render_state_clear_layout_tree_update_marks(host, *node);
     }
     nodes
 }
@@ -1061,7 +1059,7 @@ fn record_subtree_arrivals_with(
                         let node = identities.mint_text();
                         text.set_style_node_id(Some(node));
                         // An identity never issued before cannot carry marks from a previous holder.
-                        if index < reused && host.host_tables().has_layout_arena() {
+                        if index < reused {
                             host.write_marks(crate::layout::tree_update_marks::LayoutTreeUpdateMarkWrite::Clear(node));
                         }
                         register(host, node, text);

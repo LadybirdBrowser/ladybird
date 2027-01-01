@@ -855,9 +855,6 @@ pub(crate) fn seal_clock_round(
     document_host: &DocumentHost,
     read: &BegunRead,
 ) -> Option<ClockRound> {
-    if !document_host.host_tables().has_layout_arena() {
-        return None;
-    }
     let facts = DocumentFacts::of(main_thread, document_host);
     if !facts.host.document_is_active || !host_layout_is_up_to_date(document_host, read, &facts) {
         return None;
@@ -1187,13 +1184,13 @@ fn connected_element_count(document_host: &DocumentHost, read: &BegunRead) -> u3
     with_engine(read, document_host, |engine| engine.connected_element_count())
 }
 
-/// The document of `document_host`, which made its layout arena.
+/// The document of `document_host`, which is not finalized yet.
 pub(crate) fn document_of(document_host: &DocumentHost) -> NodeRef {
     document_host
         .host_tables()
         .document
         .get()
-        .expect("the host of a layout arena has a document")
+        .expect("the host has a document until the document is finalized")
 }
 
 fn needs_style_update_after_layout(document: NodeRef, document_host: &DocumentHost, read: &BegunRead) -> bool {

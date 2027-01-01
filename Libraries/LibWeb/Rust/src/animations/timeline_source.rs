@@ -8,10 +8,10 @@
 
 use super::timeline::{ScrollNodeStableId, ScrollTimelineBoxes, ScrollTimelineSource};
 use crate::css::css_enums::{positioning, scroller};
+use crate::css::style::sheet_input::host_if_made;
 use crate::css::style::tree::StyleNodeID;
 use crate::dom::cssom_view::{
-    document_and_host, document_element, forced_read, layout_node, principal_box,
-    scrolling_element_without_layout_update,
+    document_element, forced_read, layout_node, principal_box, scrolling_element_without_layout_update,
 };
 use crate::dom::document::{UpdateLayoutReason, update_layout};
 use crate::dom::node_ref::NodeRef;
@@ -81,7 +81,7 @@ fn scroll_timeline_source(main_thread: &MainThread<'_>, source: ScrollTimelineSo
             // Whether a box is a scroll container depends on its used overflow, which is visible for a body whose
             // overflow is propagated to the viewport. The document element stands for the viewport.
             let root = document_element(document);
-            let host = document_and_host(main_thread, document);
+            let host = host_if_made(document);
             // NB: The nearest ancestor scroll container is the nearest one along the containing block chain, so an
             //     absolutely positioned box skips the ancestors that don't establish its containing block, as in
             //     other engines.
@@ -181,7 +181,7 @@ pub(crate) unsafe fn find_scroll_timeline_boxes(source: ScrollTimelineSource, is
     let propagates_to_viewport = Some(element) == document_element(document)
         || Some(element) == scrolling_element_without_layout_update(&main_thread, document);
 
-    let host = document_and_host(&main_thread, document)?;
+    let host = host_if_made(document)?;
     let (scroller, scroller_style_node) = if propagates_to_viewport {
         let identities = host.row_identities(forced_read());
         let row = identities.bound_viewport_row()?;

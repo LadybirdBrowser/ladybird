@@ -12,8 +12,9 @@ use std::collections::HashSet;
 use ak::{Utf16FlyString, Utf16StringUnits};
 
 use crate::css::css_enums::{content_visibility, visibility};
+use crate::css::style::sheet_input::host_if_made;
 use crate::dom::collection::for_each_label;
-use crate::dom::cssom_view::{document_and_host, forced_read, layout_node};
+use crate::dom::cssom_view::{forced_read, layout_node};
 use crate::dom::document::{UpdateLayoutReason, update_layout_if_needed_for_node};
 use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_BUTTON;
@@ -172,7 +173,7 @@ impl Computation<'_, '_> {
     /// The layout of the document of `node`, once it is up to date for `node`.
     fn updated_layout(&mut self, node: NodeRef) -> Option<&'static DocumentHost> {
         update_layout_if_needed_for_node(self.main_thread, node, UpdateLayoutReason::NavigableSelectedText);
-        document_and_host(self.main_thread, node.document())
+        host_if_made(node.document())
     }
 
     /// The text of the generated content of the pseudo-element of kind `generated_for` on `element`.
@@ -236,8 +237,7 @@ impl Computation<'_, '_> {
     }
 
     fn has_layout_node(&self, node: NodeRef) -> bool {
-        document_and_host(self.main_thread, node.document())
-            .is_some_and(|host| layout_node(self.main_thread, host, node).is_some())
+        host_if_made(node.document()).is_some_and(|host| layout_node(self.main_thread, host, node).is_some())
     }
 
     fn is_hidden(&self, element: NodeRef) -> bool {
@@ -307,7 +307,7 @@ impl Computation<'_, '_> {
         {
             return Some(self.password_mask(input));
         }
-        if let Some(host) = document_and_host(self.main_thread, text.document())
+        if let Some(host) = host_if_made(text.document())
             && let Some(slot) = layout_node(self.main_thread, host, text)
         {
             let rendered_text = rendered_text_of_text_row(host, slot);

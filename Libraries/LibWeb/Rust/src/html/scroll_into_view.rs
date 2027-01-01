@@ -12,10 +12,11 @@
 
 use crate::css::css_enums::{direction, writing_mode};
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
+use crate::css::style::sheet_input::host_if_made;
 use crate::dom::bindings::OnMainThreadByContract;
 use crate::dom::cssom_view::{
-    ScrollBox, document_and_host, element_bounding_client_rect, forced_read, layout_node, navigable_container_of,
-    range_get_client_rects, viewport_and_page_facts, viewport_mapping_of, viewport_rect,
+    ScrollBox, element_bounding_client_rect, forced_read, layout_node, navigable_container_of, range_get_client_rects,
+    viewport_and_page_facts, viewport_mapping_of, viewport_rect,
 };
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
@@ -432,7 +433,7 @@ fn layout_box<'a>(
     document: &'a NodeCell,
     node: NodeRef,
 ) -> Option<ScrollBox<'a>> {
-    let host = document_and_host(main_thread, node.document())?;
+    let host = host_if_made(node.document())?;
     let slot = if node.is_document() {
         host.row_identities(forced_read()).bound_viewport_row()?
     } else {

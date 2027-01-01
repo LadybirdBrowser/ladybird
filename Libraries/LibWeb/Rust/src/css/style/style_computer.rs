@@ -31,7 +31,6 @@ use super::font_computer::font_computer_hooks;
 use super::index::StyleAtomID;
 use super::input_types::{STYLE_REACTION_PUBLISHED_STYLE, STYLE_REACTION_RECOMPUTE_STYLE};
 use super::pipeline::Record;
-use super::scope_sheets::layout_node_arena_host;
 use super::sheet_input;
 use super::style_nodes::node_for_style_node;
 use super::{StyleNodeID, StyleRecordView, TransitionBaseline, TransitionBaselines};
@@ -61,6 +60,7 @@ use crate::css::custom_properties::{CustomPropertyRegistry, CustomPropertyStore}
 use crate::css::media_features::{FfiViewportSize, MediaFeatureEnvironment};
 use crate::css::property_metadata::property_id;
 use crate::css::style::effect_descriptions::PublishedEffect;
+use crate::css::style::sheet_input::host_if_made;
 use crate::css::style_compute::{
     self, AnimationSampleInput, AnimationWorkingSet, CssKeyframeValues, FfiEffectiveColorSchemeInput,
     FfiStyleComputationEnvironment, HostAnimationSampleOutcome, HostAnimationSampleResult, HostSampledEffects,
@@ -911,7 +911,7 @@ pub(crate) fn compute_css_keyframe_values(
     resource_context: Option<ResourceContext>,
 ) -> Option<CssKeyframeValues> {
     let style = target.held_style(main_thread)?;
-    let host = layout_node_arena_host(target.element.document(), true)?;
+    let host = sheet_input::host_of(target.element.document());
     let read = host.begun_read_of_script_call(forced_read());
     let working_set = AnimationWorkingSet::over(&style);
     let purpose = AnimationSamplePurpose::KeyframeReflection;
@@ -1269,7 +1269,7 @@ pub(super) fn sample_transition_step_for_installed_record(
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_css_adopt_lane_transitions(document: EntryNode<'_>) {
     let (mut main_thread, document) = document.enter();
-    let Some(host) = layout_node_arena_host(document, false) else {
+    let Some(host) = host_if_made(document) else {
         return;
     };
     let generation = transition_generation(document);

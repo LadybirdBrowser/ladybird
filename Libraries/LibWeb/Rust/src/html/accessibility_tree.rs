@@ -13,10 +13,10 @@ use crate::css::css_enums::{font_style_keyword, text_decoration_line, visibility
 use crate::css::css_pixels::CssPixelRect;
 use crate::css::serialize::display_to_string;
 use crate::css::style::PublishedBoxFacts;
+use crate::css::style::sheet_input::host_if_made;
 use crate::css::style_value::StyleValueData;
 use crate::dom::cssom_view::{
-    document_and_host, document_element, forced_read, layout_node, principal_box, viewport_and_page_facts,
-    viewport_mapping_of,
+    document_element, forced_read, layout_node, principal_box, viewport_and_page_facts, viewport_mapping_of,
 };
 use crate::dom::document::{UpdateLayoutReason, layout_is_known_stale, update_layout};
 use crate::dom::editability::is_editable_or_editing_host;
@@ -403,7 +403,7 @@ impl<'a, 'b> Build<'a, 'b> {
     }
 
     fn host(&self) -> Option<&'static DocumentHost> {
-        document_and_host(self.main_thread, self.document)
+        host_if_made(self.document)
     }
 
     fn ensure_viewport_mapping(&mut self) {

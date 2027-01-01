@@ -13,12 +13,11 @@ use core::ptr::NonNull;
 use crate::css::css_pixels::CssPixelPoint;
 use crate::css::element_states;
 use crate::css::style::arrival_walk::record_hover;
+use crate::css::style::sheet_input::host_if_made;
 use crate::css::style::style_nodes::node_for_style_node;
 use crate::css::style::tree::StyleNodeID;
 use crate::dom::bindings::{OnMainThread, main_thread_and_node};
-use crate::dom::cssom_view::{
-    ContentNavigablePointer, MouseEventGeometry, document_and_host, forced_read, layout_node,
-};
+use crate::dom::cssom_view::{ContentNavigablePointer, MouseEventGeometry, forced_read, layout_node};
 use crate::dom::document::{self, UpdateLayoutReason};
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
@@ -56,7 +55,7 @@ pub fn set_hovered_node(cx: impl OnMainThread, document: &NodeCell, node: Option
     // hovered node of the events stayed.
     let (main_thread, document_node) = main_thread_and_node(cx, document);
     let hovered_node = node.map(|node| NodeRef::from_cell(node, &main_thread));
-    if let Some(host) = document_and_host(&main_thread, document_node) {
+    if let Some(host) = host_if_made(document_node) {
         let target = hovered_node
             .and_then(hovered_element_of)
             .and_then(|element| element.read(&main_thread).core().style_node_id());
@@ -119,7 +118,7 @@ fn event_dispatch_target(
     mut slot: NodeSlotId,
 ) -> Option<(NodeRef, NodeSlotId)> {
     let document = node.document();
-    let host = document_and_host(main_thread, document)?;
+    let host = host_if_made(document)?;
     let rows = host.row_identities(forced_read());
     let mut node_of_row = NodeOfRow::of_node(main_thread, node)?;
     if matches!(
@@ -204,8 +203,8 @@ pub fn hit_test(
 /// The element that a tick of the render clock's lane hovered as it took the pointer move with the id `input_event_id`,
 /// if one did.
 pub fn lane_hover_target(cx: impl OnMainThread, document: &NodeCell, input_event_id: u64) -> Option<NonNull<NodeCell>> {
-    let (main_thread, document) = main_thread_and_node(cx, document);
-    let target = document_and_host(&main_thread, document)?.lane_hover_target_for(input_event_id)??;
+    let (_, document) = main_thread_and_node(cx, document);
+    let target = host_if_made(document)?.lane_hover_target_for(input_event_id)??;
     node_for_style_node(document, target.raw()).map(|node| NonNull::from(node.cell()))
 }
 
@@ -237,7 +236,7 @@ fn wheel_event_target(
     document: NodeRef,
     slot: NodeSlotId,
 ) -> Option<(NodeRef, NodeSlotId)> {
-    let host = document_and_host(main_thread, document)?;
+    let host = host_if_made(document)?;
     let node = event_dispatch_target_of_paintable(host, slot);
     let node = if node.is_document {
         document
@@ -257,17 +256,13 @@ fn wheel_event_target(
 /// The box of the layout node of `element`, if it has one.
 pub fn box_of_element(cx: impl OnMainThread, element: &NodeCell) -> Option<NodeSlotId> {
     let (main_thread, element) = main_thread_and_node(cx, element);
-    layout_node(
-        &main_thread,
-        document_and_host(&main_thread, element.document())?,
-        element,
-    )
+    layout_node(&main_thread, host_if_made(element.document())?, element)
 }
 
 /// The pseudo-element that generated the box in `slot` of the layout of `document`, as [`box_of_wheel_target`] takes it.
 pub fn generated_for(cx: impl OnMainThread, document: &NodeCell, slot: NodeSlotId) -> u8 {
-    let (main_thread, document) = main_thread_and_node(cx, document);
-    document_and_host(&main_thread, document).map_or(0, |host| host.row_identities(forced_read()).generated_for(slot))
+    let (_, document) = main_thread_and_node(cx, document);
+    host_if_made(document).map_or(0, |host| host.row_identities(forced_read()).generated_for(slot))
 }
 
 /// The box that the wheel events of a gesture go on to go to: that of `node`, or of its pseudo-element `generated_for`,
@@ -283,7 +278,7 @@ pub fn box_of_wheel_target(
     if node.document() != document || !node.is_connected() {
         return None;
     }
-    let rows = document_and_host(&main_thread, document)?.row_identities(forced_read());
+    let rows = host_if_made(document)?.row_identities(forced_read());
     let slot = if node == document {
         rows.bound_viewport_row()?
     } else {
@@ -302,8 +297,8 @@ pub fn box_of_wheel_target(
 
 /// The box of the viewport of `document`, if it has one.
 pub fn box_of_viewport(cx: impl OnMainThread, document: &NodeCell) -> Option<NodeSlotId> {
-    let (main_thread, document) = main_thread_and_node(cx, document);
-    document_and_host(&main_thread, document)?
+    let (_, document) = main_thread_and_node(cx, document);
+    host_if_made(document)?
         .row_identities(forced_read())
         .bound_viewport_row()
 }
@@ -321,7 +316,7 @@ pub fn position_in_content_navigable(
     let (main_thread, document) = main_thread_and_node(cx, document);
     let geometry = MouseEventGeometry::of_document(&main_thread, document);
     // NB: The paint facts of the box have the natural size as of the last frame, which may be older than the layout.
-    let natural_size = document_and_host(&main_thread, document)?
+    let natural_size = host_if_made(document)?
         .row_identities(forced_read())
         .style_node(slot)
         .and_then(|container| node_for_style_node(document, container.raw()))
@@ -333,15 +328,14 @@ pub fn position_in_content_navigable(
 /// Whether the mouse event with the id `input_event_id` is older than the newest pointer move that `document` heard of,
 /// which notes the id of one that is not.
 pub fn mouse_event_is_outdated(cx: impl OnMainThread, document: &NodeCell, input_event_id: u64) -> bool {
-    let (main_thread, document) = main_thread_and_node(cx, document);
-    document_and_host(&main_thread, document)
-        .is_some_and(|host| host_mouse_event_is_outdated(host, input_event_id, false))
+    let (_, document) = main_thread_and_node(cx, document);
+    host_if_made(document).is_some_and(|host| host_mouse_event_is_outdated(host, input_event_id, false))
 }
 
 /// The id of the last pointer input that `document` handled, or 0.
 pub fn last_handled_pointer_input_event(cx: impl OnMainThread, document: &NodeCell) -> u64 {
-    let (main_thread, document) = main_thread_and_node(cx, document);
-    document_and_host(&main_thread, document).map_or(0, DocumentHost::last_handled_pointer_input_event)
+    let (_, document) = main_thread_and_node(cx, document);
+    host_if_made(document).map_or(0, DocumentHost::last_handled_pointer_input_event)
 }
 
 /// Focuses what a press of a touch or a pen at `position` lands on, as a press of the primary button of a mouse does.

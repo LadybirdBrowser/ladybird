@@ -16,10 +16,9 @@ use super::navigable_container::{
 };
 use crate::css::color_resolution::PREFERRED_COLOR_SCHEME_DARK;
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixelSize, CssPixels};
+use crate::css::style::sheet_input::host_if_made;
 use crate::dom::bindings::OnMainThreadByContract;
-use crate::dom::cssom_view::{
-    document_and_host, forced_read, layout_node, viewport_and_page_facts, viewport_mapping_of, viewport_rect,
-};
+use crate::dom::cssom_view::{forced_read, layout_node, viewport_and_page_facts, viewport_mapping_of, viewport_rect};
 use crate::dom::document::layout_is_up_to_date;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::intersection_observation_facts;
@@ -53,7 +52,7 @@ struct ContainerBox {
 
 /// The host and row of the box of `container` that shows its content navigable, if it has one.
 fn viewport_box(main_thread: &MainThread<'_>, container: NodeRef) -> Option<(&'static DocumentHost, NodeSlotId)> {
-    let host = document_and_host(main_thread, container.document())?;
+    let host = host_if_made(container.document())?;
     let slot = layout_node(main_thread, host, container)?;
     let shows_content_navigable = host.read_rows(forced_read(), false, |rows| {
         rows.paintable_row_is_populated(slot)
@@ -239,7 +238,7 @@ pub extern "C" fn rust_html_report_content_navigable_viewports(document: EntryNo
 
 /// Whether the used color scheme of `container` is dark, as its document last laid it out, or none where it has no box.
 fn used_color_scheme_is_dark(main_thread: &MainThread<'_>, container: NodeRef) -> Option<bool> {
-    let host = document_and_host(main_thread, container.document())?;
+    let host = host_if_made(container.document())?;
     let slot = layout_node(main_thread, host, container)?;
     host.read_rows(forced_read(), false, |rows| {
         Some(rows.node_style_if_live(slot)?.inherited_ui().color_scheme == PREFERRED_COLOR_SCHEME_DARK)

@@ -96,10 +96,7 @@ pub(crate) fn invalidate_style_after_language_change(main_thread: &mut MainThrea
         language_changed: true,
         ..Default::default()
     };
-    let host = element
-        .document_core()
-        .style_engine_host()
-        .filter(|host| host.host_tables().has_layout_arena());
+    let host = element.document_core().style_engine_host();
     let mut marked_text = false;
     publish_inherited_atom(element, None, &mut |node, parent| {
         if node.is_element() {

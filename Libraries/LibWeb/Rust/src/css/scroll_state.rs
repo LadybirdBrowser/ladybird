@@ -415,10 +415,7 @@ pub(crate) fn snapshot_post_layout_state(
     read: &BegunRead,
     new_containers_only: bool,
 ) -> bool {
-    let host = document
-        .document_core()
-        .style_engine_host()
-        .filter(|host| host.host_tables().has_layout_arena());
+    let host = document.document_core().style_engine_host();
     let Some(state) = scroll_state(document) else {
         return false;
     };

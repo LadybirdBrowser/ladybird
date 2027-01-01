@@ -23,6 +23,7 @@ use crate::css::media_list::MediaList;
 use crate::css::parser::syntax_parser::parse_shared_stylesheet;
 use crate::css::parser::value_parser::{ParseContext, RandomFunctionIndex};
 use crate::css::rule::NativeRuleList;
+use crate::css::style::sheet_input::host_if_made;
 use crate::css::style_compute::FfiLengthResolutionContext;
 use crate::css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag, StyleSheetSource};
 use crate::dom::bindings::OnMainThread;
@@ -35,7 +36,7 @@ use crate::dom::strings::{StringField, equals_ignoring_ascii_case};
 use crate::dom::trace::WrappableMember;
 use crate::html::base::is_in_a_document_tree;
 use crate::html::presentational_hints::attribute;
-use crate::render_state::{BegunRead, DocumentHost};
+use crate::render_state::BegunRead;
 use crate::stage::MainThread;
 use ak::Utf16View;
 use libgc_api::Trace;
@@ -1107,10 +1108,6 @@ pub(super) fn set_flag(scope: NodeRef, flag: u16, value: bool) {
     flags.set(if value { flags.get() | flag } else { flags.get() & !flag });
 }
 
-pub(crate) fn layout_node_arena_host(document: NodeRef, create: bool) -> Option<&'static DocumentHost> {
-    (create || document.document_core().render_host().is_some()).then(|| host_of(document))
-}
-
 /// The tree scope of a document.
 const DOCUMENT_TREE_SCOPE: u32 = 0;
 
@@ -1277,7 +1274,7 @@ fn publish_position_try_rules(scope: NodeRef, data: &StyleScopeData) {
 
     // NB: The position options of a box are made from these rules as it is laid out, so a box whose options they
     //     moved must be laid out again.
-    if let Some(host) = layout_node_arena_host(scope.document(), false) {
+    if let Some(host) = host_if_made(scope.document()) {
         crate::layout::layout_changes::render_state_set_needs_full_layout_tree_update(host);
     }
 }
@@ -1628,7 +1625,7 @@ fn publish_counter_styles_if_changed(scope: NodeRef, parent_tree_scope: Option<u
         return;
     }
 
-    let host = layout_node_arena_host(scope.document(), true).expect("the layout node arena was just made");
+    let host = host_of(scope.document());
     crate::css::counter_representation::publish_counter_styles(
         host,
         style_engine_tree_scope(scope),
