@@ -190,7 +190,11 @@ protected:
         No,
         Yes
     };
-    PeerEOF drain_messages_from_peer();
+    enum class WaitsForResponse {
+        No,
+        Yes,
+    };
+    PeerEOF drain_messages_from_peer(WaitsForResponse = WaitsForResponse::No);
     void did_find_transport_closed_during_sync_request();
 
     void handle_messages();
