@@ -23,12 +23,14 @@ use std::sync::Arc;
 use ak::{Utf16FlyString, Utf16String};
 use foldhash::fast::RandomState;
 use libjs_parser::base::ctx;
+use libjs_parser::columns::NONE;
+use libsnapshot_rust::Snapshot;
 use libsnapshot_rust::stream::{ByteReader, ByteWriter};
 use libsnapshot_rust::{Field, Kind, Loader, Refusal, SnapshotField, Wire, Writer};
 
 use super::expect;
 use super::fields::write_reference;
-use super::kinds::{KindWithHead, header};
+use super::kinds::{KindWithHead, header, name_module};
 use super::loader::{RealmLoader, next_cell};
 use super::writer::{Numbered, RealmWriter};
 use crate::ast::ProgramType;
@@ -39,17 +41,22 @@ use crate::compile::{
     parse_checked_dynamic_function,
 };
 use crate::gc::defer_gc::{DeferGc, Deferred};
+use crate::gc::foreign::ForeignCellSlot;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::CellHeader;
 use crate::layout::cell::Gc;
 use crate::layout::environment::{Environment, EnvironmentShape};
 use crate::layout::execution_context::ScriptOrModule;
+use crate::layout::realm::Realm;
 use crate::parser::ScriptData;
 use crate::runtime::array::Array;
+use crate::runtime::cyclic_module::CyclicModule;
 use crate::runtime::declarative_environment::DeclarativeEnvironment;
 use crate::runtime::function_environment::FunctionEnvironment;
 use crate::runtime::global_environment::GlobalEnvironment;
+use crate::runtime::module_environment::ModuleEnvironment;
 use crate::runtime::shared_function_instance_data::SharedFunctionInstanceData;
+use crate::runtime::source_text_module::SourceTextModule;
 use crate::source_code::SourceCode;
 
 /// What a source was parsed as, which decides together with its text what functions there are in it.
@@ -125,7 +132,8 @@ impl SourceGoal {
 
 struct SourceToWrite {
     source: Rc<SourceCode>,
-    script: Arc<ScriptData>,
+    /// None as long as only the module was met that the source is of, and none of its functions.
+    script: Option<Arc<ScriptData>>,
 }
 
 /// The sources and the layouts of environments that a file has.
@@ -137,11 +145,14 @@ pub struct CodeToWrite {
 }
 
 impl CodeToWrite {
-    fn number_of_source(&mut self, source: &Rc<SourceCode>, script: &Arc<ScriptData>) -> u32 {
-        self.sources.number_of(Rc::as_ptr(source), || SourceToWrite {
+    fn number_of_source(&mut self, source: &Rc<SourceCode>, script: Option<&Arc<ScriptData>>) -> u32 {
+        let number = self.sources.number_of(Rc::as_ptr(source), || SourceToWrite {
             source: source.clone(),
-            script: script.clone(),
-        })
+            script: None,
+        });
+        let known_script = &mut self.sources.entries[number as usize].script;
+        *known_script = known_script.take().or_else(|| script.cloned());
+        number
     }
 
     /// Writes the number of a layout, or 0 for an environment that started out without bindings.
@@ -156,8 +167,11 @@ impl CodeToWrite {
     pub fn write(&self, file: &mut ByteWriter, number_of_name: impl Fn(&Utf16FlyString) -> u32) {
         file.unsigned(self.sources.entries.len() as u64);
         for SourceToWrite { source, script } in &self.sources.entries {
-            SourceGoal::of(script).write(file);
-            file.unsigned(u64::from(script.positions.initial_line_number()));
+            let script = script.as_ref();
+            script
+                .map_or(SourceGoal::Module, |script| SourceGoal::of(script))
+                .write(file);
+            file.unsigned(script.map_or(1, |script| u64::from(script.positions.initial_line_number())));
             file.text(source.filename().as_units());
             file.boolean(source.is_named_by_its_code());
             file.boolean(source.has_muted_errors());
@@ -179,6 +193,7 @@ struct LoadedSource {
     goal: SourceGoal,
     initial_line_number: u32,
     source: Rc<SourceCode>,
+    module: OnceCell<Gc<SourceTextModule>>,
     top_level_is_compiled: OnceCell<()>,
 }
 
@@ -187,7 +202,8 @@ type SharedFunctions<'a> = HashMap<(u32, u32), Gc<SharedFunctionInstanceData>, R
 /// The functions of a file that was loaded, and what it took to find them.
 pub struct LoadedCode<'a> {
     vm: &'a Vm,
-    sources: Vec<LoadedSource>,
+    realm: Gc<Realm>,
+    sources: Deferred<'a, Vec<LoadedSource>>,
     /// The functions in all code that was compiled so far, by the numbers of the source and of the function.
     functions: RefCell<Deferred<'a, SharedFunctions<'a>>>,
     compiled_functions: RefCell<Deferred<'a, Vec<Gc<SharedFunctionInstanceData>>>>,
@@ -200,6 +216,7 @@ impl<'a> LoadedCode<'a> {
     pub fn read(
         vm: &'a Vm,
         defer_gc: &'a DeferGc<'a>,
+        realm: Gc<Realm>,
         file: &mut ByteReader<'a>,
         names: &[Utf16FlyString],
     ) -> Result<Self, Refusal> {
@@ -217,10 +234,11 @@ impl<'a> LoadedCode<'a> {
                 goal,
                 initial_line_number,
                 source,
+                module: OnceCell::new(),
                 top_level_is_compiled: OnceCell::new(),
             })
         });
-        let sources = sources.collect::<Result<_, Refusal>>()?;
+        let sources = defer_gc.cover(sources.collect::<Result<_, Refusal>>()?);
         let mut shapes = defer_gc.cover(Vec::new());
         for _ in 0..file.count()? {
             let mut layout = EnvironmentLayout::default();
@@ -236,6 +254,7 @@ impl<'a> LoadedCode<'a> {
         }
         Ok(Self {
             vm,
+            realm,
             sources,
             functions: RefCell::new(defer_gc.cover(HashMap::default())),
             compiled_functions: RefCell::new(defer_gc.cover(Vec::new())),
@@ -272,6 +291,7 @@ impl<'a> LoadedCode<'a> {
             goal,
             initial_line_number,
             source,
+            module,
             ..
         } = self.source(number)?;
         let has_syntax_error = || Refusal::damaged("a source has a syntax error");
@@ -291,10 +311,16 @@ impl<'a> LoadedCode<'a> {
                 script.executable
             }
             SourceGoal::Module => {
-                let module = compile_module(parse_program(ProgramType::Module)?);
-                let declared = module.declarations.functions_to_initialize.iter();
-                self.add_functions(number, declared.map(|(_, it)| create(it, true)));
-                module.executable
+                let compiled = compile_module(parse_program(ProgramType::Module)?);
+                let host_defined = ForeignCellSlot::empty();
+                let record = SourceTextModule::create(self.vm, self.realm, "", compiled, source.clone(), host_defined);
+                record.for_each_function(|function| self.add_functions(number, core::iter::once(function)));
+                let of_module = record
+                    .function_of_whole_module()
+                    .map(|function| ((number, NONE), function));
+                self.functions.borrow_mut().extend(of_module);
+                module.set(record).expect("the top level is compiled once");
+                return Ok(());
             }
             SourceGoal::Eval(context) => {
                 let eval = compile_eval(&text, *context).map_err(|_| has_syntax_error())?;
@@ -320,6 +346,12 @@ impl<'a> LoadedCode<'a> {
             Ok(()) => self.compile_top_level(source),
             Err(()) => Ok(()),
         }
+    }
+
+    fn module(&self, source: u32) -> Result<Gc<SourceTextModule>, Refusal> {
+        self.compile_top_level_once(source)?;
+        let module = self.source(source)?.module.get().copied();
+        module.ok_or_else(|| Refusal::damaged("the source of a module is no module"))
     }
 
     /// The function with a number among those of a source. `around` has the numbers of the functions that it is in, from
@@ -350,6 +382,14 @@ impl<'a> LoadedCode<'a> {
         function.set_executable(Some(executable));
         self.compiled_functions.borrow_mut().push(function);
         Ok(executable)
+    }
+
+    pub fn modules(&self) -> impl Iterator<Item = Gc<SourceTextModule>> {
+        self.sources.iter().filter_map(|source| source.module.get().copied())
+    }
+
+    pub fn find_imports_again(&self, loader: &RealmLoader<'_>) -> Result<(), Refusal> {
+        self.modules().try_for_each(|module| module.find_imports_again(loader))
     }
 
     /// Most of the code was only compiled to find functions in it.
@@ -427,7 +467,7 @@ pub static FUNCTION_CODE: Kind = Kind {
     },
     write: |cell, writer| {
         let function = function_code(header(cell));
-        if function.payload().is_none() || function.source_code().is_none() {
+        if place_of_code(&function).is_none() {
             writer.refuse("a function whose source text is not known");
         }
         writer.enter_field("[[ScriptOrModule]]");
@@ -470,6 +510,38 @@ pub static FUNCTION_CODE: Kind = Kind {
     after_load: |_, _| Ok(()),
 };
 
+/// Where the code of a function is.
+struct PlaceOfCode {
+    source: Rc<SourceCode>,
+    script: Option<Arc<ScriptData>>,
+    /// The numbers of the functions that it is in, from the outside in.
+    around: Vec<u32>,
+    /// Its own number, or NONE for a whole module, which is a function if it waits for something.
+    number: u32,
+}
+
+fn place_of_code(function: &SharedFunctionInstanceData) -> Option<PlaceOfCode> {
+    if function.is_module_wrapper()
+        && let ScriptOrModule::Module(module) = function.script_or_module.get()
+    {
+        return Some(PlaceOfCode {
+            source: module.downcast::<SourceTextModule>()?.source_code().clone(),
+            script: None,
+            around: Vec::new(),
+            number: NONE,
+        });
+    }
+    let payload = function.payload()?;
+    let mut around: Vec<_> = payload.enclosing_code.rows().collect();
+    around.reverse();
+    Some(PlaceOfCode {
+        source: function.source_code()?,
+        script: Some(payload.script.clone()),
+        around,
+        number: payload.row.0,
+    })
+}
+
 /// Whether the code made one or has a function that did. Making it again would give another object.
 fn has_template_objects(function: &SharedFunctionInstanceData) -> bool {
     function.with_parts_that_outlive_a_flush(|functions, caches| {
@@ -486,15 +558,14 @@ pub const FUNCTION_CODE_WITH_HEAD: KindWithHead = KindWithHead {
     kind: &FUNCTION_CODE,
     write_head: |cell, context, output| {
         let function = function_code(cell);
-        let (Some(payload), Some(source)) = (function.payload(), function.source_code()) else {
-            unreachable!("a page with such a function is refused");
-        };
-        let source = context.code.borrow_mut().number_of_source(&source, &payload.script);
+        let place = place_of_code(&function).expect("a page with any other function is refused");
+        let source = context
+            .code
+            .borrow_mut()
+            .number_of_source(&place.source, place.script.as_ref());
         output.unsigned(u64::from(source));
-        let mut around: Vec<_> = payload.enclosing_code.rows().collect();
-        around.reverse();
-        output.unsigned(around.len() as u64);
-        for number in around.into_iter().chain([payload.row.0]) {
+        output.unsigned(place.around.len() as u64);
+        for number in place.around.into_iter().chain([place.number]) {
             output.unsigned(u64::from(number));
         }
     },
@@ -529,6 +600,46 @@ pub const FUNCTION_ENVIRONMENT_WITH_HEAD: KindWithHead = KindWithHead {
         let shape = loader.code.read_layout(input)?;
         Ok(FunctionEnvironment::create(loader.vm, None, shape).upcast())
     },
+};
+
+pub static MODULE_ENVIRONMENT: Kind = Kind::of::<ModuleEnvironment>(|loader| next_cell(loader, &MODULE_ENVIRONMENT));
+
+pub const MODULE_ENVIRONMENT_WITH_HEAD: KindWithHead = KindWithHead {
+    kind: &MODULE_ENVIRONMENT,
+    write_head: write_layout_of_environment,
+    make: |loader, input| {
+        let shape = loader.code.read_layout(input)?;
+        Ok(ModuleEnvironment::create_with_shape(loader.vm, None, shape).upcast())
+    },
+};
+
+pub static SOURCE_TEXT_MODULE: Kind = Kind {
+    write: |cell, writer| {
+        name_module(cell, writer);
+        // SAFETY: The caller passes a cell of this kind.
+        unsafe { cell.cast::<SourceTextModule>().as_ref() }.write_state(writer);
+    },
+    read: |cell, loader| {
+        // SAFETY: The caller passes a module that `make` made.
+        unsafe { SourceTextModule::read_state(cell.cast().as_ptr(), loader) }?;
+        let module: Gc<CyclicModule> = header(cell).downcast().expect("the kind is one of modules");
+        // NB: Finding an import goes on through the modules that export it from others.
+        expect(
+            module.has_loaded_every_requested_module(),
+            "a module did not load all that it imports",
+        )
+    },
+    ..Kind::of::<SourceTextModule>(|loader| next_cell(loader, &SOURCE_TEXT_MODULE))
+};
+
+pub const SOURCE_TEXT_MODULE_WITH_HEAD: KindWithHead = KindWithHead {
+    kind: &SOURCE_TEXT_MODULE,
+    write_head: |cell, context, output| {
+        let module: Gc<SourceTextModule> = cell.downcast().expect("the kind is one of modules");
+        let source = context.code.borrow_mut().number_of_source(module.source_code(), None);
+        output.unsigned(u64::from(source));
+    },
+    make: |loader, input| Ok(loader.code.module(input.index()?)?.upcast()),
 };
 
 fn write_layout_of_environment(cell: Gc<CellHeader>, context: &RealmWriter<'_>, output: &mut ByteWriter) {

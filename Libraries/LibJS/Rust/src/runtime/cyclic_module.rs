@@ -7,6 +7,8 @@
 use core::cell::Cell;
 
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
+use libsnapshot_rust::field::AtRest;
 
 use crate::gc::class::{Class, define_cell};
 use crate::gc::defer_gc::DeferGc;
@@ -43,23 +45,42 @@ pub enum ModuleStatus {
     Evaluated,
 }
 
+impl AtRest for ModuleStatus {
+    fn is_at_rest(&self) -> bool {
+        *self == Self::Evaluated
+    }
+}
+
 // 16.2.1.5 Cyclic Module Records, https://tc39.es/ecma262/#cyclic-module-record
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "CyclicModule")]
 pub struct CyclicModule {
     base: Module,
-    status: Cell<ModuleStatus>,                                        // [[Status]]
-    evaluation_error: RecordedCell<Option<Value>>,                     // [[EvaluationError]]
-    dfs_index: Cell<Option<u32>>,                                      // [[DFSIndex]]
-    dfs_ancestor_index: Cell<Option<u32>>,                             // [[DFSAncestorIndex]]
-    requested_modules: Vec<ModuleRequest>,                             // [[RequestedModules]]
-    loaded_modules: GcRefCell<LoadedModules>,                          // [[LoadedModules]]
-    cycle_root: RecordedCell<Option<Gc<CyclicModule>>>,                // [[CycleRoot]]
-    has_top_level_await: bool,                                         // [[HasTLA]]
-    async_evaluation_order: Cell<Option<u64>>,                         // [[AsyncEvaluationOrder]]
+    #[snapshot(waits_for = "a module that is not evaluated yet", init = Cell::new(ModuleStatus::Evaluated))]
+    status: Cell<ModuleStatus>, // [[Status]]
+    #[snapshot("[[EvaluationError]]")]
+    evaluation_error: RecordedCell<Option<Value>>, // [[EvaluationError]]
+    #[snapshot(made_again = "only modules that are not evaluated yet need it")]
+    dfs_index: Cell<Option<u32>>, // [[DFSIndex]]
+    #[snapshot(made_again = "only modules that are not evaluated yet need it")]
+    dfs_ancestor_index: Cell<Option<u32>>, // [[DFSAncestorIndex]]
+    #[snapshot(made_with_cell = "the source has them")]
+    requested_modules: Vec<ModuleRequest>, // [[RequestedModules]]
+    #[snapshot("[[LoadedModules]]")]
+    loaded_modules: GcRefCell<LoadedModules>, // [[LoadedModules]]
+    #[snapshot("[[CycleRoot]]")]
+    cycle_root: RecordedCell<Option<Gc<CyclicModule>>>, // [[CycleRoot]]
+    #[snapshot(made_with_cell = "the source says it")]
+    has_top_level_await: bool, // [[HasTLA]]
+    #[snapshot(made_again = "only modules that are not evaluated yet need it")]
+    async_evaluation_order: Cell<Option<u64>>, // [[AsyncEvaluationOrder]]
+    #[snapshot("[[TopLevelCapability]]")]
     top_level_capability: RecordedCell<Option<Gc<PromiseCapability>>>, // [[TopLevelCapability]]
-    async_parent_modules: GcRefCell<Vec<Gc<CyclicModule>>>,            // [[AsyncParentModules]]
-    pending_async_dependencies: Cell<Option<u32>>,                     // [[PendingAsyncDependencies]]
+    #[snapshot(made_again = "only modules that are not evaluated yet need it")]
+    async_parent_modules: GcRefCell<Vec<Gc<CyclicModule>>>, // [[AsyncParentModules]]
+    #[snapshot(made_again = "only modules that are not evaluated yet need it")]
+    pending_async_dependencies: Cell<Option<u32>>, // [[PendingAsyncDependencies]]
 }
 
 define_cell!(CyclicModule, Other, extends: [Module]);
@@ -102,6 +123,12 @@ fn new_intrinsic_promise_capability(vm: &Vm, realm: Gc<Realm>) -> Gc<PromiseCapa
 }
 
 impl CyclicModule {
+    pub(crate) fn has_loaded_every_requested_module(&self) -> bool {
+        let loaded_modules = self.loaded_modules.borrow();
+        let mut requests = self.requested_modules.iter();
+        requests.all(|request| loaded_modules.contains_key(request))
+    }
+
     /// A cyclic module of `realm`, for `class`, which extends CyclicModule.
     pub fn new(
         _: &DeferGc<'_>,

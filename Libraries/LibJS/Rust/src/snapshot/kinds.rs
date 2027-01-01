@@ -9,7 +9,7 @@
 use core::any::TypeId;
 
 use libsnapshot_rust::stream::{ByteReader, ByteWriter};
-use libsnapshot_rust::{AnyCell, Kind, Loader, Refusal, Rule, Snapshot};
+use libsnapshot_rust::{AnyCell, Kind, Loader, Refusal, Rule, Snapshot, Writer};
 
 use super::object::{make_array, make_object, make_object_with_root_shape};
 use super::primitives::{self, BIGINT, GLOBAL_ENVIRONMENT, REALM, STRING, SYMBOL};
@@ -37,6 +37,8 @@ use crate::runtime::finalization_registry::FinalizationRegistry;
 use crate::runtime::job_callback::JobCallback;
 use crate::runtime::map::Map;
 use crate::runtime::map_iterator::MapIterator;
+use crate::runtime::module::Module;
+use crate::runtime::module_namespace_object::ModuleNamespaceObject;
 use crate::runtime::native_function::{NativeFunction, kind_of_closures};
 use crate::runtime::number_object::NumberObject;
 use crate::runtime::object_environment::ObjectEnvironment;
@@ -85,6 +87,8 @@ static KINDS_WITH_HEADS: &[KindWithHead] = &[
     code::FUNCTION_CODE_WITH_HEAD,
     code::DECLARATIVE_ENVIRONMENT_WITH_HEAD,
     code::FUNCTION_ENVIRONMENT_WITH_HEAD,
+    code::MODULE_ENVIRONMENT_WITH_HEAD,
+    code::SOURCE_TEXT_MODULE_WITH_HEAD,
 ];
 
 pub fn kinds_with_heads() -> &'static [KindWithHead] {
@@ -99,6 +103,13 @@ pub fn place_among_heads(kind: &'static Kind) -> Option<usize> {
 pub fn header(cell: AnyCell) -> Gc<CellHeader> {
     // SAFETY: Every cell that this library gives to a writer or a loader starts with a header.
     unsafe { Gc::from_non_null(cell.cast()) }
+}
+
+/// Has the path of a refusal start with the file of a module, if the cell is one.
+pub fn name_module(cell: AnyCell, writer: &mut Writer<'_>) {
+    if let Some(module) = header(cell).downcast::<Module>() {
+        writer.name_cell(|| format!("module {}", module.filename()));
+    }
 }
 
 /// The kind of the objects that are values of T.
@@ -206,6 +217,8 @@ kinds! {
         SharedFunctionInstanceData => &code::FUNCTION_CODE,
         DeclarativeEnvironment => &code::DECLARATIVE_ENVIRONMENT,
         FunctionEnvironment => &code::FUNCTION_ENVIRONMENT,
+        ModuleEnvironment => &code::MODULE_ENVIRONMENT,
+        SourceTextModule => &code::SOURCE_TEXT_MODULE,
     }
     without_heads {
         Object => object_kind::<Object>(),
@@ -262,6 +275,7 @@ kinds! {
         ObjectEnvironment => Kind::of::<ObjectEnvironment>(make_object_environment),
         PrivateEnvironment => Kind::of::<PrivateEnvironment>(make_cell::<PrivateEnvironment>),
         Script => Kind::of::<Script>(make_cell::<Script>),
+        ModuleNamespaceObject => object_kind::<ModuleNamespaceObject>(),
         Promise => object_kind::<Promise>(),
         PromiseCapability => Kind::of::<PromiseCapability>(make_cell::<PromiseCapability>),
         ResolvingFunctions => Kind::of::<ResolvingFunctions>(make_cell::<ResolvingFunctions>),
@@ -286,6 +300,7 @@ static UNKNOWN: Kind = Kind {
     name: "",
     fields: Vec::new,
     write: |cell, writer| {
+        name_module(cell, writer);
         writer.refuse(format!("not supported: {}", class_of(header(cell)).name));
     },
     holds_weakly: false,

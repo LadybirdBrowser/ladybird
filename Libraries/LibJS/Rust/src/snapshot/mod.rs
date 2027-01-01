@@ -30,6 +30,8 @@
 //! - What a built-in object keeps besides its properties has to be in `builtin_changes::Slots`. Nothing tells when it is
 //!   missing there, and the page loses it.
 //! - A native function that captures something needs a line in `kinds_of_closures!`.
+//! - What scripts can come to although only the VM leads to it, such as the modules that later imports give, has to be
+//!   among the roots of `write_realm`. Nothing tells when it is missing there.
 
 mod builtin_changes;
 mod builtins;

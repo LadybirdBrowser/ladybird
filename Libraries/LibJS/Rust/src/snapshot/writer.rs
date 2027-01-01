@@ -128,6 +128,7 @@ pub fn write_realm(vm: &Vm, realm: Gc<Realm>, make_realm: &dyn Fn(&Vm) -> Gc<Rea
             realm.global_environment().upcast(),
         ]);
         roots.extend(builtins.changed_objects().map(Gc::upcast::<CellHeader>));
+        vm.for_each_stored_module(|module| roots.push(module.upcast()));
         let roots: Vec<AnyCell> = roots.iter().map(|root| root.as_non_null().cast()).collect();
         let context = RealmWriter {
             vm,
