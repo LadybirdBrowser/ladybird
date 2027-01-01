@@ -17,6 +17,7 @@ use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
+use crate::runtime::indexed_properties::ValueAndAttributes;
 use crate::runtime::object::Object;
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
@@ -80,21 +81,36 @@ pub(crate) fn from_property_descriptor_in_realm(
     Value::from_object(object)
 }
 
-/// FromPropertyDescriptor(Desc) where Desc is undefined or complete, and the current realm has made the shape of the
-/// descriptor object; None otherwise, having made nothing. This makes no shape, so JIT code calls it without a native
-/// frame.
-pub fn from_property_descriptor_with_premade_shape(
-    vm: &Vm,
-    property_descriptor: &Option<PropertyDescriptor>,
-) -> Option<Value> {
-    let Some(property_descriptor) = property_descriptor else {
-        return Some(Value::UNDEFINED);
-    };
+/// FromPropertyDescriptor of a property in storage. None if the accessor
+/// functions or descriptor shape still have to be made.
+#[inline]
+pub(crate) fn from_stored_property(vm: &Vm, entry: ValueAndAttributes) -> Option<Value> {
     let intrinsics = vm.current_realm()?.intrinsics();
-    complete_descriptor_object(vm, property_descriptor, |is_accessor| match is_accessor {
-        false => intrinsics.data_property_descriptor_shape_if_made(),
-        true => intrinsics.accessor_property_descriptor_shape_if_made(),
-    })
+    let (shape, first, second) = if entry.value.is_accessor() {
+        let accessor = entry.value.as_accessor();
+        if accessor.has_unmade_functions() {
+            return None;
+        }
+        (
+            intrinsics.accessor_property_descriptor_shape_if_made()?,
+            accessor.getter_if_made().map_or(Value::UNDEFINED, Value::from_object),
+            accessor.setter_if_made().map_or(Value::UNDEFINED, Value::from_object),
+        )
+    } else {
+        (
+            intrinsics.data_property_descriptor_shape_if_made()?,
+            entry.value,
+            Value::from_bool(entry.attributes.is_writable()),
+        )
+    };
+    Some(make_descriptor_object(
+        vm,
+        shape,
+        first,
+        second,
+        entry.attributes.is_enumerable(),
+        entry.attributes.is_configurable(),
+    ))
 }
 
 /// OPTIMIZATION: A complete descriptor always defines the same four properties in the same order. The object gets the
@@ -116,14 +132,36 @@ fn complete_descriptor_object(
         (None, None, Some(get), Some(set)) => (shape(true)?, function_or_undefined(get), function_or_undefined(set)),
         _ => return None,
     };
-    let object = Object::create_with_premade_shape(vm, shape);
-    object.initialize_direct_values(&[
+    Some(make_descriptor_object(
+        vm,
+        shape,
         first,
         second,
-        Value::from_bool(enumerable),
-        Value::from_bool(configurable),
-    ]);
-    Some(Value::from_object(object))
+        enumerable,
+        configurable,
+    ))
+}
+
+#[inline]
+fn make_descriptor_object(
+    vm: &Vm,
+    shape: Gc<Shape>,
+    first: Value,
+    second: Value,
+    enumerable: bool,
+    configurable: bool,
+) -> Value {
+    let object = Object::create_with_inline_named_values(
+        vm,
+        shape,
+        [
+            first,
+            second,
+            Value::from_bool(enumerable),
+            Value::from_bool(configurable),
+        ],
+    );
+    Value::from_object(object)
 }
 
 #[derive(Clone, Copy)]

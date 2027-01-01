@@ -15,11 +15,13 @@ use crate::runtime::abstract_operations::{
     PropertyKeyGroups, group_by, ordinary_create_from_constructor, require_object_coercible,
 };
 use crate::runtime::array::Array;
+use crate::runtime::canonical_index::{CanonicalIndex, CanonicalIndexType};
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
+use crate::runtime::indexed_properties::ValueAndAttributes;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::iterator::add_entries_from_iterable;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
@@ -27,11 +29,12 @@ use crate::runtime::object::{
     CopyPropertiesWith, IndexedStorageKind, IntegrityLevel, NewElements, PropertyKind, ShouldThrowExceptions,
 };
 use crate::runtime::primitive_string::PrimitiveString;
+use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_descriptor::{from_property_descriptor, to_property_descriptor};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::static_properties::{length, method, prototype, static_property_table, string};
-use crate::runtime::typed_array::TypedArrayBase;
+use crate::runtime::typed_array::{TypedArrayBase, typed_array_get_element};
 use crate::runtime::value::same_value;
 
 define_constructor!(ObjectConstructor, Object);
@@ -316,6 +319,11 @@ impl ObjectConstructor {
 
     // 20.1.2.8 Object.getOwnPropertyDescriptor ( O, P ), https://tc39.es/ecma262/#sec-object.getownpropertydescriptor
     fn get_own_property_descriptor(vm: &Vm) -> ThrowCompletionOr<Value> {
+        if !vm.argument(0).is_object()
+            && let Some(result) = try_own_property_descriptor_without_running_code(vm, vm.argument(0), vm.argument(1))
+        {
+            return Ok(result);
+        }
         // 1. Let obj be ? ToObject(O).
         let object = vm.argument(0).to_object(vm)?;
 
@@ -816,29 +824,64 @@ pub(crate) fn try_define_property_without_running_code(
     target.try_define_own_property_in_storage(vm, &key, &mut descriptor)
 }
 
-/// Object.getOwnPropertyDescriptor(object, key) for an object, where the steps run no code and make no shape: the key
-/// is no object, the object has the ordinary [[GetOwnProperty]] for the key
-/// and no intrinsic accessors, the property is no accessor whose functions were not made yet, and the current realm has
-/// made the shape of the descriptor object (see from_property_descriptor_with_premade_shape()). None otherwise, having
-/// done nothing. JIT code calls this without a native frame.
-#[cfg(feature = "jit")]
-pub(crate) fn try_own_property_descriptor_without_running_code(
-    vm: &Vm,
-    object: Gc<Object>,
-    key: Value,
-) -> Option<Value> {
-    if key.is_object() || object.has_static_placeholders() {
+/// Object.getOwnPropertyDescriptor when looking up the property and making
+/// its descriptor require no user code, lazy initialization or new shapes.
+#[inline]
+pub(crate) fn try_own_property_descriptor_without_running_code(vm: &Vm, receiver: Value, key: Value) -> Option<Value> {
+    if key.is_object() || receiver.is_nullish() {
         return None;
     }
-    // NB: ToPropertyKey of a primitive runs no code.
-    let key = key.to_property_key(vm).ok()?;
-    if !object.has_ordinary_get_own_property_for(&key) {
-        return None;
+    if !receiver.is_object() && !receiver.is_string() {
+        return Some(Value::UNDEFINED);
     }
-    // NB: The storage of the object decides what its [[GetOwnProperty]] gives for the key. Making the functions of a
-    //     native accessor is left to the builtin.
-    let descriptor = object.ordinary_get_own_property_making_nothing(vm, &key)?;
-    crate::runtime::property_descriptor::from_property_descriptor_with_premade_shape(vm, &descriptor)
+    let key = match PropertyKey::from_value_without_coercion(vm, key) {
+        Some(key) => key,
+        None => key.to_property_key(vm).ok()?,
+    };
+    let entry = if receiver.is_object() {
+        let object = receiver.as_object();
+        if object.has_ordinary_get_own_property_for(&key) {
+            // A static placeholder is a shared accessor, so from_stored_property
+            // already declines it when it occupies the requested slot.
+            let Some(entry) = object.stored_property(&key) else {
+                return Some(Value::UNDEFINED);
+            };
+            entry
+        } else if key == NAMES.length {
+            object.array_length_property()?
+        } else if key.is_number() {
+            let view = object.typed_array_for_enumeration()?;
+            let index = CanonicalIndex::new(CanonicalIndexType::Index, key.as_number());
+            let value = typed_array_get_element(vm, view, index);
+            if value.is_undefined() {
+                return Some(Value::UNDEFINED);
+            }
+            ValueAndAttributes::new(value, DEFAULT_ATTRIBUTES)
+        } else {
+            return None;
+        }
+    } else {
+        // Only a String wrapper has any own properties.
+        if !receiver.primitive_has_own_property(&key, false) {
+            return Some(Value::UNDEFINED);
+        }
+        let string = receiver.as_string();
+        if key.is_number() {
+            ValueAndAttributes::new(
+                Value::from_string(PrimitiveString::create_from_code_unit(
+                    vm,
+                    string.code_unit_at(key.as_number() as usize),
+                )),
+                PropertyAttributes::new(Attribute::ENUMERABLE),
+            )
+        } else {
+            ValueAndAttributes::new(
+                Value::from_f64(string.length_in_utf16_code_units() as f64),
+                PropertyAttributes::default(),
+            )
+        }
+    };
+    crate::runtime::property_descriptor::from_stored_property(vm, entry)
 }
 
 /// Object.values and Object.entries when the enumerable own properties are data properties in storage.

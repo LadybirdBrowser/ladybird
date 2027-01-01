@@ -1171,12 +1171,12 @@ intrinsics! {
     /// `Object.getOwnPropertySymbols`.
     ObjectGetOwnPropertySymbols: like(ObjectGetOwnPropertyNames);
     /// `Object.getOwnPropertyDescriptor`.
-    // NB: The helper declines for an object key, where the object
-    //     lacks the ordinary internal methods, and where the realm
-    //     has not made the shape of the descriptor object yet. It reads a property and makes an
-    //     object, which changes nothing that compiled code caches.
+    // NB: As well as ordinary properties this reads array lengths, string
+    //     indices and elements of unshared typed arrays.
     ObjectGetOwnPropertyDescriptor: helper(
-        Value; [Value, Value] => Value, reads(NAMED | ELEMENTS_AND_COUNTS), facts(declines_for_whole_kinds)
+        Value; [Value, Value] => Value,
+        reads(NAMED | ELEMENTS_AND_COUNTS | TYPED_ARRAY_STORAGE | BUFFER_BYTES),
+        facts(declines_for_whole_kinds)
     );
     /// `Object.defineProperty`.
     // NB: The helpers decline, before they define anything, where the
