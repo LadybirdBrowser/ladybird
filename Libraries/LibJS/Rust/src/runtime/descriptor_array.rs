@@ -424,6 +424,24 @@ impl DescriptorArray {
         (entries.key(Vm::of_cell(self), index), entries.metadata(index))
     }
 
+    /// The table may also hold the properties of descendant shapes.
+    pub(super) fn starts_with_attributes(&self, attributes: &[PropertyAttributes]) -> bool {
+        let entries = self.entries.borrow();
+        entries.static_count == 0 && entries.attributes.starts_with(attributes)
+    }
+
+    pub(super) fn copy_with_attributes(&self, vm: &Vm, attributes: &[PropertyAttributes]) -> Gc<Self> {
+        Self::create(vm, |defer_gc| {
+            let mut entries = self
+                .entries
+                .borrow()
+                .copy_prefix(vm, defer_gc, attributes.len() as u32, None);
+            entries.take_over_static_properties(vm);
+            entries.attributes.copy_from_slice(attributes);
+            entries
+        })
+    }
+
     pub fn attributes_at_offset(&self, offset: u32) -> PropertyAttributes {
         self.entries.borrow().metadata(offset).attributes
     }

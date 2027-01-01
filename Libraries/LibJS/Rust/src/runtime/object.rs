@@ -12,6 +12,7 @@ use ak::{Utf16FlyString, Utf16String};
 use libgc_api::Trace;
 pub use libjs_abi::PropertyKind;
 use libjs_abi::{Builtin, PutKind};
+use smallvec::SmallVec;
 
 use crate::bytecode::executable::PropertyLookupCache;
 use crate::bytecode::property_access::{
@@ -4752,7 +4753,7 @@ impl Object {
     fn collect_stored_descriptors(
         &self,
         fields: &DescriptorFieldCache,
-        descriptors: &MarkedVec<'_, (PropertyKey, PropertyDescriptor)>,
+        mut append: impl FnMut(PropertyKey, PropertyDescriptor),
     ) -> bool {
         // A stored descriptor must itself be an object. Accessors and
         // placeholders fail that check and take the ordinary path.
@@ -4762,14 +4763,14 @@ impl Object {
         {
             return false;
         }
-        let collect = |key: PropertyKey, value: Value| {
+        let mut collect = |key: PropertyKey, value: Value| {
             if !value.is_object() {
                 return false;
             }
             let Some(descriptor) = fields.read_descriptor(&value.as_object()) else {
                 return false;
             };
-            descriptors.push((key, descriptor));
+            append(key, descriptor);
             true
         };
         let mut valid = true;
@@ -4807,6 +4808,83 @@ impl Object {
         valid
     }
 
+    /// On an extensible, empty ordinary object all keys are new and
+    /// defining them cannot fail or run user code.
+    fn can_add_all_properties(&self) -> bool {
+        let shape = self.shape();
+        shape.property_count() == 0
+            && self.indexed_storage_kind() == IndexedStorageKind::None
+            && self.extensible()
+            && !shape.is_prototype_shape()
+            && !shape.is_dictionary()
+            && core::ptr::eq(self.class(), Self::CLASS)
+            && !self.has_unimplemented_properties()
+            && !self.has_static_placeholders()
+            && !self.has_global_object_flag()
+    }
+
+    /// A map with default properties provides one definition per slot.
+    /// No code can observe the order in which we read data descriptors,
+    /// and the result shape preserves the map's key order, even after
+    /// dictionary deletions or when strings and symbols are interleaved.
+    fn try_add_named_properties(&self, vm: &Vm, defer_gc: &DeferGc<'_>, props: &Object) -> bool {
+        let shape = props.shape();
+        // SAFETY: Collection is deferred, and the conversion below does
+        // not call user code or change any of the input slots.
+        let input = unsafe { props.named_property_values() };
+        const INLINE_CAPACITY: usize = 16;
+        let mut values = defer_gc.cover(SmallVec::<[Value; INLINE_CAPACITY]>::new());
+        let mut attributes = SmallVec::<[PropertyAttributes; INLINE_CAPACITY]>::new();
+        if input.len() > INLINE_CAPACITY {
+            values.reserve_exact(input.len());
+            attributes.reserve_exact(input.len());
+        }
+        let fields = vm.descriptor_field_cache();
+        for &value in input {
+            if !value.is_object() {
+                return false;
+            }
+            let Some((value, attrs)) = fields.read_new_property(vm, &value.as_object()) else {
+                return false;
+            };
+            values.push(value);
+            attributes.push(attrs);
+        }
+        let result = shape.shape_after_definitions(vm, self.shape(), &attributes);
+        self.ensure_named_storage_capacity(result.property_count());
+        self.initialize_direct_values(&values);
+        self.shape.set(result);
+        true
+    }
+
+    fn try_add_all_properties(&self, vm: &Vm, props: &Object, capacity: usize) -> bool {
+        debug_assert!(self.can_add_all_properties());
+        DeferGc::scope(vm, |defer_gc| {
+            if props.own_property_keys_are_those_of_its_shape()
+                && props.shape().has_only_default_properties()
+                && props.methods().internal_get.is_none()
+                && !props.has_static_placeholders()
+            {
+                return self.try_add_named_properties(vm, defer_gc, props);
+            }
+            let mut list = defer_gc.cover(SmallVec::<[(PropertyKey, PropertyDescriptor); 8]>::with_capacity(
+                capacity,
+            ));
+            if !props.collect_stored_descriptors(vm.descriptor_field_cache(), |key, descriptor| {
+                list.push((key, descriptor));
+            }) {
+                return false;
+            }
+            // All descriptors, even those that refer to the target, must
+            // have been read before adding the first property.
+            self.ensure_named_storage_capacity(capacity as u32);
+            for (key, descriptor) in list.iter_mut() {
+                add_property_from_descriptor(vm, self, key, descriptor);
+            }
+            true
+        })
+    }
+
     // 20.1.2.3.1 ObjectDefineProperties ( O, Properties ), https://tc39.es/ecma262/#sec-objectdefineproperties
     pub fn define_properties(&self, vm: &Vm, properties: Value) -> ThrowCompletionOr<Gc<Object>> {
         // 1. Let props be ? ToObject(Properties).
@@ -4822,12 +4900,20 @@ impl Object {
         } else {
             0
         };
-        let descriptors = MarkedVec::with_capacity(vm, capacity);
-        // Keep collection deferred while appending to the list under the
-        // source shape's borrow. Definitions below can run user code.
-        if !DeferGc::scope(vm, |_| {
-            props.collect_stored_descriptors(vm.descriptor_field_cache(), &descriptors)
-        }) {
+        let add_all = self.can_add_all_properties();
+        let descriptors = MarkedVec::with_capacity(vm, if add_all { 0 } else { capacity });
+        let collected = if add_all {
+            self.try_add_all_properties(vm, &props, capacity)
+        } else {
+            // Keep collection deferred while appending to the list under the
+            // source shape's borrow. Definitions below can run user code.
+            DeferGc::scope(vm, |_| {
+                props.collect_stored_descriptors(vm.descriptor_field_cache(), |key, descriptor| {
+                    descriptors.push((key, descriptor));
+                })
+            })
+        };
+        if !collected {
             descriptors.clear();
             // 2. Let keys be ? props.[[OwnPropertyKeys]]().
             let keys = props.internal_own_property_keys(vm)?;
