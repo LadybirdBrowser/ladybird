@@ -1,0 +1,14 @@
+open: [object ShadowRoot], connected: true, HTML: <p>open</p>
+  is the shadow root: true
+  host: open, mode: open
+  clone: [object DocumentFragment], HTML: <p>open</p>
+  moved into the page: true
+closed: [object ShadowRoot], connected: true, HTML: <p>closed</p>
+  host: closed, mode: closed
+  clone: [object DocumentFragment], HTML: <p>closed</p>
+  moved into the page: true
+plain: [object DocumentFragment], connected: false, HTML: <p>plain</p>
+  clone: [object DocumentFragment], HTML: <p>plain</p>
+  moved into the page: true
+setHTMLUnsafe: [object ShadowRoot], HTML: <p>set</p>
+  is the content in the constructor: true
