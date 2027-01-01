@@ -56,11 +56,6 @@ void ConnectionFromClient::connect_to_request_server(IPC::ChannelEnd<RequestClie
         dbgln("Failed to connect to resource loader: {}", request_client.error());
     else
         Web::ResourceLoader::the().set_client(top_level_site, request_client.release_value());
-
-    // A real connection loss defers this callback. Exercise the case where the replacement connection arrives before
-    // that deferred callback runs.
-    if (auto request_server_died_callback = move(m_request_server_died_callback_for_testing))
-        request_server_died_callback();
 }
 
 RefPtr<Requests::RequestClient> ConnectionFromClient::connect_for_host_permission(URL::URL const& url)
@@ -81,9 +76,6 @@ RefPtr<Requests::RequestClient> ConnectionFromClient::connect_for_host_permissio
 
 void ConnectionFromClient::simulate_request_server_connection_loss_and_reconnect_for_testing(IPC::ChannelEnd<RequestClientEndpoint> replacement_end, int client_id, Optional<Utf16String> top_level_site)
 {
-    if (auto disconnected_client = Web::ResourceLoader::the().take_client_for_testing(top_level_site))
-        m_request_server_died_callback_for_testing = move(disconnected_client->on_request_server_died);
-
     connect_to_request_server(move(replacement_end), client_id, move(top_level_site));
 }
 
@@ -287,7 +279,6 @@ void ConnectionFromClient::release_agent_state()
     m_pending_transform_inits.clear();
     // The callbacks can hold roots in the heap that goes away next. What still runs before that can make requests.
     m_agent_requests.close();
-    m_request_server_died_callback_for_testing = nullptr;
     if (m_compositor_connection)
         m_compositor_connection->stop_telling_client();
     m_page_host = nullptr;

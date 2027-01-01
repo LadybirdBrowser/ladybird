@@ -72,7 +72,7 @@ void RequestClient::die()
     }
 }
 
-RefPtr<Request> RequestClient::start_request(ByteString const& method, URL::URL const& url, HTTP::Cookie::SameSiteContext same_site_context, Optional<HTTP::HeaderList const&> request_headers, ReadonlyBytes request_body, HTTP::CacheMode cache_mode, HTTP::Cookie::IncludeCredentials include_credentials, TransferLease transfer_lease, Optional<u32> address_selection_hint, CacheMissNotification cache_miss_notification, u64 originating_page_id, Optional<HTTP::NetworkIsolationKey> network_isolation_key, StringView web_request_type, Optional<URL::URL> web_request_document_url, Optional<u64> web_request_document_namespace_id, Optional<u64> web_request_document_local_id, u64 web_request_chain_id, bool allows_http_authentication, Optional<u64> authentication_entry_id)
+RefPtr<Request> RequestClient::start_request(ByteString const& method, URL::URL const& url, HTTP::Cookie::SameSiteContext same_site_context, Optional<HTTP::HeaderList const&> request_headers, ReadonlyBytes request_body, HTTP::CacheMode cache_mode, HTTP::Cookie::IncludeCredentials include_credentials, TransferLease transfer_lease, Optional<u32> address_selection_hint, CacheMissNotification cache_miss_notification, u64 originating_page_id, Optional<HTTP::NetworkIsolationKey> network_isolation_key, StringView web_request_type, Optional<URL::URL> web_request_document_url, Optional<u64> web_request_document_namespace_id, Optional<u64> web_request_document_local_id, u64 web_request_chain_id, bool allows_http_authentication, Optional<u64> authentication_entry_id, RefPtr<Request> waiting_request)
 {
     auto request_id = m_next_request_id++;
     auto headers = request_headers.map([](auto const& headers) { return headers.headers().span(); }).value_or({});
@@ -81,7 +81,7 @@ RefPtr<Request> RequestClient::start_request(ByteString const& method, URL::URL 
         ? Optional<RequestTransferLeaseKey> { { m_request_server_client_id, request_id } }
         : Optional<RequestTransferLeaseKey> {};
     IPCProxy::async_start_request(request_id, method, url, headers, request_body, cache_mode, move(network_isolation_key), include_credentials, transfer_lease_key.has_value(), address_selection_hint, cache_miss_notification == CacheMissNotification::Yes, originating_page_id, same_site_context, web_request_type, move(web_request_document_url), web_request_document_namespace_id, web_request_document_local_id, web_request_chain_id, allows_http_authentication, authentication_entry_id);
-    return register_request(request_id, move(transfer_lease_key));
+    return register_request(request_id, move(transfer_lease_key), move(waiting_request));
 }
 
 RefPtr<Request> RequestClient::adopt_request(int source_client_id, u64 source_request_id, TransferLease transfer_lease, Optional<int> owner_client_id)
@@ -95,9 +95,10 @@ RefPtr<Request> RequestClient::adopt_request(int source_client_id, u64 source_re
     return register_request(request_id, move(transfer_lease_key));
 }
 
-NonnullRefPtr<Request> RequestClient::register_request(u64 request_id, Optional<RequestTransferLeaseKey> transfer_lease)
+NonnullRefPtr<Request> RequestClient::register_request(u64 request_id, Optional<RequestTransferLeaseKey> transfer_lease, RefPtr<Request> waiting_request)
 {
-    auto request = Request::create_from_id({}, *this, request_id, move(transfer_lease));
+    auto request = waiting_request ? waiting_request.release_nonnull() : Request::create();
+    request->start({}, *this, request_id, move(transfer_lease));
     m_requests.set(request_id, request);
 
     // die() has already ended the requests of a client that has lost its RequestServer, so this one has to end by itself.

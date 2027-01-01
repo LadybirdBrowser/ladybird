@@ -77,12 +77,18 @@ public:
     // The page, if any, decides whether content blocking applies and reads local files.
     RefPtr<Fetch::Engine::NetworkTransportHandle> load(Fetch::Engine::NetworkLoadRequest&, GC::Ptr<Page>, OnHeadersReceived, OnDataReceived, OnCachedBodyAvailable, OnComplete, Requests::RequestClient::TransferLease = Requests::RequestClient::TransferLease::No);
 
+    // These give no client whose RequestServer died.
     RefPtr<Requests::RequestClient> request_client_for(Optional<HTTP::NetworkIsolationKey> const&) const;
     RefPtr<Requests::RequestClient> request_client_for_top_level_site(Optional<Utf16String> const&) const;
 
+    // Calls back at once, or later with the next client if the RequestServer of the last one died. There is no client if
+    // none was ever set, or if the next one does not come in time.
+    using OnRequestClient = Function<void(RefPtr<Requests::RequestClient>)>;
+    void with_request_client(Optional<HTTP::NetworkIsolationKey> const&, OnRequestClient);
+
     // Sites with clients, excluding the server with no site.
     Vector<Utf16String> top_level_sites() const;
-    RefPtr<Requests::RequestClient> take_client_for_testing(Optional<Utf16String> const& top_level_site);
+    void disconnect_from_request_server_for_testing();
 
     void prefetch_dns(GC::Ptr<DOM::Document>, URL::URL const&, URL::URL const& source_url);
     void preconnect(GC::Ptr<DOM::Document>, URL::URL const&, URL::URL const& source_url, HTTP::Cookie::IncludeCredentials);
@@ -108,6 +114,13 @@ private:
     explicit ResourceLoader(GC::Heap&);
 
     RefPtr<Requests::RequestClient>& ensure_client_for(Optional<Utf16String> const& top_level_site);
+    RefPtr<Requests::RequestClient> last_client_for(Optional<Utf16String> const& top_level_site) const;
+
+    struct WaitForNextClient {
+        Optional<HTTP::NetworkIsolationKey> network_isolation_key;
+        OnRequestClient on_client;
+    };
+    void stop_waiting_for_next_client();
 
     struct FileLoadResult {
         ReadonlyBytes data;
@@ -122,6 +135,7 @@ private:
     void handle_resource_load_request(Fetch::Engine::NetworkLoadRequest const& request, ResourceHandler on_resource, ErrorHandler on_error);
 
     RefPtr<Requests::Request> start_network_request(Fetch::Engine::NetworkLoadRequest const&, Requests::RequestClient::TransferLease);
+    void start_on_next_client(NonnullRefPtr<Requests::Request>, Fetch::Engine::NetworkLoadRequest const&, Requests::RequestClient::TransferLease);
     void finish_network_request(NonnullRefPtr<Requests::Request>);
 
     struct HostPermissionClient {
@@ -136,6 +150,9 @@ private:
     RefPtr<Requests::RequestClient> m_request_client;
     Optional<MonotonicTime> m_websocket_finishing_deadline;
     HashMap<Utf16String, RefPtr<Requests::RequestClient>> m_site_request_clients;
+    Vector<WaitForNextClient> m_waits_for_next_client;
+    RefPtr<Core::Timer> m_next_client_time_limit_timer;
+    bool m_gave_up_on_next_client { false };
     HashTable<NonnullRefPtr<Requests::Request>> m_active_requests;
     Function<RefPtr<Requests::RequestClient>(URL::URL const&)> m_host_permission_connector;
     HashMap<Utf16String, HostPermissionClient> m_host_permission_clients;

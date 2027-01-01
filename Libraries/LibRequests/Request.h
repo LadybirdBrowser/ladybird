@@ -93,10 +93,11 @@ private:
 class Request : public RefCounted<Request>
     , public Weakable<Request> {
 public:
-    static NonnullRefPtr<Request> create_from_id(Badge<RequestClient>, RequestClient& client, u64 request_id, Optional<RequestTransferLeaseKey> transfer_lease = {})
-    {
-        return adopt_ref(*new Request(client, request_id, move(transfer_lease)));
-    }
+    // The request waits for a client to start it.
+    static NonnullRefPtr<Request> create() { return adopt_ref(*new Request); }
+    void start(Badge<RequestClient>, RequestClient&, u64 request_id, Optional<RequestTransferLeaseKey>);
+    // Ends a request that waits for a client as one whose RequestServer died.
+    void fail_to_start();
 
     ~Request();
 
@@ -138,6 +139,10 @@ public:
     void set_unbuffered_request_callbacks(HeadersReceived, DataReceived, CachedBodyAvailable, RequestFinished);
     void set_stop_callback(RequestStopped);
 
+    // Invoked instead of finishing the request if RequestServer dies before any of the response has arrived. The request
+    // waits for a client again then. This happens once at most, as a request may be what brings RequestServer down.
+    Function<void()> on_request_server_died_before_response;
+
     Function<void()> on_requires_network;
     Function<void(u64 bytes_sent)> on_upload_progress;
 
@@ -158,7 +163,7 @@ public:
     void set_request_cached_body_file(Badge<RequestClient>, Core::Handle, u64 offset, u64 size);
 
 private:
-    Request(RequestClient&, u64 request_id, Optional<RequestTransferLeaseKey>);
+    Request() = default;
 
     class CallbackScope;
 

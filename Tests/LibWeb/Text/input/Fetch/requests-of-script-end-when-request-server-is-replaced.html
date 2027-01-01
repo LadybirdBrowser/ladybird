@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const token = uniqueID();
+        const headers = { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" };
+        const blocked = (method, path) => server.createEcho(method, path, { status: 200, headers, wait_for_unblock: token });
+        const urls = {
+            fetch: await blocked("GET", "/fetch"),
+            post: await blocked("POST", "/post"),
+            xhr: await blocked("GET", "/xhr"),
+        };
+        const bodyURL = await server.createEcho("GET", "/body", { status: 200, headers, body: "ab" });
+        const eventsURL = await server.createEcho("GET", "/events", {
+            status: 200,
+            headers: { ...headers, "Content-Type": "text/event-stream" },
+            body: "retry: 0\ndata: ready\n\ndata: end\n\n",
+        });
+
+        const socket = new WebSocket(`ws://localhost:${internals.getEchoServerPort()}/`);
+        await new Promise(resolve => (socket.onopen = resolve));
+        const socketEvents = [];
+        socket.onerror = () => socketEvents.push("error");
+        const socketEnd = new Promise(resolve => {
+            socket.onclose = ({ code, wasClean }) => resolve([...socketEvents, `close ${code} ${wasClean}`]);
+        });
+
+        const events = new EventSource(`${eventsURL}?chunks=22&chunk_unblock_tokens=${token}`);
+        await new Promise(resolve => (events.onmessage = resolve));
+        const eventsError = new Promise(resolve => {
+            events.onerror = () => resolve(events.readyState === EventSource.CONNECTING);
+        });
+        const eventsReopened = new Promise(resolve => {
+            events.onopen = () => {
+                events.close();
+                resolve();
+            };
+        });
+
+        const reader = (await fetch(`${bodyURL}?chunks=1&chunk_unblock_tokens=${token}`)).body.getReader();
+        println(`first part of the body: ${new TextDecoder().decode((await reader.read()).value)}`);
+
+        const outcome = promise => promise.then(() => "success", error => error.name);
+        const read = outcome(reader.read());
+        const fetched = outcome(fetch(urls.fetch));
+        const posted = outcome(fetch(urls.post, { method: "POST", body: "posted" }));
+        const xhr = new XMLHttpRequest();
+        xhr.open("GET", urls.xhr);
+        const xhrEnd = new Promise(resolve => {
+            xhr.onload = xhr.onerror = event => resolve(event.type);
+        });
+        xhr.send();
+        await Promise.all(Object.values(urls).map(url => server.waitForRequest(url)));
+
+        internals.simulateRequestServerConnectionLoss();
+        await fetch(`${server.baseURL}/unblock/${token}`);
+
+        println(`rest of the body: ${await read}`);
+        println(`fetch: ${await fetched}`);
+        println(`post: ${await posted}`);
+        println(`xhr: ${await xhrEnd}`);
+        println(`socket: ${await socketEnd}`);
+        println(`event source connects again: ${await eventsError}`);
+        await eventsReopened;
+        println("event source is open again");
+        for (const [name, url] of Object.entries(urls)) {
+            const count = await (await fetch(server.recordedRequestCountURL(url))).text();
+            println(`requests of the ${name}: ${count}`);
+        }
+    });
+</script>

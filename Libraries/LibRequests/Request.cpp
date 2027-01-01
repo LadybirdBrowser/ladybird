@@ -61,14 +61,25 @@ ReadStream::~ReadStream()
     m_notifier->close();
 }
 
-Request::Request(RequestClient& client, u64 request_id, Optional<RequestTransferLeaseKey> transfer_lease)
-    : m_client(client)
-    , m_request_id(request_id)
-    , m_transfer_lease(move(transfer_lease))
+Request::~Request() = default;
+
+void Request::start(Badge<RequestClient>, RequestClient& client, u64 request_id, Optional<RequestTransferLeaseKey> transfer_lease)
 {
+    VERIFY(!m_client);
+    m_client = client;
+    m_request_id = request_id;
+    m_transfer_lease = move(transfer_lease);
 }
 
-Request::~Request() = default;
+void Request::fail_to_start()
+{
+    VERIFY(!m_client);
+    m_finished = true;
+
+    CallbackScope scope { *this };
+    if (on_finish)
+        on_finish(0, {}, NetworkError::RequestServerDied);
+}
 
 RefPtr<RequestClient> Request::client() const
 {
@@ -339,6 +350,18 @@ void Request::set_stop_callback(RequestStopped on_stop)
 
 void Request::did_finish(Badge<RequestClient>, u64 total_size, RequestTimingInfo const& timing_info, Optional<NetworkError> const& network_error)
 {
+    auto on_request_server_died_before_response = move(this->on_request_server_died_before_response);
+    if (on_request_server_died_before_response && network_error == NetworkError::RequestServerDied && !(m_internal_stream_data && m_internal_stream_data->delivered_size > 0)) {
+        // NB: RequestServer makes the pipe before it has a response. The next one brings a pipe of its own.
+        m_response_pipe.clear();
+        m_response_pipe_is_owned_by_read_stream = false;
+        if (m_internal_stream_data)
+            m_internal_stream_data->read_stream = nullptr;
+        m_client = nullptr;
+        on_request_server_died_before_response();
+        return;
+    }
+
     m_finished = true;
 
     CallbackScope scope { *this };
@@ -349,6 +372,7 @@ void Request::did_finish(Badge<RequestClient>, u64 total_size, RequestTimingInfo
 
 void Request::did_receive_headers(Badge<RequestClient>, URL::URL url, NonnullRefPtr<HTTP::HeaderList> response_headers, Optional<u32> response_code, Optional<String> const& reason_phrase, CacheState cache_state, ByteString http_version, bool redirected_by_extension)
 {
+    on_request_server_died_before_response = nullptr;
     m_response_url = move(url);
     m_http_version = move(http_version);
     m_redirected_by_extension = redirected_by_extension;
@@ -393,6 +417,7 @@ void Request::finish_teardown()
     m_teardown_pending = false;
     on_headers_received = nullptr;
     on_finish = nullptr;
+    on_request_server_died_before_response = nullptr;
     on_upload_progress = nullptr;
     m_internal_buffered_data = nullptr;
     m_internal_stream_data = nullptr;

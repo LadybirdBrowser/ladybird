@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const headers = { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" };
+        const getURL = await server.createEcho("GET", "/get", { status: 200, headers, body: "answer" });
+        const postURL = await server.createEcho("POST", "/post", { status: 200, headers, body: "$BODY" });
+        const abortedURL = await server.createEcho("GET", "/aborted", { status: 200, headers });
+        const imageURL = await server.createEcho("GET", "/image", {
+            status: 200,
+            headers: { ...headers, "Content-Type": "image/svg+xml" },
+            body: '<svg xmlns="http://www.w3.org/2000/svg" width="3" height="4"/>',
+        });
+        const socketURL = `ws://localhost:${internals.getEchoServerPort()}/`;
+        // RequestServer knows whether a host that is not potentially trustworthy is a known HSTS host.
+        const insecureURL = new URL(getURL);
+        insecureURL.hostname = uniqueTestHostname("loads-wait");
+
+        internals.disconnectFromRequestServer();
+
+        const loads = {
+            fetch: fetch(getURL).then(response => response.text()),
+            "fetch over HTTP": fetch(insecureURL).then(response => new URL(response.url).protocol),
+            post: fetch(postURL, { method: "POST", body: "posted" }).then(response => response.text()),
+            image: new Promise(resolve => {
+                const image = new Image();
+                image.onload = image.onerror = event => resolve(`${event.type} ${image.naturalWidth}x${image.naturalHeight}`);
+                image.src = imageURL;
+            }),
+            socket: new Promise(resolve => {
+                const socket = new WebSocket(socketURL);
+                socket.onopen = socket.onerror = event => {
+                    resolve(event.type);
+                    socket.close();
+                };
+            }),
+        };
+        const abortController = new AbortController();
+        const aborted = fetch(abortedURL, { signal: abortController.signal }).catch(error => error.name);
+        const closedSocket = new WebSocket(socketURL);
+        const closed = new Promise(resolve => (closedSocket.onclose = ({ code, wasClean }) => resolve(`${code} ${wasClean}`)));
+
+        const ended = [];
+        for (const [name, load] of Object.entries(loads)) {
+            loads[name] = load.catch(error => error.name);
+            loads[name].then(() => ended.push(name));
+        }
+        await timeout(50);
+        println(`ended while there was no RequestServer: ${ended.length}`);
+        abortController.abort();
+        println(`aborted fetch: ${await aborted}`);
+        closedSocket.close();
+        println(`closed socket: ${await closed}`);
+
+        internals.simulateRequestServerConnectionLoss();
+        for (const [name, load] of Object.entries(loads)) println(`${name}: ${await load}`);
+        println(`requests of the aborted fetch: ${await (await fetch(server.recordedRequestCountURL(abortedURL))).text()}`);
+    });
+</script>

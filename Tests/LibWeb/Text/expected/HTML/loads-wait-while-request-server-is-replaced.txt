@@ -1,0 +1,9 @@
+ended while there was no RequestServer: 0
+aborted fetch: AbortError
+closed socket: 1006 false
+fetch: answer
+fetch over HTTP: http:
+post: posted
+image: load 3x4
+socket: open
+requests of the aborted fetch: 0

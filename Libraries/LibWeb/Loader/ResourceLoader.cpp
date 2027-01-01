@@ -130,6 +130,7 @@ void ResourceLoader::stop_all_requests()
     m_site_request_clients.clear();
     m_host_permission_clients.clear();
     m_request_client = nullptr;
+    stop_waiting_for_next_client();
 }
 
 bool ResourceLoader::is_initialized()
@@ -172,22 +173,66 @@ void ResourceLoader::set_navigator_compatibility_mode(NavigatorCompatibilityMode
 
 void ResourceLoader::set_client(Optional<Utf16String> const& top_level_site, NonnullRefPtr<Requests::RequestClient> request_client)
 {
-    request_client->on_request_server_died = [this, top_level_site, disconnected_client = request_client->make_weak_ptr<Requests::RequestClient>()]() {
-        auto& client = ensure_client_for(top_level_site);
-        if (client.ptr() == disconnected_client.ptr())
-            client = nullptr;
-    };
+    // NB: A client is only replaced once its RequestServer died, which the client may not have noticed yet.
+    if (auto last_client = ensure_client_for(top_level_site))
+        last_client->shutdown();
     ensure_client_for(top_level_site) = move(request_client);
+    m_gave_up_on_next_client = false;
+
+    auto waits = move(m_waits_for_next_client);
+    for (auto& wait : waits)
+        with_request_client(wait.network_isolation_key, move(wait.on_client));
+    if (m_waits_for_next_client.is_empty() && m_next_client_time_limit_timer)
+        m_next_client_time_limit_timer->stop();
+}
+
+static Optional<Utf16String> top_level_site_of(Optional<HTTP::NetworkIsolationKey> const& network_isolation_key)
+{
+    return network_isolation_key.map([](auto const& key) { return key.top_level_site; });
 }
 
 RefPtr<Requests::RequestClient> ResourceLoader::request_client_for(Optional<HTTP::NetworkIsolationKey> const& network_isolation_key) const
 {
-    if (!network_isolation_key.has_value())
-        return m_request_client;
-    return request_client_for_top_level_site(network_isolation_key->top_level_site);
+    return request_client_for_top_level_site(top_level_site_of(network_isolation_key));
 }
 
 RefPtr<Requests::RequestClient> ResourceLoader::request_client_for_top_level_site(Optional<Utf16String> const& top_level_site) const
+{
+    auto client = last_client_for(top_level_site);
+    return client && client->is_open() ? client : nullptr;
+}
+
+static constexpr auto NEXT_CLIENT_TIME_LIMIT = AK::Duration::from_seconds(10);
+
+void ResourceLoader::with_request_client(Optional<HTTP::NetworkIsolationKey> const& network_isolation_key, OnRequestClient on_client)
+{
+    auto client = last_client_for(top_level_site_of(network_isolation_key));
+    if (!client || client->is_open()) {
+        on_client(move(client));
+        return;
+    }
+
+    m_waits_for_next_client.append({ network_isolation_key, move(on_client) });
+    if (!m_next_client_time_limit_timer)
+        m_next_client_time_limit_timer = Core::Timer::create_single_shot(NEXT_CLIENT_TIME_LIMIT, [this] {
+            m_gave_up_on_next_client = true;
+            stop_waiting_for_next_client();
+        });
+    // NB: A load sets the callbacks of its request only after this, so it can't fail right here.
+    if (!m_next_client_time_limit_timer->is_active())
+        m_next_client_time_limit_timer->start(m_gave_up_on_next_client ? AK::Duration::zero() : NEXT_CLIENT_TIME_LIMIT);
+}
+
+void ResourceLoader::stop_waiting_for_next_client()
+{
+    if (m_next_client_time_limit_timer)
+        m_next_client_time_limit_timer->stop();
+    auto waits = move(m_waits_for_next_client);
+    for (auto& wait : waits)
+        wait.on_client(nullptr);
+}
+
+RefPtr<Requests::RequestClient> ResourceLoader::last_client_for(Optional<Utf16String> const& top_level_site) const
 {
     if (top_level_site.has_value()) {
         if (auto it = m_site_request_clients.find(*top_level_site); it != m_site_request_clients.end())
@@ -211,9 +256,12 @@ Vector<Utf16String> ResourceLoader::top_level_sites() const
     return top_level_sites;
 }
 
-RefPtr<Requests::RequestClient> ResourceLoader::take_client_for_testing(Optional<Utf16String> const& top_level_site)
+void ResourceLoader::disconnect_from_request_server_for_testing()
 {
-    return move(ensure_client_for(top_level_site));
+    for (auto& [_, client] : m_site_request_clients)
+        client->shutdown();
+    if (m_request_client)
+        m_request_client->shutdown();
 }
 
 // Speculation warms up the RequestServer that the document's requests go through.
@@ -255,9 +303,10 @@ void ResourceLoader::prefetch_dns(GC::Ptr<DOM::Document> document, URL::URL cons
     if (proxy_autoconfig_url().has_value() || !may_make_speculative_request())
         return;
 
-    // FIXME: We could put this request in a queue until the client connection is re-established.
-    if (auto request_client = request_client_for(speculative_network_isolation_key(document)))
-        request_client->ensure_connection(url, RequestServer::CacheLevel::ResolveOnly);
+    with_request_client(speculative_network_isolation_key(document), [url](auto request_client) {
+        if (request_client)
+            request_client->ensure_connection(url, RequestServer::CacheLevel::ResolveOnly);
+    });
 }
 
 bool web_loader_may_make_speculative_request()
@@ -303,9 +352,10 @@ void ResourceLoader::preconnect(GC::Ptr<DOM::Document> document, URL::URL const&
     if (proxy_autoconfig_url().has_value() || !may_make_speculative_request())
         return;
 
-    // FIXME: We could put this request in a queue until the client connection is re-established.
-    if (auto request_client = request_client_for(speculative_network_isolation_key(document)))
-        request_client->ensure_connection(url, RequestServer::CacheLevel::CreateConnection, include_credentials);
+    with_request_client(speculative_network_isolation_key(document), [url, include_credentials](auto request_client) {
+        if (request_client)
+            request_client->ensure_connection(url, RequestServer::CacheLevel::CreateConnection, include_credentials);
+    });
 }
 
 String network_error_description(Requests::NetworkError network_error)
@@ -327,12 +377,13 @@ bool ResourceLoader::is_preloaded_hsts_host(String const& host)
 
 void ResourceLoader::look_up_known_hsts_host(Optional<HTTP::NetworkIsolationKey> const& network_isolation_key, String const& host, Function<void(bool is_known)> on_answer)
 {
-    auto request_client = request_client_for(network_isolation_key);
-    if (!request_client) {
-        Core::deferred_invoke([on_answer = move(on_answer)] { on_answer(true); });
-        return;
-    }
-    request_client->look_up_known_hsts_host(host, move(on_answer));
+    with_request_client(network_isolation_key, [host, on_answer = move(on_answer)](auto request_client) mutable {
+        if (!request_client) {
+            Core::deferred_invoke([on_answer = move(on_answer)] { on_answer(true); });
+            return;
+        }
+        request_client->look_up_known_hsts_host(host, move(on_answer));
+    });
 }
 
 void ResourceLoader::look_up_authentication_entry(Optional<HTTP::NetworkIsolationKey> const& network_isolation_key, URL::URL const& url, ByteString const& realm, Function<void(Optional<u64> entry_id)> on_answer)
@@ -753,6 +804,37 @@ void ResourceLoader::close_host_permission_client_when_idle(Utf16String const& s
     it->value.idle_timer->start();
 }
 
+static void start_on_client(Requests::RequestClient& request_client, NonnullRefPtr<Requests::Request> protocol_request, Fetch::Engine::NetworkLoadRequest const& request, Optional<HTTP::NetworkIsolationKey> network_isolation_key, HTTP::Cookie::SameSiteContext same_site_context, Requests::RequestClient::TransferLease transfer_lease)
+{
+    auto cache_miss_notification = request.destination() == Fetch::Infrastructure::Request::Destination::Font
+        ? Requests::RequestClient::CacheMissNotification::Yes
+        : Requests::RequestClient::CacheMissNotification::No;
+    auto originating_page_id = request.originating_page_id().map([](auto page_id) { return page_id.value(); }).value_or(0);
+    auto headers = request.headers().with_normalized_values();
+    (void)request_client.start_request(request.method(), request.url().value(), same_site_context, *headers, request.body(), request.cache_mode(), request.include_credentials(), transfer_lease, {}, cache_miss_notification, originating_page_id, move(network_isolation_key), request.web_request_type(), request.web_request_document_url(), request.client_document_id().map([](auto id) { return id.namespace_id; }), request.client_document_id().map([](auto id) { return id.local_id; }), request.redirect_chain_id(), request.allows_http_authentication(), request.authentication_entry_id(), move(protocol_request));
+}
+
+void ResourceLoader::start_on_next_client(NonnullRefPtr<Requests::Request> protocol_request, Fetch::Engine::NetworkLoadRequest const& request, Requests::RequestClient::TransferLease transfer_lease)
+{
+    with_request_client(request.network_isolation_key(), [this, protocol_request = move(protocol_request), request, transfer_lease](auto request_client) {
+        auto was_stopped = !m_active_requests.contains(protocol_request);
+        if (was_stopped)
+            return;
+        if (!request_client) {
+            protocol_request->fail_to_start();
+            return;
+        }
+        start_on_client(*request_client, protocol_request, request, request.network_isolation_key(), request.same_site_context(), transfer_lease);
+    });
+}
+
+// The script of a page hears that its own request failed, and can decide whether to make it again. Nobody does so for a
+// resource that a document refers to.
+static bool may_be_repeated(Fetch::Engine::NetworkLoadRequest const& request)
+{
+    return request.method() == "GET"sv && request.destination().has_value() && !request.is_navigation_request();
+}
+
 RefPtr<Requests::Request> ResourceLoader::start_network_request(Fetch::Engine::NetworkLoadRequest const& request, Requests::RequestClient::TransferLease transfer_lease)
 {
     auto network_isolation_key = request.network_isolation_key();
@@ -771,31 +853,29 @@ RefPtr<Requests::Request> ResourceLoader::start_network_request(Fetch::Engine::N
         }
     }
 
-    // FIXME: We could put this request in a queue until the client connection is re-established.
     if (!request_client)
-        request_client = request_client_for(network_isolation_key);
+        request_client = last_client_for(top_level_site_of(network_isolation_key));
     if (!request_client) {
         log_failure(request, "RequestServer is currently unavailable"sv);
         return nullptr;
     }
 
-    auto cache_miss_notification = request.destination() == Fetch::Infrastructure::Request::Destination::Font
-        ? Requests::RequestClient::CacheMissNotification::Yes
-        : Requests::RequestClient::CacheMissNotification::No;
-    auto originating_page_id = request.originating_page_id().map([](auto page_id) { return page_id.value(); }).value_or(0);
-    auto headers = request.headers().with_normalized_values();
-    auto protocol_request = request_client->start_request(request.method(), request.url().value(), same_site_context, *headers, request.body(), request.cache_mode(), request.include_credentials(), transfer_lease, {}, cache_miss_notification, originating_page_id, network_isolation_key, request.web_request_type(), request.web_request_document_url(), request.client_document_id().map([](auto id) { return id.namespace_id; }), request.client_document_id().map([](auto id) { return id.local_id; }), request.redirect_chain_id(), request.allows_http_authentication(), request.authentication_entry_id());
-    if (!protocol_request) {
-        log_failure(request, "Failed to initiate load"sv);
-        return nullptr;
-    }
-
+    auto protocol_request = Requests::Request::create();
+    m_active_requests.set(protocol_request);
     if (host_permission_site.has_value()) {
         auto& client = m_host_permission_clients.find(*host_permission_site)->value;
         client.active_requests.set(protocol_request.ptr());
         client.idle_timer = nullptr;
+    } else if (may_be_repeated(request)) {
+        protocol_request->on_request_server_died_before_response = [this, &protocol_request = *protocol_request, request, transfer_lease] {
+            start_on_next_client(protocol_request, request, transfer_lease);
+        };
     }
-    m_active_requests.set(*protocol_request);
+
+    if (host_permission_site.has_value() || request_client->is_open())
+        start_on_client(*request_client, protocol_request, request, move(network_isolation_key), same_site_context, transfer_lease);
+    else
+        start_on_next_client(protocol_request, request, transfer_lease);
     return protocol_request;
 }
 

@@ -57,6 +57,8 @@ public:
         m_close_requested = true;
         if (m_websocket)
             m_websocket->close(code, move(reason));
+        else
+            fail_to_connect();
     }
 
 private:
@@ -65,10 +67,12 @@ private:
 
     ErrorOr<void> establish_web_socket_connection(URL::URL const& url_record, Vector<Utf16String> const& protocols, HTML::EnvironmentSettingsObject& client);
     ErrorOr<void> connect(NonnullRefPtr<Fetch::Infrastructure::Request> const&, Vector<Utf16String> const& protocols, HTML::EnvironmentSettingsObject& client, NonnullRefPtr<LoaderConfigSnapshot const> const&);
+    void connect_through(Requests::RequestClient&, URL::URL const& connection_url, Optional<HTTP::NetworkIsolationKey> const&, ByteString const& origin_string, Vector<ByteString> const& protocols, Fetch::Infrastructure::Request const&, HTML::EnvironmentSettingsObject& client);
 
     GC::Ref<GC::Cell> m_web_socket;
     RefPtr<Requests::WebSocket> m_websocket;
     bool m_close_requested { false };
+    bool m_failed_to_connect { false };
 };
 
 GC_DEFINE_ALLOCATOR(WebSocketConnection);
@@ -267,12 +271,19 @@ ErrorOr<void> WebSocketConnection::connect(NonnullRefPtr<Fetch::Infrastructure::
     }
 
     auto network_isolation_key = Fetch::Fetching::determine_the_network_partition_key(client);
-    auto request_client = ResourceLoader::the().request_client_for(network_isolation_key);
+    ResourceLoader::the().with_request_client(network_isolation_key, [connection = GC::make_root(*this), connection_url, network_isolation_key, origin_string, protocol_byte_strings = move(protocol_byte_strings), request, client = GC::make_root(client)](auto request_client) {
+        // NB: The WebSocket may have been closed, or its document unloaded, while this waited.
+        if (!request_client || web_web_socket_may_connect(connection->m_web_socket.ptr()) != MayConnect::Yes) {
+            connection->fail_to_connect();
+            return;
+        }
+        connection->connect_through(*request_client, connection_url, network_isolation_key, origin_string, protocol_byte_strings, *request, *client);
+    });
+    return {};
+}
 
-    // FIXME: We could put this request in a queue until the client connection is re-established.
-    if (!request_client)
-        return Error::from_string_literal("RequestServer is currently unavailable");
-
+void WebSocketConnection::connect_through(Requests::RequestClient& request_client, URL::URL const& connection_url, Optional<HTTP::NetworkIsolationKey> const& network_isolation_key, ByteString const& origin_string, Vector<ByteString> const& protocols, Fetch::Infrastructure::Request const& request, HTML::EnvironmentSettingsObject& client)
+{
     // NB: As for its requests, a worker's page has no top-level traversable or browser page ID.
     auto& page = client.page();
     auto originating_page_id = page.has_top_level_traversable() ? page.client().id().value() : 0;
@@ -280,7 +291,7 @@ ErrorOr<void> WebSocketConnection::connect(NonnullRefPtr<Fetch::Infrastructure::
     // NB: The webRequest listeners of extensions see the connection as a request of the document that opens it.
     auto client_context = Fetch::Fetching::snapshot_client_context(client);
     auto document_id = client_context->document_id;
-    m_websocket = request_client->websocket_connect(connection_url, move(network_isolation_key), origin_string, protocol_byte_strings, {}, *request->header_list(), originating_page_id, { .status = request->same_site_status(), .is_safe_method = true }, HTTP::Cookie::IncludeCredentials::Yes, "websocket"sv, client_context->content_blocker_source_url, document_id.map([](auto id) { return id.namespace_id; }), document_id.map([](auto id) { return id.local_id; }));
+    m_websocket = request_client.websocket_connect(connection_url, network_isolation_key, origin_string, protocols, {}, *request.header_list(), originating_page_id, { .status = request.same_site_status(), .is_safe_method = true }, HTTP::Cookie::IncludeCredentials::Yes, "websocket"sv, client_context->content_blocker_source_url, document_id.map([](auto id) { return id.namespace_id; }), document_id.map([](auto id) { return id.local_id; }));
 
     m_websocket->on_open = GC::weak_callback(*this, [](auto& self) {
         web_web_socket_on_open(self.m_web_socket.ptr());
@@ -301,12 +312,12 @@ ErrorOr<void> WebSocketConnection::connect(NonnullRefPtr<Fetch::Infrastructure::
         if (self.m_websocket->ready_state() == Requests::WebSocket::ReadyState::Closing)
             web_web_socket_on_closing_handshake_started(self.m_web_socket.ptr());
     });
-
-    return {};
 }
 
 void WebSocketConnection::fail_to_connect()
 {
+    if (exchange(m_failed_to_connect, true))
+        return;
     web_web_socket_on_error(m_web_socket.ptr());
     web_web_socket_on_close(m_web_socket.ptr(), to_underlying(::WebSocket::CloseStatusCode::AbnormalClosure), Utf16String {}.into_raw(), false);
 }
