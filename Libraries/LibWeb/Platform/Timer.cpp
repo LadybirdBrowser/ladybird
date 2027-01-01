@@ -14,11 +14,9 @@ namespace Web::Platform {
 extern "C" {
 
 Timer* web_platform_timer_create_single_shot(u64 milliseconds, void* cell, void (*steps)(void*));
-void web_platform_timer_start(Timer*);
 void web_platform_timer_stop(Timer*);
 Timer* web_platform_timer_create_restartable(void* cell, void (*steps)(void* cell, size_t data), size_t data, bool repeating);
 void web_platform_timer_restart(Timer*, i64 nanoseconds);
-bool web_platform_timer_is_active(Timer*);
 }
 
 GC_DEFINE_ALLOCATOR(Timer);
@@ -127,11 +125,6 @@ Timer* web_platform_timer_create_single_shot(u64 milliseconds, void* cell, void 
     return timer.ptr();
 }
 
-void web_platform_timer_start(Timer* timer)
-{
-    timer->start();
-}
-
 void web_platform_timer_stop(Timer* timer)
 {
     // NB: The timer keeps its steps, which a restart runs again.
@@ -152,11 +145,6 @@ Timer* web_platform_timer_create_restartable(void* cell, void (*steps)(void* cel
 void web_platform_timer_restart(Timer* timer, i64 nanoseconds)
 {
     timer->restart(AK::Duration::from_nanoseconds(nanoseconds));
-}
-
-bool web_platform_timer_is_active(Timer* timer)
-{
-    return timer->is_active();
 }
 
 }

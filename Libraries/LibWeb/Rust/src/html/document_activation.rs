@@ -127,7 +127,7 @@ pub(crate) fn completely_finish_loading(main_thread: &mut MainThread<'_>, docume
     assert!(core.has_browsing_context());
 
     // NOTE: See the end of shared_declarative_refresh_steps.
-    core.active_refresh_timer().start();
+    core.active_refresh_timer.start();
 
     // 3. Let container be document's node navigable's container.
     let container = navigable.container();

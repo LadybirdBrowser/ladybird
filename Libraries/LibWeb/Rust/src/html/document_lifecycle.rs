@@ -604,7 +604,7 @@ fn destroy(main_thread: &mut MainThread<'_>, document: NodeRef) {
     let core = document.document_core();
 
     // NB: A held parser start of a document that goes away is never released.
-    core.parser_start_hold_cap().stop_and_clear();
+    core.parser_start_hold_cap.clear();
     core.parser_start_hold().set(ParserStartHold::None);
 
     (hooks(main_thread).leave_media_session)(document.cell());
@@ -627,7 +627,7 @@ fn destroy(main_thread: &mut MainThread<'_>, document: NodeRef) {
 
     (hooks(main_thread).stop_activity)(document.cell());
     stop_compositor_animation_timers(document);
-    core.active_refresh_timer().stop_and_clear();
+    core.active_refresh_timer.clear();
 
     // AD-HOC: Notify document observers that this document became inactive.
     //         This handles iframe-removal destruction, which doesn't otherwise go through unload().

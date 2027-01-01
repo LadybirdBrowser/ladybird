@@ -104,6 +104,7 @@ use crate::dom::flown_layout::{
     take_requested_font_faces,
 };
 use crate::dom::range::RangeCell;
+use crate::dom::weak_node::{NodeTimer, Repeats};
 use crate::domurl;
 use crate::encoding_detection::get_an_encoding;
 use crate::html::body::body_element;
@@ -113,6 +114,7 @@ use crate::html::document_lifecycle::web_html_run_function;
 use crate::html::event_loop::task::TaskSource;
 use crate::html::event_loop::task::queue_a_global_task;
 use crate::html::form_owner;
+use crate::html::media_presentation::window_is_in_test_mode;
 use crate::html::navigable::LocalNavigableRef;
 use crate::html::navigable::NavigableRef;
 use crate::html::navigable::RawNullableNavigableRef;
@@ -164,8 +166,6 @@ unsafe extern "C" {
         previous_navigable: RawNullableNavigableRef,
         navigable: RawNullableNavigableRef,
     );
-    /// Returns a Platform::Timer that releases the held parser start of `document`, or null in test mode.
-    fn web_dom_document_start_parser_start_hold_cap(document: RawNodeRef) -> Option<NonNull<c_void>>;
     fn web_dom_document_relative_high_resolution_time(document: RawNodeRef, time: f64) -> f64;
     fn web_dom_document_request_rendering_update(document: RawNodeRef);
     fn web_dom_document_device_pixels_per_css_pixel_for_style(document: RawNodeRef) -> f64;
@@ -1040,6 +1040,9 @@ pub extern "C" fn rust_dom_document_is_fully_active(document: EntryNode<'_>) -> 
     is_fully_active(document)
 }
 
+/// The longest that a document waits for the embedder to release its held parser start.
+const PARSER_START_HOLD_CAP_MS: i64 = 1000;
+
 pub(crate) fn set_ready_to_run_scripts_unless_parser_start_is_held(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
@@ -1051,9 +1054,16 @@ pub(crate) fn set_ready_to_run_scripts_unless_parser_start_is_held(
     }
 
     core.parser_start_hold().set(ParserStartHold::Holding);
-    // SAFETY: The document is live.
-    if let Some(cap) = unsafe { web_dom_document_start_parser_start_hold_cap(document) } {
-        core.parser_start_hold_cap().set(cap);
+    // NB: The embedder releases a held parser start long before this, so this only bounds the wait for one that never
+    //     does. Tests never depend on it.
+    if !window_is_in_test_mode() {
+        core.parser_start_hold_cap.set(NodeTimer::new(
+            document,
+            PARSER_START_HOLD_CAP_MS,
+            Repeats::No,
+            release_held_parser_start,
+        ));
+        core.parser_start_hold_cap.start();
     }
 }
 
@@ -1077,7 +1087,7 @@ fn set_ready_to_run_scripts(main_thread: &mut MainThread<'_>, document: NodeRef)
 
 pub(crate) fn release_held_parser_start(main_thread: &mut MainThread<'_>, document: NodeRef) {
     let core = document.document_core();
-    core.parser_start_hold_cap().stop_and_clear();
+    core.parser_start_hold_cap.clear();
     if core.parser_start_hold().replace(ParserStartHold::None) == ParserStartHold::Holding {
         set_ready_to_run_scripts(main_thread, document);
     }

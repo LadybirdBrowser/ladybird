@@ -603,6 +603,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("PendingNavigationsField", "void const*"),
         ("LoadEventDelayerField", "void const*"),
         ("SharedElementDataField", "void const*"),
+        ("NodeTimerField", "void const*"),
         ("ForeignCellMember", "GC::Member<GC::ForeignCell>"),
         ("DomStringListMember", "GC::Member<Web::HTML::DOMStringList>"),
         (
@@ -610,7 +611,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             "GC::Member<Web::NavigationTiming::PerformanceNavigationTiming>",
         ),
         ("ParserStartMember", "GC::Member<GC::Cell>"),
-        ("TimerMember", "GC::Member<Web::Platform::Timer>"),
         (
             "CustomElementRegistryMember",
             "GC::Member<Web::HTML::CustomElementRegistry>",

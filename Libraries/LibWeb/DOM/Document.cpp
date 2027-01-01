@@ -2085,33 +2085,6 @@ void web_dom_document_set_unload_of_replaced_document(Node* document, void* unlo
     };
 }
 
-// The longest that a document waits for the embedder to release its held parser start.
-static constexpr auto parser_start_hold_cap = AK::Duration::from_seconds(1);
-
-void* web_dom_document_start_parser_start_hold_cap(Node* document)
-{
-    // NB: The embedder releases a held parser start long before this, so this only bounds the wait for one that never
-    //     does. Tests never depend on it.
-    if (HTML::Window::in_test_mode())
-        return nullptr;
-    auto timer = Platform::Timer::create_single_shot(GC::Heap::the(), parser_start_hold_cap, GC::create_function(GC::Heap::the(), GC::captures(GC::Weak { as<Document>(*document) }), [](auto& document) {
-        if (document)
-            document->release_held_parser_start();
-    }));
-    timer->start();
-    return timer.ptr();
-}
-
-void* web_dom_document_create_active_refresh_timer(Node* document, u32 time, void const* url_record, bool meta_is_given)
-{
-    URL::URL url;
-    url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(url_record));
-    return Platform::Timer::create_single_shot(GC::Heap::the(), AK::Duration::from_seconds(time), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { as<Document>(*document) }, move(url), meta_is_given), [](auto& document, auto& url_record, auto& meta_is_given) {
-        auto rust_url_record = url_record.to_rust();
-        RustFFI::rust_html_declarative_refresh_came_due(document.ptr(), &rust_url_record, meta_is_given);
-    })).ptr();
-}
-
 bool web_html_confirm_unload(Node* document, void const* check_id)
 {
     auto& page = document->document().page();

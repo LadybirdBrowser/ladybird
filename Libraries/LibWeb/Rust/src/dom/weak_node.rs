@@ -6,6 +6,8 @@
 
 //! Weak references to nodes, and timers that hold one.
 
+use std::any::Any;
+use std::cell::Cell;
 use std::ptr::NonNull;
 use std::rc::Rc;
 
@@ -54,7 +56,8 @@ impl WeakNode {
 /// A timer that runs its steps with a node, unless that was collected.
 pub(crate) struct NodeTimer {
     pub(crate) timer: Timer,
-    _node: Rc<WeakNode>,
+    /// The weak node and the steps, which the callback of the timer holds weakly.
+    _node_and_steps: Rc<dyn Any>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -68,14 +71,15 @@ impl NodeTimer {
         node: NodeRef,
         interval_in_milliseconds: i64,
         repeats: Repeats,
-        steps: fn(&mut MainThread<'_>, NodeRef),
+        steps: impl Fn(&mut MainThread<'_>, NodeRef) + 'static,
     ) -> Self {
-        let node = Rc::new(WeakNode::new(node));
+        let node_and_steps = Rc::new((WeakNode::new(node), steps));
         let event_loop = CoreEventLoop::current();
-        let weak = LoopBoundWeak::new(event_loop.clone(), Rc::downgrade(&node));
+        let weak = LoopBoundWeak::new(event_loop.clone(), Rc::downgrade(&node_and_steps));
         let interval = Duration::from_milliseconds(interval_in_milliseconds);
         let on_timeout = move || {
-            if let Some(node) = weak.upgrade() {
+            if let Some(node_and_steps) = weak.upgrade() {
+                let (node, steps) = &*node_and_steps;
                 node.with_live(steps);
             }
         };
@@ -83,6 +87,31 @@ impl NodeTimer {
             Repeats::No => Timer::create_single_shot(event_loop, interval, on_timeout),
             Repeats::Yes => Timer::create_repeating(event_loop, interval, on_timeout),
         };
-        Self { timer, _node: node }
+        Self {
+            timer,
+            _node_and_steps: node_and_steps,
+        }
+    }
+}
+
+/// A field of a document that holds a timer, or null.
+#[derive(Default)]
+pub struct NodeTimerField(Cell<Option<Box<NodeTimer>>>);
+
+impl NodeTimerField {
+    pub(crate) fn set(&self, timer: NodeTimer) {
+        self.0.set(Some(Box::new(timer)));
+    }
+
+    pub(crate) fn start(&self) {
+        if let Some(timer) = self.0.take() {
+            timer.timer.start();
+            self.0.set(Some(timer));
+        }
+    }
+
+    /// Lets go of the timer, which never runs its steps then.
+    pub(crate) fn clear(&self) {
+        self.0.take();
     }
 }
