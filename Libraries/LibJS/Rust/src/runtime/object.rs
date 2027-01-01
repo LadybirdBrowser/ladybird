@@ -5823,6 +5823,28 @@ impl Object {
         count
     }
 
+    /// If there are as many enumerable indices as the array-like size, each index is exactly
+    /// its slot in the output, even for the dictionaries of sealed and frozen arrays.
+    pub(crate) fn copy_dense_indexed_values(&self, values: &mut [Value]) -> bool {
+        if values.len() != self.indexed_array_like_size() as usize {
+            return false;
+        }
+        match self.indexed_storage_kind() {
+            IndexedStorageKind::Packed => {
+                // SAFETY: Only the new storage is written to and the copy cannot run code.
+                unsafe { self.with_dense_elements(|source| values.copy_from_slice(source)) };
+            }
+            IndexedStorageKind::Dictionary => {
+                self.indexed_dictionary().for_each(|index, entry| {
+                    debug_assert!(entry.attributes.is_enumerable() && !entry.value.is_accessor());
+                    values[index as usize] = entry.value;
+                });
+            }
+            _ => return false,
+        }
+        true
+    }
+
     /// Visit own indices in ascending order without running user code. Only dictionaries need sorting.
     pub(crate) fn for_each_indexed_property(&self, mut visit: impl FnMut(u32, ValueAndAttributes)) {
         if self.indexed_storage_kind() == IndexedStorageKind::Dictionary {

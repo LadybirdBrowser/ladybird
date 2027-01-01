@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::gc::defer_gc::DeferGc;
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
@@ -690,8 +691,10 @@ impl OwnPropertyList {
             return self.primitive_array(vm, realm, value);
         }
         match self {
-            Self::Values => return values_from_storage(vm, realm, value.as_object(), PropertyKind::Value),
-            Self::Entries => return values_from_storage(vm, realm, value.as_object(), PropertyKind::KeyAndValue),
+            Self::Values => return values_from_storage::<false>(vm, realm, value.as_object()),
+            Self::Entries => {
+                return values_from_storage::<true>(vm, realm, value.as_object());
+            }
             _ => {}
         }
         let object = value.as_object();
@@ -722,7 +725,7 @@ impl OwnPropertyList {
                 values[indices] = NAMES.length.to_value(vm);
             }
             let keys = &mut values[..indices];
-            if object.indexed_storage_kind() == IndexedStorageKind::Packed || object.is_typed_array() {
+            if indices == object.indexed_array_like_size() as usize || object.is_typed_array() {
                 fill_index_strings(vm, keys);
             } else if !keys.is_empty() {
                 let mut keys = keys.iter_mut();
@@ -873,60 +876,80 @@ pub(crate) fn try_own_property_descriptor_without_running_code(
 }
 
 /// Object.values and Object.entries when the enumerable own properties are data properties in storage.
-fn values_from_storage(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>, kind: PropertyKind) -> Option<Value> {
-    debug_assert!(kind != PropertyKind::Key);
+/// Both operations read the same properties. Specialize the copy loop
+/// so Object.values can move contiguous runs without constructing pairs.
+fn values_from_storage<const ENTRIES: bool>(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) -> Option<Value> {
     let view = if object.can_read_enumerable_own_properties_directly() {
         None
     } else {
         Some(object.typed_array_for_value_enumeration()?)
     };
     let shape = object.shape();
-    if kind == PropertyKind::KeyAndValue {
-        return Some(Value::from_object(entries_from_storage(vm, realm, object, view)));
-    }
-    if view.is_none()
-        && matches!(
-            object.indexed_storage_kind(),
-            IndexedStorageKind::None | IndexedStorageKind::Packed
-        )
+    if !ENTRIES
+        && view.is_none()
+        && (object.indexed_storage_kind() == IndexedStorageKind::None
+            || object.indexed_storage_kind() == IndexedStorageKind::Packed)
         && shape.has_default_string_properties_in_order()
     {
         let array = Array::create_with_elements(vm, realm, |defer_gc| object.packed_property_values(vm, defer_gc));
         return Some(Value::from_object(array));
     }
+    let pair = |key, value| Value::from_object(Array::create_pair(vm, realm, key, value));
     let array = Array::create_with_elements(vm, realm, |defer_gc| {
         let indices = view.map_or_else(
             || object.enumerable_indexed_property_count(),
             TypedArrayBase::enumeration_length,
         );
         let offsets = (!shape.has_default_string_properties_in_order()).then(|| shape.enumerable_string_offsets(vm));
-        let count = indices
-            + offsets
+        // Copy the named keys before allocating pairs. Collection stays deferred until
+        // the result array owns all of them.
+        let mut elements = if ENTRIES {
+            shape.with_own_keys(vm, |_, keys, _| {
+                NewElements::packed_with_prefix(vm, defer_gc, indices, &[keys])
+            })
+        } else {
+            let named = offsets
                 .as_ref()
                 .map_or(shape.property_count() as usize, |plan| plan.offsets.len());
-        let mut elements = NewElements::packed_with_prefix(vm, defer_gc, count, &[]);
-        let values = elements.values_mut(defer_gc);
-        let (indexed, named) = values.split_at_mut(indices);
-        if let Some(view) = view {
-            view.copy_elements_to_values(vm, defer_gc, indexed);
-        } else if !indexed.is_empty() {
-            let mut slots = indexed.iter_mut();
-            object.for_each_indexed_property(|_, element| {
-                if element.attributes.is_enumerable() {
-                    *slots.next().expect("counted the index") = element.value;
+            NewElements::allocate(vm, defer_gc, indices + named)
+        };
+        let (indexed, named) = elements.values_mut(defer_gc).split_at_mut(indices);
+        if !indexed.is_empty() {
+            if !copy_dense_values(vm, defer_gc, &object, view, indexed) {
+                let mut slots = indexed.iter_mut();
+                object.for_each_indexed_property(|index, element| {
+                    if element.attributes.is_enumerable() {
+                        let value = element.value;
+                        *slots.next().expect("counted the index") = if ENTRIES {
+                            pair(index_string(vm, index), value)
+                        } else {
+                            value
+                        };
+                    }
+                });
+                debug_assert_eq!(slots.len(), 0);
+            } else if ENTRIES {
+                for (index, slot) in indexed.iter_mut().enumerate() {
+                    *slot = pair(index_string(vm, index as u32), *slot);
                 }
-            });
-            debug_assert_eq!(slots.len(), 0);
+            }
         }
         if named.is_empty() {
             return elements;
         }
-        // SAFETY: Collection is deferred and these copies only write to the new storage.
+        // SAFETY: Collection is deferred, and the fresh pairs and result
+        // array do not alias the object's named properties.
         let source = unsafe { object.named_property_values() };
         if let Some(plan) = offsets {
             debug_assert_eq!(named.len(), plan.offsets.len());
             for (slot, &offset) in named.iter_mut().zip(&plan.offsets) {
-                *slot = source[offset as usize];
+                let value = source[offset as usize];
+                *slot = if ENTRIES { pair(*slot, value) } else { value };
+            }
+        } else if ENTRIES {
+            debug_assert_eq!(named.len(), source.len());
+            for (slot, &value) in named.iter_mut().zip(source) {
+                *slot = pair(*slot, value);
             }
         } else {
             named.copy_from_slice(source);
@@ -936,51 +959,17 @@ fn values_from_storage(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>, kind: Prop
     Some(Value::from_object(array))
 }
 
-/// Make the pairs in their final slots.
-fn entries_from_storage(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>, view: Option<&TypedArrayBase>) -> Gc<Array> {
-    let shape = object.shape();
-    let pair = |key, value| Value::from_object(Array::create_pair(vm, realm, key, value));
-    Array::create_with_elements(vm, realm, |defer_gc| {
-        let count = view.map_or_else(
-            || object.enumerable_indexed_property_count(),
-            TypedArrayBase::enumeration_length,
-        );
-        // NB: Copy out the enumerable keys before allocating any pairs. Collection stays deferred
-        //     until the outer array owns all of them.
-        let mut elements = shape.with_own_keys(vm, |_, keys, _| {
-            NewElements::packed_with_prefix(vm, defer_gc, count, &[keys])
-        });
-        let (indexed, named) = elements.values_mut(defer_gc).split_at_mut(count);
-        if let Some(view) = view {
-            view.copy_elements_to_values(vm, defer_gc, indexed);
-            for (index, value) in indexed.iter_mut().enumerate() {
-                *value = pair(index_string(vm, index as u32), *value);
-            }
-        } else if !indexed.is_empty() {
-            let mut entries = indexed.iter_mut();
-            object.for_each_indexed_property(|index, element| {
-                if element.attributes.is_enumerable() {
-                    *entries.next().expect("counted the index") = pair(index_string(vm, index), element.value);
-                }
-            });
-        }
-        if named.is_empty() {
-            return elements;
-        }
-        // SAFETY: Collection is deferred, and making the pairs cannot modify the source.
-        let source = unsafe { object.named_property_values() };
-        if shape.has_default_string_properties_in_order() {
-            debug_assert_eq!(named.len(), source.len());
-            for (key, &value) in named.iter_mut().zip(source) {
-                *key = pair(*key, value);
-            }
-        } else {
-            let plan = shape.enumerable_string_offsets(vm);
-            debug_assert_eq!(named.len(), plan.offsets.len());
-            for (key, &offset) in named.iter_mut().zip(&plan.offsets) {
-                *key = pair(*key, source[offset as usize]);
-            }
-        }
-        elements
-    })
+fn copy_dense_values(
+    vm: &Vm,
+    defer_gc: &DeferGc<'_>,
+    object: &Object,
+    view: Option<&TypedArrayBase>,
+    indexed: &mut [Value],
+) -> bool {
+    if let Some(view) = view {
+        view.copy_elements_to_values(vm, defer_gc, indexed);
+        true
+    } else {
+        object.copy_dense_indexed_values(indexed)
+    }
 }

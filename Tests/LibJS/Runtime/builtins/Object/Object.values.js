@@ -321,3 +321,15 @@ test("enumerating non-default indices filters hidden accessors and respects gett
         ["2", 3],
     ]);
 });
+
+test("dense sealed and frozen arrays keep index order when enumerated", () => {
+    const indices = Array.from({ length: 300 }, (_, i) => String(i));
+    const values = indices.map(key => ({ key }));
+    const pairs = values.map(value => [value.key, value]);
+    for (const array of [Object.seal(values.slice()), Object.freeze(values.slice())]) {
+        expect(Object.keys(array)).toEqual(indices);
+        expect(Object.values(array)).toEqual(values);
+        expect(Object.entries(array)).toEqual(pairs);
+        expect(Object.getOwnPropertyNames(array)).toEqual([...indices, "length"]);
+    }
+});
