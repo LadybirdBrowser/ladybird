@@ -2572,7 +2572,7 @@ impl<'a> GraphBuilder<'a, '_> {
             && let [object, ..] = arguments
             && let Some(keys) = self.own_key_shape(*call_feedback)
             && (keys.storage.is_some()
-                || intrinsic == Intrinsic::ObjectValues
+                || (intrinsic == Intrinsic::ObjectValues && self.snapshot[keys.values].len() == keys.count as usize)
                 || self.snapshot[keys.keys].len() == keys.count as usize)
             && self.can_allocate_array(keys.count as usize)
         {
@@ -2989,8 +2989,8 @@ impl<'a> GraphBuilder<'a, '_> {
         // Load all values before allocating any pairs. A load can still
         // exit to run a getter, in which case we redo the whole call.
         let mut elements = self.node_list();
-        for &offset in &self.snapshot[keys.value_offsets] {
-            elements.push(self.load_named(object, offset));
+        for slot in &self.snapshot[keys.values] {
+            elements.push(self.load_named_holding(object, slot.offset, slot.holds_data));
         }
         let has_values = !elements.is_empty();
         for (index, &key) in self.snapshot[keys.keys].iter().enumerate() {
@@ -3030,10 +3030,12 @@ impl<'a> GraphBuilder<'a, '_> {
             true,
         );
         self.join_slow_paths(slow_paths, None);
-        // Accessors can replace data properties without a shape change.
-        // Perform the checks even if the caller only wants the length.
-        for &offset in &self.snapshot[keys.value_offsets] {
-            self.load_named(object, offset);
+        // Accessors can replace non-writable data properties without
+        // a shape change. Check those even for a count.
+        for slot in &self.snapshot[keys.values] {
+            if !slot.holds_data {
+                self.load_named(object, slot.offset);
+            }
         }
         Ok(())
     }

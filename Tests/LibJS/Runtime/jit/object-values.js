@@ -20,6 +20,8 @@ test("Object.values still calls a replacement getter, including when only the le
     for (const expression of ["Object.values(o)", "Object.values(o).length"]) {
         const values = new Function("o", "return " + expression);
         const object = { a: 1, b: 2, c: 3 };
+        // A non-writable data property can become an accessor on the same shape.
+        Object.defineProperty(object, "b", { writable: false });
         jit.prepare(values);
         for (let i = 0; i < 10; ++i) values(object);
         expect(jit.compile(values)).toBe(jit.enabled);

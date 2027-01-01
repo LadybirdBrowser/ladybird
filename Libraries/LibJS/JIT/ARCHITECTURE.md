@@ -684,9 +684,10 @@ callee, without exits. The call cache holds the last callee anyway, so this cost
 
 **Enumerating own properties.** When the call site has only seen plain objects without indices
 and with one non-dictionary shape, the builder can guard these facts and allocate an array of
-the known keys directly. For short lists of values, load each enumerable string slot and exit
-at the call if it holds an accessor. A data property can become an accessor on the same shape,
-so keep these checks even if only the count is needed.
+the known keys directly. For short lists of values or entries, load each enumerable string slot
+before allocating any arrays. Writable properties hold data. A non-writable data property can
+become an accessor on the same shape, so check such slots and exit at the call if necessary,
+even when only the count is needed.
 
 When only the length of the result of `Object.keys`, `values`,
 `entries`, `getOwnPropertyNames`, `getOwnPropertySymbols` or `Reflect.ownKeys` is used, the builder
