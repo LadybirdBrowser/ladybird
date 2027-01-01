@@ -141,3 +141,13 @@ log.length = 0;
 console.log("late setter copy", call(copyOne, { late: 1, other: 2 }), log.join(";"));
 delete Object.prototype.late;
 console.log("after delete", call(assignOne, {}, { late: 3 }), call(copyOne, { late: 4 }));
+
+// Both a cached length and a cached load must see the assignment.
+function assignIndices(array, source) {
+    const before = array[0] + array.length;
+    Object.assign(array, source);
+    return before + array[0] + array.length;
+}
+let assigned = 0;
+for (let i = 0; i < 2000; ++i) assigned += assignIndices([i], [i + 1, i + 2]);
+console.log("assigned indices", assigned);

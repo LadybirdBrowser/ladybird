@@ -899,3 +899,67 @@ describe("repeated copies between objects of the same shapes", () => {
         });
     });
 });
+
+test("bulk assignment of equal shapes handles aliasing and newly stored cells", () => {
+    const make = i => ({ a: i, b: null, c: null, d: null, e: null, f: null, g: null, h: null, i: null });
+    const target = make(0);
+    runAfterMovingCollection(() => {
+        for (let i = 0; i < 200; ++i) {
+            const source = make(i);
+            source.c = { i };
+            source.h = { i: i + 1 };
+            expect(Object.assign(target, source)).toBe(target);
+            expect(Object.assign(target, target)).toBe(target);
+        }
+        gc();
+        expect(target.a).toBe(199);
+        expect(target.c.i).toBe(199);
+        expect(target.h.i).toBe(200);
+    });
+});
+
+test("indexed assignment overwrites a prefix, grows only for present indices and keeps named slots", () => {
+    const target = { tag: "saved" };
+    const source = [{}, 2, 3];
+    expect(Object.assign(target, source)).toBe(target);
+    expect(target.tag).toBe("saved");
+    expect(target[0]).toBe(source[0]);
+    expect(Object.keys(target)).toEqual(["0", "1", "2", "tag"]);
+    expect(Object.assign([4, 5, 6, 7], source)).toEqual([...source, 7]);
+    expect(Object.assign([4], source)).toEqual(source);
+    expect(Object.assign(source, source)).toBe(source);
+    const holey = [, 1, , 2, ,];
+    expect(Object.assign([4, 5, 6], holey)).toEqual([4, 1, 6, 2]);
+    expect(Object.assign([], holey)).toHaveLength(4);
+    expect(Object.assign([], Array(100))).toHaveLength(0);
+});
+
+test("indexed assignment respects prototype setters, non-writable length and partial failure", () => {
+    let written;
+    const target = Object.create({
+        set 0(value) {
+            written = value;
+        },
+    });
+    Object.assign(target, [1, 2]);
+    expect(written).toBe(1);
+    expect(Object.hasOwn(target, 0)).toBeFalse();
+    expect(target[1]).toBe(2);
+
+    for (const array of [Object.preventExtensions([0]), Object.defineProperty([0], "length", { writable: false })]) {
+        expect(() => Object.assign(array, [1, 2])).toThrow(TypeError);
+        expect(array).toEqual([1]);
+    }
+
+    const dest = [];
+    let reads = 0;
+    Object.assign(dest, [1, 2], {
+        get 1() {
+            ++reads;
+            expect(dest[1]).toBe(2);
+            return 3;
+        },
+    });
+    expect(reads).toBe(1);
+    expect(dest).toEqual([1, 3]);
+});

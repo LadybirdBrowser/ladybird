@@ -2040,17 +2040,11 @@ impl Object {
                 return false;
             }
             let current_shape = current.shape();
-            let mut creates_them = true;
-            from_shape.for_each_property_in_insertion_order(|property_key, _| {
-                if let Some(metadata) = current_shape.lookup(property_key)
-                    && (!metadata.attributes.is_writable() || current.get_direct(metadata.offset).is_accessor())
-                {
-                    creates_them = false;
-                    return ControlFlow::Break(());
-                }
-                ControlFlow::Continue(())
-            });
-            if !creates_them {
+            if !from_shape.all_properties(|key, _| {
+                current_shape.lookup(key).is_none_or(|metadata| {
+                    metadata.attributes.is_writable() && !current.get_direct(metadata.offset).is_accessor()
+                })
+            }) {
                 return false;
             }
             prototype = current_shape.prototype();
@@ -2109,6 +2103,9 @@ impl Object {
     ///               does not have are created when nothing on the prototype chain takes them. Returns whether the
     ///               properties were copied this way.
     pub fn copy_properties_in_one_go(&self, vm: &Vm, from: &Object, copy_with: CopyPropertiesWith) -> bool {
+        if from.indexed_storage_kind() != IndexedStorageKind::None {
+            return copy_with == CopyPropertiesWith::Set && self.try_assign_indexed_properties(from);
+        }
         let target_shape = self.shape();
         let from_shape = from.shape();
         // NB: A dictionary shape changes in place, so it neither keeps plans nor is the target shape of one. Objects of
@@ -2119,7 +2116,7 @@ impl Object {
             || self.has_unimplemented_properties()
             || self.has_static_placeholders()
             || self.has_global_object_flag()
-            || !from.own_property_keys_are_those_of_its_shape()
+            || !from.has_ordinary_own_properties()
             || !from.can_read_named_values_directly()
         {
             return false;
@@ -2138,7 +2135,7 @@ impl Object {
                 return false;
             }
             self.unsafe_set_shape(target_shape.create_dictionary_transition_with_properties_of(vm, &from_shape));
-            self.initialize_direct_from(from, from_shape.property_count());
+            self.copy_direct_from(from, from_shape.property_count());
             return true;
         }
         // Copy plans do not transition to a dictionary.
@@ -2151,6 +2148,40 @@ impl Object {
         self.copy_properties_in_one_go_with_plan(vm, from, copy_with, target_shape, from_shape)
     }
 
+    /// Handle an indexed source in one go only when all Sets are ordinary data property writes.
+    /// In particular, assigning an array neither copies its length nor visits its holes.
+    fn try_assign_indexed_properties(&self, from: &Object) -> bool {
+        if from.shape().property_count() != 0
+            || from.indexed_storage_kind() == IndexedStorageKind::Dictionary
+            || !from.can_read_enumerable_own_properties_directly()
+            || self.indexed_storage_kind() == IndexedStorageKind::Dictionary
+            || !self.extensible()
+            || self.shape().is_prototype_shape()
+            || self.has_global_object_flag()
+            || self.has_unimplemented_properties()
+            || self.requires_slow_add_own_property()
+            || !self.has_no_inherited_indices()
+            || (self.has_magical_length_property() && !self.has_writable_array_length())
+        {
+            return false;
+        }
+        if core::ptr::eq(self, from) {
+            return true;
+        }
+        if from.indexed_storage_kind() == IndexedStorageKind::Packed
+            && matches!(
+                self.indexed_storage_kind(),
+                IndexedStorageKind::None | IndexedStorageKind::Packed
+            )
+        {
+            // SAFETY: The objects are distinct and updating the target cannot run user code or collect.
+            unsafe { from.with_dense_elements(|values| self.assign_packed_elements(values)) };
+        } else {
+            from.for_each_indexed_property(|index, element| self.indexed_put(index, element.value, DEFAULT_ATTRIBUTES));
+        }
+        true
+    }
+
     fn can_add_copied_properties(&self, vm: &Vm, from: &Object, copy_with: CopyPropertiesWith) -> bool {
         !self.requires_slow_add_own_property()
             && (copy_with != CopyPropertiesWith::Set || self.set_of_properties_of_creates_them(vm, from))
@@ -2161,21 +2192,26 @@ impl Object {
     /// changes no shape, and only values where the object takes them all without running code. Needs no plan.
     fn copy_values_onto_object_of_same_shape(&self, vm: &Vm, from: &Object, copy_with: CopyPropertiesWith) -> bool {
         let shape = self.shape();
+        if shape.has_default_string_properties_in_order() {
+            if core::ptr::eq(self, from) {
+                return true;
+            }
+            // NB: The target is neither a prototype nor the global object. Still check its slots,
+            //     as a slot can hold a lazy function or accessor.
+            if !self.has_only_data_slots() {
+                return false;
+            }
+            self.copy_direct_from(from, shape.property_count());
+            return true;
+        }
         let takes = |attributes: PropertyAttributes| match copy_with {
             CopyPropertiesWith::Set => attributes.is_writable(),
             CopyPropertiesWith::CreateDataProperty => attributes == DEFAULT_ATTRIBUTES,
         };
-        let mut takes_them = true;
-        shape.for_each_property_in_insertion_order(|_, metadata| {
-            if metadata.attributes.is_enumerable()
-                && (!takes(metadata.attributes) || self.get_direct(metadata.offset).is_accessor())
-            {
-                takes_them = false;
-                return ControlFlow::Break(());
-            }
-            ControlFlow::Continue(())
-        });
-        if !takes_them {
+        if !shape.all_properties(|_, metadata| {
+            !metadata.attributes.is_enumerable()
+                || (takes(metadata.attributes) && !self.get_direct(metadata.offset).is_accessor())
+        }) {
             return false;
         }
         // NB: An object copied onto itself keeps its values.
@@ -2228,7 +2264,7 @@ impl Object {
         debug_assert!(!adds || !target_shape.is_stable());
         if facts.keeps_slots {
             self.unsafe_set_shape(result_shape);
-            self.initialize_direct_from(from, property_count);
+            self.copy_direct_from(from, property_count);
             return true;
         }
         let existing_count = target_shape.property_count();
@@ -4951,9 +4987,10 @@ impl Object {
         }
     }
 
-    /// Gives the first `count` slots of this object, which just got its shape, the values `from` has in them. Nothing
-    /// can have read them yet.
-    fn initialize_direct_from(&self, from: &Object, count: u32) {
+    /// Copy the first `count` slots into freshly initialized storage, or overwrite slots whose
+    /// replacement cannot be observed by a watchpoint or a dependency on the global object.
+    fn copy_direct_from(&self, from: &Object, count: u32) {
+        debug_assert!(!self.shape().has_watched_slots() && !self.has_global_object_flag());
         assert!(!core::ptr::eq(self, from));
         assert!(count <= self.named_storage_capacity() && count <= from.named_storage_capacity());
         // SAFETY: The named storage of each object holds at least `count` values, and the two are not the same storage,
@@ -5646,6 +5683,30 @@ impl Object {
         }
         self.set_indexed_element(index, value);
         self.set_indexed_array_like_size_field(new_size);
+    }
+
+    /// Object.assign overwrites the corresponding indices and leaves any remaining elements alone.
+    fn assign_packed_elements(&self, values: &[Value]) {
+        if values.is_empty() {
+            return;
+        }
+        let count = u32::try_from(values.len()).expect("source elements fit in u32");
+        if self.indexed_storage_kind() == IndexedStorageKind::None {
+            let elements = value_storage::allocate_with_values(self.vm().heap(), count, values, Value::EMPTY);
+            self.adopt_indexed_elements(elements);
+            self.indexed_storage_kind.set(IndexedStorageKind::Packed);
+            self.set_indexed_array_like_size_field(count);
+            return;
+        }
+        let size = self.indexed_array_like_size().max(count);
+        self.ensure_indexed_elements(size);
+        let elements = self.indexed_elements.get();
+        // SAFETY: The target has room and the source is a distinct object.
+        unsafe {
+            core::ptr::copy_nonoverlapping(values.as_ptr(), elements, values.len());
+            value_storage::remember_range(elements, values.len());
+        }
+        self.set_indexed_array_like_size_field(size);
     }
 
     /// Replace the elements of a distinct result object with a slice of dense storage.
