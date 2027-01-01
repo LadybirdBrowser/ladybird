@@ -26,6 +26,7 @@ use crate::dom::mutation_observers::MutationObserverHooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_object_hooks::NodeObjectHooks;
 use crate::dom::promise::PromiseHooks;
+use crate::dom::range::RangeCell;
 use crate::dom::scroll_hooks::ScrollHooks;
 use crate::html::close_watcher::CloseWatcherScriptOps;
 use crate::html::custom_element_registry::CustomElementHooks;
@@ -156,6 +157,9 @@ pub struct BindingsHooks {
     pub animations: AnimationHooks,
     pub clipboard: ClipboardHooks,
     pub close_watchers: CloseWatcherScriptOps,
+    /// Makes a live range from (`start_node`, `start_offset`) to (`end_node`, `end_offset`).
+    pub create_range:
+        fn(start_node: &NodeCell, start_offset: u32, end_node: &NodeCell, end_offset: u32) -> NonNull<RangeCell>,
     pub custom_elements: CustomElementHooks,
     /// Discards the fetches that the speculative HTML parser of the document started.
     pub discard_speculative_preloads: fn(document: &NodeCell),

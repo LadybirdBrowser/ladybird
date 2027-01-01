@@ -55,7 +55,6 @@ use crate::dom::node_core::NodeType;
 use crate::dom::node_directory::unique_id;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::node_ref::RawNodeRef;
-use crate::dom::node_ref::RawNullableNodeRef;
 use crate::dom::queries::containing_shadow_root;
 use crate::dom::queries::flat_tree_parent;
 use crate::dom::queries::is_before;
@@ -1393,13 +1392,6 @@ pub(crate) fn active_element(document_or_shadow_root: NodeRef) -> Option<NodeRef
     // INTEROP: Other browsers return null for an HTML document without a body element, rather than its document
     //          element, and most of them do so for every other document too.
     body_element(candidate)
-}
-
-/// The active element of `document`, for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_active_element(document: EntryNode<'_>) -> RawNullableNodeRef {
-    let (_, document) = document.enter();
-    active_element(document).into()
 }
 
 /// What a document keeps of focus besides its focused area.

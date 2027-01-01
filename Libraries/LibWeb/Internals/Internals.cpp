@@ -336,17 +336,6 @@ static void set_clipboard_text(HTML::Window& window, Utf16String const& text)
     window.page().client().page_did_insert_clipboard_item({ { move(item) } }, "unspecified"sv, {});
 }
 
-static Optional<Utf16String> generate_text_fragment_url(HTML::Window& window, DOM::Range& range, Utf16String const& current_url)
-{
-    auto url = DOMURL::parse(current_url.utf16_view());
-    if (!url.has_value())
-        return {};
-    auto generated_url = window.associated_document().generate_text_fragment_url(range, *url);
-    if (!generated_url.has_value())
-        return {};
-    return Utf16String::from_utf8(generated_url->serialize());
-}
-
 static GC::Ptr<Geometry::DOMRect> current_caret_rect(HTML::Window& window)
 {
     auto& active_document = window.associated_document();
@@ -1206,7 +1195,6 @@ u32 web_internals_worker_agent_count();
 u32 web_internals_network_body_pump_count();
 u64 web_internals_speculative_request_count();
 bool web_internals_set_time_zone(DOM::RustFFI::HookException*, FlatPtr time_zone, FlatPtr& previous_time_zone);
-FlatPtr web_internals_generate_text_fragment_url(HTML::Window&, DOM::Range& range, FlatPtr current_url);
 Geometry::DOMRect* web_internals_current_caret_rect(HTML::Window&);
 void web_internals_grant_transient_activation(HTML::Window&);
 void web_internals_set_blocks_pop_ups(HTML::Window&, bool blocks);
@@ -2004,11 +1992,6 @@ bool web_internals_set_time_zone(DOM::RustFFI::HookException* exception, FlatPtr
         return false;
     previous_time_zone = result.release_value().into_raw();
     return true;
-}
-
-FlatPtr web_internals_generate_text_fragment_url(HTML::Window& window, DOM::Range& range, FlatPtr current_url)
-{
-    return raw_nullable_string(generate_text_fragment_url(window, range, Utf16String::from_raw(current_url)));
 }
 
 Geometry::DOMRect* web_internals_current_caret_rect(HTML::Window& window)

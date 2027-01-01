@@ -22,7 +22,6 @@ set(SOURCES
     CSS/StyleSheetIdentifier.cpp
     CSS/StyleValues/RustStyleValueHandle.cpp
     DOM/AbortController.cpp
-    DOM/AbstractRange.cpp
     DOM/AccessibilityTree.cpp
     DOM/Document.cpp
     DOM/DocumentBindingsExports.cpp
@@ -35,7 +34,6 @@ set(SOURCES
     DOM/Node.cpp
     DOM/NodeObjects.cpp
     DOM/QualifiedName.cpp
-    DOM/Range.cpp
     DOM/RootedNodeList.cpp
     DOM/Utils.cpp
     DOMURL/DOMURL.cpp

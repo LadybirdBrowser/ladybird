@@ -1718,7 +1718,7 @@ fn range_client_rects(main_thread: &mut MainThread<'_>, range: &RangeCell) -> Ve
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-range-getboundingclientrect
-fn range_bounding_client_rect(main_thread: &mut MainThread<'_>, range: &RangeCell) -> ClientRect {
+pub(crate) fn range_bounding_client_rect(main_thread: &mut MainThread<'_>, range: &RangeCell) -> ClientRect {
     // 1. Let list be the result of invoking getClientRects() on element.
     let list = range_client_rects(main_thread, range);
 
@@ -1758,17 +1758,6 @@ pub fn range_client_rects_contain_point(cx: impl OnMainThread, range: &RangeCell
     range_get_client_rects(cx, range)
         .iter()
         .any(|rect| x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height)
-}
-
-/// The rect that getBoundingClientRect() answers for `range`, for C++.
-///
-/// # Safety
-///
-/// The range must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_range_bounding_client_rect(range: &RangeCell) -> ClientRect {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { range_get_bounding_client_rect(crate::dom::bindings::OnMainThreadByContract::new(), range) }
 }
 
 /// What the pointer does over the resizer of a box.

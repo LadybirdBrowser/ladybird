@@ -9,6 +9,8 @@
 use core::ops::ControlFlow;
 use core::ptr::NonNull;
 
+use ak::{Utf16String, Utf16View};
+
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixelSize, CssPixels};
 use crate::dom::bindings::{OnMainThread, main_thread_and_node};
 use crate::dom::box_description::dom_node_of_row;
@@ -17,20 +19,28 @@ use crate::dom::cssom_view::{
 };
 use crate::dom::dispatch::fire_a_synthetic_pointer_event;
 use crate::dom::editability::is_editable_or_editing_host;
+use crate::dom::element::as_element;
+use crate::dom::entry_node::EntryNode;
 use crate::dom::event_listeners::has_event_listener_of_type_in;
+use crate::dom::hooks;
 use crate::dom::language::parent_or_shadow_host_element;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::containing_shadow_root;
-use crate::dom::range::RangeCell;
+use crate::dom::range::{RangeCell, range_boundary_points};
 use crate::dom::visual_viewport::DocumentVisualViewport;
+use crate::editing::clipboard::serialize_as_plain_text_for_clipboard;
+use crate::editing::formatting::child_count;
 use crate::html::body::body_element;
 use crate::html::focus::focused_area;
 use crate::html::hover_link::enclosing_link_element;
 use crate::html::image::current_src;
 use crate::html::mouse_selection::{HitWalk, MouseSelection, MouseSelector};
+use crate::html::navigable_container::node_navigable;
+use crate::html::presentational_hints::attribute;
 use crate::html::text_control::is_text_control;
+use crate::html::text_directive::range_is_eligible_for_text_fragment_generation;
 use crate::layout::node_facts::kind_is_text;
 use crate::painting::paint_read::PaintRead as _;
 use crate::selection::core::get_selection;
@@ -130,13 +140,30 @@ pub fn context_menu_target(
     })
 }
 
-/// The range that is selected in `document`, if it is not collapsed, and `viewport_position` is in it where one is given.
-pub fn selected_range(
+/// A new range of what is selected in `document`, if that is not collapsed, `viewport_position` is in it where one is
+/// given, and a text fragment can be generated for it, which takes a document of a top-level traversable.
+pub fn range_for_text_fragment(
     cx: impl OnMainThread,
     document: &NodeCell,
     viewport_position: Option<CssPixelPoint>,
 ) -> Option<NonNull<RangeCell>> {
-    selected_range_at(cx, main_thread_and_node(cx, document).1, viewport_position)
+    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    node_navigable(document).filter(|navigable| navigable.is_top_level_traversable())?;
+    let range = selected_range_at(cx, document, viewport_position)?;
+    // SAFETY: The selection keeps its range alive, and nothing below runs script.
+    let range = unsafe { range.as_ref() };
+    if !range_is_eligible_for_text_fragment_generation(&mut main_thread, document, range) {
+        return None;
+    }
+    let ((start, start_offset), (end, end_offset)) = range_boundary_points(&main_thread, range);
+    let (start, end) = (NodeRef::from(start), NodeRef::from(end));
+    Some(hooks::create_range(
+        &mut main_thread,
+        start,
+        start_offset,
+        end,
+        end_offset,
+    ))
 }
 
 /// Whether something is selected in `document`, and `position` is in it where one is given.
@@ -280,4 +307,40 @@ pub fn keyboard_context_menu_position(cx: impl OnMainThread, document: &NodeCell
         return position;
     }
     CssPixelPoint::new(visible_rect.left(), visible_rect.bottom())
+}
+
+/// The label that menus.onShown and menus.onClicked report for `link`, whose URL serializes to `url`, as the raw word
+/// of a string that the caller takes. It is the text that copying the contents of the link gives, including the
+/// alternative text of an image inside the link. The layout must be up to date.
+///
+/// # Safety
+///
+/// `url` must be the raw word of a string that the caller holds.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_link_text_for_context_menu(link: EntryNode<'_>, url: usize) -> usize {
+    // Never send more than a menu event can carry.
+    const MAX_LINK_TEXT_LENGTH: usize = 64 * 1024;
+
+    let (mut main_thread, link) = link.enter();
+    let end_of_link = (link, child_count(link));
+    let text = serialize_as_plain_text_for_clipboard(&mut main_thread, (link, 0), end_of_link);
+    let attribute_value = |name| {
+        let value = attribute(as_element(&main_thread, link), name);
+        value.map_or_else(String::new, |value| Utf16View::from(value.units()).to_utf8())
+    };
+    let label = [
+        Utf16View::Utf16(&text).to_utf8(),
+        attribute_value(ak::fly_string_raw!("title")),
+        attribute_value(ak::fly_string_raw!("alt")),
+    ]
+    .iter()
+    .map(|text| text.trim().to_owned())
+    .find(|text| !text.is_empty())
+    .unwrap_or_else(|| {
+        // SAFETY: Guaranteed by the caller.
+        let url = unsafe { Utf16String::from_raw_borrowed(url) };
+        Utf16View::from(url.as_units()).to_utf8()
+    });
+    let label: String = label.chars().take(MAX_LINK_TEXT_LENGTH).collect();
+    Utf16String::from_utf8(&label).into_raw()
 }

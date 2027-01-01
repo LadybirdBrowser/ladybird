@@ -11,8 +11,8 @@
 
 //! Range, https://dom.spec.whatwg.org/#interface-range
 
-use core::ffi::c_void;
 use core::mem::offset_of;
+use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{MarkedVec, Trace, Vm};
@@ -22,14 +22,13 @@ use libweb_rust::dom::bindings::{
 };
 use libweb_rust::dom::cssom_view::ClientRect;
 use libweb_rust::dom::node::NodeCell;
-use libweb_rust::dom::range::{LiveRangeCore, new_live_range_core, register_live_range};
+use libweb_rust::dom::range::{LiveRangeCore, RangeCell, new_live_range_core, register_live_range};
 
-use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::dom_node::{
     DomNode, current_global_object_associated_document, hook_exception, validity_exception,
 };
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi};
-use crate::bindings::world::BrandedCallContext;
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::abstract_range::{AbstractRange, cell_of_range};
 use crate::dom::node::node_of;
@@ -488,27 +487,14 @@ impl Range {
     }
 }
 
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_dom_range_create(
-    start_container: &NodeCell,
+/// Makes a live range from (`start_node`, `start_offset`) to (`end_node`, `end_offset`), for LibWeb.
+pub(crate) fn create_range(
+    start_node: &NodeCell,
     start_offset: u32,
-    end_container: &NodeCell,
+    end_node: &NodeCell,
     end_offset: u32,
-) -> *mut c_void {
-    // SAFETY: Guaranteed by the caller.
-    let (vm, cx) = unsafe {
-        (
-            vm_of_cell(core::ptr::from_ref(start_container).cast()),
-            OnMainThreadByContract::new(),
-        )
-    };
-    cell_into_abi(Range::create(
-        vm,
-        cx,
-        (start_container, start_offset),
-        (end_container, end_offset),
-    ))
+) -> NonNull<RangeCell> {
+    let (start, end) = ((start_node, start_offset), (end_node, end_offset));
+    let vm = Vm::of_this_thread();
+    Range::create(vm, on_main_thread(vm), start, end).as_non_null().cast()
 }

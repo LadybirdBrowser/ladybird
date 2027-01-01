@@ -45,6 +45,7 @@ pub mod decoded_image;
 pub mod dedicated_worker_global_scope;
 pub(crate) mod details;
 pub(crate) mod dialog;
+pub(crate) mod dictionary_lookup;
 pub(crate) mod directionality;
 pub mod directive_state;
 pub(crate) mod document_accessibility;

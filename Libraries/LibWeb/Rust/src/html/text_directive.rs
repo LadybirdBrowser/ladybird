@@ -8,7 +8,6 @@
 //! indicate.
 //! https://wicg.github.io/scroll-to-text-fragment/#text-directives
 
-use crate::dom::entry_node::EntryHost;
 use crate::dom::entry_node::EntryNode;
 use core::cell::RefCell;
 use core::ffi::c_void;
@@ -16,18 +15,20 @@ use std::collections::HashMap;
 
 use smallvec::SmallVec;
 
+use liburl_rust::{RustUrl, Url};
+
+use super::text_directive_generator::{generate_text_fragment, selection_is_eligible_for_text_fragment_generation};
 use crate::css::css_enums::{keyword, visibility, white_space_collapse};
 use crate::css::display::FfiDisplay;
 use crate::css::style::tree::StyleNodeID;
 use crate::dom::attributes::HTML_NAMESPACE;
 use crate::dom::cssom_view::{forced_read, host_of};
-use crate::dom::document::{UpdateLayoutReason, update_layout};
+use crate::dom::document::{UpdateLayoutReason, begin_layout_read, update_layout};
 use crate::dom::element::Element;
 use crate::dom::find_in_page::FoundRange;
 use crate::dom::hooks;
 use crate::dom::html_serialization::serializes_as_void;
 use crate::dom::node::Node;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodePointer;
 use crate::dom::node_ref::NodeRef;
@@ -35,6 +36,7 @@ use crate::dom::qualified_name::XML_NAMESPACE;
 use crate::dom::range::{RangeCell, range_boundary_points};
 use crate::dom::slots::assign_slottables_of_document_if_needed;
 use crate::dom::strings::{push_units, units_equal_ascii};
+use crate::editing::algorithms::BoundaryPoint;
 use crate::html::presentational_hints::{attribute, has_attribute};
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::painting::paint_read::PaintRead as _;
@@ -1637,65 +1639,69 @@ pub(super) fn invoke_text_directives(
         .collect()
 }
 
-/// Whether a text fragment can be generated for `range`, a range of `document`: it holds some text, and none of it is
-/// in or around editable content. Runs no script.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_selection_is_eligible_for_text_fragment_generation(
-    document: EntryNode<'_>,
+/// Whether a text fragment can be generated for `range` in `document`.
+pub(super) fn range_is_eligible_for_text_fragment_generation(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
     range: &RangeCell,
 ) -> bool {
-    let (mut main_thread, document) = document.enter();
-    let (start, end) = range_boundary_points(&main_thread, range);
-    let (start, end) = ((NodeRef::from(start.0), start.1), (NodeRef::from(end.0), end.1));
-    super::text_directive_generator::selection_is_eligible_for_text_fragment_generation(
-        &mut main_thread,
-        document,
-        start,
-        end,
-    )
+    let (start, end) = boundary_points_of(main_thread, range);
+    start.0.document() == document
+        && end.0.document() == document
+        && selection_is_eligible_for_text_fragment_generation(main_thread, document, start, end)
 }
 
-/// Generates the fragment of a URL whose fragment is the `fragment_length` bytes at `fragment`, where `has_fragment`
-/// says it has one, with a text directive that indicates `range`, a range of `document` that is eligible for text
-/// fragment generation, whose layout `host` holds and is up to date in `read`. Runs `set_fragment` with `context` and
-/// the bytes of the new fragment, and answers true, or answers false where no text directive indicates the range
-/// alone. Runs no script.
-///
-/// # Safety
-///
-/// The document, the range and the bytes must be live for the call, `set_fragment` must copy the bytes it is passed and be safe to call with `context`, and the call must be
-/// made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_generate_text_fragment(
-    document: &NodeCell,
-    host: EntryHost<'_>,
-    read: &BegunRead,
+fn boundary_points_of(main_thread: &MainThread<'_>, range: &RangeCell) -> (BoundaryPoint, BoundaryPoint) {
+    let (start, end) = range_boundary_points(main_thread, range);
+    ((NodeRef::from(start.0), start.1), (NodeRef::from(end.0), end.1))
+}
+
+/// `url` with a text directive that indicates `range` in `document`, or none where no text fragment can be generated
+/// for the range, or no text directive indicates it alone. Runs no script.
+/// https://wicg.github.io/scroll-to-text-fragment/#generating-text-fragment-directives
+pub(crate) fn generate_text_fragment_url(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
     range: &RangeCell,
-    fragment: *const u8,
-    fragment_length: usize,
-    has_fragment: bool,
-    context: *mut c_void,
-    set_fragment: unsafe extern "C" fn(context: *mut c_void, fragment: *const u8, length: usize),
-) -> bool {
-    let (mut main_thread, host) = host.enter();
-    let document = NodeRef::from_cell(document, &main_thread);
-    // SAFETY: Guaranteed by the caller.
-    let current_fragment = has_fragment.then(|| unsafe { ak::slice_from_raw_parts(fragment, fragment_length) });
-    let document_language = document_language(document);
-    let (start, end) = range_boundary_points(&main_thread, range);
-    let selection = ((NodeRef::from(start.0), start.1), (NodeRef::from(end.0), end.1));
-    let Some(new_fragment) = super::text_directive_generator::generate_text_fragment(
-        &mut main_thread,
+    mut url: Url,
+) -> Option<Url> {
+    if !range_is_eligible_for_text_fragment_generation(main_thread, document, range) {
+        return None;
+    }
+    update_layout(main_thread, document, UpdateLayoutReason::DocumentFindMatchingText);
+    let (host, read) = begin_layout_read(document);
+    let selection = boundary_points_of(main_thread, range);
+    let fragment = generate_text_fragment(
+        main_thread,
         document,
         host,
         read,
         selection,
-        document_language,
-        current_fragment,
-    ) else {
+        document_language(document),
+        url.fragment().map(str::as_bytes),
+    )?;
+    url.set_fragment(Some(str::from_utf8(&fragment).expect("a fragment is ASCII")));
+    Some(url)
+}
+
+/// Runs `on_url` with `result` and what [`generate_text_fragment_url`] makes of the URL of `document`, if anything.
+///
+/// # Safety
+///
+/// The range must be live, `on_url` must take `result`, and copy the URL before returning.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_generate_text_fragment_url(
+    document: EntryNode<'_>,
+    range: &RangeCell,
+    result: *mut c_void,
+    on_url: unsafe extern "C" fn(*mut c_void, *const RustUrl),
+) -> bool {
+    let (mut main_thread, document) = document.enter();
+    let url = document.document_core().url.get().as_ref().clone();
+    let Some(url) = generate_text_fragment_url(&mut main_thread, document, range, url) else {
         return false;
     };
     // SAFETY: Guaranteed by the caller.
-    unsafe { set_fragment(context, new_fragment.as_ptr(), new_fragment.len()) };
+    unsafe { on_url(result, &RustUrl::from_url(&url)) };
     true
 }

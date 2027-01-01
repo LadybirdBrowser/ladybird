@@ -903,31 +903,12 @@ void Document::navigate_focus_sequentially_from_container(Node& container, bool 
     RustFFI::rust_html_navigate_focus_sequentially_from_container(&container, forward);
 }
 
-bool Document::selection_is_eligible_for_text_fragment_generation(Range const& range) const
+Optional<URL::URL> Document::generate_text_fragment_url(Range const& range) const
 {
-    return RustFFI::rust_html_selection_is_eligible_for_text_fragment_generation(this, &range);
-}
-
-// https://wicg.github.io/scroll-to-text-fragment/#generating-text-fragment-directives
-Optional<URL::URL> Document::generate_text_fragment_url(Range const& range, URL::URL const& current_url)
-{
-    if (!selection_is_eligible_for_text_fragment_generation(range))
+    URL::URL url;
+    if (!RustFFI::rust_html_generate_text_fragment_url(this, &range, &url, URL::URL::set_from_rust_callback))
         return {};
-
-    update_layout(UpdateLayoutReason::DocumentFindMatchingText);
-    Layout::ForcedReadScope read { *this };
-    auto const& fragment = current_url.fragment();
-    auto result = current_url;
-    auto generated = RustFFI::rust_html_generate_text_fragment(
-        this, render_host(), read, &range,
-        fragment.has_value() ? fragment->bytes().data() : nullptr, fragment.has_value() ? fragment->bytes().size() : 0,
-        fragment.has_value(), &result,
-        [](void* context, u8 const* bytes, size_t length) {
-            static_cast<URL::URL*>(context)->set_fragment(StringView { bytes, length });
-        });
-    if (!generated)
-        return {};
-    return result;
+    return url;
 }
 
 // https://drafts.csswg.org/cssom-view-1/#scroll-to-the-beginning-of-the-document

@@ -10,7 +10,6 @@
 use crate::dom::document::{UpdateLayoutReason, update_layout, update_layout_if_needed_for_node};
 use crate::dom::element_visibility::is_in_content_visibility_hidden_skipped_contents;
 use crate::dom::entry_node::EntryNode;
-use crate::dom::entry_node::EntryRange;
 use std::collections::HashSet;
 use std::ptr::NonNull;
 
@@ -627,7 +626,7 @@ fn serialize_as_plain_text(
 }
 
 /// The text that copying what is selected from `start` to `end` puts on the clipboard, reading the layout as it is.
-fn serialize_as_plain_text_for_clipboard(
+pub(crate) fn serialize_as_plain_text_for_clipboard(
     main_thread: &mut MainThread<'_>,
     start: BoundaryPoint,
     end: BoundaryPoint,
@@ -1592,17 +1591,6 @@ fn serialize_accumulated_fragment(
     }
 
     serialize_fragment(main_thread, fragment)
-}
-
-/// The text/plain representation of `range` for the clipboard, as the raw word of a string the caller takes. The layout
-/// must be up to date.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_editing_serialize_range_as_plain_text_for_clipboard(range: EntryRange<'_>) -> usize {
-    let (mut main_thread, range) = range.enter();
-    let ((start_node, start_offset), (end_node, end_offset)) = range_boundary_points(&main_thread, range);
-    let start = (NodeRef::from(start_node), start_offset);
-    let end = (NodeRef::from(end_node), end_offset);
-    Utf16String::from_utf16(&serialize_as_plain_text_for_clipboard(&mut main_thread, start, end)).into_raw()
 }
 
 /// The text that is selected in `document`, as it is copied. Updates the layout.

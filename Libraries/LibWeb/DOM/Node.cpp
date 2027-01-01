@@ -28,7 +28,6 @@
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/DOM/ParentNode.h>
-#include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/RootedNodeList.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
@@ -605,11 +604,6 @@ public:
         as<Document>(*document).policy_container()->referrer_policy = static_cast<ReferrerPolicy::ReferrerPolicy>(policy);
     }
 
-    static AbstractRange* create_range(Node* start_node, u32 start_offset, Node* end_node, u32 end_offset)
-    {
-        return Range::create(*start_node, start_offset, *end_node, end_offset).ptr();
-    }
-
     static bool scripting_is_disabled(Node* node)
     {
         return node->is_scripting_disabled();
@@ -841,7 +835,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .throw_not_supported_error = RustDOMHooks::throw_not_supported_error,
     .update_primary_selection = [](Node* document) { as<Document>(*document).page().update_primary_selection(); },
     .request_frame_for_pending_repaint = [](Node* document) { as<Document>(*document).request_frame_for_pending_repaint(); },
-    .create_range = RustDOMHooks::create_range,
     .mutation_side_effects = RustDOMHooks::mutation_side_effects,
     .trusted_types_compliant_attribute_value = RustAttributeHooks::trusted_types_compliant_attribute_value,
     .drop_hook_exception = [](RustFFI::HookException* exception) { WebIDL::discard_exception(take_hook_exception(*exception)); },
