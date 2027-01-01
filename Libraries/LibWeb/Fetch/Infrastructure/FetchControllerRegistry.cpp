@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AnyOf.h>
 #include <AK/Atomic.h>
 #include <LibGC/WeakInlines.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
@@ -50,6 +51,14 @@ Vector<GC::Root<FetchController>> FetchControllerRegistry::controllers() const
             controllers.unchecked_append(GC::make_root(*controller));
     }
     return controllers;
+}
+
+bool FetchControllerRegistry::has_unfinished_keepalive_fetch() const
+{
+    return any_of(m_controllers, [](auto const& entry) {
+        auto controller = entry.value.ptr();
+        return controller && controller->is_keepalive_and_unfinished();
+    });
 }
 
 void FetchControllerRegistry::root_fetch(Engine::FetchId fetch_id, GC::Ref<FetchController> controller)

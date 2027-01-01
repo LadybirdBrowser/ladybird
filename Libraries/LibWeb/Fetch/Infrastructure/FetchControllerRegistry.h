@@ -39,6 +39,7 @@ public:
     [[nodiscard]] GC::Ptr<FetchController> find(FetchControllerToken) const;
 
     [[nodiscard]] Vector<GC::Root<FetchController>> controllers() const;
+    [[nodiscard]] bool has_unfinished_keepalive_fetch() const;
 
     // Keeps the controller of a fetch that has started alive until the fetch is released.
     void root_fetch(Engine::FetchId, GC::Ref<FetchController>);

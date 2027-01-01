@@ -59,6 +59,7 @@ public:
     void when_body_ends(Engine::DeliveryId, GC::Ptr<GC::Function<void(HighResolutionTime::DOMHighResTimeStamp)>> steps);
     void did_end_body(Engine::Event::EndOfBody const&);
     void did_end_fetch();
+    [[nodiscard]] bool is_keepalive_and_unfinished() const { return m_is_keepalive && !m_fetch_ended && m_control_block->is_ongoing(); }
     // Whether the fetch's engine is done with it, by when all of its body has arrived, so that there is nothing left to
     // stop. The body of a response that a service worker made can still arrive then, and an abort cancels it.
     [[nodiscard]] bool has_nothing_to_stop() const { return m_fetch_ended && !m_handle_fetch_cancel_steps; }
