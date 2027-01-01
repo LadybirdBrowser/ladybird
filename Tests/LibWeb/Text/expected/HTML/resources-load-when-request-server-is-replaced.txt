@@ -1,0 +1,8 @@
+image: load, 3x4
+script: load, ran: true
+style sheet: load, rgb(1, 2, 3)
+font: load, loaded
+requests for the image: 2
+requests for the script: 2
+requests for the style: 2
+requests for the font: 2

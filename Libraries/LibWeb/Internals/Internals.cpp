@@ -1114,6 +1114,7 @@ WebIDL::Promise* web_internals_delete_all_cookies(HTML::Window&);
 bool web_internals_set_http_memory_cache_enabled(bool enabled);
 bool web_internals_compiled_script_cache_contains(HTML::Window&, FlatPtr url);
 bool web_internals_set_disk_cache_enabled_for_navigations(HTML::Window&, bool enabled);
+void web_internals_disconnect_from_request_server();
 void web_internals_simulate_request_server_connection_loss(HTML::Window&);
 bool web_internals_send_bad_ipc_message_for_testing(DOM::RustFFI::HookException*, HTML::Window&, FlatPtr kind);
 bool web_internals_set_content_blockers(DOM::RustFFI::HookException*, HTML::Window&, FlatPtr patterns);
@@ -1425,26 +1426,19 @@ bool web_internals_set_disk_cache_enabled_for_navigations(HTML::Window& window, 
     return was_enabled;
 }
 
+void web_internals_disconnect_from_request_server()
+{
+    ResourceLoader::the().disconnect_from_request_server_for_testing();
+}
+
 void web_internals_simulate_request_server_connection_loss(HTML::Window& window)
 {
     Vector<Optional<Utf16String>> top_level_sites { OptionalNone {} };
     for (auto& top_level_site : ResourceLoader::the().top_level_sites())
         top_level_sites.append(move(top_level_site));
 
-    for (auto const& top_level_site : top_level_sites) {
-        auto disconnected_client = ResourceLoader::the().take_client_for_testing(top_level_site);
-        if (!disconnected_client)
-            continue;
-        auto request_server_died_callback = move(disconnected_client->on_request_server_died);
-        disconnected_client = nullptr;
-
-        // Replace the connection synchronously so resource loading can continue.
+    for (auto const& top_level_site : top_level_sites)
         window.page().client().page_did_lose_request_server_connection(top_level_site);
-
-        // Exercise reconnection before the deferred connection-loss callback runs.
-        if (request_server_died_callback)
-            request_server_died_callback();
-    }
 }
 
 bool web_internals_send_bad_ipc_message_for_testing(DOM::RustFFI::HookException* exception, HTML::Window& window, FlatPtr kind)

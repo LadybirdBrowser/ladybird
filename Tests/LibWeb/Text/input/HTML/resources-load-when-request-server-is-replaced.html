@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const token = uniqueID();
+        const resource = (path, type, body, body_encoding = "raw") =>
+            server.createEcho("GET", path, {
+                status: 200,
+                headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store", "Content-Type": type },
+                wait_for_unblock: token,
+                body,
+                body_encoding,
+            });
+        const fontData = await (await fetch("../../../Assets/HashSans.woff")).bytes();
+        const urls = {
+            image: await resource("/image", "image/svg+xml", '<svg xmlns="http://www.w3.org/2000/svg" width="3" height="4"/>'),
+            script: await resource("/script", "text/javascript", "window.scriptRan = true;"),
+            style: await resource("/style", "text/css", "body { color: rgb(1, 2, 3) }"),
+            font: await resource("/font", "font/woff", fontData.toBase64(), "base64"),
+        };
+
+        const image = new Image();
+        image.src = urls.image;
+        const script = document.createElement("script");
+        script.src = urls.script;
+        const link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = urls.style;
+        const font = new FontFace("Repeated", `url("${urls.font}")`);
+        const ends = [image, script, link].map(element => new Promise(resolve => {
+            element.onload = element.onerror = event => resolve(event.type);
+        }));
+        document.head.append(script, link);
+        ends.push(font.load().then(() => "load", error => error.name));
+        await Promise.all(Object.values(urls).map(url => server.waitForRequest(url)));
+
+        internals.simulateRequestServerConnectionLoss();
+        await fetch(`${server.baseURL}/unblock/${token}`);
+
+        println(`image: ${await ends[0]}, ${image.naturalWidth}x${image.naturalHeight}`);
+        println(`script: ${await ends[1]}, ran: ${window.scriptRan}`);
+        println(`style sheet: ${await ends[2]}, ${getComputedStyle(document.body).color}`);
+        println(`font: ${await ends[3]}, ${font.status}`);
+        for (const [name, url] of Object.entries(urls)) {
+            const count = await (await fetch(server.recordedRequestCountURL(url))).text();
+            println(`requests for the ${name}: ${count}`);
+        }
+    });
+</script>

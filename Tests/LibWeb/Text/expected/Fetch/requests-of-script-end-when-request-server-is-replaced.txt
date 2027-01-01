@@ -1,0 +1,11 @@
+first part of the body: a
+rest of the body: TypeError
+fetch: TypeError
+post: TypeError
+xhr: error
+socket: error,close 1006 false
+event source connects again: true
+event source is open again
+requests of the fetch: 1
+requests of the post: 1
+requests of the xhr: 1

@@ -55,7 +55,8 @@ public:
     // web_request_document_namespace_id and web_request_document_local_id: the ID of the document that asks, if any.
     // web_request_chain_id: the random ID that the request keeps across its redirects, or 0.
     // authentication_entry_id: the authentication entry that the request sends the stored credentials of.
-    RefPtr<Request> start_request(ByteString const& method, URL::URL const&, HTTP::Cookie::SameSiteContext, Optional<HTTP::HeaderList const&> request_headers = {}, ReadonlyBytes request_body = {}, HTTP::CacheMode = HTTP::CacheMode::Default, HTTP::Cookie::IncludeCredentials = HTTP::Cookie::IncludeCredentials::Yes, TransferLease = TransferLease::No, Optional<u32> address_selection_hint = {}, CacheMissNotification = CacheMissNotification::No, u64 originating_page_id = 0, Optional<HTTP::NetworkIsolationKey> = {}, StringView web_request_type = {}, Optional<URL::URL> web_request_document_url = {}, Optional<u64> web_request_document_namespace_id = {}, Optional<u64> web_request_document_local_id = {}, u64 web_request_chain_id = 0, bool allows_http_authentication = false, Optional<u64> authentication_entry_id = {});
+    // waiting_request: the request to start, which is a new one otherwise.
+    RefPtr<Request> start_request(ByteString const& method, URL::URL const&, HTTP::Cookie::SameSiteContext, Optional<HTTP::HeaderList const&> request_headers = {}, ReadonlyBytes request_body = {}, HTTP::CacheMode = HTTP::CacheMode::Default, HTTP::Cookie::IncludeCredentials = HTTP::Cookie::IncludeCredentials::Yes, TransferLease = TransferLease::No, Optional<u32> address_selection_hint = {}, CacheMissNotification = CacheMissNotification::No, u64 originating_page_id = 0, Optional<HTTP::NetworkIsolationKey> = {}, StringView web_request_type = {}, Optional<URL::URL> web_request_document_url = {}, Optional<u64> web_request_document_namespace_id = {}, Optional<u64> web_request_document_local_id = {}, u64 web_request_chain_id = 0, bool allows_http_authentication = false, Optional<u64> authentication_entry_id = {}, RefPtr<Request> waiting_request = {});
     RefPtr<Request> adopt_request(int source_client_id, u64 source_request_id, TransferLease = TransferLease::No, Optional<int> owner_client_id = {});
 
     // Moves a response between RequestServers. The request leaves this client on export; the imported one is a new
@@ -129,7 +130,7 @@ private:
     virtual void websocket_ready_state_changed(u64 websocket_id, u32 ready_state) override;
     virtual void websocket_subprotocol(u64 websocket_id, ByteString subprotocol) override;
 
-    NonnullRefPtr<Request> register_request(u64 request_id, Optional<RequestTransferLeaseKey>);
+    NonnullRefPtr<Request> register_request(u64 request_id, Optional<RequestTransferLeaseKey>, RefPtr<Request> waiting_request = {});
 
     HashMap<u64, RefPtr<Request>> m_requests;
     u64 m_next_request_id { 0 };

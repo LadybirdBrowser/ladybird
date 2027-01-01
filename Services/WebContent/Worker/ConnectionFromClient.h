@@ -156,7 +156,6 @@ private:
     RefPtr<Requests::Request> m_script_request;
     RefPtr<Web::ServiceWorker::ResponseBodyReader> m_script_body_reader;
     RefPtr<ServiceWorkerHost> m_service_worker_host;
-    Function<void()> m_request_server_died_callback_for_testing;
     bool m_shutdown_finished { false };
     bool m_was_told_to_close { false };
     bool m_lost_browser_connection { false };

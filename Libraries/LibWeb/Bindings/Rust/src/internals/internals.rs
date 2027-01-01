@@ -396,6 +396,7 @@ unsafe extern "C" {
     safe fn web_internals_set_http_memory_cache_enabled(enabled: bool) -> bool;
     fn web_internals_compiled_script_cache_contains(window: *mut c_void, url: usize) -> bool;
     fn web_internals_set_disk_cache_enabled_for_navigations(window: *mut c_void, enabled: bool) -> bool;
+    safe fn web_internals_disconnect_from_request_server();
     fn web_internals_simulate_request_server_connection_loss(window: *mut c_void);
     fn web_internals_send_bad_ipc_message_for_testing(
         exception: *mut HookException,
@@ -3115,6 +3116,11 @@ impl Internals {
     ) -> WebIdlResult<bool> {
         // SAFETY: The window is live.
         Ok(unsafe { web_internals_set_disk_cache_enabled_for_navigations(self.window.as_ptr(), enabled) })
+    }
+
+    pub(crate) fn disconnect_from_request_server(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+        web_internals_disconnect_from_request_server();
+        Ok(())
     }
 
     pub(crate) fn simulate_request_server_connection_loss(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {

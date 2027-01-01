@@ -278,6 +278,8 @@ interface Internals {
     // Whether a classic script from the given URL is in the compiled script cache for this window's partition.
     boolean compiledScriptCacheContains(DOMString url);
     boolean setDiskCacheEnabledForNavigations(boolean enabled);
+    // Closes the connections of this agent to RequestServer, which simulateRequestServerConnectionLoss() replaces.
+    undefined disconnectFromRequestServer();
     undefined simulateRequestServerConnectionLoss();
     undefined simulateWorkerRequestServerConnectionLoss();
     undefined terminateServiceWorker(ServiceWorker worker);

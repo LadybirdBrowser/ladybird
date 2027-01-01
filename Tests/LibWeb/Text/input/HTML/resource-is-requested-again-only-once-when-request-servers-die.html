@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const token = uniqueID();
+        const url = await server.createEcho("GET", "/image", {
+            status: 200,
+            headers: { "Cache-Control": "no-store", "Content-Type": "image/svg+xml" },
+            wait_for_unblock: token,
+            body: '<svg xmlns="http://www.w3.org/2000/svg" width="3" height="4"/>',
+        });
+        const requestCount = async () => (await fetch(server.recordedRequestCountURL(url))).json();
+        const requestCountToReach = async count => {
+            while ((await requestCount()) < count) await timeout(10);
+        };
+
+        const image = new Image();
+        const end = new Promise(resolve => {
+            image.onload = image.onerror = event => resolve(event.type);
+        });
+        image.src = url;
+        await requestCountToReach(1);
+        internals.simulateRequestServerConnectionLoss();
+        await requestCountToReach(2);
+        internals.simulateRequestServerConnectionLoss();
+        println(`image: ${await end}`);
+        println(`requests: ${await requestCount()}`);
+        await fetch(`${server.baseURL}/unblock/${token}`);
+    });
+</script>
