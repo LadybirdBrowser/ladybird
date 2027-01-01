@@ -44,8 +44,8 @@ use super::content_blocker;
 use super::cssom_view::document_element;
 use super::cssom_view::forced_read;
 use super::cssom_view::layout_node;
-use super::cssom_view::viewport_and_page_facts;
 use super::cssom_view::viewport_rect;
+use super::cssom_view::{page_scales, viewport_scroll_offset};
 use super::element::as_element;
 use super::element_core::ELEMENT_STYLE_IS_STYLE_QUERY_CONTAINER;
 use super::element_factory::ElementRegistry;
@@ -2171,7 +2171,7 @@ pub(super) fn box_whose_committed_rect_answers_read(
             // NB: The committed rect is the place of the box in the document. A scrolled viewport shows it moved by the
             //     offset, which the usual mapping snaps to device pixels. So the offset has to be a whole number of
             //     those.
-            let device_pixels_per_css_pixel = viewport_and_page_facts(document).device_pixels_per_css_pixel;
+            let device_pixels_per_css_pixel = page_scales(document).device_pixels_per_css_pixel;
             let offset_in_device_pixels = viewport_scroll_offset.y.to_double() * device_pixels_per_css_pixel;
             if offset_in_device_pixels == offset_in_device_pixels.floor() {
                 return Some((slot, viewport_scroll_offset));
@@ -2465,8 +2465,7 @@ pub fn update_layout_for_viewport_scroll_offset(cx: impl OnMainThread, document:
 
 pub(crate) fn update_layout_for_viewport_scroll_offset_of(main_thread: &mut MainThread<'_>, document: NodeRef) {
     // OPTIMIZATION: Layout only ever clamps the offset, so a viewport that is not scrolled stays so.
-    let facts = viewport_and_page_facts(document);
-    if (facts.viewport_x == 0 && facts.viewport_y == 0) || is_running_update_layout(document) {
+    if viewport_scroll_offset(document).is_zero() || is_running_update_layout(document) {
         return;
     }
     update_layout_that_sizes_viewport_of(main_thread, document);

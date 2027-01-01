@@ -16,7 +16,7 @@ use libgfx_rust::{AffineTransform, FloatPoint, FloatRect};
 
 use super::bindings::{OnMainThreadByContract, main_thread_and_node};
 use super::cssom_view::{
-    PendingScrollEventType, append_pending_scroll_event_at, forced_read, viewport_and_page_facts, viewport_rect,
+    PendingScrollEventType, append_pending_scroll_event_at, forced_read, page_scales, viewport_rect,
 };
 use super::dispatch;
 use super::document::{
@@ -258,7 +258,7 @@ impl DocumentVisualViewport {
         if let Some(host) = self.document.document_core().style_engine_host() {
             let read = host.begun_read_of_script_call(forced_read());
             if self.document.cpp_flags().is_rendered() && render_state_has_visual_context_tree(host, read) {
-                let device_pixels_per_css_pixel = viewport_and_page_facts(self.document).device_pixels_per_css_pixel;
+                let device_pixels_per_css_pixel = page_scales(self.document).device_pixels_per_css_pixel;
                 let inputs = visual_context_tree_inputs(self.document, device_pixels_per_css_pixel, false);
                 update_visual_viewport_transform(host, read, inputs);
             } else {

@@ -18,7 +18,7 @@ use crate::css::style::style_computer::{
 };
 use crate::css::style::style_update::{self, drain_flown_style_update, update_style};
 use crate::css::style::transaction::did_queue_style_writes_set_aside;
-use crate::dom::cssom_view::viewport_rect;
+use crate::dom::cssom_view::{clamp_viewport_scroll_offset, viewport_rect};
 use crate::dom::document::{DocumentLayoutStep, begin_layout_read, is_active, layout_is_up_to_date, layout_step};
 use crate::dom::document_highlights::update_highlight_states_if_needed;
 use crate::dom::entry_node::EntryNode;
@@ -41,16 +41,9 @@ use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
 
 unsafe extern "C" {
-    fn web_html_clamp_viewport_scroll_offset(document: RawNodeRef);
     /// Whether another process hosts the container of the document's navigable, and that is an embed or object element.
     fn web_html_remote_container_is_embed_or_object(document: RawNodeRef) -> bool;
     fn web_html_set_natural_size_for_remote_container(document: RawNodeRef, natural_size: &FfiNaturalSize);
-}
-
-/// Clamps the scroll offset of the viewport of `document`, the active one of its navigable, to its layout.
-pub(crate) fn clamp_viewport_scroll_offset(document: NodeRef) {
-    // SAFETY: The document is live.
-    unsafe { web_html_clamp_viewport_scroll_offset(document) };
 }
 
 /// What a document knows of its layout that flew last.
@@ -320,7 +313,7 @@ pub extern "C" fn rust_dom_document_take_flown_layout_in(
         return FlownLayout::GoesOn;
     }
     // As after a layout update, the scroll offsets follow the layout before intersections are observed in it.
-    clamp_viewport_scroll_offset(document);
+    clamp_viewport_scroll_offset(main_thread, document);
     if core.needs_scroll_container_resnap.get() {
         (scroll_hooks::hooks().re_snap_scroll_containers)(document.cell());
         layout_step(main_thread, document, DocumentLayoutStep::FlushPendingDomMutations);

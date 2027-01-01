@@ -62,8 +62,6 @@ use crate::webdriver::bidi::navigation_event;
 use crate::xhr::form_data::FormData;
 
 unsafe extern "C" {
-    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#save-persisted-state
-    fn web_html_local_navigable_save_persisted_state(navigable: *mut c_void);
     #[expect(improper_ctypes, reason = "C++ reads the entries through its own declaration")]
     fn web_html_local_navigable_finalize_a_same_document_navigation(
         navigable: *mut c_void,
@@ -602,8 +600,7 @@ impl CppNavigable {
     /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#save-persisted-state
     // NB: The navigable must be local.
     fn save_persisted_state(&self) {
-        // SAFETY: The navigable is live.
-        unsafe { web_html_local_navigable_save_persisted_state(self.0.as_ptr()) };
+        self.as_local_navigable_ref().save_persisted_state();
     }
 
     /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#finalize-a-same-document-navigation

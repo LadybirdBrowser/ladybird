@@ -24,7 +24,7 @@ use crate::css::style::bridge::ElementBoxKind;
 use crate::css::style::element_facts::ELEMENT_FACTS_BOX_KIND;
 use crate::css::style::element_facts::record_element_facts;
 use crate::dom::bindings::main_thread_and_node;
-use crate::dom::cssom_view::{viewport_and_page_facts, viewport_rect};
+use crate::dom::cssom_view::{page_scales, viewport_rect};
 use crate::dom::document::is_fully_active;
 use crate::dom::element::as_element;
 use crate::dom::element::{Element, set_inline_style_property};
@@ -364,7 +364,7 @@ fn image_document_was_clicked(main_thread: &mut MainThread<'_>, img: NodeRef, ev
 
 fn update_image_document_zoom(main_thread: &mut MainThread<'_>, img: NodeRef) {
     let core = image_core(&img);
-    let zoom_level = viewport_and_page_facts(img.document()).zoom_level;
+    let zoom_level = page_scales(img.document()).zoom_level;
     core.image_document_zoom_level.set(zoom_level);
 
     // Fit against the viewport at 100% page zoom. Viewport units keep the fit responsive to window resizing.
@@ -424,7 +424,7 @@ pub extern "C" fn rust_html_images_did_set_viewport_rect(document: EntryNode<'_>
 
 /// Has the images of `document` react to the size and the zoom of its viewport.
 pub(crate) fn images_did_set_viewport_rect(main_thread: &mut MainThread<'_>, document: NodeRef) {
-    let document_zoom_level = viewport_and_page_facts(document).zoom_level;
+    let document_zoom_level = page_scales(document).zoom_level;
     let size = FfiCssPixelSize::from(viewport_size(document));
     for_each_image_element_of(main_thread, document, |main_thread, img| {
         let core = image_core(&img);

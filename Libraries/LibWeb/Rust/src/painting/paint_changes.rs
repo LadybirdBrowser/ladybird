@@ -20,7 +20,7 @@ use super::record::change_ticks::RowPaintChange;
 use super::replaced_paint_facts::{ImagePaintFacts, ReplacedPaintFacts, VideoPaintFacts};
 use super::selection::HighlightStyleRecords;
 use super::visual_context::dirty::VisualContextBoxDirtyKind;
-use crate::css::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
+use crate::css::css_pixels::CssPixelPoint;
 use crate::css::style::index::StyleAtomID;
 use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
 use crate::css::style::tree::StyleNodeID;
@@ -280,10 +280,9 @@ pub(crate) fn queue(host: &DocumentHost, change: PaintChange) {
     host.queue_change(ArenaChange::Paint(change));
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_set_viewport_scroll_offset(host: &DocumentHost, offset: FfiCssPixelPoint) {
+pub(crate) fn set_viewport_scroll_offset(host: &DocumentHost, offset: CssPixelPoint) {
     host.note_scrolled_since_layout_update();
-    queue(host, PaintChange::SetViewportScrollOffset(offset.into()));
+    queue(host, PaintChange::SetViewportScrollOffset(offset));
 }
 
 /// Hands the render state the boxes the selection highlights, ending in a range from `start_offset` to `end_offset`.

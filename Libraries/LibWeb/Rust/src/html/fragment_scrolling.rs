@@ -21,11 +21,14 @@ use ak::Utf16View;
 use libgc_api::{Trace, Visitor};
 use liburl_rust::origin::Origin;
 
+use crate::css::css_pixels::CssPixelPoint;
 use crate::css::state_invalidation::invalidate_after_pseudo_class_state_change;
 use crate::css::style::input_types::StateFact;
 use crate::css::style::reaction_application::{DisplayListInvalidation, set_needs_to_record_display_list};
 use crate::dom::bindings;
-use crate::dom::cssom_view::{snap_align_positions, update_layout_for_scroll_into_view, viewport_and_page_facts};
+use crate::dom::cssom_view::{
+    scroll_to_the_beginning_of_the_document, snap_align_positions, update_layout_for_scroll_into_view,
+};
 use crate::dom::dispatch::{EVENT_INIT_BUBBLES, fire_an_event};
 use crate::dom::document::{UpdateLayoutReason, is_fully_active, update_layout};
 use crate::dom::element::as_element;
@@ -51,7 +54,7 @@ use crate::html::details::is_slotted_into_second_slot;
 use crate::html::event_loop::task::{TaskSource, queue_a_global_task};
 use crate::html::focus::{FocusTrigger, RequestedFocusVisibility, ScrollIntoViewOnFocus, run_focusing_steps};
 use crate::html::html_element::set_attribute_value;
-use crate::html::navigable::UserNavigationInvolvement;
+use crate::html::navigable::{LocalNavigableRef, UserNavigationInvolvement};
 use crate::html::navigable_container::{is_top_level_document, node_navigable};
 use crate::html::presentational_hints::{attribute, attribute_in_no_namespace, has_attribute};
 use crate::html::scroll_into_view::{
@@ -62,8 +65,6 @@ use crate::html::the_end;
 use crate::stage::{MainThread, OnMainThread};
 
 unsafe extern "C" {
-    /// https://drafts.csswg.org/cssom-view-1/#scroll-to-the-beginning-of-the-document
-    fn web_dom_document_scroll_to_the_beginning(document: RawNodeRef);
     /// https://wicg.github.io/scroll-to-text-fragment/#urls-in-ua-features
     fn web_dom_document_update_text_fragment_indication_visibility(document: RawNodeRef, visible: bool);
     fn web_dom_document_browsing_context_group_has_multiple_contexts(document: RawNodeRef) -> bool;
@@ -84,7 +85,7 @@ struct DocumentFragment {
     /// https://wicg.github.io/scroll-to-text-fragment/#document-text-directive-user-activation
     text_directive_user_activation: Cell<bool>,
     /// The element that was scrolled to as the document loaded, and where that left the viewport.
-    element_scrolled_to_while_loading: Cell<Option<(WeakNode, (i32, i32))>>,
+    element_scrolled_to_while_loading: Cell<Option<(WeakNode, CssPixelPoint)>>,
 }
 
 /// The field of the rare extras of a document that holds its DocumentFragment, once it has one.
@@ -446,8 +447,7 @@ fn scroll_to_the_indicated_part(
             set_target_element(main_thread, document, None);
 
             // 2. Scroll to the beginning of the document for document. [CSSOMVIEW]
-            // SAFETY: The document is live.
-            unsafe { web_dom_document_scroll_to_the_beginning(document) };
+            scroll_to_the_beginning_of_the_document(main_thread, document);
 
             // 3. Return.
             return;
@@ -647,10 +647,9 @@ pub(crate) fn is_completely_loaded(document: NodeRef) -> bool {
         .has_lifecycle_flag(DocumentLifecycleFlag::IsCompletelyLoaded)
 }
 
-/// Where the viewport of the navigable of `document` is scrolled to, as raw CSS pixels, if it has a navigable.
-fn viewport_scroll_offset(document: NodeRef) -> Option<(i32, i32)> {
-    let facts = viewport_and_page_facts(document);
-    node_navigable(document).map(|_| (facts.viewport_x, facts.viewport_y))
+/// Where the viewport of the navigable of `document` is scrolled to, if it has a navigable.
+fn viewport_scroll_offset(document: NodeRef) -> Option<CssPixelPoint> {
+    node_navigable(document).map(LocalNavigableRef::viewport_scroll_offset)
 }
 
 fn scroll_range_into_view(range: &RangeCell) {
@@ -827,8 +826,7 @@ pub fn process_scroll_behavior_for_the_fragment(cx: impl OnMainThread, document:
         // INTEROP: Other browsers also clear the document's target element here, as scrolling to the fragment
         //          does when the indicated part is null.
         set_target_element(main_thread, document, None);
-        // SAFETY: The document is live.
-        unsafe { web_dom_document_scroll_to_the_beginning(document) };
+        scroll_to_the_beginning_of_the_document(main_thread, document);
     }
     // 3. Otherwise, scroll to the fragment given document.
     else {

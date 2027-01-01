@@ -20,7 +20,7 @@ use crate::css::style::fast_hash::FastMap as HashMap;
 use crate::css::style_value::{BackgroundSizePayload, StyleValueData};
 use crate::dom::bindings::main_thread_and_node;
 use crate::dom::box_description::dom_node_of_row;
-use crate::dom::cssom_view::{forced_read, host_of, layout_node, viewport_and_page_facts, viewport_rect};
+use crate::dom::cssom_view::{forced_read, host_of, layout_node, page_scales, viewport_rect};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
@@ -729,7 +729,7 @@ pub fn paint_timing_frame(
         read,
         document,
         scroll_offset,
-        viewport_and_page_facts(document).device_pixels_per_css_pixel as f32,
+        page_scales(document).device_pixels_per_css_pixel as f32,
         &mut rows,
         &mut frame.painted_content,
     );
@@ -806,7 +806,7 @@ pub fn bounding_client_rect_and_content_box(
         return Default::default();
     };
     let read = host.begun_read_of_script_call(forced_read());
-    let device_pixels_per_css_pixel = viewport_and_page_facts(document).device_pixels_per_css_pixel;
+    let device_pixels_per_css_pixel = page_scales(document).device_pixels_per_css_pixel;
     let mapping = resolved_viewport_mapping(&main_thread, host, read, device_pixels_per_css_pixel as f32);
     host.read_rows(read, false, |rows| {
         let principal_box = crate::dom::cssom_view::principal_box(rows, slot);

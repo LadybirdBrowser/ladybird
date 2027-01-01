@@ -19,7 +19,7 @@ use crate::css::parser::query_parser::{MediaEnvironment, source_size_in_pixels};
 use crate::css::style::sheet_input::{media_features, media_queries_match};
 use crate::dom::bindings;
 use crate::dom::bindings::OnMainThread;
-use crate::dom::cssom_view::viewport_and_page_facts;
+use crate::dom::cssom_view::page_scales;
 use crate::dom::document::is_fully_active;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -661,7 +661,7 @@ pub(crate) fn device_pixel_ratio(document: NodeRef) -> f64 {
     // 6. If document is fully active, then set devicePixelRatio to the result of determining the device pixel ratio
     //    for document.
     if is_fully_active(document) {
-        viewport_and_page_facts(document).device_pixels_per_css_pixel
+        page_scales(document).device_pixels_per_css_pixel
     } else {
         1.0
     }

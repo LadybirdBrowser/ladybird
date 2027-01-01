@@ -2093,7 +2093,6 @@ struct TranslationRunABI {
 
 extern "C" {
 
-bool web_page_translation_viewport_rect(DOM::Node const* document, CSSPixelRect* rect);
 // For the Rust bindings of Internals, see Bindings/Rust/src/internals/internals.rs.
 size_t web_page_client_make_request_for_testing(HTML::Window& window, ReadonlyBytes action, ReadonlySpan<size_t> arguments);
 void web_page_client_request_extension_change_for_testing(HTML::Window& window, size_t action, size_t argument, GC::Cell& cell, void (*on_answer)(GC::Cell*, size_t answer));
@@ -2146,15 +2145,6 @@ void web_page_client_close_select_dropdown(DOM::Node&);
 void web_page_client_withdraw_picker(DOM::Node&);
 void web_page_client_request_color_picker(DOM::Node& input, u64 request_id, u32 color);
 void web_page_client_request_date_picker(DOM::Node& input, FlatPtr input_type, FlatPtr value);
-
-bool web_page_translation_viewport_rect(DOM::Node const* document, CSSPixelRect* rect)
-{
-    auto navigable = document->document().navigable();
-    if (!navigable)
-        return false;
-    *rect = navigable->viewport_rect();
-    return true;
-}
 
 // Has the page client of the window make the request of a test with the arguments, AK::Utf16Strings that the caller
 // gives up, and gives up the answer, an AK::Utf16String.

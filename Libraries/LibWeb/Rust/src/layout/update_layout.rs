@@ -41,6 +41,7 @@ use crate::css::style::transaction;
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style_value::StyleValueData;
 use crate::dom::cssom_view::report_clamped_scroll_offset;
+use crate::dom::cssom_view::viewport_scroll_offset;
 use crate::dom::document_highlights::update_highlights_after_layout_commit;
 use crate::dom::flown_layout::is_shown_by_embed_or_object;
 use crate::dom::list_item_renumbering::{
@@ -52,10 +53,9 @@ use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::top_layer::{has_pending_top_layer_changes, process_pending_top_layer_changes};
 use crate::html::html_image_element::images_did_set_viewport_rect;
 use crate::html::navigable_container::{is_top_level_document, node_navigable};
-use crate::html::scroll_into_view::viewport_scroll_offset;
 use crate::layout::layout_changes::relayout_position_options_after_scroll;
 use crate::painting::host::FfiNodeIdentity;
-use crate::painting::paint_changes::render_state_set_viewport_scroll_offset;
+use crate::painting::paint_changes::set_viewport_scroll_offset;
 use crate::painting::recording_slot::FlightLicense;
 use crate::painting::style_queries::{handle_value, is_abstract_image};
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
@@ -269,7 +269,7 @@ fn prepare_layout_tree_build(
     // The viewport's row holds what the navigable has scrolled the viewport to, which the navigable publishes as it
     // scrolls. A new document has not heard from it yet.
     if node_navigable(document).is_some() {
-        render_state_set_viewport_scroll_offset(host, viewport_scroll_offset(document).into());
+        set_viewport_scroll_offset(host, viewport_scroll_offset(document));
     }
     record
 }

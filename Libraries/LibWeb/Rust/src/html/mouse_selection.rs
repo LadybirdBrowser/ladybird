@@ -23,8 +23,8 @@ use crate::css::style::tree::StyleNodeID;
 use crate::dom::bindings::{OnMainThread, main_thread_and_node};
 use crate::dom::box_description::{describe_box, describe_node};
 use crate::dom::cssom_view::{
-    ClientRect, document_element, forced_read, range_get_bounding_client_rect, range_get_client_rects,
-    viewport_and_page_facts, viewport_rect,
+    ClientRect, document_element, forced_read, page_scales, range_get_bounding_client_rect, range_get_client_rects,
+    viewport_rect,
 };
 use crate::dom::dispatch::{EVENT_INIT_BUBBLES, EVENT_INIT_CANCELABLE, fire_an_event, retarget_node};
 use crate::dom::document::{self, UpdateLayoutReason, update_layout_that_sizes_viewport_of};
@@ -355,10 +355,10 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         let root_element = document_element(document)
             .and_then(|element| element.read(self.main_thread).core().style_node_id())
             .map_or(0, StyleNodeID::raw);
-        let facts = viewport_and_page_facts(document);
+        let scales = page_scales(document);
         Some(FfiHitTestQuery {
-            device_pixels_per_css_pixel: facts.device_pixels_per_css_pixel,
-            chrome_metrics: chrome_metrics(facts.zoom_level),
+            device_pixels_per_css_pixel: scales.device_pixels_per_css_pixel,
+            chrome_metrics: chrome_metrics(scales.zoom_level),
             has_visual_animation_sample_time: visual_animation_sample_time_ns.is_some(),
             visual_animation_sample_time_ns: visual_animation_sample_time_ns.unwrap_or(0),
             root_element,

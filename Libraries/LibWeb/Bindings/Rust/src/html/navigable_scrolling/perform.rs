@@ -926,7 +926,7 @@ impl NavigableScrolling {
         // 2. Let vv be the VisualViewport whose associated document is doc.
         let mut vv = doc.visual_viewport();
 
-        let viewport_rect = self.facts().viewport_rect;
+        let viewport_rect = self.viewport_rect();
 
         // 3. Let maxX be the difference between viewport’s scrolling box’s width and the value of vv’s width attribute.
         let max_x = viewport_rect.width.to_double() - vv.width();

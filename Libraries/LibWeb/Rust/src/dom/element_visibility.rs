@@ -22,8 +22,8 @@ use crate::dom::abstract_element::AbstractElement;
 use crate::dom::bindings::{OnMainThread, main_thread_and_node};
 use crate::dom::box_description::dom_node_of_row;
 use crate::dom::cssom_view::{
-    document_element, first_and_stop_node_of_range, forced_read, host_of, layout_node, next_in_pre_order,
-    principal_box, viewport_and_page_facts, viewport_rect,
+    document_element, first_and_stop_node_of_range, forced_read, host_of, layout_node, next_in_pre_order, page_scales,
+    principal_box, viewport_rect,
 };
 use crate::dom::dispatch;
 use crate::dom::document::{
@@ -590,7 +590,7 @@ pub(crate) fn determine_content_visibility(
         host,
         read,
         Some(MonotonicTime::now().nanoseconds()),
-        viewport_and_page_facts(document).device_pixels_per_css_pixel as f32,
+        page_scales(document).device_pixels_per_css_pixel as f32,
     );
     for slot in boxes {
         // NB: A box in the contents another box skips is not laid out, so it waits for that box to show them.

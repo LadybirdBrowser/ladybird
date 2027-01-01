@@ -21,7 +21,7 @@ use ak::character_types::is_ascii_space;
 use libgc_api::Trace;
 
 use crate::css::css_enums::keyword;
-use crate::css::css_pixels::{CssPixelRect, CssPixels, FfiCssPixelRect};
+use crate::css::css_pixels::{CssPixelRect, CssPixels};
 use crate::css::property_metadata::property_id;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::bindings::{OnMainThread, main_thread_and_node};
@@ -53,17 +53,14 @@ use crate::editing::algorithms::{has_class, local_name, resolved_display, resolv
 use crate::html::body::body_element;
 use crate::html::html_element::{TranslationMode, translation_mode};
 use crate::html::input_state::type_state;
+use crate::html::navigable::LocalNavigableRef;
+use crate::html::navigable_container::node_navigable;
 use crate::html::option;
 use crate::html::presentational_hints::{attribute, has_attribute};
 use crate::html::title::title_element;
 use crate::layout::code_point_category_facts;
 use crate::page;
 use crate::stage::MainThread;
-
-unsafe extern "C" {
-    /// The viewport of the navigable of `document`, if it has one.
-    fn web_page_translation_viewport_rect(document: &NodeCell, rect: &mut FfiCssPixelRect) -> bool;
-}
 
 /// Attributes whose text is translated.
 const TRANSLATED_ATTRIBUTES: [BorrowedString<'static>; 9] = [
@@ -1525,9 +1522,7 @@ fn is_same_language(a: Utf16StringUnits<'_>, b: Utf16StringUnits<'_>) -> bool {
 }
 
 fn navigable_viewport_rect(document: NodeRef) -> Option<CssPixelRect> {
-    let mut rect = FfiCssPixelRect::default();
-    // SAFETY: The document is live.
-    unsafe { web_page_translation_viewport_rect(document.cell(), &mut rect) }.then(|| rect.into())
+    node_navigable(document).map(LocalNavigableRef::viewport_rect)
 }
 
 /// Builds the paragraphs of one container. Each paragraph spans a run of the container's children that flow inline.

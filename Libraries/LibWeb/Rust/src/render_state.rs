@@ -1480,12 +1480,12 @@ mod tests {
     fn a_write_set_aside_leaves_the_paint_preparation_stale_once_queued_again() {
         let test_host = TestHost::new();
         let host = test_host.host();
-        crate::painting::paint_changes::render_state_set_viewport_scroll_offset(
+        crate::painting::paint_changes::set_viewport_scroll_offset(
             host,
-            crate::layout::used_values::FfiCssPixelPoint {
-                x: crate::css::css_pixels::CssPixels::from_raw(0),
-                y: crate::css::css_pixels::CssPixels::from_raw(640),
-            },
+            crate::css::css_pixels::CssPixelPoint::new(
+                crate::css::css_pixels::CssPixels::from_raw(0),
+                crate::css::css_pixels::CssPixels::from_raw(640),
+            ),
         );
         host.set_writes_aside();
         // The properties prepared meanwhile read the render state as it was before the write.

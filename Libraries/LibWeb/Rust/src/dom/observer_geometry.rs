@@ -8,7 +8,7 @@
 //! https://drafts.csswg.org/resize-observer-1/
 
 use crate::css::css_enums::writing_mode;
-use crate::dom::cssom_view::{effective_zoom, forced_read, host_of, layout_node, viewport_and_page_facts};
+use crate::dom::cssom_view::{effective_zoom, forced_read, host_of, layout_node, page_scales};
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::layout::node_data::NodeKind;
@@ -134,7 +134,7 @@ fn calculate_box_size_of(target: NodeRef, target_box: Option<&TargetBox>, observ
         //    pixels.
         // 2. Set computedSize's blockSize attribute to target's content area block length, in integral device pixels.
         ObservedBox::DevicePixelContentBox => {
-            let device_pixel_ratio = viewport_and_page_facts(target.document()).device_pixels_per_css_pixel;
+            let device_pixel_ratio = page_scales(target.document()).device_pixels_per_css_pixel;
             (
                 (target_box.content_width * device_pixel_ratio).round(),
                 (target_box.content_height * device_pixel_ratio).round(),
