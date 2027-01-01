@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html class="test-wait">
+<script src="../../Text/input/include.js"></script>
+<script>
+    addEventListener("load", async () => {
+        const server = httpTestServer();
+        const script = await server.createEcho("GET", "/made-up-response/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `self.addEventListener("fetch", event => {
+                if (event.request.url.endsWith("/made-up"))
+                    event.respondWith(new Response("made up"));
+            });`,
+        });
+        const frameURL = await server.createEcho("GET", "/made-up-response/frame.html", {
+            status: 200,
+            headers: { "Content-Type": "text/html", "Cross-Origin-Embedder-Policy": "require-corp" },
+            body: `<!DOCTYPE html>`,
+        });
+        const registration = await navigator.serviceWorker.register(script);
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+        const frame = document.createElement("iframe");
+        frame.src = frameURL;
+        document.body.appendChild(frame);
+        await new Promise(resolve => (frame.onload = resolve));
+
+        const url = `http://${uniqueLocalhostHostname("made-up")}/made-up`;
+        const response = await frame.contentWindow.fetch(url, { mode: "no-cors" });
+        const cache = await frame.contentWindow.caches.open("made-up");
+        await cache.put("/stored", response);
+        await cache.match("/stored");
+
+        await frame.contentWindow.caches.delete("made-up");
+        await registration.unregister();
+        document.documentElement.classList.remove("test-wait");
+    });
+</script>

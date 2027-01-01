@@ -149,6 +149,10 @@ static Infrastructure::RequestOrResponseBlocking cross_origin_resource_policy_in
     if (!policy.has_value() || *policy == "cross-origin"sv)
         return Infrastructure::RequestOrResponseBlocking::Allowed;
 
+    // AD-HOC: Only a response that a service worker made up has no URL, and it is of no other origin.
+    if (!response.url().has_value())
+        return Infrastructure::RequestOrResponseBlocking::Allowed;
+
     auto const& response_url = response.url().value();
 
     // -> `same-origin`
