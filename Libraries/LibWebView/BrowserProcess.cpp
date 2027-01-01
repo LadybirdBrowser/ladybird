@@ -34,7 +34,6 @@
 #    include <errno.h>
 #    include <limits.h>
 #    include <signal.h>
-#    include <sys/file.h>
 #    include <unistd.h>
 #endif
 
@@ -547,49 +546,35 @@ BrowserProcess::~BrowserProcess()
         Application::the().set_browser_process_transport_handler({});
 #endif
 
-#if !defined(AK_OS_WINDOWS)
+    if (!m_pid_file)
+        return;
+
     // NB: A launch only changes the files of the profile while it has the startup lock, so with the lock we know whose
     //     they are for as long as we remove ours. A launch that has the lock right now is busy with this profile, and
     //     takes what we leave behind to be left over once we are gone. We do not wait for it.
-    OwnPtr<Core::File> startup_lock;
-    if (m_pid_file) {
-        auto lock_file = Core::File::open(m_startup_lock_path, Core::File::OpenMode::ReadWrite);
-        if (lock_file.is_error() || flock(lock_file.value()->fd(), LOCK_EX | LOCK_NB) != 0)
-            return;
-        startup_lock = lock_file.release_value();
-    }
-#endif
+    auto startup_lock = Core::File::open(m_startup_lock_path, Core::File::OpenMode::ReadWrite);
+    if (startup_lock.is_error())
+        return;
+    if (auto locked = startup_lock.value()->try_lock_until_closed(); locked.is_error() || !locked.value())
+        return;
 
     // NB: A launch that found this browser ending may have taken the PID file to be left over, and put the files of
     //     its own browser in their place. Those files are not ours to remove.
-    auto pid_file_is_ours = m_pid_file && read_pid_file(m_pid_path) == Core::System::getpid();
+    if (read_pid_file(m_pid_path) != Core::System::getpid())
+        return;
 
     // NB: The UI file goes first. No other browser starts on the profile for as long as the PID file names us.
-    if (pid_file_is_ours && !m_ui_pid_path.is_empty())
+    if (!m_ui_pid_path.is_empty())
         (void)FileSystem::remove(m_ui_pid_path, FileSystem::RecursionMode::Disallowed);
 
-    if (m_pid_file) {
-#if defined(AK_OS_WINDOWS)
-        MUST(m_pid_file->truncate(0));
-        // NOTE: On Windows, be conservative and close the pid file's handle before
-        // removing the file; removal of an open file requires cooperative sharing modes.
-        m_pid_file->close();
-#endif
-        // NB: The file names us until it is removed, and is not emptied first. A launch does not start on the profile
-        //     while a file names a browser that is still there, but it does when it finds an empty file.
-        // NB: That launch may also remove the file right now, so the file can be gone by the time we remove it.
-        if (pid_file_is_ours)
-            (void)FileSystem::remove(m_pid_path, FileSystem::RecursionMode::Disallowed);
-    }
+    // NB: The file names us until it is removed, and is not emptied first. A launch does not start on the profile
+    //     while a file names a browser that is still there, but it does when it finds an empty file.
+    // NB: On Windows, the name of a file that is removed can stay taken until the file is closed.
+    m_pid_file->close();
+    (void)FileSystem::remove(m_pid_path, FileSystem::RecursionMode::Disallowed);
 
-    if (!m_socket_path.is_empty()) {
-#if defined(AK_OS_WINDOWS)
-        MUST(FileSystem::remove(m_socket_path, FileSystem::RecursionMode::Disallowed));
-#else
-        if (pid_file_is_ours)
-            (void)FileSystem::remove(m_socket_path, FileSystem::RecursionMode::Disallowed);
-#endif
-    }
+    if (!m_socket_path.is_empty())
+        (void)FileSystem::remove(m_socket_path, FileSystem::RecursionMode::Disallowed);
 }
 
 UIProcessClient::UIProcessClient(NonnullOwnPtr<IPC::Transport> transport)
