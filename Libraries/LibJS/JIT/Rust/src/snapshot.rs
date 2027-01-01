@@ -1125,6 +1125,11 @@ intrinsics! {
     ObjectKeys: helper(Value; [Value] => Value, reads(SHAPES | ELEMENTS_AND_COUNTS));
     /// `Object.keys` when only the length of the result is needed.
     ObjectKeysLength: helper(Value; [Value] => Int32, reads(SHAPES | ELEMENTS_AND_COUNTS));
+    ObjectGetOwnPropertyNamesLength: like(ObjectKeysLength);
+    ObjectGetOwnPropertySymbolsLength: like(ObjectKeysLength);
+    ReflectOwnKeysLength: like(ObjectKeysLength);
+    // NB: Skipping the property reads of values and entries requires checking the slots for accessors.
+    ObjectValuesLength: helper(Value; [Value] => Int32, reads(NAMED | ELEMENTS_AND_COUNTS));
     /// `Object.values`.
     // NB: The helpers decline for values that are no objects, which
     //     the builtins convert, and for objects whose shapes and

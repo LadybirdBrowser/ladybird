@@ -2,12 +2,12 @@
 
 const objects = [{ a: 1 }, { b: 2, c: 3 }];
 function names(i) {
-    return Object.getOwnPropertyNames(objects[i & 1]).length;
+    return Object.getOwnPropertyNames(objects[i & 1]);
 }
 jit.prepare(names);
 for (let i = 0; i < 10; ++i) names(i);
 jit.compile(names);
-if (names(0) !== 1 || names(1) !== 2) throw new Error("wrong result");
+if (names(0).length !== 1 || names(1).length !== 2) throw new Error("wrong result");
 
 // CHECK-FUNCTION: names
 // CHECK-PASS: frame initialization

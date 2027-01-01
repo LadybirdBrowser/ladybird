@@ -2416,9 +2416,8 @@ impl<'a> GraphBuilder<'a, '_> {
         {
             return Ok(Some(flow));
         }
-        if intrinsic == Intrinsic::ObjectKeys
-            && matches!(callee_check, HelperCallee::Feedback)
-            && let Some(flow) = self.try_build_keys_length(instruction)?
+        if matches!(callee_check, HelperCallee::Feedback)
+            && let Some(flow) = self.try_build_own_property_count(instruction, intrinsic)?
         {
             return Ok(Some(flow));
         }
@@ -2834,11 +2833,23 @@ impl<'a> GraphBuilder<'a, '_> {
         self.finish(slow_paths, value, dst)
     }
 
-    /// Compute Object.keys(obj).length without allocating the array when the length
+    /// Compute the number of own properties without allocating the result array when the length
     /// is its only use. In a comparison another array length can be read first.
     /// Guard both loads at the call, before writing either destination, so a failed
-    /// check resumes at Object.keys with the original frame.
-    fn try_build_keys_length(&mut self, instruction: &Instruction) -> Result<Option<Flow>, CompileFailure> {
+    /// check resumes at the call with the original frame.
+    fn try_build_own_property_count(
+        &mut self,
+        instruction: &Instruction,
+        intrinsic: Intrinsic,
+    ) -> Result<Option<Flow>, CompileFailure> {
+        let count = match intrinsic {
+            Intrinsic::ObjectKeys => Intrinsic::ObjectKeysLength,
+            Intrinsic::ObjectValues | Intrinsic::ObjectEntries => Intrinsic::ObjectValuesLength,
+            Intrinsic::ObjectGetOwnPropertyNames => Intrinsic::ObjectGetOwnPropertyNamesLength,
+            Intrinsic::ObjectGetOwnPropertySymbols => Intrinsic::ObjectGetOwnPropertySymbolsLength,
+            Intrinsic::ReflectOwnKeys => Intrinsic::ReflectOwnKeysLength,
+            _ => return Ok(None),
+        };
         let Instruction::Call {
             call_feedback,
             dst: keys,
@@ -2898,9 +2909,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let receiver = self.read(this_value)?;
         let argument = self.read(*object)?;
         let count = self.emit(
-            Op::CallIntrinsic {
-                intrinsic: Intrinsic::ObjectKeysLength,
-            },
+            Op::CallIntrinsic { intrinsic: count },
             &[receiver, argument],
             Some(Repr::Int32),
         );

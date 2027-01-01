@@ -5707,6 +5707,30 @@ impl Object {
         }
     }
 
+    /// Counts need no index order, even when dictionary entries have different attributes.
+    #[cfg(feature = "jit")]
+    #[inline]
+    pub(crate) fn enumerable_indexed_property_count(&self) -> usize {
+        match self.indexed_storage_kind() {
+            IndexedStorageKind::None => 0,
+            IndexedStorageKind::Packed => self.indexed_packed_element_count() as usize,
+            IndexedStorageKind::Holey => self.indexed_real_size(),
+            IndexedStorageKind::Dictionary => self.enumerable_dictionary_index_count(),
+        }
+    }
+
+    #[cfg(feature = "jit")]
+    #[inline(never)]
+    fn enumerable_dictionary_index_count(&self) -> usize {
+        let dictionary = self.indexed_dictionary();
+        if dictionary.all_have_default_attributes() {
+            return dictionary.size();
+        }
+        let mut count = 0;
+        dictionary.for_each(|_, entry| count += usize::from(entry.attributes.is_enumerable()));
+        count
+    }
+
     /// Visit own indices in ascending order without running user code. Only dictionaries need sorting.
     pub(crate) fn for_each_indexed_property(&self, mut visit: impl FnMut(u32, ValueAndAttributes)) {
         if self.indexed_storage_kind() == IndexedStorageKind::Dictionary {

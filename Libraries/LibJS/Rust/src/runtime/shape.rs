@@ -27,6 +27,8 @@ pub use crate::layout::shape::Shape;
 use crate::layout::value::Value;
 use crate::runtime::descriptor_array::{DescriptorArray, PropertyMetadata, PropertyTable};
 use crate::runtime::object::{CopyPropertiesWith, IntegrityLevel};
+#[cfg(feature = "jit")]
+use crate::runtime::object_constructor::OwnPropertyList;
 use crate::runtime::property_attributes::{DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
 use crate::runtime::realm::Realm;
@@ -1212,11 +1214,50 @@ impl Shape {
         self.increment_dictionary_generation();
     }
 
-    pub fn cached_enumerable_string_key_count(&self) -> Option<usize> {
-        let rare_data = self.rare_data()?;
-        let keys = rare_data.own_keys.as_ref()?;
-        (keys.generation == self.dictionary_generation())
-            .then(|| keys.enumerable_keys.as_deref().unwrap_or(&keys.keys).len())
+    /// Count named keys without materializing key strings, even for shapes that have not been enumerated yet.
+    #[cfg(feature = "jit")]
+    #[inline]
+    pub(crate) fn own_key_count(&self, types: OwnPropertyList) -> usize {
+        if self.has_default_string_properties_in_order() {
+            return if types == OwnPropertyList::Symbols {
+                0
+            } else {
+                self.property_count() as usize
+            };
+        }
+        if let Some(rare_data) = self.rare_data()
+            && let Some(keys) = &rare_data.own_keys
+            && keys.generation == self.dictionary_generation()
+        {
+            return match types {
+                OwnPropertyList::Keys | OwnPropertyList::Values | OwnPropertyList::Entries => {
+                    keys.enumerable_keys.as_deref().unwrap_or(&keys.keys).len()
+                }
+                OwnPropertyList::Names => keys.keys.len(),
+                OwnPropertyList::Symbols => keys.symbol_keys.len(),
+                OwnPropertyList::AllKeys => keys.keys.len() + keys.symbol_keys.len(),
+            };
+        }
+        self.count_own_keys(types)
+    }
+
+    #[cfg(feature = "jit")]
+    #[inline(never)]
+    fn count_own_keys(&self, types: OwnPropertyList) -> usize {
+        let mut count = 0;
+        self.for_each_property_in_insertion_order(|key, metadata| {
+            let include = match types {
+                OwnPropertyList::Keys | OwnPropertyList::Values | OwnPropertyList::Entries => {
+                    key.is_string() && metadata.attributes.is_enumerable()
+                }
+                OwnPropertyList::Names => key.is_string(),
+                OwnPropertyList::Symbols => key.is_symbol() && !key.is_private(),
+                OwnPropertyList::AllKeys => !key.is_private(),
+            };
+            count += usize::from(include);
+            ControlFlow::Continue(())
+        });
+        count
     }
 
     /// Calls `callback` with all own string keys of this shape in insertion order, the enumerable subset of those

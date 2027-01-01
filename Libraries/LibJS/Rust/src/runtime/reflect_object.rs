@@ -17,7 +17,6 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{construct, length_of_array_like, throw_if_too_many_arguments};
-use crate::runtime::array::Array;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -26,7 +25,7 @@ use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{
     MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, PropertyLookupPhase, define_object_class,
 };
-use crate::runtime::object_constructor::{OwnPropertyKeyTypes, try_own_property_keys_without_running_code};
+use crate::runtime::object_constructor::OwnPropertyList;
 use crate::runtime::property_descriptor::{from_property_descriptor, to_property_descriptor};
 use crate::runtime::realm::Realm;
 use crate::runtime::static_properties::{method, static_property_table, string};
@@ -302,8 +301,6 @@ impl ReflectObject {
 
     // 28.1.10 Reflect.ownKeys ( target ), https://tc39.es/ecma262/#sec-reflect.ownkeys
     fn own_keys(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let realm = vm.current_realm().expect("a native function runs in a realm");
-
         let target = vm.argument(0);
 
         // 1. If Type(target) is not Object, throw a TypeError exception.
@@ -312,18 +309,8 @@ impl ReflectObject {
         }
 
         // 2. Let keys be ? target.[[OwnPropertyKeys]]().
-        if let Some(keys) = try_own_property_keys_without_running_code(
-            vm,
-            realm,
-            target.as_object(),
-            OwnPropertyKeyTypes::StringAndSymbol,
-        ) {
-            return Ok(keys);
-        }
-        let keys = target.as_object().internal_own_property_keys(vm)?;
-
         // 3. Return CreateArrayFromList(keys).
-        Ok(Value::from_object(Array::create_from_list(vm, realm, &keys)))
+        OwnPropertyList::AllKeys.create_array(vm, target)
     }
 
     // 28.1.11 Reflect.preventExtensions ( target ), https://tc39.es/ecma262/#sec-reflect.preventextensions

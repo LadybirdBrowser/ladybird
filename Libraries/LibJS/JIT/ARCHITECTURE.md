@@ -681,6 +681,12 @@ have a runtime helper or return their `this` value, where they are of the realm 
 branches on whether the callee is each of them, and makes the call generically for any other
 callee, without exits. The call cache holds the last callee anyway, so this costs no memory.
 
+**Counting own properties.** When only the length of the result of `Object.keys`, `values`,
+`entries`, `getOwnPropertyNames`, `getOwnPropertySymbols` or `Reflect.ownKeys` is used, the builder
+can call a counting helper in place of the call and length load. For values and entries the
+helper checks the property values as well, since those calls must perform any observable gets.
+A negative count exits at the call, before any property reads that could run code.
+
 **Fresh closures.** When a call targets a closure allocated in the graph, inlining can also remove
 the allocation. If any of the instruction budget remains, the builder can inline such a call even
 if the callee uses more than remains. The per-callee size limit still applies and the full cost
