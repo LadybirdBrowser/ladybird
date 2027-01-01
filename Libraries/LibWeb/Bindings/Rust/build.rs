@@ -11,8 +11,8 @@
 //! the crate includes it.
 //!
 //! Also generates what the WebGL implementation needs from the rest of the tree: the methods of its recorder, from the
-//! model of the command stream that libcompositing_rust has, and the GL constants. Those do not need the bindings, so
-//! every build of the crate has them.
+//! model of the command stream that libcompositing_rust has, and the GL constants; and the messages that the crate sends
+//! to the Browser. Those do not need the bindings, so every build of the crate has them.
 
 use std::env;
 use std::fs;
@@ -46,6 +46,14 @@ fn generate_webgl_command_recording(libraries: &Path, out_dir: &Path) {
     let proxy = generate(&read_tracked(&functions_path))
         .unwrap_or_else(|error| panic!("{}: {error}", functions_path.display()));
     fs::write(out_dir.join("webgl_proxy.rs"), proxy).expect("write webgl_proxy.rs");
+}
+
+fn generate_ipc_modules(libraries: &Path, out_dir: &Path) {
+    ladybird_build_support::generate_ipc_rust_modules([(
+        libraries.join("../Services/WebContent/WebContentClient.ipc"),
+        out_dir.join("WebContentClient.rs"),
+    )])
+    .expect("generate the messages that the crate sends to the Browser");
 }
 
 fn idl_files_in(directory: &Path, idl_files: &mut Vec<PathBuf>) {
@@ -90,6 +98,7 @@ fn main() {
         .expect("the crate is in Libraries/LibWeb/Bindings/Rust");
     generate_webgl_command_recording(libraries, &out_dir);
     generate_webgl_constants(libraries, &out_dir);
+    generate_ipc_modules(libraries, &out_dir);
     generate_css_numeric_factories(libraries, &out_dir);
 
     println!("cargo:rustc-check-cfg=cfg(preparsed_ua_stylesheets)");

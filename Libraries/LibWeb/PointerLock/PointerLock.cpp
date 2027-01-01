@@ -26,7 +26,6 @@ DOM::Element* web_rust_pointer_lock_locked_pointer(u64 page_id, double* screen_x
 u64 web_pointer_lock_page_id(DOM::Document*);
 void web_pointer_lock_mouse_position(DOM::Document*, double* visual_viewport_x, double* visual_viewport_y, double* screen_x, double* screen_y);
 void web_pointer_lock_request(DOM::Document*, bool has_transient_activation);
-void web_pointer_lock_release(DOM::Document*, bool released_by_document);
 void web_pointer_lock_did_lock(DOM::Document*);
 void web_pointer_lock_did_unlock(DOM::Document*);
 
@@ -55,12 +54,6 @@ void web_pointer_lock_request(DOM::Document* document, bool has_transient_activa
     document->page().client().page_did_request_pointer_lock(document->id(), has_transient_activation, [page_id = web_pointer_lock_page_id(document)](PointerLockResponse response) {
         web_rust_pointer_lock_handle_response(page_id, to_underlying(response));
     });
-}
-
-void web_pointer_lock_release(DOM::Document* document, bool released_by_document)
-{
-    // NB: A document that lost its navigable still tells of the end of its lock, so the chrome lets go of the pointer.
-    document->page().client().page_did_release_pointer_lock(released_by_document);
 }
 
 void web_pointer_lock_did_lock(DOM::Document* document)

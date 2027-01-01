@@ -12,7 +12,6 @@ use std::collections::BTreeMap;
 
 use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Vm};
 
-use super::page_client::GeolocationClientRequest;
 use super::state::{PageState, PageStateRef};
 use crate::bindings::interface::Ref;
 use crate::dom::document::CppDocument;
@@ -68,8 +67,7 @@ impl PageState {
     ) -> u64 {
         let id = self.geolocation.next_id.replace(self.geolocation.next_id.get() + 1);
         if is_watch {
-            self.client
-                .request_geolocation(GeolocationClientRequest::StartWatch, id, &document);
+            self.client.start_geolocation_position_watch(id, &document);
         }
         let pending_request = PendingRequest {
             request,
@@ -85,15 +83,13 @@ impl PageState {
 
     pub(crate) fn cancel_geolocation_position_request(&self, vm: &Vm, id: u64) {
         let removed = self.geolocation.pending.borrow_mut(vm).remove(&id);
-        let Some(PendingRequest { document, is_watch, .. }) = removed else {
+        let Some(PendingRequest { is_watch, .. }) = removed else {
             return;
         };
         if is_watch {
-            self.client
-                .request_geolocation(GeolocationClientRequest::StopWatch, id, &document);
+            self.client.stop_geolocation_position_watch(id);
         } else if self.geolocation.active_id.get() == Some(id) {
-            self.client
-                .request_geolocation(GeolocationClientRequest::CancelPosition, id, &document);
+            self.client.cancel_geolocation_position_request();
             self.start_next_geolocation_request();
         }
     }
@@ -108,8 +104,7 @@ impl PageState {
             .map(|(id, request)| (*id, request.document.clone()));
         self.geolocation.active_id.set(next.as_ref().map(|(id, _)| *id));
         if let Some((id, document)) = next {
-            self.client
-                .request_geolocation(GeolocationClientRequest::Position, id, &document);
+            self.client.request_geolocation_position(id, &document);
         }
     }
 

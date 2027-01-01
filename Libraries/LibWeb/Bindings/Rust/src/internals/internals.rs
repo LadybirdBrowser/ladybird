@@ -20,6 +20,7 @@ use libcompositing_rust::ipc_types::Web_InputTraceStage as InputTraceStage;
 use libcompositing_rust::scrolling::{
     AsyncScrollNodeKind, AsyncScrollNodeStableID, FirstWheelStepRouteForTesting, InputRoutingDecision,
 };
+use libipc_rust::wire::{Decode, Encode};
 use libjs_rust::api::{
     Array, DEFAULT_ATTRIBUTES, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, GcRefCell,
     MarkedVec, Object, PropertyKey, Realm, Strict, Throw, Trace, Utf16View, Value, Vm, can_be_held_weakly,
@@ -125,8 +126,9 @@ use libweb_rust::web_animations::{
 };
 use libweb_rust::{AnimationRecordRef, domurl};
 
+/// Laid out as SpellingMenuActionForTesting.
 #[repr(u8)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Encode, Decode)]
 pub(crate) enum SpellingMenuItem {
     None,
     Guess,
@@ -4388,7 +4390,7 @@ impl Internals {
     ) -> WebIdlResult<world::Promise<'w>> {
         let pending = PendingAnswer::new(cx);
         let promise = pending.promise;
-        page(cx).activate_spelling_menu_item(cx.vm(), item as u8, guess_index, pending);
+        page(cx).activate_spelling_menu_item(cx.vm(), item, guess_index, pending);
         Ok(promise.load_as_operation_result(cx))
     }
 

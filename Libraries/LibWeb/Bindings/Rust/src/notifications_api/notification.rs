@@ -59,9 +59,6 @@ unsafe extern "C" {
         data: &NotificationDataAbi,
         icon: *const c_void,
     );
-    fn web_notifications_api_request_close_notification(window: *mut c_void, notification_id: u64);
-    fn web_notifications_api_abandon_notification(window: *mut c_void, notification_id: u64);
-    fn web_notifications_api_handle_notification_click(window: *mut c_void, notification_id: u64, into_focus: bool);
 }
 
 /// The typedef VibratePattern of NotificationsAPI/Notification.idl, whose union (unsigned long or
@@ -712,8 +709,7 @@ impl Notification {
         }
         self.state.set(State::Closed);
         self.page().unregister_notification(vm, self.id.get());
-        // SAFETY: The window is live.
-        unsafe { web_notifications_api_abandon_notification(self.window().as_ptr(), self.id.get()) };
+        self.window().page_client().page_did_abandon_notification(self.id.get());
     }
 
     pub(crate) fn did_show(this: Ref<Self>, vm: &Vm) {
@@ -763,10 +759,8 @@ impl Notification {
                 // 2. If intoFocus is true, then the user agent should bring the notification's related browsing context's
                 //    viewport into focus.
                 if let Some(window) = &this.window {
-                    // SAFETY: The window is live.
-                    unsafe {
-                        web_notifications_api_handle_notification_click(window.as_ptr(), this.id.get(), into_focus);
-                    }
+                    let client = window.page_client();
+                    client.page_did_handle_notification_click(this.id.get(), into_focus);
                 }
             },
         );
@@ -791,8 +785,9 @@ impl Notification {
         // 3. Remove notification from the list of notifications.
         // NB: Both happen in did_close(), once the UI process has withdrawn the notification from the platform.
         self.state.set(State::Closing);
-        // SAFETY: The window is live.
-        unsafe { web_notifications_api_request_close_notification(self.window().as_ptr(), self.id.get()) };
+        self.window()
+            .page_client()
+            .page_did_request_close_notification(self.id.get());
     }
 
     // Steps 2 and 3 of https://notifications.spec.whatwg.org/#close-steps

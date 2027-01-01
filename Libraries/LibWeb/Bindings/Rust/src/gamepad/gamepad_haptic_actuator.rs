@@ -36,7 +36,6 @@ unsafe extern "C" {
         second_magnitude: u16,
         duration: u32,
     );
-    fn web_gamepad_stop_effects(window: *mut c_void, handle: u32);
 }
 
 /// The enumeration GamepadHapticsResult of Gamepad/GamepadHapticActuator.idl.
@@ -507,8 +506,7 @@ impl GamepadHapticActuator {
         // To stop haptic effects on an actuator, the user agent MUST send a command to the device to abort any effects
         // currently being played. If a haptic effect was interrupted, the actuator SHOULD return to a motionless state
         // as quickly as possible.
-        // SAFETY: The Window is live.
-        unsafe { web_gamepad_stop_effects(self.window.as_ptr(), self.gamepad.handle()) };
+        self.window.page_client().stop_gamepad_effects(self.gamepad.handle());
     }
 
     fn clear_playing_effect_timers(&self, vm: &Vm) {

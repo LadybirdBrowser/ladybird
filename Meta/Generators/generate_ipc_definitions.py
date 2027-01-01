@@ -147,8 +147,9 @@ class Endpoint:
     def validate(self) -> None:
         if self.route is None:
             return
-        if self.names_rust_for_some_message():
-            raise RuntimeError(f"{self.name} is routed, so its messages cannot be [RustReceiver] or [RustSender]")
+        # NB: The C++ receiver does the routing, so who sends a message does not matter to it.
+        if self.has_messages_received_in_rust():
+            raise RuntimeError(f"{self.name} is routed, so its messages cannot be [RustReceiver]")
         for message in self.messages:
             if not self.routes(message):
                 continue
@@ -1407,7 +1408,7 @@ public:
 """)
 
     for message in endpoint.messages:
-        if not endpoint.binds(message):
+        if message.is_sent_from_rust() or not endpoint.binds(message):
             continue
         write_bound_proxy_method(out, implementation, endpoint, message, message.is_synchronous, is_try=False)
         if message.is_synchronous:

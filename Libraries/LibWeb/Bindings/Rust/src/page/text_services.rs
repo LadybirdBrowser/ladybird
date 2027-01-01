@@ -30,7 +30,7 @@ use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::promise::{OnceSteps, TaskSource, queue_an_element_task};
 use crate::bindings::world::on_main_thread;
 use crate::dom::document::{CppDocument, WeakCppDocument, document_of};
-use crate::internals::internals::PendingAnswer;
+use crate::internals::internals::{PendingAnswer, SpellingMenuItem};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TextService {
@@ -316,8 +316,14 @@ impl PageState {
         }
     }
 
-    /// Asks the UI process to activate an item of the spelling menu, a SpellingMenuActionForTesting.
-    pub(crate) fn activate_spelling_menu_item(&self, vm: &Vm, action: u8, guess_index: u32, answer: PendingAnswer) {
+    /// Asks the UI process to activate an item of the spelling menu.
+    pub(crate) fn activate_spelling_menu_item(
+        &self,
+        vm: &Vm,
+        action: SpellingMenuItem,
+        guess_index: u32,
+        answer: PendingAnswer,
+    ) {
         *self.text_services.on_spelling_menu_action.borrow_mut(vm) = Some(answer);
         self.client
             .request_spelling_menu_action_for_testing(action, guess_index);

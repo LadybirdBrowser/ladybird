@@ -33,9 +33,6 @@ struct NotificationDataAbi {
 
 extern "C" {
 void web_notifications_api_show_notification(HTML::Window*, u64 notification_id, NotificationDataAbi const*, Gfx::DecodedImageFrame const* icon);
-void web_notifications_api_request_close_notification(HTML::Window*, u64 notification_id);
-void web_notifications_api_abandon_notification(HTML::Window*, u64 notification_id);
-void web_notifications_api_handle_notification_click(HTML::Window*, u64 notification_id, bool into_focus);
 }
 
 static_assert(to_underlying(Bindings::NotificationDirection::Auto) == 0);
@@ -59,21 +56,6 @@ void web_notifications_api_show_notification(HTML::Window* window, u64 notificat
         GC::create_function(window->heap(), GC::captures(window->page(), notification_id), [](auto& page, auto id, bool shown) {
             page.receive_notification_report(id, shown ? Page::NotificationReport::Shown : Page::NotificationReport::FailedToShow);
         }));
-}
-
-void web_notifications_api_request_close_notification(HTML::Window* window, u64 notification_id)
-{
-    window->page().client().page_did_request_close_notification(notification_id);
-}
-
-void web_notifications_api_abandon_notification(HTML::Window* window, u64 notification_id)
-{
-    window->page().client().page_did_abandon_notification(notification_id);
-}
-
-void web_notifications_api_handle_notification_click(HTML::Window* window, u64 notification_id, bool into_focus)
-{
-    window->page().client().page_did_handle_notification_click(notification_id, into_focus);
 }
 
 }

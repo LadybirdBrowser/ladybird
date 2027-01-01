@@ -199,7 +199,7 @@ endpoint WebContentClient routed by Web::PageId page_id
     indexed_db_request(u64 client_id, ByteBuffer request) =|
     disconnect_from_indexed_db(u64 client_id) =|
     indexed_db_inspect(u64 client_id, ByteBuffer inspection) => (ByteBuffer result)
-    did_update_indexed_database(Web::PageId page_id, String update) =|
+    [RustSender] did_update_indexed_database(Web::PageId page_id, String update) =|
     did_post_broadcast_channel_message(Web::PageId page_id, Web::HTML::PostedBroadcastChannelMessage message) =|
     did_issue_web_lock_command(Web::PageId page_id, Web::WebLocks::LockCommand command) =|
     did_schedule_service_worker_job(Web::PageId page_id, Web::ServiceWorker::ServiceWorkerJobRequest request) => async (Web::ServiceWorker::ServiceWorkerJobResult result)
@@ -220,8 +220,8 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_change_needs_beforeunload_check(Web::PageId page_id, bool needs_beforeunload_check) =|
     did_change_had_user_edits(Web::PageId page_id, bool had_user_edits) =|
     did_save_session_history_entry_state(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::SessionHistoryEntryPersistedState persisted_state) =|
-    did_consume_user_activation(Web::PageId page_id, Web::HTML::UserActivationConsumption consumption) =|
-    did_notify_about_user_activation(Web::PageId page_id, Web::HTML::CrossProcessId document_id) =|
+    [RustSender] did_consume_user_activation(Web::PageId page_id, Web::HTML::UserActivationConsumption consumption) =|
+    [RustSender] did_notify_about_user_activation(Web::PageId page_id, Web::HTML::CrossProcessId document_id) =|
     webdriver_did_set_current_browsing_context(Web::PageId page_id, u64 command_id, Web::HTML::CrossProcessId navigable_id) =|
     webdriver_bidi_event(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, String name, JsonValue params) =|
     webdriver_bidi_navigation_event(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, String name, Optional<Utf16String> navigation_id, URL::URL url) =|
@@ -234,13 +234,13 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_request_resize_window(Web::PageId page_id, Gfx::IntSize size) => async ()
     did_request_maximize_window(Web::PageId page_id) => async ()
     did_request_minimize_window(Web::PageId page_id) =|
-    did_request_fullscreen_window(Web::PageId page_id) =|
-    did_request_exit_fullscreen(Web::PageId page_id) =|
+    [RustSender] did_request_fullscreen_window(Web::PageId page_id) =|
+    [RustSender] did_request_exit_fullscreen(Web::PageId page_id) =|
     did_stop_middle_button_scroll(Web::PageId page_id, u64 input_event_id) =|
     did_request_pointer_lock(Web::PageId page_id, Web::HTML::CrossProcessId document_id, bool has_transient_activation) => async (Web::PointerLockResponse response)
-    did_release_pointer_lock(Web::PageId page_id, bool released_by_document) =|
-    did_exit_picture_in_picture(Web::PageId page_id) =|
-    did_change_picture_in_picture_video_size(Web::PageId page_id, Gfx::IntSize video_size) =|
+    [RustSender] did_release_pointer_lock(Web::PageId page_id, bool released_by_document) =|
+    [RustSender] did_exit_picture_in_picture(Web::PageId page_id) =|
+    [RustSender] did_change_picture_in_picture_video_size(Web::PageId page_id, Gfx::IntSize video_size) =|
     did_change_picture_in_picture_player_controls_visibility(Web::PageId page_id, bool shown) =|
     did_request_file(Web::PageId page_id, ByteString path) => async (i32 error, Optional<IPC::File> file)
     did_request_extension_resource(Web::PageId page_id, URL::URL url, ByteString method, Optional<Web::HTML::CrossProcessId> client_document_id, bool has_origin_of_url_unlike_client, Optional<URL::URL> document_url, Optional<URL::URL> url_that_redirected, ByteString web_request_type) => async (Optional<ByteBuffer> data, Vector<HTTP::Header> response_headers)
@@ -254,18 +254,18 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_withdraw_color_picker(Web::PageId page_id) =|
     did_request_date_picker(Web::PageId page_id, Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum) => async (Optional<Utf16String> picked_value)
     did_request_geolocation_position(Web::PageId page_id, u64 request_id, Web::HTML::CrossProcessId document_id) => async (WebView::GeolocationPositionData position, Optional<u16> error_code)
-    did_start_geolocation_position_watch(Web::PageId page_id, u64 request_id, Web::HTML::CrossProcessId document_id) =|
-    did_stop_geolocation_position_watch(Web::PageId page_id, u64 request_id) =|
+    [RustSender] did_start_geolocation_position_watch(Web::PageId page_id, u64 request_id, Web::HTML::CrossProcessId document_id) =|
+    [RustSender] did_stop_geolocation_position_watch(Web::PageId page_id, u64 request_id) =|
     did_request_permission(Web::PageId page_id, Web::HTML::CrossProcessId document_id, Utf16String name, bool names_device) => async (Web::Permissions::EffectiveState outcome)
     // The user can override the page's choice of whether to show the cursor.
     did_request_display_capture(Web::PageId page_id, Web::HTML::CrossProcessId document_id, ScreenCapture::SelectionOptions options, bool show_cursor) => async (Variant<ScreenCapture::DisplayCaptureGrant, ScreenCapture::DisplayCaptureDenial> outcome)
     // The page did not start capturing the session it was granted, and is done with it.
-    did_fail_to_start_display_capture(Web::PageId page_id, u64 session_id) =|
+    [RustSender] did_fail_to_start_display_capture(Web::PageId page_id, u64 session_id) =|
     [NotRouted] did_request_permission_snapshot(Web::PageId page_id, Web::HTML::EnvironmentId environment_id) => (Web::Permissions::PermissionSnapshot snapshot)
     did_request_show_notification(Web::PageId page_id, u64 notification_id, Web::HTML::CrossProcessId document_id, Web::NotificationsAPI::NotificationData data, Optional<Gfx::ShareableBitmap> icon) => async (bool shown)
-    did_request_close_notification(Web::PageId page_id, u64 notification_id) =|
-    did_abandon_notification(Web::PageId page_id, u64 notification_id) =|
-    did_handle_notification_click(Web::PageId page_id, u64 notification_id, bool into_focus) =|
+    [RustSender] did_request_close_notification(Web::PageId page_id, u64 notification_id) =|
+    [RustSender] did_abandon_notification(Web::PageId page_id, u64 notification_id) =|
+    [RustSender] did_handle_notification_click(Web::PageId page_id, u64 notification_id, bool into_focus) =|
     [NotRouted] did_request_notifications_state_for_testing(Web::PageId page_id) => (String json)
     [NotRouted] did_request_open_extension_popup_for_testing(Web::PageId page_id, String extension_id) => async (String answer)
     [NotRouted] did_request_extension_popup_state_for_testing(Web::PageId page_id) => (String json)
@@ -312,8 +312,8 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_request_set_system_focus(Web::PageId page_id, bool has_system_focus) => ()
     did_change_focused_navigable(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id) =|
     did_request_key_event_for_testing(Web::PageId page_id, Web::KeyEvent event) =|
-    did_request_spelling_menu_action_for_testing(Web::PageId page_id, Web::SpellingMenuActionForTesting action, u32 guess_index) =|
-    did_request_page_translation_for_testing(Web::PageId page_id, String target_language) =|
+    [RustSender] did_request_spelling_menu_action_for_testing(Web::PageId page_id, Web::SpellingMenuActionForTesting action, u32 guess_index) =|
+    [RustSender] did_request_page_translation_for_testing(Web::PageId page_id, String target_language) =|
     did_request_webdriver_mouse_event(Web::PageId page_id, Web::HTML::CrossProcessId local_root_id, Web::MouseEvent event) => async ()
     did_request_pinch_event_for_testing(Web::PageId page_id, Web::HTML::CrossProcessId local_root_id, Web::PinchEvent event) =|
     did_request_set_system_visibility_state(Web::PageId page_id, Web::HTML::VisibilityState visibility_state) =|
@@ -323,9 +323,9 @@ endpoint WebContentClient routed by Web::PageId page_id
     request_traversable_close(Web::PageId page_id, bool prompt_to_unload) =|
     request_navigable_document_abort(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id) =|
     request_navigable_document_unfullscreen(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id) =|
-    request_navigable_container_fullscreen(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId requesting_navigable_id, Web::Fullscreen::RequestType request_type) =|
+    [RustSender] request_navigable_container_fullscreen(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId requesting_navigable_id, Web::Fullscreen::RequestType request_type) =|
     navigable_container_fullscreen_complete(Web::PageId page_id, Web::HTML::CrossProcessId requesting_navigable_id) =|
-    request_navigable_container_unfullscreen(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id) =|
+    [RustSender] request_navigable_container_unfullscreen(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id) =|
     navigable_container_unfullscreen_complete(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id) =|
     request_fully_exit_fullscreen(Web::PageId page_id) =|
 
@@ -335,7 +335,7 @@ endpoint WebContentClient routed by Web::PageId page_id
 
     did_start_using_gamepads(Web::PageId page_id) =|
     gamepad_play_effect(Web::Gamepad::GamepadHandle handle, Web::Gamepad::GamepadEffect effect) =|
-    gamepad_stop_effects(Web::Gamepad::GamepadHandle handle) =|
+    [RustSender] gamepad_stop_effects(Web::Gamepad::GamepadHandle handle) =|
 
     did_output_js_console_message(Web::PageId page_id, WebView::ConsoleOutput console_output) =|
 

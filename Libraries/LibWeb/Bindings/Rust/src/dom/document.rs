@@ -52,6 +52,7 @@ use libweb_rust::html::navigable_container::about_blank;
 use libweb_rust::selection::core::selection_of_document;
 use libweb_rust::web_animations::TimelineRecordRef;
 use libwebcommon_rust::high_resolution_time::clocks::{coarsen_time, unsafe_shared_current_time};
+use libwebcommon_rust::html::cross_process_id::CrossProcessId;
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 
 use super::collection::new_collection;
@@ -369,6 +370,11 @@ impl CppDocument {
     pub(crate) fn has_been_destroyed(&self) -> bool {
         // SAFETY: A Document is only used on the main thread.
         dom_bindings::document_has_been_destroyed(unsafe { OnMainThreadByContract::new() }, self.cell())
+    }
+
+    pub(crate) fn cross_process_id(&self) -> CrossProcessId {
+        // SAFETY: A Document is only used on the main thread.
+        dom_bindings::document_cross_process_id(unsafe { OnMainThreadByContract::new() }, self.cell())
     }
 
     pub(crate) fn page(&self) -> CppPage {

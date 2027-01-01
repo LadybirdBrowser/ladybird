@@ -213,6 +213,12 @@ ConnectionFromClient& PageClient::client() const
     return m_owner.client();
 }
 
+void PageClient::post_to_browser(IPC::MessageBuffer& message)
+{
+    // NB: A message is lost once the Browser is gone, as any other.
+    (void)client().post_message(message);
+}
+
 void PageClient::set_has_focus(bool has_focus)
 {
     if (m_has_focus == has_focus)
@@ -1136,16 +1142,6 @@ void PageClient::page_did_request_minimize_window()
     client().async_did_request_minimize_window(m_id);
 }
 
-void PageClient::page_did_request_fullscreen_window()
-{
-    client().async_did_request_fullscreen_window(m_id);
-}
-
-void PageClient::page_did_request_exit_fullscreen()
-{
-    client().async_did_request_exit_fullscreen(m_id);
-}
-
 void PageClient::page_did_stop_middle_button_scroll(u64 input_event_id)
 {
     client().async_did_stop_middle_button_scroll(m_id, input_event_id);
@@ -1156,21 +1152,6 @@ void PageClient::page_did_request_pointer_lock(Web::HTML::CrossProcessId documen
     client().async_did_request_pointer_lock(m_id, document_id, has_transient_activation, m_requests.track([callback = move(callback)](IPC::ReplyOr<Web::PointerLockResponse> reply) {
         callback(reply.value_or(Web::PointerLockResponse::Denied));
     }));
-}
-
-void PageClient::page_did_release_pointer_lock(bool released_by_document)
-{
-    client().async_did_release_pointer_lock(m_id, released_by_document);
-}
-
-void PageClient::page_did_exit_picture_in_picture()
-{
-    client().async_did_exit_picture_in_picture(m_id);
-}
-
-void PageClient::page_did_change_picture_in_picture_video_size(Gfx::IntSize video_size)
-{
-    client().async_did_change_picture_in_picture_video_size(m_id, video_size);
 }
 
 void PageClient::page_did_change_picture_in_picture_player_controls_visibility(bool shown)
@@ -1415,11 +1396,6 @@ void PageClient::page_did_request_context_menu(Web::HTML::CrossProcessId local_r
     client().async_did_request_context_menu(m_id, local_root_id, navigable_id, page().css_to_device_point(content_position).to_type<int>(), for_input_events_target, move(misspelled_word), text_fragment_generation_id, move(extension_options));
 }
 
-void PageClient::page_did_request_spelling_menu_action_for_testing(Web::SpellingMenuActionForTesting action, u32 guess_index)
-{
-    client().async_did_request_spelling_menu_action_for_testing(m_id, action, guess_index);
-}
-
 void PageClient::page_did_request_link_context_menu(Web::HTML::CrossProcessId local_root_id, Web::HTML::CrossProcessId navigable_id, Web::CSSPixelPoint content_position, Web::HTML::PreparedNavigationDescriptor navigation, String link_text, unsigned modifiers, Utf16String selected_text, GC::Ptr<Web::DOM::Range> selected_text_range, Optional<ByteString> download_filename, String extension_options)
 {
     auto text_fragment_generation_id = prepare_text_fragment_generation(selected_text_range);
@@ -1476,11 +1452,6 @@ void PageClient::page_did_request_display_capture(Web::HTML::CrossProcessId requ
     }));
 }
 
-void PageClient::page_did_fail_to_start_display_capture(u64 session_id)
-{
-    client().async_did_fail_to_start_display_capture(m_id, session_id);
-}
-
 void PageClient::page_did_request_show_notification(u64 notification_id, Web::HTML::CrossProcessId document_id, Web::NotificationsAPI::NotificationData const& data, RefPtr<Gfx::Bitmap const> icon, GC::Ref<GC::Function<void(bool)>> callback)
 {
     Optional<Gfx::ShareableBitmap> shareable_icon;
@@ -1489,21 +1460,6 @@ void PageClient::page_did_request_show_notification(u64 notification_id, Web::HT
     client().async_did_request_show_notification(m_id, notification_id, document_id, data, move(shareable_icon), m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<bool> reply) {
         callback->function()(reply.value_or(false));
     }));
-}
-
-void PageClient::page_did_request_close_notification(u64 notification_id)
-{
-    client().async_did_request_close_notification(m_id, notification_id);
-}
-
-void PageClient::page_did_abandon_notification(u64 notification_id)
-{
-    client().async_did_abandon_notification(m_id, notification_id);
-}
-
-void PageClient::page_did_handle_notification_click(u64 notification_id, bool into_focus)
-{
-    client().async_did_handle_notification_click(m_id, notification_id, into_focus);
 }
 
 template<typename Result>
@@ -1826,16 +1782,6 @@ void PageClient::page_did_cancel_geolocation_position_request()
     m_geolocation_request.cancel_all();
 }
 
-void PageClient::page_did_start_geolocation_position_watch(u64 request_id, Web::HTML::CrossProcessId requesting_document_id)
-{
-    client().async_did_start_geolocation_position_watch(m_id, request_id, requesting_document_id);
-}
-
-void PageClient::page_did_stop_geolocation_position_watch(u64 request_id)
-{
-    client().async_did_stop_geolocation_position_watch(m_id, request_id);
-}
-
 void PageClient::page_did_request_alert(Web::HTML::CrossProcessId document_id, Utf16String const& message, GC::Ref<GC::Function<void()>> callback)
 {
     client().async_did_request_alert(m_id, document_id, message, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<void>) {
@@ -2021,11 +1967,6 @@ u64 PageClient::page_did_request_storage_usage(Web::HTML::EnvironmentId const& e
     return response->usage();
 }
 
-void PageClient::page_did_update_indexed_database(String const& update)
-{
-    client().async_did_update_indexed_database(m_id, update);
-}
-
 void PageClient::page_did_post_broadcast_channel_message(Web::HTML::PostedBroadcastChannelMessage const& message)
 {
     client().async_did_post_broadcast_channel_message(m_id, message);
@@ -2167,16 +2108,6 @@ void PageClient::page_did_change_had_user_edits(bool had_user_edits)
     client().async_did_change_had_user_edits(m_id, had_user_edits);
 }
 
-void PageClient::page_did_consume_user_activation(Web::HTML::UserActivationConsumption consumption)
-{
-    client().async_did_consume_user_activation(m_id, consumption);
-}
-
-void PageClient::page_did_notify_about_user_activation(Web::HTML::CrossProcessId document_id)
-{
-    client().async_did_notify_about_user_activation(m_id, document_id);
-}
-
 void PageClient::send_current_needs_beforeunload_check()
 {
     client().async_did_change_needs_beforeunload_check(m_id, page().needs_beforeunload_check());
@@ -2242,16 +2173,6 @@ void PageClient::page_did_request_remote_document_abort(Web::HTML::CrossProcessI
 void PageClient::page_did_request_remote_document_unfullscreen(Web::HTML::CrossProcessId navigable_id)
 {
     client().async_request_navigable_document_unfullscreen(m_id, navigable_id);
-}
-
-void PageClient::page_did_request_container_fullscreen(Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId requesting_navigable_id, Web::Fullscreen::RequestType request_type)
-{
-    client().async_request_navigable_container_fullscreen(m_id, navigable_id, requesting_navigable_id, request_type);
-}
-
-void PageClient::page_did_request_container_unfullscreen(Web::HTML::CrossProcessId navigable_id)
-{
-    client().async_request_navigable_container_unfullscreen(m_id, navigable_id);
 }
 
 void PageClient::page_did_complete_container_unfullscreen(Web::HTML::CrossProcessId requesting_navigable_id)
@@ -2540,11 +2461,6 @@ void PageClient::page_did_request_translation(Web::TranslationUnit const& unit, 
     }));
 }
 
-void PageClient::page_did_request_page_translation_for_testing(String const& target_language)
-{
-    client().async_did_request_page_translation_for_testing(m_id, target_language);
-}
-
 void PageClient::page_did_request_writing_suggestion(Utf16String const& text, u32 caret_offset, Web::Page::WritingSuggestionRequest callback)
 {
     client().async_did_request_writing_suggestion(m_id, text, caret_offset, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Optional<Web::WritingSuggestion>> reply) {
@@ -2626,11 +2542,6 @@ void PageClient::page_did_start_using_gamepads()
 void PageClient::page_did_play_gamepad_effect(Web::Gamepad::GamepadHandle handle, Web::Gamepad::GamepadEffect const& effect)
 {
     client().async_gamepad_play_effect(handle, effect);
-}
-
-void PageClient::page_did_request_stop_gamepad_effects(Web::Gamepad::GamepadHandle handle)
-{
-    client().async_gamepad_stop_effects(handle);
 }
 
 Optional<Web::Gamepad::VirtualGamepad> PageClient::create_virtual_gamepad()
