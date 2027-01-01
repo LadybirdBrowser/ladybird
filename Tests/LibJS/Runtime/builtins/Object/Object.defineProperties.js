@@ -59,3 +59,61 @@ describe("normal behavior", () => {
         expect(arr[0]).toBe(12);
     });
 });
+
+test("definitions use a full snapshot in index, string, symbol order", () => {
+    const keys = [];
+    const sym = Symbol();
+    const properties = {
+        [sym]: { value: 1 },
+        a: { value: 2 },
+        5: { value: 3 },
+        b: { value: 4 },
+        0: { value: 5 },
+    };
+    Object.defineProperty(properties, "hidden", { value: 7 });
+    const target = new Proxy(
+        {},
+        {
+            defineProperty(target, key, descriptor) {
+                keys.push(key);
+                properties[sym].value = 42;
+                delete properties.a;
+                return Reflect.defineProperty(target, key, descriptor);
+            },
+        }
+    );
+    expect(Object.defineProperties(target, properties)).toBe(target);
+    expect(keys).toEqual(["0", "5", "a", "b", sym]);
+    expect(target[sym]).toBe(1);
+    expect(target.a).toBe(2);
+});
+
+test("a field getter can change later descriptors before any definition", () => {
+    const target = {};
+    let calls = 0;
+    const properties = {
+        a: { value: 1 },
+        b: {
+            get value() {
+                ++calls;
+                expect(Object.hasOwn(target, "a")).toBeFalse();
+                properties.c = { get: 42 };
+                return 2;
+            },
+        },
+        c: { value: 3 },
+    };
+    expect(() => Object.defineProperties(target, properties)).toThrow(TypeError);
+    expect(calls).toBe(1);
+    expect(Reflect.ownKeys(target)).toEqual([]);
+});
+
+test("properties may be the target or describe themselves", () => {
+    const target = { x: { value: 1 }, y: { value: 2 } };
+    Object.defineProperties(target, target);
+    expect(target).toEqual({ x: 1, y: 2 });
+    const properties = { first: { value: 1 }, second: target };
+    Object.defineProperties(target, properties);
+    expect(Object.hasOwn(target, "second")).toBeTrue();
+    expect(target.second).toBeUndefined();
+});

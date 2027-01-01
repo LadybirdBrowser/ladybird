@@ -241,6 +241,11 @@ struct DescriptorFields {
 struct FieldSlots([FieldSlot; Field::ALL.len()]);
 
 impl FieldSlots {
+    #[inline(always)]
+    fn descriptor(&self, object: &Object) -> Option<PropertyDescriptor> {
+        property_descriptor_of_fields(|field| self.read(object, field).ok_or(()), |_, _| Err(())).ok()
+    }
+
     /// A slot can hold a different value or even an accessor without a shape change.
     /// Return None where reading the field requires the ordinary lookup.
     #[inline(always)]
@@ -270,6 +275,9 @@ pub(crate) struct DescriptorFieldCache {
 }
 
 impl DescriptorFieldCache {
+    // FieldSlot can represent a property on either of the first two prototypes.
+    const MAX_DEPTH: u8 = 2;
+
     pub(crate) fn new() -> Self {
         Self {
             entries: core::array::from_fn(|_| Cell::new(None)),
@@ -280,6 +288,12 @@ impl DescriptorFieldCache {
         for entry in &self.entries {
             entry.set(None);
         }
+    }
+
+    /// ToPropertyDescriptor(Obj) when all fields are data properties in storage
+    /// or missing. None if the steps might run code or throw.
+    pub(crate) fn read_descriptor(&self, object: &Object) -> Option<PropertyDescriptor> {
+        self.lookup(object, Self::MAX_DEPTH)?.descriptor(object)
     }
 
     #[inline(always)]
@@ -354,12 +368,20 @@ pub fn to_property_descriptor(vm: &Vm, argument: Value) -> ThrowCompletionOr<Pro
     }
 
     let object = argument.as_object();
-    let Some(fields) = vm.descriptor_field_cache().lookup(&object, 2) else {
+    let Some(fields) = vm
+        .descriptor_field_cache()
+        .lookup(&object, DescriptorFieldCache::MAX_DEPTH)
+    else {
         return property_descriptor_of_fields(
             |field| object.get_if_present(vm, field.key()),
             |error_type, arguments| vm.throw_completion(ErrorKind::TypeError, error_type, arguments),
         );
     };
+    // Reading data slots can neither call a getter nor throw. Use the
+    // ordinary algorithm below if a field needs a lookup or a TypeError.
+    if let Some(descriptor) = fields.descriptor(&object) {
+        return Ok(descriptor);
+    }
     let mut use_slots = true;
     property_descriptor_of_fields(
         |field| {
@@ -372,13 +394,6 @@ pub fn to_property_descriptor(vm: &Vm, argument: Value) -> ThrowCompletionOr<Pro
         },
         |error_type, arguments| vm.throw_completion(ErrorKind::TypeError, error_type, arguments),
     )
-}
-
-/// ToPropertyDescriptor(Obj) when all fields are data properties in storage
-/// or missing. None if the steps might run code or throw.
-pub fn to_property_descriptor_without_running_code(vm: &Vm, object: &Object) -> Option<PropertyDescriptor> {
-    let fields = vm.descriptor_field_cache().lookup(object, 2)?;
-    property_descriptor_of_fields(|field| fields.read(object, field).ok_or(()), |_, _| Err(())).ok()
 }
 
 /// Steps 2 to 16 of ToPropertyDescriptor, which read the fields of Obj with `get_if_present` (HasProperty, then Get of
