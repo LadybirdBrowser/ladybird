@@ -241,6 +241,11 @@ impl CppDocument {
         unsafe { &*self.0.as_ptr().cast::<NodeCell>() }
     }
 
+    /// Has the event loop update the rendering of the document again.
+    pub(crate) fn request_rendering_update(&self, vm: &Vm) {
+        libweb_rust::dom::document::request_rendering_update_of(on_main_thread(vm), self.cell());
+    }
+
     /// A new document of the class `class_id`, whose URL is `url`, with the page and the relevant global object of
     /// `associated_document`.
     pub(crate) fn create(associated_document: &CppDocument, class_id: NodeClassId, url: &Url) -> Self {

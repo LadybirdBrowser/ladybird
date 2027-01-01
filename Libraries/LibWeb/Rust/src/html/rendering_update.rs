@@ -16,11 +16,10 @@ use crate::css::scroll_state::snapshot_post_layout_state;
 use crate::dom::cssom_view::run_the_scroll_steps;
 use crate::dom::document::{
     UpdateLayoutReason, begin_layout_read, is_active, is_fully_active, layout_is_up_to_date,
-    relative_high_resolution_time, update_layout,
+    relative_high_resolution_time, request_rendering_update, update_layout,
 };
 use crate::dom::element_visibility::determine_content_visibility;
 use crate::dom::entry_node::{EntryNode, LentNode};
-use crate::dom::event_listeners::request_rendering_update;
 use crate::dom::flown_layout::clamp_viewport_scroll_offset;
 use crate::dom::fullscreen::run_the_fullscreen_steps;
 use crate::dom::node::NodeCell;
@@ -443,7 +442,7 @@ pub extern "C" fn rust_html_update_the_rendering_after_style_and_layout(
             continue;
         }
         if rendered.script_ran_beside {
-            request_rendering_update(main_thread, document);
+            request_rendering_update(document);
             continue;
         }
         with_temporary_execution_context(main_thread, document, |main_thread| {
@@ -463,7 +462,7 @@ pub extern "C" fn rust_html_update_the_rendering_after_style_and_layout(
         //         wrote. The script may be that of another doc, whose tasks the update did not hold.
         if rendered.had_no_view_transition_in_flight {
             if (hooks.has_active_view_transition)(document.cell()) {
-                request_rendering_update(main_thread, document);
+                request_rendering_update(document);
             }
             continue;
         }

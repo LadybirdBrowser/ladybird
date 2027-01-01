@@ -192,7 +192,6 @@ pub struct ElementStepHooks {
         unsafe extern "C" fn(form: RawNodeRef, navigation: &FormNavigation, submitter: RawNodeRef) -> u64,
     pub focus_step: unsafe extern "C" fn(node: RawNodeRef, step: FocusStep, result: &mut RawNullableNodeRef) -> bool,
     pub focus_action: extern "C" fn(node: RawNodeRef, action: FocusAction, value: u8),
-    pub request_rendering_update: extern "C" fn(document: RawNodeRef),
     pub keyboard_scroll_editability_changed: extern "C" fn(document: RawNodeRef),
     pub remove_task: extern "C" fn(task_id: u64),
     pub main_thread_task_generation: extern "C" fn() -> u64,
@@ -527,13 +526,6 @@ pub(crate) fn focus_step(main_thread: &mut MainThread<'_>, node: NodeRef, step: 
 #[inline]
 pub(crate) fn focus_action(main_thread: &mut MainThread<'_>, node: NodeRef, action: FocusAction, value: u8) {
     (hooks(main_thread).element_steps.focus_action)(node, action, value);
-}
-
-/// Has the event loop run a rendering update for `document`, whose list of pending fullscreen events grew.
-///
-/// Runs no script, and leaves the tree as it is.
-pub(crate) fn request_rendering_update(main_thread: &mut MainThread<'_>, document: NodeRef) {
-    (hooks(main_thread).element_steps.request_rendering_update)(document);
 }
 
 /// A step that C++ takes for a media element, see [`media_step`].

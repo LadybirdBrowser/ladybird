@@ -9,8 +9,6 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
-#include <LibWeb/Page/Page.h>
-#include <LibWeb/Page/RenderingStats.h>
 
 namespace Web::ViewTransition {
 
@@ -21,21 +19,8 @@ struct ViewTransitionSize {
     double height;
 };
 
-void web_dom_document_set_rendering_suppression_for_view_transitions(DOM::Document*, bool);
-void web_view_transition_document_request_rendering_update(DOM::Document*);
 void web_view_transition_snapshot_containing_block_size(HTML::LocalNavigable*, ViewTransitionSize*);
 void web_view_transition_element_capture_image(DOM::Element*, bool is_document_element, void* capture);
-}
-
-void web_dom_document_set_rendering_suppression_for_view_transitions(DOM::Document* document, bool value)
-{
-    document->set_rendering_suppression_for_view_transitions(value);
-}
-
-void web_view_transition_document_request_rendering_update(DOM::Document* document)
-{
-    set_rendering_pending(*document, RenderingPendingReason::NeedsRenderingUpdate, 1);
-    document->page().client().request_frame_for(*document);
 }
 
 void web_view_transition_snapshot_containing_block_size(HTML::LocalNavigable* navigable, ViewTransitionSize* size)

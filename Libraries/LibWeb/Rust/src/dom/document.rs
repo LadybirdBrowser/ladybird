@@ -1186,7 +1186,7 @@ pub(super) fn remove_render_blocking_element(main_thread: &mut MainThread<'_>, d
     request_rendering_update(document);
 }
 
-/// Has the event loop update the rendering of `document` again.
+/// Has the event loop update the rendering of `document` again. Runs no script, and leaves the tree as it is.
 pub(crate) fn request_rendering_update(document: NodeRef) {
     // SAFETY: The document is live.
     unsafe { web_dom_document_request_rendering_update(document) };
@@ -2415,6 +2415,21 @@ fn update_style_and_layout_once(
     }
     layout_step(main_thread, document, Step::FlushPendingDomMutations);
     end_style_stabilization_epoch(main_thread, document);
+}
+
+/// [`request_rendering_update`], for the bindings.
+pub fn request_rendering_update_of(cx: impl OnMainThread, document: &NodeCell) {
+    request_rendering_update(super::bindings::node(cx, document));
+}
+
+/// Brings the animated styles that were left behind `target`, which an IntersectionObserver begins to observe, up to
+/// date, and has the event loop update the rendering of the observer's document, if it has one.
+pub fn did_begin_to_observe_intersections(cx: impl OnMainThread, document: Option<&NodeCell>, target: &NodeCell) {
+    let (mut main_thread, target) = main_thread_and_node(cx, target);
+    flush_throttled_animation_style_update_for_node(&mut main_thread, target);
+    if let Some(document) = document {
+        request_rendering_update(NodeRef::from_cell(document, &main_thread));
+    }
 }
 
 /// Brings the layout of `document` up to date for a read of its font face set, unless a layout update that is running

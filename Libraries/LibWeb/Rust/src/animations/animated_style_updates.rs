@@ -198,12 +198,6 @@ fn for_each_descendant_in_animated_branches(node: NodeRef, callback: &impl Fn(No
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_flush_throttled_animation_style_update_for_node(node: EntryNode<'_>) {
-    let (mut main_thread, node) = node.enter();
-    flush_throttled_animation_style_update_for_node(&mut main_thread, node);
-}
-
 pub(super) fn note_throttled_animation_style_update(document: NodeRef) {
     updates_of(document).has_throttled.set(true);
 }

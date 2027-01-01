@@ -1019,8 +1019,7 @@ void Document::update_rendering_for_readiness()
     set_rendering_pending(*this, RenderingPendingReason::DocumentLoads, readiness() != HTML::DocumentReadyState::Complete);
 
     if (readiness() != HTML::DocumentReadyState::Loading) {
-        set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
-        page().client().request_frame_for(*this);
+        RustFFI::web_dom_document_request_rendering_update(this);
         if (hidden())
             CSS::web_css_font_computer_did_change_environment(font_computer());
     }
@@ -1872,8 +1871,7 @@ void Document::request_frame_for_pending_repaint()
         // NB: SVG image documents only have a navigable while being rendered. A resource that finishes
         //     loading between renders must still invalidate the image's cached rendering and notify its clients.
         if (page().client().is_svg_page_client()) {
-            set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
-            page().client().request_frame_for(*this);
+            RustFFI::web_dom_document_request_rendering_update(this);
         }
         return;
     }
@@ -1882,8 +1880,7 @@ void Document::request_frame_for_pending_repaint()
 
     // A local root's frames come from its page, whether it is the traversable or another process hosts its parent.
     if (navigable->is_local_root()) {
-        set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
-        page().client().request_frame_for(*this);
+        RustFFI::web_dom_document_request_rendering_update(this);
         return;
     }
 
@@ -1971,8 +1968,7 @@ void Document::set_caret_hit_test_debug_rect(Optional<CSSPixelRect> rect)
 
     m_caret_hit_test_debug_rect = rect;
     set_needs_repaint(InvalidateDisplayList::PaintCommands);
-    set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
-    page().client().request_frame_for(*this);
+    RustFFI::web_dom_document_request_rendering_update(this);
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#steps-to-fire-beforeunload
@@ -1990,19 +1986,6 @@ void Document::update_view_transition_pseudo_element_styles()
 {
     if (m_document_core.view_transitions)
         web_rust_document_update_view_transition_pseudo_element_styles(*this);
-}
-
-void Document::set_rendering_suppression_for_view_transitions(bool value)
-{
-    if (m_rendering_suppression_for_view_transitions == value)
-        return;
-
-    m_rendering_suppression_for_view_transitions = value;
-
-    if (!value) {
-        set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
-        page().client().request_frame_for(*this);
-    }
 }
 
 // https://dom.spec.whatwg.org/#dom-documentorshadowroot-customelementregistry

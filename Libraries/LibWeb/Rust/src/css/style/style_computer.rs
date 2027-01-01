@@ -71,14 +71,15 @@ use crate::css::style_value::RetainedStyleValueData;
 use crate::css::transition::{FfiTransitionInput, has_matching_transition_entries};
 use crate::dom::abstract_element::AbstractElement;
 use crate::dom::cssom_view::{document_element, forced_read, host_of};
-use crate::dom::document::{current_high_resolution_time, device_pixels_per_css_pixel_for_style};
+use crate::dom::document::{
+    current_high_resolution_time, device_pixels_per_css_pixel_for_style, request_rendering_update,
+};
 use crate::dom::element_style::{
     invalidate_descendant_styles_depending_on_style_container_query, record_engine_container_query_effects,
     set_style_uses_attr_css_function, set_style_uses_custom_function, set_style_uses_if_css_function,
     set_style_uses_tree_counting_function,
 };
 use crate::dom::entry_node::EntryNode;
-use crate::dom::event_listeners::request_rendering_update;
 use crate::dom::node::NodeCell;
 use crate::dom::node_object_hooks::with_temporary_execution_context;
 use crate::dom::node_ref::NodeRef;
@@ -1390,7 +1391,7 @@ fn start_needed_transitions(
         if outcome.started_transitions {
             // NB: Construction does not invalidate animated style because the effects were just evaluated. Request the
             //     first animation frame directly so timeline updates can schedule subsequent animated style updates.
-            request_rendering_update(main_thread, document);
+            request_rendering_update(document);
             if !needed_animated_style_update {
                 clear_needs_animated_style_update(document);
             }
