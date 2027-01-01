@@ -1711,13 +1711,13 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             Instruction::JumpTrue { condition, target } | Instruction::JumpTrueLoop { condition, target } => {
                 let if_true = self.block_for_label(target)?;
                 let if_false = self.fallthrough_block()?;
-                self.build_truthiness_branch(condition, if_true, if_false)?;
+                self.build_value_branch(BranchCondition::Truthy, condition, if_true, if_false)?;
                 return Ok(Some(Flow::Ended));
             }
             Instruction::JumpFalse { condition, target } | Instruction::JumpFalseLoop { condition, target } => {
                 let if_true = self.fallthrough_block()?;
                 let if_false = self.block_for_label(target)?;
-                self.build_truthiness_branch(condition, if_true, if_false)?;
+                self.build_value_branch(BranchCondition::Truthy, condition, if_true, if_false)?;
                 return Ok(Some(Flow::Ended));
             }
             Instruction::JumpNullish {
@@ -2187,7 +2187,20 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     ) -> Result<(), CompileFailure> {
         let if_true = self.block_for_label(true_target)?;
         let if_false = self.block_for_label(false_target)?;
+        self.build_value_branch(condition, operand, if_true, if_false)
+    }
+
+    fn build_value_branch(
+        &mut self,
+        condition: BranchCondition,
+        operand: Operand,
+        if_true: BlockIndex,
+        if_false: BlockIndex,
+    ) -> Result<(), CompileFailure> {
         let value = self.read(operand)?;
+        if condition == BranchCondition::Truthy {
+            self.assume_no_htmldda_objects();
+        }
         self.end_with_branch(
             |if_true, if_false| Op::Branch {
                 condition,
@@ -2195,55 +2208,6 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 if_false,
             },
             &[value],
-            if_true,
-            if_false,
-        )
-    }
-
-    /// Branches on the truthiness of `operand`. Booleans and int32 values are
-    /// tested inline; other values go through a fallback block that calls the
-    /// runtime's `to_boolean` helper.
-    fn build_truthiness_branch(
-        &mut self,
-        operand: Operand,
-        if_true: BlockIndex,
-        if_false: BlockIndex,
-    ) -> Result<(), CompileFailure> {
-        let value = self.read(operand)?;
-        let source = self.block;
-        let frame = self.frame.clone();
-        let [true_edge, false_edge, fallback] = [(); 3].map(|()| {
-            let block = self.graph.add_block(Block {
-                predecessors: self.graph.list(&[source]),
-                ..self.graph.new_block()
-            });
-            self.order.push(block);
-            block
-        });
-        self.assume_no_htmldda_objects();
-        self.set_control(
-            Op::BranchTruthy {
-                if_true: true_edge,
-                if_false: false_edge,
-                fallback,
-            },
-            &[value],
-        );
-        for (edge, target) in [(true_edge, if_true), (false_edge, if_false)] {
-            self.block = edge;
-            self.frame.clone_from(&frame);
-            self.end_with_jump(target)?;
-        }
-        self.block = fallback;
-        self.frame = frame;
-        let boolean = self.emit(Op::ToBoolean, &[value], Some(Repr::Bool));
-        self.end_with_branch(
-            |if_true, if_false| Op::Branch {
-                condition: BranchCondition::Bool,
-                if_true,
-                if_false,
-            },
-            &[boolean],
             if_true,
             if_false,
         )
@@ -2286,30 +2250,13 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             } else {
                 (if_true, if_false)
             };
-            let if_true = self.block_for_label(if_true)?;
-            let if_false = self.block_for_label(if_false)?;
-            self.build_truthiness_branch(src, if_true, if_false)?;
+            self.build_tag_branch(BranchCondition::Truthy, src, if_true, if_false)?;
             return Ok(Flow::Ended);
         }
         let value = self.read(src)?;
-        let source = self.block;
-        let frame = self.frame.clone();
-        let [true_block, false_block, fallback] = [(); 3].map(|()| self.add_block_after(source));
         self.assume_no_htmldda_objects();
-        self.set_control(
-            Op::BranchTruthy {
-                if_true: true_block,
-                if_false: false_block,
-                fallback,
-            },
-            &[value],
-        );
-
-        self.block = fallback;
-        let boolean = self.emit(Op::ToBoolean, &[value], Some(Repr::Bool));
-        let (fallback_true_block, fallback_false_block) = self.branch_both_ways(BranchCondition::Bool, &[boolean]);
-        self.join_blocks(&[true_block, false_block, fallback_true_block, fallback_false_block]);
-        self.frame = frame;
+        let (true_block, false_block) = self.branch_both_ways(BranchCondition::Truthy, &[value]);
+        self.join_blocks(&[true_block, false_block]);
 
         let (truthy, falsy) = if negate {
             (value::FALSE, value::TRUE)
@@ -2318,7 +2265,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         };
         let truthy = self.constant(truthy);
         let falsy = self.constant(falsy);
-        let result = self.add_phi(&[truthy, falsy, truthy, falsy]);
+        let result = self.add_phi(&[truthy, falsy]);
         self.write(dst, result)?;
         Ok(Flow::Continue)
     }

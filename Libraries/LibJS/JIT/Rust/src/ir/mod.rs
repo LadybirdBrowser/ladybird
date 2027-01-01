@@ -134,6 +134,8 @@ impl FrameField {
 /// What `Op::Branch` tests its inputs for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BranchCondition {
+    /// Is the tagged input truthy?
+    Truthy,
     /// The input is a `Repr::Bool`.
     Bool,
     /// The input is a tagged value: is it `undefined` or `null`?
@@ -694,9 +696,6 @@ define_ops! {
         KeepOwnEnvironments,
         /// The `IsCallable` bytecode: a boolean value telling whether input 0 is a function object.
         IsCallable,
-        /// Truthiness of the tagged input 0 as a `Repr::Bool`, computed by the
-        /// runtime's `to_boolean` helper. This is the slow path of `BranchTruthy`.
-        ToBoolean,
         /// `String(value)` of the primitive input 0, through the runtime:
         /// ToString, but the descriptive string of a symbol, or the empty value on overflow.
         PrimitiveToString,
@@ -1291,13 +1290,6 @@ define_ops! {
             if_true: BlockId,
             if_false: BlockId,
         },
-        /// Branches on the truthiness of the tagged input 0. Booleans and int32
-        /// values are tested inline; everything else continues at `fallback`.
-        BranchTruthy {
-            if_true: BlockId,
-            if_false: BlockId,
-            fallback: BlockId,
-        },
         /// Continues at `if_true` if the `Repr::Int32` input 0 equals `pc`, and
         /// at `if_false` otherwise.
         BranchOnPc {
@@ -1871,7 +1863,7 @@ impl<'z> Op<'z> {
     #[inline]
     pub fn successors(&self) -> Successors<'z> {
         let inline = |blocks: &[BlockId]| {
-            let mut inline = [BlockId(0); 3];
+            let mut inline = [BlockId(0); 2];
             inline[..blocks.len()].copy_from_slice(blocks);
             Successors::Inline {
                 blocks: inline,
@@ -1883,11 +1875,6 @@ impl<'z> Op<'z> {
             Op::Branch { if_true, if_false, .. } | Op::BranchOnPc { if_true, if_false, .. } => {
                 inline(&[*if_true, *if_false])
             }
-            Op::BranchTruthy {
-                if_true,
-                if_false,
-                fallback,
-            } => inline(&[*if_true, *if_false, *fallback]),
             Op::ShapeSwitch { targets, .. } | Op::Int32Switch { targets, .. } => Successors::Cases(targets),
             _ => inline(&[]),
         }
@@ -1901,15 +1888,6 @@ impl<'z> Op<'z> {
             Op::Branch { if_true, if_false, .. } | Op::BranchOnPc { if_true, if_false, .. } => {
                 visit(*if_true);
                 visit(*if_false);
-            }
-            Op::BranchTruthy {
-                if_true,
-                if_false,
-                fallback,
-            } => {
-                visit(*if_true);
-                visit(*if_false);
-                visit(*fallback);
             }
             Op::ShapeSwitch { targets, .. } | Op::Int32Switch { targets, .. } => {
                 for block in *targets {
@@ -1929,15 +1907,6 @@ impl<'z> Op<'z> {
                 *if_true = map(*if_true);
                 *if_false = map(*if_false);
             }
-            Op::BranchTruthy {
-                if_true,
-                if_false,
-                fallback,
-            } => {
-                *if_true = map(*if_true);
-                *if_false = map(*if_false);
-                *fallback = map(*fallback);
-            }
             Op::ShapeSwitch { targets, .. } | Op::Int32Switch { targets, .. }
                 if targets.iter().any(|block| map(*block) != *block) =>
             {
@@ -1952,7 +1921,7 @@ impl<'z> Op<'z> {
 /// those of jumps and branches inline, and the cases of switches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Successors<'z> {
-    Inline { blocks: [BlockId; 3], count: u8 },
+    Inline { blocks: [BlockId; 2], count: u8 },
     Cases(&'z [BlockId]),
 }
 

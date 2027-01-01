@@ -377,25 +377,10 @@ impl<'a> GraphBuilder<'a, '_> {
     /// truthy, and takes cold edges of `slow_paths` to the instruction's slow
     /// path where it is falsy.
     pub(super) fn branch_to_slow_path_unless_truthy(&mut self, slow_paths: &mut SlowPaths<'a>, value: NodeId) {
-        let source = self.block;
-        let truthy = self.add_block_after(source);
-        let falsy = self.add_cold_block(source);
-        let fallback = self.add_block_after(source);
         self.assume_no_htmldda_objects();
-        self.set_control(
-            Op::BranchTruthy {
-                if_true: truthy,
-                if_false: falsy,
-                fallback,
-            },
-            &[value],
-        );
+        let (truthy, falsy) = self.branch_with_cold_side(BranchCondition::Truthy, &[value], true);
         slow_paths.cold.push(falsy);
-        self.block = fallback;
-        let boolean = self.emit(Op::ToBoolean, &[value], Some(Repr::Bool));
-        let (fallback_truthy, fallback_falsy) = self.branch_with_cold_side(BranchCondition::Bool, &[boolean], true);
-        slow_paths.cold.push(fallback_falsy);
-        self.join_blocks(&[truthy, fallback_truthy]);
+        self.block = truthy;
     }
 
     /// Like `branch_to_slow_path()`, where the values for which `condition`

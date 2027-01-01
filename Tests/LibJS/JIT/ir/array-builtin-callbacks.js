@@ -27,7 +27,7 @@ if (truthy([0, 1, "", "a", null, {}]).length !== 3) throw new Error("wrong filte
 
 // CHECK-FUNCTION: truthy
 // CHECK-PASS: graph building
-// CHECK: ToBoolean
+// CHECK: BranchTruthy
 // CHECK-COUNT-0: CallSlowPath Call @
 // CHECK-COUNT-0: CallNative
 

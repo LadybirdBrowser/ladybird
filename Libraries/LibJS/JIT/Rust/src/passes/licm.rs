@@ -490,14 +490,11 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
                     }
                     continue;
                 }
-                // NB: Refinements belong to the edge into their block. Calls in
-                //     cold blocks, and truthiness fallbacks that some
-                //     iterations skip, stay there rather than run whenever the
-                //     loop is entered.
-                let rarely_runs = is_cold || (matches!(data.op, Op::ToBoolean) && !runs_every_iteration);
+                // NB: Refinements belong to the edge into their block. Calls in cold blocks
+                //     stay there rather than run whenever the loop is entered.
                 let may_call = lowering_info(data).clobbers != Clobbers::Nothing;
                 let movable =
-                    !matches!(data.op, Op::Refine { .. }) && !(may_call && rarely_runs) && properties.has_no_effects();
+                    !matches!(data.op, Op::Refine { .. }) && !(may_call && is_cold) && properties.has_no_effects();
                 if !movable || (kept_guard_before && !properties.reads.is_empty()) {
                     continue;
                 }

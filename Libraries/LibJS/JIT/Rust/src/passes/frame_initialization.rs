@@ -139,7 +139,7 @@ fn need(node: &Node, layout: &FrameLayout) -> Need {
             Need::Published
         }
         // NB: The helpers only look at their arguments.
-        Op::ToBoolean | Op::CallFloat64Function { .. } => Need::Nothing,
+        Op::CallFloat64Function { .. } => Need::Nothing,
         // NB: The generator resumes in the frame, where the interpreter
         //     needs the constants too.
         Op::Suspend { .. } => Need::Initialized,

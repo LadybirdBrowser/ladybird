@@ -31,7 +31,6 @@ use crate::ir::Op;
 use crate::ir::value;
 use ak::Zone;
 use ak::ZoneBitSet;
-use ak::ZoneVec;
 
 /// The truthiness of a constant, where it does not depend on the heap.
 pub(crate) fn constant_truthiness(bits: u64, repr: Repr) -> Option<bool> {
@@ -248,6 +247,9 @@ fn dissolvable_checks<'w>(graph: &Graph, work: &'w Zone) -> ZoneBitSet<'w> {
 /// Whether `condition` holds of `input` (and `other` for comparisons),
 /// when known at compile time.
 fn constant_condition(graph: &Graph, condition: BranchCondition, input: NodeId, other: Option<NodeId>) -> Option<bool> {
+    if matches!(condition, BranchCondition::Truthy | BranchCondition::Bool) {
+        return constant_truthiness(graph.constant_value(input)?, graph.node(input).repr?);
+    }
     if let BranchCondition::Int32(comparison) = condition {
         let other = other?;
         if graph.unrefined(input) == graph.unrefined(other) {
@@ -308,8 +310,8 @@ fn constant_condition(graph: &Graph, condition: BranchCondition, input: NodeId, 
         // NB: Constant strings are made as such, but strings may become
         //     resolved when the code runs.
         BranchCondition::Int32(_) => unreachable!("compared above"),
-        BranchCondition::Bool
-        | BranchCondition::Int32Test { .. }
+        BranchCondition::Truthy | BranchCondition::Bool => unreachable!("tested above"),
+        BranchCondition::Int32Test { .. }
         | BranchCondition::Float64(_)
         | BranchCondition::Builtin(_)
         | BranchCondition::Accessor { .. }
@@ -422,7 +424,6 @@ fn simplify(graph: &mut Graph, dissolve_checks: bool, work: &Zone) {
     };
     let mut replacements = Replacements::new(graph, work);
     let mut removed = ZoneBitSet::new_in(graph.nodes.len(), work);
-    let mut control_inputs = ZoneVec::new_in(work);
     let mut changed_control_flow = false;
     for block in 0..graph.blocks.len() {
         let block = BlockId::from_index(block);
@@ -703,107 +704,63 @@ fn simplify(graph: &mut Graph, dissolve_checks: bool, work: &Zone) {
 
         // Branches.
         let control = graph.control_id(block);
-        let input = graph
-            .node(control)
-            .inputs
-            .first()
-            .map(|input| replacements.resolve(*input));
-        control_inputs.clear();
-        let new_op = match (graph.node(control).op.clone(), input) {
-            (
-                Op::BranchTruthy { if_true, if_false, .. }
-                | Op::Branch {
-                    condition: BranchCondition::Bool,
-                    if_true,
-                    if_false,
-                },
-                Some(input),
-            ) if graph.constant_value(input).is_some() => {
-                let repr = graph.node(input).repr.unwrap_or(Repr::Tagged);
-                constant_truthiness(graph.constant_value(input).expect("a constant"), repr).map(|truthy| Op::Jump {
-                    target: if truthy { if_true } else { if_false },
-                })
-            }
-            (
-                Op::BranchTruthy { if_true, if_false, .. }
-                | Op::Branch {
-                    condition: BranchCondition::NonNegativeInt32,
-                    if_true,
-                    if_false,
-                },
-                Some(input),
-            ) if graph.node(input).op == Op::BoxInt32 => {
-                let comparison = if matches!(graph.node(control).op, Op::BranchTruthy { .. }) {
+        let Op::Branch {
+            condition,
+            if_true,
+            if_false,
+        } = graph.node(control).op
+        else {
+            continue;
+        };
+        let inputs = &graph.node(control).inputs;
+        let input = replacements.resolve(inputs[0]);
+        let other = inputs.get(1).map(|input| replacements.resolve(*input));
+        if let Some(holds) = constant_condition(graph, condition, input, other) {
+            edit::make_jump(graph, control, if holds { if_true } else { if_false });
+            changed_control_flow = true;
+            continue;
+        }
+
+        // These folds keep both edges, so they need no control flow cleanup.
+        let (condition, first, second) = match condition {
+            BranchCondition::Truthy | BranchCondition::NonNegativeInt32 if graph.node(input).op == Op::BoxInt32 => {
+                let comparison = if condition == BranchCondition::Truthy {
                     Comparison::StrictlyInequals
                 } else {
                     Comparison::GreaterThanEquals
                 };
-                control_inputs.push(graph.node(input).inputs[0]);
-                control_inputs.push(graph.typed_constant(0, Repr::Int32));
-                Some(Op::Branch {
-                    condition: BranchCondition::Int32(comparison),
-                    if_true,
-                    if_false,
-                })
+                (
+                    BranchCondition::Int32(comparison),
+                    graph.node(input).inputs[0],
+                    Some(graph.typed_constant(0, Repr::Int32)),
+                )
             }
-            (
-                Op::Branch {
-                    condition,
-                    if_true,
-                    if_false,
-                },
-                Some(input),
-            ) => constant_condition(
-                graph,
-                condition,
-                input,
-                graph
-                    .node(control)
-                    .inputs
-                    .get(1)
-                    .map(|input| replacements.resolve(*input)),
-            )
-            .map(|holds| Op::Jump {
-                target: if holds { if_true } else { if_false },
-            }),
-            (Op::BranchTruthy { if_true, if_false, .. }, Some(input))
-                if no_htmldda_objects && object_or_null(graph, block, input, work) =>
-            {
-                control_inputs.push(input);
-                Some(Op::Branch {
-                    condition: BranchCondition::Object,
-                    if_true,
-                    if_false,
-                })
+            BranchCondition::Truthy if no_htmldda_objects && object_or_null(graph, block, input, work) => {
+                (BranchCondition::Object, input, None)
             }
             // A property probe produces a tagged boolean or the empty sentinel.
             // The builder handles the sentinel before using the result as a JS value.
-            (Op::BranchTruthy { if_true, if_false, .. }, Some(input))
-                if matches!(graph.node(graph.unrefined(input)).op, Op::ProbeHasProperty { .. }) =>
-            {
-                control_inputs.push(input);
-                control_inputs.push(graph.constant(value::TRUE));
-                Some(Op::Branch {
-                    condition: BranchCondition::TaggedEquals { equal: true },
-                    if_true,
-                    if_false,
-                })
+            BranchCondition::Truthy if matches!(graph.node(graph.unrefined(input)).op, Op::ProbeHasProperty { .. }) => {
+                (
+                    BranchCondition::TaggedEquals { equal: true },
+                    input,
+                    Some(graph.constant(value::TRUE)),
+                )
             }
-            (Op::BranchTruthy { if_true, if_false, .. }, Some(input)) if graph.node(input).op == Op::BoxBool => {
-                control_inputs.push(graph.node(input).inputs[0]);
-                Some(Op::Branch {
-                    condition: BranchCondition::Bool,
-                    if_true,
-                    if_false,
-                })
+            BranchCondition::Truthy if graph.node(input).op == Op::BoxBool => {
+                (BranchCondition::Bool, graph.node(input).inputs[0], None)
             }
-            _ => None,
+            _ => continue,
         };
-        if let Some(op) = new_op {
-            let data = &mut graph.nodes[control.index()];
-            data.op = op;
-            data.inputs.assign(&control_inputs);
-            changed_control_flow = true;
+        let data = &mut graph.nodes[control.index()];
+        data.op = Op::Branch {
+            condition,
+            if_true,
+            if_false,
+        };
+        data.inputs.assign(&[first]);
+        if let Some(second) = second {
+            data.inputs.push(second);
         }
     }
     replacements.apply(graph);

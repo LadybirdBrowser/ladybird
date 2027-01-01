@@ -24,6 +24,9 @@ pub use num_bigint::BigInt as SignedBigInteger;
 #[derive(Trace)]
 pub struct BigInt {
     header: CellHeader,
+    // Keep this in the padding after the cell header. Compiled code can test a BigInt for truthiness
+    // without depending on the layout of num_bigint's integers.
+    pub(crate) is_zero: bool,
     #[gc(untraced = "holds no cells")]
     big_integer: SignedBigInteger,
 }
@@ -34,6 +37,7 @@ impl BigInt {
     fn new(big_integer: SignedBigInteger) -> Self {
         Self {
             header: CellHeader::for_class(Self::CLASS),
+            is_zero: big_integer.sign() == Sign::NoSign,
             big_integer,
         }
     }

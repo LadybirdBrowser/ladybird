@@ -95,7 +95,6 @@ pub struct RuntimeFunctionAddresses {
     /// The slow path JIT code calls for each generic opcode, indexed by opcode.
     slow_paths: &'static [Option<SlowPath>],
     raw_native_exception: u64,
-    to_boolean: u64,
     strictly_equals: u64,
 }
 
@@ -121,7 +120,6 @@ impl RuntimeFunctionAddresses {
                     .collect()
             }),
             raw_native_exception: address("asm_helper_handle_raw_native_exception"),
-            to_boolean: address("asm_helper_to_boolean"),
             strictly_equals: address("asm_helper_strictly_equals"),
         }
     }
@@ -259,6 +257,7 @@ fn runtime_layout() -> RuntimeLayout {
         typed_array_kind_float32: typed_array_kind::FLOAT32,
         typed_array_kind_float64: typed_array_kind::FLOAT64,
         primitive_storage_cage_offset_mask: crate::gc::primitive_storage::cage_offset_mask() as u64,
+        big_int_is_zero: offset(offset_of!(crate::runtime::big_int::BigInt, is_zero)),
         primitive_string_length: offset(offset_of!(PrimitiveString, length_in_utf16_code_units)),
         primitive_string_storage: offset(offset_of!(PrimitiveString, storage)),
         primitive_string_is_interned: offset(offset_of!(PrimitiveString, deferred_kind_and_flags)),
@@ -498,7 +497,6 @@ pub fn runtime_info(
         array_iterator_next_watchpoint_set_address: None,
         array_iterator_method_watchpoint_set_address: None,
         jit_exit: jit_function_address!(super::entry_exit::libjs_jit_exit),
-        to_boolean: addresses.to_boolean,
         strictly_equals: addresses.strictly_equals,
         string_order: jit_function_address!(super::calls::libjs_jit_string_order),
         primitive_to_string: jit_function_address!(super::calls::libjs_jit_primitive_to_string),

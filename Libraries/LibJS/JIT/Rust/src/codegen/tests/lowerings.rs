@@ -1340,6 +1340,7 @@ fn fake_object_layout() -> RuntimeLayout {
         typed_array_kind_float32: 7,
         typed_array_kind_float64: 8,
         primitive_storage_cage_offset_mask: (1 << 48) - 1,
+        big_int_is_zero: 11,
         primitive_string_length: 16,
         primitive_string_storage: 24,
         primitive_string_is_interned: 9,

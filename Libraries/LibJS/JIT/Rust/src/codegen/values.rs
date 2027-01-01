@@ -37,19 +37,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.branch_test16_memory(condition, &flags, mask, target);
     }
 
-    /// Branches on the truthiness of `value`: to `if_true` or `if_false` for
-    /// objects (falsy only if they are `[[IsHTMLDDA]]`), strings (falsy only
-    /// if empty) and doubles other than NaN, to `low_bits` for booleans,
-    /// int32s, undefined, null and NaN, which are falsy if their low 32 bits
-    /// are zero, and to `fallback` for everything else.
-    pub(super) fn emit_truthiness(
-        &mut self,
-        value: Gpr,
-        low_bits: Label,
-        if_true: Label,
-        if_false: Label,
-        fallback: Label,
-    ) {
+    /// Branches on the truthiness of `value`. Booleans, int32s, undefined, null
+    /// and NaN are falsy if their low 32 bits are zero.
+    pub(super) fn emit_truthiness(&mut self, value: Gpr, low_bits: Label, if_true: Label, if_false: Label) {
         const {
             assert!(value::BASE_TAG | 0b111 == i16::MAX as u16);
             assert!(value::CELL_TAG_BITS | 0b111 == u16::MAX);
@@ -91,14 +81,20 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.branch_test32(Condition::NonZero, scratch, u32::MAX, if_true);
         self.masm.jump(if_false);
         self.masm.bind(not_string);
-        // NB: As unsigned numbers, cells are greater than all other values. The doubles that get here are falsy only as
-        //     +0 and -0.
-        self.masm.branch64_imm(
-            Condition::AboveOrEqual,
-            value,
-            value::tagged(value::CELL_TAG_BITS) as i64,
-            fallback,
+        let not_big_int = self.masm.new_label();
+        self.masm
+            .branch_extracted_high16(Condition::NotEqual, scratch, value::BIGINT_TAG, not_big_int);
+        self.emit_unbox_cell(scratch, value);
+        self.masm.branch8_memory_imm(
+            Condition::Equal,
+            &Address::new(scratch, self.runtime.layout.big_int_is_zero as i32),
+            0,
+            if_true,
         );
+        self.masm.jump(if_false);
+        self.masm.bind(not_big_int);
+        // NB: What remains is a symbol (always truthy) or a double other than
+        //     NaN (falsy only for +0 and -0). A symbol's tag passes this test.
         self.masm.branch_test64(Condition::NonZero, value, !(1 << 63), if_true);
         self.masm.jump(if_false);
     }

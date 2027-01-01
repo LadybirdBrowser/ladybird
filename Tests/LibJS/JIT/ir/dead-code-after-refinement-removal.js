@@ -18,6 +18,6 @@ jit.compile(phiOfVirtualObjectProperty);
 
 // CHECK-FUNCTION: phiOfVirtualObjectProperty
 // CHECK-PASS: branch fusion
-// CHECK: = Phi (#1, #1,
+// CHECK: = Phi (#1,
 // CHECK-PASS: refinement removal
-// CHECK-NOT: = Phi (#1, #1,
+// CHECK-NOT: = Phi (#1,
