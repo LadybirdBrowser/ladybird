@@ -111,7 +111,7 @@ use crate::dom::trace::WrappableMember;
 use crate::dom::tree_version::bump_dom_tree_version;
 use crate::encoding_detection::extract_character_encoding_from_meta_element;
 use crate::encoding_detection::standardized_encoding;
-use crate::encoding_sniffing::EncodingConfidence as SniffedEncodingConfidence;
+use crate::encoding_sniffing::EncodingConfidence;
 use crate::encoding_sniffing::sniff_encoding_of_document;
 use crate::html::custom_element_reactions::pop_element_queue_and_invoke_reactions;
 use crate::html::custom_element_reactions::push_element_queue;
@@ -167,14 +167,6 @@ pub enum ParserScriptingMode {
     Disabled,
     Inert,
     Fragment,
-}
-
-/// https://html.spec.whatwg.org/multipage/parsing.html#concept-encoding-confidence
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum EncodingConfidence {
-    Tentative,
-    Certain,
-    Irrelevant,
 }
 
 unsafe extern "C" {
@@ -2248,11 +2240,7 @@ pub(crate) fn create_parser_with_uncertain_encoding(
             transport_layer_charset.map(str::as_bytes),
             None,
         );
-        let confidence = match sniffed.confidence {
-            SniffedEncodingConfidence::Certain => EncodingConfidence::Certain,
-            SniffedEncodingConfidence::Tentative => EncodingConfidence::Tentative,
-        };
-        (sniffed.encoding, confidence)
+        (sniffed.encoding, sniffed.confidence)
     };
 
     let decoder = Encoding::for_label(encoding.as_bytes()).expect("the encoding is one of the Encoding Standard");

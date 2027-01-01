@@ -42,7 +42,6 @@ use crate::encoding_sniffing::SniffedEncoding;
 use crate::encoding_sniffing::sniff_encoding_after_prescan;
 use crate::encoding_sniffing::sniff_encoding_before_prescan;
 use crate::encoding_sniffing::with_document_facts;
-use crate::html::parser::EncodingConfidence as ParserEncodingConfidence;
 use crate::html::parser::HtmlParser;
 use crate::html::parser::create_parser_with_open_input_stream;
 use crate::html::parser::set_document_encoding;
@@ -210,7 +209,7 @@ impl IncrementalDocumentParser {
     }
 
     fn encoding_is_tentative(&self) -> bool {
-        self.html_parser().encoding_confidence() == ParserEncodingConfidence::Tentative
+        self.html_parser().encoding_confidence() == EncodingConfidence::Tentative
     }
 
     fn can_change_encoding(&self) -> bool {
@@ -254,8 +253,7 @@ impl IncrementalDocumentParser {
     fn initialize_parser(&self, main_thread: &mut MainThread<'_>, sniff_bytes: &[u8]) {
         // The parser exists while the prescan runs, so that aborting the document aborts it. Its encoding confidence
         // is set along with its encoding.
-        let parser =
-            create_parser_with_open_input_stream(main_thread, self.document, ParserEncodingConfidence::Tentative);
+        let parser = create_parser_with_open_input_stream(main_thread, self.document, EncodingConfidence::Tentative);
         self.parser.set(Some(parser));
         self.html_parser().set_allow_declarative_shadow_roots(true);
         self.html_parser().set_owner(self);
@@ -348,10 +346,7 @@ impl IncrementalDocumentParser {
         // The document's character encoding must immediately be set to the value returned from this algorithm, at the
         // same time as the user agent uses the returned value to select the decoder to use for the input byte stream.
         set_document_encoding(self.document, encoding.name());
-        self.html_parser().set_encoding_confidence(match sniffed.confidence {
-            EncodingConfidence::Certain => ParserEncodingConfidence::Certain,
-            EncodingConfidence::Tentative => ParserEncodingConfidence::Tentative,
-        });
+        self.html_parser().set_encoding_confidence(sniffed.confidence);
     }
 
     // pump() runs the tokenizer to the end of its input, so the only reasons decoded characters can be left unconsumed
