@@ -215,7 +215,7 @@ void Tab::initialize(Optional<u64> hub_view_id, InitialTabState state)
     m_page_dialogs->page_icon = [this] { return favicon_on_panel(); };
 
     m_page_prompts = make<PagePrompts>(*this, *m_view, [this](Popover& popover) {
-        move_popover_below(popover, site_settings_anchor(), PopoverAlignment::Leading);
+        move_popover_below(popover, site_settings_anchor(), m_window->toolbar().popover_alignment_toward_page());
     });
     m_page_prompts->on_open = [this] { leave_fullscreen_to_ask_user(); };
 
@@ -1252,7 +1252,8 @@ void Tab::show_translation_menu()
         m_location_edit->follow_translation_menu(*m_translation_menu);
     }
     auto& button = m_location_edit->translate_button();
-    m_translation_menu->popup(button.mapToGlobal(QPoint { 0, button.height() }));
+    auto x = m_window->toolbar().menu_offset_toward_page(*m_translation_menu, button.width());
+    m_translation_menu->popup(button.mapToGlobal(QPoint { x, button.height() }));
 }
 
 void Tab::describe_display_sharing()
@@ -1268,7 +1269,8 @@ void Tab::show_display_sharing_menu()
         m_location_edit->follow_in_use_menu(WebView::TabIndicator::SharingDisplay, *m_display_sharing_menu);
     }
     auto& chip = m_location_edit->in_use_chip(WebView::TabIndicator::SharingDisplay);
-    m_display_sharing_menu->popup(chip.mapToGlobal(QPoint { 0, chip.height() }));
+    auto x = m_window->toolbar().menu_offset_toward_page(*m_display_sharing_menu, chip.width());
+    m_display_sharing_menu->popup(chip.mapToGlobal(QPoint { x, chip.height() }));
 }
 
 void Tab::show_zoom_popover(QAction& zoom_level)
@@ -1406,9 +1408,9 @@ void Tab::show_site_settings_popover()
             .permissions = view().site_permission_rows(),
         });
     }
-    move_popover_below(*m_site_settings_popover, site_settings_anchor(), PopoverAlignment::Leading);
+    move_popover_below(*m_site_settings_popover, site_settings_anchor(), m_window->toolbar().popover_alignment_toward_page());
     m_site_settings_popover->show();
-    move_popover_below(*m_site_settings_popover, site_settings_anchor(), PopoverAlignment::Leading);
+    move_popover_below(*m_site_settings_popover, site_settings_anchor(), m_window->toolbar().popover_alignment_toward_page());
     m_site_settings_popover->raise();
 }
 
@@ -1457,7 +1459,7 @@ void Tab::position_private_session_popover()
 
     m_private_session_popover->adjustSize();
 
-    move_popover_below(*m_private_session_popover, m_window->ladybird_button(), PopoverAlignment::Leading, m_window->ladybird_button().tile_rect());
+    move_popover_below(*m_private_session_popover, m_window->ladybird_button(), m_window->toolbar().popover_alignment_toward_page(), m_window->ladybird_button().tile_rect());
 }
 
 FindInPageWidget& Tab::ensure_find_in_page()

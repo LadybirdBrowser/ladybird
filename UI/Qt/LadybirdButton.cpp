@@ -7,6 +7,7 @@
 #include <AK/GenericShorthands.h>
 #include <LibCore/BrowserVersion.h>
 #include <LibWebView/Application.h>
+#include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/Icon.h>
@@ -172,10 +173,13 @@ void LadybirdButton::show_menu()
 
     bring_anchor_into_view(*this);
     setDown(true);
-    // The menu hangs from the tile's bottom left corner, a few points below it.
-    auto tile_bottom_left = QPoint((width() - TILE_SIZE.width()) / 2, (height() + TILE_SIZE.height()) / 2 + 4);
+    // The menu hangs from the tile's bottom left corner, a few points below it. In a sidebar on the right, it hangs from
+    // the bottom right corner.
+    auto position = QPoint((width() - TILE_SIZE.width()) / 2, (height() + TILE_SIZE.height()) / 2 + 4);
+    if (auto* window = qobject_cast<BrowserWindow*>(this->window()))
+        position.rx() += window->toolbar().menu_offset_toward_page(*menu, TILE_SIZE.width());
     QPointer<LadybirdButton> button = this;
-    menu->exec(mapToGlobal(tile_bottom_left));
+    menu->exec(mapToGlobal(position));
     if (!button)
         return;
     setDown(false);

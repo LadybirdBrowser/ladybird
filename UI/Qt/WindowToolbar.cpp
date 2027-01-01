@@ -1534,12 +1534,23 @@ void WindowToolbar::set_sidebar_on_right(bool on_right)
         return;
     m_sidebar_on_right = on_right;
     lay_out_sidebar_footer();
+    align_navigation_history_menus();
     update_field_panel();
 }
 
 bool WindowToolbar::is_in_sidebar_on_right() const
 {
     return m_arrangement == ToolbarArrangement::Sidebar && m_sidebar_on_right;
+}
+
+PopoverAlignment WindowToolbar::popover_alignment_toward_page() const
+{
+    return is_in_sidebar_on_right() ? PopoverAlignment::Trailing : PopoverAlignment::Leading;
+}
+
+int WindowToolbar::menu_offset_toward_page(QMenu const& menu, int button_width) const
+{
+    return is_in_sidebar_on_right() ? button_width - menu.sizeHint().width() : 0;
 }
 
 void WindowToolbar::set_sidebar_footer_room_in_corner(int room)
@@ -1864,6 +1875,7 @@ void WindowToolbar::set_arrangement(ToolbarArrangement arrangement, bool window_
         m_location_edit->set_shows_host_only(arrangement == ToolbarArrangement::Sidebar);
         m_location_edit->set_suggestions_host(m_suggestions_area);
     }
+    align_navigation_history_menus();
     update_field_panel();
 
     setProperty("inSidebar", arrangement == ToolbarArrangement::Sidebar);
@@ -2007,6 +2019,8 @@ QToolButton* WindowToolbar::create_navigation_history_toolbar_button(QWidget& pa
         else
             tab->view().traverse_the_history_to_step(step);
     });
+    // The menu would take the direction of its button otherwise, which align_navigation_history_menus() changes.
+    menu->setLayoutDirection(QApplication::layoutDirection());
     button->setMenu(menu);
     button->setPopupMode(QToolButton::DelayedPopup);
     QObject::connect(button, &QToolButton::clicked, button, [button, direction] {
@@ -2020,6 +2034,20 @@ QToolButton* WindowToolbar::create_navigation_history_toolbar_button(QWidget& pa
             button->showMenu();
     });
     return button;
+}
+
+// Qt places the menus of these buttons itself, and lines them up with the right edge of a button that is laid out from
+// right to left.
+void WindowToolbar::align_navigation_history_menus()
+{
+    for (auto* button : m_navigation_buttons->findChildren<QToolButton*>(Qt::FindDirectChildrenOnly)) {
+        if (!button->menu())
+            continue;
+        if (is_in_sidebar_on_right())
+            button->setLayoutDirection(Qt::RightToLeft);
+        else
+            button->unsetLayoutDirection();
+    }
 }
 
 int WindowToolbar::toolbar_left_margin() const
@@ -2594,6 +2622,7 @@ void WindowToolbar::show_extensions_menu()
     auto position = m_extensions_button->mapToGlobal(below ? m_extensions_button->rect().bottomLeft() : m_extensions_button->rect().topLeft());
     if (!below)
         position.ry() -= m_extensions_menu->sizeHint().height();
+    position.rx() += menu_offset_toward_page(*m_extensions_menu, m_extensions_button->width());
     m_extensions_menu->popup(position);
 }
 
@@ -2863,7 +2892,7 @@ void WindowToolbar::open_update_popover(QWidget& anchor, QString const& title, Q
 void WindowToolbar::move_popover_to_button(Popover& popover, QWidget& button, Optional<QRect> button_rect)
 {
     if (m_arrangement == ToolbarArrangement::Sidebar)
-        move_popover_above(popover, button, PopoverAlignment::Leading, button_rect);
+        move_popover_above(popover, button, popover_alignment_toward_page(), button_rect);
     else
         move_popover_below(popover, button, PopoverAlignment::Trailing, button_rect);
 }

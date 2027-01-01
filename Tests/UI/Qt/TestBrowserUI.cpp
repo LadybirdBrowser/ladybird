@@ -57,6 +57,7 @@
 #include <QBitmap>
 #include <QCheckBox>
 #include <QColorDialog>
+#include <QContextMenuEvent>
 #include <QCursor>
 #include <QDeadlineTimer>
 #include <QDialog>
@@ -1514,6 +1515,103 @@ TEST_CASE(sidebar_keeps_to_its_edge_of_a_window_narrower_than_it)
         window.view().setFocus();
         VERIFY(sidebar.wait_until_out_of_window());
     }
+}
+
+TEST_CASE(menus_open_over_the_page_from_a_sidebar_on_either_side)
+{
+    auto restore_settings = put_everything_in_sidebar(true);
+    auto& window = new_window_with_blank_tabs(1);
+    auto cleanup = delete_after_test(window);
+    HidingSidebar left_sidebar(window);
+    VERIFY(left_sidebar.wait_until_shown());
+    auto& location_edit = window.current_tab()->location_edit();
+    auto& ladybird_button = window.ladybird_button();
+    auto* all_tabs_button = window.findChild<QWidget*>("LadybirdAllTabsButton");
+    auto* bookmarks_button = window.findChild<QToolButton*>("LadybirdSidebarBookmarksButton");
+    auto* navigation = window.findChild<QWidget*>("LadybirdNavigationButtons");
+    VERIFY(all_tabs_button && bookmarks_button && navigation);
+
+    // The menu of the back button lists the pages to go back to.
+    auto& view = window.view();
+    for (auto title : { "First"sv, "Second"sv }) {
+        view.load(URL::create_with_data("text/html"sv, MUST(String::formatted("<title>{}</title>", title))));
+        VERIFY(QTest::qWaitFor([&] { return view.title() == Utf16String::from_utf8(title) && !view.is_loading(); }));
+    }
+    auto* back_button = navigation->findChildren<QToolButton*>(Qt::FindDirectChildrenOnly).first();
+    VERIFY(QTest::qWaitFor([&] { return back_button->isEnabled(); }));
+
+    auto rect_on_screen = [](QWidget& widget, QRect rect) { return QRect(widget.mapToGlobal(rect.topLeft()), rect.size()); };
+
+    auto expect_menus_open_over_page = [&](WebView::VerticalTabsPosition position) {
+        HidingSidebar sidebar(window, position);
+        VERIFY(QTest::qWaitFor([&] { return sidebar.is_shown() && sidebar.page_rect() == sidebar.rect_beside(sidebar.column.width()); }));
+        QCoreApplication::sendPostedEvents();
+
+        auto expect_lined_up = [&](QRect menu, QRect button) {
+            if (sidebar.on_right)
+                EXPECT_EQ(menu.right(), button.right());
+            else
+                EXPECT_EQ(menu.left(), button.left());
+        };
+
+        // Showing these menus runs an event loop of its own, so a timer has to look at them and close them.
+        Optional<QRect> menu_rect;
+        auto menu_direction = Qt::LayoutDirectionAuto;
+        QTimer menu_timer;
+        QObject::connect(&menu_timer, &QTimer::timeout, [&] {
+            auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            if (!menu)
+                return;
+            menu_rect = menu->geometry();
+            menu_direction = menu->layoutDirection();
+            menu->close();
+        });
+        menu_timer.start(10);
+        QKeyEvent open_menu(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier);
+        QApplication::sendEvent(&ladybird_button, &open_menu);
+        VERIFY(menu_rect.has_value());
+        expect_lined_up(*menu_rect, rect_on_screen(ladybird_button, ladybird_button.tile_rect()));
+
+        menu_rect.clear();
+        auto center = back_button->rect().center();
+        QContextMenuEvent open_history_menu(QContextMenuEvent::Mouse, center, back_button->mapToGlobal(center));
+        QApplication::sendEvent(back_button, &open_history_menu);
+        menu_timer.stop();
+        VERIFY(menu_rect.has_value());
+        // Qt ends the menu a pixel before the right edge of its button.
+        if (sidebar.on_right)
+            menu_rect->translate(1, 0);
+        expect_lined_up(*menu_rect, rect_on_screen(*back_button, back_button->rect()));
+        EXPECT_EQ(menu_direction, QApplication::layoutDirection());
+
+        auto expect_menu_lined_up = [&](QWidget& button) {
+            auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            VERIFY(menu);
+            expect_lined_up(menu->geometry(), rect_on_screen(button, button.rect()));
+            menu->close();
+        };
+        bookmarks_button->click();
+        expect_menu_lined_up(*bookmarks_button);
+        location_edit.on_display_sharing_menu_requested();
+        expect_menu_lined_up(location_edit.in_use_chip(WebView::TabIndicator::SharingDisplay));
+
+        // Without a button of its own, the list of all tabs hangs from the Ladybird button.
+        EXPECT(!all_tabs_button->isVisible());
+        window.show_all_tabs();
+        auto* popover = as_if<Popover>(QApplication::activePopupWidget());
+        VERIFY(popover);
+        auto card = rect_on_screen(popover->card(), popover->card().rect());
+        auto button = rect_on_screen(ladybird_button, ladybird_button.rect());
+        EXPECT(sidebar.on_right ? card.right() <= button.right() : card.left() >= button.left());
+        popover->close_immediately();
+
+        // With no window manager, the window does not become active again by itself once its menus have closed.
+        window.activateWindow();
+    };
+
+    expect_menus_open_over_page(WebView::VerticalTabsPosition::Left);
+    left_sidebar.tabs.set_vertical_tabs_position(WebView::VerticalTabsPosition::Right);
+    expect_menus_open_over_page(WebView::VerticalTabsPosition::Right);
 }
 
 TEST_CASE(collapsed_sidebar_follows_the_tab_layout)

@@ -3477,7 +3477,8 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
     m_bookmarks_menu = &Application::bookmarks().create_menu(*m_bookmarks_menu_button);
     QObject::connect(m_bookmarks_menu_button, &QToolButton::clicked, this, [this] {
         // Like the all-tabs list, the menu rises above its footer button and opens toward the page.
-        auto position = m_bookmarks_menu_button->mapToGlobal(QPoint(0, -m_bookmarks_menu->sizeHint().height() - 4));
+        auto x = m_toolbar->menu_offset_toward_page(*m_bookmarks_menu, m_bookmarks_menu_button->width());
+        auto position = m_bookmarks_menu_button->mapToGlobal(QPoint(x, -m_bookmarks_menu->sizeHint().height() - 4));
         m_bookmarks_menu->popup(position);
     });
     QObject::connect(m_bookmarks_menu, &QMenu::aboutToShow, m_bookmarks_menu_button, [this] {
@@ -5022,7 +5023,7 @@ void TabWidget::show_all_tabs()
         else
             move_popover_below(*m_all_tabs_popover, *m_all_tabs_button, alignment);
     } else if (m_ladybird_button->isVisible()) {
-        move_popover_below(*m_all_tabs_popover, *m_ladybird_button, PopoverAlignment::Leading);
+        move_popover_below(*m_all_tabs_popover, *m_ladybird_button, m_toolbar->popover_alignment_toward_page());
     } else {
         move_popover_below(*m_all_tabs_popover, *this, PopoverAlignment::Leading, QRect(TOOLBAR_HORIZONTAL_MARGIN, 0, 1, 1));
     }
