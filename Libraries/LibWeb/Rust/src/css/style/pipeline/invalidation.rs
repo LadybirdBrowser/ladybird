@@ -549,14 +549,12 @@ impl InvalidationMap {
     }
 }
 
-/// Whether `compound` evaluates a `:has()`, or a compound left of it does.
-fn reads_relative(compound: Selector<'_>) -> bool {
-    compound.compounds().any(|compound| {
-        compound
-            .simple_selectors
-            .iter()
-            .any(|simple| super::super::component_matching::mentions_relative(&simple))
-    })
+/// Whether `compound` evaluates a `:has()`.
+fn evaluates_relative(compound: &CompoundRef<'_>) -> bool {
+    compound
+        .simple_selectors
+        .iter()
+        .any(|simple| super::super::component_matching::mentions_relative(&simple))
 }
 
 /// The compound right of `compound` in `root`, the selector from its subject or from a compound
@@ -2079,6 +2077,9 @@ struct PartBuilder<'a> {
     part: &'a mut InvalidationPart,
     /// The numbers of the compounds of the selector being collected, by where they start.
     interned: HashMap<ComponentOffset, u32>,
+    /// Whether a compound or one left of it evaluates a `:has()`, for the compounds of the selector
+    /// being collected from the first one its chain is cut short at leftwards.
+    reads_relative_from_cut: HashMap<ComponentOffset, bool>,
     /// The number of each kind of own tests of the compounds the extension took: the kinds of one
     /// arena's compounds are no other arena's.
     shapes: HashMap<(crate::css::selector_arena::SelectorArenaSerial, u32), u32>,
@@ -2110,6 +2111,7 @@ impl<'a> PartBuilder<'a> {
         Self {
             part,
             interned: HashMap::default(),
+            reads_relative_from_cut: HashMap::default(),
             shapes: HashMap::default(),
             chains: HashMap::default(),
             collecting_entry_selector: None,
@@ -2132,7 +2134,7 @@ impl<'a> PartBuilder<'a> {
             in_space,
         } = collected;
         self.collecting = entry;
-        self.interned.clear();
+        self.forget_compounds();
         let scoped = selector.scope().is_some();
         let selector_ref = selectors.selector_ref_at(selector.selector.offset());
         self.collecting_entry_selector = Some(in_space);
@@ -2146,7 +2148,7 @@ impl<'a> PartBuilder<'a> {
             for (place, bound) in scope.roots.iter().chain(&scope.limits).enumerate() {
                 self.collect_bound(entry, bound, u16::try_from(place).expect("scope bound space exhausted"));
             }
-            self.interned.clear();
+            self.forget_compounds();
         }
         self.collecting_selector = Some((selector_ref, scoped));
         if let Some(trigger) = self.lone_trigger(selector) {
@@ -2162,7 +2164,7 @@ impl<'a> PartBuilder<'a> {
 
     /// Collect `bound`, a root or limit of the `@scope` levels of `entry`, at `place` among them.
     fn collect_bound(&mut self, entry: u32, bound: &crate::css::selector::SelectorRef, place: u16) {
-        self.interned.clear();
+        self.forget_compounds();
         self.collecting_selector = Some((bound.clone(), true));
         self.collecting_bound = Some(place);
         self.collecting_end = Some(ChainEnd::Subtree);
@@ -2336,6 +2338,27 @@ impl<'a> PartBuilder<'a> {
         CompoundID(self.interned[&offset])
     }
 
+    /// Forget the compounds of the selector that was being collected: another one's start at the same offsets.
+    fn forget_compounds(&mut self) {
+        self.interned.clear();
+        self.reads_relative_from_cut.clear();
+    }
+
+    /// Whether `compound` evaluates a `:has()`, or a compound left of it does.
+    fn reads_relative_from(&mut self, compound: Selector<'_>) -> bool {
+        if let Some(&reads_relative) = self.reads_relative_from_cut.get(&compound.offset()) {
+            return reads_relative;
+        }
+        let compounds: SmallVec<[Selector<'_>; 8]> =
+            core::iter::successors(Some(compound), |compound| compound.left().map(|(_, left)| left)).collect();
+        let mut reads_relative = false;
+        for compound in compounds.iter().rev() {
+            reads_relative |= evaluates_relative(&compound.first_compound());
+            self.reads_relative_from_cut.insert(compound.offset(), reads_relative);
+        }
+        reads_relative
+    }
+
     fn add_compound(&mut self, offset: ComponentOffset) -> (u32, Option<ComponentOffset>, Option<ComponentOffset>) {
         let (root, scoped) = self
             .collecting_selector
@@ -2358,11 +2381,8 @@ impl<'a> PartBuilder<'a> {
         }
         // Where a chain is cut short of its leftmost compound, no held compound says what the rest reads.
         let reads_relative = match (left, compound.left()) {
-            (None, Some(_)) => reads_relative(compound),
-            _ => first
-                .simple_selectors
-                .iter()
-                .any(|simple| super::super::component_matching::mentions_relative(&simple)),
+            (None, Some(_)) => self.reads_relative_from(compound),
+            _ => evaluates_relative(&first),
         };
         if reads_relative {
             flags |= HeldCompound::READS_RELATIVE;
