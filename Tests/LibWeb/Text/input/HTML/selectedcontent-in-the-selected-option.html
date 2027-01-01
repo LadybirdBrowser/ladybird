@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<select id="select">
+    <button><selectedcontent id="shown"></selectedcontent></button>
+    <option id="option">one</option>
+    <option>two</option>
+</select>
+<script>
+    // A selectedcontent in an option is cloned with the option, and neither it nor its clone reflects an option itself.
+    test(() => {
+        const nested = document.createElement("selectedcontent");
+        nested.textContent = "nested";
+        option.appendChild(nested);
+        select.selectedIndex = 1;
+        println(`second option: ${shown.innerHTML}`);
+        select.selectedIndex = 0;
+        println(`first option: ${shown.innerHTML}`);
+        println(`in the option: ${option.innerHTML}`);
+    });
+</script>

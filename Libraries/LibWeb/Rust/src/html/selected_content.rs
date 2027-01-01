@@ -94,6 +94,12 @@ pub(crate) fn post_connection_steps(main_thread: &mut MayRunScript<'_>, selected
         ancestor = current.parent();
     }
 
+    // AD-HOC: The standard's later insertion steps return here as well. For a selectedcontent in the selected option, the
+    //         update below would connect a clone of it, which would run the update again, and so never end.
+    if is_disabled(selectedcontent) {
+        return;
+    }
+
     // 5. If nearestSelectAncestor is null or nearestSelectAncestor has the multiple attribute, then return.
     let Some(nearest_select_ancestor) = nearest_select_ancestor else {
         return;
