@@ -1,0 +1,25 @@
+Harness status: OK
+
+Found 20 tests
+
+20 Pass
+Pass	Submit event with a submit button
+Pass	Submit event with no submit button
+Pass	Submit event with disabled submit button
+Pass	Submit event is blocked with no submit button when second input is type=text
+Pass	Submit event is blocked with no submit button when second input is type=search
+Pass	Submit event is blocked with no submit button when second input is type=url
+Pass	Submit event is blocked with no submit button when second input is type=tel
+Pass	Submit event is blocked with no submit button when second input is type=email
+Pass	Submit event is blocked with no submit button when second input is type=password
+Pass	Submit event is blocked with no submit button when second input is type=number
+Pass	Submit event is not blocked with no submit button when second input is type=date
+Pass	Submit event is not blocked with no submit button when second input is type=month
+Pass	Submit event is not blocked with no submit button when second input is type=week
+Pass	Submit event is not blocked with no submit button when second input is type=time
+Pass	Submit event is not blocked with no submit button when second input is type=datetime-local
+Pass	Submit event when pressing Enter in date input with a submit button
+Pass	Submit event when pressing Enter in checkbox input with a submit button
+Pass	No submit event with two date inputs and no submit button
+Pass	No submit event when pressing Enter in date input with a text input and no submit button
+Pass	No submit event when pressing Enter in checkbox input with a text input and no submit button

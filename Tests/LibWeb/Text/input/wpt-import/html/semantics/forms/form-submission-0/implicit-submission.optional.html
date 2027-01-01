@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<link rel="help" href="https://html.spec.whatwg.org/C/#implicit-submission">
+<script src="../../../../resources/testharness.js"></script>
+<script src="../../../../resources/testharnessreport.js"></script>
+<script src="../../../../resources/testdriver.js"></script>
+<script src="../../../../resources/testdriver-vendor.js"></script>
+<script src="../../../../resources/testdriver-actions.js"></script>
+<script src="./resources/targetted-form.js"></script>
+<body>
+<script>
+// This test file is "optional" because triggering implicit submission by
+// "Enter" key is not standardized.
+
+const ENTER = '\uE007';
+
+// Some WebDriver implementations set the value of date and time inputs
+// instead of sending key events for send_keys(), so focus the control and
+// press Enter using actions.
+async function pressEnterIn(control) {
+  control.focus();
+  await new test_driver.Actions().keyDown(ENTER).keyUp(ENTER).send();
+}
+
+promise_test(async () => {
+  let form = populateForm('<input name=text value=abc><input name=submitButton type=submit>');
+  let event;
+  form.text.focus();
+  form.addEventListener('submit', e => { event = e; });
+  await test_driver.send_keys(form.text, ENTER);
+  assert_not_equals(event, undefined, 'submit event should be dispatched');
+  assert_true(event.bubbles);
+  assert_true(event.cancelable);
+  assert_equals(event.submitter, form.submitButton);
+  assert_true(event instanceof SubmitEvent);
+}, 'Submit event with a submit button');
+
+promise_test(async () => {
+  let form = populateForm('<input name=text value=abc>');
+  let event;
+  form.text.focus();
+  form.addEventListener('submit', e => { event = e; });
+  await test_driver.send_keys(form.text, ENTER);
+  assert_not_equals(event, undefined, 'submit event should be dispatched');
+  assert_true(event.bubbles);
+  assert_true(event.cancelable);
+  assert_equals(event.submitter, null);
+  assert_true(event instanceof SubmitEvent);
+}, 'Submit event with no submit button');
+
+promise_test(async (test) => {
+  let form = populateForm('<input name=text value=abc><input name=submitButton type=submit disabled>');
+  form.text.focus();
+  form.addEventListener('submit', test.unreached_func('submit event should not be dispatched'));
+  await test_driver.send_keys(form.text, ENTER);
+}, 'Submit event with disabled submit button');
+
+const BLOCKING_INPUT_TYPES = [
+  'text',
+  'search',
+  'url',
+  'tel',
+  'email',
+  'password',
+  'number',
+];
+
+for (const type of BLOCKING_INPUT_TYPES) {
+  promise_test(async (test) => {
+    let form = populateForm(`<input name=text value=abc><input name=other type=${type}>`);
+    form.text.focus();
+    form.addEventListener('submit', test.unreached_func('submit event should not be dispatched'));
+    await test_driver.send_keys(form.text, ENTER);
+  }, `Submit event is blocked with no submit button when second input is type=${type}`);
+}
+
+const NON_BLOCKING_DATETIME_INPUT_TYPES = [
+  'date',
+  'month',
+  'week',
+  'time',
+  'datetime-local',
+];
+
+for (const type of NON_BLOCKING_DATETIME_INPUT_TYPES) {
+  promise_test(async () => {
+    let form = populateForm(`<input name=text value=abc><input name=other type=${type}>`);
+    let event;
+    form.text.focus();
+    form.addEventListener('submit', e => { event = e; });
+    await test_driver.send_keys(form.text, ENTER);
+    assert_not_equals(event, undefined, 'submit event should be dispatched');
+    assert_true(event.bubbles);
+    assert_true(event.cancelable);
+    assert_equals(event.submitter, null);
+    assert_true(event instanceof SubmitEvent);
+  }, `Submit event is not blocked with no submit button when second input is type=${type}`);
+}
+
+for (const type of ['date', 'checkbox']) {
+  promise_test(async () => {
+    let form = populateForm(`<input name=control type=${type}><input name=submitButton type=submit>`);
+    let event;
+    form.addEventListener('submit', e => { event = e; });
+    await pressEnterIn(form.control);
+    assert_not_equals(event, undefined, 'submit event should be dispatched');
+    assert_equals(event.submitter, form.submitButton);
+  }, `Submit event when pressing Enter in ${type} input with a submit button`);
+}
+
+promise_test(async (test) => {
+  let form = populateForm('<input name=first type=date><input name=second type=date>');
+  form.addEventListener('submit', test.unreached_func('submit event should not be dispatched'));
+  await pressEnterIn(form.first);
+}, 'No submit event with two date inputs and no submit button');
+
+promise_test(async (test) => {
+  let form = populateForm('<input name=text value=abc><input name=date type=date>');
+  form.addEventListener('submit', test.unreached_func('submit event should not be dispatched'));
+  await pressEnterIn(form.date);
+}, 'No submit event when pressing Enter in date input with a text input and no submit button');
+
+promise_test(async (test) => {
+  let form = populateForm('<input name=text value=abc><input name=checkbox type=checkbox>');
+  form.addEventListener('submit', test.unreached_func('submit event should not be dispatched'));
+  await pressEnterIn(form.checkbox);
+}, 'No submit event when pressing Enter in checkbox input with a text input and no submit button');
+
+</script>
+</body>
