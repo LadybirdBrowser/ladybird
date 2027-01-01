@@ -1062,7 +1062,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/css/computed_color.rs"),
             manifest_dir.join("src/css/resolved_value.rs"),
             manifest_dir.join("src/css/absolutize.rs"),
-            parser_dir.join("src/css/ffi_stats.rs"),
         ],
         out_dir,
         Path::new("StyleValueRustFFI.h"),

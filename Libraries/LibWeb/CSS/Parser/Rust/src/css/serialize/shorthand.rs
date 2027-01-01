@@ -82,7 +82,6 @@ mod tests {
                 let result = text(&value, SerializationMode::Normal).into_utf16();
                 assert_eq!(result, expected.encode_utf16().collect::<Vec<_>>(), "{source}");
             }
-            assert_eq!(crate::css::ffi_stats::CPP_CALLBACK_COUNT.get(), 0);
         })
         .join()
         .unwrap();

@@ -106,7 +106,11 @@ impl Drop for RetainedUtf16FlyString {
             return;
         }
         // SAFETY: Every non-zero value owns one reference to a valid fly string.
-        unsafe { ak::release_utf16_string_with(self.raw, crate::css::ffi_stats::release_utf16_fly_string) };
+        unsafe {
+            ak::release_utf16_string_with(self.raw, |raw| {
+                crate::css::deferred_string_releases::release_utf16_fly_string(raw);
+            });
+        }
     }
 }
 

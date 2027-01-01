@@ -1161,7 +1161,6 @@ mod tests {
                 assert_eq!(RULE_OWNER_ALLOCATIONS.get(), 0);
                 assert_eq!(DECLARATION_OWNER_ALLOCATIONS.get(), 0);
                 assert_eq!(crate::css::descriptor_block::DESCRIPTOR_OWNER_ALLOCATIONS.get(), 0);
-                assert_eq!(crate::css::ffi_stats::CPP_CALLBACK_COUNT.get(), 0);
                 parsed
             })
             .join()
