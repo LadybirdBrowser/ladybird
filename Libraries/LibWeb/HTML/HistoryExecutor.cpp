@@ -141,6 +141,29 @@ void HistoryExecutor::revoke_history_operation(CrossProcessId operation_id)
         m_page->client().page_did_revoke_history_operation(operation_id);
 }
 
+void HistoryExecutor::append_populated_documents(HistoryOperationState const& operation, GC::RootVector<GC::Ref<PendingDocument>>& populated_documents)
+{
+    auto append_populated_document = [&](GC::Ptr<PendingDocument> document) {
+        if (document)
+            populated_documents.append(*document);
+    };
+    append_populated_document(operation.pending_document);
+    for (auto const& job : operation.changing_navigable_jobs) {
+        if (job.value.continuation)
+            append_populated_document(job.value.continuation->pending_target_document);
+    }
+}
+
+void HistoryExecutor::abandon_history_operations_of_discarded_page()
+{
+    GC::RootVector<GC::Ref<PendingDocument>> populated_documents;
+    for (auto const& operation : m_history_operations)
+        append_populated_documents(operation.value, populated_documents);
+    m_history_operations.clear();
+    for (auto& document : populated_documents)
+        document->discard();
+}
+
 void HistoryExecutor::complete_ui_history_operation(CrossProcessId operation_id, HistoryOperationOutcome outcome, Optional<i32> target_entry_step)
 {
     auto operation = m_history_operations.find(operation_id);
@@ -153,16 +176,7 @@ void HistoryExecutor::complete_ui_history_operation(CrossProcessId operation_id,
 
     // AD-HOC: A canceled or stale operation discards the documents it was to create.
     GC::RootVector<GC::Ref<PendingDocument>> populated_documents;
-    auto append_populated_document = [&](GC::Ptr<PendingDocument> document) {
-        if (document)
-            populated_documents.append(*document);
-    };
-    append_populated_document(operation->value.pending_document);
-    for (auto const& job : operation->value.changing_navigable_jobs) {
-        if (!job.value.continuation)
-            continue;
-        append_populated_document(job.value.continuation->pending_target_document);
-    }
+    append_populated_documents(operation->value, populated_documents);
     m_history_operations.remove(operation);
 
     // AD-HOC: A canceled or stale operation can leave a claimed navigable whose continuation was never applied.
