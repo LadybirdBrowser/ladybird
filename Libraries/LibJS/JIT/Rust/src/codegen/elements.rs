@@ -169,7 +169,15 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// An unsigned bounds check, with either operand possibly constant.
     pub(super) fn emit_check_bounds(&mut self, node: NodeId, condition: Condition, swapped: Condition) {
         let exit = self.exit_site(node);
-        match (self.input_value(node, 0), self.input_value(node, 1)) {
+        let index = self.input_value(node, 0);
+        if let Some(address) = self.input_address(node, 1) {
+            match index {
+                InputValue::Register(index) => self.masm.branch32_memory(swapped, &address, index, exit),
+                InputValue::Constant(index) => self.masm.branch32_memory_imm(swapped, &address, index as i32, exit),
+            }
+            return;
+        }
+        match (index, self.input_value(node, 1)) {
             (InputValue::Register(index), InputValue::Register(count)) => {
                 self.masm.branch32(condition, index, count, exit);
             }

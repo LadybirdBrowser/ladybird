@@ -262,6 +262,12 @@ impl LoweringInfo {
         self
     }
 
+    /// Takes input `index` where it is, including in memory.
+    fn with_anywhere(mut self, index: usize) -> Self {
+        self.inputs.set(index, InputConstraint::Anywhere);
+        self
+    }
+
     /// When input `address_input` supplies the object's CellAddress, code generation reads
     /// that address instead of decoding the tagged object in input 0 (see Codegen::cell_address_of()).
     /// Keep the object live without loading it into another register.
@@ -476,7 +482,7 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
             ..plain.with_immediate(0)
         },
         Op::CheckTypedArrayStorage => plain,
-        Op::CheckBounds | Op::CheckLoopLimit => plain.with_immediate(0).with_immediate(1),
+        Op::CheckBounds | Op::CheckLoopLimit => plain.with_immediate(0).with_anywhere(1),
         Op::CheckBothBounds => plain.with_immediate(0),
         Op::LoadElementAt { kind } => plain.with_immediate(1).keeping_typed_array_alive(*kind),
         // The elements or the element address. Stores of integer and tagged constants store immediates.
@@ -524,7 +530,8 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
             output: OutputConstraint::Return,
             ..plain
         },
-        Op::CheckNoAlias => plain,
+        // The guarded object is loop invariant and may be spilled. The store target is also used by the store.
+        Op::CheckNoAlias => plain.with_anywhere(0),
         Op::CheckIdentityComparable => plain,
         Op::CheckString | Op::CheckObject | Op::CheckObjectOrNull => plain,
         // The function object.
@@ -723,9 +730,8 @@ fn branch_lowering_info(condition: BranchCondition, plain: LoweringInfo) -> Lowe
         | BranchCondition::String
         | BranchCondition::HtmlDdaObject => plain,
         // NB: Comparisons take a constant right-hand side as an immediate.
-        BranchCondition::Int32(_) | BranchCondition::Int32Test { .. } | BranchCondition::TaggedEquals { .. } => {
-            plain.with_immediate(1)
-        }
+        BranchCondition::Int32(_) | BranchCondition::Int32Test { .. } => plain.with_immediate(1),
+        BranchCondition::TaggedEquals { .. } => plain.with_anywhere(1),
         // The address of the object.
         BranchCondition::Date => plain.with_temps(1),
         BranchCondition::HoleFillableArray => plain,
