@@ -45,6 +45,47 @@ mod core_text {
     use libgfx_font_tests::font_of;
 
     #[test]
+    fn installed_families_match_in_any_case_and_style() {
+        install_fonts();
+        let provider = &FontDatabase::of_process().provider;
+        let family = Utf16FlyString::from_utf8("Menlo");
+        if !provider.has_family(&family) {
+            return;
+        }
+        let mixed_case = Utf16FlyString::from_utf8("mEnLo");
+        for weight in (100..=900).step_by(100) {
+            for slope in 0..=2 {
+                assert_eq!(
+                    provider.resolve_family(&mixed_case, weight, slope).as_ref(),
+                    Some(&family)
+                );
+            }
+        }
+        for width in 1..=9 {
+            let mut requested = style(700, 1);
+            requested.width = width;
+            let face = provider.typeface(&mixed_case, requested).unwrap();
+            assert_eq!(face.facts().family, family);
+            let canonical = provider.typeface(&family, requested).unwrap();
+            assert_eq!(face.facts().style, canonical.facts().style);
+        }
+    }
+
+    #[test]
+    fn a_platform_font_opens_by_postscript_name_without_its_file() {
+        install_fonts();
+        let provider = &FontDatabase::of_process().provider;
+        let name = "Menlo-Regular";
+        let Some(local) = provider.typeface_by_local_name(&Utf16FlyString::from_utf8(name)) else {
+            return;
+        };
+        let platform = provider.open_platform_font(name).unwrap();
+        assert!(platform.facts().font_data_owner.is_null());
+        assert_eq!(platform.facts().family, local.facts().family);
+        assert_eq!(platform.facts().style, local.facts().style);
+    }
+
+    #[test]
     fn fonts_are_available_by_family_and_local_name() {
         install_fonts();
         let provider = &FontDatabase::of_process().provider;

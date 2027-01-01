@@ -15,9 +15,12 @@ use super::core_text_rules::{
 use super::matcher::{PlatformFontName, SystemFontMatch, loadable_file};
 use crate::face::FfiFaceStyle;
 use crate::font_data::FontData;
-use ak::Utf16FlyString;
+use ak::{Span, Utf16FlyString};
 use std::collections::HashMap;
+use std::ffi::c_void;
+use std::mem::ManuallyDrop;
 use std::os::unix::ffi::OsStringExt;
+use std::ptr;
 use std::sync::{LazyLock, Mutex};
 
 const NORMAL_WIDTH: u16 = 5;
@@ -40,12 +43,44 @@ fn descriptor(family: &CFString, style: FfiFaceStyle) -> Option<Owned<CTFontDesc
     CTFontDescriptorCreateWithAttributes(&attributes)
 }
 
+fn font_for_family(family: &CFString, style: FfiFaceStyle, size: f64) -> Option<(Owned<CTFont>, Vec<u16>)> {
+    let descriptor = descriptor(family, style)?;
+    core_text_rules::match_family(
+        &code_units_of(family),
+        |options| {
+            let font = CTFontCreateWithFontDescriptorAndOptions(&descriptor, size, None, options)?;
+            let name = CTFontCopyFamilyName(&font)?;
+            Some((font, code_units_of(&name)))
+        },
+        |font| super::core_text_font::face_of(font),
+    )
+}
+
 /// The face of a family that has the style closest to the requested one, if the family is installed.
 fn match_font_for_family(family: &CFString, style: FfiFaceStyle) -> Option<Owned<CTFont>> {
-    let descriptor = descriptor(family, style)?;
-    let required_attributes = set_of_one(kCTFontFamilyNameAttribute.as_object())?;
-    let matched_descriptor = CTFontDescriptorCreateMatchingFontDescriptor(&descriptor, Some(&required_attributes))?;
-    CTFontCreateWithFontDescriptor(&matched_descriptor, 0.0, None)
+    Some(font_for_family(family, style, 0.0)?.0)
+}
+
+/// The caller releases the font.
+#[unsafe(no_mangle)]
+pub extern "C" fn font_database_rust_create_core_text_font(
+    family: Span<u8>,
+    weight: u16,
+    slope: u8,
+    size: f64,
+) -> *const c_void {
+    let style = FfiFaceStyle {
+        weight,
+        width: NORMAL_WIDTH,
+        slope,
+    };
+    std::str::from_utf8(family.as_slice())
+        .ok()
+        .and_then(string_from_utf8)
+        .and_then(|family| font_for_family(&family, style, size))
+        .map_or(ptr::null(), |(font, _)| {
+            ptr::from_ref::<CTFont>(&ManuallyDrop::new(font)).cast()
+        })
 }
 
 /// The face index in a font file that a CoreText font has. A fallback font covers many code points, and each code point
@@ -148,10 +183,8 @@ pub(super) fn resolve_family(family: &Utf16FlyString, weight: u16, slope: u8) ->
         width: NORMAL_WIDTH,
         slope,
     };
-    let font = match_font_for_family(&*string(&family.to_utf16())?, style)?;
-    Some(Utf16FlyString::from_utf16(&code_units_of(&*CTFontCopyFamilyName(
-        &font,
-    )?)))
+    let (_, name) = font_for_family(&*string(&family.to_utf16())?, style, 0.0)?;
+    Some(Utf16FlyString::from_utf16(&name))
 }
 
 pub(super) fn installed_font_paths() -> Vec<Vec<u8>> {

@@ -9,7 +9,7 @@
 
 use super::core_text::*;
 use super::core_text_rules::{
-    Coordinate, coordinates_of_named_instance, named_instance_with_variation, with_coordinates,
+    Coordinate, INSTALLED_FONT_OPTIONS, coordinates_of_named_instance, named_instance_with_variation, with_coordinates,
 };
 use super::matcher::PlatformFontName;
 use super::service::OT_NAME_ID_POSTSCRIPT_NAME;
@@ -135,11 +135,11 @@ fn system_ui_font(kind: SystemUiFontKind, slope: u8) -> Option<Owned<CTFont>> {
     let base_font = CTFontCreateUIFontForLanguage(K_CT_FONT_UI_FONT_SYSTEM, 0.0, None)?;
     let descriptor = system_ui_font_descriptor(kind, slope)?;
     CTFontCreateCopyWithAttributes(&base_font, 0.0, None, Some(&descriptor))
-        .or_else(|| CTFontCreateWithFontDescriptor(&descriptor, 0.0, None))
+        .or_else(|| font_from_descriptor(&descriptor))
 }
 
 /// The face that reads the tables of a font through CoreText.
-fn face_of(font: &CTFont) -> Option<HarfBuzzFace> {
+pub(super) fn face_of(font: &CTFont) -> Option<HarfBuzzFace> {
     let graphics_font = graphics_font_of(font)?;
     // SAFETY: The face is this function's own, and keeps the font that it reads.
     Some(unsafe { HarfBuzzFace::adopt(hb_coretext_face_create(&graphics_font)) })
@@ -167,7 +167,7 @@ pub(super) fn system_ui_typeface(kind: SystemUiFontKind, style: FfiFaceStyle) ->
 
 /// The installed font that has this PostScript name.
 fn font_by_name(postscript_name: &CFString) -> Option<Owned<CTFont>> {
-    let font = CTFontCreateWithName(postscript_name, 0.0, None)?;
+    let font = CTFontCreateWithNameAndOptions(postscript_name, 0.0, None, INSTALLED_FONT_OPTIONS)?;
     // CoreText gives another font for a name that it does not know.
     let found_name = CTFontCopyPostScriptName(&font)?;
     (code_units_of(&found_name) == code_units_of(postscript_name)).then_some(font)
@@ -241,7 +241,7 @@ fn font_from_data(typeface: &Typeface) -> Option<Owned<CTFont>> {
     let data = core_text_data(font_data)?;
     let descriptors = CTFontManagerCreateFontDescriptorsFromData(&data)?;
     let descriptor = descriptor_of_face(&descriptors, &postscript_name)?;
-    let font = CTFontCreateWithFontDescriptor(descriptor, 0.0, None)?;
+    let font = font_from_descriptor(descriptor)?;
 
     // The upper 16 bits of the index select a named instance, from 1. CoreText gets its coordinates as a variation.
     let instance_font = (typeface.facts().ttc_index >> 16)
@@ -293,7 +293,7 @@ pub(super) fn faces_that_core_text_loads(font_data: &FontData, ttc_indices: &[u3
         if ttc_index == 0 {
             // The compositor makes the CoreText font of the first face from a font descriptor of all of the data.
             let descriptor = CTFontManagerCreateFontDescriptorFromData(&*core_text_data(font_data)?)?;
-            return CTFontCreateWithFontDescriptor(&descriptor, 0.0, None);
+            return font_from_descriptor(&descriptor);
         }
         if !harfbuzz_reads(bytes) {
             return None;
@@ -305,7 +305,7 @@ pub(super) fn faces_that_core_text_loads(font_data: &FontData, ttc_indices: &[u3
             descriptors = CTFontManagerCreateFontDescriptorsFromData(&*core_text_data(font_data)?);
         }
         let descriptor = descriptor_of_face(descriptors.as_ref()?, &postscript_name)?;
-        CTFontCreateWithFontDescriptor(descriptor, 0.0, None)
+        font_from_descriptor(descriptor)
     };
     ttc_indices.iter().map(|&index| loads(index).is_some()).collect()
 }

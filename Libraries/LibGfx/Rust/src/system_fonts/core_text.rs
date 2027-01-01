@@ -87,7 +87,7 @@ mod functions {
     use std::ptr::NonNull;
 
     objects! {
-        CFType CFAllocator CFArray CFData CFDictionary CFNumber CFSet CFString CFURL
+        CFType CFAllocator CFArray CFData CFDictionary CFNumber CFString CFURL
         CTFont CTFontDescriptor CGFont CGPath
     }
 
@@ -191,13 +191,6 @@ mod functions {
             keys: *mut *const c_void,
             values: *mut *const c_void,
         );
-        pub(super) safe static kCFTypeSetCallBacks: Opaque;
-        pub(super) fn CFSetCreate(
-            allocator: Option<&CFAllocator>,
-            values: *const &CFType,
-            count: isize,
-            callbacks: &Opaque,
-        ) -> Option<Owned<CFSet>>;
         pub(super) safe fn CFArrayGetCount(array: &CFArray) -> isize;
         pub(super) fn CFArrayGetValueAtIndex(array: &CFArray, index: isize) -> *const c_void;
         pub(super) fn CFDataCreateWithBytesNoCopy(
@@ -232,23 +225,21 @@ mod functions {
         pub(in crate::system_fonts) safe fn CTFontDescriptorCreateWithAttributes(
             attributes: &CFDictionary,
         ) -> Option<Owned<CTFontDescriptor>>;
-        pub(in crate::system_fonts) safe fn CTFontDescriptorCreateMatchingFontDescriptor(
-            descriptor: &CTFontDescriptor,
-            mandatory_attributes: Option<&CFSet>,
-        ) -> Option<Owned<CTFontDescriptor>>;
         pub(in crate::system_fonts) safe fn CTFontDescriptorCopyAttribute(
             descriptor: &CTFontDescriptor,
             attribute: &CFString,
         ) -> Option<Owned<CFType>>;
-        pub(in crate::system_fonts) safe fn CTFontCreateWithFontDescriptor(
+        pub(in crate::system_fonts) safe fn CTFontCreateWithFontDescriptorAndOptions(
             descriptor: &CTFontDescriptor,
             size: f64,
             matrix: Option<&Opaque>,
+            options: usize,
         ) -> Option<Owned<CTFont>>;
-        pub(in crate::system_fonts) safe fn CTFontCreateWithName(
+        pub(in crate::system_fonts) safe fn CTFontCreateWithNameAndOptions(
             name: &CFString,
             size: f64,
             matrix: Option<&Opaque>,
+            options: usize,
         ) -> Option<Owned<CTFont>>;
         pub(in crate::system_fonts) safe fn CTFontCreateUIFontForLanguage(
             ui_type: u32,
@@ -346,9 +337,8 @@ pub(super) fn dictionary(entries: &[(&CFType, &CFType)]) -> Option<Owned<CFDicti
     }
 }
 
-pub(super) fn set_of_one(value: &CFType) -> Option<Owned<CFSet>> {
-    // SAFETY: There is one value, which the set retains.
-    unsafe { CFSetCreate(None, &raw const value, 1, &kCFTypeSetCallBacks) }
+pub(super) fn font_from_descriptor(descriptor: &CTFontDescriptor) -> Option<Owned<CTFont>> {
+    CTFontCreateWithFontDescriptorAndOptions(descriptor, 0.0, None, super::core_text_rules::INSTALLED_FONT_OPTIONS)
 }
 
 /// # Safety

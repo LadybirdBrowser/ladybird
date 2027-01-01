@@ -6,10 +6,32 @@
 
 //! How the styles, variations and faces of this crate map to those of CoreText.
 
-use super::service::OT_NAME_ID_POSTSCRIPT_NAME;
+use super::service::{OT_NAME_ID_POSTSCRIPT_NAME, casefold};
 use crate::face::{FacesOfData, HarfBuzzFace};
 use crate::font::FfiVariationAxis;
 use crate::harfbuzz::{OT_NAME_ID_FONT_FAMILY, OT_NAME_ID_TYPOGRAPHIC_FAMILY, tag as tag_number};
+
+const K_CT_FONT_OPTIONS_PREVENT_AUTO_ACTIVATION: usize = 1 << 0;
+const K_CT_FONT_OPTIONS_PREVENT_AUTO_DOWNLOAD: usize = 1 << 1;
+pub(super) const INSTALLED_FONT_OPTIONS: usize =
+    K_CT_FONT_OPTIONS_PREVENT_AUTO_ACTIVATION | K_CT_FONT_OPTIONS_PREVENT_AUTO_DOWNLOAD;
+
+// Matching a descriptor separately can start a download. Creation with options always gives a best match, even for
+// a missing family, and the family name on the font can be in another language.
+pub(super) fn match_family<Font>(
+    requested: &[u16],
+    create: impl FnOnce(usize) -> Option<(Font, Vec<u16>)>,
+    face_of: impl FnOnce(&Font) -> Option<HarfBuzzFace>,
+) -> Option<(Font, Vec<u16>)> {
+    let (font, family) = create(INSTALLED_FONT_OPTIONS)?;
+    if requested != family.as_slice() {
+        let folded = casefold(requested);
+        if folded != casefold(&family) && !face_of(&font)?.family_names().any(|name| casefold(&name) == folded) {
+            return None;
+        }
+    }
+    Some((font, family))
+}
 
 /// A coordinate of a variation of CoreText, which names an axis by the number of its tag.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -278,6 +300,64 @@ mod tests {
 
         fn utf16(text: &str) -> Vec<u16> {
             text.encode_utf16().collect()
+        }
+
+        #[test]
+        fn family_matching_never_requests_a_download_or_accepts_a_substitute() {
+            #[derive(Clone, Copy, Debug, PartialEq)]
+            enum Face {
+                Ordinary,
+                Downloadable,
+                Downloaded,
+                Substitute,
+            }
+            let lookup = |faces: &[Face]| {
+                match_family(
+                    &utf16("Example"),
+                    |options| {
+                        assert_ne!(options & 1, 0);
+                        let face = faces
+                            .iter()
+                            .copied()
+                            .find(|face| *face != Face::Downloadable || options & 2 == 0);
+                        Some(match face {
+                            Some(face) => (face, utf16("Example")),
+                            None => (Face::Substitute, utf16("Substitute")),
+                        })
+                    },
+                    |_| None,
+                )
+                .map(|(face, _)| face)
+            };
+            assert_eq!(lookup(&[]), None);
+            assert_eq!(lookup(&[Face::Downloadable]), None);
+            assert_eq!(lookup(&[Face::Ordinary]), Some(Face::Ordinary));
+            assert_eq!(lookup(&[Face::Downloaded]), Some(Face::Downloaded));
+            assert_eq!(lookup(&[Face::Downloadable, Face::Downloaded]), Some(Face::Downloaded));
+        }
+
+        #[test]
+        fn only_family_names_identify_a_family_in_another_language() {
+            let localized = utf16("ラト");
+            let lookup = |requested: &str| {
+                match_family(
+                    &utf16(requested),
+                    |_| Some(((), localized.clone())),
+                    |_| {
+                        let bytes = include_bytes!(concat!(
+                            env!("CARGO_MANIFEST_DIR"),
+                            "/../../../Tests/LibGfx/test-inputs/fonts/text.ttf"
+                        ));
+                        crate::face::load(bytes, 0).ok()
+                    },
+                )
+                .map(|(_, family)| family)
+            };
+            assert_eq!(lookup("lAtO"), Some(localized.clone()));
+            assert_eq!(lookup("ラト"), Some(localized.clone()));
+            assert_eq!(lookup("Lato Bold"), None);
+            assert_eq!(lookup("Lato-Bold"), None);
+            assert_eq!(lookup("Unknown"), None);
         }
 
         fn names_of(data: &FontData, index: u32) -> (Vec<u16>, Vec<u16>) {

@@ -36,7 +36,7 @@ pub const OT_NAME_ID_POSTSCRIPT_NAME: u32 = 6;
 /// The installed fonts are listed once, so there is one generation.
 pub(super) const GENERATION: u64 = 1;
 
-fn casefold(text: &[u16]) -> Utf16String {
+pub(super) fn casefold(text: &[u16]) -> Utf16String {
     // SAFETY: C++ gives up its reference to the string.
     unsafe { Utf16String::from_raw_owned(ladybird_gfx_casefold(Span::new(text))) }
 }
