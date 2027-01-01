@@ -4729,8 +4729,8 @@ void Application::set_user_agent_string(String user_agent)
     WorkerAgentManager::the().update_user_agent(m_user_agent_string);
 
     ViewImplementation::for_each_view([&](ViewImplementation& view) {
-        view.debug_request("spoof-user-agent"sv, m_user_agent_string.to_byte_string());
-        view.debug_request("clear-cache"sv); // Clear the cache to ensure requests are re-done with the new value.
+        view.debug_request_to_every_page("spoof-user-agent"sv, m_user_agent_string.to_byte_string());
+        view.debug_request_to_every_page("clear-cache"sv); // Clear the cache to ensure requests are re-done with the new value.
         return IterationDecision::Continue;
     });
 }
@@ -4743,8 +4743,8 @@ void Application::set_navigator_compatibility_mode(Web::NavigatorCompatibilityMo
     WorkerAgentManager::the().update_navigator_compatibility_mode(m_navigator_compatibility_mode);
 
     ViewImplementation::for_each_view([&](ViewImplementation& view) {
-        view.debug_request("navigator-compatibility-mode"sv, navigator_compatibility_mode_to_string(m_navigator_compatibility_mode));
-        view.debug_request("clear-cache"sv); // Clear the cache to ensure requests are re-done with the new value.
+        view.debug_request_to_every_page("navigator-compatibility-mode"sv, navigator_compatibility_mode_to_string(m_navigator_compatibility_mode));
+        view.debug_request_to_every_page("clear-cache"sv); // Clear the cache to ensure requests are re-done with the new value.
         return IterationDecision::Continue;
     });
 }
@@ -4752,7 +4752,7 @@ void Application::set_navigator_compatibility_mode(Web::NavigatorCompatibilityMo
 static void send_debug_switch_to_every_view(StringView request, bool on)
 {
     ViewImplementation::for_each_view([&](ViewImplementation& view) {
-        view.debug_request(request, on ? "on"sv : "off"sv);
+        view.debug_request_to_every_page(request, on ? "on"sv : "off"sv);
         return IterationDecision::Continue;
     });
 }

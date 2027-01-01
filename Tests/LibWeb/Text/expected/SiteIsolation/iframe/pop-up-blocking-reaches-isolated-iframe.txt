@@ -1,0 +1,4 @@
+Blocked: a pop-up of the iframe is blocked
+Blocked: a pop-up of the page is blocked
+Allowed: a pop-up of the iframe opens
+Allowed: a pop-up of the page opens
