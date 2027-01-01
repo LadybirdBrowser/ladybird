@@ -131,3 +131,21 @@ test("large repeated results can change their properties independently", () => {
     expect(third.propertyName6).toBe("new");
     expect(second.propertyName6).toBe(6);
 });
+
+test("builds consecutive indices from numbers and canonical index strings", () => {
+    const pairs = Array.from({ length: 256 }, (_, i) => [i % 2 ? String(i) : i, { i }]);
+    const result = Object.fromEntries(pairs);
+    expect(Array.isArray(result)).toBeFalse();
+    expect(Object.keys(result)).toHaveLength(pairs.length);
+    for (let i = 0; i < pairs.length; ++i) expect(result[i]).toBe(pairs[i][1]);
+    expect(result.length).toBeUndefined();
+    result[0] = 77;
+    expect(pairs[0][1].i).toBe(0);
+    expect(
+        Object.fromEntries([
+            [0, 3],
+            ["01", 4],
+            ["2", 5],
+        ])
+    ).toEqual({ 0: 3, "01": 4, 2: 5 });
+});
