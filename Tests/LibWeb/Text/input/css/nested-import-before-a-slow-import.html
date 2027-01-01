@@ -1,0 +1,53 @@
+<!doctype html>
+<script src="../include.js"></script>
+<p class="nested">nested</p>
+<p class="slow">slow</p>
+<script>
+    // An element whose style sheet has two imports fires its load event once both have loaded, and not as soon as the
+    // import of the first one has.
+    asyncTest(async done => {
+        const server = httpTestServer();
+        for (const name of ["style", "link"]) {
+            const token = `nested-import-before-a-slow-import-${name}-${Math.random()}`;
+            const addSheet = (path, body, options) =>
+                server.createEcho("GET", `/nested-import-before-a-slow-import/${name}/${path}.css`, {
+                    status: 200,
+                    headers: { "Content-Type": "text/css" },
+                    body,
+                    ...options,
+                });
+            const nestedURL = await addSheet("nested", `.nested { --${name}: loaded }`);
+            const firstURL = await addSheet("first", `@import "${nestedURL}";`);
+            const slowURL = await addSheet("slow", `.slow { --${name}: loaded }`, { wait_for_unblock: token });
+            const imports = `@import "${firstURL}"; @import "${slowURL}";`;
+
+            const element = document.createElement(name);
+            if (name === "style") {
+                element.textContent = imports;
+            } else {
+                element.rel = "stylesheet";
+                element.href = await addSheet("root", imports);
+            }
+            const hasLoaded = className =>
+                getComputedStyle(document.querySelector(`.${className}`)).getPropertyValue(`--${name}`) === "loaded";
+            let loadEvents = 0;
+            const loadEvent = new Promise(resolve => {
+                element.onload = () => {
+                    ++loadEvents;
+                    resolve();
+                };
+            });
+            document.head.append(element);
+
+            while (!hasLoaded("nested")) await timeout(10);
+            await timeout(50);
+            println(`${name}: load events before the slow import has loaded: ${loadEvents}`);
+            await fetch(`${server.baseURL}/unblock/${token}`);
+            await loadEvent;
+            println(`${name}: slow import applied at the load event: ${hasLoaded("slow")}`);
+            await timeout(50);
+            println(`${name}: load events: ${loadEvents}`);
+        }
+        done();
+    });
+</script>

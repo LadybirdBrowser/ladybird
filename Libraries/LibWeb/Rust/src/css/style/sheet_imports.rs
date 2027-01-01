@@ -268,6 +268,10 @@ fn report_loading_if_over(main_thread: &mut MainThread<'_>, sheet: &NativeStyleS
     if !state.is_over() {
         return;
     }
+    // NB: An imported sheet has the owner node of the sheet that imports it, which can still wait for other imports.
+    if let Some(import) = sheet.owner_import() {
+        return import.set_loading_state(main_thread, state);
+    }
     let any_failed = state == LoadingState::Error;
     match sheet.engine.owner_node() {
         Some(owner) if style_element::is_style_element_class(owner.class_id()) => {
@@ -276,11 +280,7 @@ fn report_loading_if_over(main_thread: &mut MainThread<'_>, sheet: &NativeStyleS
         Some(owner) if owner.class_id() == NodeClassId::HTMLLinkElement => {
             link::finished_loading_critical_subresources(main_thread, owner, any_failed);
         }
-        _ => {
-            if let Some(import) = sheet.owner_import() {
-                import.set_loading_state(main_thread, state);
-            }
-        }
+        _ => {}
     }
 }
 
