@@ -755,6 +755,20 @@ impl ContextScene {
         )
     }
 
+    /// Samples the visual animations at `now` if they are running and need no frames, as no frame then does it.
+    pub fn sample_visual_animations_that_need_no_frame(
+        &mut self,
+        scroll_state_snapshot: &ScrollStateSnapshot,
+        viewport_size: IntSize,
+        now: MonotonicTime,
+    ) {
+        if self.has_active_visual_animations
+            && !self.visual_animations_need_frame(scroll_state_snapshot, viewport_size, now)
+        {
+            self.sample_visual_animations_at(now.nanoseconds());
+        }
+    }
+
     /// The part of the layout viewport, in its device pixels, that frames within `viewport_rect` show through the
     /// visual viewport.
     pub fn part_of_layout_viewport_frames_show(&self, viewport_rect: IntRect) -> Option<IntRect> {
@@ -789,7 +803,7 @@ impl ContextScene {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use libcompositing_rust::animation_timing::{AnimationEffectTiming, TimeValue};
     use libcompositing_rust::display_list::builder::DisplayListBuilder;
@@ -1076,6 +1090,105 @@ mod tests {
         assert!(advance_to(&mut scene, past_end_ns).some_animation_is_active);
         // The animation below the viewport runs on, and needs no frame.
         assert!(!needs_frame(&scene, 0.0, VIEWPORT_SIZE, past_end_ns));
+    }
+
+    // A transparent element that holds a box which an animation fades out forever, as the tree, the effects of the element
+    // and of the box, and the list.
+    fn fading_box_in_transparent_element() -> (
+        VisualContextTree,
+        EffectNodeIndex,
+        EffectNodeIndex,
+        Arc<DisplayListStorage>,
+    ) {
+        let mut tree = VisualContextTree::create_identity();
+        let effects = |opacity: f32| {
+            EffectNodeData::Effects(EffectsData {
+                isolation: false,
+                opacity,
+                blend_mode: CompositingAndBlendingOperator::Normal,
+                filter: None,
+                backdrop_filter: None,
+            })
+        };
+        let element = tree.append_effect(
+            effects(0.0),
+            EffectNodeIndex::NONE,
+            VISUAL_VIEWPORT_NODE_INDEX,
+            ClipNodeIndex::NONE,
+        );
+        let fading = tree.append_effect(effects(1.0), element, VISUAL_VIEWPORT_NODE_INDEX, ClipNodeIndex::NONE);
+        let keyframe = |offset: f64, opacity: f32| VisualAnimationKeyframe {
+            offset,
+            easing: Easing::default(),
+            value: VisualAnimationValue::Opacity(opacity),
+        };
+        tree.set_visual_animations(vec![VisualAnimation {
+            target_kind: FfiVisualAnimationTargetKind::Opacity,
+            node_indices: vec![fading.0],
+            timing: AnimationEffectTiming {
+                iteration_duration: TimeValue::milliseconds(1000.0),
+                iteration_count: RUNS_FOREVER,
+                ..VisualAnimation::default().timing
+            },
+            keyframes: vec![keyframe(0.0, 1.0), keyframe(1.0, 0.0)],
+            ..VisualAnimation::default()
+        }]);
+        let mut builder = DisplayListBuilder::new();
+        builder.append(&fill_of(VIEWPORT), &[], ContextRef::default());
+        builder.append(
+            &fill_of(BOX_ON_SCREEN),
+            &[],
+            ContextRef {
+                effect: fading,
+                ..ContextRef::default()
+            },
+        );
+        (tree, element, fading, DisplayListStorage::recorded(&builder.finish()))
+    }
+
+    fn plan_layers_anew(scene: &mut ContextScene) {
+        let wanted = scene.wanted_layer_plan(VIEWPORT, &[]).unwrap();
+        assert!(scene.reuse_layer_plan(&wanted).is_none());
+        let plan = ContextScene::make_layer_plan(wanted);
+        assert_eq!(plan.stack.why_list_is_one_layer, None);
+        scene.hold_layer_plan(plan);
+    }
+
+    /// A scene of that box with the plan of its layers, the size of its viewport, and the effect that the animation fades.
+    pub(crate) fn scene_fading_box_in_transparent_element() -> (ContextScene, IntSize, EffectNodeIndex) {
+        let (tree, _, fading, list) = fading_box_in_transparent_element();
+        let mut scene = scene_installing(list, Arc::new(tree));
+        plan_layers_anew(&mut scene);
+        (scene, VIEWPORT_SIZE, fading)
+    }
+
+    #[test]
+    fn an_animation_in_a_transparent_element_needs_frames_once_the_element_shows() {
+        let (hidden_tree, element, _, list) = fading_box_in_transparent_element();
+        let mut shown_tree = hidden_tree.clone();
+        let EffectNodeData::Effects(effects) = &mut shown_tree.effect_nodes[element.0 as usize].data else {
+            unreachable!();
+        };
+        effects.opacity = 1.0;
+
+        let take_tree = |scene: &mut ContextScene, tree: &VisualContextTree| {
+            let tree = PreparedVisualContextTree::new(Arc::new(tree.clone()));
+            assert!(scene.replace_visual_context_tree(tree, MonotonicTime::default()));
+        };
+
+        let mut scene = scene_installing(list, Arc::new(hidden_tree.clone()));
+        plan_layers_anew(&mut scene);
+        assert!(!needs_frame(&scene, 0.0, VIEWPORT_SIZE, 0));
+
+        // The plan made while the element was transparent does not hold once it shows.
+        take_tree(&mut scene, &shown_tree);
+        assert!(needs_frame(&scene, 0.0, VIEWPORT_SIZE, 0));
+        plan_layers_anew(&mut scene);
+        assert!(needs_frame(&scene, 0.0, VIEWPORT_SIZE, 0));
+
+        take_tree(&mut scene, &hidden_tree);
+        plan_layers_anew(&mut scene);
+        assert!(!needs_frame(&scene, 0.0, VIEWPORT_SIZE, 0));
     }
 
     #[test]

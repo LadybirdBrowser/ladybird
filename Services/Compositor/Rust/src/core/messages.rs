@@ -1616,7 +1616,7 @@ impl compositor_presentation_server::Handler for MessagesFromPresentation<'_> {
         }
         if self.sender_gives_input_to(message.context_id, message.event.id) {
             self.core
-                .handle_and_dispatch_pinch_event(message.context_id, message.event);
+                .handle_and_dispatch_pinch_event(message.context_id, message.event, self.now);
         }
         Ok(())
     }

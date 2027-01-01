@@ -575,6 +575,7 @@ impl CompositorCore {
         now: MonotonicTime,
     ) -> WheelEventAnswer {
         let _entered = self.enter();
+        self.sample_visual_animations_for_input(context_id, now);
 
         let context = self.context_if_present(context_id).expect("context exists");
 
@@ -610,6 +611,7 @@ impl CompositorCore {
         now: MonotonicTime,
     ) -> WheelEventAnswer {
         let _entered = self.enter();
+        self.sample_visual_animations_for_input(listener_context_id, now);
 
         let listener_context = self.context_if_present(listener_context_id).expect("context exists");
         if listener_context.borrow().document_id() != Some(let_through.document_id) {

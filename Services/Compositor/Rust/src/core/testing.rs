@@ -17,6 +17,7 @@ impl CompositorCore {
         delta_in_css_pixels: FloatPoint,
     ) -> Option<FirstWheelStepRouteForTesting> {
         let _entered = self.enter();
+        self.sample_visual_animations_for_input(context_id, MonotonicTime::now());
 
         let context = self.context_if_present(context_id)?;
         let may_hand_to_nested_contexts =
