@@ -11,7 +11,7 @@
 use super::navigable::LocalNavigableRef;
 use super::navigable_container::{
     ReportedContentNavigableViewport, composited_context_of_content_navigable, content_navigable,
-    for_each_navigable_container, is_in_hidden_container, natural_size_of_shown_content_document, node_navigable,
+    for_each_navigable_container_in, is_in_hidden_container, natural_size_of_shown_content_document, node_navigable,
     report_rendering_displayed, report_used_color_scheme, report_viewport,
 };
 use crate::css::color_resolution::PREFERRED_COLOR_SCHEME_DARK;
@@ -23,7 +23,6 @@ use crate::dom::document::layout_is_up_to_date;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::intersection_observation_facts;
 use crate::dom::node_ref::NodeRef;
-use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::visual_viewport::map_from_layout_viewport;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::painting::hit_test::to_css_point;
@@ -176,23 +175,6 @@ pub(super) fn map_rect_to_page(
         Some(document) => map_from_layout_viewport(OnMainThreadByContract::of(main_thread), document.cell(), mapped),
         None => mapped,
     }
-}
-
-fn for_each_navigable_container_in(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    mut steps: impl FnMut(&mut MainThread<'_>, NodeRef),
-) {
-    with_rooted_nodes(main_thread, |main_thread, containers| {
-        for_each_navigable_container(|container| {
-            if container.document() == document {
-                containers.push(container);
-            }
-        });
-        for &container in containers.as_slice() {
-            steps(main_thread, container);
-        }
-    });
 }
 
 /// Has the box of each navigable container in `document` paint what its content navigable composites, and returns

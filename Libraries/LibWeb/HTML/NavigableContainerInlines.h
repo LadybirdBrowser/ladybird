@@ -12,7 +12,6 @@
 #include <AK/Badge.h>
 #include <AK/Optional.h>
 #include <LibGC/Ptr.h>
-#include <LibGC/RootVector.h>
 #include <LibURL/Origin.h>
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Export.h>
@@ -24,8 +23,6 @@
 namespace Web::HTML {
 
 // NB: libweb_rust keeps the state of a navigable container, see Rust/src/html/navigable_container.rs.
-
-GC::RootVector<GC::Ref<NavigableContainer>> all_navigable_containers();
 
 // https://html.spec.whatwg.org/multipage/document-sequences.html#content-navigable
 WEB_API GC::Ptr<Navigable> content_navigable(NavigableContainer const&);

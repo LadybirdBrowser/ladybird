@@ -705,7 +705,6 @@ private:
     // The layout node arena reports the presence of the viewport's box, the layout tree's root, as it builds it.
     [[nodiscard]] bool has_layout_root() const { return has_layout_box(); }
 
-    void destroy_navigables_of_containers();
 
     template<typename GetNotifier, typename... Args>
     void notify_each_document_observer(GetNotifier&& get_notifier, Args&&... args)

@@ -96,7 +96,6 @@
 #include <LibWeb/HTML/Numbers.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/Parser/RustUtf16View.h>
-#include <LibWeb/HTML/RemoteNavigable.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -1263,9 +1262,6 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
             return task.document() == this && !task.is_kept_while_unrunnable();
         });
         return;
-    case DestroyNavigablesOfContainers:
-        destroy_navigables_of_containers();
-        return;
     case LeaveNavigable:
         if (auto navigable = this->navigable()) {
             navigable->set_active_document(nullptr);
@@ -1309,24 +1305,6 @@ bool Document::answer_lifecycle_query(RustFFI::DocumentLifecycleQuery query) con
     }
     }
     VERIFY_NOT_REACHED();
-}
-
-void Document::destroy_navigables_of_containers()
-{
-    for (auto navigable_container : HTML::all_navigable_containers()) {
-        if (&navigable_container->document() == this && HTML::content_navigable(*navigable_container)) {
-            auto& child_navigable = *HTML::content_navigable(*navigable_container);
-            // The document's nested histories are kept for a later traversal back to it.
-            page().client().page_did_destroy_child_frame(child_navigable.id(), {});
-            child_navigable.set_has_been_destroyed();
-            if (auto* local_child_navigable = as_if<HTML::LocalNavigable>(child_navigable)) {
-                local_child_navigable->remove_from_all_local_navigables();
-            } else {
-                page().discard_provisional_navigable(child_navigable.id());
-                as<HTML::RemoteNavigable>(child_navigable).remove_from_all_remote_navigables();
-            }
-        }
-    }
 }
 
 bool Document::cancel_navigation_fetch()

@@ -31,7 +31,9 @@ use super::navigable::RawNavigableRef;
 use super::navigable::ReceiveNavigable;
 use super::navigable::root_navigables;
 use super::navigable::rooted_navigable;
-use super::navigable_container::{node_navigable, report_container_state_of_child_navigables};
+use super::navigable_container::destroy_child_navigables_with_their_container_document;
+use super::navigable_container::node_navigable;
+use super::navigable_container::report_container_state_of_child_navigables;
 use super::parser::active_parser;
 use super::script;
 use super::the_end;
@@ -101,7 +103,6 @@ pub enum DocumentLifecycleOperation {
     TellBrowserDocumentIsGoingAway,
     TellObserversDocumentBecameInactive,
     RemoveTasks,
-    DestroyNavigablesOfContainers,
     LeaveNavigable,
     RemoveFromOwnerSetsOfWorkers,
     DidAbandonPage,
@@ -669,7 +670,7 @@ fn destroy(main_thread: &mut MainThread<'_>, document: NodeRef) {
     core.clear_browsing_context();
 
     // Not in the spec:
-    run(main_thread, document, Operation::DestroyNavigablesOfContainers);
+    destroy_child_navigables_with_their_container_document(main_thread, document);
 
     // 8. Set document's node navigable's active session history entry's document state's document to null.
     run(main_thread, document, Operation::LeaveNavigable);
