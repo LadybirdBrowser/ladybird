@@ -1,0 +1,26 @@
+Backport of upstream ANGLE commit c664ae3e1d5b48fe39ec03c72f707dc33c9ee670
+"AST: Avoid crash in RewriteStructSamplers w/ index side effect"
+
+diff --git a/src/compiler/translator/tree_ops/RewriteStructSamplers.cpp b/src/compiler/translator/tree_ops/RewriteStructSamplers.cpp
+index 12aee88821..7e50ecf490 100644
+--- a/src/compiler/translator/tree_ops/RewriteStructSamplers.cpp
++++ b/src/compiler/translator/tree_ops/RewriteStructSamplers.cpp
+@@ -255,6 +255,18 @@ TIntermTyped *RewriteModifiedStructFieldSelectionExpression(
+             case EOpIndexDirectStruct:
+                 if (!isSampler)
+                 {
++                    // In general, usages of fields who themselves need transformation is removed
++                    // from the AST before getting here (sometimes pruned as no-op, other times
++                    // functions are monomorphized).  However, one case remains that is a standalone
++                    // statement selecting a to-be-eliminated field but which involves side effects
++                    // in array indices (so it couldn't be no-op'ed).  For simplicity, stop indexing
++                    // in such cases.  THIS IS INCORRECT, but it's overly complicated to try and
++                    // support it.  The IR already handles this correctly.
++                    if (indexNode->getRight()->getAsConstantUnion()->getIConst(0) >=
++                        static_cast<int>(rewritten->getType().getStruct()->fields().size()))
++                    {
++                        return CreateZeroNode(TType(EbtInt, EbpMedium));
++                    }
+                     rewritten =
+                         new TIntermBinary(EOpIndexDirectStruct, rewritten, indexNode->getRight());
+                 }
