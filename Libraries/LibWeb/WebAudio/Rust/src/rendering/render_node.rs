@@ -50,6 +50,7 @@ struct Input {
 }
 
 struct RenderAudioParamState {
+    sampled: bool,
     inputs: Vec<Input>,
     input_scratch: AudioBus,
 }
@@ -83,6 +84,7 @@ impl RenderAudioParam {
             max_value,
             automation_rate: AtomicU8::new(automation_rate as u8),
             state: UnsafeCell::new(RenderAudioParamState {
+                sampled: false,
                 inputs: Vec::new(),
                 input_scratch: AudioBus::new(1, quantum_size),
             }),
@@ -101,9 +103,21 @@ impl RenderAudioParam {
         }
     }
 
+    pub(super) unsafe fn finish_quantum(&self, context: &RenderContext) {
+        let state = unsafe { &mut *self.state.get() };
+        if !std::mem::take(&mut state.sampled) && self.timeline.has_events() {
+            let period = match self.automation_rate() {
+                AutomationRate::ARate => context.sample_period(),
+                AutomationRate::KRate => 0.,
+            };
+            self.timeline.sample(context.quantum_start_time(), period, &mut [0.]);
+        }
+    }
+
     // https://webaudio.github.io/web-audio-api/#computation-of-value
     pub(crate) unsafe fn compute(&self, graph: &dyn OutputGraph, context: &RenderContext, output: &mut [f32]) {
         let state = self.state.get();
+        unsafe { (*state).sampled = true };
 
         // 1. paramIntrinsicValue will be calculated at each time, which is either the value set directly to the value
         //    attribute, or, if there are any automation events with times before or at this time, the value as calculated
@@ -355,7 +369,6 @@ pub(crate) trait RenderNode: Send {
     unsafe fn process(&self, graph: &super::render_graph::RenderGraph, context: &RenderContext);
 
     unsafe fn handle_message(&self, _message: &super::node_message::NodeMessage) {}
-    fn for_each_param(&self, _callback: &mut dyn FnMut(&RenderAudioParam)) {}
 
     // Returns true exactly once after this node has stopped playing, so the main thread can fire an ended event.
     unsafe fn take_ended_notification(&self) -> bool {

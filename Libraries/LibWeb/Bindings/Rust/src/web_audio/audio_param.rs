@@ -11,6 +11,7 @@ use std::sync::Arc;
 use ak::Utf16String;
 use libjs_rust::api::{RecordedCell, Trace, Vm};
 use libweb_webaudio::audio_param_timeline::{AudioParamTimeline, InsertResult};
+use libweb_webaudio::control_message::ControlMessage;
 use libweb_webaudio::rendering::render_node::RenderAudioParam;
 
 use super::audio_node::AnyAudioNode;
@@ -90,6 +91,7 @@ impl AudioParam {
                 automation_rate,
                 BaseAudioContext::RENDER_QUANTUM_SIZE as usize,
             ));
+            context.queue_control_message(ControlMessage::AddParam(Arc::downgrade(&render_param)));
             Self {
                 context,
                 owner: RecordedCell::new(owner),

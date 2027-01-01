@@ -8,10 +8,11 @@
  */
 
 use std::cell::Cell;
+use std::sync::Weak;
 
 use super::audio_bus::AudioBus;
 use super::node_message::node_message_target;
-use super::render_node::{NodeHandle, RenderContext};
+use super::render_node::{NodeHandle, RenderAudioParam, RenderContext};
 use crate::control_message::ControlMessage;
 
 // The rendering thread's mirror of the audio graph. Nodes and connections are added and updated exclusively through
@@ -19,6 +20,7 @@ use crate::control_message::ControlMessage;
 // https://webaudio.github.io/web-audio-api/#rendering-loop
 pub struct RenderGraph {
     nodes: NodeMap,
+    params: Vec<Weak<RenderAudioParam>>,
     // Nodes whose AudioNode is gone, but which still have a tail to play. Each is removed once its tail has played out.
     nodes_finishing_tails: Vec<u64>,
     destination_id: u64,
@@ -30,6 +32,7 @@ impl Default for RenderGraph {
     fn default() -> Self {
         Self {
             nodes: NodeMap::default(),
+            params: Vec::new(),
             nodes_finishing_tails: Vec::new(),
             destination_id: 0,
             current_quantum: Cell::new(0),
@@ -43,6 +46,7 @@ impl RenderGraph {
         self.remove_nodes_whose_tails_have_played_out();
         for message in messages {
             match message {
+                ControlMessage::AddParam(param) => self.params.push(param),
                 ControlMessage::AddNode(add_node) => {
                     let node_id = add_node.node.data().node_id;
                     self.nodes.insert(node_id, add_node.node);
@@ -113,7 +117,7 @@ impl RenderGraph {
     }
 
     // Renders a single quantum by pulling the destination node and any active source nodes.
-    pub fn render_quantum(&self, context: &RenderContext) {
+    pub fn render_quantum(&mut self, context: &RenderContext) {
         self.current_quantum.set(self.current_quantum.get().wrapping_add(1));
         if self.incoming_connections_dirty.get() {
             unsafe {
@@ -130,6 +134,15 @@ impl RenderGraph {
         for graph_node in self.nodes.values() {
             self.process_node(graph_node, context);
         }
+
+        // A parameter can outlive its render node, and some parameters have no render node at all.
+        self.params.retain(|param| {
+            let Some(param) = param.upgrade() else {
+                return false;
+            };
+            unsafe { param.finish_quantum(context) };
+            true
+        });
     }
 
     // Returns the source node's output bus, processing the node first if it has not been processed in this quantum.
@@ -194,9 +207,9 @@ impl RenderGraph {
             for input_index in 0..data.input_count() {
                 (unsafe { &mut *data.input_connections.get() })[input_index].clear();
             }
-            graph_node.node.for_each_param(&mut |param| unsafe {
-                param.clear_inputs();
-            });
+        }
+        for param in self.params.iter().filter_map(Weak::upgrade) {
+            unsafe { param.clear_inputs() };
         }
         for (&node_id, graph_node) in self.nodes.iter() {
             let data = graph_node.data();
@@ -413,6 +426,44 @@ mod tests {
     }
 
     #[test]
+    fn a_live_parameter_without_a_render_node_advances_at_its_automation_rate() {
+        let mut graph = RenderGraph::default();
+        let context = RenderContext {
+            sample_rate: 32768.,
+            quantum_size: 128,
+            quantum_start_frame: 128,
+            may_wait_for_control_thread: false,
+        };
+        let timeline = Arc::new(AudioParamTimeline::new(0.));
+        assert!(!timeline.has_events());
+        let param = Arc::new(RenderAudioParam::new(
+            Arc::clone(&timeline),
+            0.,
+            1.,
+            AutomationRate::ARate,
+            128,
+        ));
+        graph.apply_control_messages(vec![ControlMessage::AddParam(Arc::downgrade(&param))]);
+        graph.render_quantum(&context);
+        assert_eq!(timeline.current_value(), 0.);
+        timeline.set_value_at_time(1., 128.25 / context.sample_rate);
+        graph.render_quantum(&context);
+        assert_eq!(timeline.current_value(), 1.);
+        timeline.cancel_scheduled_values(0.);
+        assert!(!timeline.has_events());
+        graph.render_quantum(&context);
+        assert_eq!(timeline.current_value(), 1.);
+        timeline.set_value_at_time(0., 0.);
+        timeline.set_value_at_time(1., 128.25 / context.sample_rate);
+        param.set_automation_rate(AutomationRate::KRate);
+        graph.render_quantum(&context);
+        assert_eq!(timeline.current_value(), 0.);
+        drop(param);
+        graph.render_quantum(&context);
+        assert!(graph.params.is_empty());
+    }
+
+    #[test]
     fn connected_params_and_bus_layout_changes_do_not_allocate_during_processing() {
         let context = RenderContext {
             sample_rate: 48000.,
@@ -437,6 +488,7 @@ mod tests {
         let mut graph = RenderGraph::default();
         graph.set_destination(3);
         graph.apply_control_messages(vec![
+            ControlMessage::AddParam(Arc::downgrade(&gain_param)),
             ControlMessage::AddNode(AddNode {
                 node: create_constant_source_render_node(1, context.quantum_size, source_param),
             }),

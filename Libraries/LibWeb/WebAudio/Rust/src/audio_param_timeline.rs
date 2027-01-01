@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use std::sync::atomic::{AtomicPtr, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ak::math;
@@ -110,6 +110,7 @@ pub struct AudioParamTimeline {
     writer: Mutex<TimelineWriter>,
     published: AtomicPtr<TimelineState>,
     readers: AtomicUsize,
+    has_events: AtomicBool,
 
     // The high bits identify the snapshot allowed to publish the low bits of [[current value]].
     current_value: AtomicU64,
@@ -139,6 +140,7 @@ impl AudioParamTimeline {
             }),
             published,
             readers: AtomicUsize::new(0),
+            has_events: AtomicBool::new(false),
             current_value: AtomicU64::new(u64::from(default_value.to_bits())),
         }
     }
@@ -149,6 +151,10 @@ impl AudioParamTimeline {
 
     pub fn current_value(&self) -> f32 {
         f32::from_bits(self.current_value.load(Ordering::Relaxed) as u32)
+    }
+
+    pub(crate) fn has_events(&self) -> bool {
+        self.has_events.load(Ordering::Acquire)
     }
 
     fn edit<R>(&self, current_value: Option<f32>, edit: impl FnOnce(&mut TimelineState, f32) -> R) -> R {
@@ -173,6 +179,10 @@ impl AudioParamTimeline {
         writer.state.generation = generation;
         let snapshot = Box::into_raw(Box::new(writer.state.clone()));
         let previous = self.published.swap(snapshot, Ordering::SeqCst);
+        // An empty timeline already has its fallback value in the current value slot.
+        let has_events = !writer.state.automation_events.is_empty();
+        debug_assert!(has_events || self.current_value().to_bits() == writer.state.fallback_value.to_bits());
+        self.has_events.store(has_events, Ordering::Release);
         writer.retired.push(RetiredSnapshot(previous));
         // A reader entering after this check can only load the new publication.
         if self.readers.load(Ordering::SeqCst) == 0 {

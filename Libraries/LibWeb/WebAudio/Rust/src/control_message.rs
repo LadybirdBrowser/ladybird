@@ -6,9 +6,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use std::sync::Weak;
+
 use super::rendering::node_message::NodeMessage;
 use super::rendering::render_node::{
     ChannelCountMode, ChannelInterpretation, NodeHandle, OutgoingNodeConnection, OutgoingParamConnection,
+    RenderAudioParam,
 };
 
 // Transfers a freshly constructed render node to the rendering thread.
@@ -41,6 +44,7 @@ pub struct SetChannelConfig {
 // https://webaudio.github.io/web-audio-api/#control-message
 pub enum ControlMessage {
     AddNode(AddNode),
+    AddParam(Weak<RenderAudioParam>),
     RemoveNode(RemoveNode),
     ReplaceConnections(ReplaceConnections),
     SetChannelConfig(SetChannelConfig),

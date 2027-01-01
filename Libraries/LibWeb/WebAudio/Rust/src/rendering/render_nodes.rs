@@ -94,7 +94,6 @@ pub(super) trait NodeProcessor: Send {
     unsafe fn process(&mut self, data: &RenderNodeData, graph: &RenderGraph, context: &RenderContext);
 
     fn handle_message(&mut self, _message: &NodeMessage) {}
-    fn for_each_param(&self, _callback: &mut dyn FnMut(&RenderAudioParam)) {}
     fn take_ended_notification(&mut self) -> bool {
         false
     }
@@ -121,10 +120,6 @@ impl<T: NodeProcessor> RenderNode for NativeRenderNode<T> {
 
     unsafe fn handle_message(&self, message: &NodeMessage) {
         unsafe { &mut *self.processor.get() }.handle_message(message);
-    }
-
-    fn for_each_param(&self, callback: &mut dyn FnMut(&RenderAudioParam)) {
-        unsafe { &*self.processor.get() }.for_each_param(callback);
     }
 
     unsafe fn take_ended_notification(&self) -> bool {
@@ -201,10 +196,6 @@ impl NodeProcessor for GainRenderNode {
                 }
             }
         }
-    }
-
-    fn for_each_param(&self, callback: &mut dyn FnMut(&RenderAudioParam)) {
-        callback(&self.gain);
     }
 }
 
@@ -328,10 +319,6 @@ impl NodeProcessor for ConstantSourceRenderNode {
 
     fn handle_message(&mut self, message: &NodeMessage) {
         self.source.handle_message(message);
-    }
-
-    fn for_each_param(&self, callback: &mut dyn FnMut(&RenderAudioParam)) {
-        callback(&self.offset);
     }
 
     fn take_ended_notification(&mut self) -> bool {
@@ -493,11 +480,6 @@ impl NodeProcessor for OscillatorRenderNode {
             }
             _ => self.source.handle_message(message),
         }
-    }
-
-    fn for_each_param(&self, callback: &mut dyn FnMut(&RenderAudioParam)) {
-        callback(&self.frequency);
-        callback(&self.detune);
     }
 
     fn take_ended_notification(&mut self) -> bool {
@@ -690,11 +672,6 @@ impl NodeProcessor for AudioBufferSourceRenderNode {
         }
     }
 
-    fn for_each_param(&self, callback: &mut dyn FnMut(&RenderAudioParam)) {
-        callback(&self.playback_rate);
-        callback(&self.detune);
-    }
-
     fn take_ended_notification(&mut self) -> bool {
         self.source.take_ended_notification()
     }
@@ -748,10 +725,6 @@ impl NodeProcessor for DelayRenderNode {
                 self.write_index = (self.write_index + 1) % history_length;
             }
         }
-    }
-
-    fn for_each_param(&self, callback: &mut dyn FnMut(&RenderAudioParam)) {
-        callback(&self.delay_time);
     }
 }
 
@@ -814,10 +787,6 @@ impl NodeProcessor for StereoPannerRenderNode {
                 }
             }
         }
-    }
-
-    fn for_each_param(&self, callback: &mut dyn FnMut(&RenderAudioParam)) {
-        callback(&self.pan);
     }
 }
 
@@ -891,13 +860,6 @@ impl NodeProcessor for BiquadFilterRenderNode {
         if let NodeMessage::SetBiquadFilterType(set_type) = message {
             self.r#type = set_type.r#type;
         }
-    }
-
-    fn for_each_param(&self, callback: &mut dyn FnMut(&RenderAudioParam)) {
-        callback(&self.frequency);
-        callback(&self.detune);
-        callback(&self.q);
-        callback(&self.gain);
     }
 
     unsafe fn process(&mut self, data: &RenderNodeData, graph: &RenderGraph, context: &RenderContext) {
@@ -1735,24 +1697,6 @@ impl NodeProcessor for PannerRenderNode {
         if let NodeMessage::SetPannerParameters(parameters) = message {
             self.config = *parameters;
         }
-    }
-
-    fn for_each_param(&self, callback: &mut dyn FnMut(&RenderAudioParam)) {
-        callback(&self.params.position_x);
-        callback(&self.params.position_y);
-        callback(&self.params.position_z);
-        callback(&self.params.orientation_x);
-        callback(&self.params.orientation_y);
-        callback(&self.params.orientation_z);
-        callback(&self.listener_params.position_x);
-        callback(&self.listener_params.position_y);
-        callback(&self.listener_params.position_z);
-        callback(&self.listener_params.forward_x);
-        callback(&self.listener_params.forward_y);
-        callback(&self.listener_params.forward_z);
-        callback(&self.listener_params.up_x);
-        callback(&self.listener_params.up_y);
-        callback(&self.listener_params.up_z);
     }
 
     // https://webaudio.github.io/web-audio-api/#Spatialization
