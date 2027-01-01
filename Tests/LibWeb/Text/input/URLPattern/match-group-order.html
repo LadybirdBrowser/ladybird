@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const result = new URLPattern({ pathname: "/:z/:a/:m?" }).exec({ pathname: "/1/2" });
+        for (const [name, value] of Object.entries(result.pathname.groups)) {
+            println(`${name}: ${value}`);
+        }
+    });
+</script>

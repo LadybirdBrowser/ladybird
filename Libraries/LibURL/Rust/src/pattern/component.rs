@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use std::collections::BTreeMap;
 use std::fmt;
 use std::rc::Rc;
 
@@ -59,7 +58,7 @@ pub enum GroupMatch {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Result {
     pub input: String,
-    pub groups: BTreeMap<String, GroupMatch>,
+    pub groups: Vec<(String, GroupMatch)>,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -142,7 +141,7 @@ impl Component {
         };
 
         // 3. Let groups be a record<USVString, (USVString or undefined)>.
-        let mut groups = BTreeMap::new();
+        let mut groups = Vec::with_capacity(self.group_name_list.len());
 
         // 4. Let index be 1.
         // 5. While index is less than or equal to component’s group name list’s size:
@@ -155,9 +154,9 @@ impl Component {
             // 3. Set groups[name] to value.
             let capture = &exec_result.captures[index - 1];
             if let Some(capture) = capture {
-                groups.insert(name, GroupMatch::String(capture.clone()));
+                groups.push((name, GroupMatch::String(capture.clone())));
             } else {
-                groups.insert(name, GroupMatch::Empty);
+                groups.push((name, GroupMatch::Empty));
             }
 
             // 4. Increment index by 1.
