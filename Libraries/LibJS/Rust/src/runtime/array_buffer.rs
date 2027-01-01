@@ -87,6 +87,20 @@ impl ElementType {
         }
     }
 
+    /// Does converting an element to `target` leave its bytes unchanged?
+    pub(super) fn has_same_bit_encoding_as(self, target: Self) -> bool {
+        use ElementType::*;
+        self == target
+            || matches!(
+                (self, target),
+                (Uint8 | Uint8Clamped, Uint8 | Uint8Clamped | Int8)
+                    | (Int8, Uint8)
+                    | (Int16 | Uint16, Int16 | Uint16)
+                    | (Int32 | Uint32, Int32 | Uint32)
+                    | (BigInt64 | BigUint64, BigInt64 | BigUint64)
+            )
+    }
+
     fn is_bigint(self) -> bool {
         matches!(self, Self::BigUint64 | Self::BigInt64)
     }
@@ -319,6 +333,12 @@ unsafe impl Trace for DataBlock {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ByteCopy {
+    Forward,
+    Move,
+}
+
 // Dispatch on the element width once, before accessing a range of shared memory.
 macro_rules! with_atomic_word {
     ($size:expr, |$word:ident| $body:block) => {
@@ -482,12 +502,27 @@ impl DataBlock {
     }
 
     #[inline]
-    fn copy_to_block(&self, destination: &DataBlock, source_offset: usize, destination_offset: usize, count: usize) {
+    fn copy_to_block(
+        &self,
+        destination: &DataBlock,
+        source_offset: usize,
+        destination_offset: usize,
+        count: usize,
+        mode: ByteCopy,
+    ) {
         if count == 0 {
             return;
         }
 
-        if self.is_shared == Shared::No && destination.is_shared == Shared::No {
+        // NB: copyWithin and set preserve the original bytes. A slice species
+        //     can alias the source, in which case each write precedes the next read.
+        let overlaps_on_right = destination_offset > source_offset
+            && destination_offset - source_offset < count
+            && self.shares_storage_with(destination);
+        if self.is_shared == Shared::No
+            && destination.is_shared == Shared::No
+            && (mode == ByteCopy::Move || !overlaps_on_right)
+        {
             let source = self.bytes_at(source_offset, count);
             let target = destination.bytes_at(destination_offset, count);
             // SAFETY: Both ranges are in bounds, neither is shared and they may overlap.
@@ -499,10 +534,7 @@ impl DataBlock {
         let target = destination.atomic_slice::<AtomicU8>(destination_offset, count);
         let copy = |(from, to): (&AtomicU8, &AtomicU8)| to.store(from.load(Ordering::Relaxed), Ordering::Relaxed);
         let bytes = source.iter().zip(target);
-        if destination_offset > source_offset
-            && destination_offset - source_offset < count
-            && self.shares_storage_with(destination)
-        {
+        if mode == ByteCopy::Move && overlaps_on_right {
             bytes.rev().for_each(copy);
         } else {
             bytes.for_each(copy);
@@ -1023,15 +1055,18 @@ impl ArrayBuffer {
     ) {
         let source_block = self.data_block.borrow();
         let destination_block = destination.data_block.borrow();
-        source_block.copy_to_block(&destination_block, source_offset, destination_offset, count);
+        source_block.copy_to_block(
+            &destination_block,
+            source_offset,
+            destination_offset,
+            count,
+            ByteCopy::Forward,
+        );
     }
 
-    /// GetValueFromBuffer of `count` elements of `source_type` from `source_offset` of this buffer, each followed by
-    /// SetValueInBuffer of the value as `destination_type` into `destination` from `destination_offset`, unordered and
-    /// little-endian, as typed arrays of different element types copy between each other.
-    /// OPTIMIZATION: For buffers that are neither shared nor the same, this is one pass over both blocks, without the
-    ///               checks and borrows of an access to each element.
-    pub fn convert_elements_to(
+    /// Copy typed array elements in ascending order. Equal types use byte
+    /// accesses. Conversions on shared buffers use atomic element accesses.
+    pub(super) fn copy_elements_to(
         &self,
         destination: &ArrayBuffer,
         source_offset: usize,
@@ -1040,41 +1075,81 @@ impl ArrayBuffer {
         destination_type: ElementType,
         count: usize,
     ) {
-        assert!(!core::ptr::eq(self, destination));
         assert!(source_type.is_bigint() == destination_type.is_bigint());
         if count == 0 {
             return;
         }
+
         let source_block = self.data_block.borrow();
         let destination_block = destination.data_block.borrow();
-        assert!(source_block.is_shared == Shared::No && destination_block.is_shared == Shared::No);
+        let shared = source_block.is_shared == Shared::Yes || destination_block.is_shared == Shared::Yes;
+        if source_type == destination_type || (!shared && source_type.has_same_bit_encoding_as(destination_type)) {
+            let bytes = count.checked_mul(source_type.size()).expect("validated view length");
+            source_block.copy_to_block(
+                &destination_block,
+                source_offset,
+                destination_offset,
+                bytes,
+                ByteCopy::Forward,
+            );
+            return;
+        }
+
         let (source_size, destination_size) = (source_type.size(), destination_type.size());
-        let in_bounds = |block: &DataBlock, offset: usize, element_size: usize| {
-            count
-                .checked_mul(element_size)
-                .and_then(|length| length.checked_add(offset))
-                .is_some_and(|end| end <= block.size())
-        };
-        assert!(in_bounds(&source_block, source_offset, source_size));
-        assert!(in_bounds(&destination_block, destination_offset, destination_size));
-        let source = source_block.data_at(source_offset);
-        let target = destination_block.data_at(destination_offset);
-        for index in 0..count {
-            // NB: The blocks of two buffers can still be the same external storage, as the buffers of a wasm memory in
-            //     two realms are. Each element is read before it is written, in the order of the spec's steps, so
-            //     such blocks end up as they would element by element.
-            // SAFETY: The blocks have the elements' bytes, which only this thread accesses, and nothing makes a
-            //         reference to them.
-            unsafe {
-                let bits = read_element_bits(source.add(index * source_size), source_size);
-                // NB: BigInt64 and BigUint64 elements of the same BigInt have the same bits.
-                let bits = if source_type.is_bigint() {
+        // NB: A species constructor can return an overlapping view. In that case
+        //     read each element immediately before writing its converted value.
+        if shared || source_block.shares_storage_with(&destination_block) {
+            for index in 0..count {
+                let bits =
+                    source_block.atomic_load(source_offset + index * source_size, source_size, Ordering::Relaxed);
+                let converted = if source_type.is_bigint() {
                     bits
                 } else {
                     number_to_element_bits(destination_type, number_from_element_bits(source_type, bits))
                 };
-                write_element_bits(target.add(index * destination_size), destination_size, bits);
+                destination_block.atomic_store(
+                    destination_offset + index * destination_size,
+                    destination_size,
+                    converted,
+                    Ordering::Relaxed,
+                );
             }
+            return;
+        }
+
+        // SAFETY: The checked ranges are in distinct, unshared backing stores.
+        //         No conversion runs script or accesses either range indirectly.
+        let (source, target) = unsafe {
+            (
+                &*source_block.unshared_bytes(source_offset, source_size, count),
+                &mut *destination_block.unshared_bytes(destination_offset, destination_size, count),
+            )
+        };
+
+        // OPTIMIZATION: Dispatch on both element types outside the copy loop.
+        use ElementType::*;
+        macro_rules! convert {
+            ($word:ty, $kind:ident) => {{
+                let values = bytemuck::cast_slice::<u8, $word>(source);
+                let number = |bits| number_from_element_bits($kind, bits as u64);
+                let integer = |bits| match $kind {
+                    Float16 | Float32 | Float64 => value_conversions::to_i32(number(bits)),
+                    _ => bits as i32,
+                };
+                write_numbers(target, destination_type, values, number, integer);
+            }};
+        }
+        match source_type {
+            Uint8 | Uint8Clamped => convert!(u8, Uint8),
+            Int8 => convert!(i8, Int8),
+            Int16 => convert!(i16, Int16),
+            Uint16 => convert!(u16, Uint16),
+            Int32 => convert!(i32, Int32),
+            Uint32 => convert!(u32, Uint32),
+            Float16 => convert!(u16, Float16),
+            Float32 => convert!(u32, Float32),
+            Float64 => convert!(u64, Float64),
+            BigInt64 | BigUint64 => unreachable!("BigInt arrays have the same bit encoding"),
         }
     }
 
@@ -1085,9 +1160,13 @@ impl ArrayBuffer {
         destination_offset: usize,
         count: usize,
     ) {
-        self.data_block
-            .borrow()
-            .copy_to_block(destination, source_offset, destination_offset, count);
+        self.data_block.borrow().copy_to_block(
+            destination,
+            source_offset,
+            destination_offset,
+            count,
+            ByteCopy::Forward,
+        );
     }
 
     pub fn overwrite(&self, offset: usize, source: &[u8]) {
@@ -1096,7 +1175,7 @@ impl ArrayBuffer {
 
     pub fn move_data(&self, destination_offset: usize, source_offset: usize, count: usize) {
         let block = self.data_block.borrow();
-        block.copy_to_block(&block, source_offset, destination_offset, count);
+        block.copy_to_block(&block, source_offset, destination_offset, count, ByteCopy::Move);
     }
 
     pub(super) fn reverse_elements(&self, offset: usize, size: usize, count: usize) {
@@ -2317,6 +2396,34 @@ pub fn binary16_bits_to_f64(bits: u16) -> f64 {
         _ => (1.0 + significand / 1024.0) * 2f64.powi(exponent - 15),
     };
     sign * magnitude
+}
+
+/// Write a list of numeric values to an unshared typed array. Integer
+/// inputs can skip the round trip through f64 for integer destinations.
+fn write_numbers<S: Copy>(
+    bytes: &mut [u8],
+    element_type: ElementType,
+    values: &[S],
+    number: impl Fn(S) -> f64,
+    integer: impl Fn(S) -> i32,
+) {
+    use ElementType::*;
+
+    fn write<S: Copy, T: bytemuck::Pod>(bytes: &mut [u8], values: &[S], convert: impl Fn(S) -> T) {
+        for (slot, &value) in bytemuck::cast_slice_mut(bytes).iter_mut().zip(values) {
+            *slot = convert(value);
+        }
+    }
+    match element_type {
+        Int8 | Uint8 => write(bytes, values, |value| integer(value) as u8),
+        Uint8Clamped => write(bytes, values, |value| value_conversions::to_u8_clamp(number(value))),
+        Int16 | Uint16 => write(bytes, values, |value| integer(value) as u16),
+        Int32 | Uint32 => write(bytes, values, integer),
+        Float16 => write(bytes, values, |value| f64_to_binary16_bits(number(value))),
+        Float32 => write(bytes, values, |value| number(value) as f32),
+        Float64 => write(bytes, values, number),
+        BigInt64 | BigUint64 => unreachable!("BigInt elements are not Numbers"),
+    }
 }
 
 /// NumericToRawBytes of the Number `number` as an element of the Number element type `element_type`, as a

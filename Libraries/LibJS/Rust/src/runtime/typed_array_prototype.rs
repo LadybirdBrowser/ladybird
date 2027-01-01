@@ -15,7 +15,7 @@ use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{checked_js_string_length_sum, clamp_relative_index, species_constructor};
 use crate::runtime::array::{Array, ArraySearch, sort_items_with_comparator};
 use crate::runtime::array_buffer::{
-    ArrayBuffer, ElementOrder, ElementType, Order, clone_array_buffer, copy_typed_array_values, numeric_to_raw_bytes,
+    ArrayBuffer, ElementOrder, Order, clone_array_buffer, copy_typed_array_values, numeric_to_raw_bytes,
 };
 use crate::runtime::array_iterator::ArrayIterator;
 use crate::runtime::canonical_index::CanonicalIndexType;
@@ -27,18 +27,17 @@ use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::function_of_builtin_file;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
-use crate::runtime::object::{PropertyKind, ShouldThrowExceptions, define_prototype};
+use crate::runtime::object::{PropertyKind, define_prototype};
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_key::{PropertyKey, StringMayBeNumber};
 use crate::runtime::realm::Realm;
 use crate::runtime::static_properties::{alias, getter, intrinsic, method, static_property_table};
 use crate::runtime::typed_array::{
-    ContentType, Kind, TypedArrayBase, canonical_index_from_double, initialize_typed_array_from_array_buffer,
+    ContentType, TypedArrayBase, canonical_index_from_double, initialize_typed_array_from_array_buffer,
     is_typed_array_out_of_bounds, make_typed_array_with_buffer_witness_record, typed_array_byte_length,
     typed_array_create, typed_array_create_same_type, typed_array_from, typed_array_length, typed_array_of_object,
     typed_array_set_element, validate_typed_array,
 };
-use crate::runtime::value::same_value;
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
 use crate::utf16::{Utf16StringBuilder, Utf16View};
 
@@ -184,30 +183,6 @@ pub(crate) fn fill_typed_array(vm: &Vm, typed_array: &TypedArrayBase, value: Val
     true
 }
 
-#[inline(always)]
-fn typed_array_element_types_have_same_bit_encoding(source: &TypedArrayBase, target: &TypedArrayBase) -> bool {
-    if source.kind() == target.kind() {
-        return true;
-    }
-
-    if (source.kind() == Kind::Uint8Array && target.kind() == Kind::Uint8ClampedArray)
-        || (source.kind() == Kind::Uint8ClampedArray && target.kind() == Kind::Uint8Array)
-    {
-        return true;
-    }
-
-    if source.element_size() != target.element_size() {
-        return false;
-    }
-
-    if source.is_unclamped_integer_element_type() && target.is_unclamped_integer_element_type() {
-        return true;
-    }
-
-    source.is_bigint_element_type() && target.is_bigint_element_type()
-}
-
-/// An error that SetTypedArrayFromTypedArray or SetTypedArrayFromArrayLike throws before it writes any element.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SetError {
     /// The target or the source is out of bounds.
@@ -220,10 +195,6 @@ enum SetError {
     TargetTooShort,
     /// The target and the source have different content types.
     ContentTypeMismatch,
-    /// The byte index of the target offset overflows.
-    TargetByteIndexOverflow,
-    /// The byte index past the last element to write overflows.
-    TargetLimitOverflow,
 }
 
 impl SetError {
@@ -256,14 +227,6 @@ impl SetError {
                     ErrorType::TypedArrayInvalidCopy,
                     &[&target.class_name(), &source.class_name()],
                 )
-            }
-            SetError::TargetByteIndexOverflow => vm.throw_completion(
-                ErrorKind::RangeError,
-                ErrorType::TypedArrayOverflow,
-                &[&"target byte index"],
-            ),
-            SetError::TargetLimitOverflow => {
-                vm.throw_completion(ErrorKind::RangeError, ErrorType::TypedArrayOverflow, &[&"target limit"])
             }
         }
     }
@@ -306,7 +269,7 @@ fn set_typed_array_from_typed_array(
     source: &TypedArrayBase,
 ) -> ThrowCompletionOr<()> {
     let clone_source = |buffer, byte_offset, byte_length| clone_array_buffer(vm, buffer, byte_offset, byte_length);
-    match set_typed_array_from_typed_array_with(vm, target, target_offset, source, clone_source) {
+    match set_typed_array_from_typed_array_with(target, target_offset, source, clone_source) {
         Ok(()) => Ok(()),
         Err(SetFromTypedArrayFailure::Steps(error)) => error.throw(vm, target, Some(source)),
         Err(SetFromTypedArrayFailure::Clone(error)) => Err(error),
@@ -318,7 +281,6 @@ fn set_typed_array_from_typed_array(
 /// write nothing where they fail.
 #[inline(always)]
 fn set_typed_array_from_typed_array_with<E>(
-    vm: &Vm,
     target: &TypedArrayBase,
     target_offset: f64,
     source: &TypedArrayBase,
@@ -349,17 +311,16 @@ fn set_typed_array_from_typed_array_with<E>(
     let source_length = typed_array_length(&source_record);
 
     // 7. Let targetType be TypedArrayElementType(target).
+    let target_type = target.kind().element_type();
+
     // 8. Let targetElementSize be TypedArrayElementSize(target).
-    let target_element_size = target.element_size();
+    let target_element_size = target_type.size();
 
     // 9. Let targetByteOffset be target.[[ByteOffset]].
     let target_byte_offset = target.byte_offset();
 
     // 10. Let sourceType be TypedArrayElementType(source).
     let source_type = source.kind().element_type();
-
-    // 11. Let sourceElementSize be TypedArrayElementSize(source).
-    let source_element_size = source.element_size();
 
     // 12. Let sourceByteOffset be source.[[ByteOffset]].
     let source_byte_offset = source.byte_offset();
@@ -373,24 +334,29 @@ fn set_typed_array_from_typed_array_with<E>(
         return Err(SetError::ContentTypeMismatch.into());
     }
 
-    let mut same_shared_array_buffer = false;
+    // NB: The checked range fits in the target view, so the byte index
+    //     and the byte count are bounded by its buffer's byte length.
+    let target_byte_index = target_byte_offset + target_offset as usize * target_element_size;
+    let mut source_byte_index = source_byte_offset;
 
     // 16. If IsSharedArrayBuffer(sourceBuffer) is true, IsSharedArrayBuffer(targetBuffer) is true, and sourceBuffer.[[ArrayBufferData]] is targetBuffer.[[ArrayBufferData]], let sameSharedArrayBuffer be true; else let sameSharedArrayBuffer be false.
-    if source_buffer.is_shared_array_buffer()
+    let same_shared_array_buffer = source_buffer.is_shared_array_buffer()
         && target_buffer.is_shared_array_buffer()
-        && source_buffer.shares_storage_with(&target_buffer)
-    {
-        same_shared_array_buffer = true;
-    }
-
-    let mut source_byte_index;
+        && source_buffer.shares_storage_with(&target_buffer);
 
     // 17. If SameValue(sourceBuffer, targetBuffer) is true or sameSharedArrayBuffer is true, then
-    // OPTIMIZATION: Elements of the same bit encoding in a buffer that is not shared move in one pass that reads every
-    //               byte before it overwrites it, as a copy from a clone of the source would, so they need no clone.
-    if (same_shared_array_buffer || same_value(Value::from_object(source_buffer), Value::from_object(target_buffer)))
-        && (source_buffer.is_shared_array_buffer() || !typed_array_element_types_have_same_bit_encoding(source, target))
-    {
+    if source_buffer == target_buffer || same_shared_array_buffer {
+        // OPTIMIZATION: Moving the bytes has the same effect as copying from a
+        //               snapshot when there is no conversion or shared access.
+        if !source_buffer.is_shared_array_buffer() && source_type.has_same_bit_encoding_as(target_type) {
+            source_buffer.move_data(
+                target_byte_index,
+                source_byte_offset,
+                source_length * target_element_size,
+            );
+            return Ok(());
+        }
+
         // a. Let sourceByteLength be TypedArrayByteLength(sourceRecord).
         let source_byte_length = typed_array_byte_length(&source_record);
 
@@ -401,97 +367,15 @@ fn set_typed_array_from_typed_array_with<E>(
         // c. Let sourceByteIndex be 0.
         source_byte_index = 0;
     }
-    // 18. Else,
-    else {
-        // a. Let sourceByteIndex be sourceByteOffset.
-        source_byte_index = source_byte_offset;
-    }
 
-    // 19. Let targetByteIndex be (targetOffset × targetElementSize) + targetByteOffset.
-    let Some(mut target_byte_index) = (target_offset as usize)
-        .checked_mul(target_element_size)
-        .and_then(|byte_index| byte_index.checked_add(target_byte_offset))
-    else {
-        return Err(SetError::TargetByteIndexOverflow.into());
-    };
-
-    // 20. Let limit be targetByteIndex + (targetElementSize × sourceLength).
-    let Some(limit) = source_length
-        .checked_mul(target_element_size)
-        .and_then(|limit| limit.checked_add(target_byte_index))
-    else {
-        return Err(SetError::TargetLimitOverflow.into());
-    };
-
-    // 21. If sourceType is targetType, then
-    if typed_array_element_types_have_same_bit_encoding(source, target) {
-        // a. NOTE: The transfer must be performed in a manner that preserves the bit-level encoding of the source data.
-        // b. Repeat, while targetByteIndex < limit,
-        //     i. Let value be GetValueFromBuffer(sourceBuffer, sourceByteIndex, uint8, true, unordered).
-        //     ii. Perform SetValueInBuffer(targetBuffer, targetByteIndex, uint8, value, true, unordered).
-        //     iii. Set sourceByteIndex to sourceByteIndex + 1.
-        //     iv. Set targetByteIndex to targetByteIndex + 1.
-        // OPTIMIZATION: If neither buffer is shared, a single bulk move realizes the byte-granular Unordered events
-        //               above, also within one buffer. A shared buffer instead uses per-byte relaxed-atomic accesses so
-        //               the copy never races another agent with a non-atomic memmove. (Step 17 above cloned
-        //               sourceBuffer if it shared its storage with targetBuffer, so the two never overlap here.)
-        if !source_buffer.is_shared_array_buffer() && !target_buffer.is_shared_array_buffer() {
-            source_buffer.copy_data_to(
-                &target_buffer,
-                source_byte_index,
-                target_byte_index,
-                limit - target_byte_index,
-            );
-        } else {
-            while target_byte_index < limit {
-                let value =
-                    source_buffer.get_value(vm, source_byte_index, ElementType::Uint8, true, Order::Unordered, true);
-                target_buffer.set_value(
-                    vm,
-                    target_byte_index,
-                    ElementType::Uint8,
-                    value,
-                    true,
-                    Order::Unordered,
-                    true,
-                );
-                source_byte_index += 1;
-                target_byte_index += 1;
-            }
-        }
-    }
-    // 22. Else,
-    else {
-        // OPTIMIZATION: Buffers that are not shared convert in one pass. (Step 17 above cloned sourceBuffer if it was
-        //               targetBuffer, so the two are different buffers here.)
-        if !source_buffer.is_shared_array_buffer() && !target_buffer.is_shared_array_buffer() {
-            source_buffer.convert_elements_to(
-                &target_buffer,
-                source_byte_index,
-                source_type,
-                target_byte_index,
-                target.kind().element_type(),
-                source_length,
-            );
-            target_byte_index = limit;
-        }
-        // a. Repeat, while targetByteIndex < limit,
-        while target_byte_index < limit {
-            // i. Let value be GetValueFromBuffer(sourceBuffer, sourceByteIndex, sourceType, true, unordered).
-            let value = source_buffer.get_value(vm, source_byte_index, source_type, true, Order::Unordered, true);
-
-            // ii. Perform SetValueInBuffer(targetBuffer, targetByteIndex, targetType, value, true, unordered).
-            target.set_value_in_buffer(vm, target_byte_index, value, Order::Unordered);
-
-            // iii. Set sourceByteIndex to sourceByteIndex + sourceElementSize.
-            source_byte_index += source_element_size;
-
-            // iv. Set targetByteIndex to targetByteIndex + targetElementSize.
-            target_byte_index += target_element_size;
-        }
-    }
-
-    // 23. Return unused.
+    source_buffer.copy_elements_to(
+        &target_buffer,
+        source_byte_index,
+        source_type,
+        target_byte_index,
+        target_type,
+        source_length,
+    );
     Ok(())
 }
 
@@ -632,7 +516,6 @@ pub(crate) fn set_typed_array_without_running_code(
     let source = source.as_object();
     if source.is::<TypedArrayBase>() {
         return set_typed_array_from_typed_array_with(
-            vm,
             target,
             target_offset as f64,
             typed_array_of_object(&source),
@@ -1453,7 +1336,7 @@ impl TypedArrayPrototype {
         // 5. If relativeStart = -∞, let k be 0.
         // 6. Else if relativeStart < 0, let k be max(len + relativeStart, 0).
         // 7. Else, let k be min(relativeStart, len).
-        let mut k = clamp_relative_index(relative_start, length as f64) as usize;
+        let k = clamp_relative_index(relative_start, length as f64) as usize;
 
         // 8. If end is undefined, let relativeEnd be len; else let relativeEnd be ? ToIntegerOrInfinity(end).
         let relative_end = if end.is_undefined() {
@@ -1498,119 +1381,16 @@ impl TypedArrayPrototype {
             // e. Set count to max(final - k, 0).
             count = final_.saturating_sub(k);
 
-            // NB: The source shrank away while its bounds were being coerced, so there is
-            //     nothing left to copy. The remaining steps are all no-ops for an empty
-            //     range, but the source byte index is now past the end of its buffer.
-            if count == 0 {
-                return Ok(Value::from_object(array));
-            }
-
-            // f. Let srcType be TypedArrayElementType(O).
-            // g. Let targetType be TypedArrayElementType(A).
-
-            // h. If srcType is targetType, then
-            if typed_array.kind() == array.kind()
-                || (typed_array.kind() == Kind::Uint8Array && array.kind() == Kind::Uint8ClampedArray)
-                || (typed_array.kind() == Kind::Uint8ClampedArray && array.kind() == Kind::Uint8Array)
-            {
-                // i. NOTE: The transfer must be performed in a manner that preserves the bit-level encoding of the source data.
-
-                // ii. Let srcBuffer be O.[[ViewedArrayBuffer]].
-                let source_buffer = typed_array.viewed_array_buffer();
-
-                // iii. Let targetBuffer be A.[[ViewedArrayBuffer]].
-                let target_buffer = array.viewed_array_buffer();
-
-                // iv. Let elementSize be TypedArrayElementSize(O).
-                let element_size = typed_array.element_size();
-
-                // v. Let srcByteOffset be O.[[ByteOffset]].
-                let source_byte_offset = typed_array.byte_offset();
-
-                // vi. Let srcByteIndex be (k × elementSize) + srcByteOffset.
-                let mut source_byte_index = k * element_size + source_byte_offset;
-
-                // vii. Let targetByteIndex be A.[[ByteOffset]].
-                let mut target_byte_index = array.byte_offset();
-
-                // viii. Let limit be targetByteIndex + (count × elementSize).
-                let limit = target_byte_index + count * element_size;
-
-                // OPTIMIZATION: If the buffers are not detached and not shared, we can do a single bulk copy.
-                if !target_buffer.is_detached()
-                    && !target_buffer.is_shared_array_buffer()
-                    && !source_buffer.is_detached()
-                    && !source_buffer.is_shared_array_buffer()
-                    && !target_buffer.shares_storage_with(&source_buffer)
-                {
-                    source_buffer.copy_data_to(
-                        &target_buffer,
-                        source_byte_index as usize,
-                        target_byte_index as usize,
-                        (limit - target_byte_index) as usize,
-                    );
-                } else {
-                    // ix. Repeat, while targetByteIndex < limit,
-                    while target_byte_index < limit {
-                        // 1. Let value be GetValueFromBuffer(srcBuffer, srcByteIndex, uint8, true, unordered).
-                        let value = source_buffer.get_value(
-                            vm,
-                            source_byte_index as usize,
-                            ElementType::Uint8,
-                            true,
-                            Order::Unordered,
-                            true,
-                        );
-
-                        // 2. Perform SetValueInBuffer(targetBuffer, targetByteIndex, uint8, value, true, unordered).
-                        target_buffer.set_value(
-                            vm,
-                            target_byte_index as usize,
-                            ElementType::Uint8,
-                            value,
-                            true,
-                            Order::Unordered,
-                            true,
-                        );
-
-                        // 3. Set srcByteIndex to srcByteIndex + 1.
-                        source_byte_index += 1;
-
-                        // 4. Set targetByteIndex to targetByteIndex + 1.
-                        target_byte_index += 1;
-                    }
-                }
-            }
-            // i. Else,
-            else {
-                // i. Let n be 0.
-                let mut n: usize = 0;
-
-                // ii. Repeat, while k < final,
-                while k < final_ {
-                    // 1. Let Pk be ! ToString(𝔽(k)).
-                    let property_key = PropertyKey::from_number(k as u64);
-
-                    // 2. Let kValue be ! Get(O, Pk).
-                    let value = typed_array.get(vm, &property_key).must();
-
-                    // 3. Perform ! Set(A, ! ToString(𝔽(n)), kValue, true).
-                    array
-                        .set(
-                            vm,
-                            &PropertyKey::from_number(n as u64),
-                            value,
-                            ShouldThrowExceptions::Yes,
-                        )
-                        .must();
-
-                    // 4. Set k to k + 1.
-                    k += 1;
-
-                    // 5. Set n to n + 1.
-                    n += 1;
-                }
-            }
+            // OPTIMIZATION: Copy in ascending order even if the species constructor
+            //               returned another view of the same buffer.
+            typed_array.viewed_array_buffer().copy_elements_to(
+                &array.viewed_array_buffer(),
+                typed_array.byte_offset() + k * typed_array.element_size(),
+                typed_array.kind().element_type(),
+                array.byte_offset(),
+                array.kind().element_type(),
+                count,
+            );
         }
 
         // 15. Return A.

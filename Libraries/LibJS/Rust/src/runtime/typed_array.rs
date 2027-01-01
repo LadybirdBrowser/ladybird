@@ -1146,16 +1146,13 @@ fn initialize_typed_array_from_typed_array(
     let source_data = source_array.viewed_array_buffer();
 
     // 2. Let elementType be TypedArrayElementType(O).
-    let element_type = typed_array.element_name();
+    let element_type = typed_array.kind().element_type();
 
     // 3. Let elementSize be TypedArrayElementSize(O).
     let element_size = typed_array.element_size();
 
     // 4. Let srcType be TypedArrayElementType(srcArray).
-    let source_type = source_array.element_name();
-
-    // 5. Let srcElementSize be TypedArrayElementSize(srcArray).
-    let source_element_size = source_array.element_size() as u64;
+    let source_type = source_array.kind().element_type();
 
     // 6. Let srcByteOffset be srcArray.[[ByteOffset]].
     let source_byte_offset = source_array.byte_offset();
@@ -1194,51 +1191,7 @@ fn initialize_typed_array_from_typed_array(
             );
         }
 
-        // c. Let srcByteIndex be srcByteOffset.
-        let mut source_byte_index = source_byte_offset as u64;
-
-        // d. Let targetByteIndex be 0.
-        let mut target_byte_index: u64 = 0;
-
-        // e. Let count be elementLength.
-        // f. Repeat, while count > 0,
-        // OPTIMIZATION: The new buffer is not shared, so a source buffer that is not shared either converts in one pass.
-        let element_count = if source_data.is_shared_array_buffer() {
-            element_length
-        } else {
-            source_data.convert_elements_to(
-                &data,
-                source_byte_offset,
-                source_array.kind().element_type(),
-                0,
-                typed_array.kind().element_type(),
-                element_length,
-            );
-            0
-        };
-        for _ in 0..element_count {
-            // i. Let value be GetValueFromBuffer(srcData, srcByteIndex, srcType, true, unordered).
-            let value = source_array.get_value_from_buffer(vm, source_byte_index as usize, Order::Unordered);
-
-            // ii. Perform SetValueInBuffer(data, targetByteIndex, elementType, value, true, unordered).
-            data.set_value(
-                vm,
-                target_byte_index as usize,
-                typed_array.kind().element_type(),
-                value,
-                true,
-                Order::Unordered,
-                true,
-            );
-
-            // iii. Set srcByteIndex to srcByteIndex + srcElementSize.
-            source_byte_index += source_element_size;
-
-            // iv. Set targetByteIndex to targetByteIndex + elementSize.
-            target_byte_index += element_size as u64;
-
-            // v. Set count to count - 1.
-        }
+        source_data.copy_elements_to(&data, source_byte_offset, source_type, 0, element_type, element_length);
         data
     };
 
