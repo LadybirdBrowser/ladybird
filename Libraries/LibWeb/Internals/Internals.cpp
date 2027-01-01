@@ -52,7 +52,6 @@
 #include <LibWeb/HTML/EventLoop/TaskQueue.h>
 #include <LibWeb/HTML/HTMLIFrameElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
-#include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/HistoryExecutor.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
@@ -336,12 +335,6 @@ static GC::Ptr<Geometry::DOMRect> current_caret_rect(HTML::Window& window)
     return Geometry::DOMRect::create(static_cast<double>(rect->x()), static_cast<double>(rect->y()), static_cast<double>(rect->width()), static_cast<double>(rect->height()));
 }
 
-static WebIDL::ExceptionOr<bool> dispatch_user_activated_event(DOM::EventTarget& target, DOM::Event& event)
-{
-    event.set_is_trusted(true);
-    return target.dispatch_event(event);
-}
-
 static void spoof_current_url(HTML::Window& window, Utf16String const& url_string)
 {
     auto url = DOMURL::parse(url_string.utf16_view());
@@ -354,20 +347,6 @@ static void spoof_current_url(HTML::Window& window, Utf16String const& url_strin
     window.associated_document().set_origin(origin);
     HTML::relevant_settings_object(window.associated_document()).set_creation_url(url.release_value());
     window.page().client().page_did_spoof_document_origin_for_testing(window.associated_document().relevant_settings_object(), origin);
-}
-
-static void spoof_current_origin_in_this_process(HTML::Window& window, Utf16String const& url_string)
-{
-    auto url = DOMURL::parse(url_string.utf16_view());
-    VERIFY(url.has_value());
-    window.associated_document().set_origin(url->origin());
-}
-
-static void spoof_current_url_in_this_process(HTML::Window& window, Utf16String const& url_string)
-{
-    auto url = DOMURL::parse(url_string.utf16_view());
-    VERIFY(url.has_value());
-    window.associated_document().set_url(url.release_value());
 }
 
 static void load_url(HTML::Window& window, Utf16String const& url_string)
@@ -650,14 +629,6 @@ static Utf16String dump_display_list(HTML::Window& window, Painting::DisplayList
     return window.associated_document().dump_display_list(options);
 }
 
-static Vector<String> documents_in_this_process()
-{
-    Vector<String> urls;
-    for (auto const& document : HTML::main_thread_event_loop().documents_in_this_event_loop_matching([](auto const&) { return true; }))
-        urls.append(document->url().serialize());
-    return urls;
-}
-
 static GC::Ref<WebIDL::Promise> flush_session_history_traversal_queue(HTML::Window& window)
 {
     auto& settings_object = window.relevant_settings_object();
@@ -705,11 +676,6 @@ static void perform_per_test_cleanup(HTML::Window& window)
 
     // Restore the page to the visible state.
     window.page().client().page_did_make_request_for_testing("set-system-visibility-state"sv, Vector<String> { "visible"_string });
-}
-
-static void set_environments_top_level_url(HTML::Window& window, Utf16String const& url)
-{
-    window.associated_document().relevant_settings_object().set_top_level_creation_url(URL::Parser::basic_parse(url.utf16_view()));
 }
 
 // The UI process answers with the snapshot that holds the change; resolving in a task on the permissions task source lets
@@ -942,8 +908,6 @@ void web_internals_now_playing_state_for_testing(HTML::Window&, void* context, W
 FlatPtr web_internals_json_text(void* context, WebDriver::JSONCloneSteps);
 FlatPtr web_internals_devtools_properties_text(void* context, DevToolsPropertiesSteps, bool with_prototype);
 GC::Cell* web_internals_create_world_script(HTML::EnvironmentSettingsObject&, GC::Cell& world_realm, FlatPtr source);
-bool web_internals_has_pending_activity(Bindings::Wrappable&, DOM::Document*, HTML::EnvironmentSettingsObject&);
-bool web_internals_window_has_destroyed_document(Bindings::Wrappable&);
 }
 
 // A classic script of the source, which the caller gives up, of the realm that the global object of the settings object
@@ -951,22 +915,6 @@ bool web_internals_window_has_destroyed_document(Bindings::Wrappable&);
 GC::Cell* web_internals_create_world_script(HTML::EnvironmentSettingsObject& settings, GC::Cell& world_realm, FlatPtr source)
 {
     return HTML::ClassicScript::create({}, Utf16String::adopt_raw(source), settings, settings.api_base_url(), world_realm).ptr();
-}
-
-bool web_internals_has_pending_activity(Bindings::Wrappable& wrappable, DOM::Document* document, HTML::EnvironmentSettingsObject& relevant_settings_object)
-{
-    auto* target = as_if<DOM::EventTarget>(wrappable);
-    if (!target)
-        return false;
-    if (document)
-        return document->window() && HTML::has_pending_activity(document->window()->relevant_settings_object(), *target);
-    return HTML::has_pending_activity(relevant_settings_object, *target);
-}
-
-bool web_internals_window_has_destroyed_document(Bindings::Wrappable& global)
-{
-    auto* window = as_if<HTML::Window>(global);
-    return window && window->associated_document().has_been_destroyed();
 }
 
 extern "C" {
@@ -1118,7 +1066,6 @@ bool web_internals_ingest_hsts_header(DOM::RustFFI::HookException*, HTML::Window
 WebIDL::Promise* web_internals_is_known_hsts_host(HTML::Window&, FlatPtr domain);
 void web_internals_copy_context_menu_image(HTML::Window&);
 bool web_internals_audio_capture_is_pending();
-bool web_internals_media_element_is_fetching(GC::Cell& element);
 u32 web_internals_camera_capture_stream_count();
 u64 web_internals_audio_capture_stream_count();
 void web_internals_tab_audibility_transitions(HTML::Window&, void* transitions, void (*append)(void*, FlatPtr));
@@ -1129,7 +1076,6 @@ FlatPtr web_internals_dump_gc_graph();
 void web_internals_disconnect_image_decoder();
 FlatPtr web_internals_heap_census();
 bool web_internals_has_populated_document(HTML::Window&, GC::Cell& iframe);
-void web_internals_documents_in_this_process(void* urls, void (*append)(void*, FlatPtr));
 WebIDL::Promise* web_internals_flush_session_history_traversal_queue(HTML::Window&);
 FlatPtr web_internals_document_source(GC::Cell& document);
 void web_internals_debugger_sources(GC::Cell& document, void* sources, void (*append)(void*, FlatPtr));
@@ -1149,14 +1095,12 @@ GC::ForeignCell* web_internals_dispatch_pointer_input(DOM::Document&, WebDriver:
 void web_internals_send_key_input_through_ui_process(DOM::Document&, WebDriver::KeyInput const&);
 void web_internals_hold_next_frame(bool layout);
 u64 web_internals_wheel_event_listener_state_generation(HTML::Window&);
-void web_internals_for_each_active_document_of_frames(HTML::Window&, void* context, void (*append)(void* context, DOM::Document&));
 FlatPtr web_internals_last_frame_presented_by(GC::Cell& document);
 FlatPtr web_internals_display_list_window_scroll_positions(GC::Cell& document);
 bool web_internals_last_frame_keyboard_scroll_state_is_current(HTML::Window&);
 void web_internals_release_held_frame();
 bool web_internals_rendering_update_holds_tasks_of(GC::Cell& document);
 void web_internals_did_finish_test(HTML::Window&, FlatPtr text);
-void web_internals_force_incompatible_visual_context_tree_rebuild(HTML::Window&);
 void web_internals_set_force_dark_enabled(HTML::Window&, bool enabled);
 void web_internals_set_show_line_box_borders(HTML::Window&, bool enabled);
 void web_internals_set_force_dark_thresholds(HTML::Window&, i32 foreground, i32 background);
@@ -1168,15 +1112,11 @@ u64 web_internals_describe_owners_of_visual_context_nodes(HTML::Window&);
 void web_internals_begin_input_trace(HTML::Window&);
 void web_internals_record_display_list_for_testing(HTML::Window&, bool paint_overlay, bool cold, bool finest_runs);
 void web_internals_resize_window(HTML::Window&, i32 width, i32 height);
-bool web_internals_headless(HTML::Window&);
 bool web_internals_screen_wake_lock_active(HTML::Window&);
-bool web_internals_needs_repaint(HTML::Window&);
-bool web_internals_needs_display_list_record(HTML::Window&);
 void web_internals_set_user_style(HTML::Window&, FlatPtr source);
 void web_internals_set_preferred_color_scheme(HTML::Window&, FlatPtr color_scheme);
 void web_internals_set_page_focus(HTML::Window&, bool has_focus);
 u64 web_internals_task_queue_length();
-FlatPtr web_internals_canvas_color_scheme(HTML::Window&);
 FlatPtr web_internals_dictionary_lookup_at(HTML::Window&, double x, double y);
 void web_internals_gc();
 void web_internals_gc_young();
@@ -1187,23 +1127,17 @@ u32 web_internals_network_body_pump_count();
 u64 web_internals_speculative_request_count();
 bool web_internals_set_time_zone(DOM::RustFFI::HookException*, FlatPtr time_zone, FlatPtr& previous_time_zone);
 Geometry::DOMRect* web_internals_current_caret_rect(HTML::Window&);
-void web_internals_grant_transient_activation(HTML::Window&);
 void web_internals_set_blocks_pop_ups(HTML::Window&, bool blocks);
 void web_internals_spoof_current_url(HTML::Window&, FlatPtr url);
-void web_internals_spoof_current_origin_in_this_process(HTML::Window&, FlatPtr url);
-void web_internals_spoof_current_url_in_this_process(HTML::Window&, FlatPtr url);
 void web_internals_set_navigator_compatibility_mode(Bindings::InternalsNavigatorCompatibilityMode mode);
 void web_internals_load_url(HTML::Window&, FlatPtr url);
 bool web_internals_has_cookie_for_url(DOM::RustFFI::HookException*, HTML::Window&, FlatPtr url, FlatPtr name, FlatPtr value, bool& has_cookie);
-void web_internals_set_environments_top_level_url(HTML::Window&, FlatPtr url);
 WebIDL::Promise* web_internals_set_permission(HTML::Window&, FlatPtr name, FlatPtr state);
 WebIDL::Promise* web_internals_request_display_capture(DOM::RustFFI::HookException*, HTML::Window&, bool monitors, bool windows);
 WebIDL::Promise* web_internals_advance_permission_clock(HTML::Window&, u64 milliseconds);
 FlatPtr web_internals_decoded_image_frame_size(GC::Cell& image);
-bool web_internals_dispatch_user_activated_event(DOM::RustFFI::HookException*, GC::Cell& target, DOM::Event& event, bool& dispatch_result);
 FlatPtr web_internals_dump_display_list(HTML::Window&, bool owners, bool text, bool fonts, bool record_ids, bool chunks, bool raw_node_indices, bool jsonl);
 FlatPtr web_internals_dump_display_list_for_changes(HTML::Window&, bool raw_node_indices, i64& document_id);
-void web_internals_set_highlighted_node(HTML::Window&, GC::Cell* node);
 void web_internals_lend_json(FlatPtr text, void* context, WebDriver::JSONNodeSteps);
 void web_internals_deliver_audio_frames(MediaCapture::MediaStreamTrack& track, u32 sample_rate, ReadonlySpan<float> samples, u32 channels);
 void web_internals_deliver_audio_frames_while_main_thread_is_blocked(MediaCapture::MediaStreamTrack& track, u32 sample_rate, ReadonlySpan<float> samples, u32 channels);
@@ -1486,11 +1420,6 @@ bool web_internals_audio_capture_is_pending()
     return Audio::ClientConnection::capture_is_pending_for_testing();
 }
 
-bool web_internals_media_element_is_fetching(GC::Cell& element)
-{
-    return HTML::is_media_fetching(as<HTML::HTMLMediaElement>(static_cast<DOM::Element&>(element)));
-}
-
 u32 web_internals_camera_capture_stream_count()
 {
     return Camera::ClientConnection::capture_stream_count_for_testing();
@@ -1545,12 +1474,6 @@ bool web_internals_has_populated_document(HTML::Window& window, GC::Cell& iframe
     if (!navigable)
         return false;
     return window.associated_document().page().client().page_did_request_has_populated_document_for_testing(navigable->id());
-}
-
-void web_internals_documents_in_this_process(void* urls, void (*append)(void*, FlatPtr))
-{
-    for (auto const& url : documents_in_this_process())
-        append(urls, Utf16String::from_utf8(url).into_raw());
 }
 
 WebIDL::Promise* web_internals_flush_session_history_traversal_queue(HTML::Window& window)
@@ -1716,15 +1639,6 @@ u64 web_internals_wheel_event_listener_state_generation(HTML::Window& window)
     return window.associated_document().wheel_event_listener_state_generation();
 }
 
-void web_internals_for_each_active_document_of_frames(HTML::Window& window, void* context, void (*append)(void* context, DOM::Document&))
-{
-    for (auto const& navigable : window.associated_document().inclusive_descendant_navigables()) {
-        auto* local_navigable = as_if<HTML::LocalNavigable>(*navigable);
-        if (local_navigable && local_navigable->active_document())
-            append(context, *local_navigable->active_document());
-    }
-}
-
 void web_internals_hold_next_frame(bool layout)
 {
     auto& event_loop = HTML::main_thread_event_loop();
@@ -1766,14 +1680,6 @@ void web_internals_did_finish_test(HTML::Window& window, FlatPtr text)
 {
     perform_per_test_cleanup(window);
     window.page().client().page_did_finish_test(Utf16String::from_raw(text));
-}
-
-void web_internals_force_incompatible_visual_context_tree_rebuild(HTML::Window& window)
-{
-    auto& document = window.associated_document();
-    if (!document.has_committed_viewport_box())
-        return;
-    CSS::StyleEngineFFI::rust_css_rebuild_visual_contexts(&document);
 }
 
 void web_internals_set_force_dark_enabled(HTML::Window& window, bool enabled)
@@ -1866,30 +1772,9 @@ void web_internals_resize_window(HTML::Window& window, i32 width, i32 height)
     window.page().client().page_did_request_resize_window({ width, height }, nullptr);
 }
 
-bool web_internals_headless(HTML::Window& window)
-{
-    return window.page().client().is_headless();
-}
-
 bool web_internals_screen_wake_lock_active(HTML::Window& window)
 {
     return window.page().is_screen_wake_lock_active();
-}
-
-bool web_internals_needs_repaint(HTML::Window& window)
-{
-    Layout::ForcedReadScope read { window.associated_document() };
-    window.associated_document().update_highlight_states_if_needed(read);
-    auto local_root = local_root_of(window);
-    return local_root && local_root->needs_repaint();
-}
-
-bool web_internals_needs_display_list_record(HTML::Window& window)
-{
-    Layout::ForcedReadScope read { window.associated_document() };
-    window.associated_document().update_highlight_states_if_needed(read);
-    auto local_root = local_root_of(window);
-    return local_root && local_root->needs_to_record_display_list();
 }
 
 void web_internals_set_user_style(HTML::Window& window, FlatPtr source)
@@ -1912,14 +1797,6 @@ void web_internals_set_page_focus(HTML::Window& window, bool has_focus)
 u64 web_internals_task_queue_length()
 {
     return HTML::main_thread_event_loop().task_queue().size_slow();
-}
-
-FlatPtr web_internals_canvas_color_scheme(HTML::Window& window)
-{
-    auto& document = window.associated_document();
-    Layout::ForcedReadScope read { document };
-    document.update_layout(DOM::UpdateLayoutReason::Debugging);
-    return CSS::preferred_color_scheme_to_utf16_fly_string(document.canvas_color_scheme(read)).to_utf16_string().into_raw();
 }
 
 FlatPtr web_internals_dictionary_lookup_at(HTML::Window& window, double x, double y)
@@ -1977,11 +1854,6 @@ Geometry::DOMRect* web_internals_current_caret_rect(HTML::Window& window)
     return current_caret_rect(window).ptr();
 }
 
-void web_internals_grant_transient_activation(HTML::Window& window)
-{
-    window.notify_about_user_activation();
-}
-
 void web_internals_set_blocks_pop_ups(HTML::Window& window, bool blocks)
 {
     window.page().set_should_block_pop_ups(blocks);
@@ -1990,16 +1862,6 @@ void web_internals_set_blocks_pop_ups(HTML::Window& window, bool blocks)
 void web_internals_spoof_current_url(HTML::Window& window, FlatPtr url)
 {
     spoof_current_url(window, Utf16String::from_raw(url));
-}
-
-void web_internals_spoof_current_origin_in_this_process(HTML::Window& window, FlatPtr url)
-{
-    spoof_current_origin_in_this_process(window, Utf16String::from_raw(url));
-}
-
-void web_internals_spoof_current_url_in_this_process(HTML::Window& window, FlatPtr url)
-{
-    spoof_current_url_in_this_process(window, Utf16String::from_raw(url));
 }
 
 void web_internals_set_navigator_compatibility_mode(Bindings::InternalsNavigatorCompatibilityMode mode)
@@ -2029,11 +1891,6 @@ bool web_internals_has_cookie_for_url(DOM::RustFFI::HookException* exception, HT
         return false;
     has_cookie = result.release_value();
     return true;
-}
-
-void web_internals_set_environments_top_level_url(HTML::Window& window, FlatPtr url)
-{
-    set_environments_top_level_url(window, Utf16String::from_raw(url));
 }
 
 static Optional<double> optional_double(double const* value)
@@ -2068,15 +1925,6 @@ FlatPtr web_internals_decoded_image_frame_size(GC::Cell& image)
     return Utf16String::from_utf8(decoded_image_frame_size(as<DOM::Element>(image))).into_raw();
 }
 
-bool web_internals_dispatch_user_activated_event(DOM::RustFFI::HookException* exception, GC::Cell& target, DOM::Event& event, bool& dispatch_result)
-{
-    auto result = dispatch_user_activated_event(as<DOM::EventTarget>(target), event);
-    if (!DOM::completed_normally(*exception, result))
-        return false;
-    dispatch_result = result.release_value();
-    return true;
-}
-
 FlatPtr web_internals_dump_display_list(HTML::Window& window, bool owners, bool text, bool fonts, bool record_ids, bool chunks, bool raw_node_indices, bool jsonl)
 {
     Painting::DisplayListDumpOptions options {
@@ -2096,14 +1944,6 @@ FlatPtr web_internals_dump_display_list_for_changes(HTML::Window& window, bool r
     auto& document = window.associated_document();
     document_id = document.unique_id().value();
     return document.dump_display_list({ .raw_node_indices = raw_node_indices, .jsonl = true }).into_raw();
-}
-
-void web_internals_set_highlighted_node(HTML::Window& window, GC::Cell* node)
-{
-    if (node)
-        DOM::Document::highlight_node(as<DOM::Node>(*node), {});
-    else
-        window.associated_document().remove_inspector_overlays(DOM::RustFFI::InspectorOverlayKind::Highlight);
 }
 
 void web_internals_lend_json(FlatPtr text, void* context, WebDriver::JSONNodeSteps steps)

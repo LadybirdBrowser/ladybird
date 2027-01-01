@@ -25,11 +25,8 @@ use libweb_rust::dom::bindings as dom_bindings;
 
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::{ByteString, UsvString};
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_event_target::DomEventTarget;
-use crate::bindings::environment_settings_object::{
-    CppEnvironmentSettingsObject, relevant_settings_object, settings_object_argument,
-};
+use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Interface, Ref, wrap};
 use crate::bindings::promise::{OnceSteps, WaitingSteps};
@@ -190,17 +187,6 @@ pub(crate) fn global_scope_objects(vm: &Vm, realm: Gc<Realm>) -> Gc<EmbedderCell
 
 pub(crate) fn global_scope_objects_if_any(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<EmbedderCell<GlobalScopeObjects>>> {
     realm_data(vm, realm).global_scope_objects.get()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_has_pending_activity(
-    global_settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    event_target: &LentCppCell<cpp_class::EventTarget>,
-) -> bool {
-    let (vm, realm) = settings_object_argument(global_settings_object);
-    let address = CppEventTarget::from_lent(event_target).as_ptr().addr();
-    global_scope_objects_if_any(vm, realm)
-        .is_some_and(|objects| objects.objects_with_pending_activity.borrow().contains_key(&address))
 }
 
 pub(super) fn clear_objects_with_pending_activity(vm: &Vm, realm: Gc<Realm>) {

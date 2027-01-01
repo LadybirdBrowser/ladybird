@@ -667,7 +667,7 @@ impl Window {
 
     // https://html.spec.whatwg.org/multipage/interaction.html#activation-notification
     // Steps 5.1 to 5.4 for one of the windows.
-    fn notify_about_user_activation(&self) {
+    pub(crate) fn notify_about_user_activation(&self) {
         // 5.1. Set window's last activation timestamp to the current high resolution time.
         self.last_activation_timestamp
             .set(self.window.relevant_settings_object().current_high_resolution_time());

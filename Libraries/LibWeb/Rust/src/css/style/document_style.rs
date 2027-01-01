@@ -197,8 +197,8 @@ pub(super) fn style_of(document: &NodeRef) -> &DocumentStyle {
 }
 
 // NB: The codes are those of PreferredColorScheme.
-const DARK: u8 = 1;
-const LIGHT: u8 = 2;
+pub(crate) const DARK: u8 = 1;
+pub(crate) const LIGHT: u8 = 2;
 
 /// Sets the color schemes `document` supports, if it says which, and restyles what depends on them where they changed.
 pub(crate) fn set_supported_color_schemes(document: NodeRef, schemes: Option<Vec<Utf16FlyString>>, only: bool) {
@@ -278,7 +278,7 @@ fn canvas_color(document: NodeRef, read: &BegunRead, preferred: u8) -> Color {
     system_color(keyword::CANVAS, canvas_color_scheme(document, read, preferred) == DARK)
 }
 
-fn canvas_color_scheme(document: NodeRef, read: &BegunRead, preferred: u8) -> u8 {
+pub(crate) fn canvas_color_scheme(document: NodeRef, read: &BegunRead, preferred: u8) -> u8 {
     let supported = style_of(&document).supported_color_schemes.borrow();
     match read_html_element_ui(document, read, |ui| {
         (ui.color_scheme, ui.color_schemes.as_slice().is_empty())

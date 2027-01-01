@@ -1875,9 +1875,8 @@ pub(super) fn media_source_buffered_ranges_changed(main_thread: &mut MayRunScrip
     update_ready_state(main_thread, element);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_is_fetching(element: EntryNode<'_>) -> bool {
-    let (_main_thread, element) = element.enter();
+/// Whether `element` is fetching its media resource.
+pub(crate) fn is_fetching(element: NodeRef) -> bool {
     remote_fetch_data(&element).is_some_and(|fetch_data| fetch_data.fetch_controller().is_some())
 }
 

@@ -224,6 +224,16 @@ impl CppEventTarget {
         }
     }
 
+    /// Whether the target has pending activity in the global object of the realm.
+    pub(crate) fn has_pending_activity(&self, realm: Gc<Realm>) -> bool {
+        global_scope_objects_if_any(Vm::of_this_thread(), realm).is_some_and(|objects| {
+            objects
+                .objects_with_pending_activity
+                .borrow()
+                .contains_key(&self.as_ptr().addr())
+        })
+    }
+
     /// Returns the legacyOutputDidListenersThrowFlag.
     pub(crate) fn dispatch_event_with_legacy_output_did_listeners_throw_flag(
         &self,

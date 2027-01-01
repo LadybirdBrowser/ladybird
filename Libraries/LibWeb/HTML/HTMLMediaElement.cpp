@@ -36,11 +36,6 @@ static bool has_media_flag(HTMLMediaElement const& element, u32 flag)
 
 static void upon_has_ended_playback_possibly_changed(HTMLMediaElement&);
 
-bool is_media_fetching(HTMLMediaElement const& element)
-{
-    return DOM::RustFFI::rust_html_media_is_fetching(&element);
-}
-
 Utf16String const& media_current_src(HTMLMediaElement const& element)
 {
     return media_core(element).current_src;
