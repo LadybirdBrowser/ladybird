@@ -15,8 +15,8 @@ use std::sync::Arc;
 use ak::Utf16String;
 use libcore_rust::core_event_loop::CoreEventLoop;
 use libjs_rust::api::{
-    Array, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, GcWeak, MarkedVec, Object, PropertyKey, RecordedCell,
-    TypedArrayBase, TypedArrayKind, Value, Vm, call, construct, create_typed_array,
+    Array, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, GcWeak, IntegrityLevel, MarkedVec, Must, Object,
+    PropertyKey, RecordedCell, TypedArrayBase, TypedArrayKind, Value, Vm, call, construct, create_typed_array,
 };
 use libjs_rust::api::{Gc, Trace};
 use libweb_webaudio::rendering::audio_worklet_pipe::{
@@ -555,6 +555,7 @@ impl AudioWorkletNode {
                                         )
                                         .expect("a new array accepts a property");
                                 }
+                                channels.set_integrity_level(vm, IntegrityLevel::Frozen).must();
                                 channels
                             };
 
@@ -577,6 +578,7 @@ impl AudioWorkletNode {
                                 )
                                 .expect("a new array accepts a property");
                         }
+                        inputs.set_integrity_level(vm, IntegrityLevel::Frozen).must();
 
                         let output_channel_count = |output: usize| -> usize {
                             if config.output_channel_count_matches_input {
@@ -600,6 +602,7 @@ impl AudioWorkletNode {
                                 )
                                 .expect("a new array accepts a property");
                         }
+                        outputs.set_integrity_level(vm, IntegrityLevel::Frozen).must();
 
                         let parameters = Object::create(vm, realm, Some(realm.intrinsics().object_prototype(vm)));
                         for param_index in 0..config.param_count {
@@ -618,6 +621,7 @@ impl AudioWorkletNode {
                                 )
                                 .expect("a new parameters object accepts a property");
                         }
+                        parameters.set_integrity_level(vm, IntegrityLevel::Frozen).must();
 
                         // 4.4.4.7. Let getResult be Get(O, "process").
                         let process_value =
