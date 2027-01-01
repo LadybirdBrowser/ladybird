@@ -351,9 +351,17 @@ void ApplyHistoryStep::process_changing_navigable_continuations()
             //       that is synchronous navigation steps with a target navigable not contained in
             //       navigablesThatMustWaitBeforeHandlingSyncNavigation.
             //    2. Remove steps from traversable's session history traversal queue's algorithm set.
+            // AD-HOC: Steps whose navigable has no session history entries yet stay in the queue, behind the steps that
+            //         create its nested history. They would find nothing to replace, and their entry would be lost.
+            Function<bool(Web::HTML::CrossProcessId const&)> must_wait = [&](auto const& navigable_id) {
+                if (m_navigables_that_must_wait_before_handling_sync_navigation.contains(navigable_id))
+                    return true;
+                auto navigable = m_traversable.find(navigable_id);
+                return navigable.has_value() && !m_session_history.get_session_history_entries(*navigable).has_value();
+            };
             for (;;) {
                 auto item = m_session_history_traversal_queue.take_first_synchronous_navigation_steps_not_targeting(
-                    m_navigables_that_must_wait_before_handling_sync_navigation,
+                    must_wait,
                     *m_synchronous_navigation_steps_to_jump_through);
                 if (!item.has_value())
                     break;

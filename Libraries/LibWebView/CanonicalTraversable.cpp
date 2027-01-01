@@ -2409,9 +2409,9 @@ void CanonicalTraversable::enqueue_history_operation(Web::HTML::CrossProcessId o
     if (auto const* parameters = request.get_pointer<Web::FinalizeSameDocumentNavigationHistoryOperationParameters>()) {
         // https://html.spec.whatwg.org/multipage/browsing-the-web.html#url-and-history-update-steps
         // NB: The process hosting navigable's active document ran these steps, and reports newEntry with the
-        //     synchronous navigation steps it appended. Those steps make newEntry navigable's active entry here: they
-        //     can jump the queue ahead of the steps creating navigable's nested history, and then find no session
-        //     history to hold newEntry.
+        //     synchronous navigation steps it appended. Those steps make newEntry navigable's active entry here: the
+        //     steps creating navigable's nested history can still be ahead of them in the queue, and until those have
+        //     run there is no session history to hold newEntry.
         if (auto navigable = find(parameters->navigable_id); navigable.has_value()) {
             if (parameters->previous_entry_persisted_state.has_value())
                 update_session_history_entry_persisted_state(*navigable, *parameters->previous_entry_persisted_state);

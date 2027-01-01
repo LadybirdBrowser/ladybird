@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const url = await httpTestServer().createEcho("GET", `/frame-that-navigates-${crypto.randomUUID()}`, {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: "<!DOCTYPE html>",
+        });
+        const addFrame = attributes => {
+            const frame = Object.assign(document.createElement("iframe"), attributes);
+            document.body.append(frame);
+            return frame;
+        };
+        const loads = [];
+        for (let i = 0; i < 12; ++i) loads.push(new Promise(resolve => addFrame({ src: url, onload: resolve })));
+        const emptyFrames = [];
+        while (emptyFrames.length < 30) {
+            const frame = addFrame({});
+            frame.contentDocument.open();
+            frame.contentDocument.write("<!DOCTYPE html>");
+            frame.contentDocument.close();
+            frame.contentWindow.history.replaceState("first", "");
+            emptyFrames.push(frame);
+            await timeout(0);
+        }
+        await Promise.all(loads);
+
+        let framesThatWentBack = 0;
+        for (const { contentWindow } of emptyFrames) {
+            contentWindow.history.pushState("second", "");
+            const popped = new Promise(resolve => (contentWindow.onpopstate = ({ state }) => resolve(state)));
+            contentWindow.history.back();
+            if ((await popped) === "first") ++framesThatWentBack;
+        }
+        println(`frames that went back to their first entry: ${framesThatWentBack} of ${emptyFrames.length}`);
+    });
+</script>
