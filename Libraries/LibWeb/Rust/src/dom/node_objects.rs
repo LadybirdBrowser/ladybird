@@ -4,26 +4,26 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The classes of nodes whose objects Rust defines whole: Text, CDATASection, Comment, ProcessingInstruction,
-//! DocumentType, Attr and DocumentFragment. Rust lays
-//! out each object as a struct of its own, allocates it from LibGC's heap with a type info of its own, traces it,
-//! finalizes it and destroys it. C++ keeps the class as a shell over the object, through which C++ code and the
-//! bindings reach the node as before. The shell has no member of its own beyond the core C++ reads at its end, and
-//! no allocator, so C++ can neither allocate one nor construct one but as the probe below, and its destructor is
-//! private and never runs.
+//! The classes of nodes, whose objects Rust defines. Rust lays out each object as a struct of its own, allocates it
+//! from LibGC's heap with a type info of its own, traces it, finalizes it and destroys it. Those of elements are in
+//! element_objects.rs. C++ has a class for each, as a shell that only names the type, through which C++ code reaches
+//! the node. It never makes one, and its destructor never runs.
 //!
 //! What C++ still owns of such a node is what the prefixes keep in opaque slots (see prefix.rs). Rust writes them as the
-//! constructors of the C++ classes would: the vtable pointer, which C++ reads once from a probe of each class that it
-//! constructs as it registers the hooks below, the cell header, and the null wrapper, data and rare data. LibGC
-//! dispatches through the type info Rust gives each class, whose functions trace, finalize, measure and destroy the
-//! fields Rust defines, and have C++ do the same for the members in the slots through the hooks.
+//! constructors of the C++ classes would: the vtable pointer, which is that of DOM::Element for every element and that
+//! of DOM::Node for every other node, the cell header, and the null wrapper, data and rare data. LibGC dispatches
+//! through the type info Rust gives each class, whose functions trace, finalize, measure and destroy the fields Rust
+//! defines, and have C++ do the same for the members in the slots through the hooks.
+//!
+//! Only a document has more: after the prefix Rust makes comes a payload, which C++ constructs in place (see
+//! DOM::RustMadePrefix), visits, finalizes and destroys.
 //!
 //! The objects are allocated with the size and alignment of their structs, in blocks of their own for each
-//! class, and traced on the main thread only, as C++ cells are, since what C++ visits of them is not all their own.
+//! class. All but elements are traced on the main thread only, as C++ cells are, since what C++ visits of them is not
+//! all their own.
 
 use core::cell::UnsafeCell;
 use core::ffi::c_void;
-use core::mem::MaybeUninit;
 use core::ptr::NonNull;
 
 use libgc_api::capi::{self, CellTypeInfo, GCVisitor};
@@ -35,11 +35,10 @@ use liburl_rust::{RustUrl, Url};
 use super::attr::AttrCore;
 use super::attr::attr_value;
 use super::attributes;
+use super::element_objects::{self, ElementClasses};
 use super::event_target::EventTargetCell;
 use super::node::NodeCell;
 use super::node::compress;
-use super::node_class::NODE_OBJECT_HAS_PAYLOAD;
-use super::node_class::NODE_OBJECT_PAYLOAD_HAS_EDGES;
 use super::node_class::NodeClassId;
 use super::node_core::CharacterDataCore;
 use super::node_core::DocumentCore;
@@ -69,44 +68,40 @@ use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-/// What C++ registers for the nodes whose objects Rust defines: the vtable pointer it writes into an object of each
-/// class as it constructs one, and the callbacks through which it visits, finalizes, measures and destroys what it
-/// keeps in the opaque slots of a node's prefixes.
+/// What C++ registers for the nodes, whose objects Rust defines: the vtable pointers it would write into them, and the
+/// callbacks through which it visits, finalizes, measures and destroys what it keeps in the opaque slots of a node's
+/// prefixes and in the payload of a document.
 #[repr(C)]
 pub struct NodeObjectHooks {
-    pub text_vtable: *const c_void,
-    pub cdata_section_vtable: *const c_void,
-    pub comment_vtable: *const c_void,
-    pub processing_instruction_vtable: *const c_void,
-    pub document_type_vtable: *const c_void,
-    pub attr_vtable: *const c_void,
-    pub document_fragment_vtable: *const c_void,
-    pub shadow_root_vtable: *const c_void,
+    /// The vtable pointer of every node that is neither an element nor a document.
+    pub node_vtable: *const c_void,
+    /// The vtable pointer of every element.
+    pub element_vtable: *const c_void,
+    /// The size of a document, with its payload.
+    pub document_size: usize,
     /// Visits the cells the members in the opaque slots of `node` hold. Runs on the main thread, while the collector
     /// marks or gathers a graph of the heap.
     pub visit_slot_edges: unsafe extern "C" fn(node: &NodeCell, visitor: *mut GCVisitor),
-    /// Runs DOM::Node::finalize() on `node`, which the collector found dead, and which finalizes the members in the
-    /// opaque slots.
+    /// Visits the cells that `document` holds in its payload and in the opaque slots of its prefixes. Runs on the main
+    /// thread, while the collector marks or gathers a graph of the heap.
+    pub visit_edges: unsafe extern "C" fn(document: &NodeCell, visitor: *mut GCVisitor),
+    /// Runs the finalize() of `node`, which the collector found dead: that of DOM::Node, which finalizes the members in
+    /// the opaque slots, or that of DOM::Document.
     pub finalize: unsafe extern "C" fn(node: &NodeCell),
-    /// The size of the memory outside the heap that `node` holds, as the C++ class of the node measures it.
+    /// The size of the memory outside the heap that `node` holds, as C++ measures it.
     pub external_memory_size: unsafe extern "C" fn(node: &NodeCell) -> usize,
-    /// Destroys the members in the opaque slots of `node`, which the collector found dead and finalized, and whose
-    /// cell it is about to free.
-    pub destroy_slots: unsafe extern "C" fn(node: &NodeCell),
-    /// Visits the cells that `node`, a node of a class with a payload with cells, holds through the visit_edges() of
-    /// its class, which visits those of the opaque slots as well. Runs on the main thread, while the collector marks or
-    /// gathers a graph of the heap.
-    pub visit_edges: unsafe extern "C" fn(node: &NodeCell, visitor: *mut GCVisitor),
-    /// Runs the destructor of the class of `node`, a node of a class with a payload, which the collector found dead and
-    /// finalized, once Rust has released what the cores of its prefix hold.
+    /// Destroys the members in the opaque slots of `node`, and the payload of a document, once Rust has released what
+    /// the cores of its prefix hold. The collector found the node dead and finalized it, and is about to free its cell.
     pub destroy: unsafe extern "C" fn(node: &NodeCell),
 }
 
 /// The hooks C++ registers, and an allocator for each class, which live for the rest of the process.
-struct NodeObjects {
+pub(super) struct NodeObjects {
     gc_layout: capi::GCLayout,
-    hooks: &'static NodeObjectHooks,
-    null_weak_impl: u64,
+    pub(super) hooks: &'static NodeObjectHooks,
+    pub(super) null_weak_impl: u64,
+    /// The words C++ would write into a new node that is neither an element nor a document.
+    node_words: CxxWords,
     text: Allocator,
     cdata_section: Allocator,
     comment: Allocator,
@@ -116,32 +111,21 @@ struct NodeObjects {
     document_fragment: Allocator,
     shadow_root: Allocator,
     document: Allocator,
-    html_document: Allocator,
-    xml_document: Allocator,
-}
-
-impl NodeObjects {
-    #[inline(always)]
-    fn words(&self, vtable: *const c_void) -> CxxWords {
-        CxxWords {
-            vtable: vtable.addr() as u64,
-            null_weak_impl: self.null_weak_impl,
-        }
-    }
+    pub(super) element_classes: ElementClasses,
 }
 
 /// The registered state, which C++ sets once, before any node exists, and never changes after that.
 #[repr(transparent)]
 struct RegisteredNodeObjects(UnsafeCell<Option<NodeObjects>>);
 
-// SAFETY: The state is set once, before any node exists, and only the main thread, which makes, traces and destroys
-//         every node, reads it.
+// SAFETY: The state is set once, before any node exists, and only the main thread, which makes, finalizes and destroys
+//         every node, and traces those C++ visits, reads it.
 unsafe impl Sync for RegisteredNodeObjects {}
 
 static NODE_OBJECTS: RegisteredNodeObjects = RegisteredNodeObjects(UnsafeCell::new(None));
 
 #[inline(always)]
-fn node_objects() -> &'static NodeObjects {
+pub(super) fn node_objects() -> &'static NodeObjects {
     // SAFETY: Nothing writes the state after the first node exists, see RegisteredNodeObjects.
     unsafe { (*NODE_OBJECTS.0.get()).as_ref() }.expect("the node object hooks are registered before any node exists")
 }
@@ -176,12 +160,17 @@ unsafe fn allocator_of<T: NodeObject>() -> Allocator {
 pub unsafe extern "C" fn rust_dom_register_node_objects(hooks: &'static NodeObjectHooks) {
     // NB: The null impl counts no references, so every null GC::Weak can hold it without taking one.
     let null_weak_impl = capi::gc_weak_impl_null().addr() as u64;
+    let words = |vtable: *const c_void| CxxWords {
+        vtable: vtable.addr() as u64,
+        null_weak_impl,
+    };
     // SAFETY: Guaranteed by the caller.
     unsafe {
         *NODE_OBJECTS.0.get() = Some(NodeObjects {
             gc_layout: libgc_api::layout::check_layout(),
             hooks,
             null_weak_impl,
+            node_words: words(hooks.node_vtable),
             text: allocator_of::<TextObject>(),
             cdata_section: allocator_of::<CDATASectionObject>(),
             comment: allocator_of::<CommentObject>(),
@@ -190,108 +179,35 @@ pub unsafe extern "C" fn rust_dom_register_node_objects(hooks: &'static NodeObje
             attr: allocator_of::<AttrObject>(),
             document_fragment: allocator_of::<DocumentFragmentObject>(),
             shadow_root: allocator_of::<ShadowRootObject>(),
-            document: payload_allocator_of::<DocumentObject>(0),
-            html_document: payload_allocator_of::<DocumentObject>(1),
-            xml_document: payload_allocator_of::<DocumentObject>(2),
+            document: document_allocator(hooks.document_size),
+            element_classes: element_objects::make_classes(words(hooks.element_vtable)),
         });
     }
 }
 
-/// The classes of nodes whose objects Rust lays out as the prefix of the class followed by a payload, which C++
-/// constructs over the prefix Rust made (see DOM::RustMadePrefix), destroys, and visits, finalizes and measures through
-/// the functions of the class: documents. Each has a type info of its own, with the cell size C++ gives
-/// the class.
-const PAYLOAD_CLASSES: [(NodeClassId, &str); 3] = [
-    (NodeClassId::Document, "Document"),
-    (NodeClassId::HTMLDocument, "HTMLDocument"),
-    (NodeClassId::XMLDocument, "XMLDocument"),
-];
-
-/// The type info of each class of PAYLOAD_CLASSES, by its index there, which rust_dom_register_node_objects() writes
-/// before any node exists, and which never changes after that.
-#[repr(transparent)]
-struct PayloadTypeInfos(UnsafeCell<[MaybeUninit<CellTypeInfo>; PAYLOAD_CLASSES.len()]>);
-
-// SAFETY: The type infos are written once, before any node exists, and only read after that.
-unsafe impl Sync for PayloadTypeInfos {}
-
-static PAYLOAD_TYPE_INFOS: PayloadTypeInfos = PayloadTypeInfos(UnsafeCell::new(
-    [const { MaybeUninit::uninit() }; PAYLOAD_CLASSES.len()],
-));
-
-/// An allocator of the nodes of the class at `index` in PAYLOAD_CLASSES, whose objects start with `T`, which LibGC
-/// traces on the main thread only, as the payload of every such class holds cells that only C++ visits.
+/// The allocator of documents, which are `document_size` bytes large. LibGC traces them on the main thread only, as
+/// their payload holds cells that only C++ visits.
 ///
 /// # Safety
 ///
-/// Only rust_dom_register_node_objects() may call it, once for each class.
-unsafe fn payload_allocator_of<T: PayloadObject>(index: usize) -> Allocator {
-    let (class_id, name) = PAYLOAD_CLASSES[index];
-    let facts = class_id.facts();
+/// Only rust_dom_register_node_objects() may call it, once.
+unsafe fn document_allocator(document_size: usize) -> Allocator {
     assert!(
-        facts.flags & NODE_OBJECT_HAS_PAYLOAD != 0
-            && facts.cell_size as usize >= size_of::<T>()
-            && facts.cell_size.is_multiple_of(align_of::<T>() as u32),
-        "a node of class {name} is its prefix and a payload"
+        document_size >= size_of::<DocumentObject>() && document_size.is_multiple_of(align_of::<DocumentObject>()),
+        "a document is its prefix and a payload"
     );
-    let type_info = CellTypeInfo {
-        cell_size: facts.cell_size,
+    let type_info: &'static CellTypeInfo = Box::leak(Box::new(CellTypeInfo {
+        cell_size: document_size as u32,
         external_memory_size: Some(external_memory_size),
-        ..cell::type_info_of::<T>(Some(finalize))
-    };
-    // SAFETY: Guaranteed by the caller; nothing reads the type info before this writes it, and it lives for the rest of
-    //         the process, at an address unique to the class.
+        ..cell::type_info_of::<DocumentObject>(Some(finalize))
+    }));
+    // SAFETY: The type info lives for the rest of the process, as the heaps the allocator allocates from may, and its
+    //         address is unique to documents.
     unsafe {
-        let type_info: &'static CellTypeInfo = (*PAYLOAD_TYPE_INFOS.0.get())[index].write(type_info);
-        let allocator = Allocator::new(type_info, name, core::ptr::from_ref(type_info).cast());
+        let allocator = Allocator::new(type_info, DocumentObject::NAME, core::ptr::from_ref(type_info).cast());
         capi::gc_allocator_set_traced_on_owner_thread_only(allocator.as_raw());
         allocator
     }
-}
-
-/// The object of a class of PAYLOAD_CLASSES, which is the prefix of the class: the payload that follows it in the cell
-/// is C++'s.
-///
-/// # Safety
-///
-/// The type must be #[repr(C)], and start with the prefix of the class, which the C++ class asserts it starts with.
-pub(super) unsafe trait PayloadObject: RustCell {
-    #[inline(always)]
-    fn node(&self) -> &NodeCell {
-        // SAFETY: The object starts with its NodePrefix, so it is a node.
-        unsafe { &*core::ptr::from_ref(self).cast::<NodeCell>() }
-    }
-}
-
-/// Has C++ visit the cells the payload of `node`, a node of a class of PAYLOAD_CLASSES, holds, and those in the opaque
-/// slots of its prefixes, through the visit_edges() of its class where its payload holds cells, which T's Trace calls
-/// after tracing its fields.
-#[inline(always)]
-fn visit_payload_edges(node: &NodeCell, visitor: &mut Visitor<'_>) {
-    let Some(raw) = visitor.as_raw() else {
-        return;
-    };
-    let hooks = node_objects().hooks;
-    // SAFETY: LibGC traces live nodes on the main thread, with a visitor that outlives the call.
-    unsafe {
-        if NodeClassId::of_cell(node).facts().flags & NODE_OBJECT_PAYLOAD_HAS_EDGES != 0 {
-            (hooks.visit_edges)(node, raw.as_ptr());
-        } else {
-            (hooks.visit_slot_edges)(node, raw.as_ptr());
-        }
-    }
-}
-
-/// Runs the destructor of the class of `object`, a node of a class of PAYLOAD_CLASSES, which destroys its payload and
-/// the members in its opaque slots, as its Drop does once it has released what its cores hold.
-///
-/// # Safety
-///
-/// LibGC must be destroying the object, which nothing reads after this.
-#[inline(always)]
-unsafe fn destroy_payload<T: PayloadObject>(object: &T) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { (node_objects().hooks.destroy)(object.node()) }
 }
 
 /// A DOM::Document, or a document of a class that derives from it: the prefix of the class, which Rust makes, traces
@@ -307,7 +223,11 @@ unsafe impl Trace for DocumentObject {
     #[inline(always)]
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         self.document.trace(visitor);
-        visit_payload_edges(self.node(), visitor);
+        let Some(raw) = visitor.as_raw() else {
+            return;
+        };
+        // SAFETY: LibGC traces live nodes on the main thread, with a visitor that outlives the call.
+        unsafe { (node_objects().hooks.visit_edges)(self.node(), raw.as_ptr()) }
     }
 }
 
@@ -317,11 +237,13 @@ unsafe impl RustCell for DocumentObject {
     const NAME: &'static str = "Document";
 }
 
-// SAFETY: The object is the prefix of DOM::Document, which Document.cpp asserts the class starts with, and which
-//         DOM::HTMLDocument and DOM::XMLDocument derive from.
-unsafe impl PayloadObject for DocumentObject {}
-
 impl DocumentObject {
+    #[inline(always)]
+    fn node(&self) -> &NodeCell {
+        // SAFETY: The object starts with its NodePrefix, so it is a node.
+        unsafe { &*core::ptr::from_ref(self).cast::<NodeCell>() }
+    }
+
     pub(super) fn core(&self) -> &DocumentCore {
         &self.document.core
     }
@@ -333,7 +255,7 @@ impl Drop for DocumentObject {
         //         of DOM::Document takes the core as release() leaves it.
         unsafe {
             self.document.core.release(&mut main_thread());
-            destroy_payload(self);
+            (node_objects().hooks.destroy)(self.node());
         }
     }
 }
@@ -393,9 +315,8 @@ const fn character_data_type_info_of<T: NodeObject>() -> CellTypeInfo {
 ///
 /// Only LibGC calls it, with a dead node of a class whose objects Rust defines whole.
 unsafe extern "C" fn finalize_node_object(cell: *mut c_void) {
-    // OPTIMIZATION: DOM::Node::finalize() only frees the node's node directory slot, and none of these classes, nor
-    //               the classes DOM::Node derives from, override finalize() with anything else, which NodeObjects.cpp
-    //               asserts. A node without a slot needs no call.
+    // OPTIMIZATION: DOM::Node::finalize() only frees the node's node directory slot, so a node without one needs no
+    //               call.
     // SAFETY: Guaranteed by the caller. Every such node starts with a NodePrefix.
     unsafe {
         if prefix_of::<NodePrefix, _>(cell.cast_const()).node_directory_slot.get() != 0 {
@@ -444,13 +365,12 @@ unsafe fn destroy_slots<T: NodeObject>(object: &T) {
         // OPTIMIZATION: Releasing the reference to the GC::WeakImpl of the node's wrapper here, as the destructor of
         //               the GC::Weak would, leaves the member holding the null impl, whose destructor does nothing. The
         //               C++ destructor runs only where another member in the slots holds something to release, see
-        //               NodePrefix::needs_cxx_destroy(). The class of the node is a shell with no members of its own,
-        //               and destroy_slots runs DOM::Node::~Node(), not the destructor of the class.
+        //               NodePrefix::needs_cxx_destroy().
         node.event_target
             .wrappable
             .release_main_world_wrapper(objects.null_weak_impl);
         if node.needs_cxx_destroy() {
-            (objects.hooks.destroy_slots)(object.node());
+            (objects.hooks.destroy)(object.node());
         }
     }
 }
@@ -516,7 +436,7 @@ node_object!(TextObject, "Text", text);
 
 static TEXT_TYPE_INFO: CellTypeInfo = character_data_type_info_of::<TextObject>();
 
-// SAFETY: The object starts with its NodePrefix, and NodeObjects.cpp asserts the size of its class.
+// SAFETY: The object starts with its NodePrefix.
 unsafe impl NodeObject for TextObject {
     const TYPE_INFO: &'static CellTypeInfo = &TEXT_TYPE_INFO;
 }
@@ -542,7 +462,7 @@ node_object!(CDATASectionObject, "CDATASection", text);
 
 static CDATA_SECTION_TYPE_INFO: CellTypeInfo = character_data_type_info_of::<CDATASectionObject>();
 
-// SAFETY: The object starts with its NodePrefix, and NodeObjects.cpp asserts the size of its class.
+// SAFETY: The object starts with its NodePrefix.
 unsafe impl NodeObject for CDATASectionObject {
     const TYPE_INFO: &'static CellTypeInfo = &CDATA_SECTION_TYPE_INFO;
 }
@@ -568,7 +488,7 @@ node_object!(CommentObject, "Comment", character_data);
 
 static COMMENT_TYPE_INFO: CellTypeInfo = character_data_type_info_of::<CommentObject>();
 
-// SAFETY: The object starts with its NodePrefix, and NodeObjects.cpp asserts the size of its class.
+// SAFETY: The object starts with its NodePrefix.
 unsafe impl NodeObject for CommentObject {
     const TYPE_INFO: &'static CellTypeInfo = &COMMENT_TYPE_INFO;
 }
@@ -600,7 +520,7 @@ node_object!(
 
 static PROCESSING_INSTRUCTION_TYPE_INFO: CellTypeInfo = character_data_type_info_of::<ProcessingInstructionObject>();
 
-// SAFETY: The object starts with its NodePrefix, and NodeObjects.cpp asserts the size of its class.
+// SAFETY: The object starts with its NodePrefix.
 unsafe impl NodeObject for ProcessingInstructionObject {
     const TYPE_INFO: &'static CellTypeInfo = &PROCESSING_INSTRUCTION_TYPE_INFO;
 }
@@ -628,7 +548,7 @@ node_object!(DocumentTypeObject, "DocumentType", node, core);
 
 static DOCUMENT_TYPE_TYPE_INFO: CellTypeInfo = type_info_of::<DocumentTypeObject>();
 
-// SAFETY: The object starts with its NodePrefix, and NodeObjects.cpp asserts the size of its class.
+// SAFETY: The object starts with its NodePrefix.
 unsafe impl NodeObject for DocumentTypeObject {
     const TYPE_INFO: &'static CellTypeInfo = &DOCUMENT_TYPE_TYPE_INFO;
 }
@@ -655,7 +575,7 @@ node_object!(AttrObject, "Attr", node, core);
 
 static ATTR_TYPE_INFO: CellTypeInfo = type_info_of::<AttrObject>();
 
-// SAFETY: The object starts with its NodePrefix, and NodeObjects.cpp asserts the size of its class.
+// SAFETY: The object starts with its NodePrefix.
 unsafe impl NodeObject for AttrObject {
     const TYPE_INFO: &'static CellTypeInfo = &ATTR_TYPE_INFO;
 }
@@ -681,7 +601,7 @@ node_object!(DocumentFragmentObject, "DocumentFragment", document_fragment);
 
 static DOCUMENT_FRAGMENT_TYPE_INFO: CellTypeInfo = type_info_of::<DocumentFragmentObject>();
 
-// SAFETY: The object starts with its NodePrefix, and NodeObjects.cpp asserts the size of its class.
+// SAFETY: The object starts with its NodePrefix.
 unsafe impl NodeObject for DocumentFragmentObject {
     const TYPE_INFO: &'static CellTypeInfo = &DOCUMENT_FRAGMENT_TYPE_INFO;
 }
@@ -917,7 +837,7 @@ pub(super) fn create_text_with_links(
     let document_pointer = context.core().document();
     let make = |node| {
         let mut text = text_prefix(
-            objects.words(objects.hooks.text_vtable),
+            objects.node_words,
             NodeClassId::Text,
             NodeType::TEXT_NODE,
             node,
@@ -948,7 +868,7 @@ pub(crate) fn create_cdata_section(
     allocate(main_thread, document, &objects.cdata_section, |node| {
         CDATASectionObject {
             text: text_prefix(
-                objects.words(objects.hooks.cdata_section_vtable),
+                objects.node_words,
                 NodeClassId::CDATASection,
                 NodeType::CDATA_SECTION_NODE,
                 node,
@@ -962,12 +882,11 @@ pub(crate) fn create_cdata_section(
 /// A new Comment node with the node document `document` and the data `data`.
 pub(crate) fn create_comment(main_thread: &mut MainThread<'_>, document: NodeRef, data: ak::Utf16String) -> NodeRef {
     let objects = node_objects();
-    let words = objects.words(objects.hooks.comment_vtable);
     let document_pointer = document.core().document();
     allocate(main_thread, document, &objects.comment, |node| CommentObject {
         character_data: CharacterDataPrefix {
             node: NodePrefix::new(
-                words,
+                objects.node_words,
                 NodeClassId::Comment,
                 NodeType::COMMENT_NODE,
                 node,
@@ -986,13 +905,12 @@ pub(crate) fn create_processing_instruction(
     target: ak::Utf16FlyString,
 ) -> NodeRef {
     let objects = node_objects();
-    let words = objects.words(objects.hooks.processing_instruction_vtable);
     let document_pointer = document.core().document();
     allocate(main_thread, document, &objects.processing_instruction, |node| {
         ProcessingInstructionObject {
             character_data: CharacterDataPrefix {
                 node: NodePrefix::new(
-                    words,
+                    objects.node_words,
                     NodeClassId::ProcessingInstruction,
                     NodeType::PROCESSING_INSTRUCTION_NODE,
                     node,
@@ -1014,12 +932,11 @@ pub(crate) fn create_document_type(
     system_id: ak::Utf16String,
 ) -> NodeRef {
     let objects = node_objects();
-    let words = objects.words(objects.hooks.document_type_vtable);
     let document_pointer = document.core().document();
     allocate(main_thread, document, &objects.document_type, |node| {
         DocumentTypeObject {
             node: NodePrefix::new(
-                words,
+                objects.node_words,
                 NodeClassId::DocumentType,
                 NodeType::DOCUMENT_TYPE_NODE,
                 node,
@@ -1040,11 +957,10 @@ pub(super) fn create_attr(
     owner_element: Option<NodePointer>,
 ) -> NodeRef {
     let objects = node_objects();
-    let words = objects.words(objects.hooks.attr_vtable);
     let document_pointer = document.core().document();
     allocate(main_thread, document, &objects.attr, |node| AttrObject {
         node: NodePrefix::new(
-            words,
+            objects.node_words,
             NodeClassId::Attr,
             NodeType::ATTRIBUTE_NODE,
             node,
@@ -1057,13 +973,12 @@ pub(super) fn create_attr(
 /// A new DocumentFragment node with the node document `document`, which has no host.
 pub(crate) fn create_document_fragment(main_thread: &mut MainThread<'_>, document: NodeRef) -> NodeRef {
     let objects = node_objects();
-    let words = objects.words(objects.hooks.document_fragment_vtable);
     let document_pointer = document.core().document();
     allocate(main_thread, document, &objects.document_fragment, |node| {
         DocumentFragmentObject {
             document_fragment: DocumentFragmentPrefix {
                 parent_node: ParentNodePrefix::new(NodePrefix::new(
-                    words,
+                    objects.node_words,
                     NodeClassId::DocumentFragment,
                     NodeType::DOCUMENT_FRAGMENT_NODE,
                     node,
@@ -1076,8 +991,7 @@ pub(crate) fn create_document_fragment(main_thread: &mut MainThread<'_>, documen
     })
 }
 
-/// The prefix of a new shadow root with the node document `document` and the host `host`, which is closed if `closed`,
-/// over which C++ then constructs the payload of DOM::ShadowRoot, as DOM::ShadowRoot::create() does.
+/// A new shadow root with the node document `document` and the host `host`, which is closed if `closed`.
 pub(super) fn create_shadow_root(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
@@ -1085,12 +999,11 @@ pub(super) fn create_shadow_root(
     closed: bool,
 ) -> NodeRef {
     let objects = node_objects();
-    let words = objects.words(objects.hooks.shadow_root_vtable);
     let document_pointer = document.core().document();
     let host_pointer = host.pointer();
     let shadow_root = allocate(main_thread, document, &objects.shadow_root, |node| {
         let node_prefix = NodePrefix::new(
-            words,
+            objects.node_words,
             NodeClassId::ShadowRoot,
             NodeType::DOCUMENT_FRAGMENT_NODE,
             node,
@@ -1115,8 +1028,8 @@ pub(super) fn create_shadow_root(
 }
 
 /// The prefix of a new document of the class `class_id` with the URL `url`, which is connected and its own node
-/// document, allocated in the heap of `relevant_global_event_target`, over which C++ then constructs the payload of the
-/// class, as DOM::Document::allocate_document() does.
+/// document, allocated in the heap of `relevant_global_event_target`, over which C++ then constructs the payload, as
+/// DOM::Document::allocate() does.
 ///
 /// # Safety
 ///
@@ -1128,21 +1041,19 @@ unsafe fn create_document(
     url: Url,
 ) -> NonNull<NodeCell> {
     let objects = node_objects();
-    let allocator = match class_id {
-        NodeClassId::Document => &objects.document,
-        NodeClassId::HTMLDocument => &objects.html_document,
-        NodeClassId::XMLDocument => &objects.xml_document,
-        _ => panic!("a document is of one of the classes of documents"),
+    assert!(class_id.is_a(NodeClassId::Document));
+    // NB: The constructor of DOM::Document writes the vtable pointer.
+    let words = CxxWords {
+        vtable: 0,
+        null_weak_impl: objects.null_weak_impl,
     };
-    // NB: The constructor of DOM::Document writes the vtable pointers.
-    let words = objects.words(core::ptr::null());
     // SAFETY: Guaranteed by the caller; the heap of the target is that of the main thread, whose token the caller holds.
     let heap = unsafe { cell::heap_of(relevant_global_event_target) };
     // SAFETY: The allocator is one of documents, whose objects start with a DocumentObject. The target, which the
     //         caller holds on the stack, outlives a collection the allocation runs, and the closure neither allocates
     //         nor reads the cell.
     let object = unsafe {
-        cell::allocate_with(heap, allocator, |cell: NonNull<DocumentObject>| {
+        cell::allocate_with(heap, &objects.document, |cell: NonNull<DocumentObject>| {
             // SAFETY: A NodeCell has no size, so the uninitialized storage is one.
             let node = compress(cell.cast::<NodeCell>().as_ref());
             // NB: A document is its own node document, and its own shadow-including root, so it is always connected.
@@ -1157,8 +1068,7 @@ unsafe fn create_document(
 }
 
 /// The prefix of a new document of the class `class_id` with the URL `url`, allocated in the heap of
-/// `relevant_global_event_target`, for DOM::Document::allocate_document(), which then constructs the payload of the
-/// class over it.
+/// `relevant_global_event_target`, for DOM::Document::allocate(), which then constructs the payload over it.
 ///
 /// # Safety
 ///

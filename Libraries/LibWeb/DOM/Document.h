@@ -152,13 +152,7 @@ public:
     void initialize_from_navigation_params(HTML::NavigationParams const&);
 
     [[nodiscard]] static GC::Ref<Document> create(Page&, GC::Ref<EventTarget> relevant_global_event_target, URL::URL const& url = URL::about_blank());
-    template<typename T>
-    [[nodiscard]] static GC::Ref<T> create(Page& page, GC::Ref<EventTarget> relevant_global_event_target, URL::URL const& url = URL::about_blank())
-    {
-        auto document = allocate_document<T>(page, relevant_global_event_target, url);
-        document->initialize_document();
-        return document;
-    }
+    [[nodiscard]] static GC::Ref<Document> create(NodeClassId, Page&, GC::Ref<EventTarget> relevant_global_event_target, URL::URL const& url = URL::about_blank());
     [[nodiscard]] static GC::Ref<Document> create_for_fragment_parsing(Page&, GC::Ref<EventTarget> relevant_global_event_target);
 
     // NB: libweb_rust releases what the core holds, which is in a union.
@@ -732,19 +726,13 @@ public:
 protected:
     virtual void visit_edges(Cell::Visitor&) override;
 
-    Document(RustMadePrefix, Page&, GC::Ref<EventTarget> relevant_global_event_target, TemporaryDocumentForFragmentParsing = TemporaryDocumentForFragmentParsing::No);
+    Document(Page&, GC::Ref<EventTarget> relevant_global_event_target, TemporaryDocumentForFragmentParsing);
     void initialize_document();
 
-    // A new document of the class T, whose node document is itself, with the relevant global object
-    // `relevant_global_event_target` and the URL `url`. libweb_rust allocates it and makes its prefix, over which C++
-    // constructs the payload of T with `args`.
-    template<typename T, typename... Args>
-    static GC::Ref<T> allocate_document(Page& page, GC::Ref<EventTarget> relevant_global_event_target, URL::URL const& url, Args&&... args)
-    {
-        auto rust_url = url.to_rust();
-        auto& document = *RustFFI::rust_dom_create_document(NodeClassTraits<T>::id, relevant_global_event_target.ptr(), &rust_url);
-        return GC::CellConstructionHook<T>::construct_payload(document, page, relevant_global_event_target, forward<Args>(args)...);
-    }
+    // A new document of the class `class_id`, which is Document or a class that derives from it, with the relevant
+    // global object `relevant_global_event_target` and the URL `url`. libweb_rust allocates it and makes its prefix,
+    // over which C++ constructs the payload.
+    static GC::Ref<Document> allocate(NodeClassId class_id, Page&, GC::Ref<EventTarget> relevant_global_event_target, URL::URL const&, TemporaryDocumentForFragmentParsing = TemporaryDocumentForFragmentParsing::No);
 
 private:
     // Brings what a recording of the element alone reads up to date. False for an element without a box to
@@ -794,14 +782,14 @@ private:
 
     // The counters behind Node::dom_tree_version() and of the character data, for the document's tree, whose
     // layout libweb_rust defines (see Rust/src/dom/tree_version.rs), which reads and moves them in place.
-    // NB: In a union, so that Document(RustMadePrefix, ...) can leave it as libweb_rust made it.
+    // NB: In a union, so that Document() can leave it as libweb_rust made it.
     union {
         RustFFI::TreeVersions m_tree_versions;
     };
 
     // The state of the document that libweb_rust's DOM algorithms read, whose layout libweb_rust defines (see
     // Rust/src/dom/node_core.rs), which reads it in place.
-    // NB: In a union, so that Document(RustMadePrefix, ...) can leave it as libweb_rust made it, and libweb_rust
+    // NB: In a union, so that Document() can leave it as libweb_rust made it, and libweb_rust
     //     releases what it holds.
     union {
         RustFFI::DocumentCore m_document_core;

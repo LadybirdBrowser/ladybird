@@ -99,9 +99,8 @@ Node* Node::from_unique_id(UniqueNodeID unique_id)
     return RustFFI::rust_dom_node_from_unique_id(unique_id.value());
 }
 
-Node::Node(VtableProbe)
-    : EventTarget()
-    , m_core {}
+Node::Node(RustMadePrefix prefix)
+    : EventTarget(prefix)
 {
     // NB: libweb_rust reads a node as the NodePrefix it starts with.
     static_assert(sizeof(Node) == sizeof(RustFFI::NodePrefix));
@@ -119,11 +118,6 @@ Node::Node(VtableProbe)
     static_assert(sizeof(NodeType) == 2 && alignof(NodeType) == 2);
     static_assert(sizeof(CSS::StyleNodeID) == 4 && alignof(CSS::StyleNodeID) == 4);
     static_assert(sizeof(CSS::TreeScopeID) == 4 && alignof(CSS::TreeScopeID) == 4);
-}
-
-Node::Node(RustMadePrefix prefix)
-    : EventTarget(prefix)
-{
 }
 
 // NB: libweb_rust skips this for a node whose object it defines whole, and that has neither event target data nor rare

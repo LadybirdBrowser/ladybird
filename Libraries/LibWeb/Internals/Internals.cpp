@@ -1562,7 +1562,7 @@ bool web_internals_audio_capture_is_pending()
 
 bool web_internals_media_element_is_fetching(GC::Cell& element)
 {
-    return HTML::is_media_fetching(as<HTML::HTMLMediaElement>(element));
+    return HTML::is_media_fetching(as<HTML::HTMLMediaElement>(static_cast<DOM::Element&>(element)));
 }
 
 u32 web_internals_camera_capture_stream_count()
@@ -1615,7 +1615,7 @@ FlatPtr web_internals_heap_census()
 
 bool web_internals_has_populated_document(HTML::Window& window, GC::Cell& iframe)
 {
-    auto navigable = HTML::content_navigable(as<HTML::HTMLIFrameElement>(iframe));
+    auto navigable = HTML::content_navigable(as<HTML::HTMLIFrameElement>(static_cast<DOM::Element&>(iframe)));
     if (!navigable)
         return false;
     return window.associated_document().page().client().page_did_request_has_populated_document_for_testing(navigable->id());

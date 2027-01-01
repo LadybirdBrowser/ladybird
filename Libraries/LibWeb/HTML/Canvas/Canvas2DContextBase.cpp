@@ -123,17 +123,16 @@ Gfx::DecodedImageFrame* web_canvas_2d_image_frame_from_pixels(u8 const* first_ro
 // The image element that is the source, which shows its image as in its image box.
 static DOM::Element const& image_element_from(void* source, CanvasImageSourceKind kind)
 {
-    auto& cell = *static_cast<GC::Cell*>(source);
+    auto& element = *static_cast<DOM::Element*>(source);
     if (kind == CanvasImageSourceKind::HTMLImageElement)
-        return as<HTMLImageElement>(cell);
+        return as<HTMLImageElement>(element);
     VERIFY(kind == CanvasImageSourceKind::SVGImageElement);
-    return as<SVG::SVGImageElement>(cell);
+    return as<SVG::SVGImageElement>(element);
 }
 
 void web_canvas_2d_image_source_facts(void* source, CanvasImageSourceKind kind, ImageSourceFactsWanted wanted, ImageSourceFacts* out_facts)
 {
     auto& facts = *out_facts;
-    auto& cell = *static_cast<GC::Cell*>(source);
     switch (kind) {
     case CanvasImageSourceKind::HTMLImageElement:
     case CanvasImageSourceKind::SVGImageElement: {
@@ -161,7 +160,7 @@ void web_canvas_2d_image_source_facts(void* source, CanvasImageSourceKind kind, 
         return;
     }
     case CanvasImageSourceKind::HTMLVideoElement: {
-        auto& video = as<HTMLVideoElement>(cell);
+        auto& video = as<HTMLVideoElement>(*static_cast<DOM::Element*>(source));
         facts.ready_state = to_underlying(media_ready_state(video));
         facts.is_cors_cross_origin = media_data_is_cors_cross_origin(video);
         facts.width = DOM::RustFFI::rust_html_video_element_width(&video);
@@ -206,7 +205,7 @@ Gfx::DecodedImageFrame* web_canvas_2d_image_source_frame(void* source, CanvasIma
 
 bool web_canvas_2d_video_transport(void* source, Compositor::CompositorHost::Canvas2DTransport* out_transport)
 {
-    auto& video = as<HTMLVideoElement>(*static_cast<GC::Cell*>(source));
+    auto& video = as<HTMLVideoElement>(*static_cast<DOM::Element*>(source));
     return transport_for(video.document().page(), out_transport);
 }
 

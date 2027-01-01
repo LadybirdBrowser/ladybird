@@ -70,24 +70,13 @@ public:                                            \
         return #class_##sv;                        \
     }                                              \
     friend class GC::Heap;                         \
-    friend struct GC::CellTypeThunks;              \
-    template<typename>                             \
-    friend struct GC::CellConstructionHook;
+    friend struct GC::CellTypeThunks;
 
 #define GC_CELL_WITH_CUSTOM_CLASS_NAME(class_, base_class) \
 public:                                                    \
     using Base = base_class;                               \
     friend class GC::Heap;                                 \
-    friend struct GC::CellTypeThunks;                      \
-    template<typename>                                     \
-    friend struct GC::CellConstructionHook;
-
-// Lets the embedder finish constructing a cell with what only the class it is constructed as knows, such as which
-// virtual functions that class overrides. A specialization for a class T can have a static did_construct(T&), which
-// the heap calls right after T's constructor. Every cell class befriends it, so it can name the members its class keeps
-// private.
-template<typename T>
-struct CellConstructionHook { };
+    friend struct GC::CellTypeThunks;
 
 // A coarse class tag stored in every cell header. It lets a holder of a cell pointer confirm what
 // the cell really is with a single byte compare, without reading a vtable. Only the classes a
@@ -438,7 +427,6 @@ protected:
     u8 embedder_flags() const { return m_embedder_flags; }
     void set_embedder_flags(u8 flags) { m_embedder_flags = flags; }
     u16 embedder_type_id() const { return m_embedder_type_id; }
-    void set_embedder_type_id(u16 type_id) { m_embedder_type_id = type_id; }
 
 public:
     static constexpr size_t embedder_flags_offset() { return offsetof(Cell, m_embedder_flags); }

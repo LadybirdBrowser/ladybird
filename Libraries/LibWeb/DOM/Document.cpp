@@ -52,7 +52,6 @@
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/ShadowRoot.h>
-#include <LibWeb/DOM/XMLDocument.h>
 #include <LibWeb/Dump.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/FetchRecord.h>
@@ -67,7 +66,6 @@
 #include <LibWeb/HTML/HTMLAnchorElement.h>
 #include <LibWeb/HTML/HTMLAreaElement.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
-#include <LibWeb/HTML/HTMLDocument.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/HTMLFieldSetElement.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
@@ -258,7 +256,7 @@ GC::Ref<Document> Document::create_and_initialize(Type type, Utf16FlyString cons
 
 Document* web_dom_document_create_in_window(HTML::Window& window, bool is_html_document)
 {
-    auto document = Document::create<HTML::HTMLDocument>(HTML::relevant_settings_object(window).page(), window);
+    auto document = Document::create(NodeClassId::HTMLDocument, HTML::relevant_settings_object(window).page(), window);
     document->set_window(window);
     document->set_document_type(is_html_document ? Document::Type::HTML : Document::Type::XML);
     return document.ptr();
@@ -372,7 +370,14 @@ bool Document::browsing_context_group_has_multiple_contexts() const
 
 GC::Ref<Document> Document::create(Page& page, GC::Ref<EventTarget> relevant_global_event_target, URL::URL const& url)
 {
-    return create<Document>(page, relevant_global_event_target, url);
+    return create(NodeClassId::Document, page, relevant_global_event_target, url);
+}
+
+GC::Ref<Document> Document::create(NodeClassId class_id, Page& page, GC::Ref<EventTarget> relevant_global_event_target, URL::URL const& url)
+{
+    auto document = allocate(class_id, page, relevant_global_event_target, url);
+    document->initialize_document();
+    return document;
 }
 
 // Called by Rust/src/html/parser.rs.
@@ -384,14 +389,29 @@ Document* web_dom_document_create_for_fragment_parsing(Document& associated_docu
 
 GC::Ref<Document> Document::create_for_fragment_parsing(Page& page, GC::Ref<EventTarget> relevant_global_event_target)
 {
-    auto document = allocate_document<Document>(page, relevant_global_event_target, URL::about_blank(), TemporaryDocumentForFragmentParsing::Yes);
+    auto document = allocate(NodeClassId::Document, page, relevant_global_event_target, URL::about_blank(), TemporaryDocumentForFragmentParsing::Yes);
     document->initialize_document();
     return document;
 }
 
+GC::Ref<Document> Document::allocate(NodeClassId class_id, Page& page, GC::Ref<EventTarget> relevant_global_event_target, URL::URL const& url, TemporaryDocumentForFragmentParsing temporary_document_for_fragment_parsing)
+{
+    static_assert(cell_kind_for_class == GC::CellKind::Other, "libweb_rust makes a node a cell of GC::CellKind::Other");
+    auto rust_url = url.to_rust();
+    auto& node = *RustFFI::rust_dom_create_document(class_id, relevant_global_event_target.ptr(), &rust_url);
+    // NB: No collection may trace a document whose payload is half made.
+    GC::DeferGC defer_gc { node.heap() };
+    // NB: The GC plugin for Clang wants every cell to come from GC::Heap::allocate(), which a document, whose cell
+    //     libweb_rust allocates, cannot. It does not look into templates.
+    auto construct_payload = [&]<typename T>() -> T& {
+        return *new (static_cast<void*>(&node)) T(page, relevant_global_event_target, temporary_document_for_fragment_parsing);
+    };
+    return construct_payload.operator()<Document>();
+}
+
 // NB: libweb_rust made the prefix of the document, which is connected, and is its own node document.
-Document::Document(RustMadePrefix prefix, Page& page, GC::Ref<EventTarget> relevant_global_event_target, TemporaryDocumentForFragmentParsing temporary_document_for_fragment_parsing)
-    : ParentNode(prefix)
+Document::Document(Page& page, GC::Ref<EventTarget> relevant_global_event_target, TemporaryDocumentForFragmentParsing temporary_document_for_fragment_parsing)
+    : ParentNode(RustMadePrefix {})
     , m_page(page)
     , m_relevant_global_event_target(relevant_global_event_target)
     , m_font_computer(*CSS::web_css_font_computer_create(*this, relevant_settings_object()))
@@ -576,14 +596,7 @@ Node* RustFFI::web_dom_document_create(Node* node, NodeClassId class_id, URL::FF
     auto& page = associated_document.page();
     auto relevant_global_event_target = associated_document.relevant_global_event_target();
     auto url = URL::RustIntegration::url_from_ffi(*rust_url);
-    switch (class_id) {
-    case NodeClassId::HTMLDocument:
-        return Document::create<HTML::HTMLDocument>(page, relevant_global_event_target, url).ptr();
-    case NodeClassId::XMLDocument:
-        return Document::create<XMLDocument>(page, relevant_global_event_target, url).ptr();
-    default:
-        return Document::create(page, relevant_global_event_target, url).ptr();
-    }
+    return Document::create(class_id, page, relevant_global_event_target, url).ptr();
 }
 
 Element* Document::document_element()
@@ -1639,7 +1652,7 @@ GC::Ref<DOM::Document> Document::appropriate_template_contents_owner_document()
         if (!m_associated_inert_template_document) {
             // 1. Let newDocument be a new Document (whose browsing context is null). This is "a Document created by
             //    this algorithm" for the purposes of the step above.
-            auto new_document = Document::create<HTML::HTMLDocument>(page(), *m_relevant_global_event_target);
+            auto new_document = Document::create(NodeClassId::HTMLDocument, page(), *m_relevant_global_event_target);
             new_document->m_document_core.extra_flags |= RustFFI::DOCUMENT_EXTRA_CREATED_FOR_APPROPRIATE_TEMPLATE_CONTENTS;
 
             // 2. If document is an HTML document, then mark newDocument as an HTML document also.

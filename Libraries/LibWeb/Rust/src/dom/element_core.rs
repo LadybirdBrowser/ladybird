@@ -1620,11 +1620,6 @@ impl InstalledStyleField {
         Self(Cell::new(core::ptr::null()))
     }
 
-    #[inline(always)]
-    fn is_none(&self) -> bool {
-        self.0.get().is_null()
-    }
-
     /// # Safety
     ///
     /// Nothing may install another style during the borrow.
@@ -1721,29 +1716,6 @@ impl ElementCore {
     #[inline(always)]
     pub(crate) fn set_class_state(&self, state: u8) {
         self.class_state.set(state);
-    }
-
-    /// Whether the core holds what new() writes into the core of a new element, but for the name, for C++ to check that
-    /// new() makes the core as DOM::Element's constructor does.
-    pub(super) fn holds_new_fields_but_name(&self) -> bool {
-        self.data.header().is_null()
-            && self.subtree_name_filter.get() == 0
-            && self.state_flags.get() == 0
-            && self.flags.get() == 0
-            && self.extra_flags.get() == 0
-            && self.class_state.get() == 0
-            && self.shadow_root.get().is_none()
-            && self.parent_child_index_generation.get() == SmallGeneration::NEVER
-            && self.child_index.get() == 0
-            && self.child_index_of_type.get() == 0
-            && self.assigned_slot.get().is_none()
-            && self.style_flags.get() == 0
-            && self.custom_element_state.get() == CUSTOM_ELEMENT_STATE_UNDEFINED
-            && self.html_element_state.get() == HTML_ELEMENT_STATE_OF_NEW_ELEMENT
-            && self.inline_style.get().is_none()
-            && self.lang_value.get().is_none()
-            && self.installed_style.is_none()
-            && self.animation_subtree_style_generation.get() == 0
     }
 
     /// Releases what the core of an element that is being destroyed holds: its name, its ID, its classes, the
