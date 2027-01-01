@@ -32,15 +32,15 @@ void SessionHistoryTraversalQueue::for_each_synchronous_navigation_target_entry(
 
 Optional<SessionHistoryTraversalQueue::Item> SessionHistoryTraversalQueue::take_first_synchronous_navigation_steps_not_targeting(HashTable<Web::HTML::CrossProcessId> const& excluded_navigables)
 {
-    return take_first_synchronous_navigation_steps_not_targeting(excluded_navigables, m_last_enqueued_sequence_number);
+    return take_first_synchronous_navigation_steps_not_targeting([&](auto const& id) { return excluded_navigables.contains(id); }, m_last_enqueued_sequence_number);
 }
 
-Optional<SessionHistoryTraversalQueue::Item> SessionHistoryTraversalQueue::take_first_synchronous_navigation_steps_not_targeting(HashTable<Web::HTML::CrossProcessId> const& excluded_navigables, u64 maximum_sequence_number)
+Optional<SessionHistoryTraversalQueue::Item> SessionHistoryTraversalQueue::take_first_synchronous_navigation_steps_not_targeting(Function<bool(Web::HTML::CrossProcessId const&)> const& is_excluded, u64 maximum_sequence_number)
 {
     auto index = m_algorithm_set.find_first_index_if([&](auto const& item) {
         return item.sequence_number <= maximum_sequence_number
             && item.target_navigable.has_value()
-            && !excluded_navigables.contains(*item.target_navigable);
+            && !is_excluded(*item.target_navigable);
     });
     if (!index.has_value())
         return {};

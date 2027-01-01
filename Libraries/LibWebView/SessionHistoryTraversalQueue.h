@@ -66,7 +66,7 @@ public:
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#sync-navigations-jump-queue
     Optional<Item> take_first_synchronous_navigation_steps_not_targeting(HashTable<Web::HTML::CrossProcessId> const& excluded_navigables);
-    Optional<Item> take_first_synchronous_navigation_steps_not_targeting(HashTable<Web::HTML::CrossProcessId> const& excluded_navigables, u64 maximum_sequence_number);
+    Optional<Item> take_first_synchronous_navigation_steps_not_targeting(Function<bool(Web::HTML::CrossProcessId const&)> const& is_excluded, u64 maximum_sequence_number);
 
     // Takes the synchronous navigation steps of a navigable that end with those that finalize the given entry, if any do.
     Vector<Item> take_synchronous_navigation_steps_through(Web::HTML::CrossProcessId target_navigable, Web::HTML::SessionHistoryEntryIdentity const& last_target_entry);
