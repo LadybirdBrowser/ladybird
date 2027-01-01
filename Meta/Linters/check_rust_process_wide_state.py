@@ -92,6 +92,7 @@ ALLOWED = {
     "Libraries/LibWeb/HTML/Parser/Rust/src/parser/test_host.rs:FAKE_DOM": "the fake DOM of tree builder unit tests, in the cargo test binary that has no C++ side",
     "Libraries/LibWeb/HTML/Parser/Rust/src/token.rs:SPARE_ATTRIBUTE_LISTS": "per-thread allocation pool; a second copy costs memory, never an answer",
     "Libraries/LibWeb/HTML/Parser/Rust/src/token.rs:SPARE_ATTRIBUTE_VALUES": "per-thread allocation pool; a second copy costs memory, never an answer",
+    "Libraries/LibWebCommon/Rust/src/indexed_db/backend/memory.rs:HUB_BYTES": "the bytes that the IndexedDB backends of a thread keep; only the Hub makes backends, all of them on its main thread, through the C functions of LibWebCommon's copy of the crate",
 }
 
 # The crates that another crate depends on by path but that are in one library of a process all the same: the crates

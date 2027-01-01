@@ -9,6 +9,7 @@
 
 pub mod cursor;
 pub mod inspection;
+mod memory;
 pub mod persistence;
 mod row_format;
 pub mod store;
@@ -540,13 +541,14 @@ struct Transaction {
     mode: Mode,
     strict: bool,
     state: TransactionState,
-    operations: VecDeque<(RequestId, Operation)>,
+    operations: VecDeque<(RequestId, Result<Operation, Error>, u64)>,
     commit_requested: bool,
     undo: Vec<Undo>,
     // The records that the undo log holds an entry for, and the bytes of the values those entries keep: Only a record's
     // first entry is kept, since it holds what the record was before the transaction.
     undone: BTreeSet<(u64, OrderedKey)>,
     retained: u64,
+    retained_memory: u64,
     snapshot: Option<UpgradeSnapshot>,
     cursors: HashMap<CursorId, Cursor>,
 }
@@ -601,6 +603,7 @@ pub struct Backend {
     unreadable: HashSet<(String, Name)>,
     unavailable: HashSet<String>,
     limits: Limits,
+    memory: memory::Memory,
     written: HashMap<String, u64>,
     clearing: Option<String>,
 }
@@ -688,6 +691,7 @@ impl Backend {
         for key in self.queue_keys_of(storage_key) {
             self.advance_queue(&key);
         }
+        self.update_memory();
         deleted_all
     }
 
@@ -754,12 +758,14 @@ impl Backend {
     /// clients, and never reuses a number.
     pub fn connect_client(&mut self, client: ClientId, storage_key: String) {
         self.load_storage_key(&storage_key);
+        self.update_memory();
         self.clients.insert(client, storage_key);
     }
 
     /// The bytes that a storage key's databases hold, which is what counts against its quota.
     pub fn usage(&mut self, storage_key: &str) -> u64 {
         self.load_storage_key(storage_key);
+        self.update_memory();
         self.databases
             .get(storage_key)
             .map_or(0, |databases| bytes_of(databases))
@@ -797,6 +803,7 @@ impl Backend {
             }
         }
         self.events.retain(|(target, _)| *target != client);
+        self.update_memory();
     }
 
     fn drop_requests_of(&mut self, client: ClientId, upgrading_too: bool) {
@@ -829,6 +836,11 @@ impl Backend {
     }
 
     pub fn handle(&mut self, client: ClientId, request: Request) {
+        self.handle_request(client, request);
+        self.update_memory();
+    }
+
+    fn handle_request(&mut self, client: ClientId, request: Request) {
         let Some(storage_key) = self.clients.get(&client).cloned() else {
             return;
         };
@@ -938,8 +950,19 @@ impl Backend {
                 request,
                 operation,
             } => {
+                let mut queued = 0;
+                if let Some(entry) = self.transactions.get(&(client, transaction))
+                    && entry.state == TransactionState::Waiting
+                {
+                    queued = operation.put_memory();
+                }
+                let operation = self.check_memory(queued).map(|()| operation);
                 if let Some(entry) = self.transactions.get_mut(&(client, transaction)) {
-                    entry.operations.push_back((request, operation));
+                    if operation.is_err() {
+                        queued = 0;
+                    }
+                    entry.retained_memory += queued;
+                    entry.operations.push_back((request, operation, queued));
                     self.run_transaction(client, transaction);
                 }
             }
@@ -1108,7 +1131,10 @@ impl Backend {
                 //    an "UnknownError" DOMException).
                 let existed = self.database(&key.0, &name).is_some();
                 if !existed {
-                    if let Err(error) = self.check_growth(&key.0, None, name_bytes(&name), 0) {
+                    if let Err(error) = self
+                        .check_growth(&key.0, None, name_bytes(&name), 0)
+                        .and_then(|()| self.check_memory(memory::database_memory(&name)))
+                    {
                         self.events.push((client, Event::OpenFailed { request, error }));
                         return true;
                     }
@@ -1448,6 +1474,7 @@ impl Backend {
                 commit_requested: false,
                 undone: BTreeSet::new(),
                 retained: 0,
+                retained_memory: 0,
                 undo: Vec::new(),
                 snapshot: Some(snapshot),
                 cursors: HashMap::new(),
@@ -1635,6 +1662,7 @@ impl Backend {
                 commit_requested: false,
                 undone: BTreeSet::new(),
                 retained: 0,
+                retained_memory: 0,
                 undo: Vec::new(),
                 snapshot: None,
                 cursors: HashMap::new(),
@@ -1723,17 +1751,18 @@ impl Backend {
             if transaction.state != TransactionState::Running {
                 return;
             }
-            let Some((request, operation)) = transaction.operations.pop_front() else {
+            let Some((request, operation, queued)) = transaction.operations.pop_front() else {
                 if transaction.commit_requested {
                     self.commit_transaction(client, id);
                 }
                 return;
             };
+            transaction.retained_memory -= queued;
             // https://w3c.github.io/IndexedDB/#asynchronously-execute-a-request
             // 5.1. Wait until request is the first item in transaction’s request list that is not processed.
             // 5.2. Let result be the result of performing operation.
             // NB: The agent creates requests in steps 1 to 4 and processes their results in steps 5.3 to 6.
-            let event = match self.perform(client, id, operation) {
+            let event = match operation.and_then(|operation| self.perform(client, id, operation)) {
                 Ok(result) => Event::OperationSucceeded {
                     transaction: id,
                     request,
@@ -1906,18 +1935,22 @@ impl Backend {
                 })
             })
         };
-        let kept_by_snapshot = match (&database, &operation) {
+        let (kept_by_snapshot, kept_memory) = match (&database, &operation) {
             (Ok(database), Operation::DeleteObjectStore { name }) => database
                 .store(name)
                 .ok()
                 .filter(|store| snapshot_has(store.id, None))
-                .map_or(0, ObjectStore::bytes),
+                .map_or((0, 0), |store| {
+                    (store.bytes(), store.memory(false) - store.memory(true))
+                }),
             (Ok(database), Operation::DeleteIndex { store, name }) => database
                 .store(store)
                 .ok()
                 .and_then(|store| store.index(name).filter(|index| snapshot_has(store.id, Some(index.id))))
-                .map_or(0, Index::bytes),
-            _ => 0,
+                .map_or((0, 0), |index| {
+                    (index.bytes(), index.memory(false) - index.memory(true))
+                }),
+            _ => (0, 0),
         };
         let result = database.and_then(|database| Self::perform_on(database, mode, &mut undo, &mut cursors, operation));
         let transaction = self
@@ -1946,10 +1979,12 @@ impl Backend {
                         .as_ref()
                         .map_or(0, |value| key_bytes(key.key()) + value.len() as u64 + index_bytes);
             }
+            transaction.retained_memory += entry.memory();
             undo.push(entry);
         }
         if result.is_ok() {
             transaction.retained += kept_by_snapshot;
+            transaction.retained_memory += kept_memory;
         }
         transaction.undo = undo;
         transaction.cursors = cursors;
@@ -2032,7 +2067,11 @@ impl Backend {
             }
             _ => return Ok(()),
         };
-        self.check_growth(storage_key, Some((client, id)), added, replaced)
+        self.check_growth(storage_key, Some((client, id)), added, replaced)?;
+        if let Some(database) = self.database(storage_key, name) {
+            self.check_operation_memory(database, operation, added > replaced)?;
+        }
+        Ok(())
     }
 
     /// Whether the storage key's databases, and the session's, can grow by what's added less what it replaces.
