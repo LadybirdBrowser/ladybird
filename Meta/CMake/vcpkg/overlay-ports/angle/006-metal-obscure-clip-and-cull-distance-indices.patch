@@ -1,0 +1,81 @@
+Backport of upstream ANGLE commit 559d5399329d6e8b2faee3df85678a27cea92881
+"Metal: Obscure dynamic indices on gl_ClipDistance and gl_CullDistance"
+
+diff --git a/src/compiler/translator/msl/AstHelpers.cpp b/src/compiler/translator/msl/AstHelpers.cpp
+index 8a5db2459e..40dcdc8249 100644
+--- a/src/compiler/translator/msl/AstHelpers.cpp
++++ b/src/compiler/translator/msl/AstHelpers.cpp
+@@ -403,3 +403,14 @@ TIntermTyped &sh::AsType(SymbolEnv &symbolEnv, const TType &toType, TIntermTyped
+     return symbolEnv.callFunctionOverload(Name("as_type", SymbolType::BuiltIn), toType,
+                                           *new TIntermSequence{&fromNode}, 1, &targ);
+ }
++
++bool sh::NeedsObscureIndirectIndex(const TType &type)
++{
++    // Resource, interface-block, and fragment-output arrays require constant indices (e.g.
++    // resolved via loop unrolling), so there is no need to obscure them.
++    const TQualifier qualifier = type.getQualifier();
++    return !IsOpaqueType(type.getBasicType()) && !type.isStructureContainingSamplers() &&
++           !type.isInterfaceBlock() && qualifier != EvqFragData &&
++           qualifier != EvqSecondaryFragDataEXT && qualifier != EvqFragmentOut &&
++           qualifier != EvqFragmentInOut;
++}
+diff --git a/src/compiler/translator/msl/AstHelpers.h b/src/compiler/translator/msl/AstHelpers.h
+index e69104b346..87761e4ffd 100644
+--- a/src/compiler/translator/msl/AstHelpers.h
++++ b/src/compiler/translator/msl/AstHelpers.h
+@@ -130,6 +130,12 @@ TIntermTyped &CoerceSimple(const TType &toType, TIntermTyped &fromNode);
+ 
+ TIntermTyped &AsType(SymbolEnv &symbolEnv, const TType &toType, TIntermTyped &fromNode);
+ 
++// Returns true iff indirect indices into an object of `type` need to be obscured at runtime (i.e.
++// not resource, interface-block, or fragment-output arrays that backends expect to resolve to
++// constant binding slots, e.g. via loop unrolling). Note that array members inside a UBO (e.g.
++// ubo.u_array[i]) do not have type.isInterfaceBlock() == true, so they are still obscured.
++bool NeedsObscureIndirectIndex(const TType &type);
++
+ }  // namespace sh
+ 
+ #endif  // COMPILER_TRANSLATOR_MSL_ASTHELPERS_H_
+diff --git a/src/compiler/translator/msl/EmitMetal.cpp b/src/compiler/translator/msl/EmitMetal.cpp
+index c316e100ca..316101d2d9 100644
+--- a/src/compiler/translator/msl/EmitMetal.cpp
++++ b/src/compiler/translator/msl/EmitMetal.cpp
+@@ -1830,14 +1830,8 @@ bool GenMetalTraverser::visitBinary(Visit, TIntermBinary *binaryNode)
+             }
+             else
+             {
+-                const TQualifier qualifier = leftType.getQualifier();
+                 const bool obscureWithExtractBits =
+-                    mObscureIndirectIndicesWithExtractBits &&
+-                    !IsOpaqueType(leftType.getBasicType()) &&
+-                    !leftType.isStructureContainingSamplers() && !leftType.isInterfaceBlock() &&
+-                    qualifier != EvqFragData && qualifier != EvqSecondaryFragDataEXT &&
+-                    qualifier != EvqFragmentOut && qualifier != EvqFragmentInOut &&
+-                    qualifier != EvqClipDistance && qualifier != EvqCullDistance;
++                    mObscureIndirectIndicesWithExtractBits && NeedsObscureIndirectIndex(leftType);
+                 mOut << "ANGLE_int_clamp(";
+                 if (obscureWithExtractBits)
+                 {
+diff --git a/src/compiler/translator/msl/TranslatorMSL.cpp b/src/compiler/translator/msl/TranslatorMSL.cpp
+index bb51044410..fa02a7dfef 100644
+--- a/src/compiler/translator/msl/TranslatorMSL.cpp
++++ b/src/compiler/translator/msl/TranslatorMSL.cpp
+@@ -774,16 +774,7 @@ class ObscureIndirectIndicesTraverser : public TIntermTraverser
+         }
+         const TType &leftType = leftNode->getType();
+ 
+-        // Skip resource, interface-block, and fixed shader-output arrays that backends expect to
+-        // resolve to constant binding slots (e.g. via loop unrolling) and cannot dynamically index
+-        // with a uniform. Note that array members inside a UBO (e.g. ubo.u_array[i]) do not have
+-        // leftType.isInterfaceBlock() == true, so they are still obscured.
+-        const TQualifier qualifier = leftType.getQualifier();
+-        if (IsOpaqueType(leftType.getBasicType()) || leftType.isStructureContainingSamplers() ||
+-            leftType.isInterfaceBlock() || qualifier == EvqFragData ||
+-            qualifier == EvqSecondaryFragDataEXT || qualifier == EvqFragmentOut ||
+-            qualifier == EvqFragmentInOut || qualifier == EvqClipDistance ||
+-            qualifier == EvqCullDistance)
++        if (!NeedsObscureIndirectIndex(leftType))
+         {
+             return true;
+         }
