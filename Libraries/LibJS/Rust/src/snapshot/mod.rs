@@ -19,6 +19,7 @@
 //! - `weak` is about what does not keep other objects alive.
 //! - `object` has the state of an object, and `primitives` strings, symbols and BigInts.
 //! - `code` is about functions, the sources that they are in, and where their variables are.
+//! - `frames` is about functions that are paused, and `paused_code` about what their code has left in registers.
 //! - `builtins` is about the objects that every realm has, and `builtin_changes` about what scripts changed about them,
 //!   which is all that the file has of them.
 //!
@@ -30,6 +31,10 @@
 //! - What a built-in object keeps besides its properties has to be in `builtin_changes::Slots`. Nothing tells when it is
 //!   missing there, and the page loses it.
 //! - A native function that captures something needs a line in `kinds_of_closures!`.
+//! - If a new instruction leaves a cell of the engine in a register, `paused_code::contents_before_each` has to know it.
+//!   One that takes such a cell from a register without a look has to be in `paused_code::register_with_engine_cell`, or
+//!   a damaged file can make it take something else for that.
+//! - A new field of ExecutionContext has to be in `frames`. Nothing tells when it is missing there.
 //! - What scripts can come to although only the VM leads to it, such as the modules that later imports give, has to be
 //!   among the roots of `write_realm`. Nothing tells when it is missing there.
 
@@ -37,9 +42,11 @@ mod builtin_changes;
 mod builtins;
 pub mod code;
 mod fields;
+pub mod frames;
 pub mod kinds;
 mod loader;
 pub mod object;
+mod paused_code;
 mod primitives;
 pub mod weak;
 mod writer;

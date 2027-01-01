@@ -4,14 +4,18 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use libsnapshot_rust::Snapshot;
+
 use crate::gc::visitor::{Trace, Visitor};
 use crate::runtime::completion::Completion;
 use crate::runtime::promise_capability::IntrinsicPromiseCapability;
 
 // 27.6.3.1 AsyncGeneratorRequest Records, https://tc39.es/ecma262/#sec-asyncgeneratorrequest-records
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Snapshot)]
 pub struct AsyncGeneratorRequest {
-    pub completion: Completion,                 // [[Completion]]
+    #[snapshot("[[Completion]]")]
+    pub completion: Completion, // [[Completion]]
+    #[snapshot("[[Capability]]")]
     pub capability: IntrinsicPromiseCapability, // [[Capability]]
 }
 

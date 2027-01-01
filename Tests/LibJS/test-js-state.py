@@ -1897,6 +1897,319 @@ class StateTests(unittest.TestCase):
             every=10,
         )
 
+    def test_generators(self):
+        self.check_goes_on(
+            """
+            function* count(from) {
+                for (let i = from; ; ++i) {
+                    if ((yield () => i) === "stop") return i;
+                }
+            }
+            const counter = count(5), notStarted = count(1), done = count(1);
+            const five = counter.next().value;
+            counter.next();
+            done.next();
+            done.next("stop");
+
+            function* inner() { try { yield 1; yield 2; } finally { yield "cleanup"; } return "result"; }
+            const delegates = (function* () { yield yield* inner(); })();
+            delegates.next();
+            const pattern = (function* () { const [a, ...b] = [yield "a", yield "b", 3]; return [a, b]; })();
+            pattern.next();
+            const wraps = (function* (object) { with (object) { var x = yield y; y = yield x; } })({ y: 1, x: 2 });
+            wraps.next();
+            const evaluates = (function* (a, b = () => a) { eval("var c = 3"); yield; var a = c; yield [a, b(), c]; })(1);
+            evaluates.next();
+
+            function* methodOf() { yield [this, arguments.length, arguments[1]]; }
+            const withThis = methodOf.call(7, 1, 2);
+            class Base { *values() { yield 1; } }
+            class Derived extends Base { #own = 2; *values() { yield* super.values(); yield this.#own; } }
+            const values = new Derived().values();
+            values.next();
+            """,
+            """
+            const show = (...results) => print(JSON.stringify(results));
+            show(five(), counter.next().value(), counter.next("stop"), counter.next());
+            show(notStarted.next().value(), done.next());
+            show(delegates.next(), delegates.return("ignored"), delegates.next(), delegates.next());
+            show(pattern.next(1), pattern.next(2));
+            show(wraps.next(10), wraps.next(20), evaluates.next(), withThis.next(), values.next());
+            """,
+        )
+
+    def test_async_functions(self):
+        self.check_goes_on(
+            """
+            const log = [], waiting = [];
+            const gate = () => new Promise((resolve, reject) => waiting.push({ resolve, reject }));
+            (async () => {
+                try {
+                    throw await gate();
+                } catch (error) {
+                    log.push(`caught ${error}`);
+                    await gate();
+                } finally {
+                    log.push(`finally ${await gate()}`);
+                }
+            })();
+            class Account {
+                #balance = 5;
+                async add(amount) { this.#balance += amount * await gate(); return [this.#balance, arguments.length]; }
+            }
+            new Account().add(2, 3).then(result => log.push(result));
+            (async () => {
+                outer: for (let i = 0; i < 2; ++i) {
+                    for (let j = 0; j < 2; ++j) {
+                        const sum = () => i * 10 + j;
+                        await gate();
+                        if (j === 1) continue outer;
+                        log.push(sum());
+                    }
+                }
+            })();
+            (async () => { eval("var added = 1"); await gate(); eval("added += 1; var more = 3"); log.push(added + more); })();
+            Array.fromAsync([gate(), gate(), "last"]).then(array => log.push(array));
+            """
+            + f"(async () => {{ {''.join(f'let v{i} = {i}; ' for i in range(300))} await gate();"
+            + f" log.push({' + '.join(f'v{i}' for i in range(300))}); }})();",
+            """
+            for (let count = 1; waiting.length; ++count) {
+                waiting.shift()[count === 1 ? "reject" : "resolve"](count);
+                for (let i = 0; i < 20; ++i) await 0;
+            }
+            print(JSON.stringify(log));
+            """,
+        )
+
+    def test_async_functions_in_compiled_code(self):
+        """The function runs in compiled code when it pauses, and again once it goes on in the js that loaded it."""
+        options = ("--expose-jit-testing",)
+        self.save(
+            """
+            const settle = [], steps = [];
+            const waiting = () => new Promise((...functions) => { settle.push(functions); });
+            const sum = async (values, steps) => {
+                let total = 0;
+                for (const value of values) {
+                    const isCompiled = jit.inCompiledCode();
+                    try { total += await value; } catch (reason) { total -= reason; }
+                    steps.push([total, isCompiled, jit.inCompiledCode()]);
+                }
+                return total;
+            };
+            const compile = async () => {
+                jit.prepare(sum);
+                for (let i = 0; i < 20; ++i) await sum([1, Promise.resolve(2), Promise.reject(3)], []);
+                if (jit.compile(sum) !== jit.enabled) throw new Error("the function is not compiled");
+            };
+            let result;
+            const values = [1, Promise.resolve(2), 3, waiting(), 5, Promise.resolve(6), waiting(), 8, waiting(), 10];
+            compile().then(() => sum(values, steps)).then(total => { result = total; });
+            """,
+            *options,
+        )
+        self.go_on(
+            """
+            const goOn = async () => {
+                await compile();
+                settle[0][0](4);
+                await settle[1][1](7);
+                for (let i = 0; i < 20; ++i) await 0;
+                settle[2][0](9);
+                for (let i = 0; i < 20; ++i) await 0;
+                // NB: New code can still meet a value in the first step that it was not compiled for.
+                const ranInCompiledCode = steps.slice(1).every(([, before, after]) => before && after);
+                const canLeaveIt = !jit.enabled || jit.forcesExits || jit.forcesDiscards;
+                print([steps.map(([total]) => total), result, ranInCompiledCode || canLeaveIt].join());
+            };
+            goOn();
+            """,
+            output='"1,3,6,10,15,21,14,22,31,41,41,true"',
+            options=options,
+        )
+
+    def test_loops_of_paused_functions(self):
+        loops = (
+            "const x of [1, 2, 3]",
+            "const x of 'a\\u{1f98b}c'",
+            "const x of new Uint8Array([1, 2, 3])",
+            "const x of arguments",
+            "const x of { length: 2, 0: 1, 1: 2, [Symbol.iterator]: Array.prototype.values }",
+            "const x of new Map([[1, 2], [3, 4]])",
+            "const [x] of (function* () { try { yield [1]; yield [2]; } finally { log.push('closed'); } })()",
+            "const x in { a: 1, b: 2, 7: 3 }",
+            "const x in 'abc'",
+            "const x in new Proxy({ a: 1 }, { ownKeys() { return ['a', 'b']; } })",
+            "await (const x of [1, Promise.resolve(2)]",
+        )
+        scripts = "".join(
+            f"(async function () {{ for {'' if loop.startswith('await') else '('}{loop}) {{ const f = () => x; await gate();"
+            f" log.push([{index}, f()]); if (log.length > 15) break; }} }})(8, 9);\n"
+            for index, loop in enumerate(loops)
+        )
+        self.check_goes_on(
+            "const log = [], waiting = [], gate = () => new Promise(resolve => waiting.push(resolve));\n" + scripts,
+            "while (waiting.length) { waiting.shift()(); for (let i = 0; i < 20; ++i) await 0; } print(JSON.stringify(log));",
+        )
+
+    def test_order_of_keys_in_paused_loops(self):
+        self.check_goes_on(
+            """
+            const keys = (function* () { for (const key in { b: 1, a: 2, 1: 0 }) yield key; })();
+            keys.next();
+            """,
+            "print([...keys].join());",
+        )
+
+    def test_classes_that_wait_for_a_name(self):
+        self.check_goes_on(
+            """
+            const definition = (function* () { return class { #own = 1; static [yield](it) { return #own in it; } }; })();
+            definition.next();
+            """,
+            "const Made = definition.next('has').value; print(Made.has(new Made()), Made.has({}));",
+        )
+
+    def test_paused_functions_that_make_global_variables(self):
+        self.check_goes_on(
+            """
+            function* assign() { first = yield 1; second = first; }
+            const generator = assign();
+            generator.next();
+            """,
+            "generator.next('value'); print(first, second, Object.keys(globalThis).slice(-2).join());",
+        )
+
+    def test_finally_of_paused_functions(self):
+        # NB: The same register has something else in it, depending on how the code got to where it waits.
+        bodies = (
+            "const a = {}; for (const key in { b: 1 }) a[key] = 1; try { a.c = 2; } finally { await gate; } return Object.keys(a);",
+            "let read; try { null.x; } catch (error) { read = () => error.name; }"
+            " try { await gate; } finally { read += 1; } return read.length;",
+            "let read; for (const key of [1]) read = () => key; try { } finally { try { } finally { await gate; } } return read();",
+            "for (const key in { a: 1 }) { try { await gate; continue; } finally { await gate; log.push(key); } } return 1;",
+            "for (const key in object) { try { if (key) throw key; } finally { await gate; } } return 2;",
+            "try { with (object) { try { a.b; } finally { await gate; log.push(a); } } } finally { await gate; } return 3;",
+            "{ await using x = null; try { for (const key in object) await gate; } finally { await gate; } } return 4;",
+        )
+        for object in ("{ a: 1, b: 2 }", "null"):
+            for body in bodies:
+                with self.subTest(object=object, body=body):
+                    self.check_goes_on(
+                        f"""
+                        let open;
+                        const log = [], gate = new Promise(resolve => {{ open = resolve; }}), object = {object};
+                        const result = (async () => {{ {body} }})().catch(error => String(error));
+                        """,
+                        "open(); print(JSON.stringify([await result, log]));",
+                    )
+
+    def test_loaded_paused_functions_are_saved_as_the_same_file(self):
+        self.check_is_saved_as_the_same_file(
+            """
+            const closures = [];
+            function* generator(a, isDone) {
+                if (isDone) { closures.push(() => a); return; }
+                { let b = a; yield () => b; }
+            }
+            const [done, one, other] = [generator(1, true), generator(2), generator(3)];
+            [done, one, other].forEach(generator => generator.next());
+            """
+        )
+
+    def test_async_generators(self):
+        self.check_goes_on(
+            """
+            const log = [], waiting = [], gate = () => new Promise(resolve => waiting.push(resolve));
+            async function* letters() { try { yield "a"; yield await gate(); } finally { await gate(); log.push("end"); } }
+            const queued = letters(), notStarted = letters(), returns = letters();
+            const note = name => result => log.push([name, result]);
+            queued.next().then(note("first"));
+            queued.next().then(note("second"));
+            queued.return("returned").then(note("third"));
+            returns.return(gate()).then(note("fourth"));
+            const like = { *[Symbol.iterator]() { try { yield gate(); yield gate(); } finally { log.push("closed"); } } };
+            (async () => { for await (const value of like) { log.push(value); await gate(); break; } })();
+            """,
+            """
+            notStarted.next().then(note("fifth"));
+            for (let count = 1; waiting.length; ++count) {
+                waiting.shift()(count);
+                for (let i = 0; i < 20; ++i) await 0;
+            }
+            print(JSON.stringify(log));
+            """,
+        )
+
+    def test_iterator_helpers(self):
+        self.check_goes_on(
+            """
+            const numbers = () => [1, 2, 3, 4, 5, 6].values();
+            const helpers = [
+                numbers().filter(x => x % 2).map(x => x * 10),
+                numbers().flatMap(x => [x, x]),
+                numbers().take(3),
+                numbers().drop(2),
+                Iterator.from({ next() { return { value: this.count++, done: this.count > 4 }; }, count: 0 }),
+                Iterator.concat([1, 2], [3, 4]),
+            ];
+            if (Iterator.zip) helpers.push(Iterator.zip([[1, 2], [3, 4, 5]], { mode: "longest", padding: ["none"] }));
+            if (Iterator.zipKeyed) helpers.push(Iterator.zipKeyed({ a: [1, 2], b: [3, 4] }));
+            for (const helper of helpers) helper.next();
+            const notStarted = numbers().map(x => -x);
+            """,
+            """
+            print(JSON.stringify([...helpers, notStarted].map(helper => [...helper])));
+            print(helpers[0][Symbol.toStringTag], helpers[0].next().done);
+            """,
+        )
+
+    def test_disposables(self):
+        self.check_goes_on(
+            """
+            const log = [], waiting = [], gate = () => new Promise(resolve => waiting.push(resolve));
+            const sync = name => ({ [Symbol.dispose]() { log.push(name); } });
+            const async = name => ({ async [Symbol.asyncDispose]() { log.push(name); await gate(); throw name; } });
+            (async () => { using a = sync("a"), b = null; await gate(); log.push("body"); })();
+            (async () => { await using a = async("c"), b = async("d"); await gate(); throw "e"; })()
+                .catch(error => log.push([error.error, error.suppressed.error, error.suppressed.suppressed]));
+            const stack = new DisposableStack(), asyncStack = new AsyncDisposableStack();
+            stack.use(sync("used"));
+            stack.adopt("adopted", value => log.push(value));
+            stack.defer(() => log.push("deferred"));
+            asyncStack.use(sync("async used"));
+            asyncStack.adopt("async adopted", value => { log.push(value); return gate(); });
+            const moved = stack.move();
+            asyncStack.disposeAsync().then(() => log.push("async stack"));
+            """,
+            """
+            log.push(stack.disposed, moved.disposed, asyncStack.disposed);
+            moved.dispose();
+            while (waiting.length) {
+                waiting.shift()();
+                for (let i = 0; i < 20; ++i) await 0;
+            }
+            print(JSON.stringify(log));
+            """,
+        )
+
+    def test_damage_in_paused_functions(self):
+        self.check_damage_everywhere(
+            """
+            let open;
+            const gate = new Promise(resolve => { open = resolve; });
+            (async function (a) { for (let x of [1, 2]) { const f = () => x; await gate; f(this, a); } })(1);
+            (async () => { for (const key in { a: 1 }) { using b = null; await gate; key; } })();
+            const generator = (function* (o) { with (o) { let c = 1; yield () => c; } })({});
+            generator.next();
+            const helper = [1].values().map(x => x);
+            """,
+            "attempt(() => generator.next().value(), () => generator.next(), () => helper.next(), () => open());",
+            "a promise is resolved, and what resolves it did not do that yet",
+            every=20,
+        )
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

@@ -7,6 +7,7 @@
 //! Values, property keys, names and references: what the fields of cells are made of.
 
 use ak::Utf16FlyString;
+use libjs_abi::value as nan_box;
 use libsnapshot_rust::{Field, Loader, Refusal, SnapshotField, Wire, Writer};
 
 use super::kinds::header;
@@ -39,6 +40,9 @@ mod value_choice {
     pub const REFERENCE: u64 = 5;
     /// What a property has in place of a value if it has a [[Get]] and a [[Set]].
     pub const ACCESSOR: u64 = 6;
+    /// What registers have in place of values.
+    pub const NOTHING: u64 = 6;
+    pub const CELL_OF_ENGINE: u64 = 7;
 }
 
 fn choices_of_value() -> Vec<Field> {
@@ -144,6 +148,47 @@ impl SnapshotField for PropertyValue {
         let (getter, setter) = (SnapshotField::read(loader)?, SnapshotField::read(loader)?);
         let accessor = Accessor::create(RealmLoader::of(loader).vm, getter, setter, None);
         Ok(Self(Value::from_accessor(accessor)))
+    }
+}
+
+/// What only the engine keeps in the place of a value, besides values: nothing, or a cell that is no value.
+#[derive(Clone, Copy)]
+pub struct EngineValue(pub Value);
+
+impl EngineValue {
+    pub fn cell_of_engine(self) -> Option<Gc<CellHeader>> {
+        (self.0.tag() == nan_box::IS_CELL_BIT).then(|| self.0.as_cell())
+    }
+}
+
+impl SnapshotField for EngineValue {
+    fn wire() -> Wire {
+        let mut choices = choices_of_value();
+        choices.push(Field::new("nothing", Wire::NOTHING));
+        choices.push(Field::new("cell of the engine", Wire::Reference));
+        Wire::Choice(choices)
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        if self.0.is_empty() {
+            writer.write_unsigned(value_choice::NOTHING);
+        } else if let Some(cell) = self.cell_of_engine() {
+            writer.write_unsigned(value_choice::CELL_OF_ENGINE);
+            write_reference(cell, writer);
+        } else {
+            self.0.write(writer);
+        }
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        Ok(Self(match loader.read_unsigned()? {
+            value_choice::NOTHING => Value::EMPTY,
+            value_choice::CELL_OF_ENGINE => {
+                let cell = header(loader.read_reference()?.0);
+                Value::with_cell_tag(nan_box::IS_CELL_BIT, cell)
+            }
+            choice => read_value_of_choice(choice, loader)?,
+        }))
     }
 }
 

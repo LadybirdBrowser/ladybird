@@ -21,6 +21,7 @@ use libsnapshot_rust::{AnyCell, Kind, Loader, Refusal};
 use super::code::LoadedCode;
 use super::expect;
 use super::kinds::{find_kind, kinds_with_heads, place_among_heads};
+use super::paused_code::PausePoints;
 use crate::gc::class::{Class, GcCell, class_of};
 use crate::gc::defer_gc::{DeferGc, Deferred};
 use crate::interpreter::vm::Vm;
@@ -60,6 +61,7 @@ pub struct RealmLoader<'a> {
     cells_with_external_memory: RefCell<Deferred<'a, Vec<Gc<CellHeader>>>>,
     /// The registries with targets that are gone. The host hears of them once nothing can refuse the file anymore.
     pub registries_to_clean_up: RefCell<Deferred<'a, Vec<Gc<FinalizationRegistry>>>>,
+    pub pause_points: PausePoints<'a>,
 }
 
 impl<'a> RealmLoader<'a> {
@@ -98,6 +100,7 @@ impl<'a> RealmLoader<'a> {
             root_shapes: RefCell::new(defer_gc.cover(HashMap::default())),
             cells_with_external_memory: RefCell::new(defer_gc.cover(Vec::new())),
             registries_to_clean_up: RefCell::new(defer_gc.cover(Vec::new())),
+            pause_points: PausePoints::new(defer_gc),
         };
         let mut heads = ByteReader::new(file.length_and_bytes()?);
         for kind in kinds_with_heads() {

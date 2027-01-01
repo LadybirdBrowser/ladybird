@@ -9,8 +9,9 @@ use core::ptr::NonNull;
 
 use libgc_api::Trace;
 use libjs_abi::SuspendKind;
+use libsnapshot_rust::{Loader, Refusal, Snapshot};
 
-use crate::gc::class::{Class, Finalize, GcCell, cast_ref, define_cell};
+use crate::gc::class::{Class, Finalize, GcCell, cast_ref, define_cell, downcast_ref};
 use crate::gc::gc_ref_cell::GcRefCell;
 use crate::interpreter::execution_context::OwnedExecutionContext;
 use crate::interpreter::vm::Vm;
@@ -26,6 +27,8 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::iterator_helper::IteratorHelper;
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
+use crate::snapshot::expect;
+use crate::snapshot::frames::check_paused_function;
 
 /// GeneratorObject::IterationResult: what resuming a generator produced.
 #[derive(Clone, Copy, Debug)]
@@ -51,7 +54,7 @@ impl IterationResult {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Trace)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Trace, Snapshot)]
 pub enum GeneratorState {
     SuspendedStart,
     SuspendedYield,
@@ -59,7 +62,7 @@ pub enum GeneratorState {
     Completed,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Trace)]
+#[derive(Clone, Copy, PartialEq, Eq, Trace, Snapshot)]
 pub enum GeneratorBrand {
     Empty,
     IteratorHelper,
@@ -75,12 +78,16 @@ impl GeneratorBrand {
 }
 
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "Generator", after = GeneratorObject::check_loaded)]
 pub struct GeneratorObject {
     base: Object,
     #[gc(owned = "the context is the generator's own, which only its finalizer frees, once the generator is dead")]
+    #[snapshot("[[GeneratorContext]]")]
     execution_context: GcRefCell<Option<OwnedExecutionContext>>,
+    #[snapshot("[[GeneratorState]]")]
     generator_state: Cell<GeneratorState>,
+    #[snapshot("[[GeneratorBrand]]")]
     generator_brand: GeneratorBrand,
 }
 
@@ -93,6 +100,16 @@ impl Finalize for GeneratorObject {
 }
 
 impl GeneratorObject {
+    fn check_loaded(&self, loader: &mut Loader<'_>) -> Result<(), Refusal> {
+        let is_iterator_helper = downcast_ref::<Object, IteratorHelper>(self).is_some();
+        expect(
+            is_iterator_helper == (self.generator_brand == GeneratorBrand::IteratorHelper),
+            "a generator has the brand of another one",
+        )?;
+        let is_suspended = self.generator_state.get() != GeneratorState::Completed;
+        check_paused_function(self.execution_context.borrow().as_deref(), is_suspended, loader)
+    }
+
     pub fn create(
         vm: &Vm,
         realm: Gc<Realm>,

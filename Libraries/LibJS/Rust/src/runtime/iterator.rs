@@ -11,6 +11,7 @@ use core::ops::Deref;
 
 use libgc_api::Trace;
 use libjs_abi::Builtin;
+use libsnapshot_rust::Snapshot;
 
 use crate::bytecode::executable::{PropertyLookupCache, StaticPropertyLookupCacheSite};
 use crate::gc::class::{GcCell, define_cell};
@@ -52,11 +53,14 @@ use crate::utf16::utf16_formatted;
 pub use libjs_abi::IteratorHint;
 
 /// An Iterator Record. Only [[Done]] changes after the next method has been captured.
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
 pub struct IteratorRecordImpl {
-    iterator: Gc<Object>, // [[Iterator]]
-    next_method: Value,   // [[NextMethod]]
-    done: Cell<bool>,     // [[Done]]
+    #[snapshot("[[Iterator]]")]
+    iterator: Gc<Object>,
+    #[snapshot("[[NextMethod]]")]
+    next_method: Value,
+    #[snapshot("[[Done]]")]
+    done: Cell<bool>,
 }
 
 /// An iterator whose captured next method we can call without entering a native function or
@@ -218,9 +222,11 @@ fn append_entries(
 
 // 7.4.1 Iterator Records, https://tc39.es/ecma262/#sec-iterator-records
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "IteratorRecord")]
 pub struct IteratorRecord {
     header: CellHeader,
+    #[snapshot("record")]
     record: IteratorRecordImpl,
 }
 
@@ -244,10 +250,12 @@ impl IteratorRecord {
 }
 
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "Iterator")]
 pub struct Iterator {
     base: Object,
-    iterated: IteratorRecordImpl, // [[Iterated]]
+    #[snapshot("[[Iterated]]")]
+    iterated: IteratorRecordImpl,
 }
 
 define_cell!(Iterator, Object, extends: [Object]);

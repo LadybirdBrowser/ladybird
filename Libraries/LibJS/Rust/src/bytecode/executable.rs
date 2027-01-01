@@ -995,6 +995,11 @@ impl ObjectPropertyIteratorCacheData {
         })
     }
 
+    /// Gives one that has no fast path other keys.
+    pub(crate) fn set_keys(&mut self, _: &DeferGc<'_>, keys: Box<[PropertyKey]>) {
+        self.storage.properties = keys;
+    }
+
     pub fn property_count(&self) -> usize {
         self.storage.properties.len()
     }

@@ -8,6 +8,7 @@ use std::collections::VecDeque;
 
 use ak::Utf16String;
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::gc::class::{Finalize, GcCell, define_cell};
 use crate::gc::gc_ref_cell::GcRefCell;
@@ -893,9 +894,11 @@ pub fn take_closure(
 }
 
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "WindowsIterator")]
 pub struct WindowsIterator {
     header: CellHeader,
+    #[snapshot("buffer")]
     buffer: GcRefCell<VecDeque<Value>>,
 }
 
@@ -982,9 +985,11 @@ impl WindowsIterator {
 
 /// The state of the closure of Iterator.prototype.flatMap: the inner iterator it is flattening.
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "FlatMapIterator")]
 pub struct FlatMapIterator {
     header: CellHeader,
+    #[snapshot("innerIterator")]
     inner_iterator: RecordedCell<Option<Gc<IteratorRecord>>>,
 }
 

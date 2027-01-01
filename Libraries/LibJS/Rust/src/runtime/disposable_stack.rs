@@ -7,6 +7,7 @@
 use core::cell::Cell;
 
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::gc::defer_gc::DeferGc;
@@ -18,17 +19,20 @@ use crate::runtime::disposable_resource_stack::DisposableResourceStack;
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
 use crate::runtime::realm::Realm;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Trace)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Trace, Snapshot)]
 pub enum DisposableState {
     Pending,
     Disposed,
 }
 
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "DisposableStack")]
 pub struct DisposableStack {
     base: Object,
+    #[snapshot("[[DisposableState]]")]
     disposable_state: Cell<DisposableState>,
+    #[snapshot("[[DisposeCapability]]")]
     pub(super) disposable_resource_stack: Member<DisposableResourceStack>,
 }
 

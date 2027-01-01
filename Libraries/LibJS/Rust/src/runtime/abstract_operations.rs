@@ -2989,9 +2989,11 @@ pub fn to_integer_if_integral(
 }
 
 /// GetDisposeMethod: closure
-#[derive(Trace)]
-struct DisposeSynchronously {
+#[derive(Trace, Snapshot)]
+pub(crate) struct DisposeSynchronously {
+    #[snapshot("realm")]
     realm: Gc<Realm>,
+    #[snapshot("method")]
     method: Gc<FunctionObject>,
 }
 

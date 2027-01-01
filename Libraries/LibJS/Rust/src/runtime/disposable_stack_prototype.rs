@@ -22,6 +22,7 @@ use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 use crate::runtime::static_properties::{alias, getter, intrinsic, method, static_property_table, string};
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 define_prototype!(DisposableStackPrototype);
 
@@ -249,9 +250,11 @@ impl DisposableStackPrototype {
 }
 
 /// DisposableStack.prototype.adopt: closure
-#[derive(Trace)]
-struct DisposeAdopted {
+#[derive(Trace, Snapshot)]
+pub(crate) struct DisposeAdopted {
+    #[snapshot("value")]
     value: Value,
+    #[snapshot("onDispose")]
     on_dispose: Gc<FunctionObject>,
 }
 

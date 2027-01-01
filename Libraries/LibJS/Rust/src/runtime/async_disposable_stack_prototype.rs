@@ -24,6 +24,7 @@ use crate::runtime::prototype_object::{typed_this_object, typed_this_value};
 use crate::runtime::realm::Realm;
 use crate::runtime::static_properties::{alias, getter, intrinsic, method, static_property_table, string};
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 define_prototype!(AsyncDisposableStackPrototype);
 
@@ -330,9 +331,11 @@ fn continue_dispose_resources(
 }
 
 /// AsyncDisposableStack: await fulfilled
-#[derive(Trace)]
-struct DisposeAwaited {
+#[derive(Trace, Snapshot)]
+pub(crate) struct DisposeAwaited {
+    #[snapshot("disposeCapability")]
     stack: Gc<DisposableResourceStack>,
+    #[snapshot("promiseCapability")]
     promise_capability: Gc<PromiseCapability>,
 }
 
@@ -352,9 +355,11 @@ impl NativeClosure for DisposeAwaited {
 }
 
 /// AsyncDisposableStack: await rejected
-#[derive(Trace)]
-struct DisposeRejected {
+#[derive(Trace, Snapshot)]
+pub(crate) struct DisposeRejected {
+    #[snapshot("disposeCapability")]
     stack: Gc<DisposableResourceStack>,
+    #[snapshot("promiseCapability")]
     promise_capability: Gc<PromiseCapability>,
 }
 
@@ -379,9 +384,11 @@ impl NativeClosure for DisposeRejected {
 }
 
 /// AsyncDisposableStack.prototype.adopt: closure
-#[derive(Trace)]
-struct DisposeAdoptedAsync {
+#[derive(Trace, Snapshot)]
+pub(crate) struct DisposeAdoptedAsync {
+    #[snapshot("value")]
     value: Value,
+    #[snapshot("onDisposeAsync")]
     on_dispose_async: Gc<FunctionObject>,
 }
 
