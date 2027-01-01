@@ -13,14 +13,14 @@
 
 use crate::css::css_pixels::CssPixels;
 use crate::css::state_invalidation::invalidate_after_validity_change;
-use crate::dom::bindings::OnMainThreadByContract;
+use crate::dom::bindings::{OnMainThread, OnMainThreadByContract, main_thread_and_node};
 use crate::dom::character_data::word_segmenter;
 use crate::dom::cssom_view::{self, LayoutMetric, ScrollBox, host_of};
 use crate::dom::dispatch;
 use crate::dom::document::{UpdateLayoutReason, update_layout_if_needed_for_node};
 use crate::dom::element_factory::create_element_in_html_namespace;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks;
+use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DOCUMENT_EDITING_INSIDE_SCRIPT_EDIT_ON_ITS_OWN;
 use crate::dom::node_object_hooks::with_temporary_execution_context;
@@ -38,6 +38,7 @@ use crate::editing::history;
 use crate::editing::history::UndoStepCategory;
 use crate::html::autocomplete::credential_type_is_webauthn;
 use crate::html::data_list_suggestions::show_data_list_suggestions;
+use crate::html::focus::focused_area;
 use crate::html::html_text_area_element;
 use crate::html::input::has_newline;
 use crate::html::input_shadow_tree;
@@ -53,6 +54,7 @@ use crate::html::text_control::TEXT_CONTROL_CURSOR_REVEAL_IN_NEXT_RENDERING_UPDA
 use crate::html::text_control::TEXT_CONTROL_DIRTY_VALUE;
 use crate::html::text_control::TEXT_CONTROL_HAS_LINE_MOVE_INLINE_COORDINATE;
 use crate::html::text_control::TEXT_CONTROL_USER_INTERACTED_SINCE_FOCUS;
+use crate::html::text_control::is_text_control;
 use crate::html::text_control::relevant_value;
 use crate::html::text_control::reveal_cursor_after_edit;
 use crate::html::text_control::selection_was_changed;
@@ -118,14 +120,14 @@ pub(crate) fn web_authentication_field_received_focus(
     }
 }
 
-/// Notes that a request with conditional mediation started while `control`, an input or textarea element, has the
-/// focus, for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_conditional_web_authentication_request_started(control: EntryNode<'_>) {
-    let (mut main_thread, control) = control.enter();
+/// Notes that a request with conditional mediation started in `document`.
+pub fn conditional_web_authentication_request_started(cx: impl OnMainThread, document: &NodeCell) {
+    let (mut main_thread, document) = main_thread_and_node(cx, document);
     // NB: A page can start its request when the user is already in the control, such as from the focus event. The
     //     browser process heard of the focus before it had a request to offer credentials for, so it hears again.
-    if text_control_core(&control).has(TEXT_CONTROL_USER_INTERACTED_SINCE_FOCUS) {
+    if let Some(control) = focused_area(document).filter(is_text_control)
+        && text_control_core(&control).has(TEXT_CONTROL_USER_INTERACTED_SINCE_FOCUS)
+    {
         user_interacted_with_web_authentication_field(&mut main_thread, control);
     }
 }

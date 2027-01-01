@@ -130,6 +130,9 @@ extern "C" {
 // Defined in Rust/src/dom/document_loading.rs.
 void rust_dom_document_populate_with_html_head_and_body(Document&);
 
+// Defined in Bindings/Rust/src/web_authentication/ceremony.rs.
+void web_authentication_document_is_going_away(Document&);
+
 // Defined in Bindings/Rust/src/html/history_step_application.rs.
 void web_rust_update_document_for_history_step_application(Document*, HTML::SessionHistoryEntry*, bool do_not_reactivate, u64 script_history_length, u64 script_history_index, HTML::NavigationType const*, ReadonlySpan<HTML::SessionHistoryEntry*> const* entries_for_navigation_api, HTML::SessionHistoryEntry* previous_entry_for_activation, bool previous_entry_for_activation_document_is_initial_about_blank, URL::FFI::FfiOrigin const* initiator_origin, RustFFI::UserNavigationInvolvement const*);
 
@@ -1112,7 +1115,7 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
         WebExtensions::document_is_going_away(*this);
         WebExtensions::document_stopped_being_active(*this);
 
-        page().client().page_did_cancel_web_authentication_requests_of_document(id());
+        web_authentication_document_is_going_away(*this);
         return;
     case TellObserversDocumentBecameInactive:
         notify_each_document_observer([&](auto const& document_observer) {

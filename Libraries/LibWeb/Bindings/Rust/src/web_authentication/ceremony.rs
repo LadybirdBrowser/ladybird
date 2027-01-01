@@ -11,16 +11,19 @@
 //! the caller from what it knows about the document, checks the Relying Party ID against it, and builds the client
 //! data. The steps here that the browser process runs again are the ones whose exceptions script can see.
 
-use core::cell::Cell;
-use core::ffi::c_void;
-use core::ptr::NonNull;
+use core::cell::{Cell, RefCell};
 
 use ak::Utf16String;
+use libipc_rust::wire::{Decode, Encode, Utf8String};
 use libjs_rust::api::{
-    EmbedderClass, EmbedderValue, NativeClosure, NativeFunction, PropertyKey, ThrowCompletionOr, Trace, Value, Vm,
+    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcWeak, MarkedVec, NativeClosure, NativeFunction, PropertyKey,
+    ThrowCompletionOr, Trace, Value, Vm,
 };
 use liburl_rust::origin::{Host, Origin};
 use liburl_rust::url::HostKind;
+use libweb_rust::dom::node::NodeCell;
+use libweb_rust::html::text_control_editing::conditional_web_authentication_request_started;
+use libwebcommon_rust::html::cross_process_id::CrossProcessId;
 
 use super::authenticator_assertion_response::AuthenticatorAssertionResponse;
 use super::authenticator_attestation_response::AuthenticatorAttestationResponse;
@@ -32,105 +35,132 @@ use crate::bindings::conversions::BufferSource;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{Ref, allocate, with_temporary_execution_context, wrap};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
-use crate::bindings::world::StoredPromise;
-use crate::bindings::world::with_call_context;
+use crate::bindings::world::{StoredPromise, on_main_thread, with_call_context};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::credential_management::credential::CredentialMediationRequirement;
 use crate::dom::abort_signal::{AbortAlgorithm, AbortSignal};
-use crate::dom::document::{CppDocument, is_a_registrable_domain_suffix_of_or_is_equal_to};
+use crate::dom::document::{CppDocument, document_of, is_a_registrable_domain_suffix_of_or_is_equal_to};
+use crate::page::page_client::{CppPageClient, RequestScope};
+use crate::page::state::{PageState, PageStateRef};
 use crate::webidl::world_bytes::WorldBytes;
 
-/// What LibWeb/WebAuthentication/Ceremony.cpp takes for a registration ceremony.
-#[repr(C)]
-struct MakeCredentialRequestAbi<'a> {
-    challenge: ak::Span<'a, u8>,
-    rp_id: ak::Span<'a, u8>,
-    rp_name: usize,
-    user_id: ak::Span<'a, u8>,
-    user_name: usize,
-    user_display_name: usize,
-    public_key_algorithms: ak::Span<'a, i32>,
-    exclude_credential_ids: ak::Span<'a, ak::Span<'a, u8>>,
-    authenticator_attachment: u8,
-    resident_key: u8,
-    user_verification: u8,
-    same_origin_with_ancestors: bool,
-    has_timeout: bool,
-    timeout: u32,
+pub(crate) use crate::ipc_types::{
+    Web_WebAuthentication_GetAssertionResponse as GetAssertionResponse,
+    Web_WebAuthentication_MakeCredentialResponse as MakeCredentialResponse,
+};
+
+/// https://w3c.github.io/webauthn/#enumdef-authenticatorattachment
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
+pub(crate) enum AuthenticatorAttachment {
+    Platform,
+    CrossPlatform,
 }
 
-#[repr(C)]
-struct MakeCredentialResponseAbi<'a> {
-    client_data_json: ak::Span<'a, u8>,
-    credential_id: ak::Span<'a, u8>,
-    attestation_object: ak::Span<'a, u8>,
-    authenticator_data: ak::Span<'a, u8>,
-    public_key: ak::Span<'a, u8>,
-    transports: ak::Span<'a, ak::Span<'a, u8>>,
-    public_key_algorithm: i32,
-    has_public_key: bool,
-    authenticator_attachment: u8,
-    is_resident_key: bool,
+/// https://w3c.github.io/webauthn/#enumdef-residentkeyrequirement
+#[repr(u8)]
+#[derive(Clone, Copy, Encode, Decode)]
+pub(crate) enum ResidentKeyRequirement {
+    Discouraged,
+    Preferred,
+    Required,
 }
 
-/// What LibWeb/WebAuthentication/Ceremony.cpp takes for an authentication ceremony.
-#[repr(C)]
-struct GetAssertionRequestAbi<'a> {
-    challenge: ak::Span<'a, u8>,
-    rp_id: ak::Span<'a, u8>,
-    allow_credential_ids: ak::Span<'a, ak::Span<'a, u8>>,
-    user_verification: u8,
-    same_origin_with_ancestors: bool,
+/// https://w3c.github.io/webauthn/#enumdef-userverificationrequirement
+#[repr(u8)]
+#[derive(Clone, Copy, Encode, Decode)]
+pub(crate) enum UserVerificationRequirement {
+    Required,
+    Preferred,
+    Discouraged,
+}
+
+/// Why a ceremony gave no credential, named after the DOMException that the page gets.
+#[repr(u8)]
+#[derive(Clone, Copy, Trace, Encode, Decode)]
+pub(crate) enum AuthenticatorError {
+    NotAllowed,
+    InvalidState,
+    Security,
+    NotSupported,
+    Constraint,
+}
+
+/// What the page asks the browser process for, encoded as the struct of the same name in
+/// LibWebCommon/WebAuthentication/AuthenticatorMessages.h.
+#[derive(Encode, Decode)]
+pub(crate) struct MakeCredentialRequest {
+    challenge: Vec<u8>,
+    rp_id: Utf8String,
+    rp_name: Utf16String,
+    user_id: Vec<u8>,
+    user_name: Utf16String,
+    user_display_name: Utf16String,
+    public_key_algorithms: Vec<i32>,
+    exclude_credential_ids: Vec<Vec<u8>>,
+    authenticator_attachment: Option<AuthenticatorAttachment>,
+    resident_key: ResidentKeyRequirement,
+    user_verification: UserVerificationRequirement,
+    timeout: Option<u32>,
+}
+
+/// As MakeCredentialRequest.
+#[derive(Encode, Decode)]
+pub(crate) struct GetAssertionRequest {
+    challenge: Vec<u8>,
+    rp_id: Utf8String,
+    allow_credential_ids: Vec<Vec<u8>>,
+    user_verification: UserVerificationRequirement,
+    timeout: Option<u32>,
     is_conditional: bool,
-    has_timeout: bool,
-    timeout: u32,
 }
 
-#[repr(C)]
-struct GetAssertionResponseAbi<'a> {
-    client_data_json: ak::Span<'a, u8>,
-    credential_id: ak::Span<'a, u8>,
-    authenticator_data: ak::Span<'a, u8>,
-    signature: ak::Span<'a, u8>,
-    user_handle: ak::Span<'a, u8>,
-    has_user_handle: bool,
-    authenticator_attachment: u8,
+/// What the browser process answers, encoded as the AK::Variant that it is there.
+#[derive(Encode, Decode)]
+pub(crate) enum CeremonyResult<Response> {
+    Response(Response),
+    Error(AuthenticatorError),
 }
 
-unsafe extern "C" {
-    fn web_authentication_is_same_origin_with_its_ancestors(document: *mut c_void) -> bool;
-    fn web_authentication_is_user_verifying_platform_authenticator_available(window: *mut c_void) -> bool;
-    fn web_authentication_make_credential(
-        window: *mut c_void,
-        request: &MakeCredentialRequestAbi<'_>,
-        cell: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void, Option<&MakeCredentialResponseAbi<'_>>, u8),
-    ) -> u64;
-    fn web_authentication_cancel_ceremony(window: *mut c_void, request_id: u64);
-    fn web_authentication_get_assertion(
-        window: *mut c_void,
-        request: &GetAssertionRequestAbi<'_>,
-        cell: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void, Option<&GetAssertionResponseAbi<'_>>, u8),
-    ) -> u64;
+pub(crate) type MakeCredentialResult = CeremonyResult<MakeCredentialResponse>;
+pub(crate) type GetAssertionResult = CeremonyResult<GetAssertionResponse>;
+
+impl<Response> CeremonyResult<Response> {
+    /// The result that stands for the reply, if there is one.
+    pub(crate) fn into_result(reply: Option<Self>) -> Result<Response, AuthenticatorError> {
+        match reply {
+            Some(Self::Response(response)) => Ok(response),
+            Some(Self::Error(error)) => Err(error),
+            None => Err(AuthenticatorError::NotAllowed),
+        }
+    }
 }
 
 /// https://w3c.github.io/webappsec-credential-management/#same-origin-with-its-ancestors
-pub(crate) fn is_same_origin_with_its_ancestors(document: &CppDocument) -> bool {
-    // SAFETY: The Document is live.
-    unsafe { web_authentication_is_same_origin_with_its_ancestors(document.as_ptr()) }
-}
-
-/// Whether the browser process has a user-verifying platform authenticator for the window,
-/// https://w3c.github.io/webauthn/#dom-publickeycredential-isuserverifyingplatformauthenticatoravailable
-pub(crate) fn is_user_verifying_platform_authenticator_available(window: &CppWindow) -> bool {
-    // SAFETY: The Window is live.
-    unsafe { web_authentication_is_user_verifying_platform_authenticator_available(window.as_ptr()) }
+pub(crate) fn is_same_origin_with_its_ancestors(vm: &Vm, document: &CppDocument) -> bool {
+    if document.navigable().is_none() {
+        return false;
+    }
+    // 3. For each navigable of document's ancestor navigables: if navigable's active document's origin is not same
+    //    origin with origin, return false.
+    // NB: An ancestor can be a navigable of another process, whose origin the browser process tells this one.
+    let origin = document.origin();
+    document.ancestor_navigables(vm).values().iter().all(|navigable| {
+        navigable
+            .active_document_origin()
+            .is_some_and(|ancestor_origin| ancestor_origin.is_same_origin(&origin))
+    })
 }
 
 /// The promise of a ceremony that the browser process runs, and what its result needs.
 #[derive(Trace)]
-struct PendingCeremony {
+pub(crate) struct PendingCeremony {
+    page: PageStateRef,
+    #[gc(untraced)]
+    document_id: CrossProcessId,
+    // The request to the browser process, which ends with the ceremony.
+    #[gc(untraced)]
+    request: RefCell<Option<RequestScope>>,
     promise: StoredPromise,
     // The signal that can abort the ceremony, and its algorithm that does so, which is there until the ceremony ends.
     signal: Option<Ref<AbortSignal>>,
@@ -147,43 +177,118 @@ impl EmbedderValue for PendingCeremony {
     const CLASS: &'static EmbedderClass<Self> = &PENDING_CEREMONY_CLASS;
 }
 
+type PendingCeremonyRef = Gc<EmbedderCell<PendingCeremony>>;
+
+impl PendingCeremony {
+    /// Sends the request of a new ceremony with `send`, which has a weak reference to the ceremony for the reply: The
+    /// page keeps the ceremony alive until it ends.
+    fn start(
+        vm: &Vm,
+        caller: &Caller<'_>,
+        promise: StoredPromise,
+        signal: Option<Ref<AbortSignal>>,
+        wants_credential_properties: bool,
+        send: impl FnOnce(&CppPageClient, CrossProcessId, &RequestScope, GcWeak<EmbedderCell<Self>>),
+    ) {
+        let document = caller.window.associated_document();
+        let page = PageState::of_document(&document);
+        let document_id = document.cross_process_id();
+        let ceremony = PENDING_CEREMONY_CLASS.allocate(vm, |_| Self {
+            page,
+            document_id,
+            request: RefCell::new(None),
+            promise,
+            signal,
+            abort_algorithm_id: Cell::new(None),
+            wants_credential_properties,
+        });
+        page.web_authentication_ceremonies.borrow_mut(vm).push(ceremony);
+        let request = RequestScope::new();
+        send(&page.client, document_id, &request, GcWeak::new(vm.heap(), ceremony));
+        *ceremony.request.borrow_mut() = Some(request);
+        ceremony.abort_algorithm_id.set(cancel_when_aborted(vm, ceremony));
+    }
+
+    /// Ends the ceremony, and with it the request if the browser process did not answer it yet.
+    fn end(ceremony: PendingCeremonyRef, vm: &Vm) {
+        let ceremonies = &ceremony.page.web_authentication_ceremonies;
+        ceremonies
+            .borrow_mut(vm)
+            .retain(|other| other.as_non_null() != ceremony.as_non_null());
+        let request = ceremony.request.take();
+        drop(request);
+    }
+
+    /// Ends the ceremony with a result, and answers whether the result settles the promise.
+    fn complete(ceremony: PendingCeremonyRef, vm: &Vm) -> bool {
+        Self::end(ceremony, vm);
+        // NB: A signal that outlives the ceremony does not keep the promise alive, or take back a request that is over.
+        if let (Some(signal), Some(id)) = (&ceremony.signal, ceremony.abort_algorithm_id.take()) {
+            // The abort algorithm rejects the promise even if a reply is on its way.
+            if signal.aborted() {
+                return false;
+            }
+            AbortSignal::remove_abort_algorithm(*signal, vm, id);
+        }
+        true
+    }
+}
+
+/// The ceremonies of a document that is going away end without a credential.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_authentication_document_is_going_away(document: &NodeCell) {
+    let vm = Vm::of_this_thread();
+    let document = document_of(vm, document);
+    let document_id = document.cross_process_id();
+    let page = PageState::of_document(&document);
+    let ended = MarkedVec::new(vm);
+    for ceremony in page.web_authentication_ceremonies.borrow().iter() {
+        if ceremony.document_id == document_id {
+            ended.push(*ceremony);
+        }
+    }
+    for ceremony in (0..).map_while(|index| ended.get(index)) {
+        if PendingCeremony::complete(ceremony, vm) {
+            reject_with_authenticator_error(vm, ceremony.promise, AuthenticatorError::NotAllowed);
+        }
+    }
+}
+
 /// The exception that the error of the browser process stands for.
-fn exception_from_authenticator_error(error: u8) -> Exception {
+fn exception_from_authenticator_error(error: AuthenticatorError) -> Exception {
     let (name, message) = match error {
-        0 => ("NotAllowedError", "The operation either timed out or was not allowed"),
-        1 => (
+        AuthenticatorError::NotAllowed => ("NotAllowedError", "The operation either timed out or was not allowed"),
+        AuthenticatorError::InvalidState => (
             "InvalidStateError",
             "The authenticator already has a credential for this user",
         ),
-        2 => ("SecurityError", "The Relying Party ID is not valid for this origin"),
-        3 => (
+        AuthenticatorError::Security => ("SecurityError", "The Relying Party ID is not valid for this origin"),
+        AuthenticatorError::NotSupported => (
             "NotSupportedError",
             "No authenticator supports the requested algorithms",
         ),
-        4 => ("ConstraintError", "No authenticator meets the requirements"),
-        _ => unreachable!("LibWeb passes an AuthenticatorError"),
+        AuthenticatorError::Constraint => ("ConstraintError", "No authenticator meets the requirements"),
     };
     Exception::dom(name, message)
 }
 
-fn authenticator_attachment_string(attachment: u8) -> Utf16String {
+fn authenticator_attachment_string(attachment: AuthenticatorAttachment) -> Utf16String {
     Utf16String::from_utf8(match attachment {
-        0 => "platform",
-        1 => "cross-platform",
-        _ => unreachable!("LibWeb passes an AuthenticatorAttachment"),
+        AuthenticatorAttachment::Platform => "platform",
+        AuthenticatorAttachment::CrossPlatform => "cross-platform",
     })
 }
 
 /// https://w3c.github.io/webauthn/#enumdef-userverificationrequirement
-fn user_verification_requirement(value: &Utf16String) -> u8 {
+fn user_verification_requirement(value: &Utf16String) -> UserVerificationRequirement {
     // NB: Client platforms MUST ignore unknown values, treating an unknown value as if the member does not exist, and
     //     the default of the member is "preferred".
     if *value == "required" {
-        0
+        UserVerificationRequirement::Required
     } else if *value == "discouraged" {
-        2
+        UserVerificationRequirement::Discouraged
     } else {
-        1
+        UserVerificationRequirement::Preferred
     }
 }
 
@@ -248,26 +353,14 @@ fn determine_rp_id(caller_origin: &Origin, requested_rp_id: Option<&Utf16String>
 /// Rejects the promise with the abort reason of the signal as soon as the signal is aborted, and tells the browser
 /// process to give up on the ceremony. A result that still comes after that settles nothing. The result is the ID of
 /// the abort algorithm, to remove it with when the ceremony ends.
-fn cancel_when_aborted(
-    vm: &Vm,
-    window: &CppWindow,
-    request_id: u64,
-    promise: StoredPromise,
-    signal: Option<Ref<AbortSignal>>,
-) -> Option<u64> {
-    let signal = signal?;
-    let steps = AbortCeremony {
-        promise,
-        signal,
-        window: window.clone(),
-        request_id,
-    };
+fn cancel_when_aborted(vm: &Vm, ceremony: PendingCeremonyRef) -> Option<u64> {
+    let signal = ceremony.signal?;
     let algorithm = NativeFunction::create_closure(
         vm,
-        steps,
+        AbortCeremony { ceremony, signal },
         0,
         const { &PropertyKey::from_constant_string("") },
-        Some(promise.realm()),
+        Some(ceremony.promise.realm()),
         None,
     );
     AbortSignal::add_abort_algorithm(signal, vm, AbortAlgorithm::Rust(algorithm))
@@ -275,49 +368,20 @@ fn cancel_when_aborted(
 
 #[derive(Trace)]
 struct AbortCeremony {
-    promise: StoredPromise,
+    ceremony: PendingCeremonyRef,
     signal: Ref<AbortSignal>,
-    window: CppWindow,
-    request_id: u64,
 }
 
 impl NativeClosure for AbortCeremony {
     fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
-        self.promise.reject(vm, self.signal.reason());
-        // SAFETY: The Window is live.
-        unsafe { web_authentication_cancel_ceremony(self.window.as_ptr(), self.request_id) };
+        self.ceremony.promise.reject(vm, self.signal.reason());
+        PendingCeremony::end(self.ceremony, vm);
         Ok(Value::UNDEFINED)
     }
 }
 
-/// Takes the pending ceremony that LibWeb hands back with the result of the browser process.
-///
-/// # Safety
-///
-/// The pointer is the cell that the ceremony gave to LibWeb, which kept it alive.
-unsafe fn pending_ceremony<'a>(cell: *mut c_void) -> Option<(&'a Vm, StoredPromise, bool)> {
-    // SAFETY: The caller passes a live PendingCeremony.
-    let (vm, ceremony) = unsafe {
-        (
-            crate::bindings::cpp_cell::vm_of_cell(cell),
-            PENDING_CEREMONY_CLASS
-                .downcast(NonNull::new(cell).expect("LibWeb passes the cell"))
-                .expect("LibWeb passes a PendingCeremony"),
-        )
-    };
-    // NB: A signal that outlives the ceremony does not keep the promise alive, or take back a request that is over.
-    if let (Some(signal), Some(id)) = (&ceremony.signal, ceremony.abort_algorithm_id.take()) {
-        // The abort algorithm rejects the promise even if a reply is on its way.
-        if signal.aborted() {
-            return None;
-        }
-        AbortSignal::remove_abort_algorithm(*signal, vm, id);
-    }
-    Some((vm, ceremony.promise, ceremony.wants_credential_properties))
-}
-
 /// Settles the promise of a ceremony that the browser process failed.
-fn reject_with_authenticator_error(vm: &Vm, promise: StoredPromise, error: u8) {
+fn reject_with_authenticator_error(vm: &Vm, promise: StoredPromise, error: AuthenticatorError) {
     let realm = promise.realm();
     // Queue a task on global's DOM manipulation task source to run the following substeps:
     queue_a_global_task(
@@ -354,18 +418,21 @@ fn resolve_with_credential(vm: &Vm, promise: StoredPromise, credential: Ref<Publ
     );
 }
 
-unsafe extern "C" fn make_credential_completed(
-    cell: *mut c_void,
-    response: Option<&MakeCredentialResponseAbi<'_>>,
-    error: u8,
+fn make_credential_completed(
+    ceremony: &GcWeak<EmbedderCell<PendingCeremony>>,
+    response: Result<MakeCredentialResponse, AuthenticatorError>,
 ) {
-    // SAFETY: LibWeb passes the cell of create(), which it kept alive.
-    let Some((vm, promise, wants_credential_properties)) = (unsafe { pending_ceremony(cell) }) else {
+    let vm = Vm::of_this_thread();
+    let Some(ceremony) = ceremony
+        .get()
+        .filter(|ceremony| PendingCeremony::complete(*ceremony, vm))
+    else {
         return;
     };
-    let Some(response) = response else {
-        reject_with_authenticator_error(vm, promise, error);
-        return;
+    let promise = ceremony.promise;
+    let response = match response {
+        Ok(response) => response,
+        Err(error) => return reject_with_authenticator_error(vm, promise, error),
     };
     // If any authenticator indicates success,
     // 3. Let credentialCreationData be a struct whose items are:
@@ -394,14 +461,13 @@ unsafe extern "C" fn make_credential_completed(
     //    5. Return pubKeyCred.
     let mut transports: Vec<String> = response
         .transports
-        .as_slice()
         .iter()
-        .map(|transport| String::from_utf8_lossy(transport.as_slice()).into_owned())
+        .map(|transport| String::from_utf8_lossy(transport.as_bytes()).into_owned())
         .collect();
     transports.sort();
     transports.dedup();
-    let client_data_json = WorldBytes::create(vm, response.client_data_json.as_slice());
-    let attestation_object = WorldBytes::create(vm, response.attestation_object.as_slice());
+    let client_data_json = WorldBytes::create(vm, &response.client_data_json);
+    let attestation_object = WorldBytes::create(vm, &response.attestation_object);
     let attestation_response = allocate(vm, |_| {
         AuthenticatorAttestationResponse::new(
             client_data_json,
@@ -410,8 +476,8 @@ unsafe extern "C" fn make_credential_completed(
                 .iter()
                 .map(|transport| Utf16String::from_utf8(transport))
                 .collect(),
-            response.authenticator_data.as_slice().to_vec(),
-            response.has_public_key.then(|| response.public_key.as_slice().to_vec()),
+            response.authenticator_data,
+            response.public_key,
             response.public_key_algorithm,
         )
     });
@@ -421,11 +487,13 @@ unsafe extern "C" fn make_credential_completed(
         // https://w3c.github.io/webauthn/#sctn-authenticator-credential-properties-extension
         // Set clientExtensionResults["credProps"]["rk"] to the value of the requireResidentKey parameter that was
         // used in the invocation of the authenticatorMakeCredential operation.
-        cred_props: wants_credential_properties.then_some(CredentialPropertiesOutput {
-            rk: Some(response.is_resident_key),
-        }),
+        cred_props: ceremony
+            .wants_credential_properties
+            .then_some(CredentialPropertiesOutput {
+                rk: Some(response.is_resident_key),
+            }),
     };
-    let raw_id = WorldBytes::create(vm, response.credential_id.as_slice());
+    let raw_id = WorldBytes::create(vm, &response.credential_id);
     let credential = allocate(vm, |_| {
         PublicKeyCredential::new(
             raw_id,
@@ -437,18 +505,21 @@ unsafe extern "C" fn make_credential_completed(
     resolve_with_credential(vm, promise, credential);
 }
 
-unsafe extern "C" fn get_assertion_completed(
-    cell: *mut c_void,
-    response: Option<&GetAssertionResponseAbi<'_>>,
-    error: u8,
+fn get_assertion_completed(
+    ceremony: &GcWeak<EmbedderCell<PendingCeremony>>,
+    response: Result<GetAssertionResponse, AuthenticatorError>,
 ) {
-    // SAFETY: LibWeb passes the cell of get(), which it kept alive.
-    let Some((vm, promise, _)) = (unsafe { pending_ceremony(cell) }) else {
+    let vm = Vm::of_this_thread();
+    let Some(ceremony) = ceremony
+        .get()
+        .filter(|ceremony| PendingCeremony::complete(*ceremony, vm))
+    else {
         return;
     };
-    let Some(response) = response else {
-        reject_with_authenticator_error(vm, promise, error);
-        return;
+    let promise = ceremony.promise;
+    let response = match response {
+        Ok(response) => response,
+        Err(error) => return reject_with_authenticator_error(vm, promise, error),
     };
     // If any authenticator indicates success,
     // 3. Let constructAssertionAlg be an algorithm that takes a global object global, and whose steps are:
@@ -462,16 +533,16 @@ unsafe extern "C" fn get_assertion_completed(
     //       [[clientExtensionsResults]]: A new ArrayBuffer, created using global's %ArrayBuffer%, containing the
     //           bytes of assertionCreationData.clientExtensionResults.
     //    2. Return pubKeyCred.
-    let client_data_json = WorldBytes::create(vm, response.client_data_json.as_slice());
-    let authenticator_data = WorldBytes::create(vm, response.authenticator_data.as_slice());
-    let signature = WorldBytes::create(vm, response.signature.as_slice());
+    let client_data_json = WorldBytes::create(vm, &response.client_data_json);
+    let authenticator_data = WorldBytes::create(vm, &response.authenticator_data);
+    let signature = WorldBytes::create(vm, &response.signature);
     let user_handle = response
-        .has_user_handle
-        .then(|| WorldBytes::create(vm, response.user_handle.as_slice()));
+        .user_handle
+        .map(|user_handle| WorldBytes::create(vm, &user_handle));
     let assertion_response = allocate(vm, |_| {
         AuthenticatorAssertionResponse::new(client_data_json, authenticator_data, signature, user_handle)
     });
-    let raw_id = WorldBytes::create(vm, response.credential_id.as_slice());
+    let raw_id = WorldBytes::create(vm, &response.credential_id);
     let credential = allocate(vm, |_| {
         PublicKeyCredential::new(
             raw_id,
@@ -653,65 +724,55 @@ pub(crate) fn create(
     // NB: The browser process runs the rest of the algorithm with its authenticators. What it needs from
     //     pkOptions.authenticatorSelection are the three values below.
     let selection = pk_options.authenticator_selection.as_ref();
-    // NB: Zero is no attachment. An unknown value is treated as if the member does not exist.
+    // NB: An unknown value is treated as if the member does not exist.
     let authenticator_attachment = match selection.and_then(|selection| selection.authenticator_attachment.as_ref()) {
-        Some(attachment) if *attachment == "platform" => 1,
-        Some(attachment) if *attachment == "cross-platform" => 2,
-        _ => 0,
+        Some(attachment) if *attachment == "platform" => Some(AuthenticatorAttachment::Platform),
+        Some(attachment) if *attachment == "cross-platform" => Some(AuthenticatorAttachment::CrossPlatform),
+        _ => None,
     };
     // https://w3c.github.io/webauthn/#dom-authenticatorselectioncriteria-residentkey
     // If no value is given then the effective value is required if requireResidentKey is true or discouraged if it
     // is false or absent.
     let resident_key = match selection {
         Some(selection) => match &selection.resident_key {
-            Some(resident_key) if *resident_key == "discouraged" => 0,
-            Some(resident_key) if *resident_key == "preferred" => 1,
-            Some(resident_key) if *resident_key == "required" => 2,
-            _ if selection.require_resident_key => 2,
-            _ => 0,
+            Some(resident_key) if *resident_key == "discouraged" => ResidentKeyRequirement::Discouraged,
+            Some(resident_key) if *resident_key == "preferred" => ResidentKeyRequirement::Preferred,
+            Some(resident_key) if *resident_key == "required" => ResidentKeyRequirement::Required,
+            _ if selection.require_resident_key => ResidentKeyRequirement::Required,
+            _ => ResidentKeyRequirement::Discouraged,
         },
-        None => 0,
+        None => ResidentKeyRequirement::Discouraged,
     };
-    let user_verification = selection.map_or(1, |selection| {
+    let user_verification = selection.map_or(UserVerificationRequirement::Preferred, |selection| {
         user_verification_requirement(&selection.user_verification)
     });
 
-    let ceremony = PENDING_CEREMONY_CLASS.allocate(vm, |_| PendingCeremony {
-        promise,
-        signal,
-        abort_algorithm_id: Cell::new(None),
-        wants_credential_properties,
-    });
-    let exclude_credential_ids: Vec<ak::Span<'_, u8>> =
-        exclude_credential_ids.iter().map(|id| ak::Span::new(id)).collect();
-    let request = MakeCredentialRequestAbi {
-        challenge: ak::Span::new(&challenge),
-        rp_id: ak::Span::new(rp_id.as_bytes()),
-        rp_name: pk_options.rp.parent.name.raw_identity(),
-        user_id: ak::Span::new(&user_id),
-        user_name: pk_options.user.parent.name.raw_identity(),
-        user_display_name: pk_options.user.display_name.raw_identity(),
-        public_key_algorithms: ak::Span::new(&public_key_algorithms),
-        exclude_credential_ids: ak::Span::new(&exclude_credential_ids),
+    let request = MakeCredentialRequest {
+        challenge,
+        rp_id: rp_id.into(),
+        rp_name: pk_options.rp.parent.name.clone(),
+        user_id,
+        user_name: pk_options.user.parent.name.clone(),
+        user_display_name: pk_options.user.display_name.clone(),
+        public_key_algorithms,
+        exclude_credential_ids,
         authenticator_attachment,
         resident_key,
         user_verification,
-        same_origin_with_ancestors: caller.same_origin_with_ancestors,
-        has_timeout: pk_options.timeout.is_some(),
-        timeout: pk_options.timeout.unwrap_or(0),
+        timeout: pk_options.timeout,
     };
-    // SAFETY: The window and the cell are live, and the request is lent for the call.
-    let request_id = unsafe {
-        web_authentication_make_credential(
-            caller.window.as_ptr(),
-            &request,
-            ceremony.as_ptr().cast(),
-            make_credential_completed,
-        )
-    };
-    ceremony
-        .abort_algorithm_id
-        .set(cancel_when_aborted(vm, caller.window, request_id, promise, signal));
+    PendingCeremony::start(
+        vm,
+        caller,
+        promise,
+        signal,
+        wants_credential_properties,
+        |client, document_id, scope, ceremony| {
+            client.request_make_credential(document_id, request, scope, move |response| {
+                make_credential_completed(&ceremony, response);
+            });
+        },
+    );
     Ok(())
 }
 
@@ -799,34 +860,29 @@ pub(crate) fn discover_from_external_source(
     }
 
     // NB: The browser process runs the rest of the algorithm with its authenticators.
-    let ceremony = PENDING_CEREMONY_CLASS.allocate(vm, |_| PendingCeremony {
+    let request = GetAssertionRequest {
+        challenge,
+        rp_id: rp_id.into(),
+        allow_credential_ids,
+        user_verification: user_verification_requirement(&pk_options.user_verification),
+        timeout: pk_options.timeout,
+        is_conditional,
+    };
+    PendingCeremony::start(
+        vm,
+        caller,
         promise,
         signal,
-        abort_algorithm_id: Cell::new(None),
-        wants_credential_properties: false,
-    });
-    let allow_credential_ids: Vec<ak::Span<'_, u8>> = allow_credential_ids.iter().map(|id| ak::Span::new(id)).collect();
-    let request = GetAssertionRequestAbi {
-        challenge: ak::Span::new(&challenge),
-        rp_id: ak::Span::new(rp_id.as_bytes()),
-        allow_credential_ids: ak::Span::new(&allow_credential_ids),
-        user_verification: user_verification_requirement(&pk_options.user_verification),
-        same_origin_with_ancestors: caller.same_origin_with_ancestors,
-        is_conditional,
-        has_timeout: pk_options.timeout.is_some(),
-        timeout: pk_options.timeout.unwrap_or(0),
-    };
-    // SAFETY: The window and the cell are live, and the request is lent for the call.
-    let request_id = unsafe {
-        web_authentication_get_assertion(
-            caller.window.as_ptr(),
-            &request,
-            ceremony.as_ptr().cast(),
-            get_assertion_completed,
-        )
-    };
-    ceremony
-        .abort_algorithm_id
-        .set(cancel_when_aborted(vm, caller.window, request_id, promise, signal));
+        false,
+        |client, document_id, scope, ceremony| {
+            client.request_get_assertion(document_id, request, scope, move |response| {
+                get_assertion_completed(&ceremony, response);
+            });
+        },
+    );
+    if is_conditional {
+        let document = caller.window.associated_document();
+        conditional_web_authentication_request_started(on_main_thread(vm), document.cell());
+    }
     Ok(())
 }

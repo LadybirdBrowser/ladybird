@@ -49,11 +49,18 @@ fn generate_webgl_command_recording(libraries: &Path, out_dir: &Path) {
 }
 
 fn generate_ipc_modules(libraries: &Path, out_dir: &Path) {
-    ladybird_build_support::generate_ipc_rust_modules([(
-        libraries.join("../Services/WebContent/WebContentClient.ipc"),
-        out_dir.join("WebContentClient.rs"),
-    )])
-    .expect("generate the messages that the crate sends to the Browser");
+    let definitions = [
+        "Libraries/LibWebCommon/WebAuthentication/AuthenticatorMessages",
+        "Services/WebContent/WebContentClient",
+    ];
+    ladybird_build_support::generate_ipc_rust_modules(definitions.map(|definition| {
+        let (_, name) = definition.rsplit_once('/').unwrap();
+        (
+            libraries.join(format!("../{definition}.ipc")),
+            out_dir.join(format!("{name}.rs")),
+        )
+    }))
+    .expect("generate the protocols that the crate speaks");
 }
 
 fn idl_files_in(directory: &Path, idl_files: &mut Vec<PathBuf>) {

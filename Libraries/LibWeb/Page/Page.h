@@ -112,7 +112,6 @@
 #include <LibWebCommon/ServiceWorker/ServiceWorkerTypes.h>
 #include <LibWebCommon/StorageAPI/StorageEndpoint.h>
 #include <LibWebCommon/UIEvents/KeyCode.h>
-#include <LibWebCommon/WebAuthentication/AuthenticatorMessages.h>
 #include <LibWebCommon/WebExtensions/ExtensionViewType.h>
 #include <LibWebCommon/WebView/AccessibilityNodeData.h>
 #include <LibWebCommon/WebView/DictionaryLookup.h>
@@ -735,8 +734,9 @@ public:
 
     // Posts a message of the WebContentClient endpoint that Rust encoded. Only the page of a tab has a Browser to hear it.
     virtual void post_to_browser(IPC::MessageBuffer&) { }
-    // The same for a request, whose callback gets the response, or an error once the page or the Browser is gone.
-    virtual void request_from_browser(IPC::MessageBuffer&, [[maybe_unused]] i32 response_message_id, Function<void(IPC::ReplyOr<IPC::FfiRawMessage>)>) { }
+    // The same for a request, whose callback gets the response, or an error once the page or the Browser is gone. The
+    // request ends with the scope if there is one, and with the page if not.
+    virtual void request_from_browser(IPC::MessageBuffer&, [[maybe_unused]] i32 response_message_id, IPC::ReplyScope*, Function<void(IPC::ReplyOr<IPC::FfiRawMessage>)>) { }
 
     virtual bool has_active_devtools_client() const { return false; }
 
@@ -958,13 +958,6 @@ public:
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_advance_permission_clock_for_testing([[maybe_unused]] u64 milliseconds) { return {}; }
     virtual void page_did_request_show_notification([[maybe_unused]] u64 notification_id, [[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] NotificationsAPI::NotificationData const&, [[maybe_unused]] RefPtr<Gfx::Bitmap const> icon, GC::Ref<GC::Function<void(bool)>>) { }
 
-    // Each WebAuthn request returns the ID that cancels its ceremony.
-    using MakeCredentialCallback = GC::Ref<GC::Function<void(WebAuthentication::MakeCredentialResult const&)>>;
-    using GetAssertionCallback = GC::Ref<GC::Function<void(WebAuthentication::GetAssertionResult const&)>>;
-    virtual u64 page_did_request_make_credential([[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] WebAuthentication::MakeCredentialRequest const&, MakeCredentialCallback) { return 0; }
-    virtual u64 page_did_request_get_assertion([[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] WebAuthentication::GetAssertionRequest const&, GetAssertionCallback) { return 0; }
-    virtual void page_did_cancel_web_authentication_requests_of_document(HTML::CrossProcessId) { }
-    virtual void page_did_cancel_web_authentication_request([[maybe_unused]] u64 request_id) { }
     virtual void page_did_focus_web_authentication_field([[maybe_unused]] HTML::CrossProcessId document_id) { }
     virtual bool page_did_request_is_user_verifying_platform_authenticator_available() { return false; }
 

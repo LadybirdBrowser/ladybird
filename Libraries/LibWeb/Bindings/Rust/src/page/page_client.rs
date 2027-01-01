@@ -5,6 +5,7 @@
  */
 
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use ak::{Span, Utf16String};
 use libaudio_rust::playback_group_id::PlaybackGroupId;
@@ -38,6 +39,10 @@ use crate::permissions::permissions::PermissionName;
 use crate::permissions_api::permission_status::PermissionState;
 use crate::permissions_api::permissions::{DeviceIsNamed, PendingDecision, did_answer_permission_request};
 use crate::pointer_lock::PointerLockResponse;
+use crate::web_authentication::ceremony::{
+    AuthenticatorError, CeremonyResult, GetAssertionRequest, GetAssertionResponse, MakeCredentialRequest,
+    MakeCredentialResponse,
+};
 use crate::webdriver::json::{ErrorSlot, JsonBuilder, JsonCloneSteps, Session, json_clone_steps};
 
 /// Gamepad::ReceivedDualRumbleEffect.
@@ -78,10 +83,14 @@ unsafe extern "C" {
         request: Span<'_, u8>,
         attachments: Span<'_, RawAttachment>,
         response_message_id: i32,
+        scope: *mut c_void,
         context: *mut c_void,
         on_reply: unsafe extern "C" fn(*mut c_void, *const RawMessage<'_>),
         destroy_context: unsafe extern "C" fn(*mut c_void),
     );
+    fn web_page_client_create_request_scope() -> NonNull<c_void>;
+    fn web_page_client_delete_request_scope(scope: NonNull<c_void>);
+    fn web_page_client_has_user_verifying_platform_authenticator(page_client: *mut c_void) -> bool;
     fn web_page_client_device_pixels_per_css_pixel(page_client: *mut c_void) -> f64;
     fn web_page_client_audio_playback_group(page_client: *mut c_void) -> u64;
     fn web_page_client_maximum_frames_per_second(page_client: *mut c_void) -> f64;
@@ -161,6 +170,24 @@ unsafe extern "C" {
     );
 }
 
+/// Ends the requests that were sent in it as it is dropped: Their callbacks are dropped without a call, and the Browser
+/// hears that the requests it did not answer yet are cancelled.
+pub(crate) struct RequestScope(NonNull<c_void>);
+
+impl RequestScope {
+    pub(crate) fn new() -> Self {
+        // SAFETY: The scope is this one's until it is dropped.
+        Self(unsafe { web_page_client_create_request_scope() })
+    }
+}
+
+impl Drop for RequestScope {
+    fn drop(&mut self) {
+        // SAFETY: new() made the scope, and nothing else deletes it.
+        unsafe { web_page_client_delete_request_scope(self.0) };
+    }
+}
+
 type OnReply<Response> = Option<Box<dyn FnOnce(Option<Response>)>>;
 
 /// # Safety
@@ -230,6 +257,18 @@ impl CppPageClient {
     ) where
         Request: AsyncMessage<Endpoint = web_content_client::Endpoint>,
     {
+        self.request_in_scope(request, None, on_reply);
+    }
+
+    /// The same for a request that ends with the scope, if there is one.
+    fn request_in_scope<Request>(
+        &self,
+        request: Request,
+        scope: Option<&RequestScope>,
+        on_reply: impl FnOnce(Option<Request::Response>) + 'static,
+    ) where
+        Request: AsyncMessage<Endpoint = web_content_client::Endpoint>,
+    {
         let context: Box<OnReply<Request::Response>> = Box::new(Some(Box::new(on_reply)));
         let (bytes, attachments) = request.encode_message().expect("the requests of a page encode");
         let attachments: Vec<_> = attachments.into_iter().map(RawAttachment::from_attachment).collect();
@@ -241,6 +280,7 @@ impl CppPageClient {
                 Span::new(&bytes),
                 Span::new(&attachments),
                 <Request::Response as EndpointMessage>::MESSAGE_ID,
+                scope.map_or(core::ptr::null_mut(), |scope| scope.0.as_ptr()),
                 Box::into_raw(context).cast(),
                 run_on_reply::<Request::Response>,
                 destroy_on_reply::<Request::Response>,
@@ -653,6 +693,47 @@ impl CppPageClient {
         let page_id = self.id();
         self.request_from_browser(DidRequestTranslation { page_id, unit }, |reply| {
             on_reply(reply.and_then(|reply| reply.runs));
+        });
+    }
+
+    pub(crate) fn has_user_verifying_platform_authenticator(&self) -> bool {
+        // SAFETY: The page client is live.
+        unsafe { web_page_client_has_user_verifying_platform_authenticator(self.0.as_ptr()) }
+    }
+
+    pub(crate) fn request_make_credential(
+        &self,
+        document_id: CrossProcessId,
+        request: MakeCredentialRequest,
+        scope: &RequestScope,
+        on_reply: impl FnOnce(Result<MakeCredentialResponse, AuthenticatorError>) + 'static,
+    ) {
+        let page_id = self.id();
+        let message = DidRequestMakeCredential {
+            page_id,
+            document_id,
+            request,
+        };
+        self.request_in_scope(message, Some(scope), |reply| {
+            on_reply(CeremonyResult::into_result(reply.map(|reply| reply.result)));
+        });
+    }
+
+    pub(crate) fn request_get_assertion(
+        &self,
+        document_id: CrossProcessId,
+        request: GetAssertionRequest,
+        scope: &RequestScope,
+        on_reply: impl FnOnce(Result<GetAssertionResponse, AuthenticatorError>) + 'static,
+    ) {
+        let page_id = self.id();
+        let message = DidRequestGetAssertion {
+            page_id,
+            document_id,
+            request,
+        };
+        self.request_in_scope(message, Some(scope), |reply| {
+            on_reply(CeremonyResult::into_result(reply.map(|reply| reply.result)));
         });
     }
 
