@@ -15,7 +15,7 @@ use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::web_rtc::rtc_encoded_video_frame::{
     FrameData, RTCEncodedFrameMetadata, clone_frame_data, frame_data_bytes, frame_data_for_world_of_call,
-    override_present_field,
+    override_present_field, read_optional, write_optional,
 };
 use crate::web_rtc::rtc_rtp_script_transformer::RTCRtpScriptTransformer;
 
@@ -85,28 +85,6 @@ impl RTCEncodedAudioFrame {
     }
 }
 
-fn write_optional<'a, 'memory, T: Copy>(
-    serialized: &mut SerializationWriter<'a, 'memory>,
-    value: Option<T>,
-    write: impl FnOnce(&mut SerializationWriter<'a, 'memory>, T),
-) {
-    serialized.write_bool(value.is_some());
-    if let Some(value) = value {
-        write(serialized, value);
-    }
-}
-
-fn read_optional<'a, 'vm, 'memory, T>(
-    serialized: &mut SerializationReader<'a, 'vm, 'memory>,
-    read: impl FnOnce(&mut SerializationReader<'a, 'vm, 'memory>) -> WebIdlResult<T>,
-) -> WebIdlResult<Option<T>> {
-    if serialized.read_bool()? {
-        Ok(Some(read(serialized)?))
-    } else {
-        Ok(None)
-    }
-}
-
 impl Serializable for RTCEncodedAudioFrame {
     // https://w3c.github.io/webrtc-encoded-transform/#RTCEncodedAudioFrame-serialization
     fn serialization_steps(
@@ -122,32 +100,7 @@ impl Serializable for RTCEncodedAudioFrame {
 
         // 2. Set serialized.[[metadata]] to an internal representation of value's metadata.
         let metadata = &self.metadata;
-        let fields = &metadata.parent;
-        write_optional(
-            serialized,
-            fields.synchronization_source,
-            SerializationWriter::write_u32,
-        );
-        write_optional(serialized, fields.payload_type, SerializationWriter::write_u8);
-        serialized.write_bool(fields.contributing_sources.is_some());
-        if let Some(sources) = &fields.contributing_sources {
-            serialized.write_u64(sources.len() as u64);
-            for source in sources {
-                serialized.write_u32(*source);
-            }
-        }
-        write_optional(serialized, fields.rtp_timestamp, SerializationWriter::write_u32);
-        write_optional(serialized, fields.receive_time, SerializationWriter::write_f64);
-        write_optional(serialized, fields.capture_time, SerializationWriter::write_f64);
-        write_optional(
-            serialized,
-            fields.sender_capture_time_offset,
-            SerializationWriter::write_f64,
-        );
-        serialized.write_bool(fields.mime_type.is_some());
-        if let Some(mime_type) = &fields.mime_type {
-            serialized.write_utf16_string(mime_type);
-        }
+        metadata.parent.serialize(serialized);
         write_optional(serialized, metadata.sequence_number, |serialized, sequence_number| {
             serialized.write_i32(i32::from(sequence_number));
         });
@@ -160,37 +113,14 @@ impl Serializable for RTCEncodedAudioFrame {
     // https://w3c.github.io/webrtc-encoded-transform/#RTCEncodedAudioFrame-serialization
     fn deserialization_steps(_: &BrandedCallContext<'_>, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
         // 1. Set value's metadata to the platform object representation of serialized.[[metadata]].
-        let synchronization_source = read_optional(serialized, SerializationReader::read_u32)?;
-        let payload_type = read_optional(serialized, SerializationReader::read_u8)?;
-        let contributing_sources = read_optional(serialized, |serialized| {
-            let count = serialized.read_u64()?;
-            let mut sources = Vec::new();
-            for _ in 0..count {
-                sources.push(serialized.read_u32()?);
-            }
-            Ok(sources)
-        })?;
-        let rtp_timestamp = read_optional(serialized, SerializationReader::read_u32)?;
-        let receive_time = read_optional(serialized, SerializationReader::read_f64)?;
-        let capture_time = read_optional(serialized, SerializationReader::read_f64)?;
-        let sender_capture_time_offset = read_optional(serialized, SerializationReader::read_f64)?;
-        let mime_type = read_optional(serialized, SerializationReader::read_utf16_string)?;
+        let parent = RTCEncodedFrameMetadata::deserialize(serialized)?;
         let sequence_number = read_optional(serialized, |serialized| {
             i16::try_from(serialized.read_i32()?)
                 .map_err(|_| Exception::dom("DataCloneError", "Invalid RTCEncodedAudioFrame sequence number"))
         })?;
         let audio_level = read_optional(serialized, SerializationReader::read_f64)?;
         let metadata = RTCEncodedAudioFrameMetadata {
-            parent: RTCEncodedFrameMetadata {
-                capture_time,
-                contributing_sources,
-                mime_type,
-                payload_type,
-                receive_time,
-                rtp_timestamp,
-                sender_capture_time_offset,
-                synchronization_source,
-            },
+            parent,
             audio_level,
             sequence_number,
         };
