@@ -56,6 +56,7 @@ vcpkg_from_github(
         004-metal-obscure-dynamic-indices.patch
         005-metal-obscure-dynamic-indices-on-amd.patch
         006-metal-obscure-clip-and-cull-distance-indices.patch
+        007-struct-samplers-with-index-side-effects.patch
 )
 
 # Generate angle_commit.h
