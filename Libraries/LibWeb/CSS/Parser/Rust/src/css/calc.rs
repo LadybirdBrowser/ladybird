@@ -7,12 +7,9 @@
 //! The CSS calculation tree.
 //!
 //! https://www.w3.org/TR/css-values-4/#calculation-tree
-//!
-//! This is the beginning of the calc-tree port: the Rust data model that will
-//! be built alongside the C++ CalculationNode tree, mirroring its node kinds.
-//! Nothing constructs these yet; the FFI construction surface follows with
-//! the C++ staging.
 
+use crate::css::css_enums::channel_keyword;
+use crate::css::serialize::{SerializationMode, TextSink, serialize_numeric_value, serialize_style_value};
 use crate::css::style_value::{
     AnchorPayload, AnchorSizePayload, CalculatedPayload, RandomValueSharingPayload, StyleValueBox,
 };
@@ -29,12 +26,10 @@ pub fn time_to_milliseconds(value: f64, unit: u8) -> f64 {
 }
 
 /// The numeric leaf of a calculation: a raw value in one of the numeric
-/// dimensions, mirroring CalculationResult::Value. Units cross as the same
-/// opaque codes the style value data uses.
+/// dimensions, with the unit codes that the style value data uses.
 #[derive(Clone, Copy, PartialEq)]
 pub enum CalcNumericValue {
-    /// The number type mirrors the C++ Number::Type discriminants
-    /// (number, integer with explicit sign, integer), pinned C++-side.
+    /// The number type is 0 for a number, 1 for an integer with an explicit sign, and 2 for an integer.
     Number {
         value: f64,
         number_type: u8,
@@ -2071,7 +2066,7 @@ fn same_unit(a: CalcNumericValue, b: CalcNumericValue) -> bool {
 }
 
 impl CalcNumericValue {
-    fn raw(self) -> f64 {
+    pub fn raw(self) -> f64 {
         match self {
             CalcNumericValue::Number { value, .. } | CalcNumericValue::Percentage(value) => value,
             CalcNumericValue::Angle { value, .. }
@@ -3471,33 +3466,9 @@ pub fn resolve_calculated(
     )
 }
 
-pub struct CalcSerializationPiece {
-    /// 0 = literal, 1 = numeric leaf, 2 = style value, 3 = channel keyword,
-    /// 4 = literal conditioned on the preceding piece producing output.
-    pub kind: u8,
-    pub numeric_kind: u8,
-    pub unit_or_channel: u8,
-    pub value: f64,
-    pub bytes: *const u8,
-    pub length: usize,
-    pub style_value: *const std::ffi::c_void,
-}
-
 impl CalcNumericValue {
-    fn leaf_parts(self) -> (u8, f64, u8) {
-        match self {
-            CalcNumericValue::Number { value, number_type } => (0, value, number_type),
-            CalcNumericValue::Angle { value, unit } => (1, value, unit),
-            CalcNumericValue::Flex { value, unit } => (2, value, unit),
-            CalcNumericValue::Frequency { value, unit } => (3, value, unit),
-            CalcNumericValue::Length { value, unit } => (4, value, unit),
-            CalcNumericValue::Percentage(value) => (5, value, 0),
-            CalcNumericValue::Resolution { value, unit } => (6, value, unit),
-            CalcNumericValue::Time { value, unit } => (7, value, unit),
-        }
-    }
-
-    fn unit_name(self) -> &'static str {
+    /// The name of the unit, which is empty for a number.
+    pub fn unit_name(self) -> &'static str {
         match self {
             CalcNumericValue::Number { .. } => "",
             CalcNumericValue::Percentage(..) => "%",
@@ -3512,63 +3483,23 @@ impl CalcNumericValue {
 }
 
 struct CalcSerializer<'a> {
-    pieces: Vec<CalcSerializationPiece>,
-    resolved_mode: bool,
+    sink: &'a mut TextSink,
+    mode: SerializationMode,
     resolve_numbers_as_integers: bool,
     accepted_ranges: &'a [crate::css::style_value::RetainedNumericRangeByType],
 }
 
 impl CalcSerializer<'_> {
-    fn piece(kind: u8) -> CalcSerializationPiece {
-        CalcSerializationPiece {
-            kind,
-            numeric_kind: 0,
-            unit_or_channel: 0,
-            value: 0.0,
-            bytes: std::ptr::null(),
-            length: 0,
-            style_value: std::ptr::null(),
-        }
-    }
-
     fn literal(&mut self, text: &'static str) {
-        self.pieces.push(CalcSerializationPiece {
-            bytes: text.as_ptr(),
-            length: text.len(),
-            ..Self::piece(0)
-        });
-    }
-
-    fn conditional_literal(&mut self, text: &'static str) {
-        self.pieces.push(CalcSerializationPiece {
-            bytes: text.as_ptr(),
-            length: text.len(),
-            ..Self::piece(4)
-        });
+        self.sink.push_ascii(text);
     }
 
     fn leaf(&mut self, value: CalcNumericValue) {
-        let (kind, raw, unit) = value.leaf_parts();
-        self.pieces.push(CalcSerializationPiece {
-            numeric_kind: kind,
-            unit_or_channel: unit,
-            value: raw,
-            ..Self::piece(1)
-        });
+        serialize_numeric_value(self.sink, value, self.mode);
     }
 
     fn style_value(&mut self, value: &RetainedStyleValueData) {
-        self.pieces.push(CalcSerializationPiece {
-            style_value: value.data() as *const _ as *const _,
-            ..Self::piece(2)
-        });
-    }
-
-    fn channel(&mut self, channel: u8) {
-        self.pieces.push(CalcSerializationPiece {
-            unit_or_channel: channel,
-            ..Self::piece(3)
-        });
+        serialize_style_value(self.sink, value.data(), self.mode);
     }
 
     fn function_name(node: &CalcNode) -> &'static str {
@@ -3654,7 +3585,7 @@ impl CalcSerializer<'_> {
         //    value or later, then clamp the value to the range allowed for its context (if
         //    necessary), then serialize the value as normal and return the result.
         if let CalcNode::Numeric(value) = &**node {
-            if self.resolved_mode {
+            if self.mode.is_resolved() {
                 self.leaf(self.clamp_and_censor(*value));
                 return;
             }
@@ -3700,8 +3631,11 @@ impl CalcSerializer<'_> {
         } = &**node
         {
             self.literal("random(");
+            let length = self.sink.len();
             self.style_value(sharing);
-            self.conditional_literal(", ");
+            if self.sink.len() != length {
+                self.literal(", ");
+            }
             self.serialize_tree(min, true);
             self.literal(", ");
             self.serialize_tree(max, true);
@@ -3860,7 +3794,7 @@ impl CalcSerializer<'_> {
             CalcNode::NonMathFunction { value, .. } => self.style_value(value),
             // AD-HOC: ChannelKeyword nodes, used for relative-color syntax, serialize directly as
             //         the keyword name.
-            CalcNode::ChannelKeyword(channel) => self.channel(*channel),
+            CalcNode::ChannelKeyword(channel) => self.literal(channel_keyword::NAMES[usize::from(*channel)]),
             CalcNode::SizeKeyword => self.literal("size"),
             // 4. If root is a Negate node, let s be a string initially containing "(-1 * ".
             CalcNode::Negate(child) => {
@@ -4571,29 +4505,27 @@ pub fn flipped_edge_offset(
     ))
 }
 
-/// Serializes a Calculated style value into an ordered piece batch: as a math function, or as a bare calculation
-/// without a calc() around it, as calc-size() serializes its arguments.
-pub(crate) fn serialize_calculation_pieces(
-    calculated: &crate::css::style_value::StyleValueData,
-    resolved_mode: bool,
+/// Serializes a calculation as a math function, or as a bare calculation without a calc() around it, as calc-size()
+/// serializes its arguments.
+/// https://drafts.csswg.org/css-values-4/#serialize-a-math-function
+pub(crate) fn serialize_calculation(
+    sink: &mut TextSink,
+    calculation: &CalculatedPayload,
+    mode: SerializationMode,
     bare: bool,
-) -> Vec<CalcSerializationPiece> {
-    let crate::css::style_value::StyleValueData::Calculated(calculated) = calculated else {
-        unreachable!("calc serialization requires calculated value data");
-    };
-    let root = calculated.rust_calculation.node_arc();
+) {
+    let root = calculation.rust_calculation.node_arc();
     let mut serializer = CalcSerializer {
-        pieces: Vec::new(),
-        resolved_mode,
-        resolve_numbers_as_integers: calculated.resolve_numbers_as_integers,
-        accepted_ranges: calculated.accepted_ranges.as_slice(),
+        sink,
+        mode,
+        resolve_numbers_as_integers: calculation.resolve_numbers_as_integers,
+        accepted_ranges: calculation.accepted_ranges.as_slice(),
     };
     if bare {
         serializer.serialize_tree(&root, false);
     } else {
         serializer.serialize_math_function(&root);
     }
-    serializer.pieces
 }
 
 impl CalcNode {
@@ -4797,137 +4729,11 @@ pub fn calculated_values_equal(
     first_tree.structurally_equals(&second_tree)
 }
 
-/// The node kind codes exposed to C++ in a stable documented order.
-fn node_kind_code(node: &CalcNode) -> u8 {
-    match node {
-        CalcNode::Numeric(..) => 0,
-        CalcNode::ChannelKeyword(..) => 1,
-        CalcNode::Sum(..) => 2,
-        CalcNode::Product(..) => 3,
-        CalcNode::Negate(..) => 4,
-        CalcNode::Invert(..) => 5,
-        CalcNode::Min(..) => 6,
-        CalcNode::Max(..) => 7,
-        CalcNode::Clamp { .. } => 8,
-        CalcNode::Progress { .. } => 9,
-        CalcNode::Abs(..) => 10,
-        CalcNode::Sign(..) => 11,
-        CalcNode::Sin(..) => 12,
-        CalcNode::Cos(..) => 13,
-        CalcNode::Tan(..) => 14,
-        CalcNode::Asin(..) => 15,
-        CalcNode::Acos(..) => 16,
-        CalcNode::Atan(..) => 17,
-        CalcNode::Atan2 { .. } => 18,
-        CalcNode::Pow { .. } => 19,
-        CalcNode::Sqrt(..) => 20,
-        CalcNode::Hypot(..) => 21,
-        CalcNode::Log { .. } => 22,
-        CalcNode::Exp(..) => 23,
-        CalcNode::Round { .. } => 24,
-        CalcNode::Mod { .. } => 25,
-        CalcNode::Rem { .. } => 26,
-        CalcNode::Random { .. } => 27,
-        CalcNode::NonMathFunction { .. } => 28,
-        CalcNode::SizeKeyword => 29,
-    }
-}
-
-#[repr(C)]
-pub struct CalcReificationNode {
-    pub kind: u8,
-    pub numeric_kind: u8,
-    pub unit: u8,
-    pub value: f64,
-    pub numeric_type: FfiNumericType,
-    pub child_start: usize,
-    pub child_count: usize,
-}
-
-fn append_reification_node(
-    node: &CalcNode,
-    percentage_leaf_type: &CalcNumericType,
-    nodes: &mut Vec<CalcReificationNode>,
-    children: &mut Vec<usize>,
-) -> Option<usize> {
-    if !matches!(
-        node,
-        CalcNode::Numeric(..)
-            | CalcNode::Sum(..)
-            | CalcNode::Product(..)
-            | CalcNode::Negate(..)
-            | CalcNode::Invert(..)
-            | CalcNode::Min(..)
-            | CalcNode::Max(..)
-            | CalcNode::Clamp {
-                min: Some(_),
-                max: Some(_),
-                ..
-            }
-    ) {
-        return None;
-    }
-
-    let mut child_indices = Vec::new();
-    let mut failed = false;
-    node.for_each_child(&mut |child| {
-        if let Some(index) = append_reification_node(child, percentage_leaf_type, nodes, children) {
-            child_indices.push(index);
-        } else {
-            failed = true;
-        }
-    });
-    if failed {
-        return None;
-    }
-
-    let child_start = children.len();
-    children.extend(child_indices);
-    let (numeric_kind, value, unit) = match node {
-        CalcNode::Numeric(value) => value.leaf_parts(),
-        _ => (0, 0.0, 0),
-    };
-    let index = nodes.len();
-    nodes.push(CalcReificationNode {
-        kind: node_kind_code(node),
-        numeric_kind,
-        unit,
-        value,
-        numeric_type: FfiNumericType::from_calc(node.numeric_type(percentage_leaf_type)),
-        child_start,
-        child_count: children.len() - child_start,
-    });
-    Some(index)
-}
-
-/// https://drafts.css-houdini.org/css-typed-om-1/#reify-a-math-expression
-/// Describes a calculation tree in postorder, for the objects of the Typed OM. Unsupported math functions result in
-/// nothing.
-pub(crate) fn reification_nodes(
-    calculated: &crate::css::style_value::StyleValueData,
-) -> Option<(Vec<CalcReificationNode>, Vec<usize>)> {
-    let crate::css::style_value::StyleValueData::Calculated(calculated_payload) = calculated else {
-        unreachable!("reification_nodes requires calculated value data");
-    };
-    let CalculatedPayload {
-        rust_calculation,
-        has_percentages_resolve_as,
-        resolve_as_is_number,
-        resolve_as_base,
-        ..
-    } = &**calculated_payload;
-    let percentage_leaf_type = percentage_leaf_type_for(resolve_as_from_fields(
-        *has_percentages_resolve_as,
-        *resolve_as_is_number,
-        *resolve_as_base,
-    ));
-    let mut nodes = Vec::new();
-    let mut children = Vec::new();
-    append_reification_node(
-        rust_calculation.node(),
-        &percentage_leaf_type,
-        &mut nodes,
-        &mut children,
-    )?;
-    Some((nodes, children))
+/// The type that a percentage leaf takes in the calculation.
+pub(crate) fn percentage_leaf_type_of(calculation: &CalculatedPayload) -> CalcNumericType {
+    percentage_leaf_type_for(resolve_as_from_fields(
+        calculation.has_percentages_resolve_as,
+        calculation.resolve_as_is_number,
+        calculation.resolve_as_base,
+    ))
 }

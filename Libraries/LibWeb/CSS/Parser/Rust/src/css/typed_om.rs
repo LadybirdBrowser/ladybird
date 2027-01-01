@@ -11,9 +11,9 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-pub use crate::css::calc::{CalcNode, CalcNumericType as NumericType, FfiNumericType};
+pub use crate::css::calc::{CalcNode, CalcNumericType as NumericType, CalcNumericValue, FfiNumericType};
 use crate::css::calc::{
-    CalcNodeHandle, CalcNumericValue, base_type_from_value_type, canonical_unit_code, resolve_as_for_value_type,
+    CalcNodeHandle, base_type_from_value_type, canonical_unit_code, percentage_leaf_type_of, resolve_as_for_value_type,
 };
 use crate::css::css_enums::{keyword, keyword_from_ascii_case_insensitive};
 use crate::css::css_string::CssString;
@@ -654,13 +654,16 @@ pub fn reification_of(value: &RetainedStyleValue) -> Reification {
     Reification::Default
 }
 
-/// The nodes of a calculation in postorder, and the indices of their children, if the calculation has no math function
-/// that is not reifiable yet.
-pub fn calculation_nodes(value: &RetainedStyleValue) -> Option<(Vec<CalcReificationNode>, Vec<usize>)> {
-    crate::css::calc::reification_nodes(value.data())
+/// The root of a calculation, and the type that a percentage leaf takes in it.
+pub fn calculation_of(value: &RetainedStyleValue) -> (&CalcNode, NumericType) {
+    let StyleValueData::Calculated(calculation) = value.data() else {
+        unreachable!("only a calculated value has a calculation");
+    };
+    (
+        calculation.rust_calculation.node(),
+        percentage_leaf_type_of(calculation),
+    )
 }
-
-pub use crate::css::calc::CalcReificationNode;
 
 /// https://drafts.csswg.org/css-transforms-2/#typedef-transform-function
 #[derive(Clone, Copy, Eq, PartialEq)]
