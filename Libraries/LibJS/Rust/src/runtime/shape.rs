@@ -954,6 +954,9 @@ impl Shape {
         longest
     }
 
+    /// A shape with a cached transition was marked unstable when the transition
+    /// was first made. Only a miss needs to check for dependent code.
+    #[inline]
     fn cached_forward_transition(
         &self,
         property_key: &PropertyKey,
@@ -978,25 +981,6 @@ impl Shape {
         }
     }
 
-    /// Remembers a transition that adds a property, which the word of the storage can hold when it is the only one.
-    fn cache_put_transition(&self, vm: &Vm, key: TransitionKey, shape: Gc<Shape>) {
-        assert!(!self.is_prototype_shape());
-        match self.storage.state() {
-            ShapeStorageState::Empty | ShapeStorageState::PutTransition(None) => {
-                self.storage.set_put_transition(GcWeak::new(vm.heap(), shape));
-            }
-            ShapeStorageState::PutTransition(Some(_)) | ShapeStorageState::Extra(_) => {
-                self.cache_forward_transition(vm, key, shape);
-            }
-        }
-    }
-
-    fn cache_forward_transition(&self, vm: &Vm, key: TransitionKey, shape: Gc<Shape>) {
-        assert!(!self.is_prototype_shape());
-        let target = GcWeak::new(vm.heap(), shape);
-        insert_transition(&mut self.ensure_extra().forward_transitions.borrow_mut(), key, target);
-    }
-
     fn cached_prototype_transition(&self, prototype: Option<Gc<Object>>) -> Option<Gc<Shape>> {
         // NB: Another object may have taken a prototype's former address after a collection.
         self.rare_data()?
@@ -1006,6 +990,7 @@ impl Shape {
             .filter(|shape| shape.prototype() == prototype)
     }
 
+    #[inline]
     pub fn create_put_transition(
         &self,
         vm: &Vm,
@@ -1013,54 +998,72 @@ impl Shape {
         attributes: PropertyAttributes,
     ) -> Gc<Shape> {
         debug_assert!(!property_key.is_number());
-        self.mark_unstable(vm);
         if let Some(existing_shape) = self.cached_forward_transition(property_key, attributes) {
             return existing_shape;
         }
-        let new_shape = vm
-            .heap()
-            .allocate(|defer_gc| Self::new_from_previous_shape(defer_gc, self, PropertyCountChange::Increment));
-        new_shape.note_property(property_key, attributes);
-
-        let descriptors = match self.descriptors.get() {
-            Some(descriptors)
-                if descriptors.size() == self.property_count() && !descriptors.has_only_static_properties() =>
-            {
-                descriptors
-            }
-            _ => self.copy_descriptors(vm),
-        };
-        descriptors.append(vm, property_key, attributes);
-        new_shape.descriptors.set(Some(descriptors));
-        self.invalidate_prototype_if_needed_for_new_prototype(vm, new_shape);
-        if !self.is_prototype_shape() {
-            self.cache_put_transition(vm, TransitionKey::new(property_key, attributes), new_shape);
-        }
-        new_shape
+        self.build_forward_transition(vm, property_key, attributes, PropertyCountChange::Increment)
     }
 
+    #[inline]
     pub fn create_configure_transition(
         &self,
         vm: &Vm,
         property_key: &PropertyKey,
         attributes: PropertyAttributes,
     ) -> Gc<Shape> {
-        self.mark_unstable(vm);
         if let Some(existing_shape) = self.cached_forward_transition(property_key, attributes) {
             return existing_shape;
         }
-        let new_shape = vm
+        self.build_forward_transition(vm, property_key, attributes, PropertyCountChange::Preserve)
+    }
+
+    /// Add a property or reconfigure an existing one after a cache miss.
+    fn build_forward_transition(
+        &self,
+        vm: &Vm,
+        property_key: &PropertyKey,
+        attributes: PropertyAttributes,
+        change: PropertyCountChange,
+    ) -> Gc<Shape> {
+        debug_assert!(change != PropertyCountChange::Decrement);
+        let adding = change == PropertyCountChange::Increment;
+        self.mark_unstable(vm);
+        let shape = vm
             .heap()
-            .allocate(|defer_gc| Self::new_from_previous_shape(defer_gc, self, PropertyCountChange::Preserve));
-        new_shape.note_property(property_key, attributes);
-        let descriptors = self.copy_descriptors(vm);
-        new_shape.descriptors.set(Some(descriptors));
-        descriptors.set_attributes(vm, property_key, attributes);
-        self.invalidate_prototype_if_needed_for_new_prototype(vm, new_shape);
-        if !self.is_prototype_shape() {
-            self.cache_forward_transition(vm, TransitionKey::new(property_key, attributes), new_shape);
+            .allocate(|defer_gc| Self::new_from_previous_shape(defer_gc, self, change));
+        shape.note_property(property_key, attributes);
+
+        // Only appending to the last shape sharing a descriptor array
+        // leaves all previous descriptions intact.
+        let descriptors = match self.descriptors.get() {
+            Some(table) if adding && table.size() == self.property_count() && !table.has_only_static_properties() => {
+                table
+            }
+            _ => self.copy_descriptors(vm),
+        };
+        if adding {
+            descriptors.append(vm, property_key, attributes);
+        } else {
+            descriptors.set_attributes(vm, property_key, attributes);
         }
-        new_shape
+        shape.descriptors.set(Some(descriptors));
+        self.invalidate_prototype_if_needed_for_new_prototype(vm, shape);
+        if !self.is_prototype_shape() {
+            let target = GcWeak::new(vm.heap(), shape);
+            // The common case of a single addition fits in the shape itself.
+            if adding
+                && matches!(
+                    self.storage.state(),
+                    ShapeStorageState::Empty | ShapeStorageState::PutTransition(None)
+                )
+            {
+                self.storage.set_put_transition(target);
+            } else {
+                let key = TransitionKey::new(property_key, attributes);
+                insert_transition(&mut self.ensure_extra().forward_transitions.borrow_mut(), key, target);
+            }
+        }
+        shape
     }
 
     pub fn create_prototype_transition(&self, vm: &Vm, new_prototype: Option<Gc<Object>>) -> Gc<Shape> {
