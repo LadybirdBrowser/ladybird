@@ -15,9 +15,9 @@
 //! https://drafts.csswg.org/css-syntax-3/#parsing
 
 use super::{
-    AtRule, Declaration, Nested, OuterRuleName, QualifiedRule, QualifiedRuleResult, Rule, RuleContext,
-    SyntaxDiagnostic, SyntaxDiagnosticCode, context_for_at_rule, equals_ascii_case_insensitive,
-    is_accepted_position_try_property, is_font_feature_value_rule_name, is_margin_rule_name, starts_with_ascii,
+    AtRule, Declaration, Nested, QualifiedRule, QualifiedRuleResult, Rule, RuleContext, context_for_at_rule,
+    equals_ascii_case_insensitive, is_accepted_position_try_property, is_font_feature_value_rule_name,
+    is_margin_rule_name, starts_with_ascii,
 };
 use crate::css::css_tokenizer::{
     LineCursor, ParserSource, ParserString, ParserTokenKind, SourcePosition, SourceReplacements, SourceStorage,
@@ -59,13 +59,8 @@ struct Stream<'a, U: Unit> {
     previous_end: usize,
     /// Where the stream ends: a token that starts here or later is the end of the source.
     limit: usize,
-    /// Where the bad string and bad URL tokens are, and whether each is a URL.
-    bad_tokens: Vec<(u32, u32, bool)>,
     /// The memory for the component values of the functions and blocks that are being consumed, one after the other.
     children: Vec<ComponentValue>,
-    /// Where the last token that the stream has handed out ends. The stream goes back when a declaration turns out to
-    /// be a rule, and reads tokens before this a second time.
-    seen_end: usize,
 }
 
 impl<'a, U: Unit> Stream<'a, U> {
@@ -85,9 +80,7 @@ impl<'a, U: Unit> Stream<'a, U> {
             },
             previous_end: range.start,
             limit: range.end,
-            bad_tokens: Vec::new(),
             children: Vec::new(),
-            seen_end: range.start,
         };
         stream.advance();
         stream
@@ -113,13 +106,6 @@ impl<'a, U: Unit> Stream<'a, U> {
                 kind: Kind::EndOfFile,
                 flags,
             };
-        }
-        if token.end as usize > self.seen_end {
-            self.seen_end = token.end as usize;
-            if matches!(token.kind, Kind::BadString | Kind::BadUrl) {
-                self.bad_tokens
-                    .push((token.start, token.end, token.kind == Kind::BadUrl));
-            }
         }
         self.token = token;
     }
@@ -501,7 +487,6 @@ pub(super) trait Sink {
 pub(super) struct Core<'a, U: Unit> {
     stream: Stream<'a, U>,
     rule_context: Vec<RuleContext>,
-    rule_names: Vec<OuterRuleName>,
     lines: LineCursor,
     /// The tokens that end the blocks and functions that are open, while a component value is skipped.
     closers: Vec<Kind>,
@@ -513,11 +498,9 @@ pub(super) struct Core<'a, U: Unit> {
 
 impl<'a, U: Unit> Core<'a, U> {
     fn new(units: &'a [U], storage: &'a Arc<SourceStorage>, rule_context: Vec<RuleContext>) -> Self {
-        let rule_names = rule_context.iter().copied().map(OuterRuleName::Context).collect();
         Self {
             stream: Stream::new(units, storage, 0..usize::MAX),
             rule_context,
-            rule_names,
             lines: LineCursor::default(),
             closers: Vec::new(),
             saw_unmatched_closer: false,
@@ -639,7 +622,6 @@ impl<'a, U: Unit> Core<'a, U> {
             has_block: false,
             nesting_parent: self.style_nesting_parent(),
             valid_in_context: false,
-            outer_rule_name: self.rule_names.last().cloned(),
         };
         loop {
             self.stream.push_gap(&mut rule.prelude);
@@ -655,12 +637,9 @@ impl<'a, U: Unit> Core<'a, U> {
                     rule.has_block = true;
                     rule.valid_in_context = self.at_rule_is_valid(&rule);
                     let context = context_for_at_rule(rule.name.as_ref());
-                    let rule_name = OuterRuleName::At(rule.name.as_ref().into());
                     sink.begin_rule(Rule::At(rule), None);
                     self.rule_context.push(context);
-                    self.rule_names.push(rule_name);
                     self.consume_block(sink);
-                    self.rule_names.pop();
                     self.rule_context.pop();
                     sink.end_rule();
                     return true;
@@ -730,14 +709,11 @@ impl<'a, U: Unit> Core<'a, U> {
                         prelude_is_selector: is_selector,
                         nesting_parent: self.style_nesting_parent(),
                         valid_in_context: self.qualified_rule_is_valid(),
-                        outer_rule_name: self.rule_names.last().cloned(),
                         source_position,
                     });
                     sink.begin_rule(rule, rows_are_valid.then_some(&self.prelude_rows));
                     self.rule_context.push(qualified_context);
-                    self.rule_names.push(OuterRuleName::Context(qualified_context));
                     self.consume_block(sink);
-                    self.rule_names.pop();
                     self.rule_context.pop();
                     sink.end_rule();
                     return Ok(());
@@ -1083,36 +1059,6 @@ impl<'a, U: Unit> Core<'a, U> {
             )
         )
     }
-
-    /// A diagnostic for each bad string and bad URL token that the parser has read, in the order of the source.
-    fn token_diagnostics(&self) -> Vec<SyntaxDiagnostic> {
-        let mut lines = LineCursor::default();
-        self.stream
-            .bad_tokens
-            .iter()
-            .map(|&(start, end, is_url)| {
-                let start = lines.position(self.stream.units, start as usize);
-                let end = lines.position(self.stream.units, end as usize);
-                SyntaxDiagnostic {
-                    code: if is_url {
-                        SyntaxDiagnosticCode::BadUrl
-                    } else {
-                        SyntaxDiagnosticCode::BadString
-                    },
-                    start_line: start.line as usize,
-                    start_column: start.column as usize,
-                    end_line: end.line as usize,
-                    end_column: end.column as usize,
-                    primary_offset: usize::MAX,
-                    primary_length: 0,
-                    secondary_offset: usize::MAX,
-                    secondary_length: 0,
-                    prelude_offset: usize::MAX,
-                    prelude_length: 0,
-                }
-            })
-            .collect()
-    }
 }
 
 /// A parser of the structure of a source, which is 8-bit or 16-bit text.
@@ -1158,11 +1104,6 @@ impl<'a> Parser<'a> {
     /// Parses the source as the contents of a block, and gives the rules and the declarations in them to `sink`.
     pub(super) fn parse_block_contents<S: Sink>(&mut self, nested: Nested, sink: &mut S) {
         each_width!(self, core => core.consume_block_contents(nested, sink));
-    }
-
-    /// A diagnostic for each bad string and bad URL token that the parser has read, in the order of the source.
-    pub(super) fn token_diagnostics(&self) -> Vec<SyntaxDiagnostic> {
-        each_width!(self, core => core.token_diagnostics())
     }
 }
 

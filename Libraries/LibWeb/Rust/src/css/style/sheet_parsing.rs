@@ -114,7 +114,6 @@ impl NativeStyleSheet {
             };
             parse_shared_rule(text, Vec::new(), false, Some(&context))
         });
-        parse.report_errors();
         only_rule(parse)
     }
 
@@ -123,7 +122,6 @@ impl NativeStyleSheet {
         let parse = self
             .document_context()
             .parse(|context| parse_shared_stylesheet(text, Some(&context)));
-        parse.report_errors();
         NativeRuleList::from_parsed(parse)
     }
 }
@@ -146,7 +144,6 @@ pub(crate) fn parse_the_rules_of_a_style_sheet(
             }),
         )
     });
-    parse.report_errors();
     NativeRuleList::from_parsed(parse)
 }
 

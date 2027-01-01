@@ -1562,7 +1562,6 @@ fn style_sheet_parsed(
         // 1. Create a CSS style sheet with the following properties:
         // NB: process_the_linked_stylesheet_resource() has the properties. The sheet has its source as it is created,
         //     before its imports start to load, which resolve against it.
-        parse.report_errors();
         let rules = NativeRuleList::from_parsed(parse);
         let sheet = ScopeSheet::create(Some(document), rules, MediaList::default(), steps.source);
         let sheet_ref = sheet.retained();

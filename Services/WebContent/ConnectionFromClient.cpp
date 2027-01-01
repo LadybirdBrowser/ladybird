@@ -1526,11 +1526,6 @@ void ConnectionFromClient::debug_request(Web::PageId page_id, ByteString request
         return;
     }
 
-    if (request == "dump-all-css-errors") {
-        Web::dump_css_errors();
-        return;
-    }
-
     if (request == "report-leaked-documents") {
         // NOTE: We use deferred_invoke here so that as little as possible on the stack becomes a root.
         Core::deferred_invoke([] {

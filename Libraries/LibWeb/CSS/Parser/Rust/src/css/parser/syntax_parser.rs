@@ -73,7 +73,6 @@ use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
 
-mod error_reporter;
 mod shared_rules;
 mod structure;
 
@@ -152,23 +151,6 @@ pub enum Rule {
     Qualified(QualifiedRule),
 }
 
-/// What the rule around a rule is, for the diagnostics that name it.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) enum OuterRuleName {
-    Context(RuleContext),
-    /// The name of an at-rule, after its `@`.
-    At(Arc<[u16]>),
-}
-
-impl OuterRuleName {
-    fn name(&self) -> Option<ParserString> {
-        match self {
-            Self::Context(context) => context_rule_name(*context),
-            Self::At(name) => Some(at_rule_name(name)),
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct AtRule {
     pub name: ParserString,
@@ -176,7 +158,6 @@ pub struct AtRule {
     pub has_block: bool,
     nesting_parent: StyleNestingParent,
     valid_in_context: bool,
-    outer_rule_name: Option<OuterRuleName>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -185,7 +166,6 @@ pub struct QualifiedRule {
     pub prelude_is_selector: bool,
     nesting_parent: StyleNestingParent,
     valid_in_context: bool,
-    outer_rule_name: Option<OuterRuleName>,
     pub source_position: Option<SourcePosition>,
 }
 
@@ -1207,48 +1187,6 @@ fn starts_with_ascii(value: &[u16], expected: &[u8]) -> bool {
             .all(|(&left, &right)| u8::try_from(left) == Ok(right))
 }
 
-fn utf16_from_ascii(value: &[u8]) -> ParserString {
-    value
-        .iter()
-        .map(|&code_unit| u16::from(code_unit))
-        .collect::<Vec<_>>()
-        .into_boxed_slice()
-        .into()
-}
-
-fn context_rule_name(context: RuleContext) -> Option<ParserString> {
-    let name = match context {
-        RuleContext::Unknown | RuleContext::SupportsCondition => return None,
-        RuleContext::Style => b"style".as_slice(),
-        RuleContext::AtContainer => b"@container",
-        RuleContext::AtCounterStyle => b"@counter-style",
-        RuleContext::AtMedia => b"@media",
-        RuleContext::AtFontFace => b"@font-face",
-        RuleContext::AtFontFeatureValues => b"@font-feature-values",
-        RuleContext::FontFeatureValue => b"@font-feature-value",
-        RuleContext::AtFunction => b"@function",
-        RuleContext::AtKeyframes => b"@keyframes",
-        RuleContext::Keyframe => b"keyframe",
-        RuleContext::AtSupports => b"@supports",
-        RuleContext::AtScope => b"@scope",
-        RuleContext::AtLayer => b"@layer",
-        RuleContext::AtProperty => b"@property",
-        RuleContext::AtPage => b"@page",
-        RuleContext::Margin => b"@margin",
-        RuleContext::AtPositionTry => b"@position-try",
-        RuleContext::AtStartingStyle => b"@starting-style",
-        RuleContext::AtFontPaletteValues => b"@font-palette-values",
-    };
-    Some(utf16_from_ascii(name))
-}
-
-fn at_rule_name(name: &[u16]) -> ParserString {
-    let mut result = Vec::with_capacity(name.len() + 1);
-    result.push(u16::from(b'@'));
-    result.extend_from_slice(name);
-    result.into_boxed_slice().into()
-}
-
 // https://drafts.csswg.org/css-anchor-position-1/#accepted-position-try-properties
 pub fn is_accepted_position_try_property(property: u16) -> bool {
     matches!(
@@ -1532,14 +1470,6 @@ pub(crate) fn supports_declaration_matches(context: &ParseContext, source: &[u16
     matches!(outcome, ParseOutcome::Parsed(_))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DeclarationRejection {
-    None,
-    UnknownProperty,
-    IgnoredVendorPrefix,
-    InvalidValue,
-}
-
 pub struct ParsedDeclarationList {
     pub local_identity: u64,
     pub source_position: Option<(u32, u32)>,
@@ -1587,67 +1517,6 @@ fn declaration_block_from_blocks<'a>(
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SyntaxDiagnosticCode {
-    BadString,
-    BadUrl,
-    UnknownRule,
-    StyleSelectorsInvalid,
-    StyleEmptySelector,
-    LayerInvalidName,
-    LayerContainsInvalidName,
-    KeyframesMustBeBlock,
-    KeyframesInvalidName,
-    NamespaceMustBeStatement,
-    NamespaceInvalidPrelude,
-    MediaExpectedBlock,
-    SupportsMustBeBlock,
-    SupportsClauseInvalid,
-    ContainerMustBeBlock,
-    ContainerConditionsInvalid,
-    CounterStyleMustBeBlock,
-    CounterStyleMissingName,
-    FontFaceMustBeBlock,
-    FontFacePreludeNotAllowed,
-    FontFeatureValuesMustBeBlock,
-    FontPaletteValuesMustBeBlock,
-    FunctionMustBeBlock,
-    PageMustBeBlock,
-    MarginMustBeBlock,
-    MarginPreludeNotAllowed,
-    PositionTryMustBeBlock,
-    StartingStyleMustBeBlock,
-    StartingStylePreludeNotAllowed,
-    PositionTryInvalidName,
-    InvalidRuleLocation,
-    ImportInvalid,
-    KeyframeSelectorsInvalid,
-    FontFeatureValuesPreludeInvalid,
-    FontPaletteValuesInvalidName,
-    FunctionPreludeInvalid,
-    PagePreludeInvalid,
-    PropertyPreludeInvalid,
-    ScopeInvalid,
-    MisplacedImport,
-    MisplacedNamespace,
-    InvalidRuleContext,
-}
-
-#[derive(Clone, Copy)]
-pub struct SyntaxDiagnostic {
-    pub code: SyntaxDiagnosticCode,
-    pub start_line: usize,
-    pub start_column: usize,
-    pub end_line: usize,
-    pub end_column: usize,
-    pub primary_offset: usize,
-    pub primary_length: usize,
-    pub secondary_offset: usize,
-    pub secondary_length: usize,
-    pub prelude_offset: usize,
-    pub prelude_length: usize,
-}
-
 struct ParsedDeclaration {
     name_offset: usize,
     name_length: usize,
@@ -1657,9 +1526,7 @@ struct ParsedDeclaration {
     important: bool,
     start_line: usize,
     start_column: usize,
-    preserve_source_text: bool,
     property_id: u16,
-    rejection: DeclarationRejection,
     parsed_value: Option<StyleValueArc>,
     font_feature_values_start: usize,
     font_feature_value_count: usize,
@@ -1946,8 +1813,6 @@ impl ParsedRule {
 
 /// A rule that the parser is in: what the builder knows of it before its block ends.
 struct OpenRule {
-    /// Where the values of the sheet hold the name that diagnostics of its children give it, once one does.
-    diagnostic_name: Option<(usize, usize)>,
     /// The rule, without its declarations and children.
     rule: Rule,
     original_rule_kind: ParsedRuleKind,
@@ -1973,9 +1838,7 @@ struct OpenRule {
 struct SyntaxParseBuilder<'a> {
     source_replacements: SourceReplacements,
     declarations_kind: NestedDeclarationsKind,
-    values: Vec<u16>,
-    /// The names and value texts of the declarations, which the parse keeps of only the few
-    /// declarations it reports: the rest are read while their blocks are built, then dropped.
+    /// The names of the declarations, and the texts of their values where the parse is asked to keep them.
     declaration_text: Vec<u16>,
     declarations: Vec<ParsedDeclaration>,
     // Declaration ranges are builder state; published lists retain their normalized blocks.
@@ -1994,7 +1857,6 @@ struct SyntaxParseBuilder<'a> {
     items: Vec<ParsedRuleChild>,
     identity_count: u64,
     font_feature_values: Vec<u32>,
-    diagnostics: Vec<SyntaxDiagnostic>,
     declared_namespaces: Vec<ParserString>,
     // Whether a top-level @import or @namespace rule appended next is still in its ordering window.
     import_rules_valid: bool,
@@ -2102,7 +1964,7 @@ impl DeclarationDedup {
     }
 }
 
-type ParsedDeclarationValue = (u16, DeclarationRejection, Option<StyleValueArc>);
+type ParsedDeclarationValue = (u16, Option<StyleValueArc>);
 
 // The shared graph owns typed Rust payloads, independently of any FFI views.
 pub struct ParsedStyleSheet {
@@ -2112,10 +1974,8 @@ pub struct ParsedStyleSheet {
     source_text: SheetSourceText,
     pub(super) cache_metadata: Option<CachedParseMetadata>,
     declarations_kind: NestedDeclarationsKind,
-    values: StaticSlice<u16>,
-    // Raw declarations remain only for root callbacks and diagnostics.
-    declarations: StaticSlice<ParsedDeclaration>,
-    root_declarations: StaticSlice<u32>,
+    /// The declarations that are not in any rule, if the parse is asked to keep their text.
+    pub authored_declarations: StaticSlice<AuthoredDeclaration>,
     /// Every rule of the sheet, each after the rules in it.
     pub rules: StaticSlice<ParsedRule>,
     pub has_layer_or_import_rules: bool,
@@ -2134,8 +1994,6 @@ pub struct ParsedStyleSheet {
     /// The positions among `native_roots` of the rules that are, or hold, a rule a media evaluation reads: all of the
     /// sheet an evaluation reaches while the sheet's own media holds as it did.
     pub media_holding_roots: StaticSlice<u32>,
-    diagnostics: StaticSlice<SyntaxDiagnostic>,
-    declaration_errors: StaticSlice<u32>,
 }
 
 impl ParsedStyleSheet {
@@ -2159,9 +2017,7 @@ impl ParsedStyleSheet {
             source_text: SheetSourceText::from_static_utf8(source_text),
             cache_metadata: None,
             declarations_kind: NestedDeclarationsKind::Style,
-            values: StaticSlice::empty(),
-            declarations: StaticSlice::empty(),
-            root_declarations: StaticSlice::empty(),
+            authored_declarations: StaticSlice::empty(),
             rules: StaticSlice::from_static(rules),
             has_layer_or_import_rules,
             has_font_rules,
@@ -2173,8 +2029,6 @@ impl ParsedStyleSheet {
             items: StaticSlice::empty(),
             native_roots: StaticSlice::from_static(native_roots),
             media_holding_roots: StaticSlice::from_static(media_holding_roots),
-            diagnostics: StaticSlice::empty(),
-            declaration_errors: StaticSlice::empty(),
         }
     }
 }
@@ -2205,8 +2059,6 @@ impl ParsedStyleSheet {
             .expect("a parse fits in memory")
             .saturating_sub(self.rules.len());
         size_of::<Self>()
-            + size_of_val(&*self.values)
-            + size_of_val(&*self.declarations)
             + size_of_val(&*self.rules)
             + size_of_val(&*self.roots)
             + size_of_val(&*self.children)
@@ -2375,9 +2227,9 @@ pub fn preparsed_user_agent_style_sheet_source_text(kind: UserAgentStyleSheetKin
 }
 
 /// A declaration that DevTools shows as its author wrote it, whether it is valid or not.
-pub struct AuthoredDeclaration<'a> {
-    pub name: &'a [u16],
-    pub value: &'a [u16],
+pub struct AuthoredDeclaration {
+    pub name: Box<[u16]>,
+    pub value: Box<[u16]>,
     pub important: bool,
     pub is_custom_property: bool,
     pub is_name_valid: bool,
@@ -2385,36 +2237,12 @@ pub struct AuthoredDeclaration<'a> {
 }
 
 impl ParsedStyleSheet {
-    /// Whether the parse reported nothing: no diagnostics and no rejected declarations.
-    pub fn is_clean(&self) -> bool {
-        self.diagnostics.is_empty() && self.declaration_errors.is_empty()
-    }
-
     /// The declarations of parsed block contents, ignoring rules.
     pub fn block_declarations(&self) -> SharedDeclarationBlock {
         declaration_block_from_blocks(self.items.iter().filter_map(|item| match item {
             ParsedRuleChild::Declarations(list) => list.declaration_block.as_ref(),
             ParsedRuleChild::Rule(_) => None,
         }))
-    }
-
-    /// The declarations that are not in any rule, of a parse that preserved the source text of their values.
-    pub fn authored_root_declarations(&self) -> impl Iterator<Item = AuthoredDeclaration<'_>> {
-        self.root_declarations.iter().map(|&index| {
-            let declaration = &self.declarations[index as usize];
-            assert!(declaration.preserve_source_text);
-            AuthoredDeclaration {
-                name: &self.values[declaration.name_offset..][..declaration.name_length],
-                value: &self.values[declaration.value_source_offset..][..declaration.value_source_length],
-                important: declaration.important,
-                is_custom_property: declaration.is_property && declaration.property_id == property_id::CUSTOM,
-                is_name_valid: matches!(
-                    declaration.rejection,
-                    DeclarationRejection::None | DeclarationRejection::InvalidValue
-                ),
-                is_valid: declaration.is_property && declaration.parsed_value.is_some(),
-            }
-        })
     }
 }
 
@@ -2502,178 +2330,72 @@ fn parse_font_feature_values(declaration: &Declaration, maximum_value_count: usi
     (!values.is_empty() && values.len() <= maximum_value_count).then_some(values)
 }
 
-fn structural_validation_code(
+/// Whether the rule stands where it may, and has the block and the prelude that its kind requires.
+fn is_structurally_valid(
     rule: &Rule,
     rule_kind: ParsedRuleKind,
     parsed_prelude: &ParsedRulePrelude,
     selector_list_is_valid: bool,
-) -> Option<SyntaxDiagnosticCode> {
-    let valid_in_context = match rule {
-        Rule::At(rule) => rule.valid_in_context,
-        Rule::Qualified(rule) => rule.valid_in_context,
+) -> bool {
+    let (valid_in_context, has_block) = match rule {
+        Rule::At(rule) => (rule.valid_in_context, rule.has_block),
+        Rule::Qualified(rule) => (rule.valid_in_context, true),
     };
     if !valid_in_context {
-        return Some(SyntaxDiagnosticCode::InvalidRuleContext);
+        return false;
     }
 
     match (rule, rule_kind) {
         (Rule::Qualified(rule), ParsedRuleKind::Qualified) if rule.prelude_is_selector => {
-            if rule.prelude.is_empty() {
-                Some(SyntaxDiagnosticCode::StyleEmptySelector)
-            } else if !selector_list_is_valid {
-                Some(SyntaxDiagnosticCode::StyleSelectorsInvalid)
-            } else {
-                None
-            }
+            !rule.prelude.is_empty() && selector_list_is_valid
         }
         (Rule::Qualified(_), ParsedRuleKind::Qualified) => {
-            (!matches!(parsed_prelude, ParsedRulePrelude::KeyframeSelectors(_)))
-                .then_some(SyntaxDiagnosticCode::KeyframeSelectorsInvalid)
+            matches!(parsed_prelude, ParsedRulePrelude::KeyframeSelectors(_))
         }
-        (Rule::At(_), ParsedRuleKind::Unknown | ParsedRuleKind::IgnoredVendor) => None,
-        (Rule::At(rule), ParsedRuleKind::Import) => (rule.has_block
-            || !matches!(parsed_prelude, ParsedRulePrelude::Import(_)))
-        .then_some(SyntaxDiagnosticCode::ImportInvalid),
+        (
+            Rule::At(_),
+            ParsedRuleKind::Unknown | ParsedRuleKind::IgnoredVendor | ParsedRuleKind::FontFeatureValuesRule,
+        ) => true,
+        (Rule::At(_), ParsedRuleKind::Import) => !has_block && matches!(parsed_prelude, ParsedRulePrelude::Import(_)),
+        (Rule::At(_), ParsedRuleKind::Namespace) => {
+            !has_block && matches!(parsed_prelude, ParsedRulePrelude::Namespace { .. })
+        }
+        (Rule::At(_), ParsedRuleKind::Layer) if has_block => matches!(parsed_prelude, ParsedRulePrelude::Name(_)),
+        // INTEROP: A layer statement is still nested in the style rule through a group rule.
+        //          Chromium and WebKit allow it again once @scope supplies the nesting parent.
         (Rule::At(rule), ParsedRuleKind::Layer) => {
-            // INTEROP: A layer statement is still nested in the style rule through a group rule.
-            //          Chromium and WebKit allow it again once @scope supplies the nesting parent.
-            if rule.nesting_parent == StyleNestingParent::Style && !rule.has_block {
-                Some(SyntaxDiagnosticCode::InvalidRuleContext)
-            } else if rule.has_block && !matches!(parsed_prelude, ParsedRulePrelude::Name(_)) {
-                Some(SyntaxDiagnosticCode::LayerInvalidName)
-            } else if !rule.has_block && !matches!(parsed_prelude, ParsedRulePrelude::Names(_)) {
-                Some(SyntaxDiagnosticCode::LayerContainsInvalidName)
-            } else {
-                None
-            }
+            rule.nesting_parent != StyleNestingParent::Style && matches!(parsed_prelude, ParsedRulePrelude::Names(_))
         }
-        (Rule::At(rule), ParsedRuleKind::Keyframes) => {
-            if !rule.has_block {
-                Some(SyntaxDiagnosticCode::KeyframesMustBeBlock)
-            } else if !matches!(parsed_prelude, ParsedRulePrelude::Name(_)) {
-                Some(SyntaxDiagnosticCode::KeyframesInvalidName)
-            } else {
-                None
-            }
+        (Rule::At(_), ParsedRuleKind::Media) => has_block,
+        (Rule::At(_), ParsedRuleKind::Supports) => {
+            has_block && matches!(parsed_prelude, ParsedRulePrelude::SupportsCondition(_))
         }
-        (Rule::At(rule), ParsedRuleKind::Namespace) => {
-            if rule.has_block {
-                Some(SyntaxDiagnosticCode::NamespaceMustBeStatement)
-            } else if !matches!(parsed_prelude, ParsedRulePrelude::Namespace { .. }) {
-                Some(SyntaxDiagnosticCode::NamespaceInvalidPrelude)
-            } else {
-                None
-            }
+        (Rule::At(_), ParsedRuleKind::Container) => {
+            has_block && matches!(parsed_prelude, ParsedRulePrelude::ContainerConditions(_))
         }
-        (Rule::At(rule), ParsedRuleKind::Media) => {
-            (!rule.has_block).then_some(SyntaxDiagnosticCode::MediaExpectedBlock)
+        (
+            Rule::At(_),
+            ParsedRuleKind::Keyframes
+            | ParsedRuleKind::FontPaletteValues
+            | ParsedRuleKind::CounterStyle
+            | ParsedRuleKind::PositionTry,
+        ) => has_block && matches!(parsed_prelude, ParsedRulePrelude::Name(_)),
+        (Rule::At(_), ParsedRuleKind::FontFace | ParsedRuleKind::Margin | ParsedRuleKind::StartingStyle) => {
+            has_block && matches!(parsed_prelude, ParsedRulePrelude::Empty)
         }
-        (Rule::At(rule), ParsedRuleKind::Supports) => {
-            if !rule.has_block {
-                Some(SyntaxDiagnosticCode::SupportsMustBeBlock)
-            } else if !matches!(parsed_prelude, ParsedRulePrelude::SupportsCondition(_)) {
-                Some(SyntaxDiagnosticCode::SupportsClauseInvalid)
-            } else {
-                None
-            }
+        (Rule::At(_), ParsedRuleKind::FontFeatureValues) => {
+            has_block && matches!(parsed_prelude, ParsedRulePrelude::FontFamilyNames(_))
         }
-        (Rule::At(rule), ParsedRuleKind::Container) => {
-            if !rule.has_block {
-                Some(SyntaxDiagnosticCode::ContainerMustBeBlock)
-            } else if !matches!(parsed_prelude, ParsedRulePrelude::ContainerConditions(_)) {
-                Some(SyntaxDiagnosticCode::ContainerConditionsInvalid)
-            } else {
-                None
-            }
+        (Rule::At(_), ParsedRuleKind::Function) => {
+            has_block && matches!(parsed_prelude, ParsedRulePrelude::Function { .. })
         }
-        (Rule::At(rule), ParsedRuleKind::FontPaletteValues) => {
-            if !rule.has_block {
-                Some(SyntaxDiagnosticCode::FontPaletteValuesMustBeBlock)
-            } else if !matches!(parsed_prelude, ParsedRulePrelude::Name(_)) {
-                Some(SyntaxDiagnosticCode::FontPaletteValuesInvalidName)
-            } else {
-                None
-            }
+        (Rule::At(_), ParsedRuleKind::Page) => {
+            has_block && matches!(parsed_prelude, ParsedRulePrelude::PageSelectors(_))
         }
-        (Rule::At(rule), ParsedRuleKind::CounterStyle) => {
-            if !rule.has_block {
-                Some(SyntaxDiagnosticCode::CounterStyleMustBeBlock)
-            } else if !matches!(parsed_prelude, ParsedRulePrelude::Name(_)) {
-                Some(SyntaxDiagnosticCode::CounterStyleMissingName)
-            } else {
-                None
-            }
+        (Rule::At(_), ParsedRuleKind::Property) => {
+            has_block && matches!(parsed_prelude, ParsedRulePrelude::Property { .. })
         }
-        (Rule::At(rule), ParsedRuleKind::FontFace) => {
-            if !rule.has_block {
-                Some(SyntaxDiagnosticCode::FontFaceMustBeBlock)
-            } else if !matches!(parsed_prelude, ParsedRulePrelude::Empty) {
-                Some(SyntaxDiagnosticCode::FontFacePreludeNotAllowed)
-            } else {
-                None
-            }
-        }
-        (Rule::At(rule), ParsedRuleKind::FontFeatureValues) => {
-            if !rule.has_block {
-                Some(SyntaxDiagnosticCode::FontFeatureValuesMustBeBlock)
-            } else if !matches!(parsed_prelude, ParsedRulePrelude::FontFamilyNames(_)) {
-                Some(SyntaxDiagnosticCode::FontFeatureValuesPreludeInvalid)
-            } else {
-                None
-            }
-        }
-        (Rule::At(rule), ParsedRuleKind::Function) => {
-            if !rule.has_block {
-                Some(SyntaxDiagnosticCode::FunctionMustBeBlock)
-            } else if !matches!(parsed_prelude, ParsedRulePrelude::Function { .. }) {
-                Some(SyntaxDiagnosticCode::FunctionPreludeInvalid)
-            } else {
-                None
-            }
-        }
-        (Rule::At(rule), ParsedRuleKind::Page) => {
-            if !rule.has_block {
-                Some(SyntaxDiagnosticCode::PageMustBeBlock)
-            } else if !matches!(parsed_prelude, ParsedRulePrelude::PageSelectors(_)) {
-                Some(SyntaxDiagnosticCode::PagePreludeInvalid)
-            } else {
-                None
-            }
-        }
-        (Rule::At(rule), ParsedRuleKind::Margin) => {
-            if !rule.has_block {
-                Some(SyntaxDiagnosticCode::MarginMustBeBlock)
-            } else if !matches!(parsed_prelude, ParsedRulePrelude::Empty) {
-                Some(SyntaxDiagnosticCode::MarginPreludeNotAllowed)
-            } else {
-                None
-            }
-        }
-        (Rule::At(rule), ParsedRuleKind::PositionTry) => {
-            if !rule.has_block {
-                Some(SyntaxDiagnosticCode::PositionTryMustBeBlock)
-            } else if !matches!(parsed_prelude, ParsedRulePrelude::Name(_)) {
-                Some(SyntaxDiagnosticCode::PositionTryInvalidName)
-            } else {
-                None
-            }
-        }
-        (Rule::At(rule), ParsedRuleKind::Property) => (!rule.has_block
-            || !matches!(parsed_prelude, ParsedRulePrelude::Property { .. }))
-        .then_some(SyntaxDiagnosticCode::PropertyPreludeInvalid),
-        (Rule::At(rule), ParsedRuleKind::Scope) => (!rule.has_block
-            || !matches!(parsed_prelude, ParsedRulePrelude::Scope { .. }))
-        .then_some(SyntaxDiagnosticCode::ScopeInvalid),
-        (Rule::At(rule), ParsedRuleKind::StartingStyle) => {
-            if !rule.has_block {
-                Some(SyntaxDiagnosticCode::StartingStyleMustBeBlock)
-            } else if !matches!(parsed_prelude, ParsedRulePrelude::Empty) {
-                Some(SyntaxDiagnosticCode::StartingStylePreludeNotAllowed)
-            } else {
-                None
-            }
-        }
-        (Rule::At(_), ParsedRuleKind::FontFeatureValuesRule) => None,
+        (Rule::At(_), ParsedRuleKind::Scope) => has_block && matches!(parsed_prelude, ParsedRulePrelude::Scope { .. }),
         // NB: `at_rule_kind` never classifies a rule as Qualified or Invalid, and qualified rules
         //     are handled above, so every remaining pair is a classifier bug rather than input.
         (rule, kind) => unreachable!(
@@ -2683,35 +2405,6 @@ fn structural_validation_code(
                 Rule::Qualified(_) => "qualified",
             }
         ),
-    }
-}
-
-fn rule_outer_name(rule: &Rule) -> Option<ParserString> {
-    match rule {
-        Rule::At(rule) => rule.outer_rule_name.as_ref(),
-        Rule::Qualified(rule) => rule.outer_rule_name.as_ref(),
-    }
-    .and_then(OuterRuleName::name)
-}
-
-fn rule_diagnostic_name(rule: &Rule) -> ParserString {
-    match rule {
-        Rule::At(rule) => at_rule_name(rule.name.as_ref()),
-        Rule::Qualified(rule) if rule.prelude_is_selector => utf16_from_ascii(b"style"),
-        Rule::Qualified(_) => utf16_from_ascii(b"keyframe"),
-    }
-}
-
-fn invalid_location_inner_name(rule: &Rule, rule_kind: ParsedRuleKind, outer_name: &[u16]) -> ParserString {
-    if equals_ascii_case_insensitive(outer_name, b"keyframe") {
-        return utf16_from_ascii(b"qualified-rule");
-    }
-    if matches!(rule, Rule::At(_)) && rule_kind == ParsedRuleKind::Layer {
-        return utf16_from_ascii(b"CSSLayerStatementRule");
-    }
-    match rule {
-        Rule::At(rule) => at_rule_name(rule.name.as_ref()),
-        Rule::Qualified(_) => utf16_from_ascii(b"qualified-rule"),
     }
 }
 
@@ -2725,106 +2418,29 @@ impl<'a> SyntaxParseBuilder<'a> {
         &self.children[rule.child_range()]
     }
 
-    fn collect_declaration_errors(&self) -> Box<[usize]> {
-        fn visit_item(sheet: &SyntaxParseBuilder<'_>, item: &ParsedRuleChild, errors: &mut Vec<usize>) {
-            match item {
-                ParsedRuleChild::Declarations(list) => {
-                    for index in sheet.declaration_ranges[list.local_identity as usize].clone() {
-                        if matches!(
-                            sheet.declarations[index].rejection,
-                            DeclarationRejection::UnknownProperty | DeclarationRejection::InvalidValue
-                        ) {
-                            errors.push(index);
-                        }
-                    }
-                }
-                &ParsedRuleChild::Rule(rule) => {
-                    let rule = sheet.rule(rule);
-                    if rule.is_qualified && rule.selectors().is_none() {
-                        return;
-                    }
-                    for child in sheet.children_of(rule) {
-                        visit_item(sheet, child, errors);
-                    }
-                }
-            }
-        }
-        fn visit_rule(sheet: &SyntaxParseBuilder<'_>, rule: &ParsedRule, errors: &mut Vec<usize>) {
-            match rule.rule_kind {
-                ParsedRuleKind::Qualified if rule.selectors().is_some() => {}
-                ParsedRuleKind::Container
-                | ParsedRuleKind::Media
-                | ParsedRuleKind::Supports
-                | ParsedRuleKind::Scope
-                | ParsedRuleKind::StartingStyle
-                | ParsedRuleKind::Layer
-                | ParsedRuleKind::Function
-                | ParsedRuleKind::Page => {}
-                _ => return,
-            }
-            for child in sheet.children_of(rule) {
-                match child {
-                    ParsedRuleChild::Declarations(_) => visit_item(sheet, child, errors),
-                    &ParsedRuleChild::Rule(rule) => visit_rule(sheet, sheet.rule(rule), errors),
-                }
-            }
-        }
-        let mut errors = Vec::new();
-        for &root in &self.roots {
-            visit_rule(self, self.rule(root), &mut errors);
-        }
-        for item in &self.items {
-            visit_item(self, item, &mut errors);
-        }
-        errors.into_boxed_slice()
-    }
-
     fn finish(self) -> ParsedStyleSheet {
         // NB: Every handle to the sheet's selectors reads them once the arena is frozen.
         let selectors = self.selectors.borrow().arena();
         drop(self.selectors.take());
         // NB: The arena of the selectors now holds the names, so the parse lets go of them.
         drop(self.names.take());
-        let mut declaration_errors = self.collect_declaration_errors().into_vec();
-        let mut root_declarations = Vec::new();
-        for item in &self.items {
-            if let ParsedRuleChild::Declarations(list) = item {
-                root_declarations.extend(self.declaration_ranges[list.local_identity as usize].clone());
-            }
-        }
-        let mut new_indices = vec![usize::MAX; self.declarations.len()];
-        for &index in declaration_errors.iter().chain(&root_declarations) {
-            new_indices[index] = 0;
-        }
-        let mut declarations = Vec::new();
-        let mut values = self.values;
-        for (index, mut declaration) in self.declarations.into_iter().enumerate() {
-            if new_indices[index] != usize::MAX {
-                new_indices[index] = declarations.len();
-                // NB: A kept declaration's text moves beside the rest of the text the parse keeps, and empty text too —
-                //     or its offset would still point into the text it came from, which can run past the end of this.
-                for (offset, length) in [
-                    (&mut declaration.name_offset, declaration.name_length),
-                    (&mut declaration.value_source_offset, declaration.value_source_length),
-                ] {
-                    let start = values.len();
-                    values.extend_from_slice(&self.declaration_text[*offset..*offset + length]);
-                    *offset = start;
-                }
-                declarations.push(declaration);
-            }
-        }
-        for index in declaration_errors.iter_mut().chain(&mut root_declarations) {
-            *index = new_indices[*index];
-            assert_ne!(*index, usize::MAX, "published declaration metadata must be retained");
-        }
-        let narrow = |indices: Vec<usize>| -> StaticSlice<u32> {
-            indices
-                .into_iter()
-                .map(|index| u32::try_from(index).expect("style sheet has too many declarations"))
-                .collect::<Vec<_>>()
-                .into()
-        };
+        let lists = self.items.iter().filter_map(|item| match item {
+            ParsedRuleChild::Declarations(list) => Some(list),
+            ParsedRuleChild::Rule(_) => None,
+        });
+        let authored_declarations = lists
+            .filter(|_| self.preserve_property_source_text)
+            .flat_map(|list| &self.declarations[self.declaration_ranges[list.local_identity as usize].clone()])
+            .map(|declaration| AuthoredDeclaration {
+                name: self.declaration_text[declaration.name_offset..][..declaration.name_length].into(),
+                value: self.declaration_text[declaration.value_source_offset..][..declaration.value_source_length]
+                    .into(),
+                important: declaration.important,
+                is_custom_property: declaration.is_property && declaration.property_id == property_id::CUSTOM,
+                is_name_valid: !declaration.is_property || declaration.property_id != u16::MAX,
+                is_valid: declaration.is_property && declaration.parsed_value.is_some(),
+            })
+            .collect::<Vec<_>>();
         let mut parsed = ParsedStyleSheet {
             selectors,
             identity_count: self.identity_count,
@@ -2834,9 +2450,7 @@ impl<'a> SyntaxParseBuilder<'a> {
             source_text: SheetSourceText::empty(),
             cache_metadata: None,
             declarations_kind: self.declarations_kind,
-            values: values.into(),
-            declarations: declarations.into(),
-            root_declarations: narrow(root_declarations),
+            authored_declarations: authored_declarations.into(),
             rules: self.rules.into(),
             roots: self.roots.into(),
             children: self.children.into(),
@@ -2844,8 +2458,6 @@ impl<'a> SyntaxParseBuilder<'a> {
             items: self.items.into(),
             native_roots: StaticSlice::empty(),
             media_holding_roots: StaticSlice::empty(),
-            diagnostics: self.diagnostics.into(),
-            declaration_errors: narrow(declaration_errors),
         };
         parsed.native_roots = if parsed.items.is_empty() {
             parsed
@@ -2896,7 +2508,6 @@ impl<'a> SyntaxParseBuilder<'a> {
             })
             .collect();
         Self {
-            values: Vec::new(),
             declaration_text: Vec::new(),
             declarations_kind: NestedDeclarationsKind::Style,
             declarations: Vec::new(),
@@ -2911,7 +2522,6 @@ impl<'a> SyntaxParseBuilder<'a> {
             has_font_rules: false,
             has_counter_style_rules: false,
             font_feature_values: Vec::new(),
-            diagnostics: Vec::new(),
             declared_namespaces,
             import_rules_valid: true,
             namespace_rules_valid: true,
@@ -2940,74 +2550,6 @@ impl<'a> SyntaxParseBuilder<'a> {
         }
     }
 
-    pub(crate) fn append_value(&mut self, value: &[u16]) -> (usize, usize) {
-        let offset = self.values.len();
-        self.values.extend_from_slice(value);
-        (offset, value.len())
-    }
-
-    fn append_diagnostic(
-        &mut self,
-        code: SyntaxDiagnosticCode,
-        (primary_offset, primary_length): (usize, usize),
-        secondary: Option<&[u16]>,
-        prelude: Option<&[u16]>,
-    ) {
-        let (secondary_offset, secondary_length) = self.append_optional_value(secondary);
-        let (prelude_offset, prelude_length) = self.append_optional_value(prelude);
-        self.diagnostics.push(SyntaxDiagnostic {
-            code,
-            start_line: 0,
-            start_column: 0,
-            end_line: 0,
-            end_column: 0,
-            primary_offset,
-            primary_length,
-            secondary_offset,
-            secondary_length,
-            prelude_offset,
-            prelude_length,
-        });
-    }
-
-    fn outer_diagnostic_name(&mut self, rule: &Rule) -> Option<(usize, usize)> {
-        if let Some(name) = self.open_rules.last().and_then(|outer| outer.diagnostic_name) {
-            return Some(name);
-        }
-        let name = self.append_value(rule_outer_name(rule)?.as_ref());
-        if let Some(outer) = self.open_rules.last_mut() {
-            outer.diagnostic_name = Some(name);
-        }
-        Some(name)
-    }
-
-    fn append_rule_validation_diagnostic(
-        &mut self,
-        rule: &Rule,
-        rule_kind: ParsedRuleKind,
-        code: SyntaxDiagnosticCode,
-        prelude: &[u16],
-    ) {
-        if code == SyntaxDiagnosticCode::InvalidRuleContext
-            && let Some((offset, length)) = self.outer_diagnostic_name(rule)
-        {
-            let inner_name = invalid_location_inner_name(rule, rule_kind, &self.values[offset..offset + length]);
-            self.append_diagnostic(
-                SyntaxDiagnosticCode::InvalidRuleLocation,
-                (offset, length),
-                Some(inner_name.as_ref()),
-                None,
-            );
-            return;
-        }
-        let name = self.append_value(rule_diagnostic_name(rule).as_ref());
-        self.append_diagnostic(code, name, None, Some(prelude));
-    }
-
-    fn append_optional_value(&mut self, value: Option<&[u16]>) -> (usize, usize) {
-        value.map_or((usize::MAX, 0), |value| self.append_value(value))
-    }
-
     fn append_declaration_text(&mut self, text: &[u16]) -> (usize, usize) {
         let offset = self.declaration_text.len();
         self.declaration_text.extend_from_slice(text);
@@ -3032,7 +2574,7 @@ impl<'a> SyntaxParseBuilder<'a> {
                 text.hash == hash && declaration.value.is_same_text_as(&text.name, &text.value)
             })
         });
-        let (text_number, name_offset, name_length, (property_id, rejection, parsed_value)) = match shared {
+        let (text_number, name_offset, name_length, (property_id, parsed_value)) = match shared {
             // NB: Declarations with the same text have the same name, and share the kept text of it.
             Some(text) => (text.number, text.name_offset, text.name_length, text.parsed.clone()),
             None => {
@@ -3042,7 +2584,7 @@ impl<'a> SyntaxParseBuilder<'a> {
                 //     property declaring it, and the longhands a shorthand awaiting substitution
                 //     expands to name it by identity.
                 if shareable
-                    && let Some(parsed) = &mut value.2
+                    && let Some(parsed) = &mut value.1
                     && !matches!(
                         **parsed,
                         StyleValueData::Unresolved(_)
@@ -3094,8 +2636,7 @@ impl<'a> SyntaxParseBuilder<'a> {
         } else {
             (usize::MAX, 0)
         };
-        let needs_value_text = self.preserve_property_source_text || rejection == DeclarationRejection::InvalidValue;
-        let (value_source_offset, value_source_length) = if needs_value_text {
+        let (value_source_offset, value_source_length) = if self.preserve_property_source_text {
             self.append_declaration_text(&original.map_or_else(|| declaration.value.text(), std::borrow::Cow::Owned))
         } else {
             (0, 0)
@@ -3110,9 +2651,7 @@ impl<'a> SyntaxParseBuilder<'a> {
             important: declaration.important,
             start_line: declaration.source_position.line as usize,
             start_column: declaration.source_position.column as usize,
-            preserve_source_text: self.preserve_property_source_text,
             property_id,
-            rejection,
             parsed_value,
             font_feature_values_start,
             font_feature_value_count,
@@ -3126,11 +2665,11 @@ impl<'a> SyntaxParseBuilder<'a> {
         original: Option<&[u16]>,
     ) -> ParsedDeclarationValue {
         let Some(parse_context) = self.parse_context else {
-            return (u16::MAX, DeclarationRejection::None, None);
+            return (u16::MAX, None);
         };
         if !declaration.is_property {
             let Some(at_rule) = descriptor_at_rule(declaration.rule_context) else {
-                return (u16::MAX, DeclarationRejection::None, None);
+                return (u16::MAX, None);
             };
             return match parse_descriptor(
                 parse_context,
@@ -3139,20 +2678,13 @@ impl<'a> SyntaxParseBuilder<'a> {
                 &declaration.value.component_values(),
                 original.unwrap_or_else(|| declaration.value.text_in(&mut self.text_scratch)),
             ) {
-                Some(descriptor) => (u16::MAX, DeclarationRejection::None, Some(descriptor.value)),
-                None => (u16::MAX, DeclarationRejection::None, None),
+                Some(descriptor) => (u16::MAX, Some(descriptor.value)),
+                None => (u16::MAX, None),
             };
         }
         let name = declaration.name();
         let Some(property_id) = property_id_from_name(name.as_slice()) else {
-            // NB: Mirrors the ignored-vendor and unknown-property distinction from commit
-            //     dbe9950abd9 in Libraries/LibWeb/CSS/Parser/Parser.cpp:360.
-            let rejection = if has_ignored_vendor_prefix(name.as_slice().into()) {
-                DeclarationRejection::IgnoredVendorPrefix
-            } else {
-                DeclarationRejection::UnknownProperty
-            };
-            return (u16::MAX, rejection, None);
+            return (u16::MAX, None);
         };
 
         let mut value_contexts =
@@ -3177,8 +2709,8 @@ impl<'a> SyntaxParseBuilder<'a> {
             random_function_index.set(0);
         }
         match outcome {
-            ParseOutcome::Parsed(value) => (property_id, DeclarationRejection::None, Some(value)),
-            ParseOutcome::Invalid | ParseOutcome::NotHandled => (property_id, DeclarationRejection::InvalidValue, None),
+            ParseOutcome::Parsed(value) => (property_id, Some(value)),
+            ParseOutcome::Invalid | ParseOutcome::NotHandled => (property_id, None),
         }
     }
 
@@ -3193,9 +2725,7 @@ impl<'a> SyntaxParseBuilder<'a> {
             important: descriptor.important,
             start_line: 0,
             start_column: 0,
-            preserve_source_text: false,
             property_id: u16::MAX,
-            rejection: DeclarationRejection::None,
             parsed_value: Some(descriptor.value.clone()),
             font_feature_values_start: usize::MAX,
             font_feature_value_count: 0,
@@ -3465,7 +2995,6 @@ impl<'a> SyntaxParseBuilder<'a> {
         self.nesting.set(Some(inner_nesting));
         self.parent.set(Some(inner_parent));
         self.open_rules.push(OpenRule {
-            diagnostic_name: None,
             takes_declarations: matches!(rule, Rule::Qualified(_)),
             rule,
             original_rule_kind,
@@ -3541,9 +3070,9 @@ impl<'a> SyntaxParseBuilder<'a> {
         self.has_counter_style_rules |= parsed.rule_kind == ParsedRuleKind::CounterStyle;
         self.rules.push(parsed);
         if self.open_rules.is_empty() && !self.roots_are_items {
-            self.append_root(&open.rule, index);
+            self.append_root(index);
         } else if !ignore_nested_rule || matches!(open.rule, Rule::At(_)) {
-            // NB: Keep invalid at-rules in the syntax tree for diagnostics. Only a valid nested
+            // NB: Keep invalid at-rules in the syntax tree. Only a valid nested
             //     rule ends the parent's initial list of declarations.
             if !ignore_nested_rule && let Some(parent) = self.open_rules.last_mut() {
                 parent.takes_declarations = false;
@@ -3578,21 +3107,10 @@ impl<'a> SyntaxParseBuilder<'a> {
             &declared_namespaces,
             &resolve_query_feature,
         );
-        let validation_code =
-            structural_validation_code(rule, original_rule_kind, &parsed_prelude, selectors.is_some());
-        let rule_kind = if let Some(code) = validation_code {
-            let prelude_source = match rule {
-                Rule::At(rule) => component_list_source(&rule.prelude),
-                Rule::Qualified(rule) => Cow::Owned(rule.prelude.text()),
-            };
-            self.append_rule_validation_diagnostic(rule, original_rule_kind, code, prelude_source.as_ref());
-            ParsedRuleKind::Invalid
-        } else {
-            if original_rule_kind == ParsedRuleKind::Unknown {
-                let name = self.append_value(rule_diagnostic_name(rule).as_ref());
-                self.append_diagnostic(SyntaxDiagnosticCode::UnknownRule, name, None, None);
-            }
+        let rule_kind = if is_structurally_valid(rule, original_rule_kind, &parsed_prelude, selectors.is_some()) {
             original_rule_kind
+        } else {
+            ParsedRuleKind::Invalid
         };
         let mut parsed_prelude_name = None;
         let mut page_selector_list = None;
@@ -3938,7 +3456,7 @@ impl<'a> SyntaxParseBuilder<'a> {
     }
 
     /// Makes the rule at `index` among the rules a rule of the sheet.
-    fn append_root(&mut self, rule: &Rule, index: u32) {
+    fn append_root(&mut self, index: u32) {
         // "Any @import rules must precede all other valid at-rules and style rules in a style sheet (ignoring @charset
         // and @layer statement rules) and must not have any other valid at-rules or style rules between it and
         // previous @import rules, or else the @import rule is invalid."
@@ -3951,19 +3469,7 @@ impl<'a> SyntaxParseBuilder<'a> {
             ParsedRuleKind::Invalid | ParsedRuleKind::Unknown | ParsedRuleKind::IgnoredVendor => {}
             ParsedRuleKind::Layer if !parsed.has_block && !self.has_import_or_namespace_rule => {}
             ParsedRuleKind::Import if self.import_rules_valid => self.has_import_or_namespace_rule = true,
-            ParsedRuleKind::Import => {
-                let prelude = component_list_source(match rule {
-                    Rule::At(rule) => &rule.prelude,
-                    Rule::Qualified(_) => unreachable!(),
-                });
-                self.append_rule_validation_diagnostic(
-                    rule,
-                    ParsedRuleKind::Import,
-                    SyntaxDiagnosticCode::MisplacedImport,
-                    prelude.as_ref(),
-                );
-                self.rules[index as usize].rule_kind = ParsedRuleKind::Invalid;
-            }
+            ParsedRuleKind::Import => self.rules[index as usize].rule_kind = ParsedRuleKind::Invalid,
             ParsedRuleKind::Namespace if self.namespace_rules_valid => {
                 self.has_import_or_namespace_rule = true;
                 self.import_rules_valid = false;
@@ -3982,16 +3488,6 @@ impl<'a> SyntaxParseBuilder<'a> {
             }
             ParsedRuleKind::Namespace => {
                 self.import_rules_valid = false;
-                let prelude = component_list_source(match rule {
-                    Rule::At(rule) => &rule.prelude,
-                    Rule::Qualified(_) => unreachable!(),
-                });
-                self.append_rule_validation_diagnostic(
-                    rule,
-                    ParsedRuleKind::Namespace,
-                    SyntaxDiagnosticCode::MisplacedNamespace,
-                    prelude.as_ref(),
-                );
                 self.rules[index as usize].rule_kind = ParsedRuleKind::Invalid;
             }
             _ => {
@@ -4044,8 +3540,6 @@ pub(crate) fn parse_stylesheet_uncached(
     let text = parse.source_replacements.preprocess(source);
     let mut parser = Parser::new(&text, Vec::new());
     parser.parse_stylesheet(&mut parse);
-    // The tokens' own diagnostics come ahead of the rules'.
-    parse.diagnostics.splice(0..0, parser.token_diagnostics());
     let mut parsed = parse.finish();
     parsed.source_text = SheetSourceText::new(source);
     parsed
@@ -4070,7 +3564,6 @@ pub fn parse_shared_rule(
         parse = SyntaxParseBuilder::new(parse_context, false);
         parse.declarations_kind = declarations_kind;
     }
-    parse.diagnostics.splice(0..0, parser.token_diagnostics());
     Arc::new(parse.finish())
 }
 
@@ -4172,7 +3665,6 @@ pub fn parse_shared_block(
     parse.roots_are_items = true;
     parser.parse_block_contents(nested, &mut parse);
     parse.items = std::mem::take(&mut parse.open_children);
-    parse.diagnostics.splice(0..0, parser.token_diagnostics());
     Arc::new(parse.finish())
 }
 
@@ -4180,8 +3672,7 @@ pub fn parse_shared_block(
 mod tests {
     use super::{
         PagePseudoClass, ParsedRuleChild, ParsedRuleKind, ParsedRulePrelude, ParsedStyleSheet, RuleContext,
-        SyntaxDiagnosticCode, consume_a_list_of_component_values, parse_keyframe_selectors, parse_page_selector_list,
-        tokenize_for_parser,
+        consume_a_list_of_component_values, parse_keyframe_selectors, parse_page_selector_list, tokenize_for_parser,
     };
     use crate::css::parser::value_parser::ParseContext;
 
@@ -4248,61 +3739,7 @@ mod tests {
     }
 
     #[test]
-    fn nested_rule_diagnostics_share_the_outer_name() {
-        let name = format!("@{}", "x".repeat(1024));
-        let sheet = parse_test_stylesheet(format!("{name} {{ {} }}", "a {}".repeat(128)).as_bytes());
-        let locations: Vec<_> = sheet
-            .diagnostics
-            .iter()
-            .filter(|error| error.code == SyntaxDiagnosticCode::InvalidRuleLocation)
-            .collect();
-        assert_eq!(locations.len(), 128);
-        let offset = locations[0].primary_offset;
-        assert_eq!(&sheet.values[offset..offset + name.len()], utf16(&name));
-        assert!(
-            locations
-                .iter()
-                .all(|error| error.primary_offset == offset && error.primary_length == name.len())
-        );
-    }
-
-    #[test]
-    fn worker_diagnostics_visit_the_native_graph() {
-        let parsed = std::thread::spawn(|| {
-            let source = utf16("@未来 {} @media all { .目 { height: 13px; & {} 未知: 雪; width: 赤; } }");
-            super::parse_shared_stylesheet(source.as_slice().into(), Some(&parse_context()))
-        })
-        .join()
-        .unwrap();
-        assert_eq!(parsed.declaration_errors.len(), 2);
-        let names: Vec<_> = parsed
-            .declaration_errors
-            .iter()
-            .map(|&index| {
-                let declaration = &parsed.declarations[index as usize];
-                parsed.values[declaration.name_offset..declaration.name_offset + declaration.name_length].to_vec()
-            })
-            .collect();
-        assert_eq!(names, [utf16("未知"), utf16("width")]);
-        let parse = parsed;
-        parse.report_errors();
-        let mut errors =
-            super::error_reporter::REPORTED_ERRORS.with_borrow(|errors| errors.keys().cloned().collect::<Vec<_>>());
-        errors.sort();
-        assert_eq!(
-            errors,
-            [
-                "Property 'width' in style rule has invalid value `赤`.",
-                "Unknown property '未知' in style rule.",
-                "Unknown rule '@未来'.",
-            ]
-        );
-        let rules = crate::css::rule::NativeRuleList::from_parsed(parse);
-        assert_eq!(rules.len(), 1);
-    }
-
-    #[test]
-    fn authored_root_declarations_keep_their_text_and_skip_nested_rules() {
+    fn authored_declarations_keep_their_text_and_skip_nested_rules() {
         let source = utf16(
             "COLOR: red !important; --custom: token stream; unknown-property: 1px; -webkit-unknown: 2px; \
              -webkit-box-orient: horizontal; -webkit-box-orient: vertical; -webkit-box-orient: invalid; color: nonsense; \
@@ -4316,11 +3753,12 @@ mod tests {
             true,
         );
         let declarations: Vec<_> = parse
-            .authored_root_declarations()
+            .authored_declarations
+            .iter()
             .map(|declaration| {
                 (
-                    String::from_utf16(declaration.name).unwrap(),
-                    String::from_utf16(declaration.value).unwrap(),
+                    String::from_utf16(&declaration.name).unwrap(),
+                    String::from_utf16(&declaration.value).unwrap(),
                     declaration.important,
                     declaration.is_custom_property,
                     declaration.is_name_valid,
@@ -4419,33 +3857,6 @@ mod tests {
     }
 
     #[test]
-    fn exposes_token_diagnostics_with_source_spans() {
-        let parse = super::parse_stylesheet_uncached(
-            b"a { color: \"bad\n; background: url(foo\"bar) }".as_slice().into(),
-            None,
-        );
-        assert_eq!(parse.diagnostics.len(), 2);
-        assert_eq!(parse.diagnostics[0].code, SyntaxDiagnosticCode::BadString);
-        assert_eq!(
-            (parse.diagnostics[0].start_line, parse.diagnostics[0].start_column),
-            (0, 11)
-        );
-        assert_eq!(
-            (parse.diagnostics[0].end_line, parse.diagnostics[0].end_column),
-            (0, 15)
-        );
-        assert_eq!(parse.diagnostics[1].code, SyntaxDiagnosticCode::BadUrl);
-        assert_eq!(
-            (parse.diagnostics[1].start_line, parse.diagnostics[1].start_column),
-            (1, 14)
-        );
-        assert_eq!(
-            (parse.diagnostics[1].end_line, parse.diagnostics[1].end_column),
-            (1, 26)
-        );
-    }
-
-    #[test]
     fn classifies_structurally_invalid_and_misplaced_rules() {
         let parse = parse_test_stylesheet(
             b"undeclared|element {} @font-face serif {} @import url('data:text/css,'); \
@@ -4466,34 +3877,10 @@ mod tests {
                 ParsedRuleKind::Qualified,
             ]
         );
-        assert!(
-            parse
-                .diagnostics
-                .iter()
-                .any(|diagnostic| diagnostic.code == SyntaxDiagnosticCode::StyleSelectorsInvalid)
-        );
-        assert!(
-            parse
-                .diagnostics
-                .iter()
-                .any(|diagnostic| diagnostic.code == SyntaxDiagnosticCode::FontFacePreludeNotAllowed)
-        );
 
         let parse = parse_test_stylesheet(b"element {} @import url('data:text/css,'); @namespace late 'urn:late';");
         assert_eq!(parse.root(1).rule_kind, ParsedRuleKind::Invalid);
         assert_eq!(parse.root(2).rule_kind, ParsedRuleKind::Invalid);
-        assert!(
-            parse
-                .diagnostics
-                .iter()
-                .any(|diagnostic| diagnostic.code == SyntaxDiagnosticCode::MisplacedImport)
-        );
-        assert!(
-            parse
-                .diagnostics
-                .iter()
-                .any(|diagnostic| diagnostic.code == SyntaxDiagnosticCode::MisplacedNamespace)
-        );
     }
 
     #[test]
@@ -4579,12 +3966,6 @@ mod tests {
             .map(|rule| rule.rule_kind)
             .collect::<Vec<_>>();
         assert_eq!(layer_rules, vec![ParsedRuleKind::Invalid, ParsedRuleKind::Layer]);
-        assert!(
-            parse
-                .diagnostics
-                .iter()
-                .any(|diagnostic| diagnostic.code == SyntaxDiagnosticCode::InvalidRuleLocation)
-        );
     }
 
     #[test]

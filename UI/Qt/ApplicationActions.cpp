@@ -753,7 +753,6 @@ void Application::create_debug_actions(PageOptions const& options)
     add_menu_action(*dump_menu, "Display List"sv, debug_request("dump-display-list"sv));
     add_menu_action(*dump_menu, "Style Sheets"sv, debug_request("dump-style-sheets"sv));
     add_menu_action(*dump_menu, "All Resolved Styles"sv, debug_request("dump-all-resolved-styles"sv));
-    add_menu_action(*dump_menu, "CSS Errors"sv, debug_request("dump-all-css-errors"sv));
     add_menu_action(*dump_menu, "Cookies"sv, []() { HubConnection::the().async_dump_cookies(); });
     add_menu_action(*dump_menu, "Local Storage"sv, debug_request("dump-local-storage"sv));
     add_menu_action(*dump_menu, "Session Storage"sv, debug_request("dump-session-storage"sv));

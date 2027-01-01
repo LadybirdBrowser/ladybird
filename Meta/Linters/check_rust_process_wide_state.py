@@ -186,7 +186,6 @@ RENDER_STATE_ALLOWED = {
         DIAGNOSTIC,
         [
             "css/deferred_string_releases.rs:COMPLETE_STYLE_UPDATE_STATE",
-            "css/parser/syntax_parser/error_reporter.rs:REPORTED_ERRORS",
         ],
         CSS_PARSER_CRATE,
     ),

@@ -141,7 +141,6 @@ impl ParsedImport {
         )
     )]
     fn did_parse(vm: &Vm, this: Self, parse: Arc<ParsedStyleSheet>) {
-        parse.report_errors();
         let load = &this.load;
         // NB: The sheet has its source as it is created, before its own imports start to load, which read it.
         let source = StyleSheetSource {

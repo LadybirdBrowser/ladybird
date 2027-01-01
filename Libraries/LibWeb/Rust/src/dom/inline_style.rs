@@ -222,11 +222,6 @@ fn parse_style_attribute(document: NodeRef, text: TokenizerInput<'_>) -> (Shared
     };
     let parse = parse_shared_block(text, vec![RuleContext::Style], Nested::No, Some(&context), false);
     let declarations = parse.block_declarations();
-    // NB: Only a block whose parse reported nothing is shared, so that a hit never hides a report.
-    if !parse.is_clean() {
-        parse.report_errors();
-        return (declarations, false);
-    }
     let is_shared = blocks.borrow_mut().insert(text, in_quirks_mode, &declarations);
     (declarations, is_shared)
 }
