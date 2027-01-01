@@ -18,6 +18,11 @@ namespace WebView {
 
 static constexpr u32 WEB_STORAGE_SCHEMA_BASELINE_VERSION = 2u;
 
+static u64 item_quota_size(Utf16String const& key, Utf16String const& value)
+{
+    return storage_quota_size(key) + storage_quota_size(value);
+}
+
 ErrorOr<Database::MigrationOutcome> StorageJar::migrate_schema(Database::Database& database, Database::MigrationMode mode)
 {
     auto migrations = to_array<Database::Migration>({
@@ -61,9 +66,9 @@ ErrorOr<NonnullOwnPtr<StorageJar>> StorageJar::create(Database::Database& databa
     statements.clear = TRY(database.prepare_statement("DELETE FROM WebStorage WHERE storage_endpoint = ? AND storage_key = ?;"sv));
     statements.get_keys = TRY(database.prepare_statement("SELECT bottle_key FROM WebStorage WHERE storage_endpoint = ? AND storage_key = ? ORDER BY rowid;"sv));
     statements.get_items = TRY(database.prepare_statement("SELECT bottle_key, bottle_value FROM WebStorage WHERE storage_endpoint = ? AND storage_key = ? ORDER BY rowid;"sv));
-    statements.calculate_size_excluding_bottle_key = TRY(database.prepare_statement("SELECT COALESCE(SUM(OCTET_LENGTH(bottle_key) + OCTET_LENGTH(bottle_value)), 0) FROM WebStorage WHERE storage_endpoint = ? AND storage_key = ? AND bottle_key != ?;"sv));
     statements.calculate_size = TRY(database.prepare_statement("SELECT COALESCE(SUM(COALESCE(OCTET_LENGTH(bottle_key), 0) + COALESCE(OCTET_LENGTH(bottle_value), 0)), 0) FROM WebStorage WHERE storage_key = ?;"sv));
     statements.calculate_bottle_size = TRY(database.prepare_statement("SELECT COALESCE(SUM(COALESCE(OCTET_LENGTH(bottle_key), 0) + COALESCE(OCTET_LENGTH(bottle_value), 0)), 0) FROM WebStorage WHERE storage_endpoint = ? AND storage_key = ?;"sv));
+    statements.data_version = TRY(database.prepare_statement("PRAGMA data_version;"sv));
     statements.estimate_storage_size_accessed_since = TRY(database.prepare_statement("SELECT COALESCE(SUM(COALESCE(OCTET_LENGTH(storage_key), 0) + COALESCE(OCTET_LENGTH(bottle_key), 0) + COALESCE(OCTET_LENGTH(bottle_value), 0)), 0) FROM WebStorage WHERE last_access_time >= ?;"sv));
 
     statements.storage_keys_for_endpoint = TRY(database.prepare_statement("SELECT DISTINCT storage_key FROM WebStorage WHERE storage_endpoint = ?;"sv));
@@ -141,7 +146,7 @@ bool StorageJar::remove_item(StorageEndpointType storage_endpoint, String const&
         auto removal = [&]() -> ErrorOr<void> {
             old_value = TRY(m_persisted_storage->get_item(storage_location));
             if (old_value.has_value())
-                TRY(m_persisted_storage->delete_item(storage_location));
+                TRY(m_persisted_storage->delete_item(storage_location, *old_value));
             return {};
         }();
         if (removal.is_error()) {
@@ -307,7 +312,7 @@ StorageSetResult StorageJar::TransientStorage::set_item(StorageLocation const& k
         current_size -= entry->quota_size;
     }
 
-    auto new_size = storage_quota_size(key.bottle_key) + storage_quota_size(value);
+    auto new_size = item_quota_size(key.bottle_key, value);
     if (auto quota = quota_for(key.storage_endpoint); quota.has_value() && current_size + new_size > *quota)
         return StorageOperationError::QuotaExceededError;
 
@@ -453,23 +458,17 @@ ErrorOr<Vector<StorageItem>> StorageJar::PersistedStorage::get_items(StorageEndp
 StorageSetResult StorageJar::PersistedStorage::set_item(StorageLocation const& key, Utf16String const& value)
 {
     auto result = [&]() -> ErrorOr<StorageSetResult> {
+        // NB: The usage is read first, so that a write by another browser process in between shows in the next data version.
+        auto usage = TRY(bottle_usage(key.storage_endpoint, key.storage_key));
         auto old_value = TRY(get_item(key));
 
-        size_t current_size = 0;
-        TRY(database->try_execute_statement(
-            statements.calculate_size_excluding_bottle_key,
-            [&](auto statement_id) -> ErrorOr<void> {
-                current_size = database->result_column<i64>(statement_id, 0);
-                return {};
-            },
-            to_underlying(key.storage_endpoint),
-            key.storage_key,
-            key.bottle_key));
-
-        auto new_size = storage_quota_size(key.bottle_key) + storage_quota_size(value);
-        if (auto quota = quota_for(key.storage_endpoint); quota.has_value() && current_size + new_size > *quota)
+        auto old_size = old_value.has_value() ? item_quota_size(key.bottle_key, *old_value) : 0;
+        auto new_size = item_quota_size(key.bottle_key, value);
+        if (auto quota = quota_for(key.storage_endpoint); quota.has_value() && usage + new_size > *quota + old_size)
             return StorageSetResult { StorageOperationError::QuotaExceededError };
 
+        StorageBottleLocation bottle { key.storage_endpoint, key.storage_key };
+        bottle_usages.remove(bottle);
         TRY(database->try_execute_statement(
             statements.set_item,
             {},
@@ -478,6 +477,7 @@ StorageSetResult StorageJar::PersistedStorage::set_item(StorageLocation const& k
             key.bottle_key,
             value,
             UnixDateTime::now()));
+        bottle_usages.set(move(bottle), usage - old_size + new_size);
 
         return StorageSetResult { move(old_value) };
     }();
@@ -490,14 +490,19 @@ StorageSetResult StorageJar::PersistedStorage::set_item(StorageLocation const& k
     return result.release_value();
 }
 
-ErrorOr<void> StorageJar::PersistedStorage::delete_item(StorageLocation const& key)
+ErrorOr<void> StorageJar::PersistedStorage::delete_item(StorageLocation const& key, Utf16String const& value)
 {
-    return database->try_execute_statement(
+    StorageBottleLocation bottle { key.storage_endpoint, key.storage_key };
+    auto usage = bottle_usages.take(bottle);
+    TRY(database->try_execute_statement(
         statements.delete_item,
         {},
         to_underlying(key.storage_endpoint),
         key.storage_key,
-        key.bottle_key);
+        key.bottle_key));
+    if (usage.has_value())
+        bottle_usages.set(move(bottle), *usage - item_quota_size(key.bottle_key, value));
+    return {};
 }
 
 ErrorOr<Vector<StorageBottleLocation>> StorageJar::PersistedStorage::delete_items_accessed_since(UnixDateTime since)
@@ -512,6 +517,7 @@ ErrorOr<Vector<StorageBottleLocation>> StorageJar::PersistedStorage::delete_item
         },
         since));
 
+    bottle_usages.clear();
     TRY(database->try_execute_statement(statements.delete_items_accessed_since, {}, since));
     return affected_bottles;
 }
@@ -528,6 +534,23 @@ ErrorOr<void> StorageJar::PersistedStorage::mark_accessed(StorageEndpointType st
 
 ErrorOr<u64> StorageJar::PersistedStorage::bottle_usage(StorageEndpointType storage_endpoint, String const& storage_key)
 {
+    // https://www.sqlite.org/pragma.html#pragma_data_version
+    i64 data_version = 0;
+    TRY(database->try_execute_statement(
+        statements.data_version,
+        [&](auto statement_id) -> ErrorOr<void> {
+            data_version = database->result_column<i64>(statement_id, 0);
+            return {};
+        }));
+    if (data_version != bottle_usages_data_version) {
+        bottle_usages.clear();
+        bottle_usages_data_version = data_version;
+    }
+
+    StorageBottleLocation bottle { storage_endpoint, storage_key };
+    if (auto usage = bottle_usages.get(bottle); usage.has_value())
+        return *usage;
+
     u64 current_size_in_bytes = 0;
     TRY(database->try_execute_statement(
         statements.calculate_bottle_size,
@@ -537,6 +560,7 @@ ErrorOr<u64> StorageJar::PersistedStorage::bottle_usage(StorageEndpointType stor
         },
         to_underlying(storage_endpoint),
         storage_key));
+    bottle_usages.set(move(bottle), current_size_in_bytes);
     return current_size_in_bytes;
 }
 
@@ -562,6 +586,7 @@ ErrorOr<Vector<String>> StorageJar::PersistedStorage::clear_matching(StorageEndp
 
 ErrorOr<void> StorageJar::PersistedStorage::clear(StorageEndpointType storage_endpoint, String const& storage_key)
 {
+    bottle_usages.remove({ storage_endpoint, storage_key });
     return database->try_execute_statement(
         statements.clear,
         {},

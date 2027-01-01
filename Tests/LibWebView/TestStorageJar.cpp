@@ -5,9 +5,14 @@
  */
 
 #include <AK/NonnullOwnPtr.h>
+#include <AK/Random.h>
+#include <AK/ScopeGuard.h>
 #include <AK/Vector.h>
+#include <LibCore/Directory.h>
+#include <LibCore/StandardPaths.h>
 #include <LibCore/System.h>
 #include <LibDatabase/Database.h>
+#include <LibFileSystem/FileSystem.h>
 #include <LibTest/TestCase.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/StorageJar.h>
@@ -67,18 +72,56 @@ TEST_CASE(storage_schema_version_2_database_migrates_cleanly)
     EXPECT_EQ(jar->get_item(WebView::StorageEndpointType::LocalStorage, "https://example.com"_string, "foo"_utf16), Optional<Utf16String> { "bar"_utf16 });
 }
 
+static void usage_tracks_item_sizes_in(WebView::StorageJar& jar)
+{
+    auto const endpoint = WebView::StorageEndpointType::LocalStorage;
+    auto const storage_key = "https://example.com"_string;
+    auto expect_usage = [&](u64 expected_usage) {
+        EXPECT_EQ(jar.usage(storage_key), expected_usage);
+        EXPECT_EQ(jar.bottle_usage(endpoint, storage_key).value(), expected_usage);
+    };
+
+    jar.set_item(endpoint, storage_key, "key"_utf16, "value"_utf16);
+    expect_usage(8);
+
+    jar.set_item(endpoint, storage_key, "key"_utf16, "v"_utf16);
+    expect_usage(4);
+
+    jar.set_item(endpoint, storage_key, "\u00e9"_utf16, "\U0001f600"_utf16);
+    expect_usage(10);
+
+    auto too_large = Utf16String::repeated('x', Web::StorageAPI::StorageEndpoint::LOCAL_STORAGE_QUOTA);
+    EXPECT(jar.set_item(endpoint, storage_key, "key"_utf16, too_large).has<WebView::StorageOperationError>());
+    expect_usage(10);
+
+    jar.remove_item(endpoint, storage_key, "missing"_utf16);
+    expect_usage(10);
+
+    jar.remove_item(endpoint, storage_key, "key"_utf16);
+    expect_usage(6);
+
+    jar.clear_storage_key(endpoint, storage_key);
+    expect_usage(0);
+
+    jar.set_item(endpoint, storage_key, "key"_utf16, "value"_utf16);
+    MUST(jar.clear_matching(endpoint, [&](String const& key) { return key == storage_key; }));
+    expect_usage(0);
+
+    jar.set_item(endpoint, storage_key, "key"_utf16, "value"_utf16);
+    jar.remove_items_accessed_since(UnixDateTime::epoch());
+    expect_usage(0);
+
+    jar.set_item(endpoint, storage_key, "key"_utf16, "value"_utf16);
+    expect_usage(8);
+}
+
 TEST_CASE(storage_usage_tracks_item_sizes)
 {
-    auto jar = WebView::StorageJar::create();
+    usage_tracks_item_sizes_in(*WebView::StorageJar::create());
 
-    jar->set_item(WebView::StorageEndpointType::LocalStorage, "https://example.com"_string, "key"_utf16, "value"_utf16);
-    EXPECT_EQ(jar->usage("https://example.com"_string), 8u);
-
-    jar->set_item(WebView::StorageEndpointType::LocalStorage, "https://example.com"_string, "key"_utf16, "v"_utf16);
-    EXPECT_EQ(jar->usage("https://example.com"_string), 4u);
-
-    jar->remove_item(WebView::StorageEndpointType::LocalStorage, "https://example.com"_string, "key"_utf16);
-    EXPECT_EQ(jar->usage("https://example.com"_string), 0u);
+    auto database = TRY_OR_FAIL(Database::Database::create_memory_backed());
+    EXPECT_EQ(TRY_OR_FAIL(WebView::StorageJar::migrate_schema(*database)), Database::MigrationOutcome::Success);
+    usage_tracks_item_sizes_in(*TRY_OR_FAIL(WebView::StorageJar::create(*database)));
 }
 
 TEST_CASE(storage_usage_counts_utf8_bytes_not_code_units)
@@ -108,20 +151,57 @@ TEST_CASE(legacy_cloning_a_canonical_traversable_creates_an_independent_copy)
     EXPECT_EQ(clone.session_storage().get_item(WebView::StorageEndpointType::SessionStorage, "https://b.example"_string, "other"_utf16), Optional<Utf16String> { "preserved"_utf16 });
 }
 
-TEST_CASE(storage_quota_is_enforced_per_storage_key)
+// Both jars keep the same items, either as one jar or as those of two browser processes that share a profile.
+static void quota_is_enforced_per_storage_key_in(WebView::StorageJar& jar, WebView::StorageJar& other_jar)
 {
-    auto jar = WebView::StorageJar::create();
-
+    auto const endpoint = WebView::StorageEndpointType::LocalStorage;
+    auto const storage_key = "https://example.com"_string;
     auto large_value = Utf16String::repeated('x', Web::StorageAPI::StorageEndpoint::LOCAL_STORAGE_QUOTA / 2 - 16);
 
-    EXPECT(jar->set_item(WebView::StorageEndpointType::LocalStorage, "https://example.com"_string, "a"_utf16, large_value).has<Optional<Utf16String>>());
-    EXPECT(jar->set_item(WebView::StorageEndpointType::LocalStorage, "https://example.com"_string, "b"_utf16, large_value).has<Optional<Utf16String>>());
+    EXPECT(jar.set_item(endpoint, storage_key, "a"_utf16, large_value).has<Optional<Utf16String>>());
+    EXPECT(other_jar.set_item(endpoint, storage_key, "b"_utf16, large_value).has<Optional<Utf16String>>());
 
     // A third value exceeds the quota for this storage key.
-    EXPECT(jar->set_item(WebView::StorageEndpointType::LocalStorage, "https://example.com"_string, "c"_utf16, large_value).has<WebView::StorageOperationError>());
+    EXPECT(jar.set_item(endpoint, storage_key, "c"_utf16, large_value).has<WebView::StorageOperationError>());
+
+    // The two values and their keys leave 30 bytes.
+    EXPECT(jar.set_item(endpoint, storage_key, "c"_utf16, Utf16String::repeated('x', 30)).has<WebView::StorageOperationError>());
+    EXPECT(jar.set_item(endpoint, storage_key, "c"_utf16, Utf16String::repeated('x', 29)).has<Optional<Utf16String>>());
+    EXPECT(other_jar.set_item(endpoint, storage_key, "d"_utf16, {}).has<WebView::StorageOperationError>());
+
+    // A new value takes the place of the old one.
+    EXPECT(jar.set_item(endpoint, storage_key, "a"_utf16, large_value).has<Optional<Utf16String>>());
+
+    // A removed value makes room for another one.
+    EXPECT(other_jar.remove_item(endpoint, storage_key, "b"_utf16));
+    EXPECT(jar.set_item(endpoint, storage_key, "d"_utf16, large_value).has<Optional<Utf16String>>());
 
     // A different storage key has its own quota.
-    EXPECT(jar->set_item(WebView::StorageEndpointType::LocalStorage, "https://other.example"_string, "a"_utf16, large_value).has<Optional<Utf16String>>());
+    EXPECT(jar.set_item(endpoint, "https://other.example"_string, "a"_utf16, large_value).has<Optional<Utf16String>>());
+}
+
+TEST_CASE(storage_quota_is_enforced_per_storage_key)
+{
+    auto transient_jar = WebView::StorageJar::create();
+    quota_is_enforced_per_storage_key_in(*transient_jar, *transient_jar);
+
+    auto database_directory = ByteString::formatted("{}/ladybird-storage-jar-test-{}", Core::StandardPaths::tempfile_directory(), generate_random_uuid());
+    TRY_OR_FAIL(Core::Directory::create(database_directory, Core::Directory::CreateDirectories::Yes));
+    auto cleanup = ScopeGuard([&] {
+        MUST(FileSystem::remove(database_directory, FileSystem::RecursionMode::Allowed));
+    });
+
+    auto create_persisted_jar = [&](StringView database_name) -> ErrorOr<NonnullOwnPtr<WebView::StorageJar>> {
+        auto database = TRY(Database::Database::create(database_directory, database_name));
+        EXPECT_EQ(TRY(WebView::StorageJar::migrate_schema(*database)), Database::MigrationOutcome::Success);
+        return WebView::StorageJar::create(*database);
+    };
+    auto persisted_jar = TRY_OR_FAIL(create_persisted_jar("One"sv));
+    quota_is_enforced_per_storage_key_in(*persisted_jar, *persisted_jar);
+
+    auto jar_of_one_browser = TRY_OR_FAIL(create_persisted_jar("Shared"sv));
+    auto jar_of_another_browser = TRY_OR_FAIL(create_persisted_jar("Shared"sv));
+    quota_is_enforced_per_storage_key_in(*jar_of_one_browser, *jar_of_another_browser);
 }
 
 // Access times have microsecond resolution, so a moment "after" the last write needs a pause on both sides.
