@@ -4,16 +4,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! What a canvas does with its 2D context: creating it, and telling it that its backing storage is lost.
+//! Creates the 2D context of a canvas.
 
 use libgfx_rust::IntSize;
 use libjs_rust::api::Vm;
 
 use super::canvas::Canvas;
 use super::context::{ContextParameters, ContextState, Offscreen, OnScreen, RenderingContext2D};
+use super::context_loss::{ContextRef, register_context};
 use crate::bindings::interface::{Ref, allocate};
-use crate::bindings::promise::{TaskSource, queue_a_global_task};
-use crate::dom::event::Event;
 use crate::html::canvas_rendering_context2d_settings::CanvasRenderingContext2DSettings;
 
 /// Creates the CanvasRenderingContext2D of a canvas element, whose bitmap has the size.
@@ -28,9 +27,11 @@ pub(crate) fn create_on_screen_context(
         context_attributes,
         size,
     };
-    allocate(vm, |defer_gc| {
+    let context = allocate(vm, |defer_gc| {
         RenderingContext2D::<OnScreen>::new(defer_gc, ContextState::new(defer_gc, parameters))
-    })
+    });
+    register_context(vm, ContextRef::OnScreen(context));
+    context
 }
 
 /// Creates the OffscreenCanvasRenderingContext2D of an OffscreenCanvas, whose bitmap has the size.
@@ -45,72 +46,9 @@ pub(crate) fn create_offscreen_context(
         context_attributes,
         size,
     };
-    allocate(vm, |defer_gc| {
+    let context = allocate(vm, |defer_gc| {
         RenderingContext2D::<Offscreen>::new(defer_gc, ContextState::new(defer_gc, parameters))
-    })
-}
-
-/// https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-context-lost
-pub(crate) fn notify_backing_storage_lost(context: Ref<RenderingContext2D<OnScreen>>) {
-    if !context.has_backing_storage() {
-        return;
-    }
-    context.drop_cached_readback();
-
-    // When the user agent detects that the backing storage associated with a canvas context has been lost, then it
-    // must queue a global task on the DOM manipulation task source given canvas's relevant global object to run these
-    // steps:
-    let canvas = context.canvas_handle();
-    let Some(realm) = canvas.relevant_realm() else {
-        return;
-    };
-    let vm = Vm::of_this_thread();
-    queue_a_global_task(
-        vm,
-        realm.global_object(),
-        TaskSource::DOMManipulation,
-        context,
-        |_, context| {
-            // 1. Let canvas be context's canvas element.
-            let canvas = context.canvas_handle();
-
-            // 2. If context's context lost is true, then abort these steps.
-            if context.context_is_lost() {
-                return;
-            }
-
-            // 3. Set context's context lost to true.
-            context.set_context_lost(true);
-
-            // AD-HOC: Release the remote context backing the lost storage.
-            context.discard_backing_storage();
-
-            // 4. Reset the rendering context to its default state given context.
-            context.reset_to_default_state();
-
-            // 5. Let shouldRestore be the result of firing an event named contextlost at canvas, with the cancelable
-            //    attribute initialized to true.
-            let event = Event::create("contextlost", false, true, false);
-            let should_restore = canvas.event_target().dispatch_event(event);
-
-            // 6. If shouldRestore is false, then abort these steps.
-            if !should_restore {
-                return;
-            }
-
-            // 7. Attempt to restore context by creating a backing storage using context's attributes and associating them
-            //    with context. If this fails, then abort these steps.
-            context.ensure_backing_storage();
-            if !context.has_backing_storage() {
-                return;
-            }
-
-            // 8. Set context's context lost to false.
-            context.set_context_lost(false);
-
-            // 9. Fire an event named contextrestored at canvas.
-            let event = Event::create("contextrestored", false, false, false);
-            canvas.event_target().dispatch_event(event);
-        },
-    );
+    });
+    register_context(vm, ContextRef::Offscreen(context));
+    context
 }

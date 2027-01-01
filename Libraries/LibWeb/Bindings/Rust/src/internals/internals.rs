@@ -53,6 +53,7 @@ use crate::bindings::world::{
 };
 use crate::bindings::world_realms::{principal_realm_of_window, realm_execution_context_of_world_for_window};
 use crate::bindings::wrapper_world::extension_world;
+use crate::compositor_connection::CompositorContext;
 use crate::css::font_computer::FontComputerRef;
 use crate::css::font_face::FontFace;
 use crate::dom::abstract_range::cell_of_range;
@@ -1882,8 +1883,18 @@ impl Internals {
         Ok(())
     }
 
-    pub(crate) fn disconnect_compositor(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        libweb_rust::compositor::registered_resources::close_connections_of_every_thread();
+    pub(crate) fn disconnect_compositor(
+        &self,
+        _: &BrandedCallContext<'_>,
+        including_workers: bool,
+    ) -> WebIdlResult<()> {
+        if including_workers {
+            libweb_rust::compositor::registered_resources::close_connections_of_every_thread();
+        } else if let Some(connection) = CompositorContext::of(self.window.associated_document().cell().into())
+            .and_then(|context| context.connection)
+        {
+            connection.lose_compositor();
+        }
         Ok(())
     }
 
