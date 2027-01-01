@@ -1965,20 +1965,15 @@ impl<'a> GraphBuilder<'a, '_> {
     /// `expected`, which needs no check where it is that constant.
     pub(super) fn check_callee(&mut self, operand: Operand, expected: CellId) -> Result<(), CompileFailure> {
         let value = self.read(operand)?;
-        let expected_bits = self.boxed_object(expected);
-        if self.graph.constant_value(value) == Some(expected_bits) {
-            return Ok(());
-        }
-        self.embed(expected);
-        self.emit_checked(
-            Op::CheckValue {
-                expected: expected_bits,
-                kind: ExitKind::BadCallTarget,
-            },
-            &[value],
-            None,
-        );
+        self.check_constant(value, self.boxed_object(expected), ExitKind::BadCallTarget);
         Ok(())
+    }
+
+    fn check_constant(&mut self, value: NodeId, expected: u64, kind: ExitKind) {
+        if self.graph.constant_value(value) != Some(expected) {
+            self.embed_value(expected);
+            self.emit_checked(Op::CheckValue { expected, kind }, &[value], None);
+        }
     }
 
     /// Calls and direct constructs of Object are identical. In the same realm,
@@ -2637,17 +2632,7 @@ impl<'a> GraphBuilder<'a, '_> {
                 }) = self.snapshot.optional(feedback.argument_shape)
             {
                 let expected = expected.map_or(value::NULL, |object| self.boxed_object(object));
-                if self.graph.constant_value(prototype) != Some(expected) {
-                    self.embed_value(expected);
-                    self.emit_checked(
-                        Op::CheckValue {
-                            expected,
-                            kind: ExitKind::UnexpectedValue,
-                        },
-                        &[prototype],
-                        None,
-                    );
-                }
+                self.check_constant(prototype, expected, ExitKind::UnexpectedValue);
                 Some(shape)
             } else {
                 None

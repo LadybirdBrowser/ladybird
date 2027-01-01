@@ -595,20 +595,25 @@ impl PrototypeTransitionCache {
         }
     }
 
-    fn entry(&self, from: Gc<Shape>, prototype: usize) -> &Cell<PrototypeTransition> {
-        let hash = (from.as_ptr().addr() as u32 ^ prototype as u32).wrapping_mul(0x9e37_79b9);
+    #[inline]
+    fn entry(&self, from: &Shape, prototype: usize) -> &Cell<PrototypeTransition> {
+        let address = core::ptr::from_ref(from).addr();
+        let hash = (address as u32 ^ prototype as u32).wrapping_mul(0x9e37_79b9);
         &self.entries[(hash >> (32 - PROTOTYPE_TRANSITION_CACHE_INDEX_BITS)) as usize]
     }
 
-    fn get(&self, from: Gc<Shape>, prototype: usize) -> Option<Gc<Shape>> {
+    #[inline]
+    fn get(&self, from: &Shape, prototype: usize) -> Option<Gc<Shape>> {
         let transition = self.entry(from, prototype).get();
-        (transition.from == Some(from) && transition.prototype == prototype)
-            .then_some(transition.target)
-            .flatten()
+        if transition.prototype == prototype && core::ptr::eq(transition.from?.as_ptr(), from) {
+            transition.target
+        } else {
+            None
+        }
     }
 
     fn set(&self, from: Gc<Shape>, prototype: usize, target: Gc<Shape>) {
-        self.entry(from, prototype).set(PrototypeTransition {
+        self.entry(&from, prototype).set(PrototypeTransition {
             from: Some(from),
             prototype,
             target: Some(target),
@@ -1166,7 +1171,21 @@ impl Shape {
         shape
     }
 
+    #[inline]
     pub fn create_prototype_transition(&self, vm: &Vm, new_prototype: Option<Gc<Object>>) -> Gc<Shape> {
+        // A cached transition already made the source shape unstable.
+        if !self.is_dictionary()
+            && !self.is_prototype_shape()
+            && let Some(shape) = vm
+                .prototype_transition_cache()
+                .get(self, prototype_address(new_prototype))
+        {
+            return shape;
+        }
+        self.create_prototype_transition_slow(vm, new_prototype)
+    }
+
+    fn create_prototype_transition_slow(&self, vm: &Vm, new_prototype: Option<Gc<Object>>) -> Gc<Shape> {
         self.mark_unstable(vm);
         // Prototype and dictionary shapes belong to one object, so no other object can take this transition.
         if self.is_dictionary() || self.is_prototype_shape() {
@@ -1174,9 +1193,6 @@ impl Shape {
         }
         let cache = vm.prototype_transition_cache();
         let prototype = prototype_address(new_prototype);
-        if let Some(existing_shape) = cache.get(self.as_gc(), prototype) {
-            return existing_shape;
-        }
         if let Some(existing_shape) = self.cached_prototype_transition(new_prototype) {
             cache.set(self.as_gc(), prototype, existing_shape);
             return existing_shape;
