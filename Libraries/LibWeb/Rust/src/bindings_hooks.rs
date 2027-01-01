@@ -172,6 +172,8 @@ pub struct BindingsHooks {
     pub highlight_registries: HighlightRegistryOps,
     pub images: ImageHooks,
     pub intersection_observers: IntersectionObserverHooks,
+    /// Makes the NamedNodeMap of the element, which has none, and which keeps it. Answers the start of its cell.
+    pub make_attribute_map: fn(element: &NodeCell) -> NonNull<c_void>,
     pub media_elements: MediaElementOps,
     pub microtasks: MicrotaskHooks,
     pub mutation_observers: MutationObserverHooks,

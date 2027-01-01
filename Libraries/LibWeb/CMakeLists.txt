@@ -33,7 +33,6 @@ set(SOURCES
     DOM/ElementFactory.cpp
     DOM/Event.cpp
     DOM/EventTarget.cpp
-    DOM/NamedNodeMap.cpp
     DOM/Node.cpp
     DOM/NodeObjects.cpp
     DOM/QualifiedName.cpp

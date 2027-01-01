@@ -11,17 +11,18 @@
 //! NamedNodeMap, https://dom.spec.whatwg.org/#interface-namednodemap
 
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Trace, utf16_formatted};
+use libjs_rust::api::{Trace, Vm, utf16_formatted};
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, HookException, NAMED_NODE_MAP_CORE_OFFSET, NamedNodeMapCore, SetAnAttributeResult,
+    self as dom_bindings, HookException, NAMED_NODE_MAP_CORE_OFFSET, NamedNodeMapCore, OnMainThreadByContract,
+    SetAnAttributeResult,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_ref::NodeRef;
 
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::{hook_exception, wrap_node};
 use crate::bindings::interface::{Wrappable, Wrapped, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
@@ -189,12 +190,15 @@ impl NamedNodeMap {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_named_node_map_create(element: &LentCppCell<cpp_class::Element>) -> *mut c_void {
-    let vm = element.vm();
-    // SAFETY: A lent element is a live node, whose cell the reference is.
-    let element = unsafe { &*core::ptr::from_ref(element).cast::<NodeCell>() };
-    cell_into_abi(allocate(vm, |_| NamedNodeMap {
+/// Makes the NamedNodeMap of the element, which has none, and which keeps it from then on.
+#[cold]
+#[inline(never)]
+pub(crate) fn make_attribute_map(element: &NodeCell) -> NonNull<c_void> {
+    let map = allocate(Vm::of_this_thread(), |_| NamedNodeMap {
         core: NamedNodeMapCore::new(element),
-    }))
+    });
+    let map = NonNull::new(cell_into_abi(map)).expect("a cell has an address");
+    // SAFETY: An element is only used on the main thread, and the map is that of the element.
+    unsafe { dom_bindings::set_attribute_map(OnMainThreadByContract::new(), element, map) };
+    map
 }

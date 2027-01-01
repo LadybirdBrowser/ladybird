@@ -116,7 +116,7 @@ use super::insert::with_nodes_to_insert;
 pub use super::move_node::MoveValidity;
 use super::move_node::move_node;
 use super::node::NodeCell;
-use super::node::decompress;
+use super::node::{compress, decompress};
 use super::node_class::NodeClassId;
 use super::node_core::DOCUMENT_EDITING_CSS_STYLING_FLAG;
 use super::node_core::DOCUMENT_EDITING_DEFAULT_SINGLE_LINE_CONTAINER_IS_P;
@@ -4898,6 +4898,23 @@ pub fn remove_reflected_attribute(cx: impl OnMainThread, this: &NodeCell, attrib
 pub fn attribute_map(cx: impl OnMainThread, this: &NodeCell) -> Option<NonNull<c_void>> {
     let element = node(cx, this);
     element.attribute_map_cell().map(NonNull::cast)
+}
+
+/// Has the element, which has no NamedNodeMap, keep `map`.
+///
+/// # Safety
+///
+/// `map` must be the start of the live cell of a NamedNodeMap of the element.
+pub unsafe fn set_attribute_map(cx: impl OnMainThread, this: &NodeCell, map: NonNull<c_void>) {
+    let element = node(cx, this);
+    // SAFETY: Guaranteed by the caller. A map is a cell like a node, which a compressed pointer names alike.
+    let map = compress(unsafe { map.cast::<NodeCell>().as_ref() });
+    element
+        .element_core()
+        .expect("only an element has a NamedNodeMap")
+        .data()
+        .ensure_attribute_map()
+        .set(map.compressed());
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-getattributenode

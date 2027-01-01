@@ -18,7 +18,6 @@
 //! is the attribute's while it has no element: an Attr node with an element reads its value from the element's
 //! attribute list, which is where the value changes.
 
-use crate::dom::entry_node::EntryNode;
 use core::mem::offset_of;
 use core::ptr::NonNull;
 
@@ -597,17 +596,4 @@ pub(super) fn named_node_map_supported_property_names(
 
     // 3. Return names.
     names
-}
-
-/// Gives the attribute list of `element` a field for the element's NamedNodeMap, and answers it, laid out as a
-/// GC::Member<DOM::NamedNodeMap>, for C++ to store the map it makes in.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_ensure_attribute_map_slot(element: EntryNode<'_>) -> NonNull<u32> {
-    let (_, element) = element.enter();
-    let slot = element
-        .element_core()
-        .expect("only an element has a NamedNodeMap")
-        .data()
-        .ensure_attribute_map();
-    NonNull::new(slot.as_ptr()).expect("a field is never null")
 }

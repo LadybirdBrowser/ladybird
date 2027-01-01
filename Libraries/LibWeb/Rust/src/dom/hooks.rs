@@ -130,8 +130,6 @@ pub struct DomHooks {
         added_nodes: ak::Span<'_, NodeRef>,
         removed_nodes: ak::Span<'_, NodeRef>,
     ),
-    /// Makes the element's NamedNodeMap, where it has none. Allocates, but runs no script.
-    pub ensure_attribute_map: extern "C" fn(element: RawNodeRef),
     /// Gets the Trusted Types-compliant attribute value for the attribute named `name` of the element, given the string
     /// whose raw word is `value`, into `verified_value`, as a reference that passes to the caller. Answers false where
     /// it threw, whose exception `exception` then holds. Can run script.
@@ -794,12 +792,6 @@ pub(crate) fn throw_not_supported_error(
     message: &str,
 ) {
     (hooks(main_thread).throw_not_supported_error)(exception, ak::Span::new(message.as_bytes()));
-}
-
-/// Makes `element`'s NamedNodeMap, which holds the Attr nodes of its attributes, where it has none.
-#[inline]
-pub(crate) fn ensure_attribute_map(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    (hooks(main_thread).ensure_attribute_map)(element);
 }
 
 /// https://w3c.github.io/trusted-types/dist/spec/#validate-attribute-mutation

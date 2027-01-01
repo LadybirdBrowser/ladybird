@@ -36,9 +36,7 @@ use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{
     Ref, allocate, cell_from_abi, interface_cell, realm_of_node_document, settings_object_of_node_document,
 };
-use crate::bindings::services::{
-    web_bindings_a_require_trusted_types_for_directive_was_made, web_bindings_element_attribute_map,
-};
+use crate::bindings::services::web_bindings_a_require_trusted_types_for_directive_was_made;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::css::css::{
@@ -47,7 +45,7 @@ use crate::css::css::{
 };
 use crate::css::style_property_map_read_only::StylePropertyMapReadOnly;
 use crate::dom::dom_token_list::{DOMTokenList, reflected_token_list};
-use crate::dom::named_node_map::NamedNodeMap;
+use crate::dom::named_node_map::{NamedNodeMap, make_attribute_map};
 use crate::dom::shadow_root::{ShadowRootMode, SlotAssignmentMode};
 use crate::geometry::dom_rect::DOMRect;
 use crate::geometry::dom_rect_list::DOMRectList;
@@ -508,18 +506,10 @@ pub(crate) fn set_attribute_ns(
     }
 }
 
-/// The start of the cell of the element's NamedNodeMap, which LibWeb makes first where the element has none.
+/// The start of the cell of the element's NamedNodeMap, which is made first where the element has none.
 #[inline(always)]
 fn attribute_map(this: &DomNode, cx: &BrandedCallContext<'_>) -> NonNull<c_void> {
-    dom_bindings::attribute_map(cx, this.cell()).unwrap_or_else(|| create_attribute_map(this))
-}
-
-#[cold]
-#[inline(never)]
-fn create_attribute_map(this: &DomNode) -> NonNull<c_void> {
-    // SAFETY: The node is a live element.
-    let map = unsafe { web_bindings_element_attribute_map(core::ptr::from_ref(this.cell()).cast_mut().cast()) };
-    NonNull::new(map).expect("LibWeb makes the NamedNodeMap of the element")
+    dom_bindings::attribute_map(cx, this.cell()).unwrap_or_else(|| make_attribute_map(this.cell()))
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-attributes

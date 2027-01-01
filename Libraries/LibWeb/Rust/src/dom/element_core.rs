@@ -79,7 +79,7 @@ impl AttributeMapSlot {
     }
 }
 
-// SAFETY: The slot is laid out as a GC::Member<DOM::NamedNodeMap>.
+// SAFETY: The slot is laid out as a GC::Member.
 unsafe impl libgc_api::MemberSlot for AttributeMapSlot {
     #[inline(always)]
     fn slot(&self) -> *const u32 {
@@ -541,7 +541,7 @@ pub const ELEMENT_DATA_PREFIX_SIZE: usize = 8;
 /// nearly all of them, keep no field for it.
 #[repr(C)]
 struct ElementDataPrefix {
-    /// The element's NamedNodeMap, laid out as a GC::Member<DOM::NamedNodeMap>.
+    /// The element's NamedNodeMap, laid out as a GC::Member.
     attribute_map: Cell<u32>,
     _padding: u32,
 }

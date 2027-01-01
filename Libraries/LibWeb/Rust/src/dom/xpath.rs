@@ -33,7 +33,6 @@ use smallvec::SmallVec;
 use super::attr::ensure_attribute_node_at;
 use super::attributes::HTML_NAMESPACE;
 use super::attributes::synchronize_attribute;
-use super::hooks;
 use super::id_map::get_an_element_by_id;
 use super::node::NodeCell;
 use super::node_core::NodeType;
@@ -52,6 +51,7 @@ use super::strings::units_equal;
 use super::strings::units_equal_ascii;
 use super::strings::units_slice;
 use super::tree_version;
+use crate::bindings_hooks::bindings_hooks;
 use crate::editing::algorithms::{next_in_pre_order, previous_in_pre_order};
 use crate::stage::MainThread;
 
@@ -720,7 +720,7 @@ fn for_each_attribute_node(main_thread: &mut MainThread<'_>, element: NodeRef, m
         return;
     }
     if element.attribute_map_core().is_none() {
-        hooks::ensure_attribute_map(main_thread, element);
+        (bindings_hooks().make_attribute_map)(element.cell());
     }
     let mut index = 0;
     while index < attribute_count(element) {

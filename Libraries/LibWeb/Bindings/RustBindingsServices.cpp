@@ -88,18 +88,12 @@ HTML::PolicyContainer* web_bindings_policy_container_clone(HTML::PolicyContainer
 void web_bindings_policy_container_unref(void*);
 bool web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(FlatPtr host_suffix_string, URL::FFI::FfiUrlHost const* original_host);
 bool web_bindings_a_require_trusted_types_for_directive_was_made();
-void* web_bindings_element_attribute_map(void* element);
 void* web_bindings_relevant_settings_object_of_node_document(void* node);
 u8 web_bindings_take_hook_exception(DOM::RustFFI::HookException* exception, u8* simple_exception_type, FlatPtr* message, WebIDL::DOMException** dom_exception);
 
 bool web_bindings_a_require_trusted_types_for_directive_was_made()
 {
     return ContentSecurityPolicy::Directives::Directive::a_require_trusted_types_for_directive_was_made();
-}
-
-void* web_bindings_element_attribute_map(void* element)
-{
-    return static_cast<DOM::Element*>(static_cast<GC::Cell*>(element))->attributes().ptr();
 }
 
 void* web_bindings_relevant_settings_object_of_node_document(void* node)
