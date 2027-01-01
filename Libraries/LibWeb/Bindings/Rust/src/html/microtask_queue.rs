@@ -305,7 +305,7 @@ fn run_promise_job(vm: &Vm, job: &PromiseJobMicrotask) {
     }
 }
 
-/// Stops the process if a script or a callback starts where LibWeb forbids script, in an HTML::ForbidScript scope.
+/// Stops the process if a script or a callback starts where LibWeb forbids script, as style does.
 pub(crate) fn verify_script_is_allowed(vm: &Vm) {
     let data = agent_data(vm);
     let state = data.event_loop().checkpoint_state();
@@ -692,7 +692,23 @@ pub(crate) const HOOKS: MicrotaskHooks = MicrotaskHooks {
         perform_a_microtask_checkpoint(vm);
         vm.restore_execution_context_stack();
     },
+    defer_checkpoints: || with_checkpoint_state(|state| enter(&state.microtask_checkpoint_deferrals)),
+    resume_checkpoints: || with_checkpoint_state(|state| leave(&state.microtask_checkpoint_deferrals)),
+    forbid_script: || with_checkpoint_state(|state| enter(&state.script_forbidden_depth)),
+    allow_script: || with_checkpoint_state(|state| leave(&state.script_forbidden_depth)),
 };
+
+fn with_checkpoint_state(change: impl FnOnce(&MicrotaskCheckpointState)) {
+    change(agent_data(Vm::of_this_thread()).event_loop().checkpoint_state());
+}
+
+fn enter(depth: &Cell<u32>) {
+    depth.set(depth.get() + 1);
+}
+
+fn leave(depth: &Cell<u32>) {
+    depth.set(depth.get().checked_sub(1).expect("each call ends one before it"));
+}
 
 /// perform_a_microtask_checkpoint(), for C++.
 #[unsafe(no_mangle)]

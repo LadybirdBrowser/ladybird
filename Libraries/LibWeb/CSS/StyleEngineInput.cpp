@@ -44,28 +44,6 @@ void StyleEngineFFI::web_css_request_frame(DOM::Node const* node)
     document.page().client().request_frame();
 }
 
-void StyleEngineFFI::web_css_enter_style_stabilization_epoch(DOM::Node const*)
-{
-    HTML::ForbidScript::begin(HTML::main_thread_event_loop());
-    HTML::main_thread_event_loop().defer_microtask_checkpoints();
-}
-
-void StyleEngineFFI::web_css_leave_style_stabilization_epoch(DOM::Node const*)
-{
-    HTML::main_thread_event_loop().resume_microtask_checkpoints();
-    HTML::ForbidScript::end(HTML::main_thread_event_loop());
-}
-
-void StyleEngineFFI::web_html_forbid_script()
-{
-    HTML::ForbidScript::begin(HTML::main_thread_event_loop());
-}
-
-void StyleEngineFFI::web_html_allow_script()
-{
-    HTML::ForbidScript::end(HTML::main_thread_event_loop());
-}
-
 bool StyleEngineFFI::web_css_streams_rule_writes(DOM::Node const* document_node)
 {
     auto& document = document_of(document_node);
