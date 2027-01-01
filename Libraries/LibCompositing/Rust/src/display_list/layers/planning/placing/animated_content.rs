@@ -93,7 +93,8 @@ impl ListBeingPlaced<'_> {
     //
     // A run is affected by opacity and filter animations on its enclosing effects, and by transform animations at or
     // above any spatial node used to draw, clip or composite it (its own spatial node, its clip chain and its enclosing
-    // effects). Background-color animations cover the viewport.
+    // effects). Background-color animations cover the viewport. A run in an effect in which nothing ever shows
+    // is not affected by any.
     fn reach_and_first_run_of_what_each_animation_changes(
         &self,
         placed: &PlacedScene,
@@ -133,6 +134,9 @@ impl ListBeingPlaced<'_> {
         let mut spatial_nodes_of_run: Vec<SpatialNodeIndex> = Vec::new();
         for run_index in 0..list.run_count() {
             let context = list.run(run_index).context;
+            if tree.nothing_ever_shows_in_effect(context.effect) {
+                continue;
+            }
             animations_of_run.clear();
             spatial_nodes_of_run.clear();
             spatial_nodes_of_run.push(context.spatial);
