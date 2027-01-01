@@ -1379,6 +1379,10 @@ impl Deserializer<'_, '_, '_> {
                 }
 
                 let data = array_buffer_from_bytes(vm, realm, bytes, ArrayBufferShared::Yes)?;
+                // NB: A buffer without storage has none that its clones could share once it grows.
+                data.try_ensure_capacity(vm, max_byte_length).map_err(|_| {
+                    data_clone_error_from_serialization_error(realm, "Unable to allocate an ArrayBuffer")
+                })?;
                 data.set_max_byte_length(vm, max_byte_length);
 
                 value = Value::from_object(data);

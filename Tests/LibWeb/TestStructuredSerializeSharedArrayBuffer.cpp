@@ -5,7 +5,9 @@
  */
 
 #include <AK/ByteBuffer.h>
+#include <AK/ByteReader.h>
 #include <AK/MemoryStream.h>
+#include <AK/NumericLimits.h>
 #include <AK/Queue.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
@@ -253,6 +255,34 @@ TEST_CASE(growable_shared_array_buffer_that_grew_after_serialization_is_shared)
     EXPECT_EQ(number_property(clone, "byteLength"sv), 64);
     write_to(source, 60, 'S');
     EXPECT_EQ(contents_of(clone).code_unit_at(60), static_cast<u16>('S'));
+}
+
+TEST_CASE(clone_of_an_empty_growable_copy_grows_with_it)
+{
+    auto record = serialize_same_agent(make_shared_array_buffer(source_settings(), ""sv, 64));
+    record.same_agent_side_table = nullptr;
+    auto copy = deserialize(record, source_settings());
+
+    auto clone = deserialize(serialize_same_agent(copy), target_settings());
+    (void)copy.apply("v => { v.grow(32); }"sv);
+    EXPECT_EQ(number_property(clone, "byteLength"sv), 32);
+    write_to(copy, 20, 'S');
+    EXPECT_EQ(contents_of(clone).code_unit_at(20), static_cast<u16>('S'));
+}
+
+TEST_CASE(copy_with_a_max_byte_length_over_the_limit_is_rejected)
+{
+    auto record = serialize_same_agent(make_shared_array_buffer(source_settings(), ""sv, 64));
+    record.same_agent_side_table = nullptr;
+    EXPECT(!structured_deserialize(record, target_settings()).is_error());
+
+    // NB: The max byte length is what the record ends with.
+    auto max_byte_length = record.data.span().slice_from_end(sizeof(u64));
+    EXPECT_EQ(max_byte_length[0], 64);
+    for (u64 too_long : { 4 * GiB + 1, NumericLimits<u64>::max() }) {
+        ByteReader::store(max_byte_length.data(), too_long);
+        EXPECT(structured_deserialize(record, target_settings()).is_error());
+    }
 }
 
 TEST_CASE(internal_empty_value_is_not_serialized)

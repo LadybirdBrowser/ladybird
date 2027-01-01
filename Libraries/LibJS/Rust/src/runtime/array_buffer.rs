@@ -1642,9 +1642,16 @@ impl ArrayBuffer {
     }
 
     pub fn try_ensure_capacity(&self, vm: &Vm, new_capacity: usize) -> Result<(), OutOfMemory> {
+        // AD-HOC: See MAX_ARRAY_BUFFER_BYTE_LENGTH.
+        if new_capacity > MAX_ARRAY_BUFFER_BYTE_LENGTH {
+            return Err(OutOfMemory);
+        }
+
         let old_external_memory_size = self.external_memory_size();
         let old_data_offset = self.data_offset();
-        self.data_block.borrow_mut(vm).try_ensure_capacity(new_capacity)?;
+        allocate_or_retry_after_gc(vm.heap(), || {
+            self.data_block.borrow_mut(vm).try_ensure_capacity(new_capacity)
+        })?;
         if self.data_offset() != old_data_offset {
             self.invalidate_cached_typed_array_view_offsets(vm);
         }
