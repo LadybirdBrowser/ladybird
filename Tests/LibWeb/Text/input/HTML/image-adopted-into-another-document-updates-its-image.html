@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    // An img element updates its image data when it is adopted into another document: it fires a load event again, and
+    // its src attribute resolves against the base URL of the new document.
+    asyncTest(async done => {
+        const iframe = document.createElement("iframe");
+        iframe.srcdoc = `<base href="${new URL("../../../Assets/a/b/c/", location).href}">`;
+        await new Promise(resolve => {
+            iframe.onload = resolve;
+            document.body.append(iframe);
+        });
+
+        const image = new Image();
+        const events = [];
+        image.onload = () => events.push("load");
+        image.onerror = () => events.push("error");
+        const testRoot = new URL("../../../", location).href;
+        const report = async (step, expectedEventCount) => {
+            await waitForCondition(() => events.length >= expectedEventCount, 200);
+            println(`${step}: ${image.currentSrc.replace(testRoot, "")}, events so far: ${events.join(", ")}`);
+        };
+
+        image.src = "../../../Assets/120.png";
+        document.body.append(image);
+        await report("Inserted", 1);
+
+        new DOMParser().parseFromString("", "text/html").adoptNode(image);
+        document.body.append(image);
+        await report("Moved to a document without a browsing context and back", 2);
+
+        iframe.contentDocument.body.append(image);
+        await report("Moved into a frame with another base URL", 3);
+        done();
+    });
+</script>

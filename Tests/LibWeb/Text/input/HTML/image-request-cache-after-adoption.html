@@ -23,19 +23,25 @@
 
         const originatingDocument = frame.contentDocument;
         const image = originatingDocument.createElement("img");
-        image.crossOrigin = "anonymous";
-        image.src = imageURL;
-        originatingDocument.body.appendChild(image);
+        const remainingImage = originatingDocument.createElement("img");
+        for (const img of [image, remainingImage]) {
+            img.crossOrigin = "anonymous";
+            img.src = imageURL;
+            originatingDocument.body.appendChild(img);
+        }
         await Promise.resolve();
         await Promise.resolve();
 
-        const loadPromise = new Promise((resolve, reject) => {
-            image.onload = resolve;
-            image.onerror = () => reject(new Error("Failed to load adopted image"));
-        });
+        const loadPromises = [image, remainingImage].map(
+            img =>
+                new Promise((resolve, reject) => {
+                    img.onload = resolve;
+                    img.onerror = () => reject(new Error("Failed to load image"));
+                })
+        );
         document.body.appendChild(document.adoptNode(image));
         await fetch(new URL(`/unblock/${token}`, imageURL));
-        await loadPromise;
+        await Promise.all(loadPromises);
 
         const recreatedImage = originatingDocument.createElement("img");
         recreatedImage.crossOrigin = "anonymous";

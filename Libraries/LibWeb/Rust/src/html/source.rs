@@ -66,13 +66,6 @@ fn relevant_mutation(main_thread: &mut MayRunScript<'_>, img: NodeRef) {
     update_the_image_data_for_relevant_mutation(main_thread, img, IMAGE_CONTINUATION_RESTART_ANIMATIONS);
 }
 
-/// The adopting steps of a source element.
-pub(crate) fn adopting_steps(_: &mut TreeChange<'_, '_>, node: NodeRef, _old_document: NodeRef) {
-    // AD-HOC: The spec has no adopting steps for source elements. A source that moves to another document with its
-    //         picture resolves its URLs against the new document, so its insertion there counts as a relevant mutation.
-    node.replace_is_source_in_picture(false);
-}
-
 /// The source HTML element insertion steps, given insertedNode.
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#the-source-element:html-element-insertion-steps
 pub(crate) fn insertion_steps(main_thread: &mut MayRunScript<'_>, inserted_node: NodeRef) {

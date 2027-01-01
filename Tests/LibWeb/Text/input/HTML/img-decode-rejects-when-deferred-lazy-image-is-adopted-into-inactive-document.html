@@ -24,11 +24,9 @@
         const image = document.getElementById("iframe");
         const iframeDecoded = decodeResult(image);
         await animationFrame();
+        println(`settled before adoption: ${iframeDecoded.settled}`);
         iframe.contentDocument.adoptNode(image);
-        await animationFrame();
-        println(`settled while iframe is active: ${iframeDecoded.settled}`);
-        iframe.remove();
-        println(`iframe removed after adoption: ${await iframeDecoded.promise}`);
+        println(`adopted into active document: ${await iframeDecoded.promise}`);
         done();
     });
 </script>

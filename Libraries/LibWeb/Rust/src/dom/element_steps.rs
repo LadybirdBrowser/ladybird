@@ -816,8 +816,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_attribute_change_steps(source::attribute_change_steps)
             .with_insertion_steps(source::insertion_steps)
             .with_removing_steps(source::removing_steps)
-            .with_moving_steps(source::moving_steps)
-            .with_adopting_steps(source::adopting_steps),
+            .with_moving_steps(source::moving_steps),
     ),
     (
         NodeClassId::HTMLStyleElement,
