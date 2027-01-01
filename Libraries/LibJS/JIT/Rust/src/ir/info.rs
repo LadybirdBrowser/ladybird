@@ -547,6 +547,9 @@ impl Op<'_> {
             Op::CheckShape { .. } => {
                 OpInfo::check(ExitKind::BadShape, I::OBJECT).with_properties(P::reading(Locations::SHAPES))
             }
+            Op::LoadDefaultPropertyCount => OpInfo::pure(I::POINTER)
+                .with_properties(P::reading(Locations::SHAPES))
+                .exiting(ExitKind::BadShape),
             Op::CheckPrototypeChainValid { .. } => OpInfo::guard(ExitKind::BadShape, Locations::SHAPES),
             Op::GetPrototypeOf { .. } => OpInfo::pure(I::TAGGED).with_properties(P::reading(Locations::SHAPES)),
             Op::HasInPrototypeChain => OpInfo::pure(I::TAGGED_2)

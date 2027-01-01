@@ -330,6 +330,7 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         | Op::SetLexicalAndVariableEnvironment
         | Op::LeavePrivateEnvironment
         | Op::IsCallable
+        | Op::LoadDefaultPropertyCount
         | Op::GetPrototypeOf { .. } => plain,
         // The function, besides the scratch register.
         Op::KeepOwnEnvironments => plain.with_temps(1),

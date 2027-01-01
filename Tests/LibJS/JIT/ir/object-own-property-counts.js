@@ -102,3 +102,39 @@ try {
 // CHECK-FUNCTION: escapingEntries
 // CHECK-PASS: dead code elimination
 // CHECK: CallIntrinsic ObjectEntries (
+
+// Different shapes may still all have only default string properties.
+// A dictionary's count can then be read directly, but can change in place.
+function changingCount(object) {
+    return Object.keys(object).length;
+}
+function noSymbols(object) {
+    return Object.getOwnPropertySymbols(object).length;
+}
+const large = {};
+for (let i = 0; i < 160; ++i) large["name" + i] = i;
+for (const fn of [changingCount, noSymbols]) {
+    jit.prepare(fn);
+    for (let i = 0; i < 10; ++i) fn(i & 1 ? large : { a: 1 });
+    jit.compile(fn);
+}
+
+if (changingCount(large) !== 160) throw new Error("wrong initial count");
+large.extra = 1;
+if (changingCount(large) !== 161) throw new Error("wrong new count");
+if (noSymbols(large) !== 0) throw new Error("unexpected symbol");
+if (jit.exitCount(changingCount) || jit.exitCount(noSymbols)) throw new Error("unexpected exit");
+large[symbol] = 2;
+if (noSymbols(large) !== 1) throw new Error("missing symbol");
+if (changingCount(large) !== 161) throw new Error("did not filter a symbol");
+
+// CHECK-FUNCTION: changingCount
+// CHECK-PASS: dead code elimination
+// CHECK: BranchPlainNamedObject
+// CHECK: LoadDefaultPropertyCount
+// CHECK-COUNT-0: CallIntrinsic ObjectKeysLength
+
+// CHECK-FUNCTION: noSymbols
+// CHECK-PASS: dead code elimination
+// CHECK: LoadDefaultPropertyCount
+// CHECK-COUNT-0: CallIntrinsic ObjectGetOwnPropertySymbolsLength

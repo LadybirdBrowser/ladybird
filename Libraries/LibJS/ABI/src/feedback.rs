@@ -91,6 +91,8 @@ pub mod call_feedback_flags {
     pub const OTHER_FUNCTIONS: u8 = 1 << 5;
     /// The argument of a property enumeration builtin did not always have one plain object shape.
     pub const NO_SINGLE_ARGUMENT_SHAPE: u8 = 1 << 6;
+    /// An enumeration argument needed more than its shape's default string properties.
+    pub const NON_DEFAULT_ARGUMENT_PROPERTIES: u8 = 1 << 7;
 }
 
 /// What a keyed access or an iteration saw of its keys and receivers.

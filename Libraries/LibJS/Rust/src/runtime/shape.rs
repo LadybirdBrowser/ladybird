@@ -57,7 +57,7 @@ impl TransitionKey {
 }
 
 /// The bits of Shape::flags, the flags of a shape that are not its forward transition storage.
-mod shape_flag {
+pub(crate) mod shape_flag {
     pub const DICTIONARY: u8 = 1 << 0;
     pub const HAS_PARAMETER_MAP: u8 = 1 << 1;
     /// Something relies on the value in a slot of the object of this prototype shape (see

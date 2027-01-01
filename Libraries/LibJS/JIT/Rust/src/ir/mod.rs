@@ -1175,6 +1175,10 @@ define_ops! {
         CheckShape {
             shapes: &'z [ShapeCheck],
         },
+        /// The number of named properties on the shape of the object
+        /// at input 0 (a `CellAddress`). Exits unless the shape has only
+        /// default string properties. The result can exceed i32::MAX.
+        LoadDefaultPropertyCount,
         /// Exits unless the `WatchpointSet` cell `validity` is still valid.
         CheckPrototypeChainValid {
             validity: CellId,
