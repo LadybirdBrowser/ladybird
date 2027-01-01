@@ -362,6 +362,7 @@ jit_intrinsics! {
             helper(object_get_own_property_descriptors);
         ObjectGetOwnPropertyDescriptor: native(object_constructor::GET_OWN_PROPERTY_DESCRIPTOR_FUNCTION)
             helper(object_get_own_property_descriptor);
+        ObjectDefineProperties: native(object_constructor::DEFINE_PROPERTIES_FUNCTION) helper(object_define_properties);
         ObjectDefineProperty: native(object_constructor::DEFINE_PROPERTY_FUNCTION) helper(object_define_property);
         ReflectDefineProperty: native(reflect_object::DEFINE_PROPERTY_FUNCTION) helper(reflect_define_property);
         ObjectPrototypePropertyIsEnumerable: native(object_prototype::PROPERTY_IS_ENUMERABLE_FUNCTION);
@@ -754,19 +755,38 @@ extern "C" fn proto_setter(vm: &Vm, receiver: u64, prototype: u64) -> ValueResul
     ValueResult(Value::UNDEFINED.0)
 }
 
-/// `Object.create(prototype, properties)` where `properties` is absent or undefined, or the empty value. The object is
-/// that of step 2 of the builtin, of the calling realm, whose builtin the builder checked it is.
+/// `Object.create(prototype, properties)` where creating the object and defining
+/// any properties runs no code and throws nothing, or the empty value. The
+/// builder checks that the builtin belongs to the calling realm.
 #[jit_abi]
 extern "C" fn object_create(vm: &Vm, _receiver: u64, prototype: u64, properties: u64) -> ValueResult {
     let prototype = Value::from_bits(prototype);
     let properties = Value::from_bits(properties);
-    // NB: The builtin throws for other prototypes, and defines the properties.
-    if !(prototype.is_object() || prototype.is_null()) || !(properties.is_empty() || properties.is_undefined()) {
+    if !prototype.is_object() && !prototype.is_null() {
         return ValueResult::DECLINED;
     }
     let realm = vm.current_realm().expect("JIT code runs in a realm");
     let prototype = prototype.is_object().then(|| prototype.as_object());
-    ValueResult(Value::from_object(Object::create(vm, realm, prototype)).0)
+    let object = Object::create(vm, realm, prototype);
+    if !properties.is_empty() && !properties.is_undefined() && !object.try_define_properties_in_storage(vm, properties)
+    {
+        return ValueResult::DECLINED;
+    }
+    ValueResult(Value::from_object(object).0)
+}
+
+/// Object.defineProperties when no descriptor read or write runs code or throws.
+#[jit_abi]
+extern "C" fn object_define_properties(vm: &Vm, _receiver: u64, target: u64, properties: u64) -> ValueResult {
+    let target = Value::from_bits(target);
+    if target.is_object()
+        && target
+            .as_object()
+            .try_define_properties_in_storage(vm, Value::from_bits(properties))
+    {
+        return ValueResult(target.0);
+    }
+    ValueResult::DECLINED
 }
 
 /// `Object.assign(target, ...sources)` of an object where every source can be copied without
