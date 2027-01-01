@@ -933,7 +933,7 @@ impl ViewTransition {
             };
 
             // 8. React to callbackPromise with fulfillSteps and rejectSteps.
-            callback_promise.react(vm, *this, Some(fulfill_steps), Some(reject_steps));
+            callback_promise.react_with_captures(vm, *this, Some(fulfill_steps), Some(reject_steps));
 
             // 9. To skip a transition after a timeout, the user agent may perform the following steps in parallel:
             //    1. Wait for an implementation-defined duration.
@@ -1018,9 +1018,12 @@ impl ViewTransition {
             // NOTE: Since the rejection of transition’s update callback done promise isn’t explicitly handled here, if
             //       transition’s update callback done promise rejects, then transition’s finished promise will reject
             //       with the same reason.
-            let reaction = this
-                .update_callback_done_promise
-                .upon_fulfillment(vm, (), |_, (), _| Ok(Value::UNDEFINED));
+            let reaction = this.update_callback_done_promise.react_with_captures(
+                vm,
+                (),
+                Some(|_, (), _| Ok(Value::UNDEFINED)),
+                None,
+            );
             this.finished_promise.resolve(vm, reaction);
         });
     }

@@ -307,7 +307,7 @@ impl FetchEvent {
             Ok(world::Value::UNDEFINED)
         }
 
-        r.react(vm, *this, Some(on_fulfilled), Some(on_rejected));
+        r.react_with_captures(vm, *this, Some(on_fulfilled), Some(on_rejected));
         Ok(())
     }
 

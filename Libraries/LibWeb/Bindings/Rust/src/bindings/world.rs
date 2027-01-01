@@ -440,8 +440,45 @@ impl StoredPromise {
     }
 
     /// Reacts to the promise with the steps, https://webidl.spec.whatwg.org/#dfn-perform-steps-once-promise-is-settled,
-    /// which are given the captures and the value or the reason as script of the realm of the promise sees it.
-    pub(crate) fn react<C: Trace + Copy + 'static>(
+    /// which are given the value or the reason as script of the realm of the promise sees it.
+    pub(crate) fn react(self, vm: &Vm, steps: impl PromiseSteps) -> Self {
+        fn upon_fulfillment<S: PromiseSteps>(
+            cx: &BrandedCallContext<'_>,
+            steps: S,
+            value: raw::Value,
+        ) -> WebIdlResult<raw::Value> {
+            cx.with_brand(|cx| Ok(steps.fulfilled(cx, value.to_world_value(cx))?.value))
+        }
+        fn upon_rejection<S: PromiseSteps>(
+            cx: &BrandedCallContext<'_>,
+            steps: S,
+            reason: raw::Value,
+        ) -> WebIdlResult<raw::Value> {
+            cx.with_brand(|cx| Ok(steps.rejected(cx, reason.to_world_value(cx))?.value))
+        }
+        Self(react_to_promise(
+            vm,
+            self.0,
+            steps,
+            Some(upon_fulfillment),
+            Some(upon_rejection),
+        ))
+    }
+
+    /// Performs the steps upon fulfillment of the promise, which are only PromiseSteps::fulfilled(),
+    /// https://webidl.spec.whatwg.org/#upon-fulfillment
+    pub(crate) fn upon_fulfillment(self, vm: &Vm, steps: impl PromiseSteps) -> Self {
+        self.react(vm, steps)
+    }
+
+    /// Performs the steps upon rejection of the promise, which are only PromiseSteps::rejected(),
+    /// https://webidl.spec.whatwg.org/#upon-rejection
+    pub(crate) fn upon_rejection(self, vm: &Vm, steps: impl PromiseSteps) -> Self {
+        self.react(vm, steps)
+    }
+
+    /// Reacts to the promise as react() does, with steps that are given the captures.
+    pub(crate) fn react_with_captures<C: Trace + Copy + 'static>(
         self,
         vm: &Vm,
         captures: C,
@@ -480,26 +517,6 @@ impl StoredPromise {
             on_fulfilled.map(|_| upon_fulfillment::<C> as raw_promise::ReactionSteps<Reaction<C>>),
             on_rejected.map(|_| upon_rejection::<C> as raw_promise::ReactionSteps<Reaction<C>>),
         ))
-    }
-
-    /// Performs the steps upon fulfillment of the promise, https://webidl.spec.whatwg.org/#upon-fulfillment
-    pub(crate) fn upon_fulfillment<C: Trace + Copy + 'static>(
-        self,
-        vm: &Vm,
-        captures: C,
-        steps: ReactionSteps<C>,
-    ) -> Self {
-        self.react(vm, captures, Some(steps), None)
-    }
-
-    /// Performs the steps upon rejection of the promise, https://webidl.spec.whatwg.org/#upon-rejection
-    pub(crate) fn upon_rejection<C: Trace + Copy + 'static>(
-        self,
-        vm: &Vm,
-        captures: C,
-        steps: ReactionSteps<C>,
-    ) -> Self {
-        self.react(vm, captures, None, Some(steps))
     }
 
     /// The promise as a WebIDL::Promise, for C++ to keep. C++ hands it back as one, which code stores again.
@@ -550,6 +567,21 @@ impl From<StoredPromise> for PromiseRef {
 impl ToJs for StoredPromise {
     fn to_js(self, cx: &BrandedCallContext<'_>) -> ThrowCompletionOr<raw::Value> {
         Ok(cx.with_brand(|cx| raw::Value::from_object(self.load(cx).raw())))
+    }
+}
+
+/// Steps that wait for a stored promise, and in their fields what they capture,
+/// https://webidl.spec.whatwg.org/#dfn-perform-steps-once-promise-is-settled. They are given a context of the realm of
+/// the promise, and the value or the reason as script of that realm sees it.
+pub(crate) trait PromiseSteps: Trace + Copy + 'static {
+    /// The steps to be run if the promise was fulfilled. Without them, the result is the value.
+    fn fulfilled<'p>(self, _: &BrandedCallContext<'p>, value: Value<'p>) -> WebIdlResult<Value<'p>> {
+        Ok(value)
+    }
+
+    /// The steps to be run if the promise was rejected. Without them, the result is a promise rejected with the reason.
+    fn rejected<'p>(self, cx: &BrandedCallContext<'p>, reason: Value<'p>) -> WebIdlResult<Value<'p>> {
+        Ok(StoredPromise::create_rejected(cx.vm(), cx.realm(), reason).to_world_value(cx))
     }
 }
 

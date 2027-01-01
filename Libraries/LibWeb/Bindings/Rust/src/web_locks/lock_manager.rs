@@ -412,7 +412,7 @@ impl LockManager {
             },
         );
 
-        waiting.react(
+        waiting.react_with_captures(
             vm,
             lock,
             Some(LockData::waiting_promise_settled),

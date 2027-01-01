@@ -935,7 +935,7 @@ fn write_task(vm: &Vm, data: Gc<EmbedderCell<WriteData>>, item_index: usize) {
             let representation_data_promise = representation.data;
 
             // 2. React to representationDataPromise:
-            let reaction = representation_data_promise.react(
+            let reaction = representation_data_promise.react_with_captures(
                 vm,
                 (item_list, clipboard_item, index),
                 // 1. If representationDataPromise was fulfilled with value v, then:

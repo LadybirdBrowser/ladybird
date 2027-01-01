@@ -103,7 +103,7 @@ pub(crate) fn scroll_a_target_into_view(
             ));
             promise.resolve(
                 vm,
-                all_promises.upon_fulfillment(vm, (), |_, (), _| Ok(world::Value::UNDEFINED)),
+                all_promises.react_with_captures(vm, (), Some(|_, (), _| Ok(world::Value::UNDEFINED)), None),
             );
         }
     });

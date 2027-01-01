@@ -12,7 +12,7 @@ use libjs_rust::api::{GcRefCell, RecordedCell, Throw, Trace, Value};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::exception_value;
 use crate::bindings::world::with_call_context;
-use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
+use crate::bindings::world::{self, BrandedCallContext, PromiseSteps, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::streams::algorithms::{CancelAlgorithm, FlushAlgorithm, TransformAlgorithm};
 use crate::streams::readable_stream_default_controller::{
@@ -327,15 +327,7 @@ pub(crate) fn transform_stream_default_controller_perform_transform(
     };
 
     // 2. Return the result of reacting to transformPromise with the following rejection steps given the argument r:
-    transform_promise.upon_rejection(vm, controller, |cx, controller, reason| {
-        let stream = controller.stream();
-
-        // 1. Perform ! TransformStreamError(controller.[[stream]], r).
-        stream.with_context(cx.vm(), |cx| transform_stream_error(cx, stream, reason.raw()));
-
-        // 2. Throw r.
-        Err(Exception::Thrown(Throw::new(reason.raw())))
-    })
+    transform_promise.upon_rejection(vm, TransformSettled { controller })
 }
 
 // https://streams.spec.whatwg.org/#transform-stream-default-controller-terminate
@@ -358,4 +350,24 @@ pub(crate) fn transform_stream_default_controller_terminate(
 
     // 5. Perform ! TransformStreamErrorWritableAndUnblockWrite(stream, error).
     transform_stream_error_writable_and_unblock_write(cx, stream, error);
+}
+
+/// When transformPromise settles in TransformStreamDefaultControllerPerformTransform,
+/// https://streams.spec.whatwg.org/#transform-stream-default-controller-perform-transform
+#[derive(Clone, Copy, Trace)]
+struct TransformSettled {
+    controller: Ref<TransformStreamDefaultController>,
+}
+
+impl PromiseSteps for TransformSettled {
+    fn rejected<'p>(self, cx: &BrandedCallContext<'p>, reason: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        let Self { controller } = self;
+        let stream = controller.stream();
+
+        // 1. Perform ! TransformStreamError(controller.[[stream]], r).
+        stream.with_context(cx.vm(), |cx| transform_stream_error(cx, stream, reason.raw()));
+
+        // 2. Throw r.
+        Err(Exception::Thrown(Throw::new(reason.raw())))
+    }
 }
