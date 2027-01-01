@@ -18,11 +18,11 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::indexed_properties::ValueAndAttributes;
-use crate::runtime::object::Object;
+use crate::runtime::object::{InlineObjectAllocator, Object};
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
-use crate::runtime::shape::{Shape, ShapeKey};
+use crate::runtime::shape::ShapeKey;
 use crate::runtime::watchpoint_set::WatchpointSet;
 use crate::utf16::Utf16Display;
 
@@ -38,21 +38,33 @@ pub fn from_property_descriptor(vm: &Vm, property_descriptor: &Option<PropertyDe
 }
 
 /// FromPropertyDescriptor(Desc) where Desc isn't undefined, with the descriptor object created in the realm.
-pub(crate) fn from_property_descriptor_in_realm(
-    vm: &Vm,
-    realm: Gc<Realm>,
-    property_descriptor: &PropertyDescriptor,
-) -> Value {
+pub(crate) fn from_property_descriptor_in_realm(vm: &Vm, realm: Gc<Realm>, descriptor: &PropertyDescriptor) -> Value {
     let function_or_undefined =
         |function: Option<Gc<FunctionObject>>| function.map_or(Value::UNDEFINED, Value::from_object);
-    if let Some(object) = complete_descriptor_object(vm, property_descriptor, |is_accessor| {
-        let intrinsics = realm.intrinsics();
-        Some(match is_accessor {
-            false => intrinsics.data_property_descriptor_shape(vm),
-            true => intrinsics.accessor_property_descriptor_shape(vm),
-        })
-    }) {
-        return object;
+    // A complete descriptor always defines the same four properties in the same order.
+    // Partial descriptors, such as a proxy trap can receive, must omit absent fields.
+    if let (Some(enumerable), Some(configurable)) = (descriptor.enumerable, descriptor.configurable) {
+        let fields = match (descriptor.value, descriptor.writable, descriptor.get, descriptor.set) {
+            (Some(value), Some(writable), None, None) => Some((
+                realm.intrinsics().data_property_descriptor_shape(vm),
+                value,
+                Value::from_bool(writable),
+            )),
+            (None, None, Some(get), Some(set)) => Some((
+                realm.intrinsics().accessor_property_descriptor_shape(vm),
+                function_or_undefined(get),
+                function_or_undefined(set),
+            )),
+            _ => None,
+        };
+        if let Some((shape, first, second)) = fields {
+            return DescriptorObjects(InlineObjectAllocator::new(vm, shape)).create_one(
+                first,
+                second,
+                enumerable,
+                configurable,
+            );
+        }
     }
 
     let object = Object::create(vm, realm, Some(realm.object_prototype()));
@@ -60,22 +72,22 @@ pub(crate) fn from_property_descriptor_in_realm(
     //               none of the steps of CreateDataPropertyOrThrow that find that out.
     let create_data_property =
         |property_key, value| object.define_direct_property(vm, property_key, value, DEFAULT_ATTRIBUTES);
-    if let Some(value) = property_descriptor.value {
+    if let Some(value) = descriptor.value {
         create_data_property(&NAMES.value, value);
     }
-    if let Some(writable) = property_descriptor.writable {
+    if let Some(writable) = descriptor.writable {
         create_data_property(&NAMES.writable, Value::from_bool(writable));
     }
-    if let Some(get) = property_descriptor.get {
+    if let Some(get) = descriptor.get {
         create_data_property(&NAMES.get, function_or_undefined(get));
     }
-    if let Some(set) = property_descriptor.set {
+    if let Some(set) = descriptor.set {
         create_data_property(&NAMES.set, function_or_undefined(set));
     }
-    if let Some(enumerable) = property_descriptor.enumerable {
+    if let Some(enumerable) = descriptor.enumerable {
         create_data_property(&NAMES.enumerable, Value::from_bool(enumerable));
     }
-    if let Some(configurable) = property_descriptor.configurable {
+    if let Some(configurable) = descriptor.configurable {
         create_data_property(&NAMES.configurable, Value::from_bool(configurable));
     }
     Value::from_object(object)
@@ -87,15 +99,8 @@ pub(crate) fn from_property_descriptor_in_realm(
 pub(crate) fn from_stored_property(vm: &Vm, entry: ValueAndAttributes) -> Option<Value> {
     let intrinsics = vm.current_realm()?.intrinsics();
     let (shape, first, second) = if entry.value.is_accessor() {
-        let accessor = entry.value.as_accessor();
-        if accessor.has_unmade_functions() {
-            return None;
-        }
-        (
-            intrinsics.accessor_property_descriptor_shape_if_made()?,
-            accessor.getter_if_made().map_or(Value::UNDEFINED, Value::from_object),
-            accessor.setter_if_made().map_or(Value::UNDEFINED, Value::from_object),
-        )
+        let (get, set) = stored_accessor_functions(entry.value)?;
+        (intrinsics.accessor_property_descriptor_shape_if_made()?, get, set)
     } else {
         (
             intrinsics.data_property_descriptor_shape_if_made()?,
@@ -103,9 +108,7 @@ pub(crate) fn from_stored_property(vm: &Vm, entry: ValueAndAttributes) -> Option
             Value::from_bool(entry.attributes.is_writable()),
         )
     };
-    Some(make_descriptor_object(
-        vm,
-        shape,
+    Some(DescriptorObjects(InlineObjectAllocator::new(vm, shape)).create_one(
         first,
         second,
         entry.attributes.is_enumerable(),
@@ -113,69 +116,78 @@ pub(crate) fn from_stored_property(vm: &Vm, entry: ValueAndAttributes) -> Option
     ))
 }
 
-/// OPTIMIZATION: A complete descriptor always defines the same four properties in the same order. The object gets the
-///               shape of such objects that `shape` gives for a data (false) or accessor (true) descriptor, and its
-///               four slots are filled directly. A partial descriptor, such as a proxy trap can receive, must omit
-///               absent fields, so it gets None, as does a descriptor for which `shape` gives none.
-fn complete_descriptor_object(
-    vm: &Vm,
-    descriptor: &PropertyDescriptor,
-    shape: impl FnOnce(bool) -> Option<Gc<Shape>>,
-) -> Option<Value> {
-    let function_or_undefined =
-        |function: Option<Gc<FunctionObject>>| function.map_or(Value::UNDEFINED, Value::from_object);
-    let (Some(enumerable), Some(configurable)) = (descriptor.enumerable, descriptor.configurable) else {
+#[inline]
+fn stored_accessor_functions(value: Value) -> Option<(Value, Value)> {
+    let accessor = value.as_accessor();
+    if accessor.has_unmade_functions() {
         return None;
-    };
-    let (shape, first, second) = match (descriptor.value, descriptor.writable, descriptor.get, descriptor.set) {
-        (Some(value), Some(writable), None, None) => (shape(false)?, value, Value::from_bool(writable)),
-        (None, None, Some(get), Some(set)) => (shape(true)?, function_or_undefined(get), function_or_undefined(set)),
-        _ => return None,
-    };
-    Some(make_descriptor_object(
-        vm,
-        shape,
-        first,
-        second,
-        enumerable,
-        configurable,
+    }
+    Some((
+        accessor.getter_if_made().map_or(Value::UNDEFINED, Value::from_object),
+        accessor.setter_if_made().map_or(Value::UNDEFINED, Value::from_object),
     ))
 }
 
-/// A complete data descriptor for an already materialized property.
-#[inline(always)]
-pub(crate) fn data_descriptor_object(vm: &Vm, shape: Gc<Shape>, value: Value, attributes: PropertyAttributes) -> Value {
-    debug_assert!(!value.is_accessor());
-    make_descriptor_object(
-        vm,
-        shape,
-        value,
-        Value::from_bool(attributes.is_writable()),
-        attributes.is_enumerable(),
-        attributes.is_configurable(),
-    )
-}
+/// Allocate a batch of complete descriptors with the same four fields.
+pub(super) struct DescriptorObjects<'vm>(InlineObjectAllocator<'vm, 4>);
 
-#[inline(always)]
-fn make_descriptor_object(
-    vm: &Vm,
-    shape: Gc<Shape>,
-    first: Value,
-    second: Value,
-    enumerable: bool,
-    configurable: bool,
-) -> Value {
-    let object = Object::create_with_inline_named_values(
-        vm,
-        shape,
-        [
+impl<'vm> DescriptorObjects<'vm> {
+    #[inline]
+    pub(super) fn data(vm: &'vm Vm, realm: Gc<Realm>) -> Self {
+        Self(InlineObjectAllocator::new(
+            vm,
+            realm.intrinsics().data_property_descriptor_shape(vm),
+        ))
+    }
+
+    #[inline]
+    pub(super) fn accessor(vm: &'vm Vm, realm: Gc<Realm>) -> Self {
+        Self(InlineObjectAllocator::new(
+            vm,
+            realm.intrinsics().accessor_property_descriptor_shape(vm),
+        ))
+    }
+
+    #[inline(always)]
+    pub(super) fn create_data(&self, value: Value, attributes: PropertyAttributes) -> Value {
+        debug_assert!(!value.is_accessor());
+        Value::from_object(self.create(
+            value,
+            Value::from_bool(attributes.is_writable()),
+            attributes.is_enumerable(),
+            attributes.is_configurable(),
+        ))
+    }
+
+    #[inline(always)]
+    pub(super) fn create_accessor(&self, value: Value, attributes: PropertyAttributes) -> Option<Value> {
+        let (get, set) = stored_accessor_functions(value)?;
+        Some(Value::from_object(self.create(
+            get,
+            set,
+            attributes.is_enumerable(),
+            attributes.is_configurable(),
+        )))
+    }
+
+    #[inline(always)]
+    fn create_one(self, first: Value, second: Value, enumerable: bool, configurable: bool) -> Value {
+        let object = self.create(first, second, enumerable, configurable);
+        // Ending the deferral can collect. Keep the full cell pointer
+        // live for the conservative scan before boxing it.
+        drop(self);
+        Value::from_object(core::hint::black_box(object))
+    }
+
+    #[inline(always)]
+    fn create(&self, first: Value, second: Value, enumerable: bool, configurable: bool) -> Gc<Object> {
+        self.0.create([
             first,
             second,
             Value::from_bool(enumerable),
             Value::from_bool(configurable),
-        ],
-    );
-    Value::from_object(object)
+        ])
+    }
 }
 
 #[derive(Clone, Copy)]

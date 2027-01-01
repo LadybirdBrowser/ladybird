@@ -358,6 +358,8 @@ jit_intrinsics! {
             helper(object_get_own_property_names);
         ObjectGetOwnPropertySymbols: native(object_constructor::GET_OWN_PROPERTY_SYMBOLS_FUNCTION)
             helper(object_get_own_property_symbols);
+        ObjectGetOwnPropertyDescriptors: native(object_constructor::GET_OWN_PROPERTY_DESCRIPTORS_FUNCTION)
+            helper(object_get_own_property_descriptors);
         ObjectGetOwnPropertyDescriptor: native(object_constructor::GET_OWN_PROPERTY_DESCRIPTOR_FUNCTION)
             helper(object_get_own_property_descriptor);
         ObjectDefineProperty: native(object_constructor::DEFINE_PROPERTY_FUNCTION) helper(object_define_property);
@@ -794,6 +796,17 @@ unsafe extern "C" fn object_assign(
         }
     }
     ValueResult(target.0)
+}
+
+/// Ordinary descriptor maps, or the empty value if the builtin must handle the input.
+#[jit_abi]
+extern "C" fn object_get_own_property_descriptors(vm: &Vm, _receiver: u64, argument: u64) -> ValueResult {
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    ValueResult(
+        object_constructor::try_property_descriptors(vm, realm, Value::from_bits(argument))
+            .map_or(Value::EMPTY, Value::from_object)
+            .0,
+    )
 }
 
 /// The descriptor of a property we can read without running code, or the empty value.

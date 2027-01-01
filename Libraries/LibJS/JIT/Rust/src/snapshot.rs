@@ -1170,6 +1170,13 @@ intrinsics! {
     ObjectGetOwnPropertyNames: like(ObjectKeys);
     /// `Object.getOwnPropertySymbols`.
     ObjectGetOwnPropertySymbols: like(ObjectGetOwnPropertyNames);
+    /// `Object.getOwnPropertyDescriptors`.
+    // NB: Making the result can create transitions from existing shapes.
+    ObjectGetOwnPropertyDescriptors: helper(
+        Value; [Value] => Value,
+        reads(NAMED | ELEMENTS_AND_COUNTS | TYPED_ARRAY_STORAGE | BUFFER_BYTES),
+        writes(SHAPES), facts(declines_for_whole_kinds)
+    );
     /// `Object.getOwnPropertyDescriptor`.
     // NB: As well as ordinary properties this reads array lengths, string
     //     indices and elements of unshared typed arrays.

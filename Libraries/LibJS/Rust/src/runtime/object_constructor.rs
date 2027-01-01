@@ -31,7 +31,7 @@ use crate::runtime::object::{
 };
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
-use crate::runtime::property_descriptor::{data_descriptor_object, from_property_descriptor, to_property_descriptor};
+use crate::runtime::property_descriptor::{DescriptorObjects, from_property_descriptor, to_property_descriptor};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::static_properties::{length, method, prototype, static_property_table, string};
@@ -66,6 +66,9 @@ pub(crate) static GET_OWN_PROPERTY_SYMBOLS_FUNCTION: RawNativeFunctionPointer =
 pub(crate) static GET_OWN_PROPERTY_DESCRIPTOR_FUNCTION: RawNativeFunctionPointer =
     raw_native!(ObjectConstructor::get_own_property_descriptor);
 
+pub(crate) static GET_OWN_PROPERTY_DESCRIPTORS_FUNCTION: RawNativeFunctionPointer =
+    raw_native!(ObjectConstructor::get_own_property_descriptors);
+
 impl ObjectConstructor {
     fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
         object.define_static_properties(
@@ -77,11 +80,7 @@ impl ObjectConstructor {
                 method("defineProperties", raw_native!(ObjectConstructor::define_properties), 2),
                 method("is", IS_FUNCTION, 2),
                 method("getOwnPropertyDescriptor", GET_OWN_PROPERTY_DESCRIPTOR_FUNCTION, 2),
-                method(
-                    "getOwnPropertyDescriptors",
-                    raw_native!(ObjectConstructor::get_own_property_descriptors),
-                    1
-                ),
+                method("getOwnPropertyDescriptors", GET_OWN_PROPERTY_DESCRIPTORS_FUNCTION, 1),
                 method("getOwnPropertyNames", GET_OWN_PROPERTY_NAMES_FUNCTION, 1),
                 method("getOwnPropertySymbols", GET_OWN_PROPERTY_SYMBOLS_FUNCTION, 1),
                 method("getPrototypeOf", GET_PROTOTYPE_OF_FUNCTION, 1),
@@ -344,32 +343,10 @@ impl ObjectConstructor {
 
         // 1. Let obj be ? ToObject(O).
         let value = vm.argument(0);
-        if !value.is_object() && !value.is_nullish() {
-            if !value.is_string() {
-                return Ok(Value::from_object(Object::create_with_premade_shape(
-                    vm,
-                    realm.new_object_shape(),
-                )));
-            }
-            if let Some(result) = descriptors_of_string(vm, realm, &value.as_string()) {
-                return Ok(Value::from_object(result));
-            }
-        }
-        let object = value.to_object(vm)?;
-
-        if let Some(descriptors) = descriptors_of_named_properties(vm, realm, &object) {
-            return Ok(Value::from_object(descriptors));
-        }
-
-        if let Some(descriptors) = descriptors_of_indices(vm, realm, &object) {
-            return Ok(Value::from_object(descriptors));
-        }
-
-        if let Some(view) = object.typed_array_for_enumeration()
-            && let Some(result) = descriptors_of_view(vm, realm, view)
-        {
+        if let Some(result) = try_property_descriptors(vm, realm, value) {
             return Ok(Value::from_object(result));
         }
+        let object = value.to_object(vm)?;
 
         // 2. Let ownKeys be ? obj.[[OwnPropertyKeys]]().
         let own_keys = object.internal_own_property_keys(vm)?;
@@ -862,39 +839,73 @@ fn descriptors_of_string(vm: &Vm, realm: Gc<Realm>, string: &PrimitiveString) ->
         .new_object_shape()
         .create_put_transition(vm, &NAMES.length, DEFAULT_ATTRIBUTES);
     let result = Object::create_with_premade_shape_for_indexed_elements(vm, shape);
-    let shape = realm.intrinsics().data_property_descriptor_shape(vm);
+    let descriptors = DescriptorObjects::data(vm, realm);
     if count != 0 {
-        result.replace_indices(vm, count, |_, values| {
+        result.replace_indices(vm, count, IndexedStorageKind::Packed, |_, values| {
             copy_string_indices(vm, string, values, None);
             for slot in values {
-                *slot = data_descriptor_object(vm, shape, *slot, PropertyAttributes::new(Attribute::ENUMERABLE));
+                *slot = descriptors.create_data(*slot, PropertyAttributes::new(Attribute::ENUMERABLE));
             }
         });
     }
     result.initialize_direct(
         0,
-        data_descriptor_object(vm, shape, Value::from_f64(count as f64), PropertyAttributes::default()),
+        descriptors.create_data(Value::from_f64(count as f64), PropertyAttributes::default()),
     );
     Some(result)
+}
+
+/// Object.getOwnPropertyDescriptors when enumerating the keys and reading
+/// their descriptors cannot call user code or throw.
+pub(crate) fn try_property_descriptors(vm: &Vm, realm: Gc<Realm>, value: Value) -> Option<Gc<Object>> {
+    if !value.is_object() {
+        if value.is_nullish() {
+            return None;
+        }
+        if value.is_string() {
+            return descriptors_of_string(vm, realm, &value.as_string());
+        }
+        return Some(Object::create_with_premade_shape(vm, realm.new_object_shape()));
+    }
+    let object = value.as_object();
+    if object.has_static_placeholders() {
+        return None;
+    }
+    if object.own_property_keys_are_those_of_its_shape() {
+        return descriptors_of_named_properties(vm, realm, &object);
+    }
+    if object.enumerable_own_properties_are_in_storage() {
+        return descriptors_of_indices(vm, realm, &object);
+    }
+    descriptors_of_view(vm, realm, object.typed_array_for_enumeration()?)
+}
+
+/// Ordinary indexed objects and typed arrays can share the named property
+/// path. Indices always enumerate before the named properties.
+fn descriptors_before_indices(vm: &Vm, realm: Gc<Realm>, object: &Object) -> Option<Gc<Object>> {
+    if object.shape().property_count() != 0 {
+        return descriptors_of_named_properties(vm, realm, object);
+    }
+    Some(Object::create_with_premade_shape_for_indexed_elements(
+        vm,
+        realm.new_object_shape(),
+    ))
 }
 
 /// Copy the values with the same bulk reads as Object.values, then wrap
 /// them in place. The view is unshared, so its bounds cannot change.
 fn descriptors_of_view(vm: &Vm, realm: Gc<Realm>, view: &TypedArrayBase) -> Option<Gc<Object>> {
-    if view.shape().property_count() != 0 {
-        return None;
-    }
     let count = view.enumeration_length();
     if count > crate::runtime::value_storage::MAX_CAPACITY as usize {
         return None;
     }
-    let result = Object::create_with_premade_shape_for_indexed_elements(vm, realm.new_object_shape());
+    let result = descriptors_before_indices(vm, realm, view)?;
     if count != 0 {
-        let shape = realm.intrinsics().data_property_descriptor_shape(vm);
-        result.replace_indices(vm, count, |defer_gc, values| {
+        let descriptors = DescriptorObjects::data(vm, realm);
+        result.replace_indices(vm, count, IndexedStorageKind::Packed, |defer_gc, values| {
             view.copy_elements_to_values(vm, defer_gc, values);
             for slot in values {
-                *slot = data_descriptor_object(vm, shape, *slot, DEFAULT_ATTRIBUTES);
+                *slot = descriptors.create_data(*slot, DEFAULT_ATTRIBUTES);
             }
         });
     }
@@ -904,49 +915,75 @@ fn descriptors_of_view(vm: &Vm, realm: Gc<Realm>, view: &TypedArrayBase) -> Opti
 /// An array stores the attributes of all its dense elements in the storage
 /// kind. Preserve holes and add the separate length descriptor for arrays.
 fn descriptors_of_indices(vm: &Vm, realm: Gc<Realm>, object: &Object) -> Option<Gc<Object>> {
-    let kind = object.indexed_storage_kind();
-    if kind == IndexedStorageKind::Dictionary
-        || object.shape().property_count() != 0
-        || !object.enumerable_own_properties_are_in_storage()
-    {
-        return None;
-    }
-    let length = if object.has_magical_length_property() {
-        Some(object.array_length_property()?)
+    let descriptors = DescriptorObjects::data(vm, realm);
+    let result = if object.has_magical_length_property() {
+        let length = object.array_length_property()?;
+        let shape = realm
+            .new_object_shape()
+            .create_put_transition(vm, &NAMES.length, DEFAULT_ATTRIBUTES);
+        let result = Object::create_with_premade_shape_for_indexed_elements(vm, shape);
+        result.initialize_direct(0, descriptors.create_data(length.value, length.attributes));
+        // Length precedes any extra named properties of an array.
+        if object.shape().property_count() != 0 {
+            add_array_named_descriptors(vm, object, &result)?;
+        }
+        result
     } else {
-        None
+        descriptors_before_indices(vm, realm, object)?
     };
-    let mut result_shape = realm.new_object_shape();
-    if length.is_some() {
-        result_shape = result_shape.create_put_transition(vm, &NAMES.length, DEFAULT_ATTRIBUTES);
+    let kind = object.indexed_storage_kind();
+    if kind == IndexedStorageKind::Dictionary {
+        for (index, entry) in object.indexed_dictionary().entries_in_order(false) {
+            let descriptor = crate::runtime::property_descriptor::from_stored_property(vm, entry)?;
+            result.indexed_put(index, descriptor, DEFAULT_ATTRIBUTES);
+        }
+        return Some(result);
     }
-    let result = Object::create_with_premade_shape_for_indexed_elements(vm, result_shape);
-    let shape = realm.intrinsics().data_property_descriptor_shape(vm);
     let attributes = kind.dense_attributes();
-    crate::gc::defer_gc::DeferGc::scope(vm, |_| {
-        // SAFETY: Collection is deferred, and the input cannot be written
-        // while we create data descriptors and fill the new object's slots.
-        let values = unsafe { object.dense_indexed_values() };
-        result.set_indexed_property_elements_from(values.iter().map(|&value| {
-            if value.is_empty() {
-                Value::EMPTY
-            } else {
-                data_descriptor_object(vm, shape, value, attributes)
+    let count = object.indexed_packed_element_count() as usize;
+    if count != 0 {
+        let result_kind = if kind.is_packed() {
+            IndexedStorageKind::Packed
+        } else {
+            IndexedStorageKind::Holey
+        };
+        result.replace_indices(vm, count, result_kind, |_, slots| {
+            // SAFETY: replace_indices defers collection and no code can change the input.
+            let values = unsafe { object.dense_indexed_values() };
+            for (slot, &value) in slots.iter_mut().zip(values) {
+                *slot = if value.is_empty() {
+                    Value::EMPTY
+                } else {
+                    descriptors.create_data(value, attributes)
+                };
             }
-        }));
-    });
-    if let Some(length) = length {
-        result.initialize_direct(0, data_descriptor_object(vm, shape, length.value, length.attributes));
+        });
     }
     Some(result)
+}
+
+fn add_array_named_descriptors(vm: &Vm, array: &Object, result: &Object) -> Option<()> {
+    DeferGc::scope(vm, |defer_gc| {
+        let shape = array.shape();
+        let mut properties = defer_gc.cover(Vec::with_capacity(shape.property_count() as usize));
+        shape.for_each_property_in_insertion_order(|key, metadata| {
+            if !key.is_private() {
+                properties.push((key.clone(), metadata));
+            }
+            core::ops::ControlFlow::Continue(())
+        });
+        for (key, metadata) in properties.iter() {
+            let entry = ValueAndAttributes::new(array.get_direct(metadata.offset), metadata.attributes);
+            let descriptor = crate::runtime::property_descriptor::from_stored_property(vm, entry)?;
+            result.storage_add(vm, key, ValueAndAttributes::new(descriptor, DEFAULT_ATTRIBUTES));
+        }
+        Some(())
+    })
 }
 
 /// Make the result with matching property slots, so each descriptor goes
 /// straight into its final position. This never invokes an accessor.
 fn descriptors_of_named_properties(vm: &Vm, realm: Gc<Realm>, object: &Object) -> Option<Gc<Object>> {
-    if !object.own_property_keys_are_those_of_its_shape() || object.has_static_placeholders() {
-        return None;
-    }
     let source = object.shape();
     let count = source.property_count();
     if count == 0 {
@@ -970,24 +1007,29 @@ fn descriptors_of_named_properties(vm: &Vm, realm: Gc<Realm>, object: &Object) -
     } else {
         source.descriptor_map_shape(vm, realm)?
     };
-    let result = Object::create_with_premade_shape(vm, shape);
-    if all_default {
-        // An accessor cannot have the default attributes since those include Writable.
-        let shape = realm.intrinsics().data_property_descriptor_shape(vm);
-        for offset in 0..count {
-            let value = object.get_direct(offset);
-            result.initialize_direct(offset, data_descriptor_object(vm, shape, value, DEFAULT_ATTRIBUTES));
+    let descriptors = DescriptorObjects::data(vm, realm);
+    DeferGc::scope(vm, |defer_gc| {
+        // SAFETY: Collection is deferred and initialization only reads the input.
+        let values = unsafe { object.named_property_values() };
+        if all_default {
+            // An accessor cannot have the default attributes since those include Writable.
+            return Object::create_with_named_values(vm, defer_gc, shape, |offset| {
+                Some(descriptors.create_data(values[offset], DEFAULT_ATTRIBUTES))
+            });
         }
-    } else {
-        for offset in 0..count {
-            let entry = ValueAndAttributes::new(object.get_direct(offset), source.attributes_at_offset(offset)?);
-            result.initialize_direct(
-                offset,
-                crate::runtime::property_descriptor::from_stored_property(vm, entry)?,
-            );
-        }
-    }
-    Some(result)
+        let mut accessors = None;
+        Object::create_with_named_values(vm, defer_gc, shape, |offset| {
+            let value = values[offset];
+            let attributes = source.attributes_at_offset(offset as u32)?;
+            if value.is_accessor() {
+                accessors
+                    .get_or_insert_with(|| DescriptorObjects::accessor(vm, realm))
+                    .create_accessor(value, attributes)
+            } else {
+                Some(descriptors.create_data(value, attributes))
+            }
+        })
+    })
 }
 
 /// Object.getOwnPropertyDescriptor when looking up the property and making
