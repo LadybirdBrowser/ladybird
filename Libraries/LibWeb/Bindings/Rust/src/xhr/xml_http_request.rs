@@ -50,7 +50,7 @@ use crate::bindings::interface::{
     Ref, Wrappable, allocate, cell_into_abi, inherits, realm_is_window, with_temporary_execution_context, wrap,
 };
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
-use crate::bindings::realm_data::wrapper_world_of;
+use crate::bindings::realm_data::{is_of_another_world, wrapper_world_of};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue, ToWorldValue};
 use crate::bindings::wrapper_world::WrapperWorld;
 use crate::bindings::{Exception, MustNotThrow as _, WebIdlResult};
@@ -397,6 +397,10 @@ pub(crate) struct XMLHttpRequest {
     #[gc(untraced)]
     synchronous: Cell<bool>,
 
+    /// Whether the last call of open() came from script of the wrapper world that this was created in.
+    #[gc(untraced)]
+    opened_in_own_world: Cell<bool>,
+
     // https://xhr.spec.whatwg.org/#upload-complete-flag
     // upload complete flag
     //     A flag, initially unset.
@@ -617,6 +621,7 @@ impl XMLHttpRequest {
             author_request_headers: RefCell::new(Vec::new()),
             request_body: GcRefCell::new(None),
             synchronous: Cell::new(false),
+            opened_in_own_world: Cell::new(false),
             upload_complete: Cell::new(false),
             upload_listener: Cell::new(false),
             timed_out: Cell::new(false),
@@ -1250,6 +1255,8 @@ impl XMLHttpRequest {
         self.request_body.replace(None);
         // Set this’s synchronous flag if async is false; otherwise unset this’s synchronous flag.
         self.synchronous.set(!r#async);
+        self.opened_in_own_world
+            .set(!is_of_another_world(cx.vm(), cx.realm(), self.realm));
         // Unset this’s upload listener flag.
         self.upload_listener.set(false);
         // Set this’s response to a network error.
@@ -1270,6 +1277,14 @@ impl XMLHttpRequest {
         }
 
         Ok(())
+    }
+
+    /// Gives the request the origin of the wrapper world that this was created in, if script of that world opened this,
+    /// and sends it too.
+    fn give_request_origin_of_wrapper_world(&self, cx: &BrandedCallContext<'_>, request: &CppRequest) {
+        if self.opened_in_own_world.get() && !is_of_another_world(cx.vm(), cx.realm(), self.realm) {
+            give_request_origin_of_wrapper_world(cx.vm(), request, self.realm);
+        }
     }
 
     // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
@@ -1544,7 +1559,7 @@ impl XMLHttpRequest {
             // NB: See process_response().
 
             // 10. Set this’s fetch controller to the result of fetching req with processRequestBodyChunkLength set to processRequestBodyChunkLength, processRequestEndOfBody set to processRequestEndOfBody, and processResponse set to processResponse.
-            give_request_origin_of_wrapper_world(vm, &request, associated_realm);
+            this.give_request_origin_of_wrapper_world(cx, &request);
             // SAFETY: The settings object, the request and this are live, and LibWeb returns a live fetch controller.
             let fetch_controller = unsafe {
                 CppFetchController::from_raw(web_xhr_fetch(
@@ -1580,7 +1595,7 @@ impl XMLHttpRequest {
             // NB: See process_response_consume_body().
 
             // 3. Set this’s fetch controller to the result of fetching req with processResponseConsumeBody set to processResponseConsumeBody and useParallelQueue set to true.
-            give_request_origin_of_wrapper_world(vm, &request, associated_realm);
+            this.give_request_origin_of_wrapper_world(cx, &request);
             // SAFETY: The settings object, the request, this and the flags are live, and LibWeb returns a live fetch
             //         controller.
             let fetch_controller = unsafe {
