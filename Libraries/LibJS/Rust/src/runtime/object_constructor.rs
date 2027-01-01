@@ -606,16 +606,8 @@ impl OwnPropertyList {
     fn indexed_prefix(self, object: &Object) -> Option<(usize, bool)> {
         let include_length = matches!(self, Self::Names | Self::AllKeys) && object.has_magical_length_property();
         let indices = match self {
-            Self::Values | Self::Entries => {
-                if object.can_read_enumerable_own_properties_directly() {
-                    object.enumerable_indexed_property_count()
-                } else {
-                    object.typed_array_for_value_enumeration()?.enumeration_length()
-                }
-            }
-            Self::Keys if object.enumerable_own_properties_are_in_storage() => {
-                object.enumerable_indexed_property_count()
-            }
+            Self::Keys => object.enumerable_indices::<false>()?.0,
+            Self::Values | Self::Entries => object.enumerable_indices::<true>()?.0,
             Self::Names | Self::AllKeys if object.has_ordinary_own_property_keys() => object.indexed_real_size(),
             Self::Symbols => {
                 if !object.has_ordinary_own_property_keys() {
@@ -683,13 +675,7 @@ impl OwnPropertyList {
             if indices == object.indexed_array_like_size() as usize || object.is_typed_array() {
                 fill_index_strings(vm, keys);
             } else if !keys.is_empty() {
-                let mut keys = keys.iter_mut();
-                object.for_each_indexed_property(|index, property| {
-                    if !enumerable_only || property.attributes.is_enumerable() {
-                        *keys.next().expect("counted the index") = index_string(vm, index);
-                    }
-                });
-                debug_assert_eq!(keys.len(), 0);
+                fill_sparse_indices(vm, realm, &object, keys, PropertyKind::Key, enumerable_only);
             }
             elements
         });
@@ -730,6 +716,15 @@ fn index_string(vm: &Vm, index: u32) -> Value {
     Value::from_string(string)
 }
 
+#[inline(always)]
+fn cached_index_strings<const N: usize>(slots: &[core::cell::Cell<Option<Gc<PrimitiveString>>>; N]) -> [Value; N] {
+    let mut strings = [Value::EMPTY; N];
+    for (string, slot) in strings.iter_mut().zip(slots) {
+        *string = slot.get().map_or(Value::EMPTY, Value::from_string);
+    }
+    strings
+}
+
 /// Fill a consecutive run of index strings. The cache is weak, so stop at the first incomplete batch.
 fn fill_index_strings(vm: &Vm, keys: &mut [Value]) {
     use wide::u64x8;
@@ -737,9 +732,7 @@ fn fill_index_strings(vm: &Vm, keys: &mut [Value]) {
     let cache = vm.numeric_string_cache().as_chunks::<8>().0;
     let mut filled = 0;
     for (slots, batch) in cache.iter().zip(keys.as_chunks_mut::<8>().0) {
-        let strings = slots
-            .each_ref()
-            .map(|slot| slot.get().map_or(Value::EMPTY, Value::from_string));
+        let strings = cached_index_strings(slots);
         let bits = u64x8::from_array(strings.map(Value::to_raw));
         if bits.simd_eq(Value::EMPTY.to_raw()).any() {
             break;
@@ -869,11 +862,7 @@ pub(crate) fn try_own_property_descriptor_without_running_code(
 /// Both operations read the same properties. Specialize the copy loop
 /// so Object.values can move contiguous runs without constructing pairs.
 fn values_from_storage<const ENTRIES: bool>(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) -> Option<Value> {
-    let view = if object.can_read_enumerable_own_properties_directly() {
-        None
-    } else {
-        Some(object.typed_array_for_value_enumeration()?)
-    };
+    let (indices, view) = object.enumerable_indices::<true>()?;
     let shape = object.shape();
     if !ENTRIES
         && view.is_none()
@@ -885,13 +874,14 @@ fn values_from_storage<const ENTRIES: bool>(vm: &Vm, realm: Gc<Realm>, object: G
     }
     let pair = |key, value| Value::from_object(Array::create_pair(vm, realm, key, value));
     let array = Array::create_with_elements(vm, realm, |defer_gc| {
-        let indices = view.map_or_else(
-            || object.enumerable_indexed_property_count(),
-            TypedArrayBase::enumeration_length,
-        );
         let offsets = (!shape.has_default_string_properties_in_order()).then(|| shape.enumerable_string_offsets(vm));
         // Copy the named keys before allocating pairs. Collection stays deferred until
         // the result array owns all of them.
+        let kind = if ENTRIES {
+            PropertyKind::KeyAndValue
+        } else {
+            PropertyKind::Value
+        };
         let mut elements = if ENTRIES {
             shape.with_own_keys(vm, |_, keys, _| {
                 NewElements::packed_with_prefix(vm, defer_gc, indices, &[keys])
@@ -905,18 +895,7 @@ fn values_from_storage<const ENTRIES: bool>(vm: &Vm, realm: Gc<Realm>, object: G
         let (indexed, named) = elements.values_mut(defer_gc).split_at_mut(indices);
         if !indexed.is_empty() {
             if !copy_dense_values(vm, defer_gc, &object, view, indexed) {
-                let mut slots = indexed.iter_mut();
-                object.for_each_indexed_property(|index, element| {
-                    if element.attributes.is_enumerable() {
-                        let value = element.value;
-                        *slots.next().expect("counted the index") = if ENTRIES {
-                            pair(index_string(vm, index), value)
-                        } else {
-                            value
-                        };
-                    }
-                });
-                debug_assert_eq!(slots.len(), 0);
+                fill_sparse_indices(vm, realm, &object, indexed, kind, true);
             } else if ENTRIES {
                 for (index, slot) in indexed.iter_mut().enumerate() {
                     *slot = pair(index_string(vm, index as u32), *slot);
@@ -946,6 +925,135 @@ fn values_from_storage<const ENTRIES: bool>(vm: &Vm, realm: Gc<Realm>, object: G
         elements
     });
     Some(Value::from_object(array))
+}
+
+/// Pack the keys or values of four slots into the start of a vector. Shuffle
+/// both halves together so AVX2 can use a single variable permutation.
+#[inline(always)]
+fn copy_present_slots(vm: &Vm, mut values: &[Value], mut output: &mut [Value], kind: PropertyKind) {
+    use wide::{u32x8, u64x4};
+
+    // Each bit in the table index stands for one hole.
+    const SHUFFLES: [u32x8; 16] = {
+        let mut table = [u32x8::ZERO; 16];
+        let mut holes = 0;
+        while holes < table.len() {
+            let mut indices = [0; 8];
+            let mut source = 0;
+            let mut destination = 0;
+            while source < 4 {
+                if holes & (1 << source) == 0 {
+                    indices[destination] = 2 * source;
+                    indices[destination + 1] = 2 * source + 1;
+                    destination += 2;
+                }
+                source += 1;
+            }
+            table[holes] = u32x8::from_array(indices);
+            holes += 1;
+        }
+        table
+    };
+
+    let length = values.len();
+    // Store full vectors while there is room. The next store overwrites
+    // any trailing lanes that did not correspond to a present element.
+    while let Some((batch, rest)) = values.split_first_chunk::<4>()
+        && let Some(destination) = output.first_chunk_mut::<4>()
+    {
+        let bits = u64x4::from_array(batch.map(Value::to_raw));
+        let holes = bits.simd_eq(Value::EMPTY.to_raw()).to_bitmask();
+        let candidates = if kind == PropertyKind::Key {
+            // The cache is weak. Only the present indices need a cached string.
+            if holes == 0xf {
+                values = rest;
+                continue;
+            }
+            let batch_index = (length - values.len()) / 4;
+            let Some(slots) = vm.numeric_string_cache().as_chunks::<4>().0.get(batch_index) else {
+                break;
+            };
+            let strings = cached_index_strings(slots);
+            let strings = u64x4::from_array(strings.map(Value::to_raw));
+            if strings.simd_eq(Value::EMPTY.to_raw()).to_bitmask() & !holes != 0 {
+                break;
+            }
+            strings
+        } else {
+            bits
+        };
+        let halves = bytemuck::cast::<_, u32x8>(candidates);
+        let packed = bytemuck::cast::<_, u64x4>(halves.shuffle(SHUFFLES[holes as usize]));
+        *destination = packed.to_array().map(Value::from_bits);
+        output = &mut output[4 - holes.count_ones() as usize..];
+        values = rest;
+    }
+    let start = length - values.len();
+    for (offset, &value) in values.iter().enumerate() {
+        if output.is_empty() {
+            break;
+        }
+        if kind == PropertyKind::Value {
+            output[0] = value;
+        } else if !value.is_empty() {
+            output[0] = index_string(vm, (start + offset) as u32);
+        }
+        output = &mut output[usize::from(!value.is_empty())..];
+    }
+    debug_assert!(output.is_empty());
+}
+
+/// Fill the indexed prefix of a key, value or entry list with gaps in its indices.
+#[inline(always)]
+fn fill_sparse_indices(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    object: &Object,
+    output: &mut [Value],
+    kind: PropertyKind,
+    enumerable_only: bool,
+) {
+    if kind != PropertyKind::KeyAndValue && object.indexed_storage_kind() != IndexedStorageKind::Dictionary {
+        // SAFETY: Collection is deferred, and the fresh output storage is distinct from the source.
+        let values = unsafe { object.dense_indexed_values() };
+        copy_present_slots(vm, values, output, kind);
+        return;
+    }
+    let mut slots = output.iter_mut();
+    let mut emit = |index, value| {
+        *slots.next().expect("counted the index") = match kind {
+            PropertyKind::Key => index_string(vm, index),
+            PropertyKind::Value => value,
+            PropertyKind::KeyAndValue => {
+                Value::from_object(Array::create_pair(vm, realm, index_string(vm, index), value))
+            }
+        };
+    };
+    if object.indexed_storage_kind() == IndexedStorageKind::Dictionary {
+        for (index, entry) in object.indexed_dictionary().entries_in_order(enumerable_only) {
+            emit(index, entry.value);
+        }
+    } else {
+        // SAFETY: Array::create_with_elements defers collection and emitting keys and
+        //         pairs cannot modify the source. All present elements are enumerable.
+        let values = unsafe { object.dense_indexed_values() };
+        let (batches, tail) = values.as_chunks::<8>();
+        for (batch_number, batch) in batches.iter().enumerate() {
+            let bits = wide::u64x8::from_array(batch.map(Value::to_raw));
+            let mut present = !(bits.simd_eq(Value::EMPTY.to_raw()).to_bitmask() as u8);
+            while present != 0 {
+                let lane = present.trailing_zeros() as usize;
+                emit((batch_number * 8 + lane) as u32, batch[lane]);
+                present &= present - 1;
+            }
+        }
+        for (index, &value) in tail.iter().enumerate() {
+            if !value.is_empty() {
+                emit((batches.len() * 8 + index) as u32, value);
+            }
+        }
+    }
+    debug_assert_eq!(slots.len(), 0);
 }
 
 fn copy_dense_values(

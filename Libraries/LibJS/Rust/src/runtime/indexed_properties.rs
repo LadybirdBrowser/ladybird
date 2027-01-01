@@ -264,6 +264,26 @@ impl IndexedDictionary {
         });
     }
 
+    /// Sort the table positions with the indices so visiting an element does not
+    /// probe the table again. The caller must not modify the dictionary.
+    pub(super) fn entries_in_order(&self, enumerable_only: bool) -> impl Iterator<Item = (u32, ValueAndAttributes)> {
+        let mut positions = Vec::with_capacity(self.size());
+        for (entry, index, attributes) in self.entries() {
+            if !enumerable_only || attributes.is_enumerable() {
+                positions.push(u64::from(index) << 32 | u64::from(entry));
+            }
+        }
+        positions.sort_unstable();
+        positions.into_iter().map(move |position| {
+            let entry = position as u32;
+            let (_, attributes) = decode_index(self.index_word(entry));
+            (
+                (position >> 32) as u32,
+                ValueAndAttributes::new(self.value_word(entry), attributes),
+            )
+        })
+    }
+
     /// Change all index words in place, without sorting the keys or looking up the entries again.
     pub(super) fn set_integrity_level(&self, level: IntegrityLevel) {
         for (entry, index, mut attributes) in self.entries() {
@@ -284,6 +304,20 @@ impl IndexedDictionary {
             return self.size() == 0;
         }
         self.entries().all(|(_, _, attributes)| level.allows(attributes))
+    }
+
+    #[inline(never)]
+    pub(super) fn enumerable_count<const READ_VALUES: bool>(&self) -> Option<usize> {
+        if self.all_have_default_attributes() {
+            return Some(self.size());
+        }
+        self.entries().try_fold(0, |count, (entry, _, attributes)| {
+            let enumerable = attributes.is_enumerable();
+            if READ_VALUES && enumerable && self.value_word(entry).is_accessor() {
+                return None;
+            }
+            Some(count + usize::from(enumerable))
+        })
     }
 
     /// Whether every element has the default attributes.
