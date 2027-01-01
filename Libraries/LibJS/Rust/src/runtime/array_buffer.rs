@@ -7,6 +7,7 @@
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
+use core::ops::Range;
 use core::ptr::NonNull;
 use core::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, AtomicU64, Ordering};
 use core::time::Duration;
@@ -44,7 +45,7 @@ use crate::runtime::math_object::round_to_binary16;
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
 use crate::runtime::realm::Realm;
 use crate::runtime::shared_backing_store::SharedBackingStore;
-use crate::runtime::typed_array::typed_array_of_object;
+use crate::runtime::typed_array::{TypedArrayBase, typed_array_of_object};
 use crate::runtime::value::same_value;
 use crate::runtime::value_conversions;
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
@@ -1098,6 +1099,36 @@ impl ArrayBuffer {
         block.copy_to_block(&block, source_offset, destination_offset, count);
     }
 
+    pub(super) fn reverse_elements(&self, offset: usize, size: usize, count: usize) {
+        if count < 2 {
+            return;
+        }
+        let block = self.data_block.borrow();
+        if block.is_shared == Shared::Yes {
+            with_atomic_word!(size, |Word| {
+                let elements = block.atomic_slice::<Word>(offset, count);
+                for (left, right) in elements.iter().zip(elements.iter().rev()).take(count / 2) {
+                    let lower = left.load(Ordering::Relaxed);
+                    let upper = right.load(Ordering::Relaxed);
+                    left.store(upper, Ordering::Relaxed);
+                    right.store(lower, Ordering::Relaxed);
+                }
+            });
+            return;
+        }
+
+        // SAFETY: The range is checked and only this thread accesses the bytes.
+        //         Reversing the slice cannot re-enter the VM or move the storage.
+        let bytes = unsafe { &mut *block.unshared_bytes(offset, size, count) };
+        match size {
+            1 => bytes.reverse(),
+            2 => bytemuck::cast_slice_mut::<_, u16>(bytes).reverse(),
+            4 => bytemuck::cast_slice_mut::<_, u32>(bytes).reverse(),
+            8 => bytemuck::cast_slice_mut::<_, u64>(bytes).reverse(),
+            _ => unreachable!("elements have 1, 2, 4 or 8 bytes"),
+        }
+    }
+
     /// Search a validated range without converting each element to a JS value.
     pub(super) fn find_element(
         &self,
@@ -1765,6 +1796,51 @@ impl ArrayBuffer {
         // NB: Waiters of both sizes are on the list of the address of their word.
         waiter_list::atomic_notify(self.data_block.borrow().atomic_at::<AtomicU32>(byte_index), max_count)
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ElementOrder {
+    Forward,
+    Reversed,
+}
+
+/// Copy the given indices between two distinct arrays of the same type.
+/// On shared storage each read and write must access a whole element.
+pub(super) fn copy_typed_array_values(
+    source: &TypedArrayBase,
+    target: &TypedArrayBase,
+    indices: Range<usize>,
+    order: ElementOrder,
+) {
+    debug_assert_eq!(source.kind(), target.kind());
+    if indices.is_empty() {
+        return;
+    }
+    let size = source.element_size();
+    let count = indices.len();
+    let source_offset = source.byte_offset() + indices.start * size;
+    let target_offset = target.byte_offset() + indices.start * size;
+    let source = source.viewed_array_buffer();
+    let target = target.viewed_array_buffer();
+    if !source.is_shared_array_buffer() && !target.is_shared_array_buffer() {
+        source.copy_data_to(&target, source_offset, target_offset, count * size);
+        if order == ElementOrder::Reversed {
+            target.reverse_elements(target_offset, size, count);
+        }
+        return;
+    }
+
+    let source = source.data_block.borrow();
+    let target = target.data_block.borrow();
+    with_atomic_word!(size, |Word| {
+        let from = source.atomic_slice::<Word>(source_offset, count);
+        let to = target.atomic_slice::<Word>(target_offset, count);
+        let copy = |(from, to): (&Word, &Word)| to.store(from.load(Ordering::Relaxed), Ordering::Relaxed);
+        match order {
+            ElementOrder::Forward => from.iter().zip(to).for_each(copy),
+            ElementOrder::Reversed => from.iter().rev().zip(to).for_each(copy),
+        }
+    });
 }
 
 /// The largest byte length of a buffer. Every byte of a buffer this long can be indexed by a Uint8Array, whose element

@@ -86,3 +86,16 @@ describe("basic functionality", () => {
         });
     });
 });
+
+test("reverse and toReversed stay within the view and preserve whole elements", () => {
+    for (const Buffer of [ArrayBuffer, SharedArrayBuffer]) {
+        const storage = new BigInt64Array(new Buffer(40));
+        storage.set([99n, 0x123456789abcn, -1n, -(1n << 63n), 44n]);
+        const view = storage.subarray(1, 4);
+        const reversed = view.toReversed();
+        expect(Array.from(reversed)).toEqual([-(1n << 63n), -1n, 0x123456789abcn]);
+        expect(view[0]).toBe(0x123456789abcn);
+        expect(view.reverse()).toBe(view);
+        expect(Array.from(storage)).toEqual([99n, -(1n << 63n), -1n, 0x123456789abcn, 44n]);
+    }
+});
