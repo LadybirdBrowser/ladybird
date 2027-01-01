@@ -63,6 +63,7 @@ pub mod language;
 pub(crate) mod layout_invalidation;
 pub mod links;
 pub mod list_item_renumbering;
+pub mod loaded_page;
 pub mod move_node;
 pub mod mutation_observers;
 pub mod node;

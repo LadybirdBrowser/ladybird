@@ -564,7 +564,7 @@ fn append_named_to_list(
 ///     The editing history, the mutation record, the custom element reaction and the attribute change steps of the
 ///     element still run as they do for every element, as do the steps of slots and slottables. Those of the element's
 ///     id and classes then set its ID and its classes alone.
-fn append_an_attribute_to_new_element(
+pub(super) fn append_an_attribute_to_new_element(
     main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     attribute: &ParserAttribute,
