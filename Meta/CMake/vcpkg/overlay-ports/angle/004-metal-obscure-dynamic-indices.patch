@@ -1,0 +1,437 @@
+Backport of upstream ANGLE commit 22a0e8ebc5592261f526e372651bb206347c5c8d
+"Metal: Obscure dynamic indices with opaque uniform XOR"
+
+diff --git a/include/GLSLANG/ShaderLang.h b/include/GLSLANG/ShaderLang.h
+index e6e789f77a..7b335a2113 100644
+--- a/include/GLSLANG/ShaderLang.h
++++ b/include/GLSLANG/ShaderLang.h
+@@ -26,7 +26,7 @@
+ 
+ // Version number for shader translation API.
+ // It is incremented every time the API changes.
+-#define ANGLE_SH_VERSION 428
++#define ANGLE_SH_VERSION 429
+ 
+ enum ShShaderSpec
+ {
+@@ -82,6 +82,10 @@ struct ShCompileOptionsMetal
+     int defaultUniformsBindingIndex = 0;
+     // Binding index for UBO's argument buffer
+     int UBOArgumentBufferBindingIndex = 0;
++
++    // XOR dynamic indices with a runtime zero driver uniform before clamping to prevent Metal/LLVM
++    // from eliding bounds checks under fast math.
++    bool obscureIndirectIndices = false;
+ };
+ 
+ // For ANGLE_shader_pixel_local_storage.
+diff --git a/include/platform/autogen/FeaturesMtl_autogen.h b/include/platform/autogen/FeaturesMtl_autogen.h
+index 9f0e3706d6..1ea35cfc72 100644
+--- a/include/platform/autogen/FeaturesMtl_autogen.h
++++ b/include/platform/autogen/FeaturesMtl_autogen.h
+@@ -338,6 +338,12 @@ struct FeaturesMtl : FeatureSetBase
+         &members,
+     };
+ 
++    FeatureInfo obscureIndirectIndices = {
++        "obscureIndirectIndices",
++        FeatureCategory::MetalWorkarounds,
++        &members,
++    };
++
+ };
+ 
+ inline FeaturesMtl::FeaturesMtl()  = default;
+diff --git a/include/platform/mtl_features.json b/include/platform/mtl_features.json
+index a00ec2fee7..04ad825420 100644
+--- a/include/platform/mtl_features.json
++++ b/include/platform/mtl_features.json
+@@ -406,6 +406,14 @@
+             "description": [
+                 "The renderer supports purgeable BufferPool memory in the Metal backend"
+             ]
++        },
++        {
++            "name": "obscure_indirect_indices",
++            "category": "Workarounds",
++            "description": [
++                "XOR dynamic array/vector/matrix indices with a runtime zero driver uniform before clamping so Metal/LLVM cannot elide bounds checks."
++            ],
++            "issue": "http://crbug.com/589044955"
+         }
+     ]
+ }
+diff --git a/src/compiler/translator/ir/src/output/msl.rs b/src/compiler/translator/ir/src/output/msl.rs
+index 80120dfb2e..0674873f20 100644
+--- a/src/compiler/translator/ir/src/output/msl.rs
++++ b/src/compiler/translator/ir/src/output/msl.rs
+@@ -34,6 +34,7 @@ pub fn generate(ir: &mut IR, options: &compile::Options) {
+         let transform_options = transform::add_driver_uniforms::Options {
+             declare_as_struct: true,
+             add_coverage_mask: true,
++            add_opaque_zero: true,
+             add_xfb_emulation: true,
+             // Only needed for SPIR-V
+             add_transform_xy: false,
+diff --git a/src/compiler/translator/ir/src/output/spirv.rs b/src/compiler/translator/ir/src/output/spirv.rs
+index 4eaa6d7d0b..5d4b7c0347 100644
+--- a/src/compiler/translator/ir/src/output/spirv.rs
++++ b/src/compiler/translator/ir/src/output/spirv.rs
+@@ -39,6 +39,7 @@ pub fn generate(ir: &mut IR, options: &compile::Options) {
+             // Only needed for MSL
+             declare_as_struct: false,
+             add_coverage_mask: false,
++            add_opaque_zero: false,
+         };
+         transform::run!(add_driver_uniforms, ir, &transform_options)
+     };
+diff --git a/src/compiler/translator/ir/src/output/wgsl.rs b/src/compiler/translator/ir/src/output/wgsl.rs
+index 695ff24372..7a63542c4c 100644
+--- a/src/compiler/translator/ir/src/output/wgsl.rs
++++ b/src/compiler/translator/ir/src/output/wgsl.rs
+@@ -1572,6 +1572,7 @@ pub fn generate(ir: &mut IR, _options: &compile::Options) {
+             // Only needed for MSL
+             declare_as_struct: false,
+             add_coverage_mask: false,
++            add_opaque_zero: false,
+         };
+         transform::run!(add_driver_uniforms, ir, &transform_options);
+     }
+diff --git a/src/compiler/translator/ir/src/transform/add_driver_uniforms.rs b/src/compiler/translator/ir/src/transform/add_driver_uniforms.rs
+index 4fe45c0722..dde38e727a 100644
+--- a/src/compiler/translator/ir/src/transform/add_driver_uniforms.rs
++++ b/src/compiler/translator/ir/src/transform/add_driver_uniforms.rs
+@@ -17,6 +17,8 @@ pub struct Options {
+     pub add_xfb_emulation: bool,
+     // Whether the coverageMask graphics uniform is needed.
+     pub add_coverage_mask: bool,
++    // Whether the opaqueZero graphics uniform is needed (Metal only).
++    pub add_opaque_zero: bool,
+ }
+ 
+ // Names must match kDriverUniformsBlockName and kDriverUniformsVarName in
+@@ -53,6 +55,7 @@ struct DriverUniformFields {
+     xfb_buffer_offsets: Option<u32>,
+     xfb_vertices_per_instance: Option<u32>,
+     coverage_mask: Option<u32>,
++    opaque_zero: Option<u32>,
+ }
+ 
+ pub struct DriverUniforms {
+@@ -147,6 +150,7 @@ fn make_graphics_driver_uniforms_type(
+         xfb_buffer_offsets: None,
+         xfb_vertices_per_instance: None,
+         coverage_mask: None,
++        opaque_zero: None,
+     };
+ 
+     let name = Name::new_exact(DRIVER_UNIFORMS_BLOCK_NAME);
+@@ -181,14 +185,23 @@ fn make_graphics_driver_uniforms_type(
+         add_field("coverageMask", TYPE_ID_UINT, &mut field_index.coverage_mask);
+         padding -= 1;
+     }
++    if options.add_opaque_zero {
++        add_field("opaqueZero", TYPE_ID_UINT, &mut field_index.opaque_zero);
++        padding -= 1;
++    }
+     if padding < 4 {
+-        debug_assert!(padding == 2 || padding == 3);
+-        if padding == 3 {
+-            // Need two fields (uint and uvec2) to avoid implicit padding.  A uvec3 would cause
+-            // padding to be added between it and the previous uint for std140 alignment reasons.
+-            fields.push(uniform_field("unused2", TYPE_ID_UINT));
++        debug_assert!((1..=3).contains(&padding));
++        if padding == 1 {
++            fields.push(uniform_field("unused", TYPE_ID_UINT));
++        } else {
++            if padding == 3 {
++                // Need two fields (uint and uvec2) to avoid implicit padding.  A uvec3 would cause
++                // padding to be added between it and the previous uint for std140 alignment
++                // reasons.
++                fields.push(uniform_field("unused2", TYPE_ID_UINT));
++            }
++            fields.push(uniform_field("unused", TYPE_ID_UVEC2));
+         }
+-        fields.push(uniform_field("unused", TYPE_ID_UVEC2));
+     }
+ 
+     let specialization = if options.declare_as_struct {
+@@ -215,6 +228,7 @@ fn make_compute_driver_uniforms_type(
+         xfb_buffer_offsets: None,
+         xfb_vertices_per_instance: None,
+         coverage_mask: None,
++        opaque_zero: None,
+     };
+ 
+     let name = Name::new_exact(DRIVER_UNIFORMS_BLOCK_NAME);
+@@ -499,4 +513,12 @@ impl DriverUniforms {
+     ) -> TypedId {
+         self.load_field(ir_meta, self.field_index.coverage_mask.unwrap(), builder)
+     }
++
++    pub fn opaque_zero<Container: instruction::InstructionContainer>(
++        &self,
++        ir_meta: &mut IRMeta,
++        builder: &mut instruction::Builder<Container>,
++    ) -> TypedId {
++        self.load_field(ir_meta, self.field_index.opaque_zero.unwrap(), builder)
++    }
+ }
+diff --git a/src/compiler/translator/msl/DriverUniformMetal.cpp b/src/compiler/translator/msl/DriverUniformMetal.cpp
+index 85a71f7947..b61382b0dd 100644
+--- a/src/compiler/translator/msl/DriverUniformMetal.cpp
++++ b/src/compiler/translator/msl/DriverUniformMetal.cpp
+@@ -22,6 +22,7 @@ namespace
+ constexpr const char kXfbBufferOffsets[]       = "xfbBufferOffsets";
+ constexpr const char kXfbVerticesPerInstance[] = "xfbVerticesPerInstance";
+ constexpr const char kCoverageMask[]           = "coverageMask";
++constexpr const char kOpaqueZero[]             = "opaqueZero";
+ constexpr const char kUnused[]                 = "unused";
+ 
+ }  // namespace
+@@ -32,10 +33,10 @@ TFieldList *DriverUniformMetal::createUniformFields(TSymbolTable *symbolTable)
+ {
+     TFieldList *driverFieldList = DriverUniform::createUniformFields(symbolTable);
+ 
+-    constexpr size_t kNumGraphicsDriverUniformsMetal = 4;
++    constexpr size_t kNumGraphicsDriverUniformsMetal = 5;
+     constexpr std::array<const char *, kNumGraphicsDriverUniformsMetal>
+         kGraphicsDriverUniformNamesMetal = {
+-            {kXfbBufferOffsets, kXfbVerticesPerInstance, kCoverageMask, kUnused}};
++            {kXfbBufferOffsets, kXfbVerticesPerInstance, kCoverageMask, kOpaqueZero, kUnused}};
+ 
+     const std::array<TType *, kNumGraphicsDriverUniformsMetal> kDriverUniformTypesMetal = {{
+         // xfbBufferOffsets: uvec4
+@@ -44,8 +45,10 @@ TFieldList *DriverUniformMetal::createUniformFields(TSymbolTable *symbolTable)
+         new TType(EbtInt, EbpHigh, EvqGlobal),
+         // coverageMask: uint
+         new TType(EbtUInt, EbpHigh, EvqGlobal),
+-        // unused: uvec2
+-        new TType(EbtUInt, EbpHigh, EvqGlobal, 2),
++        // opaqueZero: uint (always 0 at runtime)
++        new TType(EbtUInt, EbpHigh, EvqGlobal),
++        // unused: uint
++        new TType(EbtUInt, EbpHigh, EvqGlobal),
+     }};
+ 
+     for (size_t uniformIndex = 0; uniformIndex < kNumGraphicsDriverUniformsMetal; ++uniformIndex)
+@@ -65,4 +68,9 @@ TIntermTyped *DriverUniformMetal::getCoverageMaskField() const
+     return createDriverUniformRef(kCoverageMask);
+ }
+ 
++TIntermTyped *DriverUniformMetal::getOpaqueZeroField() const
++{
++    return createDriverUniformRef(kOpaqueZero);
++}
++
+ }  // namespace sh
+diff --git a/src/compiler/translator/msl/DriverUniformMetal.h b/src/compiler/translator/msl/DriverUniformMetal.h
+index 638a83f53c..68d0d596e8 100644
+--- a/src/compiler/translator/msl/DriverUniformMetal.h
++++ b/src/compiler/translator/msl/DriverUniformMetal.h
+@@ -25,6 +25,7 @@ class DriverUniformMetal : public DriverUniformExtended
+     ~DriverUniformMetal() override {}
+ 
+     TIntermTyped *getCoverageMaskField() const;
++    TIntermTyped *getOpaqueZeroField() const;
+ 
+   protected:
+     TFieldList *createUniformFields(TSymbolTable *symbolTable) override;
+diff --git a/src/compiler/translator/msl/TranslatorMSL.cpp b/src/compiler/translator/msl/TranslatorMSL.cpp
+index 64ec28efcb..6c097a8b61 100644
+--- a/src/compiler/translator/msl/TranslatorMSL.cpp
++++ b/src/compiler/translator/msl/TranslatorMSL.cpp
+@@ -728,6 +728,113 @@ void AddFragDepthEXTDeclaration(TCompiler &compiler, TIntermBlock &root, TSymbol
+     return fragment ? RunAtTheBeginningOfShader(compiler, root, assignBlock)
+                     : RunAtTheEndOfShader(compiler, root, assignBlock, symbolTable);
+ }
++
++// Obscure dynamic array/vector/matrix indices with a runtime zero from driver uniforms
++// (`index ^ ANGLE_angleUniforms.opaqueZero`) before RewritePipelines so that downstream
++// Metal/LLVM optimizers cannot use UB/range proofs (such as fast-math Inf/NaN or out-of-range
++// textureSize LOD) to eliminate ANGLE_int_clamp / metal::clamp bounds checks.
++class ObscureIndirectIndicesTraverser : public TIntermTraverser
++{
++  public:
++    ObscureIndirectIndicesTraverser(TSymbolTable *symbolTable,
++                                    const DriverUniformMetal *driverUniforms)
++        : TIntermTraverser(true, false, true, symbolTable), mDriverUniforms(driverUniforms)
++    {}
++
++    bool visitFunctionDefinition(Visit visit, TIntermFunctionDefinition *node) override
++    {
++        if (visit == PreVisit)
++        {
++            mInFunction = true;
++        }
++        else if (visit == PostVisit)
++        {
++            mInFunction = false;
++        }
++        return true;
++    }
++
++    bool visitBinary(Visit visit, TIntermBinary *node) override
++    {
++        if (visit != PostVisit || !mInFunction || node->getOp() != EOpIndexIndirect)
++        {
++            return true;
++        }
++
++        TIntermTyped *leftNode  = node->getLeft();
++        TIntermTyped *rightNode = node->getRight();
++        // Unwrap comma expressions so we inspect the underlying indexed object's qualifier/type.
++        while (TIntermBinary *leftBinary = leftNode->getAsBinaryNode())
++        {
++            if (leftBinary->getOp() != EOpComma)
++            {
++                break;
++            }
++            leftNode = leftBinary->getRight();
++        }
++        const TType &leftType = leftNode->getType();
++
++        // Skip resource, interface-block, and fixed shader-output arrays that backends expect to
++        // resolve to constant binding slots (e.g. via loop unrolling) and cannot dynamically index
++        // with a uniform. Note that array members inside a UBO (e.g. ubo.u_array[i]) do not have
++        // leftType.isInterfaceBlock() == true, so they are still obscured.
++        const TQualifier qualifier = leftType.getQualifier();
++        if (IsOpaqueType(leftType.getBasicType()) || leftType.isStructureContainingSamplers() ||
++            leftType.isInterfaceBlock() || qualifier == EvqFragData ||
++            qualifier == EvqSecondaryFragDataEXT || qualifier == EvqFragmentOut ||
++            qualifier == EvqFragmentInOut || qualifier == EvqClipDistance ||
++            qualifier == EvqCullDistance)
++        {
++            return true;
++        }
++
++        const TConstantUnion *constIndex = rightNode->getConstantValue();
++        if (!leftType.isUnsizedArray() && constIndex != nullptr)
++        {
++            const uint32_t size =
++                leftType.isArray() ? leftType.getOutermostArraySize() : leftType.getNominalSize();
++            if (constIndex->getType() == EbtInt && constIndex->getIConst() >= 0 &&
++                static_cast<uint32_t>(constIndex->getIConst()) < size)
++            {
++                return true;
++            }
++            if (constIndex->getType() == EbtUInt && constIndex->getUConst() < size)
++            {
++                return true;
++            }
++        }
++
++        TIntermTyped *opaqueZero = mDriverUniforms->getOpaqueZeroField();
++        if (rightNode->getBasicType() == EbtInt)
++        {
++            TIntermSequence args = {opaqueZero};
++            opaqueZero           = TIntermAggregate::CreateConstructor(
++                *StaticType::GetBasic<EbtInt, EbpHigh>(), &args);
++        }
++        else
++        {
++            ASSERT(rightNode->getBasicType() == EbtUInt);
++        }
++
++        TIntermBinary *obscuredIndex = new TIntermBinary(EOpBitwiseXor, rightNode, opaqueZero);
++        queueReplacementWithParent(node, rightNode, obscuredIndex, OriginalNode::BECOMES_CHILD);
++        return true;
++    }
++
++  private:
++    const DriverUniformMetal *mDriverUniforms;
++    bool mInFunction = false;
++};
++
++[[nodiscard]] bool ObscureIndirectIndices(TCompiler *compiler,
++                                          TIntermBlock *root,
++                                          TSymbolTable *symbolTable,
++                                          const DriverUniformMetal *driverUniforms)
++{
++    ObscureIndirectIndicesTraverser traverser(symbolTable, driverUniforms);
++    root->traverse(&traverser);
++    return traverser.updateTree(compiler, root);
++}
+ }  // namespace
+ 
+ namespace mtl
+@@ -1299,6 +1406,12 @@ bool TranslatorMSL::translateImpl(TInfoSinkBase &sink,
+         }
+     }
+ 
++    if (compileOptions.metal.obscureIndirectIndices &&
++        !ObscureIndirectIndices(this, root, &getSymbolTable(), driverUniforms))
++    {
++        return false;
++    }
++
+     if (!validateAST(root))
+     {
+         return false;
+diff --git a/src/libANGLE/renderer/metal/ContextMtl.h b/src/libANGLE/renderer/metal/ContextMtl.h
+index 2f299d30d0..e65e374274 100644
+--- a/src/libANGLE/renderer/metal/ContextMtl.h
++++ b/src/libANGLE/renderer/metal/ContextMtl.h
+@@ -575,7 +575,8 @@ class ContextMtl : public ContextImpl, public mtl::Context
+         int32_t xfbBufferOffsets[4];
+         int32_t xfbVerticesPerInstance;
+         uint32_t coverageMask;  // Metal specific
+-        uint32_t unused2[2];
++        uint32_t opaqueZero;    // Always 0; prevents Metal/LLVM from eliding index clamps
++        uint32_t unused2;
+     };
+     static_assert(sizeof(DriverUniforms) % (sizeof(uint32_t) * 4) == 0,
+                   "DriverUniforms should be 16 bytes aligned");
+diff --git a/src/libANGLE/renderer/metal/DisplayMtl.mm b/src/libANGLE/renderer/metal/DisplayMtl.mm
+index a18eadf583..e80d7eeef7 100644
+--- a/src/libANGLE/renderer/metal/DisplayMtl.mm
++++ b/src/libANGLE/renderer/metal/DisplayMtl.mm
+@@ -1331,6 +1331,10 @@ void DisplayMtl::initializeFeatures()
+     // the textureGrad shadow sampler emulation. The latter is used only on AMD.
+     ASSERT(!mFeatures.preTransformTextureCubeGradDerivatives.enabled ||
+            mFeatures.allowSamplerCompareGradient.enabled);
++
++    // XOR dynamic indirect indices with a runtime zero driver uniform so Metal/LLVM cannot elide
++    // bounds clamps after branches containing UB (e.g. fast-math Inf/NaN or out-of-range LOD).
++    ANGLE_FEATURE_CONDITION((&mFeatures), obscureIndirectIndices, true);
+ }
+ 
+ angle::Result DisplayMtl::initializeShaderLibrary()
+diff --git a/src/libANGLE/renderer/metal/ShaderMtl.mm b/src/libANGLE/renderer/metal/ShaderMtl.mm
+index 5e2b44a036..9f73d8b805 100644
+--- a/src/libANGLE/renderer/metal/ShaderMtl.mm
++++ b/src/libANGLE/renderer/metal/ShaderMtl.mm
+@@ -93,6 +93,9 @@ std::shared_ptr<ShaderTranslateTask> ShaderMtl::compile(const gl::Context *conte
+     options->metal.defaultUniformsBindingIndex   = mtl::kDefaultUniformsBindingIndex;
+     options->metal.UBOArgumentBufferBindingIndex = mtl::kUBOArgumentBufferBindingIndex;
+ 
++    options->metal.obscureIndirectIndices =
++        displayMtl->getFeatures().obscureIndirectIndices.enabled;
++
+     // GL_ANGLE_shader_pixel_local_storage.
+     if (displayMtl->getNativeExtensions().shaderPixelLocalStorageANGLE)
+     {
+diff --git a/util/autogen/angle_features_autogen.cpp b/util/autogen/angle_features_autogen.cpp
+index 34de38ce4c..7e0084e357 100644
+--- a/util/autogen/angle_features_autogen.cpp
++++ b/util/autogen/angle_features_autogen.cpp
+@@ -278,6 +278,7 @@ constexpr PackedEnumMap<Feature, const char *> kFeatureNames = {{
+     {Feature::MutableFormatForIntColorImages, "mutableFormatForIntColorImages"},
+     {Feature::MutableMipmapTextureUpload, "mutableMipmapTextureUpload"},
+     {Feature::NoperspectiveInterpolationBrokenWithPassthroughShaders, "noperspectiveInterpolationBrokenWithPassthroughShaders"},
++    {Feature::ObscureIndirectIndices, "obscureIndirectIndices"},
+     {Feature::OverrideSurfaceFormatRGB8ToRGBA8, "overrideSurfaceFormatRGB8ToRGBA8"},
+     {Feature::PackLargeRowLengthSeparatelyPackBuffer, "packLargeRowLengthSeparatelyPackBuffer"},
+     {Feature::PackLastRowSeparatelyForPaddingInclusion, "packLastRowSeparatelyForPaddingInclusion"},
+diff --git a/util/autogen/angle_features_autogen.h b/util/autogen/angle_features_autogen.h
+index 6556a1506d..8cd25302f8 100644
+--- a/util/autogen/angle_features_autogen.h
++++ b/util/autogen/angle_features_autogen.h
+@@ -278,6 +278,7 @@ enum class Feature
+     MutableFormatForIntColorImages,
+     MutableMipmapTextureUpload,
+     NoperspectiveInterpolationBrokenWithPassthroughShaders,
++    ObscureIndirectIndices,
+     OverrideSurfaceFormatRGB8ToRGBA8,
+     PackLargeRowLengthSeparatelyPackBuffer,
+     PackLastRowSeparatelyForPaddingInclusion,
