@@ -36,7 +36,6 @@
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/Loader/FileRequest.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/Platform/Timer.h>
 #include <LibWeb/WebDriver/Commands.h>
 #include <LibWeb/WebDriver/Contexts.h>
 #include <LibWeb/WebDriver/ElementReference.h>

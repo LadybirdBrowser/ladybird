@@ -11,6 +11,7 @@
 #include <AK/TemporaryChange.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/ThreadEventQueue.h>
+#include <LibCore/Timer.h>
 #include <LibGC/Heap.h>
 #include <LibWeb/Animations/RustFFI.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
@@ -39,7 +40,6 @@
 #include <LibWeb/Page/PageState.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
-#include <LibWeb/Platform/Timer.h>
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWeb/StyleEngineRustFFI.h>
@@ -147,8 +147,6 @@ void EventLoop::visit_edges(Visitor& visitor)
     visitor.visit(m_task_queue);
     visitor.visit(m_currently_running_task);
     visitor.visit(m_rendering_task_function);
-    visitor.visit(m_system_event_loop_timer);
-    visitor.visit(m_idle_period_timer);
     visitor.visit(m_navigables_with_frames_in_flight);
     visitor.visit(m_navigables_with_clock_lanes);
 }
@@ -161,11 +159,8 @@ void EventLoop::schedule()
 
 void EventLoop::schedule_for_queued_task()
 {
-    if (!m_system_event_loop_timer) {
-        m_system_event_loop_timer = Platform::Timer::create_single_shot(GC::Heap::the(), AK::Duration::from_milliseconds(0), GC::create_function(GC::Heap::the(), GC::captures(*this), [](EventLoop& self) {
-            self.process();
-        }));
-    }
+    if (!m_system_event_loop_timer)
+        m_system_event_loop_timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(0), [this] { process(); });
 
     if (!m_system_event_loop_timer->is_active())
         m_system_event_loop_timer->restart();
@@ -437,11 +432,8 @@ bool EventLoop::run_one_turn_of_the_processing_model()
             //     callbacks spin continuously even when they have no work to do. A callback requested from
             //     anything but an idle callback starts an idle period right away (see did_request_idle_callback()).
             m_idle_callback_requested_outside_idle_period = false;
-            if (!m_idle_period_timer) {
-                m_idle_period_timer = Platform::Timer::create_single_shot(GC::Heap::the(), AK::Duration::from_milliseconds(50), GC::create_function(GC::Heap::the(), GC::captures(*this), [](EventLoop& self) {
-                    self.schedule();
-                }));
-            }
+            if (!m_idle_period_timer)
+                m_idle_period_timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(50), [this] { schedule(); });
             m_idle_period_timer->restart();
 
             // 1. Set this event loop's last idle period start time to the unsafe shared current time.

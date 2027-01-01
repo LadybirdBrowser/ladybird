@@ -345,8 +345,8 @@ private:
     // https://html.spec.whatwg.org/multipage/webappapis.html#last-idle-period-start-time
     double m_last_idle_period_start_time { 0 };
 
-    GC::Ptr<Platform::Timer> m_system_event_loop_timer;
-    GC::Ptr<Platform::Timer> m_idle_period_timer;
+    RefPtr<Core::Timer> m_system_event_loop_timer;
+    RefPtr<Core::Timer> m_idle_period_timer;
     u64 m_task_generation_of_last_idle_callback { 0 };
     bool m_idle_callback_requested_outside_idle_period { false };
     bool m_may_have_idle_callbacks { false };
