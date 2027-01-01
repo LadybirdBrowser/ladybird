@@ -86,7 +86,6 @@ private:
     friend class PulseAudioStream;
     friend class PulseAudioRecordStream;
 
-    PulseAudioContext*& nullable_instance();
     ErrorOr<void> wait_for_operation(pa_operation*, StringView error_message);
 
     pa_threaded_mainloop* m_main_loop { nullptr };

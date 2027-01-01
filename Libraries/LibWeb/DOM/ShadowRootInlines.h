@@ -13,11 +13,6 @@
 
 namespace Web::DOM {
 
-inline RustFFI::ShadowRootCore& shadow_root_core(ShadowRoot& shadow_root)
-{
-    return reinterpret_cast<RustFFI::ShadowRootPrefix&>(shadow_root).core;
-}
-
 inline RustFFI::ShadowRootCore const& shadow_root_core(ShadowRoot const& shadow_root)
 {
     return reinterpret_cast<RustFFI::ShadowRootPrefix const&>(shadow_root).core;

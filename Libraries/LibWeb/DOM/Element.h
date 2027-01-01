@@ -14,7 +14,7 @@
 #include <AK/Time.h>
 #include <AK/Utf16String.h>
 #include <LibGC/RootVector.h>
-#include <LibWeb/CSS/Selector.h>
+#include <LibWeb/CSS/PseudoElement.h>
 #include <LibWeb/DOM/ChildNode.h>
 #include <LibWeb/DOM/ElementData.h>
 #include <LibWeb/DOM/ParentNode.h>
@@ -135,9 +135,6 @@ public:
     // NB: False if the steps threw.
 
     void request_fullscreen_for_webdriver(GC::Ref<WebIDL::Promise>);
-
-    // https://fullscreen.spec.whatwg.org/#fullscreen-flag
-    bool is_fullscreen_element() const { return m_element_core.extra_flags & RustFFI::ELEMENT_EXTRA_FULLSCREEN; }
 
     // NB: Empty if the steps threw.
     Optional<Utf16String> outer_html() const;

@@ -51,7 +51,6 @@
 #include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/HTMLSelectElement.h>
 #include <LibWeb/HTML/HTMLSlotElement.h>
-#include <LibWeb/HTML/HTMLStyleElement.h>
 #include <LibWeb/HTML/HTMLTableCaptionElement.h>
 #include <LibWeb/HTML/HTMLTableElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -520,25 +519,6 @@ Element* Node::flat_tree_parent_element()
             return element;
     }
     return nullptr;
-}
-
-Node const* Node::parent_or_shadow_host_node() const
-{
-    if (is<ShadowRoot>(*this))
-        return host_of(static_cast<ShadowRoot const&>(*this));
-    return parent();
-}
-
-GC::RootVector<GC::Ref<Node>> Node::children_as_vector() const
-{
-    GC::RootVector<GC::Ref<Node>> nodes;
-
-    for_each_child([&](auto& child) {
-        nodes.append(child);
-        return IterationDecision::Continue;
-    });
-
-    return nodes;
 }
 
 // https://dom.spec.whatwg.org/#concept-node-remove

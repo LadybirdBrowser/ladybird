@@ -316,20 +316,6 @@ ByteString StandardPaths::user_data_directory()
     return LexicalPath::canonicalized_path(builder.to_byte_string());
 }
 
-Vector<ByteString> StandardPaths::system_data_directories()
-{
-#ifdef AK_OS_WINDOWS
-    dbgln("Core::StandardPaths::system_data_directories() is not implemented");
-    VERIFY_NOT_REACHED();
-#endif
-    auto data_directories = get_environment_if_not_empty("XDG_DATA_DIRS"sv).value_or("/usr/local/share:/usr/share"sv);
-    Vector<ByteString> paths;
-    data_directories.for_each_split_view(':', SplitBehavior::Nothing, [&paths](auto data_directory) {
-        paths.append(LexicalPath::canonicalized_path(data_directory));
-    });
-    return paths;
-}
-
 ErrorOr<ByteString> StandardPaths::runtime_directory()
 {
 #if !defined(AK_OS_WINDOWS)

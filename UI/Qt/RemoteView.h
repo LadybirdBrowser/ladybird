@@ -56,7 +56,6 @@ public:
     void did_make_link_to_highlight(Optional<URL::URL>);
 
     void set_state(Hub::ViewState);
-    void set_initial_state(Hub::ViewState state) { set_state(move(state)); }
 
     void did_update_zoom() { update_zoom(); }
 
