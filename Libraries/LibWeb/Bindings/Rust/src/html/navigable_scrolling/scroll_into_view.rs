@@ -129,7 +129,7 @@ pub(crate) fn scroll_element_into_view(
     //    resolved Promise and abort the remaining steps.
     cssom_view::update_layout_for_scroll(on_main_thread(), element, ScrollLayoutUpdate::ScrollIntoView);
     with_temporary_execution_context(realm_of_node_document(element), || {
-        if !cssom_view::has_layout_box(on_main_thread(), element) {
+        if !cssom_view::has_box_to_scroll_into_view(on_main_thread(), element) {
             if let Some(promise) = promise {
                 promise.resolve(Vm::of_this_thread(), Value::UNDEFINED);
             }
