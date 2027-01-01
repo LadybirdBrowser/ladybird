@@ -76,7 +76,7 @@ block6:
   [ 137] End value:reg5
 
 
-expect_type_error$88aceaff indexed-append-guards.js:4:9
+expect_type_error$69b66565 indexed-append-guards.js:4:9
   Registers: 6
   Blocks:    8
   Locals:    did_throw~0, error~1
@@ -101,26 +101,24 @@ block2:
   [  17] Mov dst:error~1, src:reg5
   [  1a] GetGlobal value_feedback:1, dst:reg5, `TypeError`
   [  22] InstanceOf dst:reg5, lhs:error~1, rhs:reg5
-  [  26] Not dst:reg5, src:reg5
-  [  29] JumpFalse condition:reg5, target:block4
+  [  26] JumpTrue condition:reg5, target:block4
 
 block3:
-  [  2f] Throw src:error~1
+  [  2c] Throw src:error~1
 
 block4:
-  [  31] Mov dst:did_throw~0, src:Bool(true)
+  [  2e] Mov dst:did_throw~0, src:Bool(true)
 
 block5:
-  [  34] Not dst:reg5, src:did_throw~0
-  [  37] JumpFalse condition:reg5, target:block7
+  [  31] JumpTrue condition:did_throw~0, target:block7
 
 block6:
-  [  3d] GetGlobal value_feedback:2, dst:reg5, `Error`
-  [  45] CallConstruct call_feedback:1, dst:reg5, callee:reg5, arguments:[String("Expected TypeError")]
-  [  4c] Throw src:reg5
+  [  37] GetGlobal value_feedback:2, dst:reg5, `Error`
+  [  3f] CallConstruct call_feedback:1, dst:reg5, callee:reg5, arguments:[String("Expected TypeError")]
+  [  46] Throw src:reg5
 
 block7:
-  [  4e] End value:Undefined
+  [  48] End value:Undefined
 
 Exception handlers:
   [   4 ..   10] => handler block2

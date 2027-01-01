@@ -13,7 +13,7 @@ block0:
   [  17] End value:reg5
 
 
-f$0fac7d51 for-of-continue-with-block-scope.js:2:15
+f$5fd8bc62 for-of-continue-with-block-scope.js:2:15
   Registers: 12
   Blocks:    7
   Locals:    t~0, o~1
@@ -35,32 +35,31 @@ block2:
   [  20] CreateLexicalEnvironment dst:reg9, parent:reg4, layout:0
   [  27] InitializeLexicalBinding `r`, src:reg8
   [  2c] GetImmutableBinding value_feedback:0, dst:reg10, `r`
-  [  33] Not dst:reg10, src:reg10
-  [  36] JumpFalse condition:reg10, target:block4
+  [  33] JumpTrue condition:reg10, target:block4
 
 block3:
-  [  3c] GetById dst:reg10, base:t~0, `push`
-  [  43] GetImmutableBinding value_feedback:1, dst:reg11, `r`
-  [  4a] Call call_feedback:0, dst:reg10, callee:reg10, this_value:t~0, arguments:[reg11]
-  [  52] SetLexicalEnvironment environment:reg4
-  [  54] JumpLoop target:block1
+  [  39] GetById dst:reg10, base:t~0, `push`
+  [  40] GetImmutableBinding value_feedback:1, dst:reg11, `r`
+  [  47] Call call_feedback:0, dst:reg10, callee:reg10, this_value:t~0, arguments:[reg11]
+  [  4f] SetLexicalEnvironment environment:reg4
+  [  51] JumpLoop target:block1
 
 block4:
-  [  59] GetById dst:reg10, base:t~0, `find`
-  [  60] NewFunction dst:reg11, shared_function_data_index:0
-  [  65] Call call_feedback:1, dst:reg10, callee:reg10, this_value:t~0, arguments:[reg11]
-  [  6d] Mov dst:o~1, src:reg10
-  [  70] SetLexicalEnvironment environment:reg4
-  [  72] JumpLoop target:block1
+  [  56] GetById dst:reg10, base:t~0, `find`
+  [  5d] NewFunction dst:reg11, shared_function_data_index:0
+  [  62] Call call_feedback:1, dst:reg10, callee:reg10, this_value:t~0, arguments:[reg11]
+  [  6a] Mov dst:o~1, src:reg10
+  [  6d] SetLexicalEnvironment environment:reg4
+  [  6f] JumpLoop target:block1
 
 block5:
-  [  77] Catch value_feedback:2, dst:reg9
-  [  7b] SetLexicalEnvironment environment:reg4
-  [  7d] IteratorClose iterator_object:reg5, iterator_next:reg6, exception:reg9
-  [  83] Throw src:reg9
+  [  74] Catch value_feedback:2, dst:reg9
+  [  78] SetLexicalEnvironment environment:reg4
+  [  7a] IteratorClose iterator_object:reg5, iterator_next:reg6, exception:reg9
+  [  80] Throw src:reg9
 
 block6:
-  [  85] Return value:t~0
+  [  82] Return value:t~0
 
 Exception handlers:
-  [  20 ..   77] => handler block5
+  [  20 ..   74] => handler block5
