@@ -56,6 +56,7 @@ use crate::runtime::function_prototype::{self, with_list_from_array_like};
 use crate::runtime::iterator::get_iterator_values;
 use crate::runtime::math_object;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
+use crate::runtime::promise_resolving_function::PromiseResolvingFunction;
 use crate::runtime::property_attributes::DEFAULT_ATTRIBUTES;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::proxy_object::ProxyObject;
@@ -727,10 +728,18 @@ pub unsafe extern "C" fn libjs_jit_call(vm: *const Vm, frame: *mut ExecutionCont
                 let (apply, function) = (load(call.callee), load(call.this_value));
                 return apply_forwarding_arguments_from_jit(vm, &site, apply, function, load(*this_argument)).to_bits();
             }
+            // OPTIMIZATION: A promise resolve function only needs the first argument.
+            let callee = load(call.callee);
+            if callee.is_object()
+                && let Some(resolve) = callee.as_object().downcast::<PromiseResolvingFunction>()
+                && let Some(value) =
+                    resolve.try_resolve_primitive(vm, operands.first().copied().map(load).unwrap_or(Value::UNDEFINED))
+            {
+                return site.store_result(value).to_bits();
+            }
             let mut storage = ArgumentStorage::empty();
             storage.fill_from(vm, operands.iter().map(|operand| load(*operand)));
             let arguments = storage.values();
-            let callee = load(call.callee);
             let this_value = load(call.this_value);
             if let Some(control) = call_from_jit(vm, &site, callee, this_value, &arguments, 0) {
                 return control.to_bits();

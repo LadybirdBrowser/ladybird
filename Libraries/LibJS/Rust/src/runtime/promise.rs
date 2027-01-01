@@ -332,7 +332,7 @@ pub fn safe_promise_resolve(
         .resolve()
         .downcast::<PromiseResolvingFunction>()
         .expect("the capability has the resolve function of a Promise");
-    if resolve_function.mark_already_resolved() {
+    if resolve_function.take_promise().is_some() {
         vm.host_enqueue_promise_job()(vm, PromiseJob::Function(deferred_steps), Some(promise.shape().realm()));
     }
     Ok(Value::UNDEFINED)
@@ -446,55 +446,7 @@ impl Promise {
     pub fn create_resolving_functions_in_realm(&self, vm: &Vm, realm: Gc<Realm>) -> ResolvingFunctions {
         self.has_resolver.set(true);
 
-        // 1. Let alreadyResolved be the Record { [[Value]]: false }.
-        // NOTE: This is stored directly on the resolve function. The reject function keeps the resolve function alive and
-        //       uses the same bit.
-
-        // 2. Let stepsResolve be the algorithm steps defined in Promise Resolve Functions.
-        // 3. Let lengthResolve be the number of non-optional parameters of the function definition in Promise Resolve Functions.
-        // 4. Let resolve be CreateBuiltinFunction(stepsResolve, lengthResolve, "", « [[Promise]], [[AlreadyResolved]] »).
-        // 5. Set resolve.[[Promise]] to promise.
-        // 6. Set resolve.[[AlreadyResolved]] to alreadyResolved.
-
-        // 27.2.1.3.2 Promise Resolve Functions, https://tc39.es/ecma262/#sec-promise-resolve-functions
-        let resolve_function = PromiseResolvingFunction::create_resolve(vm, realm, self.as_gc());
-
-        // 7. Let stepsReject be the algorithm steps defined in Promise Reject Functions.
-        // 8. Let lengthReject be the number of non-optional parameters of the function definition in Promise Reject Functions.
-        // 9. Let reject be CreateBuiltinFunction(stepsReject, lengthReject, "", « [[Promise]], [[AlreadyResolved]] »).
-        // 10. Set reject.[[Promise]] to promise.
-        // 11. Set reject.[[AlreadyResolved]] to alreadyResolved.
-
-        // 27.2.1.3.1 Promise Reject Functions, https://tc39.es/ecma262/#sec-promise-reject-functions
-        let reject_function = PromiseResolvingFunction::create_reject(vm, realm, self.as_gc(), resolve_function);
-
-        // 12. Return the Record { [[Resolve]]: resolve, [[Reject]]: reject }.
-        ResolvingFunctions {
-            resolve: resolve_function.upcast(),
-            reject: reject_function.upcast(),
-        }
-    }
-
-    // 27.2.1.3.2 Promise Resolve Functions, https://tc39.es/ecma262/#sec-promise-resolve-functions
-    pub fn resolve_function_steps(vm: &Vm, promise: Gc<Promise>, already_resolved: &Cell<bool>) -> Value {
-        let resolution = vm.argument(0);
-
-        // 1. Let F be the active function object.
-        // 2. Assert: F has a [[Promise]] internal slot whose value is an Object.
-        // 3. Let promise be F.[[Promise]].
-
-        // 4. Let alreadyResolved be F.[[AlreadyResolved]].
-        // 5. If alreadyResolved.[[Value]] is true, return undefined.
-        if already_resolved.get() {
-            return Value::UNDEFINED;
-        }
-
-        // 6. Set alreadyResolved.[[Value]] to true.
-        already_resolved.set(true);
-
-        // NB: PerformPromiseResolution performs steps 7 to 16.
-        promise.perform_promise_resolution(vm, resolution, ThenCallTiming::Sync);
-        Value::UNDEFINED
+        PromiseResolvingFunction::create_pair(vm, realm, self.as_gc())
     }
 
     /// Resolves the promise with `resolution` like the resolve function of new resolving functions would, for a promise
@@ -512,14 +464,28 @@ impl Promise {
     }
 
     // PerformPromiseResolution ( promise, resolution, thenCallTiming ), https://tc39.es/proposal-thenable-curtailment/#sec-perform-promise-resolution
+    #[inline]
     pub fn perform_promise_resolution(&self, vm: &Vm, resolution: Value, then_call_timing: ThenCallTiming) {
+        // 1. Assert: promise has a [[PromiseState]] internal slot.
+        // OPTIMIZATION: Only an object can be the promise itself.
+        // 3. If resolution is not an Object, then
+        if !resolution.is_object() {
+            // a. Perform FulfillPromise(promise, resolution).
+            self.fulfill(vm, resolution);
+
+            // b. Return unused.
+            return;
+        }
+
+        self.resolve_object(vm, resolution, then_call_timing);
+    }
+
+    fn resolve_object(&self, vm: &Vm, resolution: Value, then_call_timing: ThenCallTiming) {
         let realm = vm.current_realm().expect("there is a current realm");
         let promise = self.as_gc();
 
-        // 1. Assert: promise has a [[PromiseState]] internal slot.
-
         // 2. If SameValue(resolution, promise) is true, then
-        if resolution.is_object() && resolution.as_object() == promise.upcast() {
+        if resolution.as_object() == promise.upcast() {
             // a. Let selfResolutionError be a newly created TypeError object.
             let self_resolution_error =
                 TypeError::create_with_message(vm, realm, Utf16String::from_utf8("Cannot resolve promise with itself"));
@@ -528,15 +494,6 @@ impl Promise {
             promise.reject(vm, Value::from_object(self_resolution_error));
 
             // c. Return unused.
-            return;
-        }
-
-        // 3. If resolution is not an Object, then
-        if !resolution.is_object() {
-            // a. Perform FulfillPromise(promise, resolution).
-            promise.fulfill(vm, resolution);
-
-            // b. Return unused.
             return;
         }
 
@@ -585,33 +542,6 @@ impl Promise {
         vm.host_enqueue_promise_job()(vm, job.job, job.realm);
 
         // 12. Return unused.
-    }
-
-    // 27.2.1.3.1 Promise Reject Functions, https://tc39.es/ecma262/#sec-promise-reject-functions
-    pub fn reject_function_steps(vm: &Vm, promise: Gc<Promise>, already_resolved: &Cell<bool>) -> Value {
-        let reason = vm.argument(0);
-
-        // NB: An exception that rejects a promise is no longer thrown, even when the promise is already resolved.
-        vm.forget_throw_site_of(reason);
-
-        // 1. Let F be the active function object.
-        // 2. Assert: F has a [[Promise]] internal slot whose value is an Object.
-        // 3. Let promise be F.[[Promise]].
-
-        // 4. Let alreadyResolved be F.[[AlreadyResolved]].
-        // 5. If alreadyResolved.[[Value]] is true, return undefined.
-        if already_resolved.get() {
-            return Value::UNDEFINED;
-        }
-
-        // 6. Set alreadyResolved.[[Value]] to true.
-        already_resolved.set(true);
-
-        // 7. Perform RejectPromise(promise, reason).
-        promise.reject(vm, reason);
-
-        // 8. Return undefined.
-        Value::UNDEFINED
     }
 
     /// FulfillPromise for a promise that has no reactions, and that nothing else resolves.

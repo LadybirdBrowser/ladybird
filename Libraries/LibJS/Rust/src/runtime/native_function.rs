@@ -125,6 +125,16 @@ impl NativeFunction {
         Self::from_function_object(base, None, realm)
     }
 
+    /// An anonymous builtin with its length and name already in the inline slots when it enters the heap.
+    #[inline]
+    pub(super) fn new_anonymous(vm: &Vm, class: &'static Class, realm: Gc<Realm>, length: i32) -> Self {
+        let function = Self::new_with_native_function_shape(class, realm, None);
+        function.inline_named_storage[realm.native_function_length_offset() as usize].set(Value::from_i32(length));
+        function.inline_named_storage[realm.native_function_name_offset() as usize]
+            .set(Value::from_string(vm.empty_string()));
+        function
+    }
+
     pub fn new_with_prototype(
         vm: &Vm,
         class: &'static Class,
@@ -190,14 +200,12 @@ impl NativeFunction {
 
     /// CreateBuiltinFunction(steps, length, "", « ») of the current realm.
     pub fn create_anonymous_closure<S: NativeClosure>(vm: &Vm, steps: S, length: i32) -> Gc<NativeFunction> {
-        Self::create_closure(
-            vm,
-            steps,
-            length,
-            &PropertyKey::from(Utf16FlyString::default()),
-            None,
-            None,
-        )
+        let realm = vm.current_realm().expect("there is a current realm");
+        allocate_object(vm, |_| CapturingNativeFunction {
+            base: Self::new_anonymous(vm, CapturingNativeFunction::CLASS, realm, length),
+            steps: Box::new(steps),
+        })
+        .upcast()
     }
 
     pub fn create_with_constructor<S: NativeClosure>(
