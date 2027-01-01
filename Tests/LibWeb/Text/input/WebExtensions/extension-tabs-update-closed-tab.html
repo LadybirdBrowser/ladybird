@@ -1,0 +1,29 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A call of tabs.update() that waits for the window to show the tab fails once the tab closes.
+    promiseTest(async () => {
+        const iframe = document.createElement("iframe");
+        const nextMessage = () =>
+            new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        const ask = message => {
+            const answer = nextMessage();
+            iframe.contentWindow.postMessage(message, "*");
+            return answer;
+        };
+        iframe.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/unplaced-tabs-page.html";
+        const ready = nextMessage();
+        document.body.appendChild(iframe);
+        await ready;
+
+        const { tabId } = await ask({ step: "open" });
+        await internals.reportWindowForTesting(
+            JSON.stringify({ tabs: ["this", tabId], current: 0, ignoreTabActivations: true })
+        );
+        const { settled } = await ask({ step: "update", tabId, properties: { active: true } });
+        println(`before the tab closes: ${settled}`);
+        await ask({ step: "close", tabId });
+        const { result } = await ask({ step: "result" });
+        println(`once the tab closed: ${result.replace(String(tabId), "N")}`);
+    });
+</script>

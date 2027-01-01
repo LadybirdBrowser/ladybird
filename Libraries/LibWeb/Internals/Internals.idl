@@ -551,8 +551,9 @@ interface Internals {
     // Sends the browser a report of a window, as a UI would, as JSON: {window, tabs, current, focused, closing, popup,
     // state, moved, close}, where a window of null is a new one, a tab of "new" is a new tab and "this" the tab of this
     // page, and close names tabs that close before the report. Set handleDiscards to true to have this test's UI
-    // answer requests to discard tabs in its windows. Resolves with the window and the tabs of the report as JSON,
-    // or with why it was not sent.
+    // answer requests to discard tabs in its windows, and ignoreTabActivations to true to have it never show a tab of
+    // the report that the browser asks it to show. Resolves with the window and the tabs of the report as JSON, or with
+    // why it was not sent.
     Promise<DOMString> reportWindowForTesting(DOMString report);
     // Resolves with the JSON of the next request of extensions for the windows that this page reported, as the UI gets
     // it: {id, kind, moves, tab, window, pinned, urls, focused, state, popup, left, top, width, height, drawAttention}.
