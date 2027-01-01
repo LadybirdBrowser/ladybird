@@ -1,0 +1,132 @@
+Protocol
+sent: one.slow, two.quick
+settled: AbortError, other actor, slow 2, quick 1
+ProtocolError: wrongState, Not now, one
+unrecognizedPacketType
+an event from before the listener
+text: true
+after a new greeting: connectionReset
+packets since the greeting: 1
+
+Session
+target https://example.com/0, before none
+walkers made: 1
+available: [{"resourceId":"r1","url":"a","status":"200"}]
+updated: [{"resourceId":"r1","url":"a","status":"200","totalTime":5}]
+evaluated: Point {x: 1}
+released: object1
+removed: 1
+request to the old page: AbortError
+target https://example.com/1, before https://example.com/0
+tabInUse
+
+List
+first rows: Row 0,Row 1, few elements: true
+visible after a scroll: 1000,1010
+visible after ten rows more above: 1010,1020
+selected 1012, rows drawn for it: 0
+after keys: 1022
+last row: *Row 100009
+active row: Row 100009, 100010 of 100010
+in a long list: 2500000,2500010
+three rows on: 2500003,2500013
+at its end: 4999990,5000000, last row at the bottom: true
+
+Table
+as they came: c 0 ,a 1 ,b 2 
+by name: a 1 ,*b 2 ,c 0 , ascending
+after a change: aa 9 ,*b 2 ,c 0 ,z 1 
+filtered: aa 9 ,c 0 ,z 1 , selected b
+
+Tree
+open: root,first,inner,leaf,last,/root
+closed by keys: root,first,*inner,last,/root
+moved: root,new,last,*inner,/root
+removed: *root,last,/root
+
+Values
+'say "hi"'
+1.5
+true
+-0
+undefined
+null
+12n
+Point {x: 1}
+(12) [1, "two", Point {…}, …]
+Map(1) {"key" → 1}
+ƒ run()
+TypeError: no
+1970-01-01T00:00:00.000Z
+<img src=""><script>alert(1)</script>">
+Promise
+markup stays text: true
+actors: a,b
+point: Point {x: 1}
+x: "<img src=x onerror=alert(1)>"
+a b: getter
+Prototype: {…}
+map: Map(1) {"key" → 1} | Entries | "one" → 1 | Point {…} → 2 | key: Point {x: 1} | value: 2 | x: "<img src=x onerror=alert(1)>" | a b: getter | Prototype: {…}
+
+Text
+1a one | 2b two | 3c one
+colored: b
+found: 2
+the line of the keys: 1
+selected: "one\nb "
+{
+  "id": 12345678901234567890,
+  "price": 1.10,
+  "most": 1e400
+}
+deeply nested text stays small: true
+
+Console
+at the end: *Show 10 more lines
+all lines: 33, selected 3
+objects held: 2
+errors: 2 of 5
+errors: 3 of 7
+released: 3, rows 0
+inside: level 101
+in no group: level 1
+
+Layers
+div#<b>faded</b>opacity 0.5 | Content50 × 252.0 kB | Page background50 × 252.0 kB
+2 layers · 4.1 kB · 0 tiles/s
+planes: 2
+*div#<b>faded</b>opacity 0.5 | Content50 × 252.0 kB | Page background50 × 252.0 kB
+div#<b>faded</b> | Effect | It applies to everything in it as a whole. | Opacity | 0.5 | Element | div#<b>faded</b>
+hides: 2
+the same row after a change: true
+Page50 × 254.1 kB
+the only layer: *Page50 × 254.1 kB
+last request: stop
+
+Shell
+errors: 1
+result: Point {x: 1}
+recalled: object
+saved history: earlier,object
+saved breakpoint: https://example.com/a.js:3 if x > 1
+saved on another site: {"history":["other"]}
+paused: true, Paused on breakpoint, in network
+step: next
+resumed
+elements target https://example.com/1
+elements shows
+elements hides
+network target https://example.com/1
+network shows
+console target https://example.com/1
+console shows
+console target https://example.com/2
+network target https://example.com/2
+elements ends
+console ends
+network ends
+network target https://example.com/2
+network shows
+console target https://example.com/2
+console shows
+Open developer tools from a tab

@@ -1,0 +1,285 @@
+/* The Layers panel. */
+
+.layers-panel {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100%;
+}
+.layers-bar {
+    container-type: inline-size;
+}
+.layers-bar .tool {
+    gap: 5px;
+}
+.layer-totals {
+    overflow: hidden;
+    min-width: 0;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.layers-content,
+.layers-content > .split {
+    min-height: 0;
+    height: 100%;
+}
+@container (width < 560px) {
+    .layers-bar .tool:has(svg) span {
+        display: none;
+    }
+}
+
+/* The tree. */
+.layer-tree-area {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+}
+.layer-tree .row {
+    box-sizing: border-box;
+    width: calc(100% - 12px);
+    min-width: 0;
+}
+/* The name comes first: what does not fit beside it wraps to a line that does not show. */
+.layer-tree .row-content {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    overflow: hidden;
+    min-width: 0;
+    height: 24px;
+    line-height: 24px;
+}
+.layer-title {
+    display: flex;
+    flex: none;
+    align-items: center;
+    max-width: 100%;
+    height: 24px;
+}
+.layer-tree input {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    margin: 0 7px 0 0;
+}
+.layer-tree .swatch {
+    flex: none;
+    margin-right: 6px;
+}
+.layer-name {
+    flex: 0 1 auto;
+    overflow: hidden;
+    min-width: 40px;
+    text-overflow: ellipsis;
+}
+.layer-group .layer-name {
+    color: var(--syntax-tag);
+}
+.layer-tree .pill {
+    flex: none;
+}
+.layer-tree .layer-measures {
+    display: flex;
+    flex: none;
+    margin-left: auto;
+    color: var(--muted);
+    font: 11px/24px system-ui;
+    font-variant-numeric: tabular-nums;
+}
+.layer-tree .layer-measures span {
+    font-family: inherit;
+}
+.layer-size {
+    padding-left: 10px;
+}
+.layer-memory {
+    min-width: 62px;
+    text-align: right;
+}
+.layer-tree .hidden-layer :is(.swatch, .layer-name, .pill, .layer-measures) {
+    opacity: 0.5;
+}
+.layer-page-note {
+    margin: 0;
+    padding: 8px 12px;
+    border-top: 1px solid var(--separator-soft);
+    color: var(--muted);
+    line-height: 1.45;
+}
+
+/* The layers over each other. */
+.layer-scene {
+    container-type: size;
+    position: relative;
+    overflow: hidden;
+    background: var(--surface);
+}
+.layer-stage {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    outline: none;
+    cursor: grab;
+    touch-action: none;
+}
+.layer-stage.dragging {
+    cursor: grabbing;
+}
+.layer-stage:focus-visible {
+    box-shadow: inset 0 0 0 1px var(--focus-edge);
+}
+.layer-world {
+    --line: 1px;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 0;
+    height: 0;
+    transform-origin: 0 0;
+    transform-style: preserve-3d;
+    will-change: transform;
+}
+.flat .layer-world {
+    transform-style: flat;
+}
+.layer-viewport,
+.layer-plane {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: 0 0;
+}
+.layer-viewport {
+    box-sizing: border-box;
+    border: var(--line) solid var(--muted);
+}
+.layer-plane {
+    outline: var(--line) solid color-mix(in srgb, var(--layer) 70%, transparent);
+}
+.layer-plane img {
+    position: absolute;
+    pointer-events: none;
+}
+.layer-plane.hovered {
+    background: color-mix(in srgb, var(--layer) 22%, transparent);
+    outline: calc(2 * var(--line)) solid var(--layer);
+}
+.layer-plane.selected {
+    background: color-mix(in srgb, var(--primary) 14%, transparent);
+    outline: calc(3 * var(--line)) solid var(--primary);
+}
+.layer-plane.hidden-layer {
+    background: none;
+    outline-style: dashed;
+}
+.layer-plane.hidden-layer img {
+    display: none;
+}
+.layer-view-controls {
+    position: absolute;
+    bottom: 10px;
+    left: 50%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 3px 6px;
+    border: 1px solid var(--separator-soft);
+    border-radius: 9px;
+    background: var(--page);
+    transform: translateX(-50%);
+}
+.layer-view-controls .tabs button {
+    height: 22px;
+    padding: 0 9px;
+    font-size: 12px;
+}
+.layer-distance {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+}
+.layer-distance svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.3;
+    stroke-linejoin: round;
+}
+.layer-distance input {
+    width: 84px;
+    margin: 0;
+}
+.flat .layer-distance {
+    display: none;
+}
+@container (width < 300px) {
+    .layer-distance input {
+        width: 50px;
+    }
+}
+
+/* The selected one. */
+.layer-details {
+    overflow: auto;
+    user-select: text;
+}
+.layer-details h2 {
+    margin: 0;
+    padding: 12px 14px 0;
+    overflow-wrap: anywhere;
+    font-size: 12.5px;
+    font-weight: 600;
+}
+.layer-details h3 {
+    margin: 0;
+    padding: 14px 14px 5px;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+}
+.layer-details p {
+    margin: 0;
+    padding: 0 14px;
+    line-height: 1.5;
+}
+.layer-details .facts {
+    margin: 0;
+    padding: 0 14px;
+    font-variant-numeric: tabular-nums;
+}
+.layer-details .facts dd {
+    margin: 0;
+}
+.layer-details section:last-child {
+    padding-bottom: 14px;
+}
+.layer-owners,
+.layer-causes {
+    margin: 0;
+    padding: 0 14px;
+    list-style: none;
+    line-height: 1.6;
+}
+.layer-owners .link-button {
+    padding: 0;
+    color: var(--link);
+    font-weight: 400;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+.layer-note,
+.layer-count {
+    color: var(--muted);
+}
+.layer-count {
+    margin-left: 6px;
+    font-variant-numeric: tabular-nums;
+}
+.layer-tiles {
+    display: block;
+    margin: 10px 14px 8px;
+    color: var(--muted);
+}

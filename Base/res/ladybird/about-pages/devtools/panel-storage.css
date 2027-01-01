@@ -1,0 +1,111 @@
+/* The Storage panel. */
+
+.storage-places.mono,
+.storage-places.mono * {
+    font-family: inherit;
+    font-size: 12px;
+}
+.storage-places .row {
+    box-sizing: border-box;
+    width: calc(100% - 12px);
+}
+.storage-places .row-content {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.storage-places .none > .row-content {
+    color: var(--syntax-dim);
+}
+
+.storage-middle,
+.storage-value {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+.storage-middle > .subbar,
+.storage-value > .subbar {
+    flex: none;
+}
+.storage-content,
+.storage-message {
+    flex: 1;
+    min-height: 0;
+}
+.storage-more {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 32px;
+    border-top: 1px solid var(--separator-soft);
+    color: var(--muted);
+}
+.storage-more .tool {
+    color: var(--link);
+}
+
+/* The tree has no room in a narrow panel, and this takes its place. */
+.storage .storage-place {
+    display: none;
+    flex: none;
+    max-width: 50%;
+    margin-right: 4px;
+    font-weight: 500;
+}
+.storage.column .storage-place {
+    display: inline-flex;
+}
+.storage-place span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.storage-place svg {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    transform: rotate(90deg);
+}
+
+.storage .table input[type="checkbox"] {
+    display: block;
+    width: 13px;
+    height: 13px;
+    margin: 0;
+}
+.storage .table .row {
+    align-items: center;
+}
+
+.storage .table .inline-editor {
+    font-family: inherit;
+    font-size: 12px;
+}
+
+/* The value of the selected item. */
+.storage-name {
+    flex: 1;
+    overflow: hidden;
+    min-width: 0;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.storage-value > .text-view {
+    flex: 1;
+    min-height: 60px;
+}
+.storage-value > .facts {
+    flex: 0 1 auto;
+    min-height: 0;
+    margin: 0;
+    padding: 10px 14px;
+    overflow: auto;
+    border-top: 1px solid var(--separator-soft);
+    font-variant-numeric: tabular-nums;
+}
+.storage-value .facts dd {
+    margin: 0;
+}

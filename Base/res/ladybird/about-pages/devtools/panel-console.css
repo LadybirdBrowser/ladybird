@@ -1,0 +1,168 @@
+/* The console panel. */
+
+.console {
+    display: grid;
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+}
+.console > .list,
+.console-empty {
+    grid-area: 2 / 1;
+    min-height: 0;
+}
+.console > .list {
+    overflow-x: hidden;
+}
+.console-empty {
+    z-index: 1;
+}
+
+/* Rows: a mark, a twisty, the text, and at the right how often it came and from where. */
+.console-list .row {
+    padding: 0 12px 0 calc(8px + var(--depth, 0) * 14px);
+}
+.console-list .row.first {
+    box-shadow: inset 0 1px 0 var(--separator-soft);
+}
+.console-list .mark {
+    display: inline-flex;
+    flex: none;
+    width: 16px;
+}
+.console-list .mark svg {
+    width: 13px;
+    height: 13px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.console-list .twisty {
+    margin-left: 0;
+}
+.console-list .content {
+    flex: 1;
+    overflow: hidden;
+    min-width: 0;
+    line-height: var(--row-height);
+    text-overflow: ellipsis;
+    cursor: text;
+    unicode-bidi: isolate;
+}
+.console-list .property-row.leaf .content,
+.console-list .text-row .content {
+    cursor: text;
+}
+.console-list .value:is(.object, .function, .node),
+.console-list .property-row:not(.leaf) .content,
+.console-list .group .content,
+.console-list .twisty {
+    cursor: default;
+}
+.console-list .row.chosen {
+    background: var(--selected);
+}
+
+.console-list .error:is(.text-row, .more-row) {
+    background: var(--error-fill);
+    color: var(--error);
+}
+.console-list .warning:is(.text-row, .more-row) {
+    background: var(--warning-fill);
+}
+.console-list .error.first {
+    box-shadow: inset 0 1px 0 var(--error-fill);
+}
+.console-list .warning.first {
+    box-shadow: inset 0 1px 0 var(--warning-fill);
+}
+.console-list .row.error:is(.selected, .chosen),
+.console-list .row.warning:is(.selected, .chosen) {
+    background: var(--selected);
+}
+.console-list .error .mark {
+    color: var(--error);
+}
+.console-list .warning .mark {
+    color: var(--warning);
+}
+.console-list .info .mark,
+.console-list .input .mark {
+    color: var(--link);
+}
+.console-list .debug.text-row .content {
+    color: var(--muted);
+}
+.console-list .input .mark svg {
+    stroke-width: 2;
+}
+/* A result points back at its input. */
+.console-list .result:not(.error) .mark {
+    color: var(--syntax-dim);
+}
+.console-list .result:not(.error) .mark svg {
+    transform: scaleX(-1);
+}
+.console-list .result.first {
+    box-shadow: none;
+}
+.console-list .group .content {
+    font-weight: 600;
+}
+
+.console-list .count {
+    flex: none;
+    margin-left: 8px;
+    padding: 0 6px;
+    border-radius: 8px;
+    background: var(--control);
+    color: var(--body);
+    font: 10px/15px system-ui;
+    font-variant-numeric: tabular-nums;
+}
+.console-list .count:empty,
+.console-list .place:empty {
+    display: none;
+}
+.console-list .place {
+    flex: none;
+    margin-left: 14px;
+    color: var(--muted);
+}
+.console-list .place:hover {
+    color: var(--link);
+    text-decoration: underline;
+}
+.show-more {
+    color: var(--link);
+}
+
+/* Tables. */
+.console-list .table-row.first {
+    box-shadow: inset 0 1px 0 var(--separator-soft);
+}
+.console-list .table-row .content {
+    display: flex;
+}
+.console-list .table-cell {
+    flex: none;
+    overflow: hidden;
+    height: 100%;
+    padding: 0 1ch;
+    box-shadow: inset -1px -1px 0 var(--separator-soft);
+    line-height: var(--row-height);
+    text-overflow: ellipsis;
+    white-space: pre;
+}
+.console-list .header .table-cell {
+    color: var(--muted);
+}
+.console-list .gap {
+    overflow: hidden;
+    width: 0;
+}
+
+/* The result of an input shows in the list while that shows. */
+body:has(.panel:not([hidden]) > .console) .prompt-result {
+    display: none;
+}

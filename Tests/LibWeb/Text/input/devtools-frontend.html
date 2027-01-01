@@ -1,0 +1,695 @@
+<!doctype html>
+<script src="include.js"></script>
+<div id="host" style="width: 600px; height: 200px"></div>
+<script>
+    promiseTest(async () => {
+        const base = "resource://ladybird/about-pages/devtools";
+        const [
+            { Connection, FakeTransport },
+            { TabSession },
+            { VirtualList, VirtualTable },
+            { Tree },
+            grip,
+            { TextView },
+            { Shell },
+            { prettyPrint },
+        ] = await Promise.all(
+            ["protocol", "target", "virtual-list", "tree", "grip", "text-view", "main", "pretty-print"].map(
+                name => import(`${base}/${name}.js`)
+            )
+        );
+        const host = document.getElementById("host");
+        const style = document.createElement("style");
+        style.textContent = `.list { position: relative; overflow: auto; height: 200px } .scroll-content { position: relative }
+            .row { position: absolute; height: var(--row-height); white-space: pre } [hidden] { display: none !important }`;
+        document.head.append(style);
+        const drawn = async () => {
+            for (let i = 0; i < 3; ++i) await animationFrame();
+        };
+        const until = async condition => {
+            while (!condition()) await animationFrame();
+        };
+        const show = element => host.replaceChildren(element);
+        const rowsOf = ({ list = null, element }) =>
+            [...element.querySelectorAll(".row:not([hidden])")]
+                .sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top))
+                .map(row => `${row.classList.contains("selected") ? "*" : ""}${row.textContent}`);
+        const key = (element, name) =>
+            element.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+
+        println("Protocol");
+        {
+            const held = [];
+            const transport = new FakeTransport({
+                slow: () => new Promise(resolve => held.push(resolve)),
+                quick: { value: 1 },
+                fail: { error: "wrongState", message: "Not now" },
+            });
+            const connection = new Connection(transport);
+            transport.greet();
+            const order = [];
+            const slow = connection.request("one", "slow").then(({ value }) => order.push(`slow ${value}`));
+            const quick = connection.request("one", "quick").then(({ value }) => order.push(`quick ${value}`));
+            const controller = new AbortController();
+            const aborted = connection
+                .request("one", "quick", {}, { signal: controller.signal })
+                .catch(({ name }) => order.push(name));
+            controller.abort();
+            await connection.request("two", "quick").then(() => order.push("other actor"));
+            println(`sent: ${transport.requests.map(({ to, type }) => `${to}.${type}`).join(", ")}`);
+            transport.receive({ from: "one", type: "newMutations" });
+            held[0]({ value: 2 });
+            await Promise.all([slow, quick, aborted]);
+            println(`settled: ${order.join(", ")}`);
+            await connection
+                .request("one", "fail")
+                .catch(({ name, code, message, actor }) => println(`${name}: ${code}, ${message}, ${actor}`));
+            await connection.request("one", "nonsense").catch(({ code }) => println(code));
+            connection.on("one", "newMutations", () => println("an event from before the listener"));
+            await null;
+            await connection.request("one", "quick", { text: "half a pair \ud83d" });
+            println(`text: ${transport.requests.at(-1).text === "half a pair \ufffd"}`);
+            const pending = connection
+                .request("one", "slow")
+                .catch(({ code }) => println(`after a new greeting: ${code}`));
+            transport.greet();
+            await pending;
+            println(`packets since the greeting: ${transport.acknowledged}`);
+        }
+
+        let generation = 0;
+        const form = () => ({
+            actor: `target${generation}`,
+            consoleActor: `console${generation}`,
+            inspectorActor: `inspector${generation}`,
+            threadActor: `thread${generation}`,
+            url: `https://example.com/${generation}`,
+        });
+        const resources = (type, list, event = "resources-available-array") => ({
+            from: `target${generation}`,
+            type: event,
+            array: [[type, list]],
+        });
+        const object = {
+            type: "object",
+            actor: "object1",
+            class: "Point",
+            preview: { kind: "Object", ownPropertiesLength: 1, ownProperties: { x: { value: 1 } } },
+        };
+        const handlers = {
+            listTabs: { tabs: [{ actor: "tab" }] },
+            getWatcher: { actor: "watcher", traits: {} },
+            watchTargets: () => [{}, { type: "target-available-form", target: form() }],
+            watchResources: {},
+            listFrames: { frames: [] },
+            getWalker: () => ({ walker: { actor: `walker${generation}`, root: { actor: "document" } } }),
+            children: { nodes: [] },
+            release: {},
+            // The result comes together with the reply that names it.
+            evaluateJSAsync: ({ to, text }) => [
+                { resultID: text },
+                {
+                    type: "evaluationResult",
+                    resultID: text,
+                    result: text === "object" ? object : { type: "undefined" },
+                    hasException: false,
+                },
+            ],
+            enumProperties: { iterator: { actor: "iterator", count: 2 } },
+            enumEntries: { iterator: { actor: "entries", count: 2 } },
+            slice: ({ to }) => ({
+                ownProperties:
+                    to === "entries"
+                        ? {
+                              0: { value: { type: "mapEntry", preview: { key: "one", value: 1 } } },
+                              1: { value: { type: "mapEntry", preview: { key: object, value: 2 } } },
+                          }
+                        : { x: { value: "<img src=x onerror=alert(1)>" }, "a b": { get: { type: "undefined" } } },
+            }),
+            prototype: {
+                prototype: {
+                    type: "object",
+                    actor: "object2",
+                    class: "Object",
+                    preview: { kind: "Object", ownPropertiesLength: 12 },
+                },
+            },
+        };
+
+        println("\nSession");
+        {
+            const transport = new FakeTransport(handlers);
+            const connection = new Connection(transport);
+            transport.greet();
+            const session = await TabSession.open(connection);
+            session.onTarget((target, previous) => println(`target ${target.url}, before ${previous?.url ?? "none"}`));
+            const { target } = session;
+            await Promise.all([
+                target.request("walker", "children", { node: "a" }),
+                target.request("walker", "children", { node: "b" }),
+            ]);
+            println(`walkers made: ${transport.requests.filter(({ type }) => type === "getWalker").length}`);
+
+            transport.receive(resources("network-event", [{ resourceId: "r1", url: "a" }]));
+            transport.receive(
+                resources(
+                    "network-event",
+                    [{ resourceId: "r1", resourceUpdates: { status: "200" } }],
+                    "resources-updated-array"
+                )
+            );
+            session.onResource("network-event", {
+                available: list => println(`available: ${JSON.stringify(list)}`),
+                updated: list => println(`updated: ${JSON.stringify(list)}`),
+                removed: list => println(`removed: ${list.length}`),
+            });
+            transport.receive(
+                resources(
+                    "network-event",
+                    [{ resourceId: "r1", resourceUpdates: { totalTime: 5 } }],
+                    "resources-updated-array"
+                )
+            );
+            transport.receive(resources("console-message", [{ level: "log", arguments: [object] }]));
+            println(`evaluated: ${grip.valueText((await session.evaluate("object")).result)}`);
+            session.clearResources("console-message", "evaluation");
+            // The message and the result have the same object.
+            await until(() => transport.requests.some(({ type }) => type === "release"));
+            println(`released: ${transport.requests.filter(({ type }) => type === "release").map(({ to }) => to)}`);
+
+            transport.receive(
+                resources("document-event", [{ name: "will-navigate", newURI: "https://example.com/1" }])
+            );
+            transport.receive({ from: "watcher", type: "target-destroyed-form", target: form() });
+            await target.request("walker", "children").catch(({ name }) => println(`request to the old page: ${name}`));
+            ++generation;
+            transport.receive({ from: "watcher", type: "target-available-form", target: form() });
+            handlers.getWatcher = { error: "tabInUse", message: "In use" };
+            await TabSession.open(new Connection(transport)).catch(({ code }) => println(code));
+        }
+
+        println("\nList");
+        {
+            let count = 0;
+            const list = new VirtualList({
+                label: "Rows",
+                renderRow: (row, index) => {
+                    ++count;
+                    row.textContent = `Row ${index}`;
+                },
+            });
+            show(list.element);
+            list.setCount(100000);
+            await drawn();
+            println(
+                `first rows: ${rowsOf(list).slice(0, 2)}, few elements: ${list.element.querySelectorAll(".row").length < 30}`
+            );
+            list.element.scrollTop = 20000;
+            await drawn();
+            println(`visible after a scroll: ${list.visibleRange}`);
+            list.splice(0, 0, 10);
+            await drawn();
+            println(`visible after ten rows more above: ${list.visibleRange}`);
+            count = 0;
+            list.select(1012);
+            await drawn();
+            println(`selected ${list.selectedIndex}, rows drawn for it: ${count}`);
+            key(list.element, "ArrowDown");
+            key(list.element, "PageDown");
+            println(`after keys: ${list.selectedIndex}`);
+            key(list.element, "End");
+            await drawn();
+            println(`last row: ${rowsOf(list).at(-1)}`);
+            const active = document.getElementById(list.element.getAttribute("aria-activedescendant"));
+            println(
+                `active row: ${active.textContent}, ${active.getAttribute("aria-posinset")} of ${active.getAttribute("aria-setsize")}`
+            );
+
+            // More rows than a box can be high.
+            list.setCount(5000000);
+            list.scrollToIndex(2500000, "start");
+            await drawn();
+            println(`in a long list: ${list.visibleRange}`);
+            list.element.scrollTop += 60;
+            await drawn();
+            println(`three rows on: ${list.visibleRange}`);
+            list.scrollToEnd();
+            await drawn();
+            println(
+                `at its end: ${list.visibleRange}, last row at the bottom: ${list.rowElement(4999999).getBoundingClientRect().bottom === list.element.getBoundingClientRect().bottom}`
+            );
+            list.dispose();
+        }
+
+        println("\nTable");
+        {
+            const by = member => (a, b) => (a[member] < b[member] ? -1 : a[member] > b[member] ? 1 : 0);
+            const table = new VirtualTable({
+                id: "test",
+                label: "Files",
+                columns: ["name", "size"].map(id => ({
+                    id,
+                    label: id,
+                    compare: by(id),
+                    render: (cell, row) => (cell.textContent = `${row[id]} `),
+                })),
+            });
+            show(table.element);
+            const rows = ["c", "a", "b"].map((name, index) => ({ name, size: index }));
+            table.append(rows);
+            await drawn();
+            println(`as they came: ${rowsOf(table)}`);
+            table.select(rows[2]);
+            table.element.querySelector(".table-header button").click();
+            await drawn();
+            println(
+                `by name: ${rowsOf(table)}, ${table.element.querySelector("[role=columnheader]").getAttribute("aria-sort")}`
+            );
+            rows[1].name = "z";
+            table.append([{ name: "aa", size: 9 }]);
+            table.update();
+            await drawn();
+            println(`after a change: ${rowsOf(table)}`);
+            table.setFilter(({ name }) => name !== "b");
+            await drawn();
+            println(`filtered: ${rowsOf(table)}, selected ${table.selectedRow.name}`);
+            table.dispose();
+        }
+
+        println("\nTree");
+        {
+            const item = (name, children = []) => ({ name, children });
+            const inner = item("inner", [item("leaf")]);
+            const root = item("root", [item("first"), inner, item("last")]);
+            const tree = new Tree({
+                label: "Items",
+                canExpand: ({ children }) => children.length > 0,
+                hasClosingRow: ({ name }) => name === "root",
+                loadChildren: async ({ children }) => children,
+                renderRow: (content, { name }, { closing }) => void (content.textContent = closing ? `/${name}` : name),
+            });
+            show(tree.element);
+            tree.setRoots([root]);
+            await tree.expand(root, { deep: true });
+            await drawn();
+            println(`open: ${rowsOf(tree)}`);
+            tree.select(inner.children[0]);
+            key(tree.element, "ArrowLeft");
+            key(tree.element, "ArrowLeft");
+            await drawn();
+            println(`closed by keys: ${rowsOf(tree)}`);
+            tree.setChildren(root, [item("new"), root.children[2], inner]);
+            await drawn();
+            println(`moved: ${rowsOf(tree)}`);
+            tree.setChildren(root, [root.children[2]]);
+            await drawn();
+            println(`removed: ${rowsOf(tree)}`);
+            tree.dispose();
+        }
+
+        println("\nValues");
+        {
+            const element = value => grip.valueElement(value);
+            const values = [
+                'say "hi"',
+                1.5,
+                true,
+                { type: "-0" },
+                { type: "undefined" },
+                { type: "null" },
+                { type: "BigInt", text: "12" },
+                object,
+                {
+                    type: "object",
+                    actor: "a",
+                    class: "Array",
+                    preview: { kind: "ArrayLike", length: 12, items: [1, "two", { ...object, actor: "b" }] },
+                },
+                {
+                    type: "object",
+                    actor: "c",
+                    class: "Map",
+                    preview: { kind: "MapLike", size: 1, entries: [["key", 1]] },
+                },
+                { type: "object", actor: "d", class: "Function", displayName: "run" },
+                {
+                    type: "object",
+                    actor: "e",
+                    class: "TypeError",
+                    preview: { kind: "Error", name: "TypeError", message: "no" },
+                },
+                { type: "object", actor: "f", class: "Date", preview: { timestamp: 0 } },
+                {
+                    type: "object",
+                    actor: "g",
+                    class: "HTMLImageElement",
+                    preview: {
+                        kind: "DOMNode",
+                        nodeType: 1,
+                        nodeName: "img",
+                        attributes: { src: '"><script>alert(1)<\/script>' },
+                    },
+                },
+                { type: "object", actor: "h", class: "Promise", preview: null },
+            ];
+            for (const value of values) println(element(value).textContent);
+            const markup = "<img src=x onerror=alert(1)>";
+            println(
+                `markup stays text: ${element(markup).textContent === `"${markup}"` && !element(markup).querySelector("img")}`
+            );
+            println(`actors: ${grip.gripActors(values[8])}`);
+
+            const target = new FakeTransport(handlers);
+            const connection = new Connection(target);
+            const view = new grip.ObjectTree({
+                label: "Object",
+                target: () => ({
+                    requestActor: (actor, type, args) => connection.request(actor, type, args),
+                    release: () => {},
+                }),
+            });
+            show(view.element);
+            const entry = grip.property("point", object);
+            view.setRoots([entry]);
+            await view.expand(entry);
+            await drawn();
+            for (const row of rowsOf(view)) println(row);
+            const map = grip.property("map", values[9]);
+            view.setRoots([map]);
+            await view.expand(map);
+            const entries = view.childrenOf(map)[0];
+            await view.expand(entries);
+            await view.expand(view.childrenOf(entries)[1]);
+            await drawn();
+            println(rowsOf(view).join(" | "));
+            view.dispose();
+        }
+
+        println("\nText");
+        {
+            const view = new TextView({
+                label: "Source",
+                tokenizer: {
+                    initialState: 0,
+                    tokenize: (line, state) => ({
+                        tokens: line.startsWith("b") ? [[0, 1, `t${state}`]] : [],
+                        state: state + 1,
+                    }),
+                },
+            });
+            show(view.element);
+            view.setText("a one\r\nb two\nc one");
+            await drawn();
+            println(rowsOf(view).join(" | "));
+            println(`colored: ${view.element.querySelector("code .t1")?.textContent}`);
+            const found = await new Promise(resolve =>
+                view.search("ONE".toLowerCase(), progress => progress.done && resolve(progress))
+            );
+            view.findNext();
+            println(`found: ${found.count}`);
+            const clicked = [];
+            const lines = new TextView({ label: "Lines", onGutterClick: line => clicked.push(line) });
+            host.append(lines.element);
+            lines.setText("one\ntwo\nthree");
+            await drawn();
+            key(lines.element, "ArrowDown");
+            key(lines.element, "ArrowDown");
+            key(lines.element, "Enter");
+            println(`the line of the keys: ${clicked}`);
+            lines.dispose();
+            view.setSelection({ line: 1, column: 2 }, { line: 0, column: 2 });
+            println(`selected: ${JSON.stringify(view.selectedText)}`);
+            view.dispose();
+            const numbers = await prettyPrint('{"id":12345678901234567890,"price":1.10,"most":1e400}');
+            println(numbers.text.trim());
+            const nested = await prettyPrint("[".repeat(5000) + "]".repeat(5000));
+            println(`deeply nested text stays small: ${nested.text.length < 3000000}`);
+        }
+
+        println("\nConsole");
+        {
+            handlers.getWatcher = { actor: "watcher", traits: {} };
+            const transport = new FakeTransport(handlers);
+            const connection = new Connection(transport);
+            transport.greet();
+            const session = await TabSession.open(connection);
+            const { target } = session;
+            const panel = await (
+                await import(`${base}/panel-console.js`)
+            ).create({ session, target, settings: { get: () => undefined, set: () => {} } });
+            show(panel.element);
+            const log = (...messages) =>
+                transport.receive(
+                    resources(
+                        "console-message",
+                        messages.map(([level, ...values]) => ({ level, arguments: values }))
+                    )
+                );
+            const press = async name => {
+                key(panel.list.element, name);
+                await drawn();
+            };
+            const released = () => transport.requests.filter(({ type }) => type === "release").length;
+            const lines = Array.from({ length: 30 }, (_, index) => `line ${index}`).join("\n");
+            log(["log", object], ["log", "twice", object], ["error", "one"], ["log", lines]);
+            await until(() => rowsOf(panel.list).length > 5);
+            await press("End");
+            println(`at the end: ${rowsOf(panel.list).at(-1)}`);
+            await press("Enter");
+            println(`all lines: ${panel.list.count}, selected ${panel.list.selectedIndex}`);
+
+            await press("Home");
+            await press("ArrowRight");
+            await until(() => panel.list.count > 34);
+            println(`objects held: ${target.heldCount}`);
+            log(["groupEnd"], ["error", "two"]);
+            panel.reveal({ level: "error" });
+            println(`errors: ${panel.filter.status.textContent}`);
+            log(["error", "three"], ["log", "four"]);
+            await drawn();
+            println(`errors: ${panel.filter.status.textContent}`);
+            panel.reveal({ level: "all" });
+
+            session.clearResources("console-message");
+            await until(() => target.heldCount === 0);
+            await until(() => released() === 3);
+            println(`released: ${released()}, rows ${panel.list.count}`);
+            log(...Array.from({ length: 150 }, (_, index) => ["group", `group ${index}`]), ["log", "inside"]);
+            await until(() => panel.list.count === 151);
+            await press("End");
+            const last = document.getElementById(panel.list.element.getAttribute("aria-activedescendant"));
+            println(`${last.textContent}: level ${last.getAttribute("aria-level")}`);
+            log(...Array.from({ length: 150 }, () => ["groupEnd"]), ["log", "outside"]);
+            await until(() => panel.list.count === 152);
+            await press("End");
+            println(
+                `in no group: level ${document.getElementById(panel.list.element.getAttribute("aria-activedescendant")).getAttribute("aria-level")}`
+            );
+            panel.dispose();
+            session.close();
+        }
+
+        println("\nLayers");
+        {
+            const rect = (x, y, width, height) => ({ x, y, width, height });
+            const owner = (element, domNodeId) => ({ description: element, element, domNodeId });
+            const layer = (id, values) => ({
+                id,
+                kind: "painted",
+                color: 0xff0000,
+                hidden: false,
+                nodes: [],
+                effectGroup: null,
+                anchor: "document",
+                anchorNode: null,
+                presenter: "frame",
+                whyNotWindowServer: null,
+                isBase: false,
+                isAnimated: false,
+                reach: rect(0, 0, 100, 50),
+                bounds: rect(0, 0, 100, 50),
+                matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+                visibleRect: rect(0, 0, 100, 50),
+                clip: null,
+                roundedClips: [],
+                tileCount: 1,
+                oneColorTileCount: 0,
+                memory: 2048,
+                rasterCounts: [1],
+                tiles: [],
+                ...values,
+            });
+            const common = {
+                whyOneLayer: null,
+                unlistedLayerCount: 0,
+                viewport: { width: 100, height: 50 },
+                devicePixelsPerCssPixel: 2,
+                rasterCounts: [2],
+                rasteringFrames: 1,
+            };
+            const faded = layer("2", {
+                effectGroup: 0,
+                nodes: [{ kind: "effect", id: "1", owner: owner("div#<b>faded</b>", 5) }],
+            });
+            const listeners = {};
+            const requests = [];
+            const panel = await (
+                await import(`${base}/panel-layers.js`)
+            ).create({
+                settings: { get: () => undefined, set: () => {} },
+                target: { form: { browsingContextID: 1 } },
+                inspectNode: ({ contentDomReference }) => println(`inspects ${contentDomReference.id}`),
+                session: {
+                    front: async name => name,
+                    on: (actor, event, listener) => (listeners[event] = listener),
+                    requestActor: async (actor, type, args) => {
+                        requests.push({ type, ...args });
+                        return type === "getPicture" ? { picture: null } : {};
+                    },
+                },
+            });
+            show(panel.element);
+            const names = () => rowsOf(panel.tree).join(" | ");
+            await panel.show();
+            listeners.layersChanged({
+                ...common,
+                causes: [{ name: "newly shown", color: 0 }],
+                order: ["1", "2"],
+                layers: [layer("1", { isBase: true }), faded],
+                groups: [
+                    {
+                        id: "1",
+                        parent: null,
+                        opacity: 0.5,
+                        blendMode: "normal",
+                        hasFilter: false,
+                        hasBackdropFilter: false,
+                        hasMask: false,
+                        isIsolated: false,
+                        isAnimated: false,
+                        isPrecomposited: false,
+                        clip: null,
+                        roundedClips: [],
+                        owner: owner("div#<b>faded</b>", 5),
+                    },
+                ],
+            });
+            await until(() => rowsOf(panel.tree).length === 3);
+            println(names());
+            println(panel.totals.textContent);
+            println(`planes: ${panel.element.querySelectorAll(".layer-plane").length}`);
+            panel.reveal({ domNodeIds: [7, 5] });
+            await drawn();
+            println(names());
+            println(panel.details.element.innerText.replace(/\n+/g, " | "));
+            const row = panel.element.querySelector(".row.selected");
+            row.querySelector("input").click();
+            await until(() => requests.at(-1).hidden?.length === 1);
+            println(`hides: ${requests.at(-1).hidden}`);
+            listeners.layersChanged({ ...common, layers: [layer("1", { isBase: true, memory: 4096 })] });
+            await until(() => panel.totals.textContent.includes("6"));
+            println(`the same row after a change: ${row === panel.element.querySelector(".row.selected")}`);
+            listeners.layersChanged({ ...common, order: ["1"], groups: [], layers: [] });
+            await until(() => rowsOf(panel.tree).length === 1);
+            println(names());
+            panel.reveal({ domNodeIds: [7] });
+            await drawn();
+            println(`the only layer: ${names()}`);
+            panel.hide();
+            println(`last request: ${requests.at(-1).type}`);
+            panel.dispose();
+        }
+
+        println("\nShell");
+        {
+            handlers.getWatcher = { actor: "watcher", traits: {} };
+            const transport = new FakeTransport(handlers);
+            const log = [];
+            const panel = name => ({
+                id: name,
+                label: name,
+                load: async () => ({
+                    create: () => ({
+                        element: document.createElement("p"),
+                        onTarget: target => log.push(`${name} target ${target.url}`),
+                        show: () => log.push(`${name} shows`),
+                        hide: () => log.push(`${name} hides`),
+                        dispose: () => log.push(`${name} ends`),
+                    }),
+                }),
+            });
+            const states = {
+                "https://example.com": {
+                    breakpoints: [null, { url: "https://example.com/a.js", line: 3, condition: "x > 1" }],
+                    history: ["earlier"],
+                },
+            };
+            let site = "https://example.com";
+            const saved = new Map();
+            const storage = {
+                getItem: name => saved.get(name) ?? null,
+                setItem: (name, value) => saved.set(name, value),
+            };
+            Object.assign(handlers, {
+                getBreakpointListActor: { breakpointList: { actor: "breakpoints" } },
+                setBreakpoint: {},
+                resume: {},
+                getSavedState: () => ({ site, state: JSON.stringify(states[site] ?? null) }),
+                setSavedState: packet => {
+                    if (packet.site !== site) return { error: "wrongState" };
+                    states[site] = JSON.parse(packet.state);
+                },
+            });
+            const shell = new Shell(transport, {
+                root: host,
+                storage,
+                panels: ["elements", "console", "network"].map(panel),
+            });
+            transport.greet();
+            await until(() => log.includes("elements shows"));
+            await shell.showPanel("network");
+            shell.openDrawer();
+            await until(() => log.includes("console shows"));
+            transport.receive(resources("console-message", [{ level: "error", arguments: [] }]));
+            println(`errors: ${shell.errorButton.textContent}`);
+            shell.prompt.input.value = "object";
+            key(shell.prompt.input, "Enter");
+            await until(() => shell.prompt.result.textContent);
+            println(`result: ${shell.prompt.result.textContent}`);
+            key(shell.prompt.input, "ArrowUp");
+            println(`recalled: ${shell.prompt.input.value}`);
+            await until(() => states[site].history.length === 2);
+            println(`saved history: ${states[site].history}`);
+            await until(() => transport.requests.some(({ type }) => type === "setBreakpoint"));
+            const { location, options } = transport.requests.find(({ type }) => type === "setBreakpoint");
+            println(`saved breakpoint: ${location.sourceUrl}:${location.line} if ${options.condition}`);
+
+            site = "https://other.example";
+            ++generation;
+            transport.receive({ from: "watcher", type: "target-available-form", target: form() });
+            await shell.session.siteSettings.ready;
+            shell.prompt.input.value = "other";
+            key(shell.prompt.input, "Enter");
+            await until(() => states[site]?.history);
+            println(`saved on another site: ${JSON.stringify(states[site])}`);
+
+            const pausedBar = host.querySelector(".paused-bar");
+            transport.receive(
+                resources("thread-state", [{ state: "paused", why: { type: "breakpoint" }, frame: { actor: "frame" } }])
+            );
+            println(`paused: ${!pausedBar.hidden}, ${pausedBar.textContent}, in ${shell.selectedPanel}`);
+            key(document.body, "F10");
+            await until(() => transport.requests.some(({ type }) => type === "resume"));
+            println(`step: ${transport.requests.find(({ type }) => type === "resume").resumeLimit.type}`);
+            transport.receive(resources("thread-state", [{ state: "resumed" }]));
+            await until(() => pausedBar.hidden);
+            println("resumed");
+            transport.greet();
+            await until(() => log.at(-1) === "console shows" && log.includes("console ends"));
+            println(log.join("\n"));
+            transport.receiveMessage("no-tab");
+            println(shell.notice.textContent);
+        }
+        host.remove();
+    });
+</script>
