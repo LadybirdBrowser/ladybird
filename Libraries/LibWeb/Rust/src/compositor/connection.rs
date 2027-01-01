@@ -276,7 +276,7 @@ impl CompositorConnection {
 
     /// Acquiring the client has the Browser connect this process to a media server, which the Browser then connects to
     /// the compositor on request. A replacement server needs a channel of its own.
-    fn ensure_video_presentation_channel(&self) {
+    pub(super) fn ensure_video_presentation_channel(&self) {
         let Some(host) = self.host.get() else {
             return;
         };

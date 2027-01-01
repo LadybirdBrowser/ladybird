@@ -53,6 +53,7 @@ thread_local! {
     static CLIENT: ManuallyDrop<RefCell<Option<Rc<Client>>>> = const { ManuallyDrop::new(RefCell::new(None)) };
 }
 static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 pub type FileMediaSupportPromise = Promise<MediaSupportInfo, Error>;
 pub type DecoderCapabilitiesPromise = Promise<Option<DecoderCapabilities>, Error>;
@@ -153,7 +154,6 @@ pub struct Client {
     has_died: Cell<bool>,
     creation_event_loop: EventLoopHandle,
     generation: u64,
-    next_id: Cell<u64>,
 
     active_queries: Cell<usize>,
     media_streams: RefCell<HashMap<u64, Weak<RemoteMediaStream>>>,
@@ -203,7 +203,6 @@ impl Client {
                 has_died: Cell::new(false),
                 creation_event_loop,
                 generation: NEXT_GENERATION.fetch_add(1, Ordering::Relaxed),
-                next_id: Cell::new(1),
                 active_queries: Cell::new(0),
                 media_streams: RefCell::new(HashMap::new()),
                 playback_managers: RefCell::new(HashMap::new()),
@@ -326,10 +325,9 @@ impl Client {
         }
     }
 
+    // No ID is given twice, so that what continues with another server keeps its own.
     pub fn allocate_id(&self) -> u64 {
-        let id = self.next_id.get();
-        self.next_id.set(id.wrapping_add(1));
-        id
+        NEXT_ID.fetch_add(1, Ordering::Relaxed)
     }
 
     fn query_started(&self) {

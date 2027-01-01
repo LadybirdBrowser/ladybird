@@ -1,0 +1,4 @@
+without a known end: error 3, seeking: false
+with other tracks: error 3, seeking: false
+after the first loss: seeked
+with a server that is lost again at once: error 3, seeking: false

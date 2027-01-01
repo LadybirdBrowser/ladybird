@@ -1,0 +1,18 @@
+paused, at once: 1, seeking: false
+seeking, at once: 7, seeking: true
+seeking: 7, frame: 7, seeking: false
+playing: true, paused: false
+looping: true, paused: false
+paused: 1, same picture: true
+at a rate of 0: 3, paused: false
+without a duration: 5, same duration: true
+ended: true, true
+events of playing: none
+events of stopped: none
+events of paused: none
+events of seeking: seeking seeked
+events of ended: none
+events of suspended: none
+events of withoutDuration: none
+ended, played again: true
+suspended, played: true

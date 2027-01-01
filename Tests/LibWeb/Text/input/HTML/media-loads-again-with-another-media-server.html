@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body></body>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const token = uniqueID();
+        const asset = "../../../Assets/red-with-second-in-gray-64x36.webm";
+        const url = await server.createEcho("GET", "/video.webm", {
+            status: 200,
+            headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store", "Content-Type": "video/webm" },
+            wait_for_unblock: token,
+            body: (await (await fetch(asset)).bytes()).toBase64(),
+            body_encoding: "base64",
+        });
+
+        const video = document.createElement("video");
+        const end = new Promise(resolve => (video.onloadeddata = video.onerror = event => resolve(event.type)));
+        video.preload = "auto";
+        video.src = url;
+        document.body.append(video);
+        await server.waitForRequest(url);
+
+        internals.disconnectMediaServer();
+        const countOfRequests = async () => (await fetch(server.recordedRequestCountURL(url))).json();
+        while ((await countOfRequests()) < 2) await timeout(10);
+        await fetch(`${server.baseURL}/unblock/${token}`);
+        println(await end);
+    });
+</script>

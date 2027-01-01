@@ -186,6 +186,7 @@ impl RemoteFetchData {
 impl Drop for RemoteFetchData {
     fn drop(&mut self) {
         self.stream.set_data_request_callback(None);
+        self.stream.set_server_replacement_callback(None);
         self.stop_fetch();
     }
 }
@@ -632,6 +633,10 @@ pub(crate) fn load_url_resource(
             });
         }
     })));
+    let weak = WeakNode::new(element);
+    stream.set_server_replacement_callback(Some(Rc::new(move || {
+        weak.with_live(fetch_again_for_another_media_server);
+    })));
     let fetch_data = Rc::new(RemoteFetchData {
         url_record,
         stream,
@@ -1054,6 +1059,33 @@ fn handle_data_request(main_thread: &mut MayRunScript<'_>, element: NodeRef, off
     load_remote_resource(main_thread, element, offset);
 }
 
+/// Fetches the media resource of `element` from its start, as another media server has none of what was fetched.
+fn fetch_again_for_another_media_server(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    let fetch_data = remote_fetch_data(&element).expect("the element fetches its media resource");
+    fetch_data.stop_fetch();
+    // Tasks that the stopped fetch already queued must not continue it.
+    next_fetch_generation(&element);
+    fetch_data.resource_was_complete.set(false);
+    fetch_data.download_is_suspended.set(false);
+    fetch_data.fetching_was_interrupted.set(false);
+
+    let fetch_data = Rc::downgrade(&fetch_data);
+    queue_a_media_element_task(
+        main_thread,
+        element,
+        TaskRetention::KeptUntilNodeDocumentIsFullyActive,
+        move |main_thread, element| {
+            if !is_current_remote_fetch(&element, &fetch_data) {
+                return;
+            }
+            // NB: The compositor needs a channel to that media server.
+            register_video_sink(main_thread, element);
+            let fetch_generation = next_fetch_generation(&element);
+            run_remote_mode_resource_fetch_steps(main_thread, element, 0, fetch_generation);
+        },
+    );
+}
+
 /// https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
 fn play_media_stream(main_thread: &mut MayRunScript<'_>, element: NodeRef, stream: InterfaceObjectRef) {
     let media_stream_playback = (ops().create_media_stream_playback)(element.cell(), stream);
@@ -1338,7 +1370,12 @@ pub(crate) fn queue_interrupted_fetch_steps(main_thread: &mut MayRunScript<'_>, 
         element,
         TaskRetention::KeptUntilRunnable,
         move |main_thread, element| {
-            if !is_current_remote_fetch(&element, &fetch_data)
+            // NB: For another media server, the fetch starts again.
+            let is_still_interrupted = fetch_data
+                .upgrade()
+                .is_some_and(|fetch_data| fetch_data.fetching_was_interrupted.get());
+            if !is_still_interrupted
+                || !is_current_remote_fetch(&element, &fetch_data)
                 || media_core(&element).error_code.get() != MEDIA_ERROR_NONE
             {
                 return;

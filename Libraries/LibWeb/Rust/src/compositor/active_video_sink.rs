@@ -79,6 +79,7 @@ impl ActiveVideoSink {
     pub(crate) fn register_with(&self, connection: Rc<CompositorConnection>) {
         let is_registered = |registration: &Registration| Rc::ptr_eq(&registration.connection, &connection);
         if self.registration.borrow().as_ref().is_some_and(is_registered) {
+            connection.ensure_video_presentation_channel();
             return;
         }
         self.unregister();

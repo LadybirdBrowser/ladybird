@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body></body>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const token = uniqueID();
+        const bytesOfAsset = async name => (await fetch(`../../../Assets/${name}`)).bytes();
+        const red = await bytesOfAsset("red-with-second-in-gray-64x36.webm");
+        const otherTracks = await bytesOfAsset("two-video-tracks.webm");
+        const serve = (path, bytes, options) =>
+            server.createEcho("GET", path, {
+                status: 200,
+                headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store", "Content-Type": "video/webm" },
+                body: bytes.toBase64(),
+                body_encoding: "base64",
+                ...options,
+            });
+
+        async function load(src) {
+            const video = document.createElement("video");
+            video.preload = "auto";
+            video.src = src;
+            document.body.append(video);
+            await new Promise(resolve => (video.onloadeddata = resolve));
+            return video;
+        }
+        async function printErrorAfterLoss(name, video) {
+            const error = new Promise(resolve => (video.onerror = resolve));
+            video.currentTime = 2;
+            internals.disconnectMediaServer();
+            await error;
+            println(`${name}: error ${video.error.code}, seeking: ${video.seeking}`);
+            video.remove();
+        }
+
+        // As a radio station does, the response never says where it ends.
+        const urlOfEndless = await serve("/endless.webm", red, { ignore_range: true });
+        const endless = await load(`${urlOfEndless}?chunks=5000&chunk_unblock_tokens=${token}`);
+        await printErrorAfterLoss("without a known end", endless);
+        await fetch(`${server.baseURL}/unblock/${token}`);
+
+        const replaced = await load(await serve("/replaced.webm", red));
+        await serve("/replaced.webm", otherTracks, { replace: true });
+        await printErrorAfterLoss("with other tracks", replaced);
+
+        const lostTwice = await load("../../../Assets/red-with-second-in-gray-64x36.webm");
+        const seekEnd = new Promise(
+            resolve => (lostTwice.onseeked = lostTwice.onerror = event => resolve(event.type)),
+        );
+        internals.disconnectMediaServer();
+        lostTwice.currentTime = 1;
+        println(`after the first loss: ${await seekEnd}`);
+        await printErrorAfterLoss("with a server that is lost again at once", lostTwice);
+    });
+</script>

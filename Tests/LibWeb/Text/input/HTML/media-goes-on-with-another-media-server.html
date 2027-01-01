@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body></body>
+<script>
+    promiseTest(async () => {
+        internals.setAutoplayPolicy("allow-audio-and-video");
+        const asset = "../../../Assets/red-with-second-in-gray-64x36.webm";
+
+        const nextEvent = (target, name) =>
+            new Promise(resolve => target.addEventListener(name, resolve, { once: true }));
+        const nextFrameTime = video =>
+            new Promise(resolve => video.requestVideoFrameCallback((_, { mediaTime }) => resolve(mediaTime)));
+        const untilReady = element => waitForCondition(() => element.readyState === HTMLMediaElement.HAVE_ENOUGH_DATA);
+
+        async function load({ preload = "auto", src = asset } = {}) {
+            const video = document.createElement("video");
+            video.preload = preload;
+            video.muted = true;
+            video.src = src;
+            document.body.append(video);
+            await nextFrameTime(video);
+            return video;
+        }
+        async function seek(video, position) {
+            const seeked = Promise.all([nextEvent(video, "seeked"), nextFrameTime(video)]);
+            video.currentTime = position;
+            await seeked;
+        }
+        const context = new OffscreenCanvas(64, 36).getContext("2d", { willReadFrequently: true });
+        const picture = video => {
+            context.drawImage(video, 0, 0);
+            return context.getImageData(0, 0, 64, 36).data.join();
+        };
+
+        // The server learns how long this one is only from its frames.
+        const bytes = await (await fetch(asset)).bytes();
+        const startOfDuration = [0x44, 0x89, 0x88];
+        const startOfVoid = [0xec, 0x89];
+        bytes.set(
+            startOfVoid,
+            bytes.findIndex((_, i) => startOfDuration.every((byte, j) => bytes[i + j] === byte)),
+        );
+        const urlWithoutDuration = URL.createObjectURL(new Blob([bytes], { type: "video/webm" }));
+
+        const videos = {
+            playing: await load(),
+            looping: await load(),
+            stopped: await load(),
+            paused: await load(),
+            seeking: await load(),
+            ended: await load(),
+            suspended: await load({ preload: "metadata" }),
+            withoutDuration: await load({ src: urlWithoutDuration }),
+        };
+        const { playing, looping, stopped, paused, seeking, ended, suspended, withoutDuration } = videos;
+        URL.revokeObjectURL(urlWithoutDuration);
+
+        await seek(ended, ended.duration - 0.2);
+        await Promise.all([ended.play(), nextEvent(ended, "ended")]);
+        await seek(paused, 1);
+        await seek(withoutDuration, 5);
+        looping.loop = true;
+        await seek(looping, looping.duration - 1);
+        stopped.playbackRate = 0;
+        await seek(stopped, 3);
+        await Promise.all([playing.play(), looping.play(), stopped.play()]);
+        await Promise.all([playing, looping, stopped, paused].map(untilReady));
+        await waitForCondition(() => playing.currentTime > 0.1);
+
+        const events = {};
+        const eventNames = ["seeking", "seeked", "ended", "pause", "durationchange", "emptied", "error"];
+        for (const [name, video] of Object.entries(videos)) {
+            // This one seeks each time that it starts over.
+            if (video === looping) continue;
+            events[name] = [];
+            for (const eventName of eventNames) video.addEventListener(eventName, () => events[name].push(eventName));
+        }
+        const pictureBefore = picture(paused);
+        const durationBefore = withoutDuration.duration;
+
+        const seeked = Promise.all([nextEvent(seeking, "seeked"), nextFrameTime(seeking)]);
+        seeking.currentTime = 7;
+        const positionBefore = playing.currentTime;
+        internals.disconnectMediaServer();
+        println(`paused, at once: ${paused.currentTime}, seeking: ${paused.seeking}`);
+        println(`seeking, at once: ${seeking.currentTime}, seeking: ${seeking.seeking}`);
+
+        const [, seekedFrameTime] = await seeked;
+        println(`seeking: ${seeking.currentTime}, frame: ${seekedFrameTime}, seeking: ${seeking.seeking}`);
+        const goesOn = await waitForCondition(() => playing.currentTime > positionBefore + 0.5);
+        println(`playing: ${goesOn}, paused: ${playing.paused}`);
+        println(`looping: ${await waitForCondition(() => looping.currentTime < 5)}, paused: ${looping.paused}`);
+        await Promise.all([paused, stopped, withoutDuration].map(untilReady));
+        println(`paused: ${paused.currentTime}, same picture: ${picture(paused) === pictureBefore}`);
+        println(`at a rate of 0: ${stopped.currentTime}, paused: ${stopped.paused}`);
+        const hasSameDuration = withoutDuration.duration === durationBefore;
+        println(`without a duration: ${withoutDuration.currentTime}, same duration: ${hasSameDuration}`);
+        println(`ended: ${ended.ended}, ${ended.currentTime === ended.duration}`);
+
+        for (const [name, names] of Object.entries(events)) println(`events of ${name}: ${names.join(" ") || "none"}`);
+
+        await Promise.all([ended.play(), suspended.play()]);
+        println(`ended, played again: ${await waitForCondition(() => ended.currentTime > 0 && ended.currentTime < 5)}`);
+        println(`suspended, played: ${await waitForCondition(() => suspended.currentTime > 0)}`);
+    });
+</script>

@@ -9,16 +9,22 @@ use crate::callback_slot::CallbackSlot;
 use crate::client::Client;
 use crate::ipc_types::media_server;
 use ak::error::{Error, ErrorOr};
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 pub type DataRequestCallback = Rc<dyn Fn(Option<u64>)>;
+pub type ServerReplacementCallback = Rc<dyn Fn()>;
 
 // The renderer's end of a media stream that the media server demuxes: bytes go to the server as they arrive, and the
 // server asks for the offset it needs next.
 pub struct RemoteMediaStream {
-    client: Option<Rc<Client>>,
+    client: RefCell<Option<Rc<Client>>>,
     id: u64,
+    // The bytes of a stream without a known end, such as a radio station's, are others each time it is fetched.
+    has_known_end: Cell<bool>,
     data_request_callback: CallbackSlot<DataRequestCallback>,
+    // Called once another server waits for all the bytes of the stream.
+    server_replacement_callback: CallbackSlot<ServerReplacementCallback>,
 }
 
 impl RemoteMediaStream {
@@ -30,17 +36,32 @@ impl RemoteMediaStream {
                 return Rc::new(Self::new(None, 0));
             }
         };
-        let stream = Rc::new(Self::new(Some(Rc::clone(&client)), client.allocate_id()));
-        client.register_media_stream(&stream);
-        client.post(media_server::messages::CreateMediaStream { stream_id: stream.id() });
+        let stream = Rc::new(Self::new(None, client.allocate_id()));
+        stream.open_on(&client);
         stream
+    }
+
+    pub(crate) fn open_on(self: &Rc<Self>, client: &Rc<Client>) {
+        let previous_client = self.client.borrow_mut().replace(Rc::clone(client));
+        drop(previous_client);
+        client.register_media_stream(self);
+        client.post(media_server::messages::CreateMediaStream { stream_id: self.id });
+    }
+
+    pub(crate) fn has_lost_its_server_to(&self, client: &Rc<Client>) -> bool {
+        self.client
+            .borrow()
+            .as_ref()
+            .is_some_and(|previous_client| !Rc::ptr_eq(previous_client, client))
     }
 
     fn new(client: Option<Rc<Client>>, id: u64) -> Self {
         Self {
-            client,
+            client: RefCell::new(client),
             id,
+            has_known_end: Cell::new(false),
             data_request_callback: CallbackSlot::new(),
+            server_replacement_callback: CallbackSlot::new(),
         }
     }
 
@@ -48,8 +69,27 @@ impl RemoteMediaStream {
         self.id
     }
 
-    fn open_client(&self) -> Option<&Rc<Client>> {
-        self.client.as_ref().filter(|client| client.is_open())
+    fn open_client(&self) -> Option<Rc<Client>> {
+        self.client.borrow().clone().filter(|client| client.is_open())
+    }
+
+    pub(crate) fn has_known_end(&self) -> bool {
+        self.has_known_end.get()
+    }
+
+    pub fn set_server_replacement_callback(&self, callback: Option<ServerReplacementCallback>) {
+        let previous_callback = self.server_replacement_callback.replace(callback);
+        drop(previous_callback);
+    }
+
+    pub(crate) fn can_be_fetched_again(&self) -> bool {
+        self.server_replacement_callback.is_set()
+    }
+
+    pub(crate) fn server_was_replaced(&self) {
+        if let Some(callback) = self.server_replacement_callback.get() {
+            callback();
+        }
     }
 
     pub fn set_data_request_callback(&self, callback: Option<DataRequestCallback>) {
@@ -79,6 +119,7 @@ impl RemoteMediaStream {
     }
 
     pub fn set_expected_size(&self, size: u64) {
+        self.has_known_end.set(true);
         if let Some(client) = self.open_client() {
             client.post(media_server::messages::SetMediaStreamExpectedSize {
                 stream_id: self.id,
@@ -97,6 +138,7 @@ impl RemoteMediaStream {
     }
 
     pub fn close(&self) {
+        self.has_known_end.set(true);
         if let Some(client) = self.open_client() {
             client.post(media_server::messages::CloseMediaStream { stream_id: self.id });
         }
@@ -111,7 +153,7 @@ impl RemoteMediaStream {
 
 impl Drop for RemoteMediaStream {
     fn drop(&mut self) {
-        let Some(client) = &self.client else {
+        let Some(client) = self.client.get_mut().take() else {
             return;
         };
         client.unregister_media_stream(self.id);

@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body></body>
+<script>
+    promiseTest(async () => {
+        const video = document.createElement("video");
+        video.preload = "none";
+        const suspended = new Promise(resolve => (video.onsuspend = resolve));
+        video.src = "../../../Assets/red-with-second-in-gray-64x36.webm";
+        document.body.append(video);
+        await suspended;
+
+        internals.disconnectMediaServer();
+        const end = new Promise(resolve => (video.onloadeddata = video.onerror = event => resolve(event.type)));
+        video.preload = "auto";
+        println(await end);
+    });
+</script>
