@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="frame-in-flight/frame-in-flight.js"></script>
+<script>
+    function switchWithQueuedTask(callback) {
+        internals.setManualRenderingOpportunities(true);
+        requestAnimationFrame(callback);
+        internals.injectRenderingOpportunity(performance.now());
+        internals.setManualRenderingOpportunities(false);
+        internals.setManualRenderingOpportunities(true);
+    }
+
+    promiseTest(async () => {
+        await twoFramesLanded();
+        const callbacks = [];
+        switchWithQueuedTask(() => callbacks.push("before"));
+        internals.beginRenderingTrace();
+        requestAnimationFrame(() => callbacks.push("first"));
+        requestAnimationFrame(() => callbacks.push("second"));
+        const requests = internals.takeRenderingTrace();
+        internals.beginRenderingTrace();
+        await nextTask();
+        const updates = internals.takeRenderingTrace().split("\n").filter(line => line === "update");
+        const beforeInjection = callbacks.length;
+        internals.injectRenderingOpportunity(performance.now());
+        await nextTask();
+        const afterInjection = callbacks.join(", ");
+        internals.setManualRenderingOpportunities(false);
+
+        await twoFramesLanded();
+        switchWithQueuedTask(() => callbacks.push("injected"));
+        internals.injectRenderingOpportunity(performance.now());
+        await nextTask();
+        const beforeOnly = callbacks.at(-1);
+        internals.setManualRenderingOpportunities(false);
+
+        await twoFramesLanded();
+        const resumed = new Promise(resolve => switchWithQueuedTask(resolve));
+        internals.setManualRenderingOpportunities(false);
+        await resumed;
+
+        println(requests.trim());
+        println(`updates before injection: ${updates.length}`);
+        println(`callbacks before injection: ${beforeInjection}`);
+        println(`callbacks: ${afterInjection}`);
+        println(`callback without another request: ${beforeOnly}`);
+        println("automatic callback ran");
+    });
+</script>

@@ -1,0 +1,5 @@
+request, coalesced
+request
+with popup grant: request, coalesced
+after popup opportunity: popup, still granted
+callbacks: popup, still granted, before trace, after trace

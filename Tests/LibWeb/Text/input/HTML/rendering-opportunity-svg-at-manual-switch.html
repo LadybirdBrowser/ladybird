@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="frame-in-flight/frame-in-flight.js"></script>
+<img id="image" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Crect width='10' height='10'/%3E%3C/svg%3E">
+<script>
+    promiseTest(async () => {
+        await image.decode();
+        await twoFramesLanded();
+        internals.setManualRenderingOpportunities(true);
+        let callbacks = 0;
+        requestAnimationFrame(() => ++callbacks);
+        internals.injectRenderingOpportunity(performance.now());
+        internals.setManualRenderingOpportunities(false);
+        internals.setManualRenderingOpportunities(true);
+        internals.beginRenderingTrace();
+        await nextTask();
+        const updates = internals.takeRenderingTrace().split("\n").filter(line => line === "update");
+        const beforeInjection = callbacks;
+        internals.injectRenderingOpportunity(performance.now());
+        await nextTask();
+        internals.setManualRenderingOpportunities(false);
+
+        println(`decoded width: ${image.naturalWidth}`);
+        println(`updates before injection: ${updates.length}`);
+        println(`callbacks before injection: ${beforeInjection}`);
+        println(`callbacks after injection: ${callbacks}`);
+    });
+</script>
