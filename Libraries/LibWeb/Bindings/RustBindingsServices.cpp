@@ -36,7 +36,7 @@ namespace Web::Bindings {
 extern "C" {
 
 void web_bindings_deferred_invoke(void* cell, void (*steps)(void*));
-void web_bindings_queue_a_task(u8 task_source, void* cell, void (*steps)(void*));
+void web_bindings_queue_a_task(HTML::Task::Source task_source, void* cell, void (*steps)(void*));
 u64 web_bindings_queue_a_global_task(HTML::EnvironmentSettingsObject& global_settings_object, int task_source, u8 priority, void* cell, void (*steps)(void*));
 void web_bindings_queue_a_timer_task(HTML::EnvironmentSettingsObject& global_settings_object, u32 timer_nesting_level, void* cell, void (*steps)(void*));
 void web_bindings_remove_tasks(HTML::EnvironmentSettingsObject*, ReadonlySpan<u64> task_ids);
@@ -223,25 +223,10 @@ void web_bindings_deferred_invoke(void* cell, void (*steps)(void*))
     }));
 }
 
-// NB: The task sources of the Rust bindings' TaskSource.
-static_assert(to_underlying(HTML::Task::Source::Unspecified) == 0);
-static_assert(to_underlying(HTML::Task::Source::UserInteraction) == 2);
-static_assert(to_underlying(HTML::Task::Source::Networking) == 3);
-static_assert(to_underlying(HTML::Task::Source::Geolocation) == 10);
-static_assert(to_underlying(HTML::Task::Source::TimerTask) == 8);
-static_assert(to_underlying(HTML::Task::Source::FileReading) == 13);
-static_assert(to_underlying(HTML::Task::Source::PerformanceTimeline) == 15);
-static_assert(to_underlying(HTML::Task::Source::Clipboard) == 17);
-static_assert(to_underlying(HTML::Task::Source::Permissions) == 18);
-static_assert(to_underlying(HTML::Task::Source::RemoteEvent) == 20);
-static_assert(to_underlying(HTML::Task::Source::WebGL) == 26);
-static_assert(to_underlying(HTML::Task::Source::Crypto) == 27);
-static_assert(to_underlying(HTML::Task::Source::Storage) == 29);
-
-void web_bindings_queue_a_task(u8 task_source, void* cell, void (*steps)(void*))
+void web_bindings_queue_a_task(HTML::Task::Source task_source, void* cell, void (*steps)(void*))
 {
     // NB: The task's captures, which the collector traces, keep the cell alive until the steps run.
-    HTML::queue_a_task(static_cast<HTML::Task::Source>(task_source), nullptr, nullptr, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *static_cast<GC::Cell*>(cell) }, steps), [](auto& cell, auto& steps) {
+    HTML::queue_a_task(task_source, nullptr, nullptr, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *static_cast<GC::Cell*>(cell) }, steps), [](auto& cell, auto& steps) {
         steps(cell.ptr());
     }));
 }

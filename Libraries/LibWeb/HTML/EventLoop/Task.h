@@ -13,6 +13,7 @@
 #include <LibGC/Cell.h>
 #include <LibGC/CellAllocator.h>
 #include <LibGC/Weak.h>
+#include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 
@@ -32,104 +33,10 @@ public:
         Idle,
     };
 
-    // https://html.spec.whatwg.org/multipage/webappapis.html#generic-task-sources
-    enum class Source {
-        Unspecified,
-        DOMManipulation,
-        UserInteraction,
-        Networking,
-        HistoryTraversal,
-        IdleTask,
-        PostedMessage,
-        Microtask,
-        TimerTask,
-        JavaScriptEngine,
-
-        // https://w3c.github.io/geolocation/#dfn-geolocation-task-source
-        Geolocation,
-
-        // https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#bitmap-task-source
-        BitmapTask,
-
-        // https://html.spec.whatwg.org/multipage/webappapis.html#navigation-and-traversal-task-source
-        NavigationAndTraversal,
-
-        // https://w3c.github.io/FileAPI/#fileReadingTaskSource
-        FileReading,
-
-        // https://www.w3.org/TR/intersection-observer/#intersectionobserver-task-source
-        IntersectionObserver,
-
-        // https://w3c.github.io/performance-timeline/#dfn-performance-timeline-task-source
-        PerformanceTimeline,
-
-        // https://html.spec.whatwg.org/multipage/canvas.html#canvas-blob-serialisation-task-source
-        CanvasBlobSerializationTask,
-
-        // https://w3c.github.io/clipboard-apis/#clipboard-task-source
-        Clipboard,
-
-        // https://w3c.github.io/permissions/#permissions-task-source
-        Permissions,
-
-        // https://drafts.csswg.org/css-font-loading/#task-source
-        FontLoading,
-
-        // https://html.spec.whatwg.org/multipage/server-sent-events.html#remote-event-task-source
-        RemoteEvent,
-
-        // https://html.spec.whatwg.org/multipage/webappapis.html#rendering-task-source
-        Rendering,
-
-        // https://w3c.github.io/IndexedDB/#database-access-task-source
-        DatabaseAccess,
-
-        // https://websockets.spec.whatwg.org/#websocket-task-source
-        WebSocket,
-
-        // https://w3c.github.io/media-capabilities/#media-capabilities-task-source
-        MediaCapabilities,
-
-        // https://w3c.github.io/gamepad/#dfn-gamepad-task-source
-        Gamepad,
-
-        // https://registry.khronos.org/webgl/specs/latest/1.0/#5.15
-        WebGL,
-
-        // https://www.w3.org/TR/webcrypto-2/#dfn-crypto-task-source
-        Crypto,
-
-        // https://w3c.github.io/web-locks/#web-locks-tasks-source
-        WebLocks,
-
-        // https://storage.spec.whatwg.org/#task-source
-        Storage,
-
-        // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#embed-task-source
-        Embed,
-        // https://w3c.github.io/ServiceWorker/#dfn-handle-fetch-task-source
-        HandleFetch,
-
-        // !!! IMPORTANT: Keep this field last!
-        // This serves as the base value of all unique task sources.
-        // Some elements, such as the HTMLMediaElement, must have a unique task source per instance.
-        UniqueTaskSourceStart
-    };
+    using Source = DOM::RustFFI::TaskSource;
+    using Retention = DOM::RustFFI::TaskRetention;
 
     static GC::Ref<Task> create(Source, GC::Ptr<DOM::Document const>, GC::Ref<GC::Function<void()>> steps, Priority = Priority::Normal, GC::Ptr<GC::Function<void()>> discard_steps = {});
-
-    // What happens to a task that follows an element while its document can't run it.
-    enum class Retention : u8 {
-        // The task's document is the associated Document of the node document's relevant global object, and the task
-        // is removed with that document.
-        DroppedWithDocument,
-        // As DroppedWithDocument, but the task stays queued when that document is destroyed, so that it runs once the
-        // element is adopted into a document that can run it.
-        KeptUntilRunnable,
-        // The task's document is the element's node document, and the task stays queued until that document is fully
-        // active, even when it's destroyed.
-        KeptUntilNodeDocumentIsFullyActive,
-    };
 
     // A task whose document is found from the element's node document each time it's checked, so that the task follows
     // the element when it's adopted. A kept task holds the element only weakly while its document can't run it, so that
