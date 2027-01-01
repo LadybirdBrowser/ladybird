@@ -344,6 +344,7 @@ impl<'a> GraphBuilder<'a, '_> {
             self.build_array_iteration_element(
                 &mut slow_paths,
                 PropertyKind::Value,
+                ElementsKind::Holey,
                 array,
                 index,
                 |builder, element, next_index| {
@@ -373,7 +374,13 @@ impl<'a> GraphBuilder<'a, '_> {
                 ARRAY_ENTRIES if self.can_allocate_array(2) => PropertyKind::KeyAndValue,
                 _ => PropertyKind::Value,
             };
-            self.build_array_iterator_step(&mut slow_paths, iterator, iteration_kind, &outputs);
+            // NB: Inline one observed element kind. The guard below leaves
+            //     other kinds at a mixed site to the runtime.
+            let elements = self
+                .typed_array_elements_seen(bits)
+                .next()
+                .map_or(ElementsKind::Holey, ElementsKind::TypedArray);
+            self.build_array_iterator_step(&mut slow_paths, iterator, iteration_kind, elements, &outputs);
         }
         let steps = [
             (MAP_ITERATOR, self.runtime.map_iterator_next, Intrinsic::MapIteratorStep),
@@ -421,6 +428,7 @@ impl<'a> GraphBuilder<'a, '_> {
         slow_paths: &mut SlowPaths<'a>,
         iterator: NodeId,
         kind: PropertyKind,
+        elements: ElementsKind,
         outputs: &impl Fn([NodeId; 3]) -> [NodeId; N],
     ) {
         let undefined = self.constant(value::UNDEFINED);
@@ -438,18 +446,35 @@ impl<'a> GraphBuilder<'a, '_> {
 
         self.block = live;
         let array = self.refine(BranchCondition::Undefined, false, &[array]);
-        // Keys depend only on the length, including for arrays with dictionary storage.
-        let array = if kind == PropertyKind::Key {
+        // A key iterator over an ordinary array only needs its length,
+        // even for an array with dictionary storage.
+        let array = if kind == PropertyKind::Key && elements == ElementsKind::Holey {
             array
         } else {
-            self.branch_unless_elements_kind(slow_paths, array, ElementsKind::HoleyOrShared)
+            self.branch_unless_elements_kind(slow_paths, array, elements.including_shared())
         };
         let array = self.cell_address(array);
-        // NB: Array iterators iterate array-likes up to their `length`,
-        //     which only arrays keep as the size of their elements.
-        let array = self.branch_to_slow_path(slow_paths, BranchCondition::MagicalLength, &[array], true);
+        let (storage, length) = if let ElementsKind::TypedArray(_) = elements {
+            let (storage, length) = self.element_storage_and_bound(elements, array);
+            // NB: The indexable length is zero for views without cached storage
+            //     and capped at 2^31. Neither sentinel can tell us that iteration
+            //     is done. Leave both to the runtime with the index unchanged.
+            let zero = self.int32_constant(0);
+            let length = self.branch_to_slow_path(
+                slow_paths,
+                BranchCondition::Int32(Comparison::GreaterThan),
+                &[length, zero],
+                true,
+            );
+            (storage, length)
+        } else {
+            // NB: Array iterators iterate array-likes up to their `length`,
+            //     which only arrays keep as the size of their elements.
+            let array = self.branch_to_slow_path(slow_paths, BranchCondition::MagicalLength, &[array], true);
+            let length = self.emit(Op::LoadElementsLength, &[array], Some(Repr::Int32));
+            (array, length)
+        };
         let index = self.emit(Op::LoadArrayIteratorIndex, &[object], Some(Repr::Int32));
-        let length = self.emit(Op::LoadElementsLength, &[array], Some(Repr::Int32));
         let (inside, outside) = self.branch_both_ways(BranchCondition::IndexInBounds, &[index, length]);
 
         // NB: The array has no element at the index, so the iterator is done.
@@ -459,10 +484,17 @@ impl<'a> GraphBuilder<'a, '_> {
 
         self.block = inside;
         let index = self.refine(BranchCondition::IndexInBounds, true, &[index, length]);
-        self.build_array_iteration_element(slow_paths, kind, array, index, |builder, element, next_index| {
-            builder.emit(Op::StoreArrayIteratorIndex, &[object, next_index], None);
-            outputs([element, iterator, not_done])
-        });
+        self.build_array_iteration_element(
+            slow_paths,
+            kind,
+            elements,
+            storage,
+            index,
+            |builder, element, next_index| {
+                builder.emit(Op::StoreArrayIteratorIndex, &[object, next_index], None);
+                outputs([element, iterator, not_done])
+            },
+        );
     }
 
     /// Whether `instruction` (a `GetIterator`, or an `IteratorStep` or
@@ -480,13 +512,14 @@ impl<'a> GraphBuilder<'a, '_> {
         kinds & kind != 0
     }
 
-    /// Builds the step to the element of `array` at `index`, which is below
-    /// its length. `outputs` takes the element and the next index.
+    /// Builds the step to an in-bounds `index` in the given `storage`.
+    /// `outputs` takes the element and the next index.
     fn build_array_iteration_element<const N: usize>(
         &mut self,
         slow_paths: &mut SlowPaths<'a>,
         iteration_kind: PropertyKind,
-        array: NodeId,
+        elements: ElementsKind,
+        storage: NodeId,
         index: NodeId,
         outputs: impl Fn(&mut Self, NodeId, NodeId) -> [NodeId; N],
     ) {
@@ -514,15 +547,21 @@ impl<'a> GraphBuilder<'a, '_> {
             return;
         }
 
-        // NB: Holey elements below the length may be past the capacity.
-        //     Elements are accessed through the array (see
-        //     `element_storage_and_bound()`).
+        if let ElementsKind::TypedArray(_) = elements {
+            let element = self.load_element(elements, storage, index);
+            let element = self.tagged(element);
+            finish_step(self, slow_paths, element, index);
+            return;
+        }
+
+        // NB: For ordinary arrays, storage is the array itself. Holey
+        //     elements below the length may be past the capacity.
         let in_bounds = BranchCondition::IndexInBounds;
-        let capacity = self.emit(Op::LoadElementsCapacity, &[array], Some(Repr::Int32));
+        let capacity = self.emit(Op::LoadElementsCapacity, &[storage], Some(Repr::Int32));
         let (room, no_room) = self.branch_with_cold_side(in_bounds, &[index, capacity], true);
         self.block = room;
         let stored_index = self.refine(in_bounds, true, &[index, capacity]);
-        let element = self.load_element(ElementsKind::Holey, array, stored_index);
+        let element = self.load_element(elements, storage, stored_index);
         let empty = self.constant(value::EMPTY);
         let is_empty = BranchCondition::TaggedEquals { equal: true };
         let (found, hole) = self.branch_with_cold_side(is_empty, &[element, empty], false);
@@ -533,7 +572,7 @@ impl<'a> GraphBuilder<'a, '_> {
 
         self.join_blocks(&[no_room, hole]);
         self.graph.blocks[self.block.index()].is_cold = true;
-        self.branch_if_elements_may_be_inherited(slow_paths, array);
+        self.branch_if_elements_may_be_inherited(slow_paths, storage);
         self.graph.blocks[self.block.index()].is_cold = true;
         let undefined = self.constant(value::UNDEFINED);
         finish_step(self, slow_paths, undefined, index);
