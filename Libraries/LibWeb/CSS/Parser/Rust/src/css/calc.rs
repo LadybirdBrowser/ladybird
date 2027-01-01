@@ -68,12 +68,12 @@ pub const BASE_TYPE_PERCENT: usize = 6;
 
 /// https://drafts.css-houdini.org/css-typed-om-1/#numeric-typing
 /// The type of a calculation: an optional exponent per base type plus the
-/// percent hint, mirroring the C++ NumericType. Absent and zero exponents are
+/// percent hint. Absent and zero exponents are
 /// distinct, exactly as in the typed-om algebra.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub struct CalcNumericType {
     /// Exponents indexed by base type: length, angle, time, frequency,
-    /// resolution, flex, percent, in the C++ BaseType order.
+    /// resolution, flex, percent.
     pub exponents: [Option<i32>; BASE_TYPE_COUNT],
     /// The percent hint: an index into the base types, when set.
     pub percent_hint: Option<u8>,
@@ -410,8 +410,7 @@ impl<'a> LengthResolution<'a> {
 impl CalcNumericValue {
     /// The value in its dimension's canonical unit: degrees, fr, hertz,
     /// unrounded pixels, dots per pixel, or seconds. Lengths resolve through
-    /// the length resolution context; a relative length without one is NaN,
-    /// as in the C++ CalculationResult::from_value.
+    /// the length resolution context; a relative length without one is NaN.
     pub fn to_canonical_number(self, length_resolution: LengthResolution) -> f64 {
         match self {
             CalcNumericValue::Number { value, .. } => value,
@@ -443,9 +442,7 @@ impl CalcNumericValue {
     }
 }
 
-/// The FFI mirror of a numeric type, for the parity test on the C++ side.
-/// NB: The array dimension is the base type count, spelled literally so the
-///     generated header does not depend on the crate-private constant.
+/// A numeric type, packed for the payload of a calculated style value.
 #[derive(Clone, Copy, PartialEq)]
 #[repr(C)]
 pub struct FfiNumericType {
@@ -665,8 +662,7 @@ impl CalcNode {
     }
 
     /// https://www.w3.org/TR/css-values-4/#determine-the-type-of-a-calculation
-    /// The type of the calculation, mirroring the types the C++ nodes compute
-    /// at creation. `percentage_leaf_type` is the type a percentage leaf takes
+    /// The type of the calculation. `percentage_leaf_type` is the type a percentage leaf takes
     /// in the surrounding context.
     pub fn numeric_type(&self, percentage_leaf_type: &CalcNumericType) -> Option<CalcNumericType> {
         let single = |base: usize| Some(CalcNumericType::of_base_type(base));
@@ -1259,10 +1255,6 @@ impl Drop for CalcNodeHandle {
     }
 }
 
-// NB: Calculation trees hold retained C++ style value references, which are
-//     main-thread-only until the shells become atomically refcounted, the same
-//     contract the style group payload callbacks follow; the trees are only
-//     built and dropped on the main thread today.
 #[allow(clippy::arc_with_non_send_sync)]
 fn handle(node: CalcNode) -> *const CalcNode {
     Arc::into_raw(Arc::new(node))
@@ -1431,9 +1423,8 @@ impl CalcNode {
     }
 
     /// Collapses a function node whose children have already simplified to
-    /// canonical numeric leaves, mirroring the run_operation_if_possible
-    /// implementations. Returns None when the node cannot collapse (also for
-    /// random(), which stays with the C++ per-element state).
+    /// canonical numeric leaves. Returns None when the node cannot collapse (also for
+    /// random(), whose value belongs to an element).
     pub(crate) fn run_operation(&self, context: &CalcEvaluationContext) -> Option<CalcResult> {
         let leaf_type = context.percentage_leaf_type;
         // https://drafts.csswg.org/css-values-4/#calc-ieee
@@ -1493,7 +1484,7 @@ impl CalcNode {
                     },
                 };
                 // The first consistency must hold; the second stays part of the
-                // result, exactly as in the C++ implementation.
+                // result.
                 let first = min_result.numeric_type?.added_to(&center_result.numeric_type?)?;
                 let numeric_type = first.added_to(&max_result.numeric_type?);
                 let value = if min_result.value.is_nan() || center_result.value.is_nan() || max_result.value.is_nan() {
@@ -2151,7 +2142,7 @@ impl CalcNumericValue {
 
 impl CalcNode {
     /// https://drafts.csswg.org/css-values-4/#calc-simplification
-    /// Simplifies a calculation tree, mirroring the C++ driver: leaves resolve
+    /// Simplifies a calculation tree: leaves resolve
     /// to canonical units and against the percentage basis, operator nodes
     /// simplify their children and collapse where possible, and sums and
     /// products flatten and fold.
@@ -2687,8 +2678,7 @@ impl CalcNode {
     }
 }
 
-/// The C++ ValueType discriminants the range lookup needs, pinned by
-/// static_asserts on the C++ side.
+/// The value types that the range lookup needs.
 mod value_type {
     pub const ANGLE: u8 = 2;
     pub const FLEX: u8 = 15;
@@ -2720,8 +2710,7 @@ pub fn length_percentage_calculated_style_value(
 }
 
 /// Wraps a computed anchor() or anchor-size() value into the calculated style
-/// value the layout engine resolves, matching what the C++ bridge built
-/// through CalculatedStyleValue::create with CalculationContext::for_property
+/// value the layout engine resolves
 /// for the top/right/bottom/left properties: the anchor value as a
 /// non-math-function leaf of the length numeric type, percentages resolving as
 /// length, and no integer rounding. Those properties accept the full float
@@ -3124,7 +3113,7 @@ pub fn collapse_calculated_without_context(
 }
 
 /// Resolves a calculated value that must produce a number, with no external
-/// context; the equivalent of the C++ resolve_number with an empty context.
+/// context.
 pub fn resolve_calculated_number_without_context(calculated: &crate::css::style_value::StyleValueData) -> Option<f64> {
     let (value, numeric_type, resolve_as) = resolve_calculated_without_context(calculated, None)?;
     numeric_type.matches_number(resolve_as).then_some(value)
@@ -3186,8 +3175,7 @@ pub fn resolve_calculated_canonically(
 }
 
 /// Resolves a calculated value that must produce a percentage, with no
-/// external context; the equivalent of the C++ resolve_percentage with an
-/// empty context.
+/// external context.
 pub fn resolve_calculated_percentage_without_context(
     calculated: &crate::css::style_value::StyleValueData,
 ) -> Option<f64> {
@@ -3196,7 +3184,7 @@ pub fn resolve_calculated_percentage_without_context(
 }
 
 /// Resolves a calculated value that must produce an angle, with no external
-/// context; the equivalent of the C++ resolve_angle with an empty context.
+/// context.
 pub fn resolve_calculated_angle_without_context(calculated: &crate::css::style_value::StyleValueData) -> Option<f64> {
     let (value, numeric_type, resolve_as) = resolve_calculated_without_context(calculated, None)?;
     numeric_type.matches_dimension(1, resolve_as).then_some(value)
@@ -3262,8 +3250,7 @@ pub(crate) fn resolve_calculated_angle_with_channels(
 }
 
 /// Resolves a calculated value that must produce a number and rounds it to the
-/// nearest integer (toward +inf on a .5 fraction), with no external context;
-/// the equivalent of the C++ resolve_integer with an empty context.
+/// nearest integer (toward +inf on a .5 fraction), with no external context.
 pub fn resolve_calculated_integer_without_context(calculated: &crate::css::style_value::StyleValueData) -> Option<i32> {
     let (value, numeric_type, resolve_as) = resolve_calculated_without_context(calculated, None)?;
     numeric_type
@@ -3304,8 +3291,7 @@ pub(crate) fn resolve_calculated_resolution_with_context(
 }
 
 /// Resolves a calculated value that must produce a flex value, with no
-/// external context; the equivalent of the C++ resolve_flex with an empty
-/// context. Returns the value in fr.
+/// external context. Returns the value in fr.
 pub fn resolve_calculated_flex_without_context(calculated: &crate::css::style_value::StyleValueData) -> Option<f64> {
     let (value, numeric_type, resolve_as) = resolve_calculated_without_context(calculated, None)?;
     // Flex is base type index 5 in the base type order.
@@ -3313,8 +3299,7 @@ pub fn resolve_calculated_flex_without_context(calculated: &crate::css::style_va
 }
 
 /// Resolves a calculated value that must produce a length, with a percentage
-/// basis length; the equivalent of the C++ resolve_length with a percentage
-/// basis and an otherwise empty context. Returns pixels.
+/// basis length. Returns pixels.
 pub fn resolve_calculated_length_without_context(
     calculated: &crate::css::style_value::StyleValueData,
     percentage_basis_px: f64,
@@ -3328,7 +3313,7 @@ pub fn resolve_calculated_length_without_context(
 }
 
 /// Resolves a calculated value that must produce a raw length without applying top-level
-/// censoring or range clamping; the equivalent of C++ `resolve_raw_length` with an empty context.
+/// censoring or range clamping.
 pub(crate) fn resolve_calculated_raw_length_without_context(
     calculated: &crate::css::style_value::StyleValueData,
 ) -> Option<f64> {
@@ -3398,8 +3383,7 @@ pub enum ResolvedLineHeightCalc {
 }
 
 /// Resolves a line-height calculation against the computed font size: lengths
-/// and percentages resolve to pixels, numbers stay multipliers, as in the C++
-/// compute_line_height calc handling.
+/// and percentages resolve to pixels, numbers stay multipliers.
 pub fn resolve_calculated_line_height_without_context(
     calculated: &crate::css::style_value::StyleValueData,
     computed_font_size_px: f64,
@@ -4482,9 +4466,8 @@ pub fn one_hundred_percent_minus_value(
     ))
 }
 
-/// Builds the flipped right/bottom position edge offset: 100% minus the offset, simplified
-/// with percentages resolving as lengths, always wrapped as a calculation like the C++
-/// keyword resolution. None when the offset kind cannot become a calculation leaf.
+/// Builds the flipped right/bottom position edge offset: 100% minus the offset, simplified with percentages resolving
+/// as lengths, always wrapped as a calculation. None when the offset kind cannot become a calculation leaf.
 #[allow(clippy::arc_with_non_send_sync)]
 pub fn flipped_edge_offset(
     offset: &crate::css::style_value::StyleValueData,
