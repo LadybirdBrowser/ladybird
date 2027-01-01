@@ -945,7 +945,7 @@ pub(crate) struct FreedSubtree {
 /// The node a layout row can be bound to: an element or text node, named by its identity, a
 /// pseudo-element, which has no identity of its own and is named by its generator's identity and
 /// its kind, or the document, which is bound to a viewport row.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum BoundNode {
     Identity(StyleNodeID),
     PseudoElement(StyleNodeID, u8),
@@ -1236,6 +1236,13 @@ fn contain_intrinsic_size_auto_axes(style: crate::css::computed_value_views::Com
     }
 }
 
+/// An option counts only for the style it was recorded for, which can change while the element has no row.
+#[derive(Clone)]
+struct LastSuccessfulPositionOption {
+    choice: super::abspos_inputs::PositionOptionChoice,
+    style_when_recorded: crate::css::computed_values::StyleGroups,
+}
+
 /// What the arena keeps under a style node identity, besides the rows carrying it. Identities are
 /// reissued, so every table here must let go of a retired one: `LayoutNodeArena::forget_style_node`
 /// names each field, and a table added here does not compile until it says how it forgets.
@@ -1282,6 +1289,8 @@ struct StyleNodeTables {
     /// What each element's pseudo-elements have scrolled to, held against the element's identity,
     /// since a pseudo-element has none of its own, and published the way the element's offset is.
     pseudo_element_scroll_offsets: CowMap<StyleNodeID, PseudoElementScrollOffsets>,
+    /// https://drafts.csswg.org/css-anchor-position-1/#last-successful-position-option
+    last_successful_position_options: CowMap<BoundNode, LastSuccessfulPositionOption>,
     /// https://drafts.csswg.org/css-sizing-4/#last-remembered
     /// The last remembered size of each element that has one. It is state of the element, not of its box, so it
     /// outlives the element's rows, as across display: none.
@@ -1627,8 +1636,6 @@ pub(crate) struct LayoutNodeArena {
     /// The position option each box with position options was last laid out with.
     /// https://drafts.csswg.org/css-anchor-position-1/#fallback-apply
     position_options_in_use: CowMap<NodeSlotId, super::abspos_inputs::PositionOptionChoice>,
-    /// https://drafts.csswg.org/css-anchor-position-1/#last-successful-position-option
-    last_successful_position_options: CowMap<NodeSlotId, super::abspos_inputs::PositionOptionChoice>,
     /// The style record and custom property environment of the element containing the letter, as each
     /// `::first-letter` box's style was last derived from them.
     first_letter_parent_styles: CowMap<NodeSlotId, (u64, u64)>,
@@ -1848,7 +1855,6 @@ impl LayoutNodeArena {
             skipped_contents_changes_await_layout: false,
             may_have_counters_without_boxes: false,
             position_options_in_use: (Default::default()),
-            last_successful_position_options: (Default::default()),
             first_letter_parent_styles: Default::default(),
             line_and_letter_styles_derived: std::sync::Arc::default(),
             first_line: Default::default(),
@@ -3201,6 +3207,7 @@ impl LayoutNodeArena {
             identities_in_focused_text_control,
             element_scroll_offsets,
             pseudo_element_scroll_offsets,
+            last_successful_position_options,
             last_remembered_sizes,
             elements_relevant_to_the_user,
             writing_suggestion,
@@ -3221,6 +3228,9 @@ impl LayoutNodeArena {
             let removed_implicit_anchor = implicit_anchor_candidates.remove(&style_node);
             element_scroll_offsets.remove(&style_node);
             pseudo_element_scroll_offsets.remove(&style_node);
+            last_successful_position_options.retain(|node, _| {
+                !matches!(*node, BoundNode::Identity(id) | BoundNode::PseudoElement(id, _) if id == style_node)
+            });
             last_remembered_sizes.remove(&style_node);
             elements_relevant_to_the_user.remove(&style_node);
             // A retired shadow host takes its tree scope with it. The registry withdraws no names from a
@@ -3370,9 +3380,16 @@ impl LayoutNodeArena {
         previous: Option<LayoutStyleRef>,
         new: Option<LayoutStyleRef>,
     ) {
-        if previous == new
-            || (!self.last_successful_position_options.contains_key(&slot)
-                && !self.position_options_in_use.contains_key(&slot))
+        if previous == new || !self.may_have_position_options() {
+            return;
+        }
+        let node = self.bound_node_of(slot);
+        if !self.position_options_in_use.contains_key(&slot)
+            && !node.is_some_and(|node| {
+                self.style_node_tables
+                    .last_successful_position_options
+                    .contains_key(&node)
+            })
         {
             return;
         }
@@ -3385,7 +3402,9 @@ impl LayoutNodeArena {
             _ => true,
         };
         if made_fallback_sensitive_change {
-            self.last_successful_position_options.remove(&slot);
+            if let Some(node) = node {
+                self.style_node_tables.last_successful_position_options.remove(&node);
+            }
             self.position_options_in_use.remove(&slot);
         }
     }
@@ -6499,12 +6518,20 @@ impl LayoutNodeArena {
         &self,
         node: NodeSlotId,
     ) -> Option<super::abspos_inputs::PositionOptionChoice> {
-        self.last_successful_position_options.get(&node).copied()
+        let recorded = self
+            .style_node_tables
+            .last_successful_position_options
+            .get(&self.bound_node_of(node)?)?;
+        crate::css::computed_values::style_payloads_position_fallback_inputs_equal(
+            ComputedValuesView::of(&recorded.style_when_recorded),
+            self.style_view(node)?,
+        )
+        .then_some(recorded.choice)
     }
 
     /// Whether a box was laid out with position options, or has a last successful position option.
     pub(crate) fn may_have_position_options(&self) -> bool {
-        !self.position_options_in_use.is_empty() || !self.last_successful_position_options.is_empty()
+        !self.position_options_in_use.is_empty() || !self.style_node_tables.last_successful_position_options.is_empty()
     }
 
     /// https://drafts.csswg.org/css-anchor-position-1/#record-the-last-successful-position-option
@@ -6512,7 +6539,23 @@ impl LayoutNodeArena {
     pub(crate) fn record_last_successful_position_options(&mut self) {
         let mut in_use = std::mem::take(&mut self.position_options_in_use);
         in_use.retain(|&node, _| self.slot_is_live(node));
-        self.last_successful_position_options.clone_from(&in_use);
+        let mut recorded = CowMap::default();
+        for (&slot, &choice) in in_use.iter() {
+            if let Some(node) = self.bound_node_of(slot)
+                && self.bound_row_of(node) == slot
+                && let Some(style) = self.style_view(slot)
+            {
+                let style_when_recorded = style.record_groups().share();
+                recorded.insert(
+                    node,
+                    LastSuccessfulPositionOption {
+                        choice,
+                        style_when_recorded,
+                    },
+                );
+            }
+        }
+        self.style_node_tables.last_successful_position_options = recorded;
         self.position_options_in_use = in_use;
     }
 

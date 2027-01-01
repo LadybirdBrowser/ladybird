@@ -1,0 +1,43 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    #container { position: relative; width: 400px; height: 400px; }
+    #anchor { position: relative; top: 100px; left: 100px; width: 100px; height: 100px; anchor-name: --a; }
+    #anchored {
+        position: absolute;
+        position-anchor: --a;
+        position-area: top center;
+        position-try-fallbacks: flip-block;
+        width: 100px;
+        height: 200px;
+    }
+</style>
+<div id="container">
+    <div id="anchor"></div>
+    <div id="anchored"></div>
+</div>
+<script>
+    promiseTest(async () => {
+        await animationFrame();
+        await animationFrame();
+        println(`Flipped: ${anchored.offsetTop}`);
+        anchor.style.top = "150px";
+        await animationFrame();
+        await animationFrame();
+        println(`Neither option fits: ${anchored.offsetTop}`);
+
+        const showAgainAfterChange = async (change, makeChange) => {
+            await setSystemVisibilityState("hidden");
+            internals.releaseMemory();
+            println(`Live rows: ${internals.layoutMemoryReport().liveRows}`);
+            makeChange();
+            await setSystemVisibilityState("visible");
+            await animationFrame();
+            await animationFrame();
+            println(`Shown again after ${change}: ${anchored.offsetTop}`);
+        };
+        await showAgainAfterChange("no change", () => {});
+        await showAgainAfterChange("a change of its color", () => (anchored.style.color = "green"));
+        await showAgainAfterChange("a change of its width", () => (anchored.style.width = "90px"));
+    });
+</script>
