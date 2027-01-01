@@ -10,6 +10,9 @@ cancel() of an iterator that throws
   the script caught {"b":2}
 cancel() of an iterator with a wrong return
   the script caught TypeError
+read from an iterator with a revoked next()
+  the page got TypeError of its own realm
+  its stack names no file of the extension
 new ReadableStreamDefaultReader()
   the page got arguments [] of its own realm
 getReader()

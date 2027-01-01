@@ -11,19 +11,15 @@ use core::cell::Cell;
 use core::ffi::c_void;
 
 use libjs_rust::api::NAMES;
-use libjs_rust::api::{
-    Array, Gc, IteratorHint, IteratorRecord, MarkedVec, Object, Realm, RecordedCell, Trace, Value, Vm, call,
-    get_iterator, iterator_complete, iterator_next, iterator_value,
-};
+use libjs_rust::api::{Array, Gc, IteratorHint, MarkedVec, Object, Realm, RecordedCell, Trace, Value, Vm};
 
 use crate::bindings::async_iterable::{AsyncIterable, END_OF_ITERATION};
 use crate::bindings::conversions::{ArrayBufferView, BufferSource, FromJs};
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks};
 use crate::bindings::promise::exception_value;
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
-use crate::bindings::world::run_in_world_of_realm;
 use crate::bindings::world::with_call_context;
-use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue};
+use crate::bindings::world::{self, BrandedCallContext, StoredIterator, StoredPromise, StoredValue};
 use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
 use crate::streams::algorithms::{CancelAlgorithm, PullAlgorithm, SizeAlgorithm, StartAlgorithm};
@@ -279,7 +275,7 @@ impl ReadableStream {
         async_iterable: world::Value<'w>,
     ) -> WebIdlResult<Ref<Self>> {
         // 1. Return ? ReadableStreamFromIterable(asyncIterable).
-        readable_stream_from_iterable(cx, async_iterable.raw())
+        readable_stream_from_iterable(cx, async_iterable)
     }
 
     // https://streams.spec.whatwg.org/#rs-locked
@@ -1052,16 +1048,16 @@ pub(crate) fn is_readable_stream_locked(stream: Ref<ReadableStream>) -> bool {
 }
 
 // https://streams.spec.whatwg.org/#readable-stream-from-iterable
-pub(crate) fn readable_stream_from_iterable(
-    cx: &BrandedCallContext<'_>,
-    async_iterable: Value,
+pub(crate) fn readable_stream_from_iterable<'w>(
+    cx: &BrandedCallContext<'w>,
+    async_iterable: world::Value<'w>,
 ) -> WebIdlResult<Ref<ReadableStream>> {
     // 1. Let stream be undefined.
     // NB: The algorithms below refer to the stream, so it is created here.
     let stream = allocate(cx.vm(), |_| ReadableStream::new(cx.realm()));
 
     // 2. Let iteratorRecord be ? GetIterator(asyncIterable, async).
-    let iterator_record = get_iterator(cx.vm(), async_iterable, IteratorHint::Async)?;
+    let iterator_record = cx.get_iterator(async_iterable, IteratorHint::Async)?;
 
     // 3. Let startAlgorithm be an algorithm that returns undefined.
     let start_algorithm = StartAlgorithm::ReturnsUndefined;
@@ -1095,12 +1091,12 @@ pub(crate) fn readable_stream_from_iterable(
 pub(crate) fn readable_stream_from_iterable_pull_algorithm(
     cx: &BrandedCallContext<'_>,
     stream: Ref<ReadableStream>,
-    iterator_record: Gc<IteratorRecord>,
+    iterator_record: StoredIterator,
 ) -> StoredPromise {
     let vm = cx.vm();
 
     // 1. Let nextResult be IteratorNext(iteratorRecord).
-    let next_result = run_in_world_of_realm(vm, cx.realm(), || iterator_next(vm, &iterator_record, None));
+    let next_result = iterator_record.next(cx);
 
     // 2. If nextResult is an abrupt completion, return a promise rejected with nextResult.[[Value]].
     let next_result = match next_result {
@@ -1109,19 +1105,19 @@ pub(crate) fn readable_stream_from_iterable_pull_algorithm(
     };
 
     // 3. Let nextPromise be a promise resolved with nextResult.[[Value]].
-    let next_promise = StoredPromise::create_resolved(vm, cx.realm(), Value::from_object(next_result));
+    let next_promise = StoredPromise::create_resolved(vm, cx.realm(), next_result.as_value());
 
     // 4. Return the result of reacting to nextPromise with the following fulfillment steps, given iterResult:
     next_promise.upon_fulfillment(vm, stream, |cx, stream, iter_result| {
         let vm = cx.vm();
 
         // 1. If iterResult is not an Object, throw a TypeError.
-        if !iter_result.raw().is_object() {
+        let Some(iter_result) = iter_result.as_object() else {
             return Err(Exception::type_error("iterResult is not an Object"));
-        }
+        };
 
         // 2. Let done be ? IteratorComplete(iterResult).
-        let done = iterator_complete(vm, iter_result.raw().as_object())?;
+        let done = cx.iterator_complete(iter_result)?;
 
         let Some(ReadableStreamController::ReadableStreamDefaultController(controller)) = stream.controller() else {
             panic!("a stream from an iterable has a ReadableStreamDefaultController");
@@ -1135,12 +1131,12 @@ pub(crate) fn readable_stream_from_iterable_pull_algorithm(
         // 4. Otherwise:
         else {
             // 1. Let value be ? IteratorValue(iterResult).
-            let value = iterator_value(vm, iter_result.raw().as_object())?;
+            let value = cx.iterator_value(iter_result)?;
 
             // 2. Perform ! ReadableStreamDefaultControllerEnqueue(stream.[[controller]], value).
             stream
                 .with_context(vm, |cx| {
-                    readable_stream_default_controller_enqueue(cx, controller, value)
+                    readable_stream_default_controller_enqueue(cx, controller, value.raw())
                 })
                 .must();
         }
@@ -1149,20 +1145,18 @@ pub(crate) fn readable_stream_from_iterable_pull_algorithm(
 }
 
 /// The cancelAlgorithm of ReadableStreamFromIterable, https://streams.spec.whatwg.org/#readable-stream-from-iterable
-pub(crate) fn readable_stream_from_iterable_cancel_algorithm(
-    cx: &BrandedCallContext<'_>,
-    iterator_record: Gc<IteratorRecord>,
-    reason: Value,
+pub(crate) fn readable_stream_from_iterable_cancel_algorithm<'w>(
+    cx: &BrandedCallContext<'w>,
+    iterator_record: StoredIterator,
+    reason: world::Value<'w>,
 ) -> StoredPromise {
     let vm = cx.vm();
 
     // 1. Let iterator be iteratorRecord.[[Iterator]].
-    let iterator = iterator_record.iterator();
+    let iterator = iterator_record.iterator(cx).as_value();
 
     // 2. Let returnMethod be GetMethod(iterator, "return").
-    let return_method = run_in_world_of_realm(vm, cx.realm(), || {
-        Value::from_object(iterator).get_method(vm, &NAMES.return_)
-    });
+    let return_method = cx.get_method(iterator, &NAMES.return_);
 
     // 3. If returnMethod is an abrupt completion, return a promise rejected with returnMethod.[[Value]].
     let return_method = match return_method {
@@ -1176,14 +1170,7 @@ pub(crate) fn readable_stream_from_iterable_cancel_algorithm(
     };
 
     // 5. Let returnResult be Call(returnMethod.[[Value]], iterator, « reason »).
-    let return_result = run_in_world_of_realm(vm, cx.realm(), || {
-        call(
-            vm,
-            Value::from_object(return_method),
-            Value::from_object(iterator),
-            &[reason],
-        )
-    });
+    let return_result = cx.call(return_method, iterator, &[reason]);
 
     // 6. If returnResult is an abrupt completion, return a promise rejected with returnResult.[[Value]].
     let return_result = match return_result {

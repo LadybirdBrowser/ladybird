@@ -25,6 +25,14 @@
     });
     await say("cancel() of an iterator that throws", stream => stream.cancel({ a: 1 }));
     await say("cancel() of an iterator with a wrong return", stream => stream.cancel({ a: 1 }));
+    await say("read from an iterator with a revoked next()", async stream => {
+        const reader = stream.getReader();
+        await reader.read().catch(() => {});
+        reader.releaseLock();
+        const read = new Promise(resolve => document.addEventListener("read", resolve, { once: true }));
+        tell("read-error", "");
+        await read;
+    });
     await say("new ReadableStreamDefaultReader()", stream => new ReadableStreamDefaultReader(stream).read());
     await say("getReader()", stream => stream.getReader().read());
     await say("pipeTo()", stream => stream.pipeTo(new WritableStream()));
