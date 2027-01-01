@@ -18,3 +18,15 @@ nested: sub_frame
 image of the cross-site frame: image
     frameId: true
     parentFrameId: true
+worker of the cross-site frame: script
+    frameId: true
+    parentFrameId: true
+    tab: true
+innerworker of the cross-site frame: script
+    frameId: true
+    parentFrameId: true
+    tab: true
+fetched of the cross-site frame: xmlhttprequest
+    frameId: true
+    parentFrameId: true
+    tab: true

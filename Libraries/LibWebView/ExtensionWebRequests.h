@@ -82,8 +82,9 @@ void documents_may_have_gone_away();
 Optional<URL::URL> document_url_of_request(int client_id, Optional<u64> page_id, Optional<u64> document_namespace_id, Optional<u64> document_local_id, Optional<URL::URL> document_url);
 
 // The frame of the tab that a request of the RequestServer client is for: that of the navigation that the Hub fetches
-// for its navigable, or of the document that the process of the client hosts. NB: The Hub takes neither from the
-// process that makes the request, but from where it placed the navigation or the document.
+// for its navigable, or of the document that the process of the client hosts or that its dedicated worker belongs to.
+// NB: The Hub takes none of them from the process that makes the request, but from where it placed the navigation or the
+//     document.
 struct RequestFrame {
     u64 frame_id { 0 };
     i64 parent_frame_id { -1 };

@@ -47,6 +47,7 @@
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
 #include <LibWebView/WebUI/ExtensionsUI.h>
+#include <LibWebView/WorkerAgentManager.h>
 #include <RustFFI.h>
 
 namespace WebView::ExtensionTabs {
@@ -1649,6 +1650,8 @@ Optional<u64> tab_of_request(int client_id, Optional<u64> page_id)
         return IterationDecision::Break;
     });
     if (!client_is_of_a_process) {
+        if (auto const* document = WorkerAgentManager::the().owner_document_of_request_server_client(client_id))
+            return document->host() && document->host()->is_open() ? tab_of_page(*document->host()) : Optional<u64> {};
         Application::request_server_manager().for_each_instance([&](RequestServerInstance& instance) {
             if (!instance.has_navigation_client(client_id))
                 return IterationDecision::Continue;

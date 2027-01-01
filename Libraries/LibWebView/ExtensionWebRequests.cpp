@@ -340,6 +340,14 @@ RequestFrame frame_of_request(int client_id, Optional<u64> page_id, Optional<u64
             return {};
         return { frame->frame_id, frame->parent_frame_id, move(frame->document_origin), move(frame->parent_document_url) };
     }
+    if (auto const* document = WorkerAgentManager::the().owner_document_of_request_server_client(client_id)) {
+        if (!document->host() || !document->host()->is_open())
+            return {};
+        // NB: The origin of a worker may not be that of its document, as with a data: URL.
+        auto frame = frame_of_document(*document->host(), document->id());
+        frame.document_origin = {};
+        return frame;
+    }
     if (!page_id.has_value() || !document_namespace_id.has_value() || !document_local_id.has_value())
         return {};
     Web::HTML::CrossProcessId document_id { *document_namespace_id, *document_local_id };

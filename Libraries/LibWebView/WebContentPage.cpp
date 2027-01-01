@@ -5141,10 +5141,11 @@ Messages::WebContentClient::StartWorkerAgentResponse WebContentPage::start_worke
 
 void WebContentPage::register_dedicated_worker(Web::HTML::WorkerAgentStartRequest request, IPC::ChannelEnd<WebWorkerClientEndpoint> end)
 {
-    auto outside_settings = hosted_environment(request.outside_settings.id);
-    if (!outside_settings.has_value())
+    auto document = document_with_hosted_environment(request.outside_settings.id);
+    if (!document.has_value())
         return;
-    WorkerAgentManager::the().register_dedicated_worker(client(), client().request_server_site_bindings(), *outside_settings, move(request), move(end));
+    auto const& outside_settings = document->relevant_global_object().relevant_settings_object();
+    WorkerAgentManager::the().register_dedicated_worker(client(), client().request_server_site_bindings(), document.ptr(), outside_settings, move(request), move(end));
 }
 
 Messages::WebContentClient::DidRequestMediaDeviceSaltResponse WebContentPage::did_request_media_device_salt(Web::HTML::EnvironmentId environment_id)

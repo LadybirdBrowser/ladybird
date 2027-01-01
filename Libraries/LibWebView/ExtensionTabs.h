@@ -186,8 +186,9 @@ ErrorOr<void, String> open_shortcut_settings(Extension const&, Optional<ViewImpl
 // The JSON of the tab that the page is part of, as the extension sees it, if the page is part of a tab.
 Optional<String> tab_json_of_page(Extension const&, WebContentPage const&);
 
-// The tab of the page with the ID, in the process of the RequestServer client, or the tab that the client loads
-// navigations for.
+// The tab of the page with the ID, in the process of the RequestServer client, or the tab of the document that the
+// dedicated worker with the client belongs to, or the tab that the client loads navigations for.
+// INTEROP: Other browsers give shared and service workers no tab either, as they can serve those of several tabs.
 Optional<u64> tab_of_request(int client_id, Optional<u64> page_id);
 // The tab that the page is in, if extensions see it.
 Optional<u64> tab_of_page(WebContentPage const&);
