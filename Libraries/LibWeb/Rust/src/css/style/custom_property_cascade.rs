@@ -21,9 +21,9 @@ use crate::css::cascaded_properties::{
     CascadeResolutionContext, parse_substituted_value, resolve_declared_custom_properties,
 };
 use crate::css::custom_properties::{
-    CustomFunctionRegistry, CustomFunctionVisibility, CustomPropertyFinalization, CustomPropertyStore,
-    NativeVarResolution, PreparedCustomFunction, SubstitutionAttribute, SubstitutionFunctionVisibility,
-    VarResolutionInputs, prepare_var_resolution_environment,
+    CustomFunctionIdentity, CustomFunctionRegistry, CustomFunctionVisibility, CustomPropertyFinalization,
+    CustomPropertyStore, NativeVarResolution, PreparedCustomFunction, SubstitutionAttribute,
+    SubstitutionFunctionVisibility, VarResolutionInputs, prepare_var_resolution_environment,
 };
 use crate::css::rule::CompiledFunction;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData, custom_property_references};
@@ -79,8 +79,8 @@ impl DocumentMediaSnapshot {
 /// its identity, as the resolver names the scope of a call and of a definition.
 #[derive(Clone, Default)]
 pub(super) struct DocumentFunctionSnapshot {
-    /// Each definition some scope sees, by its identity, with the scope that defines it.
-    definitions: HashMap<u64, (Arc<CompiledFunction>, usize)>,
+    /// Each definition some scope sees.
+    definitions: HashMap<CustomFunctionIdentity, Arc<CompiledFunction>>,
     /// Which definition each scope's calls name, a name at a time.
     visibilities: Vec<SubstitutionFunctionVisibility>,
     /// The scope of each tree scope that sees a definition.
@@ -104,7 +104,7 @@ pub(super) struct ScopeFunctions {
 /// defining scope of each of them sees, which the calls in its body name.
 struct VisibleFunctions<'a> {
     /// Each reachable definition, with the scope that defines it.
-    definitions: Vec<(&'a CompiledFunction, usize)>,
+    definitions: Vec<(&'a Arc<CompiledFunction>, usize)>,
     visibilities: Vec<SubstitutionFunctionVisibility>,
 }
 
@@ -179,18 +179,21 @@ impl DocumentFunctionSnapshot {
                     if !names.insert(function.signature.name.units()) {
                         continue;
                     }
-                    self.definitions.entry(function.identity).or_insert_with(|| {
+                    let function_identity = CustomFunctionIdentity {
+                        rule: function.identity,
+                        scope,
+                    };
+                    self.definitions.entry(function_identity).or_insert_with(|| {
                         let function = std::ptr::from_ref(function);
                         // SAFETY: The host lends a function shared by reference count; the snapshot keeps one.
-                        let function = unsafe {
+                        unsafe {
                             Arc::increment_strong_count(function);
                             Arc::from_raw(function)
-                        };
-                        (function, scope)
+                        }
                     });
                     self.visibilities.push(SubstitutionFunctionVisibility {
                         caller_scope_identity: caller_scope,
-                        function_identity: function.identity,
+                        function_identity,
                     });
                 }
                 scope = parent_scopes.get(&scope).copied().unwrap_or(0);
@@ -221,17 +224,17 @@ impl DocumentFunctionSnapshot {
                         })
                         .map(|(index, _)| index)
                         .collect();
-                    let function = self.definitions[&function.identity].0.clone();
-                    (function, *scope, selected)
+                    (Arc::clone(function), *scope, selected)
                 })
                 .collect();
             let visibilities = visible
                 .visibilities
                 .iter()
                 .filter_map(|visibility| {
-                    let index = definitions
-                        .iter()
-                        .position(|(function, _, _)| function.identity == visibility.function_identity);
+                    let CustomFunctionIdentity { rule, scope } = visibility.function_identity;
+                    let index = definitions.iter().position(|(function, definition_scope, _)| {
+                        function.identity == rule && *definition_scope == scope
+                    });
                     debug_assert!(index.is_some(), "a visible function is published with its definition");
                     Some(CustomFunctionVisibility {
                         caller_scope_identity: visibility.caller_scope_identity,
@@ -263,7 +266,7 @@ impl DocumentFunctionSnapshot {
 
     fn visible_from_scope(&self, caller_scope: usize) -> VisibleFunctions<'_> {
         let mut scopes = vec![caller_scope];
-        let mut definitions: Vec<(&CompiledFunction, usize)> = Vec::new();
+        let mut definitions: Vec<(&Arc<CompiledFunction>, usize)> = Vec::new();
         let mut index = 0;
         while let Some(&scope) = scopes.get(index) {
             for visibility in self
@@ -271,19 +274,20 @@ impl DocumentFunctionSnapshot {
                 .iter()
                 .filter(|visibility| visibility.caller_scope_identity == scope)
             {
-                let Some((function, definition_scope)) = self.definitions.get(&visibility.function_identity) else {
+                let Some(function) = self.definitions.get(&visibility.function_identity) else {
                     debug_assert!(false, "a visible custom function is published with its definition");
                     continue;
                 };
+                let definition_scope = visibility.function_identity.scope;
                 if definitions
                     .iter()
-                    .any(|(reached, _)| reached.identity == function.identity)
+                    .any(|(reached, scope)| reached.identity == function.identity && *scope == definition_scope)
                 {
                     continue;
                 }
-                definitions.push((&**function, *definition_scope));
-                if !scopes.contains(definition_scope) {
-                    scopes.push(*definition_scope);
+                definitions.push((function, definition_scope));
+                if !scopes.contains(&definition_scope) {
+                    scopes.push(definition_scope);
                 }
             }
             index += 1;
@@ -748,8 +752,10 @@ impl RetainedState {
                 selected.extend(&input.declarations);
             }
             definitions.push(PreparedCustomFunction {
-                identity: function.identity,
-                scope_identity: *scope,
+                identity: CustomFunctionIdentity {
+                    rule: function.identity,
+                    scope: *scope,
+                },
                 signature: &function.signature,
                 parameter_defaults: &function.parameter_defaults,
                 declarations: selected,
