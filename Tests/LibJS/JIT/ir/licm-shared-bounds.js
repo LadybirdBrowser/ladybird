@@ -41,6 +41,7 @@ jit.prepare(alternate);
 for (let i = 0; i < 16; ++i) alternate(left, right, 4);
 jit.compile(alternate);
 if (alternate(left, [1.25, 2.25, 3.25], 4) !== 11.5) throw new Error("untaken path");
+if (jit.exitSites(alternate).length) throw new Error("guarded distinct arrays");
 
 // CHECK-FUNCTION: alternate
 // CHECK-PASS: refinement removal
@@ -67,3 +68,40 @@ if (triple(a, b, c, 4) !== 78 || !Number.isNaN(triple(a, b, c.subarray(0, 3), 4)
 // CHECK: loop:
 // CHECK-NOT: CheckBounds
 // CHECK: LoadElementAt TypedArray(Int32)
+
+// Both arms need rows[i], even when short-circuiting the comparison
+// skips the load of the old value.
+function update(rows, reset, score, column, n) {
+    for (let i = 0; i < n; ++i) {
+        const value = score[i];
+        if (reset[i] || value < rows[i][column]) rows[i][column] = value;
+    }
+}
+
+const rows = [new Float32Array([0]), new Float32Array([10]), new Float32Array([0])];
+const reset = new Uint8Array([1, 0, 0]);
+const score = new Float32Array([10, 5, 10]);
+jit.prepare(update);
+for (let i = 0; i < 16; ++i) update(rows, reset, score, 0, 3);
+jit.compile(update);
+rows[0][0] = 0;
+rows[1][0] = 10;
+update(rows, reset, score, 0, 3);
+if (rows[0][0] !== 10 || rows[1][0] !== 5 || rows[2][0] !== 0) throw new Error("conditional update");
+
+// CHECK-FUNCTION: update
+// CHECK-PASS: refinement removal
+// CHECK: CheckLoopLimit
+// CHECK: loop:
+// CHECK: LoadElementAt Packed ({{v[0-9]+}}, [[I:v[0-9]+]])
+// CHECK: LoadElementAt Packed ({{v[0-9]+}}, [[I]])
+// CHECK-COUNT-0: CheckBounds ([[I]],
+
+rows[0][0] = 1;
+let threw = false;
+try {
+    update([rows[0]], reset, score, 0, 3);
+} catch (error) {
+    threw = error instanceof TypeError;
+}
+if (!threw || rows[0][0] !== 10) throw new Error("short rows");
