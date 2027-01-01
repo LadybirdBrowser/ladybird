@@ -75,7 +75,7 @@ fn apply_to_element(
             // about, and one no size query or container-relative unit resolved against has no dependent to record.
             if let Some(style_node) = element.style_node_id()
                 && is_size_query_container(element)
-                && note_size_container_moved_in_stabilization_epoch(document, style_node)
+                && note_size_container_moved_in_stabilization_epoch(element, style_node)
             {
                 record_size_container_query_dependents(document, style_node);
             }
