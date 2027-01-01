@@ -177,6 +177,9 @@ pub enum HostRequest {
     DeleteIndexedDatabaseRecord,
 
     // --- DOM
+    /// A request about the DOM or the style rules, which the page answers. `dom::devtools_requests` of
+    /// LibWeb has the JSON of both.
+    AnswerRequest,
     /// `{}` -> the DOM tree.
     InspectTab,
     /// `{}` -> the accessibility tree.
@@ -257,12 +260,14 @@ pub enum HostTopic {
     Client,
     /// `NavigationEvent`.
     NavigationEvents,
-    /// The array of all cookies that the tab could send anywhere, as `Cookie`, after one of them changed.
+    /// The array of the cookies that changed, as `Cookie`, those of other sites included. A deleted one has expired.
     HostCookieChanges,
     /// `StorageChange`.
     StorageChanges,
     /// Object.
     IndexedDatabaseChanges,
+    /// Array of the changes to the DOM since the last ones, as the page writes them.
+    DomChanges,
     /// `DomMutation`.
     DomMutations,
     /// `NodePickerEvent`. The node picker is on for as long as this lasts.

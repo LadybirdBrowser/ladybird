@@ -139,15 +139,26 @@ impl NetworkEventActor {
 
     /// Takes the end of the request, and gives the update of the resource.
     pub fn request_finished(&self, data: NetworkRequestCompleteData) -> Object {
+        let protocol = data.timing_info.http_version_alpn_identifier.clone();
+        let encoded_size = data.timing_info.encoded_body_size.max(0);
         self.body_size.set(data.body_size);
         self.timing_info.replace(data.timing_info);
-        self.serialize_update(json!({
+        let mut updates = json!({
             "contentSize": data.body_size,
             "transferredSize": data.body_size,
             "totalTime": self.total_time(),
             "responseContentAvailable": true,
             "eventTimingsAvailable": true,
-        }))
+        });
+        // NB: The client of Firefox does not know these. They are missing for what nothing is known of.
+        if !protocol.is_empty() {
+            updates["protocol"] = protocol.into();
+            updates["encodedSize"] = encoded_size.into();
+        }
+        if let Some(failure_reason) = data.failure_reason {
+            updates["failureReason"] = failure_reason.into();
+        }
+        self.serialize_update(updates)
     }
 
     fn serialize_update(&self, resource_updates: Value) -> Object {
@@ -534,6 +545,32 @@ mod tests {
     }
 
     #[test]
+    fn the_end_of_a_request_tells_what_is_known() {
+        let updates = |timing_info, failure_reason: Option<&str>| {
+            let fixture = Fixture::new(request_data());
+            let mut update = fixture.actor.request_finished(NetworkRequestCompleteData {
+                request_id: 100,
+                body_size: 3,
+                timing_info,
+                failure_reason: failure_reason.map(str::to_owned),
+            });
+            update["resourceUpdates"].take()
+        };
+        let timing_info = RequestTimingInfo {
+            encoded_body_size: 2,
+            http_version_alpn_identifier: "h2".to_owned(),
+            ..RequestTimingInfo::default()
+        };
+        let finished = updates(timing_info, None);
+        assert_eq!(finished["protocol"], "h2");
+        assert_eq!(finished["encodedSize"], 2);
+        assert!(finished.get("failureReason").is_none());
+        let failed = updates(RequestTimingInfo::default(), Some("Unable to connect"));
+        assert_eq!(failed["failureReason"], "Unable to connect");
+        assert!(failed.get("protocol").is_none() && failed.get("encodedSize").is_none());
+    }
+
+    #[test]
     fn timings_are_split_into_phases() {
         let timings = |timing_info: RequestTimingInfo| {
             let fixture = Fixture::new(request_data());
@@ -541,6 +578,7 @@ mod tests {
                 request_id: 100,
                 body_size: 3,
                 timing_info,
+                failure_reason: None,
             });
             let reply = fixture.request("getEventTimings");
             assert_eq!(update["resourceUpdates"]["totalTime"], reply["totalTime"]);

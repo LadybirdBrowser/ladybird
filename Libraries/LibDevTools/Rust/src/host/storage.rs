@@ -153,7 +153,7 @@ impl InspectedTab {
         }
     }
 
-    /// Tells of all cookies of the host of the tab, after one of them may have changed.
+    /// Tells of the cookies of the host of the tab that changed. A deleted one has expired.
     pub fn listen_for_host_cookie_changes(&self, on_change: impl Fn(Vec<Cookie>) + 'static) -> Subscription {
         let tab = self.clone();
         self.subscribe(HostTopic::HostCookieChanges, &json!({}), move |cookies| {

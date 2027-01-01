@@ -75,6 +75,17 @@ pub trait OnNodeEdited: FnOnce(Result<NodeId, String>) + 'static {}
 impl<T: FnOnce(Result<NodeId, String>) + 'static> OnNodeEdited for T {}
 
 impl InspectedTab {
+    /// Lets the page answer a request about its DOM or its style rules, which both are objects. The answer has the
+    /// member "error" alone if the page refused.
+    pub fn answer_request(&self, request: &Value, on_answer: impl FnOnce(Result<Object, String>) + 'static) {
+        self.request(HostRequest::AnswerRequest, request, on_answer);
+    }
+
+    /// Tells of the changes to the DOM since the last ones.
+    pub fn listen_for_dom_changes(&self, on_changes: impl Fn(Vec<Value>) + 'static) -> Subscription {
+        self.subscribe(HostTopic::DomChanges, &json!({}), on_changes)
+    }
+
     /// Gives the DOM tree.
     pub fn inspect_dom_tree(&self, on_answer: impl FnOnce(Result<Value, String>) + 'static) {
         self.request_tree(HostRequest::InspectTab, &json!({}), on_answer);

@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibDevTools/StorageHelpers.h>
+#include <LibDevTools/DevToolsServer.h>
 #include <LibTest/TestCase.h>
 
 // The host DevTools shows for a page and the storage key the browser keeps that page's storage under are two

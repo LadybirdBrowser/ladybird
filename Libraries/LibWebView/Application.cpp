@@ -29,7 +29,6 @@
 #include <LibDatabase/Database.h>
 #include <LibDevTools/DevToolsServer.h>
 #include <LibDevTools/FirefoxClient.h>
-#include <LibDevTools/StorageHelpers.h>
 #include <LibFetch/Loader/ContentBlocker.h>
 #include <LibFetch/Loader/LoaderConfig.h>
 #include <LibFileSystem/FileSystem.h>
@@ -43,6 +42,7 @@
 #include <LibRequests/Request.h>
 #include <LibRequests/RequestClient.h>
 #include <LibRequests/RequestControlClient.h>
+#include <LibTextCodec/Decoder.h>
 #include <LibURL/ExtensionScheme.h>
 #include <LibURL/InternalURLs.h>
 #include <LibURL/Parser.h>
@@ -382,6 +382,9 @@ Application::~Application()
     close_all_extension_popups();
     close_all_extension_sidebars();
     m_views_being_unloaded.clear();
+
+    // NB: The sessions stop listening to the views as they end, with what is still here for that.
+    m_devtools.clear();
 
     // No event loop runs the handlers during teardown, so a signal from here on takes its default action again.
     for (auto handler : m_session_signal_handlers)
@@ -3035,6 +3038,18 @@ static void notify_devtools_of_storage_change(StorageJar& jar, StorageChange con
         break;
     }
 
+    Vector<ViewImplementation&> listening_views;
+    ViewImplementation::for_each_view([&](ViewImplementation& view) {
+        if (!view.has_storage_change_listeners())
+            return IterationDecision::Continue;
+        auto owns_jar = view.session().storage_jar.ptr() == &jar || (view.has_traversable() && &view.traversable().session_storage() == &jar);
+        if (owns_jar)
+            listening_views.append(view);
+        return IterationDecision::Continue;
+    });
+    if (listening_views.is_empty())
+        return;
+
     Vector<DevTools::DevToolsDelegate::StorageChange> devtools_changes;
     devtools_changes.append({
         .storage_endpoint = change.storage_endpoint,
@@ -3057,19 +3072,15 @@ static void notify_devtools_of_storage_change(StorageJar& jar, StorageChange con
         }
     }
 
-    ViewImplementation::for_each_view([&](ViewImplementation& view) {
-        bool owns_jar = view.session().storage_jar.ptr() == &jar || (view.has_traversable() && &view.traversable().session_storage() == &jar);
-        if (!owns_jar)
-            return IterationDecision::Continue;
+    for (auto& view : listening_views) {
         auto host = DevTools::storage_host_for_url(view.url());
         if (!host.has_value() || DevTools::storage_key_for_host(*host) != change.storage_key)
-            return IterationDecision::Continue;
+            continue;
         for (auto devtools_change : devtools_changes) {
             devtools_change.host = *host;
             view.notify_storage_changed(move(devtools_change));
         }
-        return IterationDecision::Continue;
-    });
+    }
 }
 
 static constexpr auto video_decoder_capabilities_startup_delay = AK::Duration::from_seconds(1);
@@ -3077,11 +3088,7 @@ static constexpr auto video_decoder_capabilities_startup_delay = AK::Duration::f
 ErrorOr<void> Application::launch_services()
 {
     m_default_session = BrowsingSession::create(IsPrivate::No);
-    StorageAreaRegistry::the().on_change_for_devtools = [this](StorageJar& jar, WebView::StorageChange const& change) {
-        // Only an attached DevTools has anyone to tell, and the lookup below isn't free on a page's write path.
-        if (m_devtools)
-            notify_devtools_of_storage_change(jar, change);
-    };
+    StorageAreaRegistry::the().on_change_for_devtools = notify_devtools_of_storage_change;
 
     m_default_session->permission_manager = PermissionManager::create_for_ordinary_session(LexicalPath::join(profile().paths().config, "Permissions.json"sv).string());
     m_permission_manager_observer = make<ApplicationPermissionManagerObserver>();
@@ -4178,22 +4185,30 @@ void Application::configure_request_server_control_client(Requests::RequestContr
     TabPerformanceMonitor::configure(control_client, instance);
 }
 
+DevTools::DevToolsServer& Application::devtools_server()
+{
+    if (!m_devtools)
+        m_devtools = DevTools::DevToolsServer::create(*this);
+    return *m_devtools;
+}
+
 ErrorOr<void> Application::launch_devtools_server()
 {
-    VERIFY(!m_devtools);
+    VERIFY(!m_bound_devtools_port.has_value());
 
     auto port = m_browser_options.devtools_port.value_or(WebView::default_devtools_port);
-    auto server = TRY(DevTools::DevToolsServer::create(*this, port));
+    TRY(devtools_server().listen(port));
     if (port == 0) {
-        auto bound_port = server->local_port();
-        if (!bound_port.has_value())
+        auto bound_port = devtools_server().local_port();
+        if (!bound_port.has_value()) {
+            devtools_server().stop_listening();
             return Error::from_string_literal("Could not determine the DevTools server port");
+        }
         port = *bound_port;
         warnln("DevTools server listening on port {}", port);
     }
 
     m_bound_devtools_port = port;
-    m_devtools = move(server);
     on_devtools_enabled();
 
     return {};
@@ -4201,10 +4216,10 @@ ErrorOr<void> Application::launch_devtools_server()
 
 ErrorOr<void> Application::launch_devtools_client()
 {
-    if (!m_devtools || !m_bound_devtools_port.has_value())
+    if (!m_bound_devtools_port.has_value())
         return Error::from_string_literal("DevTools is not currently enabled");
 
-    if (m_devtools->has_active_connection())
+    if (devtools_server().connected_session().has_value())
         return Error::from_string_literal("A DevTools client is already connected");
 
     auto view = active_web_view();
@@ -5257,9 +5272,9 @@ void Application::stop_watching_geolocation_position(Core::GeolocationProvider::
 
 ErrorOr<void> Application::toggle_devtools_enabled()
 {
-    if (m_devtools) {
+    if (m_bound_devtools_port.has_value()) {
         m_devtools_client.clear();
-        m_devtools.clear();
+        devtools_server().stop_listening();
         m_bound_devtools_port.clear();
         on_devtools_disabled();
     } else {
@@ -5274,6 +5289,12 @@ void Application::refresh_tab_list()
     if (!m_devtools)
         return;
     m_devtools->refresh_tab_list();
+}
+
+void Application::view_was_destroyed(u64 view_id)
+{
+    if (m_devtools)
+        m_devtools->view_closed(view_id);
 }
 
 Optional<Application::TimeZoneFile> Application::system_time_zone_file()
@@ -5338,6 +5359,18 @@ Optional<Core::TimeZoneWatcher&> Application::time_zone_watcher()
     return {};
 }
 
+Optional<DevTools::DevToolsDelegate::TargetProcess> Application::target_process(u64 view_id) const
+{
+    auto view = ViewImplementation::find_view_by_id(view_id);
+    if (!view.has_value() || !view->has_traversable())
+        return {};
+    auto page = view->traversable().display_page();
+    if (!page || !page->is_open())
+        return {};
+    auto const& key = page->client().isolation_key();
+    return TargetProcess { .process_id = static_cast<i64>(page->client().child_id()), .is_privileged = key.has_value() && key->is_privileged() };
+}
+
 Optional<String> Application::extension_id_for_source(StringView source) const
 {
     if (!m_extension_registry || !source.starts_with("moz-extension://"sv))
@@ -5363,7 +5396,7 @@ Vector<DevTools::TabDescription> Application::tab_list() const
             auto title = MUST(String::formatted("{} (popup)", extension ? extension->name() : popup->extension_id()));
             tabs.empend(view.view_id(), move(title), view.url().to_string());
         } else {
-            tabs.empend(view.view_id(), view.title().to_utf8(), view.url().to_string());
+            tabs.empend(view.view_id(), view.title().to_well_formed_utf8(), view.url().to_string());
         }
         return IterationDecision::Continue;
     });
@@ -5385,15 +5418,15 @@ Vector<DevTools::CSSProperty> Application::css_property_list() const
     return property_list;
 }
 
-void Application::reload_tab(DevTools::TabDescription const& description, bool) const
+void Application::reload_tab(u64 view_id, bool bypass_cache) const
 {
-    if (auto view = ViewImplementation::find_view_by_id(description.id); view.has_value())
-        view->reload();
+    if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
+        view->reload(bypass_cache ? BypassCache::Yes : BypassCache::No);
 }
 
-void Application::navigate_tab(DevTools::TabDescription const& description, String const& url) const
+void Application::navigate_tab(u64 view_id, String const& url) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value())
         return;
 
@@ -5404,42 +5437,38 @@ void Application::navigate_tab(DevTools::TabDescription const& description, Stri
     view->load_from_browser_ui(*parsed_url);
 }
 
-void Application::traverse_the_history_by_delta(DevTools::TabDescription const& description, int delta) const
+void Application::traverse_the_history_by_delta(u64 view_id, int delta) const
 {
-    if (auto view = ViewImplementation::find_view_by_id(description.id); view.has_value())
+    if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
         view->traverse_the_history_by_delta(delta);
 }
 
-Vector<HTTP::Cookie::Cookie> Application::cookies(DevTools::TabDescription const& description) const
+Vector<HTTP::Cookie::Cookie> Application::cookies(u64 view_id) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value())
         return {};
 
     return view->session().cookie_jar->get_all_cookies();
 }
 
-ErrorOr<void> Application::set_cookie(DevTools::TabDescription const& description, Optional<HTTP::Cookie::Cookie> old_cookie, HTTP::Cookie::Cookie cookie) const
+ErrorOr<void> Application::set_cookie(u64 view_id, Optional<HTTP::Cookie::Cookie> old_cookie, HTTP::Cookie::Cookie cookie) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value())
         return Error::from_string_literal("Unable to locate tab");
-
-    auto url = URL::Parser::basic_parse(description.url);
-    if (!url.has_value())
-        return Error::from_string_literal("Unable to parse tab URL");
 
     Optional<CookieStorageKey> old_key;
     if (old_cookie.has_value())
         old_key = CookieStorageKey { old_cookie->name, old_cookie->domain, old_cookie->host_only, old_cookie->path, old_cookie->partition_key };
 
-    TRY(view->session().cookie_jar->set_cookie_from_devtools(*url, move(old_key), move(cookie)));
+    TRY(view->session().cookie_jar->set_cookie_from_devtools(view->url(), move(old_key), move(cookie)));
     return {};
 }
 
-void Application::delete_cookies(DevTools::TabDescription const& description, Vector<HTTP::Cookie::Cookie> cookies) const
+void Application::delete_cookies(u64 view_id, Vector<HTTP::Cookie::Cookie> cookies) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value())
         return;
 
@@ -5447,15 +5476,15 @@ void Application::delete_cookies(DevTools::TabDescription const& description, Ve
         view->session().cookie_jar->delete_cookie({ cookie.name, cookie.domain, cookie.host_only, cookie.path, cookie.partition_key });
 }
 
-void Application::listen_for_host_cookie_changes(DevTools::TabDescription const& description, OnHostCookieChange on_host_cookie_change) const
+void Application::listen_for_host_cookie_changes(u64 view_id, OnHostCookieChange on_host_cookie_change) const
 {
-    if (auto view = ViewImplementation::find_view_by_id(description.id); view.has_value())
+    if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
         view->listen_for_host_cookie_changes(move(on_host_cookie_change));
 }
 
-void Application::stop_listening_for_host_cookie_changes(DevTools::TabDescription const& description) const
+void Application::stop_listening_for_host_cookie_changes(u64 view_id) const
 {
-    if (auto view = ViewImplementation::find_view_by_id(description.id); view.has_value())
+    if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
         view->stop_listening_for_host_cookie_changes();
 }
 
@@ -5470,9 +5499,9 @@ static ErrorOr<Optional<String>> storage_set_result_to_error_or_old_value(Storag
     return old_value->to_utf8();
 }
 
-void Application::inspect_storage(DevTools::TabDescription const& description, Web::StorageAPI::StorageEndpointType storage_endpoint, OnStorageItemsReceived on_complete) const
+void Application::inspect_storage(u64 view_id, Web::StorageAPI::StorageEndpointType storage_endpoint, OnStorageItemsReceived on_complete) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value()) {
         on_complete(Error::from_string_literal("Unable to locate tab"));
         return;
@@ -5504,9 +5533,9 @@ static ErrorOr<String> storage_key_for_devtools_host(String const& host)
     return storage_key.release_value();
 }
 
-ErrorOr<Optional<String>> Application::set_storage_item(DevTools::TabDescription const& description, Web::StorageAPI::StorageEndpointType storage_endpoint, String const& host, String const& key, String const& value) const
+ErrorOr<Optional<String>> Application::set_storage_item(u64 view_id, Web::StorageAPI::StorageEndpointType storage_endpoint, String const& host, String const& key, String const& value) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value())
         return Error::from_string_literal("Unable to locate tab");
 
@@ -5515,9 +5544,9 @@ ErrorOr<Optional<String>> Application::set_storage_item(DevTools::TabDescription
     return TRY(storage_set_result_to_error_or_old_value(storage_jar->set_item(storage_endpoint, storage_key, Utf16String::from_utf8(key), Utf16String::from_utf8(value))));
 }
 
-ErrorOr<Optional<String>> Application::remove_storage_item(DevTools::TabDescription const& description, Web::StorageAPI::StorageEndpointType storage_endpoint, String const& host, String const& key) const
+ErrorOr<Optional<String>> Application::remove_storage_item(u64 view_id, Web::StorageAPI::StorageEndpointType storage_endpoint, String const& host, String const& key) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value())
         return Error::from_string_literal("Unable to locate tab");
 
@@ -5532,9 +5561,9 @@ ErrorOr<Optional<String>> Application::remove_storage_item(DevTools::TabDescript
     return old_value->to_utf8();
 }
 
-ErrorOr<void> Application::clear_storage(DevTools::TabDescription const& description, Web::StorageAPI::StorageEndpointType storage_endpoint, String const& host) const
+ErrorOr<void> Application::clear_storage(u64 view_id, Web::StorageAPI::StorageEndpointType storage_endpoint, String const& host) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value())
         return Error::from_string_literal("Unable to locate tab");
 
@@ -5544,22 +5573,22 @@ ErrorOr<void> Application::clear_storage(DevTools::TabDescription const& descrip
     return {};
 }
 
-u64 Application::add_storage_change_listener(DevTools::TabDescription const& description, OnStorageChange on_storage_change) const
+u64 Application::add_storage_change_listener(u64 view_id, OnStorageChange on_storage_change) const
 {
-    if (auto view = ViewImplementation::find_view_by_id(description.id); view.has_value())
+    if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
         return view->add_storage_change_listener(move(on_storage_change));
     return 0;
 }
 
-void Application::remove_storage_change_listener(DevTools::TabDescription const& description, u64 listener_id) const
+void Application::remove_storage_change_listener(u64 view_id, u64 listener_id) const
 {
-    if (auto view = ViewImplementation::find_view_by_id(description.id); view.has_value())
+    if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
         view->remove_storage_change_listener(listener_id);
 }
 
-static void inspect_indexed_databases(DevTools::TabDescription const& description, Web::IndexedDB::InspectionRequest request, String const& host, JsonValue names, JsonValue options, DevTools::DevToolsDelegate::OnIndexedDBInspectionComplete on_complete)
+static void inspect_indexed_databases(u64 view_id, Web::IndexedDB::InspectionRequest request, String const& host, JsonValue names, JsonValue options, DevTools::DevToolsDelegate::OnIndexedDBInspectionComplete on_complete)
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value()) {
         on_complete(Error::from_string_literal("Unable to locate tab"));
         return;
@@ -5568,47 +5597,47 @@ static void inspect_indexed_databases(DevTools::TabDescription const& descriptio
     view->inspect_indexed_databases(request, host, move(names), move(options), move(on_complete));
 }
 
-void Application::inspect_indexed_database_storage(DevTools::TabDescription const& description, OnIndexedDBInspectionComplete on_complete) const
+void Application::inspect_indexed_database_storage(u64 view_id, OnIndexedDBInspectionComplete on_complete) const
 {
-    inspect_indexed_databases(description, Web::IndexedDB::InspectionRequest::InspectStorage, {}, {}, {}, move(on_complete));
+    inspect_indexed_databases(view_id, Web::IndexedDB::InspectionRequest::InspectStorage, {}, {}, {}, move(on_complete));
 }
 
-void Application::inspect_indexed_database_objects(DevTools::TabDescription const& description, String const& host, Optional<JsonArray> names, JsonObject options, OnIndexedDBInspectionComplete on_complete) const
+void Application::inspect_indexed_database_objects(u64 view_id, String const& host, Optional<JsonArray> names, JsonObject options, OnIndexedDBInspectionComplete on_complete) const
 {
-    inspect_indexed_databases(description, Web::IndexedDB::InspectionRequest::InspectObjects, host, names.has_value() ? JsonValue { names.release_value() } : JsonValue {}, move(options), move(on_complete));
+    inspect_indexed_databases(view_id, Web::IndexedDB::InspectionRequest::InspectObjects, host, names.has_value() ? JsonValue { names.release_value() } : JsonValue {}, move(options), move(on_complete));
 }
 
-void Application::delete_indexed_database(DevTools::TabDescription const& description, String const& host, String const& name, OnIndexedDBInspectionComplete on_complete) const
+void Application::delete_indexed_database(u64 view_id, String const& host, String const& name, OnIndexedDBInspectionComplete on_complete) const
 {
-    inspect_indexed_databases(description, Web::IndexedDB::InspectionRequest::DeleteDatabase, host, name, {}, move(on_complete));
+    inspect_indexed_databases(view_id, Web::IndexedDB::InspectionRequest::DeleteDatabase, host, name, {}, move(on_complete));
 }
 
-void Application::clear_indexed_database_object_store(DevTools::TabDescription const& description, String const& host, String const& name, OnIndexedDBInspectionComplete on_complete) const
+void Application::clear_indexed_database_object_store(u64 view_id, String const& host, String const& name, OnIndexedDBInspectionComplete on_complete) const
 {
-    inspect_indexed_databases(description, Web::IndexedDB::InspectionRequest::ClearObjectStore, host, name, {}, move(on_complete));
+    inspect_indexed_databases(view_id, Web::IndexedDB::InspectionRequest::ClearObjectStore, host, name, {}, move(on_complete));
 }
 
-void Application::delete_indexed_database_record(DevTools::TabDescription const& description, String const& host, String const& name, OnIndexedDBInspectionComplete on_complete) const
+void Application::delete_indexed_database_record(u64 view_id, String const& host, String const& name, OnIndexedDBInspectionComplete on_complete) const
 {
-    inspect_indexed_databases(description, Web::IndexedDB::InspectionRequest::DeleteRecord, host, name, {}, move(on_complete));
+    inspect_indexed_databases(view_id, Web::IndexedDB::InspectionRequest::DeleteRecord, host, name, {}, move(on_complete));
 }
 
-u64 Application::add_indexed_database_change_listener(DevTools::TabDescription const& description, OnIndexedDatabaseChange on_indexed_database_change) const
+u64 Application::add_indexed_database_change_listener(u64 view_id, OnIndexedDatabaseChange on_indexed_database_change) const
 {
-    if (auto view = ViewImplementation::find_view_by_id(description.id); view.has_value())
+    if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
         return view->add_indexed_database_change_listener(move(on_indexed_database_change));
     return 0;
 }
 
-void Application::remove_indexed_database_change_listener(DevTools::TabDescription const& description, u64 listener_id) const
+void Application::remove_indexed_database_change_listener(u64 view_id, u64 listener_id) const
 {
-    if (auto view = ViewImplementation::find_view_by_id(description.id); view.has_value())
+    if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
         view->remove_indexed_database_change_listener(listener_id);
 }
 
-void Application::inspect_tab(DevTools::TabDescription const& description, OnTabInspectionComplete on_complete) const
+void Application::inspect_tab(u64 view_id, OnTabInspectionComplete on_complete) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value()) {
         on_complete(Error::from_string_literal("Unable to locate tab"));
         return;
@@ -5617,9 +5646,9 @@ void Application::inspect_tab(DevTools::TabDescription const& description, OnTab
     view->inspect_dom_tree(move(on_complete));
 }
 
-void Application::inspect_accessibility_tree(DevTools::TabDescription const& description, OnAccessibilityTreeInspectionComplete on_complete) const
+void Application::inspect_accessibility_tree(u64 view_id, OnAccessibilityTreeInspectionComplete on_complete) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value()) {
         on_complete(Error::from_string_literal("Unable to locate tab"));
         return;
@@ -5628,9 +5657,9 @@ void Application::inspect_accessibility_tree(DevTools::TabDescription const& des
     view->inspect_accessibility_tree(move(on_complete));
 }
 
-void Application::inspect_dom_node(DevTools::TabDescription const& description, DOMNodeProperties::Type property_type, Web::UniqueNodeID node_id, Optional<Web::CSS::PseudoElement> pseudo_element, JsonObject options, OnDOMNodePropertiesReceived on_dom_node_properties) const
+void Application::inspect_dom_node(u64 view_id, DOMNodeProperties::Type property_type, Web::UniqueNodeID node_id, Optional<Web::CSS::PseudoElement> pseudo_element, JsonObject options, OnDOMNodePropertiesReceived on_dom_node_properties) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value()) {
         on_dom_node_properties({ property_type, {} });
         return;
@@ -5639,9 +5668,9 @@ void Application::inspect_dom_node(DevTools::TabDescription const& description, 
     view->inspect_dom_node(node_id, property_type, pseudo_element, move(options), move(on_dom_node_properties));
 }
 
-void Application::inspect_grid_layouts(DevTools::TabDescription const& description, Web::UniqueNodeID root_node_id, OnGridLayoutsReceived on_grid_layouts_received) const
+void Application::inspect_grid_layouts(u64 view_id, Web::UniqueNodeID root_node_id, OnGridLayoutsReceived on_grid_layouts_received) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value()) {
         on_grid_layouts_received({});
         return;
@@ -5650,9 +5679,9 @@ void Application::inspect_grid_layouts(DevTools::TabDescription const& descripti
     view->inspect_grid_layouts(root_node_id, move(on_grid_layouts_received));
 }
 
-void Application::inspect_current_grid(DevTools::TabDescription const& description, Web::UniqueNodeID node_id, OnCurrentGridReceived on_current_grid_received) const
+void Application::inspect_current_grid(u64 view_id, Web::UniqueNodeID node_id, OnCurrentGridReceived on_current_grid_received) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value()) {
         on_current_grid_received({});
         return;
@@ -5661,9 +5690,9 @@ void Application::inspect_current_grid(DevTools::TabDescription const& descripti
     view->inspect_current_grid(node_id, move(on_current_grid_received));
 }
 
-void Application::inspect_current_flexbox(DevTools::TabDescription const& description, Web::UniqueNodeID node_id, bool only_look_at_parents, OnCurrentFlexboxReceived on_current_flexbox_received) const
+void Application::inspect_current_flexbox(u64 view_id, Web::UniqueNodeID node_id, bool only_look_at_parents, OnCurrentFlexboxReceived on_current_flexbox_received) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value()) {
         on_current_flexbox_received({});
         return;
@@ -5672,69 +5701,69 @@ void Application::inspect_current_flexbox(DevTools::TabDescription const& descri
     view->inspect_current_flexbox(node_id, only_look_at_parents, move(on_current_flexbox_received));
 }
 
-void Application::clear_inspected_dom_node(DevTools::TabDescription const& description) const
+void Application::clear_inspected_dom_node(u64 view_id) const
 {
-    if (auto view = ViewImplementation::find_view_by_id(description.id); view.has_value())
+    if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
         view->clear_inspected_dom_node();
 }
 
-void Application::start_node_picker(DevTools::TabDescription const& description, OnNodePickerEvent on_node_picker_event) const
+void Application::start_node_picker(u64 view_id, OnNodePickerEvent on_node_picker_event) const
 {
-    if (auto view = ViewImplementation::find_view_by_id(description.id); view.has_value())
+    if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
         view->start_node_picker(move(on_node_picker_event));
 }
 
-void Application::stop_node_picker(DevTools::TabDescription const& description) const
+void Application::stop_node_picker(u64 view_id) const
 {
-    if (auto view = ViewImplementation::find_view_by_id(description.id); view.has_value())
+    if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
         view->stop_node_picker();
 }
 
-void Application::clear_node_picker(DevTools::TabDescription const& description) const
+void Application::clear_node_picker(u64 view_id) const
 {
-    if (auto view = ViewImplementation::find_view_by_id(description.id); view.has_value())
+    if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
         view->clear_node_picker();
 }
 
-void Application::highlight_dom_node(DevTools::TabDescription const& description, Web::UniqueNodeID node_id, Optional<Web::CSS::PseudoElement> pseudo_element) const
+void Application::highlight_dom_node(u64 view_id, Web::UniqueNodeID node_id, Optional<Web::CSS::PseudoElement> pseudo_element) const
 {
-    if (auto view = ViewImplementation::find_view_by_id(description.id); view.has_value())
+    if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
         view->highlight_dom_node(node_id, pseudo_element);
 }
 
-void Application::clear_highlighted_dom_node(DevTools::TabDescription const& description) const
+void Application::clear_highlighted_dom_node(u64 view_id) const
 {
-    if (auto view = ViewImplementation::find_view_by_id(description.id); view.has_value())
+    if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
         view->clear_highlighted_dom_node();
 }
 
-void Application::highlight_flexbox(DevTools::TabDescription const& description, Web::UniqueNodeID node_id, JsonValue options) const
+void Application::highlight_flexbox(u64 view_id, Web::UniqueNodeID node_id, JsonValue options) const
 {
-    if (auto view = ViewImplementation::find_view_by_id(description.id); view.has_value())
+    if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
         view->highlight_flexbox(node_id, move(options));
 }
 
-void Application::clear_flexbox_highlight(DevTools::TabDescription const& description, Web::UniqueNodeID node_id) const
+void Application::clear_flexbox_highlight(u64 view_id, Web::UniqueNodeID node_id) const
 {
-    if (auto view = ViewImplementation::find_view_by_id(description.id); view.has_value())
+    if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
         view->clear_flexbox_highlight(node_id);
 }
 
-void Application::highlight_grid(DevTools::TabDescription const& description, Web::UniqueNodeID node_id, JsonValue options) const
+void Application::highlight_grid(u64 view_id, Web::UniqueNodeID node_id, JsonValue options) const
 {
-    if (auto view = ViewImplementation::find_view_by_id(description.id); view.has_value())
+    if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
         view->highlight_grid(node_id, move(options));
 }
 
-void Application::clear_grid_highlight(DevTools::TabDescription const& description, Web::UniqueNodeID node_id) const
+void Application::clear_grid_highlight(u64 view_id, Web::UniqueNodeID node_id) const
 {
-    if (auto view = ViewImplementation::find_view_by_id(description.id); view.has_value())
+    if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
         view->clear_grid_highlight(node_id);
 }
 
-void Application::answer_request(DevTools::TabDescription const& description, String const& request, OnRequestAnswered on_complete) const
+void Application::answer_request(u64 view_id, String const& request, OnRequestAnswered on_complete) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value()) {
         on_complete(Error::from_string_literal("Unable to locate tab"));
         return;
@@ -5743,21 +5772,21 @@ void Application::answer_request(DevTools::TabDescription const& description, St
     view->answer_devtools_request(request, move(on_complete));
 }
 
-void Application::listen_for_dom_changes(DevTools::TabDescription const& description, OnDOMChangesReceived on_dom_changes_received) const
+void Application::listen_for_dom_changes(u64 view_id, OnDOMChangesReceived on_dom_changes_received) const
 {
-    if (auto view = ViewImplementation::find_view_by_id(description.id); view.has_value())
+    if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
         view->listen_for_dom_changes(move(on_dom_changes_received));
 }
 
-void Application::stop_listening_for_dom_changes(DevTools::TabDescription const& description) const
+void Application::stop_listening_for_dom_changes(u64 view_id) const
 {
-    if (auto view = ViewImplementation::find_view_by_id(description.id); view.has_value())
+    if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
         view->stop_listening_for_dom_changes();
 }
 
-void Application::listen_for_dom_mutations(DevTools::TabDescription const& description, OnDOMMutationReceived on_dom_mutation_received) const
+void Application::listen_for_dom_mutations(u64 view_id, OnDOMMutationReceived on_dom_mutation_received) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value())
         return;
 
@@ -5765,9 +5794,9 @@ void Application::listen_for_dom_mutations(DevTools::TabDescription const& descr
     view->set_listen_for_dom_mutations(true);
 }
 
-void Application::stop_listening_for_dom_mutations(DevTools::TabDescription const& description) const
+void Application::stop_listening_for_dom_mutations(u64 view_id) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value())
         return;
 
@@ -5776,9 +5805,9 @@ void Application::stop_listening_for_dom_mutations(DevTools::TabDescription cons
 }
 
 template<typename Edit>
-static void edit_dom_node(DevTools::TabDescription const& description, Application::OnDOMNodeEditComplete on_complete, Edit&& edit)
+static void edit_dom_node(u64 view_id, Application::OnDOMNodeEditComplete on_complete, Edit&& edit)
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value()) {
         on_complete(Error::from_string_literal("Unable to locate tab"));
         return;
@@ -5792,9 +5821,9 @@ static void edit_dom_node(DevTools::TabDescription const& description, Applicati
     });
 }
 
-void Application::get_dom_node_inner_html(DevTools::TabDescription const& description, Web::UniqueNodeID node_id, OnDOMNodeHTMLReceived on_complete) const
+void Application::get_dom_node_inner_html(u64 view_id, Web::UniqueNodeID node_id, OnDOMNodeHTMLReceived on_complete) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value()) {
         on_complete(Error::from_string_literal("Unable to locate tab"));
         return;
@@ -5803,9 +5832,9 @@ void Application::get_dom_node_inner_html(DevTools::TabDescription const& descri
     view->get_dom_node_inner_html(node_id, move(on_complete));
 }
 
-void Application::get_dom_node_outer_html(DevTools::TabDescription const& description, Web::UniqueNodeID node_id, OnDOMNodeHTMLReceived on_complete) const
+void Application::get_dom_node_outer_html(u64 view_id, Web::UniqueNodeID node_id, OnDOMNodeHTMLReceived on_complete) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value()) {
         on_complete(Error::from_string_literal("Unable to locate tab"));
         return;
@@ -5814,72 +5843,72 @@ void Application::get_dom_node_outer_html(DevTools::TabDescription const& descri
     view->get_dom_node_outer_html(node_id, move(on_complete));
 }
 
-void Application::set_dom_node_outer_html(DevTools::TabDescription const& description, Web::UniqueNodeID node_id, String const& value, OnDOMNodeEditComplete on_complete) const
+void Application::set_dom_node_outer_html(u64 view_id, Web::UniqueNodeID node_id, String const& value, OnDOMNodeEditComplete on_complete) const
 {
-    edit_dom_node(description, move(on_complete), [&](auto& view, auto callback) {
+    edit_dom_node(view_id, move(on_complete), [&](auto& view, auto callback) {
         view.set_dom_node_outer_html(node_id, value, move(callback));
     });
 }
 
-void Application::set_dom_node_text(DevTools::TabDescription const& description, Web::UniqueNodeID node_id, String const& value, OnDOMNodeEditComplete on_complete) const
+void Application::set_dom_node_text(u64 view_id, Web::UniqueNodeID node_id, String const& value, OnDOMNodeEditComplete on_complete) const
 {
-    edit_dom_node(description, move(on_complete), [&](auto& view, auto callback) {
+    edit_dom_node(view_id, move(on_complete), [&](auto& view, auto callback) {
         view.set_dom_node_text(node_id, value, move(callback));
     });
 }
 
-void Application::set_dom_node_tag(DevTools::TabDescription const& description, Web::UniqueNodeID node_id, Utf16FlyString const& value, OnDOMNodeEditComplete on_complete) const
+void Application::set_dom_node_tag(u64 view_id, Web::UniqueNodeID node_id, Utf16FlyString const& value, OnDOMNodeEditComplete on_complete) const
 {
-    edit_dom_node(description, move(on_complete), [&](auto& view, auto callback) {
+    edit_dom_node(view_id, move(on_complete), [&](auto& view, auto callback) {
         view.set_dom_node_tag(node_id, value, move(callback));
     });
 }
 
-void Application::add_dom_node_attributes(DevTools::TabDescription const& description, Web::UniqueNodeID node_id, ReadonlySpan<Attribute> replacement_attributes, OnDOMNodeEditComplete on_complete) const
+void Application::add_dom_node_attributes(u64 view_id, Web::UniqueNodeID node_id, ReadonlySpan<Attribute> replacement_attributes, OnDOMNodeEditComplete on_complete) const
 {
-    edit_dom_node(description, move(on_complete), [&](auto& view, auto callback) {
+    edit_dom_node(view_id, move(on_complete), [&](auto& view, auto callback) {
         view.add_dom_node_attributes(node_id, replacement_attributes, move(callback));
     });
 }
 
-void Application::replace_dom_node_attribute(DevTools::TabDescription const& description, Web::UniqueNodeID node_id, Utf16FlyString const& name, ReadonlySpan<Attribute> replacement_attributes, OnDOMNodeEditComplete on_complete) const
+void Application::replace_dom_node_attribute(u64 view_id, Web::UniqueNodeID node_id, Utf16FlyString const& name, ReadonlySpan<Attribute> replacement_attributes, OnDOMNodeEditComplete on_complete) const
 {
-    edit_dom_node(description, move(on_complete), [&](auto& view, auto callback) {
+    edit_dom_node(view_id, move(on_complete), [&](auto& view, auto callback) {
         view.replace_dom_node_attribute(node_id, name, replacement_attributes, move(callback));
     });
 }
 
-void Application::create_child_element(DevTools::TabDescription const& description, Web::UniqueNodeID node_id, OnDOMNodeEditComplete on_complete) const
+void Application::create_child_element(u64 view_id, Web::UniqueNodeID node_id, OnDOMNodeEditComplete on_complete) const
 {
-    edit_dom_node(description, move(on_complete), [&](auto& view, auto callback) {
+    edit_dom_node(view_id, move(on_complete), [&](auto& view, auto callback) {
         view.create_child_element(node_id, move(callback));
     });
 }
 
-void Application::insert_dom_node_before(DevTools::TabDescription const& description, Web::UniqueNodeID node_id, Web::UniqueNodeID parent_node_id, Optional<Web::UniqueNodeID> sibling_node_id, OnDOMNodeEditComplete on_complete) const
+void Application::insert_dom_node_before(u64 view_id, Web::UniqueNodeID node_id, Web::UniqueNodeID parent_node_id, Optional<Web::UniqueNodeID> sibling_node_id, OnDOMNodeEditComplete on_complete) const
 {
-    edit_dom_node(description, move(on_complete), [&](auto& view, auto callback) {
+    edit_dom_node(view_id, move(on_complete), [&](auto& view, auto callback) {
         view.insert_dom_node_before(node_id, parent_node_id, sibling_node_id, move(callback));
     });
 }
 
-void Application::clone_dom_node(DevTools::TabDescription const& description, Web::UniqueNodeID node_id, OnDOMNodeEditComplete on_complete) const
+void Application::clone_dom_node(u64 view_id, Web::UniqueNodeID node_id, OnDOMNodeEditComplete on_complete) const
 {
-    edit_dom_node(description, move(on_complete), [&](auto& view, auto callback) {
+    edit_dom_node(view_id, move(on_complete), [&](auto& view, auto callback) {
         view.clone_dom_node(node_id, move(callback));
     });
 }
 
-void Application::remove_dom_node(DevTools::TabDescription const& description, Web::UniqueNodeID node_id, OnDOMNodeEditComplete on_complete) const
+void Application::remove_dom_node(u64 view_id, Web::UniqueNodeID node_id, OnDOMNodeEditComplete on_complete) const
 {
-    edit_dom_node(description, move(on_complete), [&](auto& view, auto callback) {
+    edit_dom_node(view_id, move(on_complete), [&](auto& view, auto callback) {
         view.remove_dom_node(node_id, move(callback));
     });
 }
 
-void Application::retrieve_style_sheets(DevTools::TabDescription const& description, OnStyleSheetsReceived on_complete) const
+void Application::retrieve_style_sheets(u64 view_id, OnStyleSheetsReceived on_complete) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value()) {
         on_complete(Error::from_string_literal("Unable to locate tab"));
         return;
@@ -5888,9 +5917,9 @@ void Application::retrieve_style_sheets(DevTools::TabDescription const& descript
     view->list_style_sheets(move(on_complete));
 }
 
-void Application::retrieve_style_sheet_source(DevTools::TabDescription const& description, Web::CSS::StyleSheetIdentifier const& style_sheet, OnStyleSheetSourceReceived on_style_sheet_source) const
+void Application::retrieve_style_sheet_source(u64 view_id, Web::CSS::StyleSheetIdentifier const& style_sheet, OnStyleSheetSourceReceived on_style_sheet_source) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value()) {
         on_style_sheet_source({});
         return;
@@ -5899,9 +5928,9 @@ void Application::retrieve_style_sheet_source(DevTools::TabDescription const& de
     view->request_style_sheet_source(style_sheet, move(on_style_sheet_source));
 }
 
-void Application::retrieve_sources(DevTools::TabDescription const& description, OnSourcesReceived on_complete) const
+void Application::retrieve_sources(u64 view_id, OnSourcesReceived on_complete) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value()) {
         on_complete(Error::from_string_literal("Unable to locate tab"));
         return;
@@ -5910,9 +5939,9 @@ void Application::retrieve_sources(DevTools::TabDescription const& description, 
     view->retrieve_devtools_sources(move(on_complete));
 }
 
-void Application::retrieve_source(DevTools::TabDescription const& description, Web::HTML::ScriptRegistryIdentifier source_id, OnSourceReceived on_complete) const
+void Application::retrieve_source(u64 view_id, Web::HTML::ScriptRegistryIdentifier source_id, OnSourceReceived on_complete) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value()) {
         on_complete(Error::from_string_literal("Unable to locate tab"));
         return;
@@ -5921,9 +5950,9 @@ void Application::retrieve_source(DevTools::TabDescription const& description, W
     view->request_devtools_source(source_id, move(on_complete));
 }
 
-void Application::listen_for_sources(DevTools::TabDescription const& description, OnSourceAvailable on_source_available) const
+void Application::listen_for_sources(u64 view_id, OnSourceAvailable on_source_available) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value())
         return;
 
@@ -5932,66 +5961,66 @@ void Application::listen_for_sources(DevTools::TabDescription const& description
     };
 }
 
-void Application::stop_listening_for_sources(DevTools::TabDescription const& description) const
+void Application::stop_listening_for_sources(u64 view_id) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value())
         return;
 
     view->on_devtools_source_available = nullptr;
 }
 
-void Application::attach_debugger(DevTools::TabDescription const& description, OnDebuggerPaused on_paused, OnDebuggerResumed on_resumed) const
+void Application::attach_debugger(u64 view_id, OnDebuggerPaused on_paused, OnDebuggerResumed on_resumed) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value())
         return;
     view->attach_debugger(move(on_paused), move(on_resumed));
 }
 
-void Application::configure_debugger(DevTools::TabDescription const& description, DebuggerConfiguration configuration) const
+void Application::configure_debugger(u64 view_id, DebuggerConfiguration configuration) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value())
         return;
     view->configure_debugger(configuration);
 }
 
-void Application::detach_debugger(DevTools::TabDescription const& description) const
+void Application::detach_debugger(u64 view_id) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value())
         return;
     view->detach_debugger();
 }
 
-void Application::interrupt_debugger(DevTools::TabDescription const& description) const
+void Application::interrupt_debugger(u64 view_id) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value())
         return;
     view->interrupt_debugger();
 }
 
-void Application::resume_debugger(DevTools::TabDescription const& description, DebuggerResumeMode mode) const
+void Application::resume_debugger(u64 view_id, DebuggerResumeMode mode) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value())
         return;
     view->resume_debugger(mode);
 }
 
-void Application::update_debugger_blackboxing(DevTools::TabDescription const& description, Utf16String url, Vector<DebuggerBlackboxRange> ranges, DebuggerBlackboxingOperation operation) const
+void Application::update_debugger_blackboxing(u64 view_id, Utf16String url, Vector<DebuggerBlackboxRange> ranges, DebuggerBlackboxingOperation operation) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value())
         return;
     view->update_debugger_blackboxing(move(url), move(ranges), operation);
 }
 
-void Application::retrieve_debugger_environments(DevTools::TabDescription const& description, u64 frame_id, OnDebuggerEnvironmentsReceived on_complete) const
+void Application::retrieve_debugger_environments(u64 view_id, u64 frame_id, OnDebuggerEnvironmentsReceived on_complete) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value()) {
         on_complete(Error::from_string_literal("Unable to locate tab"));
         return;
@@ -5999,9 +6028,9 @@ void Application::retrieve_debugger_environments(DevTools::TabDescription const&
     view->retrieve_debugger_environments(frame_id, move(on_complete));
 }
 
-void Application::evaluate_javascript_in_debugger_frame(DevTools::TabDescription const& description, u64 frame_id, String const& source_text, OnDebuggerEvaluationComplete on_complete) const
+void Application::evaluate_javascript_in_debugger_frame(u64 view_id, u64 frame_id, String const& source_text, OnDebuggerEvaluationComplete on_complete) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value()) {
         on_complete("Unable to locate tab"_string);
         return;
@@ -6009,9 +6038,9 @@ void Application::evaluate_javascript_in_debugger_frame(DevTools::TabDescription
     view->evaluate_javascript_in_debugger_frame(frame_id, source_text, move(on_complete));
 }
 
-void Application::retrieve_debugger_object_properties(DevTools::TabDescription const& description, u64 object_id, DebuggerObjectScope scope, OnDebuggerObjectPropertiesReceived on_complete) const
+void Application::retrieve_debugger_object_properties(u64 view_id, u64 object_id, DebuggerObjectScope scope, OnDebuggerObjectPropertiesReceived on_complete) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value()) {
         on_complete("Unable to locate tab"_string);
         return;
@@ -6019,9 +6048,9 @@ void Application::retrieve_debugger_object_properties(DevTools::TabDescription c
     view->retrieve_debugger_object_properties(object_id, scope, move(on_complete));
 }
 
-void Application::set_debugger_breakpoint(DevTools::TabDescription const& description, DebuggerBreakpointLocation location, DebuggerBreakpointOptions options, OnDebuggerBreakpointOperationComplete on_complete) const
+void Application::set_debugger_breakpoint(u64 view_id, DebuggerBreakpointLocation location, DebuggerBreakpointOptions options, OnDebuggerBreakpointOperationComplete on_complete) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value()) {
         on_complete(Error::from_string_literal("Unable to locate tab"));
         return;
@@ -6029,9 +6058,9 @@ void Application::set_debugger_breakpoint(DevTools::TabDescription const& descri
     view->set_debugger_breakpoint(move(location), move(options), move(on_complete));
 }
 
-void Application::remove_debugger_breakpoint(DevTools::TabDescription const& description, DebuggerBreakpointLocation location, OnDebuggerBreakpointOperationComplete on_complete) const
+void Application::remove_debugger_breakpoint(u64 view_id, DebuggerBreakpointLocation location, OnDebuggerBreakpointOperationComplete on_complete) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value()) {
         on_complete(Error::from_string_literal("Unable to locate tab"));
         return;
@@ -6039,9 +6068,9 @@ void Application::remove_debugger_breakpoint(DevTools::TabDescription const& des
     view->remove_debugger_breakpoint(move(location), move(on_complete));
 }
 
-void Application::retrieve_debugger_source_positions(DevTools::TabDescription const& description, Web::HTML::ScriptRegistryIdentifier source_id, OnDebuggerSourcePositionsReceived on_complete) const
+void Application::retrieve_debugger_source_positions(u64 view_id, Web::HTML::ScriptRegistryIdentifier source_id, OnDebuggerSourcePositionsReceived on_complete) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value()) {
         on_complete(Error::from_string_literal("Unable to locate tab"));
         return;
@@ -6049,9 +6078,9 @@ void Application::retrieve_debugger_source_positions(DevTools::TabDescription co
     view->retrieve_debugger_source_positions(source_id, move(on_complete));
 }
 
-void Application::complete_console_input(DevTools::TabDescription const& description, String const& input, OnConsoleInputCompleted on_complete) const
+void Application::complete_console_input(u64 view_id, String const& input, OnConsoleInputCompleted on_complete) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value()) {
         on_complete(DevTools::DevToolsDelegate::ConsoleInputCompletion {});
         return;
@@ -6060,9 +6089,9 @@ void Application::complete_console_input(DevTools::TabDescription const& descrip
     view->complete_js_console_input(input, move(on_complete));
 }
 
-void Application::resolve_dom_node_url(DevTools::TabDescription const& description, Optional<Web::UniqueNodeID> node_id, String const& url, OnResolvedURLReceived on_complete) const
+void Application::resolve_dom_node_url(u64 view_id, Optional<Web::UniqueNodeID> node_id, String const& url, OnResolvedURLReceived on_complete) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value()) {
         on_complete(url);
         return;
@@ -6071,9 +6100,9 @@ void Application::resolve_dom_node_url(DevTools::TabDescription const& descripti
     view->resolve_dom_node_url(node_id, url, move(on_complete));
 }
 
-void Application::evaluate_javascript(DevTools::TabDescription const& description, String const& script, OnScriptEvaluationComplete on_complete) const
+void Application::evaluate_javascript(u64 view_id, String const& script, OnScriptEvaluationComplete on_complete) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value()) {
         on_complete(Error::from_string_literal("Unable to locate tab"));
         return;
@@ -6082,9 +6111,9 @@ void Application::evaluate_javascript(DevTools::TabDescription const& descriptio
     view->js_console_input(script, move(on_complete));
 }
 
-void Application::evaluate_console_input(DevTools::TabDescription const& description, String const& source, OnConsoleInputEvaluated on_complete) const
+void Application::evaluate_console_input(u64 view_id, String const& source, OnConsoleInputEvaluated on_complete) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value()) {
         on_complete(Error::from_string_literal("Unable to locate tab"));
         return;
@@ -6093,36 +6122,36 @@ void Application::evaluate_console_input(DevTools::TabDescription const& descrip
     view->evaluate_console_input(source, move(on_complete));
 }
 
-void Application::listen_for_console_messages(DevTools::TabDescription const& description, OnConsoleMessage on_console_message) const
+void Application::listen_for_console_messages(u64 view_id, OnConsoleMessage on_console_message) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value())
         return;
 
     view->on_console_message = move(on_console_message);
 }
 
-void Application::stop_listening_for_console_messages(DevTools::TabDescription const& description) const
+void Application::stop_listening_for_console_messages(u64 view_id) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value())
         return;
 
     view->on_console_message = nullptr;
 }
 
-void Application::start_sending_console_output(DevTools::TabDescription const& description, bool messages, bool errors) const
+void Application::start_sending_console_output(u64 view_id, bool messages, bool errors) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value())
         return;
 
     view->start_sending_console_output(messages, errors);
 }
 
-void Application::listen_for_network_events(DevTools::TabDescription const& description, OnNetworkRequestStarted on_request_started, OnNetworkResponseHeadersReceived on_response_headers, OnNetworkResponseBodyReceived on_response_body, OnNetworkRequestFinished on_request_finished) const
+void Application::listen_for_network_events(u64 view_id, OnNetworkRequestStarted on_request_started, OnNetworkResponseHeadersReceived on_response_headers, OnNetworkResponseBodyReceived on_response_body, OnNetworkRequestFinished on_request_finished) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value())
         return;
 
@@ -6130,7 +6159,7 @@ void Application::listen_for_network_events(DevTools::TabDescription const& desc
         on_request_started({
             .request_id = request_id,
             .url = url.to_string(),
-            .method = MUST(String::from_byte_string(method)),
+            .method = TextCodec::isomorphic_decode(method),
             .start_time = UnixDateTime::now(),
             .request_headers = headers,
             .request_body = move(request_body),
@@ -6149,14 +6178,14 @@ void Application::listen_for_network_events(DevTools::TabDescription const& desc
         on_response_body(request_id, move(data));
     };
 
-    view->on_network_request_finished = [on_request_finished = move(on_request_finished)](u64 request_id, u64 body_size, Requests::RequestTimingInfo const& timing_info, Optional<Requests::NetworkError> const&) {
-        on_request_finished({ request_id, body_size, timing_info });
+    view->on_network_request_finished = [on_request_finished = move(on_request_finished)](u64 request_id, u64 body_size, Requests::RequestTimingInfo const& timing_info, Optional<Requests::NetworkError> const& network_error) {
+        on_request_finished({ request_id, body_size, timing_info, network_error });
     };
 }
 
-void Application::stop_listening_for_network_events(DevTools::TabDescription const& description) const
+void Application::stop_listening_for_network_events(u64 view_id) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value())
         return;
 
@@ -6166,11 +6195,12 @@ void Application::stop_listening_for_network_events(DevTools::TabDescription con
     view->on_network_request_finished = nullptr;
 }
 
-void Application::listen_for_navigation_events(DevTools::TabDescription const& description, OnNavigationStarted on_started, OnNavigationFinished on_finished) const
+void Application::listen_for_navigation_events(u64 view_id, OnNavigationStarted on_started, OnNavigationFinished on_finished) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value())
         return;
+    stop_listening_for_navigation_events(view_id);
 
     ViewImplementation::NavigationListener listener;
     listener.on_load_start = [on_started = move(on_started)](URL::URL const& url) {
@@ -6184,51 +6214,51 @@ void Application::listen_for_navigation_events(DevTools::TabDescription const& d
     };
 
     auto listener_id = view->add_navigation_listener(move(listener));
-    m_navigation_listener_ids.set(description.id, listener_id);
+    m_navigation_listener_ids.set(view_id, listener_id);
 }
 
-void Application::stop_listening_for_navigation_events(DevTools::TabDescription const& description) const
+void Application::stop_listening_for_navigation_events(u64 view_id) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value())
         return;
 
-    if (auto listener_id = m_navigation_listener_ids.get(description.id); listener_id.has_value()) {
+    if (auto listener_id = m_navigation_listener_ids.get(view_id); listener_id.has_value()) {
         view->remove_navigation_listener(listener_id.value());
-        m_navigation_listener_ids.remove(description.id);
+        m_navigation_listener_ids.remove(view_id);
     }
 }
 
-void Application::listen_for_inspect_element_requests(DevTools::TabDescription const& description, OnInspectElementRequest on_inspect_element_request) const
+void Application::listen_for_inspect_element_requests(u64 view_id, OnInspectElementRequest on_inspect_element_request) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value())
         return;
 
-    view->on_inspect_element_request = move(on_inspect_element_request);
+    view->listen_for_inspect_element_requests(move(on_inspect_element_request));
 }
 
-void Application::stop_listening_for_inspect_element_requests(DevTools::TabDescription const& description) const
+void Application::stop_listening_for_inspect_element_requests(u64 view_id) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value())
         return;
 
-    view->on_inspect_element_request = nullptr;
+    view->stop_listening_for_inspect_element_requests();
 }
 
-void Application::did_connect_devtools_client(DevTools::TabDescription const& description) const
+void Application::did_connect_devtools_client(u64 view_id) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value())
         return;
 
     view->did_connect_devtools_client();
 }
 
-void Application::did_disconnect_devtools_client(DevTools::TabDescription const& description) const
+void Application::did_disconnect_devtools_client(u64 view_id) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
+    auto view = ViewImplementation::find_view_by_id(view_id);
     if (!view.has_value())
         return;
 

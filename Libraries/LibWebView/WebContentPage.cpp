@@ -1276,11 +1276,8 @@ void WebContentPage::did_add_devtools_source(Web::HTML::ScriptRegistryDescriptio
 
 void WebContentPage::did_pause_debugger(DebuggerPause pause)
 {
-    if (displays_tab()) {
-        view().did_pause_debugger({});
-        if (view().on_debugger_paused)
-            view().on_debugger_paused(move(pause));
-    }
+    if (displays_tab())
+        view().did_pause_debugger({}, move(pause));
 }
 
 void WebContentPage::did_resume_debugger()

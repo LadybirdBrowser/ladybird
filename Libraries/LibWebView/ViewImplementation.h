@@ -556,6 +556,7 @@ public:
     void notify_storage_changed(DevTools::DevToolsDelegate::StorageChange);
     u64 add_storage_change_listener(DevTools::DevToolsDelegate::OnStorageChange);
     void remove_storage_change_listener(u64 listener_id);
+    bool has_storage_change_listeners() const { return !m_storage_change_listeners.is_empty(); }
 
     void inspect_indexed_databases(Web::IndexedDB::InspectionRequest, String const& host, JsonValue names, JsonValue options, DevTools::DevToolsDelegate::OnIndexedDBInspectionComplete);
 
@@ -606,7 +607,7 @@ public:
     void detach_debugger();
     void interrupt_debugger();
     void resume_debugger(DebuggerResumeMode);
-    void did_pause_debugger(Badge<WebContentPage>);
+    void did_pause_debugger(Badge<WebContentPage>, DebuggerPause);
     void did_resume_debugger(Badge<WebContentPage>);
     void update_debugger_blackboxing(Utf16String, Vector<DebuggerBlackboxRange>, DebuggerBlackboxingOperation);
     void set_debugger_breakpoint(DebuggerBreakpointLocation, DebuggerBreakpointOptions, DevTools::DevToolsDelegate::OnDebuggerBreakpointOperationComplete);
@@ -902,7 +903,6 @@ public:
     DevTools::DevToolsDelegate::OnDebuggerPaused on_debugger_paused;
     DevTools::DevToolsDelegate::OnDebuggerResumed on_debugger_resumed;
     Function<void(ConsoleOutput)> on_console_message;
-    Function<void(Web::UniqueNodeID)> on_inspect_element_request;
     Function<void(u64 request_id, URL::URL const&, ByteString const&, Vector<HTTP::Header> const&, ByteBuffer, Optional<String>, String, bool, Web::Fetch::Infrastructure::RequestPriority)> on_network_request_started;
     Function<void(u64 request_id, u32 status_code, Optional<String> const&, Vector<HTTP::Header> const&, Requests::CacheState)> on_network_response_headers_received;
     Function<void(u64 request_id, ByteBuffer)> on_network_response_body_received;
@@ -1015,6 +1015,10 @@ public:
 
     // What the application offers in a context menu, it asks the view to do.
     void inspect_context_menu_element();
+    // Only one client can listen. An element that the user chose while none did goes to the next one, if the tab still
+    // shows the page by then.
+    void listen_for_inspect_element_requests(DevTools::DevToolsDelegate::OnInspectElementRequest);
+    void stop_listening_for_inspect_element_requests();
     void replace_context_menu_misspelling(Utf16String const&);
     void ignore_misspelling(Utf16String const&);
     void learn_misspelling(Utf16String const&);
@@ -1297,9 +1301,15 @@ protected:
     OwnPtr<PageKeeper> m_page_keeper;
 
     void prepare_inspect_element(Gfx::IntPoint content_position);
+    bool can_inspect_element() const;
+    void request_inspecting_element(Web::UniqueNodeID);
+    void forget_inspected_element();
     bool m_inspect_element_hit_test_pending { false };
     Optional<Web::UniqueNodeID> m_inspect_element_node_id;
     bool m_inspect_element_activated_before_hit_test { false };
+    // What the user chose while no developer tools inspected the tab.
+    Optional<Web::UniqueNodeID> m_element_to_inspect_with_next_client;
+    DevTools::DevToolsDelegate::OnInspectElementRequest m_on_inspect_element_request;
 
     struct MiddleButtonScroll {
         u64 input_event_id;
@@ -1392,6 +1402,9 @@ protected:
     size_t m_history_input_step_index { 0 };
     bool m_debugger_is_attached { false };
     bool m_debugger_paused { false };
+    // The page was paused when the tab was asked to leave it. It must run to do so, and not pause again until then.
+    bool m_is_leaving_paused_page { false };
+    void leave_paused_page();
     Compositing::OverlayPointerState<Compositing::PausedDebuggerOverlayAction> m_debugger_overlay_pointer_state;
     bool m_has_picture_in_picture_controls { false };
     Vector<u64> m_ids_of_hidden_compositor_layers;

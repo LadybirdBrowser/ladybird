@@ -61,7 +61,7 @@ the client to the server.
 
 ### Session initialization
 
-Once the DevTools client has connected, communication begins with a [root actor](../Libraries/LibDevTools/Actors/RootActor.cpp).
+Once the DevTools client has connected, communication begins with a [root actor](../Libraries/LibDevTools/Rust/src/actors/root.rs).
 The root actor initiates the session by sending a message to the client describing itself:
 
 ```jsonc

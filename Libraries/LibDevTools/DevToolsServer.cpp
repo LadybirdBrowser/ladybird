@@ -4,28 +4,93 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Debug.h>
-#include <AK/HashMap.h>
-#include <AK/JsonObject.h>
-#include <AK/JsonValue.h>
+#include <AK/IPv4Address.h>
+#include <AK/OwnPtr.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Socket.h>
 #include <LibCore/TCPServer.h>
-#include <LibDevTools/Actors/DeviceActor.h>
-#include <LibDevTools/Actors/ParentAccessibilityActor.h>
-#include <LibDevTools/Actors/PreferenceActor.h>
-#include <LibDevTools/Actors/ProcessActor.h>
-#include <LibDevTools/Actors/TabActor.h>
 #include <LibDevTools/Connection.h>
 #include <LibDevTools/DevToolsDelegate.h>
+#include <LibDevTools/DevToolsHost.h>
 #include <LibDevTools/DevToolsServer.h>
+#include <LibURL/URL.h>
 
 namespace DevTools {
 
-static u64 s_server_count = 0;
-
-ErrorOr<NonnullOwnPtr<DevToolsServer>> DevToolsServer::create(DevToolsDelegate& delegate, u16 port)
+NonnullOwnPtr<DevToolsServer> DevToolsServer::create(DevToolsDelegate& delegate)
 {
+    return adopt_own(*new DevToolsServer(delegate));
+}
+
+DevToolsServer::DevToolsServer(DevToolsDelegate& delegate)
+    : m_delegate(delegate)
+    , m_host(make<DevToolsHost>(delegate))
+{
+}
+
+DevToolsServer::~DevToolsServer()
+{
+    stop_listening();
+    revoke_weak_ptrs();
+}
+
+SessionID DevToolsServer::open_session(u64 view_id, Client client)
+{
+    return open_session(view_id, FFI::Framing::Messages, move(client));
+}
+
+SessionID DevToolsServer::open_session(Optional<u64> view_id, FFI::Framing framing, Client client)
+{
+    FFI::DevToolsSink const sink {
+        .context = new Client(move(client)),
+        .send = [](void* context, ReadonlyBytes packet) { static_cast<Client*>(context)->on_packet(packet); },
+        .close = [](void* context, CloseReason reason) {
+            auto client = adopt_own(*static_cast<Client*>(context));
+            client->on_close(reason); },
+    };
+    return FFI::devtools_server_open_session(&m_host->server(), view_id.has_value(), view_id.value_or(0), framing, &sink);
+}
+
+void DevToolsServer::receive(SessionID session, StringView packet)
+{
+    FFI::devtools_server_receive(&m_host->server(), session, FFI::Framing::Messages, packet.bytes());
+}
+
+void DevToolsServer::packets_received(SessionID session, u64 total_count)
+{
+    FFI::devtools_server_packets_received(&m_host->server(), session, total_count);
+}
+
+void DevToolsServer::close_session(SessionID session, CloseReason reason)
+{
+    FFI::devtools_server_close_session(&m_host->server(), session, reason);
+}
+
+void DevToolsServer::take_over(u64 view_id)
+{
+    FFI::devtools_server_take_over(&m_host->server(), view_id);
+}
+
+Optional<SessionID> DevToolsServer::session_inspecting(u64 view_id) const
+{
+    auto session = FFI::devtools_server_claiming_session(&m_host->server(), view_id);
+    return session == 0 ? Optional<SessionID> {} : session;
+}
+
+void DevToolsServer::view_closed(u64 view_id)
+{
+    FFI::devtools_server_view_closed(&m_host->server(), view_id);
+}
+
+void DevToolsServer::refresh_tab_list()
+{
+    FFI::devtools_server_refresh_tab_list(&m_host->server());
+}
+
+ErrorOr<void> DevToolsServer::listen(u16 port)
+{
+    VERIFY(!m_tcp_server);
+
     // NB: A DevTools client can run script in any tab, and the protocol has no authentication, so only the local
     //     machine may connect.
     auto address = IPv4Address { 127, 0, 0, 1 };
@@ -33,166 +98,110 @@ ErrorOr<NonnullOwnPtr<DevToolsServer>> DevToolsServer::create(DevToolsDelegate& 
     auto server = TRY(Core::TCPServer::try_create());
     TRY(server->listen(address, port, Core::TCPServer::AllowAddressReuse::Yes));
 
-    return adopt_own(*new DevToolsServer(delegate, move(server)));
-}
-
-DevToolsServer::DevToolsServer(DevToolsDelegate& delegate, NonnullRefPtr<Core::TCPServer> server)
-    : m_server(move(server))
-    , m_delegate(delegate)
-    , m_server_id(s_server_count++)
-{
-    m_server->on_ready_to_accept = [weak_self = make_weak_ptr<DevToolsServer>()] {
+    server->on_ready_to_accept = [weak_self = make_weak_ptr<DevToolsServer>()] {
         if (!weak_self)
             return;
 
-        if (auto result = weak_self->on_new_client(); result.is_error())
+        if (auto result = weak_self->on_new_connection(); result.is_error())
             warnln("Failed to accept DevTools client: {}", result.error());
     };
+    m_tcp_server = move(server);
+    return {};
 }
 
-DevToolsServer::~DevToolsServer()
+void DevToolsServer::stop_listening()
 {
-    notify_actors_connection_closed();
-    m_is_shutting_down = true;
-    m_server->on_ready_to_accept = {};
+    if (m_tcp_server)
+        m_tcp_server->on_ready_to_accept = {};
+    m_tcp_server = nullptr;
 
-    if (m_connection) {
-        m_connection->on_connection_closed = {};
-        m_connection->on_message_received = {};
-    }
+    // NB: The delegate only hears of a client that leaves by itself.
+    if (auto connection = exchange(m_connection, nullptr))
+        close_session(exchange(m_connected_session, 0), CloseReason::ServerClosed);
 }
 
 Optional<u16> DevToolsServer::local_port() const
 {
-    return m_server->local_port();
+    return m_tcp_server ? m_tcp_server->local_port() : Optional<u16> {};
 }
 
-void DevToolsServer::refresh_tab_list()
+Optional<SessionID> DevToolsServer::connected_session() const
 {
-    if (!m_root_actor)
-        return;
-
-    HashMap<u64, TabDescription> open_tabs;
-    for (auto& tab : delegate().tab_list())
-        open_tabs.set(tab.id, move(tab));
-    m_actor_registry.remove_all_matching([&](auto const&, auto const& actor) {
-        auto* tab = as_if<TabActor>(*actor);
-        if (!tab)
-            return false;
-        auto description = open_tabs.take(tab->description().id);
-        if (!description.has_value()) {
-            tab->did_unregister();
-            return true;
-        }
-        tab->set_description(description.release_value());
-        return false;
-    });
-
-    m_root_actor->send_tab_list_changed_message();
+    return m_connection ? m_connected_session : Optional<SessionID> {};
 }
 
-void DevToolsServer::unregister_actor(String const& name)
-{
-    if (m_is_shutting_down)
-        return;
-
-    Core::deferred_invoke([weak_self = make_weak_ptr<DevToolsServer>(), name] {
-        if (!weak_self)
-            return;
-        if (auto actor = weak_self->m_actor_registry.take(name); actor.has_value())
-            (*actor)->did_unregister();
-    });
-}
-
-ErrorOr<void> DevToolsServer::on_new_client()
+ErrorOr<void> DevToolsServer::on_new_connection()
 {
     // The client must be accepted even when one is already active; a pending connection left in the listen backlog
     // would cause the accept notifier to fire in a busy loop.
-    auto client = TRY(m_server->accept());
+    auto socket = TRY(m_tcp_server->accept());
 
     if (m_connection)
         return Error::from_string_literal("Only one active DevTools connection is currently allowed");
 
-    m_did_notify_actors_connection_closed = false;
-    m_is_closing_connection = false;
-    m_connection = Connection::create(move(client));
+    auto connection = Connection::create(move(socket));
+    m_connection = connection;
 
-    m_connection->on_connection_closed = [weak_self = make_weak_ptr<DevToolsServer>()] {
+    auto session = open_session({}, FFI::Framing::Stream,
+        {
+            .on_packet = [connection](StringView packet) { connection->send_packet(packet.bytes()); },
+            .on_close = [weak_self = make_weak_ptr<DevToolsServer>(), connection](CloseReason) {
+                if (!weak_self || weak_self->m_connection != connection)
+                    return;
+                // NB: The bytes that ended the session may still be on their way out of the connection's socket.
+                Core::deferred_invoke([connection = weak_self->m_connection.release_nonnull()] { });
+                weak_self->m_connected_session = 0;
+                weak_self->m_delegate.did_close_devtools_connection(); },
+        });
+    m_connected_session = session;
+
+    connection->on_bytes_received = [weak_self = make_weak_ptr<DevToolsServer>(), session](ReadonlyBytes bytes) {
         if (weak_self)
-            weak_self->close_connection();
+            FFI::devtools_server_receive(&weak_self->m_host->server(), session, FFI::Framing::Stream, bytes);
     };
-
-    m_connection->on_message_received = [weak_self = make_weak_ptr<DevToolsServer>()](auto message) {
+    connection->on_packets_sent = [weak_self = make_weak_ptr<DevToolsServer>(), session](u64 total_count) {
         if (weak_self)
-            weak_self->on_message_received(move(message));
+            weak_self->packets_received(session, total_count);
     };
-
-    m_root_actor = register_actor<RootActor>();
-
-    register_actor<DeviceActor>();
-    register_actor<PreferenceActor>();
-    register_actor<ProcessActor>(ProcessDescription { .is_parent = true });
-    register_actor<ParentAccessibilityActor>();
-
+    connection->on_closed = [weak_self = make_weak_ptr<DevToolsServer>(), session] {
+        if (weak_self)
+            weak_self->close_session(session, CloseReason::ClientClosed);
+    };
     return {};
 }
 
-void DevToolsServer::on_message_received(JsonObject message)
+bool DevToolsServer::has_actor(SessionID session, StringView name) const
 {
-    auto to = message.get_string("to"sv);
-    if (!to.has_value()) {
-        m_root_actor->send_missing_parameter_error({}, "to"sv);
-        return;
-    }
-
-    auto actor = m_actor_registry.find(*to);
-    if (actor == m_actor_registry.end()) {
-        m_connection->send_message(Actor::unknown_actor_error(*to));
-        return;
-    }
-
-    auto type = message.get_string("type"sv);
-    if (!type.has_value()) {
-        actor->value->send_missing_parameter_error({}, "type"sv);
-        return;
-    }
-
-    actor->value->message_received(*type, move(message));
+    return FFI::devtools_server_has_actor(&m_host->server(), session, name.bytes());
 }
 
-void DevToolsServer::close_connection()
+size_t DevToolsServer::count_actors(SessionID session, StringView text) const
 {
-    dbgln_if(DEVTOOLS_DEBUG, "Lost connection to the DevTools client");
-
-    if (m_is_shutting_down || m_is_closing_connection)
-        return;
-    m_is_closing_connection = true;
-
-    Core::deferred_invoke([weak_self = make_weak_ptr<DevToolsServer>()] {
-        if (!weak_self)
-            return;
-
-        weak_self->m_connection = nullptr;
-        weak_self->notify_actors_connection_closed();
-
-        weak_self->m_actor_registry.clear();
-        weak_self->m_root_actor = nullptr;
-
-        weak_self->m_delegate.did_close_devtools_connection();
-    });
+    return FFI::devtools_server_count_actors(&m_host->server(), session, text.bytes());
 }
 
-void DevToolsServer::notify_actors_connection_closed()
+static void set_string(void* string, ReadonlyBytes text)
 {
-    if (exchange(m_did_notify_actors_connection_closed, true))
-        return;
+    *static_cast<Optional<String>*>(string) = String::from_utf8_without_validation(text);
+}
 
-    Vector<NonnullRefPtr<Actor>> actors;
-    actors.ensure_capacity(m_actor_registry.size());
-    for (auto const& actor : m_actor_registry)
-        actors.unchecked_append(actor.value);
-    for (auto& actor : actors)
-        actor->connection_closed();
+Optional<String> storage_host_for_url(StringView url)
+{
+    Optional<String> host;
+    FFI::devtools_storage_host_for_url(url.bytes(), &host, set_string);
+    return host;
+}
+
+Optional<String> storage_host_for_url(URL::URL const& url)
+{
+    return storage_host_for_url(url.to_string());
+}
+
+Optional<String> storage_key_for_host(StringView storage_host)
+{
+    Optional<String> key;
+    FFI::devtools_storage_key_for_host(storage_host.bytes(), &key, set_string);
+    return key;
 }
 
 }

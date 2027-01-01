@@ -82,6 +82,8 @@ pub struct NetworkRequestCompleteData {
     pub request_id: u64,
     pub body_size: u64,
     pub timing_info: RequestTimingInfo,
+    /// Why the request failed, for the user. Missing if it did not.
+    pub failure_reason: Option<String>,
 }
 
 /// Times are since the start of the request, and 0 for what did not happen.

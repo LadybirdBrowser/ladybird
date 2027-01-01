@@ -632,6 +632,7 @@ fn bodies_come_beside_network_events() {
         "requestId": 4,
         "bodySize": 2,
         "timingInfo": RequestTimingInfo::default(),
+        "failureReason": null,
     });
     bench.event(HostTopic::NetworkEvents, &finished, &[]);
     let events = events.borrow();

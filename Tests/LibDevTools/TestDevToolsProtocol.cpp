@@ -16,7 +16,6 @@
 #include <LibCore/EventLoop.h>
 #include <LibCore/Socket.h>
 #include <LibCore/System.h>
-#include <LibDevTools/Connection.h>
 #include <LibDevTools/DevToolsDelegate.h>
 #include <LibDevTools/DevToolsServer.h>
 #include <LibHTTP/Cookie/ParsedCookie.h>
@@ -637,7 +636,13 @@ class TestDevToolsDelegate final : public DevTools::DevToolsDelegate {
 public:
     virtual Vector<DevTools::TabDescription> tab_list() const override
     {
+        ++tab_list_call_count;
         return { { .id = tab_id, .title = tab_title, .url = tab_url } };
+    }
+
+    virtual Optional<TargetProcess> target_process(DevTools::ViewID) const override
+    {
+        return TargetProcess { .process_id = 1, .is_privileged = false };
     }
 
     virtual Vector<DevTools::CSSProperty> css_property_list() const override
@@ -648,31 +653,31 @@ public:
         return properties;
     }
 
-    virtual void reload_tab(DevTools::TabDescription const&, bool bypass_cache) const override
+    virtual void reload_tab(DevTools::ViewID, bool bypass_cache) const override
     {
         ++reload_tab_call_count;
         last_reload_bypass_cache = bypass_cache;
     }
 
-    virtual void navigate_tab(DevTools::TabDescription const&, String const& url) const override
+    virtual void navigate_tab(DevTools::ViewID, String const& url) const override
     {
         ++navigate_tab_call_count;
         last_navigated_url = url;
     }
 
-    virtual void traverse_the_history_by_delta(DevTools::TabDescription const&, int delta) const override
+    virtual void traverse_the_history_by_delta(DevTools::ViewID, int delta) const override
     {
         ++traverse_the_history_by_delta_call_count;
         last_history_delta = delta;
     }
 
-    virtual Vector<HTTP::Cookie::Cookie> cookies(DevTools::TabDescription const&) const override
+    virtual Vector<HTTP::Cookie::Cookie> cookies(DevTools::ViewID) const override
     {
         ++cookies_call_count;
         return fixture_cookies;
     }
 
-    virtual ErrorOr<void> set_cookie(DevTools::TabDescription const&, Optional<HTTP::Cookie::Cookie> old_cookie, HTTP::Cookie::Cookie cookie) const override
+    virtual ErrorOr<void> set_cookie(DevTools::ViewID, Optional<HTTP::Cookie::Cookie> old_cookie, HTTP::Cookie::Cookie cookie) const override
     {
         ++set_cookie_call_count;
 
@@ -711,7 +716,7 @@ public:
         return {};
     }
 
-    virtual void delete_cookies(DevTools::TabDescription const&, Vector<HTTP::Cookie::Cookie> cookies) const override
+    virtual void delete_cookies(DevTools::ViewID, Vector<HTTP::Cookie::Cookie> cookies) const override
     {
         ++delete_cookies_call_count;
 
@@ -733,25 +738,25 @@ public:
             on_host_cookie_change(move(cookies));
     }
 
-    virtual void listen_for_host_cookie_changes(DevTools::TabDescription const&, OnHostCookieChange callback) const override
+    virtual void listen_for_host_cookie_changes(DevTools::ViewID, OnHostCookieChange callback) const override
     {
         ++listen_for_cookie_changes_call_count;
         on_host_cookie_change = move(callback);
     }
 
-    virtual void stop_listening_for_host_cookie_changes(DevTools::TabDescription const&) const override
+    virtual void stop_listening_for_host_cookie_changes(DevTools::ViewID) const override
     {
         ++stop_listening_for_cookie_changes_call_count;
         on_host_cookie_change = nullptr;
     }
 
-    virtual void inspect_storage(DevTools::TabDescription const&, Web::StorageAPI::StorageEndpointType storage_endpoint, OnStorageItemsReceived callback) const override
+    virtual void inspect_storage(DevTools::ViewID, Web::StorageAPI::StorageEndpointType storage_endpoint, OnStorageItemsReceived callback) const override
     {
         ++inspect_storage_call_count;
         callback(storage_items_for_endpoint(storage_endpoint));
     }
 
-    virtual ErrorOr<Optional<String>> set_storage_item(DevTools::TabDescription const&, Web::StorageAPI::StorageEndpointType storage_endpoint, String const& storage_key, String const& key, String const& value) const override
+    virtual ErrorOr<Optional<String>> set_storage_item(DevTools::ViewID, Web::StorageAPI::StorageEndpointType storage_endpoint, String const& storage_key, String const& key, String const& value) const override
     {
         ++set_storage_item_call_count;
         if (fail_set_storage_item)
@@ -774,7 +779,7 @@ public:
         return Optional<String> {};
     }
 
-    virtual ErrorOr<Optional<String>> remove_storage_item(DevTools::TabDescription const&, Web::StorageAPI::StorageEndpointType storage_endpoint, String const& storage_key, String const& key) const override
+    virtual ErrorOr<Optional<String>> remove_storage_item(DevTools::ViewID, Web::StorageAPI::StorageEndpointType storage_endpoint, String const& storage_key, String const& key) const override
     {
         ++remove_storage_item_call_count;
         if (fail_remove_storage_item)
@@ -794,7 +799,7 @@ public:
         return Optional<String> {};
     }
 
-    virtual ErrorOr<void> clear_storage(DevTools::TabDescription const&, Web::StorageAPI::StorageEndpointType storage_endpoint, String const& storage_key) const override
+    virtual ErrorOr<void> clear_storage(DevTools::ViewID, Web::StorageAPI::StorageEndpointType storage_endpoint, String const& storage_key) const override
     {
         ++clear_storage_call_count;
         if (fail_clear_storage)
@@ -809,7 +814,7 @@ public:
         return {};
     }
 
-    virtual u64 add_storage_change_listener(DevTools::TabDescription const&, OnStorageChange callback) const override
+    virtual u64 add_storage_change_listener(DevTools::ViewID, OnStorageChange callback) const override
     {
         auto listener_id = next_storage_change_listener_id++;
         storage_change_listeners.set(listener_id, move(callback));
@@ -817,26 +822,26 @@ public:
         return listener_id;
     }
 
-    virtual void remove_storage_change_listener(DevTools::TabDescription const&, u64 listener_id) const override
+    virtual void remove_storage_change_listener(DevTools::ViewID, u64 listener_id) const override
     {
         storage_change_listeners.remove(listener_id);
         ++remove_storage_change_listener_call_count;
     }
 
-    virtual void inspect_indexed_database_storage(DevTools::TabDescription const&, OnIndexedDBInspectionComplete callback) const override
+    virtual void inspect_indexed_database_storage(DevTools::ViewID, OnIndexedDBInspectionComplete callback) const override
     {
         ++inspect_indexed_database_storage_call_count;
         callback(make_indexed_database_storage_hosts());
     }
 
-    virtual void inspect_indexed_database_objects(DevTools::TabDescription const&, String const& host, Optional<JsonArray> names, JsonObject, OnIndexedDBInspectionComplete callback) const override
+    virtual void inspect_indexed_database_objects(DevTools::ViewID, String const& host, Optional<JsonArray> names, JsonObject, OnIndexedDBInspectionComplete callback) const override
     {
         ++inspect_indexed_database_objects_call_count;
         last_indexed_database_host = host;
         callback(make_indexed_database_store_objects(names));
     }
 
-    virtual void delete_indexed_database(DevTools::TabDescription const&, String const& host, String const& name, OnIndexedDBInspectionComplete callback) const override
+    virtual void delete_indexed_database(DevTools::ViewID, String const& host, String const& name, OnIndexedDBInspectionComplete callback) const override
     {
         ++delete_indexed_database_call_count;
         last_indexed_database_host = host;
@@ -848,7 +853,7 @@ public:
         callback(JsonObject {});
     }
 
-    virtual void clear_indexed_database_object_store(DevTools::TabDescription const&, String const& host, String const& name, OnIndexedDBInspectionComplete callback) const override
+    virtual void clear_indexed_database_object_store(DevTools::ViewID, String const& host, String const& name, OnIndexedDBInspectionComplete callback) const override
     {
         ++clear_indexed_database_object_store_call_count;
         last_indexed_database_host = host;
@@ -860,7 +865,7 @@ public:
         callback(JsonObject {});
     }
 
-    virtual void delete_indexed_database_record(DevTools::TabDescription const&, String const& host, String const& name, OnIndexedDBInspectionComplete callback) const override
+    virtual void delete_indexed_database_record(DevTools::ViewID, String const& host, String const& name, OnIndexedDBInspectionComplete callback) const override
     {
         ++delete_indexed_database_record_call_count;
         last_indexed_database_host = host;
@@ -872,7 +877,7 @@ public:
         callback(JsonObject {});
     }
 
-    virtual u64 add_indexed_database_change_listener(DevTools::TabDescription const&, OnIndexedDatabaseChange callback) const override
+    virtual u64 add_indexed_database_change_listener(DevTools::ViewID, OnIndexedDatabaseChange callback) const override
     {
         auto listener_id = next_indexed_database_change_listener_id++;
         indexed_database_change_listeners.set(listener_id, move(callback));
@@ -880,25 +885,25 @@ public:
         return listener_id;
     }
 
-    virtual void remove_indexed_database_change_listener(DevTools::TabDescription const&, u64 listener_id) const override
+    virtual void remove_indexed_database_change_listener(DevTools::ViewID, u64 listener_id) const override
     {
         indexed_database_change_listeners.remove(listener_id);
         ++remove_indexed_database_change_listener_call_count;
     }
 
-    virtual void inspect_tab(DevTools::TabDescription const&, OnTabInspectionComplete callback) const override
+    virtual void inspect_tab(DevTools::ViewID, OnTabInspectionComplete callback) const override
     {
         ++inspect_tab_call_count;
         callback(use_navigation_dom_tree ? make_navigation_dom_tree() : make_dom_tree());
     }
 
-    virtual void inspect_accessibility_tree(DevTools::TabDescription const&, OnAccessibilityTreeInspectionComplete callback) const override
+    virtual void inspect_accessibility_tree(DevTools::ViewID, OnAccessibilityTreeInspectionComplete callback) const override
     {
         ++inspect_accessibility_tree_call_count;
         callback(make_accessibility_tree());
     }
 
-    virtual void inspect_dom_node(DevTools::TabDescription const&, WebView::DOMNodeProperties::Type type, Web::UniqueNodeID node_id, Optional<Web::CSS::PseudoElement> pseudo_element, JsonObject options, OnDOMNodePropertiesReceived on_dom_node_properties) const override
+    virtual void inspect_dom_node(DevTools::ViewID, WebView::DOMNodeProperties::Type type, Web::UniqueNodeID node_id, Optional<Web::CSS::PseudoElement> pseudo_element, JsonObject options, OnDOMNodePropertiesReceived on_dom_node_properties) const override
     {
         ++inspect_dom_node_call_count;
         last_inspected_dom_node = node_id;
@@ -918,33 +923,33 @@ public:
         });
     }
 
-    virtual void clear_inspected_dom_node(DevTools::TabDescription const&) const override { ++clear_inspected_dom_node_call_count; }
-    virtual void clear_highlighted_dom_node(DevTools::TabDescription const&) const override { ++clear_highlighted_dom_node_call_count; }
+    virtual void clear_inspected_dom_node(DevTools::ViewID) const override { ++clear_inspected_dom_node_call_count; }
+    virtual void clear_highlighted_dom_node(DevTools::ViewID) const override { ++clear_highlighted_dom_node_call_count; }
 
-    virtual void start_node_picker(DevTools::TabDescription const&, OnNodePickerEvent callback) const override
+    virtual void start_node_picker(DevTools::ViewID, OnNodePickerEvent callback) const override
     {
         ++start_node_picker_call_count;
         on_node_picker_event = move(callback);
     }
 
-    virtual void stop_node_picker(DevTools::TabDescription const&) const override
+    virtual void stop_node_picker(DevTools::ViewID) const override
     {
         ++stop_node_picker_call_count;
     }
 
-    virtual void clear_node_picker(DevTools::TabDescription const&) const override
+    virtual void clear_node_picker(DevTools::ViewID) const override
     {
         ++clear_node_picker_call_count;
     }
 
-    virtual void inspect_grid_layouts(DevTools::TabDescription const&, Web::UniqueNodeID root_node_id, OnGridLayoutsReceived callback) const override
+    virtual void inspect_grid_layouts(DevTools::ViewID, Web::UniqueNodeID root_node_id, OnGridLayoutsReceived callback) const override
     {
         ++inspect_grid_layouts_call_count;
         last_grid_root_node = root_node_id;
         callback(make_grid_layouts());
     }
 
-    virtual void inspect_current_grid(DevTools::TabDescription const&, Web::UniqueNodeID node_id, OnCurrentGridReceived callback) const override
+    virtual void inspect_current_grid(DevTools::ViewID, Web::UniqueNodeID node_id, OnCurrentGridReceived callback) const override
     {
         ++inspect_current_grid_call_count;
         last_current_grid_node = node_id;
@@ -957,7 +962,7 @@ public:
         callback({});
     }
 
-    virtual void inspect_current_flexbox(DevTools::TabDescription const&, Web::UniqueNodeID node_id, bool only_look_at_parents, OnCurrentFlexboxReceived callback) const override
+    virtual void inspect_current_flexbox(DevTools::ViewID, Web::UniqueNodeID node_id, bool only_look_at_parents, OnCurrentFlexboxReceived callback) const override
     {
         ++inspect_current_flexbox_call_count;
         last_current_flexbox_node = node_id;
@@ -973,62 +978,62 @@ public:
         callback({});
     }
 
-    virtual void highlight_dom_node(DevTools::TabDescription const&, Web::UniqueNodeID node_id, Optional<Web::CSS::PseudoElement> pseudo_element) const override
+    virtual void highlight_dom_node(DevTools::ViewID, Web::UniqueNodeID node_id, Optional<Web::CSS::PseudoElement> pseudo_element) const override
     {
         ++highlight_dom_node_call_count;
         last_highlighted_dom_node = node_id;
         last_highlighted_pseudo_element = pseudo_element;
     }
 
-    virtual void highlight_flexbox(DevTools::TabDescription const&, Web::UniqueNodeID node_id, JsonValue options) const override
+    virtual void highlight_flexbox(DevTools::ViewID, Web::UniqueNodeID node_id, JsonValue options) const override
     {
         ++highlight_flexbox_call_count;
         last_highlighted_flexbox_node = node_id;
         last_flexbox_highlight_options = move(options);
     }
 
-    virtual void clear_flexbox_highlight(DevTools::TabDescription const&, Web::UniqueNodeID node_id) const override
+    virtual void clear_flexbox_highlight(DevTools::ViewID, Web::UniqueNodeID node_id) const override
     {
         ++clear_flexbox_highlight_call_count;
         last_cleared_flexbox_node = node_id;
     }
 
-    virtual void highlight_grid(DevTools::TabDescription const&, Web::UniqueNodeID node_id, JsonValue options) const override
+    virtual void highlight_grid(DevTools::ViewID, Web::UniqueNodeID node_id, JsonValue options) const override
     {
         ++highlight_grid_call_count;
         last_highlighted_grid_node = node_id;
         last_grid_highlight_options = move(options);
     }
 
-    virtual void clear_grid_highlight(DevTools::TabDescription const&, Web::UniqueNodeID node_id) const override
+    virtual void clear_grid_highlight(DevTools::ViewID, Web::UniqueNodeID node_id) const override
     {
         ++clear_grid_highlight_call_count;
         last_cleared_grid_node = node_id;
     }
 
-    virtual void listen_for_dom_mutations(DevTools::TabDescription const&, OnDOMMutationReceived callback) const override
+    virtual void listen_for_dom_mutations(DevTools::ViewID, OnDOMMutationReceived callback) const override
     {
         ++listen_for_dom_mutations_call_count;
         on_dom_mutation = move(callback);
     }
 
-    virtual void stop_listening_for_dom_mutations(DevTools::TabDescription const&) const override { ++stop_listening_for_dom_mutations_call_count; }
+    virtual void stop_listening_for_dom_mutations(DevTools::ViewID) const override { ++stop_listening_for_dom_mutations_call_count; }
 
-    virtual void get_dom_node_inner_html(DevTools::TabDescription const&, Web::UniqueNodeID node_id, OnDOMNodeHTMLReceived callback) const override
+    virtual void get_dom_node_inner_html(DevTools::ViewID, Web::UniqueNodeID node_id, OnDOMNodeHTMLReceived callback) const override
     {
         ++get_dom_node_inner_html_call_count;
         last_edited_node = node_id;
         callback("<span>inner</span>"_string);
     }
 
-    virtual void get_dom_node_outer_html(DevTools::TabDescription const&, Web::UniqueNodeID node_id, OnDOMNodeHTMLReceived callback) const override
+    virtual void get_dom_node_outer_html(DevTools::ViewID, Web::UniqueNodeID node_id, OnDOMNodeHTMLReceived callback) const override
     {
         ++get_dom_node_outer_html_call_count;
         last_edited_node = node_id;
         callback("<div id=\"target\"></div>"_string);
     }
 
-    virtual void set_dom_node_outer_html(DevTools::TabDescription const&, Web::UniqueNodeID node_id, String const& html, OnDOMNodeEditComplete callback) const override
+    virtual void set_dom_node_outer_html(DevTools::ViewID, Web::UniqueNodeID node_id, String const& html, OnDOMNodeEditComplete callback) const override
     {
         ++set_dom_node_outer_html_call_count;
         last_edited_node = node_id;
@@ -1036,7 +1041,7 @@ public:
         callback(node_id);
     }
 
-    virtual void set_dom_node_text(DevTools::TabDescription const&, Web::UniqueNodeID node_id, String const& text, OnDOMNodeEditComplete callback) const override
+    virtual void set_dom_node_text(DevTools::ViewID, Web::UniqueNodeID node_id, String const& text, OnDOMNodeEditComplete callback) const override
     {
         ++set_dom_node_text_call_count;
         last_edited_node = node_id;
@@ -1044,7 +1049,7 @@ public:
         callback(node_id);
     }
 
-    virtual void set_dom_node_tag(DevTools::TabDescription const&, Web::UniqueNodeID node_id, Utf16FlyString const& tag_name, OnDOMNodeEditComplete callback) const override
+    virtual void set_dom_node_tag(DevTools::ViewID, Web::UniqueNodeID node_id, Utf16FlyString const& tag_name, OnDOMNodeEditComplete callback) const override
     {
         ++set_dom_node_tag_call_count;
         last_edited_node = node_id;
@@ -1052,7 +1057,7 @@ public:
         callback(node_id);
     }
 
-    virtual void add_dom_node_attributes(DevTools::TabDescription const&, Web::UniqueNodeID node_id, ReadonlySpan<WebView::Attribute> attributes, OnDOMNodeEditComplete callback) const override
+    virtual void add_dom_node_attributes(DevTools::ViewID, Web::UniqueNodeID node_id, ReadonlySpan<WebView::Attribute> attributes, OnDOMNodeEditComplete callback) const override
     {
         ++add_dom_node_attributes_call_count;
         last_edited_node = node_id;
@@ -1060,7 +1065,7 @@ public:
         callback(node_id);
     }
 
-    virtual void replace_dom_node_attribute(DevTools::TabDescription const&, Web::UniqueNodeID node_id, Utf16FlyString const& attribute, ReadonlySpan<WebView::Attribute> attributes, OnDOMNodeEditComplete callback) const override
+    virtual void replace_dom_node_attribute(DevTools::ViewID, Web::UniqueNodeID node_id, Utf16FlyString const& attribute, ReadonlySpan<WebView::Attribute> attributes, OnDOMNodeEditComplete callback) const override
     {
         ++replace_dom_node_attribute_call_count;
         last_edited_node = node_id;
@@ -1069,14 +1074,14 @@ public:
         callback(node_id);
     }
 
-    virtual void create_child_element(DevTools::TabDescription const&, Web::UniqueNodeID node_id, OnDOMNodeEditComplete callback) const override
+    virtual void create_child_element(DevTools::ViewID, Web::UniqueNodeID node_id, OnDOMNodeEditComplete callback) const override
     {
         ++create_child_element_call_count;
         last_edited_node = node_id;
         callback(node_id);
     }
 
-    virtual void insert_dom_node_before(DevTools::TabDescription const&, Web::UniqueNodeID node_id, Web::UniqueNodeID parent_id, Optional<Web::UniqueNodeID> sibling_id, OnDOMNodeEditComplete callback) const override
+    virtual void insert_dom_node_before(DevTools::ViewID, Web::UniqueNodeID node_id, Web::UniqueNodeID parent_id, Optional<Web::UniqueNodeID> sibling_id, OnDOMNodeEditComplete callback) const override
     {
         ++insert_dom_node_before_call_count;
         last_edited_node = node_id;
@@ -1085,21 +1090,21 @@ public:
         callback(node_id);
     }
 
-    virtual void clone_dom_node(DevTools::TabDescription const&, Web::UniqueNodeID node_id, OnDOMNodeEditComplete callback) const override
+    virtual void clone_dom_node(DevTools::ViewID, Web::UniqueNodeID node_id, OnDOMNodeEditComplete callback) const override
     {
         ++clone_dom_node_call_count;
         last_edited_node = node_id;
         callback(node_id);
     }
 
-    virtual void remove_dom_node(DevTools::TabDescription const&, Web::UniqueNodeID node_id, OnDOMNodeEditComplete callback) const override
+    virtual void remove_dom_node(DevTools::ViewID, Web::UniqueNodeID node_id, OnDOMNodeEditComplete callback) const override
     {
         ++remove_dom_node_call_count;
         last_edited_node = node_id;
         callback(node_id);
     }
 
-    virtual void retrieve_style_sheets(DevTools::TabDescription const&, OnStyleSheetsReceived callback) const override
+    virtual void retrieve_style_sheets(DevTools::ViewID, OnStyleSheetsReceived callback) const override
     {
         ++retrieve_style_sheets_call_count;
         Vector<Web::CSS::StyleSheetIdentifier> style_sheets;
@@ -1108,7 +1113,7 @@ public:
         callback(move(style_sheets));
     }
 
-    virtual void retrieve_style_sheet_source(DevTools::TabDescription const&, Web::CSS::StyleSheetIdentifier const&, OnStyleSheetSourceReceived on_style_sheet_source) const override
+    virtual void retrieve_style_sheet_source(DevTools::ViewID, Web::CSS::StyleSheetIdentifier const&, OnStyleSheetSourceReceived on_style_sheet_source) const override
     {
         ++retrieve_style_sheet_source_call_count;
         Core::deferred_invoke([on_style_sheet_source = move(on_style_sheet_source)] {
@@ -1117,7 +1122,7 @@ public:
         });
     }
 
-    virtual void retrieve_sources(DevTools::TabDescription const&, OnSourcesReceived callback) const override
+    virtual void retrieve_sources(DevTools::ViewID, OnSourcesReceived callback) const override
     {
         ++retrieve_sources_call_count;
         if (fail_retrieve_sources) {
@@ -1127,7 +1132,7 @@ public:
         callback(Vector<Web::HTML::ScriptRegistryDescription> { fixture_source });
     }
 
-    virtual void retrieve_source(DevTools::TabDescription const&, Web::HTML::ScriptRegistryIdentifier source_id, OnSourceReceived callback) const override
+    virtual void retrieve_source(DevTools::ViewID, Web::HTML::ScriptRegistryIdentifier source_id, OnSourceReceived callback) const override
     {
         ++retrieve_source_call_count;
         if (source_id == fixture_live_source.id) {
@@ -1149,32 +1154,32 @@ public:
         });
     }
 
-    virtual void listen_for_sources(DevTools::TabDescription const&, OnSourceAvailable callback) const override
+    virtual void listen_for_sources(DevTools::ViewID, OnSourceAvailable callback) const override
     {
         ++listen_for_sources_call_count;
         on_source_available = move(callback);
     }
 
-    virtual void stop_listening_for_sources(DevTools::TabDescription const&) const override
+    virtual void stop_listening_for_sources(DevTools::ViewID) const override
     {
         ++stop_listening_for_sources_call_count;
         on_source_available = nullptr;
     }
 
-    virtual void attach_debugger(DevTools::TabDescription const&, OnDebuggerPaused on_paused, OnDebuggerResumed on_resumed) const override
+    virtual void attach_debugger(DevTools::ViewID, OnDebuggerPaused on_paused, OnDebuggerResumed on_resumed) const override
     {
         ++attach_debugger_call_count;
         on_debugger_paused = move(on_paused);
         on_debugger_resumed = move(on_resumed);
     }
 
-    virtual void configure_debugger(DevTools::TabDescription const&, WebView::DebuggerConfiguration configuration) const override
+    virtual void configure_debugger(DevTools::ViewID, WebView::DebuggerConfiguration configuration) const override
     {
         ++configure_debugger_call_count;
         debugger_configuration = configuration;
     }
 
-    virtual void detach_debugger(DevTools::TabDescription const&) const override
+    virtual void detach_debugger(DevTools::ViewID) const override
     {
         ++detach_debugger_call_count;
         if (auto complete = move(pending_environment))
@@ -1183,18 +1188,18 @@ public:
         on_debugger_resumed = nullptr;
     }
 
-    virtual void interrupt_debugger(DevTools::TabDescription const&) const override
+    virtual void interrupt_debugger(DevTools::ViewID) const override
     {
         ++interrupt_debugger_call_count;
     }
 
-    virtual void resume_debugger(DevTools::TabDescription const&, WebView::DebuggerResumeMode mode) const override
+    virtual void resume_debugger(DevTools::ViewID, WebView::DebuggerResumeMode mode) const override
     {
         ++resume_debugger_call_count;
         debugger_resume_mode = mode;
     }
 
-    virtual void update_debugger_blackboxing(DevTools::TabDescription const&, Utf16String url, Vector<WebView::DebuggerBlackboxRange> ranges, WebView::DebuggerBlackboxingOperation operation) const override
+    virtual void update_debugger_blackboxing(DevTools::ViewID, Utf16String url, Vector<WebView::DebuggerBlackboxRange> ranges, WebView::DebuggerBlackboxingOperation operation) const override
     {
         ++update_debugger_blackboxing_call_count;
         last_debugger_blackbox_url = move(url);
@@ -1202,7 +1207,7 @@ public:
         last_debugger_blackboxing_operation = operation;
     }
 
-    virtual void set_debugger_breakpoint(DevTools::TabDescription const&, WebView::DebuggerBreakpointLocation location, WebView::DebuggerBreakpointOptions options, OnDebuggerBreakpointOperationComplete on_complete) const override
+    virtual void set_debugger_breakpoint(DevTools::ViewID, WebView::DebuggerBreakpointLocation location, WebView::DebuggerBreakpointOptions options, OnDebuggerBreakpointOperationComplete on_complete) const override
     {
         ++set_debugger_breakpoint_call_count;
         last_debugger_breakpoint_location = move(location);
@@ -1218,7 +1223,7 @@ public:
         on_complete({});
     }
 
-    virtual void remove_debugger_breakpoint(DevTools::TabDescription const&, WebView::DebuggerBreakpointLocation location, OnDebuggerBreakpointOperationComplete on_complete) const override
+    virtual void remove_debugger_breakpoint(DevTools::ViewID, WebView::DebuggerBreakpointLocation location, OnDebuggerBreakpointOperationComplete on_complete) const override
     {
         ++remove_debugger_breakpoint_call_count;
         last_debugger_breakpoint_location = move(location);
@@ -1229,7 +1234,7 @@ public:
         on_complete({});
     }
 
-    virtual void retrieve_debugger_source_positions(DevTools::TabDescription const&, Web::HTML::ScriptRegistryIdentifier source_id, OnDebuggerSourcePositionsReceived on_complete) const override
+    virtual void retrieve_debugger_source_positions(DevTools::ViewID, Web::HTML::ScriptRegistryIdentifier source_id, OnDebuggerSourcePositionsReceived on_complete) const override
     {
         ++retrieve_debugger_source_positions_call_count;
         last_debugger_source_id = source_id;
@@ -1241,7 +1246,7 @@ public:
         });
     }
 
-    virtual void retrieve_debugger_environments(DevTools::TabDescription const&, u64 frame_id, OnDebuggerEnvironmentsReceived on_complete) const override
+    virtual void retrieve_debugger_environments(DevTools::ViewID, u64 frame_id, OnDebuggerEnvironmentsReceived on_complete) const override
     {
         ++retrieve_debugger_environments_call_count;
         if (defer_environment) {
@@ -1281,7 +1286,7 @@ public:
         return environments;
     }
 
-    virtual void evaluate_javascript_in_debugger_frame(DevTools::TabDescription const&, u64 frame_id, String const& source_text, OnDebuggerEvaluationComplete on_complete) const override
+    virtual void evaluate_javascript_in_debugger_frame(DevTools::ViewID, u64 frame_id, String const& source_text, OnDebuggerEvaluationComplete on_complete) const override
     {
         ++evaluate_javascript_in_debugger_frame_call_count;
         if (defer_evaluation) {
@@ -1303,7 +1308,7 @@ public:
         });
     }
 
-    virtual void evaluate_javascript(DevTools::TabDescription const&, String const& script, OnScriptEvaluationComplete on_complete) const override
+    virtual void evaluate_javascript(DevTools::ViewID, String const& script, OnScriptEvaluationComplete on_complete) const override
     {
         last_evaluated_script = script;
         if (fail_console_evaluation) {
@@ -1313,7 +1318,17 @@ public:
         on_complete(console_evaluation_result);
     }
 
-    virtual void retrieve_debugger_object_properties(DevTools::TabDescription const&, u64 object_id, WebView::DebuggerObjectScope scope, OnDebuggerObjectPropertiesReceived on_complete) const override
+    virtual void evaluate_console_input(DevTools::ViewID, String const& input, OnConsoleInputEvaluated on_complete) const override
+    {
+        last_evaluated_script = input;
+        if (fail_console_evaluation) {
+            on_complete(Error::from_string_literal("Request canceled"));
+            return;
+        }
+        on_complete(WebView::DebuggerEvaluationResult { .value = console_evaluation_result, .is_throw = false });
+    }
+
+    virtual void retrieve_debugger_object_properties(DevTools::ViewID, u64 object_id, WebView::DebuggerObjectScope scope, OnDebuggerObjectPropertiesReceived on_complete) const override
     {
         ++retrieve_debugger_object_properties_call_count;
         if (defer_properties) {
@@ -1351,13 +1366,13 @@ public:
         on_complete(move(properties));
     }
 
-    virtual void complete_console_input(DevTools::TabDescription const&, String const& input, OnConsoleInputCompleted callback) const override
+    virtual void complete_console_input(DevTools::ViewID, String const& input, OnConsoleInputCompleted callback) const override
     {
         last_console_input_to_complete = input;
         callback(console_input_completion);
     }
 
-    virtual void resolve_dom_node_url(DevTools::TabDescription const&, Optional<Web::UniqueNodeID> node_id, String const& url, OnResolvedURLReceived callback) const override
+    virtual void resolve_dom_node_url(DevTools::ViewID, Optional<Web::UniqueNodeID> node_id, String const& url, OnResolvedURLReceived callback) const override
     {
         ++resolve_dom_node_url_call_count;
         last_resolved_url_node = node_id;
@@ -1365,15 +1380,15 @@ public:
         callback(resolved_dom_node_url);
     }
 
-    virtual void listen_for_console_messages(DevTools::TabDescription const&, OnConsoleMessage callback) const override
+    virtual void listen_for_console_messages(DevTools::ViewID, OnConsoleMessage callback) const override
     {
         ++listen_for_console_messages_call_count;
         on_console_message = move(callback);
     }
 
-    virtual void stop_listening_for_console_messages(DevTools::TabDescription const&) const override { ++stop_listening_for_console_messages_call_count; }
+    virtual void stop_listening_for_console_messages(DevTools::ViewID) const override { ++stop_listening_for_console_messages_call_count; }
 
-    virtual void listen_for_network_events(DevTools::TabDescription const&, OnNetworkRequestStarted on_request_started, OnNetworkResponseHeadersReceived on_headers_received, OnNetworkResponseBodyReceived on_body_received, OnNetworkRequestFinished on_request_finished) const override
+    virtual void listen_for_network_events(DevTools::ViewID, OnNetworkRequestStarted on_request_started, OnNetworkResponseHeadersReceived on_headers_received, OnNetworkResponseBodyReceived on_body_received, OnNetworkRequestFinished on_request_finished) const override
     {
         ++listen_for_network_events_call_count;
         on_network_request_started = move(on_request_started);
@@ -1382,26 +1397,28 @@ public:
         on_network_request_finished = move(on_request_finished);
     }
 
-    virtual void stop_listening_for_network_events(DevTools::TabDescription const&) const override { ++stop_listening_for_network_events_call_count; }
+    virtual void stop_listening_for_network_events(DevTools::ViewID) const override { ++stop_listening_for_network_events_call_count; }
 
-    virtual void listen_for_navigation_events(DevTools::TabDescription const&, OnNavigationStarted on_started, OnNavigationFinished on_finished) const override
+    virtual void listen_for_navigation_events(DevTools::ViewID, OnNavigationStarted on_started, OnNavigationFinished on_finished) const override
     {
         ++listen_for_navigation_events_call_count;
         navigation_listeners.append({ move(on_started), move(on_finished) });
     }
 
-    virtual void stop_listening_for_navigation_events(DevTools::TabDescription const&) const override
+    virtual void stop_listening_for_navigation_events(DevTools::ViewID) const override
     {
         ++stop_listening_for_navigation_events_call_count;
         if (!navigation_listeners.is_empty())
             navigation_listeners.take_first();
     }
 
-    virtual void start_sending_console_output(DevTools::TabDescription const&, bool messages, bool errors) const override { console_output_requests.append({ messages, errors }); }
-    virtual void listen_for_inspect_element_requests(DevTools::TabDescription const&, OnInspectElementRequest callback) const override { on_inspect_element_request = move(callback); }
-    virtual void stop_listening_for_inspect_element_requests(DevTools::TabDescription const&) const override { on_inspect_element_request = nullptr; }
-    virtual void did_connect_devtools_client(DevTools::TabDescription const&) const override { ++did_connect_devtools_client_call_count; }
-    virtual void did_disconnect_devtools_client(DevTools::TabDescription const&) const override { ++did_disconnect_devtools_client_call_count; }
+    virtual void start_sending_console_output(DevTools::ViewID, bool messages, bool errors) const override { console_output_requests.append({ messages, errors }); }
+    virtual void listen_for_inspect_element_requests(DevTools::ViewID, OnInspectElementRequest callback) const override { on_inspect_element_request = move(callback); }
+    virtual void stop_listening_for_inspect_element_requests(DevTools::ViewID) const override { on_inspect_element_request = nullptr; }
+    virtual void did_close_devtools_connection() override { ++did_close_devtools_connection_call_count; }
+
+    virtual void did_connect_devtools_client(DevTools::ViewID) const override { ++did_connect_devtools_client_call_count; }
+    virtual void did_disconnect_devtools_client(DevTools::ViewID) const override { ++did_disconnect_devtools_client_call_count; }
 
     void emit_mutation(WebView::Mutation mutation) const
     {
@@ -1651,6 +1668,7 @@ public:
         .source_length = 31,
     };
 
+    mutable size_t tab_list_call_count { 0 };
     mutable size_t inspect_tab_call_count { 0 };
     mutable size_t cookies_call_count { 0 };
     mutable size_t set_cookie_call_count { 0 };
@@ -1763,6 +1781,7 @@ public:
     mutable size_t listen_for_navigation_events_call_count { 0 };
     mutable size_t stop_listening_for_navigation_events_call_count { 0 };
     mutable size_t did_connect_devtools_client_call_count { 0 };
+    mutable size_t did_close_devtools_connection_call_count { 0 };
     mutable Vector<Array<bool, 2>> console_output_requests;
     mutable size_t did_disconnect_devtools_client_call_count { 0 };
     mutable size_t navigate_tab_call_count { 0 };
@@ -1816,7 +1835,7 @@ public:
         MUST(socket->set_blocking(false));
 
         auto client = adopt_own(*new ProtocolClient(loop, move(socket)));
-        spin_until(loop, [&] { return !!server.connection(); });
+        spin_until(loop, [&] { return server.connected_session().has_value(); });
         return client;
     }
 
@@ -2026,7 +2045,8 @@ static NonnullOwnPtr<TestSession> create_session(StringView tab_url = "https://e
     auto session = make<TestSession>();
     session->delegate.tab_url = MUST(String::from_utf8(tab_url));
     session->delegate.tab_id = tab_id;
-    session->server = MUST(DevTools::DevToolsServer::create(session->delegate, 0));
+    session->server = DevTools::DevToolsServer::create(session->delegate);
+    MUST(session->server->listen(0));
     session->client = ProtocolClient::connect(session->loop, *session->server);
     return session;
 }
@@ -2043,72 +2063,137 @@ static JsonObject get_tab(ProtocolClient& client)
     return tabs.at(0).as_object();
 }
 
-static size_t style_rule_actor_count(DevTools::DevToolsServer const& server)
+static bool has_actor(TestSession const& session, StringView actor)
 {
-    size_t count = 0;
-    for (auto const& actor : server.actor_registry()) {
-        if (actor.key.bytes_as_string_view().contains("-style-rule"sv))
-            ++count;
-    }
-    return count;
+    return session.server->has_actor(session.server->connected_session().value(), actor);
 }
 
-static size_t source_actor_count(DevTools::DevToolsServer const& server)
+static size_t count_actors(TestSession const& session, StringView text)
 {
-    size_t count = 0;
-    for (auto const& actor : server.actor_registry()) {
-        if (actor.key.bytes_as_string_view().contains("-source"sv))
-            ++count;
-    }
-    return count;
+    return session.server->count_actors(session.server->connected_session().value(), text);
 }
 
 TEST_CASE(devtools_server_does_not_block_on_a_client_that_is_slow_to_read)
 {
     auto session = create_session();
-    auto& connection = *session->server->connection();
+    auto& client = *session->client;
+    (void)client.read_message();
 
     // Far larger than the socket buffers, so most of it has to wait for the client to read.
     auto payload = MUST(String::repeated('a', 16 * MiB));
 
-    JsonObject large_message;
-    large_message.set("from"sv, "test"sv);
-    large_message.set("payload"sv, payload);
-    connection.send_message(large_message);
-
-    JsonObject small_message;
-    small_message.set("from"sv, "test"sv);
-    small_message.set("payload"sv, "small"sv);
-    connection.send_message(small_message);
-
-    pump(session->loop);
-    EXPECT(session->server->has_active_connection());
-
-    auto read_test_message = [&] {
-        while (true) {
-            auto message = session->client->read_message();
-            if (message.get_string("from"sv) == "test"sv)
-                return message;
-        }
+    auto list_tabs = [&] {
+        JsonObject request;
+        request.set("to"sv, "root"sv);
+        request.set("type"sv, "listTabs"sv);
+        auto call_count = session->delegate.tab_list_call_count;
+        client.send(move(request));
+        spin_until(session->loop, [&] { return session->delegate.tab_list_call_count > call_count; });
     };
+    auto read_title = [&]() -> String {
+        auto message = client.read_message();
+        return message.get_array("tabs"sv)->at(0).as_object().get_string("title"sv).value();
+    };
+    session->delegate.tab_title = payload;
+    list_tabs();
+    session->delegate.tab_title = "small"_string;
+    list_tabs();
+    EXPECT(session->server->connected_session().has_value());
 
-    EXPECT_EQ(read_test_message().get_string("payload"sv), payload);
-    EXPECT_EQ(read_test_message().get_string("payload"sv), "small"sv);
-    EXPECT(session->server->has_active_connection());
+    EXPECT(read_title() == payload);
+    EXPECT_EQ(read_title(), "small"sv);
+    EXPECT(session->server->connected_session().has_value());
 }
 
 TEST_CASE(devtools_server_reports_connection_state)
 {
     TestSession session;
-    session.server = MUST(DevTools::DevToolsServer::create(session.delegate, 0));
-    EXPECT(!session.server->has_active_connection());
+    session.server = DevTools::DevToolsServer::create(session.delegate);
+    MUST(session.server->listen(0));
+    EXPECT(!session.server->connected_session().has_value());
 
     session.client = ProtocolClient::connect(session.loop, *session.server);
-    EXPECT(session.server->has_active_connection());
+    EXPECT(session.server->connected_session().has_value());
 
     session.client.clear();
-    spin_until(session.loop, [&] { return !session.server->has_active_connection(); });
-    EXPECT(!session.server->has_active_connection());
+    spin_until(session.loop, [&] { return !session.server->connected_session().has_value(); });
+    EXPECT(!session.server->connected_session().has_value());
+}
+
+struct ClientInBrowser {
+    Vector<JsonObject> packets;
+    Optional<DevTools::CloseReason> close_reason;
+};
+
+static DevTools::SessionID open_session_in_browser(TestSession& session, ClientInBrowser& client)
+{
+    return session.server->open_session(session.delegate.tab_id,
+        {
+            .on_packet = [&](StringView packet) { client.packets.append(MUST(JsonValue::from_string(packet)).as_object()); },
+            .on_close = [&](DevTools::CloseReason reason) { client.close_reason = reason; },
+        });
+}
+
+static JsonObject request_in_browser(TestSession& session, DevTools::SessionID id, ClientInBrowser& client, StringView to, StringView type)
+{
+    JsonObject request;
+    request.set("to"sv, to);
+    request.set("type"sv, type);
+    client.packets.clear();
+    session.server->receive(id, request.serialized());
+    spin_until(session.loop, [&] { return !client.packets.is_empty(); });
+    return client.packets.take_first();
+}
+
+TEST_CASE(devtools_server_serves_clients_in_the_browser)
+{
+    TestSession session;
+    session.server = DevTools::DevToolsServer::create(session.delegate);
+
+    ClientInBrowser first;
+    auto first_id = open_session_in_browser(session, first);
+    EXPECT_EQ(first.packets.size(), 1u);
+    EXPECT_EQ(first.packets.first().get_string("applicationType"sv).value(), "browser"sv);
+    auto tabs = request_in_browser(session, first_id, first, "root"sv, "listTabs"sv);
+    auto tab = actor_from(tabs.get_array("tabs"sv)->at(0).as_object(), "actor"sv);
+    EXPECT(!session.server->session_inspecting(session.delegate.tab_id).has_value());
+    EXPECT(request_in_browser(session, first_id, first, tab, "getWatcher"sv).has_string("actor"sv));
+    EXPECT_EQ(session.server->session_inspecting(session.delegate.tab_id), first_id);
+
+    ClientInBrowser second;
+    auto second_id = open_session_in_browser(session, second);
+    tabs = request_in_browser(session, second_id, second, "root"sv, "listTabs"sv);
+    tab = actor_from(tabs.get_array("tabs"sv)->at(0).as_object(), "actor"sv);
+    EXPECT_EQ(request_in_browser(session, second_id, second, tab, "getWatcher"sv).get_string("error"sv).value(), "tabInUse"sv);
+
+    session.server->take_over(session.delegate.tab_id);
+    EXPECT(first.close_reason == DevTools::CloseReason::TakenOver);
+    EXPECT(request_in_browser(session, second_id, second, tab, "getWatcher"sv).has_string("actor"sv));
+    EXPECT_EQ(session.server->session_inspecting(session.delegate.tab_id), second_id);
+
+    // A client of the port comes and goes without them.
+    MUST(session.server->listen(0));
+    session.client = ProtocolClient::connect(session.loop, *session.server);
+    session.client.clear();
+    spin_until(session.loop, [&] { return !session.server->connected_session().has_value(); });
+    EXPECT_EQ(session.delegate.did_close_devtools_connection_call_count, 1u);
+    session.server->stop_listening();
+    EXPECT(!second.close_reason.has_value());
+
+    session.server->view_closed(session.delegate.tab_id);
+    EXPECT(second.close_reason == DevTools::CloseReason::TabClosed);
+
+    ClientInBrowser third;
+    auto third_id = open_session_in_browser(session, third);
+    session.server->receive(third_id, "nonsense"sv);
+    spin_until(session.loop, [&] { return third.close_reason.has_value(); });
+    EXPECT(third.close_reason == DevTools::CloseReason::InvalidPacket);
+
+    ClientInBrowser last;
+    open_session_in_browser(session, last);
+    session.server.clear();
+    EXPECT(last.close_reason == DevTools::CloseReason::ServerClosed);
+    EXPECT_EQ(session.delegate.did_close_devtools_connection_call_count, 1u);
 }
 
 static JsonObject get_frame_target(ProtocolClient& client, StringView tab_actor)
@@ -2565,8 +2650,8 @@ TEST_CASE(connection_rejects_wrapped_packet_lengths)
     EXPECT(client.request("root"sv, "listTabs"sv).has_array("tabs"sv));
 
     client.send_raw_packet("18446744073709551615:{}"sv);
-    spin_until(session->loop, [&] { return !session->server->has_active_connection(); });
-    EXPECT(!session->server->has_active_connection());
+    spin_until(session->loop, [&] { return !session->server->connected_session().has_value(); });
+    EXPECT(!session->server->connected_session().has_value());
 }
 
 TEST_CASE(history_navigation_requests)
@@ -2651,7 +2736,8 @@ TEST_CASE(target_bootstrap_and_lifetime)
 
     EXPECT_EQ(client.request(target_actor, "detach"sv).get_string("from"sv).value(), target_actor);
     EXPECT_EQ(session->delegate.stop_listening_for_console_messages_call_count, 1u);
-    EXPECT_EQ(session->delegate.stop_listening_for_dom_mutations_call_count, 1u);
+    // There was no walker, and so nobody that listened.
+    EXPECT_EQ(session->delegate.stop_listening_for_dom_mutations_call_count, 0u);
     EXPECT_EQ(session->delegate.clear_highlighted_dom_node_call_count, 1u);
     EXPECT_EQ(session->delegate.clear_inspected_dom_node_call_count, 1u);
 }
@@ -2671,13 +2757,11 @@ TEST_CASE(deferred_frame_initialization_does_not_retain_tab_actor)
     watch_targets.set("targetType"sv, "frame"sv);
     EXPECT_EQ(client.request(move(watch_targets)).get_string("from"sv).value(), watcher_actor);
 
-    auto actor = session->server->actor_registry().find(tab_actor);
-    VERIFY(actor != session->server->actor_registry().end());
-    auto weak_tab_actor = actor->value->make_weak_ptr();
-
+    auto call_count = session->delegate.tab_list_call_count;
     session->server.clear();
-    EXPECT(!weak_tab_actor);
     pump(session->loop);
+    EXPECT_EQ(session->delegate.tab_list_call_count, call_count);
+    EXPECT_EQ(session->delegate.did_disconnect_devtools_client_call_count, session->delegate.did_connect_devtools_client_call_count);
 }
 
 TEST_CASE(storage_cookie_resource)
@@ -2808,7 +2892,7 @@ TEST_CASE(source_resources)
     auto sources = client.request(thread_actor, "sources"sv).get_array("sources"sv).release_value();
     EXPECT_EQ(sources.size(), 1u);
     EXPECT_EQ(sources.at(0).as_object().get_string("actor"sv).value(), source_actor);
-    EXPECT_EQ(source_actor_count(*session->server), 1u);
+    EXPECT_EQ(count_actors(*session, "-source"sv), 1u);
 
     auto source = client.request(source_actor, "source"sv);
     EXPECT_EQ(source.get_string("contentType"sv).value(), "text/javascript"sv);
@@ -2855,7 +2939,7 @@ TEST_CASE(source_resources)
     EXPECT_EQ(live_source_resource.get_integer<u64>("innerWindowId"sv).value(), 1u);
     EXPECT_EQ(live_source_resource.get_string("resourceId"sv).value(), "source-1-1-2"sv);
     auto live_source_actor = actor_from(live_source_resource, "actor"sv);
-    EXPECT_EQ(source_actor_count(*session->server), 2u);
+    EXPECT_EQ(count_actors(*session, "-source"sv), 2u);
 
     auto live_source = client.request(live_source_actor, "source"sv);
     EXPECT_EQ(live_source.get_string("contentType"sv).value(), "text/javascript"sv);
@@ -2865,8 +2949,8 @@ TEST_CASE(source_resources)
     sources = client.request(thread_actor, "sources"sv).get_array("sources"sv).release_value();
     EXPECT_EQ(sources.size(), 1u);
     spin_until(session->loop, [&] {
-        return source_actor_count(*session->server) == 1u
-            && !session->server->actor_registry().contains(live_source_actor);
+        return count_actors(*session, "-source"sv) == 1u
+            && !has_actor(*session, live_source_actor);
     });
 }
 
@@ -3080,16 +3164,17 @@ TEST_CASE(debugger_answers_requests_when_the_pause_ends)
             session->delegate.emit_navigation();
             break;
         case EndPause::TargetRemoval:
-            session->server->unregister_actor(actor_from(target, "actor"sv));
+            session->server->view_closed(session->delegate.tab_id);
             break;
         case EndPause::Detach:
-            session->delegate.detach_debugger(session->delegate.tab_list().first());
+            session->delegate.detach_debugger(session->delegate.tab_id);
             break;
         }
         if (reason != EndPause::Detach) {
-            spin_until(session->loop, [&] { return !session->server->actor_registry().contains(frame); });
-            auto complete = move(session->delegate.pending_environment);
-            complete(Vector<WebView::DebuggerEnvironment> {});
+            spin_until(session->loop, [&] { return !has_actor(*session, frame); });
+            // NB: The delegate has answered already if the tab took the debugger along.
+            if (auto complete = move(session->delegate.pending_environment))
+                complete(Vector<WebView::DebuggerEnvironment> {});
         }
 
         auto messages = client.take_messages_from(frame);
@@ -3130,7 +3215,7 @@ TEST_CASE(debugger_answers_property_requests_after_resume)
     client.send(move(request));
     spin_until(session->loop, [&] { return !!session->delegate.pending_properties; });
     session->delegate.on_debugger_resumed();
-    spin_until(session->loop, [&] { return !session->server->actor_registry().contains(object); });
+    spin_until(session->loop, [&] { return !has_actor(*session, object); });
     auto messages = client.take_messages_from(object);
     EXPECT_EQ(messages.size(), 1u);
     if (messages.size() == 1)
@@ -3170,7 +3255,7 @@ TEST_CASE(debugger_evaluation_finishes_when_the_frame_or_target_goes_away)
         auto result_id = actor_from(client.request(move(request)), "resultID"sv);
         if (replace_target) {
             session->delegate.emit_navigation();
-            spin_until(session->loop, [&] { return !session->server->actor_registry().contains(console); });
+            spin_until(session->loop, [&] { return !has_actor(*session, console); });
             expect_evaluation_error(client, console, result_id);
             session->delegate.pending_evaluation("Request canceled"_string);
             EXPECT(client.take_messages_from(console).is_empty());
@@ -3305,7 +3390,7 @@ TEST_CASE(debugger_ignores_notifications_from_the_previous_target)
     previous_resume();
     previous_pause(make_debugger_pause(*session, 2));
     (void)client.request("root"sv, "listTabs"sv);
-    EXPECT(session->server->actor_registry().contains(frame));
+    EXPECT(has_actor(*session, frame));
     auto response = client.request(new_thread, "frames"sv);
     auto frames = response.get_array("frames"sv);
     EXPECT(frames.has_value() && frames->size() == 1);
@@ -3462,7 +3547,7 @@ TEST_CASE(debugger_pause_and_resume)
     VERIFY(session->delegate.last_debugger_object_id.has_value());
     EXPECT_EQ(*session->delegate.last_debugger_object_id, 10u);
     EXPECT_EQ(client.request(iterator_actor, "release"sv).get_string("from"sv).value(), iterator_actor);
-    spin_until(session->loop, [&] { return !session->server->actor_registry().contains(iterator_actor); });
+    spin_until(session->loop, [&] { return !has_actor(*session, iterator_actor); });
 
     session->delegate.debugger_object_properties_error = "Unable to find paused object"_string;
     auto property_error = client.request(object_actor, "prototypeAndProperties"sv);
@@ -3471,7 +3556,7 @@ TEST_CASE(debugger_pause_and_resume)
     session->delegate.debugger_object_properties_error.clear();
 
     EXPECT_EQ(client.request(object_actor, "release"sv).get_string("from"sv).value(), object_actor);
-    spin_until(session->loop, [&] { return !session->server->actor_registry().contains(object_actor); });
+    spin_until(session->loop, [&] { return !has_actor(*session, object_actor); });
 
     JsonObject evaluate;
     evaluate.set("to"sv, console_actor);
@@ -3530,7 +3615,7 @@ TEST_CASE(debugger_pause_and_resume)
     EXPECT_EQ(resumed.get_string("state"sv).value(), "resumed"sv);
 
     spin_until(session->loop, [&] {
-        return !session->server->actor_registry().contains(frame_actor);
+        return !has_actor(*session, frame_actor);
     });
 
     WebView::DebuggerValue exception;
@@ -3677,7 +3762,7 @@ TEST_CASE(debugger_thread_state_protocol)
     auto symbol_iterator = actor_from(symbols, "actor"sv);
     EXPECT(client.request(symbol_iterator, "all"sv).get_array("ownSymbols"sv)->is_empty());
     EXPECT_EQ(client.request(symbol_iterator, "release"sv).get_string("from"sv).value(), symbol_iterator);
-    spin_until(session->loop, [&] { return !session->server->actor_registry().contains(symbol_iterator); });
+    spin_until(session->loop, [&] { return !has_actor(*session, symbol_iterator); });
 
     JsonObject frames_request;
     frames_request.set("to"sv, thread_actor);
@@ -3866,8 +3951,8 @@ TEST_CASE(debugger_breakpoints)
     location.set("line"sv, 10);
     client.send(make_breakpoint_request("setBreakpoint"sv, move(location)));
     spin_until(session->loop, [&] { return !!session->delegate.pending_breakpoint; });
-    session->server->unregister_actor(watcher_actor);
-    spin_until(session->loop, [&] { return !session->server->actor_registry().contains(breakpoint_list_actor); });
+    session->server->view_closed(session->delegate.tab_id);
+    spin_until(session->loop, [&] { return !has_actor(*session, breakpoint_list_actor); });
     auto messages = client.take_messages_from(breakpoint_list_actor);
     EXPECT_EQ(messages.size(), 1u);
     if (messages.size() == 1)
@@ -5299,8 +5384,8 @@ TEST_CASE(inspector_walker_navigation_reloads_root)
     is_in_dom_tree.set("node"sv, div_actor);
     EXPECT(!client.request(move(is_in_dom_tree)).get_bool("attached"sv).value());
     spin_until(session->loop, [&] {
-        return !session->server->actor_registry().contains(root_node_actor)
-            && !session->server->actor_registry().contains(div_actor);
+        return !has_actor(*session, root_node_actor)
+            && !has_actor(*session, div_actor);
     });
 
     EXPECT_EQ(session->delegate.clear_highlighted_dom_node_call_count, 1u);
@@ -5338,7 +5423,7 @@ TEST_CASE(inspector_walker_navigation_reloads_root)
 
     spin_until(session->loop, [&] {
         for (auto const& actor : old_target_actors) {
-            if (session->server->actor_registry().contains(actor))
+            if (has_actor(*session, actor))
                 return false;
         }
         return true;
@@ -5564,7 +5649,7 @@ TEST_CASE(inspector_walker_highlighter_layout_and_editing)
     finalize.set("to"sv, highlighter_actor);
     finalize.set("type"sv, "finalize"sv);
     client.send(move(finalize));
-    spin_until(session->loop, [&] { return !session->server->actor_registry().contains(highlighter_actor); });
+    spin_until(session->loop, [&] { return !has_actor(*session, highlighter_actor); });
     EXPECT(client.take_messages_from(highlighter_actor).is_empty());
 
     JsonObject grid_highlighter_request;
@@ -5884,7 +5969,7 @@ TEST_CASE(styles_and_stylesheets)
     EXPECT(session->delegate.last_inspected_dom_node_options.get_bool("inherited"sv).value());
     EXPECT(session->delegate.last_inspected_dom_node_options.get_bool("matchedSelectors"sv).value());
     VERIFY(applied_entries.size() == 3u);
-    EXPECT_EQ(style_rule_actor_count(*session->server), applied_entries.size());
+    EXPECT_EQ(count_actors(*session, "-style-rule"sv), applied_entries.size());
 
     auto inline_rule = applied_entries.at(0).as_object().get_object("rule"sv).release_value();
     auto inline_rule_actor = actor_from(inline_rule, "actor"sv);
@@ -5924,8 +6009,8 @@ TEST_CASE(styles_and_stylesheets)
     auto second_applied_entries = get_applied();
     VERIFY(second_applied_entries.size() == applied_entries.size());
     spin_until(session->loop, [&] {
-        return style_rule_actor_count(*session->server) == second_applied_entries.size()
-            && !session->server->actor_registry().contains(inline_rule_actor);
+        return count_actors(*session, "-style-rule"sv) == second_applied_entries.size()
+            && !has_actor(*session, inline_rule_actor);
     });
 
     JsonObject computed_request;
@@ -5978,8 +6063,8 @@ TEST_CASE(devtools_server_teardown_with_pending_actor_cleanup)
     (void)client.read_message();
 
     auto tab_actor = actor_from(get_tab(client), "actor"sv);
-    session->server->unregister_actor(tab_actor);
-    session->server->connection()->on_connection_closed();
+    session->server->view_closed(session->delegate.tab_id);
+    session->server->close_session(session->server->connected_session().value(), DevTools::CloseReason::ClientClosed);
     session->server.clear();
     pump(session->loop);
 }
@@ -6003,8 +6088,9 @@ TEST_CASE(devtools_disconnect_detaches_debugger_before_destroying_actors)
     (void)client.request(move(watch_resources));
     EXPECT_EQ(session->delegate.attach_debugger_call_count, 1u);
 
-    session->server->connection()->on_connection_closed();
-    session->server->connection()->on_connection_closed();
+    auto server_session = session->server->connected_session().value();
+    session->server->close_session(server_session, DevTools::CloseReason::ClientClosed);
+    session->server->close_session(server_session, DevTools::CloseReason::ClientClosed);
     spin_until(session->loop, [&] { return session->delegate.detach_debugger_call_count == 1; });
     EXPECT_EQ(session->delegate.did_disconnect_devtools_client_call_count, 1u);
 }

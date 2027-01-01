@@ -11,44 +11,43 @@
 #include <AK/Function.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/NonnullRefPtr.h>
-#include <AK/Optional.h>
 #include <AK/Queue.h>
 #include <AK/RefCounted.h>
-#include <AK/String.h>
-#include <AK/Weakable.h>
+#include <AK/Span.h>
 #include <LibCore/Notifier.h>
 #include <LibCore/Socket.h>
 #include <LibDevTools/Forward.h>
 
 namespace DevTools {
 
-class DEVTOOLS_API Connection
-    : public RefCounted<Connection>
-    , public Weakable<Connection> {
+// Moves the bytes of packets between a client and the server.
+class Connection : public RefCounted<Connection> {
 public:
     static NonnullRefPtr<Connection> create(NonnullOwnPtr<Core::TCPSocket>);
     ~Connection();
 
-    Function<void()> on_connection_closed;
-    Function<void(JsonObject)> on_message_received;
+    Function<void(ReadonlyBytes)> on_bytes_received;
+    // Tells how many packets the client was sent in all.
+    Function<void(u64 total_count)> on_packets_sent;
+    // The client is gone. This is called once.
+    Function<void()> on_closed;
 
-    void send_message(JsonValue const&);
+    void send_packet(ReadonlyBytes);
 
 private:
     explicit Connection(NonnullOwnPtr<Core::TCPSocket>);
 
-    ErrorOr<void> on_ready_to_read();
     ErrorOr<void> read_available_data();
-    ErrorOr<Optional<JsonValue>> read_message();
-
-    void flush_outgoing_packets();
+    ErrorOr<void> write_outgoing_packets();
+    void close();
 
     NonnullOwnPtr<Core::TCPSocket> m_socket;
     NonnullRefPtr<Core::Notifier> m_write_notifier;
-    ByteBuffer m_incoming_buffer;
 
-    Queue<String> m_outgoing_packets;
+    Queue<ByteBuffer> m_outgoing_packets;
     size_t m_outgoing_packet_offset { 0 };
+    u64 m_sent_packet_count { 0 };
+    bool m_is_closed { false };
 };
 
 }

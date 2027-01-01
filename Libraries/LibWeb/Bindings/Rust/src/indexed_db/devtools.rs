@@ -67,8 +67,8 @@ fn path_of(database_name: &Utf16String, object_store_name: Option<&Utf16String>)
     .into()
 }
 
-/// The host that DevTools lists the storage of the document with the URL under, as DevTools::storage_host_for_url()
-/// in Libraries/LibDevTools/StorageHelpers.cpp gives it for the other kinds of storage.
+/// The host that DevTools lists the storage of the document with the URL under, as storage_host_for_url() in
+/// Libraries/LibDevTools/Rust/src/storage_helpers.rs gives it for the other kinds of storage.
 fn storage_host_for_url(url: &Url) -> Option<String> {
     match url.scheme() {
         scheme @ ("http" | "https") => {
@@ -76,7 +76,8 @@ fn storage_host_for_url(url: &Url) -> Option<String> {
             let port = url.port().map(|port| format!(":{port}")).unwrap_or_default();
             Some(format!("{scheme}://{host}{port}"))
         }
-        "about" | "file" | "javascript" | "resource" => Some(url.serialize(ExcludeFragment::No).to_owned()),
+        "about" | "file" | "resource" => Some(url.serialize(ExcludeFragment::Yes).to_owned()),
+        "javascript" => Some(url.serialize(ExcludeFragment::No).to_owned()),
         _ => None,
     }
 }

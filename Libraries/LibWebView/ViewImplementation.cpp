@@ -246,6 +246,11 @@ void ViewImplementation::leave_browser()
     // location in every view that shows the site, and this one is on its way out.
     unregister_view();
     session().permission_manager->remove_view(view_id());
+    // The sessions that end with this view close their clients, which can be views as well.
+    Core::deferred_invoke([view_id = view_id()] {
+        if (Application::is_initialized())
+            Application::the().view_was_destroyed(view_id);
+    });
     // NB: The view has left the views, so the sharing that ends with the tab is not shown on its way out.
     DisplayCaptureManager::the().tab_will_close(view_id());
     if (m_top_level_traversable)
@@ -1473,9 +1478,12 @@ void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation
             m_browser_ui_load_timer->stop();
         start_browser_ui_load_timer();
     }
+    leave_paused_page();
     traversable().begin_navigation(move(navigation), move(initiator));
     if (traversable().has_uncommitted_navigation())
         set_loading_state(true);
+    else
+        m_is_leaving_paused_page = false;
     dump_session_history("load"sv);
 }
 
@@ -1734,6 +1742,7 @@ void ViewImplementation::reload(BypassCache bypass_cache, Optional<Web::HTML::Cr
         return;
     }
 
+    leave_paused_page();
     traversable().reload(bypass_cache, {}, only_document);
     update_navigation_action_state();
     dump_session_history("reload-mark-current-entry-reload-pending"sv);
@@ -1753,6 +1762,7 @@ void ViewImplementation::reload_for_webdriver_bidi(BypassCache bypass_cache, Utf
         return;
     }
     set_loading_state(true);
+    leave_paused_page();
     traversable().reload(bypass_cache, move(navigation_id));
     update_navigation_action_state();
     dump_session_history("reload-mark-current-entry-reload-pending"sv);
@@ -1825,6 +1835,7 @@ void ViewImplementation::traverse_the_history_to_step(i32 step, Function<void()>
 
 void ViewImplementation::will_apply_history_traversal_step(Web::HTML::CrossProcessId operation_id)
 {
+    leave_paused_page();
     if (m_webdriver_navigation_observation.has_value()
         && m_webdriver_navigation_observation->completion_source == WebDriverNavigationCompletionSource::CrashRecovery) {
         m_webdriver_navigation_observation->history_operation_id = operation_id;
@@ -1863,6 +1874,8 @@ void ViewImplementation::did_not_apply_reload()
 
 void ViewImplementation::did_commit_history_step()
 {
+    m_is_leaving_paused_page = false;
+
     // A pending certificate warning belongs to the about:certificate page that shows it.
     if (m_certificate_warning.has_value() && !url().equals(URL::about_certificate(), URL::ExcludeFragment::Yes))
         m_certificate_warning.clear();
@@ -1880,6 +1893,7 @@ void ViewImplementation::did_resume_history_traversal(size_t previous_step_index
 
 void ViewImplementation::did_finish_history_traversal(Web::HTML::CrossProcessId operation_id)
 {
+    m_is_leaving_paused_page = false;
     m_history_input_step_index = traversable().effective_current_session_history_step_index();
     complete_webdriver_history_traversal(operation_id);
     update_navigation_action_state();
@@ -3529,6 +3543,7 @@ void ViewImplementation::detach_debugger()
 {
     m_debugger_requests.cancel_all();
     m_debugger_is_attached = false;
+    m_is_leaving_paused_page = false;
     on_debugger_paused = nullptr;
     on_debugger_resumed = nullptr;
     page().async_detach_debugger();
@@ -3559,15 +3574,31 @@ void ViewImplementation::cancel_page_requests()
     }
 }
 
-void ViewImplementation::did_pause_debugger(Badge<WebContentPage>)
+void ViewImplementation::leave_paused_page()
 {
+    if (!m_debugger_paused)
+        return;
+    m_is_leaving_paused_page = true;
+    resume_debugger(DebuggerResumeMode::Continue);
+}
+
+void ViewImplementation::did_pause_debugger(Badge<WebContentPage>, DebuggerPause pause)
+{
+    if (m_is_leaving_paused_page) {
+        resume_debugger(DebuggerResumeMode::Continue);
+        return;
+    }
     set_debugger_paused(true);
+    if (on_debugger_paused)
+        on_debugger_paused(move(pause));
 }
 
 void ViewImplementation::did_resume_debugger(Badge<WebContentPage>)
 {
+    // NB: Nobody has heard of the pauses that the page is not to make any more.
+    auto was_unheard_of = m_is_leaving_paused_page && !m_debugger_paused;
     set_debugger_paused(false);
-    if (on_debugger_resumed)
+    if (on_debugger_resumed && !was_unheard_of)
         on_debugger_resumed();
 }
 
@@ -5295,6 +5326,8 @@ void ViewImplementation::did_finish_navigation()
 
 void ViewImplementation::set_loading_state(bool is_loading)
 {
+    if (!is_loading)
+        m_is_leaving_paused_page = false;
     if (m_is_loading == is_loading)
         return;
     m_is_loading = is_loading;
@@ -5626,6 +5659,9 @@ void ViewImplementation::display_page_changed(RefPtr<WebContentPage> previous_pa
         pending_screenshot->reject(Error::from_string_literal("The displayed page changed before taking the screenshot"));
 
     cancel_page_requests();
+    m_is_leaving_paused_page = false;
+    // NB: The nodes of the outgoing page mean nothing to another one.
+    forget_inspected_element();
 
     auto& page = this->page();
     if (previous_page) {
@@ -7399,7 +7435,7 @@ ErrorOr<LexicalPath> ViewImplementation::dump_gc_graph()
 void ViewImplementation::send_context_menu_request(ContextMenuRequest request, Gfx::IntPoint content_position, Optional<String> const& selected_text, Optional<Web::PageId> selection_page)
 {
     request.widget_position = to_widget_position(content_position);
-    request.can_inspect_element = static_cast<bool>(on_inspect_element_request);
+    request.can_inspect_element = can_inspect_element();
 
     request.id = m_context_menu_request_id;
     if (m_pending_context_menu) {
@@ -7417,8 +7453,50 @@ void ViewImplementation::inspect_context_menu_element()
 {
     if (m_inspect_element_hit_test_pending)
         m_inspect_element_activated_before_hit_test = true;
-    else if (m_inspect_element_node_id.has_value() && on_inspect_element_request)
-        on_inspect_element_request(*m_inspect_element_node_id);
+    else if (m_inspect_element_node_id.has_value())
+        request_inspecting_element(*m_inspect_element_node_id);
+}
+
+bool ViewImplementation::can_inspect_element() const
+{
+    // NB: The browser has developer tools for its tabs, which it opens once the user chose an element.
+    return m_on_inspect_element_request || !m_owner_view_id.has_value();
+}
+
+void ViewImplementation::request_inspecting_element(Web::UniqueNodeID node_id)
+{
+    if (m_on_inspect_element_request)
+        m_on_inspect_element_request(node_id);
+    else
+        m_element_to_inspect_with_next_client = node_id;
+}
+
+void ViewImplementation::forget_inspected_element()
+{
+    m_inspect_element_node_id.clear();
+    m_element_to_inspect_with_next_client.clear();
+    m_inspect_element_activated_before_hit_test = false;
+    m_inspect_element_hit_test_pending = false;
+    ++m_inspect_element_generation;
+}
+
+void ViewImplementation::listen_for_inspect_element_requests(DevTools::DevToolsDelegate::OnInspectElementRequest on_request)
+{
+    m_on_inspect_element_request = move(on_request);
+
+    // The user may have chosen an element in order to open the tools. They hear of it once they know of the page, which
+    // is after this returns.
+    Core::deferred_invoke([weak_this = make_weak_ptr()] {
+        if (!weak_this || !weak_this->m_on_inspect_element_request)
+            return;
+        if (auto node_id = exchange(weak_this->m_element_to_inspect_with_next_client, {}); node_id.has_value())
+            weak_this->request_inspecting_element(*node_id);
+    });
+}
+
+void ViewImplementation::stop_listening_for_inspect_element_requests()
+{
+    m_on_inspect_element_request = nullptr;
 }
 
 void ViewImplementation::replace_context_menu_misspelling(Utf16String const& replacement)
@@ -7663,10 +7741,8 @@ void ViewImplementation::request_text_fragment_url(Optional<u64> generation_id)
 
 void ViewImplementation::prepare_inspect_element(Gfx::IntPoint content_position)
 {
-    m_inspect_element_node_id.clear();
-    m_inspect_element_activated_before_hit_test = false;
-    ++m_inspect_element_generation;
-    m_inspect_element_hit_test_pending = !!on_inspect_element_request;
+    forget_inspected_element();
+    m_inspect_element_hit_test_pending = can_inspect_element();
     if (!m_inspect_element_hit_test_pending)
         return;
 
@@ -7678,8 +7754,8 @@ void ViewImplementation::prepare_inspect_element(Gfx::IntPoint content_position)
             m_inspect_element_node_id = node_id.value();
 
         // The user chose Inspect Element before the hit test came back.
-        if (exchange(m_inspect_element_activated_before_hit_test, false) && m_inspect_element_node_id.has_value() && on_inspect_element_request)
-            on_inspect_element_request(*m_inspect_element_node_id);
+        if (exchange(m_inspect_element_activated_before_hit_test, false) && m_inspect_element_node_id.has_value())
+            request_inspecting_element(*m_inspect_element_node_id);
     }));
 }
 
