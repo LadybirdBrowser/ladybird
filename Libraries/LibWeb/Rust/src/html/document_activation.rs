@@ -19,7 +19,7 @@ use super::document_lifecycle::{self, run};
 use super::event_loop::task::TaskSource;
 use super::event_loop::task::queue_a_global_task;
 use super::navigable_container::content_navigable_completely_finished_loading;
-use super::navigable_container::node_navigable;
+use super::navigable_container::{node_navigable, report_container_state_of_child_navigables};
 use super::the_end;
 use super::title::document_title;
 use super::window_hooks;
@@ -107,7 +107,7 @@ pub(crate) fn completely_finish_loading(main_thread: &mut MainThread<'_>, docume
         // NB: The requests of this document no longer use the cache mode of its navigation, and neither do the
         //     navigations of its child navigables, which a process that hosts one reads from its container's state.
         if core.navigation_cache_mode().get() != CacheMode::Default {
-            run(main_thread, document, Operation::ReportContainerStateOfChildNavigables);
+            report_container_state_of_child_navigables(main_thread, document);
         }
 
         the_end::stop_sharing_responses(document.cell());

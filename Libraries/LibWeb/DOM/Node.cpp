@@ -754,37 +754,9 @@ public:
         document->document().page().client().page_did_change_theme_color(Color::from_bgra(color));
     }
 
-    // https://html.spec.whatwg.org/multipage/semantics.html#meta-referrer
-    static void set_referrer_policy_from_meta_content(Node* document, size_t raw_content)
+    static void set_referrer_policy(Node* document, u8 policy)
     {
-        auto content = Utf16String::from_raw(raw_content);
-
-        // 4. Let value be the value of element's content attribute, converted to ASCII lowercase.
-        auto value = content.utf16_view();
-
-        // 5. If value is one of the values given in the first column of the following table, then set value to the value given in the second column:
-        ReferrerPolicy::ReferrerPolicy policy;
-        if (value.equals_ignoring_ascii_case(u"never"sv))
-            policy = ReferrerPolicy::ReferrerPolicy::NoReferrer;
-        else if (value.equals_ignoring_ascii_case(u"default"sv))
-            policy = ReferrerPolicy::DEFAULT_REFERRER_POLICY;
-        else if (value.equals_ignoring_ascii_case(u"always"sv))
-            policy = ReferrerPolicy::ReferrerPolicy::UnsafeURL;
-        else if (value.equals_ignoring_ascii_case(u"origin-when-crossorigin"sv))
-            policy = ReferrerPolicy::ReferrerPolicy::OriginWhenCrossOrigin;
-        // 6. If value is a referrer policy, then...
-        else if (auto parsed_policy = ReferrerPolicy::from_string(value); parsed_policy.has_value())
-            policy = *parsed_policy;
-        else
-            return;
-
-        // 6. ...set element's node document's policy container's referrer policy to policy.
-        auto& node_document = as<Document>(*document);
-        node_document.policy_container()->referrer_policy = policy;
-
-        // NB: A process hosting a child navigable reads its container's node document's policy container from the
-        //     container's state.
-        node_document.report_container_state_of_child_navigables();
+        as<Document>(*document).policy_container()->referrer_policy = static_cast<ReferrerPolicy::ReferrerPolicy>(policy);
     }
 
     static AbstractRange* create_range(Node* start_node, u32 start_offset, Node* end_node, u32 end_offset)
@@ -821,10 +793,6 @@ public:
         //     its settings object's too. A document without one, e.g. from DOMParser, shares its relevant settings
         //     object with the document that created it, which a policy in its markup must never reach.
         document.policy_container()->csp_list.enforce_policy(policy);
-
-        // NB: A process hosting a child navigable reads its container's node document's policy container from the
-        //     container's state.
-        document.report_container_state_of_child_navigables();
     }
 
     static bool show_validation_message(Node* control)
@@ -1042,7 +1010,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .document_title_changed = RustDOMHooks::document_title_changed,
         .keyboard_scroll_dom_tree_changed = RustDOMHooks::keyboard_scroll_dom_tree_changed,
         .theme_color_changed = RustDOMHooks::theme_color_changed,
-        .set_referrer_policy_from_meta_content = RustDOMHooks::set_referrer_policy_from_meta_content,
+        .set_referrer_policy = RustDOMHooks::set_referrer_policy,
         .enforce_meta_content_security_policy = RustDOMHooks::enforce_meta_content_security_policy,
         .appropriate_template_contents_owner_document = RustDOMHooks::appropriate_template_contents_owner_document,
         .accessibility_tree_changed = RustDOMHooks::accessibility_tree_changed,

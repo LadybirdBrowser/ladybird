@@ -1221,9 +1221,6 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
     case ForgetNavigationFetch:
         m_ongoing_navigation_fetch = nullptr;
         return;
-    case ReportContainerStateOfChildNavigables:
-        report_container_state_of_child_navigables();
-        return;
     case ReportHostedNavigableState:
         navigable()->page().client().page_did_change_hosted_navigable_state(navigable()->id(), navigable()->hosted_state());
         return;
@@ -1391,18 +1388,6 @@ void Document::make_unsalvageable(StringView)
 void Document::destroy_a_document_and_its_descendants(GC::Ptr<GC::Function<void()>> after_all_destruction)
 {
     RustFFI::rust_html_destroy_a_document_and_its_descendants(this, after_all_destruction.ptr());
-}
-
-void Document::report_container_state_of_child_navigables()
-{
-    // NB: Navigable containers in shadow trees have child navigables too.
-    for_each_shadow_including_descendant([&](Node& node) {
-        if (auto* container = as_if<HTML::NavigableContainer>(node)) {
-            if (auto content_navigable = HTML::content_navigable(*container))
-                page().client().page_did_change_navigable_container_state(content_navigable->id(), HTML::replicated_container_state(*container));
-        }
-        return TraversalDecision::Continue;
-    });
 }
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#abort-a-document-and-its-descendants

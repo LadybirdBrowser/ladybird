@@ -17,6 +17,7 @@
 use core::cell::UnsafeCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use libwebcommon_rust::referrer_policy::ReferrerPolicy;
 
 use super::mutation_observers::MutationRecordFacts;
 use super::node_class::NodeClassId;
@@ -175,7 +176,8 @@ pub struct ElementStepHooks {
     pub document_title_changed: extern "C" fn(document: RawNodeRef),
     pub keyboard_scroll_dom_tree_changed: extern "C" fn(node: RawNodeRef),
     pub theme_color_changed: extern "C" fn(document: RawNodeRef, color: u32),
-    pub set_referrer_policy_from_meta_content: unsafe extern "C" fn(document: RawNodeRef, content: usize),
+    /// `policy` is a ReferrerPolicy.
+    pub set_referrer_policy: extern "C" fn(document: RawNodeRef, policy: u8),
     pub enforce_meta_content_security_policy: unsafe extern "C" fn(document: RawNodeRef, input: usize),
     pub appropriate_template_contents_owner_document: extern "C" fn(document: RawNodeRef) -> RawNodeRef,
     pub accessibility_tree_changed: extern "C" fn(node: RawNodeRef),
@@ -693,21 +695,11 @@ pub(crate) fn theme_color_changed(main_thread: &mut MainThread<'_>, document: No
     (hooks(main_thread).element_steps.theme_color_changed)(document, value);
 }
 
-/// Steps 4 to 6 of updating the referrer policy of `document` from the content attribute of a meta element named
-/// referrer, whose value is `content`.
-/// https://html.spec.whatwg.org/multipage/semantics.html#meta-referrer
+/// Sets the referrer policy of the policy container of `document` to `policy`.
 ///
 /// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn set_referrer_policy_from_meta_content(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    content: &ak::Utf16String,
-) {
-    // SAFETY: The callback is called on the main thread with a live document and a live string.
-    unsafe {
-        (hooks(main_thread).element_steps.set_referrer_policy_from_meta_content)(document, content.raw_identity());
-    }
+pub(crate) fn set_referrer_policy(main_thread: &mut MainThread<'_>, document: NodeRef, policy: ReferrerPolicy) {
+    (hooks(main_thread).element_steps.set_referrer_policy)(document, policy as u8);
 }
 
 /// Steps 3 to 5 of the Content security policy state of a meta element, whose content attribute's value is `input`,

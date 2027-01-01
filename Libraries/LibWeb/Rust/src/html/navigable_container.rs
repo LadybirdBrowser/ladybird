@@ -14,6 +14,7 @@
 
 use crate::css::style::replaced_content::record_replaced_content_input;
 use crate::dom::entry_node::EntryNode;
+use crate::dom::tree::for_each_shadow_including_descendant;
 use core::cell::{Cell, OnceCell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -574,6 +575,17 @@ pub(super) fn navigate_content_navigable(
 pub(super) fn report_container_state(_: &mut MainThread<'_>, container: NodeRef) {
     // SAFETY: The container is live.
     unsafe { web_html_navigable_container_report_state(container) };
+}
+
+/// Reports the state of the containers of `document` that processes hosting their content navigables read, which includes
+/// the policy container of `document`.
+pub(super) fn report_container_state_of_child_navigables(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    // NB: Navigable containers in shadow trees have child navigables too.
+    for_each_shadow_including_descendant(document, &mut |node| {
+        if node.class_id().is_a(NodeClassId::NavigableContainer) && content_navigable(node).is_some() {
+            report_container_state(main_thread, node);
+        }
+    });
 }
 
 /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#completely-finish-loading
