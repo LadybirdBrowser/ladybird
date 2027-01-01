@@ -3,6 +3,6 @@
 interface SVGClipPathElement : SVGElement {
 
     readonly attribute SVGAnimatedEnumeration clipPathUnits;
-    [FIXME] readonly attribute SVGAnimatedTransformList transform;
+    readonly attribute SVGAnimatedTransformList transform;
 
 };
