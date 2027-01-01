@@ -52,8 +52,9 @@
             scroll = target.scrollTo({ top: 144, behavior: css ? "auto" : "smooth" });
             if (underway)
                 await new Promise(resolve => target.addEventListener("scroll", resolve, { once: true }));
-            // NB: On a slow machine, the first scroll event can come after the scroll has ended.
-        } while (underway && element.scrollTop === 144);
+            // NB: On a slow machine, the first scroll event can come when the scroll has ended, or is less than a
+            //     pixel from there.
+        } while (underway && element.scrollTop >= 143);
 
         await Promise.all([scroll, operation(element)]);
         await animationFrame();
