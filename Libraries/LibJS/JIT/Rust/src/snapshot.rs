@@ -1193,6 +1193,13 @@ intrinsics! {
     ObjectPrototypePropertyIsEnumerable;
     /// `Object.prototype.isPrototypeOf`.
     ObjectPrototypeIsPrototypeOf;
+    /// `Object.prototype.__lookupGetter__`.
+    // NB: The lookup reads slots along an ordinary prototype chain without invoking accessors.
+    ObjectPrototypeLookupGetter: helper(
+        Value; [Value] => Value, reads(NAMED | ELEMENTS_AND_COUNTS), facts(declines_for_whole_kinds)
+    );
+    /// `Object.prototype.__lookupSetter__`.
+    ObjectPrototypeLookupSetter: like(ObjectPrototypeLookupGetter);
     /// The getter of `Object.prototype.__proto__`.
     // NB: Like `GetPrototypeOf`, of the `this` value, for which the
     //     getter converts primitives to objects.
