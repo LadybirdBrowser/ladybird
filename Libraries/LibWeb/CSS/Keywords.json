@@ -12,6 +12,7 @@
   "-webkit-center",
   "-webkit-fill-available",
   "-webkit-flex",
+  "-webkit-focus-ring-color",
   "-webkit-inline-box",
   "-webkit-inline-flex",
   "-webkit-left",

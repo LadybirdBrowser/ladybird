@@ -9,7 +9,7 @@ use smallvec::{SmallVec, smallvec};
 use crate::css::computed_value_types::{ComputedFilter, ComputedStyleValueHandle, MaskValues};
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_enums::{
-    backface_visibility, content_visibility, isolation, keyword, line_style, mix_blend_mode, outline_style, overflow,
+    backface_visibility, content_visibility, isolation, line_style, mix_blend_mode, outline_style, overflow,
     positioning, transform_style,
 };
 use crate::css::css_pixels::CssPixels;
@@ -720,7 +720,8 @@ pub(crate) fn system_color(keyword_code: u16, dark: bool) -> Color {
 }
 
 pub(crate) fn auto_outline_color() -> Color {
-    system_color(keyword::ACCENTCOLOR, false)
+    let rgba = crate::css::color_resolution::focus_ring_color();
+    Color::from_rgba(rgba.r, rgba.g, rgba.b, rgba.a)
 }
 
 pub(crate) fn auto_outline_data() -> OutlineData {

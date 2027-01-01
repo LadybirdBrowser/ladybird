@@ -992,7 +992,8 @@ pub fn longhand_index(property_id: u16) -> usize {
 
 /// Whether a keyword resolves as a color during computed-value processing.
 pub fn keyword_is_color(keyword: u16) -> bool {
-    keyword == keyword::CURRENTCOLOR || crate::css::color_resolution::system_color_for_keyword(keyword, false).is_some()
+    matches!(keyword, keyword::CURRENTCOLOR | keyword::_WEBKIT_FOCUS_RING_COLOR)
+        || crate::css::color_resolution::system_color_for_keyword(keyword, false).is_some()
 }
 
 /// The number of writing-mode and direction values represented in the

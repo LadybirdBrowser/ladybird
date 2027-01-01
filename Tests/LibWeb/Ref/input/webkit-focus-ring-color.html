@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/webkit-focus-ring-color-ref.html">
+<style>
+    button { margin: 12px; background: white; border: 1px solid black; }
+    #close:focus {
+        outline: 1px dotted;
+        outline: 5px auto -webkit-focus-ring-color;
+    }
+    div { margin: 12px; width: 80px; height: 30px; outline: 3px solid -webkit-focus-ring-color; }
+</style>
+<button id="opener">Open</button><button id="close">Close</button>
+<div></div>
+<script>
+    internals.setPageFocus(true);
+    const opener = document.getElementById("opener");
+    opener.onclick = () => document.getElementById("close").focus();
+    const rect = opener.getBoundingClientRect();
+    internals.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
+</script>
