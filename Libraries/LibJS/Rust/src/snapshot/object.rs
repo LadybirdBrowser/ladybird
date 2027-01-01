@@ -43,6 +43,7 @@ fn marks_of_class(class: &'static Class) -> Marks {
     match class.id {
         ClassId::Array => (HAS_MAGICAL_LENGTH_PROPERTY, 0),
         ClassId::StringObject | ClassId::ArgumentsObject => (IS_EXOTIC, 0),
+        ClassId::ModuleNamespaceObject => (IS_EXOTIC | HAS_PROPERTIES_BEYOND_SHAPE, 0),
         ClassId::ProxyObject => (IS_EXOTIC | HAS_PROPERTIES_BEYOND_SHAPE | IS_FUNCTION, 0),
         ClassId::EcmascriptFunctionObject => (IS_FUNCTION | IS_ECMASCRIPT_FUNCTION_OBJECT, IS_ECMASCRIPT_FUNCTION),
         ClassId::EcmascriptFunctionObjectWithRareData => (

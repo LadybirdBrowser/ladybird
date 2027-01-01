@@ -10,6 +10,7 @@ use std::rc::Rc;
 use ak::{ScopeGuard, Utf16FlyString};
 use indexmap::IndexSet;
 use libgc_api::Trace;
+use libsnapshot_rust::{Refusal, Snapshot};
 
 use crate::ast::ExportEntryKind;
 use crate::ast::ProgramType;
@@ -45,6 +46,8 @@ use crate::runtime::module_request::ModuleRequest;
 use crate::runtime::private_environment::PrivateEnvironment;
 use crate::runtime::promise_capability::PromiseCapability;
 use crate::runtime::shared_function_instance_data::{FunctionKind, SharedFunctionInstanceData};
+use crate::snapshot::code::has_layout;
+use crate::snapshot::{RealmLoader, expect};
 use crate::source_code::SourceCode;
 
 /// The binding an import entry resolves to, which GetImport reads.
@@ -59,31 +62,44 @@ enum ImportedBinding {
 
 // 16.2.1.6 Source Text Module Records, https://tc39.es/ecma262/#sec-source-text-module-records
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "SourceTextModule")]
 pub struct SourceTextModule {
     base: CyclicModule,
+    #[snapshot(made_with_cell = "a module is evaluated once")]
     execution_context: OwnedExecutionContext, // [[Context]]
-    import_meta: Cell<Option<Gc<Object>>>,    // [[ImportMeta]]
+    #[snapshot("[[ImportMeta]]")]
+    import_meta: Cell<Option<Gc<Object>>>, // [[ImportMeta]]
     #[gc(untraced)]
+    #[snapshot(made_with_cell = "the source has them")]
     import_entries: Vec<ModuleImportEntry>, // [[ImportEntries]]
     #[gc(untraced)]
+    #[snapshot(made_with_cell = "the source has them")]
     local_export_entries: Vec<ModuleExportEntry>, // [[LocalExportEntries]]
     #[gc(untraced)]
+    #[snapshot(made_with_cell = "the source has them")]
     indirect_export_entries: Vec<ModuleExportEntry>, // [[IndirectExportEntries]]
     #[gc(untraced)]
+    #[snapshot(made_with_cell = "the source has them")]
     star_export_entries: Vec<ModuleExportEntry>, // [[StarExportEntries]]
 
     // The binding each import entry resolves to, indexed like import_entries.
+    #[snapshot(made_with_cell = "find_imports_again() fills them in")]
     imported_bindings: GcRefCell<Vec<ImportedBinding>>,
 
     // A failed link can retry with the same shape and fresh binding values.
+    #[snapshot(made_with_cell = "the source has it")]
     environment_shape: Option<Gc<EnvironmentShape>>,
+    #[snapshot(made_with_cell = "the source has them")]
     functions_to_initialize: Vec<(usize, Gc<SharedFunctionInstanceData>)>,
 
+    #[snapshot(made_with_cell = "the source has it")]
     executable: Cell<Option<Gc<Executable>>>,
+    #[snapshot(made_with_cell = "the source has it")]
     tla_shared_data: Option<Gc<SharedFunctionInstanceData>>,
     /// What the module's functions compile themselves from when they are first called.
     #[gc(untraced)]
+    #[snapshot(made_with_cell = "a module is made from it")]
     source_code: Rc<SourceCode>,
 }
 
@@ -109,6 +125,11 @@ fn as_source_text_module(module: &Module) -> &SourceTextModule {
 }
 
 impl SourceTextModule {
+    /// The function that a module with top-level await runs as.
+    pub(crate) fn function_of_whole_module(&self) -> Option<Gc<SharedFunctionInstanceData>> {
+        self.tla_shared_data
+    }
+
     // 16.2.1.7.1 ParseModule ( sourceText, realm, hostDefined ), https://tc39.es/ecma262/#sec-parsemodule
     pub fn parse(
         vm: &Vm,
@@ -353,6 +374,76 @@ impl SourceTextModule {
         exported_names.into_iter().collect()
     }
 
+    /// What InitializeEnvironment binds the local name of an import to: a module namespace object, or the binding of the
+    /// module that exports it. None if none does, or if several do.
+    fn resolve_import(&self, vm: &Vm, import_entry: &ModuleImportEntry) -> Option<ImportedBinding> {
+        let namespace_of = |module: Gc<Module>| {
+            // i. Let namespace be GetModuleNamespace(importedModule).
+            ImportedBinding::Resolved(ExportTarget::Namespace(module.get_module_namespace(vm)))
+        };
+
+        // a. Let importedModule be GetImportedModule(module, in.[[ModuleRequest]]).
+        let imported_module = self.get_imported_module(&self.requested_modules()[import_entry.module_request_index]);
+
+        // b. If in.[[ImportName]] is NAMESPACE-OBJECT, then
+        let Some(import_name) = &import_entry.import_name else {
+            return Some(namespace_of(imported_module));
+        };
+
+        // c. Else,
+        // i. Let resolution be importedModule.ResolveExport(in.[[ImportName]]).
+        let resolution = imported_module.resolve_export(vm, import_name);
+        let module = resolution.module.filter(|_| resolution.is_valid())?;
+        Some(match resolution.is_namespace() {
+            true => namespace_of(module),
+            false => ImportedBinding::Unresolved {
+                module,
+                binding_name: resolution.export_name,
+            },
+        })
+    }
+
+    /// Binds the imports of a loaded module to those of the other modules. Its environment has all that is bound to a
+    /// namespace object already.
+    pub(crate) fn find_imports_again(&self, loader: &RealmLoader<'_>) -> Result<(), Refusal> {
+        let RealmLoader { vm, defer_gc, .. } = loader;
+        let layout = self.environment_shape.as_ref().map(|shape| &shape.storage);
+        let environment = self.environment().filter(|environment| has_layout(environment, layout));
+        let environment =
+            environment.ok_or_else(|| Refusal::damaged("the code of a module expects other variables"))?;
+        environment.shape.set(self.environment_shape);
+        let mut imported_bindings = defer_gc.cover(Vec::with_capacity(self.import_entries.len()));
+        for import_entry in &self.import_entries {
+            let imported_binding = self.resolve_import(vm, import_entry);
+            let imported_binding =
+                imported_binding.ok_or_else(|| Refusal::damaged("a module imports what no module exports"))?;
+            if let ImportedBinding::Unresolved { module, binding_name } = &imported_binding {
+                let local_name = &import_entry.local_name;
+                let is_free = environment.find_binding(local_name).is_none();
+                expect(is_free, "a module has a variable in place of an import")?;
+                environment.create_import_binding(vm, local_name.clone(), *module, binding_name.clone());
+            }
+            imported_bindings.push(imported_binding);
+        }
+        *self.imported_bindings.borrow_mut(vm) = imported_bindings.into_inner();
+        Ok(())
+    }
+
+    /// Visits the functions right inside the module, whether it runs as a function of its own or not.
+    pub(crate) fn for_each_function(&self, mut visit: impl FnMut(Gc<SharedFunctionInstanceData>)) {
+        for (_, function) in &self.functions_to_initialize {
+            visit(*function);
+        }
+        let as_function = || self.tla_shared_data.and_then(|function| function.executable());
+        if let Some(executable) = self.executable.get().or_else(as_function) {
+            executable.shared_function_data_slice().iter().copied().for_each(visit);
+        }
+    }
+
+    pub(crate) fn source_code(&self) -> &Rc<SourceCode> {
+        &self.source_code
+    }
+
     // 16.2.1.7.3.1 InitializeEnvironment ( ), https://tc39.es/ecma262/#sec-source-text-module-record-initialize-environment
     pub(crate) fn initialize_environment(&self, vm: &Vm) -> ThrowCompletionOr<()> {
         // 1. For each ExportEntry Record e of module.[[IndirectExportEntries]], do
@@ -403,74 +494,38 @@ impl SourceTextModule {
         }
 
         // 7. For each ImportEntry Record in of module.[[ImportEntries]], do
-        let bind_namespace = |local_name: &Utf16FlyString, namespace| {
-            environment.create_immutable_binding(vm, local_name, true).must();
-            environment
-                .initialize_binding(
-                    vm,
-                    local_name,
-                    Value::from_object(namespace),
-                    InitializeBindingHint::Normal,
-                )
-                .must();
-            self.imported_bindings
-                .borrow_mut(vm)
-                .push(ImportedBinding::Resolved(ExportTarget::Namespace(namespace)));
-        };
         for import_entry in &self.import_entries {
-            // a. Let importedModule be GetImportedModule(module, in.[[ModuleRequest]]).
-            let imported_module =
-                self.get_imported_module(&self.requested_modules()[import_entry.module_request_index]);
-
-            // b. If in.[[ImportName]] is NAMESPACE-OBJECT, then
-            let Some(import_name) = &import_entry.import_name else {
-                // i. Let namespace be GetModuleNamespace(importedModule).
-                let namespace = imported_module.get_module_namespace(vm);
-
-                // ii. Perform ! env.CreateImmutableBinding(in.[[LocalName]], true).
-                // iii. Perform ! env.InitializeBinding(in.[[LocalName]], namespace, normal).
-                bind_namespace(&import_entry.local_name, namespace);
-                continue;
-            };
-
-            // c. Else,
-            // i. Let resolution be importedModule.ResolveExport(in.[[ImportName]]).
-            let resolution = imported_module.resolve_export(vm, import_name);
-
-            // ii. If resolution is either null or AMBIGUOUS, throw a SyntaxError exception.
-            if !resolution.is_valid() {
+            // a-c.i. Let resolution be importedModule.ResolveExport(in.[[ImportName]]).
+            let Some(imported_binding) = self.resolve_import(vm, import_entry) else {
+                // ii. If resolution is either null or AMBIGUOUS, throw a SyntaxError exception.
+                let import_name = import_entry.import_name.as_ref();
                 return vm.throw_completion(
                     ErrorKind::SyntaxError,
                     ErrorType::InvalidOrAmbiguousExportEntry,
-                    &[import_name],
+                    &[import_name.expect("every module has a namespace object")],
                 );
-            }
+            };
+            let local_name = &import_entry.local_name;
+            match &imported_binding {
+                // b. If in.[[ImportName]] is NAMESPACE-OBJECT, then
+                // iii. If resolution.[[BindingName]] is NAMESPACE, then
+                ImportedBinding::Resolved(target) => {
+                    // ii. Perform ! env.CreateImmutableBinding(in.[[LocalName]], true).
+                    environment.create_immutable_binding(vm, local_name, true).must();
 
-            let resolved_module = resolution.module.expect("a resolved binding has a module");
-
-            // iii. If resolution.[[BindingName]] is NAMESPACE, then
-            if resolution.is_namespace() {
-                // 1. Let namespace be GetModuleNamespace(resolution.[[Module]]).
-                let namespace = resolved_module.get_module_namespace(vm);
-
-                // 2. Perform ! env.CreateImmutableBinding(in.[[LocalName]], true).
-                // 3. Perform ! env.InitializeBinding(in.[[LocalName]], namespace, normal).
-                bind_namespace(&import_entry.local_name, namespace);
+                    // iii. Perform ! env.InitializeBinding(in.[[LocalName]], namespace, normal).
+                    let namespace = target.value(vm).must();
+                    environment
+                        .initialize_binding(vm, local_name, namespace, InitializeBindingHint::Normal)
+                        .must();
+                }
+                // iv. Else,
+                ImportedBinding::Unresolved { module, binding_name } => {
+                    // 1. Perform env.CreateImportBinding(in.[[LocalName]], resolution.[[Module]], resolution.[[BindingName]]).
+                    environment.create_import_binding(vm, local_name.clone(), *module, binding_name.clone());
+                }
             }
-            // iv. Else,
-            else {
-                // 1. Perform env.CreateImportBinding(in.[[LocalName]], resolution.[[Module]], resolution.[[BindingName]]).
-                environment.create_import_binding(
-                    vm,
-                    import_entry.local_name.clone(),
-                    resolved_module,
-                    resolution.export_name.clone(),
-                );
-                self.imported_bindings.borrow_mut(vm).push(ImportedBinding::Unresolved {
-                    module: resolved_module,
-                    binding_name: resolution.export_name,
-                });
-            }
+            self.imported_bindings.borrow_mut(vm).push(imported_binding);
         }
 
         // 8. Let moduleContext be a new ECMAScript code execution context.

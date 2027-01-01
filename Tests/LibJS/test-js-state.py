@@ -1735,6 +1735,138 @@ class StateTests(unittest.TestCase):
             "(() => { try { last[1]('ignored'); } catch (reason) { return reason === 1; } })()",
         )
 
+    def write_modules(self, modules):
+        for name, text in modules.items():
+            (self.directory / name).write_text(text)
+
+    def save_module(self, name):
+        result = self.run_js("--as-module", "--save-state", self.file, name)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+        return self.file.read_bytes()
+
+    MODULES = {
+        "main.mjs": """
+            import byDefault, { count, increase as more } from "./counter.mjs";
+            import * as counter from "./counter.mjs";
+            import { nested, late } from "./counter.mjs";
+            export let own = 1;
+            export { nested as again };
+            const inEval = text => eval(text);
+            const meta = import.meta;
+            const isSameMeta = () => meta === import.meta;
+            Object.assign(globalThis, { more, counter, inEval, isSameMeta, nested, readCount: () => count, late });
+            Object.assign(globalThis, { readDefault: () => byDefault, increaseOwn: () => ++own });
+            more();
+        """,
+        "counter.mjs": """
+            import { own } from "./main.mjs";
+            export let count = 10;
+            export const increase = () => ++count;
+            export const readOwnOfMain = () => own;
+            export default class {}
+            export * from "./late.mjs";
+            export * as nested from "./late.mjs";
+        """,
+        "late.mjs": """
+            export const late = await Promise.resolve("waited");
+            export const readLate = () => late;
+        """,
+    }
+
+    def test_modules(self):
+        self.write_modules(self.MODULES)
+        self.save_module("main.mjs")
+        for name in self.MODULES:
+            (self.directory / name).unlink()
+        self.go_on(
+            "",
+            "readCount() === 11 && more() === 12 && readCount() === 12 && counter.count === 12",
+            "increaseOwn() === 2 && counter.readOwnOfMain() === 2",
+            "readDefault() === counter.default && isSameMeta()",
+            "inEval('count') === 12 && inEval('counter') === counter && inEval('late') === 'waited'",
+            "counter.nested === nested && nested.readLate() === late",
+            "Object.keys(counter).join() === 'count,default,increase,late,nested,readLate,readOwnOfMain'",
+            "Object.prototype.toString.call(counter) === '[object Module]' && Object.getPrototypeOf(counter) === null",
+            "(() => { 'use strict'; try { counter.count = 1; } catch (error) { return error instanceof TypeError; } })()",
+            "(() => { try { inEval('count = 1'); } catch (error) { return error instanceof TypeError; } })()",
+        )
+
+    def test_modules_that_are_imported_once_more(self):
+        import_once_more = "globalThis.importOnceMore = name => import(name);"
+        self.write_modules({**self.MODULES, "main.mjs": self.MODULES["main.mjs"] + import_once_more})
+        self.save_module("main.mjs")
+        self.go_on(
+            """
+            more();
+            Promise.all(["./main.mjs", "./counter.mjs", "./late.mjs"].map(importOnceMore)).then(([main, ...others]) => {
+                print(main.again === nested && others[0] === counter && others[1] === nested, readCount());
+            });
+            """,
+            output="true 12",
+        )
+
+    def test_ordinary_objects_that_look_like_modules(self):
+        source = "const own = () => 1; export { own as toString, own as 'missing' };"
+        self.write_modules({"0.mjs": source, "1.mjs": source, "2.mjs": "", "3.mjs": ""})
+        self.check_lookalikes(
+            """
+            async () => {
+                globalThis.nextModule ??= 0;
+                const modules = await Promise.all([0, 2].map(number => import(`./${number + nextModule}.mjs`)));
+                ++nextModule;
+                const bases = [() => ({}), () => Object.setPrototypeOf(new Map(), Object.prototype)];
+                return modules.flatMap(module => bases.map(base => [module, base, [Symbol.toStringTag]]));
+            }
+            """,
+            *("toString", "valueOf", "missing", "__proto__"),
+        )
+
+    def test_modules_that_nothing_leads_to(self):
+        self.write_modules(
+            {
+                "main.mjs": "import './counts.mjs'; import('./throws.mjs').catch(() => {});",
+                "counts.mjs": "globalThis.runs = (globalThis.runs ?? 0) + 1;",
+                "throws.mjs": "globalThis.runs += 10; throw (globalThis.error = new Error());",
+            }
+        )
+        self.save("import('./main.mjs');")
+        self.go_on(
+            """
+            const again = ["./main.mjs", "./counts.mjs", "./throws.mjs"].map(name => import(name));
+            Promise.allSettled(again).then(results => print(runs, results[2].reason === error));
+            """,
+            output="11 true",
+        )
+
+    def test_modules_that_cannot_be_saved(self):
+        self.write_modules(
+            {
+                "main.mjs": "import './data.json' with { type: 'json' };",
+                "data.json": "{}",
+                "waits.mjs": "await new Promise(() => {});",
+            }
+        )
+        for name, reason in (
+            ("main.mjs", r"not supported: SyntheticModule \(at module .*data\.json\)"),
+            ("waits.mjs", r"a module that is not evaluated yet \(at module .*waits\.mjs → status\)"),
+        ):
+            with self.subTest(name=name):
+                result = self.run_js("--save-state", self.file, "-c", f"import('./{name}');")
+                self.assertEqual(result.returncode, REFUSED, result)
+                self.assertRegex(result.stderr.splitlines()[0], f"^Not saved: {reason}$")
+                self.assertFalse(self.file.exists())
+
+    def test_damage_in_modules(self):
+        self.write_modules(self.MODULES)
+        self.check_damage_everywhere(
+            lambda: self.save_module("main.mjs"),
+            """
+            attempt(() => more(), () => readCount(), () => counter.count, () => readDefault(), () => increaseOwn());
+            attempt(() => inEval("count"), () => isSameMeta(), () => nested.readLate(), () => counter.readOwnOfMain());
+            """,
+            every=20,
+        )
+
     def test_damage_in_promises(self):
         self.check_damage_everywhere(
             """

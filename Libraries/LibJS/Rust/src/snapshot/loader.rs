@@ -32,6 +32,7 @@ use crate::layout::shape::Shape;
 use crate::runtime::bound_function::BoundFunction;
 use crate::runtime::finalization_registry::FinalizationRegistry;
 use crate::runtime::proxy_object::ProxyObject;
+use crate::runtime::source_text_module::SourceTextModule;
 
 type CellsToHandOut<'a> = Deferred<'a, IntoIter<Gc<CellHeader>>>;
 type ObjectsOfObjects<'a> = Deferred<'a, HashMap<Gc<Object>, Option<Gc<Object>>, RandomState>>;
@@ -81,7 +82,7 @@ impl<'a> RealmLoader<'a> {
         let names = (0..file.count()?).map(|_| Ok(Utf16FlyString::from_utf16_string(&file.text()?)));
         let names = names.collect::<Result<Vec<_>, Refusal>>()?;
         let mut code = ByteReader::new(file.length_and_bytes()?);
-        let code = LoadedCode::read(vm, defer_gc, &mut code, &names)?;
+        let code = LoadedCode::read(vm, defer_gc, realm, &mut code, &names)?;
         let mut context = Self {
             vm,
             defer_gc,
@@ -270,20 +271,33 @@ pub fn next_cell(loader: &mut Loader<'_>, kind: &'static Kind) -> Result<AnyCell
 /// A damaged one is refused, or loads as another state that has no wrong cells in it but can still end the process when
 /// a script comes to what is wrong about it.
 ///
+/// `add_module` gets each module that scripts can import once more. The host has to give them the same one then.
+///
 /// # Safety
 ///
 /// If this refuses, the realm may have part of the state, in cells that are not complete. The process has to end then,
 /// without running a script or allocating a cell.
-pub unsafe fn load_realm(vm: &Vm, realm: Gc<Realm>, file: &[u8]) -> Result<(), Refusal> {
+pub unsafe fn load_realm(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    file: &[u8],
+    add_module: &dyn Fn(Gc<SourceTextModule>),
+) -> Result<(), Refusal> {
     let defer_gc = DeferGc::new(vm);
-    let result = load_file(vm, &defer_gc, realm, file);
+    let result = load_file(vm, &defer_gc, realm, file, add_module);
     if result.is_err() {
         defer_gc.end_without_collecting();
     }
     result
 }
 
-fn load_file<'a>(vm: &'a Vm, defer_gc: &'a DeferGc<'a>, realm: Gc<Realm>, file: &'a [u8]) -> Result<(), Refusal> {
+fn load_file<'a>(
+    vm: &'a Vm,
+    defer_gc: &'a DeferGc<'a>,
+    realm: Gc<Realm>,
+    file: &'a [u8],
+    add_module: &dyn Fn(Gc<SourceTextModule>),
+) -> Result<(), Refusal> {
     let mut file = ByteReader::new(file);
     let context = RealmLoader::new(vm, defer_gc, realm, &mut file)?;
     let records = file.length_and_bytes()?;
@@ -302,7 +316,9 @@ fn load_file<'a>(vm: &'a Vm, defer_gc: &'a DeferGc<'a>, realm: Gc<Realm>, file: 
         |environment| environment.outer.get(),
         "a class is around itself",
     )?;
+    context.code.find_imports_again(&context)?;
     context.code.drop_executables();
+    context.code.modules().for_each(add_module);
     context.report_external_memory();
     for &registry in context.registries_to_clean_up.borrow().iter() {
         vm.host_enqueue_finalization_registry_cleanup_job()(vm, registry);

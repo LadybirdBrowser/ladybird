@@ -3302,12 +3302,22 @@ impl Vm {
             });
     }
 
-    pub fn link_and_eval_module(&self, module: Gc<CyclicModule>) -> ThrowCompletionOr<Gc<Promise>> {
+    /// Visits each module that later imports of its file give, as nothing else may lead to it.
+    pub(crate) fn for_each_stored_module(&self, visit: impl FnMut(Gc<Module>)) {
+        let loaded_modules = self.loaded_modules();
+        let stored_modules = loaded_modules.stored_modules.borrow();
+        stored_modules
+            .iter()
+            .map(|stored_module| stored_module.module)
+            .for_each(visit);
+    }
+
+    /// Has later imports of the file of `module` give this one, which no import loaded.
+    pub(crate) fn store_module_by_filename(&self, module: Gc<CyclicModule>) {
         let filename = module.filename().to_string();
         if !filename.is_empty() {
             let absolute_filename = resolve_module_filename(&lexical_path::absolute_path(".", &filename), "");
             if self.get_stored_module(&absolute_filename).is_none() {
-                // Register the entry module before loading dependencies so self-imports resolve to this Module Record.
                 self.store_module(
                     ImportedModuleReferrer::CyclicModule(module),
                     absolute_filename,
@@ -3315,6 +3325,11 @@ impl Vm {
                 );
             }
         }
+    }
+
+    pub fn link_and_eval_module(&self, module: Gc<CyclicModule>) -> ThrowCompletionOr<Gc<Promise>> {
+        // Register the entry module before loading dependencies so self-imports resolve to this Module Record.
+        self.store_module_by_filename(module);
 
         let module: Gc<Module> = module.upcast();
         let promise_capability = module.load_requested_modules(self, ForeignCellSlot::empty());

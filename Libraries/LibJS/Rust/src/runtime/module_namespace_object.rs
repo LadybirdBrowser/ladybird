@@ -9,6 +9,7 @@ use core::cell::Cell;
 use ak::Utf16FlyString;
 use indexmap::IndexMap;
 use libgc_api::Trace;
+use libsnapshot_rust::{Loader, Refusal, Snapshot, SnapshotField, Wire, Writer};
 
 use crate::gc::class::{GcCell, cast_ref, define_cell};
 use crate::gc::root::MarkedVec;
@@ -32,6 +33,7 @@ use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::value::same_value;
+use crate::snapshot::{RealmLoader, expect, read_name, write_name};
 use crate::utf16::to_utf16_fly_string;
 
 /// The names of the exports, sorted, each with what it resolved to once it was read.
@@ -53,11 +55,14 @@ unsafe impl Trace for Exports {
 
 // 10.4.6 Module Namespace Exotic Objects, https://tc39.es/ecma262/#sec-module-namespace-exotic-objects
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "ModuleNamespace", after = ModuleNamespaceObject::finish_loading)]
 pub struct ModuleNamespaceObject {
     base: Object,
+    #[snapshot("[[Module]]")]
     module: Gc<Module>, // [[Module]]
-    exports: Exports,   // [[Exports]]
+    #[snapshot("[[Exports]]")]
+    exports: Exports, // [[Exports]]
 }
 
 pub static MODULE_NAMESPACE_OBJECT_METHODS: ObjectMethods = ObjectMethods {
@@ -85,6 +90,15 @@ fn as_module_namespace_object(object: &Object) -> &ModuleNamespaceObject {
 }
 
 impl ModuleNamespaceObject {
+    fn finish_loading(&self, loader: &mut Loader<'_>) -> Result<(), Refusal> {
+        let vm = RealmLoader::of(loader).vm;
+        let mut names = self.exports.0.keys();
+        expect(
+            names.all(|name| self.module.resolve_export(vm, name).is_valid()),
+            "a namespace object has an export that its module does not have",
+        )
+    }
+
     pub fn create(
         vm: &Vm,
         realm: Gc<Realm>,
@@ -432,5 +446,24 @@ impl ModuleNamespaceObject {
         }
 
         Ok(exports)
+    }
+}
+
+/// The names, in order. What they resolve to is found again when they are read.
+impl SnapshotField for Exports {
+    fn wire() -> Wire {
+        Wire::list(Wire::Unsigned)
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        writer.write_unsigned(self.0.len() as u64);
+        for name in self.0.keys() {
+            write_name(name, writer);
+        }
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        let names = (0..loader.read_count()?).map(|_| Ok((read_name(loader)?, Cell::new(None))));
+        names.collect::<Result<_, _>>().map(Self)
     }
 }

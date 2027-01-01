@@ -18,6 +18,7 @@ use std::collections::HashSet;
 
 use ak::Utf16FlyString;
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::embedding::host::host_module::HOST_MODULE_METHODS;
 use crate::gc::class::{Class, GcCell, define_cell};
@@ -231,15 +232,21 @@ pub const MODULE_METHODS: ModuleMethods = ModuleMethods {
 
 // 16.2.1.4 Abstract Module Records, https://tc39.es/ecma262/#sec-abstract-module-records
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "Module")]
 pub struct Module {
     header: CellHeader,
-    realm: Gc<Realm>,                                         // [[Realm]]
+    #[snapshot("[[Realm]]")]
+    realm: Gc<Realm>, // [[Realm]]
+    #[snapshot("[[Environment]]")]
     environment: RecordedCell<Option<Gc<ModuleEnvironment>>>, // [[Environment]]
-    namespace: RecordedCell<Option<Gc<Object>>>,              // [[Namespace]]
-    host_defined: ForeignCellSlot,                            // [[HostDefined]]
+    #[snapshot("[[Namespace]]")]
+    namespace: RecordedCell<Option<Gc<Object>>>, // [[Namespace]]
+    #[snapshot("[[HostDefined]]")]
+    host_defined: ForeignCellSlot, // [[HostDefined]]
 
     // Needed for potential lookups of modules.
+    #[snapshot("filename")]
     filename: String,
 }
 

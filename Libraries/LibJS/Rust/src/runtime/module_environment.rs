@@ -8,6 +8,7 @@ use std::collections::HashMap;
 
 use ak::Utf16FlyString;
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::gc::gc_ref_cell::GcRefCell;
@@ -84,9 +85,11 @@ impl ExportTarget {
 
 // 9.1.1.5 Module Environment Records, https://tc39.es/ecma262/#sec-module-environment-records
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "ModuleEnvironment")]
 pub struct ModuleEnvironment {
     base: DeclarativeEnvironment,
+    #[snapshot(made_with_cell = "SourceTextModule::find_imports_again() fills them in")]
     indirect_bindings: GcRefCell<IndirectBindings>,
 }
 
