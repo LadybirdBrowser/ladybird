@@ -413,16 +413,16 @@ impl Assembler<'_> {
 
     /// `vcvtss2sd dst, upper, src`: widens a float to a double.
     pub fn vcvtss2sd(&mut self, dst: Fpr, upper: Fpr, src: Fpr) {
-        self.simd_instruction(
-            VexPrefix::Rep,
-            VexMap::Map0F,
-            false,
-            0x5a,
-            dst.0,
-            upper.0,
-            Rm::Reg(src.0),
-            0,
-        );
+        self.vcvtss2sd_operand(dst, upper, Rm::Reg(src.0));
+    }
+
+    /// `vcvtss2sd dst, upper, [address]`: loads a float and widens it to a double.
+    pub fn vcvtss2sd_rm(&mut self, dst: Fpr, upper: Fpr, address: &Address) {
+        self.vcvtss2sd_operand(dst, upper, Rm::Mem(*address));
+    }
+
+    fn vcvtss2sd_operand(&mut self, dst: Fpr, upper: Fpr, src: Rm) {
+        self.simd_instruction(VexPrefix::Rep, VexMap::Map0F, false, 0x5a, dst.0, upper.0, src, 0);
     }
 
     /// `vcvtsd2ss dst, upper, src`: rounds a double to a float.
@@ -680,6 +680,9 @@ mod tests {
             "vcvttss2si eax, xmm1" => |a| a.vcvtts2si(Precision::Single, W32, RAX, XMM1);
             "vcvttsd2si r9, xmm10" => |a| a.vcvtts2si(Precision::Double, W64, R9, XMM10);
             "vcvtss2sd xmm1, xmm2, xmm3" => |a| a.vcvtss2sd(XMM1, XMM2, XMM3);
+            "vcvtss2sd xmm1, xmm2, dword ptr [r15+rax*4+0x10]" => |a| a.vcvtss2sd_rm(
+                XMM1, XMM2, &Address::indexed(R15, RAX, Scale::Four, 0x10)
+            );
             "vcvtsd2ss xmm11, xmm11, xmm12" => |a| a.vcvtsd2ss(XMM11, XMM11, XMM12);
         });
     }
