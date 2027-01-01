@@ -613,10 +613,20 @@ static void with_texture_bound(GLenum target, GLuint texture, Callback callback)
 #endif
 
 #ifdef AK_OS_MACOS
-void OpenGLContext::allocate_iosurface_color_buffer(ColorBuffer& color_buffer, Gfx::IntSize size, Gfx::PaintingSurface::Origin origin)
+bool OpenGLContext::allocate_iosurface_color_buffer(ColorBuffer& color_buffer, Gfx::IntSize size, Gfx::PaintingSurface::Origin origin)
 {
-    color_buffer.shared_image_buffer = make<Gfx::SharedImageBuffer>(Gfx::SharedImageBuffer::create(size));
-    color_buffer.painting_surface = MUST(Gfx::PaintingSurface::create_from_shared_image_buffer(*color_buffer.shared_image_buffer, *m_skia_backend_context, origin));
+    auto shared_image_buffer = Gfx::SharedImageBuffer::try_create(size);
+    if (shared_image_buffer.is_error()) {
+        dbgln("Compositor: Failed to allocate an IOSurface for WebGL: {}", shared_image_buffer.error());
+        return false;
+    }
+    auto painting_surface = Gfx::PaintingSurface::create_from_shared_image_buffer(shared_image_buffer.value(), *m_skia_backend_context, origin);
+    if (painting_surface.is_error()) {
+        dbgln("Compositor: Failed to draw into an IOSurface for WebGL: {}", painting_surface.error());
+        return false;
+    }
+    color_buffer.shared_image_buffer = make<Gfx::SharedImageBuffer>(shared_image_buffer.release_value());
+    color_buffer.painting_surface = painting_surface.release_value();
     // NB: The window server shows the pixels of a surface as premultiplied ones.
     if (m_drawing_buffer_options.premultiplied_alpha)
         color_buffer.presentable_surface = PresentableSurface::create_over_iosurface(*color_buffer.painting_surface, origin, *color_buffer.shared_image_buffer);
@@ -644,10 +654,16 @@ void OpenGLContext::allocate_iosurface_color_buffer(ColorBuffer& color_buffer, G
     make_current_unless_lost();
 
     glGenTextures(1, &color_buffer.texture);
+    EGLBoolean result = EGL_FALSE;
     with_texture_bound(color_buffer_texture_target(), color_buffer.texture, [&] {
-        auto result = eglBindTexImage(m_impl->display, color_buffer.surface, EGL_BACK_BUFFER);
-        VERIFY(result == EGL_TRUE);
+        result = eglBindTexImage(m_impl->display, color_buffer.surface, EGL_BACK_BUFFER);
     });
+    if (result != EGL_TRUE) {
+        dbgln("Compositor: Failed to draw WebGL into an IOSurface: {:#x}", eglGetError());
+        free_color_buffer(color_buffer);
+        return false;
+    }
+    return true;
 }
 #endif
 
@@ -750,7 +766,12 @@ bool OpenGLContext::allocate_vkimage_color_buffer(ColorBuffer& color_buffer, Gfx
     if (!dma_buf.is_valid())
         return false;
 
-    color_buffer.painting_surface = Gfx::PaintingSurface::create_from_vkimage(*m_skia_backend_context, vulkan_image, origin);
+    auto painting_surface = Gfx::PaintingSurface::create_from_vkimage(*m_skia_backend_context, vulkan_image, origin);
+    if (painting_surface.is_error()) {
+        dbgln("Compositor: {}; falling back to a CPU painting surface", painting_surface.error());
+        return false;
+    }
+    color_buffer.painting_surface = painting_surface.release_value();
 
     EGLAttrib attribs[] = {
         EGL_WIDTH,
@@ -785,12 +806,14 @@ bool OpenGLContext::allocate_vkimage_color_buffer(ColorBuffer& color_buffer, Gfx
 #endif
 
 #ifdef ENABLE_WEBGL
-void OpenGLContext::allocate_cpu_painting_surface(ColorBuffer& color_buffer)
+bool OpenGLContext::allocate_cpu_painting_surface(ColorBuffer& color_buffer)
 {
-    color_buffer.painting_surface = Gfx::PaintingSurface::create_with_size(
-        m_size,
-        Gfx::BitmapFormat::BGRA8888,
-        Gfx::AlphaType::Premultiplied);
+    auto painting_surface = Gfx::PaintingSurface::try_create_with_size(m_size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied);
+    if (painting_surface.is_error()) {
+        dbgln("Compositor: Failed to allocate a CPU painting surface for WebGL: {}", painting_surface.error());
+        return false;
+    }
+    color_buffer.painting_surface = painting_surface.release_value();
 
     make_current_unless_lost();
 
@@ -811,6 +834,7 @@ void OpenGLContext::allocate_cpu_painting_surface(ColorBuffer& color_buffer)
         if (has_pixel_buffer_objects)
             glBindBuffer(GL_PIXEL_UNPACK_BUFFER, original_pixel_unpack_buffer);
     });
+    return true;
 }
 
 void OpenGLContext::copy_default_framebuffer_to_cpu_painting_surface()
@@ -821,7 +845,13 @@ void OpenGLContext::copy_default_framebuffer_to_cpu_painting_surface()
 
     // NB: Skia multiplies the colors of unpremultiplied pixels by their alpha as it writes them into the surface.
     auto alpha_type = m_drawing_buffer_options.premultiplied_alpha ? Gfx::AlphaType::Premultiplied : Gfx::AlphaType::Unpremultiplied;
-    auto bitmap = MUST(Gfx::Bitmap::create(Gfx::BitmapFormat::RGBA8888, alpha_type, m_size));
+    auto bitmap_or_error = Gfx::Bitmap::create(Gfx::BitmapFormat::RGBA8888, alpha_type, m_size);
+    if (bitmap_or_error.is_error()) {
+        dbgln("Compositor: Failed to read back a WebGL drawing buffer: {}", bitmap_or_error.error());
+        m_impl->reset_status = GL_UNKNOWN_CONTEXT_RESET_EXT;
+        return;
+    }
+    auto bitmap = bitmap_or_error.release_value();
 
     GLenum framebuffer_target = GL_FRAMEBUFFER;
     GLenum framebuffer_binding = GL_FRAMEBUFFER_BINDING;
@@ -931,8 +961,8 @@ void OpenGLContext::allocate_painting_surface_if_needed()
             m_impl->uses_cpu_painting_surface = true;
             free_surface_resources();
         }
-        if (m_impl->uses_cpu_painting_surface)
-            allocate_cpu_painting_surface(color_buffer);
+        if (m_impl->uses_cpu_painting_surface && !allocate_cpu_painting_surface(color_buffer))
+            m_impl->reset_status = GL_UNKNOWN_CONTEXT_RESET_EXT;
         if (!make_current_unless_lost())
             return;
         VERIFY(color_buffer.is_allocated());
@@ -989,7 +1019,11 @@ void OpenGLContext::allocate_painting_surface_if_needed()
         }
         // A driver can also allocate a shared drawing buffer that it can't render to, which leaves the framebuffer
         // incomplete, so the context falls back to a CPU painting surface then as well.
-        VERIFY(!m_impl->uses_cpu_painting_surface);
+        if (m_impl->uses_cpu_painting_surface) {
+            dbgln("Compositor: Failed to draw WebGL into a CPU painting surface of {}x{}", m_size.width(), m_size.height());
+            m_impl->reset_status = GL_UNKNOWN_CONTEXT_RESET_EXT;
+            return;
+        }
         m_impl->uses_cpu_painting_surface = true;
     }
 
@@ -1195,8 +1229,7 @@ bool OpenGLContext::allocate_color_buffer(ColorBuffer& color_buffer)
 bool OpenGLContext::allocate_shared_color_buffer([[maybe_unused]] ColorBuffer& color_buffer, [[maybe_unused]] Gfx::IntSize size, [[maybe_unused]] Gfx::PaintingSurface::Origin origin)
 {
 #    if defined(AK_OS_MACOS)
-    allocate_iosurface_color_buffer(color_buffer, size, origin);
-    return true;
+    return allocate_iosurface_color_buffer(color_buffer, size, origin);
 #    elif defined(USE_VULKAN_DMABUF_IMAGES)
     return allocate_vkimage_color_buffer(color_buffer, size, origin);
 #    elif defined(USE_DIRECTX)

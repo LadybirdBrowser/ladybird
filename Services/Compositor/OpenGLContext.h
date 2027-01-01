@@ -120,7 +120,7 @@ private:
     bool supports_copy_texture();
     bool is_webgl2_or_has_enabled_extension(StringView) const;
 #if defined(AK_OS_MACOS)
-    void allocate_iosurface_color_buffer(ColorBuffer&, Gfx::IntSize, Gfx::PaintingSurface::Origin);
+    bool allocate_iosurface_color_buffer(ColorBuffer&, Gfx::IntSize, Gfx::PaintingSurface::Origin);
 #endif
 #if defined(USE_VULKAN_DMABUF_IMAGES)
     bool allocate_vkimage_color_buffer(ColorBuffer&, Gfx::IntSize, Gfx::PaintingSurface::Origin);
@@ -133,7 +133,7 @@ private:
 #endif
 #ifdef ENABLE_WEBGL
     static OwnPtr<OpenGLContext> create_on_display(RefPtr<Gfx::SkiaBackendContext> const&, WebGLVersion, DrawingBufferOptions, void* native_display, Optional<Gfx::DrmRenderNode>);
-    void allocate_cpu_painting_surface(ColorBuffer&);
+    bool allocate_cpu_painting_surface(ColorBuffer&);
     void copy_default_framebuffer_to_cpu_painting_surface();
 #endif
 };
