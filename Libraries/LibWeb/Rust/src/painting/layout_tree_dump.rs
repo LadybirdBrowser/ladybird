@@ -5,11 +5,14 @@
  */
 
 use crate::css::css_enums::{flex_direction, positioning};
-use crate::dom::entry_node::EntryHost;
-use crate::dom::node::NodeCell;
+use crate::dom::cssom_view::{forced_read, layout_node};
+use crate::dom::document::serialized_document_url;
+use crate::dom::entry_node::EntryNode;
+use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
-use crate::dom::strings::FlyStringField;
+use crate::html::image_provider::shown_image_data;
+use crate::html::navigable_container::active_document_of_content_navigable;
 use crate::layout::LayoutNodeArena;
 use crate::layout::formatting_context::{FormattingContextType, formatting_context_type_created_by_node_data};
 use crate::layout::node_data::{NodeData, NodeFlag, NodeKind, NodeSlotId};
@@ -19,6 +22,7 @@ use crate::painting::dump::{
     Utf8Sink, dump_block_fragments, dump_inline_piece_fragments, push_class_name, push_css_pixel_point,
     push_css_pixel_rect, push_css_pixels, push_indent,
 };
+use crate::painting::ffi::read_arena;
 use crate::painting::host::FfiNodeIdentity;
 use crate::painting::node_painting;
 use crate::painting::paint_read::{GeometryRead, PaintRead};
@@ -26,48 +30,13 @@ use crate::painting::paintable_data::FfiPixelBox;
 use crate::painting::paintable_geometry;
 use crate::painting::paintable_rows::PaintableRowsRef;
 use crate::stage::MainThread;
+use ak::Utf16String;
 use ak::float_format::format_f32;
-use std::ffi::c_void;
 
-crate::render_state::held_node_entries!();
-
-/// The layout root of a document nested in a row's node, which the dump hands back to the host
-/// to dump, without reading it.
-#[derive(Clone, Copy)]
-#[repr(C)]
-pub struct FfiNestedLayoutRoot {
-    pub has_document: bool,
-    pub layout_root: *mut c_void,
-}
-
-/// What a layout tree dump asks the document. The fields are private: the callbacks are reached
-/// only through the methods below, which take the main thread token.
-///
-/// NB: The callbacks are typed as safe functions because the table only comes from the host through an export
-///     whose safety contract keeps them callable, and the private fields let nothing else call them.
-#[derive(Clone, Copy)]
-#[repr(C)]
-pub struct FfiLayoutTreeDumpCallbacks {
-    context: *mut c_void,
-    /// The document whose rows are dumped, which resolves the nodes they stand for.
-    document: *mut c_void,
-    navigable_container_content_document:
-        extern "C" fn(document: *mut c_void, node: FfiNodeIdentity, url_sink: *mut c_void) -> FfiNestedLayoutRoot,
-    svg_as_image_layout_root: extern "C" fn(document: *mut c_void, node: FfiNodeIdentity) -> *mut c_void,
-    dump_nested_layout_tree: extern "C" fn(
-        context: *mut c_void,
-        layout_root: *mut c_void,
-        indent: usize,
-        interactive: bool,
-        output_sink: *mut c_void,
-    ),
-    append_text: extern "C" fn(context: *mut c_void, bytes: *const u8, byte_count: usize),
-}
-
-/// Appends `string` to `output` as WTF-8, straight from its storage, as StringBuilder appends it: UTF-8 that encodes a
-/// lone surrogate as it would encode the code point of the same value.
-fn push_wtf8(output: &mut Vec<u8>, string: &FlyStringField) {
-    match string.units() {
+/// Appends the string of `units` to `output` as WTF-8, straight from its storage: UTF-8 that encodes a lone surrogate
+/// as it would encode the code point of the same value.
+fn push_wtf8(output: &mut Vec<u8>, units: ak::Utf16StringUnits<'_>) {
+    match units {
         ak::Utf16StringUnits::Ascii(units) => output.extend_from_slice(units),
         ak::Utf16StringUnits::Latin1(units) => units
             .iter()
@@ -76,23 +45,25 @@ fn push_wtf8(output: &mut Vec<u8>, string: &FlyStringField) {
     }
 }
 
-/// Appends the name of the DOM node of `document` that a row names to `tag_name`: the local name of an element, or the
+/// The node of `document` that a row names, unless it has been removed.
+fn dom_node_named(document: NodeRef, node: FfiNodeIdentity) -> Option<NodeRef> {
+    if node.is_document {
+        return Some(document);
+    }
+    (node.style_node != 0)
+        .then(|| crate::css::style::style_nodes::node_for_style_node(document, node.style_node))
+        .flatten()
+}
+
+/// Appends the name of the DOM node that a row names to `tag_name`: the local name of an element, or the
 /// name of any other node, or "(detached)" for a row whose node has been removed. Appends the id and the classes of an
 /// element to `identifier`.
 fn describe_dom_node(
     main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    node: FfiNodeIdentity,
+    dom_node: Option<NodeRef>,
     tag_name: &mut Vec<u8>,
     identifier: &mut Vec<u8>,
 ) {
-    let dom_node = if node.is_document {
-        Some(document)
-    } else if node.style_node == 0 {
-        None
-    } else {
-        crate::css::style::style_nodes::node_for_style_node(document, node.style_node)
-    };
     // A row whose node has been removed no longer names one, and the dump says so.
     let Some(dom_node) = dom_node else {
         tag_name.extend_from_slice(b"(detached)");
@@ -106,111 +77,91 @@ fn describe_dom_node(
         });
         return;
     };
-    push_wtf8(tag_name, element.local_name());
+    push_wtf8(tag_name, element.local_name().units());
     if let Some(id) = element.id().filter(|id| !id.is_empty()) {
         identifier.push(b'#');
-        push_wtf8(identifier, id);
+        push_wtf8(identifier, id.units());
     }
     for class_name in element.classes() {
         identifier.push(b'.');
-        push_wtf8(identifier, class_name);
+        push_wtf8(identifier, class_name.units());
     }
 }
 
-impl FfiLayoutTreeDumpCallbacks {
-    fn navigable_container_content_document(
-        &self,
-        _: &MainThread,
-        node: FfiNodeIdentity,
-    ) -> Option<(Vec<u8>, *mut c_void)> {
-        let mut url = Vec::new();
-        // The C++ host fills the url sink synchronously through the exported push function.
-        let nested = (self.navigable_container_content_document)(self.document, node, (&raw mut url).cast());
-        nested.has_document.then_some((url, nested.layout_root))
-    }
-
-    fn svg_as_image_layout_root(&self, _: &MainThread, node: FfiNodeIdentity) -> *mut c_void {
-        // The C++ host answers synchronously.
-        (self.svg_as_image_layout_root)(self.document, node)
-    }
-
-    fn dump_nested_layout_tree(
-        &self,
-        _: &MainThread,
-        layout_root: *mut c_void,
-        indent: usize,
-        interactive: bool,
-        output: &mut Vec<u8>,
-    ) {
-        // The C++ host re-enters the dump for the nested document's own arena and appends
-        // into the output sink synchronously through the exported push function; no reference to
-        // the output vector is alive across the call.
-        (self.dump_nested_layout_tree)(
-            self.context,
-            layout_root,
-            indent,
-            interactive,
-            (&raw mut *output).cast(),
-        );
-    }
-
-    fn append_text(&self, _: &MainThread, bytes: &[u8]) {
-        // The C++ sink copies the completed dump synchronously.
-        (self.append_text)(self.context, bytes.as_ptr(), bytes.len());
-    }
-}
-
-///
-/// # Safety
-///
-/// The host callbacks fill their sinks synchronously through `layout_arena_paint_push_bytes`; `dump_nested_layout_tree`
-/// may re-enter this function for a different document.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_dump_layout_tree(
-    host: EntryHost<'_>,
-    root: NodeSlotId,
-    initial_indent: usize,
+/// The dump of the layout tree of `node` as it is, or none where it has no layout node. An `interactive` one is
+/// in color.
+pub(crate) fn layout_tree_dump(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
     interactive: bool,
-    callbacks: FfiLayoutTreeDumpCallbacks,
-) {
-    let (mut main_thread, host) = host.enter();
-    let plan = {
-        crate::painting::ffi::read_arena(
-            host,
-            node_read(),
-            (root, initial_indent, interactive),
-            |arena, (root, initial_indent, interactive)| {
-                arena.settle_scrollable_overflow();
-                let mut plan = DumpPlan::default();
-                // NB: One view of the rows serves the whole dump, so the absolute rects it memoizes are computed once.
-                plan_layout_node(
-                    &mut plan,
-                    &arena.paintable_rows(),
-                    root,
-                    initial_indent,
-                    &DumpPalette::new(interactive),
-                    interactive,
-                );
-                plan
-            },
-        )
-    };
+) -> Option<Utf16String> {
     let mut output = Vec::new();
-    plan.write(&mut output, &callbacks, &mut main_thread, interactive);
-    callbacks.append_text(&main_thread, &output);
+    dump_layout_tree(main_thread, node, 0, interactive, &mut output)
+        .then(|| Utf16String::from_wtf8(&output).expect("a dump is WTF-8"))
 }
 
-/// What a layout tree dump writes: the text the rows answer, and at points in it what only the host can say.
+/// See [`layout_tree_dump`]. Answers the raw word of a string that the caller takes, or 0 for none.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_node_dump_layout_tree(node: EntryNode<'_>, interactive: bool) -> usize {
+    let (mut main_thread, node) = node.enter();
+    layout_tree_dump(&mut main_thread, node, interactive).map_or(0, Utf16String::into_raw)
+}
+
+/// Appends the dump of the layout tree of `node`, indented by `indent`, to `output`, with those of the
+/// documents nested in it. Answers whether the node has a layout node.
+fn dump_layout_tree(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    indent: usize,
+    interactive: bool,
+    output: &mut Vec<u8>,
+) -> bool {
+    let document = node.document();
+    let Some(host) = document.document_core().style_engine_host() else {
+        return false;
+    };
+    let root = if node.is_document() {
+        host.row_identities(forced_read()).bound_viewport_row()
+    } else {
+        layout_node(main_thread, host, node)
+    };
+    let Some(root) = root else {
+        return false;
+    };
+    let plan = read_arena(
+        host,
+        forced_read(),
+        (root, indent, interactive),
+        |arena, (root, indent, interactive)| {
+            arena.settle_scrollable_overflow();
+            let mut plan = DumpPlan::default();
+            // NB: One view of the rows serves the whole dump, so the absolute rects it memoizes are computed once.
+            plan_layout_node(
+                &mut plan,
+                &arena.paintable_rows(),
+                root,
+                indent,
+                &DumpPalette::new(interactive),
+                interactive,
+            );
+            plan
+        },
+    );
+    plan.write(main_thread, document, interactive, output);
+    true
+}
+
+/// What a layout tree dump writes: the text the rows answer, and at points in it what only the document can say.
 #[derive(Default)]
 struct DumpPlan {
     text: Vec<u8>,
-    /// Each point in `text` where the host says something, in order.
-    host_parts: Vec<(usize, HostPart)>,
+    /// Each point in `text` where the document says something, in order.
+    document_parts: Vec<(usize, DocumentPart)>,
 }
 
-/// What the host says at a point of a layout tree dump.
-enum HostPart {
-    /// The tag name the host describes the node with, then the plan's text up to `identifier_at`, then the node's
+/// What the document says at a point of a layout tree dump.
+enum DocumentPart {
+    /// The tag name of the node, then the plan's text up to `identifier_at`, then the node's
     /// identifier.
     DomNode {
         node: FfiNodeIdentity,
@@ -223,59 +174,43 @@ enum HostPart {
 }
 
 impl DumpPlan {
-    /// Writes the dump to `output`, asking the host what only it can say where the plan says so.
-    fn write(
-        self,
-        output: &mut Vec<u8>,
-        callbacks: &FfiLayoutTreeDumpCallbacks,
-        main_thread: &mut MainThread,
-        interactive: bool,
-    ) {
-        // SAFETY: The host passes the document whose rows are dumped, which is live for the dump.
-        let document = unsafe { NodeRef::from_cell(&*callbacks.document.cast::<NodeCell>(), main_thread) };
+    /// Writes the dump to `output`, asking `document` what only it can say where the plan says so.
+    fn write(self, main_thread: &mut MainThread<'_>, document: NodeRef, interactive: bool, output: &mut Vec<u8>) {
         let mut written = 0;
-        for (at, part) in self.host_parts {
+        for (at, part) in self.document_parts {
             output.extend_from_slice(&self.text[written..at]);
             written = at;
             match part {
-                HostPart::DomNode { node, identifier_at } => {
+                DocumentPart::DomNode { node, identifier_at } => {
                     let mut identifier = Vec::new();
-                    describe_dom_node(main_thread, document, node, output, &mut identifier);
+                    describe_dom_node(main_thread, dom_node_named(document, node), output, &mut identifier);
                     output.extend_from_slice(&self.text[at..identifier_at]);
                     output.extend_from_slice(&identifier);
                     written = identifier_at;
                 }
-                HostPart::NavigableContent { node, indent } => {
-                    let Some((url, nested_layout_root_shell)) =
-                        callbacks.navigable_container_content_document(main_thread, node)
+                DocumentPart::NavigableContent { node, indent } => {
+                    let Some(content_document) =
+                        dom_node_named(document, node).and_then(active_document_of_content_navigable)
                     else {
                         continue;
                     };
                     output.extend_from_slice(b" (url: ");
-                    output.extend_from_slice(&url);
+                    push_wtf8(output, serialized_document_url(content_document).as_units());
                     output.extend_from_slice(b")\n");
-                    if !nested_layout_root_shell.is_null() {
-                        callbacks.dump_nested_layout_tree(
-                            main_thread,
-                            nested_layout_root_shell,
-                            indent + 1,
-                            interactive,
-                            output,
-                        );
-                    }
+                    dump_layout_tree(main_thread, content_document, indent + 1, interactive, output);
                 }
-                HostPart::SvgAsImage { node, indent } => {
-                    let svg_as_image_layout_root = callbacks.svg_as_image_layout_root(main_thread, node);
-                    if !svg_as_image_layout_root.is_null() {
+                DocumentPart::SvgAsImage { node, indent } => {
+                    let image_document = dom_node_named(document, node)
+                        .filter(|node| node.class_id() == NodeClassId::HTMLImageElement)
+                        .and_then(|image| shown_image_data(image)?.0?.svg_root(main_thread))
+                        .map(NodeRef::document);
+                    let mut nested = Vec::new();
+                    if let Some(image_document) = image_document
+                        && dump_layout_tree(main_thread, image_document, indent + 1, interactive, &mut nested)
+                    {
                         push_indent(output, indent + 1);
                         output.extend_from_slice(b"(SVG-as-image isolated context)\n");
-                        callbacks.dump_nested_layout_tree(
-                            main_thread,
-                            svg_as_image_layout_root,
-                            indent + 1,
-                            interactive,
-                            output,
-                        );
+                        output.extend_from_slice(&nested);
                     }
                 }
             }
@@ -552,7 +487,8 @@ fn push_layout_node_line(
     output.extend_from_slice(identifier_color.as_bytes());
     if let Some((at, node)) = described {
         let identifier_at = output.len();
-        plan.host_parts.push((at, HostPart::DomNode { node, identifier_at }));
+        plan.document_parts
+            .push((at, DocumentPart::DomNode { node, identifier_at }));
     }
     let output = &mut plan.text;
     output.extend_from_slice(if is_box { "" } else { palette.off }.as_bytes());
@@ -595,13 +531,13 @@ fn plan_layout_node(
     push_indent(&mut plan.text, indent);
     push_layout_node_line(plan, rows, data, slot, palette);
     let kind = data.kind.get();
-    // The host reads the row's DOM node, which the row names by identity.
+    // The document finds the row's DOM node, which the row names by identity.
     let layout_node = arena
         .node_is_dom_backed(slot)
         .then(|| crate::painting::hit_test::resolve::row_node_identity(arena, slot, false));
     if let Some(node) = layout_node.filter(|_| kind == NodeKind::NavigableContainerViewport) {
-        plan.host_parts
-            .push((plan.text.len(), HostPart::NavigableContent { node, indent }));
+        plan.document_parts
+            .push((plan.text.len(), DocumentPart::NavigableContent { node, indent }));
     }
     let has_committed_box = arena.paintable_row_is_populated(slot);
     if paintable_geometry::has_scrollable_overflow(rows, slot)
@@ -612,8 +548,8 @@ fn plan_layout_node(
     }
     plan.text.push(b'\n');
     if let Some(node) = layout_node {
-        plan.host_parts
-            .push((plan.text.len(), HostPart::SvgAsImage { node, indent }));
+        plan.document_parts
+            .push((plan.text.len(), DocumentPart::SvgAsImage { node, indent }));
     }
     if has_committed_box
         && node_facts::kind_is_block_container(kind)

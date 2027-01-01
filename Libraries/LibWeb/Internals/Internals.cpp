@@ -673,22 +673,6 @@ static Utf16String dump_display_list(HTML::Window& window, Painting::DisplayList
     return window.associated_document().dump_display_list(options);
 }
 
-static Utf16String dump_layout_tree(GC::Ref<DOM::Node> node)
-{
-    // The test API's read of the render state of the node's document.
-    Layout::ForcedReadScope read { node->document() };
-    if (auto navigable = node->document().navigable())
-        navigable->update_layout_of_hosted_inclusive_descendant_documents(DOM::UpdateLayoutReason::Debugging);
-
-    auto* layout_node = node->layout_node(read);
-    if (!layout_node)
-        return "(no layout node)"_utf16;
-
-    StringBuilder builder;
-    Web::dump_tree(builder, *layout_node);
-    return dump_string_to_utf16(builder.to_string_without_validation());
-}
-
 static Vector<String> documents_in_this_process()
 {
     Vector<String> urls;
@@ -967,27 +951,6 @@ static Vector<Utf16String> debugger_sources(DOM::Document const& document)
     return sources;
 }
 
-static String viewport_overflow_x(HTML::Window& window)
-{
-    auto& document = window.associated_document();
-    Layout::ForcedReadScope read { document };
-    document.update_layout(DOM::UpdateLayoutReason::Debugging);
-    auto overflow = document.layout_node(read)->overflow_x();
-    switch (overflow) {
-    case CSS::Overflow::Auto:
-        return "auto"_string;
-    case CSS::Overflow::Clip:
-        return "clip"_string;
-    case CSS::Overflow::Hidden:
-        return "hidden"_string;
-    case CSS::Overflow::Scroll:
-        return "scroll"_string;
-    case CSS::Overflow::Visible:
-        return "visible"_string;
-    }
-    VERIFY_NOT_REACHED();
-}
-
 static StringView context_menu_kind_to_string(Page::ContextMenuRequest::Kind kind)
 {
     switch (kind) {
@@ -1217,7 +1180,7 @@ u64 web_internals_audio_capture_stream_count();
 void web_internals_tab_audibility_transitions(HTML::Window&, void* transitions, void (*append)(void*, FlatPtr));
 void web_internals_disconnect_media_server();
 void web_internals_disconnect_audio_server();
-FlatPtr web_internals_dump_layout_tree(GC::Cell& node);
+void web_internals_update_layout_of_hosted_documents(GC::Cell& node);
 FlatPtr web_internals_dump_gc_graph();
 void web_internals_disconnect_image_decoder();
 FlatPtr web_internals_heap_census();
@@ -1275,7 +1238,6 @@ void web_internals_set_preferred_color_scheme(HTML::Window&, FlatPtr color_schem
 void web_internals_set_page_focus(HTML::Window&, bool has_focus);
 u64 web_internals_task_queue_length();
 FlatPtr web_internals_canvas_color_scheme(HTML::Window&);
-FlatPtr web_internals_viewport_overflow_x(HTML::Window&);
 FlatPtr web_internals_dictionary_lookup_at(HTML::Window&, double x, double y);
 void web_internals_gc();
 void web_internals_gc_young();
@@ -1634,9 +1596,10 @@ void web_internals_disconnect_audio_server()
     WebAudio::disconnect_audio_server();
 }
 
-FlatPtr web_internals_dump_layout_tree(GC::Cell& node)
+void web_internals_update_layout_of_hosted_documents(GC::Cell& node)
 {
-    return dump_layout_tree(as<DOM::Node>(node)).into_raw();
+    if (auto navigable = as<DOM::Node>(node).document().navigable())
+        navigable->update_layout_of_hosted_inclusive_descendant_documents(DOM::UpdateLayoutReason::Debugging);
 }
 
 FlatPtr web_internals_dump_gc_graph()
@@ -2060,11 +2023,6 @@ FlatPtr web_internals_canvas_color_scheme(HTML::Window& window)
     Layout::ForcedReadScope read { document };
     document.update_layout(DOM::UpdateLayoutReason::Debugging);
     return CSS::preferred_color_scheme_to_utf16_fly_string(document.canvas_color_scheme(read)).to_utf16_string().into_raw();
-}
-
-FlatPtr web_internals_viewport_overflow_x(HTML::Window& window)
-{
-    return Utf16String::from_utf8(viewport_overflow_x(window)).into_raw();
 }
 
 FlatPtr web_internals_dictionary_lookup_at(HTML::Window& window, double x, double y)

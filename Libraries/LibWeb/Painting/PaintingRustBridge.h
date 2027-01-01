@@ -30,7 +30,6 @@ namespace Web::Painting {
 WEB_API void set_paint_viewport_scrollbars(bool enabled);
 
 WEB_API Utf16String dump_stacking_context_tree(Layout::BegunRead const&, DOM::Document const&);
-WEB_API void dump_layout_tree(StringBuilder&, Layout::Node const&, bool interactive);
 
 WEB_API Compositing::RustFFI::FfiVisualContextTreeInputs visual_context_tree_inputs(DOM::Document&);
 struct ElementSnapshot {

@@ -121,16 +121,12 @@ void dump_tree(StringBuilder& builder, DOM::Node const& node)
     --indent;
 }
 
-void dump_tree(Layout::Node const& layout_node)
+Optional<Utf16String> dump_layout_tree(DOM::Node const& node, bool interactive)
 {
-    StringBuilder builder;
-    dump_tree(builder, layout_node, true);
-    dbgln("{}", builder.string_view());
-}
-
-void dump_tree(StringBuilder& builder, Layout::Node const& layout_node, bool interactive)
-{
-    Painting::dump_layout_tree(builder, layout_node, interactive);
+    auto dump = Layout::RustFFI::rust_dom_node_dump_layout_tree(&node, interactive);
+    if (!dump)
+        return {};
+    return Utf16String::adopt_raw(dump);
 }
 
 void dump_style_sheets(DOM::Document const& document)

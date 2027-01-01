@@ -17,7 +17,6 @@ use crate::painting::paintable_data::*;
 use crate::painting::paintable_rows::{PaintableRowsRead, with_inline_pieces};
 use crate::painting::space::{PagePoint, PageRect, Space};
 use crate::render_state::{DocumentHost, RenderWait};
-use std::ffi::c_void;
 
 mod main_thread_entries;
 
@@ -903,22 +902,6 @@ pub(crate) fn render_state_republish_visual_animations(host: &DocumentHost, read
     if has_visual_animations {
         document_host_note_visual_context_tree_needs_compositor_update(host);
         crate::animations::rendering_trace::note_rendering_trace_event("compositor animations updated");
-    }
-}
-
-/// Starts an update pass: the effects publish into an empty document list.
-///
-/// # Safety
-///
-/// `sink` must be the pointer handed to the callback, used synchronously; `bytes` must point at
-/// `length` readable bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn layout_arena_paint_push_bytes(sink: *mut c_void, bytes: *const u8, length: usize) {
-    // SAFETY: `sink` is the Vec pointer handed out by the host callback wrapper; the caller
-    // guarantees the byte range.
-    let vec = unsafe { &mut *sink.cast::<Vec<u8>>() };
-    if length > 0 {
-        vec.extend_from_slice(unsafe { ak::slice_from_raw_parts(bytes, length) });
     }
 }
 

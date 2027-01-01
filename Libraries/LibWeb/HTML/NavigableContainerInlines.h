@@ -30,8 +30,6 @@ GC::RootVector<GC::Ref<NavigableContainer>> all_navigable_containers();
 // https://html.spec.whatwg.org/multipage/document-sequences.html#content-navigable
 WEB_API GC::Ptr<Navigable> content_navigable(NavigableContainer const&);
 
-WEB_API DOM::Document const* content_document_without_origin_check(NavigableContainer const&);
-
 WEB_API void continue_destroying_the_child_navigable(Navigable&);
 
 void swap_content_navigable_to_remote(Badge<Page>, NavigableContainer&, ReplicatedNavigableState);

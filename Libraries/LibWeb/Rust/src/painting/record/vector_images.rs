@@ -17,6 +17,7 @@ use crate::painting::vector_image_cache::{FfiVectorImageKey, VectorImage, Vector
 use crate::painting::vector_image_records::VectorImageRecords;
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
+use crate::svg::svg_svg_element::active_view_box;
 use libgfx_rust::{AffineTransform, FloatRect, FloatSize, IntSize};
 use std::sync::Arc;
 
@@ -155,7 +156,8 @@ pub(crate) fn render_vector_image(
     dest_rect: FloatRect,
     color_scheme: u8,
 ) -> Option<(Arc<VectorImageRecords>, IntSize)> {
-    let has_active_view_box = image_data.has_active_view_box(main_thread);
+    let root = image_data.svg_root(main_thread)?;
+    let has_active_view_box = active_view_box(main_thread, root).is_some();
     let unscaled = FloatSize {
         width: 1.0,
         height: 1.0,
