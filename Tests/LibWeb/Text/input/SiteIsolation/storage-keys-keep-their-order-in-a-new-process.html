@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A page that comes back in a new process gets the keys of its storages in the order in which it added them.
+    //
+    // A tab without an opener changes its process with each navigation to another site. This one adds the keys on a page
+    // of a site that no other page is open of, goes to another site, and comes back to list them.
+    asyncTest(async done => {
+        const httpServer = httpTestServer();
+        const storageHost = uniqueLocalhostHostname("storage-key-order");
+        const otherHost = uniqueLocalhostHostname("storage-key-order-other-site");
+        const runId = crypto.randomUUID();
+        const createPage = async (name, hostname, script) => {
+            const url = new URL(
+                await httpServer.createEcho("GET", `/storage-key-order-${name}-${runId}`, {
+                    status: 200,
+                    headers: { "Content-Type": "text/html" },
+                    body: `<!DOCTYPE html><script>${script}<\/script>`,
+                })
+            );
+            url.hostname = hostname;
+            return url.href;
+        };
+
+        // The last page of the tab is of the other site again, as the relay that it tells the result has to be.
+        const reportURL = await createPage(
+            "report",
+            otherHost,
+            `const channel = new BroadcastChannel("storage-key-order");
+            channel.onmessage = () => window.close();
+            channel.postMessage(decodeURIComponent(location.hash.slice(1)));`
+        );
+        const listKeysURL = await createPage(
+            "list-keys",
+            storageHost,
+            `const lines = Object.entries({ localStorage, sessionStorage }).map(([name, storage]) =>
+                name + ": " + Object.keys(storage).map(key => key + "=" + storage[key]).join(", "));
+            location.replace("${reportURL}#" + encodeURIComponent(lines.join("\\n")));`
+        );
+        const leaveURL = await createPage("leave", otherHost, `location.replace("${listKeysURL}");`);
+        const addKeysURL = await createPage(
+            "add-keys",
+            storageHost,
+            `for (const storage of [localStorage, sessionStorage]) {
+                for (const key of ["zebra", "apple", "mango", "kiwi", "plum", "cherry", "banana", "date"])
+                    storage.setItem(key, 1);
+                storage.setItem("apple", 2);
+                storage.removeItem("mango");
+                storage.setItem("mango", 3);
+            }
+            location.replace("${leaveURL}");`
+        );
+        const enterURL = await createPage("enter", otherHost, `location.replace("${addKeysURL}");`);
+        // Only a page with an opener can tell this page what the tab without one reports.
+        const relayURL = await createPage(
+            "relay",
+            otherHost,
+            `const channel = new BroadcastChannel("storage-key-order");
+            channel.onmessage = event => {
+                channel.postMessage("close");
+                opener.postMessage(event.data, "*");
+            };
+            window.open("${enterURL}", "_blank", "noopener");`
+        );
+
+        const relay = window.open(relayURL);
+        addEventListener("message", event => {
+            println(event.data);
+            relay.close();
+            done();
+        });
+    });
+</script>
