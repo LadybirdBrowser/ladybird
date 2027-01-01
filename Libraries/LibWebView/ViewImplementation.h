@@ -252,8 +252,6 @@ public:
 
     CanonicalTraversable& traversable() const;
     bool has_traversable() const { return m_top_level_traversable != nullptr; }
-    // Sends what every page holding part of the tab needs, even one that only represents the tab in its process.
-    void initialize_page(WebContentPage&);
     // A page that comes to host any navigable of the tab gets the tab's settings: the spoofed User-Agent and
     // navigator compatibility mode, the preferred languages and color scheme, the window geometry, and the rest of
     // what the UI decides for the tab. A page that displays the tab gets its viewport and focus on top of that.
@@ -524,8 +522,8 @@ public:
     void update_interface_color_scheme();
     void preferred_contrast_changed();
     void preferred_motion_changed();
-    // A page created to host documents of the tab in another process takes the preferences the view's page has.
-    void send_preferences_to_page(WebContentPage&);
+    // Sends what every page holding part of the tab needs, even one that only represents the tab in its process.
+    void send_tab_state(WebContentPage&);
     void send_system_theme_to_page(WebContentPage&);
     // Sends the theme to every page hosting documents of the tab, including the pages of out-of-process iframes.
     void update_system_theme(Core::AnonymousBuffer const&);
