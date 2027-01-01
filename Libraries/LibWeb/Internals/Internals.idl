@@ -752,6 +752,10 @@ interface Internals {
     undefined setPreferredColorScheme(DOMString colorScheme);
     // Simulates the window gaining or losing focus (e.g. browser chrome or another window taking focus).
     undefined setPageFocus(boolean hasFocus);
+    // Freezes the page, or lets it go on, in a task of its own. A frozen page can't let itself go on: another page has to
+    // do that, with the Internals object of a window of the frozen one.
+    undefined freezePage();
+    undefined resumePage();
     // Simulates the page being shown or hidden (e.g. switching to another tab). Accepts "visible" or "hidden".
     undefined setSystemVisibilityState(DOMString state);
     // Overrides the interval between the wake-ups a hidden document holds its delayed timers back to (1000 ms by default).

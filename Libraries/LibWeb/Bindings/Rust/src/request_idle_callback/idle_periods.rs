@@ -86,9 +86,11 @@ pub extern "C" fn web_html_start_an_idle_period_if_due(last_idle_period_ran_out:
         // OPTIMIZATION: Nothing is looked at here again until an idle callback is asked for.
         periods.may_have_idle_callbacks.set(!windows.is_empty());
 
-        // NB: The callbacks of a document that is hidden or not fully active wait for it to come back.
+        // NB: The callbacks of a document that is hidden or not fully active, or whose page is frozen, wait for it to
+        //     come back.
         let windows = windows_matching(vm, |window, document| {
             document.is_fully_active()
+                && !document.page().is_frozen()
                 && !matches!(document.visibility_state(), VisibilityState::Hidden)
                 && has_idle_callbacks(vm, window)
         });

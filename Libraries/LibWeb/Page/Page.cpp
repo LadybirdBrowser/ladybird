@@ -75,6 +75,9 @@ void web_canvas_2d_restore_contexts_of_this_thread();
 // Defined in Bindings/Rust/src/html/html_canvas_element.rs.
 void web_html_lose_placeholder_canvases_of_this_thread();
 void web_html_restore_placeholder_canvases_of_this_thread();
+// Defined in Bindings/Rust/src/html/frozen_pages.rs.
+void web_html_page_began_to_hold_microtasks();
+void web_html_page_ceased_to_hold_microtasks();
 // Defined in Bindings/Rust/src/web_gl/exports.rs.
 void web_webgl_lose_contexts_of_this_thread();
 void web_webgl_restore_contexts_of_this_thread();
@@ -293,11 +296,18 @@ void Page::update_primary_selection()
 
 void Page::system_focus_changed()
 {
+    if (!client().has_focus()) {
+        for (auto const& navigable : hosted_navigables())
+            navigable->release_held_scroll_key();
+    }
+
+    // NB: The documents hear of it as the page goes on.
+    if (is_frozen())
+        return;
+
     // The focus ring, the text caret, and selection highlight colors all depend on the window focus state, so every
     // document the page hosts records again, which records the output that read the focus state again.
     for (auto const& navigable : hosted_navigables()) {
-        if (!client().has_focus())
-            navigable->release_held_scroll_key();
         auto document = navigable->active_document();
         if (!document)
             continue;
@@ -1236,11 +1246,88 @@ void Page::unfullscreen_descendant_documents(Vector<GC::Root<HTML::Navigable>> c
     }
 }
 
+Vector<GC::Root<DOM::Document>> Page::fully_active_hosted_documents() const
+{
+    Vector<GC::Root<DOM::Document>> documents;
+    for (auto const& navigable : hosted_navigables()) {
+        if (auto document = navigable->active_document(); document && document->is_fully_active())
+            documents.append(*document);
+    }
+    return documents;
+}
+
+// https://wicg.github.io/page-lifecycle/#change-the-frozenness-of-a-top-level-document
+// AD-HOC: The documents of the page change their frozenness together, so that no task of one comes between what two of
+//         them hear.
+void Page::freeze()
+{
+    if (m_has_been_discarded)
+        return;
+    VERIFY(!is_frozen());
+    auto& event_loop = HTML::main_thread_event_loop();
+    VERIFY(!event_loop.running_rendering_task());
+    // What is left of a rendering update tells script of what it observed.
+    event_loop.finish_rendering_update_in_flight();
+    // NB: The page can be discarded while an observer, or a listener below, shows a dialog.
+    if (m_has_been_discarded)
+        return;
+    m_had_system_focus_when_frozen = client().has_focus();
+
+    set_frozenness(Frozenness::Freezing);
+    for (auto const& document : fully_active_hosted_documents()) {
+        if (document->is_fully_active())
+            DOM::RustFFI::rust_html_fire_freeze_event(document.ptr());
+    }
+
+    if (!m_has_been_discarded)
+        set_frozenness(Frozenness::Frozen);
+}
+
+void Page::resume()
+{
+    if (m_has_been_discarded)
+        return;
+    VERIFY(m_frozenness == Frozenness::Frozen);
+
+    // NB: A microtask checkpoint after a listener would set aside what the listener queued, and yet make the database
+    //     transactions that it started inactive.
+    auto& event_loop = HTML::main_thread_event_loop();
+    event_loop.defer_microtask_checkpoints();
+    for (auto const& document : fully_active_hosted_documents()) {
+        if (document->is_fully_active())
+            DOM::RustFFI::rust_html_fire_resume_event(document.ptr());
+    }
+    event_loop.resume_microtask_checkpoints();
+
+    set_frozenness(Frozenness::Unfrozen);
+
+    if (client().has_focus() != m_had_system_focus_when_frozen)
+        system_focus_changed();
+    event_loop.queue_task_to_process_input_events();
+    client().request_frame();
+}
+
+void Page::set_frozenness(Frozenness frozenness)
+{
+    auto const held_microtasks = holds_microtasks();
+    m_frozenness = frozenness;
+    if (held_microtasks == holds_microtasks())
+        return;
+    if (held_microtasks)
+        web_html_page_ceased_to_hold_microtasks();
+    else
+        web_html_page_began_to_hold_microtasks();
+}
+
 void Page::discard()
 {
     if (m_has_been_discarded)
         return;
     m_has_been_discarded = true;
+
+    // The tasks that destroy the documents would wait forever in a frozen page.
+    set_frozenness(Frozenness::Unfrozen);
+
     m_history_executor->abandon_history_operations_of_discarded_page();
 
     // Nothing answers a dialog of a closed tab anymore, and the process's event loop stays paused while it is open.
@@ -2043,6 +2130,8 @@ PageClient* web_page_client(Page&);
 bool web_page_pdf_viewer_supported(Page const&);
 bool web_page_is_webdriver_active(Page const&);
 bool web_page_is_background_page_of_extension(Page const&);
+bool web_page_is_frozen(Page const&);
+bool web_page_holds_microtasks(Page const&);
 void web_page_window_position(Page const&, Gfx::IntPoint&);
 void web_page_window_size(Page const&, Gfx::IntSize&);
 void web_page_prepare_canvas_contexts_for_compositing(Page&);
@@ -2143,6 +2232,16 @@ bool web_page_is_background_page_of_extension(Page const& page)
 bool web_page_is_webdriver_active(Page const& page)
 {
     return page.is_webdriver_active();
+}
+
+bool web_page_is_frozen(Page const& page)
+{
+    return page.is_frozen();
+}
+
+bool web_page_holds_microtasks(Page const& page)
+{
+    return page.holds_microtasks();
 }
 
 void web_page_window_position(Page const& page, Gfx::IntPoint& position)

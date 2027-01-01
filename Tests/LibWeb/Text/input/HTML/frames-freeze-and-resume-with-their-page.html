@@ -1,0 +1,52 @@
+<!doctype html>
+<script src="../include.js"></script>
+<body>
+<script>
+    promiseTest(async () => {
+        window.log = [];
+        const { promise: everyMessageArrived, resolve } = Promise.withResolvers();
+        let messagesLeft = 3;
+        window.messageArrived = () => {
+            if (--messagesLeft === 0) resolve();
+        };
+
+        function appendFrame(parent) {
+            const frame = document.createElement("iframe");
+            parent.document.body.append(frame);
+            return frame.contentWindow;
+        }
+        const frame = appendFrame(window);
+        const nestedFrame = appendFrame(frame);
+
+        for (const [target, name] of [[window, "page"], [frame, "frame"], [nestedFrame, "nested frame"]]) {
+            target.eval(`
+                document.addEventListener("freeze", () => {
+                    top.log.push("${name}: freeze");
+                    queueMicrotask(() => top.log.push("${name}: microtask of the freeze listener"));
+                    addEventListener("message", () => {
+                        top.log.push("${name}: message");
+                        top.messageArrived();
+                    }, { once: true });
+                    postMessage(null, "*");
+                });
+                document.addEventListener("resume", () => {
+                    top.log.push("${name}: resume");
+                    queueMicrotask(() => top.log.push("${name}: microtask of the resume listener"));
+                });
+            `);
+        }
+
+        const otherPage = window.open("about:blank");
+        otherPage.eval(`
+            addEventListener("message", () => opener.internals.resumePage(), { once: true });
+        `);
+        document.addEventListener("freeze", () => otherPage.postMessage(null, "*"));
+
+        internals.freezePage();
+        await everyMessageArrived;
+        for (const entry of log)
+            println(entry);
+        otherPage.close();
+    });
+</script>
+</body>

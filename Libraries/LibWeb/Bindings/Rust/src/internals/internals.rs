@@ -483,6 +483,8 @@ unsafe extern "C" {
     fn web_internals_set_user_style(window: *mut c_void, source: usize);
     fn web_internals_set_preferred_color_scheme(window: *mut c_void, color_scheme: usize);
     fn web_internals_set_page_focus(window: *mut c_void, has_focus: bool);
+    fn web_internals_freeze_page(window: *mut c_void);
+    fn web_internals_resume_page(window: *mut c_void);
     safe fn web_internals_task_queue_length() -> u64;
     fn web_internals_dictionary_lookup_at(window: *mut c_void, x: f64, y: f64) -> usize;
     safe fn web_internals_gc();
@@ -4140,6 +4142,18 @@ impl Internals {
     pub(crate) fn set_page_focus(&self, _: &BrandedCallContext<'_>, has_focus: bool) -> WebIdlResult<()> {
         // SAFETY: The window is live.
         unsafe { web_internals_set_page_focus(self.window.as_ptr(), has_focus) };
+        Ok(())
+    }
+
+    pub(crate) fn freeze_page(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+        // SAFETY: The window is live.
+        unsafe { web_internals_freeze_page(self.window.as_ptr()) };
+        Ok(())
+    }
+
+    pub(crate) fn resume_page(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+        // SAFETY: The window is live.
+        unsafe { web_internals_resume_page(self.window.as_ptr()) };
         Ok(())
     }
 

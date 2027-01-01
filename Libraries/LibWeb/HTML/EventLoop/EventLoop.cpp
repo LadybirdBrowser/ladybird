@@ -668,10 +668,10 @@ void EventLoop::process_input_events() const
         }
     };
 
-    // Every page hosting a document takes the input events queued for it, once.
+    // Every page hosting a document takes the input events queued for it, once. Those for a frozen page stay queued.
     GC::RootVector<GC::Ref<Page>> pages;
     for (auto& navigable : all_local_navigables()) {
-        if (!navigable.is_local_root() || navigable.has_been_destroyed())
+        if (!navigable.is_local_root() || navigable.has_been_destroyed() || navigable.page().is_frozen())
             continue;
         auto document = navigable.active_document();
         if (!document || document->is_decoded_svg())
@@ -856,6 +856,9 @@ static bool is_renderable(DOM::Document const& document)
     if (!document.is_fully_active())
         return false;
 
+    if (document.page().is_frozen())
+        return false;
+
     // doc is render-blocked;
     if (document.is_render_blocked())
         return false;
@@ -969,6 +972,10 @@ Vector<GC::Root<DOM::Document>> EventLoop::take_clock_lanes_and_input_events_in(
         auto document = owed.navigable->active_document();
         if (!document || !document->is_fully_active() || owed.navigable->has_been_destroyed())
             continue;
+        if (document->page().is_frozen()) {
+            queue_hover_that_may_be_stale(*owed.navigable);
+            continue;
+        }
         // Script that ran for an earlier navigable's events may have moved the element the lane hovered elsewhere.
         GC::Ptr<DOM::Node> hover_target = owed.hover_target.ptr();
         if (hover_target && &hover_target->document() != document.ptr())
@@ -1674,8 +1681,9 @@ void EventLoop::update_hovers_that_may_be_stale(HoverUpdatePoint hover_update_po
     for (auto& navigable : navigables) {
         if (navigable->has_been_destroyed())
             continue;
-        // A hover that waits for a frame, or for a rendering update, comes here again as it lands or begins.
-        if (navigable->event_handler().update_hover_where_the_pointer_rests(hover_update_point))
+        // A hover that waits for a frame, or for a rendering update, comes here again as it lands or begins. One over a
+        // frozen page does so until the page goes on.
+        if (navigable->page().is_frozen() || navigable->event_handler().update_hover_where_the_pointer_rests(hover_update_point))
             queue_hover_that_may_be_stale(*navigable);
     }
 }

@@ -1116,6 +1116,8 @@ bool web_internals_screen_wake_lock_active(HTML::Window&);
 void web_internals_set_user_style(HTML::Window&, FlatPtr source);
 void web_internals_set_preferred_color_scheme(HTML::Window&, FlatPtr color_scheme);
 void web_internals_set_page_focus(HTML::Window&, bool has_focus);
+void web_internals_freeze_page(HTML::Window&);
+void web_internals_resume_page(HTML::Window&);
 u64 web_internals_task_queue_length();
 FlatPtr web_internals_dictionary_lookup_at(HTML::Window&, double x, double y);
 void web_internals_gc();
@@ -1792,6 +1794,20 @@ void web_internals_set_page_focus(HTML::Window& window, bool has_focus)
     // Publish before dispatching events so a handler's later focus change supersedes this one.
     window.page().client().page_did_make_request_for_testing("set-system-focus"sv, Vector<String> { has_focus ? "true"_string : "false"_string });
     window.page().client().set_has_focus(has_focus);
+}
+
+void web_internals_freeze_page(HTML::Window& window)
+{
+    HTML::queue_a_task(HTML::Task::Source::Unspecified, nullptr, nullptr, GC::create_function(GC::Heap::the(), GC::captures(window.page()), [](Page& page) {
+        page.freeze();
+    }));
+}
+
+void web_internals_resume_page(HTML::Window& window)
+{
+    HTML::queue_a_task(HTML::Task::Source::Unspecified, nullptr, nullptr, GC::create_function(GC::Heap::the(), GC::captures(window.page()), [](Page& page) {
+        page.resume();
+    }));
 }
 
 u64 web_internals_task_queue_length()

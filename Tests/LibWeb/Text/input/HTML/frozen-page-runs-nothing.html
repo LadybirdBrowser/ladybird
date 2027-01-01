@@ -1,0 +1,80 @@
+<!doctype html>
+<script src="../include.js"></script>
+<body style="height: 100px">
+<script>
+    promiseTest(async () => {
+        window.log = [];
+        const recorded = [];
+        const messages = [];
+        function record(name, start) {
+            const { promise, resolve } = Promise.withResolvers();
+            recorded.push(promise);
+            start(() => {
+                log.push(name);
+                resolve();
+            });
+        }
+
+        const otherPage = window.open("about:blank");
+        otherPage.eval(`
+            addEventListener("message", async () => {
+                // The frozen page began to wait for each of these before this page does.
+                await new Promise(resolve => setTimeout(resolve, 0));
+                await new Promise(resolve => {
+                    const channel = new MessageChannel();
+                    channel.port1.onmessage = resolve;
+                    channel.port2.postMessage(null);
+                });
+                await internals.gcAsync();
+                await new Promise(resolve => requestAnimationFrame(resolve));
+                await internals.clickThroughUIProcess(10, 10);
+                opener.log.push("the other page has gone on");
+                opener.internals.resumePage();
+            }, { once: true });
+        `);
+
+        const channel = new MessageChannel();
+        internals.setPageFocus(true);
+        document.addEventListener("freeze", () => {
+            log.push("freeze");
+            record("timer", done => setTimeout(done, 0));
+            record("messages", done => channel.port1.addEventListener("message", event => {
+                messages.push(event.data);
+                if (messages.length === 2) done();
+            }));
+            channel.port1.start();
+            channel.port2.postMessage(1);
+            channel.port2.postMessage(2);
+            record("native promise", done => internals.gcAsync().then(done));
+            record("database", done => {
+                const request = indexedDB.open("frozen-page-runs-nothing");
+                request.onsuccess = () => {
+                    request.result.close();
+                    done();
+                };
+            });
+            record("animation frame", done => requestAnimationFrame(done));
+            record("idle callback", done => requestIdleCallback(done));
+            record("blur", done => addEventListener("blur", done, { once: true }));
+            internals.setPageFocus(false);
+            record("click", done => addEventListener("click", done, { once: true }));
+            internals.clickThroughUIProcess(10, 10);
+            otherPage.postMessage("The page is frozen", "*");
+        });
+        const resumed = new Promise(resolve => document.addEventListener("resume", resolve));
+        document.addEventListener("resume", () => log.push("resume"));
+
+        internals.freezePage();
+        await resumed;
+        await Promise.all(recorded);
+
+        for (const entry of log.slice(0, 3))
+            println(entry);
+        println(`Then: ${log.slice(3).sort().join(", ")}`);
+        println(`Messages: ${messages.join(", ")}`);
+
+        internals.setPageFocus(true);
+        otherPage.close();
+    });
+</script>
+</body>

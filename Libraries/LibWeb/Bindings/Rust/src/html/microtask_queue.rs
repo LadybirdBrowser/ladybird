@@ -36,6 +36,7 @@ use crate::html::environments::{
 };
 use crate::html::exception_reporting::{OmitError, report_an_exception};
 use crate::html::finalization_registry_cleanup::host_enqueue_finalization_registry_cleanup_job;
+use crate::html::frozen_pages::realm_holds_microtasks;
 use crate::html::host_hooks::{
     host_ensure_can_add_private_element, host_ensure_can_compile_strings, host_get_code_for_eval,
 };
@@ -93,6 +94,22 @@ pub(crate) enum Microtask {
     CppSteps(CppStepsMicrotask),
     /// https://dom.spec.whatwg.org/#notify-mutation-observers
     NotifyMutationObservers,
+}
+
+impl Microtask {
+    /// Whether the microtask runs script of a page that is frozen.
+    fn waits_for_frozen_page(&self, vm: &Vm) -> bool {
+        let realm = match self {
+            Self::PromiseJob(job) => job.realm,
+            Self::Callback(microtask) => microtask.callback.associated_realm(),
+            Self::Steps(microtask) => microtask.realm,
+            // NB: The steps of C++ code load images, which runs no script, or run the reactions of custom elements that
+            //     something other than script changed, such as editing, which waits as well. The step that notifies the
+            //     mutation observers passes over those of frozen pages itself.
+            Self::CppSteps(_) | Self::NotifyMutationObservers => return false,
+        };
+        realm_holds_microtasks(vm, realm)
+    }
 }
 
 /// The steps that HostEnqueuePromiseJob queues a microtask to perform.
@@ -217,6 +234,18 @@ pub(crate) fn queue_a_microtask_to_call(vm: &Vm, realm: Gc<Realm>, steps: Gc<Obj
 /// https://dom.spec.whatwg.org/#queue-a-mutation-observer-compound-microtask
 pub(crate) fn queue_a_microtask_to_notify_mutation_observers(vm: &Vm) {
     queue_a_microtask(vm, Microtask::NotifyMutationObservers);
+}
+
+/// Puts the microtasks that were set aside for frozen pages back in front of those queued since.
+pub(super) fn queue_held_microtasks(vm: &Vm) {
+    let data = agent_data(vm);
+    let mut held_microtasks = data.frozen_pages.held_microtasks.borrow_mut(vm);
+    let mut microtask_queue = data.microtask_queue.borrow_mut(vm);
+    let size = &data.event_loop().checkpoint_state().microtask_queue_size;
+    while let Some(microtask) = held_microtasks.pop_back() {
+        microtask_queue.push_front(microtask);
+        size.set(size.get() + 1);
+    }
 }
 
 /// The queueMicrotask(callback) method steps, given the realm of the global object that it is called on,
@@ -359,6 +388,11 @@ pub(crate) fn perform_a_microtask_checkpoint(vm: &Vm) {
         };
         state.microtask_queue_size.set(state.microtask_queue_size.get() - 1);
 
+        if oldest_microtask.waits_for_frozen_page(vm) {
+            data.frozen_pages.hold(vm, oldest_microtask);
+            continue;
+        }
+
         // 2. Set the event loop's currently running task to oldestMicrotask.
         // NB: C++ finds the id of the microtask, and its timer nesting level, from the state.
         state.running_a_microtask.set(true);
@@ -447,7 +481,9 @@ fn host_enqueue_promise_job(vm: &Vm, job: PromiseJob, realm: Option<Gc<Realm>>) 
 /// Whether the microtask queue of the surrounding agent's event loop is empty, which an async function asks before it
 /// resumes right after an await.
 fn host_promise_job_queue_is_empty(vm: &Vm) -> bool {
-    agent_data(vm).microtask_queue.borrow().is_empty()
+    let data = agent_data(vm);
+    // NB: An async function of a frozen page comes after what waits for that page.
+    data.microtask_queue.borrow().is_empty() && data.frozen_pages.held_microtasks.borrow().is_empty()
 }
 
 /// The realm of the active script, https://html.spec.whatwg.org/multipage/webappapis.html#active-script, given

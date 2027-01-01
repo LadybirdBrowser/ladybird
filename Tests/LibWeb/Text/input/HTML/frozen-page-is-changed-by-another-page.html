@@ -1,0 +1,55 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        window.log = [];
+        const { promise, resolve } = Promise.withResolvers();
+        window.settlePromise = resolve;
+        promise.then(() => log.push("promise of the frozen page"));
+
+        window.observedElement = document.createElement("div");
+        new MutationObserver(() => log.push("mutation observer of the frozen page"))
+            .observe(observedElement, { attributes: true });
+
+        const host = document.createElement("div");
+        const slot = host.attachShadow({ mode: "open" }).appendChild(document.createElement("slot"));
+        slot.addEventListener("slotchange", () => log.push("slotchange in the frozen page"));
+        window.slotHost = host;
+
+        const microtaskRan = new Promise(resolve => {
+            window.microtask = () => {
+                log.push("microtask of the frozen page");
+                resolve();
+            };
+        });
+
+        const otherPage = window.open("about:blank");
+        otherPage.eval(`
+            addEventListener("message", async () => {
+                const observer = new MutationObserver(() => opener.log.push("mutation observer of the other page"));
+                observer.observe(opener.observedElement, { attributes: true });
+
+                opener.settlePromise();
+                opener.observedElement.title = "changed";
+                opener.slotHost.append(opener.document.createElement("div"));
+                opener.queueMicrotask(opener.microtask);
+
+                await new Promise(resolve => setTimeout(resolve, 0));
+                observer.disconnect();
+                opener.internals.resumePage();
+            }, { once: true });
+        `);
+
+        document.addEventListener("freeze", () => {
+            log.push("freeze");
+            otherPage.postMessage("The page is frozen", "*");
+        });
+        document.addEventListener("resume", () => log.push("resume"));
+
+        internals.freezePage();
+        await microtaskRan;
+        for (const entry of log)
+            println(entry);
+        otherPage.close();
+    });
+</script>

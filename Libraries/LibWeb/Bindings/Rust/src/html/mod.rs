@@ -94,6 +94,7 @@ pub(crate) mod finalization_registry_cleanup;
 pub(crate) mod form_associated_element;
 pub(crate) mod form_data_event;
 pub(crate) mod form_submission;
+pub(crate) mod frozen_pages;
 pub(crate) mod global_event_handlers;
 pub(crate) mod hash_change_event;
 pub(crate) mod history;

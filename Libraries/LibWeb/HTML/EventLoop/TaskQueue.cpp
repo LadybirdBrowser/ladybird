@@ -10,6 +10,7 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventLoop/TaskQueue.h>
+#include <LibWeb/Page/Page.h>
 
 namespace Web::HTML {
 
@@ -72,11 +73,14 @@ void TaskQueue::add(GC::Ref<Task> task)
     m_event_loop->schedule_for_queued_task();
 }
 
-// A task that is runnable, and that no rendering update in flight holds back.
+// A task that is runnable, whose page is not frozen, and that no rendering update in flight holds back.
+// https://wicg.github.io/page-lifecycle/#html-html-event-loop-definitions
 bool TaskQueue::is_runnable_now(Task const& task) const
 {
     auto const* document = task.document();
-    return Task::is_runnable_with_document(document) && !m_event_loop->holds_tasks_of(document);
+    return Task::is_runnable_with_document(document)
+        && !(document && document->page().is_frozen())
+        && !m_event_loop->holds_tasks_of(document);
 }
 
 // Whether a rendering task lets the tasks behind it go first until the rendering update in flight has gone on.
