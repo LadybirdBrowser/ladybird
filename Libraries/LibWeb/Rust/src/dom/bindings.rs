@@ -759,7 +759,7 @@ pub unsafe fn set_wrappable_main_world_wrapper(wrappable: NonNull<c_void>, wrapp
     unsafe { prefix_of::<WrappablePrefix, _>(wrappable.as_ptr()).set_main_world_wrapper(wrapper) }
 }
 
-/// Whether the Bindings::GCAllocatedWrappable whose cell starts at `wrappable` keeps its wrapper in the main world alive.
+/// Whether the Bindings::Wrappable whose cell starts at `wrappable` keeps its wrapper in the main world alive.
 ///
 /// # Safety
 ///
@@ -773,12 +773,12 @@ pub unsafe fn wrappable_main_world_wrapper_is_preserved(wrappable: NonNull<c_voi
     }
 }
 
-/// Makes the Bindings::GCAllocatedWrappable whose cell starts at `wrappable` keep its wrapper in the main world alive,
+/// Makes the Bindings::Wrappable whose cell starts at `wrappable` keep its wrapper in the main world alive,
 /// which its visit_edges() visits from now on.
 ///
 /// # Safety
 ///
-/// `wrappable` must be the start of the cell of a live Bindings::GCAllocatedWrappable that has a wrapper in the main
+/// `wrappable` must be the start of the cell of a live Bindings::Wrappable that has a wrapper in the main
 /// world, and the call made on the thread that owns its heap.
 #[inline]
 pub unsafe fn preserve_wrappable_main_world_wrapper(wrappable: NonNull<c_void>) {

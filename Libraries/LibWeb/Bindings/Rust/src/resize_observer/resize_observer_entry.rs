@@ -103,7 +103,7 @@ impl ResizeObserverEntry {
     // https://drafts.csswg.org/resize-observer-1/#dom-resizeobserverentry-target
     pub(crate) fn target(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
         let target = NonNull::new(self.target.as_ptr()).expect("an entry has a target");
-        // SAFETY: The entry keeps its target alive, an Element, which is a Bindings::GCAllocatedWrappable.
+        // SAFETY: The entry keeps its target alive, an Element, which is a Bindings::Wrappable.
         Ok(unsafe { CppInterface::from_wrapper(wrap_wrappable(cx, target)) })
     }
 

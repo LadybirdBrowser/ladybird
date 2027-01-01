@@ -66,7 +66,7 @@ impl FocusEvent {
     pub(crate) fn related_target(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
         Ok(self.event().related_target().map(|target| {
             // SAFETY: The event keeps its related target alive, an EventTarget, which is a
-            //         Bindings::GCAllocatedWrappable.
+            //         Bindings::Wrappable.
             unsafe { CppInterface::from_wrapper(wrap_wrappable(cx, target.cast())) }
         }))
     }

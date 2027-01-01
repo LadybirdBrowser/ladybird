@@ -28,8 +28,8 @@ inline u16 event_type_summary_bit(Utf16FlyString const& type)
     return static_cast<u16>(1u << ((static_cast<u64>(type.raw_identity()) * 0x9E3779B97F4A7C15ull) >> 60));
 }
 
-class WEB_API EventTarget : public Bindings::GCAllocatedWrappable {
-    GC_CELL(EventTarget, Bindings::GCAllocatedWrappable);
+class WEB_API EventTarget : public Bindings::Wrappable {
+    GC_CELL(EventTarget, Bindings::Wrappable);
     GC_DECLARE_ALLOCATOR(EventTarget);
 
 public:

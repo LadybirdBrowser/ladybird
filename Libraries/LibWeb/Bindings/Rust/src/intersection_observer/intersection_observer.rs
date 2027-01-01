@@ -452,7 +452,7 @@ impl IntersectionObserver {
         Ok(self.root.as_ref().map(|root| {
             let root = NonNull::new(root.as_ptr()).expect("a root is a node");
             // SAFETY: The observer keeps its root alive, an Element or a Document, which is a
-            //         Bindings::GCAllocatedWrappable.
+            //         Bindings::Wrappable.
             unsafe { CppInterface::from_wrapper(wrap_wrappable(cx, root)) }
         }))
     }

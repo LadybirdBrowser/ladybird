@@ -253,7 +253,7 @@ pub(crate) fn compile_event_handler(vm: &Vm, uncompiled_handler: &UncompiledEven
 
 /// NewObjectEnvironment(object, true, scope), where object is the wrapper of the node in the realm of the call context.
 fn new_object_environment_of(cx: &BrandedCallContext<'_>, node: &NodeCell, scope: Gc<Environment>) -> Gc<Environment> {
-    // SAFETY: The node is live, and is a Bindings::GCAllocatedWrappable.
+    // SAFETY: The node is live, and is a Bindings::Wrappable.
     let object = unsafe { wrap_wrappable(cx, NonNull::from(node).cast()) };
     new_object_environment(cx.vm(), object, true, Some(scope)).upcast()
 }
