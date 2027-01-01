@@ -143,6 +143,10 @@ pub unsafe extern "C" fn render_state_tear_down_layout_tree(
     host: &DocumentHost,
     read: &crate::render_state::BegunRead,
 ) {
+    // A document whose render state no job made yet has no layout tree.
+    if !host.has_made_state() {
+        return;
+    }
     crate::abort_on_panic(|| {
         host.take_frame_in_with(read);
         if let Some(round) = host.take_flown_round() {

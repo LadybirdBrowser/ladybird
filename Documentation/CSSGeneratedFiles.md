@@ -113,7 +113,7 @@ There are three ways the specified value of a property on an element can be dete
 - Cascaded, a value has been cascaded for this element based on the styles
 
 We then turn that specified value into a computed value by running the computation (see
-`StyleComputer::compute_value_of_property`).
+`Libraries/LibWeb/Rust/src/css/style_compute.rs`).
 
 Depending on the property, we know that for some of the above cases the computed value is guaranteed to be the same as
 the specified value, by specifying the cases where it _isn't_ we can limit running the computation process to only when

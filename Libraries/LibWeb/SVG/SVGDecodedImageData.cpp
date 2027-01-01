@@ -20,7 +20,7 @@
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/Window.h>
-#include <LibWeb/Layout/RenderDocument.h>
+#include <LibWeb/Layout/ForcedReadScope.h>
 #include <LibWeb/MediaClient/RemotePlaybackManager.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/PaintableTypes.h>
@@ -330,7 +330,7 @@ Layout::RustFFI::DocumentHost const* web_svg_image_render(SVGSVGElement& root, i
         return nullptr;
 
     VERIFY(document.has_committed_viewport_box());
-    auto* host = document.layout_node_arena().host();
+    auto* host = document.render_host();
     if (!document.decoded_svg_holds_foreign_content()) {
         // NB: A document whose style follows the viewport, or that animates, needs more than a layout at another size.
         bool only_host_renders = CSS::StyleEngineFFI::rust_css_style_follows_viewport(&document, read) || document.has_associated_animations() || document.has_boxes_with_auto_content_visibility();

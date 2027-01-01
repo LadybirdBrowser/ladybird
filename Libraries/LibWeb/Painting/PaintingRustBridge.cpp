@@ -20,8 +20,8 @@
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
+#include <LibWeb/Layout/ForcedReadScope.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
-#include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/ChromeMetrics.h>
 #include <LibWeb/Painting/DocumentPaintState.h>
@@ -108,11 +108,6 @@ VERIFY_SHARED_FFI_TYPE(Optional<Gfx::AffineTransform>);
 VERIFY_SHARED_FFI_TYPE(Optional<u32>);
 #undef VERIFY_SHARED_FFI_TYPE
 
-static Layout::RustFFI::DocumentHost* document_host(DOM::Document const& document)
-{
-    return const_cast<DOM::Document&>(document).layout_node_arena().host();
-}
-
 Utf16String serialize_painting_dump(Layout::BegunRead const& read, DOM::Document const& document, DisplayListDumpOptions const& options)
 {
     Layout::RustFFI::FfiPaintingDumpCallbacks callbacks {
@@ -132,7 +127,7 @@ Utf16String serialize_painting_dump(Layout::BegunRead const& read, DOM::Document
         .raw_node_indices = options.raw_node_indices,
         .jsonl = options.jsonl,
     };
-    return Utf16String::adopt_raw(Layout::RustFFI::painting_dump(&document, document_host(document), &read, device_viewport_rect, ffi_options, callbacks));
+    return Utf16String::adopt_raw(Layout::RustFFI::painting_dump(&document, document.render_host(), &read, device_viewport_rect, ffi_options, callbacks));
 }
 
 OwnersOfVisualContextNodes describe_owners_of_visual_context_nodes(DOM::Document const& document, ReadonlySpan<u32> spatial_node_indices, ReadonlySpan<u32> effect_node_indices)
@@ -158,21 +153,21 @@ OwnersOfVisualContextNodes describe_owners_of_visual_context_nodes(DOM::Document
             VERIFY(position < context.owners.size());
             context.owners[position] = String::from_utf8_with_replacement_character(StringView { bytes, byte_count }); },
     };
-    auto structural_epoch = Layout::RustFFI::painting_describe_owners_of_visual_context_nodes(&document, document_host(document), &read,
+    auto structural_epoch = Layout::RustFFI::painting_describe_owners_of_visual_context_nodes(&document, document.render_host(), &read,
         spatial_node_indices.data(), spatial_node_indices.size(), effect_node_indices.data(), effect_node_indices.size(), callbacks);
     return { .structural_epoch = structural_epoch, .owners = move(context.owners) };
 }
 
 Utf16String dump_stacking_context_tree(Layout::BegunRead const& read, DOM::Document const& document)
 {
-    return Utf16String::adopt_raw(Layout::RustFFI::render_state_dump_stacking_context_tree(&document, document_host(document), &read));
+    return Utf16String::adopt_raw(Layout::RustFFI::render_state_dump_stacking_context_tree(&document, document.render_host(), &read));
 }
 
 void commit_unrecorded_frame(Layout::BegunRead const& read, DOM::Document& document, Compositor::FlightPresentation presentation)
 {
     bool const sends_visual_context_tree = presentation.sealed.sends_visual_context_tree;
     presentation.presenter->lend_seal(presentation.sealed, [&](Layout::RustFFI::FfiSeal const& seal) {
-        Layout::RustFFI::render_state_commit_unrecorded_frame(document_host(document), &read, sends_visual_context_tree, Animations::RustFFI::animations_document_rendering_update_timestamp(&document), &seal);
+        Layout::RustFFI::render_state_commit_unrecorded_frame(document.render_host(), &read, sends_visual_context_tree, Animations::RustFFI::animations_document_rendering_update_timestamp(&document), &seal);
     });
 }
 
@@ -249,7 +244,7 @@ static Layout::RustFFI::FfiRecordingInputs recording_inputs(Layout::BegunRead co
 
 Optional<DisplayListRecording> start_rust_display_list_recording(Layout::BegunRead const& read, DOM::Document& document, u64 visual_context_tree_structural_epoch, Optional<Gfx::Color> surface_clear_color, PaintCommandCacheMode cache_mode, HTML::PaintConfig const& config, Optional<Compositor::FlightPresentation> committed)
 {
-    auto* host = document_host(document);
+    auto* host = document.render_host();
     auto const inputs = recording_inputs(read, document, surface_clear_color, cache_mode, config);
     DisplayListRecording recording {
         .visual_context_tree_structural_epoch = visual_context_tree_structural_epoch,
@@ -277,7 +272,7 @@ Optional<ElementSnapshot> snapshot_element(Layout::BegunRead const& read, DOM::E
     auto const inputs = recording_inputs(read, document, {}, PaintCommandCacheMode::ReadOnly, paint_config);
     CSSPixelSize size;
     CSSPixelPoint point_in_raster;
-    auto snapshot = document.page().compositor_host().snapshot_element(element, *document_host(document), read, inputs, maximum_size, point_in_viewport, size, point_in_raster);
+    auto snapshot = document.page().compositor_host().snapshot_element(element, *document.render_host(), read, inputs, maximum_size, point_in_viewport, size, point_in_raster);
     if (!snapshot.has_value())
         return {};
     return ElementSnapshot {
@@ -298,18 +293,18 @@ void capture_view_transition_image(Layout::BegunRead const& read, DOM::Element& 
         unstamped_paint_config.canvas_fill_rect = Gfx::IntRect { {}, navigable->viewport_size_in_device_pixels() };
     auto paint_config = navigable->stamp_paint_config(unstamped_paint_config);
     auto const inputs = recording_inputs(read, document, {}, PaintCommandCacheMode::ReadOnly, paint_config);
-    document.page().compositor_host().capture_view_transition_image(element, *document_host(document), read, inputs, is_document_element, image);
+    document.page().compositor_host().capture_view_transition_image(element, *document.render_host(), read, inputs, is_document_element, image);
 }
 
 void render_vector_images(Layout::BegunRead const& read, DOM::Document& document)
 {
-    Layout::RustFFI::render_state_render_vector_images(&document, document_host(document), &read);
+    Layout::RustFFI::render_state_render_vector_images(&document, document.render_host(), &read);
 }
 
 void publish_rust_display_list_recording(Layout::BegunRead const& read, DOM::Document& document)
 {
-    Layout::RustFFI::render_state_publish_recording(&document, document_host(document), &read);
-    Layout::RustFFI::render_state_take_recording_trace(&document, document_host(document), &read);
+    Layout::RustFFI::render_state_publish_recording(&document, document.render_host(), &read);
+    Layout::RustFFI::render_state_take_recording_trace(&document, document.render_host(), &read);
 }
 
 bool rasterize_image_frame(Compositor::CompositorHost const& compositor_host, Gfx::DecodedImageFrame const& frame, Gfx::FloatRect const& dest_rect, Gfx::ScalingMode scaling_mode, NonnullRefPtr<Gfx::Bitmap> target)

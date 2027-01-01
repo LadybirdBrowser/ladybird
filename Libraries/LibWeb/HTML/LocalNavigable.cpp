@@ -72,8 +72,8 @@
 #include <LibWeb/HTML/StructuredSerialize.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowProxy.h>
+#include <LibWeb/Layout/ForcedReadScope.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
-#include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
@@ -2137,8 +2137,8 @@ bool LocalNavigable::store_viewport_scroll_offset(DOM::Document& document, CSSPi
     m_viewport_scroll_offset = scroll_offset;
     // The viewport's row holds the offset, which is published next to the store it mirrors rather than by each
     // caller. A document without a layout tree is handed it when it builds one.
-    if (auto* arena = document.layout_node_arena_if_created())
-        Layout::RustFFI::render_state_set_viewport_scroll_offset(arena->host(), scroll_offset);
+    if (auto* host = document.render_host_if_created())
+        Layout::RustFFI::render_state_set_viewport_scroll_offset(host, scroll_offset);
 
     // https://w3c.github.io/csswg-drafts/cssom-view-1/#scrolling-events
     // Whenever a viewport gets scrolled (whether in response to user interaction or by an API), the user agent must
@@ -2612,7 +2612,7 @@ bool LocalNavigable::commit_frame(PaintConfig paint_config)
     Layout::ForcedReadScope read { *document };
     adopt_pending_async_scroll_offsets();
     document->update_highlight_states_if_needed(read);
-    DOM::RustFFI::rust_html_publish_image_map_areas_if_needed(document.ptr(), document->layout_node_arena().host(), read);
+    DOM::RustFFI::rust_html_publish_image_map_areas_if_needed(document.ptr(), document->render_host(), read);
     // Updating the compositor animations reads the visual context tree, which prepares the paint properties: a
     // preparation can ask for the recording decided below.
     Animations::RustFFI::animations_document_update_compositor_animations(document.ptr(), read);
@@ -2704,10 +2704,9 @@ bool LocalNavigable::note_clock_lane(ClockAnimations animations)
     auto document = active_document();
     if (has_been_destroyed() || !document || !has_compositor_context())
         return false;
-    auto* arena = document->layout_node_arena_if_created();
-    if (!arena)
+    auto* host = document->render_host_if_created();
+    if (!host)
         return false;
-    auto* host = arena->host();
     if (Layout::RustFFI::document_host_note_event_loop_task(host, animations == ClockAnimations::Run))
         arm_clock_lane(TickNow::Yes);
     return true;
@@ -2726,13 +2725,13 @@ void LocalNavigable::arm_clock_lane(TickNow tick_now)
     auto document = active_document();
     if (!document || !has_compositor_context())
         return;
-    auto* arena = document->layout_node_arena_if_created();
-    if (!arena)
+    auto* host = document->render_host_if_created();
+    if (!host)
         return;
     Optional<i64> tick_now_at;
     if (tick_now == TickNow::Yes && !manual)
         tick_now_at = static_cast<i64>(HighResolutionTime::unsafe_shared_current_time() * 1'000'000.0);
-    Compositor::RustFFI::render_clock_arm_lane(arena->host(), compositor_context().id().value(), page().client().maximum_frames_per_second(), tick_now_at.has_value() ? &*tick_now_at : nullptr);
+    Compositor::RustFFI::render_clock_arm_lane(host, compositor_context().id().value(), page().client().maximum_frames_per_second(), tick_now_at.has_value() ? &*tick_now_at : nullptr);
 }
 
 // Seals what a frame of `document` reads of the document and this navigable where the frame begins: the frame is built
@@ -2740,11 +2739,11 @@ void LocalNavigable::arm_clock_lane(TickNow tick_now)
 Compositor::SealedPresentation LocalNavigable::seal_presentation(Layout::BegunRead const& read, DOM::Document& document, PaintConfig const& paint_config, bool records_display_list)
 {
     VERIFY(document.has_committed_viewport_box());
-    bool const sends_visual_context_tree = Layout::RustFFI::render_state_take_visual_context_tree_compositor_update(document.layout_node_arena().host(), &read);
+    bool const sends_visual_context_tree = Layout::RustFFI::render_state_take_visual_context_tree_compositor_update(document.render_host(), &read);
     // A frame that records nothing takes the render state's tree as it is sampled.
     Optional<u64> visual_context_tree_structural_epoch;
     if (records_display_list)
-        visual_context_tree_structural_epoch = Layout::RustFFI::render_state_visual_context_tree_structural_epoch(document.layout_node_arena().host(), &read);
+        visual_context_tree_structural_epoch = Layout::RustFFI::render_state_visual_context_tree_structural_epoch(document.render_host(), &read);
     // A keyboard scroll reads the layout, which one the host knows is stale leaves to the next frame that lays it out.
     Optional<Compositing::KeyboardScrollState> keyboard_scroll_state;
     if (is_top_level_traversable() && !document.layout_is_known_stale())
@@ -2772,7 +2771,7 @@ bool LocalNavigable::take_recording_in_flight_in(TakeIn take_in)
     if (!m_recording_in_flight)
         return true;
     GC::Ref<DOM::Document> document = m_recording_in_flight->document;
-    auto* host = document->layout_node_arena().host();
+    auto* host = document->render_host();
     bool presented_other_scroll_offsets = false;
     auto take_landing = [&] {
         return take_in == TakeIn::Wait
@@ -2809,7 +2808,7 @@ void LocalNavigable::finish_recording_in_flight(RecordingInFlight& in_flight, La
     // it back: the next tree comes with a paint state of its own.
     if (landing == Layout::RustFFI::FfiRecordingLanding::NothingRecorded) {
         if (in_flight.sends_visual_context_tree && document->has_paint_state())
-            Layout::RustFFI::document_host_note_visual_context_tree_needs_compositor_update(document->layout_node_arena().host());
+            Layout::RustFFI::document_host_note_visual_context_tree_needs_compositor_update(document->render_host());
         web_navigable_scrolling_give_back_unsent_scroll_requests(scrolling(), in_flight.encoded_scroll_requests.data(), in_flight.encoded_scroll_requests.size());
         if (!has_been_destroyed() && active_document().ptr() == document.ptr())
             event_handler().note_frame_landed(Web::EventHandler::FramePlacement::Unchanged);
@@ -2825,7 +2824,7 @@ void LocalNavigable::finish_recording_in_flight(RecordingInFlight& in_flight, La
         // What the recording made stands as the compositor's frame. One that landed after the host wrote the document's
         // rows leaves no hit-test items standing, as the boxes it shows may be gone.
         auto const hit_test_items_stand = landing == Layout::RustFFI::FfiRecordingLanding::LandedBehindRows ? Painting::HitTestItemsStand::No : Painting::HitTestItemsStand::Yes;
-        Layout::RustFFI::render_state_take_recording_trace(document.ptr(), document->layout_node_arena().host(), read);
+        Layout::RustFFI::render_state_take_recording_trace(document.ptr(), document->render_host(), read);
         hit_test_items_adoption = document->adopt_published_recording(hit_test_items_stand, *in_flight.recording);
     }
     // A frame that kept its hit-test items, and sent no visual context tree, placed them as the frame before it did,

@@ -12,7 +12,6 @@
 #include <LibGC/Weak.h>
 #include <LibGC/WeakHashMap.h>
 #include <LibGC/WeakHashSet.h>
-#include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
@@ -232,7 +231,7 @@ void Detail::did_update_rendering(DOM::Document& document)
     auto navigable = document.navigable();
     if (!navigable || navigable->needs_repaint() || document.needs_animated_style_update())
         return;
-    if (auto* style_computer = document.style_computer_if_created(); style_computer && style_computer->style_engine().has_recorded_input())
+    if (auto* host = document.render_host_if_created(); host && CSS::StyleEngineFFI::style_engine_has_recorded_input(host))
         return;
     // A no-op style/layout update can consume an invalidation without committing a presentation.
     Detail::set_rendering_pending(document, RenderingPendingReason::NeedsRenderingUpdate, 0);

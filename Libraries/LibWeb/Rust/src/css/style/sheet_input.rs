@@ -41,7 +41,6 @@ use crate::render_state::{ArenaChange, DocumentHost};
 use crate::stage::MainThread;
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_void;
 use std::rc::{Rc, Weak};
 use std::sync::OnceLock;
 
@@ -57,8 +56,8 @@ pub(super) enum MediaEnvironmentReaders {
 }
 
 unsafe extern "C" {
-    /// The Layout::RustFFI::DocumentHost of the style engine of `document`.
-    fn web_css_style_engine_host(document: &NodeCell) -> *const c_void;
+    /// Has the rules of the user agent sheets prepared beside this thread, where this is the first document to need them.
+    fn web_css_prepare_user_agent_rules(document: &NodeCell);
     /// Writes the media features of the window of `document` to `features`, or answers that it has no window.
     fn web_css_media_features(document: &NodeCell, features: *mut MediaFeatureEnvironment) -> bool;
     /// Whether the render owner takes the rules of a sheet in beside the host as `document` parses: until its first
@@ -117,16 +116,30 @@ pub enum RecordInEngine {
     Yes,
 }
 
-/// The host of the style engine of `document`, which the document makes where it has none yet. The core of a document
-/// names the host only once the engine tracks its tree.
+/// The host of the render state of `document`, which this makes where the document has none yet.
 pub(crate) fn host_of(document: NodeRef) -> &'static DocumentHost {
-    let host = match document.document_core().style_engine_host() {
-        Some(host) => std::ptr::from_ref(host),
-        // SAFETY: The document is live.
-        None => unsafe { web_css_style_engine_host(document.cell()) }.cast::<DocumentHost>(),
-    };
+    let core = document.document_core();
+    let host = core.render_host().unwrap_or_else(|| {
+        make_host_of(document);
+        core.render_host().expect("the document has a host now")
+    });
     // SAFETY: The host lives as long as its document, which the caller holds.
-    unsafe { &*host }
+    unsafe { &*std::ptr::from_ref(host) }
+}
+
+#[cold]
+fn make_host_of(document: NodeRef) {
+    let host = Box::new(DocumentHost::new());
+    host.host_tables().set_document(document);
+    document.document_core().set_render_host(host);
+    // SAFETY: The document is live.
+    unsafe { web_css_prepare_user_agent_rules(document.cell()) };
+}
+
+/// Makes the host of the render state of `document`, which has none yet, for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_css_make_render_host(document: EntryNode<'_>) {
+    host_of(document.enter().1);
 }
 
 /// # Safety
@@ -1478,11 +1491,10 @@ pub(super) fn sheet_source(host: &DocumentHost, identity: u64) -> Option<Rc<Nati
 #[cfg(test)]
 mod ffi_test_stubs {
     use super::*;
+    use std::ffi::c_void;
 
     #[unsafe(no_mangle)]
-    extern "C" fn web_css_style_engine_host(_: &NodeCell) -> *const c_void {
-        std::ptr::null()
-    }
+    extern "C" fn web_css_prepare_user_agent_rules(_: &NodeCell) {}
     #[unsafe(no_mangle)]
     extern "C" fn web_css_media_features(_: &NodeCell, _: *mut MediaFeatureEnvironment) -> bool {
         false
@@ -1497,9 +1509,5 @@ mod ffi_test_stubs {
         _: *mut c_void,
         _: unsafe extern "C" fn(*mut c_void, super::super::non_author_sheets::FfiUserStyleSource, usize),
     ) {
-    }
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_layout_node_arena_host(_: &NodeCell, _: bool) -> *const c_void {
-        std::ptr::null()
     }
 }

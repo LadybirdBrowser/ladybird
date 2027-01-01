@@ -32,7 +32,9 @@ RegisterPreparsedUserAgentStyleSheets s_register_preparsed_user_agent_stylesheet
 
 static bool s_user_agent_rules_were_prepared_before_any_document = false;
 
-void prepare_user_agent_rules(DOM::Document& document)
+// Has the process keep the rules of the default user agent sheet and index them on a thread of their own, before the
+// first document needing them does, once a task after this one runs.
+void StyleEngineFFI::web_css_prepare_user_agent_rules(DOM::Node const* document)
 {
     // NB: A document outside an event loop has no task to do this in, and is only there to be looked at by a test.
     static bool prepared = false;
@@ -40,7 +42,7 @@ void prepare_user_agent_rules(DOM::Document& document)
         return;
     prepared = true;
     if (!s_user_agent_rules_were_prepared_before_any_document) {
-        Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(document.heap(), GC::captures(GC::Ref { document }), [](auto& document) {
+        Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *document }), [](auto& document) {
             StyleEngineFFI::rust_css_prepare_user_agent_rules(document.ptr());
         }));
     }

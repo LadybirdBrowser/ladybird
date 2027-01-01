@@ -697,7 +697,7 @@ impl EngineMemo {
         self.has_sheet_input.set(true);
     }
 
-    pub(super) fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
+    pub(crate) fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
         self.style_nodes.trace(visitor);
         self.scratch_trim_timer.trace(visitor);
     }

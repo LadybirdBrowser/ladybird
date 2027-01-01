@@ -15,7 +15,6 @@ use super::node_data::{NodeKind, NodeSlotId};
 use super::node_style::ShownStyle;
 use super::style_images::StyleImages;
 use crate::css::style::fast_hash::{FastMap as HashMap, FastSet as HashSet};
-use crate::dom::entry_node::EntryNode;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::weak_node::WeakNode;
 use std::cell::Cell;
@@ -30,7 +29,7 @@ pub(crate) struct RowFacts {
 
 #[derive(Default)]
 pub(crate) struct HostTables {
-    /// The document of the host, once it made its layout arena.
+    /// The document of the host, until it is finalized.
     pub(super) document: Cell<Option<NodeRef>>,
     /// Whether the document is being finalized, as its nodes may be, so that they hear of their boxes no longer.
     document_is_finalizing: Cell<bool>,
@@ -76,11 +75,11 @@ pub(crate) struct HostTables {
     pub(crate) resize_action: RefCell<Option<crate::dom::cssom_view::ResizeAction>>,
 }
 
-/// Tells `host` its document, which owns the host, as it makes its layout arena.
+/// Has `host` forget its document, which is being finalized and has let go of its boxes.
 #[unsafe(no_mangle)]
-pub extern "C" fn document_host_set_document(host: &crate::render_state::DocumentHost, document: EntryNode<'_>) {
-    let (_, document) = document.enter();
-    host.host_tables().document.set(Some(document));
+pub extern "C" fn document_host_forget_document(host: &crate::render_state::DocumentHost) {
+    host.host_tables().document.set(None);
+    assert!(!host.has_made_state() || crate::render_state::devtools::live_slot_count(host) == 0);
 }
 
 /// Notes that the document of `host` is being finalized, before it lets go of its boxes.
@@ -103,18 +102,18 @@ impl HostTables {
         }
     }
 
-    /// The document of the host, once it made its layout arena and until it is finalized.
+    /// The document of the host, until it is finalized.
     pub(crate) fn document(&self) -> Option<NodeRef> {
         self.document.get()
+    }
+
+    pub(crate) fn set_document(&self, document: NodeRef) {
+        self.document.set(Some(document));
     }
 
     /// Whether the document made its layout arena.
     pub(crate) fn has_layout_arena(&self) -> bool {
         self.document.get().is_some()
-    }
-
-    pub(super) fn clear_callbacks(&self) {
-        self.document.set(None);
     }
 
     /// Gives `slot` the image of generated content it owns. A row is given one once, while it is

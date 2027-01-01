@@ -210,16 +210,11 @@ public:
 
     Optional<URL::URL> encoding_parse_url(Utf16View) const;
 
-    CSS::StyleComputer& style_computer()
-    {
-        if (!m_style_computer) [[unlikely]]
-            create_style_computer();
-        return *m_style_computer;
-    }
-    CSS::StyleComputer const& style_computer() const { return const_cast<Document&>(*this).style_computer(); }
-    // NB: The style computer is made when something first needs it, so a document that never styles anything, such as
-    //     one DOMParser creates, never makes one.
-    CSS::StyleComputer* style_computer_if_created() { return m_style_computer.ptr(); }
+    // The host of the document's render state, which holds its style and its layout.
+    // NB: It is made when something first needs it, so a document that never styles anything, such as one DOMParser
+    //     creates, never makes one.
+    Layout::RustFFI::DocumentHost* render_host() const;
+    Layout::RustFFI::DocumentHost* render_host_if_created() const { return m_document_core.render_host; }
 
     // https://drafts.csswg.org/css-font-loading/#font-source
     // NB: The functions that take it are in CSS/FontComputer.h.
@@ -568,10 +563,6 @@ public:
     // Whether a scroll-state() query asked about a container of the document, see Rust/src/css/scroll_state.rs.
     bool has_scroll_state_query_containers() const { return m_document_core.extra_flags & RustFFI::DOCUMENT_EXTRA_HAS_SCROLL_STATE_QUERY_CONTAINERS; }
 
-    // The render state of the document, whose layout arena the first of these has the document use from now on.
-    [[nodiscard]] Layout::RenderDocument& layout_node_arena();
-    [[nodiscard]] Layout::RenderDocument const* layout_node_arena_if_created() const { return m_layout_node_arena; }
-
     // The size that the content of the document asks for, see rust_dom_document_size_of_content().
     [[nodiscard]] Optional<CSSPixelSize> size_of_content() const;
 
@@ -895,8 +886,6 @@ private:
         }
     }
 
-    void create_style_computer();
-
     bool has_open_flag(u8 flag) const { return m_document_core.open_flags & flag; }
 
     bool has_lifecycle_flag(RustFFI::DocumentLifecycleFlag flag) const { return m_document_core.lifecycle_flags & to_underlying(flag); }
@@ -923,11 +912,9 @@ private:
     };
 
     GC::Ref<Page> m_page;
-    GC::Ptr<CSS::StyleComputer> m_style_computer;
 
     GC::Ref<DOM::EventTarget> m_relevant_global_event_target;
 
-    RefPtr<Layout::RenderDocument> m_layout_node_arena;
     mutable OwnPtr<RenderingStats> m_rendering_stats;
 
     GC::Ptr<Node> m_inspected_node;

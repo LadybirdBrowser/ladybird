@@ -20,9 +20,9 @@ use core::ptr::NonNull;
 use libweb_html_tokenizer::parser::QuirksMode;
 use std::rc::Rc;
 
-use libgc_api::Trace;
 use libgc_api::capi::GCHeap;
 use libgc_api::member::store_member;
+use libgc_api::{Trace, Visitor};
 use libhttp_rust::cache::CacheMode;
 use liburl_rust::Url;
 use liburl_rust::origin::{OpaqueOriginKind, Origin};
@@ -557,6 +557,21 @@ impl TimerMember {
     }
 }
 
+/// A field that owns the host of a document's render state, or null until something needs the host, laid out as the
+/// pointer C++ sees it as.
+#[repr(transparent)]
+pub struct RenderHostField(Cell<*const DocumentHost>);
+
+// SAFETY: Visits the cells the host keeps: the nodes its style nodes name, and its timer.
+unsafe impl Trace for RenderHostField {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        // SAFETY: The field owns the host, which lives until the document is destroyed.
+        if let Some(host) = unsafe { self.0.get().as_ref() } {
+            host.engine_memo().trace(visitor);
+        }
+    }
+}
+
 /// A field that holds the host of the style engine that tracks a document's tree, or null while none tracks it, laid
 /// out as the pointer C++ sees it as. Rust sets it as the engine starts tracking the tree, and the host lives as long
 /// as the document.
@@ -1049,6 +1064,9 @@ pub struct DocumentCore {
     /// The elements of the document tree by their IDs, see id_map.rs.
     #[gc(untraced = "the map holds its elements weakly")]
     ids: IdMapField,
+    /// The host of the document's render state, which holds its style and its layout. It is made when something first
+    /// needs it, so a document that never styles anything, such as one DOMParser creates, never makes one.
+    render_host: RenderHostField,
     /// The host of the style engine that tracks the document's tree, which the DOM algorithms tell of what they change.
     style_engine_host: StyleEngineHostField,
     /// The address of the heap the document was allocated in, which every node whose node document it is is allocated
@@ -1316,7 +1334,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 856);
+const _: () = assert!(size_of::<DocumentCore>() == 864);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -1344,6 +1362,7 @@ impl DocumentCore {
             collection_attribute_versions: Default::default(),
             element_rooted_tree_versions: TreeVersions::new(),
             ids: IdMapField::empty(),
+            render_host: RenderHostField(Cell::new(core::ptr::null())),
             style_engine_host: StyleEngineHostField::null(),
             heap: heap.expose_provenance(),
             editing: DocumentEditingField::null(),
@@ -1814,6 +1833,13 @@ impl DocumentCore {
             drop(self.encoding.replace(None));
             drop(self.navigation_id.replace(None));
         }
+        self.style_engine_host.0.set(core::ptr::null());
+        let render_host = self.render_host.0.replace(core::ptr::null());
+        if !render_host.is_null() {
+            // SAFETY: set_render_host() took the host out of its box, and nothing reaches the render state of a
+            //         document that is being destroyed.
+            unsafe { Box::from_raw(render_host.cast_mut()) }.destroy();
+        }
     }
 
     #[inline(always)]
@@ -2226,6 +2252,19 @@ impl DocumentCore {
 
     pub(crate) fn style_scope_flags(&self) -> &Cell<u16> {
         &self.style_scope_flags
+    }
+
+    /// The host of the document's render state, if something needed one yet.
+    #[inline(always)]
+    pub(crate) fn render_host(&self) -> Option<&DocumentHost> {
+        // SAFETY: The field owns the host, which lives until the document is destroyed.
+        unsafe { self.render_host.0.get().as_ref() }
+    }
+
+    /// Gives the document `host`, as it has none yet.
+    pub(crate) fn set_render_host(&self, host: Box<DocumentHost>) {
+        let previous = self.render_host.0.replace(Box::into_raw(host));
+        assert!(previous.is_null(), "a document makes the host of its render state once");
     }
 
     pub(crate) fn set_style_engine_host(&self, host: &'static DocumentHost) {

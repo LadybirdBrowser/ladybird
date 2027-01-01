@@ -6,8 +6,6 @@
 
 #include <AK/ScopeGuard.h>
 #include <LibWeb/CSS/FontComputer.h>
-#include <LibWeb/CSS/StyleComputer.h>
-#include <LibWeb/CSS/StyleEngineBridge.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/RustFFI.h>
@@ -16,9 +14,18 @@
 #include <LibWeb/HTML/HTMLObjectElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/TagNames.h>
+#include <LibWeb/Layout/ForcedReadScope.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
-#include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/Page/Page.h>
+
+namespace Web::Layout {
+
+ForcedReadScope::ForcedReadScope(DOM::Document const& document)
+    : m_read(*RustFFI::document_host_begun_read(document.render_host()))
+{
+}
+
+}
 
 namespace Web::DOM {
 
@@ -69,9 +76,9 @@ bool Document::let_layout_fly(Layout::RustFFI::FfiFlightBlocker blocker)
         return false;
     // The round views the style records the style update leaves it as a layout update does, inside an epoch that spans
     // both and ends behind the round.
-    style_computer().begin_style_record_view_epoch();
+    CSS::StyleEngineFFI::style_engine_begin_style_record_view_epoch(render_host());
     ScopeGuard end_style_record_view_epoch = [&] {
-        style_computer().end_style_record_view_epoch();
+        CSS::StyleEngineFFI::style_engine_end_style_record_view_epoch(render_host());
     };
     update_style();
     return let_first_layout_round_fly() == FirstLayoutRound::Flies;
@@ -83,10 +90,10 @@ Document::LayoutOfFlownStyle Document::let_layout_of_flown_style_fly()
 {
     auto& event_loop = HTML::main_thread_event_loop();
     auto navigable = this->navigable();
-    if (!has_flown_style_update() || !m_layout_node_arena || !navigable || navigable->active_document().ptr() != this
+    if (!has_flown_style_update() || !render_host_if_created() || !navigable || navigable->active_document().ptr() != this
         || event_loop.style_flight_blocker(*this) != Layout::RustFFI::FfiFlightBlocker::None)
         return LayoutOfFlownStyle::TakesInWritesBeside;
-    auto* host = m_layout_node_arena->host();
+    auto* host = render_host();
     // NB: A read that waited for the style update but left it undrained had what was written before it applied, all but the
     //     style held for the drain.
     if (Layout::RustFFI::document_host_applied_writes_beside_flown_style(host))
@@ -100,9 +107,9 @@ Document::LayoutOfFlownStyle Document::let_layout_of_flown_style_fly()
     if (has_changes_taken_in_from_document())
         return LayoutOfFlownStyle::TakesInWritesBeside;
 
-    style_computer().begin_style_record_view_epoch();
+    CSS::StyleEngineFFI::style_engine_begin_style_record_view_epoch(render_host());
     ScopeGuard end_style_record_view_epoch = [&] {
-        style_computer().end_style_record_view_epoch();
+        CSS::StyleEngineFFI::style_engine_end_style_record_view_epoch(render_host());
     };
     auto const svg_paint_resource_changes_beside_style = m_svg_paint_resource_changes - m_svg_paint_resource_changes_when_style_flew;
     // NB: The layout is not up to date until the round that flies here has landed, and the drain asks whether it is.
@@ -139,7 +146,7 @@ Document::LayoutOfFlownStyle Document::let_layout_of_flown_style_fly()
 Document::FirstLayoutRound Document::let_first_layout_round_fly()
 {
     auto navigable = this->navigable();
-    if (!navigable || navigable->active_document().ptr() != this || !m_layout_node_arena)
+    if (!navigable || navigable->active_document().ptr() != this || !render_host_if_created())
         return FirstLayoutRound::DoesNotFly;
     // The style update may have given the document what keeps its layout in step, such as the first animation that
     // names its timeline.
@@ -149,12 +156,12 @@ Document::FirstLayoutRound Document::let_first_layout_round_fly()
     Layout::ForcedReadScope read { *this };
     update_highlight_states_if_needed(read);
     bool focus_fixup_rule_may_apply = DOM::RustFFI::rust_html_focus_fixup_rule_may_apply_after_layout(focused_area().ptr());
-    auto flight = Layout::RustFFI::render_state_let_first_layout_round_fly(m_layout_node_arena->host(), read, blocker);
+    auto flight = Layout::RustFFI::render_state_let_first_layout_round_fly(render_host(), read, blocker);
     if (flight == Layout::RustFFI::FfiFirstLayoutRoundFlight::DoesNotFly)
         return FirstLayoutRound::DoesNotFly;
     // NB: Intersections are observed in the layout that flies, so no read has it skipped.
     if (has_intersection_observation_targets())
-        Layout::RustFFI::document_host_keep_unbegun_round(m_layout_node_arena->host());
+        Layout::RustFFI::document_host_keep_unbegun_round(render_host());
     m_focus_fixup_rule_may_apply_after_flown_layout = focus_fixup_rule_may_apply;
     m_flown_layout_may_go_on = flight == Layout::RustFFI::FfiFirstLayoutRoundFlight::FliesAndMayNotBeTheLast;
     m_svg_paint_resource_changes_when_layout_flew = m_svg_paint_resource_changes;
@@ -164,18 +171,18 @@ Document::FirstLayoutRound Document::let_first_layout_round_fly()
 Document::FlownLayout Document::take_flown_layout_in(StyleLeftNothingToLayOut style_left_nothing_to_lay_out)
 {
     auto navigable = this->navigable();
-    if (!navigable || navigable->active_document().ptr() != this || !m_layout_node_arena)
+    if (!navigable || navigable->active_document().ptr() != this || !render_host_if_created())
         return FlownLayout::GoesOn;
     Layout::ForcedReadScope read { *this };
-    auto* host = m_layout_node_arena->host();
-    style_computer().begin_style_record_view_epoch();
+    auto* host = render_host();
+    CSS::StyleEngineFFI::style_engine_begin_style_record_view_epoch(host);
     // NB: A frame that is waited for skips the layout it has not begun, as what waits lays out again. The rendering update
     //     goes on from that layout, so it runs first.
     Layout::RustFFI::document_host_take_whole_frame_in(host, read);
     bool laid_out = style_left_nothing_to_lay_out == StyleLeftNothingToLayOut::Yes
         ? !has_size_containers_needing_evaluation_after_layout(read)
         : Layout::RustFFI::render_state_take_flown_layout_in(host, read);
-    style_computer().end_style_record_view_epoch();
+    CSS::StyleEngineFFI::style_engine_end_style_record_view_epoch(host);
     hand_svg_root_natural_size_to_container(read);
     page().client().flush_pending_dom_mutations();
     // As after a layout update's pass, a face the round reached is requested now. A box the round built that was handed
@@ -197,21 +204,21 @@ Document::FlownLayout Document::take_flown_layout_in(StyleLeftNothingToLayOut st
 bool Document::layout_may_move_scroll_offsets() const
 {
     auto navigable = this->navigable();
-    if (!navigable || !m_layout_node_arena)
+    if (!navigable || !render_host_if_created())
         return false;
     return may_have_scroll_snap_areas() || !navigable->viewport_scroll_offset().is_zero()
-        || Layout::RustFFI::document_host_may_have_scrolled_boxes(m_layout_node_arena->host());
+        || Layout::RustFFI::document_host_may_have_scrolled_boxes(render_host());
 }
 
 bool Document::wrote_style_beside_flown_style_update() const
 {
-    return Layout::RustFFI::document_host_wrote_style(style_computer().style_engine().render_document().host());
+    return Layout::RustFFI::document_host_wrote_style(render_host());
 }
 
 bool Document::has_queued_writes_that_may_stale_layout() const
 {
     return RustFFI::rust_dom_document_has_pending_top_layer_changes(this)
-        || (m_layout_node_arena && Layout::RustFFI::document_host_queued_writes_may_stale_layout(m_layout_node_arena->host()));
+        || (render_host_if_created() && Layout::RustFFI::document_host_queued_writes_may_stale_layout(render_host()));
 }
 
 Document::WritesSetAside::WritesSetAside(Document& document)
@@ -219,13 +226,13 @@ Document::WritesSetAside::WritesSetAside(Document& document)
 {
     // NB: Script reads the document as it wrote it, so the reactions to a promise that is resolved meanwhile wait.
     HTML::main_thread_event_loop().defer_microtask_checkpoints();
-    Layout::RustFFI::document_host_set_writes_aside(m_document->layout_node_arena().host());
+    Layout::RustFFI::document_host_set_writes_aside(m_document->render_host());
 }
 
 Document::WritesSetAside::~WritesSetAside()
 {
     // A recording made while the writes were set aside painted without them, and took the requests to record they made.
-    if (Layout::RustFFI::document_host_queue_writes_set_aside(m_document->layout_node_arena().host()))
+    if (Layout::RustFFI::document_host_queue_writes_set_aside(m_document->render_host()))
         m_document->set_needs_repaint(InvalidateDisplayList::PaintCommandsAndHitTestList);
     CSS::StyleEngineFFI::rust_css_did_queue_style_writes_set_aside(m_document.ptr());
     HTML::main_thread_event_loop().resume_microtask_checkpoints();
@@ -250,13 +257,13 @@ Document::LayoutAsItFlew::~LayoutAsItFlew()
 void Document::hand_svg_root_natural_size_to_container(Layout::BegunRead const& read)
 {
     auto navigable = this->navigable();
-    if (!navigable || !m_layout_node_arena)
+    auto* host = render_host_if_created();
+    if (!navigable || !host)
         return;
-    auto& arena = *m_layout_node_arena;
     auto container = navigable->container();
     if (is_shown_by_embed_or_object(*navigable)) {
         Layout::RustFFI::FfiNaturalSize natural_size {};
-        if (Layout::RustFFI::render_state_take_changed_document_svg_root_natural_size(arena.host(), &read, &natural_size)) {
+        if (Layout::RustFFI::render_state_take_changed_document_svg_root_natural_size(host, &read, &natural_size)) {
             CSS::SizeWithAspectRatio size { natural_size.width, natural_size.height, {} };
             if (natural_size.has_aspect_ratio)
                 size.aspect_ratio = CSSPixelFraction(natural_size.aspect_ratio_numerator, natural_size.aspect_ratio_denominator);

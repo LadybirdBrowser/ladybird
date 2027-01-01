@@ -755,13 +755,11 @@ impl CustomPropertyRegistry {
         }
     }
 
-    /// Finalize a custom property's substituted value as its element's style computes it, as
-    /// `StyleComputer::finalize_custom_property_value` does: a CSS-wide keyword resolves against
-    /// the registration and the environment inherited, the guaranteed-invalid value against the
-    /// registration, and a registered name's value parses with its syntax and computes against
-    /// the element. Also says what the computation read of the element beyond its lengths' fonts.
-    /// A registered value that does not compute against the element's inputs is an error carrying
-    /// the invalid fallback it takes.
+    /// Finalize a custom property's substituted value as its element's style computes it: a CSS-wide keyword resolves
+    /// against the registration and the environment inherited, the guaranteed-invalid value against the registration,
+    /// and a registered name's value parses with its syntax and computes against the element. Also says what the
+    /// computation read of the element beyond its lengths' fonts. A registered value that does not compute against the
+    /// element's inputs is an error carrying the invalid fallback it takes.
     pub(crate) fn finalize_custom_property_value(
         &self,
         inherited: Option<&CustomPropertyStore>,
@@ -2047,7 +2045,6 @@ fn resolve_css_wide_keyword(
     lookup: CustomPropertyLookup,
 ) -> TokenResolution {
     let registration = registry.and_then(|registry| registry.registrations.get(name));
-    // Mirror StyleComputer::resolve_css_wide_keyword_for_custom_property().
     if keyword.eq_ignore_ascii_case("initial") {
         return registration
             .and_then(|registration| registration.initial_source.as_ref())
