@@ -191,6 +191,16 @@ struct HostClassRootShape {
     root: Gc<Shape>,
 }
 
+/// The wrapper ToObject creates for a primitive in this realm.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PrimitiveWrapper {
+    Boolean,
+    Number,
+    String,
+    Symbol,
+    BigInt,
+}
+
 /// Declares the intrinsics' slots, which all start out empty.
 macro_rules! define_intrinsics {
     ($($slot:ident: $type:ty,)*) => {
@@ -221,6 +231,7 @@ macro_rules! define_intrinsics {
 define_intrinsics! {
     empty_object_shape: NullableMember<Shape>,
     new_object_shape: NullableMember<Shape>,
+    wrapper_shapes: [NullableMember<Shape>; 5],
     new_regexp_object_shape: NullableMember<Shape>,
     new_array_shape: NullableMember<Shape>,
     new_promise_shape: NullableMember<Shape>,
@@ -1452,6 +1463,37 @@ impl Intrinsics {
             .set(offset_of(regexp_builtin_exec_array_shape, &names.groups));
         self.regexp_builtin_exec_array_shape
             .set(Some(regexp_builtin_exec_array_shape));
+    }
+
+    /// Each primitive has a fixed wrapper class and prototype. Keep a shape of its own for each, so creating
+    /// another wrapper needs neither a prototype transition nor a property transition for a string's length.
+    #[inline]
+    pub(crate) fn wrapper_shape(&self, vm: &Vm, wrapper: PrimitiveWrapper) -> Gc<Shape> {
+        self.wrapper_shape_if_created(wrapper)
+            .unwrap_or_else(|| self.create_wrapper_shape(vm, wrapper))
+    }
+
+    #[inline]
+    pub(crate) fn wrapper_shape_if_created(&self, wrapper: PrimitiveWrapper) -> Option<Gc<Shape>> {
+        self.wrapper_shapes[wrapper as usize].get()
+    }
+
+    #[cold]
+    fn create_wrapper_shape(&self, vm: &Vm, wrapper: PrimitiveWrapper) -> Gc<Shape> {
+        let prototype = match wrapper {
+            PrimitiveWrapper::Boolean => self.boolean_prototype(vm),
+            PrimitiveWrapper::Number => self.number_prototype(vm),
+            PrimitiveWrapper::String => self.string_prototype(vm),
+            PrimitiveWrapper::Symbol => self.symbol_prototype(vm),
+            PrimitiveWrapper::BigInt => self.bigint_prototype(vm),
+        };
+        let shape = Shape::create(vm, self.realm);
+        shape.set_prototype_without_transition(vm, prototype);
+        if wrapper == PrimitiveWrapper::String {
+            shape.add_property_without_transition(vm, &NAMES.length, PropertyAttributes::new(0));
+        }
+        self.wrapper_shapes[wrapper as usize].set(Some(shape));
+        shape
     }
 
     /// The shape of a RegExp object with %RegExp.prototype% and its "lastIndex" property, which is looked up the first

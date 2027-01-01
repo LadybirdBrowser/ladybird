@@ -564,7 +564,7 @@ impl Value {
             // String
             nan_box::STRING_TAG => {
                 // Return a new String object whose [[StringData]] internal slot is set to argument. See 22.1 for a description of String objects.
-                Ok(StringObject::create(vm, realm, self.as_string(), realm.intrinsics().string_prototype(vm)).upcast())
+                Ok(StringObject::wrap(vm, realm, self.as_string()).upcast())
             }
             // Symbol
             nan_box::SYMBOL_TAG => {

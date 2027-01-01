@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use core::cell::Cell;
+
 use libgc_api::Trace;
 
 use crate::gc::class::{Class, GcCell, cast_ref, define_cell};
@@ -17,7 +19,10 @@ use crate::runtime::abstract_operations::{
 };
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, ObjectMethods};
+use crate::runtime::intrinsics::PrimitiveWrapper;
+use crate::runtime::object::{
+    MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, ObjectMethods, allocate_object,
+};
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::PropertyAttributes;
 use crate::runtime::property_descriptor::PropertyDescriptor;
@@ -30,6 +35,9 @@ use crate::runtime::realm_watchpoints;
 #[derive(Trace)]
 pub struct StringObject {
     base: Object,
+    /// All String objects have an own "length".
+    #[gc(untraced = "the object traces its inline named storage")]
+    inline_named_storage: [Cell<Value>; 1],
     string: Gc<PrimitiveString>,
 }
 
@@ -65,8 +73,8 @@ impl StringObject {
         string: Gc<PrimitiveString>,
         prototype: Gc<Object>,
     ) -> StringObject {
-        StringObject {
-            base: Object::new_with_prototype(
+        Self::with_length_slot(
+            Object::new_with_prototype(
                 vm,
                 class,
                 realm,
@@ -74,7 +82,26 @@ impl StringObject {
                 MayInterfereWithIndexedPropertyAccess::Yes,
             ),
             string,
+        )
+    }
+
+    fn with_length_slot(base: Object, string: Gc<PrimitiveString>) -> Self {
+        base.inline_named_capacity.set(1);
+        Self {
+            base,
+            inline_named_storage: [Cell::new(Value::from_f64(string.length_in_utf16_code_units() as f64))],
+            string,
         }
+    }
+
+    pub(crate) fn wrap(vm: &Vm, realm: Gc<Realm>, string: Gc<PrimitiveString>) -> Gc<StringObject> {
+        let shape = realm.intrinsics().wrapper_shape(vm, PrimitiveWrapper::String);
+        allocate_object(vm, |_| {
+            Self::with_length_slot(
+                Object::new_with_shape(Self::CLASS, shape, MayInterfereWithIndexedPropertyAccess::Yes),
+                string,
+            )
+        })
     }
 
     // 10.4.3.4 StringCreate ( value, prototype ), https://tc39.es/ecma262/#sec-stringcreate
@@ -93,6 +120,9 @@ impl StringObject {
         // 7. Let length be the length of value.
         // 8. Perform ! DefinePropertyOrThrow(S, "length", PropertyDescriptor { [[Value]]: 𝔽(length), [[Writable]]: false, [[Enumerable]]: false, [[Configurable]]: false }).
         // 9. Return S.
+        if prototype == realm.string_prototype(vm) {
+            return Self::wrap(vm, realm, primitive_string);
+        }
         realm.create_object(vm, |_| {
             StringObject::new(vm, realm, Self::CLASS, primitive_string, prototype)
         })

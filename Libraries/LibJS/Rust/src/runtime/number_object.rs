@@ -12,7 +12,8 @@ use crate::gc::class::{Class, GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
-use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
+use crate::runtime::intrinsics::PrimitiveWrapper;
+use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, allocate_object};
 use crate::runtime::realm::Realm;
 
 /// A Number object, whose [[NumberData]] is `value`.
@@ -41,8 +42,10 @@ impl NumberObject {
     }
 
     pub fn create(vm: &Vm, realm: Gc<Realm>, value: f64) -> Gc<NumberObject> {
-        realm.create_object(vm, |_| {
-            NumberObject::new(vm, realm, Self::CLASS, value, realm.intrinsics().number_prototype(vm))
+        let shape = realm.intrinsics().wrapper_shape(vm, PrimitiveWrapper::Number);
+        allocate_object(vm, |_| Self {
+            base: Object::new_with_shape(Self::CLASS, shape, MayInterfereWithIndexedPropertyAccess::No),
+            value: Cell::new(value),
         })
     }
 

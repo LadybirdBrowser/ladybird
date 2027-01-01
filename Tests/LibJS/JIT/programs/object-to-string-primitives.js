@@ -67,3 +67,29 @@ Object.setPrototypeOf(
 console.log(proxyTag("a"), proxyTag(1), log.join());
 Object.setPrototypeOf(String.prototype, Object.prototype);
 console.log(proxyTag("a"));
+
+// A wrapper may inherit a tag even before the first change of a prototype.
+for (const [value, prototype] of [
+    [Symbol("s"), Symbol.prototype],
+    [10n, BigInt.prototype],
+]) {
+    const tag = Symbol.toStringTag;
+    const original = Object.getOwnPropertyDescriptor(prototype, tag);
+    const convert = compiledTagOf();
+    console.log(convert(value));
+    Object.defineProperty(prototype, tag, { value: "Changed", writable: true });
+    console.log(convert(value));
+    prototype[tag] = "Again";
+    console.log(convert(value));
+    Object.defineProperty(prototype, tag, {
+        get() {
+            "use strict";
+            return typeof this + ":" + String(this.valueOf());
+        },
+    });
+    console.log(convert(value));
+    delete prototype[tag];
+    console.log(convert(value));
+    Object.defineProperty(prototype, tag, original);
+    console.log(convert(value));
+}
