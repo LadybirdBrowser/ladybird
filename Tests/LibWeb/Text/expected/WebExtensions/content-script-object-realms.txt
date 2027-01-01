@@ -13,6 +13,9 @@ result of a promise of the page
 promise callback that the page adds as the script reads its object
   the page's function got arguments of its own realm
   the page was given an error of its own realm
+string timer that the page sets as the script reads its object
+  the stack names a file of the page: true
+  the stack names a file of the extension: false
 get
   the page's function got arguments of its own realm
 set

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <script src="../include.js"></script>
 <script>
-    // A function of one world that script of another world creates has the script of the other world as its
+    // A function of one world that script of another world creates does not have the script of the other world as its
     // ScriptOrModule. Its import() imports into the module map of the world of its realm, whichever world imported the
     // module first, and each world keeps its own namespace.
     const moduleURL = source => URL.createObjectURL(new Blob([source], { type: "text/javascript" }));

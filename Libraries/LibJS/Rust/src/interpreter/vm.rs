@@ -2677,22 +2677,36 @@ impl Vm {
 
     // 9.4.1 GetActiveScriptOrModule ( ), https://tc39.es/ecma262/#sec-getactivescriptormodule
     pub fn get_active_script_or_module(&self) -> ScriptOrModule {
+        self.active_script_or_module_visible_to(self.current_realm())
+    }
+
+    /// GetActiveScriptOrModule(), as code of the realm sees it.
+    pub fn active_script_or_module_visible_to(&self, observer: Option<Gc<Realm>>) -> ScriptOrModule {
         // 1. If the execution context stack is empty, return null.
         if self.running_execution_context().is_none() {
             return ScriptOrModule::Empty;
         }
 
-        // 2. Let ec be the topmost execution context on the execution context stack whose ScriptOrModule component is not null.
+        // 2. Let executionContext be the topmost execution context on the execution context stack whose ScriptOrModule
+        //    component is not null.
+        // AD-HOC: Skip the scripts of isolated realms, whose URLs the observer must not see.
         let mut script_or_module = ScriptOrModule::Empty;
         self.for_each_execution_context_top_to_bottom(|execution_context| {
-            script_or_module = execution_context.script_or_module();
-            if matches!(script_or_module, ScriptOrModule::Empty) {
+            let candidate = execution_context.script_or_module();
+            let script_realm = match candidate {
+                ScriptOrModule::Empty => return ControlFlow::Continue(()),
+                ScriptOrModule::Script(script) => script.realm(),
+                ScriptOrModule::Module(module) => module.realm(),
+            };
+            if observer.is_some_and(|observer| script_realm.is_isolated_from(observer)) {
                 return ControlFlow::Continue(());
             }
+            script_or_module = candidate;
             ControlFlow::Break(())
         });
 
-        // 3. If no such execution context exists, return null. Otherwise, return ec's ScriptOrModule.
+        // 3. If no such execution context exists, return null.
+        // 4. Return executionContext's ScriptOrModule.
         script_or_module
     }
 

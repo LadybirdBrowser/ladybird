@@ -109,6 +109,16 @@
             }
             for (const result of [...results]) result.then(() => {}, take);
         });
+        window.takeStack = stack => {
+            lines.push(`  the stack names a file of the page: ${stack.includes(location.href)}`);
+            lines.push(`  the stack names a file of the extension: ${stack.includes("moz-extension:")}`);
+            document.dispatchEvent(new Event("timer-ran"));
+        };
+        document.addEventListener("dispatch-with-timer", () => {
+            const get = setTimeout.bind(window, "takeStack(new Error().stack)");
+            const detail = Object.defineProperty({}, "x", { enumerable: true, get });
+            dispatchEvent(new CustomEvent("with-timer", { detail }));
+        });
         document.addEventListener("call", () => {
             for (const f of [exported, cloned.f]) {
                 f({});
