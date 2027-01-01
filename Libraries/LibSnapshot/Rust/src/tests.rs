@@ -7,4 +7,5 @@
 mod derived;
 mod graph;
 mod heap;
+mod in_parts;
 mod what_does_not_compile;

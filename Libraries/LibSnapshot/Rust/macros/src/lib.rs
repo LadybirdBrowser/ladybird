@@ -4,11 +4,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The derive of libsnapshot_rust's Snapshot and SnapshotField.
+//! The derives of libsnapshot_rust's Snapshot and SnapshotField, SnapshotInParts and SnapshotFlags.
 
 mod expansion;
 
 use proc_macro::TokenStream;
+use quote::quote;
 use syn::{DeriveInput, parse_macro_input};
 
 /// Writes the code that saves and loads a type, from what each of its fields says about itself.
@@ -41,5 +42,51 @@ pub fn derive_snapshot(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     expansion::expand(&input)
         .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+/// For a type whose state no record has as a whole, such as the core of a node. Each field has to say what becomes of
+/// it, or the type does not compile:
+/// - `#[snapshot(in_part = Record::field)]`: the file has it in this field of a struct that derives Snapshot. If
+///   several records have it, one of them is enough. The compiler checks that files have that field, but not that it gets
+///   its value from this one.
+/// - `#[snapshot(made_again = "by what")]`: it is not in the file, as a loaded page gets it back without that. Nothing
+///   checks this, so the text has to be good enough to find out whether it is true.
+/// - `#[snapshot(refused = "what it is")]`: a page in which it is set is not saved, for the reason given. This is the
+///   answer for everything that nobody has thought about yet. AtRest says when a field is set: when it is not zero,
+///   false or empty. That is wrong for a field that starts out as something else, which needs a type with an AtRest of
+///   its own.
+/// - `#[snapshot(waits_for = "what it is")]`: the same, for what is over a little later.
+/// - `#[snapshot(flags = Flags)]`: it is a word of flags, which say it for themselves. See SnapshotFlags.
+/// - `#[snapshot(in_parts)]`: the type of the field derives this, too.
+///
+/// What writes the records has to call refuse_what_files_lack(), as nothing refuses a page before that.
+#[proc_macro_derive(SnapshotInParts, attributes(snapshot))]
+pub fn derive_snapshot_in_parts(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    expansion::in_parts::expand(&input)
+        .unwrap_or_else(|errors| {
+            let errors = errors.into_compile_error();
+            let implementation = expansion::in_parts::implementation(&input, &[]);
+            quote!(#errors #implementation)
+        })
+        .into()
+}
+
+/// For an enum with a variant for each flag of a word, whose type is that of `#[repr(u8)]`. The flags can be constants
+/// that are there already, as in `IsConnected = NODE_IS_CONNECTED`.
+///
+/// Each variant has to say what becomes of the flag, with the words of SnapshotInParts, or `#[snapshot("name")]` if the
+/// file has it under this name. The record then has the word as a SavedFlags. A flag of the word that has no variant
+/// refuses a page in which it is set.
+#[proc_macro_derive(SnapshotFlags, attributes(snapshot))]
+pub fn derive_snapshot_flags(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    expansion::in_parts::expand_flags(&input)
+        .unwrap_or_else(|errors| {
+            let errors = errors.into_compile_error();
+            let implementation = expansion::in_parts::implementation_of_flags(&input, &[]);
+            quote!(#errors #implementation)
+        })
         .into()
 }

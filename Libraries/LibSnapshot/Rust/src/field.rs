@@ -28,7 +28,12 @@ pub trait SnapshotField: Sized {
     fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal>;
 }
 
-/// For a field that is only set while something is under way.
+/// For a field that refuses a page in which it is set.
+#[diagnostic::on_unimplemented(
+    message = "nothing says when a `{Self}` is not set",
+    label = "this field holds one",
+    note = "implement libsnapshot_rust::field::AtRest for the type: it is at rest while it is as in a new object"
+)]
 pub trait AtRest {
     fn is_at_rest(&self) -> bool;
 }
@@ -133,6 +138,12 @@ impl<T: SnapshotField> SnapshotField for Option<T> {
 impl<T> AtRest for Option<T> {
     fn is_at_rest(&self) -> bool {
         self.is_none()
+    }
+}
+
+impl<T> AtRest for OnceCell<T> {
+    fn is_at_rest(&self) -> bool {
+        self.get().is_none()
     }
 }
 

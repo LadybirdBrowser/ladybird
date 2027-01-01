@@ -19,6 +19,9 @@ use syn::{
 };
 use syn::{Token, Type, Variant};
 
+#[path = "in_parts.rs"]
+pub mod in_parts;
+
 pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let info = type_info(input)?;
     if input.attrs.iter().any(is_packed) {
@@ -302,6 +305,21 @@ fn descriptions(infos: &[FieldInfo]) -> Vec<TokenStream> {
     descriptions.collect()
 }
 
+/// For the fields of other types that are in part of this one.
+fn fields_in_files(input: &DeriveInput, infos: &[FieldInfo]) -> TokenStream {
+    let name = &input.ident;
+    let (impl_generics, type_generics, where_clause) = input.generics.split_for_impl();
+    let written = infos
+        .iter()
+        .filter(|field| matches!(field.answer, Answer::Written { .. }));
+    let members = written.map(|field| &field.member);
+    quote! {
+        impl #impl_generics ::libsnapshot_rust::in_parts::FieldsInFiles for #name #type_generics #where_clause {
+            const OFFSETS: &'static [usize] = &[#(::core::mem::offset_of!(Self, #members)),*];
+        }
+    }
+}
+
 /// What writes the fields, each of which `place` gives a reference to.
 fn writes(infos: &[FieldInfo], place: impl Fn(&Member) -> TokenStream) -> Vec<TokenStream> {
     let writes = infos.iter().filter_map(|field| {
@@ -369,6 +387,7 @@ fn state_of_kind(input: &DeriveInput, kind: &str, after: Option<&Path>, fields: 
             }
         }
     });
+    let fields_in_files = fields_in_files(input, &infos);
     let of_base =
         |what: TokenStream| base.map(|Field { ty, .. }| quote!(<#ty as ::libsnapshot_rust::Snapshot>::#what;));
     let base_fields = of_base(quote!(fields(fields)));
@@ -382,6 +401,8 @@ fn state_of_kind(input: &DeriveInput, kind: &str, after: Option<&Path>, fields: 
     let base_after = of_base(quote!(after_load(&self.base, loader)?));
     let after = after.map(|after| quote!(::libsnapshot_rust::Outcome::into_result(#after(self, loader))?;));
     Ok(quote! {
+        #fields_in_files
+
         // SAFETY: Gives every field a value but the header and those that are made with the cell.
         #[allow(unused_variables)]
         unsafe impl #impl_generics ::libsnapshot_rust::Snapshot for #name #type_generics #where_clause {
@@ -445,12 +466,14 @@ fn record(input: &DeriveInput, fields: &Fields) -> syn::Result<TokenStream> {
     let infos = field_infos(fields.iter().enumerate(), |_| None)?;
     refuse_made_with_cell(&infos)?;
     let values = values(&infos);
-    Ok(snapshot_field(
+    let field = snapshot_field(
         input,
         &wire_of(&infos),
         &writes_of_value(&infos, |member| quote!(&self.#member)),
         &quote!(::core::result::Result::Ok(Self #values)),
-    ))
+    );
+    let fields_in_files = fields_in_files(input, &infos);
+    Ok(quote!(#field #fields_in_files))
 }
 
 fn choice(input: &DeriveInput, data: &DataEnum) -> syn::Result<TokenStream> {
