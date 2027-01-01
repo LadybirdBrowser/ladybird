@@ -1278,6 +1278,33 @@ fn constant_bounds_checks_only_fold_when_the_unsigned_index_is_in_bounds() {
     }
 }
 
+#[test]
+fn an_unsigned_bounds_check_does_not_order_signed_values_with_a_large_count() {
+    use crate::ir::Comparison;
+    for (comparison, folds) in [(Comparison::LessThan, false), (Comparison::Below, true)] {
+        let (mut graph, _) = diamond();
+        let load_if_true = graph.blocks[1].body[0];
+        let index = node(&mut graph, Op::Constant(0), vec![], Some(Repr::Int32));
+        let count = node(&mut graph, Op::Constant(1 << 31), vec![], Some(Repr::Int32));
+        let check = node(&mut graph, Op::CheckBounds, vec![index, count], Some(Repr::Int32));
+        graph.nodes[check.index()].frame_state = Some(graph.add_frame_state(empty_frame_state()));
+        graph.blocks[0].body.push(check);
+        let branch = graph.control_id(BlockId(0));
+        graph.nodes[branch.index()].op = Op::Branch {
+            condition: BranchCondition::Int32(comparison),
+            if_true: BlockId(1),
+            if_false: BlockId(2),
+        };
+        graph.nodes[branch.index()].inputs = graph.list(&[index, count]);
+        verify(&graph).unwrap();
+        run_with_dominators(super::bounds_check_elimination::run, &mut graph);
+        assert_eq!(graph.node(branch).op == Op::Jump { target: BlockId(1) }, folds);
+        // NB: Either arm would be block 1 if the other one went away.
+        assert!(graph.blocks[1].body.contains(&load_if_true));
+        verify(&graph).unwrap();
+    }
+}
+
 /// A register-saving slow path initializes the frame if it runs, so a frame
 /// write after it initializes the frame only if it still is not, instead of
 /// emptying the frame the slow path may have initialized and written.
