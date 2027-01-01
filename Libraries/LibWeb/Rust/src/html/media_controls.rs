@@ -1106,11 +1106,17 @@ pub(crate) fn set_showing_statistics(main_thread: &mut MainThread<'_>, host: Nod
     }
 }
 
-/// Notes whether the user uses the browser's controls over the Picture-in-Picture window whose player `player` is.
+/// Notes whether the user uses the browser's controls over the Picture-in-Picture window that shows `document`.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_set_picture_in_picture_window_controls_in_use(player: EntryNode<'_>, in_use: bool) {
-    let (mut main_thread, player) = player.enter();
-    if let Some(controls) = controls_of(player).filter(Controls::is_picture_in_picture_player) {
+pub extern "C" fn rust_html_set_picture_in_picture_window_controls_in_use(document: EntryNode<'_>, in_use: bool) {
+    let (mut main_thread, document) = document.enter();
+    // NB: The document of the window holds one player.
+    let player_controls = document
+        .descendants()
+        .filter(|node| node.class_id().is_a(NodeClassId::HTMLMediaElement))
+        .filter_map(controls_of)
+        .find(Controls::is_picture_in_picture_player);
+    if let Some(controls) = player_controls {
         controls.state.picture_in_picture_window_controls_in_use.set(in_use);
         controls.show(&mut main_thread);
     }

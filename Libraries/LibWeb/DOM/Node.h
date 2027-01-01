@@ -25,7 +25,6 @@
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/TraversalDecision.h>
-#include <LibWeb/TreeNode.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/DOM/NodeType.h>
 
@@ -81,8 +80,7 @@ bool completed_normally(RustFFI::HookException& exception, WebIDL::ExceptionOr<T
     return completed_normally(exception, result);
 }
 
-class WEB_API Node : public EventTarget
-    , public TreeNode<Node> {
+class WEB_API Node : public EventTarget {
     GC_CELL(Node, EventTarget);
 
 public:
@@ -186,8 +184,15 @@ public:
 
     bool inside_blocking_wheel_event_handler() const { return m_core.cpp_flags.inside_blocking_wheel_event_handler; }
 
+    Node* parent() { return m_core.parent.ptr(); }
+    Node const* parent() const { return m_core.parent.ptr(); }
     Node* parent_node() { return parent(); }
     Node const* parent_node() const { return parent(); }
+    Node* first_child() { return m_core.first_child.ptr(); }
+    Node const* first_child() const { return m_core.first_child.ptr(); }
+    Node* next_sibling() { return m_core.next_sibling.ptr(); }
+    Node const* next_sibling() const { return m_core.next_sibling.ptr(); }
+    Node* previous_sibling() { return m_core.previous_sibling.ptr(); }
 
     static constexpr GC::MemberOffset parent_node_offset() { return GC_FIELD_OFFSET(Node, m_core.parent); }
 
@@ -308,16 +313,12 @@ protected:
     u32 m_node_directory_slot { 0 };
 
 private:
-    friend class TreeNode<Node>;
     friend class RustDOMHooks;
     friend struct RustNodeObjectHooks;
 
     // Visits the cells the members in the opaque slots of the node's prefixes hold (see Rust/src/dom/prefix.rs), for
     // libweb_rust, which traces the rest of the nodes whose objects it defines.
     void visit_cxx_slot_edges(Cell::Visitor&);
-
-    RustFFI::NodeCore& tree_node_links() { return m_core; }
-    RustFFI::NodeCore const& tree_node_links() const { return m_core; }
 
     mutable OwnPtr<RareData> m_rare_data;
 };

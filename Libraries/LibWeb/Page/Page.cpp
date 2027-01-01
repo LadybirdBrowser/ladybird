@@ -1838,10 +1838,7 @@ void Page::set_picture_in_picture_window_controls_in_use(bool in_use)
     if (!document)
         return;
 
-    document->for_each_in_inclusive_subtree_of_type<HTML::HTMLMediaElement>([&](auto& media_element) {
-        DOM::RustFFI::rust_html_media_set_picture_in_picture_window_controls_in_use(&media_element, in_use);
-        return TraversalDecision::Continue;
-    });
+    DOM::RustFFI::rust_html_set_picture_in_picture_window_controls_in_use(document.ptr(), in_use);
 }
 
 void Page::set_user_style(Utf16String source)

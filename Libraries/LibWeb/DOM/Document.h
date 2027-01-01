@@ -211,7 +211,7 @@ public:
     void remove_inspector_overlays(RustFFI::InspectorOverlayKind, UniqueNodeID = 0);
 
     Element* document_element();
-    Element const* document_element() const;
+    Element const* document_element() const { return const_cast<Document*>(this)->document_element(); }
 
     // https://www.w3.org/TR/SVG2/struct.html#InterfaceDocumentExtensions
 

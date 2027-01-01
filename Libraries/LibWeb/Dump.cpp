@@ -114,10 +114,8 @@ void dump_tree(StringBuilder& builder, DOM::Node const& node)
         dump_tree(builder, HTML::template_contents(*template_element));
         builder.append("(template normal subtree)\n"sv);
     }
-    node.for_each_child([&](auto const& child) {
-        dump_tree(builder, child);
-        return IterationDecision::Continue;
-    });
+    for (auto const* child = node.first_child(); child; child = child->next_sibling())
+        dump_tree(builder, *child);
     --indent;
 }
 

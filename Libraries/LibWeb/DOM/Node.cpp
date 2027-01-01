@@ -649,7 +649,7 @@ public:
                     ids.unchecked_append(node->unique_id());
                 return ids;
             };
-            return WebView::ChildListMutation { ids_of(added_nodes), ids_of(removed_nodes), target.child_count() };
+            return WebView::ChildListMutation { ids_of(added_nodes), ids_of(removed_nodes), target.length() };
         }
         }
         VERIFY_NOT_REACHED();

@@ -215,7 +215,7 @@ ReplicatedContainerState replicated_container_state(NavigableContainer& containe
 {
     ReplicatedContainerState state;
     state.element.suppresses_viewport_scrolling = DOM::RustFFI::rust_html_navigable_container_suppresses_viewport_scrolling(&container);
-    state.element.is_in_document_tree = container.document().is_ancestor_of(container);
+    state.element.is_in_document_tree = &container.root() == &container.document();
     if (auto const* iframe = as_if<HTMLIFrameElement>(container))
         state.element.iframe_sandboxing_flag_set = HTML::iframe_sandboxing_flag_set(*iframe);
     state.document.active_sandboxing_flag_set = container.document().active_sandboxing_flag_set();
