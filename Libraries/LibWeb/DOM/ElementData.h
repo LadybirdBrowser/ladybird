@@ -10,7 +10,6 @@
 #include <AK/Span.h>
 #include <AK/Utf16String.h>
 #include <LibGC/Ptr.h>
-#include <LibWeb/DOM/ClassNames.h>
 #include <LibWeb/DOM/QualifiedName.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
@@ -70,11 +69,9 @@ public:
         return { attributes(), m_data->size };
     }
 
-    // The element's ID and classes, which the list keeps with the attributes: an element that never had an attribute
-    // has neither.
-    // NB: A change of the element's attributes can move both, so a caller does not hold them across one.
+    // The element's ID, which the list keeps with the attributes: an element that never had an attribute has none.
+    // NB: A change of the element's attributes can move it, so a caller does not hold it across one.
     Optional<Utf16FlyString> const& id() const { return m_data ? m_data->id : s_no_id; }
-    ClassNames const& classes() const { return m_data ? m_data->classes : s_no_classes.classes; }
 
     // The declarations of the element's style attribute, which the data owns until the CSSOM object of the element's
     // inline style takes them over, or null. Only the main thread reads them.
@@ -102,23 +99,13 @@ private:
         bool inline_declarations_were_adopted;
         u8 padding[2];
         Optional<Utf16FlyString> id;
-        ClassNames classes;
+        // The classes, which C++ never reads.
+        FlatPtr classes;
         CSS::Parser::ValueParserFFI::DeclarationBlock* inline_declarations;
     };
 
-    // The ID and the classes of an element without a list.
-    // NB: The classes are in a union so that they are never destroyed, as a static object with a destructor that runs at
-    //     exit is not allowed.
-    union NoClasses {
-        constexpr NoClasses()
-            : classes()
-        {
-        }
-        constexpr ~NoClasses() { }
-        ClassNames classes;
-    };
+    // The ID of an element without a list.
     static Optional<Utf16FlyString> const s_no_id;
-    static NoClasses const s_no_classes;
 
     // The attributes follow the list's header in its allocation.
     Attribute const* attributes() const { return reinterpret_cast<Attribute const*>(m_data + 1); }

@@ -1000,7 +1000,7 @@ fn set_classes(main_thread: &mut MainThread<'_>, element: NodeRef, value: Option
             // SAFETY: The class is a live string.
             let filter_bit = unsafe { name_filter_bit(class.raw_identity()) };
             // SAFETY: Nothing borrows the element's classes across the change.
-            unsafe { classes.append(class) };
+            unsafe { classes.set_class(class) };
             add_to_subtree_name_filter(element, filter_bit);
             return;
         }
