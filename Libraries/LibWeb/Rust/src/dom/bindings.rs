@@ -5661,6 +5661,15 @@ pub fn set_the_ongoing_navigation(
     navigable.set_the_ongoing_navigation(&mut may_run_script(cx), new_value);
 }
 
+/// Can run script. Stops the ongoing navigation, but leaves load events delayed for the document that replaces its.
+pub fn replace_ongoing_navigation(
+    cx: impl OnMainThread,
+    navigable: LocalNavigableRef,
+    navigation_id: &ak::Utf16String,
+) {
+    navigable.replace_ongoing_navigation(&mut may_run_script(cx), navigation_id);
+}
+
 /// Runs script.
 /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#checking-if-unloading-is-canceled
 pub fn check_if_unloading_is_canceled_without_a_prompt(cx: impl OnMainThread, navigable: LocalNavigableRef) -> bool {

@@ -4,28 +4,61 @@
 <script>
     const blankURL = "../../data/blank.html";
 
-    // Navigates a new iframe to a javascript: URL and, while that waits for its task, to a file. The file is the newer
-    // navigation, and goes on whatever the javascript: URL does. A loaded file's document is cross-origin here.
-    function navigate(script) {
+    // Navigates a new iframe to a file, whose document is cross-origin here, and to a javascript: URL beside that.
+    function navigate(start) {
         return new Promise(resolve => {
             const iframe = document.createElement("iframe");
             document.body.appendChild(iframe);
             iframe.onload = () => {
-                if (iframe.contentDocument)
+                if (iframe.contentDocument) {
+                    println(`Loaded: ${iframe.contentDocument.body.textContent}`);
                     return;
+                }
                 iframe.remove();
                 resolve();
             };
-            iframe.contentWindow.location = script;
-            iframe.src = blankURL;
+            start(iframe);
         });
     }
 
+    const navigateAfter = script =>
+        navigate(iframe => {
+            iframe.contentWindow.location = script;
+            iframe.src = blankURL;
+        });
+
+    const navigateBefore = script =>
+        navigate(iframe => {
+            iframe.src = blankURL;
+            iframe.contentWindow.location = script;
+        });
+
+    // Clicks the element in the iframe. Its click handler navigates to the file, and its activation to a javascript: URL.
+    const navigateInClickHandler = (html, selector) =>
+        navigate(iframe => {
+            iframe.contentDocument.body.innerHTML = html;
+            const element = iframe.contentDocument.querySelector(selector);
+            element.onclick = () => {
+                iframe.src = blankURL;
+            };
+            element.click();
+        });
+
     asyncTest(async done => {
-        await navigate("javascript:void(0)");
+        await navigateAfter("javascript:void(0)");
         println("The newer navigation went on past a javascript: URL with no result");
-        await navigate("javascript:'<p>older</p>'");
+        await navigateAfter("javascript:'<p>older</p>'");
         println("The newer navigation went on past a javascript: URL making a document");
+
+        window.ran = false;
+        await navigateBefore("javascript:void(parent.ran = true)");
+        println(`The older navigation went on past a javascript: URL with no result, which ran: ${window.ran}`);
+        window.ran = false;
+        await navigateInClickHandler("<a href='javascript:void(parent.ran = true)'>link</a>", "a");
+        println(`The navigation of a click handler went on past the javascript: URL of its link, which ran: ${window.ran}`);
+        window.ran = false;
+        await navigateInClickHandler("<form action='javascript:void(parent.ran = true)'><button>submit</button></form>", "button");
+        println(`The navigation of a click handler went on past the javascript: URL of its form, which ran: ${window.ran}`);
 
         // Both javascript: URLs run, and only the newer one makes a document.
         const iframe = document.createElement("iframe");
@@ -39,6 +72,36 @@
         });
         println(`Ran: ${ran.join(", ")}`);
         println(`The frame ended on: ${iframe.contentDocument.body.textContent}`);
+
+        // The document of a javascript: URL replaces the one that an older navigation is to create, and the load event of
+        // the page with the frame waits for it.
+        const page = document.createElement("iframe");
+        page.srcdoc = `<iframe></iframe><script>
+            const iframe = document.querySelector("iframe");
+            iframe.src = "${blankURL}";
+            iframe.contentWindow.location = "javascript:'<p>string</p>'";
+        <\/script>`;
+        await new Promise(resolve => {
+            page.onload = resolve;
+            document.body.appendChild(page);
+        });
+        const frame = page.contentDocument.querySelector("iframe");
+        println(`After an older navigation, the frame loaded: ${frame.contentDocument?.body.textContent}`);
+
+        // A form submission cancels a javascript: URL, which does not keep a later one from making a document.
+        const formFrame = document.createElement("iframe");
+        document.body.appendChild(formFrame);
+        await new Promise(resolve => {
+            formFrame.onload = resolve;
+            formFrame.contentWindow.location = "javascript:'<p>canceled</p>'";
+            const form = formFrame.contentDocument.createElement("form");
+            formFrame.contentDocument.body.append(form);
+            form.action = blankURL;
+            form.submit();
+            form.action = "javascript:'<p>later</p>'";
+            form.submit();
+        });
+        println(`After a canceled javascript: URL, the frame ended on: ${formFrame.contentDocument.body.textContent}`);
 
         // The load event of the initial document is for a javascript: URL that nothing superseded.
         const initial = document.createElement("iframe");

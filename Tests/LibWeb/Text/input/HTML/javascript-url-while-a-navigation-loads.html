@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const headers = { "Content-Type": "text/html" };
+
+        // Follows a link to the javascript: URL in an iframe whose navigation is waiting for a response.
+        async function follow(name, javascriptURL) {
+            // The second request for the target lets the server answer both.
+            const target = await server.createEcho("GET", `/target-${name.replace(" ", "-")}`, {
+                status: 200,
+                headers,
+                body: "<!DOCTYPE html><script>parent.postMessage('The target loaded', '*')<\/script>",
+                wait_for_request_count: 2,
+            });
+            const page = await server.createEcho("GET", `/page-${name.replace(" ", "-")}`, {
+                status: 200,
+                headers,
+                body: `<!DOCTYPE html>
+                    <a href="${javascriptURL}">link</a>
+                    <script>
+                        navigation.onnavigateerror = () => parent.postMessage("The navigation was aborted", "*");
+                        onmessage = () => document.querySelector("a").click();
+                        onload = () => setTimeout(() => location.href = "${target}");
+                    <\/script>`,
+            });
+
+            const messages = [];
+            let wake = () => {};
+            const onMessage = ({ data }) => {
+                messages.push(data);
+                wake();
+            };
+            const receiveMessages = async count => {
+                while (messages.length < count) {
+                    await new Promise(resolve => (wake = resolve));
+                }
+            };
+            addEventListener("message", onMessage);
+
+            const iframe = document.createElement("iframe");
+            iframe.src = page;
+            document.body.append(iframe);
+            await server.waitForRequest(target);
+            iframe.contentWindow.postMessage("click", "*");
+            await receiveMessages(1);
+            await fetch(target, { mode: "no-cors" });
+            await receiveMessages(2);
+
+            println(`${name}: ${messages.join(", ")}`);
+            removeEventListener("message", onMessage);
+            iframe.remove();
+        }
+
+        await follow("No result", "javascript:void(parent.postMessage('The script ran', '*'))");
+        await follow(
+            "String result",
+            "javascript:'&lt;script&gt;parent.postMessage(&quot;The document of the string loaded&quot;, &quot;*&quot;)&lt;/script&gt;'"
+        );
+    });
+</script>
