@@ -361,8 +361,7 @@ public:
 
     void set_allow_declarative_shadow_roots(HTML::HTMLParser::AllowDeclarativeShadowRoots allow_declarative_shadow_roots);
 
-    GC::Ref<HTML::History> history();
-    GC::Ref<HTML::History> history() const;
+    void set_history_index_and_length(u64 index, u64 length);
 
     bool hidden() const;
     // https://html.spec.whatwg.org/multipage/interaction.html#visibility-state

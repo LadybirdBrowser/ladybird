@@ -283,7 +283,6 @@ class DocumentState;
 class DOMStringList;
 class EventLoop;
 class FormAssociatedTextControlElement;
-class History;
 class HistoryExecutor;
 class HTMLAnchorElement;
 class HTMLAreaElement;

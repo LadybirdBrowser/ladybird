@@ -24,8 +24,7 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::relevant_settings_object;
-use crate::bindings::global_object::CppWindow;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue, on_main_thread};
 use crate::dom::document::CppDocument;
 use crate::dom::event::AnyEvent;
@@ -39,10 +38,7 @@ use crate::html::scripts::about_blank;
 use crate::webidl::callback_type::{NativeEventListener, add_native_event_listener};
 
 unsafe extern "C" {
-    fn web_html_history_document_window(document: *mut c_void) -> *mut c_void;
     fn web_html_history_traverse_the_history_by_delta(document: *mut c_void, delta: i32);
-    #[expect(improper_ctypes, reason = "C++ reads the entry through its own declaration")]
-    fn web_html_history_report_scroll_restoration_mode_update(document: *mut c_void, entry: *const SessionHistoryEntry);
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#scrollrestoration
@@ -270,8 +266,7 @@ impl History {
         // 3. Let serializedData be StructuredSerializeForStorage(data). Rethrow any exceptions.
         let serialized_data = structured_serialize_session_history_state(cx, data)?;
 
-        // SAFETY: The Document is live, and LibWeb returns its live Window.
-        let window = unsafe { CppWindow::from_raw(web_html_history_document_window(document.as_ptr())) };
+        let window = document.window().expect("a Document with a History has a Window");
 
         // 4. Let newURL be document's URL.
         let mut new_url = document.url();
@@ -404,43 +399,31 @@ impl History {
             ScrollRestoration::Manual => ScrollRestorationMode::Manual,
         });
 
-        // SAFETY: The Document and the entry are live.
-        unsafe {
-            web_html_history_report_scroll_restoration_mode_update(
-                self.document.as_ptr(),
-                Rc::as_ptr(&active_session_history_entry),
+        let navigable = self
+            .document
+            .navigable()
+            .expect("a fully active document has a node navigable");
+        self.document
+            .page()
+            .client()
+            .page_did_update_session_history_entry_scroll_restoration_mode(
+                navigable.id(),
+                &active_session_history_entry,
             );
-        }
 
         Ok(())
     }
 }
 
-// What follows is the interface of History for LibWeb's C++ code.
-
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_document_history(document: &LentCppCell<cpp_class::Document>) -> *mut c_void {
-    cell_into_abi(CppDocument::from_lent(document).history())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_history_index(history: &InterfaceCell) -> u64 {
-    history.implementation::<History>().index.get()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_history_set_index(history: &InterfaceCell, index: u64) {
-    history.implementation::<History>().set_index(index);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_history_length(history: &InterfaceCell) -> u64 {
-    history.implementation::<History>().length.get()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_history_set_length(history: &InterfaceCell, length: u64) {
-    history.implementation::<History>().set_length(length);
+pub extern "C" fn web_rust_document_set_history_index_and_length(
+    document: &LentCppCell<cpp_class::Document>,
+    index: u64,
+    length: u64,
+) {
+    let history = CppDocument::from_lent(document).history();
+    history.set_index(index);
+    history.set_length(length);
 }
 
 /// Has the go-back button of a network error page, if it has one, go back, or open about:blank where nothing is behind

@@ -84,7 +84,6 @@
 #include <LibWeb/HTML/HTMLTableRowElement.h>
 #include <LibWeb/HTML/HTMLTableSectionElement.h>
 #include <LibWeb/HTML/HTMLTextAreaElement.h>
-#include <LibWeb/HTML/History.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
@@ -151,7 +150,7 @@ void web_rust_update_document_for_history_step_application(Document*, HTML::Sess
 bool web_rust_paint_timing_has_reported_paint(Document const&, bool contentful);
 
 // Defined in Bindings/Rust/src/html/history.rs.
-void* web_rust_document_history(Document*);
+void web_rust_document_set_history_index_and_length(Document*, u64 index, u64 length);
 
 // Defined in Bindings/Rust/src/view_transition/document_view_transitions.rs.
 bool web_rust_document_has_active_view_transition(Document const&);
@@ -1036,14 +1035,9 @@ void Document::set_window(HTML::Window& window)
     m_document_core.window = &window;
 }
 
-GC::Ref<HTML::History> Document::history()
+void Document::set_history_index_and_length(u64 index, u64 length)
 {
-    return *static_cast<HTML::History*>(web_rust_document_history(this));
-}
-
-GC::Ref<HTML::History> Document::history() const
-{
-    return const_cast<Document*>(this)->history();
+    web_rust_document_set_history_index_and_length(this, index, length);
 }
 
 NonnullRefPtr<HTML::PolicyContainer> Document::policy_container() const
