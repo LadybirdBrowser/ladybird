@@ -10,6 +10,7 @@ use ak::Utf16FlyString;
 use libgc_api::Trace;
 
 use crate::gc::class::{Class, GcCell, cast_ref, define_cell};
+use crate::gc::defer_gc::DeferGc;
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
@@ -661,6 +662,13 @@ impl TypedArrayBase {
         } else {
             typed_array_length(&record)
         }
+    }
+
+    /// Read all the current elements of a view into new storage. Nothing can resize the buffer between
+    /// checking its bounds in enumeration_length() and finishing these reads.
+    pub(crate) fn copy_elements_to_values(&self, vm: &Vm, defer_gc: &DeferGc<'_>, values: &mut [Value]) {
+        self.viewed_array_buffer()
+            .read_elements(vm, defer_gc, self.byte_offset(), self.kind().element_type(), values);
     }
 
     // 10.4.5.8 [[OwnPropertyKeys]] ( ), https://tc39.es/ecma262/#sec-integer-indexed-exotic-objects-ownpropertykeys

@@ -1129,14 +1129,14 @@ intrinsics! {
     ObjectGetOwnPropertySymbolsLength: like(ObjectKeysLength);
     ReflectOwnKeysLength: like(ObjectKeysLength);
     // NB: Skipping the property reads of values and entries requires checking the slots for accessors.
-    ObjectValuesLength: helper(Value; [Value] => Int32, reads(NAMED | ELEMENTS_AND_COUNTS));
+    ObjectValuesLength: helper(Value; [Value] => Int32, reads(NAMED | ELEMENTS_AND_COUNTS | TYPED_ARRAY_STORAGE));
     /// `Object.values`.
     // NB: The helpers decline for values that are no objects, which
     //     the builtins convert, and for objects whose shapes and
     //     storage do not hold all their own properties as data
     //     properties, whose values the builtins may read through
     //     getters and proxy traps.
-    ObjectValues: helper(Value; [Value] => Value, reads(NAMED | ELEMENTS_AND_COUNTS));
+    ObjectValues: helper(Value; [Value] => Value, reads(NAMED | ELEMENTS_AND_COUNTS | TYPED_ARRAY_STORAGE | BUFFER_BYTES));
     /// `Object.entries`.
     ObjectEntries: like(ObjectValues);
     /// `Object.getPrototypeOf` and `Reflect.getPrototypeOf`, which agree
