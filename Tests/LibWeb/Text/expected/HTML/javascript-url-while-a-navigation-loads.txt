@@ -1,0 +1,2 @@
+No result: The script ran, The target loaded
+String result: The navigation was aborted, The document of the string loaded

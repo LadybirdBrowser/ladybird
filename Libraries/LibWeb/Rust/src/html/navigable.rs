@@ -1441,10 +1441,36 @@ impl LocalNavigableRef {
         })
     }
 
-    fn cancel_queued_javascript_url_navigations(self) {
+    pub fn has_queued_javascript_url_navigations(self) -> bool {
         self.local_core()
             .pending_navigations
-            .with(|pending| pending.queued_javascript_urls.clear());
+            .with(|pending| !pending.queued_javascript_urls.is_empty())
+    }
+
+    /// The ongoing navigation, if it is one to a URL that is not a javascript: URL.
+    pub fn ongoing_navigation_to_another_document(self) -> Option<Utf16String> {
+        let Some(OngoingNavigation::NavigationId(ongoing_navigation_id)) = self.ongoing_navigation() else {
+            return None;
+        };
+        let is_to_a_javascript_url = self
+            .local_core()
+            .pending_navigations
+            .with(|pending| pending.queued_javascript_urls.contains(&ongoing_navigation_id));
+        (!is_to_a_javascript_url).then_some(ongoing_navigation_id)
+    }
+
+    fn cancel_queued_javascript_url_navigations(self) {
+        let canceled = self
+            .local_core()
+            .pending_navigations
+            .with(|pending| std::mem::take(&mut pending.queued_javascript_urls));
+        // NB: A javascript: URL fires no navigate event, so the navigation API has nothing to abort.
+        if canceled
+            .iter()
+            .any(|navigation_id| self.is_ongoing_navigation(navigation_id))
+        {
+            self.set_the_ongoing_navigation_without_informing_the_navigation_api(None);
+        }
     }
 
     fn is_superseded_by_newer_navigation(self, navigation_id: &Utf16String) -> bool {
@@ -1511,11 +1537,15 @@ impl LocalNavigableRef {
 
     /// Can run script.
     fn navigation_ended(self, main_thread: &mut MayRunScript<'_>, navigation_id: &Utf16String) {
-        self.take_navigation_parked_for_population(navigation_id);
-        if self.is_ongoing_navigation(navigation_id) {
+        let was_parked = self.take_navigation_parked_for_population(navigation_id).is_some();
+        let was_ongoing = self.is_ongoing_navigation(navigation_id);
+        if was_ongoing {
             self.set_the_ongoing_navigation(main_thread, None);
         }
-        self.stop_delaying_load_events_for_navigation(navigation_id);
+        // NB: A navigation that is neither ended here before, and what it delays may be another navigation's to delay now.
+        if was_parked || was_ongoing {
+            self.stop_delaying_load_events_for_navigation(navigation_id);
+        }
     }
 
     /// The navigation keeps delaying load events while it is the ongoing navigation.
@@ -1614,6 +1644,14 @@ impl LocalNavigableRef {
             // SAFETY: The navigable is live, and the string lives for the call.
             unsafe { web_html_local_navigable_report_navigation_stopped(self, navigation_id.raw_identity()) };
         }
+    }
+
+    /// Can run script. Stops the ongoing navigation, but leaves load events delayed for the document that replaces its.
+    pub(crate) fn replace_ongoing_navigation(self, main_thread: &mut MayRunScript<'_>, navigation_id: &Utf16String) {
+        self.take_navigation_parked_for_population(navigation_id);
+        self.set_the_ongoing_navigation(main_thread, None);
+        // SAFETY: The navigable is live, and the string lives for the call.
+        unsafe { web_html_local_navigable_report_navigation_stopped(self, navigation_id.raw_identity()) };
     }
 
     /// Can run script.

@@ -1,5 +1,10 @@
 The newer navigation went on past a javascript: URL with no result
 The newer navigation went on past a javascript: URL making a document
+The older navigation went on past a javascript: URL with no result, which ran: true
+The navigation of a click handler went on past the javascript: URL of its link, which ran: true
+The navigation of a click handler went on past the javascript: URL of its form, which ran: true
 Ran: older URL, newer URL
 The frame ended on: newer
+After an older navigation, the frame loaded: string
+After a canceled javascript: URL, the frame ended on: later
 Loads of an initial insertion superseded: newer navigation

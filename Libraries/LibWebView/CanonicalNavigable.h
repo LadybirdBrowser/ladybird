@@ -322,6 +322,7 @@ private:
     RefPtr<CanonicalSessionHistoryEntry> m_active_session_history_entry;
     void set_the_ongoing_navigation(OngoingNavigation);
     void notify_view_of_ongoing_navigation() const;
+    void add_navigation(CanonicalNavigation::Start);
     void end_navigation(CanonicalNavigation&);
     void cancel_uncommitted_navigation(CanonicalNavigation&);
     bool has_document_to_activate_in_another_page() const;

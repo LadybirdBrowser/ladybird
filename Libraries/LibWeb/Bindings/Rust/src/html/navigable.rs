@@ -611,7 +611,12 @@ impl CppNavigable {
     /// Steps 1 to 9 of evaluating a javascript: URL: the String that its script results in, if the navigable is still
     /// to load a document of it.
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#evaluate-a-javascript:-url
-    fn result_of_a_javascript_url(&self, vm: &Vm, url: &Url) -> Option<Utf16String> {
+    fn result_of_a_javascript_url(
+        &self,
+        vm: &Vm,
+        url: &Url,
+        earlier_navigation_id: Option<&Utf16String>,
+    ) -> Option<Utf16String> {
         // 1. Let encodedScriptSource be the result of running the URL serializer on url with exclude scheme set to
         //    true.
         // NB: LibURL has no exclude scheme option, so this removes the leading "javascript:" from the serialization.
@@ -651,14 +656,22 @@ impl CppNavigable {
         // 9. Otherwise, return null.
         let result = evaluation_status.ok().filter(|value| value.is_string())?;
 
-        // AD-HOC: As navigate_to_a_javascript_url() goes on for a navigation that a later one superseded, that one can
-        //         be the ongoing navigation here, or one the script itself began. It is what the navigable ends on, so
-        //         the script's result makes no document.
+        // AD-HOC: The result's document replaces the one that an earlier navigation is to create.
+        let navigable = self.as_local_navigable_ref();
+        if let Some(earlier_navigation_id) = earlier_navigation_id
+            && navigable.is_ongoing_navigation(earlier_navigation_id)
+            && !navigable.has_queued_javascript_url_navigations()
+        {
+            dom_bindings::replace_ongoing_navigation(on_main_thread(vm), navigable, earlier_navigation_id);
+        }
+
+        // AD-HOC: A later navigation can be ongoing here, which the script itself can have begun. It is what the
+        //         navigable ends on, so the script's result makes no document.
         let is_still_to_load = !self.has_been_destroyed()
             && self
                 .active_document()
                 .is_some_and(|active_document| active_document.as_ptr() == document.as_ptr())
-            && self.as_local_navigable_ref().ongoing_navigation().is_none();
+            && navigable.ongoing_navigation().is_none();
         is_still_to_load.then(|| result.as_string().utf16_string())
     }
 
@@ -953,11 +966,20 @@ impl CppNavigable {
         }
 
         // 21. Set the ongoing navigation for navigable to navigationId.
-        dom_bindings::set_the_ongoing_navigation(
-            cx,
-            navigable,
-            Some(OngoingNavigation::NavigationId(navigation_id.clone())),
-        );
+        // AD-HOC: A javascript: URL often creates no document, so an earlier navigation goes on until it does. Pages
+        //         navigate in the click handler of a link to javascript:void(0).
+        let earlier_navigation_id = if is_javascript_url {
+            navigable.ongoing_navigation_to_another_document()
+        } else {
+            None
+        };
+        if earlier_navigation_id.is_none() {
+            dom_bindings::set_the_ongoing_navigation(
+                cx,
+                navigable,
+                Some(OngoingNavigation::NavigationId(navigation_id.clone())),
+            );
+        }
 
         // 22. If url's scheme is "javascript":
         if is_javascript_url {
@@ -994,6 +1016,7 @@ impl CppNavigable {
                 csp_navigation_type: prepared_navigation.csp_navigation_type,
                 initial_insertion: prepared_navigation.initial_insertion,
                 navigation_id: navigation_id.clone(),
+                earlier_navigation_id,
             }
             .queue(vm);
 
@@ -1150,11 +1173,15 @@ impl CppNavigable {
             .expect("a navigable with an active window has an active document");
 
         // 21. Set the ongoing navigation for navigable to navigationId.
-        dom_bindings::set_the_ongoing_navigation(
-            on_main_thread(vm),
-            navigable,
-            Some(OngoingNavigation::NavigationId(navigation_id.clone())),
-        );
+        // AD-HOC: An earlier navigation goes on until the javascript: URL creates a document, see navigate().
+        let earlier_navigation_id = navigable.ongoing_navigation_to_another_document();
+        if earlier_navigation_id.is_none() {
+            dom_bindings::set_the_ongoing_navigation(
+                on_main_thread(vm),
+                navigable,
+                Some(OngoingNavigation::NavigationId(navigation_id.clone())),
+            );
+        }
 
         // AD-HOC: A navigateerror handler in step 21 can remove the target.
         if navigable.has_been_destroyed() || !active_document.is_fully_active() {
@@ -1188,6 +1215,7 @@ impl CppNavigable {
             csp_navigation_type,
             initial_insertion: false,
             navigation_id,
+            earlier_navigation_id,
         }
         .queue(vm);
     }
@@ -1574,6 +1602,9 @@ struct JavaScriptUrlNavigation {
     initial_insertion: bool,
     #[gc(untraced)]
     navigation_id: Utf16String,
+    /// The navigation that goes on unless this one creates a document.
+    #[gc(untraced)]
+    earlier_navigation_id: Option<Utf16String>,
 }
 
 impl JavaScriptUrlNavigation {
@@ -1609,6 +1640,7 @@ impl JavaScriptUrlNavigation {
             csp_navigation_type,
             initial_insertion,
             navigation_id,
+            earlier_navigation_id,
         } = self;
         let local_navigable = target_navigable.as_local_navigable_ref();
         let active_document = || {
@@ -1645,9 +1677,10 @@ impl JavaScriptUrlNavigation {
         let target_document = active_document();
 
         // 3. Set the ongoing navigation for targetNavigable to null.
-        // AD-HOC: As step 2 goes on for a navigation a later one superseded, the ongoing navigation can be that later one.
-        let superseded = !local_navigable.is_ongoing_navigation(&navigation_id);
-        if !superseded {
+        // AD-HOC: The ongoing navigation can be a later one, as step 2 goes on then, or an earlier one that this one did
+        //         not end.
+        let is_ongoing_navigation = local_navigable.is_ongoing_navigation(&navigation_id);
+        if is_ongoing_navigation {
             dom_bindings::set_the_ongoing_navigation(cx, local_navigable, None);
         }
 
@@ -1692,7 +1725,7 @@ impl JavaScriptUrlNavigation {
         let result = if source_sandboxing_flags.contains(SandboxingFlagSet::SANDBOXED_SCRIPTS) {
             None
         } else {
-            target_navigable.result_of_a_javascript_url(vm, &request.parsed_url())
+            target_navigable.result_of_a_javascript_url(vm, &request.parsed_url(), earlier_navigation_id.as_ref())
         };
 
         // 7. If newDocument is null:
@@ -1702,9 +1735,9 @@ impl JavaScriptUrlNavigation {
             //    about:blank is true:
             // NOTE: container can be null if author code, such as the Trusted Types default policy or
             //       javascript:frameElement.remove(), removed it.
-            // AD-HOC: A navigation a later one superseded would have returned at step 2, and that one is still to replace the
-            //         document, so nothing has loaded yet.
-            if !superseded
+            // AD-HOC: If another navigation was the ongoing navigation, that one is still to replace the document, so
+            //         nothing has loaded yet.
+            if is_ongoing_navigation
                 && initial_insertion
                 && let Some(container) = target_navigable.container()
                 && dom_bindings::document_is_initial_about_blank(cx, active_document().cell())

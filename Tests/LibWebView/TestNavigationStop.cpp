@@ -231,6 +231,56 @@ TEST_CASE(a_stop_for_a_navigation_that_another_replaced_leaves_the_other)
     EXPECT_EQ(view->url(), page_url);
 }
 
+TEST_CASE(a_javascript_url_leaves_a_pending_navigation_loading)
+{
+    TestFixture fixture { "TestJavaScriptURLBesideNavigation"sv };
+    Test::PageServer server { [&](StringView path) { return Test::PageResponse { .body = "<!DOCTYPE html>"sv, .hold = path != "/page"sv }; } };
+    auto view = fixture.create_view();
+    load_page(*view, server.url("127.0.0.1"sv, "/page"sv));
+
+    IGNORE_USE_IN_ESCAPING_LAMBDA unsigned load_starts = 0;
+    view->on_load_start = [&] { ++load_starts; };
+    view->load_from_browser_ui(server.url("127.0.0.1"sv, "/pending"sv));
+    spin_until("the navigation's load start"sv, [&] { return load_starts == 1; });
+    auto navigation_id = uncommitted_navigation_id(*view);
+    EXPECT(navigation_id.has_value());
+
+    IGNORE_USE_IN_ESCAPING_LAMBDA bool ran = false;
+    view->on_title_change = [&](auto const& title) { ran |= title == "Ran"sv; };
+    view->load_from_browser_ui(URL::Parser::basic_parse("javascript:void(document.title = 'Ran')"sv).release_value());
+    spin_until("the javascript: URL's script"sv, [&] { return ran; });
+    view->on_title_change = nullptr;
+    view->on_load_start = nullptr;
+
+    EXPECT_EQ(uncommitted_navigation_id(*view), navigation_id);
+    EXPECT(view->is_loading());
+    EXPECT_EQ(load_starts, 1u);
+}
+
+TEST_CASE(the_document_of_a_javascript_url_cancels_a_pending_navigation)
+{
+    TestFixture fixture { "TestJavaScriptURLDocumentBesideNavigation"sv };
+    Test::PageServer server { [&](StringView path) { return Test::PageResponse { .body = "<!DOCTYPE html>"sv, .hold = path != "/page"sv }; } };
+    auto view = fixture.create_view();
+    auto page_url = server.url("127.0.0.1"sv, "/page"sv);
+    load_page(*view, page_url);
+
+    IGNORE_USE_IN_ESCAPING_LAMBDA bool started = false;
+    view->on_load_start = [&] { started = true; };
+    view->load_from_browser_ui(server.url("127.0.0.1"sv, "/pending"sv));
+    spin_until("the navigation's load start"sv, [&] { return started; });
+    view->on_load_start = nullptr;
+
+    IGNORE_USE_IN_ESCAPING_LAMBDA bool loaded = false;
+    view->on_title_change = [&](auto const& title) { loaded |= title == "String"sv; };
+    view->load_from_browser_ui(URL::Parser::basic_parse("javascript:'<title>String</title>'"sv).release_value());
+    spin_until("the document of the javascript: URL"sv, [&] { return loaded && !view->is_loading(); });
+    view->on_title_change = nullptr;
+
+    EXPECT(!uncommitted_navigation_id(*view).has_value());
+    EXPECT_EQ(view->url(), page_url);
+}
+
 TEST_CASE(a_reload_does_not_run_a_stopped_javascript_url_of_another_origin)
 {
     TestFixture fixture { "TestStoppedJavaScriptURL"sv };

@@ -2018,7 +2018,7 @@ void CanonicalNavigable::set_the_ongoing_navigation(OngoingNavigation value)
         cancel_uncommitted_navigation(*superseded_navigation);
 }
 
-void CanonicalNavigable::set_ongoing_navigation(CanonicalNavigation::Start navigation)
+void CanonicalNavigable::add_navigation(CanonicalNavigation::Start navigation)
 {
     if (auto* log = Core::StatsLog::the(); log && is_top_level_traversable()) {
         JsonObject data;
@@ -2028,16 +2028,22 @@ void CanonicalNavigable::set_ongoing_navigation(CanonicalNavigation::Start navig
         log->event("navigation_start"sv, move(data));
     }
 
-    // NB: Taken before the handle covering this navigation's start is dropped below, so that a revoked entry is not
-    //     let go of in between.
     auto blob_url = BlobURLHandle::for_url(blob_url_store(), navigation.url);
 
     ExtensionWebNavigation::navigation_did_start(*this, navigation.url);
 
+    auto added_navigation = CanonicalNavigation::create(move(navigation));
+    added_navigation->blob_url = move(blob_url);
+    m_navigations.append(move(added_navigation));
+}
+
+void CanonicalNavigable::set_ongoing_navigation(CanonicalNavigation::Start navigation)
+{
     auto navigation_id = navigation.navigation_id;
-    auto ongoing_navigation = CanonicalNavigation::create(move(navigation));
-    ongoing_navigation->blob_url = move(blob_url);
-    m_navigations.append(move(ongoing_navigation));
+
+    // NB: The navigation takes its blob URL handle before the one covering its start is dropped, so that a revoked entry
+    //     is not let go of in between.
+    add_navigation(move(navigation));
     set_the_ongoing_navigation(move(navigation_id));
 
     // NB: An admitted navigation supersedes a pending BiDi reload. Late events from an older navigation do not.
@@ -2052,13 +2058,24 @@ Web::HTML::JavaScriptURLTarget CanonicalNavigable::begin_evaluating_javascript_u
         .document_id = active_document().id(),
         .target_snapshot_params = target_snapshot_params,
     };
-    set_ongoing_navigation({
+    CanonicalNavigation::Start navigation {
         .url = url,
         .navigation_id = navigation_id,
         .sequence_number = top_level_traversable().next_sequence_number(),
         .state = CanonicalNavigation::EvaluatingJavaScriptURL { target },
         .page = host,
-    });
+    };
+
+    // AD-HOC: A javascript: URL often creates no document, so an earlier navigation goes on. The page stops that one if
+    //         the javascript: URL does create a document.
+    auto ongoing_navigation_id = this->ongoing_navigation_id();
+    auto ongoing_navigation = ongoing_navigation_id.has_value() ? navigation_with_id(*ongoing_navigation_id) : nullptr;
+    if (ongoing_navigation && !ongoing_navigation->state.has<CanonicalNavigation::EvaluatingJavaScriptURL>()) {
+        add_navigation(move(navigation));
+        return target;
+    }
+
+    set_ongoing_navigation(move(navigation));
     if (is_top_level_traversable() && host.displays_tab())
         host.begin_top_level_load(url);
     return target;
