@@ -1457,6 +1457,12 @@ static ErrorOr<Optional<StringView>, Web::WebDriver::Error> get_wait_condition(J
 // https://w3c.github.io/webdriver-bidi/#await-a-navigation
 void WebDriverBiDi::await_a_navigation(CanonicalNavigable& navigable, URL::URL url, WaitCondition wait_condition, CommandResult on_complete)
 {
+    // NB: Handling a crash fails every navigation that's awaited by then, so an earlier crash is handled first.
+    if (navigable.is_top_level_traversable()) {
+        if (auto view = static_cast<CanonicalTraversable&>(navigable).view(); view.has_value() && !view->ensure_page_to_load_in())
+            return on_complete(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnknownError, "Could not restore the tab"sv));
+    }
+
     // 1. Let navigation id be the string representation of a UUID based on truly random, or pseudo-random numbers.
     // 2. Navigate navigable with resource request, and using navigable's active document as the source Document, with
     //    navigation id navigation id, and history handling behavior history handling. If ignore cache is true, the
@@ -1620,6 +1626,8 @@ void WebDriverBiDi::browsing_context_reload(JsonObject const& params, CommandRes
     }
 
     auto& traversable = static_cast<CanonicalTraversable&>(*navigable);
+    if (!traversable.view()->ensure_page_to_load_in())
+        return on_complete(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnknownError, "Could not restore the tab"sv));
 
     // NB: A reload that another reload replaces is canceled.
     if (auto previous_waiter = m_reload_waiters.take(traversable.id()); previous_waiter.has_value())

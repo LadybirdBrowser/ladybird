@@ -720,6 +720,86 @@ TEST_CASE(another_page_navigates_a_tab_whose_processes_all_ended)
     loop.spin_until([&] { return loaded_in_popup == popup_url && !popup->crash_overlay_active(); });
 }
 
+// The browser closes the page of a lost process before the tab handles the loss.
+TEST_CASE(a_navigation_before_the_tab_handles_the_loss_of_its_process)
+{
+    Test::HeadlessTestEnvironment environment { "NavigationBeforeCrashHandling"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+    unsigned held_requests = 0;
+    Test::PageServer server { [&](StringView path) {
+        return Test::PageResponse { .body = path, .hold = path == "/held"sv && ++held_requests == 1 };
+    } };
+    auto page = server.url("127.0.0.1"sv, "/page"sv);
+    auto next = server.url("127.0.0.1"sv, "/next"sv);
+    auto held = server.url("127.0.0.1"sv, "/held"sv);
+    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    auto& loop = Core::EventLoop::current();
+    Optional<URL::URL> loaded;
+    view->on_load_finish = [&](auto const& url) { loaded = url; };
+    loop.spin_until([&] { return loaded.has_value(); });
+    view->load_from_browser_ui(page);
+    loop.spin_until([&] { return loaded == page; });
+
+    auto once_page_is_lost = [&](Function<void()> action) {
+        bool done = false;
+        IGNORE_USE_IN_ESCAPING_LAMBDA Function<void()> check = [&] {
+            if (view->page().is_open()) {
+                Core::deferred_invoke([&] { check(); });
+                return;
+            }
+            action();
+            done = true;
+        };
+        check();
+        loop.spin_until([&] { return done; });
+    };
+    auto crash_page = [&] { MUST(Core::System::kill(view->web_content_pid(), SIGKILL)); };
+    auto shows = [&](URL::URL const& url) { return loaded == url && !view->crash_overlay_active(); };
+
+    crash_page();
+    once_page_is_lost([&] { view->load_from_browser_ui(next); });
+    loop.spin_until([&] { return shows(next); });
+
+    view->load_from_browser_ui(held);
+    loop.spin_until([&] { return held_requests == 1; });
+    crash_page();
+    once_page_is_lost([&] { view->reload(); });
+    loop.spin_until([&] { return shows(held); });
+
+    crash_page();
+    once_page_is_lost([&] { view->traverse_the_history_by_delta(-1); });
+    loop.spin_until([&] { return shows(next); });
+
+    // A WebDriver command that navigates handles the prompts of the page first.
+    Optional<bool> handled_prompts;
+    crash_page();
+    once_page_is_lost([&] {
+        view->run_webdriver_user_prompt_handling([&](auto response) { handled_prompts = !response.is_error(); });
+        view->load_for_webdriver_navigation(page);
+    });
+    loop.spin_until([&] { return handled_prompts.has_value() && shows(page); });
+    EXPECT_EQ(handled_prompts, true);
+
+    // The process that replaces the lost one is lost as well.
+    PageProcessLaunches launches;
+    launches.set_ends_each(true);
+    crash_page();
+    once_page_is_lost([&] { view->load_from_browser_ui(page); });
+    once_page_is_lost([&] {
+        EXPECT_EQ(view->crash_overlay_failed_url(), page.serialize());
+        launches.set_ends_each(false);
+        loaded.clear();
+        view->reload();
+    });
+    loop.spin_until([&] { return shows(page); });
+
+    crash_page();
+    once_page_is_lost([&] { auto closed_view = move(view); });
+    EXPECT(launches.stay_at(launches.count()));
+}
+
 TEST_CASE(tabs_whose_processes_all_end_at_once_start_a_bounded_number)
 {
     Test::HeadlessTestEnvironment environment { "EveryPageProcessEndsAtOnce"sv };
