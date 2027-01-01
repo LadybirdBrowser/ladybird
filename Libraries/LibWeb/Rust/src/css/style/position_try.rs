@@ -15,7 +15,7 @@ use super::pipeline::rule_store::CascadeLayerID;
 use super::style_computer::DEFAULT_USER_FONT_SIZE;
 use super::tree::{StyleNodeID, TreeScopeID};
 use crate::css::animated_overlay::{AnimatedOverlay, overlay_wins};
-use crate::css::computed_value_types::{AnchorValues, FontValues};
+use crate::css::computed_value_types::{AnchorValues, ComputedPositionTryFallback, FontValues};
 use crate::css::computed_values::GroupValuesWriter;
 use crate::css::css_enums::{anchor_size, keyword, position_area, try_tactic, writing_mode};
 use crate::css::declaration_block::SharedDeclarationBlock;
@@ -754,6 +754,71 @@ impl RetainedState {
         containing_block_writing_mode: u8,
         containing_block_direction: u8,
     ) -> Option<PositionOptionStyle> {
+        let mut style = LayoutStyle::from_record(self, record);
+        let position_area = self.with_position_option_values(
+            node,
+            record,
+            index,
+            containing_block_writing_mode,
+            containing_block_direction,
+            |writer, context, fallback| {
+                let (values, ..) = writer.finish(&[]);
+                style.replace_groups_from_values(&values, &POSITION_OPTION_GROUPS, &self.process_style.default_groups);
+                // <position-area>: Automatically creates a position option composed solely of a position-area property
+                // with the given value.
+                if fallback.has_position_area {
+                    return Some(fallback.position_area.as_slice().to_vec());
+                }
+                if context.mapping == SideMapping::IDENTITY {
+                    return None;
+                }
+                let codes = style.position_area();
+                (!codes.is_empty())
+                    .then(|| context.moved_position_area(&codes))
+                    .flatten()
+            },
+        )?;
+        if let Some(codes) = position_area {
+            style.set_position_area(codes);
+        }
+        if style.is_unchanged() {
+            return Some(PositionOptionStyle::SameAsBase);
+        }
+        Some(PositionOptionStyle::Applied(Box::new(style)))
+    }
+
+    /// The computed value of `property` of the box of `node` in the style that
+    /// [`position_option_style`](Self::position_option_style) makes.
+    pub(crate) fn position_option_value(
+        &self,
+        node: StyleNodeID,
+        record: u64,
+        index: usize,
+        containing_block_writing_mode: u8,
+        containing_block_direction: u8,
+        property: u16,
+    ) -> Option<RetainedStyleValueData> {
+        self.with_position_option_values(
+            node,
+            record,
+            index,
+            containing_block_writing_mode,
+            containing_block_direction,
+            |writer, _, _| writer.value(property).clone(),
+        )
+    }
+
+    /// Calls `read` with the values of the box of `node`, whose record is `record`, with the position option that the
+    /// entry `index` of its `position-try-fallbacks` makes applied, but for its position-area.
+    fn with_position_option_values<R>(
+        &self,
+        node: StyleNodeID,
+        record: u64,
+        index: usize,
+        containing_block_writing_mode: u8,
+        containing_block_direction: u8,
+        read: impl FnOnce(GroupValuesWriter<'_>, &TacticContext, &ComputedPositionTryFallback) -> R,
+    ) -> Option<R> {
         let host_record = self.computed_group_sets.host_record(record)?;
         let declaration_scope = host_record.rare().declaration_scopes.position_try_fallbacks();
         let view = super::computed::StyleRecordView::of_host_record(host_record);
@@ -798,7 +863,6 @@ impl RetainedState {
             .style_record_view(record)?
             .animated_overlay
             .cloned();
-        let mut style = LayoutStyle::from_record(self, record);
         // The option's values are the base styles' values with the option's declarations and
         // tactics written over them, written over the default groups.
         crate::css::computed_values::with_default_seed(&self.process_style.default_groups, |seed| {
@@ -824,29 +888,8 @@ impl RetainedState {
                     writer.set(entry.property, entry.value.clone());
                 }
             }
-            let (values, ..) = writer.finish(&[]);
-            style.replace_groups_from_values(&values, &POSITION_OPTION_GROUPS, &self.process_style.default_groups);
-            Some(())
-        })?;
-        // <position-area>: Automatically creates a position option composed solely of a position-area property with
-        // the given value.
-        let position_area = if fallback.has_position_area {
-            Some(fallback.position_area.as_slice().to_vec())
-        } else if context.mapping != SideMapping::IDENTITY {
-            let codes = style.position_area();
-            (!codes.is_empty())
-                .then(|| context.moved_position_area(&codes))
-                .flatten()
-        } else {
-            None
-        };
-        if let Some(codes) = position_area {
-            style.set_position_area(codes);
-        }
-        if style.is_unchanged() {
-            return Some(PositionOptionStyle::SameAsBase);
-        }
-        Some(PositionOptionStyle::Applied(Box::new(style)))
+            Some(read(writer, &context, fallback))
+        })
     }
 
     /// https://drafts.csswg.org/css-shadow-1/#tree-scoped-name

@@ -442,6 +442,12 @@ impl AbstractElement {
             return false;
         }
         let is_absolutely_positioned = matches!(style.position(), positioning::ABSOLUTE | positioning::FIXED);
+        // NB: Layout chooses which of its position options an absolutely positioned box uses.
+        let may_use_position_option = || {
+            is_absolutely_positioned
+                && !computed_style_value(record, property_id::POSITION_TRY_FALLBACKS)
+                    .is_some_and(|fallbacks| is_keyword(&fallbacks, keyword::NONE))
+        };
         let is_absolute_length = || {
             computed_style_value(record, property).is_some_and(|value| style_value_is_absolute_length_in_range(&value))
         };
@@ -462,13 +468,7 @@ impl AbstractElement {
                 if style.position() == positioning::STATIC {
                     return false;
                 }
-                if is_absolutely_positioned
-                    && !computed_style_value(record, property_id::POSITION_TRY_FALLBACKS)
-                        .is_some_and(|fallbacks| is_keyword(&fallbacks, keyword::NONE))
-                {
-                    return true;
-                }
-                !is_absolute_length()
+                may_use_position_option() || !is_absolute_length()
             }
 
             property_id::MARGIN_TOP
@@ -518,8 +518,15 @@ impl AbstractElement {
             | property_id::MIN_BLOCK_SIZE
             | property_id::MIN_HEIGHT
             | property_id::MIN_INLINE_SIZE
-            | property_id::MIN_WIDTH => computed_style_value(record, property)
-                .is_some_and(|value| crate::css::calc::style_value_contains_anchor_function(&value)),
+            | property_id::MIN_WIDTH => {
+                may_use_position_option()
+                    || computed_style_value(record, property)
+                        .is_some_and(|value| crate::css::calc::style_value_contains_anchor_function(&value))
+            }
+
+            property_id::ALIGN_SELF | property_id::JUSTIFY_SELF | property_id::POSITION_ANCHOR => {
+                may_use_position_option()
+            }
 
             _ => false,
         }

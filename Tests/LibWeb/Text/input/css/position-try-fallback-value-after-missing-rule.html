@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<style>
+    @position-try --a { top: 400px; min-width: 10px; }
+    @position-try --b { top: 0px; min-width: 20px; }
+    #container { position: relative; width: 300px; height: 300px; }
+    #box { position: absolute; top: 500px; left: 0; width: 50px; height: 50px; }
+    #box { position-try-fallbacks: --missing, --a, --b; }
+</style>
+<div id="container"><div id="box"></div></div>
+<script src="../include.js"></script>
+<script>
+    // An entry that names no rule makes no position option, and the computed style is that of the option in use.
+    test(() => {
+        println(`top: ${box.offsetTop}`);
+        println(`min-width: ${getComputedStyle(box).minWidth}`);
+    });
+</script>
