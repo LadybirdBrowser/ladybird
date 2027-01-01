@@ -2,7 +2,7 @@
 callback ViewTransitionUpdateCallback = Promise<any> ();
 
 // https://drafts.csswg.org/css-view-transitions-1/#viewtransition
-[Experimental, Exposed=Window, ImplementedIn=Rust]
+[Exposed=Window, ImplementedIn=Rust]
 interface ViewTransition {
     readonly attribute Promise<undefined> updateCallbackDone;
     readonly attribute Promise<undefined> ready;
@@ -21,6 +21,6 @@ dictionary StartViewTransitionOptions {
 
 // https://drafts.csswg.org/css-view-transitions-2/#additions-to-document-api
 partial interface Document {
-    [Experimental] ViewTransition startViewTransition(optional (ViewTransitionUpdateCallback or StartViewTransitionOptions) callbackOptions = {});
-    [Experimental] readonly attribute ViewTransition? activeViewTransition;
+    ViewTransition startViewTransition(optional (ViewTransitionUpdateCallback or StartViewTransitionOptions) callbackOptions = {});
+    readonly attribute ViewTransition? activeViewTransition;
 };
