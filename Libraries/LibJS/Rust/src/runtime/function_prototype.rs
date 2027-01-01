@@ -554,7 +554,7 @@ fn own_data_property_value(vm: &Vm, object: &Object, property_key: &PropertyKey)
 /// The arguments of the running native function after its first, which the spec calls ...args.
 /// Copy them off the interpreter stack before invoking code that can run JavaScript. The collector scans the
 /// native stack, so short argument lists need no separately rooted storage.
-fn with_arguments_after_the_first<T>(vm: &Vm, callback: impl FnOnce(&[Value]) -> T) -> T {
+pub(super) fn with_arguments_after_the_first<T>(vm: &Vm, callback: impl FnOnce(&[Value]) -> T) -> T {
     let count = vm.argument_count().saturating_sub(1);
     if count <= STACK_ARGUMENT_CAPACITY {
         let mut arguments = [Value::UNDEFINED; STACK_ARGUMENT_CAPACITY];

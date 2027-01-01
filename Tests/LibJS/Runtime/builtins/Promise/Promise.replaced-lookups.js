@@ -273,3 +273,53 @@ describe("lookups of catch, finally and resolve after many calls", () => {
         expect(value).toBe(2);
     });
 });
+
+describe("construction through a Promise subclass", () => {
+    test("a default constructor still initializes instance elements", () => {
+        class WithField extends Promise {
+            field = 42;
+        }
+        class WithPrivateMethod extends Promise {
+            #method() {
+                return 42;
+            }
+            read() {
+                return this.#method();
+            }
+        }
+
+        expect(WithField.resolve(1).then().field).toBe(42);
+        expect(WithPrivateMethod.withResolvers().promise.read()).toBe(42);
+    });
+
+    test("the default constructor uses the current superclass", () => {
+        class Derived extends Promise {}
+        const original = Derived.resolve(1);
+        let calls = 0;
+        class Replacement extends Promise {
+            constructor(executor) {
+                ++calls;
+                super(executor);
+            }
+        }
+        Object.setPrototypeOf(Derived, Replacement);
+        expect(original.then()).toBeInstanceOf(Derived);
+        expect(Derived.resolve(2)).toBeInstanceOf(Derived);
+        expect(calls).toBe(2);
+    });
+
+    test("a custom constructor can retain the resolving functions", () => {
+        let captured;
+        class Derived extends Promise {
+            constructor(executor) {
+                super((resolve, reject) => {
+                    captured = resolve;
+                    executor(resolve, reject);
+                });
+            }
+        }
+        const { promise, resolve } = Derived.withResolvers();
+        expect(promise).toBeInstanceOf(Derived);
+        expect(resolve).toBe(captured);
+    });
+});
