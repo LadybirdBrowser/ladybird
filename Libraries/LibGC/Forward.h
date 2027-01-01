@@ -34,9 +34,6 @@ class WeakImpl;
 template<typename T>
 class Function;
 
-template<typename T>
-class HeapHashTable;
-
 template<class T>
 class Root;
 
@@ -57,9 +54,6 @@ class HeapVector;
 
 template<class T, size_t inline_capacity = 0>
 class RootVector;
-
-template<typename T, typename TraitsForT, bool IsOrdered>
-class RootHashTable;
 
 template<typename K, typename V>
 class WeakHashMap;

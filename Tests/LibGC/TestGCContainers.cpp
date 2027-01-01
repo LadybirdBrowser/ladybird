@@ -8,11 +8,9 @@
 #include <LibGC/Cell.h>
 #include <LibGC/CellAllocator.h>
 #include <LibGC/Heap.h>
-#include <LibGC/HeapHashTable.h>
 #include <LibGC/HeapVector.h>
 #include <LibGC/Ptr.h>
 #include <LibGC/RootHashMap.h>
-#include <LibGC/RootHashTable.h>
 #include <LibGC/RootVector.h>
 #include <LibGC/Testing.h>
 #include <LibGC/Weak.h>
@@ -343,46 +341,6 @@ TEST_CASE(empty_heap_vector_visit_edges_reports_nothing)
     EXPECT_EQ(visitor.visited_cells.size(), 0u);
 }
 
-TEST_CASE(heap_hash_table_visit_edges_reports_cells)
-{
-    auto& heap = test_heap();
-    auto table = heap.allocate<GC::HeapHashTable<GC::Ref<TestCell>>>();
-
-    auto cell = heap.allocate<TestCell>();
-    table->table().set(cell);
-
-    TestVisitor visitor;
-    table->visit_edges(visitor);
-
-    EXPECT(visitor.visited_cells.contains(cell.ptr()));
-}
-
-TEST_CASE(empty_heap_hash_table_visit_edges_reports_nothing)
-{
-    auto& heap = test_heap();
-    auto table = heap.allocate<GC::HeapHashTable<GC::Ref<TestCell>>>();
-
-    TestVisitor visitor;
-    table->visit_edges(visitor);
-
-    EXPECT_EQ(visitor.visited_cells.size(), 0u);
-}
-
-TEST_CASE(root_hash_table_reports_roots)
-{
-    auto& heap = test_heap();
-    GC::RootHashTable<GC::Ref<TestCell>> table;
-
-    auto cell = heap.allocate<TestCell>();
-    table.set(cell);
-
-    HashMap<GC::Cell*, GC::HeapRoot> roots;
-    table.gather_roots(roots);
-
-    EXPECT(roots.contains(cell.ptr()));
-    EXPECT_EQ(roots.size(), 1u);
-}
-
 template<typename Container, typename AddCell, typename Transfer>
 static void expect_transferred_container_keeps_cell_alive(AddCell add_cell, Transfer transfer)
 {
@@ -403,22 +361,6 @@ static void expect_transferred_container_keeps_cell_alive(AddCell add_cell, Tran
     EXPECT(weak_cell);
 }
 
-TEST_CASE(root_hash_table_adopts_moved_hash_table)
-{
-    auto& heap = test_heap();
-    HashTable<GC::Ref<TestCell>> table;
-
-    auto cell = heap.allocate<TestCell>();
-    table.set(cell);
-    GC::RootHashTable<GC::Ref<TestCell>> root_table { move(table) };
-
-    HashMap<GC::Cell*, GC::HeapRoot> roots;
-    root_table.gather_roots(roots);
-
-    EXPECT(roots.contains(cell.ptr()));
-    EXPECT_EQ(roots.size(), 1u);
-}
-
 TEST_CASE(copied_and_moved_root_hash_maps_keep_cells_alive)
 {
     using Map = GC::RootHashMap<int, GC::Ref<TestCell>>;
@@ -435,31 +377,13 @@ TEST_CASE(copied_and_moved_root_hash_maps_keep_cells_alive)
     });
 }
 
-TEST_CASE(copied_and_moved_root_hash_tables_keep_cells_alive)
-{
-    using Table = GC::RootHashTable<GC::Ref<TestCell>>;
-    auto add_cell = [](Table& table, GC::Ref<TestCell> cell) { table.set(cell); };
-    expect_transferred_container_keeps_cell_alive<Table>(add_cell, [](Optional<Table>& destination, Table& source) { destination = source; });
-    expect_transferred_container_keeps_cell_alive<Table>(add_cell, [](Optional<Table>& destination, Table& source) { destination = move(source); });
-    expect_transferred_container_keeps_cell_alive<Table>(add_cell, [](Optional<Table>& destination, Table& source) {
-        destination.emplace();
-        *destination = source;
-    });
-    expect_transferred_container_keeps_cell_alive<Table>(add_cell, [](Optional<Table>& destination, Table& source) {
-        destination.emplace();
-        *destination = move(source);
-    });
-}
-
 TEST_CASE(empty_containers_report_no_roots)
 {
     GC::RootVector<GC::Ref<TestCell>> vector;
-    GC::RootHashTable<GC::Ref<TestCell>> table;
     GC::RootHashMap<int, GC::Ref<TestCell>> map;
 
     HashMap<GC::Cell*, GC::HeapRoot> roots;
     vector.gather_roots(roots);
-    table.gather_roots(roots);
     map.gather_roots(roots);
 
     EXPECT_EQ(roots.size(), 0u);

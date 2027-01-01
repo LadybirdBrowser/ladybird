@@ -16,7 +16,6 @@
 #include <LibGC/Ptr.h>
 #include <LibGC/Root.h>
 #include <LibGC/RootHashMap.h>
-#include <LibGC/RootHashTable.h>
 #include <LibGC/RootVector.h>
 #include <LibGC/Weak.h>
 
@@ -171,7 +170,6 @@ void rooted_or_not_holding_gc_pointers(State& state)
     GC::RootVector<TracedState> traced_states;
     GC::RootHashMap<int, TracedState> traced_state_map;
     GC::RootHashMap<int, GC::Ref<GC::Cell>> root_map;
-    GC::RootHashTable<GC::Ptr<GC::Cell>> root_table;
     Vector<GC::Weak<GC::Cell>> weak_refs;
     Vector<NonnullOwnPtr<Entry>> owned_entries;
     Vector<EntryWithoutGCPointers> entries_without_gc_pointers;
