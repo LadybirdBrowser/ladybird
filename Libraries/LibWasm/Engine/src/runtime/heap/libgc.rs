@@ -7,7 +7,7 @@
 use super::{
     CELL_FLAGS_OFFSET, CELL_HEADER_SIZE, CellType, OBJECT_CELL_SIZE_CLASSES, TRACE_FUNCTION, TRACE_REFERENCE, cell_size,
 };
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::ptr::NonNull;
 use libgc_api::capi::{self, CellTypeInfo, GCAllocator, GCHeap, GCVisitor};
 use libgc_api::cell::{CELL_KIND_OTHER, CELL_STATE_LIVE};
@@ -28,12 +28,6 @@ unsafe impl Send for Allocators {}
 unsafe impl Sync for Allocators {}
 
 static ALLOCATORS: OnceLock<Allocators> = OnceLock::new();
-
-unsafe extern "C" fn class_name(_: *const c_void, length: *mut usize) -> *const c_char {
-    const NAME: &str = "WebAssembly cell";
-    unsafe { length.write(NAME.len()) };
-    NAME.as_ptr().cast()
-}
 
 /// What LibGC knows each cell type by: its size and name, and the functions it visits and destroys cells with.
 fn type_info(cell_type: CellType) -> (&'static CellTypeInfo, &'static str) {
@@ -88,7 +82,8 @@ fn type_info(cell_type: CellType) -> (&'static CellTypeInfo, &'static str) {
         finalize: None,
         destroy: Some(destroy),
         external_memory_size,
-        class_name: Some(class_name),
+        // NB: Each cell type has an allocator of its own, whose name LibGC then gives its cells.
+        class_name: None,
         traced_on_owner_thread: None,
     }));
     (info, name)
