@@ -857,7 +857,10 @@ fn values_from_storage(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>, kind: Prop
         return Some(Value::from_object(array));
     }
     let array = Array::create_with_elements(vm, realm, |defer_gc| {
-        let indices = view.map_or_else(|| object.indexed_real_size(), TypedArrayBase::enumeration_length);
+        let indices = view.map_or_else(
+            || object.enumerable_indexed_property_count(),
+            TypedArrayBase::enumeration_length,
+        );
         let offsets = (!shape.has_default_string_properties_in_order()).then(|| shape.enumerable_string_offsets(vm));
         let count = indices
             + offsets
@@ -871,33 +874,39 @@ fn values_from_storage(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>, kind: Prop
         } else if !indexed.is_empty() {
             let mut slots = indexed.iter_mut();
             object.for_each_indexed_property(|_, element| {
-                // NB: All indexed attributes are known to be the default.
-                *slots.next().expect("counted the index") = element.value;
+                if element.attributes.is_enumerable() {
+                    *slots.next().expect("counted the index") = element.value;
+                }
             });
             debug_assert_eq!(slots.len(), 0);
         }
-        let mut slots = named.iter_mut();
+        if named.is_empty() {
+            return elements;
+        }
+        // SAFETY: Collection is deferred and these copies only write to the new storage.
+        let source = unsafe { object.named_property_values() };
         if let Some(plan) = offsets {
-            for (&offset, slot) in plan.offsets.iter().zip(slots.by_ref()) {
-                *slot = object.get_direct(offset);
+            debug_assert_eq!(named.len(), plan.offsets.len());
+            for (slot, &offset) in named.iter_mut().zip(&plan.offsets) {
+                *slot = source[offset as usize];
             }
         } else {
-            for (index, slot) in slots.by_ref().enumerate() {
-                *slot = object.get_direct(index as u32);
-            }
+            named.copy_from_slice(source);
         }
-        debug_assert_eq!(slots.len(), 0);
         elements
     });
     Some(Value::from_object(array))
 }
 
-/// Make the pairs in their final slots. The indexed properties all have default attributes.
+/// Make the pairs in their final slots.
 fn entries_from_storage(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>, view: Option<&TypedArrayBase>) -> Gc<Array> {
     let shape = object.shape();
     let pair = |key, value| Value::from_object(Array::create_pair(vm, realm, key, value));
     Array::create_with_elements(vm, realm, |defer_gc| {
-        let count = view.map_or_else(|| object.indexed_real_size(), TypedArrayBase::enumeration_length);
+        let count = view.map_or_else(
+            || object.enumerable_indexed_property_count(),
+            TypedArrayBase::enumeration_length,
+        );
         // NB: Copy out the enumerable keys before allocating any pairs. Collection stays deferred
         //     until the outer array owns all of them.
         let mut elements = shape.with_own_keys(vm, |_, keys, _| {
@@ -912,18 +921,26 @@ fn entries_from_storage(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>, view: Opt
         } else if !indexed.is_empty() {
             let mut entries = indexed.iter_mut();
             object.for_each_indexed_property(|index, element| {
-                *entries.next().expect("counted the index") = pair(index_string(vm, index), element.value);
+                if element.attributes.is_enumerable() {
+                    *entries.next().expect("counted the index") = pair(index_string(vm, index), element.value);
+                }
             });
         }
+        if named.is_empty() {
+            return elements;
+        }
+        // SAFETY: Collection is deferred, and making the pairs cannot modify the source.
+        let source = unsafe { object.named_property_values() };
         if shape.has_default_string_properties_in_order() {
-            for (index, key) in named.iter_mut().enumerate() {
-                *key = pair(*key, object.get_direct(index as u32));
+            debug_assert_eq!(named.len(), source.len());
+            for (key, &value) in named.iter_mut().zip(source) {
+                *key = pair(*key, value);
             }
         } else {
             let plan = shape.enumerable_string_offsets(vm);
             debug_assert_eq!(named.len(), plan.offsets.len());
             for (key, &offset) in named.iter_mut().zip(&plan.offsets) {
-                *key = pair(*key, object.get_direct(offset));
+                *key = pair(*key, source[offset as usize]);
             }
         }
         elements

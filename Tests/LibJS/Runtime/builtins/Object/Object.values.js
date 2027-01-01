@@ -291,3 +291,33 @@ test("enumerating BigInt views handles a partial last batch and both signs", () 
         expect(Object.entries(view)).toEqual([...view].map((value, index) => [String(index), value]));
     }
 });
+
+test("enumerating non-default indices filters hidden accessors and respects getter effects", () => {
+    const object = { 5: 1, 90000: 10, end: 100 };
+    Object.defineProperty(object, 3, { value: 2, enumerable: true });
+    let reads = 0;
+    Object.defineProperty(object, 4, {
+        configurable: true,
+        get() {
+            ++reads;
+            delete object[5];
+            object.end = 200;
+            return 3;
+        },
+    });
+    expect(Object.values(object)).toEqual([2, 1, 10, 100]);
+    expect(Object.entries(object)).toEqual([
+        ["3", 2],
+        ["5", 1],
+        ["90000", 10],
+        ["end", 100],
+    ]);
+    expect(reads).toBe(0);
+    Object.defineProperty(object, 4, { enumerable: true });
+    expect(Object.values(object)).toEqual([2, 3, 10, 200]);
+    expect(reads).toBe(1);
+    expect(Object.entries(Object.freeze([1, , 3]))).toEqual([
+        ["0", 1],
+        ["2", 3],
+    ]);
+});
