@@ -179,11 +179,15 @@ void SharedWorkerScriptFetch::process_response(NonnullRefPtr<Web::Fetch::Infrast
     if (auto const& entry = m_fetch->blob_url_entry(); entry.has_value()) {
         auto data = entry->object.get<Web::FileAPI::SerializedBlobURLEntry::Blob>().data;
         m_fetch->did_read_response_body(*response->unsafe_response());
-        // NB: The worker cannot tell an empty blob from one it failed to copy.
-        if (data.size() == 0)
-            process_response_consume_body(move(response), Core::AnonymousBuffer {});
-        else
-            process_response_consume_body(move(response), IPC::BufferCopiedOnReceipt { move(data) });
+        if (auto* buffer = data.get_pointer<Core::AnonymousBuffer>()) {
+            process_response_consume_body(move(response), IPC::BufferCopiedOnReceipt { move(*buffer) });
+        } else {
+            auto bytes = data.get<Core::ImmutableBytes>().copy_to_byte_buffer();
+            if (bytes.is_error())
+                process_response_consume_body(move(response), {});
+            else
+                process_response_consume_body(move(response), bytes.release_value());
+        }
         return;
     }
 

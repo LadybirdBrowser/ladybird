@@ -101,6 +101,7 @@ set(TEST_SOURCES
     TestAudioServerActivity.cpp
     TestAutocompleteMuxer.cpp
     TestAutocompleteRanker.cpp
+    TestBlobURLStore.cpp
     TestCanonicalBrowsingContextGroup.cpp
     TestCookieJar.cpp
     TestDownloadStore.cpp

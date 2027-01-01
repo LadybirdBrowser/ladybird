@@ -29,7 +29,11 @@ URL::URL::BlobURLEntryStorage* web_url_resolve_a_blob_url(URL::FFI::RustUrl cons
 static FlatPtr create_object_url(FileAPI::BlobURLEntry::Object obj)
 {
     // The createObjectURL(obj) static method must return the result of adding an entry to the blob URL store for obj.
-    return MUST(FileAPI::add_entry_to_blob_url_store(obj)).into_raw();
+    // AD-HOC: The File API specifies no failure result. Return the empty string if we can't store the blob's bytes.
+    auto url = FileAPI::add_entry_to_blob_url_store(obj);
+    if (url.is_error())
+        return Utf16String {}.into_raw();
+    return url.release_value().into_raw();
 }
 
 extern "C" FlatPtr web_url_create_object_url_for_blob(FileAPI::Blob* blob)
