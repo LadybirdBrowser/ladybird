@@ -60,21 +60,29 @@ both([1, 2, 3]);
 // CHECK-NEXT: BranchTaggedEquals ([[SET_ITERATOR]], #empty)
 // CHECK-NOT: CallIntrinsic GetArrayIterator
 
-// Typed arrays are iterated through new array iterators, which are not the iterable itself, so a loop that only got
-// those has no array iterator case, which would only decline.
+// A direct loop over both typed and ordinary arrays keeps its index in a
+// register and reads both observed kinds of elements in compiled code.
 function sumTyped(typed) {
     let total = 0;
     for (const value of typed) total += value;
     return total;
 }
 jit.prepare(sumTyped);
-for (let i = 0; i < 10; ++i) sumTyped(new Uint8Array([i, 1]));
+for (let i = 0; i < 10; ++i) sumTyped(i & 1 ? new Uint8Array([i, 1]) : [i]);
 jit.compile(sumTyped);
+if (sumTyped(new Uint8Array([9, 3, 5]).subarray(1)) !== 8) throw new Error("wrong subarray");
+if (sumTyped(new Uint8Array()) !== 0) throw new Error("wrong empty view");
+if (sumTyped(new Float64Array([1.5, 3])) !== 4.5) throw new Error("wrong typed array fallback");
+if (sumTyped([3, 4]) !== 7) throw new Error("wrong ordinary array");
 
 // CHECK-FUNCTION: sumTyped
 // CHECK-PASS: graph building
 // CHECK-NOT: CallIntrinsic GetArrayIterator
 // CHECK: CallSlowPath GetIterator
+// CHECK: LoadTypedArrayLength
+// CHECK: LoadElementAt TypedArray(Uint8)
+// CHECK: LoadElementAt Holey
+// CHECK-NOT: StoreArrayIteratorIndex
 
 // A loop over a Set that grows while it is iterated gets its iterator and steps it through the runtime. The code
 // depends on the realm watching the iteration methods of Sets, so a change of one discards it. This comes last, as

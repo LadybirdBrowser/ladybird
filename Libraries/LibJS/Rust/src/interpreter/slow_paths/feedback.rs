@@ -133,19 +133,24 @@ pub fn record_iterator_kind(vm: &Vm, slot: u16, iterable: Value, iterator: Optio
 #[inline(never)]
 fn record_iterator_kind_of(vm: &Vm, slot: u16, iterable: Value, iterator: Option<Gc<Object>>) {
     record_for_running_executable(vm, |feedback| {
+        let element_kind = |array: Value| {
+            if !array.is_object() {
+                return 0;
+            }
+            let object = array.as_object();
+            if object.has_magical_length_property() {
+                keyed_feedback_bits::MAGICAL_LENGTH
+            } else if let Some(view) = object.downcast::<TypedArrayBase>() {
+                keyed_feedback_bits::typed_array_bit(view.kind() as u8)
+            } else {
+                0
+            }
+        };
         let kind = match iterator {
             None if iterable.is_string() => keyed_feedback_bits::STRING_ITERATOR,
-            None => keyed_feedback_bits::FAST_ARRAY_MODE,
+            None => keyed_feedback_bits::FAST_ARRAY_MODE | element_kind(iterable),
             Some(iterator) if let Some(array_iterator) = iterator.downcast::<ArrayIterator>() => {
-                let array = array_iterator.array.get();
-                let elements = if array.is_object()
-                    && let Some(view) = array.as_object().downcast::<TypedArrayBase>()
-                {
-                    keyed_feedback_bits::typed_array_bit(view.kind() as u8)
-                } else {
-                    0
-                };
-                elements
+                element_kind(array_iterator.array.get())
                     | keyed_feedback_bits::ARRAY_ITERATOR
                     | match array_iterator.iteration_kind {
                         PropertyKind::Key => keyed_feedback_bits::ARRAY_KEYS,
