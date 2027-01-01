@@ -83,7 +83,7 @@ pub(crate) fn from_property_descriptor_in_realm(
 
 /// FromPropertyDescriptor of a property in storage. None if the accessor
 /// functions or descriptor shape still have to be made.
-#[inline]
+#[inline(always)]
 pub(crate) fn from_stored_property(vm: &Vm, entry: ValueAndAttributes) -> Option<Value> {
     let intrinsics = vm.current_realm()?.intrinsics();
     let (shape, first, second) = if entry.value.is_accessor() {
@@ -142,7 +142,21 @@ fn complete_descriptor_object(
     ))
 }
 
-#[inline]
+/// A complete data descriptor for an already materialized property.
+#[inline(always)]
+pub(crate) fn data_descriptor_object(vm: &Vm, shape: Gc<Shape>, value: Value, attributes: PropertyAttributes) -> Value {
+    debug_assert!(!value.is_accessor());
+    make_descriptor_object(
+        vm,
+        shape,
+        value,
+        Value::from_bool(attributes.is_writable()),
+        attributes.is_enumerable(),
+        attributes.is_configurable(),
+    )
+}
+
+#[inline(always)]
 fn make_descriptor_object(
     vm: &Vm,
     shape: Gc<Shape>,

@@ -123,6 +123,8 @@ struct RareData {
     child_prototype_shapes: Vec<GcWeak<Shape>>,
     own_keys: Option<OwnKeys>,
     enumerable_string_offsets: Option<Rc<EnumerableStringOffsets>>,
+    /// The ordinary object shape for the descriptors of the public keys.
+    descriptor_map_shape: Option<GcWeak<Shape>>,
     /// How objects of the new object shape and of up to two other shapes take a copy of the properties of an object of
     /// this shape (see `Object::copy_properties_in_one_go()`). Boxed, as most shapes with rare data are never copied
     /// from.
@@ -834,6 +836,38 @@ impl Shape {
     fn with_rare_data<R>(&self, vm: &Vm, callback: impl FnOnce(&mut RareData) -> R) -> R {
         let mut rare_data = self.ensure_extra().rare_data.borrow_mut(vm);
         callback(rare_data.get_or_insert_with(Box::default))
+    }
+
+    /// An extensible ordinary object of the current realm with the same keys
+    /// and offsets as this shape. Leave private keys to OrdinaryOwnPropertyKeys.
+    pub(crate) fn descriptor_map_shape(&self, vm: &Vm, realm: Gc<Realm>) -> Option<Gc<Shape>> {
+        if !self.is_dictionary()
+            && let Some(shape) = self
+                .rare_data()
+                .and_then(|data| data.descriptor_map_shape.as_ref()?.get())
+            && shape.realm() == realm
+        {
+            return Some(shape);
+        }
+        let descriptors = self
+            .descriptors
+            .get()?
+            .copy_with_default_attributes(vm, self.property_count())?;
+        let shape = Self::create(vm, realm);
+        shape.set_prototype_without_transition(vm, realm.object_prototype());
+        // NB: The source may contain symbols or a separate enumeration order.
+        shape
+            .flags
+            .set(shape.flags.get() | (self.flags.get() & shape_flag::NEEDS_PROPERTY_FILTER));
+        if self.is_dictionary() {
+            shape.set_dictionary_properties(descriptors);
+        } else {
+            shape.descriptors.set(Some(descriptors));
+            shape.property_count.set(self.property_count());
+            let weak = GcWeak::new(vm.heap(), shape);
+            self.with_rare_data(vm, |data| data.descriptor_map_shape = Some(weak));
+        }
+        Some(shape)
     }
 
     /// A copy can keep all slots and attributes if no keys are private and all attributes are the defaults.

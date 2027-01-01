@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::gc::class::GcCell;
 use crate::gc::defer_gc::DeferGc;
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
@@ -30,7 +31,7 @@ use crate::runtime::object::{
 };
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
-use crate::runtime::property_descriptor::{from_property_descriptor, to_property_descriptor};
+use crate::runtime::property_descriptor::{data_descriptor_object, from_property_descriptor, to_property_descriptor};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::static_properties::{length, method, prototype, static_property_table, string};
@@ -343,6 +344,10 @@ impl ObjectConstructor {
 
         // 1. Let obj be ? ToObject(O).
         let object = vm.argument(0).to_object(vm)?;
+
+        if let Some(descriptors) = descriptors_of_named_properties(vm, realm, &object) {
+            return Ok(Value::from_object(descriptors));
+        }
 
         // 2. Let ownKeys be ? obj.[[OwnPropertyKeys]]().
         let own_keys = object.internal_own_property_keys(vm)?;
@@ -822,6 +827,55 @@ pub(crate) fn try_define_property_without_running_code(
     let mut descriptor =
         crate::runtime::property_descriptor::to_property_descriptor_without_running_code(vm, &attributes.as_object())?;
     target.try_define_own_property_in_storage(vm, &key, &mut descriptor)
+}
+
+/// Make the result with matching property slots, so each descriptor goes
+/// straight into its final position. This never invokes an accessor.
+fn descriptors_of_named_properties(vm: &Vm, realm: Gc<Realm>, object: &Object) -> Option<Gc<Object>> {
+    if !object.own_property_keys_are_those_of_its_shape() || object.has_static_placeholders() {
+        return None;
+    }
+    let source = object.shape();
+    let count = source.property_count();
+    if count == 0 {
+        return Some(Object::create_with_premade_shape(vm, realm.new_object_shape()));
+    }
+    // A plain object of this realm can already have the desired shape.
+    // A dictionary needs a shape of its own to support independent changes.
+    let all_default = source.has_only_default_properties();
+    let shape = if all_default && source.is_dictionary() {
+        realm
+            .new_object_shape()
+            .create_dictionary_transition_with_properties_of(vm, &source)
+    } else if all_default
+        && core::ptr::eq(object.class(), Object::CLASS)
+        && !source.is_prototype_shape()
+        && !source.is_non_extensible()
+        && source.realm() == realm
+        && source.prototype() == Some(realm.object_prototype())
+    {
+        source
+    } else {
+        source.descriptor_map_shape(vm, realm)?
+    };
+    let result = Object::create_with_premade_shape(vm, shape);
+    if all_default {
+        // An accessor cannot have the default attributes since those include Writable.
+        let shape = realm.intrinsics().data_property_descriptor_shape(vm);
+        for offset in 0..count {
+            let value = object.get_direct(offset);
+            result.initialize_direct(offset, data_descriptor_object(vm, shape, value, DEFAULT_ATTRIBUTES));
+        }
+    } else {
+        for offset in 0..count {
+            let entry = ValueAndAttributes::new(object.get_direct(offset), source.attributes_at_offset(offset)?);
+            result.initialize_direct(
+                offset,
+                crate::runtime::property_descriptor::from_stored_property(vm, entry)?,
+            );
+        }
+    }
+    Some(result)
 }
 
 /// Object.getOwnPropertyDescriptor when looking up the property and making
