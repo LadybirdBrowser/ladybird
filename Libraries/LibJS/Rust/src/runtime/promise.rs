@@ -85,6 +85,16 @@ pub fn promise_resolve(vm: &Vm, constructor: Gc<Object>, value: Value) -> ThrowC
     Ok(promise_capability.promise())
 }
 
+/// PromiseResolve(%Promise%, value) in the current realm always returns a Promise.
+#[inline(always)]
+pub(super) fn intrinsic_promise_resolve(vm: &Vm, realm: Gc<Realm>, value: Value) -> ThrowCompletionOr<Gc<Promise>> {
+    Ok(
+        promise_resolve(vm, realm.intrinsics().promise_constructor(vm).upcast(), value)?
+            .downcast::<Promise>()
+            .expect("PromiseResolve of %Promise% returns a Promise"),
+    )
+}
+
 /// Who takes a fast path of promises.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum FastPathCaller {
@@ -157,6 +167,70 @@ pub(crate) fn as_promise(value: Value) -> Option<Gc<Promise>> {
     value.as_object().downcast::<Promise>()
 }
 
+/// A caller that only needs to attach a reaction can use the fulfillment value
+/// of a new promise without ever exposing or allocating the promise itself.
+pub(crate) enum PromiseResolution {
+    Promise(Gc<Promise>),
+    Fulfilled(Value),
+}
+
+impl PromiseResolution {
+    /// PromiseResolve(%Promise%, value) when it needs no observable property access.
+    #[inline(always)]
+    pub(crate) fn try_resolve(vm: &Vm, realm: Gc<Realm>, value: Value, caller: FastPathCaller) -> Option<Self> {
+        if let Some(promise) = as_promise(value) {
+            return is_plain_promise(vm, realm, &promise, caller).then_some(Self::Promise(promise));
+        }
+        if value.is_object()
+            && special_property_cache::known(&value.as_object(), SpecialPropertyKey::Then)
+                .is_none_or(|then| then.is_function())
+        {
+            return None;
+        }
+        Some(Self::Fulfilled(value))
+    }
+
+    #[inline(always)]
+    pub(super) fn for_await(vm: &Vm, realm: Gc<Realm>, value: Value) -> ThrowCompletionOr<Self> {
+        if let Some(resolution) = Self::try_resolve(vm, realm, value, FastPathCaller::Builtin) {
+            return Ok(resolution);
+        }
+        intrinsic_promise_resolve(vm, realm, value).map(Self::Promise)
+    }
+
+    #[inline(always)]
+    pub(super) fn perform_then_with(self, vm: &Vm, handlers: PromiseReactionHandlers) {
+        match self {
+            Self::Promise(promise) => promise.perform_then_with(vm, handlers),
+            Self::Fulfilled(value) => {
+                let job = handlers.job(vm, PromiseReactionType::Fulfill, value);
+                vm.host_enqueue_promise_job()(vm, job.job, job.realm);
+            }
+        }
+    }
+
+    /// Once the async function has resumed, continuing synchronously preserves
+    /// job order if its continuation would be the only job on the queue.
+    #[inline(always)]
+    pub(super) fn try_resume(&self, vm: &Vm) -> Option<(Value, bool)> {
+        let result = match self {
+            Self::Fulfilled(value) => (*value, true),
+            Self::Promise(promise) => match promise.state() {
+                PromiseState::Fulfilled => (promise.result(), true),
+                PromiseState::Rejected => (promise.result(), false),
+                _ => return None,
+            },
+        };
+        if !vm.host_promise_job_queue_is_empty()(vm) {
+            return None;
+        }
+        if let Self::Promise(promise) = self {
+            promise.mark_handled(vm);
+        }
+        Some(result)
+    }
+}
+
 /// PromiseResolve(C, x) where C is %Promise% of `realm` and the steps run no code: x itself for a promise that
 /// is_plain_promise() holds for, whose constructor is C, else a new promise fulfilled with x, for a primitive x and an
 /// object whose "then" the special property cache knows is no function. None, having done nothing, otherwise.
@@ -171,18 +245,14 @@ pub(crate) fn try_promise_resolve(
     if !constructor.is_object() || constructor.as_object() != realm.intrinsics().promise_constructor(vm).upcast() {
         return None;
     }
-    if value.is_object() {
-        let object = value.as_object();
-        if let Some(promise) = object.downcast::<Promise>() {
-            return is_plain_promise(vm, realm, &promise, caller).then(|| promise.upcast());
-        }
-        if special_property_cache::known(&object, SpecialPropertyKey::Then).is_none_or(|then| then.is_function()) {
-            return None;
+    match PromiseResolution::try_resolve(vm, realm, value, caller)? {
+        PromiseResolution::Promise(promise) => Some(promise.upcast()),
+        PromiseResolution::Fulfilled(value) => {
+            let promise = caller.new_promise(vm, realm)?;
+            promise.fulfill_without_reactions(value);
+            Some(promise.upcast())
         }
     }
-    let promise = caller.new_promise(vm, realm)?;
-    promise.fulfill_without_reactions(value);
-    Some(promise.upcast())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
