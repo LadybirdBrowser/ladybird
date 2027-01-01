@@ -31,7 +31,6 @@ use crate::dom::hooks::RENDERED_TEXT_BOX_TABLE_CELL;
 use crate::dom::hooks::RENDERED_TEXT_BOX_TABLE_ROW;
 use crate::dom::hooks::RENDERED_TEXT_BOX_TEXT;
 use crate::dom::hooks::RENDERED_TEXT_BOX_VISIBLE;
-use crate::dom::insert::with_nodes_to_insert;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_objects::create_document_fragment;
 use crate::dom::node_objects::create_text;
@@ -199,9 +198,7 @@ pub(crate) fn set_outer_text(
     }
 
     // 6. Replace this with fragment within this's parent.
-    let validity = with_nodes_to_insert(main_thread, fragment, None, |main_thread, nodes| {
-        replace(main_thread, this, fragment, parent, nodes)
-    });
+    let validity = replace(main_thread, this, fragment, parent);
     if validity != PreInsertValidity::Valid {
         return Err(OuterTextException::Replace(validity));
     }

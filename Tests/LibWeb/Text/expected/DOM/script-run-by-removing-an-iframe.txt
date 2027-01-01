@@ -1,0 +1,112 @@
+insertBefore, with a sibling added before the child
+  script ran
+  added u(), removed , after b
+  added p(iframe()), removed , after u
+  main(b() u() p(iframe()) i()) aside()
+replaceChild, with the new node inserted elsewhere
+  script ran
+  added , removed b(iframe()), after undefined
+  main(i()) aside(p())
+replaceChild, with the children of the fragment changed
+  script ran
+  added u(),i(), removed b(iframe()), after undefined
+  fragment()
+  main(u() i()) aside(p())
+replaceChildren, with the children of the fragment changed
+  script ran
+  added , removed b(iframe()), after undefined
+  added p(),u(),b(iframe()), removed , after undefined
+  fragment(i())
+  main(p() u() b(iframe())) aside("null")
+replaceChildren, with a new child inserted elsewhere
+  script ran
+  added p(), removed b(iframe()), after undefined
+  main(p()) aside(u())
+deleteContents, with a later node removed
+  script ran
+  main() aside()
+extractContents, with a later node removed
+  script ran
+  fragment(b(iframe()) u())
+  main() aside()
+extractContents, with the end removed
+  script ran
+  fragment(b(iframe()))
+  main(p()) aside()
+deleteContents, with a later node inserted elsewhere
+  script ran
+  main() aside(i())
+extractContents, with a later node inserted elsewhere
+  script ran
+  fragment(b(iframe()) u())
+  main() aside(i())
+extractContents, with the end inserted elsewhere
+  script ran
+  fragment(b(iframe()))
+  main(p()) aside("text")
+insertNode, with the node inserted elsewhere
+  script ran
+  main(b()) aside(p(iframe()))
+remove, with the node inserted again
+  script ran
+  the later iframe has a new window: true
+  the style element has its sheet: true
+  as many sheets as before: true
+  main() aside(p(iframe() iframe() style()))
+replaceChildren, with a later child inserted elsewhere
+  script ran
+  added , removed i(), after undefined
+  added p(), removed b(iframe()),i(), after undefined
+  main(p()) aside(i())
+replaceChildren, with a child added by append()
+  script ran
+  added u(), removed , after i
+  added p(), removed b(iframe()),i(), after undefined
+  main(p()) aside()
+replaceChildren, with a child added by prepend()
+  script ran
+  added u(), removed , after undefined
+  added p(), removed b(iframe()),i(), after undefined
+  main(p()) aside()
+remove, with two iframes whose script inserts nodes again
+  script ran
+  script ran
+  p()
+  the iframes have the old windows: false
+  connected iframes have windows: true
+  main() aside(b(iframe()) i(iframe()))
+remove, with the shadow root inserted elsewhere
+  script ran
+  script ran
+  connected iframes have windows: true
+  main() aside(b(iframe() iframe() iframe()))
+append of an option, with the option inserted elsewhere
+  select(button(selectedcontent(iframe())) option(iframe()) option())
+  script ran
+  main(select(button(selectedcontent()) option())) aside(option(iframe()))
+insertBefore of a selected option, inserted elsewhere
+  select(button(selectedcontent(iframe())) option(iframe()) option())
+  script ran
+  later element connected
+  main(select(button(selectedcontent()) option(iframe()) option() div(later-element()))) aside(option())
+  later element disconnected
+moveBefore of a selected option, inserted elsewhere
+  later element connected
+  select(button(selectedcontent(iframe())) option(iframe()) option())
+  script ran
+  later element moved
+  main(select(button(selectedcontent(iframe())) option(iframe()) option() div(later-element()))) aside(option())
+  later element disconnected
+remove, with custom elements
+  later element connected
+  option disconnected
+  later element disconnected
+  main() aside()
+misnested tags, with a later node removed
+  script ran
+  body(a() p(a(iframe() i())))
+  main() aside()
+misnested tags, with a later node inserted elsewhere
+  script ran
+  body(a() p(a(iframe() i())))
+  main() aside(b())

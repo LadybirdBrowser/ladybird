@@ -1,0 +1,296 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        function startNavigation(iframe, onAbort) {
+            const navigation = iframe.contentWindow.navigation;
+            let signal;
+            navigation.addEventListener("navigate", event => {
+                signal = event.signal;
+                event.intercept({ handler: () => new Promise(() => {}) });
+            });
+            navigation.navigate("#pending");
+            AbortSignal.any([signal]).addEventListener("abort", () => {
+                println("  script ran");
+                onAbort();
+            });
+        }
+
+        async function addIframe(parent) {
+            const iframe = document.createElement("iframe");
+            iframe.src = "../../data/blank.html";
+            await new Promise(resolve => {
+                iframe.onload = resolve;
+                parent.append(iframe);
+            });
+            return iframe;
+        }
+
+        function describe(node) {
+            if (node.nodeType === Node.TEXT_NODE) return `"${node.data}"`;
+            return `${node.localName ?? "fragment"}(${[...node.childNodes].map(describe).join(" ")})`;
+        }
+
+        async function runCase(name, html, test) {
+            println(name);
+            const container = document.body.appendChild(document.createElement("div"));
+            container.innerHTML = `<main>${html}</main><aside></aside>`;
+            const [main, aside] = container.children;
+            try {
+                await test(main, aside);
+            } catch (error) {
+                println(`  threw ${error.name}`);
+            }
+            println(`  ${describe(main)} ${describe(aside)}`);
+            container.remove();
+        }
+
+        function observeChildren(parent) {
+            const observer = new MutationObserver(() => {});
+            observer.observe(parent, { childList: true });
+            return () => {
+                for (const record of observer.takeRecords()) {
+                    println(
+                        `  added ${[...record.addedNodes].map(describe)}, removed ${[...record.removedNodes].map(describe)}, after ${record.previousSibling?.localName}`
+                    );
+                }
+            };
+        }
+
+        await runCase("insertBefore, with a sibling added before the child", "<b></b><i></i>", async (main, aside) => {
+            const node = aside.appendChild(document.createElement("p"));
+            const iframe = await addIframe(node);
+            const child = main.lastChild;
+            startNavigation(iframe, () => child.before(document.createElement("u")));
+            const printRecords = observeChildren(main);
+            main.insertBefore(node, child);
+            printRecords();
+        });
+
+        await runCase("replaceChild, with the new node inserted elsewhere", "<b></b><i></i>", async (main, aside) => {
+            const child = main.firstChild;
+            const node = document.createElement("p");
+            startNavigation(await addIframe(child), () => aside.append(node));
+            const printRecords = observeChildren(main);
+            main.replaceChild(node, child);
+            printRecords();
+        });
+
+        for (const method of ["replaceChild", "replaceChildren"]) {
+            await runCase(`${method}, with the children of the fragment changed`, "<b></b>", async (main, aside) => {
+                const child = main.firstChild;
+                const fragment = new DocumentFragment();
+                fragment.append(document.createElement("p"), document.createElement("u"));
+                startNavigation(await addIframe(child), () => {
+                    aside.append(fragment.firstChild);
+                    fragment.append(document.createElement("i"));
+                });
+                const printRecords = observeChildren(main);
+                main[method](fragment, child);
+                printRecords();
+                println(`  ${describe(fragment)}`);
+            });
+        }
+
+        await runCase("replaceChildren, with a new child inserted elsewhere", "<b></b>", async (main, aside) => {
+            const [first, second] = [document.createElement("p"), document.createElement("u")];
+            startNavigation(await addIframe(main.firstChild), () => aside.append(second));
+            const printRecords = observeChildren(main);
+            main.replaceChildren(first, second);
+            printRecords();
+        });
+
+        for (const [what, change] of [
+            ["removed", (node, aside) => node.remove()],
+            ["inserted elsewhere", (node, aside) => aside.append(node)],
+        ]) {
+            await runCase(`deleteContents, with a later node ${what}`, "<b></b><i></i><u></u>", async (main, aside) => {
+                startNavigation(await addIframe(main.firstChild), () => change(main.querySelector("i"), aside));
+                const range = new Range();
+                range.selectNodeContents(main);
+                range.deleteContents();
+            });
+
+            await runCase(
+                `extractContents, with a later node ${what}`,
+                "<b></b><i></i><u></u>",
+                async (main, aside) => {
+                    startNavigation(await addIframe(main.firstChild), () => change(main.querySelector("i"), aside));
+                    const range = new Range();
+                    range.selectNodeContents(main);
+                    println(`  ${describe(range.extractContents())}`);
+                }
+            );
+
+            await runCase(`extractContents, with the end ${what}`, "<b></b><p>text</p>", async (main, aside) => {
+                const end = main.lastChild.firstChild;
+                startNavigation(await addIframe(main.firstChild), () => change(end, aside));
+                const range = new Range();
+                range.setStart(main, 0);
+                range.setEnd(end, 2);
+                println(`  ${describe(range.extractContents())}`);
+            });
+        }
+
+        await runCase("insertNode, with the node inserted elsewhere", "<b></b><p></p>", async (main, aside) => {
+            const node = main.lastChild;
+            startNavigation(await addIframe(node), () => aside.append(node));
+            const range = new Range();
+            range.setStart(main, 0);
+            range.insertNode(node);
+        });
+
+        await runCase("remove, with the node inserted again", "<p></p>", async (main, aside) => {
+            const node = main.firstChild;
+            startNavigation(await addIframe(node), () => aside.append(node));
+            const laterIframe = await addIframe(node);
+            const laterWindow = laterIframe.contentWindow;
+            const style = node.appendChild(document.createElement("style"));
+            const sheetCount = document.styleSheets.length;
+            node.remove();
+            println(`  the later iframe has a new window: ${![null, laterWindow].includes(laterIframe.contentWindow)}`);
+            println(`  the style element has its sheet: ${document.styleSheets[sheetCount - 1] === style.sheet}`);
+            println(`  as many sheets as before: ${document.styleSheets.length === sheetCount}`);
+        });
+
+        await runCase(
+            "replaceChildren, with a later child inserted elsewhere",
+            "<b></b><i></i>",
+            async (main, aside) => {
+                const later = main.lastChild;
+                startNavigation(await addIframe(main.firstChild), () => aside.append(later));
+                const printRecords = observeChildren(main);
+                main.replaceChildren(document.createElement("p"));
+                printRecords();
+            }
+        );
+
+        for (const method of ["append", "prepend"]) {
+            await runCase(`replaceChildren, with a child added by ${method}()`, "<b></b><i></i>", async main => {
+                startNavigation(await addIframe(main.firstChild), () => main[method](document.createElement("u")));
+                const printRecords = observeChildren(main);
+                main.replaceChildren(document.createElement("p"));
+                printRecords();
+            });
+        }
+
+        await runCase("remove, with two iframes whose script inserts nodes again", "<p></p>", async (main, aside) => {
+            const node = main.firstChild;
+            const first = node.appendChild(document.createElement("b"));
+            const second = node.appendChild(document.createElement("i"));
+            const iframes = [];
+            const windows = [];
+            for (const [parent, other] of [
+                [first, second],
+                [second, first],
+            ]) {
+                const iframe = await addIframe(parent);
+                iframes.push(iframe);
+                windows.push(iframe.contentWindow);
+                startNavigation(iframe, () => aside.append(other));
+            }
+            node.remove();
+            println(`  ${describe(node)}`);
+            println(
+                `  the iframes have the old windows: ${iframes.some((iframe, i) => iframe.contentWindow === windows[i])}`
+            );
+            println(
+                `  connected iframes have windows: ${iframes.every(iframe => iframe.isConnected === (iframe.contentWindow !== null))}`
+            );
+        });
+
+        await runCase("remove, with the shadow root inserted elsewhere", "<p></p>", async (main, aside) => {
+            const host = main.firstChild;
+            const shadowRoot = host.attachShadow({ mode: "open" });
+            const child = shadowRoot.appendChild(document.createElement("b"));
+            const iframes = [];
+            for (let i = 0; i < 3; ++i) iframes.push(await addIframe(child));
+            startNavigation(iframes[0], () => aside.append(shadowRoot));
+            startNavigation(iframes[1], () => child.remove());
+            host.remove();
+            println(
+                `  connected iframes have windows: ${iframes.every(iframe => iframe.isConnected === (iframe.contentWindow !== null))}`
+            );
+        });
+
+        // Makes a select element whose selectedcontent element holds the clone of an option with an iframe.
+        async function addSelect(main, onAbort) {
+            const select = main.appendChild(document.createElement("select"));
+            const selectedcontent = document.createElement("selectedcontent");
+            select.appendChild(document.createElement("button")).append(selectedcontent);
+            const option = document.createElement("option");
+            const iframe = option.appendChild(document.createElement("iframe"));
+            iframe.src = "../../data/blank.html";
+            select.append(option, document.createElement("option"));
+            select.selectedIndex = 1;
+            select.selectedIndex = 0;
+            println(`  ${describe(select)}`);
+            const clone = selectedcontent.querySelector("iframe");
+            await new Promise(resolve => (clone.onload = resolve));
+            startNavigation(clone, () => onAbort(option));
+            return { select, option };
+        }
+
+        await runCase("append of an option, with the option inserted elsewhere", "", async (main, aside) => {
+            const { option } = await addSelect(main, option => aside.append(option));
+            main.append(option);
+        });
+
+        class LaterElement extends HTMLElement {
+            connectedCallback() {
+                println("  later element connected");
+            }
+            connectedMoveCallback() {
+                println("  later element moved");
+            }
+            disconnectedCallback() {
+                println("  later element disconnected");
+            }
+        }
+        customElements.define("later-element", LaterElement);
+
+        for (const method of ["insertBefore", "moveBefore"]) {
+            await runCase(`${method} of a selected option, inserted elsewhere`, "", async (main, aside) => {
+                const group = document.createElement("div");
+                const option = group.appendChild(document.createElement("option"));
+                option.selected = true;
+                group.append(document.createElement("later-element"));
+                if (method === "moveBefore") main.append(group);
+                const { select } = await addSelect(main, () => aside.append(option));
+                select[method](group, null);
+            });
+        }
+
+        await runCase("remove, with custom elements", "", async main => {
+            class CustomOption extends HTMLOptionElement {
+                disconnectedCallback() {
+                    println("  option disconnected");
+                }
+            }
+            customElements.define("custom-option", CustomOption, { extends: "option" });
+            const option = main.appendChild(document.createElement("option", { is: "custom-option" }));
+            option.append(document.createElement("later-element"));
+            option.remove();
+        });
+
+        for (const [what, change] of [
+            ["removed", (node, aside) => node.remove()],
+            ["inserted elsewhere", (node, aside) => aside.append(node)],
+        ]) {
+            await runCase(`misnested tags, with a later node ${what}`, "", async (main, aside) => {
+                const parsed = (await addIframe(document.body)).contentDocument;
+                parsed.open();
+                parsed.write("<!doctype html><a><p>");
+                const paragraph = parsed.querySelector("p");
+                const iframe = await addIframe(paragraph);
+                parsed.write("<b></b><i></i>");
+                startNavigation(iframe, () => change(paragraph.querySelector("b"), aside));
+                parsed.write("</a>");
+                parsed.close();
+                println(`  ${describe(parsed.body)}`);
+                parsed.defaultView.frameElement.remove();
+            });
+        }
+        done();
+    });
+</script>

@@ -10,7 +10,8 @@
 use super::element::is_custom;
 use super::element_steps::ChildrenChangeKind;
 use super::element_steps::run_children_changed_steps;
-use super::element_steps::run_removing_steps;
+use super::element_steps::run_class_removing_steps;
+use super::element_steps::run_common_removing_steps;
 use super::hooks;
 use super::hooks::IsSubtreeRoot;
 use super::id_map;
@@ -28,6 +29,8 @@ use super::node_class::NodeClassId;
 use super::node_core::CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT;
 use super::node_ref::NodeRef;
 use super::node_ref::RawNodeRef;
+use super::pending_removing_steps::class_removing_steps_can_run_script;
+use super::pending_removing_steps::run_removing_steps_that_can_run_script;
 use super::range::live_range_pre_remove_steps;
 use super::range::live_range_pre_remove_steps_for_all_children;
 use super::rooted_nodes::RootedNodes;
@@ -55,6 +58,8 @@ use crate::html::custom_element_reactions::enqueue_a_custom_element_callback_rea
 use crate::html::custom_element_registry::LifecycleCallback;
 use crate::html::focus::focused_area;
 use crate::html::named_properties;
+use crate::html::option::first_ancestor_of_class;
+use crate::html::selected_content::has_selectedcontent;
 use crate::layout::layout_changes::queue_detach_for_removal;
 use crate::stage::MainThread;
 
@@ -158,7 +163,7 @@ pub(super) fn remove_all_children_with_steps(
     descendants: DescendantRemoval,
 ) {
     // AD-HOC: The remove algorithm for each child in tree order. The steps that concern only the parent run once for
-    //         all of the children, as noted under each. Nothing that runs between two removals can run script.
+    //         all of the children, as noted under each.
 
     if parent.first_child().is_none() {
         return;
@@ -168,7 +173,6 @@ pub(super) fn remove_all_children_with_steps(
     hooks::prepare_to_disconnect(main_thread, parent);
 
     let mut children_removal = begin_removing_all_children(parent);
-    let parent_root = parent.root();
 
     // 3. Run the live range pre-remove steps, given node.
     // NB: Run once for all of the children before any is removed. Each child is the first child when its turn comes,
@@ -189,7 +193,9 @@ pub(super) fn remove_all_children_with_steps(
     while let Some(node) = parent.first_child() {
         // 1. Let parent be node’s parent.
         // 2. Assert: parent is non-null.
-        // NB: The parent is the parent of every child removed here.
+        // NB: The parent is the parent of every child removed here. Script that ran as a child left can have moved it
+        //     to another tree.
+        let parent_root = parent.root();
 
         let facts = prepare_removal(main_thread, node, parent, Some(&mut children_removal));
 
@@ -463,26 +469,40 @@ fn removal_of_all_children_can_be_reported_at_once(parent: NodeRef) -> bool {
 }
 
 /// Reports the removal of a run of the children of `parent`, from the first on, and answers how many children it has.
-// OPTIMIZATION: This reports what report_removal() does for each child, with one walk for the whole run. The removing
-//               steps of a navigable container can run script, so the run ends with the first child that holds one.
+// OPTIMIZATION: This reports what report_removal() does for each child, with one walk for the whole run. The run ends
+//               with the first child that holds a node whose removing steps can run script.
 fn report_removal_of_children(main_thread: &mut MainThread<'_>, parent: NodeRef) -> usize {
     with_rooted_nodes(main_thread, |main_thread, nodes| {
         let mut a_child_contributes_to_layout_tree = false;
         let mut child_count = 0;
+        // OPTIMIZATION: Those of an option run none in a select without a selectedcontent. The answer is kept for the
+        //               options that follow in the same select.
+        let mut select_of_last_option = None;
+        let mut option_can_run_script = |option: NodeRef| {
+            let select = first_ancestor_of_class(option, NodeClassId::HTMLSelectElement);
+            match select_of_last_option {
+                Some((last_select, can_run_script)) if last_select == select => can_run_script,
+                _ => {
+                    let can_run_script = select.is_some_and(has_selectedcontent);
+                    select_of_last_option = Some((select, can_run_script));
+                    can_run_script
+                }
+            }
+        };
         for child in parent.children() {
             child_count += 1;
             a_child_contributes_to_layout_tree =
                 a_child_contributes_to_layout_tree || contributes_to_layout_tree(main_thread, child);
-            let mut holds_a_navigable_container = false;
+            let mut can_run_script = false;
             for node in shadow_including_inclusive_descendants(child) {
                 if node == child || descendant_needs_removal_report(node) {
                     nodes.push(node);
                 }
-                if node.class_id().is_a(NodeClassId::NavigableContainer) {
-                    holds_a_navigable_container = true;
-                }
+                can_run_script = can_run_script
+                    || (class_removing_steps_can_run_script(node)
+                        && (node.class_id() != NodeClassId::HTMLOptionElement || option_can_run_script(node)));
             }
-            if holds_a_navigable_container {
+            if can_run_script {
                 break;
             }
         }
@@ -576,8 +596,9 @@ fn run_removing_steps_for_subtree(
     // 12. If node is custom and isParentConnected is true, then enqueue a custom element callback reaction with node,
     //     callback name "disconnectedCallback", and « ».
     // 13. Run the removing steps with node, true, and parent.
-    // AD-HOC: The removing steps run first, and isParentConnected is read after them. The same goes for each
-    //         descendant below, whose removing steps run before its reaction is enqueued.
+    // AD-HOC: The removing steps run first. The same goes for each descendant below, whose removing steps run before
+    //         its reaction is enqueued. But those that can run script run after all others and after the reactions are
+    //         enqueued, see pending_removing_steps.rs.
     // OPTIMIZATION: The cores tell which nodes of a subtree the style engine did not track the removing steps have
     //               nothing to do for, and which character data and doctypes they have nothing to do for in any
     //               subtree, see steps.rs. Neither is such a node custom with a connected parent.
@@ -628,84 +649,73 @@ fn run_removing_steps_for_subtree(
         }
         crate::editing::composition::clear_detached_marked_text(parent.document());
     }
-    if steps_may_do_something(node)
+    let is_parent_connected = parent.is_connected();
+    let node_has_steps_left = steps_may_do_something(node)
         && (!parent_root.is_connected()
-            || !try_finish_element_removing_steps(node, IsSubtreeRoot::Yes, &mut form_control_left))
-    {
-        // NB: The removing steps can run script, which must see that the controls so far have left.
-        if core::mem::take(&mut form_control_left) {
-            invalidate_after_form_control_left(main_thread, parent);
+            || !try_finish_element_removing_steps(node, IsSubtreeRoot::Yes, &mut form_control_left));
+    let run_steps = |main_thread: &mut MainThread<'_>, removed: NodeRef, class_steps_wait: bool| {
+        let is_subtree_root = if removed == node {
+            IsSubtreeRoot::Yes
+        } else {
+            IsSubtreeRoot::No
+        };
+        // OPTIMIZATION: An element whose animations were never created has none to cancel.
+        if was_tracked_by_style_engine
+            // SAFETY: The node is live, and its prefix does not change during the call.
+            && removed.element_prefix().is_some_and(|prefix| unsafe { prefix.has_animations() })
+        {
+            // SAFETY: The element is live.
+            unsafe { web_dom_element_cancel_css_animations_and_transitions(removed) };
         }
-        cancel_animations_and_run_removing_steps(
-            main_thread,
-            node,
-            IsSubtreeRoot::Yes,
-            parent,
-            parent_root,
-            was_tracked_by_style_engine,
-        );
-        // NB: For node, isParentConnected is read after its removing steps.
-        enqueue_disconnected_callback_reaction(main_thread, node, parent.is_connected());
+        run_common_removing_steps(main_thread, removed, is_subtree_root, parent, parent_root);
+        if !class_steps_wait {
+            run_class_removing_steps(main_thread, removed, is_subtree_root, parent, parent_root);
+        }
+        enqueue_disconnected_callback_reaction(main_thread, removed, is_parent_connected);
+    };
+    let class_steps_of_node_wait = node_has_steps_left && class_removing_steps_can_run_script(node);
+    if node_has_steps_left {
+        run_steps(main_thread, node, class_steps_of_node_wait);
     }
-    // OPTIMIZATION: The walk above finished these steps, or the transfer checked them already. Only the root checks for
-    //               pointer lock.
-    if descendant_steps_are_finished {
+    // OPTIMIZATION: The walk above finished the steps of the descendants, or the transfer checked them already. Only
+    //               the root checks for pointer lock.
+    if descendant_steps_are_finished || (node.first_child().is_none() && node.shadow_root().is_none()) {
         if form_control_left {
             invalidate_after_form_control_left(main_thread, parent);
         }
+        if class_steps_of_node_wait {
+            run_removing_steps_that_can_run_script(main_thread, &[node], node, parent, parent_root);
+        }
         return;
     }
-    let is_parent_connected = parent.is_connected();
 
     // 14. For each shadow-including descendant descendant of node, in shadow-including tree order:
     //     1. If descendant is custom and isParentConnected is true, then enqueue a custom element callback reaction
     //        with descendant, callback name "disconnectedCallback", and « ».
     //     2. Run the removing steps with descendant, false, and parent.
-    for_each_shadow_including_descendant(node, &mut |descendant| {
-        if !steps_may_do_something(descendant)
-            || try_finish_element_removing_steps(descendant, IsSubtreeRoot::No, &mut form_control_left)
-        {
-            return;
+    with_rooted_nodes(main_thread, |main_thread, waiting_nodes| {
+        if class_steps_of_node_wait {
+            waiting_nodes.push(node);
         }
-        // NB: The removing steps can run script, which must see that the controls so far have left.
-        if core::mem::take(&mut form_control_left) {
+        for_each_shadow_including_descendant(node, &mut |descendant| {
+            if !steps_may_do_something(descendant)
+                || try_finish_element_removing_steps(descendant, IsSubtreeRoot::No, &mut form_control_left)
+            {
+                return;
+            }
+            let class_steps_wait = class_removing_steps_can_run_script(descendant);
+            if class_steps_wait {
+                waiting_nodes.push(descendant);
+            }
+            run_steps(main_thread, descendant, class_steps_wait);
+        });
+        if form_control_left {
             invalidate_after_form_control_left(main_thread, parent);
         }
-        cancel_animations_and_run_removing_steps(
-            main_thread,
-            descendant,
-            IsSubtreeRoot::No,
-            parent,
-            parent_root,
-            was_tracked_by_style_engine,
-        );
-        enqueue_disconnected_callback_reaction(main_thread, descendant, is_parent_connected);
+        if !waiting_nodes.is_empty() {
+            run_removing_steps_that_can_run_script(main_thread, waiting_nodes.as_slice(), node, parent, parent_root);
+        }
     });
-    if form_control_left {
-        invalidate_after_form_control_left(main_thread, parent);
-    }
-}
-
-/// Runs the removing steps with `node`, after cancelling the CSS animations and transitions of a tracked element.
-///
-/// Can run script, allocate and change the tree.
-fn cancel_animations_and_run_removing_steps(
-    main_thread: &mut MainThread<'_>,
-    node: NodeRef,
-    is_subtree_root: IsSubtreeRoot,
-    parent: NodeRef,
-    parent_root: NodeRef,
-    was_tracked_by_style_engine: bool,
-) {
-    // OPTIMIZATION: An element whose animations were never created has none to cancel.
-    if was_tracked_by_style_engine
-        // SAFETY: The node is live, and its prefix does not change during the call.
-        && node.element_prefix().is_some_and(|prefix| unsafe { prefix.has_animations() })
-    {
-        // SAFETY: The element is live.
-        unsafe { web_dom_element_cancel_css_animations_and_transitions(node) };
-    }
-    run_removing_steps(main_thread, node, is_subtree_root, parent, parent_root);
 }
 
 /// Enqueues a custom element callback reaction with `node`, callback name "disconnectedCallback", and « », if `node` is

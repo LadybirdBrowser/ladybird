@@ -44,10 +44,12 @@ use super::node_class::SHELL_FORWARDED_STEPS;
 use super::node_ref::NodeRef;
 use super::qualified_name::QualifiedNameImpl;
 use super::rooted_nodes::RootedNodes;
+use super::rooted_nodes::with_rooted_nodes;
 use super::slots;
 use super::strings::BorrowedString;
 use super::strings::StringField;
 use super::svg_geometry_element;
+use super::tree::shadow_including_inclusive_descendants;
 use crate::css::style::bridge::ElementBoxKind;
 use crate::css::style_value_arc::StyleValueArc;
 use crate::html::attribute_change_steps;
@@ -1375,6 +1377,16 @@ pub(super) fn run_insertion_steps(
     node: NodeRef,
     subtree_insertion_root: Option<NodeRef>,
 ) {
+    run_common_insertion_steps(main_thread, node, subtree_insertion_root);
+    run_class_insertion_steps(main_thread, node);
+}
+
+/// Runs the insertion steps with `node`, except for those of its class.
+pub(super) fn run_common_insertion_steps(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    subtree_insertion_root: Option<NodeRef>,
+) {
     node::insertion_steps(main_thread, node, subtree_insertion_root);
     if !node.is_element() {
         return;
@@ -1383,6 +1395,12 @@ pub(super) fn run_insertion_steps(
     if node.class_id().is_a(NodeClassId::SVGElement) {
         svg::svg_element::insertion_steps(main_thread, node);
     }
+}
+
+/// Runs the insertion steps of the class of `node`, if it has any.
+///
+/// Can run script, allocate and change the tree.
+pub(super) fn run_class_insertion_steps(main_thread: &mut MainThread<'_>, node: NodeRef) {
     if let Some(insertion_steps) = element_steps(node.class_id()).insertion_steps {
         insertion_steps(main_thread, node);
     }
@@ -1398,6 +1416,18 @@ pub(super) fn run_removing_steps(
     old_ancestor: NodeRef,
     old_root: NodeRef,
 ) {
+    run_common_removing_steps(main_thread, node, is_subtree_root, old_ancestor, old_root);
+    run_class_removing_steps(main_thread, node, is_subtree_root, old_ancestor, old_root);
+}
+
+/// Runs the removing steps with `node`, except for those of its class.
+pub(super) fn run_common_removing_steps(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    is_subtree_root: IsSubtreeRoot,
+    old_ancestor: NodeRef,
+    old_root: NodeRef,
+) {
     node::removing_steps(main_thread, node, old_ancestor, old_root);
     if !node.is_element() {
         return;
@@ -1406,15 +1436,27 @@ pub(super) fn run_removing_steps(
     if node.class_id().is_a(NodeClassId::SVGElement) {
         svg::svg_element::removing_steps(main_thread, node, is_subtree_root, old_ancestor, old_root);
     }
+}
+
+/// Runs the removing steps of the class of `node`, if it has any.
+///
+/// Can run script, allocate and change the tree.
+pub(super) fn run_class_removing_steps(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    is_subtree_root: IsSubtreeRoot,
+    old_ancestor: NodeRef,
+    old_root: NodeRef,
+) {
     if let Some(removing_steps) = element_steps(node.class_id()).removing_steps {
         removing_steps(main_thread, node, is_subtree_root, old_ancestor, old_root);
     }
 }
 
-/// Runs the moving steps with `node`: those of every node, those of every element, and those of its class.
+/// Runs the moving steps with `node`, except for those of its class.
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
-pub(super) fn run_moving_steps(
+pub(super) fn run_common_moving_steps(
     main_thread: &mut MainThread<'_>,
     node: NodeRef,
     is_subtree_root: IsSubtreeRoot,
@@ -1429,8 +1471,70 @@ pub(super) fn run_moving_steps(
     if node.class_id().is_a(NodeClassId::SVGElement) {
         svg::svg_element::moving_steps(main_thread, node, is_subtree_root, old_ancestor);
     }
+}
+
+/// Runs the moving steps of the class of `node`, if it has any.
+///
+/// Allocates. Those of an option can run script and change the tree, see [`WaitingOptions`].
+pub(super) fn run_class_moving_steps(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    is_subtree_root: IsSubtreeRoot,
+    old_ancestor: NodeRef,
+) {
     if let Some(moving_steps) = element_steps(node.class_id()).moving_steps {
         moving_steps(main_thread, node, is_subtree_root, old_ancestor);
+    }
+}
+
+/// The options that a walk over a subtree came across as it ran the insertion or moving steps. The steps of their
+/// class can take the clone of an option out of a selectedcontent element, which can run script.
+///
+/// AD-HOC: The spec runs them in tree order with all others. Here, they wait until the walk is over, since script can
+///         change the tree, and the walk would go on from wherever the option is by then.
+#[derive(Default)]
+pub(super) struct WaitingOptions {
+    first: Option<NodeRef>,
+    has_more: bool,
+}
+
+impl WaitingOptions {
+    /// Takes note of `node`, and answers true, if the steps of its class have to wait.
+    #[inline(always)]
+    pub(super) fn add(&mut self, node: NodeRef) -> bool {
+        if node.class_id() != NodeClassId::HTMLOptionElement {
+            return false;
+        }
+        self.has_more = self.first.is_some();
+        self.first.get_or_insert(node);
+        true
+    }
+
+    // NB: The steps of an option go by where it is as they run, and do nothing if they ran for that place already.
+    #[inline(always)]
+    pub(super) fn run(
+        self,
+        main_thread: &mut MainThread<'_>,
+        subtree_root: NodeRef,
+        steps: impl Fn(&mut MainThread<'_>, NodeRef),
+    ) {
+        let Some(first) = self.first else {
+            return;
+        };
+        // OPTIMIZATION: A single option, such as each one that a parser inserts, needs no list.
+        if !self.has_more {
+            return steps(main_thread, first);
+        }
+        with_rooted_nodes(main_thread, |main_thread, options| {
+            for node in shadow_including_inclusive_descendants(subtree_root) {
+                if node.class_id() == NodeClassId::HTMLOptionElement {
+                    options.push(node);
+                }
+            }
+            for &option in options.as_slice() {
+                steps(main_thread, option);
+            }
+        });
     }
 }
 
