@@ -744,6 +744,7 @@ impl RetainedState {
                 || composition_owed
                 || pseudo_elements.moved
                 || self.container_effects_for_host.get(&node).is_some()
+                || crate::dom::anchor_name_map::holds_anchor_names(installed.computed_values().anchor())
             {
                 let sets = &self.computed_group_sets;
                 let old_view = match old == 0 || below_display_none {

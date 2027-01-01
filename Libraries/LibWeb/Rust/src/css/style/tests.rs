@@ -1909,6 +1909,22 @@ pub(super) fn staged_hover_shadow_fixture() -> (StyleEngine, [StyleNodeID; 10]) 
     (engine, nodes)
 }
 
+#[test]
+fn shadow_including_order_visits_the_shadow_tree_before_the_hosts_light_children() {
+    let (engine, nodes) = staged_hover_shadow_fixture();
+    let order = [1, 2, 3, 4, 5, 9, 7, 8, 6].map(|index| nodes[index]);
+    for (index, &node) in order.iter().enumerate() {
+        assert!(engine.shadow_including_preorder(node).eq(order));
+        for (other_index, &other) in order.iter().enumerate() {
+            let mut remaining = 128;
+            assert_eq!(
+                engine.precedes_in_shadow_including_order(node, other, &mut remaining),
+                Some(index < other_index)
+            );
+        }
+    }
+}
+
 pub(super) fn assert_staged_hover_facts(engine: &StyleEngine, nodes: &[StyleNodeID; 10], expected: &[usize]) {
     let actual: Vec<_> = nodes
         .iter()

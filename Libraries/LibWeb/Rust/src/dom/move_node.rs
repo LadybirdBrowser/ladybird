@@ -10,7 +10,6 @@
 use super::document;
 use super::editability::is_in_editable_subtree;
 use super::element::is_custom;
-use super::element::unregister_anchor_names_before_leaving_tree_scope;
 use super::element_steps::run_moving_steps;
 use super::hooks;
 use super::hooks::IsSubtreeRoot;
@@ -142,13 +141,7 @@ fn ensure_move_validity_of(
 }
 
 /// What a move does before `node` leaves `old_parent`. Answers whether the subtree of `node` holds the focused area.
-fn begin_move(
-    tree: &mut TreeChange<'_, '_>,
-    node: NodeRef,
-    old_parent: NodeRef,
-    old_parent_root: NodeRef,
-    new_parent: NodeRef,
-) -> bool {
+fn begin_move(tree: &mut TreeChange<'_, '_>, node: NodeRef, old_parent: NodeRef, new_parent: NodeRef) -> bool {
     let document = node.document();
     if node.is_connected() && old_parent != new_parent {
         keyboard_scroll::dom_tree_changed(node);
@@ -170,19 +163,6 @@ fn begin_move(
         set_needs_layout_tree_update(tree, old_parent, LayoutTreeUpdateReason::NodeRemove);
     }
 
-    // A move into another tree scope keeps the style of the elements it takes along, so nothing unregisters the anchor
-    // names they registered in the old scope. The elements of shadow trees inside the moved subtree stay in their own
-    // scope. The moving steps register the names in the new scope.
-    // NB: A slotted element can also have names in the scope of the shadow tree that it is slotted into, which the move
-    //     can take it out of.
-    if node.is_connected() && (old_parent_root != new_parent.root() || node.assigned_slot().is_some()) {
-        for element in node
-            .inclusive_descendants()
-            .filter(|descendant| descendant.is_element())
-        {
-            unregister_anchor_names_before_leaving_tree_scope(tree, element);
-        }
-    }
     holds_a_propagating_state_source
 }
 
@@ -270,7 +250,7 @@ fn move_node_in_tree(
 
     let old_parent_root = old_parent.root();
 
-    let holds_a_propagating_state_source = begin_move(tree, node, old_parent, old_parent_root, new_parent);
+    let holds_a_propagating_state_source = begin_move(tree, node, old_parent, new_parent);
     // NB: The list roots the elements, as script that runs after the change can take them out of the tree.
     if is_in_editable_subtree(tree, old_parent) != is_in_editable_subtree(tree, new_parent) {
         for element in node

@@ -340,6 +340,9 @@ RENDER_STATE_ALLOWED = {
             "css/style/pipeline/test_support.rs:NAMES",
             "css/style_compute/ffi_test_stubs.rs:NEXT",
             "gc_test_stubs.rs:VISITED",
+            "layout/layout_node_arena.rs:ANCHOR_COMPARISONS",
+            "layout/layout_node_arena.rs:ANCHOR_VISITS",
+            "layout/layout_node_arena.rs:ANCHOR_WALKS",
         ],
     ),
     **render_state_entries(

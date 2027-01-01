@@ -1792,6 +1792,8 @@ impl RetainedRecords {
                     if !same_record
                         || !same_pseudo_element_records
                         || reads_containers
+                        // The winning declaration can move between trees while the computed value stays the same.
+                        || crate::dom::anchor_name_map::holds_anchor_names(held.record.computed_values().anchor())
                         || held.boxless_pseudo_reads.contains(BoxlessPseudoReads::HOST_EFFECTS)
                     {
                         changed.push(*node);

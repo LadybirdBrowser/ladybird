@@ -9,6 +9,83 @@ use super::*;
 // The DOM shape layout, painting and style computation read from the style mirror. Every answer
 // is an ID or a value, so readers do not depend on how the mirror stores its relations.
 impl RetainedState {
+    pub(crate) fn shadow_including_preorder(&self, node: StyleNodeID) -> impl Iterator<Item = StyleNodeID> + '_ {
+        let root = std::iter::successors(Some(node), |&node| self.parent_or_shadow_host(node)).last();
+        std::iter::successors(root, |&node| {
+            if let Some(child) = self.shadow_root_of(node).or_else(|| self.first_element_child(node)) {
+                return Some(child);
+            }
+            let mut current = node;
+            loop {
+                if let Some(host) = self.host_of(current) {
+                    if let Some(light_child) = self.first_element_child(host) {
+                        return Some(light_child);
+                    }
+                    current = host;
+                } else {
+                    if let Some(sibling) = self.next_element_sibling(current) {
+                        return Some(sibling);
+                    }
+                    current = self.dom_parent(current)?;
+                }
+            }
+        })
+    }
+
+    pub(crate) fn precedes_in_shadow_including_order(
+        &self,
+        a: StyleNodeID,
+        b: StyleNodeID,
+        remaining: &mut usize,
+    ) -> Option<bool> {
+        let mut chain = |node| {
+            let mut path = smallvec::SmallVec::<[StyleNodeID; 16]>::new();
+            let mut next = Some(node);
+            while let Some(node) = next {
+                *remaining = remaining.checked_sub(1)?;
+                path.push(node);
+                next = self.parent_or_shadow_host(node);
+            }
+            Some(path)
+        };
+        let (mut left, mut right) = (chain(a)?, chain(b)?);
+        if left.last() != right.last() {
+            return None;
+        }
+        while !left.is_empty() && left.last() == right.last() {
+            left.pop();
+            right.pop();
+        }
+        let (Some(&first), Some(&second)) = (left.last(), right.last()) else {
+            return Some(left.is_empty() && !right.is_empty());
+        };
+        // The shadow root precedes every light child of its host, but isn't in the sibling chain.
+        if self.host_of(first).is_some() {
+            return Some(true);
+        }
+        if self.host_of(second).is_some() {
+            return Some(false);
+        }
+        let (mut next_a, mut next_b) = (first, second);
+        loop {
+            *remaining = remaining.checked_sub(2)?;
+            let Some(next) = self.next_element_sibling(next_a) else {
+                return Some(false);
+            };
+            if next == second {
+                return Some(true);
+            }
+            next_a = next;
+            let Some(next) = self.next_element_sibling(next_b) else {
+                return Some(true);
+            };
+            if next == first {
+                return Some(false);
+            }
+            next_b = next;
+        }
+    }
+
     /// The DOM parent of an element, shadow root or the document element: an element, a shadow
     /// root or the document.
     #[must_use]
