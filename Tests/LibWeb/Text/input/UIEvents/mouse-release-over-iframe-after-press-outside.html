@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 0; }
+    #outer { width: 300px; height: 300px; }
+    iframe { position: absolute; left: 100px; top: 100px; width: 200px; height: 200px; border: 0; }
+</style>
+<div id="outer"></div>
+<iframe srcdoc="<body style='margin: 0; height: 200px'></body>"></iframe>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const iframe = document.querySelector("iframe");
+        await new Promise(resolve => (window.onload = resolve));
+
+        const logEvents = (name, target) => {
+            for (const type of ["pointerdown", "gotpointercapture", "lostpointercapture", "pointerup"])
+                target.addEventListener(type, () => println(`${name}: ${type}`));
+        };
+        logEvents("outer", outer);
+        logEvents("frame", iframe.contentDocument);
+
+        println("Without capture:");
+        internals.mouseDown(20, 20);
+        internals.mouseMove(200, 200, 0, 1);
+        internals.mouseUp(200, 200);
+
+        println("With a capture that a move releases:");
+        outer.onpointerdown = event => outer.setPointerCapture(event.pointerId);
+        outer.onpointermove = event => {
+            if (outer.hasPointerCapture(event.pointerId))
+                outer.releasePointerCapture(event.pointerId);
+        };
+        internals.mouseDown(20, 20);
+        internals.mouseMove(200, 200, 0, 1);
+        internals.mouseMove(210, 210, 0, 1);
+        internals.mouseUp(210, 210);
+
+        println("With a capture that is set again once it is lost:");
+        outer.addEventListener("lostpointercapture", event => outer.setPointerCapture(event.pointerId), { once: true });
+        internals.mouseDown(20, 20);
+        internals.mouseMove(200, 200, 0, 1);
+        outer.onpointermove = null;
+        internals.mouseMove(210, 210, 0, 1);
+        internals.mouseUp(210, 210);
+        done();
+    });
+</script>
