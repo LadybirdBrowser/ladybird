@@ -1,0 +1,2 @@
+Messages for resources of another origin depend on the status: false
+Message for a resource of this origin is empty: false

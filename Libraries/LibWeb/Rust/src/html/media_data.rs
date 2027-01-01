@@ -65,6 +65,7 @@ use crate::html::media::MEDIA_CURRENT_RESOURCE_SELECTION_IS_EXPLICIT;
 use crate::html::media::MEDIA_DATA_IS_CORS_CROSS_ORIGIN;
 use crate::html::media::MEDIA_ENDED;
 use crate::html::media::MEDIA_ERROR_NONE;
+use crate::html::media::MEDIA_HAS_CORS_CROSS_ORIGIN_RESPONSE;
 use crate::html::media::MEDIA_HAS_ENABLED_PREFERRED_AUDIO_TRACK;
 use crate::html::media::MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK;
 use crate::html::media::MEDIA_PLAYS_MEDIA_STREAM;
@@ -269,7 +270,7 @@ pub struct MediaElementOps {
     /// flag.
     pub popped_off_parser_stack: ScriptHook<fn(element: &NodeCell)>,
     pub fire_change_at_text_tracks: ScriptHook<fn(element: &NodeCell)>,
-    pub create_media_error: fn(code: u8, message: &Utf16String) -> InterfaceObjectRef,
+    pub create_media_error: fn(code: u8, message: &Utf16String, script_may_read_message: bool) -> InterfaceObjectRef,
     pub media_error_message: fn(media_error: InterfaceObjectRef) -> Utf16String,
     /// Unsets the text track cue active flag of the cues of the text tracks of the element.
     pub unset_active_flag_of_cues: fn(element: &NodeCell),
@@ -300,7 +301,9 @@ unsafe extern "C" {
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-error
 fn set_error(_: &mut MainThread<'_>, element: NodeRef, code: u8, message: &Utf16String) {
     let core = media_core(&element);
-    core.error.set((ops().create_media_error)(code, message));
+    let script_may_read_message = !core.has(MEDIA_HAS_CORS_CROSS_ORIGIN_RESPONSE);
+    core.error
+        .set((ops().create_media_error)(code, message, script_may_read_message));
     core.error_code.set(code);
     (ops().media_session_changed)(element.cell());
 }

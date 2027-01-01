@@ -362,6 +362,14 @@ fn process_media_response(
 
     let filtered_response = response.describe();
     let response_is_cors_cross_origin = filtered_response.is_cors_cross_origin();
+    if response_is_cors_cross_origin {
+        dom_bindings::set_media_flag(
+            element.on_main_thread(),
+            element.cell(),
+            MediaFlag::HasCorsCrossOriginResponse,
+            true,
+        );
+    }
 
     // FIXME: If the response is CORS cross-origin, we must use its internal response to query any of its data. See:
     //        https://github.com/whatwg/html/issues/9355
