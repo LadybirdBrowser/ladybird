@@ -35,6 +35,7 @@ use ak::Utf16StringUnits;
 use ak::time::Duration;
 use ak::time::MonotonicTime;
 use libgc_api::WeakImpl;
+use libmedia_rust::playback_mode::PlaybackMode;
 use libmedia_rust::playback_states::available_data::AvailableData;
 use libmedia_rust::playback_states::playback_state::PlaybackState;
 use libmedia_rust::track::Track;
@@ -43,7 +44,6 @@ use liburl_rust::RustUrl;
 use liburl_rust::Url;
 
 use crate::dom::document::is_fully_active;
-use crate::dom::hooks;
 use crate::dom::hooks::MediaStep;
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::DocumentReadyState;
@@ -85,6 +85,7 @@ use crate::html::media::failed_with_elements;
 use crate::html::media::failed_with_media_provider;
 use crate::html::media::forget_media_resource_specific_tracks;
 use crate::html::media::has_content_attribute;
+use crate::html::media::has_playback_manager;
 use crate::html::media::is_delaying_the_load_event;
 use crate::html::media::is_eligible_for_autoplay;
 use crate::html::media::listen_for_playback_manager_errors;
@@ -97,6 +98,7 @@ use crate::html::media::playback_manager;
 use crate::html::media::playback_manager_state;
 use crate::html::media::process_next_candidate;
 use crate::html::media::reject_pending_play_promises;
+use crate::html::media::replace_playback_manager;
 use crate::html::media::seek_element_accurately;
 use crate::html::media::set_delaying_the_load_event;
 use crate::html::media::set_duration;
@@ -690,7 +692,7 @@ fn run_remote_mode_resource_fetch_steps(
     first_byte: u64,
     fetch_generation: Generation,
 ) {
-    if !media_core(&element).playback_manager.is_set() {
+    if !has_playback_manager(main_thread, element) {
         set_up_playback_manager_for_remote(main_thread, element);
     }
 
@@ -977,7 +979,7 @@ pub(crate) fn load_local_resource(
             // https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
             // NB: The stream's tracks play through the playback manager like any other media, so that it keeps them in
             //     sync and the element's controls apply to them.
-            hooks::media_step(main_thread, element, MediaStep::CreatePlaybackManager, 1.0);
+            replace_playback_manager(main_thread, element, PlaybackMode::Live);
             media_controls::update_debug_info_reports(main_thread, element);
             let core = media_core(&element);
             core.set(MEDIA_HAS_ENABLED_PREFERRED_AUDIO_TRACK, false);
@@ -1132,7 +1134,7 @@ pub(crate) fn update_media_stream_ready_state(main_thread: &mut MayRunScript<'_>
 
 /// Gives `element` a new playback manager for media that a fetch or a MediaSource provides.
 fn create_playback_manager(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    step(main_thread, element, MediaStep::CreatePlaybackManager);
+    replace_playback_manager(main_thread, element, PlaybackMode::Default);
     media_controls::update_debug_info_reports(main_thread, element);
     let playback_manager = playback_manager(main_thread, element).expect("the element has a playback manager");
     let core = media_core(&element);
@@ -1160,7 +1162,7 @@ fn set_up_playback_manager_for_remote(main_thread: &mut MayRunScript<'_>, elemen
             .expect("the element fetches its media resource")
             .stream,
     );
-    let playback_manager_generation = media_core(&element).playback_manager.generation_of_current();
+    let playback_manager_generation = media_core(&element).current_playback_manager_generation();
     let weak = WeakNode::new(element);
     let weak_for_rejection = WeakNode::new(element);
     playback_manager
@@ -1170,7 +1172,7 @@ fn set_up_playback_manager_for_remote(main_thread: &mut MayRunScript<'_>, elemen
             unsafe {
                 weak.with_live_for_script(|main_thread, element| {
                     let playback_manager_is_gone =
-                        || media_core(&element).playback_manager.generation_of_current() != playback_manager_generation;
+                        || media_core(&element).current_playback_manager_generation() != playback_manager_generation;
                     listen_for_playback_manager_errors(main_thread, element);
 
                     // -> If the media resource is found to have an audio track
@@ -1228,7 +1230,7 @@ fn set_up_playback_manager_for_local(main_thread: &mut MayRunScript<'_>, element
 
 /// https://html.spec.whatwg.org/multipage/media.html#media-data-processing-steps-list
 pub(crate) fn handle_playback_manager_error(main_thread: &mut MainThread<'_>, element: NodeRef, message: Utf16String) {
-    let playback_manager_generation = media_core(&element).playback_manager.generation_of_current();
+    let playback_manager_generation = media_core(&element).current_playback_manager_generation();
 
     // NB: Queue a task for this so that we don't destroy the playback manager within one of its callbacks when we
     //     forget the media element's media-resource-specific tracks.
@@ -1263,7 +1265,7 @@ fn plays_through_playback_manager(element: &NodeRef, generation: Option<u64>) ->
     let core = media_core(element);
     core.error_code.get() == MEDIA_ERROR_NONE
         && generation.is_some()
-        && core.playback_manager.generation_of_current() == generation
+        && core.current_playback_manager_generation() == generation
 }
 
 /// The steps of the media data processing steps list for where the media data cannot be fetched at all, or is found by
@@ -1290,7 +1292,7 @@ pub(crate) fn queue_media_source_failure_steps(
     element: NodeRef,
     failure_steps: MediaSourceFailureSteps,
 ) {
-    let playback_manager_generation = media_core(&element).playback_manager.generation_of_current();
+    let playback_manager_generation = media_core(&element).current_playback_manager_generation();
     if playback_manager_generation.is_none() {
         return;
     }

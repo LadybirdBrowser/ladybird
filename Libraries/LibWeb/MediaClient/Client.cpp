@@ -6,9 +6,9 @@
 
 #include <AK/ByteString.h>
 #include <AK/NeverDestroyed.h>
+#include <AK/SharedMemoryValue.h>
 #include <LibIPC/TransportHandleFFI.h>
 #include <LibWeb/MediaClient/Client.h>
-#include <LibWeb/MediaClient/RemotePlaybackManager.h>
 
 namespace MediaClient {
 
@@ -71,7 +71,8 @@ Optional<Vector<DemuxedVideoFrame>> Client::demux_video_frames(ReadonlyBytes med
 {
     Vector<DemuxedVideoFrame> frames;
     auto demuxed = RustFFI::media_client_demux_video_frames(m_client, media, &frames, [](void* frames, u8 codec_id, bool is_keyframe, AK::SharedMemoryCodec<AK::Duration>::Representation duration, ReadonlyBytes data) {
-        static_cast<Vector<DemuxedVideoFrame>*>(frames)->append(DemuxedVideoFrame { static_cast<Media::CodecID>(codec_id), is_keyframe, duration_from_ffi(duration), MUST(FixedArray<u8>::create(data)) });
+        auto decoded_duration = AK::SharedMemoryCodec<AK::Duration>::decode(duration).value_or(AK::Duration::zero());
+        static_cast<Vector<DemuxedVideoFrame>*>(frames)->append(DemuxedVideoFrame { static_cast<Media::CodecID>(codec_id), is_keyframe, decoded_duration, MUST(FixedArray<u8>::create(data)) });
     });
     if (!demuxed)
         return {};

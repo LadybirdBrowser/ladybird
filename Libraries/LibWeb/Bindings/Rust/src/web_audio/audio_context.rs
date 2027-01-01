@@ -559,7 +559,7 @@ impl AudioContext {
             return true;
         }
 
-        let playback_group = self.context.window().page_client().audio_context_playback_group();
+        let playback_group = self.context.window().page_client().audio_playback_group();
         let renderer = RealtimeAudioRenderer::new(
             Arc::clone(self.context.control_message_queue()),
             self.context.destination_value().node_id(),

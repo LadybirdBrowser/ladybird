@@ -14,10 +14,7 @@ class Client;
 class DecoderError;
 class RemoteLiveAudioSource;
 class RemoteLivePictureSource;
-class OwnedRemotePlaybackManager;
-class RemotePlaybackManager;
 
 using DecoderErrorCategory = RustFFI::DecoderErrorCategory;
-using PlaybackMode = RustFFI::PlaybackMode;
 
 }
