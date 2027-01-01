@@ -25,7 +25,6 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::wrap;
 use crate::bindings::lent_string::{LentUtf16FlyString, LentUtf16String};
-use crate::bindings::pending_exception::completed_normally;
 use crate::bindings::world::on_main_thread;
 use crate::bindings::wrapper::wrap_rust_interface_object;
 use crate::bindings::wrapper::{
@@ -139,15 +138,13 @@ fn evaluate_without_throwing(vm: &Vm, settings_object: &CppEnvironmentSettingsOb
 
 /// StructuredSerializeWithTransfer, in the realm of the settings object, of what the first source text completes with,
 /// with the transfer list of the elements of the array that the second one completes with, each evaluated as by
-/// evaluate_without_throwing(). Writes the record that it creates to `out_record`, or returns false with what it threw
-/// pending.
+/// evaluate_without_throwing(). Returns the record that it creates, or null where it threw.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_bindings_structured_serialize_with_transfer_for_testing(
     settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     value_source: LentUtf16String<'_>,
     transfer_source: LentUtf16String<'_>,
-    out_record: &mut *mut c_void,
-) -> bool {
+) -> *mut c_void {
     let vm = settings_object.vm();
     let settings_object = CppEnvironmentSettingsObject::from_lent(settings_object);
     let value = evaluate_without_throwing(vm, &settings_object, &value_source.to_utf16_string());
@@ -163,17 +160,14 @@ pub extern "C" fn web_bindings_structured_serialize_with_transfer_for_testing(
     }
     let cx = CallContext::new(vm, settings_object.realm());
     let result = cx.with_brand(|cx| structured_serialize_with_transfer(cx, value, &transfer_list.values()));
-    cx.with_brand(|cx| {
-        completed_normally(
-            cx,
-            result.map(|record| *out_record = TransferRecord::into_cpp(record, vm).into_raw()),
-        )
+    result.map_or(core::ptr::null_mut(), |record| {
+        TransferRecord::into_cpp(record, vm).into_raw()
     })
 }
 
 /// StructuredDeserializeWithTransfer of the record that C++ lends, in the realm of the settings object, which defines a
 /// property of the name on the global object of that realm whose value is a new array of [[TransferredValues]], and
-/// writes how many there are to `out_count`. Returns false with what it threw pending.
+/// writes how many there are to `out_count`. Returns false where it threw.
 ///
 /// # Safety
 ///
@@ -202,7 +196,7 @@ pub unsafe extern "C" fn web_bindings_structured_deserialize_with_transfer_for_t
         })
     });
     TransferRecord::discard(record);
-    cx.with_brand(|cx| completed_normally(cx, result))
+    result.is_ok()
 }
 
 /// StructuredSerialize, or StructuredSerializeForStorage if `record_is_for_storage`, in the realm of the settings

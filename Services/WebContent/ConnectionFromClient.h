@@ -20,6 +20,7 @@
 #include <LibIPC/ChannelEnd.h>
 #include <LibIPC/ConnectionFromClient.h>
 #include <LibJS/Forward.h>
+#include <LibRequests/Forward.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/SessionHistoryEntry.h>

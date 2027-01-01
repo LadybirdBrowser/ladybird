@@ -6,6 +6,7 @@
 
 #include <LibCore/EventLoop.h>
 #include <LibGC/Heap.h>
+#include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWebCommon/HTML/WorkerAgentTypes.h>
 #include <WebContent/Worker/ConnectionFromClient.h>
 #include <WebContent/Worker/DedicatedWorkerThreadLink.h>

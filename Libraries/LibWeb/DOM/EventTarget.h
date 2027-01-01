@@ -14,7 +14,6 @@
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 
 namespace Web::DOM {
 

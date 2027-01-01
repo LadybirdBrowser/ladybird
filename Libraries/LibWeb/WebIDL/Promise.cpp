@@ -9,7 +9,6 @@
 #include <LibGC/Heap.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebIDL/Promise.h>
 
 namespace Web::WebIDL {
@@ -26,8 +25,8 @@ void web_webidl_reject_promise_with_string(Promise const&, FlatPtr reason);
 void web_webidl_mark_promise_as_handled(Promise const&);
 PromiseState web_webidl_promise_state(Promise const&);
 void web_webidl_resolve_promise_with_rust_interface_object(Promise const&, Bindings::InterfaceName, Bindings::RustInterfaceCell*);
-void web_webidl_reject_promise_with_dom_exception(HTML::EnvironmentSettingsObject*, Promise const&, DOMException* exception);
-void web_webidl_reject_promise_with_simple_exception(HTML::EnvironmentSettingsObject*, Promise const&, SimpleExceptionType, FlatPtr message);
+void web_webidl_reject_promise_with_type_error(Promise const&, FlatPtr message);
+void web_webidl_reject_promise_with_abort_error(Promise const&, FlatPtr message);
 Promise* web_webidl_react_to_promise_with_undefined(Promise const&, GC::Function<void()>& on_fulfilled, GC::Function<void()>& on_rejected);
 
 // Called by Libraries/LibWeb/Bindings/Rust/src/webidl/promise.rs.
@@ -88,14 +87,14 @@ void resolve_promise(Promise const& promise, Bindings::InterfaceName interface_n
 }
 
 // https://webidl.spec.whatwg.org/#reject
-void reject_promise(Promise const& promise, GC::Ref<DOMException> exception)
+void reject_promise_with_type_error(Promise const& promise, Utf16String message)
 {
-    web_webidl_reject_promise_with_dom_exception(nullptr, promise, exception.ptr());
+    web_webidl_reject_promise_with_type_error(promise, move(message).into_raw());
 }
 
-void reject_promise(Promise const& promise, SimpleException exception)
+void reject_promise_with_abort_error(Promise const& promise, Utf16String message)
 {
-    web_webidl_reject_promise_with_simple_exception(nullptr, promise, exception.type, move(exception.message).into_raw());
+    web_webidl_reject_promise_with_abort_error(promise, move(message).into_raw());
 }
 
 // https://webidl.spec.whatwg.org/#dfn-perform-steps-once-promise-is-settled

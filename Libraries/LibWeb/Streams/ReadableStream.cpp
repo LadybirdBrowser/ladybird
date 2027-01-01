@@ -24,14 +24,14 @@ u8 web_rust_readable_stream_state(void* stream);
 bool web_rust_readable_stream_is_locked(void* stream);
 bool web_rust_readable_stream_is_disturbed(void* stream);
 bool web_rust_readable_stream_close_requested(void* stream);
-bool web_rust_readable_stream_enqueue_native_bytes(void* stream, ReadonlyBytes);
+void web_rust_readable_stream_enqueue_native_bytes(void* stream, ReadonlyBytes);
 bool web_rust_readable_stream_current_byob_request_view_byte_length(void* stream, u64* byte_length);
 bool web_rust_readable_stream_pull_from_bytes_or_error_if_readable(void* stream, ReadonlyBytes);
 void web_rust_readable_stream_close(void* stream);
-void web_rust_readable_stream_error_with_dom_exception(void* stream, WebIDL::DOMException* exception);
+void web_rust_readable_stream_error_with_abort_error(void* stream, FlatPtr message);
 void web_rust_readable_stream_error_with_type_error(void* stream, FlatPtr message);
-bool web_rust_readable_stream_tee(void* stream, void** branch1, void** branch2);
-bool web_rust_readable_stream_get_a_reader(void* stream, void** reader);
+void web_rust_readable_stream_tee(void* stream, void** branch1, void** branch2);
+void* web_rust_readable_stream_get_a_reader(void* stream);
 void web_rust_readable_stream_default_reader_read_a_chunk(void* reader, ReadRequest* read_request);
 void web_rust_readable_stream_default_reader_read_all_bytes(void* reader, ReadableStreamDefaultReader::SuccessSteps* success_steps, ReadableStreamDefaultReader::FailureSteps* failure_steps);
 void* web_rust_readable_stream_default_reader_cancel(void* reader);
@@ -47,14 +47,6 @@ void web_streams_call_bytes_steps(ReadableStreamDefaultReader::SuccessSteps*, Re
 void web_streams_call_failure_steps(ReadableStreamDefaultReader::FailureSteps*, StreamError);
 void web_streams_call_steps(GC::Function<void()>*);
 void web_streams_complete_rendering_pending_stream(ReadableStream*);
-}
-
-// What a Rust export that completed normally, or else left what it threw pending, returns.
-static WebIDL::ExceptionOr<void> exception_or_void(bool completed_normally)
-{
-    if (!completed_normally)
-        return WebIDL::PendingJavaScriptException {};
-    return {};
 }
 
 GC::Ref<ReadableStream> ReadableStream::create(HTML::EnvironmentSettingsObject& settings_object)
@@ -107,9 +99,9 @@ bool ReadableStream::close_requested() const
     return web_rust_readable_stream_close_requested(const_cast<ReadableStream*>(this));
 }
 
-WebIDL::ExceptionOr<void> ReadableStream::enqueue_bytes(ReadonlyBytes bytes)
+void ReadableStream::enqueue_bytes(ReadonlyBytes bytes)
 {
-    return exception_or_void(web_rust_readable_stream_enqueue_native_bytes(this, bytes));
+    web_rust_readable_stream_enqueue_native_bytes(this, bytes);
 }
 
 Optional<u64> ReadableStream::current_byob_request_view_byte_length()
@@ -130,9 +122,9 @@ void ReadableStream::close()
     web_rust_readable_stream_close(this);
 }
 
-void ReadableStream::error(GC::Ref<WebIDL::DOMException> exception)
+void ReadableStream::error_with_abort_error(Utf16String message)
 {
-    web_rust_readable_stream_error_with_dom_exception(this, exception.ptr());
+    web_rust_readable_stream_error_with_abort_error(this, move(message).into_raw());
 }
 
 void ReadableStream::error_with_type_error(Utf16String message)
@@ -140,19 +132,17 @@ void ReadableStream::error_with_type_error(Utf16String message)
     web_rust_readable_stream_error_with_type_error(this, move(message).into_raw());
 }
 
-WebIDL::ExceptionOr<ReadableStreamPair> ReadableStream::tee()
+ReadableStreamPair ReadableStream::tee()
 {
     void* branch1 = nullptr;
     void* branch2 = nullptr;
-    TRY(exception_or_void(web_rust_readable_stream_tee(this, &branch1, &branch2)));
-    return ReadableStreamPair { *static_cast<ReadableStream*>(branch1), *static_cast<ReadableStream*>(branch2) };
+    web_rust_readable_stream_tee(this, &branch1, &branch2);
+    return { *static_cast<ReadableStream*>(branch1), *static_cast<ReadableStream*>(branch2) };
 }
 
-WebIDL::ExceptionOr<GC::Ref<ReadableStreamDefaultReader>> ReadableStream::get_a_reader()
+GC::Ptr<ReadableStreamDefaultReader> ReadableStream::get_a_reader()
 {
-    void* reader = nullptr;
-    TRY(exception_or_void(web_rust_readable_stream_get_a_reader(this, &reader)));
-    return GC::Ref { *static_cast<ReadableStreamDefaultReader*>(reader) };
+    return static_cast<ReadableStreamDefaultReader*>(web_rust_readable_stream_get_a_reader(this));
 }
 
 void ReadableStreamDefaultReader::read_a_chunk(ReadRequest& read_request)

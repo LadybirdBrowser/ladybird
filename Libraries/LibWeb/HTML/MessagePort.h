@@ -13,7 +13,7 @@
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
+#include <LibWebCommon/HTML/SerializationRecords.h>
 
 namespace Web::HTML {
 
@@ -46,7 +46,7 @@ public:
         No,
         Yes,
     };
-    WebIDL::ExceptionOr<TransferredToWorker> transfer_to_worker(EnvironmentSettingsObject&, WorkerMayBeInOtherProcess);
+    TransferredToWorker transfer_to_worker(EnvironmentSettingsObject&, WorkerMayBeInOtherProcess);
 
     // Tells that the data holder is not going to arrive in this process, unless it did already: the port goes on over the
     // socket that the data holder carries, if it may leave the process, and otherwise its peer is gone.

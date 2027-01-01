@@ -68,8 +68,6 @@ pub struct SecurityHooks {
     /// The Trusted Types-compliant value of the attribute with the name of the element, given the value. Can run script.
     /// https://w3c.github.io/trusted-types/dist/spec/#validate-attribute-mutation
     pub trusted_types_compliant_attribute_value: ScriptHook<CompliantAttributeValue>,
-    /// Discards the pending exception, which there must be. Runs no script.
-    pub discard_pending_exception: fn(),
 }
 
 /// What the bindings do for the security of content. One of the hooks can run script, so nothing borrowed from the tree

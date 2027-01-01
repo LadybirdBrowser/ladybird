@@ -35,7 +35,6 @@
 #include <LibWeb/Streams/ReadableStream.h>
 #include <LibWeb/Streams/ReadableStreamDefaultReader.h>
 #include <LibWeb/WebIDL/DOMException.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <WebContent/Worker/PageHost.h>
 #include <WebContent/Worker/ServiceWorkerFetchConnection.h>
@@ -834,7 +833,7 @@ void ServiceWorkerHost::settle_navigation_preload(NavigationPreload& preload, Na
     // 1. If navigationPreloadResponse's type is "error", reject preloadResponse with a TypeError and terminate these
     //    substeps.
     if (!result.response.has_value() || result.response->type == Web::Fetch::Infrastructure::Response::Type::Error) {
-        Web::WebIDL::reject_promise(preload_response, Web::WebIDL::SimpleException { Web::WebIDL::SimpleExceptionType::TypeError, "The navigation preload failed"_utf16 });
+        Web::WebIDL::reject_promise_with_type_error(preload_response, "The navigation preload failed"_utf16);
         m_navigation_preloads.remove_first_matching([&](auto const& candidate) { return candidate.ptr() == &preload; });
         return;
     }
@@ -844,7 +843,7 @@ void ServiceWorkerHost::settle_navigation_preload(NavigationPreload& preload, Na
         auto reader = Web::ServiceWorker::ResponseBodyReader::create(*result.body, nullptr);
         if (reader.is_error()) {
             dbgln("Unable to take up the channel of a navigation preload response's body: {}", reader.error());
-            Web::WebIDL::reject_promise(preload_response, Web::WebIDL::SimpleException { Web::WebIDL::SimpleExceptionType::TypeError, "The navigation preload failed"_utf16 });
+            Web::WebIDL::reject_promise_with_type_error(preload_response, "The navigation preload failed"_utf16);
             m_navigation_preloads.remove_first_matching([&](auto const& candidate) { return candidate.ptr() == &preload; });
             return;
         }
@@ -878,8 +877,7 @@ void ServiceWorkerHost::fetch_event_did_end(u64 dispatch_id)
 
     Web::HTML::TemporaryExecutionContext const execution_context { *m_settings_object, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
     if (!preload->preload_response_object) {
-        auto error = Web::WebIDL::AbortError::create("The navigation preload was cancelled because its fetch event ended. Extend the event's lifetime until preloadResponse settles to use it."_utf16);
-        Web::WebIDL::reject_promise(*preload->preload_response, error);
+        Web::WebIDL::reject_promise_with_abort_error(*preload->preload_response, "The navigation preload was cancelled because its fetch event ended. Extend the event's lifetime until preloadResponse settles to use it."_utf16);
         if (auto connection = preload->connection.strong_ref())
             connection->async_navigation_preload_is_unused(preload->fetch_id);
         return;
@@ -887,8 +885,8 @@ void ServiceWorkerHost::fetch_event_did_end(u64 dispatch_id)
     if (auto body = preload->preload_response_object->response()->body()) {
         // NB: A stream is cancelled through a reader, with undefined as the reason.
         if (auto stream = body->stream(); !stream->is_locked() && !stream->is_disturbed()) {
-            if (auto reader = stream->get_a_reader(); !reader.is_exception())
-                Web::WebIDL::mark_promise_as_handled(reader.value()->cancel());
+            if (auto reader = stream->get_a_reader())
+                Web::WebIDL::mark_promise_as_handled(reader->cancel());
         }
     }
 }

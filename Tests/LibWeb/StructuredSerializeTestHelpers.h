@@ -173,20 +173,15 @@ inline ByteBuffer transfer_data_holder_bytes(IPC::MessageBuffer const& carried)
 }
 
 // StructuredDeserializeWithTransfer of a record whose [[Serialized]] is undefined and whose only data holder is the
-// bytes: nothing, or the exception, which only says that receiving failed, as a pending JavaScript exception is let go.
-inline Web::WebIDL::ExceptionOr<void> receive_transfer_data_holder(IPC::MessageBuffer data_holder, Vector<Core::AnonymousBuffer> shared_buffers = {})
+// bytes: nothing, or an error where it threw.
+inline ErrorOr<void> receive_transfer_data_holder(IPC::MessageBuffer data_holder, Vector<Core::AnonymousBuffer> shared_buffers = {})
 {
     Web::HTML::SerializedTransferRecord record;
     record.serialized = MUST(structured_serialize(test_settings(), "undefined"sv));
     record.transfer_data_holders.append(Web::HTML::TransferDataEncoder { carried_transfer_data_holder(move(data_holder)) });
     record.shared_buffers = move(shared_buffers);
-    auto deserialized = Web::Bindings::structured_deserialize_with_transfer_for_testing(test_settings(), record, "receivedForTesting"_utf16_fly_string);
-    if (deserialized.is_error()) {
-        auto exception = deserialized.release_error();
-        Web::WebIDL::discard_exception(exception);
-        return exception;
-    }
-    VERIFY(deserialized.value() == 1);
+    auto count = TRY(Web::Bindings::structured_deserialize_with_transfer_for_testing(test_settings(), record, "receivedForTesting"_utf16_fly_string));
+    VERIFY(count == 1);
     return {};
 }
 

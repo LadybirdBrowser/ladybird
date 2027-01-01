@@ -9,6 +9,7 @@
 #include <LibURL/URL.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
+#include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWebCommon/MixedContent/ProhibitsMixedSecurityContexts.h>
 
 namespace Web::HTML {

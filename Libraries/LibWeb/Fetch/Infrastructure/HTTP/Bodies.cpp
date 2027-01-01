@@ -116,7 +116,7 @@ GC::Ref<Body> Body::clone(HTML::EnvironmentSettingsObject& settings_object)
 
     // To clone a body body, run these steps:
     // 1. Let « out1, out2 » be the result of teeing body’s stream.
-    auto [out1, out2] = m_stream->tee().release_value_but_fixme_should_propagate_errors();
+    auto [out1, out2] = m_stream->tee();
 
     // 2. Set body’s stream to out1.
     m_stream = out1;
@@ -151,17 +151,14 @@ void Body::fully_read(HTML::EnvironmentSettingsObject& settings_object, Web::Fet
 
     // 4. Let reader be the result of getting a reader for body’s stream. If that threw an exception, then run errorSteps
     //    with that exception and return.
-    // NB: Getting a reader throws only a TypeError.
     auto reader = m_stream->get_a_reader();
-
-    if (reader.is_exception()) {
-        WebIDL::discard_exception(reader.exception());
+    if (!reader) {
         error_steps->function()(Streams::StreamError::Other);
         return;
     }
 
     // 5. Read all bytes from reader, given successSteps and errorSteps.
-    reader.value()->read_all_bytes(success_steps, error_steps);
+    reader->read_all_bytes(success_steps, error_steps);
 }
 
 // https://fetch.spec.whatwg.org/#body-incrementally-read
@@ -175,7 +172,9 @@ GC::Ref<Streams::ReadableStreamDefaultReader> Body::incrementally_read(HTML::Env
 
     // 2. Let reader be the result of getting a reader for body’s stream.
     // NOTE: This operation will not throw an exception.
-    auto reader = MUST(m_stream->get_a_reader());
+    auto reader_or_null = m_stream->get_a_reader();
+    VERIFY(reader_or_null);
+    auto reader = GC::Ref { *reader_or_null };
 
     // 3. Perform the incrementally-read loop given reader, taskDestination, processBodyChunk, processEndOfBody, and processBodyError.
     VERIFY(!task_destination.has<Empty>());

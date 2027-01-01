@@ -6,6 +6,7 @@
 
 #include <AK/Debug.h>
 #include <AK/RefCounted.h>
+#include <LibGC/Heap.h>
 #include <LibGC/WeakInlines.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
 #include <LibWeb/HTML/WorkerAgentParent.h>

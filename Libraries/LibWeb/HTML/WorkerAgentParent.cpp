@@ -87,8 +87,8 @@ void WorkerAgentParent::start()
     m_message_port->entangle_with(*m_outside_port);
 
     // NB: A dedicated worker always runs in the process of its owner, and the browser process picks that of a shared one.
-    auto [data_holder, parked_end_token] = MUST(m_message_port->transfer_to_worker(*m_outside_settings,
-        m_agent_type == AgentType::DedicatedWorker ? MessagePort::WorkerMayBeInOtherProcess::No : MessagePort::WorkerMayBeInOtherProcess::Yes));
+    auto [data_holder, parked_end_token] = m_message_port->transfer_to_worker(*m_outside_settings,
+        m_agent_type == AgentType::DedicatedWorker ? MessagePort::WorkerMayBeInOtherProcess::No : MessagePort::WorkerMayBeInOtherProcess::Yes);
     m_parked_end_token = parked_end_token;
 
     // FIXME: Specification says this supposed to happen in step 11 of onComplete handler defined in https://html.spec.whatwg.org/multipage/workers.html#run-a-worker

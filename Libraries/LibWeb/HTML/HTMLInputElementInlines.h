@@ -16,7 +16,6 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/HTML/SelectedFile.h>
 
 namespace Web::HTML {

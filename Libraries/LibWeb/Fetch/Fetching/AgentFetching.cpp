@@ -211,8 +211,11 @@ Infrastructure::FetchController* web_fetch_fetch(HTML::EnvironmentSettingsObject
         fetch_algorithms_input.process_response_end_of_body = create_process_response(*algorithms.process_response_end_of_body);
     if (algorithms.process_response_consume_body)
         fetch_algorithms_input.process_response_consume_body = create_process_response_consume_body(*algorithms.process_response_consume_body);
-    if (auto body = algorithms.request_body)
-        fetch_algorithms_input.request_body_reader = Infrastructure::FetchAlgorithms::RequestBodyReader { *body, MUST(body->stream()->get_a_reader()) };
+    if (auto body = algorithms.request_body) {
+        auto reader = body->stream()->get_a_reader();
+        VERIFY(reader);
+        fetch_algorithms_input.request_body_reader = Infrastructure::FetchAlgorithms::RequestBodyReader { *body, *reader };
+    }
     return fetch(settings_object, request, Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)), use_parallel_queue ? UseParallelQueue::Yes : UseParallelQueue::No, CreateResponseBodyTransferLease::No, algorithms.body_stream_realm).ptr();
 }
 
@@ -920,14 +923,10 @@ void finish_fetch_response_handover(GC::Ref<Infrastructure::FetchController> con
                 if (network_transport.has_value())
                     network_transport->handle->post_stop();
             } else {
-                // NB: Getting a reader throws only a TypeError.
-                auto reader = body_view->stream()->get_a_reader();
-                if (reader.is_exception()) {
-                    WebIDL::discard_exception(reader.exception());
+                if (auto reader = body_view->stream()->get_a_reader())
+                    reader->read_all_bytes(success_steps, process_body_error);
+                else
                     process_body_error->function()(Streams::StreamError::Other);
-                } else {
-                    reader.value()->read_all_bytes(success_steps, process_body_error);
-                }
             }
         } else {
             body_view->fully_read(settings_object, process_body, process_body_error, controller->task_destination());

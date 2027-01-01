@@ -439,9 +439,6 @@ namespace Web::WebIDL {
 class CallbackType;
 class DOMException;
 
-template<typename ValueType>
-class ExceptionOr;
-
 class Promise;
 
 }

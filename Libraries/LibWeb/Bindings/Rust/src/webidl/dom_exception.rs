@@ -8,7 +8,6 @@
 
 //! DOMException, https://webidl.spec.whatwg.org/#idl-DOMException
 
-use core::ffi::c_void;
 use core::ops::Deref;
 
 use ak::Utf16String;
@@ -19,7 +18,7 @@ use libweb_rust::dom::strings::units_equal_ascii;
 
 use super::quota_exceeded_error::QuotaExceededError;
 use crate::bindings::conversions::ToJs;
-use crate::bindings::interface::{Interface, InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, wrap};
+use crate::bindings::interface::{Interface, InterfaceCell, Ref, Wrappable, allocate, wrap};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::{BrandedCallContext, with_call_context};
 use crate::bindings::{Exception, WebIdlResult};
@@ -216,12 +215,6 @@ impl AnyDOMException {
             Self::RTCError(error) => wrap(cx, *error),
         }
     }
-}
-
-/// A new DOMException, whose name and message the call takes over.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_exception_create(name: Utf16String, message: Utf16String) -> *mut c_void {
-    cell_into_abi(allocate(Vm::of_this_thread(), |_| DOMException::new(name, message)))
 }
 
 /// The name of the DOMException, a raw AK::Utf16String that the call lends for as long as the object lives.

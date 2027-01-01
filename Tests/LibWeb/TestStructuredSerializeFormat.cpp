@@ -485,7 +485,7 @@ static void define_image_bitmap_global(Web::HTML::EnvironmentSettingsObject& set
 
 // StructuredSerializeWithTransfer in the realm of what the source text completes with, with the transfer list of the
 // elements of the array that the other source text completes with.
-static Web::WebIDL::ExceptionOr<Web::HTML::SerializedTransferRecord> serialize_with_transfer(Web::HTML::EnvironmentSettingsObject& settings, Utf16String const& value_source, Utf16String const& transfer_source)
+static ErrorOr<Web::HTML::SerializedTransferRecord> serialize_with_transfer(Web::HTML::EnvironmentSettingsObject& settings, Utf16String const& value_source, Utf16String const& transfer_source)
 {
     return Web::Bindings::structured_serialize_with_transfer_for_testing(settings, value_source, transfer_source);
 }
@@ -642,8 +642,6 @@ TEST_CASE(image_bitmaps_queued_on_a_transferred_message_port_keep_their_pixels)
     auto record = MUST(serialize_with_transfer(settings, "port"_utf16, "[port]"_utf16));
     auto second_record = serialize_with_transfer(settings, "port"_utf16, "[port]"_utf16);
     EXPECT(second_record.is_error());
-    if (second_record.is_error())
-        Web::WebIDL::discard_exception(second_record.exception());
     EXPECT_EQ(record.transfer_data_holders[0].buffer().attachments().size(), 1u);
 
     TransferDataHolderReader port_holder { record.transfer_data_holders[0] };
@@ -756,8 +754,6 @@ TEST_CASE(image_bitmap_transfer_protects_against_backing_truncation)
     // macOS refuses a regular file as an anonymous buffer.
     auto deserialized = Web::Bindings::structured_deserialize_with_transfer_for_testing(settings, record, "transferredForTesting"_utf16_fly_string);
     EXPECT(deserialized.is_error());
-    if (deserialized.is_error())
-        Web::WebIDL::discard_exception(deserialized.release_error());
     return;
 #    endif
     auto buffer = record.shared_buffers[0];
