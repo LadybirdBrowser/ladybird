@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    function detachedView(type) {
+        const array = new type(new ArrayBuffer(32), 16, 1);
+        structuredClone(array.buffer, { transfer: [array.buffer] });
+        return array;
+    }
+
+    test(() => {
+        const context = new OfflineAudioContext(1, 128, 44100);
+        const empty = new Float32Array(0);
+        for (const filter of [context.createBiquadFilter(), context.createIIRFilter([1], [1])]) {
+            for (let detached = 0; detached < 3; ++detached) {
+                const arrays = [empty, empty, empty];
+                arrays[detached] = detachedView(Float32Array);
+                filter.getFrequencyResponse(...arrays);
+            }
+            try {
+                filter.getFrequencyResponse(detachedView(Float32Array), new Float32Array(1), empty);
+            } catch (error) {
+                println(filter.constructor.name + ": " + error.name);
+            }
+        }
+
+        const analyser = context.createAnalyser();
+        analyser.getFloatFrequencyData(detachedView(Float32Array));
+        analyser.getFloatTimeDomainData(detachedView(Float32Array));
+        analyser.getByteFrequencyData(detachedView(Uint8Array));
+        analyser.getByteTimeDomainData(detachedView(Uint8Array));
+        println("AnalyserNode: no exception");
+    });
+</script>
