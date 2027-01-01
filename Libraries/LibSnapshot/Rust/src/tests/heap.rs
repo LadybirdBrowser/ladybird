@@ -128,7 +128,7 @@ pub fn save<T>(root: To<T>) -> Result<Vec<u8>, Vec<Refusal>> {
 
 pub fn save_unchecked<T>(root: To<T>) -> Result<Vec<u8>, Vec<Refusal>> {
     // SAFETY: The root is a cell of the heap.
-    unsafe { Writer::new(&HEAP, &TestCells).write(&[root.0.cast()]) }
+    unsafe { Writer::new(&HEAP, (&raw const HEAP).cast(), &TestCells).write(&[root.0.cast()]) }
 }
 
 pub fn load<T: TestCell>(file: &[u8], kinds: &[&'static Kind]) -> Result<To<T>, Refusal> {
