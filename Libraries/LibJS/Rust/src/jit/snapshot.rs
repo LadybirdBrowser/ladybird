@@ -16,14 +16,15 @@ use libjs_jit::code::ExitKind;
 use libjs_jit::snapshot::FinalBindingSnapshot;
 use libjs_jit::snapshot::{
     AccessorFunctionSnapshot, CallFeedbackSnapshot, CellId, ClosureTemplateSnapshot, CompileOptions, ConstructTarget,
-    DirectCallTarget, EnvironmentTemplateSnapshot, ExecutableSnapshot, FeedbackSnapshot, FieldDefinitionSnapshot,
-    FieldInitializersSnapshot, ForwardedCallSnapshot, Forwarding, FunctionFrameFields, GlobalCacheSnapshot,
-    GlobalValueSnapshot, GlobalsSnapshot, ImportSnapshot, InlinedFunctionSnapshot, InliningLimits, Intrinsic,
-    KeyedFeedbackSnapshot, LexicalEnvironmentTemplateSnapshot, List, ModuleBindingSnapshot, NamespaceExportSnapshot,
-    NativeCallTarget, OrdinaryHasInstanceSnapshot, PrimitivePropertySnapshot, PrimitiveReceiver, PrivateMethodSnapshot,
-    PropertyCacheEntrySnapshot, PropertyCacheEntryType, PropertyCacheKind, PropertyCacheSnapshot, ProxyGetSnapshot,
-    Row, ShapeSnapshot, Snapshot, SnapshotWriter, StressOptions, StringIterationSnapshot, SuperBaseSnapshot,
-    SuperConstructTarget, TypedArraySnapshot,
+    DescriptorLiteralSnapshot, DirectCallTarget, EnvironmentTemplateSnapshot, ExecutableSnapshot, FeedbackSnapshot,
+    FieldDefinitionSnapshot, FieldInitializersSnapshot, ForwardedCallSnapshot, Forwarding, FunctionFrameFields,
+    GlobalCacheSnapshot, GlobalValueSnapshot, GlobalsSnapshot, ImportSnapshot, InlinedFunctionSnapshot, InliningLimits,
+    Intrinsic, KeyedFeedbackSnapshot, LexicalEnvironmentTemplateSnapshot, List, LiteralPropertySnapshot,
+    ModuleBindingSnapshot, NamespaceExportSnapshot, NativeCallTarget, OrdinaryHasInstanceSnapshot,
+    PrimitivePropertySnapshot, PrimitiveReceiver, PrivateMethodSnapshot, PropertyCacheEntrySnapshot,
+    PropertyCacheEntryType, PropertyCacheKind, PropertyCacheSnapshot, ProxyGetSnapshot, Row, ShapeSnapshot, Snapshot,
+    SnapshotWriter, StressOptions, StringIterationSnapshot, SuperBaseSnapshot, SuperConstructTarget,
+    TypedArraySnapshot,
 };
 
 use super::allocation::{
@@ -38,7 +39,7 @@ use crate::bytecode::feedback::{
     CallFeedbackForwarding, CallSite, ExecutableFeedback, call_feedback_flags, keyed_feedback_bits,
 };
 use crate::bytecode::instruction::instruction_length_from_bytes;
-use crate::bytecode::{instruction_at, op};
+use crate::bytecode::{BytecodeOp, instruction_at, op};
 use crate::fast_hash::HashMap;
 use crate::gc::class::{Extends, GcCell};
 use crate::gc::defer_gc::{DeferGc, Deferred};
@@ -143,6 +144,38 @@ struct SnapshotBuilder<'vm> {
     /// The kinds of iterators that the GetIterator instructions of the executables in the snapshot got (the
     /// `keyed_feedback_bits::ITERATOR_KINDS_MASK` bits of their keyed feedback, which no other instruction records).
     iterator_kinds: u32,
+}
+
+/// Visit just the requested opcode. Both property lookup and call feedback
+/// need to recover a constant property name from the instruction.
+fn instructions<Op: BytecodeOp + 'static>(executable: &Executable) -> impl Iterator<Item = &Op> {
+    let bytes = executable.bytecode();
+    let mut pc = 0;
+    core::iter::from_fn(move || {
+        loop {
+            let at = pc;
+            let opcode = *bytes.get(at)?;
+            pc += instruction_length_from_bytes(opcode, bytes, at).ok()?;
+            if opcode == Op::OPCODE {
+                return Some(instruction_at::<Op>(executable, u32::try_from(at).ok()?));
+            }
+        }
+    })
+}
+
+/// The argument holding the property key for a literal definition or own property test.
+fn property_key_index(intrinsic: Intrinsic) -> Option<usize> {
+    match intrinsic {
+        Intrinsic::ObjectDefineProperty | Intrinsic::ReflectDefineProperty => Some(1),
+        _ => None,
+    }
+}
+
+fn constant_property_name(executable: &Executable, call: &op::Call, intrinsic: Intrinsic) -> Option<Value> {
+    let argument = call.arguments().get(property_key_index(intrinsic)?)?;
+    let index = u32::from(argument.0).checked_sub(executable.registers_and_locals_count())?;
+    let value = *executable.constants().get(index as usize)?;
+    value.is_string().then_some(value)
 }
 
 /// How much of the limits on inlining an executable takes, in instructions, like
@@ -535,23 +568,12 @@ impl SnapshotBuilder<'_> {
         cache_index: usize,
         shape: Gc<Shape>,
     ) -> Option<PropertyLookupCacheEntryData> {
-        let bytecode = executable.bytecode();
-        let mut pc = 0;
-        while pc < bytecode.len() {
-            if bytecode[pc] == OpCode::GetById as u8 {
-                let instruction = instruction_at::<op::GetById>(executable, u32::try_from(pc).ok()?);
-                if instruction.cache as usize == cache_index {
-                    let key = executable.get_property_key(&instruction.property);
-                    return self
-                        .vm
-                        .keyed_property_lookup_cache()
-                        .lookup(shape, key)
-                        .map(|entry| entry.site_entry(0));
-                }
-            }
-            pc += instruction_length_from_bytes(bytecode[pc], bytecode, pc).ok()?;
-        }
-        None
+        let instruction = instructions::<op::GetById>(executable).find(|get| get.cache as usize == cache_index)?;
+        let key = executable.get_property_key(&instruction.property);
+        self.vm
+            .keyed_property_lookup_cache()
+            .lookup(shape, key)
+            .map(|entry| entry.site_entry(0))
     }
 
     /// Capture the property lookup cache of `caller`.
@@ -1569,6 +1591,109 @@ impl SnapshotBuilder<'_> {
         )
     }
 
+    fn descriptor_literals(&mut self, executable: &Executable, realm: Gc<Realm>) -> List<DescriptorLiteralSnapshot> {
+        let prototype = realm.object_prototype();
+        let Some(validity) = crate::runtime::property_descriptor::descriptor_prototype_watchpoint(&prototype) else {
+            return List::empty();
+        };
+        let prototype_chain = self.cell(validity);
+        let list = self.snapshot.begin();
+        let shapes = executable.object_shape_caches().iter().filter_map(|cache| cache.get());
+        // Empty literals use the realm's shape directly.
+        for shape in core::iter::once(realm.intrinsics().new_object_shape()).chain(shapes) {
+            if shape.prototype() != Some(prototype)
+                || shape.is_dictionary()
+                || shape.is_prototype_shape()
+                || !shape.has_default_string_properties_in_order()
+                || shape.lookup(&NAMES.get).is_some()
+                || shape.lookup(&NAMES.set).is_some()
+            {
+                continue;
+            }
+            let row = DescriptorLiteralSnapshot {
+                shape: self.cell(shape),
+                prototype_chain,
+                value: shape.lookup(&NAMES.value).map(|property| property.offset),
+                flags: [&NAMES.writable, &NAMES.enumerable, &NAMES.configurable]
+                    .map(|key| shape.lookup(key).map(|property| property.offset)),
+            };
+            self.snapshot.push(row);
+        }
+        self.snapshot.end(list)
+    }
+
+    /// Take only default data properties and transitions already made for
+    /// constant names passed to defineProperty.
+    fn literal_properties(
+        &mut self,
+        executable: &Executable,
+        realm: Gc<Realm>,
+        calls: List<CallFeedbackSnapshot>,
+    ) -> List<LiteralPropertySnapshot> {
+        let list = self.snapshot.begin();
+        for call in instructions::<op::Call>(executable) {
+            let slot = usize::from(call.call_feedback);
+            let Some(row) = self.snapshot[calls].get(slot) else {
+                continue;
+            };
+            let Some(intrinsic) = row.target_intrinsic else {
+                continue;
+            };
+            let Some(name) = constant_property_name(executable, call, intrinsic) else {
+                continue;
+            };
+            let key = name.as_string().property_key(self.vm);
+            if key.is_number() {
+                continue;
+            }
+            let intrinsics = realm.intrinsics();
+            // Bound the number of literal shapes considered for each call.
+            let literals = executable
+                .object_shape_caches()
+                .iter()
+                .take(16)
+                .filter_map(|cache| cache.get());
+            let empty = [intrinsics.new_object_shape(), intrinsics.empty_object_shape()];
+            for target in empty.into_iter().chain(literals) {
+                if target.is_dictionary()
+                    || target.is_prototype_shape()
+                    || target.is_non_extensible()
+                    || !target.has_default_string_properties_in_order()
+                {
+                    continue;
+                }
+                if let Some(property) = target.lookup(&key) {
+                    let row = LiteralPropertySnapshot {
+                        key: name.0,
+                        target: self.cell(target),
+                        offset: property.offset,
+                        addition: None,
+                    };
+                    self.snapshot.push(row);
+                    continue;
+                }
+                for bits in 0..=DEFAULT_ATTRIBUTES.bits() {
+                    let attributes = PropertyAttributes::new(bits);
+                    if let Some(result) = target.cached_forward_transition(&key, attributes) {
+                        let flags = [
+                            attributes.is_writable(),
+                            attributes.is_enumerable(),
+                            attributes.is_configurable(),
+                        ];
+                        let row = LiteralPropertySnapshot {
+                            key: name.0,
+                            target: self.cell(target),
+                            offset: target.property_count(),
+                            addition: Some((self.cell(result), flags)),
+                        };
+                        self.snapshot.push(row);
+                    }
+                }
+            }
+        }
+        self.snapshot.end(list)
+    }
+
     /// The snapshot of an executable of the snapshot.
     fn executable_snapshot(&mut self, entry: &Entry) -> ExecutableSnapshot {
         let vm = self.vm;
@@ -1586,12 +1711,22 @@ impl SnapshotBuilder<'_> {
         // NB: Executables that never left the plain tier have no feedback arrays yet, and an inlined callee may be one.
         let feedback = executable.ensure_feedback();
         feedback.update_value_feedback();
+        let mut has_define_property = false;
         let call = self.snapshot.begin();
         for call in feedback.call_sites() {
             let row = self.call_feedback(call, entry);
+            has_define_property |= row.target_intrinsic.and_then(property_key_index).is_some();
             self.snapshot.push(row);
         }
         let call = self.snapshot.end(call);
+        let mut literal_properties = List::empty();
+        let mut descriptor_literals = List::empty();
+        if has_define_property {
+            literal_properties = self.literal_properties(&executable, realm, call);
+            if !self.snapshot[literal_properties].is_empty() {
+                descriptor_literals = self.descriptor_literals(&executable, realm);
+            }
+        }
         let mut keyed_bits = 0;
         let keyed = self.list(feedback.keyed_sites().map(|keyed| {
             let bits = keyed.bits.get();
@@ -1722,6 +1857,8 @@ impl SnapshotBuilder<'_> {
             symbol_prototype: self.optional_cell(primitive_prototypes.symbol),
             bigint_prototype: self.optional_cell(primitive_prototypes.bigint),
             object_shape_caches,
+            descriptor_literals,
+            literal_properties,
             closure_templates: match entry.function {
                 None => self.closure_templates,
                 Some(InlinedFunction::Ecmascript(function)) => self.inlined_closure_templates(entry, function),

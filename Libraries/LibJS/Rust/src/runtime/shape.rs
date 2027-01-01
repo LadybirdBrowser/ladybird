@@ -1046,7 +1046,7 @@ impl Shape {
     /// A shape with a cached transition was marked unstable when the transition
     /// was first made. Only a miss needs to check for dependent code.
     #[inline]
-    fn cached_forward_transition(
+    pub(crate) fn cached_forward_transition(
         &self,
         property_key: &PropertyKey,
         attributes: PropertyAttributes,

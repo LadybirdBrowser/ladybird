@@ -27,8 +27,10 @@ use super::inlining::InlineCall;
 use crate::CompileFailure;
 use crate::bytecode::Operand;
 use crate::code::ExitKind;
+use crate::ir::Locations;
 use crate::ir::NodeId;
 use crate::ir::Op;
+use crate::ir::value;
 use crate::snapshot::CellId;
 use crate::snapshot::PropertyCacheEntryType;
 use ak::ZoneVec;
@@ -184,6 +186,93 @@ impl GraphBuilder<'_, '_> {
             self.work,
         );
         self.try_build_addition(object, value, entries.into_slice())
+    }
+
+    /// Define a named property of a freshly allocated object from a
+    /// literal data descriptor. DefineOwnProperty ignores inherited setters.
+    pub(super) fn try_define_literal(
+        &mut self,
+        target: Operand,
+        key: Operand,
+        descriptor: Operand,
+    ) -> Result<Option<NodeId>, CompileFailure> {
+        let target = self.read(target)?;
+        let key = self.read(key)?;
+        let descriptor = self.read(descriptor)?;
+        let (Some(target_shape), Some(key), Some(shape)) = (
+            self.fresh_shape(target),
+            self.graph.constant_value(key),
+            self.fresh_shape(descriptor),
+        ) else {
+            return Ok(None);
+        };
+        let Some(literal) = self.snapshot[self.function.executable.descriptor_literals]
+            .iter()
+            .find(|literal| literal.shape == shape)
+        else {
+            return Ok(None);
+        };
+        let [Some(writable), Some(enumerable), Some(configurable)] =
+            literal.flags.map(|offset| self.literal_flag(descriptor, offset))
+        else {
+            return Ok(None);
+        };
+        let flags = [writable, enumerable, configurable];
+        let Some(property) = self.snapshot[self.function.executable.literal_properties]
+            .iter()
+            .find(|property| {
+                property.key == key
+                    && property.target == target_shape
+                    && match property.addition {
+                        Some((_, attributes)) => flags == attributes,
+                        // Absent flags preserve the existing attributes. StoreNamed cannot change them.
+                        None => flags
+                            .iter()
+                            .zip(literal.flags)
+                            .all(|(&flag, slot)| flag || slot.is_none()),
+                    }
+            })
+        else {
+            return Ok(None);
+        };
+        if property.addition.is_some() && !self.try_reserve_properties(target, property.offset + 1) {
+            return Ok(None);
+        }
+        self.check_prototype_chain(literal.prototype_chain, true);
+        let value = literal
+            .value
+            .map(|offset| self.load_named_holding(descriptor, offset, true));
+        if let Some((shape, _)) = property.addition {
+            let value = value.unwrap_or_else(|| self.constant(value::UNDEFINED));
+            self.add_named(target, property.offset, shape, value);
+        } else if let Some(value) = value {
+            self.store_named_holding(target, property.offset, value, true);
+        }
+        Ok(Some(target))
+    }
+
+    /// A missing attribute defaults to false. Only use a constant initializer
+    /// in this block if no intervening store could have changed the slot.
+    fn literal_flag(&self, descriptor: NodeId, offset: Option<u32>) -> Option<bool> {
+        let Some(offset) = offset else { return Some(false) };
+        for &id in self.graph.blocks[self.block.index()].body.iter().rev().take(32) {
+            let node = self.graph.node(id);
+            if let Op::InitializeNamed { offset: initialized } = node.op {
+                if initialized == offset && self.graph.unrefined(node.inputs[0]) == self.graph.unrefined(descriptor) {
+                    return match self.graph.constant_value(node.inputs[1]) {
+                        Some(value::TRUE) => Some(true),
+                        Some(value::FALSE) => Some(false),
+                        _ => None,
+                    };
+                }
+            } else {
+                let properties = node.op.properties();
+                if properties.runs_code || properties.writes.intersects(Locations::NAMED) {
+                    break;
+                }
+            }
+        }
+        None
     }
 
     /// Adds the property at `offset` with `value` to `object`, which gets

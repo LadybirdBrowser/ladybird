@@ -167,6 +167,9 @@ pub struct ExecutableSnapshot {
     /// index creates its object with that shape if there is one), indexed
     /// like `Executable::object_shape_caches`.
     pub object_shape_caches: List<Option<ShapeSnapshot>>,
+    /// The literal shapes and transitions a defineProperty call can use.
+    pub descriptor_literals: List<DescriptorLiteralSnapshot>,
+    pub literal_properties: List<LiteralPropertySnapshot>,
     /// For the compiled function only: the closures its `NewFunction`
     /// instructions create, indexed by `shared_function_data_index`, if JIT
     /// code can create them by copying (see `FunctionAllocationInfo`).
@@ -363,6 +366,28 @@ pub struct ClosureTemplateSnapshot {
     /// The index in `Snapshot::executables` of the closures' executable, if
     /// calls of them can be inlined.
     pub inline_executable: Option<u32>,
+}
+
+/// A plain data descriptor with no inherited descriptor fields. The
+/// prototype chain watchpoint guards the absence of the missing fields.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DescriptorLiteralSnapshot {
+    pub shape: CellId,
+    pub prototype_chain: CellId,
+    pub value: Option<u32>,
+    /// The slots of writable, enumerable and configurable, in that order.
+    pub flags: [Option<u32>; 3],
+}
+
+/// A named data property defineProperty can add or update on a literal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LiteralPropertySnapshot {
+    pub key: u64,
+    pub target: CellId,
+    pub offset: u32,
+    /// For an addition, the cached transition and the values of writable,
+    /// enumerable and configurable. An existing property has all three set.
+    pub addition: Option<(CellId, [bool; 3])>,
 }
 
 /// A shape objects can be created with. Code that does so embeds it and must
@@ -2870,6 +2895,8 @@ rows! {
     imports: ImportSnapshot,
     namespace_exports: NamespaceExportSnapshot,
     object_shape_caches: Option<ShapeSnapshot>,
+    descriptor_literals: DescriptorLiteralSnapshot,
+    literal_properties: LiteralPropertySnapshot,
     closure_templates: Option<ClosureTemplateSnapshot>,
     lexical_environment_templates: Option<LexicalEnvironmentTemplateSnapshot>,
     environment_templates: EnvironmentTemplateSnapshot,
