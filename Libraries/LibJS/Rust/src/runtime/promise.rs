@@ -29,7 +29,9 @@ use crate::runtime::promise_capability::{PromiseCapability, new_promise_capabili
 use crate::runtime::promise_jobs::{
     PromiseJob, ThenAction, create_promise_resolve_thenable_job, perform_promise_resolve_thenable, run_as_job_callback,
 };
-use crate::runtime::promise_reaction::{PromiseReaction, PromiseReactionHandlers, PromiseReactionType, ThenFunctions};
+use crate::runtime::promise_reaction::{
+    PromiseReaction, PromiseReactionHandlers, PromiseReactionType, ReactionCapability,
+};
 use crate::runtime::promise_resolving_function::PromiseResolvingFunction;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
@@ -436,10 +438,6 @@ impl Promise {
         self.is_handled.set(was_handled);
     }
 
-    fn is_settled(&self) -> bool {
-        matches!(self.state.get(), PromiseState::Fulfilled | PromiseState::Rejected)
-    }
-
     // 27.2.1.3 CreateResolvingFunctions ( promise ), https://tc39.es/ecma262/#sec-createresolvingfunctions
     pub fn create_resolving_functions(&self, vm: &Vm) -> ResolvingFunctions {
         self.create_resolving_functions_in_realm(vm, vm.current_realm().expect("there is a current realm"))
@@ -643,7 +641,9 @@ impl Promise {
         self.state.set(PromiseState::Fulfilled);
 
         // 7. Perform TriggerPromiseReactions(reactions, value).
-        self.trigger_reactions(vm);
+        if let Some(reactions) = self.reactions.take() {
+            PromiseReaction::trigger(vm, reactions, PromiseReactionType::Fulfill, value);
+        }
 
         // 8. Return unused.
     }
@@ -674,43 +674,11 @@ impl Promise {
         }
 
         // 8. Perform TriggerPromiseReactions(reactions, reason).
-        self.trigger_reactions(vm);
+        if let Some(reactions) = self.reactions.take() {
+            PromiseReaction::trigger(vm, reactions, PromiseReactionType::Reject, reason);
+        }
 
         // 9. Return unused.
-    }
-
-    // 27.2.1.8 TriggerPromiseReactions ( reactions, argument ), https://tc39.es/ecma262/#sec-triggerpromisereactions
-    fn trigger_reactions(&self, vm: &Vm) {
-        assert!(self.is_settled());
-        let reaction_type = if self.state.get() == PromiseState::Fulfilled {
-            PromiseReactionType::Fulfill
-        } else {
-            PromiseReactionType::Reject
-        };
-
-        // NB: The list starts at the reactions added last, and the jobs are enqueued in the order they were added in.
-        let mut reactions = None;
-        let mut added_before = self.reactions.get();
-        self.reactions.set(None);
-        while let Some(reaction) = added_before {
-            added_before = reaction.next();
-            reaction.set_next(reactions);
-            reactions = Some(reaction);
-        }
-
-        // 1. For each element reaction of reactions, do
-        while let Some(reaction) = reactions {
-            reactions = reaction.next();
-            reaction.set_next(None);
-
-            // a. Let job be NewPromiseReactionJob(reaction, argument).
-            let job = reaction.job(vm, reaction_type, self.result.get());
-
-            // b. Perform HostEnqueuePromiseJob(job.[[Job]], job.[[Realm]]).
-            vm.host_enqueue_promise_job()(vm, job.job, job.realm);
-        }
-
-        // 2. Return unused.
     }
 
     pub fn perform_then(
@@ -720,77 +688,86 @@ impl Promise {
         on_rejected: Value,
         result_capability: Option<Gc<PromiseCapability>>,
     ) -> Value {
-        let functions = ThenFunctions::Values {
+        self.perform_then_with_callbacks(
+            vm,
             on_fulfilled,
             on_rejected,
+            result_capability.map(ReactionCapability::explicit),
+        );
+
+        // 13. If resultCapability is undefined, then
+        let Some(result_capability) = result_capability else {
+            // a. Return undefined.
+            return Value::UNDEFINED;
         };
-        self.perform_then_with(vm, functions, result_capability)
+
+        // 14. Else,
+        //     a. Return resultCapability.[[Promise]].
+        Value::from_object(result_capability.promise())
     }
 
     // 27.2.5.4.1 PerformPromiseThen ( promise, onFulfilled, onRejected [ , resultCapability ] ), https://tc39.es/ecma262/#sec-performpromisethen
-    pub fn perform_then_with(
+    pub(super) fn perform_then_with_callbacks(
         &self,
         vm: &Vm,
-        functions: ThenFunctions,
-        result_capability: Option<Gc<PromiseCapability>>,
-    ) -> Value {
+        on_fulfilled: Value,
+        on_rejected: Value,
+        result_capability: Option<ReactionCapability>,
+    ) {
         let state = self.state.get();
 
         // 1. Assert: IsPromise(promise) is true.
         // 2. If resultCapability is not present, then
         //     a. Set resultCapability to undefined.
 
-        let handlers = match functions {
-            ThenFunctions::Values {
-                on_fulfilled,
-                on_rejected,
-            } => {
-                let make_job_callback = |function: Value| {
-                    function
-                        .is_function()
-                        .then(|| vm.host_make_job_callback()(vm, function.as_function()))
-                };
-
-                // OPTIMIZATION: A settled promise only uses the handler of one of its reactions.
-                // 3. If IsCallable(onFulfilled) is false, then
-                //     a. Let onFulfilledJobCallback be empty.
-                // 4. Else,
-                //     a. Let onFulfilledJobCallback be HostMakeJobCallback(onFulfilled).
-                let on_fulfilled_job_callback = if state == PromiseState::Rejected {
-                    None
-                } else {
-                    make_job_callback(on_fulfilled)
-                };
-
-                // 5. If IsCallable(onRejected) is false, then
-                //     a. Let onRejectedJobCallback be empty.
-                // 6. Else,
-                //     a. Let onRejectedJobCallback be HostMakeJobCallback(onRejected).
-                let on_rejected_job_callback = if state == PromiseState::Fulfilled {
-                    None
-                } else {
-                    make_job_callback(on_rejected)
-                };
-
-                PromiseReactionHandlers::JobCallbacks {
-                    on_fulfilled: NullableMember::new(on_fulfilled_job_callback),
-                    on_rejected: NullableMember::new(on_rejected_job_callback),
-                }
-            }
-            ThenFunctions::OfAwait(handlers) => handlers,
+        let make_job_callback = |function: Value| {
+            function
+                .is_function()
+                .then(|| vm.host_make_job_callback()(vm, function.as_function()))
         };
 
+        // OPTIMIZATION: A settled promise only uses the handler of one of its reactions.
+        // 3. If IsCallable(onFulfilled) is false, then
+        //     a. Let onFulfilledJobCallback be empty.
+        // 4. Else,
+        //     a. Let onFulfilledJobCallback be HostMakeJobCallback(onFulfilled).
+        let on_fulfilled_job_callback = if state == PromiseState::Rejected {
+            None
+        } else {
+            make_job_callback(on_fulfilled)
+        };
+
+        // 5. If IsCallable(onRejected) is false, then
+        //     a. Let onRejectedJobCallback be empty.
+        // 6. Else,
+        //     a. Let onRejectedJobCallback be HostMakeJobCallback(onRejected).
+        let on_rejected_job_callback = if state == PromiseState::Fulfilled {
+            None
+        } else {
+            make_job_callback(on_rejected)
+        };
+
+        let handlers = PromiseReactionHandlers::job_callbacks(
+            result_capability,
+            on_fulfilled_job_callback,
+            on_rejected_job_callback,
+        );
+        self.perform_then_with(vm, handlers);
+    }
+
+    // OPTIMIZATION: The caller knows the kind of handler and can build a settled promise's job directly.
+    #[inline(always)]
+    pub(super) fn perform_then_with(&self, vm: &Vm, handlers: PromiseReactionHandlers) {
         // 7. Let fulfillReaction be the PromiseReaction Record { [[Capability]]: resultCapability, [[Type]]: fulfill, [[Handler]]: onFulfilledJobCallback }.
         // 8. Let rejectReaction be the PromiseReaction Record { [[Capability]]: resultCapability, [[Type]]: reject, [[Handler]]: onRejectedJobCallback }.
         // NB: One cell holds both reactions of a pending promise, and the job of a settled promise holds its reaction.
 
-        match state {
+        match self.state.get() {
             // 9. If promise.[[PromiseState]] is pending, then
             PromiseState::Pending => {
                 // a. Append fulfillReaction as the last element of the List that is promise.[[PromiseFulfillReactions]].
                 // b. Append rejectReaction as the last element of the List that is promise.[[PromiseRejectReactions]].
-                let reaction = PromiseReaction::create(vm, result_capability, handlers);
-                reaction.set_next(self.reactions.get());
+                let reaction = PromiseReaction::create(vm, handlers, self.reactions.get());
                 self.reactions.set(Some(reaction));
             }
             // 10. Else if promise.[[PromiseState]] is fulfilled, then
@@ -799,7 +776,7 @@ impl Promise {
                 let value = self.result.get();
 
                 // b. Let fulfillJob be NewPromiseReactionJob(fulfillReaction, value).
-                let fulfill_job = handlers.job(vm, result_capability, PromiseReactionType::Fulfill, value);
+                let fulfill_job = handlers.job(vm, PromiseReactionType::Fulfill, value);
 
                 // c. Perform HostEnqueuePromiseJob(fulfillJob.[[Job]], fulfillJob.[[Realm]]).
                 vm.host_enqueue_promise_job()(vm, fulfill_job.job, fulfill_job.realm);
@@ -817,7 +794,7 @@ impl Promise {
                 }
 
                 // d. Let rejectJob be NewPromiseReactionJob(rejectReaction, reason).
-                let reject_job = handlers.job(vm, result_capability, PromiseReactionType::Reject, reason);
+                let reject_job = handlers.job(vm, PromiseReactionType::Reject, reason);
 
                 // e. Perform HostEnqueuePromiseJob(rejectJob.[[Job]], rejectJob.[[Realm]]).
                 vm.host_enqueue_promise_job()(vm, reject_job.job, reject_job.realm);
@@ -826,15 +803,5 @@ impl Promise {
 
         // 12. Set promise.[[PromiseIsHandled]] to true.
         self.is_handled.set(true);
-
-        // 13. If resultCapability is undefined, then
-        let Some(result_capability) = result_capability else {
-            // a. Return undefined.
-            return Value::UNDEFINED;
-        };
-
-        // 14. Else,
-        //     a. Return resultCapability.[[Promise]].
-        Value::from_object(result_capability.promise())
     }
 }

@@ -20,15 +20,14 @@ use crate::runtime::error::InternalError;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::job_callback::JobCallback;
 use crate::runtime::promise::Promise;
-use crate::runtime::promise_capability::PromiseCapability;
-use crate::runtime::promise_reaction::PromiseReactionType;
+use crate::runtime::promise_reaction::{PromiseReactionType, ReactionCapability};
 use crate::runtime::realm::Realm;
 
 /// A Job that HostEnqueuePromiseJob enqueues, https://tc39.es/ecma262/#sec-jobs
 #[derive(Clone, Copy, Trace)]
 pub enum PromiseJob {
     Reaction {
-        capability: Option<Gc<PromiseCapability>>,
+        capability: Option<ReactionCapability>,
         handler: Option<Gc<JobCallback>>,
         reaction_type: PromiseReactionType,
         argument: Value,
@@ -105,7 +104,7 @@ pub struct PromiseJobAndRealm {
 // 27.2.2.1 NewPromiseReactionJob ( reaction, argument ), https://tc39.es/ecma262/#sec-newpromisereactionjob
 fn run_reaction_job(
     vm: &Vm,
-    promise_capability: Option<Gc<PromiseCapability>>,
+    promise_capability: Option<ReactionCapability>,
     handler: Option<Gc<JobCallback>>,
     reaction_type: PromiseReactionType,
     argument: Value,
@@ -166,7 +165,7 @@ fn run_reaction_job(
 // 27.2.2.1 NewPromiseReactionJob ( reaction, argument ), https://tc39.es/ecma262/#sec-newpromisereactionjob
 pub fn create_promise_reaction_job(
     vm: &Vm,
-    capability: Option<Gc<PromiseCapability>>,
+    capability: Option<ReactionCapability>,
     handler: Option<Gc<JobCallback>>,
     reaction_type: PromiseReactionType,
     argument: Value,

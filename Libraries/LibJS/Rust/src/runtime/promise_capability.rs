@@ -123,6 +123,13 @@ pub struct IntrinsicPromiseCapability {
 }
 
 impl IntrinsicPromiseCapability {
+    pub(super) fn from_promise(promise: Gc<Promise>) -> Self {
+        Self {
+            promise,
+            realm: promise.shape().realm(),
+        }
+    }
+
     pub fn new(vm: &Vm, realm: Gc<Realm>) -> Self {
         Self {
             promise: Promise::create(vm, realm),

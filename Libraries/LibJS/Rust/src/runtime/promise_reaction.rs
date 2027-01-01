@@ -13,8 +13,10 @@ use crate::layout::member::{Member, NullableMember};
 use crate::layout::value::Value;
 use crate::runtime::async_function_driver_wrapper::AsyncFunctionDriverWrapper;
 use crate::runtime::async_generator::AsyncGenerator;
+use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::job_callback::JobCallback;
-use crate::runtime::promise_capability::PromiseCapability;
+use crate::runtime::promise::Promise;
+use crate::runtime::promise_capability::{IntrinsicPromiseCapability, PromiseCapability};
 use crate::runtime::promise_jobs::{PromiseJob, PromiseJobAndRealm, create_promise_reaction_job};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Trace)]
@@ -23,10 +25,46 @@ pub enum PromiseReactionType {
     Reject,
 }
 
+/// The capability of a reaction fits in one pointer. For %Promise% its resolving functions are
+/// unobservable, so the result promise itself is enough. A custom species needs the full record.
+#[derive(Clone, Copy, Trace)]
+pub struct ReactionCapability(Gc<CellHeader>);
+
+impl ReactionCapability {
+    pub(super) fn intrinsic(promise: Gc<Promise>) -> Self {
+        Self(promise.upcast())
+    }
+
+    pub(super) fn explicit(capability: Gc<PromiseCapability>) -> Self {
+        Self(capability.upcast())
+    }
+
+    pub(super) fn call_resolve(self, vm: &Vm, resolution: Value) -> ThrowCompletionOr<Value> {
+        match self.0.downcast::<Promise>() {
+            Some(promise) => IntrinsicPromiseCapability::from_promise(promise).call_resolve(vm, resolution),
+            None => self.as_explicit().call_resolve(vm, resolution),
+        }
+    }
+
+    pub(super) fn call_reject(self, vm: &Vm, reason: Value) -> ThrowCompletionOr<Value> {
+        match self.0.downcast::<Promise>() {
+            Some(promise) => IntrinsicPromiseCapability::from_promise(promise).call_reject(vm, reason),
+            None => self.as_explicit().call_reject(vm, reason),
+        }
+    }
+
+    fn as_explicit(self) -> Gc<PromiseCapability> {
+        self.0
+            .downcast()
+            .expect("a reaction carries a promise or its capability")
+    }
+}
+
 /// The [[Handler]]s of the fulfill reaction and the reject reaction of one PerformPromiseThen.
 #[derive(Trace)]
 pub enum PromiseReactionHandlers {
     JobCallbacks {
+        capability: NullableMember<CellHeader>,
         on_fulfilled: NullableMember<JobCallback>,
         on_rejected: NullableMember<JobCallback>,
     },
@@ -35,16 +73,24 @@ pub enum PromiseReactionHandlers {
 }
 
 impl PromiseReactionHandlers {
-    pub fn job(
-        &self,
-        vm: &Vm,
-        capability: Option<Gc<PromiseCapability>>,
-        reaction_type: PromiseReactionType,
-        argument: Value,
-    ) -> PromiseJobAndRealm {
+    pub(super) fn job_callbacks(
+        capability: Option<ReactionCapability>,
+        on_fulfilled: Option<Gc<JobCallback>>,
+        on_rejected: Option<Gc<JobCallback>>,
+    ) -> Self {
+        Self::JobCallbacks {
+            capability: NullableMember::new(capability.map(|capability| capability.0)),
+            on_fulfilled: NullableMember::new(on_fulfilled),
+            on_rejected: NullableMember::new(on_rejected),
+        }
+    }
+
+    #[inline(always)]
+    pub fn job(&self, vm: &Vm, reaction_type: PromiseReactionType, argument: Value) -> PromiseJobAndRealm {
         let fulfilled = reaction_type == PromiseReactionType::Fulfill;
         match self {
             PromiseReactionHandlers::JobCallbacks {
+                capability,
                 on_fulfilled,
                 on_rejected,
             } => {
@@ -53,9 +99,14 @@ impl PromiseReactionHandlers {
                 } else {
                     on_rejected.get()
                 };
-                create_promise_reaction_job(vm, capability, handler, reaction_type, argument)
+                create_promise_reaction_job(
+                    vm,
+                    capability.get().map(ReactionCapability),
+                    handler,
+                    reaction_type,
+                    argument,
+                )
             }
-            // NB: The handlers of an Await are functions of the realm that the function or generator awaits in.
             PromiseReactionHandlers::AsyncFunctionAwait(driver) => PromiseJobAndRealm {
                 job: PromiseJob::ResumeAsyncFunction {
                     driver: driver.get(),
@@ -76,26 +127,15 @@ impl PromiseReactionHandlers {
     }
 }
 
-/// The onFulfilled and onRejected of a PerformPromiseThen.
-pub enum ThenFunctions {
-    Values {
-        on_fulfilled: Value,
-        on_rejected: Value,
-    },
-    /// OPTIMIZATION: No script can reach the functions of an Await, so they are not created.
-    OfAwait(PromiseReactionHandlers),
-}
-
 // 27.2.1.2 PromiseReaction Records, https://tc39.es/ecma262/#sec-promisereaction-records
 /// The fulfill reaction and the reject reaction of one PerformPromiseThen, which have the same [[Capability]].
 #[repr(C, align(8))]
 #[derive(Trace)]
 pub struct PromiseReaction {
     header: CellHeader,
-    capability: NullableMember<PromiseCapability>,
-    handlers: PromiseReactionHandlers,
     /// The reactions that follow these in the list of a pending promise.
     next: NullableMember<PromiseReaction>,
+    handlers: PromiseReactionHandlers,
 }
 
 const _: () = assert!(size_of::<PromiseReaction>() == 32);
@@ -105,26 +145,38 @@ define_cell!(PromiseReaction, Other);
 impl PromiseReaction {
     pub fn create(
         vm: &Vm,
-        capability: Option<Gc<PromiseCapability>>,
         handlers: PromiseReactionHandlers,
+        next: Option<Gc<PromiseReaction>>,
     ) -> Gc<PromiseReaction> {
         vm.heap().allocate(|_| PromiseReaction {
             header: CellHeader::for_class(Self::CLASS),
-            capability: NullableMember::new(capability),
+            next: NullableMember::new(next),
             handlers,
-            next: NullableMember::null(),
         })
     }
 
-    pub fn job(&self, vm: &Vm, reaction_type: PromiseReactionType, argument: Value) -> PromiseJobAndRealm {
-        self.handlers.job(vm, self.capability.get(), reaction_type, argument)
-    }
+    // 27.2.1.8 TriggerPromiseReactions ( reactions, argument ), https://tc39.es/ecma262/#sec-triggerpromisereactions
+    pub fn trigger(vm: &Vm, mut first: Gc<Self>, reaction_type: PromiseReactionType, argument: Value) {
+        // NB: Reactions are prepended. Reverse the list to enqueue jobs in registration order.
+        let mut earlier = first.next.take();
+        while let Some(reaction) = earlier {
+            earlier = reaction.next.get();
+            reaction.next.set(Some(first));
+            first = reaction;
+        }
 
-    pub fn next(&self) -> Option<Gc<PromiseReaction>> {
-        self.next.get()
-    }
+        let mut reactions = Some(first);
+        // 1. For each element reaction of reactions, do
+        while let Some(reaction) = reactions {
+            reactions = reaction.next.get();
 
-    pub fn set_next(&self, next: Option<Gc<PromiseReaction>>) {
-        self.next.set(next);
+            // a. Let job be NewPromiseReactionJob(reaction, argument).
+            let job = reaction.handlers.job(vm, reaction_type, argument);
+
+            // b. Perform HostEnqueuePromiseJob(job.[[Job]], job.[[Realm]]).
+            vm.host_enqueue_promise_job()(vm, job.job, job.realm);
+        }
+
+        // 2. Return unused.
     }
 }

@@ -30,7 +30,7 @@ use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
 use crate::runtime::promise::{Promise, promise_resolve};
 use crate::runtime::promise_capability::IntrinsicPromiseCapability;
 use crate::runtime::promise_jobs::run_as_job_callback;
-use crate::runtime::promise_reaction::{PromiseReactionHandlers, PromiseReactionType, ThenFunctions};
+use crate::runtime::promise_reaction::{PromiseReactionHandlers, PromiseReactionType};
 use crate::runtime::realm::Realm;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Trace)]
@@ -183,7 +183,7 @@ impl AsyncGenerator {
         // OPTIMIZATION: PromiseResolve gives a primitive a promise that is fulfilled with it, and PerformPromiseThen of
         //               that promise only enqueues the job of its fulfill reaction.
         if !arg.is_object() {
-            let fulfill_job = handlers.job(vm, None, PromiseReactionType::Fulfill, arg);
+            let fulfill_job = handlers.job(vm, PromiseReactionType::Fulfill, arg);
             vm.host_enqueue_promise_job()(vm, fulfill_job.job, fulfill_job.realm);
         } else {
             // 2. Let promise be ? PromiseResolve(%Promise%, arg).
@@ -198,7 +198,7 @@ impl AsyncGenerator {
             //    performs the following steps when called:
             // 6. Let onRejected be CreateBuiltinFunction(rejectedClosure, 1, "", « »).
             // 7. Perform PerformPromiseThen(promise, onFulfilled, onRejected).
-            promise.perform_then_with(vm, ThenFunctions::OfAwait(handlers), None);
+            promise.perform_then_with(vm, handlers);
         }
 
         if matches!(
