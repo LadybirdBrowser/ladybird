@@ -39,7 +39,7 @@ use crate::bindings::global_object::CppWindow;
 use crate::bindings::realm_data::wrapper_world_if_set_up;
 use crate::bindings::world_boundary::verify_value_is_of_world_of_realm;
 use crate::bindings::world_realms::realm_of_world_for_window;
-use crate::bindings::wrapper::{main_world_wrapper, preserve_wrapper, wrap_wrappable_in_realm};
+use crate::bindings::wrapper::{cell_header, main_world_wrapper, wrap_wrappable_in_realm};
 use crate::bindings::wrapper_world::WrapperWorld;
 use crate::dom::document::{CppDocument, document_of};
 use crate::html::cross_origin::{
@@ -466,22 +466,15 @@ impl WindowProxy {
 
     /// CrossOriginGetOwnPropertyHelper(W, P).
     fn cross_origin_get_own_property_helper(self, vm: &Vm, property_key: &PropertyKey) -> Option<PropertyDescriptor> {
-        let object = match self.window() {
-            // NB: The map of W's wrapper in the realm of the WindowProxy holds the cross-origin property descriptors
-            //     that the WindowProxy hands out, so the wrapper lives as long as W does from now on, and later
-            //     accesses through the WindowProxy reuse them.
-            WindowOrRemoteWindow::Window(window) => {
-                let window = NonNull::from(window.cell()).cast();
-                // SAFETY: The WindowProxy keeps its Window alive, and the realm of a proxy of a Window of this process is
-                //         LibWeb's.
-                let wrapper = unsafe { wrap_wrappable_in_realm(vm, self.object.shape().realm(), window) };
-                preserve_wrapper(vm, wrapper);
-                wrapper
+        let cell = match self.window() {
+            WindowOrRemoteWindow::Window(window) => NonNull::from(window.cell()).cast(),
+            WindowOrRemoteWindow::RemoteWindow(navigable) => {
+                NonNull::new(navigable.as_ptr()).expect("a navigable is not null")
             }
-            // A Window hosted by another process uses the map of the WindowProxy object.
-            WindowOrRemoteWindow::RemoteWindow(_) => self.object,
         };
-        cross_origin_get_own_property_helper(vm, object, CrossOriginObject::Window, property_key)
+        // SAFETY: The WindowProxy keeps its Window or its navigable alive.
+        let cell = unsafe { cell_header(cell) };
+        cross_origin_get_own_property_helper(vm, cell, CrossOriginObject::Window, property_key)
     }
 }
 

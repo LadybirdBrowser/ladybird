@@ -331,7 +331,7 @@ unsafe fn remember_wrapper(vm: &Vm, wrapper_world: WrapperWorld, wrappable: NonN
 ///
 /// `cell` must be the start of a live cell.
 #[inline(always)]
-unsafe fn cell_header(cell: NonNull<c_void>) -> Gc<CellHeader> {
+pub(crate) unsafe fn cell_header(cell: NonNull<c_void>) -> Gc<CellHeader> {
     // SAFETY: Guaranteed by the caller.
     unsafe { Gc::from_non_null(cell.cast()) }
 }
@@ -384,8 +384,8 @@ pub(crate) fn preserve_wrapper(vm: &Vm, wrapper: Gc<Object>) {
     }
 }
 
-/// The cell that keeps the wrapper alive once the wrapper is preserved.
-fn wrapped_cell(wrapper: Gc<Object>) -> Option<Gc<CellHeader>> {
+/// The cell that the wrapper wraps, which keeps the wrapper alive once it is preserved.
+pub(crate) fn wrapped_cell(wrapper: Gc<Object>) -> Option<Gc<CellHeader>> {
     let cell = wrappable_of(&wrapper).or_else(|| {
         is_host_instance_of(&wrapper, &web_bindings_rust_interface_wrapper_host_class)
             .then(|| host_data_of(&wrapper))
