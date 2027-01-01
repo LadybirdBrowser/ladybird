@@ -1321,6 +1321,7 @@ void Page::discard()
     if (m_has_been_discarded)
         return;
     m_has_been_discarded = true;
+    m_history_executor->abandon_history_operations_of_discarded_page();
 
     // Nothing answers a dialog of a closed tab anymore, and the process's event loop stays paused while it is open.
     if (has_pending_dialog()) {

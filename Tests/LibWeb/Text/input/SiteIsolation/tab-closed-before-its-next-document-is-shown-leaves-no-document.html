@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A tab navigates from another site to this one. Its next document is in this process already, and waits for the old
+    // one to unload, when the tab closes. The next document is never shown, and goes although its response is not over.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const runId = crypto.randomUUID();
+        const createPage = (name, body) => server.createEcho("GET", `/closed-before-shown-${runId}/${name}`, {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html>${body}`,
+        });
+        const createHeldAnswer = name => server.createEcho("GET", `/closed-before-shown-${runId}/${name}`, {
+            status: 200,
+            headers: { "Content-Type": "text/plain" },
+            body: "",
+            wait_for_unblock: `${name}-${runId}`,
+        });
+        const unblock = name => fetch(`${server.baseURL}/unblock/${name}-${runId}`);
+
+        const pathOfHeldAnswer = async name => new URL(await createHeldAnswer(name)).pathname;
+        const oldUrl = new URL(await createPage("old.html", `<script>
+            const waitFor = path => {
+                const request = new XMLHttpRequest();
+                request.open("GET", path, false);
+                request.send();
+            };
+            onmessage = ({ data }) => location.href = data;
+            onpagehide = () => {
+                waitFor("${await pathOfHeldAnswer("close")}");
+                internals.closeTabThroughUIProcess();
+                waitFor("${await pathOfHeldAnswer("unload")}");
+            };
+            opener.postMessage("ready", "*");
+        <\/script>`));
+        oldUrl.hostname = uniqueLocalhostHostname("closed-before-shown");
+        const nextUrl = await createPage("next.html", "next".repeat(1000));
+        const nextDocuments = () => internals.documentsInThisProcess().filter(url => url.startsWith(nextUrl));
+
+        const oldPageIsReady = new Promise(resolve => addEventListener("message", resolve, { once: true }));
+        const tab = open(oldUrl);
+        await oldPageIsReady;
+        tab.postMessage(`${nextUrl}?chunks=1000&chunk_unblock_tokens=body-${runId}`, "*");
+        while (nextDocuments().length === 0) await timeout(10);
+        println("The next document waits for the old one");
+
+        await unblock("close");
+        while (!tab.closed) await timeout(10);
+        for (let attempt = 0; attempt < 500 && nextDocuments().length !== 0; ++attempt) {
+            await internals.gcAsync();
+            await timeout(10);
+        }
+        println(`Next documents left: ${nextDocuments().length}`);
+
+        await unblock("unload");
+        await unblock("body");
+    });
+</script>
