@@ -1376,9 +1376,14 @@ impl Shape {
     }
 
     /// Which kept plan copies the properties of an object of this shape to an object of the shape `target`, if one
-    /// does, with the shape the target gets and the facts of the plan.
+    /// does, with the shape the target gets, the facts of the plan and whether [[Set]]
+    /// still needs to check the destination prototype chain.
     #[inline(always)]
-    pub fn find_copy_plan(&self, target: Gc<Shape>) -> Option<(usize, Gc<Shape>, CopyFacts)> {
+    pub fn find_copy_plan(
+        &self,
+        target: Gc<Shape>,
+        copy_with: CopyPropertiesWith,
+    ) -> Option<(usize, Gc<Shape>, CopyFacts, bool)> {
         let rare_data = self.rare_data()?;
         let (index, plan) = rare_data
             .copy_plans
@@ -1391,7 +1396,18 @@ impl Shape {
                     .filter(|plan| plan.target.get() == Some(target))
                     .map(|plan| (index, plan))
             })?;
-        Some((index, plan.result.get()?, plan.facts))
+        let result = plan.result.get()?;
+        // NB: Check the common destination prototype chain while we have the shape's rare
+        //     data borrowed. Copy plans are never used with a dictionary shape.
+        let needs_check = copy_with == CopyPropertiesWith::Set
+            && result != target
+            && target.prototype().is_some_and(|prototype| {
+                let first = rare_data.set_creates_properties.first.as_ref().and_then(GcWeak::get);
+                first.is_none_or(|validity| {
+                    !validity.is_valid() || prototype.shape().prototype_chain_validity() != Some(validity)
+                })
+            });
+        Some((index, result, plan.facts, needs_check))
     }
 
     /// Calls `callback` with the kept plan that find_copy_plan() found at `index`.
