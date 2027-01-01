@@ -4332,7 +4332,11 @@ pub fn element_directionality_is_rtl(cx: impl OnMainThread, this: &NodeCell) -> 
 /// https://html.spec.whatwg.org/multipage/dom.html#language
 pub fn element_shaping_language(cx: impl OnMainThread, this: &NodeCell) -> libgfx_rust::text_layout::ShapingLanguage {
     use libgfx_rust::text_layout::ShapingLanguage;
-    let (main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    // NB: Moves between disconnected parents don't drop the languages that the moved elements cached.
+    if !element.is_connected() {
+        crate::dom::language::invalidate_inclusive_ancestors(&mut main_thread, element);
+    }
     crate::dom::language::language(&main_thread, element).map_or_else(ShapingLanguage::default, |language| {
         ShapingLanguage::from_tag(&language.to_utf16_string().to_utf16())
     })
