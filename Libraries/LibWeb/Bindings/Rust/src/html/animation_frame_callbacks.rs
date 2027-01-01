@@ -13,6 +13,7 @@ use core::ptr::NonNull;
 
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Realm, Trace, Vm};
 use libweb_rust::dom::event_target::EventTargetCell;
+use libweb_rust::dom::rendering_pending::number_of_animation_frame_callbacks_changed;
 use libweb_rust::html::window_hooks::AnimationFrameSteps;
 
 use crate::bindings::callback::CallbackFunction;
@@ -27,8 +28,6 @@ use crate::html::dedicated_worker_global_scope::DedicatedWorkerGlobalScope;
 
 unsafe extern "C" {
     fn web_html_run_animation_frame_steps(steps: *mut c_void, now: f64);
-    fn web_html_window_did_request_animation_frame(window: *mut c_void, callback_count: usize);
-    fn web_html_window_animation_frame_callback_count_changed(window: *mut c_void, callback_count: usize);
 }
 
 /// A callback that runs when the animation frame callbacks run.
@@ -161,6 +160,11 @@ fn not_supported_error(method: &str) -> Exception {
     )
 }
 
+fn callback_count_changed(vm: &Vm, window: &CppWindow, count: usize) {
+    let document = window.associated_document();
+    number_of_animation_frame_callbacks_changed(on_main_thread(vm), document.cell(), count);
+}
+
 /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#dom-animationframeprovider-requestanimationframe
 ///
 /// # Safety
@@ -177,7 +181,9 @@ unsafe fn request_window_animation_frame(vm: &Vm, window: NonNull<c_void>, callb
         .borrow_mut(vm)
         .push(handle, callback);
     // SAFETY: Guaranteed by the caller.
-    unsafe { web_html_window_did_request_animation_frame(window.as_ptr(), animation_frame_callbacks.callback_count()) };
+    let window = unsafe { CppWindow::from_raw(window.as_ptr()) };
+    callback_count_changed(vm, &window, animation_frame_callbacks.callback_count());
+    window.page_client().request_frame();
     handle
 }
 
@@ -196,12 +202,8 @@ unsafe fn cancel_window_animation_frame(vm: &Vm, window: NonNull<c_void>, handle
     if let Some(animation_frame_callbacks) = unsafe { animation_frame_callbacks_if_any(window) } {
         animation_frame_callbacks.remove(vm, handle);
         // SAFETY: Guaranteed by the caller.
-        unsafe {
-            web_html_window_animation_frame_callback_count_changed(
-                window.as_ptr(),
-                animation_frame_callbacks.callback_count(),
-            );
-        };
+        let window = unsafe { CppWindow::from_raw(window.as_ptr()) };
+        callback_count_changed(vm, &window, animation_frame_callbacks.callback_count());
     }
 }
 
@@ -297,15 +299,14 @@ pub(crate) fn has_animation_frame_callbacks(window: &CppWindow) -> bool {
 
 /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#run-the-animation-frame-callbacks
 pub(crate) fn run_the_animation_frame_callbacks(vm: &Vm, window: &CppWindow, now: f64) {
-    let window = NonNull::new(window.as_ptr()).expect("a CppWindow is never null");
+    let cell = NonNull::new(window.as_ptr()).expect("a CppWindow is never null");
     // SAFETY: The window is live.
-    let Some(target) = (unsafe { animation_frame_callbacks_if_any(window) }) else {
+    let Some(target) = (unsafe { animation_frame_callbacks_if_any(cell) }) else {
         return;
     };
 
     // FIXME: Bring this closer to the spec.
-    // SAFETY: The window is live.
-    unsafe { web_html_window_animation_frame_callback_count_changed(window.as_ptr(), 0) };
+    callback_count_changed(vm, window, 0);
 
     // NB: WebDriver steps registered during this frame wait for the next rendering update.
     *target.executing_after_callbacks.borrow_mut(vm) = core::mem::take(&mut *target.after_callbacks.borrow_mut(vm));
@@ -320,8 +321,7 @@ pub(crate) fn run_the_animation_frame_callbacks(vm: &Vm, window: &CppWindow, now
         unsafe { web_html_run_animation_frame_steps(steps.as_ptr(), now) };
     }
 
-    // SAFETY: The window is live.
-    unsafe { web_html_window_animation_frame_callback_count_changed(window.as_ptr(), callback_count) };
+    callback_count_changed(vm, window, callback_count);
 }
 
 /// Requests an animation frame of the Window, as requestAnimationFrame() does, for steps of the browser.

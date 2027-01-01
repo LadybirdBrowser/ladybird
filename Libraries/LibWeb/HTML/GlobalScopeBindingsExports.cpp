@@ -16,7 +16,6 @@
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/Page/RenderingStats.h>
 #include <LibWebCommon/HTML/SandboxingFlagSet.h>
 
 // NB: The engine functions that the Rust bindings of the members of Window call. The Rust bindings check the this value
@@ -45,8 +44,6 @@ WindowProxy* web_html_remote_window_parent(RemoteWindow const&);
 RemoteNavigable* web_html_remote_window_navigable(RemoteWindow*);
 void web_html_remote_window_document_tree_child_navigables(RemoteWindow&, void* navigables, void (*on_navigable)(void*, Navigable*));
 void web_html_remote_window_origin(RemoteWindow const&, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
-void web_html_window_did_request_animation_frame(DOM::EventTarget*, size_t callback_count);
-void web_html_window_animation_frame_callback_count_changed(DOM::EventTarget*, size_t callback_count);
 void web_html_run_animation_frame_steps(GC::Function<void(double)>&, double now);
 }
 
@@ -132,18 +129,6 @@ void web_html_remote_window_document_tree_child_navigables(RemoteWindow& remote_
 void web_html_remote_window_origin(RemoteWindow const& remote_window, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*))
 {
     URL::RustIntegration::lend_origin_to_ffi(remote_window.origin(), [&](auto const& ffi_origin) { on_origin(origin, &ffi_origin); });
-}
-
-void web_html_window_did_request_animation_frame(DOM::EventTarget* target, size_t callback_count)
-{
-    auto& window = as_window(target);
-    set_rendering_pending(window.associated_document(), RenderingPendingReason::ScheduledAnimationFrameCallbacks, callback_count);
-    window.page().client().request_frame();
-}
-
-void web_html_window_animation_frame_callback_count_changed(DOM::EventTarget* target, size_t callback_count)
-{
-    set_rendering_pending(as_window(target).associated_document(), RenderingPendingReason::ScheduledAnimationFrameCallbacks, callback_count);
 }
 
 void web_html_run_animation_frame_steps(GC::Function<void(double)>& steps, double now)

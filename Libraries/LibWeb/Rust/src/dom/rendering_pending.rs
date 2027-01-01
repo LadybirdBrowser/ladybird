@@ -82,6 +82,15 @@ pub(crate) fn readiness_changed(document: NodeRef) {
     }
 }
 
+/// The Window of `document` has `count` animation frame callbacks.
+pub fn number_of_animation_frame_callbacks_changed(cx: impl OnMainThread, document: &NodeCell, count: usize) {
+    set_rendering_pending(
+        node(cx, document),
+        RenderingPendingReason::ScheduledAnimationFrameCallbacks,
+        count,
+    );
+}
+
 /// The FontFaceSet of `document` waits for `count` fonts.
 pub fn number_of_loading_fonts_changed(cx: impl OnMainThread, document: &NodeCell, count: usize) {
     set_rendering_pending(node(cx, document), RenderingPendingReason::FontLoads, count);

@@ -20,6 +20,7 @@ use libwebcommon_rust::html::cross_process_id::CrossProcessId;
 use super::text_services::{self, LentRequest, LentSuggestion};
 use super::translation::{self, LentRun, LentUnit};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::dom::document::CppDocument;
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::fetch::infrastructure::http::responses::ImmutableBytes;
@@ -75,6 +76,7 @@ unsafe extern "C" {
         consumption: UserActivationConsumption,
     );
     fn web_page_client_page_did_notify_about_user_activation(page_client: *mut c_void, document: *mut c_void);
+    fn web_page_client_request_frame(page_client: *mut c_void);
     fn web_page_client_is_headless(page_client: *mut c_void) -> bool;
     fn web_page_client_has_active_devtools_client(page_client: *mut c_void) -> bool;
     #[expect(improper_ctypes, reason = "C++ reads the entry through its own declaration")]
@@ -84,6 +86,7 @@ unsafe extern "C" {
         entry: &SessionHistoryEntry,
         navigation_api_state: Span<'_, u8>,
     );
+    fn web_page_client_page_did_request_storage_usage(page_client: *mut c_void, environment: *mut c_void) -> u64;
     #[expect(improper_ctypes, reason = "C++ reads the entry through its own declaration")]
     fn web_page_client_page_did_update_session_history_entry_scroll_restoration_mode(
         page_client: *mut c_void,
@@ -274,6 +277,12 @@ impl CppPageClient {
         unsafe { web_page_client_page_did_notify_about_user_activation(self.0.as_ptr(), document.as_ptr()) };
     }
 
+    /// Has the event loop update the rendering again.
+    pub(crate) fn request_frame(&self) {
+        // SAFETY: The page client is live.
+        unsafe { web_page_client_request_frame(self.0.as_ptr()) };
+    }
+
     pub(crate) fn is_headless(&self) -> bool {
         // SAFETY: The page client is live.
         unsafe { web_page_client_is_headless(self.0.as_ptr()) }
@@ -307,6 +316,11 @@ impl CppPageClient {
                 Span::new(&state),
             );
         }
+    }
+
+    pub(crate) fn page_did_request_storage_usage(&self, environment: &CppEnvironmentSettingsObject) -> u64 {
+        // SAFETY: The page client and the environment settings object are live.
+        unsafe { web_page_client_page_did_request_storage_usage(self.0.as_ptr(), environment.as_ptr()) }
     }
 
     pub(crate) fn page_did_update_session_history_entry_scroll_restoration_mode(

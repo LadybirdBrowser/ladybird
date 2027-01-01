@@ -2058,12 +2058,14 @@ double web_page_client_maximum_frames_per_second(PageClient const&);
 bool web_page_client_wait_for_display_tick(PageClient&);
 void web_page_client_page_did_report_worker_exception(PageClient&, FlatPtr message, FlatPtr filename, u32 lineno, u32 colno);
 u8 web_page_preferred_color_scheme(Page const&);
+void web_page_client_request_frame(PageClient&);
 bool web_page_client_is_headless(PageClient const&);
 bool web_page_client_has_active_devtools_client(PageClient const&);
 void web_page_client_page_did_update_indexed_database(PageClient&, ReadonlyBytes update);
 void web_page_client_page_did_change_favicon(PageClient&, DOM::Document const&, URL::FFI::RustUrl const*, Gfx::DecodedImageFrame const*, HTML::FaviconChangeCause);
 void web_page_client_page_did_close_shared_worker(PageClient&);
 void web_page_client_page_did_update_session_history_entry_navigation_api_state(PageClient&, HTML::CrossProcessId const& navigable_id, HTML::SessionHistoryEntry const&, ReadonlyBytes navigation_api_state);
+u64 web_page_client_page_did_request_storage_usage(PageClient&, HTML::EnvironmentSettingsObject const&);
 void web_page_client_page_did_update_session_history_entry_scroll_restoration_mode(PageClient&, HTML::CrossProcessId const& navigable_id, HTML::SessionHistoryEntry const&);
 void web_page_client_page_did_consume_user_activation(PageClient&, HTML::UserActivationConsumption);
 void web_page_client_page_did_notify_about_user_activation(PageClient&, DOM::Document const&);
@@ -2205,6 +2207,11 @@ u8 web_page_preferred_color_scheme(Page const& page)
     return to_underlying(page.preferred_color_scheme());
 }
 
+void web_page_client_request_frame(PageClient& page_client)
+{
+    page_client.request_frame();
+}
+
 bool web_page_client_is_headless(PageClient const& page_client)
 {
     return page_client.is_headless();
@@ -2239,6 +2246,11 @@ void web_page_client_page_did_close_shared_worker(PageClient& page_client)
 void web_page_client_page_did_update_session_history_entry_navigation_api_state(PageClient& page_client, HTML::CrossProcessId const& navigable_id, HTML::SessionHistoryEntry const& entry, ReadonlyBytes navigation_api_state)
 {
     page_client.page_did_update_session_history_entry_navigation_api_state(navigable_id, HTML::session_history_entry_identity(entry), HTML::StorageSerializationRecord { MUST(ByteBuffer::copy(navigation_api_state)) });
+}
+
+u64 web_page_client_page_did_request_storage_usage(PageClient& page_client, HTML::EnvironmentSettingsObject const& environment)
+{
+    return page_client.page_did_request_storage_usage(environment.id());
 }
 
 void web_page_client_page_did_update_session_history_entry_scroll_restoration_mode(PageClient& page_client, HTML::CrossProcessId const& navigable_id, HTML::SessionHistoryEntry const& entry)

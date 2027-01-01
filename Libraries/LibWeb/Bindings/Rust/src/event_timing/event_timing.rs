@@ -7,7 +7,6 @@
 use crate::bindings::interface::cell_from_abi;
 use crate::bindings::world::on_main_thread;
 use core::cell::{Cell, RefCell};
-use core::ffi::c_void;
 use libweb_rust::dom::bindings::EventTimingEntry;
 
 use ak::Utf16String;
@@ -29,10 +28,6 @@ use crate::ui_events::input_event::InputEvent;
 use crate::ui_events::keyboard_event::KeyboardEvent;
 use crate::ui_events::mouse_event::MouseEvent;
 use crate::ui_events::pointer_event::{MOUSE_POINTER_ID, NON_POINTER_ID, PointerEvent};
-
-unsafe extern "C" {
-    fn web_event_timing_request_frame(window: *mut c_void);
-}
 
 /// https://w3c.github.io/event-timing/#sec-modifications-HTML
 #[derive(Trace)]
@@ -568,8 +563,7 @@ fn finalize_event_timing(
 
     // AD-HOC: The duration of the entry is set by the next rendering update, which is asked for here in case nothing
     //         else asks for one.
-    // SAFETY: The Window is live.
-    unsafe { web_event_timing_request_frame(relevant_global.as_ptr()) };
+    relevant_global.page_client().request_frame();
 }
 
 /// A list of pending entries, which window's entries to be queued, pending key downs and pending pointer downs are.
