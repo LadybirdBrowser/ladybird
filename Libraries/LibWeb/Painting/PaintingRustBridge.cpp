@@ -201,7 +201,7 @@ static Layout::RustFFI::FfiRecordingInputs recording_inputs(Layout::BegunRead co
     }
     inputs.publishes_recording = cache_mode == PaintCommandCacheMode::ReadWrite;
     {
-        inputs.window_is_focused = navigable->is_focused();
+        inputs.window_is_focused = DOM::RustFFI::rust_html_local_navigable_has_system_focus(navigable.ptr());
         auto palette = document.page().palette();
         inputs.palette_is_dark = palette.is_dark();
         inputs.tooltip_color = palette.color(Gfx::ColorRole::Tooltip);

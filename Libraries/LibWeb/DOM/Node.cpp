@@ -731,75 +731,6 @@ public:
         return HTML::plan_form_navigation(as<HTML::HTMLFormElement>(*form), *navigation, as<HTML::HTMLElement>(*submitter));
     }
 
-    // The top-level traversable whose currently focused area the focus algorithms compare against.
-    static GC::Ptr<HTML::Navigable> focus_root(Document& document)
-    {
-        if (!document.browsing_context())
-            return nullptr;
-        auto navigable = document.navigable();
-        if (!navigable)
-            return nullptr;
-        return navigable->top_level_traversable();
-    }
-
-    static GC::Ptr<HTML::Navigable> navigable_of_focused_area(Node& focused_area)
-    {
-        if (auto* container = as_if<HTML::NavigableContainer>(focused_area)) {
-            if (auto content_navigable = HTML::content_navigable(*container); content_navigable && !is<HTML::LocalNavigable>(*content_navigable))
-                return content_navigable;
-        }
-        return focused_area.document().navigable();
-    }
-
-    static bool focus_step(Node* node, RustFFI::FocusStep step, Node** result)
-    {
-        *result = nullptr;
-        switch (step) {
-        case RustFFI::FocusStep::CurrentlyFocusedAreaOfFocusRoot:
-            // NB: Without system focus, the area the tab's focused navigable shows: where focus would be with system
-            //     focus. Starting at the focused navigable means a focused area another process took focus from
-            //     doesn't count as focused.
-            if (auto root = focus_root(as<Document>(*node))) {
-                *result = root->page().client().has_focus()
-                    ? root->currently_focused_area().ptr()
-                    : root->focused_area_shown_by_focused_navigable_regardless_of_system_focus().ptr();
-            }
-            return false;
-        case RustFFI::FocusStep::CurrentlyFocusedAreaOfTopLevelTraversable: {
-            auto root = focus_root(as<Document>(*node));
-            if (!root)
-                return false;
-            *result = root->currently_focused_area().ptr();
-            return true;
-        }
-        case RustFFI::FocusStep::PageHasSystemFocus:
-            return node->document().page().client().has_focus();
-        case RustFFI::FocusStep::NavigableHasSystemFocus: {
-            auto navigable = node->navigable();
-            return navigable && navigable->is_focused();
-        }
-        case RustFFI::FocusStep::IsActiveDocumentOfFocusedNavigable: {
-            auto navigable = node->document().page().hosted_focused_navigable();
-            return navigable && navigable->active_document().ptr() == node;
-        }
-        case RustFFI::FocusStep::SetFocusedNavigable:
-            if (auto navigable = navigable_of_focused_area(*node))
-                navigable->page().set_focused_navigable(*navigable);
-            return false;
-        case RustFFI::FocusStep::FocusedAreaBelowLocalRoot: {
-            auto* local_navigable = as_if<HTML::LocalNavigable>(node->navigable().ptr());
-            if (!local_navigable)
-                return false;
-            auto local_root = local_navigable->local_root();
-            if (local_root.ptr() == local_navigable->top_level_traversable().ptr())
-                return false;
-            *result = local_root->currently_focused_area_shown_by_focused_navigable().ptr();
-            return true;
-        }
-        }
-        VERIFY_NOT_REACHED();
-    }
-
     static void focus_action(Node* node, RustFFI::FocusAction action, u8 value)
     {
         static_assert(to_underlying(HTML::FocusTrigger::Click) == to_underlying(RustFFI::FocusTrigger::Click));
@@ -934,7 +865,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .did_focus_web_authentication_field = [](Node* document) { document->document().page().client().page_did_focus_web_authentication_field(document->document().id()); },
         .show_validation_message = RustDOMHooks::show_validation_message,
         .plan_form_navigation = RustDOMHooks::plan_form_navigation,
-        .focus_step = RustDOMHooks::focus_step,
         .focus_action = RustDOMHooks::focus_action,
         .keyboard_scroll_editability_changed = HTML::keyboard_scroll_editability_changed,
         .remove_task = RustDOMHooks::remove_task,

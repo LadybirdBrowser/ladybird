@@ -891,6 +891,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/html/data_list.rs"),
             manifest_dir.join("src/html/details.rs"),
             manifest_dir.join("src/html/dialog.rs"),
+            manifest_dir.join("src/html/currently_focused_area.rs"),
             manifest_dir.join("src/html/focus.rs"),
             manifest_dir.join("src/html/fragment_scrolling.rs"),
             manifest_dir.join("src/html/form_controls.rs"),

@@ -133,10 +133,6 @@ unsafe extern "C" {
         context: *mut c_void,
         receive: ReceiveLentValue,
     );
-    /// The currently focused area that the focused navigable of the page shows below `navigable`, or null.
-    fn web_html_navigable_currently_focused_area_shown_by_focused_navigable(
-        navigable: RawNavigableRef,
-    ) -> RawNullableNodeRef;
     /// `navigable` must be an HTML::RemoteNavigable.
     fn web_html_remote_navigable_active_document_sandboxing_flag_set(navigable: RawNavigableRef) -> SandboxingFlagSet;
     /// `navigable` must be an HTML::RemoteNavigable.
@@ -657,11 +653,6 @@ impl NavigableRef {
                 web_html_remote_navigable_active_document_origin(self, context, receive_origin);
             }),
         }
-    }
-
-    pub(super) fn currently_focused_area_shown_by_focused_navigable(self) -> Option<NodeRef> {
-        // SAFETY: The navigable is live, and the document of the focused area keeps it alive.
-        unsafe { web_html_navigable_currently_focused_area_shown_by_focused_navigable(self) }.into()
     }
 
     pub(crate) fn active_document_sandboxing_flag_set(self) -> SandboxingFlagSet {

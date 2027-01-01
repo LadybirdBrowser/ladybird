@@ -325,15 +325,7 @@ void Page::set_focused_navigable(HTML::Navigable& navigable)
 
 void Page::focused_navigable_changed_in_another_page(HTML::CrossProcessId id)
 {
-    // NB: The focus update steps ran in the page that moved focus, for the documents it hosts. The documents this page
-    //     hosts go from the focus chain they held to the one the tab's focused navigable shows here.
-    auto root = top_level_traversable();
-    auto old_focused_area = root->currently_focused_area();
-    update_focused_navigable(navigable_with_id(id));
-    auto new_focused_area = root->currently_focused_area_shown_by_focused_navigable();
-    if (old_focused_area == new_focused_area)
-        return;
-    DOM::RustFFI::rust_html_run_focus_update_steps_between(old_focused_area.ptr(), new_focused_area.ptr());
+    DOM::RustFFI::rust_html_focused_navigable_changed_in_another_page(top_level_traversable().ptr(), navigable_with_id(id).ptr());
 }
 
 void Page::update_focused_navigable(GC::Ptr<HTML::Navigable> navigable)
@@ -351,6 +343,31 @@ void Page::update_focused_navigable(GC::Ptr<HTML::Navigable> navigable)
         if (auto document = local_navigable ? local_navigable->active_document() : nullptr)
             document->set_needs_repaint(Badge<Page> {}, InvalidateDisplayList::PaintCommands);
     }
+}
+
+bool DOM::RustFFI::web_html_document_page_has_system_focus(DOM::Node* document)
+{
+    return document->document().page().client().has_focus();
+}
+
+bool DOM::RustFFI::web_html_navigable_page_has_system_focus(HTML::Navigable* navigable)
+{
+    return navigable->page().client().has_focus();
+}
+
+HTML::Navigable* DOM::RustFFI::web_html_focused_navigable_of_page(HTML::Navigable* navigable)
+{
+    return navigable->page().focused_navigable().ptr();
+}
+
+void DOM::RustFFI::web_html_set_focused_navigable_of_page(HTML::Navigable* navigable)
+{
+    navigable->page().set_focused_navigable(*navigable);
+}
+
+void DOM::RustFFI::web_html_update_focused_navigable_of_page(HTML::Navigable* root, HTML::Navigable* navigable)
+{
+    root->page().update_focused_navigable(navigable);
 }
 
 void Page::navigable_document_destroyed(Badge<DOM::Document>, HTML::LocalNavigable& navigable)
