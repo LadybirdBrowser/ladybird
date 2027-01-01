@@ -1,0 +1,11 @@
+inner: true
+outer: false
+height: 10, button fits: true
+custom: rgb(255, 0, 0), width: 40
+outer: click 6, ArrowUp 6
+hide: click 5, ArrowUp 6
+mixed: click 5, ArrowUp 6
+invisible: click 5, ArrowUp 6
+transparent: click 6, ArrowUp 6
+textfield: click 5, ArrowUp 6
+restored: click 6, ArrowUp 6

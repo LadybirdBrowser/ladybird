@@ -273,7 +273,8 @@ fn append_icon(
     append(main_thread, icon, path);
 }
 
-const STEPPER_BUTTON_STYLE_WHEN_VISIBLE: &str = "display: flex; flex: 1; align-items: center; justify-content: center; \
+const STEPPER_BUTTON_STYLE_WHEN_VISIBLE: &str = "display: flex; flex: 1; block-size: 50%; min-block-size: 0; \
+                                                 align-items: center; justify-content: center; overflow: hidden; \
                                                  padding: 0 2px; border: none; background: none; color: GrayText; \
                                                  line-height: 0; cursor: default;";
 const STEPPER_BUTTON_STYLE_WHEN_HIDDEN: &str = "display: none;";
@@ -765,15 +766,9 @@ fn create_text_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRe
         associate(main_thread, button, PseudoElementType::WebkitSearchCancelButton);
     }
     if type_state == INPUT_TYPE_STATE_NUMBER {
-        // NB: The buttons start out with the style they have when shown, so that the style application that follows
-        //     only rewrites their declarations when appearance hides them.
-
-        let stepper_container = styled_div(
-            main_thread,
-            input,
-            "display: flex; flex-direction: column; align-self: stretch;",
-        );
+        let stepper_container = create_element(main_thread, input, CreatedElementName::Div);
         append(main_thread, element, stepper_container);
+        associate(main_thread, stepper_container, PseudoElementType::WebkitInnerSpinButton);
 
         let shadow_parts = ensure_shadow_parts(main_thread, input);
         for (member, step, d) in [

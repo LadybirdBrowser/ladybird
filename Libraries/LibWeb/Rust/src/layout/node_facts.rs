@@ -1294,45 +1294,68 @@ impl<'pass> NodeFacts<'pass> {
 
     fn number_stepper_inline_size(&self) -> CssPixels {
         let zero = CssPixels::default();
-        let first_child = |node| {
-            if node == Node::INVALID {
-                Node::INVALID
-            } else {
-                self.pass.first_child(node)
-            }
-        };
-        let wrapper = first_child(self.node);
+        let wrapper = self.pass.first_child(self.node);
         if wrapper == Node::INVALID {
             return zero;
         }
-        // The number input's shadow wrapper ends with the stepper container. Its buttons contain fixed-size SVG
-        // arrows; use their computed dimensions and padding so the decoration follows its own font and zoom.
         let stepper = self.pass.last_child(wrapper);
-        let button = first_child(stepper);
-        let arrow = first_child(button);
-        if arrow == Node::INVALID || self.pass.node_data(arrow).kind.get() != NodeKind::SVGSVGBox {
+        if stepper == self.pass.first_child(wrapper) {
             return zero;
         }
-        let (Some(arrow_style), Some(button_style), Some(input_style)) = (
-            self.pass.computed_values_view_if_styled(arrow),
-            self.pass.computed_values_view_if_styled(button),
-            self.computed_values_view_if_styled(),
-        ) else {
+        let Some(style) = self.pass.computed_values_view_if_styled(stepper) else {
             return zero;
         };
-        if input_style.writing_mode() == crate::css::css_enums::writing_mode::HORIZONTAL_TB {
-            arrow_style.width().to_px(zero)
-                + button_style.padding_left().to_px(zero)
-                + button_style.padding_right().to_px(zero)
-                + button_style.border_left_width()
-                + button_style.border_right_width()
-        } else {
-            arrow_style.height().to_px(zero)
-                + button_style.padding_top().to_px(zero)
-                + button_style.padding_bottom().to_px(zero)
-                + button_style.border_top_width()
-                + button_style.border_bottom_width()
+        if style.is_absolutely_positioned() {
+            return zero;
         }
+
+        let horizontal = self
+            .computed_values_view_if_styled()
+            .is_some_and(|input| input.writing_mode() == crate::css::css_enums::writing_mode::HORIZONTAL_TB);
+        let edges = |style: ComputedValuesView<'_>| {
+            if horizontal {
+                style.padding_left().to_px(zero)
+                    + style.padding_right().to_px(zero)
+                    + style.border_left_width()
+                    + style.border_right_width()
+            } else {
+                style.padding_top().to_px(zero)
+                    + style.padding_bottom().to_px(zero)
+                    + style.border_top_width()
+                    + style.border_bottom_width()
+            }
+        };
+        let outer = edges(style);
+        let size = if horizontal { style.width() } else { style.height() };
+        if size.is_length_percentage() {
+            let length = size.to_px(zero);
+            return if style.box_sizing() == crate::css::css_enums::box_sizing::BORDER_BOX {
+                length.max(outer)
+            } else {
+                length + outer
+            };
+        }
+
+        let button = self.pass.first_child(stepper);
+        if button == Node::INVALID {
+            return outer;
+        }
+        let arrow = self.pass.first_child(button);
+        if arrow == Node::INVALID || self.pass.node_data(arrow).kind.get() != NodeKind::SVGSVGBox {
+            return outer;
+        }
+        let (Some(arrow_style), Some(button_style)) = (
+            self.pass.computed_values_view_if_styled(arrow),
+            self.pass.computed_values_view_if_styled(button),
+        ) else {
+            return outer;
+        };
+        let arrow_size = if horizontal {
+            arrow_style.width()
+        } else {
+            arrow_style.height()
+        };
+        outer + edges(button_style) + arrow_size.to_px(zero)
     }
 
     /// An <svg> root's natural size resolves the lengths its element published against its style and the

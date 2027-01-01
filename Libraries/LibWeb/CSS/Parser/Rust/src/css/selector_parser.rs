@@ -1304,6 +1304,7 @@ impl<'a> SelectorParser<'a> {
             | PseudoElementType::SliderFill
             | PseudoElementType::ColorSwatch
             | PseudoElementType::WebkitColorSwatchWrapper
+            | PseudoElementType::WebkitInnerSpinButton
             | PseudoElementType::WebkitSearchCancelButton => match pseudo_class {
                 Some(PseudoClassType::Hover | PseudoClassType::Active | PseudoClassType::Focus) => true,
                 Some(PseudoClassType::FocusVisible | PseudoClassType::FocusWithin) => {
