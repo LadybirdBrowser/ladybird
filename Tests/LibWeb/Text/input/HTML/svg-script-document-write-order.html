@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    const order = [];
+</script>
+<svg>
+    <script><![CDATA[
+        order.push("start of SVG script");
+        document.write("<script>order.push('written script')</script>");
+        order.push("end of SVG script");
+    ]]></script>
+</svg>
+<script>
+    test(() => {
+        for (const entry of order)
+            println(entry);
+    });
+</script>

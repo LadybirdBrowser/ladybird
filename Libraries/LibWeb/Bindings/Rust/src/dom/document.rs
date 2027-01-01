@@ -2009,8 +2009,7 @@ pub(crate) fn close(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult
     }
 
     // NB: Running the tokenizer may have paused on a blocking script, from document.write() in an inline script for
-    //     example. An SVG script that the parser is executing keeps the parser paused, so it tokenized nothing; the
-    //     outermost invocation of the parser reaches the explicit "EOF" character once that script is done.
+    //     example.
     if dom_bindings::document_has_pending_parsing_blocking_script(cx, this.cell()) || parser.is_paused() {
         parser.run_the_end_when_parsing_stops();
         return Ok(());
