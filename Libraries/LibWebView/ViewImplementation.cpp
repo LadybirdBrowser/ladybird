@@ -6447,8 +6447,12 @@ void ViewImplementation::discard_input_for_web_content_process_crash()
     m_inputs_to_open_links_in_new_tabs.clear();
 }
 
-ViewImplementation::CrashState ViewImplementation::crash_state_for_web_content_process_crash() const
+ViewImplementation::CrashState ViewImplementation::crash_state_for_web_content_process_crash(Optional<URL::URL> url_of_next_document) const
 {
+    // NB: The session history goes on to the entry of this document, so there is no navigation to retry.
+    if (url_of_next_document.has_value())
+        return { .failed_url = url_of_next_document.release_value(), .navigation_to_retry = {} };
+
     auto failed_url = url();
     if (auto browser_ui_load_url = this->browser_ui_load_url(); browser_ui_load_url.has_value())
         failed_url = *browser_ui_load_url;

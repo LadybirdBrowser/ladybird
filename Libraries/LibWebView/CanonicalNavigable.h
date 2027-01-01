@@ -281,7 +281,9 @@ public:
 
     // The navigable moving from the page hosting its active document to the page activating the document replacing it.
     bool is_being_handed_over() const { return m_handoff.has_value(); }
-    void begin_handoff(Web::HTML::CrossProcessId operation_id);
+    // The URL of the document that the page activates as soon as the one it replaces is unloaded.
+    Optional<URL::URL> url_of_next_document_hosted_by(WebContentPage const&) const;
+    void begin_handoff(Web::HTML::CrossProcessId operation_id, NonnullRefPtr<WebContentPage> next_host, URL::URL next_document_url);
     void end_handoff(Web::HTML::CrossProcessId operation_id);
     void cancel_navigations_waiting_for_handoff();
 
@@ -334,6 +336,8 @@ private:
     };
     struct Handoff {
         Web::HTML::CrossProcessId operation_id;
+        NonnullRefPtr<WebContentPage> next_host;
+        URL::URL next_document_url;
         // The document replacing the active one was activated, or the job ended without it.
         bool is_over { false };
         // Navigations that reached step 9 of navigate during the handoff, in arrival order.

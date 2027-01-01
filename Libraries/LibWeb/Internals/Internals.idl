@@ -375,6 +375,7 @@ interface Internals {
     boolean hasPopulatedDocument(HTMLIFrameElement iframe);
     // Whether the canvas drew content that it has not presented to the compositor yet.
     boolean canvasHasUnpresentedContent(HTMLCanvasElement canvas);
+    // Also crashes the processes with a document that the tab or a frame is about to go on to.
     undefined crashRemoteFrameProcesses();
     long webContentProcessId();
     boolean isWindowInThisProcess(WindowProxy window);

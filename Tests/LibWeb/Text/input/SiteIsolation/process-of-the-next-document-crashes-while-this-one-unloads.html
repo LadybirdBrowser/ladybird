@@ -1,0 +1,23 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // The tab is left without a document, so it has to show that the process of the next one crashed.
+    asyncTest(async () => {
+        const nextUrl = new URL(
+            await httpTestServer().createEcho("GET", "/next-document-of-crashed-process", {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: "<!DOCTYPE html>next document",
+            })
+        );
+        nextUrl.hostname = uniqueLocalhostHostname("next-document-of-crashed-process");
+
+        addEventListener("pagehide", () => {
+            internals.crashRemoteFrameProcesses();
+            // The next document is activated once this one is unloaded.
+            const start = performance.now();
+            while (performance.now() - start < 1000);
+        });
+        location.href = nextUrl;
+    });
+</script>
