@@ -18,7 +18,7 @@ use super::row_reads::RowIdentities;
 use super::style_images;
 use super::tree_builder::{DerivedBoxStyle, box_can_show_style};
 use super::tree_update_marks::{FfiBoxMarks, render_state_mark_row_box};
-use crate::css::computed_value_views::{ComputedValuesView, StyleRecordGroups};
+use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_enums::scroll_snap_strictness;
 use crate::css::scroll_state::forget_snapped_areas;
 use crate::css::style::bridge::{FfiAnimationInvalidation, host_record_identity};
@@ -393,12 +393,6 @@ fn shown_style(host: &DocumentHost, row: NodeSlotId) -> ShownStyle {
     })
 }
 
-/// The style the box in `row` shows, for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_box_style(host: &DocumentHost, row: NodeSlotId) -> *const StyleRecordGroups {
-    shown_style(host, row).style.groups.as_ptr()
-}
-
 /// The root element and, for an html root, its first body child are the elements whose overflow, writing mode, and
 /// direction every full layout pass reads for viewport propagation.
 /// https://drafts.csswg.org/css-overflow-3/#overflow-propagation
@@ -529,9 +523,7 @@ pub(super) fn tell_of_style_change(
     let (Some(host), Some(groups)) = (main_thread.host(), groups) else {
         return;
     };
-    let host_tables = host.host_tables();
-    let is_known = host_tables.shells.borrow().contains_key(&facts.id)
-        || host_tables.shown_styles.borrow().contains_key(&facts.id);
+    let is_known = host.host_tables().shown_styles.borrow().contains_key(&facts.id);
     if facts.kind == NodeKind::Unset || !(is_known || attach_images) {
         return;
     }

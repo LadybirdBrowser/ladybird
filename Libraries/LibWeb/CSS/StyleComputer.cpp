@@ -40,8 +40,6 @@
 #include <LibWeb/HTML/HTMLSlotElement.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/Layout/LayoutRustBridge.h>
-#include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/MathML/MathMLElement.h>
 #include <LibWeb/Namespace.h>
@@ -151,12 +149,5 @@ bool StyleEngineFFI::web_css_is_in_rendering_update(DOM::Node const* document)
     auto const& event_loop = HTML::main_thread_event_loop();
     return event_loop.running_rendering_task() || event_loop.has_rendering_update_in_flight_of(as<DOM::Document>(*document));
 }
-
-// The FontStyleKeyword discriminants cross the boundary as the mapped keyword code; pin them.
-static_assert(to_underlying(FontStyleKeyword::Normal) == 0);
-static_assert(to_underlying(FontStyleKeyword::Italic) == 1);
-static_assert(to_underlying(FontStyleKeyword::Left) == 2);
-static_assert(to_underlying(FontStyleKeyword::Right) == 3);
-static_assert(to_underlying(FontStyleKeyword::Oblique) == 4);
 
 }

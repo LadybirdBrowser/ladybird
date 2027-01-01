@@ -608,7 +608,7 @@ fn element_which_determines_the_containing_block_of(
         {
             return Some(generator);
         }
-        box_ = Some(rows.link(row, super::node_data::FfiNodeLink::Parent));
+        box_ = Some(rows.parent_slot(row));
     }
     None
 }

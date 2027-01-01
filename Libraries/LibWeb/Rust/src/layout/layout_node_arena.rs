@@ -769,8 +769,6 @@ impl InvalidatedAncestor {
     };
 }
 
-pub(crate) type ShellFactory = (*mut c_void, unsafe extern "C" fn(*mut c_void, NodeSlotId, NodeKind));
-
 /// The callback records box presence for the document (identity 0), embed elements and
 /// hosts without a DOM node table. It must not reenter the arena.
 #[derive(Clone, Copy)]
@@ -1002,8 +1000,7 @@ impl FreedSubtree {
         self.arena_pinned_style_records.len()
     }
 
-    /// Deliver all detachment callbacks in tree order before destroying any shells,
-    /// then drop what the host holds for the rows by slot.
+    /// Delivers all detachment callbacks in tree order, then drops what the host holds for the rows by slot.
     pub(crate) fn destroy_shells_and_invoke_callbacks(self, main_thread: &crate::stage::MainThread) {
         if let Some(host_tables) = main_thread.host_tables() {
             for row in &self.rows {
@@ -1012,10 +1009,6 @@ impl FreedSubtree {
                 }
             }
             for &FreedRow { slot, .. } in &self.rows {
-                let shell = host_tables.shells.borrow_mut().remove(&slot);
-                if let Some(shell) = shell {
-                    crate::layout::tree_mutation::destroy_shell(main_thread, shell.as_ptr());
-                }
                 host_tables.shown_styles.borrow_mut().remove(&slot);
             }
             // OPTIMIZATION: Most documents have few rows with images or none, so a table without any is not looked at
@@ -8386,15 +8379,6 @@ pub(crate) fn prepare_subtree_for_detach(host_calls: HostCalls<'_>, arena: &mut 
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn document_host_set_shell_factory(
-    host: &DocumentHost,
-    context: *mut c_void,
-    factory: unsafe extern "C" fn(*mut c_void, NodeSlotId, NodeKind),
-) {
-    host.host_tables().shell_factory.set(Some((context, factory)));
-}
-
 /// # Safety
 ///
 /// `host` must be a live document host, on its document's thread. The host must stay registered only while
@@ -8420,11 +8404,6 @@ pub extern "C" fn render_state_clear_box_presence_host(host: &DocumentHost) {
 #[unsafe(no_mangle)]
 pub extern "C" fn document_host_clear_callbacks(host: &DocumentHost) {
     host.host_tables().clear_callbacks();
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn document_host_attach_shell(host: &DocumentHost, id: NodeSlotId, shell: *mut c_void) {
-    host.host_tables().attach_shell(id, shell);
 }
 
 /// Whether the layout of `host`'s document is up to date, where the host knows it without asking and no frame brings

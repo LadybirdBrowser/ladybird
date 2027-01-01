@@ -24,7 +24,6 @@
 #include <LibURL/RustIntegration.h>
 #include <LibUnicode/Locale.h>
 #include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
@@ -65,9 +64,7 @@
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/XMLSerializer.h>
-#include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
-#include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Layout/TreeBuilderRustFFI.h>
 #include <LibWeb/MathML/MathMLAnchorElement.h>
@@ -421,26 +418,6 @@ void Element::for_each_attribute(Function<void(QualifiedName, Utf16String)> call
         auto value = m_element_core.data.at(index).value;
         callback(move(name), move(value));
     }
-}
-
-Layout::NodeWithStyle* Element::layout_node(Layout::BegunRead const& read)
-{
-    return static_cast<Layout::NodeWithStyle*>(Node::layout_node(read));
-}
-
-Layout::NodeWithStyle const* Element::layout_node(Layout::BegunRead const& read) const
-{
-    return static_cast<Layout::NodeWithStyle const*>(Node::layout_node(read));
-}
-
-Layout::NodeWithStyle* Element::unsafe_layout_node(Layout::BegunRead const& read)
-{
-    return static_cast<Layout::NodeWithStyle*>(Node::unsafe_layout_node(read));
-}
-
-Layout::NodeWithStyle const* Element::unsafe_layout_node(Layout::BegunRead const& read) const
-{
-    return static_cast<Layout::NodeWithStyle const*>(Node::unsafe_layout_node(read));
 }
 
 bool Element::has_attributes() const

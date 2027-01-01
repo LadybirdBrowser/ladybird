@@ -1,4 +1,4 @@
-empty: 1 rows, 0 layout nodes per element
+empty: 1 rows per element
   nodeRows: within 112
   arenaColumns: within 76
   textRows: within 0
@@ -8,8 +8,7 @@ empty: 1 rows, 0 layout nodes per element
   inlineContent: within 0
   visualContexts: within 4
   memos: within 92
-  layoutNodeTable: within 0
-text: 2 rows, 0 layout nodes per element
+text: 2 rows per element
   nodeRows: within 228
   arenaColumns: within 152
   textRows: within 244
@@ -19,4 +18,3 @@ text: 2 rows, 0 layout nodes per element
   inlineContent: within 920
   visualContexts: within 4
   memos: within 740
-  layoutNodeTable: within 0

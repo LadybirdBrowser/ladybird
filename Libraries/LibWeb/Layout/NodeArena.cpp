@@ -9,7 +9,6 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/HTML/HTMLEmbedElement.h>
-#include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
@@ -35,11 +34,6 @@ Optional<CSSPixelSize> NodeArena::size_of_content() const
     if (!RustFFI::render_state_size_of_content(host(), read, document_element->style_node_id().value(), &size))
         return {};
     return size;
-}
-
-Node* NodeArena::node_if_live(Layout::BegunRead const& read, Compositing::RustFFI::NodeSlotId slot) const
-{
-    return static_cast<Node*>(RustFFI::render_state_node_shell_if_live(host(), &read, slot));
 }
 
 void NodeArena::visit_edges(GC::Cell::Visitor& visitor) const

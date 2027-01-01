@@ -191,7 +191,6 @@ enum class EastAsianWidth : u8;
 enum class FontDisplay : u8;
 enum class FontKerning : u8;
 enum class FontOpticalSizing : u8;
-enum class FontStyleKeyword : u8;
 enum class FontTech : u8;
 enum class FontVariantCaps : u8;
 enum class FontVariantEmoji : u8;
@@ -264,7 +263,6 @@ class EventHandler;
 class EventTarget;
 class NamedNodeMap;
 class Node;
-class NodeIdentity;
 class ParentNode;
 class ProcessingInstruction;
 class Range;
@@ -512,9 +510,7 @@ struct BegunRead;
 namespace Web::Layout {
 
 class ForcedReadScope;
-class Node;
 class NodeArena;
-class NodeWithStyle;
 
 using BegunRead = RustFFI::BegunRead;
 

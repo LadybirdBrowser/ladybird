@@ -38,7 +38,6 @@
 #include <LibWeb/Animations/RustFFI.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/ProcessStyleData.h>
 #include <LibWeb/CSS/PropertyID.h>
@@ -113,9 +112,7 @@
 #include <LibWeb/HighResolutionTime/Performance.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Infra/SerializedURL.h>
-#include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
-#include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/Layout/TreeBuilderRustFFI.h>
@@ -450,21 +447,6 @@ Layout::NodeArena& Document::layout_node_arena()
         Layout::RustFFI::document_host_set_document(m_layout_node_arena->host(), this);
         Layout::RustFFI::document_host_set_paint_preparation_host(m_layout_node_arena->host(), paint_preparation_host_callbacks());
         m_layout_node_arena->start_reporting_box_presence({});
-        Layout::RustFFI::document_host_set_shell_factory(m_layout_node_arena->host(), this, [](void* context, Compositing::RustFFI::NodeSlotId slot, Layout::RustFFI::NodeKind kind) {
-            auto& document = *static_cast<Document*>(context);
-            switch (kind) {
-            case Layout::RustFFI::NodeKind::TextNode:
-            case Layout::RustFFI::NodeKind::GeneratedTextNode:
-                Layout::allocate_layout_node<Layout::Node>(document, Layout::BindToPreparedArenaSlot::Yes, slot);
-                return;
-            case Layout::RustFFI::NodeKind::Unset:
-            case Layout::RustFFI::NodeKind::Node:
-                VERIFY_NOT_REACHED();
-            default:
-                Layout::allocate_layout_node<Layout::NodeWithStyle>(document, Layout::BindToPreparedArenaSlot::Yes, slot);
-                return;
-            }
-        });
     }
     return *m_layout_node_arena;
 }
@@ -939,26 +921,6 @@ bool Document::has_supported_color_schemes() const
 bool Document::supports_color_scheme(Utf16FlyString const& color_scheme) const
 {
     return CSS::StyleEngineFFI::style_engine_supports_color_scheme(this, color_scheme.raw_identity());
-}
-
-Layout::NodeWithStyle const* Document::layout_node(Layout::BegunRead const& read) const
-{
-    return static_cast<Layout::NodeWithStyle const*>(Node::layout_node(read));
-}
-
-Layout::NodeWithStyle* Document::layout_node(Layout::BegunRead const& read)
-{
-    return static_cast<Layout::NodeWithStyle*>(Node::layout_node(read));
-}
-
-Layout::NodeWithStyle const* Document::unsafe_layout_node(Layout::BegunRead const& read) const
-{
-    return static_cast<Layout::NodeWithStyle const*>(Node::unsafe_layout_node(read));
-}
-
-Layout::NodeWithStyle* Document::unsafe_layout_node(Layout::BegunRead const& read)
-{
-    return static_cast<Layout::NodeWithStyle*>(Node::unsafe_layout_node(read));
 }
 
 bool Document::has_committed_viewport_box() const

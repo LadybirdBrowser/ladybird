@@ -239,11 +239,6 @@ public:
     GC::Ptr<Element> parent_element();
     GC::Ptr<Element const> parent_element() const;
 
-    Layout::Node const* layout_node(Layout::BegunRead const& read) const;
-    Layout::Node* layout_node(Layout::BegunRead const& read);
-
-    Layout::Node const* unsafe_layout_node(Layout::BegunRead const& read) const;
-    Layout::Node* unsafe_layout_node(Layout::BegunRead const& read) { return const_cast<Layout::Node*>(static_cast<Node const*>(this)->unsafe_layout_node(read)); }
     // Whether the last layout tree build gave this node a box, and whether layout committed geometry for it. Code
     // that only needs to know whether there is a box should ask these instead of reaching for the box. The layout
     // node arena writes both as it changes the boxes they describe, so asking reads the node, not the arena.

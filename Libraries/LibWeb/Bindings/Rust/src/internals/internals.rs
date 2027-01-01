@@ -1220,7 +1220,6 @@ impl Internals {
         define_on_report(cx, report, "owners", Value::from_object(owners));
         define_on_report(cx, report, "slots", Value::from_f64(memory.slots as f64));
         define_on_report(cx, report, "liveRows", Value::from_f64(memory.live_rows as f64));
-        define_on_report(cx, report, "layoutNodes", Value::from_f64(memory.layout_nodes as f64));
         Ok(of_world_of_call(cx, report))
     }
 

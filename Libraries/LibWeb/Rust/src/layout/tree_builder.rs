@@ -1199,7 +1199,7 @@ struct TreeBuilderHost<'a> {
     work: &'a OwedHostWork,
 }
 
-/// Whether a row of this kind is a `Layout::NodeWithStyle`. A text row is not: it follows its
+/// Whether a row of this kind has a style of its own. A text row has none: it follows its
 /// parent's style rather than holding a record of its own, so a reader that wants the row's own
 /// box values must skip it.
 pub(crate) fn node_kind_is_node_with_style(kind: NodeKind) -> bool {

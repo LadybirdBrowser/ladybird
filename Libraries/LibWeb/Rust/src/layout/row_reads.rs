@@ -13,9 +13,7 @@ use super::LayoutNodeArena;
 use super::RowsVersion;
 use super::host_tables::ShellFacts;
 use super::layout_node_arena::PublishedBoundRows;
-use super::node_data::{
-    CompositorAnimationFrameKind, FfiNodeLink, LayoutStyleRef, NodeFlag, NodeKind, NodeSlotId, PaintNode,
-};
+use super::node_data::{CompositorAnimationFrameKind, LayoutStyleRef, NodeFlag, NodeKind, NodeSlotId, PaintNode};
 use super::node_facts;
 use crate::cow_map::CowSet;
 use crate::css::style::tree::StyleNodeID;
@@ -104,24 +102,18 @@ impl RowSnapshot {
         self.paintable.node(id)
     }
 
-    /// The row in slot `id`, which a layout node asks about only while the row lives.
+    /// The row in slot `id`, which is asked about only while the row lives.
     fn live_node(&self, id: NodeSlotId) -> &PaintNode {
-        self.node(id).expect("a layout node reads a live row")
+        self.node(id).expect("a live row was asked about")
     }
 
     pub(crate) fn flags(&self, id: NodeSlotId) -> u32 {
         self.live_node(id).flags
     }
 
-    pub(crate) fn link(&self, id: NodeSlotId, link: FfiNodeLink) -> NodeSlotId {
-        let node = self.live_node(id);
-        match link {
-            FfiNodeLink::Parent => node.parent,
-            FfiNodeLink::FirstChild => node.first_child,
-            FfiNodeLink::LastChild => node.last_child,
-            FfiNodeLink::PreviousSibling => node.previous_sibling,
-            FfiNodeLink::NextSibling => node.next_sibling,
-        }
+    /// The parent of the row in slot `id`, or `INVALID`.
+    pub(crate) fn parent_slot(&self, id: NodeSlotId) -> NodeSlotId {
+        self.live_node(id).parent
     }
 
     /// https://drafts.csswg.org/css-contain-2/#skips-its-contents
@@ -218,8 +210,7 @@ impl RowSnapshot {
             .is_none_or(|rendered| rendered.text.iter().any(|&unit| !is_ascii_whitespace(unit)))
     }
 
-    /// What the shell factory needs to make the layout node of the row in slot `id`, or none for a row that is gone or
-    /// has no layout node.
+    /// The row in slot `id` and the kind of its box, or none for a row that is gone.
     pub(crate) fn shell_facts(&self, id: NodeSlotId) -> Option<ShellFacts> {
         let kind = self.node(id)?.kind;
         (kind != NodeKind::Unset).then_some(ShellFacts { id, kind })
@@ -289,7 +280,7 @@ impl RowIdentities {
     }
 
     pub(crate) fn parent(&self, id: NodeSlotId) -> Option<NodeSlotId> {
-        self.0.live(self.0.link(id, FfiNodeLink::Parent))
+        self.0.live(self.0.parent_slot(id))
     }
 
     pub(crate) fn is_anonymous(&self, id: NodeSlotId) -> bool {
@@ -354,36 +345,5 @@ mod tests {
             .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
         assert!(arena.publish_row_snapshot(MeasuredOverflow::None).node(row).is_none());
         assert!(after.node(row).is_some());
-    }
-
-    #[test]
-    fn a_snapshot_reads_the_links_a_layout_node_asks_about() {
-        let mut arena = LayoutNodeArena::new();
-        let parent = arena.allocate_for_test().slot;
-        let first = arena.allocate_for_test().slot;
-        let last = arena.allocate_for_test().slot;
-        arena.insert_child(parent, first, NodeSlotId::INVALID);
-        arena.insert_child(parent, last, NodeSlotId::INVALID);
-        let rows = arena.publish_row_snapshot(MeasuredOverflow::None);
-        assert_eq!(rows.link(parent, FfiNodeLink::FirstChild), first);
-        assert_eq!(rows.link(parent, FfiNodeLink::LastChild), last);
-        assert_eq!(rows.link(last, FfiNodeLink::PreviousSibling), first);
-        assert_eq!(rows.link(first, FfiNodeLink::NextSibling), last);
-        assert_eq!(rows.link(last, FfiNodeLink::Parent), parent);
-        arena.detach_child(parent, first);
-        assert!(!rows.reads_as(arena.rows_version()));
-        assert_eq!(
-            arena
-                .publish_row_snapshot(MeasuredOverflow::None)
-                .link(last, FfiNodeLink::PreviousSibling),
-            NodeSlotId::INVALID
-        );
-        let main_thread = crate::stage::MainThread::for_test();
-        arena
-            .free_subtree(first)
-            .destroy_shells_and_invoke_callbacks(&main_thread);
-        arena
-            .free_subtree(parent)
-            .destroy_shells_and_invoke_callbacks(&main_thread);
     }
 }

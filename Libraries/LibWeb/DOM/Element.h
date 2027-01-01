@@ -14,7 +14,6 @@
 #include <AK/Time.h>
 #include <AK/Utf16String.h>
 #include <LibGC/RootVector.h>
-#include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/Selector.h>
 #include <LibWeb/DOM/ChildNode.h>
 #include <LibWeb/DOM/ElementData.h>
@@ -125,12 +124,6 @@ public:
     ReadonlySpan<Utf16FlyString> class_names() const { return m_element_core.data.classes().span(); }
 
     Optional<CSS::PseudoElement> associated_shadow_host_pseudo_element() const;
-
-    Layout::NodeWithStyle* layout_node(Layout::BegunRead const& read);
-    Layout::NodeWithStyle const* layout_node(Layout::BegunRead const& read) const;
-
-    Layout::NodeWithStyle* unsafe_layout_node(Layout::BegunRead const& read);
-    Layout::NodeWithStyle const* unsafe_layout_node(Layout::BegunRead const& read) const;
 
     // A stamp of the style of the element and its pseudo-elements, which a later read gives again exactly where neither
     // moved in between.

@@ -30,7 +30,6 @@
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/NamedNodeMap.h>
 #include <LibWeb/DOM/Node.h>
-#include <LibWeb/DOM/NodeIdentity.h>
 #include <LibWeb/DOM/ParentNode.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/RootedNodeList.h>
@@ -69,8 +68,6 @@
 #include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/IntersectionObserver/IntersectionObserver.h>
 #include <LibWeb/InvalidateDisplayList.h>
-#include <LibWeb/Layout/LayoutRustBridge.h>
-#include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/Layout/TreeBuilderRustFFI.h>
@@ -670,39 +667,6 @@ size_t Node::length() const
 {
     // NB: libweb_rust runs the algorithm, see Rust/src/dom/node.rs.
     return RustFFI::rust_dom_node_length(this);
-}
-
-Layout::Node const* Node::layout_node(Layout::BegunRead const& read) const
-{
-    auto const* layout_node = unsafe_layout_node(read);
-    // Where only the render state knows whether layout is up to date, asking would make every read of a layout node
-    // wait for it, so only layout the host knows is stale is caught here. Each way the host knows it has an assertion
-    // of its own, so that a failure says which one it was.
-    if (layout_node) {
-        auto staleness = document().known_layout_staleness();
-        VERIFY(staleness != KnownLayoutStaleness::FlownStyleUpdate);
-        VERIFY(staleness != KnownLayoutStaleness::NoLayoutNodeArena);
-        VERIFY(staleness != KnownLayoutStaleness::FrameInFlight);
-        VERIFY(staleness != KnownLayoutStaleness::LayoutOutOfDate);
-        VERIFY(staleness != KnownLayoutStaleness::LayoutTreeNeedsBuild);
-        VERIFY(staleness != KnownLayoutStaleness::TopLayerChangePending);
-    }
-    return layout_node;
-}
-
-Layout::Node* Node::layout_node(Layout::BegunRead const& read)
-{
-    return const_cast<Layout::Node*>(static_cast<Node const*>(this)->layout_node(read));
-}
-
-// A node's layout node is the one the arena has bound to its StyleNodeID. The document has no StyleNodeID; it is
-// bound to a viewport. Any other node without one has no layout node, which needs no question to the arena.
-Layout::Node const* Node::unsafe_layout_node(Layout::BegunRead const& read) const
-{
-    auto* arena = m_core.document->layout_node_arena_if_created();
-    if (!arena)
-        return nullptr;
-    return NodeIdentity::of(*this).bound_layout_node(read, *arena);
 }
 
 void RustFFI::web_dom_run_content_scripts_whose_time_came(Node* document)

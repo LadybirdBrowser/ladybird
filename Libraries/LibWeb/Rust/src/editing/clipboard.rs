@@ -244,7 +244,7 @@ impl RangeTextSerializer<'_, '_> {
             .any(|row| self.rows.node(row).is_some_and(|node| node.skips_contents))
     }
 
-    /// The style of the row, where its layout node is a Layout::NodeWithStyle.
+    /// The style of the row, if it has one of its own.
     fn row_style(&self, row: NodeSlotId) -> Option<ComputedValuesView<'_>> {
         let node = self.rows.node(row)?;
         if node.flags & NodeFlag::HasStyle as u32 == 0 {

@@ -17,14 +17,14 @@ crate::stage::main_thread_ffi_entries!();
 
 #[cfg(test)]
 mod tests {
-    use super::render_state_node_shell_if_live;
+    use super::render_state_node_is_live;
     use crate::css::style::tree::StyleNodeID;
     use crate::layout::layout_changes::queue_detach_for_removal;
     use crate::layout::node_data::{GENERATED_FOR_BEFORE, NodeKind, NodeSlotId};
     use crate::render_state::{ScriptForcedRead, TestHost};
 
     #[test]
-    fn queued_detach_for_removal_is_applied_before_resolving_a_layout_node() {
+    fn queued_detach_for_removal_is_applied_before_asking_whether_a_row_is_live() {
         let test_host = TestHost::new();
         let host = test_host.host();
         let (child_node, parent, before) = host.run(ScriptForcedRead::for_test(), true, |state| {
@@ -47,69 +47,32 @@ mod tests {
             arena.insert_child(child, before, NodeSlotId::INVALID);
             (child_node, parent, before)
         });
-        // The test's shell destruction stub never dereferences this stand-in for a C++ layout node.
-        let shell = std::ptr::without_provenance_mut(8);
-        host.host_tables().attach_shell(before, shell);
         let read = host.read_for_test();
-        assert_eq!(render_state_node_shell_if_live(host, read, before), shell);
+        assert!(render_state_node_is_live(host, read, before));
 
-        // The removed element's pseudo-element boxes go with the queued detach, while the host still holds the layout
-        // node of its ::before box.
+        // The removed element's pseudo-element boxes go with the queued detach.
         queue_detach_for_removal(host, Box::new([child_node.raw()]));
-        // A recording can still name the ::before box. Resolving it must apply the detach before answering.
-        let resolved = render_state_node_shell_if_live(host, read, before);
-        let shell_was_destroyed = !host.host_tables().shells.borrow().contains_key(&before);
+        // A recording can still name the ::before box. Asking for it must apply the detach before answering.
+        assert!(!render_state_node_is_live(host, read, before));
         host.run(ScriptForcedRead::for_test(), true, |state| {
             state.arena_mut().free_subtree(parent)
         })
         .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test_with_host(host));
-        assert!(resolved.is_null());
-        assert!(shell_was_destroyed);
     }
 }
 
-/// A live row, as its layout node where the host holds one, or as what the shell factory makes one from.
-enum LiveRow {
-    Shell(*mut c_void),
-    Facts(super::super::host_tables::ShellFacts),
-}
-
-/// The row, if it is live.
-fn live_row(host: &DocumentHost, read: &crate::render_state::BegunRead, id: NodeSlotId) -> Option<LiveRow> {
-    if let Some(shell) = host.held_shell(id) {
-        return Some(LiveRow::Shell(shell));
-    }
-    if let Some(identities) = host.known_row_identities() {
-        return identities.shell_facts(id).map(LiveRow::Facts);
-    }
-    read_arena(host, read, id, |arena, id| {
-        let kind = arena.node_kind_if_live(id)?;
-        (kind != NodeKind::Unset).then_some(LiveRow::Facts(super::super::host_tables::ShellFacts { id, kind }))
-    })
-}
-
-/// The row's layout node, which the host's shell factory makes the first time it is asked for, or null for a row that
-/// is not live.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_node_shell_if_live(
-    host: &DocumentHost,
-    read: &crate::render_state::BegunRead,
-    id: NodeSlotId,
-) -> *mut c_void {
-    match live_row(host, read, id) {
-        Some(LiveRow::Shell(shell)) => shell,
-        Some(LiveRow::Facts(facts)) => host.host_tables().shell_of(facts),
-        None => std::ptr::null_mut(),
-    }
-}
-
-/// Whether the row is live, as [`render_state_node_shell_if_live`] finds it. It makes no layout node.
+/// Whether the row is live.
 pub(crate) fn render_state_node_is_live(
     host: &DocumentHost,
     read: &crate::render_state::BegunRead,
     id: NodeSlotId,
 ) -> bool {
-    live_row(host, read, id).is_some()
+    if let Some(identities) = host.known_row_identities() {
+        return identities.shell_facts(id).is_some();
+    }
+    read_arena(host, read, id, |arena, id| {
+        arena.node_kind_if_live(id).is_some_and(|kind| kind != NodeKind::Unset)
+    })
 }
 
 /// The anonymous rows below the row inherit its style again, which their layout nodes hear of once the host has its next

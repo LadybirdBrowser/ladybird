@@ -49,6 +49,7 @@
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Painting/DisplayListRecording.h>
 #include <LibWeb/Painting/Forward.h>
+#include <LibWeb/StyleEngineRustFFI.h>
 #include <LibWeb/ValueParserRustFFI.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/Bindings/Document.h>
@@ -389,11 +390,6 @@ public:
 
     void tear_down_layout_tree_for_svg_image_document();
 
-    Layout::NodeWithStyle const* layout_node(Layout::BegunRead const& read) const;
-    Layout::NodeWithStyle* layout_node(Layout::BegunRead const& read);
-
-    Layout::NodeWithStyle const* unsafe_layout_node(Layout::BegunRead const& read) const;
-    Layout::NodeWithStyle* unsafe_layout_node(Layout::BegunRead const& read);
     bool has_committed_viewport_box() const;
 
     bool has_paint_state() const { return m_document_core.has_paint_state; }
