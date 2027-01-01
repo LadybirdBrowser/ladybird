@@ -493,6 +493,8 @@ define_intrinsics! {
     // JS_ENUMERATE_NATIVE_JAVASCRIPT_BACKED_ARRAY_CONSTRUCTOR_FUNCTIONS
     from_async_array_constructor_function: NullableMember<NativeJavaScriptBackedFunction>,
 
+    group_by_object_constructor_function: NullableMember<NativeJavaScriptBackedFunction>,
+
     // JS_ENUMERATE_NATIVE_JAVASCRIPT_BACKED_ARRAY_PROTOTYPE_FUNCTIONS
     every_array_prototype_function: NullableMember<NativeJavaScriptBackedFunction>,
     filter_array_prototype_function: NullableMember<NativeJavaScriptBackedFunction>,
@@ -907,6 +909,10 @@ fn array_constructor_source() -> &'static str {
     include_str!("../../../Runtime/JavaScriptImplementations/ArrayConstructor.js")
 }
 
+fn object_constructor_source() -> &'static str {
+    include_str!("../../../Runtime/JavaScriptImplementations/ObjectConstructor.js")
+}
+
 fn array_prototype_source() -> &'static str {
     include_str!("../../../Runtime/JavaScriptImplementations/ArrayPrototype.js")
 }
@@ -1013,6 +1019,10 @@ native_javascript_backed_function_accessors!(abstract_operations_source, create_
 // JS_ENUMERATE_NATIVE_JAVASCRIPT_BACKED_ARRAY_CONSTRUCTOR_FUNCTIONS
 native_javascript_backed_function_accessors!(array_constructor_source, create_array_constructor_functions {
     from_async_array_constructor_function: "fromAsync", 1;
+});
+
+native_javascript_backed_function_accessors!(object_constructor_source, create_object_constructor_functions {
+    group_by_object_constructor_function: "groupBy", 2;
 });
 
 // JS_ENUMERATE_NATIVE_JAVASCRIPT_BACKED_ARRAY_PROTOTYPE_FUNCTIONS

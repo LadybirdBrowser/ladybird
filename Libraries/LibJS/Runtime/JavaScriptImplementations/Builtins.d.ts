@@ -37,6 +37,12 @@ declare function ToBoolean(value: any): boolean;
  */
 declare function ToLength(value: any): number;
 
+/** Converts an object to a primitive using the string hint. */
+declare function ToPrimitiveWithStringHint(value: any): string | number | boolean | symbol | bigint | null | undefined;
+
+/** Throws a TypeError when the given value is null or undefined. */
+declare function RequireObjectCoercible(value: any): void;
+
 /**
  * Throws a {@link TypeError} with the given message.
  * @param message The reason the error was thrown.
