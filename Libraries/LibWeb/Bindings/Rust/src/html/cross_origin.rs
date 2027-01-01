@@ -67,7 +67,7 @@ fn cross_origin_property_descriptor_map(platform_object: Gc<Object>) -> (*mut c_
     if let Some(window_proxy) = window_proxy_from_object(platform_object) {
         let window_proxy = window_proxy_core(&window_proxy);
         assert!(
-            window_proxy.remote_window().is_some(),
+            window_proxy.remote_navigable().is_some(),
             "only the WindowProxy of a Window hosted by another process is O"
         );
         let map = window_proxy
@@ -76,7 +76,7 @@ fn cross_origin_property_descriptor_map(platform_object: Gc<Object>) -> (*mut c_
                 // SAFETY: C++ returns a live map, which the WindowProxy keeps alive once it holds it.
                 unsafe {
                     let map = web_html_create_cross_origin_property_descriptor_map();
-                    window_proxy.set_remote_cross_origin_property_descriptor_map(Some(map));
+                    window_proxy.set_remote_cross_origin_property_descriptor_map(map);
                     map
                 }
             });

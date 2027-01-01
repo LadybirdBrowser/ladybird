@@ -1563,7 +1563,7 @@ pub(crate) mod host_members {{
 
 def this_function(interface: Interface, identifier: str, type_: SecurityCheckType) -> str:
     """The function of the module of an interface that checks the this value of a member: a member of Window that
-    cross-origin access allows also runs on the RemoteWindow that stands for a Window hosted by another process."""
+    cross-origin access allows also runs on a Window hosted by another process."""
     if window_member_is_cross_origin_accessible(interface, identifier, type_):
         return "this_cross_origin_implementation"
     return "this_implementation"
@@ -3370,7 +3370,7 @@ pub(crate) mod {rust_module_name(interface)} {{
         Ok((window, CallContext::new(vm, realm)))
     }
 
-    /// The Window, or the RemoteWindow that stands for a Window hosted by another process, that an attribute or an
+    /// The Window, maybe one hosted by another process, that an attribute or an
     /// operation that cross-origin access allows runs on, and the context it runs in.
     #[inline(always)]
     fn this_cross_origin_implementation<'vm>(

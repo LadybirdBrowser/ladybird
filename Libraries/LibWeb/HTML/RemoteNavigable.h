@@ -45,15 +45,11 @@ public:
     void set_window_proxy(GC::Ref<WindowProxy> window_proxy) { m_window_proxy = window_proxy; }
 
     // https://html.spec.whatwg.org/multipage/document-sequences.html#is-closing
-    bool is_closing() const { return m_closing || m_replicated_state.is_closing; }
-    void set_closing(bool value) { m_closing = value; }
-    bool is_script_closable() const;
-
-    // https://html.spec.whatwg.org/multipage/document-sequences.html#document-tree-child-navigable
-    Vector<GC::Root<Navigable>> document_tree_child_navigables();
+    virtual bool is_closing() const override { return m_closing || m_replicated_state.is_closing; }
+    virtual void set_closing(bool value) override { m_closing = value; }
+    virtual bool is_script_closable() override;
 
     virtual GC::Ptr<WindowProxy> active_window_proxy() override;
-    GC::Ref<RemoteWindow> active_window();
     virtual Utf16String const& target_name() const override { return m_replicated_state.target_name; }
     virtual Optional<u64> browsing_context_group_id() const override { return m_replicated_state.browsing_context_group_id; }
 
@@ -72,7 +68,6 @@ public:
     bool active_document_has_cross_site_ancestor() const { return m_replicated_state.has_cross_site_ancestor; }
     virtual OpenerPolicy const& active_document_opener_policy() const override { return m_replicated_state.opener_policy; }
     virtual bool active_browsing_context_is_auxiliary() const override { return m_replicated_state.active_browsing_context_is_auxiliary; }
-    GC::Ptr<WindowProxy> active_browsing_context_opener_window_proxy() const;
     GC::Ptr<Navigable> active_browsing_context_opener_navigable() const;
     GC::Ptr<Navigable> active_browsing_context_one_permitted_sandboxed_navigator() const;
     virtual ReplicatedContainerState container_state() const override;
@@ -92,8 +87,6 @@ private:
 
     // https://html.spec.whatwg.org/multipage/document-sequences.html#nav-wp
     GC::Ptr<WindowProxy> m_window_proxy;
-    GC::Ptr<RemoteWindow> m_active_window;
-
     GC::Ptr<LocalNavigable> m_provisional_navigable;
 
     // Set by window.close() here, before the process hosting the navigable replicates its own.

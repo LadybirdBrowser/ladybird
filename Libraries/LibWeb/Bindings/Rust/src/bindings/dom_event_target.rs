@@ -14,6 +14,7 @@ use core::ptr::NonNull;
 use libjs_rust::api::{ErrorKind, ErrorType, Gc, Object, Realm, ThrowCompletionOr, Value, Vm, wrappable_of};
 use libweb_rust::dom::bindings::{self as dom_bindings, EventTargetCell, OnMainThreadByContract};
 use libweb_rust::dom::event_target::{EVENT_TARGET_IS_WINDOW, EVENT_TARGET_IS_WORKER_GLOBAL_SCOPE};
+use libweb_rust::html::navigable::NavigableRef;
 use libweb_rust::html::window_proxy::WindowProxyCore;
 
 use crate::bindings::conversions::window_proxy_from_object;
@@ -178,22 +179,22 @@ pub(crate) fn this_global_scope(vm: &Vm, flag: u8, interface: &str) -> ThrowComp
     this_is_no_global_scope(vm, interface)
 }
 
-/// A Window, or the RemoteWindow, a C++ cell, that stands for a Window hosted by another process, which the members of
-/// Window that cross-origin access allows run on.
+/// A Window, or the navigable whose active window another process hosts, which the members of Window that cross-origin
+/// access allows run on.
 ///
 /// NB: Like a DomEventTarget, it lives only on the stack, where the conservative scan keeps the cell alive.
 #[derive(Clone, Copy)]
 pub(crate) enum WindowOrRemoteWindow {
     Window(DomEventTarget),
-    RemoteWindow(NonNull<c_void>),
+    RemoteWindow(NavigableRef),
 }
 
 impl WindowOrRemoteWindow {
     /// The value of the [[Window]] internal slot of the WindowProxy, if it has one.
     #[inline(always)]
     pub(crate) fn of_window_proxy(window_proxy: &WindowProxyCore) -> Option<Self> {
-        if let Some(remote_window) = window_proxy.remote_window() {
-            return Some(Self::RemoteWindow(remote_window));
+        if let Some(navigable) = window_proxy.remote_navigable() {
+            return Some(Self::RemoteWindow(navigable));
         }
         DomEventTarget::window_of_window_proxy(window_proxy).map(Self::Window)
     }
@@ -207,22 +208,10 @@ impl WindowOrRemoteWindow {
             .filter(|target| target.has_flag(EVENT_TARGET_IS_WINDOW))
             .map(Self::Window)
     }
-
-    /// The Window, or null, and the RemoteWindow, or null, as C++ takes them.
-    #[inline(always)]
-    pub(crate) fn to_abi(self) -> (*mut c_void, *mut c_void) {
-        match self {
-            Self::Window(window) => (
-                core::ptr::from_ref(window.cell()).cast_mut().cast(),
-                core::ptr::null_mut(),
-            ),
-            Self::RemoteWindow(remote_window) => (core::ptr::null_mut(), remote_window.as_ptr()),
-        }
-    }
 }
 
 /// As this_window(), but where the this value is a WindowProxy whose Window is hosted by another process, the
-/// RemoteWindow that stands for it, with the current realm, for a member that cross-origin access allows.
+/// navigable it is the active window of, with the current realm, for a member that cross-origin access allows.
 #[inline(always)]
 pub(crate) fn this_window_or_remote_window(
     vm: &Vm,
@@ -265,7 +254,7 @@ fn window_or_remote_window_of_window_proxy(
         && let Some(window_proxy) = window_proxy_from_object(this_value.as_object())
     {
         match WindowOrRemoteWindow::of_window_proxy(window_proxy_core(&window_proxy)) {
-            // NB: The steps run in the current realm on a RemoteWindow, as the realm of its Window is in another process.
+            // NB: The steps run in the current realm, as the realm of the Window is in another process.
             Some(remote_window @ WindowOrRemoteWindow::RemoteWindow(_)) => return Ok((remote_window, current_realm)),
             Some(window) => return Ok((window, window_proxy.wrapper().shape().realm())),
             None => {}

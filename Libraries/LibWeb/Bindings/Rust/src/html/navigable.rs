@@ -126,7 +126,18 @@ unsafe extern "C" {
     fn web_html_navigable_container_name_is(navigable: *mut c_void, name: usize) -> bool;
     fn web_html_remote_navigable_request_set_opener(navigable: *mut c_void, opener: *mut c_void);
     fn web_html_navigable_set_target_name(navigable: *mut c_void, name: usize);
+    fn web_html_navigable_is_closing(navigable: *mut c_void) -> bool;
     fn web_html_navigable_set_closing(navigable: *mut c_void, is_closing: bool);
+    fn web_html_navigable_active_document_is_completely_loaded(navigable: *mut c_void) -> bool;
+    /// Asks the Hub process to close `navigable`, a top-level traversable, for a script of `incumbent_document`.
+    fn web_html_remote_navigable_request_close(navigable: *mut c_void, incumbent_document: *mut c_void);
+    fn web_html_remote_navigable_request_window_focus(navigable: *mut c_void);
+    /// Calls the callback with each child navigable whose container is in a document tree, in their order.
+    fn web_html_remote_navigable_document_tree_child_navigables(
+        navigable: *mut c_void,
+        navigables: *mut c_void,
+        on_navigable: unsafe extern "C" fn(*mut c_void, *mut c_void),
+    );
     fn web_html_navigable_is_script_closable(navigable: *mut c_void) -> bool;
     fn web_html_navigable_definitely_close(navigable: *mut c_void);
     fn web_html_navigable_close_without_prompt(navigable: *mut c_void);
@@ -268,6 +279,13 @@ pub(crate) const HOOKS: NavigationHooks = NavigationHooks {
     }),
 };
 
+impl From<NavigableRef> for CppNavigable {
+    fn from(navigable: NavigableRef) -> Self {
+        // SAFETY: The reference is to a live navigable.
+        unsafe { Self::from_raw(navigable.as_ptr()) }
+    }
+}
+
 impl From<LocalNavigableRef> for CppNavigable {
     fn from(navigable: LocalNavigableRef) -> Self {
         // SAFETY: The reference is to a live navigable.
@@ -356,6 +374,10 @@ impl CppNavigable {
     pub(crate) fn local_root(&self) -> CppNavigable {
         // SAFETY: The local root is a live navigable.
         unsafe { Self::from_raw(self.as_local_navigable_ref().local_root().as_ptr()) }
+    }
+
+    pub(crate) fn has_been_destroyed(&self) -> bool {
+        self.as_navigable_ref().has_been_destroyed()
     }
 
     pub(crate) fn is_in_a_destroyed_subtree(&self) -> bool {
@@ -492,20 +514,59 @@ impl CppNavigable {
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#is-closing
-    // NB: The navigable must be local.
     pub(crate) fn is_closing(&self) -> bool {
-        self.as_local_navigable_ref().is_closing()
+        // SAFETY: The navigable is live.
+        unsafe { web_html_navigable_is_closing(self.0.as_ptr()) }
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#is-closing
-    // NB: The navigable must be local.
     pub(crate) fn set_closing(&self, is_closing: bool) {
         // SAFETY: The navigable is live.
         unsafe { web_html_navigable_set_closing(self.0.as_ptr(), is_closing) };
     }
 
+    pub(crate) fn active_document_is_completely_loaded(&self) -> bool {
+        // SAFETY: The navigable is live.
+        unsafe { web_html_navigable_active_document_is_completely_loaded(self.0.as_ptr()) }
+    }
+
+    // NB: The navigable must be remote.
+    pub(crate) fn request_close(&self, incumbent_document: &CppDocument) {
+        // SAFETY: The navigable and the Document are live.
+        unsafe { web_html_remote_navigable_request_close(self.0.as_ptr(), incumbent_document.as_ptr()) };
+    }
+
+    // NB: The navigable must be remote.
+    pub(crate) fn request_window_focus(&self) {
+        // SAFETY: The navigable is live.
+        unsafe { web_html_remote_navigable_request_window_focus(self.0.as_ptr()) };
+    }
+
+    /// The document-tree child navigables of the active document.
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#document-tree-child-navigables
+    // NB: The navigable must be remote.
+    pub(crate) fn remote_document_tree_child_navigables<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, CppNavigable> {
+        let children = MarkedVec::<CppNavigable>::new(vm);
+
+        // 1. If document's node navigable is null, then return the empty list.
+        // AD-HOC: A document in a destroyed navigable's subtree is no longer in the navigable tree, although it keeps
+        //         its navigable until the destruction completes.
+        if self.is_in_a_destroyed_subtree() {
+            return children;
+        }
+
+        // 2-5.
+        // NB: The document's navigable containers are in the process hosting it, which replicates their content
+        //     navigables to the navigable here.
+        let list = (&raw const children).cast_mut().cast();
+        // SAFETY: The navigable is live, and the list outlives the call.
+        unsafe {
+            web_html_remote_navigable_document_tree_child_navigables(self.0.as_ptr(), list, append_navigable);
+        }
+        children
+    }
+
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#script-closable
-    // NB: The navigable must be local.
     pub(crate) fn is_script_closable(&self) -> bool {
         // SAFETY: The navigable is live.
         unsafe { web_html_navigable_is_script_closable(self.0.as_ptr()) }

@@ -9,7 +9,6 @@
 
 //! https://html.spec.whatwg.org/multipage/nav-history-apis.html#the-location-interface
 
-use core::ffi::c_void;
 use std::rc::Rc;
 
 use libjs_rust::api::{
@@ -17,15 +16,14 @@ use libjs_rust::api::{
     JSHostObjectHooks, Object, Realm, RecordedCell, Trace, Vm, utf16_formatted,
 };
 use liburl_rust::url::{ExcludeFragment, UrlInput, UrlPart};
-use liburl_rust::{RustUrl, State, Url, basic_parse_with_state_override};
-use libweb_rust::dom::bindings::{self as dom_bindings, HookException};
+use liburl_rust::{State, Url, basic_parse_with_state_override};
+use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::html::navigable::{NavigableRef, NavigateParams};
 
 use crate::bindings::conversions::UsvString;
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_event_target::{DomEventTarget, WindowOrRemoteWindow};
-use crate::bindings::dom_node::hook_exception;
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate, cell_from_abi, interface_object_ref};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::document::CppDocument;
@@ -33,28 +31,16 @@ use crate::html::cross_origin::is_platform_object_same_origin;
 use crate::html::dom_string_list::DOMStringList;
 use crate::html::environments::{entry_settings_object, incumbent_window};
 use crate::html::location_internal_methods::{initialize_location_object, web_html_location_wrapper_hooks};
+use crate::html::navigable::CppNavigable;
 use crate::html::navigation::{NavigationHistoryBehavior, UserNavigationInvolvement};
 use crate::html::scripts::about_blank;
 use crate::html::window_or_worker_global_scope::global_scope_object_in;
 
-unsafe extern "C" {
-    fn web_html_location_window_active_document(window: *mut c_void) -> *mut c_void;
-    fn web_html_location_remote_window_navigable(remote_window: *mut c_void) -> *mut c_void;
-    fn web_html_location_navigable_active_document_is_completely_loaded(navigable: *mut c_void) -> bool;
-    fn web_html_location_navigate(
-        exception: *mut HookException,
-        navigable: *mut c_void,
-        url: *const RustUrl,
-        source_document: *mut c_void,
-        history_handling: NavigationHistoryBehavior,
-    ) -> bool;
-}
-
-/// A RemoteWindow stands for a Window hosted by another process.
 #[derive(Trace)]
 enum RelevantGlobalObject {
     Window(CppWindow),
-    RemoteWindow(CppCell),
+    /// The active window of a navigable that another process hosts.
+    RemoteWindow(CppNavigable),
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#location
@@ -102,11 +88,24 @@ impl Location {
         )
     }
 
+    /// The Location of the active window of `navigable`, which another process hosts.
+    pub(crate) fn of_remote_window(vm: &Vm, navigable: NavigableRef) -> Ref<Self> {
+        if let Some(location) = navigable.remote_location() {
+            // SAFETY: The navigable keeps the cell alive, and holds nothing but a Location in the field.
+            return unsafe { cell_from_abi(location.cell().as_ptr()) };
+        }
+        let location = Self::create(vm, RelevantGlobalObject::RemoteWindow(CppNavigable::from(navigable)));
+        navigable.set_remote_location(interface_object_ref(location));
+        location
+    }
+
     /// IsPlatformObjectSameOrigin(O), for the Location.
     pub(crate) fn is_platform_object_same_origin(&self) -> bool {
         is_platform_object_same_origin(match &self.relevant_global_object {
             RelevantGlobalObject::Window(window) => WindowOrRemoteWindow::Window(DomEventTarget::of_window(window)),
-            RelevantGlobalObject::RemoteWindow(window) => WindowOrRemoteWindow::RemoteWindow(window.non_null()),
+            RelevantGlobalObject::RemoteWindow(navigable) => {
+                WindowOrRemoteWindow::RemoteWindow(navigable.as_navigable_ref())
+            }
         })
     }
 
@@ -118,17 +117,7 @@ impl Location {
         let RelevantGlobalObject::Window(window) = &self.relevant_global_object else {
             unreachable!("the security check lets no member that needs the Document run on a cross-origin Location");
         };
-        // SAFETY: The Window is live, and LibWeb returns null or a live Document.
-        let document = unsafe { web_html_location_window_active_document(window.as_ptr()) };
-        // SAFETY: As above.
-        (!document.is_null()).then(|| unsafe { CppDocument::from_raw(document) })
-    }
-
-    fn remote_navigable(remote_window: &CppCell) -> Option<CppCell> {
-        // SAFETY: The RemoteWindow is live, and LibWeb returns null or its live navigable.
-        let navigable = unsafe { web_html_location_remote_window_navigable(remote_window.as_ptr()) };
-        // SAFETY: As above.
-        (!navigable.is_null()).then(|| unsafe { CppCell::from_raw(navigable) })
+        window.browsing_context()?.active_document()
     }
 
     fn has_relevant_document(&self) -> bool {
@@ -136,7 +125,7 @@ impl Location {
             RelevantGlobalObject::Window(_) => self.relevant_document().is_some(),
             // NB: A relevant global object hosted by another process has a browsing context, and so a relevant Document,
             //     exactly while it has a navigable.
-            RelevantGlobalObject::RemoteWindow(remote_window) => Self::remote_navigable(remote_window).is_some(),
+            RelevantGlobalObject::RemoteWindow(navigable) => !navigable.has_been_destroyed(),
         }
     }
 
@@ -156,11 +145,10 @@ impl Location {
         // FIXME: Associate a reused window with the new document when it is made active, not when it is created, which
         //        leaves the window without a navigable meanwhile.
         let navigable = match &self.relevant_global_object {
-            RelevantGlobalObject::Window(_) => self
-                .relevant_document()
-                .and_then(|document| document.navigable())
-                .map(|navigable| navigable.as_cell().clone()),
-            RelevantGlobalObject::RemoteWindow(remote_window) => Self::remote_navigable(remote_window),
+            RelevantGlobalObject::Window(_) => self.relevant_document().and_then(|document| document.navigable()),
+            RelevantGlobalObject::RemoteWindow(navigable) => {
+                Some(navigable.clone()).filter(|navigable| !navigable.has_been_destroyed())
+            }
         };
         let Some(navigable) = navigable else {
             return Ok(());
@@ -173,31 +161,21 @@ impl Location {
         // 3. If location's relevant Document is not yet completely loaded, and the incumbent global object does not have
         //    transient activation, then set historyHandling to "replace".
         // NB: The relevant Document is navigable's active document.
-        // SAFETY: The navigable is live.
-        let is_completely_loaded =
-            unsafe { web_html_location_navigable_active_document_is_completely_loaded(navigable.as_ptr()) };
-        if !is_completely_loaded && !incumbent_global_object.has_transient_activation() {
+        if !navigable.active_document_is_completely_loaded() && !incumbent_global_object.has_transient_activation() {
             history_handling = NavigationHistoryBehavior::Replace;
         }
 
         // 4. Navigate navigable to url using sourceDocument, with exceptionsEnabled set to true and historyHandling set
         //    to historyHandling.
-        let url = RustUrl::from_url(url);
-        let mut exception = HookException::new();
-        // SAFETY: The slot holds no exception, the cells are live, and the URL is lent for the call.
-        let completed_normally = unsafe {
-            web_html_location_navigate(
-                &raw mut exception,
-                navigable.as_ptr(),
-                &raw const url,
-                source_document.as_ptr(),
+        navigable.navigate(
+            url,
+            &source_document,
+            &NavigateParams {
+                exceptions_enabled: true,
                 history_handling,
-            )
-        };
-        if !completed_normally {
-            return Err(hook_exception(vm, &mut exception));
-        }
-        Ok(())
+                ..Default::default()
+            },
+        )
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-href
@@ -666,10 +644,4 @@ fn invalid_url_error(url: &UsvString) -> Exception {
         "SyntaxError",
         utf16_formatted("Invalid URL '{}'", &[url.as_utf16_string()]),
     )
-}
-
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_html_location_create(remote_window: &LentCppCell<cpp_class::RemoteWindow>) -> *mut c_void {
-    let relevant_global_object = RelevantGlobalObject::RemoteWindow(CppCell::from_lent(remote_window));
-    cell_into_abi(Location::create(remote_window.vm(), relevant_global_object))
 }

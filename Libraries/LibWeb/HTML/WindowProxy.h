@@ -31,17 +31,16 @@ public:
     // A WindowProxy whose exotic object the Rust bindings create in the realm that first hands it to script.
     static GC::Ref<WindowProxy> create();
     // A WindowProxy of a Window of another process, whose exotic object belongs to no realm.
-    static GC::Ref<WindowProxy> create(GC::Ref<RemoteWindow>);
+    static GC::Ref<WindowProxy> create(RemoteNavigable&);
 
     virtual ~WindowProxy() override;
 
     GC::Ptr<Window> window() const { return m_core.window; }
     void set_window(GC::Ref<Window>);
-    GC::Ptr<RemoteWindow> remote_window() const { return m_core.remote_window; }
-    void set_window(GC::Ref<RemoteWindow>);
+    void set_window(RemoteNavigable&);
     // The [[Window]] is a provisional navigable's, standing in until the document it populates activates. Scripts
     // keep reaching the document the remote navigable displays through the proxy until then.
-    void set_remote_window_over_provisional_window(GC::Ref<RemoteWindow>);
+    void set_remote_window_over_provisional_window(RemoteNavigable&);
 
     GC::Ptr<BrowsingContext> associated_browsing_context() const;
     GC::Ptr<Navigable> navigable() const;

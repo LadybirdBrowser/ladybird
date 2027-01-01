@@ -117,13 +117,13 @@ public:
     bool container_suppresses_viewport_scrolling() const;
     void set_root_container_state(ReplicatedContainerState);
 
-    bool is_closing() const { return m_local_core.is_closing; }
-    void set_closing(bool value);
+    virtual bool is_closing() const override { return m_local_core.is_closing; }
+    virtual void set_closing(bool value) override;
     void report_hosted_state();
     void report_opener_browsing_context();
     void report_state_to_remote_container();
     void set_natural_size_of_active_document_for_remote_container(CSS::SizeWithAspectRatio const&);
-    bool is_script_closable();
+    virtual bool is_script_closable() override;
 
     void stop_loading();
     void cancel_queued_javascript_url_navigations();

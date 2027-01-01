@@ -50,7 +50,6 @@ use crate::bindings::dom_event_target::{DomEventTarget, WindowOrRemoteWindow};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::{current_settings_object, settings_object_of_realm};
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
-use crate::bindings::interface::cell_from_abi;
 use crate::bindings::interface::{
     Interface, Ref, cell_into_abi, implementation_of, realm_of_node_document,
     with_temporary_execution_context_and_callbacks, wrap,
@@ -271,63 +270,6 @@ impl Window {
         unsafe { web_html_global_this_window_proxy_of_window(self.window.non_null()) }
     }
 
-    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-close
-    fn close(&self, vm: &Vm) {
-        // 1. Let thisTraversable be this's navigable.
-        // 2. If thisTraversable is not a top-level traversable, then return.
-        let Some(this_traversable) = self.navigable().filter(CppNavigable::is_top_level_traversable) else {
-            return;
-        };
-
-        // 3. If thisTraversable's is closing is true, then return.
-        if this_traversable.is_closing() {
-            return;
-        }
-
-        // 4. Let browsingContext be thisTraversable's active browsing context.
-        // NB: Familiarity is checked on the navigables whose active browsing contexts these are.
-
-        let incumbent_global_object = incumbent_window(vm);
-
-        // 5. Let sourceSnapshotParams be the result of snapshotting source snapshot params given the incumbent global
-        //    object's associated Document.
-        let incumbent_document = incumbent_global_object.associated_document();
-        let source_snapshot_params = incumbent_document.snapshot_source_snapshot_params();
-
-        let Some(incumbent_navigable) = incumbent_document.navigable() else {
-            return;
-        };
-
-        // 6. If all the following are true:
-        //    - thisTraversable is script-closable;
-        if this_traversable.is_script_closable()
-            // - the incumbent global object's browsing context is familiar with browsingContext; and
-            && incumbent_navigable.is_familiar_with(&this_traversable)
-            // - the incumbent global object's navigable is allowed by sandboxing to navigate thisTraversable, given sourceSnapshotParams,
-            && incumbent_navigable.is_allowed_by_sandboxing_to_navigate(&this_traversable, &source_snapshot_params)
-        // then:
-        {
-            // 1. Set thisTraversable's is closing to true.
-            this_traversable.set_closing(true);
-
-            // 2. Queue a task on the DOM manipulation task source to definitely close thisTraversable.
-            queue_a_global_task(
-                vm,
-                incumbent_global_object.realm().global_object(),
-                TaskSource::DOMManipulation,
-                this_traversable,
-                |_, this_traversable| this_traversable.definitely_close(),
-            );
-        }
-    }
-
-    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-closed
-    fn closed(&self) -> bool {
-        // The closed getter steps are to return true if this's navigable is null or its is closing is true; otherwise
-        // false.
-        self.navigable().is_none_or(|navigable| navigable.is_closing())
-    }
-
     // https://html.spec.whatwg.org/multipage/interaction.html#dom-window-focus
     fn focus(&self) {
         // 1. Let current be this's navigable.
@@ -370,18 +312,6 @@ impl Window {
         navigable.is_in_a_destroyed_subtree() && self.associated_document().unload_counter() == 0
     }
 
-    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-top
-    // NB: An HTML::WindowProxy, or null.
-    fn top(&self) -> *mut c_void {
-        // 1. If this's navigable is null, then return null.
-        let Some(navigable) = self.navigable().filter(|navigable| !self.has_been_discarded(navigable)) else {
-            return core::ptr::null_mut();
-        };
-
-        // 2. Return this's navigable's top-level traversable's active WindowProxy.
-        navigable.top_level_traversable().active_window_proxy()
-    }
-
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-opener
     // NB: An HTML::WindowProxy, or null.
     fn opener(&self) -> *mut c_void {
@@ -394,22 +324,6 @@ impl Window {
         // 3. If current's opener browsing context is null, then return null.
         // 4. Return current's opener browsing context's WindowProxy object.
         current.opener_browsing_context_window_proxy()
-    }
-
-    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-parent
-    // NB: An HTML::WindowProxy, or null.
-    fn parent(&self) -> *mut c_void {
-        // 1. Let navigable be this's navigable.
-        // 2. If navigable is null, then return null.
-        let Some(navigable) = self.navigable().filter(|navigable| !self.has_been_discarded(navigable)) else {
-            return core::ptr::null_mut();
-        };
-
-        // 3. If navigable's parent is not null, then set navigable to navigable's parent.
-        let navigable = navigable.parent().unwrap_or(navigable);
-
-        // 4. Return navigable's active WindowProxy.
-        navigable.active_window_proxy()
     }
 
     // https://html.spec.whatwg.org/multipage/webstorage.html#dom-localstorage
@@ -2148,27 +2062,29 @@ pub(crate) struct WindowPostMessageOptions<'vm> {
     pub(crate) target_origin: UsvString,
 }
 
-unsafe extern "C" {
-    fn web_html_remote_window_window(remote_window: *mut c_void) -> *mut c_void;
-    fn web_html_remote_window_location(remote_window: *mut c_void) -> *mut c_void;
-    fn web_html_remote_window_close(remote_window: *mut c_void);
-    fn web_html_remote_window_closed(remote_window: *mut c_void) -> bool;
-    fn web_html_remote_window_focus(remote_window: *mut c_void);
-    fn web_html_remote_window_length(remote_window: *mut c_void) -> u32;
-    fn web_html_remote_window_top(remote_window: *mut c_void) -> *mut c_void;
-    fn web_html_remote_window_opener(remote_window: *mut c_void) -> *mut c_void;
-    fn web_html_remote_window_parent(remote_window: *mut c_void) -> *mut c_void;
-    fn web_html_remote_window_navigable(remote_window: *mut c_void) -> *mut c_void;
+/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#window-navigable
+fn navigable_of(this: &WindowOrRemoteWindow) -> Option<CppNavigable> {
+    match this {
+        WindowOrRemoteWindow::Window(window) => window_state(window).navigable(),
+        WindowOrRemoteWindow::RemoteWindow(navigable) => {
+            Some(CppNavigable::from(*navigable)).filter(|navigable| !navigable.has_been_destroyed())
+        }
+    }
+}
+
+/// As navigable_of(), but null for a navigable that other browsers would have discarded already.
+fn undiscarded_navigable_of(this: &WindowOrRemoteWindow) -> Option<CppNavigable> {
+    navigable_of(this).filter(|navigable| match this {
+        WindowOrRemoteWindow::Window(window) => !window_state(window).has_been_discarded(navigable),
+        WindowOrRemoteWindow::RemoteWindow(_) => true,
+    })
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window
 pub(crate) fn window(this: &WindowOrRemoteWindow, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
     let window_proxy = match this {
         WindowOrRemoteWindow::Window(window) => window_state(window).window(),
-        // SAFETY: The RemoteWindow is live.
-        WindowOrRemoteWindow::RemoteWindow(remote_window) => unsafe {
-            web_html_remote_window_window(remote_window.as_ptr())
-        },
+        WindowOrRemoteWindow::RemoteWindow(navigable) => navigable.active_window_proxy(),
     };
     // SAFETY: The WindowProxy is live.
     Ok(unsafe { window_proxy_in_realm(cx, window_proxy) }.expect("a Window has a WindowProxy"))
@@ -2201,44 +2117,94 @@ pub(crate) fn location(this: &WindowOrRemoteWindow, cx: &BrandedCallContext<'_>)
         WindowOrRemoteWindow::Window(window) => {
             Location::of_window(cx.vm(), unsafe { CppWindow::from_raw(window_cell(window)) })
         }
-        // SAFETY: The RemoteWindow is live, and LibWeb returns the live cell of its Location.
-        WindowOrRemoteWindow::RemoteWindow(remote_window) => unsafe {
-            cell_from_abi(web_html_remote_window_location(remote_window.as_ptr()))
-        },
+        WindowOrRemoteWindow::RemoteWindow(navigable) => Location::of_remote_window(cx.vm(), *navigable),
     })
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-close
 pub(crate) fn close(this: &WindowOrRemoteWindow, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-    match this {
-        WindowOrRemoteWindow::Window(window) => window_state(window).close(cx.vm()),
-        // SAFETY: The RemoteWindow is live.
-        WindowOrRemoteWindow::RemoteWindow(remote_window) => unsafe {
-            web_html_remote_window_close(remote_window.as_ptr());
-        },
-    }
+    close_steps(this, cx.vm());
     Ok(())
+}
+
+fn close_steps(this: &WindowOrRemoteWindow, vm: &Vm) {
+    // 1. Let thisTraversable be this's navigable.
+    // 2. If thisTraversable is not a top-level traversable, then return.
+    let Some(this_traversable) = navigable_of(this).filter(CppNavigable::is_top_level_traversable) else {
+        return;
+    };
+
+    // 3. If thisTraversable's is closing is true, then return.
+    if this_traversable.is_closing() {
+        return;
+    }
+
+    // 4. Let browsingContext be thisTraversable's active browsing context.
+    // NB: Familiarity is checked on the navigables whose active browsing contexts these are.
+
+    let incumbent_global_object = incumbent_window(vm);
+
+    // 5. Let sourceSnapshotParams be the result of snapshotting source snapshot params given the incumbent global
+    //    object's associated Document.
+    let incumbent_document = incumbent_global_object.associated_document();
+    let source_snapshot_params = incumbent_document.snapshot_source_snapshot_params();
+
+    let Some(incumbent_navigable) = incumbent_document.navigable() else {
+        return;
+    };
+
+    // 6. If all the following are true:
+    //    - thisTraversable is script-closable;
+    if this_traversable.is_script_closable()
+        // - the incumbent global object's browsing context is familiar with browsingContext; and
+        && incumbent_navigable.is_familiar_with(&this_traversable)
+        // - the incumbent global object's navigable is allowed by sandboxing to navigate thisTraversable, given
+        //   sourceSnapshotParams,
+        && incumbent_navigable.is_allowed_by_sandboxing_to_navigate(&this_traversable, &source_snapshot_params)
+    // then:
+    {
+        // 1. Set thisTraversable's is closing to true.
+        this_traversable.set_closing(true);
+
+        // 2. Queue a task on the DOM manipulation task source to definitely close thisTraversable.
+        if this_traversable.is_local() {
+            queue_a_global_task(
+                vm,
+                incumbent_global_object.realm().global_object(),
+                TaskSource::DOMManipulation,
+                this_traversable,
+                |_, this_traversable| this_traversable.definitely_close(),
+            );
+        } else {
+            // NB: The process hosting thisTraversable queues it once the Hub process has checked the request.
+            this_traversable.request_close(&incumbent_document);
+        }
+    }
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-closed
 pub(crate) fn closed(this: &WindowOrRemoteWindow, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-    Ok(match this {
-        WindowOrRemoteWindow::Window(window) => window_state(window).closed(),
-        // SAFETY: The RemoteWindow is live.
-        WindowOrRemoteWindow::RemoteWindow(remote_window) => unsafe {
-            web_html_remote_window_closed(remote_window.as_ptr())
-        },
-    })
+    // The closed getter steps are to return true if this's navigable is null or its is closing is true; otherwise
+    // false.
+    Ok(navigable_of(this).is_none_or(|navigable| navigable.is_closing()))
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-window-focus
 pub(crate) fn focus(this: &WindowOrRemoteWindow, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
     match this {
         WindowOrRemoteWindow::Window(window) => window_state(window).focus(),
-        // SAFETY: The RemoteWindow is live.
-        WindowOrRemoteWindow::RemoteWindow(remote_window) => unsafe {
-            web_html_remote_window_focus(remote_window.as_ptr());
-        },
+        // 1. Let current be this's navigable.
+        // 2. If current is null, then return.
+        // 3. If the allow focus steps given current's active document return false, then return.
+        // 4. Run the focusing steps with current.
+        // 5. If current is a top-level traversable, user agents are encouraged to trigger some sort of notification to
+        //    indicate to the user that the page is attempting to gain focus.
+        // NB: current's active document is in the process hosting it, which runs these steps.
+        WindowOrRemoteWindow::RemoteWindow(_) => {
+            if let Some(current) = navigable_of(this) {
+                current.request_window_focus();
+            }
+        }
     }
     Ok(())
 }
@@ -2258,24 +2224,23 @@ pub(crate) fn frames(this: &WindowOrRemoteWindow, cx: &BrandedCallContext<'_>) -
 pub(crate) fn length(this: &WindowOrRemoteWindow, cx: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
     Ok(match this {
         WindowOrRemoteWindow::Window(window) => window_state(window).length(cx.vm()),
-        // SAFETY: The RemoteWindow is live.
-        WindowOrRemoteWindow::RemoteWindow(remote_window) => unsafe {
-            web_html_remote_window_length(remote_window.as_ptr())
-        },
+        WindowOrRemoteWindow::RemoteWindow(navigable) => {
+            let navigable = CppNavigable::from(*navigable);
+            navigable.remote_document_tree_child_navigables(cx.vm()).len() as u32
+        }
     })
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-top
 pub(crate) fn top(this: &WindowOrRemoteWindow, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
-    let top = match this {
-        WindowOrRemoteWindow::Window(window) => window_state(window).top(),
-        // SAFETY: The RemoteWindow is live.
-        WindowOrRemoteWindow::RemoteWindow(remote_window) => unsafe {
-            web_html_remote_window_top(remote_window.as_ptr())
-        },
+    // 1. If this's navigable is null, then return null.
+    let Some(navigable) = undiscarded_navigable_of(this) else {
+        return Ok(None);
     };
+
+    // 2. Return this's navigable's top-level traversable's active WindowProxy.
     // SAFETY: The WindowProxy is live, or null.
-    Ok(unsafe { window_proxy_in_realm(cx, top) })
+    Ok(unsafe { window_proxy_in_realm(cx, navigable.top_level_traversable().active_window_proxy()) })
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-opener
@@ -2285,10 +2250,13 @@ pub(crate) fn opener<'w>(
 ) -> WebIdlResult<world::Value<'w>> {
     let opener = match this {
         WindowOrRemoteWindow::Window(window) => window_state(window).opener(),
-        // SAFETY: The RemoteWindow is live.
-        WindowOrRemoteWindow::RemoteWindow(remote_window) => unsafe {
-            web_html_remote_window_opener(remote_window.as_ptr())
-        },
+        // 1. Let current be this's browsing context.
+        // 2. If current is null, then return null.
+        // 3. If current's opener browsing context is null, then return null.
+        // 4. Return current's opener browsing context's WindowProxy object.
+        WindowOrRemoteWindow::RemoteWindow(_) => navigable_of(this)
+            .and_then(|navigable| navigable.as_navigable_ref().active_browsing_context_opener_navigable())
+            .map_or(core::ptr::null_mut(), |opener| opener.active_window_proxy()),
     };
     // NB: The opener is the object of the WindowProxy itself, which script of another world than the main one sees as
     //     the WindowProxy of its own world for the same browsing context.
@@ -2346,29 +2314,27 @@ pub(crate) fn set_opener<'w>(
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-parent
 pub(crate) fn parent(this: &WindowOrRemoteWindow, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
-    let parent = match this {
-        WindowOrRemoteWindow::Window(window) => window_state(window).parent(),
-        // SAFETY: The RemoteWindow is live.
-        WindowOrRemoteWindow::RemoteWindow(remote_window) => unsafe {
-            web_html_remote_window_parent(remote_window.as_ptr())
-        },
+    // 1. Let navigable be this's navigable.
+    // 2. If navigable is null, then return null.
+    let Some(navigable) = undiscarded_navigable_of(this) else {
+        return Ok(None);
     };
+
+    // 3. If navigable's parent is not null, then set navigable to navigable's parent.
+    let navigable = navigable.parent().unwrap_or(navigable);
+
+    // 4. Return navigable's active WindowProxy.
     // SAFETY: The WindowProxy is live, or null.
-    Ok(unsafe { window_proxy_in_realm(cx, parent) })
+    Ok(unsafe { window_proxy_in_realm(cx, navigable.active_window_proxy()) })
 }
 
-/// The target of the window post message steps: the Window, or the navigable whose Window the RemoteWindow stands for.
+/// The target of the window post message steps: the Window, or the navigable whose active window another process hosts,
+/// even once it has been destroyed.
 fn post_message_target(this: &WindowOrRemoteWindow) -> (CppCell, bool) {
     match *this {
         // SAFETY: The Window is a live C++ cell.
         WindowOrRemoteWindow::Window(window) => (unsafe { CppCell::from_raw(window_cell(&window)) }, false),
-        WindowOrRemoteWindow::RemoteWindow(remote_window) => {
-            // SAFETY: The RemoteWindow is live, and LibWeb returns its live navigable.
-            (
-                unsafe { CppCell::from_raw(web_html_remote_window_navigable(remote_window.as_ptr())) },
-                true,
-            )
-        }
+        WindowOrRemoteWindow::RemoteWindow(navigable) => (CppNavigable::from(navigable).as_cell().clone(), true),
     }
 }
 

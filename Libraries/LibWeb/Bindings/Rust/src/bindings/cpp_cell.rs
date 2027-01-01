@@ -78,8 +78,6 @@ pub(crate) mod cpp_class {
     pub(crate) enum PromiseAlgorithm {}
     /// A Streams::ReadRequest.
     pub(crate) enum ReadRequest {}
-    /// An HTML::RemoteWindow.
-    pub(crate) enum RemoteWindow {}
     /// A Fetch::Infrastructure::ResponseView.
     pub(crate) enum ResponseView {}
     /// A GC::Function<void()> that streams run.
