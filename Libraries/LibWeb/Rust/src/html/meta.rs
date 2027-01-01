@@ -407,6 +407,15 @@ pub(crate) fn insertion_steps(main_thread: &mut MayRunScript<'_>, inserted_node:
     }
 }
 
+/// What the insertion steps of a meta element come to in a loaded page. A pragma directive does what it does once, so the
+/// document has its pragma-set default language, its Content Security Policies and the refresh it waits for already.
+///
+/// NB: The last element in tree order that names a referrer policy decides it here, but the one that was inserted or
+///     changed last did in the page. A page where the two differ must not be saved.
+pub(crate) fn insertion_steps_in_loaded_page(main_thread: &mut MayRunScript<'_>, inserted_node: NodeRef) {
+    update_metadata(main_thread, inserted_node, None);
+}
+
 /// The removing steps of a meta element.
 pub(crate) fn removing_steps(
     tree: &mut TreeChange<'_, '_>,

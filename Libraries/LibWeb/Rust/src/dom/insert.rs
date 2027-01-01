@@ -84,7 +84,7 @@ pub(crate) fn run_content_scripts_whose_time_came(main_thread: &mut MayRunScript
 
 /// What inserts nodes, which decides the steps of inserting that are left out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum InsertionKind {
+pub(crate) enum InsertionKind {
     /// The DOM's algorithms, which run every step.
     Dom,
     /// The HTML or XML parser, which inserts one node it has just created into a tree the style engine does not track.
@@ -93,10 +93,28 @@ enum InsertionKind {
     /// reactions, layout tree marks and list numbering have nothing to do until the tree is tracked. The tree mutation
     /// record is queued only for an observer of tree mutations, DevTools or an assistive technology.
     Parser,
+    /// The loader of a saved page, which puts a tree together again that was there when the page was saved. All that
+    /// follows from where the nodes are is worked out, for the style engine and layout too. All that happens to a page
+    /// because nodes are inserted happened before the page was saved and is left out: mutation records, children changed
+    /// steps, post-connection steps, custom element reactions and the content scripts of extensions. Each class says
+    /// what becomes of its insertion steps, see ClassStepsInLoadedPage. No script runs.
+    LoadedPage,
+}
+
+impl InsertionKind {
+    /// Whether the style engine and layout follow the tree that the nodes join, if it is connected.
+    const fn is_into_rendered_tree(self) -> bool {
+        matches!(self, Self::Dom | Self::LoadedPage)
+    }
+
+    /// Whether the page is to see what happens because nodes are inserted, and has not seen it before it was saved.
+    pub(crate) const fn is_new_to_page(self) -> bool {
+        matches!(self, Self::Dom | Self::Parser)
+    }
 }
 
 /// The kind of insertion code is compiled for.
-trait Inserter {
+pub(crate) trait Inserter {
     const KIND: InsertionKind;
 }
 
@@ -112,6 +130,13 @@ enum ParserInserter {}
 
 impl Inserter for ParserInserter {
     const KIND: InsertionKind = InsertionKind::Parser;
+}
+
+/// See InsertionKind::LoadedPage.
+enum LoadedPageInserter {}
+
+impl Inserter for LoadedPageInserter {
+    const KIND: InsertionKind = InsertionKind::LoadedPage;
 }
 
 /// https://dom.spec.whatwg.org/#concept-node-insert
@@ -260,6 +285,19 @@ pub(crate) fn insert_as_children_of_unobservable_fragment(
     insert_nodes::<DomInserter>(main_thread, parent, parent, nodes, None, true)
 }
 
+/// Inserts `nodes`, the children that `root` had when its page was saved and the roots of complete subtrees, into `root`,
+/// which has no children yet, see InsertionKind::LoadedPage. Answers whether `root` allows all of them as its children.
+pub(super) fn insert_children_of_loaded_page(
+    main_thread: &mut MayRunScript<'_>,
+    root: NodeRef,
+    nodes: &[NodeRef],
+) -> bool {
+    hooks::prepare_to_change_children(main_thread, root);
+    // NB: The root stands in for the fragment.
+    let left_out = insert_nodes::<LoadedPageInserter>(main_thread, root, root, nodes, None, true);
+    left_out.0.is_empty()
+}
+
 /// The nodes of an insertion that script kept from joining the parent, which stay where script put them. For the steps
 /// after, they are not among the nodes that were inserted.
 #[derive(Default)]
@@ -329,7 +367,7 @@ fn insert_nodes<I: Inserter>(
         }
     } else {
         let scope =
-            (I::KIND == InsertionKind::Dom && parent.is_connected()).then(|| SubtreeInsertionScope::new(parent));
+            (I::KIND.is_into_rendered_tree() && parent.is_connected()).then(|| SubtreeInsertionScope::new(parent));
         let comes_alone = nodes == [node];
         for &node in nodes {
             // NB: Any other node than one that comes alone has a parent only where script inserted it meanwhile.
@@ -371,15 +409,21 @@ fn insert_nodes<I: Inserter>(
     }
 
     // 9. Run the children changed steps for parent.
-    run_children_changed_steps(main_thread, parent, ChildrenChangeKind::Inserted, None, None);
+    if I::KIND.is_new_to_page() {
+        run_children_changed_steps(main_thread, parent, ChildrenChangeKind::Inserted, None, None);
+    }
 
-    if I::KIND == InsertionKind::Dom {
-        // AD-HOC: The content scripts of extensions that run at document_start run once the document has its document
-        //         element, of whatever kind it is.
-        if parent.node_type() == NodeType::DOCUMENT_NODE && node.is_element() && document_element(parent).is_some() {
-            run_content_scripts_whose_time_came(main_thread, parent);
-        }
+    // AD-HOC: The content scripts of extensions that run at document_start run once the document has its document
+    //         element, of whatever kind it is.
+    if I::KIND == InsertionKind::Dom
+        && parent.node_type() == NodeType::DOCUMENT_NODE
+        && node.is_element()
+        && document_element(parent).is_some()
+    {
+        run_content_scripts_whose_time_came(main_thread, parent);
+    }
 
+    if I::KIND.is_into_rendered_tree() {
         // NB: The marks are set before the post-connection steps, since those can run script that reads layout
         //     geometry and must find the inserted nodes waiting for their boxes.
         mark_layout_tree_for_inserted_nodes(main_thread, parent, nodes);
@@ -454,7 +498,7 @@ fn insert_nodes<I: Inserter>(
 
     // NB: Only an inserted li element can make the insertion renumber a list. The parser's insertions leave the list
     //     numbering alone, see InsertionKind::Parser.
-    if I::KIND == InsertionKind::Dom
+    if I::KIND.is_into_rendered_tree()
         && let Some(item) = nodes.iter().copied().find(|&node| is_li(node))
     {
         list_item_renumbering::schedule_for_insertion(main_thread, item);
@@ -509,6 +553,7 @@ fn joined_connected_children(tree: &mut TreeChange<'_, '_>, parent: NodeRef, nod
 }
 
 /// Marks the layout tree for `nodes`, which were inserted into `parent`.
+#[inline(always)]
 fn mark_layout_tree_for_inserted_nodes(main_thread: &mut MainThread<'_>, parent: NodeRef, nodes: &[NodeRef]) {
     if !parent.is_connected() {
         return;
@@ -565,7 +610,7 @@ fn insert_adopted_node<I: Inserter>(
     //     insertion, after the point where a shared scope would open.
     let local_scope;
     let scope = match scope {
-        _ if I::KIND != InsertionKind::Dom || !parent.is_connected() => None,
+        _ if !I::KIND.is_into_rendered_tree() || !parent.is_connected() => None,
         Some(scope) => Some(scope),
         None => {
             local_scope = SubtreeInsertionScope::new(parent);
@@ -812,7 +857,7 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
     // AD-HOC: The insertion steps run first, and inclusiveDescendant's connectedness is read after them.
     let subtree_insertion_root = scope.map(|_| node);
     if steps_left == InsertionStepsLeft::Root {
-        run_insertion_steps(main_thread, node, subtree_insertion_root);
+        run_insertion_steps::<I>(main_thread, node, subtree_insertion_root);
         return;
     }
     let connects = node.parent().is_some_and(|parent| parent.is_connected());
@@ -826,8 +871,8 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
     let mut facts = None;
     let mut waiting_options = WaitingOptions::default();
     for_each_shadow_including_inclusive_descendant(node, &mut |inclusive_descendant| {
-        let has_post_connection_steps =
-            inclusive_descendant.class_id().steps() & NODE_CLASS_HAS_POST_CONNECTION_STEPS != 0;
+        let has_post_connection_steps = I::KIND.is_new_to_page()
+            && inclusive_descendant.class_id().steps() & NODE_CLASS_HAS_POST_CONNECTION_STEPS != 0;
         if connects {
             // AD-HOC: The insertion steps of a node can insert other nodes into the subtree, as a use element does
             //         with the clone of the element it references. That insertion connects them and runs their
@@ -858,13 +903,13 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
         {
             return;
         }
-        run_common_insertion_steps(main_thread, inclusive_descendant, subtree_insertion_root);
+        run_common_insertion_steps::<I>(main_thread, inclusive_descendant, subtree_insertion_root);
         if !waiting_options.add(inclusive_descendant) {
-            run_class_insertion_steps(main_thread, inclusive_descendant);
+            run_class_insertion_steps::<I>(main_thread, inclusive_descendant);
         }
         // NB: The parser's insertions leave out the custom element steps, see InsertionKind::Parser.
-        if matches!(I::KIND, InsertionKind::Dom) && inclusive_descendant.is_connected() {
-            run_custom_element_steps_of_insertion(main_thread, inclusive_descendant);
+        if I::KIND.is_into_rendered_tree() && inclusive_descendant.is_connected() {
+            run_custom_element_steps_of_insertion::<I>(main_thread, inclusive_descendant);
         }
         if let Some(scope) = scope {
             facts = Some(connecting_subtree_facts(node, scope, subtree_root_waits_to_arrive));
@@ -874,14 +919,14 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
             *any_node_has_post_connection_steps = true;
         }
     });
-    waiting_options.run(main_thread, node, run_class_insertion_steps);
+    waiting_options.run(main_thread, node, run_class_insertion_steps::<I>);
 }
 
 /// Steps 7.7.1 and 7.7.2 of inserting nodes, for `inclusive_descendant`, which is connected.
 /// https://dom.spec.whatwg.org/#concept-node-insert
 ///
 /// Runs no script, and leaves the tree as it is.
-fn run_custom_element_steps_of_insertion(main_thread: &mut MainThread<'_>, inclusive_descendant: NodeRef) {
+fn run_custom_element_steps_of_insertion<I: Inserter>(main_thread: &mut MainThread<'_>, inclusive_descendant: NodeRef) {
     // 1. If inclusiveDescendant is connected, inclusiveDescendant is an element, and inclusiveDescendant’s custom
     //    element registry is non-null:
     // INTEROP: Already-custom elements still receive connectedCallback after adoption into a document with
@@ -909,6 +954,10 @@ fn run_custom_element_steps_of_insertion(main_thread: &mut MainThread<'_>, inclu
             && registry.is_scoped()
         {
             registry.append_scoped_document(inclusive_descendant.document());
+        }
+
+        if !I::KIND.is_new_to_page() {
+            return;
         }
 
         // 2. If inclusiveDescendant is custom, then enqueue a custom element callback reaction with

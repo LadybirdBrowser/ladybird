@@ -155,6 +155,18 @@ pub(crate) fn insertion_steps(main_thread: &mut MayRunScript<'_>, inserted_node:
     }
 }
 
+/// What the insertion steps of a base element come to in a loaded page, whose document has its frozen base URL already.
+pub(crate) fn insertion_steps_in_loaded_page(main_thread: &mut MayRunScript<'_>, inserted_node: NodeRef) {
+    if !is_in_a_document_tree(inserted_node) {
+        return;
+    }
+    let document = inserted_node.document();
+    let (with_href, with_target) = first_base_elements(main_thread, document);
+    let core = document.document_core();
+    core.set_first_base_element_with_href(with_href);
+    core.set_first_base_element_with_target(with_target);
+}
+
 fn first_base_elements_left_or_moved(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     first_base_elements_may_have_changed(main_thread, document, None);
 }

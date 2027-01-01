@@ -35,6 +35,7 @@ use crate::dom::element_kind_facts::HTML_ELEMENT_CATEGORIES;
 use crate::dom::element_kind_facts::HTML_ELEMENT_IS_AUTOCAPITALIZE_AND_AUTOCORRECT_INHERITING;
 use crate::dom::element_kind_facts::HTML_ELEMENT_IS_DEVOLVABLE_WIDGET;
 use crate::dom::event_handlers::global_event_handler_attribute_change_steps;
+use crate::dom::insert::Inserter;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::node_ref::RawNodeRef;
@@ -1010,11 +1011,13 @@ fn content_editable_attribute_changed(
 }
 
 /// https://html.spec.whatwg.org/multipage/infrastructure.html#html-insertion-steps
-pub(crate) fn insertion_steps(main_thread: &mut MayRunScript<'_>, inserted_node: NodeRef) {
+pub(crate) fn insertion_steps<I: Inserter>(main_thread: &mut MayRunScript<'_>, inserted_node: NodeRef) {
     // NB: Keep in sync with connecting_element_insertion_steps_do_nothing().
 
     // NB: html_or_svg_element::insertion_steps() performs steps 1 and 6.
-    html_or_svg_element::insertion_steps(main_thread, inserted_node);
+    if I::KIND.is_new_to_page() {
+        html_or_svg_element::insertion_steps(main_thread, inserted_node);
+    }
 
     // AD-HOC: Update inertness
     inertness::inertness_may_have_changed(main_thread, inserted_node, InertnessUpdate::InsertedOrMoved);
