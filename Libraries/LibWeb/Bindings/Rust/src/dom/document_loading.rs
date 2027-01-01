@@ -35,13 +35,14 @@ use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use super::incremental_document_parser::ParserHost;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::interface::wrap;
+use crate::bindings::interface::{Ref, wrap};
 use crate::bindings::promise::{
     OnceSteps, TaskSource, WaitingSteps, deferred_invoke, pending_steps, queue_a_global_task, run_pending_steps,
 };
 use crate::bindings::world::{on_main_thread, with_call_context};
 use crate::dom::custom_event::CustomEvent;
 use crate::dom::document::CppDocument;
+use crate::dom::event::AnyEvent;
 use crate::dom::event_target::dispatch;
 use crate::fetch::body::{ProcessBody, fully_read};
 use crate::fetch::headers::Guard;
@@ -52,7 +53,7 @@ use crate::fetch::response::Response;
 use crate::html::html_link_element::{LinkHeaderPhase, process_link_headers};
 use crate::html::navigation_params::CppNavigationParams;
 use crate::html::shared_resource_request::create_from_image_response_body;
-use crate::webidl::callback_type::add_native_event_listener;
+use crate::webidl::callback_type::{NativeEventListener, add_native_event_listener};
 
 unsafe extern "C" {
     /// Runs `steps` with `cell` once scripts may run for the document.
@@ -562,14 +563,12 @@ pub extern "C" fn web_dom_load_pdf_document(
 
     // The viewer asks for the PDF with an event once it is ready.
     let response = Response::create(vm, CppResponseView::from_lent(pdf_response), Guard::Response);
-    let captures = (document.clone(), response);
+    let send_pdf = SendPdfToViewer {
+        document: document.clone(),
+        response,
+    };
     let ready = Utf16FlyString::from_utf8("ladybirdviewerready");
-    add_native_event_listener(vm, document.cell(), ready, captures, |vm, (document, response), _| {
-        let realm = document.relevant_settings_object().realm();
-        let detail = with_call_context(vm, realm, |cx| wrap(cx, *response));
-        let event = CustomEvent::create_trusted(vm, &Utf16String::from_utf8("ladybirdpdf"), Value::from_object(detail));
-        dispatch(vm, dom_bindings::event_target_of_node(document.cell()), event.into());
-    });
+    add_native_event_listener(vm, document.cell(), ready, send_pdf);
 
     // 6. Either associate document with a custom rendering that is not rendered using the normal Document rendering
     //    rules, or mutate document until it represents the content the user agent wants to render.
@@ -590,6 +589,22 @@ pub extern "C" fn web_dom_load_pdf_document(
         let parser = unsafe { CppCell::from_raw(parser.as_ptr()) };
         start_parser(vm, &document, parser, run_parser_and_record_source);
     });
+}
+
+#[derive(Trace)]
+struct SendPdfToViewer {
+    document: CppDocument,
+    response: Ref<Response>,
+}
+
+impl NativeEventListener for SendPdfToViewer {
+    fn handle_event(&self, vm: &Vm, _: AnyEvent) {
+        let Self { document, response } = self;
+        let realm = document.relevant_settings_object().realm();
+        let detail = with_call_context(vm, realm, |cx| wrap(cx, *response));
+        let event = CustomEvent::create_trusted(vm, &Utf16String::from_utf8("ladybirdpdf"), Value::from_object(detail));
+        dispatch(vm, dom_bindings::event_target_of_node(document.cell()), event.into());
+    }
 }
 
 /// How to load a document, as HTML::DocumentLoadingAlgorithm numbers the ways.

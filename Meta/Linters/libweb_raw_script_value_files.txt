@@ -34,7 +34,6 @@ Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize/mod.rs # structured
 Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize/writer.rs # structured serialize
 Libraries/LibWeb/Bindings/Rust/src/html/window_proxy.rs # the wrapper mechanism of WindowProxy
 Libraries/LibWeb/Bindings/Rust/src/indexed_db/internal/function.rs # the conversions of the results of requests
-Libraries/LibWeb/Bindings/Rust/src/streams/cross_realm_transform.rs # the message steps of cross-realm streams
 Libraries/LibWeb/Bindings/Rust/src/streams/generic_transform_stream.rs # the type of the transform steps
 Libraries/LibWeb/Bindings/Rust/src/streams/readable_byte_stream_controller.rs # the buffers of byte streams, given to script as views that reads convert
 Libraries/LibWeb/Bindings/Rust/src/web_assembly/exported_function.rs # the JavaScript functions of host functions, which script of another world gets as null (see is_object_of_webassembly())

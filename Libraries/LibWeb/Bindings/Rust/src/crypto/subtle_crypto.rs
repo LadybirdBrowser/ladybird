@@ -13,7 +13,7 @@ use std::sync::LazyLock;
 
 use ak::Utf16String;
 use libcrypto_rust::OkpCurve;
-use libjs_rust::api::{ErrorKind, ErrorType, Gc, Object, PropertyKey, Realm, Trace, Value, Vm};
+use libjs_rust::api::{ErrorKind, ErrorType, Gc, Object, PropertyKey, Realm, Trace, Value, Visitor, Vm};
 
 use crate::bindings::conversions::BufferSource;
 #[cfg(web_idl_bindings)]
@@ -22,7 +22,7 @@ use crate::bindings::interface::{
     Ref, Wrappable, create_dictionary_object, with_temporary_execution_context,
     with_temporary_execution_context_and_callbacks, wrap,
 };
-use crate::bindings::promise::{NativeSteps, TaskSource, deferred_invoke, queue_a_global_task};
+use crate::bindings::promise::{TaskSource, deferred_invoke, queue_a_global_task};
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue};
 use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
@@ -241,6 +241,20 @@ fn promise_of_steps<'w>(
     steps(vm, realm)
         .unwrap_or_else(|error| StoredPromise::create_rejected_with_exception(vm, realm, error))
         .load(cx)
+}
+
+/// Plain functions, and what they are given once they run.
+#[derive(Clone)]
+struct NativeSteps<C, S> {
+    captures: C,
+    steps: S,
+}
+
+// SAFETY: The steps are a plain function, which holds no cells.
+unsafe impl<C: Trace, S> Trace for NativeSteps<C, S> {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        self.captures.trace(visitor);
+    }
 }
 
 /// A new promise that the steps settle, which are performed in parallel with the captures: it is resolved with their

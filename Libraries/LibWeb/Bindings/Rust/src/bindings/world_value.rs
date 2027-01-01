@@ -16,7 +16,10 @@
 //!
 //! Nothing of this is created for script of the world of the stored values, so the main world pays for none of it.
 
-use libjs_rust::api::{Gc, NativeFunction, Object, Promise, PromiseState, PropertyKey, Realm, Value, Vm, wrappable_of};
+use libjs_rust::api::{
+    Gc, NativeClosure, NativeFunction, Object, Promise, PromiseState, PropertyKey, Realm, ThrowCompletionOr, Trace,
+    Value, Vm, wrappable_of,
+};
 
 use crate::bindings::CallContext;
 use crate::bindings::conversions::{window_proxy_from_object, window_proxy_to_js};
@@ -173,32 +176,10 @@ fn mirror_promise_for_world_of_call(cx: &CallContext, promise: Gc<Promise>, kind
         PromiseState::Pending => {
             // NB: The reactions run in the realm of the mirror, which they capture.
             let name = const { PropertyKey::from_constant_string("") };
-            let on_fulfilled = NativeFunction::create(
-                vm,
-                mirror,
-                |vm: &Vm, mirror: &WebIdlPromise| {
-                    settle_mirror(vm, *mirror, PromiseState::Fulfilled, vm.argument(0));
-                    Ok(Value::UNDEFINED)
-                },
-                1,
-                &name,
-                Some(realm),
-                None,
-                None,
-            );
-            let on_rejected = NativeFunction::create(
-                vm,
-                mirror,
-                |vm: &Vm, mirror: &WebIdlPromise| {
-                    settle_mirror(vm, *mirror, PromiseState::Rejected, vm.argument(0));
-                    Ok(Value::UNDEFINED)
-                },
-                1,
-                &name,
-                Some(realm),
-                None,
-                None,
-            );
+            let on_fulfilled =
+                NativeFunction::create_closure(vm, MirrorFulfilled { mirror }, 1, &name, Some(realm), None);
+            let on_rejected =
+                NativeFunction::create_closure(vm, MirrorRejected { mirror }, 1, &name, Some(realm), None);
             let (on_fulfilled, on_rejected) = (
                 Value::from_object(on_fulfilled.upcast::<Object>()),
                 Value::from_object(on_rejected.upcast::<Object>()),
@@ -217,6 +198,32 @@ fn mirror_promise_for_world_of_call(cx: &CallContext, promise: Gc<Promise>, kind
         }
     }
     promise_object(mirror)
+}
+
+/// Upon fulfillment of a pending promise.
+#[derive(Trace)]
+struct MirrorFulfilled {
+    mirror: WebIdlPromise,
+}
+
+impl NativeClosure for MirrorFulfilled {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        settle_mirror(vm, self.mirror, PromiseState::Fulfilled, vm.argument(0));
+        Ok(Value::UNDEFINED)
+    }
+}
+
+/// Upon rejection of a pending promise.
+#[derive(Trace)]
+struct MirrorRejected {
+    mirror: WebIdlPromise,
+}
+
+impl NativeClosure for MirrorRejected {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        settle_mirror(vm, self.mirror, PromiseState::Rejected, vm.argument(0));
+        Ok(Value::UNDEFINED)
+    }
 }
 
 /// Settles the mirror as the promise settled, with the value or the reason as script of the realm of the mirror sees it.

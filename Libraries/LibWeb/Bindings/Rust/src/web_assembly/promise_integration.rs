@@ -15,8 +15,8 @@ use core::ptr::NonNull;
 use std::rc::Rc;
 
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, FunctionObject, Gc, NativeFunction, Object,
-    Promise, Throw, ThrowCompletionOr, Trace, Value, Visitor, Vm, promise_resolve,
+    EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, FunctionObject, Gc, NativeClosure,
+    NativeFunction, Object, Promise, Throw, ThrowCompletionOr, Trace, Value, Visitor, Vm, promise_resolve,
 };
 use libwasm_engine::runtime::heap::Visitor as StoreVisitor;
 use libwasm_engine::runtime::suspension::{Progress, SuspendedCallSlot};
@@ -44,6 +44,12 @@ struct PromisingFunction {
 unsafe impl Trace for PromisingFunction {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         self.function.trace(visitor);
+    }
+}
+
+impl NativeClosure for PromisingFunction {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        run_a_promising_function(vm, self)
     }
 }
 
@@ -98,15 +104,11 @@ pub(crate) fn create_promising_function(vm: &Vm, function: FunctionAddress) -> G
     // 3. Let builder be a new AbstractClosure with no parameters that captures wasmFunc and performs run a Promising
     //    function when called.
     // 4. Returns the result of CreateBuiltinFunction(builder,1,"", « »).
-    NativeFunction::create_anonymous(
-        vm,
-        PromisingFunction {
-            function: EntityRef(function),
-            ty,
-        },
-        |vm: &Vm, function: &PromisingFunction| run_a_promising_function(vm, function),
-        1,
-    )
+    let builder = PromisingFunction {
+        function: EntityRef(function),
+        ty,
+    };
+    NativeFunction::create_anonymous_closure(vm, builder, 1)
 }
 
 /// https://webassembly.github.io/js-promise-integration/js-api/#run-a-promising-function
@@ -324,12 +326,18 @@ impl HostFunction for SuspendingFunctionSteps {
         // 3. Let fulfilledClosure be a new Abstract Closure with parameters (value) that captures asyncContext and
         //    performs the following steps when called:
         // 4. Let onFulfilled be CreateBuiltinFunction(fulfilledClosure, 1, "", « »).
-        let on_fulfilled = NativeFunction::create_anonymous(vm, awaiting.clone(), carry_on_with_fulfillment, 1);
+        let on_fulfilled = NativeFunction::create_anonymous_closure(
+            vm,
+            SuspendedCallFulfilled {
+                awaiting: awaiting.clone(),
+            },
+            1,
+        );
 
         // 5. Let rejectedClosure be a new Abstract Closure with parameters (reason) that captures asyncContext and
         //    performs the following steps when called:
         // 6. Let onRejected be CreateBuiltinFunction(rejectedClosure, 1, "", « »).
-        let on_rejected = NativeFunction::create_anonymous(vm, awaiting, carry_on_with_rejection, 1);
+        let on_rejected = NativeFunction::create_anonymous_closure(vm, SuspendedCallRejected { awaiting }, 1);
 
         // 7. Perform PerformPromiseThen(promise, onFulfilled, onRejected).
         promise.perform_then(
@@ -368,6 +376,28 @@ struct AwaitingCall {
 unsafe impl Trace for AwaitingCall {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         self.call.trace(visitor);
+    }
+}
+
+#[derive(Trace)]
+struct SuspendedCallFulfilled {
+    awaiting: AwaitingCall,
+}
+
+impl NativeClosure for SuspendedCallFulfilled {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        carry_on_with_fulfillment(vm, &self.awaiting)
+    }
+}
+
+#[derive(Trace)]
+struct SuspendedCallRejected {
+    awaiting: AwaitingCall,
+}
+
+impl NativeClosure for SuspendedCallRejected {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        carry_on_with_rejection(vm, &self.awaiting)
     }
 }
 

@@ -9,8 +9,8 @@
 use ak::Utf16String;
 use libjs_rust::api::static_properties::{StaticProperty, StaticPropertyValue};
 use libjs_rust::api::{
-    AccessorPart, Attribute, FunctionObject, Gc, NativeAccessorFunctionMaker, NativeAccessorFunctions, NativeFunction,
-    PropertyAttributes, PropertyKey, Realm, ThrowCompletionOr, Trace, Value, Vm,
+    AccessorPart, Attribute, FunctionObject, Gc, NativeAccessorFunctionMaker, NativeAccessorFunctions, NativeClosure,
+    NativeFunction, PropertyAttributes, PropertyKey, Realm, ThrowCompletionOr, Trace, Value, Vm,
 };
 use libweb_rust::computed_style_read::ComputedStyleDeclarations;
 use libweb_rust::dom::bindings::InterfaceObjectRef;
@@ -83,21 +83,20 @@ pub(crate) fn make_property_function(
     setter: CSSPropertyFunction,
 ) -> Gc<FunctionObject> {
     let (property_name, property_id) = CSS_PROPERTY_NAMES[property_index as usize];
-    let call = |vm: &Vm, accessor: &CSSPropertyAccessor| (accessor.function)(vm, accessor);
     if part == AccessorPart::Getter {
-        let capture = CSSPropertyAccessor {
+        let accessor = CSSPropertyAccessor {
             property_name,
             property: CSSPropertyID(property_id),
             function: getter,
         };
-        NativeFunction::create(vm, capture, call, 0, key, Some(realm), Some("get"), None).upcast()
+        NativeFunction::create_closure(vm, accessor, 0, key, Some(realm), Some("get")).upcast()
     } else {
-        let capture = CSSPropertyAccessor {
+        let accessor = CSSPropertyAccessor {
             property_name,
             property: CSSPropertyID(property_id),
             function: setter,
         };
-        NativeFunction::create(vm, capture, call, 1, key, Some(realm), Some("set"), None).upcast()
+        NativeFunction::create_closure(vm, accessor, 1, key, Some(realm), Some("set")).upcast()
     }
 }
 
@@ -112,6 +111,12 @@ pub(crate) struct CSSPropertyAccessor {
     /// The getter or the setter that the accessor function runs.
     #[gc(untraced)]
     function: CSSPropertyFunction,
+}
+
+impl NativeClosure for CSSPropertyAccessor {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        (self.function)(vm, self)
+    }
 }
 
 impl CSSPropertyAccessor {

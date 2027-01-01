@@ -16,7 +16,9 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{EmbedderClass, EmbedderValue, NativeFunction, PropertyKey, Trace, Value, Vm};
+use libjs_rust::api::{
+    EmbedderClass, EmbedderValue, NativeClosure, NativeFunction, PropertyKey, ThrowCompletionOr, Trace, Value, Vm,
+};
 use liburl_rust::origin::{Host, Origin};
 use liburl_rust::url::HostKind;
 
@@ -254,22 +256,38 @@ fn cancel_when_aborted(
     signal: Option<Ref<AbortSignal>>,
 ) -> Option<u64> {
     let signal = signal?;
-    let algorithm = NativeFunction::create(
+    let steps = AbortCeremony {
+        promise,
+        signal,
+        window: window.clone(),
+        request_id,
+    };
+    let algorithm = NativeFunction::create_closure(
         vm,
-        (promise, signal, window.clone(), request_id),
-        |vm, (promise, signal, window, request_id): &(StoredPromise, Ref<AbortSignal>, CppWindow, u64)| {
-            promise.reject(vm, signal.reason());
-            // SAFETY: The Window is live.
-            unsafe { web_authentication_cancel_ceremony(window.as_ptr(), *request_id) };
-            Ok(Value::UNDEFINED)
-        },
+        steps,
         0,
         const { &PropertyKey::from_constant_string("") },
         Some(promise.realm()),
         None,
-        None,
     );
     AbortSignal::add_abort_algorithm(signal, vm, AbortAlgorithm::Rust(algorithm))
+}
+
+#[derive(Trace)]
+struct AbortCeremony {
+    promise: StoredPromise,
+    signal: Ref<AbortSignal>,
+    window: CppWindow,
+    request_id: u64,
+}
+
+impl NativeClosure for AbortCeremony {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        self.promise.reject(vm, self.signal.reason());
+        // SAFETY: The Window is live.
+        unsafe { web_authentication_cancel_ceremony(self.window.as_ptr(), self.request_id) };
+        Ok(Value::UNDEFINED)
+    }
 }
 
 /// Takes the pending ceremony that LibWeb hands back with the result of the browser process.

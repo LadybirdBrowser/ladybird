@@ -8,7 +8,7 @@
 //! functions.
 
 use ak::Utf16FlyString;
-use libjs_rust::api::{NativeFunction, PropertyKey, Trace, Value, Vm};
+use libjs_rust::api::{NativeClosure, NativeFunction, PropertyKey, ThrowCompletionOr, Trace, Value, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, ListenerSteps};
 use libweb_rust::dom::node::NodeCell;
 
@@ -21,45 +21,52 @@ use crate::bindings::world::on_main_thread;
 use crate::dom::event::AnyEvent;
 use crate::dom::event_target::{FlattenedOptions, add_an_event_listener};
 
+/// What an event listener of LibWeb does with an event, and in its fields what it captures.
+pub(crate) trait NativeEventListener: Trace + 'static {
+    fn handle_event(&self, vm: &Vm, event: AnyEvent);
+}
+
+/// The behaviour of the built-in function of an event listener of LibWeb. It runs the steps with the event that its
+/// first argument is the wrapper of, or does nothing if it is not one, and returns undefined.
+#[derive(Trace)]
+struct NativeEventListenerFunction<S: NativeEventListener>(S);
+
+impl<S: NativeEventListener> NativeClosure for NativeEventListenerFunction<S> {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        if let Some(event) = AnyEvent::of_value(vm.argument(0)) {
+            self.0.handle_event(vm, event);
+        }
+        Ok(Value::UNDEFINED)
+    }
+}
+
 /// A callback whose object is CreateBuiltinFunction(behaviour, 0, "", « », realm) in the realm of the settings object,
-/// which is its callback context. The behaviour runs the steps with the captures and the event that its first argument
-/// is the wrapper of, or with none if it is not one, and returns undefined.
-fn create_native_callback<C: Trace + 'static>(
+/// which is its callback context.
+fn create_native_callback(
     vm: &Vm,
     settings_object: &CppEnvironmentSettingsObject,
-    captures: C,
-    steps: impl Fn(&Vm, &C, Option<AnyEvent>) + 'static,
+    behaviour: impl NativeClosure,
 ) -> CallbackInterface {
-    let function = NativeFunction::create(
+    let function = NativeFunction::create_closure(
         vm,
-        captures,
-        move |vm, captures| {
-            steps(vm, captures, AnyEvent::of_value(vm.argument(0)));
-            Ok(Value::UNDEFINED)
-        },
+        behaviour,
         0,
         const { &PropertyKey::from_constant_string("") },
         Some(settings_object.realm()),
-        None,
         None,
     );
     CallbackInterface::create(vm, function.upcast(), settings_object)
 }
 
-/// Runs `steps` with the captures and each event of the type `event_type` at `target`.
-pub(crate) fn add_native_event_listener<C: Trace + 'static>(
+/// Runs `steps` with each event of the type `event_type` at `target`.
+pub(crate) fn add_native_event_listener(
     vm: &Vm,
     target: &NodeCell,
     event_type: Utf16FlyString,
-    captures: C,
-    steps: impl Fn(&Vm, &C, AnyEvent) + 'static,
+    steps: impl NativeEventListener,
 ) {
     let settings_object = settings_object_of_realm(vm, realm_of_node_document(target));
-    let callback = create_native_callback(vm, &settings_object, captures, move |vm, captures, event| {
-        if let Some(event) = event {
-            steps(vm, captures, event);
-        }
-    });
+    let callback = create_native_callback(vm, &settings_object, NativeEventListenerFunction(steps));
     let callback = callback.cell();
     add_an_event_listener(
         vm,
@@ -79,6 +86,19 @@ struct ElementListener {
     steps: ListenerSteps,
 }
 
+impl NativeEventListener for ElementListener {
+    fn handle_event(&self, vm: &Vm, event: AnyEvent) {
+        // SAFETY: The weak reference is to a node.
+        let element = self
+            .element
+            .get()
+            .and_then(|cell| unsafe { DomNode::from_ptr(cell.as_ptr()) });
+        if let Some(element) = element {
+            self.steps.run(on_main_thread(vm), element.cell(), event.cell());
+        }
+    }
+}
+
 /// Runs `steps` for `element` with each event of the type `event_type` at `target`, which does not keep the element
 /// alive.
 pub(crate) fn listen_for_events(
@@ -94,14 +114,5 @@ pub(crate) fn listen_for_events(
         element: WeakCppCell::new(vm, &element),
         steps,
     };
-    add_native_event_listener(vm, target, event_type, listener, |vm, listener, event| {
-        // SAFETY: The weak reference is to a node.
-        let element = listener
-            .element
-            .get()
-            .and_then(|cell| unsafe { DomNode::from_ptr(cell.as_ptr()) });
-        if let Some(element) = element {
-            listener.steps.run(on_main_thread(vm), element.cell(), event.cell());
-        }
-    });
+    add_native_event_listener(vm, target, event_type, listener);
 }
