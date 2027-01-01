@@ -89,23 +89,42 @@ fn color_space_of(description: &AvifDescription) -> ColorSpace {
     ColorSpace::from_icc_profile(icc_profile.to_vec())
 }
 
-struct Avif {
-    decoder: NonNull<c_void>,
+struct Decoder {
+    raw: NonNull<c_void>,
     /// The decoder reads from this until it is closed.
     _data: EncodedImage,
-    stored_size: IntSize,
-    orientation: Orientation,
-    format: BitmapFormat,
 }
 
 // SAFETY: The decoder is not tied to a thread, and this is its only owner.
-unsafe impl Send for Avif {}
+unsafe impl Send for Decoder {}
 
-impl Drop for Avif {
+impl Drop for Decoder {
     fn drop(&mut self) {
         // SAFETY: The decoder is open, and nothing uses it afterwards.
-        unsafe { ladybird_avif_close(self.decoder.as_ptr()) };
+        unsafe { ladybird_avif_close(self.raw.as_ptr()) };
     }
+}
+
+impl Decoder {
+    fn open(data: &EncodedImage) -> Result<(Self, AvifDescription<'_>), DecodeError> {
+        let mut description = AvifDescription::default();
+        // SAFETY: The data outlives the decoder, and the description is valid for writes.
+        let raw = unsafe { ladybird_avif_open(Span::new(data), &raw mut description) };
+        let decoder = Self {
+            raw: NonNull::new(raw).ok_or(DecodeError("Failed to read the header of an AVIF"))?,
+            _data: data.clone(),
+        };
+        Ok((decoder, description))
+    }
+}
+
+struct Avif {
+    data: EncodedImage,
+    /// None after a failure, which can leave the state of the decoder inconsistent.
+    decoder: Option<Decoder>,
+    stored_size: IntSize,
+    orientation: Orientation,
+    format: BitmapFormat,
 }
 
 pub fn sniff(data: &[u8]) -> bool {
@@ -114,12 +133,11 @@ pub fn sniff(data: &[u8]) -> bool {
 }
 
 pub fn open(data: &EncodedImage) -> Result<OpenImage, DecodeError> {
-    let mut description = AvifDescription::default();
-    // SAFETY: The data outlives the decoder, and the description is valid for writes.
-    let decoder = unsafe { ladybird_avif_open(Span::new(data), &raw mut description) };
+    let (decoder, description) = Decoder::open(data)?;
+    let raw_decoder = decoder.raw.as_ptr();
     let avif = Avif {
-        decoder: NonNull::new(decoder).ok_or(DecodeError("Failed to read the header of an AVIF"))?,
-        _data: data.clone(),
+        data: data.clone(),
+        decoder: Some(decoder),
         stored_size: description.stored_size,
         orientation: orientation_of(&description),
         format: if description.has_alpha {
@@ -138,7 +156,7 @@ pub fn open(data: &EncodedImage) -> Result<OpenImage, DecodeError> {
         image.frame_durations = (0..description.frame_count)
             .map(|index| {
                 // SAFETY: The image has the decoder open.
-                let duration_in_seconds = unsafe { ladybird_avif_frame_duration(decoder, index) };
+                let duration_in_seconds = unsafe { ladybird_avif_frame_duration(raw_decoder, index) };
                 // This takes a duration that is negative or not a number for none.
                 (duration_in_seconds * 1000.0) as u32
             })
@@ -152,10 +170,15 @@ impl ImageDecoder for Avif {
         let mut bitmap = BitmapBuffer::new(self.format, AlphaType::Unpremultiplied, self.stored_size)?;
         let pitch = bitmap.pitch();
         let pixels = SpanMut::new(bitmap.pixels_mut());
+        let decoder = match self.decoder.take() {
+            Some(decoder) => decoder,
+            None => Decoder::open(&self.data)?.0,
+        };
         // SAFETY: The decoder is open.
-        if !unsafe { ladybird_avif_decode_frame(self.decoder.as_ptr(), index, self.stored_size, pixels, pitch) } {
+        if !unsafe { ladybird_avif_decode_frame(decoder.raw.as_ptr(), index, self.stored_size, pixels, pitch) } {
             return Err(DecodeError("Failed to decode a frame of an AVIF"));
         }
+        self.decoder = Some(decoder);
         Ok(bitmap.oriented(self.orientation)?.into_bitmap())
     }
 }
