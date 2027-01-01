@@ -1,0 +1,2 @@
+networkState with the MediaSource: 2
+networkState without it: 0

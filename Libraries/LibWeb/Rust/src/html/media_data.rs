@@ -1867,6 +1867,10 @@ pub(super) fn remote_buffered_ranges_changed(main_thread: &mut MayRunScript<'_>,
 }
 
 pub(super) fn media_source_buffered_ranges_changed(main_thread: &mut MayRunScript<'_>, element: NodeRef) {
+    // NB: Detaching a MediaSource empties its buffered ranges, which is heard of here once the element has let go of it.
+    if media_core(&element).attached_media_source.get().is_none() {
+        return;
+    }
     process_media_data(main_thread, element, MediaFetchingStatus::Ongoing);
     update_ready_state(main_thread, element);
 }

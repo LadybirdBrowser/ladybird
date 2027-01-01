@@ -1,0 +1,33 @@
+<!doctype html>
+<video id="video"></video>
+<script src="../include.js"></script>
+<script>
+    // Detaching a MediaSource empties its buffered ranges. That is no media data for the element, which has nothing to
+    // load any more.
+    promiseTest(async () => {
+        const nextEvent = (target, type) =>
+            new Promise(resolve => target.addEventListener(type, resolve, { once: true }));
+        const mediaSource = new MediaSource();
+        video.src = URL.createObjectURL(mediaSource);
+        await nextEvent(mediaSource, "sourceopen");
+        const sourceBuffer = mediaSource.addSourceBuffer('video/webm; codecs="vp9"');
+        const file = await fetch("../../../Assets/red-with-second-in-gray-64x36.webm");
+        sourceBuffer.appendBuffer(await file.arrayBuffer());
+        await nextEvent(sourceBuffer, "updateend");
+        println(`networkState with the MediaSource: ${video.networkState}`);
+
+        video.removeAttribute("src");
+        video.load();
+        await nextEvent(mediaSource, "sourceclose");
+        // Another removal of media data is over once all that the first MediaSource left behind has been heard of.
+        const otherVideo = document.createElement("video");
+        const otherMediaSource = new MediaSource();
+        otherVideo.src = URL.createObjectURL(otherMediaSource);
+        await nextEvent(otherMediaSource, "sourceopen");
+        otherMediaSource.duration = 10;
+        const otherSourceBuffer = otherMediaSource.addSourceBuffer('video/webm; codecs="vp9"');
+        otherSourceBuffer.remove(0, 10);
+        await nextEvent(otherSourceBuffer, "updateend");
+        println(`networkState without it: ${video.networkState}`);
+    });
+</script>
