@@ -2392,7 +2392,7 @@ fn update_style_and_layout_once(
     // The stabilization epoch defers microtask checkpoints. It ends after the re-snap below, so that a checkpoint that
     // a re-snap's scroll reaches doesn't run script while the update is still going, which could leave its caller
     // reading layout that the script made stale.
-    begin_style_stabilization_epoch(document);
+    begin_style_stabilization_epoch(main_thread, document);
 
     let host = host_of(document);
 
@@ -2419,7 +2419,7 @@ fn update_style_and_layout_once(
         (super::scroll_hooks::hooks().re_snap_scroll_containers)(document.cell());
     }
     layout_step(main_thread, document, Step::FlushPendingDomMutations);
-    end_style_stabilization_epoch(document);
+    end_style_stabilization_epoch(main_thread, document);
 }
 
 /// Brings the layout of `document` up to date for a read of its font face set, unless a layout update that is running

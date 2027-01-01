@@ -366,11 +366,11 @@ impl AbstractElement {
             return;
         };
         let read = host.begun_read_of_script_call(forced_read());
-        begin_style_stabilization_epoch(document);
+        begin_style_stabilization_epoch(main_thread, document);
         for element in elements {
             install_engine_pseudo_element_style(main_thread, host, read, element, pseudo_element);
         }
-        end_style_stabilization_epoch(document);
+        end_style_stabilization_epoch(main_thread, document);
     }
 
     // NB: An element without a layout node may still generate a box whose layout is not up to date yet, so this only
@@ -1224,14 +1224,6 @@ pub mod computed_style_map {
 mod ffi_test_stubs {
     use super::*;
 
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_enter_style_stabilization_epoch(_: &NodeCell) {}
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_leave_style_stabilization_epoch(_: &NodeCell) {}
-    #[unsafe(no_mangle)]
-    extern "C" fn web_html_forbid_script() {}
-    #[unsafe(no_mangle)]
-    extern "C" fn web_html_allow_script() {}
     #[unsafe(no_mangle)]
     extern "C" fn web_css_prepare_to_take_frame_in(_: &NodeCell) {}
     #[unsafe(no_mangle)]

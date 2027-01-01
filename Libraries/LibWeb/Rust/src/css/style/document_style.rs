@@ -18,6 +18,7 @@ use super::tree::StyleNodeID;
 use crate::animations::animated_style_updates::animations_of;
 use crate::animations::animation_frame::commit_provisional_animation_events;
 use crate::animations::rendering_trace::note_rendering_trace_event;
+use crate::bindings_hooks::microtask_hooks;
 use crate::css::computed_value_types::InheritedUIValues;
 use crate::css::css_enums::keyword;
 use crate::css::custom_properties::CustomPropertyRegistry;
@@ -30,7 +31,6 @@ use crate::dom::content_blocker::ContentBlockerState;
 use crate::dom::cssom_view::document_element;
 use crate::dom::document_shadow_roots::shadow_roots;
 use crate::dom::entry_node::EntryNode;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DocumentReadyState, PageDarkness};
 use crate::dom::node_directory::{node_from_unique_id, unique_id};
@@ -54,22 +54,12 @@ use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::sync::Arc;
 
-unsafe extern "C" {
-    /// Holds back scripts and microtasks until the epoch ends.
-    fn web_css_enter_style_stabilization_epoch(document: &NodeCell);
-    fn web_css_leave_style_stabilization_epoch(document: &NodeCell);
-    /// Has a script or a callback that starts assert, until as many calls allow script again.
-    fn web_html_forbid_script();
-    fn web_html_allow_script();
-}
-
 /// Runs `steps`, which must run no script.
 pub(super) fn without_script<R>(main_thread: &mut MainThread<'_>, steps: impl FnOnce(&mut MainThread<'_>) -> R) -> R {
-    // SAFETY: The call is made on the main thread, and the other one below follows it.
-    unsafe { web_html_forbid_script() };
+    let hooks = microtask_hooks(main_thread);
+    (hooks.forbid_script)();
     let result = steps(main_thread);
-    // SAFETY: As above.
-    unsafe { web_html_allow_script() };
+    (hooks.allow_script)();
     result
 }
 
@@ -587,7 +577,7 @@ pub(super) fn transition_generation(document: NodeRef) -> u64 {
     style_of(&document).transition_generation.get()
 }
 
-pub(crate) fn begin_style_stabilization_epoch(document: NodeRef) {
+pub(crate) fn begin_style_stabilization_epoch(main_thread: &mut MainThread<'_>, document: NodeRef) {
     let style = style_of(&document);
     let depth = style.style_stabilization_epoch_depth.get();
     style.style_stabilization_epoch_depth.set(depth + 1);
@@ -595,8 +585,10 @@ pub(crate) fn begin_style_stabilization_epoch(document: NodeRef) {
         return;
     }
 
-    // SAFETY: The document is live.
-    unsafe { web_css_enter_style_stabilization_epoch(document.cell()) };
+    // Scripts and microtasks are held back until the epoch ends.
+    let hooks = microtask_hooks(main_thread);
+    (hooks.forbid_script)();
+    (hooks.defer_checkpoints)();
     // SAFETY: The document is live, and the borrow ends here.
     unsafe { &mut *animations_of(document) }.begin_style_stabilization_epoch();
     style.transition_generation.set(style.transition_generation.get() + 1);
@@ -611,7 +603,7 @@ pub(crate) fn begin_style_stabilization_epoch(document: NodeRef) {
     note_rendering_trace_event("style stabilization epoch");
 }
 
-pub(crate) fn end_style_stabilization_epoch(document: NodeRef) {
+pub(crate) fn end_style_stabilization_epoch(main_thread: &mut MainThread<'_>, document: NodeRef) {
     let style = style_of(&document);
     let depth = style.style_stabilization_epoch_depth.get();
     assert!(depth > 0);
@@ -623,8 +615,9 @@ pub(crate) fn end_style_stabilization_epoch(document: NodeRef) {
     style.style_stabilization_epoch_depth.set(depth - 1);
     if depth == 1 {
         commit_provisional_animation_events(document);
-        // SAFETY: The document is live.
-        unsafe { web_css_leave_style_stabilization_epoch(document.cell()) };
+        let hooks = microtask_hooks(main_thread);
+        (hooks.resume_checkpoints)();
+        (hooks.allow_script)();
     }
 }
 

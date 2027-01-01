@@ -136,6 +136,12 @@ pub struct MicrotaskHooks {
     /// Performs a microtask checkpoint with the JavaScript execution context stack set aside, as spinning the event
     /// loop does.
     pub perform_a_checkpoint_outside_of_script: fn(),
+    /// Has checkpoints wait until as many calls of `resume_checkpoints` follow.
+    pub defer_checkpoints: fn(),
+    pub resume_checkpoints: fn(),
+    /// Has checkpoints wait, and a script or a callback that starts assert, until as many calls of `allow_script` follow.
+    pub forbid_script: fn(),
+    pub allow_script: fn(),
 }
 
 /// How the bindings perform a microtask checkpoint. The hooks can run script, so nothing borrowed from the tree may be

@@ -145,9 +145,9 @@ fn in_stabilization_epoch<R>(
     document: NodeRef,
     steps: impl FnOnce(&mut MainThread<'_>) -> R,
 ) -> R {
-    begin_style_stabilization_epoch(document);
+    begin_style_stabilization_epoch(main_thread, document);
     let result = steps(main_thread);
-    end_style_stabilization_epoch(document);
+    end_style_stabilization_epoch(main_thread, document);
     result
 }
 
