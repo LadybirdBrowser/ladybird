@@ -89,7 +89,7 @@ pub struct CallCache {
     /// when the callee dies.
     pub first_callee: Cell<Option<Gc<CellHeader>>>,
     /// Either the function the first callee forwarded the call to, or the
-    /// shape of the argument of a builtin that enumerates properties.
+    /// shape determined by the argument of a builtin (see CallSite::argument_shape).
     /// These uses are mutually exclusive. Weak, like the first callee.
     pub callee_feedback: Cell<Option<Gc<CellHeader>>>,
 }

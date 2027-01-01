@@ -7,7 +7,7 @@
 use crate::gc::class::GcCell;
 use crate::gc::defer_gc::DeferGc;
 use crate::gc::root::MarkedVec;
-use crate::interpreter::slow_paths::feedback::record_own_keys_argument;
+use crate::interpreter::slow_paths::feedback::{record_object_create_shape, record_own_keys_argument};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -226,6 +226,7 @@ impl ObjectConstructor {
             return Ok(Value::from_object(object.define_properties(vm, properties)?));
         }
 
+        record_object_create_shape(vm, object.shape());
         // 4. Return obj.
         Ok(Value::from_object(object))
     }

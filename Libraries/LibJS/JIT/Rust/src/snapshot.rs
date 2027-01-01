@@ -558,8 +558,8 @@ pub struct CallFeedbackSnapshot {
     /// How `target` forwarded the calls of this site, if it always forwarded
     /// them the same way to the same function.
     pub forwarded: OptionalRow<ForwardedCallSnapshot>,
-    /// The keys of a plain object enumerated at this call site, if it only saw one shape.
-    pub own_keys: OptionalRow<OwnKeysSnapshot>,
+    /// The shape determined by the argument of a builtin that only saw one shape.
+    pub argument_shape: OptionalRow<ArgumentShapeSnapshot>,
     /// Which intrinsic `target` is, if it is one the compiler knows.
     pub target_intrinsic: Option<Intrinsic>,
     /// The callee a site that saw several callees called last, as far as
@@ -570,6 +570,17 @@ pub struct CallFeedbackSnapshot {
     pub target_builtin: Option<Builtin>,
     /// `target`, if JIT code can inline its constructs.
     pub construct: Option<ConstructTarget>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArgumentShapeSnapshot {
+    OwnKeys(OwnKeysSnapshot),
+    /// The prototype has already been used with Object.create, so the
+    /// transition to this empty shape needs no further bookkeeping.
+    Create {
+        prototype: Option<CellId>,
+        shape: CellId,
+    },
 }
 
 /// The named properties a builtin enumerates on an object of this non-dictionary shape.
@@ -1208,7 +1219,7 @@ intrinsics! {
     //     realm's empty object shape unstable.
     //     An optional descriptor map contributes named and indexed reads.
     ObjectCreate: helper(
-        Value; [Value, OptionalValue] => Value, reads(NAMED | ELEMENTS_AND_COUNTS), writes(SHAPES), facts(extra_arguments_are_observable, declines_for_whole_kinds)
+        Value; [Value, OptionalValue] => Value, reads(NAMED | ELEMENTS_AND_COUNTS), writes(SHAPES), facts(declines_for_whole_kinds)
     );
     /// `Object.defineProperties`. The helper only adds properties to empty ordinary objects.
     ObjectDefineProperties: helper(
@@ -2918,7 +2929,7 @@ rows! {
     call_feedback: CallFeedbackSnapshot,
     direct_call_targets: DirectCallTarget,
     forwarded_calls: ForwardedCallSnapshot,
-    own_keys: OwnKeysSnapshot,
+    argument_shapes: ArgumentShapeSnapshot,
     own_value_slots: OwnValueSlot,
     proxy_gets: ProxyGetSnapshot,
     keyed_feedback: KeyedFeedbackSnapshot,
