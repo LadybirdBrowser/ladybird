@@ -563,9 +563,10 @@ fn write_frame_state(
     };
     let kept = resume_destination.filter(|_| destination == Destination::Keep);
     // NB: Compiled code initializes its frame lazily, before anything observes the frame (see
-    //     passes/frame_initialization.rs), and pushes the frames of inlined calls for slow paths uninitialized. Until
-    //     then nothing wrote the frame's registers and locals, so the ones the frame state lists as held in the frame
-    //     hold what the interpreter's Enter put there, not what the frame's memory had before.
+    //     passes/frame_initialization.rs), and pushes the frames of inlined calls for slow paths uninitialized. If a
+    //     slow path's outputs were stored in such a frame, `leave()` has initialized it already. So nothing wrote the
+    //     registers and locals of a frame that is still uninitialized here, and the ones the frame state lists as held
+    //     in the frame hold what the interpreter's Enter put there, not what the frame's memory had before.
     let slots = frame.slots();
     if frame.frame_initialized.get() {
         // NB: Frame states list every live slot, so the others are dead. Clearing them keeps the interpreter from
