@@ -115,9 +115,12 @@
             println(`    the selection is where the range is: ${selectionIsWhereRangeIs()}, the same range: ${range === selection.getRangeAt(0)}, value: ${input.value}`);
         }
 
-        drag(input);
-        selection.collapseToEnd();
-        printSelection("collapseToEnd()");
+        for (const method of ["collapseToStart", "collapseToEnd"]) {
+            drag(input);
+            selection[method]();
+            printSelection(`${method}()`);
+            println(`    the selection is where the range is: ${selectionIsWhereRangeIs()}, value: ${input.value}`);
+        }
 
         const waysOutOfTheControl = {
             "control removed": () => input.remove(),
