@@ -1851,7 +1851,8 @@ impl HtmlParser {
         self.increment_script_nesting_level();
 
         // Set the parser pause flag to true.
-        self.parser_pause_flag.set(true);
+        // INTEROP: Other engines run an SVG script like an HTML script, which leaves the flag alone, so that what it
+        //          writes with document.write() is parsed right away.
 
         // https://w3c.github.io/trusted-types/dist/spec/#setting-slot-values-from-parser
         // Set script's script text value to its child text content.

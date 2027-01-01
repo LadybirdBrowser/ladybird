@@ -1,0 +1,3 @@
+start of SVG script
+written script
+end of SVG script
