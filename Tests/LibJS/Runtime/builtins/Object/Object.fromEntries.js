@@ -87,3 +87,47 @@ test("respects an own iterator and changes to later entries during key conversio
     expect(Object.fromEntries(pairs)).toEqual({ 0: 0, 1: 1, 2: 33, last: 42 });
     expect(conversions).toBe(1);
 });
+
+test("validates every key before reusing a result shape", () => {
+    const symbol = Symbol();
+    const pairs = [
+        ["first", 1],
+        [symbol, 2],
+        ["last", 3],
+    ];
+    const original = Object.fromEntries(pairs);
+    pairs[0][1] = 4;
+    pairs[1][1] = 5;
+    const updated = Object.fromEntries(pairs);
+    expect(updated.first).toBe(4);
+    expect(updated[symbol]).toBe(5);
+    expect(original.first).toBe(1);
+    expect(original[symbol]).toBe(2);
+
+    pairs[2][0] = "first";
+    const duplicate = Object.fromEntries(pairs);
+    expect(Reflect.ownKeys(duplicate)).toEqual(["first", symbol]);
+    expect(duplicate.first).toBe(3);
+    pairs[1][0] = 0;
+    pairs[2][0] = "changed";
+    const mixed = Object.fromEntries(pairs);
+    expect(Reflect.ownKeys(mixed)).toEqual(["0", "first", "changed"]);
+    expect(mixed[0]).toBe(5);
+});
+
+test("large repeated results can change their properties independently", () => {
+    const pairs = Array.from({ length: 256 }, (_, i) => ["propertyName" + i, i]);
+    const first = Object.fromEntries(pairs);
+    const second = Object.fromEntries(pairs);
+    delete first.propertyName6;
+    first.replacement = true;
+    Object.freeze(second);
+    const third = Object.fromEntries(pairs);
+    expect(Object.keys(third)).toEqual(pairs.map(pair => pair[0]));
+    expect(second.propertyName6).toBe(6);
+    expect(third.propertyName6).toBe(6);
+    expect(third.replacement).toBeUndefined();
+    third.propertyName6 = "new";
+    expect(third.propertyName6).toBe("new");
+    expect(second.propertyName6).toBe(6);
+});
