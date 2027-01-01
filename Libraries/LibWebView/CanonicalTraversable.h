@@ -166,6 +166,7 @@ public:
     bool has_page_standing_in_for_lost_document() const { return m_page_standing_in_for_lost_document; }
     void did_activate_document_in(Badge<CanonicalNavigable>, WebContentPage& host);
     void remove_child_navigables_of(CanonicalNavigable&, CanonicalDocument const&);
+    void activate_next_document_of_lost_page(WebContentPage&);
     void did_lose_page(WebContentPage&, WebContentProcessLost);
 
     TraversableSessionHistory const& session_history() const { return m_session_history; }
