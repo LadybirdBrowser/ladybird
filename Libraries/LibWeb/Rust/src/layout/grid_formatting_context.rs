@@ -8129,6 +8129,19 @@ impl<'pass> GridFormattingContext<'pass> {
         if is_last_baseline {
             return alignment.with_last_baseline_fallback();
         }
+        // INTEROP: The fallback alignment of first baseline is safe self-start. Like that of last baseline, other engines
+        //          don't make it safe, so the box stays at the start of its grid area where it overflows that.
+        let (keyword, _) = self.select_grid_axis(
+            axis,
+            SelfKeyword::justify_self_of(*style, Some(*self.container_style)),
+            SelfKeyword::align_self_of(*style, Some(*self.container_style)),
+        );
+        if keyword == SelfKeyword::Baseline {
+            return SelfAlignment {
+                safety: OverflowSafety::Default,
+                ..alignment
+            };
+        }
         alignment
     }
 
