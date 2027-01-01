@@ -76,7 +76,7 @@ public:
 #endif
 
 #ifdef USE_VULKAN_DMABUF_IMAGES
-    static NonnullRefPtr<PaintingSurface> create_from_vkimage(NonnullRefPtr<SkiaBackendContext> context, NonnullRefPtr<VulkanImage> vulkan_image, Origin origin, TextAntialiasing = TextAntialiasing::Grayscale);
+    static ErrorOr<NonnullRefPtr<PaintingSurface>> create_from_vkimage(NonnullRefPtr<SkiaBackendContext> context, NonnullRefPtr<VulkanImage> vulkan_image, Origin origin, TextAntialiasing = TextAntialiasing::Grayscale);
 #endif
 
 #ifdef USE_DIRECTX
