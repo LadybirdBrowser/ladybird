@@ -29,7 +29,9 @@ use libweb_rust::paint_timing::viewport_size;
 
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
-use crate::bindings::promise::{TaskSource, pending_steps, queue_a_task, run_pending_steps, wait_for_all};
+use crate::bindings::promise::{
+    TaskSource, WaitingSteps, pending_steps, queue_a_task, run_pending_steps, wait_for_all,
+};
 use crate::bindings::world::on_main_thread;
 use crate::dom::document::{CppDocument, document_of};
 use crate::html::navigable::CppBrowsingContext;
@@ -1247,11 +1249,7 @@ fn process_the_next_tick(vm: &Vm, executor: ActionExecutorRef) {
 }
 
 fn end_the_tick_after(vm: &Vm, executor: ActionExecutorRef, milliseconds: u64) {
-    let timer = CppTimer::create_single_shot(vm, milliseconds, executor, |vm, executor| {
-        executor.timer.borrow_mut(vm).take();
-        executor.tick_duration_has_passed.set(true);
-        process_the_next_tick_once_the_tick_is_over(vm, executor);
-    });
+    let timer = CppTimer::create_single_shot(vm, milliseconds, PauseAction { executor });
     executor.timer.replace(Some(timer));
 }
 
@@ -1448,4 +1446,19 @@ fn finish(vm: &Vm, executor: ActionExecutorRef, result: Result<(), WebDriverErro
         Afterwards::ResetInputState => input.reset_the_input_state(),
     }
     executor.completion.complete(vm, executor.page, result);
+}
+
+/// Continue dispatching actions after the pause, https://w3c.github.io/webdriver/#dfn-dispatch-actions-inner
+#[derive(Clone, Trace)]
+struct PauseAction {
+    executor: ActionExecutorRef,
+}
+
+impl WaitingSteps for PauseAction {
+    fn run(self, vm: &Vm) {
+        let Self { executor } = self;
+        executor.timer.borrow_mut(vm).take();
+        executor.tick_duration_has_passed.set(true);
+        process_the_next_tick_once_the_tick_is_over(vm, executor);
+    }
 }

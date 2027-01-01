@@ -50,7 +50,7 @@ use libweb_rust::html::navigable::{LocalNavigableRef, NavigableRef};
 
 use crate::bindings::cpp_cell::{CppCell, vm_of_cell};
 use crate::bindings::interface::{Ref, cell_from_abi, realm_of_node_document};
-use crate::bindings::promise::queue_a_microtask;
+use crate::bindings::promise::{WaitingSteps, queue_a_microtask};
 use crate::bindings::world::StoredPromise;
 use crate::css::visual_viewport::VisualViewport;
 use crate::dom::document::CppDocument;
@@ -912,8 +912,7 @@ impl NavigableScrolling {
         self.state.borrow_mut().timer_deadline = Some(at);
         let existing = self.timer.borrow().clone();
         let timer = existing.unwrap_or_else(|| {
-            let created =
-                CppTimer::create_restartable(self.this(), |_, scrolling| scrolling.run_deadlines_that_passed());
+            let created = CppTimer::create_restartable(ScrollDeadline { scrolling: self.this() });
             *self.timer.borrow_mut(self.vm()) = Some(created.clone());
             created
         });
@@ -1139,5 +1138,17 @@ impl NavigableScrolling {
             ScrollTrigger::Programmatic
         };
         self.request_scroll_jump(id, trigger);
+    }
+}
+
+/// End the scroll gesture when its deadline expires, https://drafts.csswg.org/cssom-view-1/#scroll-completed
+#[derive(Clone, Copy, Trace)]
+struct ScrollDeadline {
+    scrolling: ScrollingRef,
+}
+
+impl WaitingSteps for ScrollDeadline {
+    fn run(self, _: &Vm) {
+        self.scrolling.run_deadlines_that_passed();
     }
 }

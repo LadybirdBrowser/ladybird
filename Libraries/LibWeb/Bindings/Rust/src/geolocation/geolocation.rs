@@ -19,7 +19,7 @@ use crate::bindings::callback::CallbackFunction;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context};
-use crate::bindings::promise::{TaskSource, deferred_invoke, queue_a_task};
+use crate::bindings::promise::{TaskSource, WaitingSteps, deferred_invoke, queue_a_task};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::document::{CppDocument, WeakCppDocument};
 use crate::geolocation::geolocation_coordinates::{CoordinatesData, GeolocationCoordinates};
@@ -661,18 +661,12 @@ impl Geolocation {
         let timer = CppTimer::create_single_shot(
             vm,
             timeout_milliseconds(timeout),
-            (this, token, error_callback, watch_id, weak_document),
-            |vm, (this, token, error_callback, watch_id, weak_document)| {
-                this.take_timeout_timer(vm, token);
-                if let Some(watch_id) = watch_id
-                    && !this.watch_ids.borrow().contains(&watch_id)
-                {
-                    return;
-                }
-                if !weak_document.get().is_some_and(|document| document.is_fully_active()) {
-                    return;
-                }
-                this.call_back_with_error(vm, error_callback, GeolocationPositionErrorCode::Timeout);
+            PositionTimeout {
+                geolocation: this,
+                token,
+                error_callback,
+                watch_id,
+                weak_document,
             },
         );
         this.add_timeout_timer(vm, token, watch_id, timer);
@@ -783,9 +777,7 @@ impl PositionRequest {
         let token = geolocation.next_timeout_timer_token();
         request.timeout_timer.set(Some(token));
         let timeout = timeout_milliseconds(request.arguments.options.timeout);
-        let timer = CppTimer::create_single_shot(vm, timeout, request, |vm, request| {
-            PositionRequest::timeout_elapsed(request, vm);
-        });
+        let timer = CppTimer::create_single_shot(vm, timeout, PermissionTimeout { request });
         geolocation.add_timeout_timer(vm, token, None, timer);
     }
 
@@ -976,5 +968,50 @@ impl Geolocation {
             visibility_waits: GcRefCell::new(Vec::new()),
             next_timeout_timer: Cell::new(0),
         })
+    }
+}
+
+/// When the timeout expires while acquiring a position, https://w3c.github.io/geolocation/#dfn-acquire-a-position
+#[derive(Clone, Trace)]
+struct PositionTimeout {
+    geolocation: Ref<Geolocation>,
+    token: u64,
+    error_callback: Option<CallbackFunction>,
+    watch_id: Option<u32>,
+    weak_document: WeakCppDocument,
+}
+
+impl WaitingSteps for PositionTimeout {
+    fn run(self, vm: &Vm) {
+        let Self {
+            geolocation: this,
+            token,
+            error_callback,
+            watch_id,
+            weak_document,
+        } = self;
+        this.take_timeout_timer(vm, token);
+        if let Some(watch_id) = watch_id
+            && !this.watch_ids.borrow().contains(&watch_id)
+        {
+            return;
+        }
+        if !weak_document.get().is_some_and(|document| document.is_fully_active()) {
+            return;
+        }
+        this.call_back_with_error(vm, error_callback, GeolocationPositionErrorCode::Timeout);
+    }
+}
+
+/// When the timeout expires before permission is granted, https://w3c.github.io/geolocation/#dfn-acquire-a-position
+#[derive(Clone, Trace)]
+struct PermissionTimeout {
+    request: PositionRequestRef,
+}
+
+impl WaitingSteps for PermissionTimeout {
+    fn run(self, vm: &Vm) {
+        let Self { request } = self;
+        PositionRequest::timeout_elapsed(request, vm);
     }
 }

@@ -18,7 +18,7 @@ use libweb_rust::dom::bindings::text_content;
 use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::promise::{TaskSource, queue_a_task};
+use crate::bindings::promise::{TaskSource, WaitingSteps, queue_a_task};
 use crate::bindings::world::on_main_thread;
 use crate::dom::document_or_shadow_root::{elements_by_tag_name, query_selector_all_nodes};
 use crate::html::html_element::get_the_text;
@@ -193,7 +193,9 @@ pub(super) fn find(vm: &Vm, command: Command, find: Rc<Find>) {
     // 5. If timeout is not null:
     if let Some(timeout) = timeout {
         // 4. Let timer be a new timer.
-        let timer = CppTimer::create_restartable(locator.value(), |_, locator| locator.complete(Ok(Vec::new())));
+        let timer = CppTimer::create_restartable(ImplicitWait {
+            locator: locator.value(),
+        });
 
         // 1. Start the timer with timer and timeout.
         timer.restart(Duration::from_milliseconds(i64::try_from(timeout).unwrap_or(i64::MAX)));
@@ -293,4 +295,16 @@ fn trim_whitespace(text: &[u8]) -> &[u8] {
         .filter(|chunk| chunk.invalid().is_empty())
         .map_or(0, |chunk| chunk.valid().len() - chunk.valid().trim_end().len());
     text.get(leading..text.len() - trailing).unwrap_or_default()
+}
+
+/// Retry the element location strategy after the implicit wait, https://w3c.github.io/webdriver/#dfn-find
+#[derive(Clone, Copy, Trace)]
+struct ImplicitWait {
+    locator: ElementLocatorRef,
+}
+
+impl WaitingSteps for ImplicitWait {
+    fn run(self, _: &Vm) {
+        self.locator.complete(Ok(Vec::new()));
+    }
 }

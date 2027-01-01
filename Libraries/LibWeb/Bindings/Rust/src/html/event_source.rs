@@ -25,7 +25,7 @@ use crate::bindings::conversions::UsvString;
 use crate::bindings::environment_settings_object::{relevant_settings_object, settings_object_of_realm};
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, Wrappable, Wrapped, allocate};
-use crate::bindings::promise::{TaskSource, queue_a_task};
+use crate::bindings::promise::{TaskSource, WaitingSteps, queue_a_task};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::event::Event;
@@ -550,45 +550,7 @@ impl EventSource {
         let timer = CppTimer::create_single_shot(
             vm,
             u64::try_from(remaining_delay.as_nanos().div_ceil(1_000_000)).unwrap_or(u64::MAX),
-            this,
-            |vm, this| {
-                // 3. Optionally, wait some more. In particular, if the previous attempt failed, then user agents might introduce
-                //    an exponential backoff delay to avoid overloading a potentially already overloaded server. Alternatively, if
-                //    the operating system has reported that there is no network connectivity, user agents might wait for the
-                //    operating system to announce that the network connection has returned before retrying.
-
-                // 4. Wait until the aforementioned task has run, if it has not yet run.
-                // NB: The timer starts only once that task has run. See step 1.
-
-                // 5. Queue a task to run the following steps:
-                queue_a_task(vm, TaskSource::RemoteEvent, this, |_, this| {
-                    // 1. If the EventSource object's readyState attribute is not set to CONNECTING, then return.
-                    if this.ready_state.get() != ReadyState::Connecting {
-                        return;
-                    }
-
-                    // 2. Let request be the EventSource object's request.
-                    let request = this.request.get().expect("The constructor sets the request");
-
-                    // 3. If the EventSource object's last event ID string is not the empty string, then:
-                    let last_event_id = this.last_event_id.borrow();
-                    if !last_event_id.is_empty() {
-                        // 1. Let lastEventIDValue be the EventSource object's last event ID string, encoded as UTF-8.
-                        let last_event_id_value = last_event_id.as_bytes();
-                        // 2. Set (`Last-Event-ID`, lastEventIDValue) in request's header list.
-                        request.set_header(b"Last-Event-ID", last_event_id_value);
-                    }
-                    // AD-HOC: Delete the header an earlier reconnection set, as other engines do.
-                    else {
-                        request.delete_header(b"Last-Event-ID");
-                    }
-                    drop(last_event_id);
-
-                    // 4. Fetch request and process the response obtained in this fashion, if any, as described earlier in this
-                    //    section.
-                    Self::fetch(this, request);
-                });
-            },
+            ReconnectEventSource { source: this },
         );
         this.reconnection_timer.replace(Some(timer));
     }
@@ -747,5 +709,53 @@ impl EventSource {
 
     fn create_associated_event(&self, event_name: &str) -> Ref<Event> {
         Event::create(event_name, false, false, false)
+    }
+}
+
+/// Wait for a delay equal to the reconnection time, https://html.spec.whatwg.org/multipage/server-sent-events.html#reestablish-the-connection
+#[derive(Clone, Trace)]
+struct ReconnectEventSource {
+    source: Ref<EventSource>,
+}
+
+impl WaitingSteps for ReconnectEventSource {
+    fn run(self, vm: &Vm) {
+        let Self { source: this } = self;
+        // 3. Optionally, wait some more. In particular, if the previous attempt failed, then user agents might introduce
+        //    an exponential backoff delay to avoid overloading a potentially already overloaded server. Alternatively, if
+        //    the operating system has reported that there is no network connectivity, user agents might wait for the
+        //    operating system to announce that the network connection has returned before retrying.
+
+        // 4. Wait until the aforementioned task has run, if it has not yet run.
+        // NB: The timer starts only once that task has run. See step 1.
+
+        // 5. Queue a task to run the following steps:
+        queue_a_task(vm, TaskSource::RemoteEvent, this, |_, this| {
+            // 1. If the EventSource object's readyState attribute is not set to CONNECTING, then return.
+            if this.ready_state.get() != ReadyState::Connecting {
+                return;
+            }
+
+            // 2. Let request be the EventSource object's request.
+            let request = this.request.get().expect("The constructor sets the request");
+
+            // 3. If the EventSource object's last event ID string is not the empty string, then:
+            let last_event_id = this.last_event_id.borrow();
+            if !last_event_id.is_empty() {
+                // 1. Let lastEventIDValue be the EventSource object's last event ID string, encoded as UTF-8.
+                let last_event_id_value = last_event_id.as_bytes();
+                // 2. Set (`Last-Event-ID`, lastEventIDValue) in request's header list.
+                request.set_header(b"Last-Event-ID", last_event_id_value);
+            }
+            // AD-HOC: Delete the header an earlier reconnection set, as other engines do.
+            else {
+                request.delete_header(b"Last-Event-ID");
+            }
+            drop(last_event_id);
+
+            // 4. Fetch request and process the response obtained in this fashion, if any, as described earlier in this
+            //    section.
+            EventSource::fetch(this, request);
+        });
     }
 }

@@ -8,14 +8,14 @@ use core::cell::RefCell;
 
 use ak::Utf16String;
 use ak::time::Duration;
-use libjs_rust::api::{EmbedderCell, GcWeak, MarkedVec, Root, Vm};
+use libjs_rust::api::{EmbedderCell, GcWeak, MarkedVec, Root, Trace, Vm};
 
 use super::constants::GL_INVALID_OPERATION;
 use super::exports::create_remote_context;
 use super::state::{ContextRef, RenderingContext, WebGL1, WebGL2};
 use super::web_gl_context_event::{WebGLContextEvent, WebGLContextEventInit};
 use crate::bindings::interface::{Wrapped, with_temporary_execution_context_and_callbacks};
-use crate::bindings::promise::{TaskSource, queue_a_task};
+use crate::bindings::promise::{TaskSource, WaitingSteps, queue_a_task};
 use crate::canvas_2d::canvas::Canvas;
 use crate::dom::event::EventInit;
 use crate::platform::timer::CppTimer;
@@ -216,11 +216,7 @@ fn restore_context_after(vm: &Vm, context: ContextRef, delay: Duration) {
         return;
     }
     let milliseconds = u64::try_from(delay.to_milliseconds()).unwrap_or(0);
-    let timer = CppTimer::create_single_shot(vm, milliseconds, context, |vm, context| {
-        *context.state().restore_timer.borrow_mut(vm) = None;
-        queue_task_to_restore_context(vm, context);
-        stop_keeping_alive(context);
-    });
+    let timer = CppTimer::create_single_shot(vm, milliseconds, RestoreContext { context });
     *state.restore_timer.borrow_mut(vm) = Some(timer);
     CONTEXTS_OF_THIS_THREAD.with_borrow_mut(|contexts| {
         contexts
@@ -241,5 +237,20 @@ pub(crate) fn restore_contexts_of_this_thread(vm: &Vm) {
     let contexts = live_contexts_of_this_thread(vm);
     for index in 0..contexts.len() {
         queue_task_to_restore_context(vm, contexts.get(index).expect("the index is in bounds"));
+    }
+}
+
+/// Restore a lost context once it is time to try again.
+#[derive(Clone, Copy, Trace)]
+struct RestoreContext {
+    context: ContextRef,
+}
+
+impl WaitingSteps for RestoreContext {
+    fn run(self, vm: &Vm) {
+        let Self { context } = self;
+        *context.state().restore_timer.borrow_mut(vm) = None;
+        queue_task_to_restore_context(vm, context);
+        stop_keeping_alive(context);
     }
 }

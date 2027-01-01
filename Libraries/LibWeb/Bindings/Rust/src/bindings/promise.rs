@@ -728,6 +728,17 @@ impl<C: Trace + Clone + 'static> DeferredSteps for CapturedStepsInRealm<C> {
     }
 }
 
+/// Steps that wait for a timer, for work of another thread or for a fetch to end, and in their fields what they capture.
+pub(crate) trait WaitingSteps: Trace + Clone + 'static {
+    fn run(self, vm: &Vm);
+}
+
+impl<S: WaitingSteps> DeferredSteps for S {
+    fn run(&self, vm: &Vm) {
+        WaitingSteps::run(self.clone(), vm);
+    }
+}
+
 /// The cell that keeps deferred steps and what they capture alive until they run.
 struct PendingSteps(RefCell<Option<Box<dyn DeferredSteps>>>);
 
@@ -747,6 +758,25 @@ impl EmbedderValue for PendingSteps {
     const CLASS: &'static EmbedderClass<Self> = &PENDING_STEPS_CLASS;
 }
 
+impl PendingSteps {
+    fn allocate(vm: &Vm, steps: impl DeferredSteps + 'static) -> Gc<EmbedderCell<Self>> {
+        PENDING_STEPS_CLASS.allocate(vm, |_| Self(RefCell::new(Some(Box::new(steps)))))
+    }
+
+    /// # Safety
+    ///
+    /// `cell` must be a live cell that allocate() returned.
+    unsafe fn from_raw<'a>(cell: *mut c_void) -> (&'a Vm, Gc<EmbedderCell<Self>>) {
+        // SAFETY: The caller passes a live cell of steps.
+        unsafe {
+            (
+                crate::bindings::cpp_cell::vm_of_cell(cell),
+                Gc::from_non_null(NonNull::new_unchecked(cell.cast())),
+            )
+        }
+    }
+}
+
 /// Steps and what they capture, which run once, on the stack of whoever runs them, and without an execution context of
 /// their own.
 #[derive(Clone, Copy, Trace)]
@@ -754,10 +784,7 @@ pub(crate) struct OnceSteps(Gc<EmbedderCell<PendingSteps>>);
 
 impl OnceSteps {
     pub(crate) fn new<C: Trace + Clone + 'static>(vm: &Vm, captures: C, steps: fn(&Vm, C)) -> Self {
-        Self(PENDING_STEPS_CLASS.allocate(vm, |_| {
-            let steps: Box<dyn DeferredSteps> = Box::new(CapturedSteps { captures, steps });
-            PendingSteps(RefCell::new(Some(steps)))
-        }))
+        Self(PendingSteps::allocate(vm, CapturedSteps { captures, steps }))
     }
 
     pub(crate) fn rooted(self) -> RootedOnceSteps {
@@ -829,14 +856,25 @@ pub(crate) fn pending_steps<C: Trace + Clone + 'static>(vm: &Vm, captures: C, st
 }
 
 pub(crate) unsafe extern "C" fn run_pending_steps(cell: *mut c_void) {
-    // SAFETY: LibWeb passes the cell that pending_steps() made, which it kept alive.
-    let (vm, cell) = unsafe {
-        (
-            crate::bindings::cpp_cell::vm_of_cell(cell),
-            Gc::from_non_null(NonNull::new_unchecked(cell.cast::<EmbedderCell<PendingSteps>>())),
-        )
-    };
+    // SAFETY: LibWeb passes the cell that pending_steps() or timer_steps() made, which it kept alive.
+    let (vm, cell) = unsafe { PendingSteps::from_raw(cell) };
     OnceSteps(cell).run(vm);
+}
+
+/// The steps of a timer, which run_pending_steps() runs once, or run_restartable_timer() each time it times out.
+pub(crate) fn timer_steps(vm: &Vm, steps: impl WaitingSteps) -> *mut c_void {
+    PendingSteps::allocate(vm, steps).as_ptr().cast()
+}
+
+/// Runs the steps of a timer that can be restarted, and so keeps what they capture.
+pub(crate) unsafe extern "C" fn run_restartable_timer(cell: *mut c_void) {
+    // SAFETY: The timer passes the cell that timer_steps() made, which it keeps alive.
+    let (vm, cell) = unsafe { PendingSteps::from_raw(cell) };
+    cell.0
+        .borrow()
+        .as_ref()
+        .expect("only run_pending_steps() takes the steps")
+        .run(vm);
 }
 
 /// Defers steps to the event loop without pushing an execution context.
@@ -851,13 +889,11 @@ pub(crate) fn deferred_invoke<C: Trace + Clone + 'static>(vm: &Vm, captures: C, 
 // NB: The context is of the realm itself, not of the realm of its settings object, which for a realm of a wrapper world
 //     other than the main one is the principal realm of the main world.
 pub(crate) fn in_parallel<C: Trace + Clone + 'static>(vm: &Vm, realm: Gc<Realm>, captures: C, steps: fn(&Vm, C)) {
-    let cell = PENDING_STEPS_CLASS.allocate(vm, |_| {
-        let steps: Box<dyn DeferredSteps> = Box::new(CapturedStepsInRealm {
-            realm,
-            steps: CapturedSteps { captures, steps },
-        });
-        PendingSteps(RefCell::new(Some(steps)))
-    });
+    let steps = CapturedStepsInRealm {
+        realm,
+        steps: CapturedSteps { captures, steps },
+    };
+    let cell = PendingSteps::allocate(vm, steps);
     // SAFETY: The cell is live.
     unsafe { web_bindings_deferred_invoke(cell.as_ptr().cast(), run_pending_steps) };
 }

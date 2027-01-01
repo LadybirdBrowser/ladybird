@@ -55,7 +55,7 @@ use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{
     Ref, Wrappable, allocate, inherits, realm_is_window, with_temporary_execution_context, wrap,
 };
-use crate::bindings::promise::{TaskSource, queue_a_global_task};
+use crate::bindings::promise::{TaskSource, WaitingSteps, queue_a_global_task};
 use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::world::on_main_thread;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue, ToWorldValue};
@@ -758,22 +758,9 @@ impl XMLHttpRequest {
         let timer = CppTimer::create_single_shot(
             vm,
             milliseconds,
-            (this, this.fetch_controller()),
-            |vm, (this, fetch_controller)| {
-                if this.async_request.borrow().is_none() || this.fetch_controller() != fetch_controller {
-                    return;
-                }
-
-                this.stop_timeout_timer();
-                let request = this
-                    .async_request
-                    .take()
-                    .expect("the timer runs for an ongoing request");
-                if !request.done() {
-                    this.timed_out.set(true);
-                    fetch_controller.terminate();
-                    this.handle_errors(vm).must();
-                }
+            RequestTimeout {
+                request: this,
+                fetch_controller: this.fetch_controller(),
             },
         );
         this.timeout_timer.replace(Some(timer));
@@ -1684,10 +1671,9 @@ impl XMLHttpRequest {
                 let timer = CppTimer::create_single_shot(
                     vm,
                     u64::from(this.timeout.get()),
-                    (*this, sync_send),
-                    |_, (this, sync_send)| {
-                        sync_send.did_time_out.set(true);
-                        this.stop_timeout_timer();
+                    SyncRequestTimeout {
+                        request: *this,
+                        sync_send,
                     },
                 );
                 this.timeout_timer.replace(Some(timer));
@@ -2304,5 +2290,53 @@ impl XMLHttpRequest {
             .fetched()
             .and_then(|record| record.url().map(|url| url.serialize(ExcludeFragment::Yes).to_owned()));
         Ok(url.map_or_else(|| UsvString::from_ascii(b""), |url| UsvString::from_utf8(&url)))
+    }
+}
+
+/// When the timeout set during the request expires, https://xhr.spec.whatwg.org/#the-timeout-attribute
+#[derive(Clone, Trace)]
+struct RequestTimeout {
+    request: Ref<XMLHttpRequest>,
+    fetch_controller: CppFetchController,
+}
+
+impl WaitingSteps for RequestTimeout {
+    fn run(self, vm: &Vm) {
+        let Self {
+            request: this,
+            fetch_controller,
+        } = self;
+        if this.async_request.borrow().is_none() || this.fetch_controller() != fetch_controller {
+            return;
+        }
+
+        this.stop_timeout_timer();
+        let request = this
+            .async_request
+            .take()
+            .expect("the timer runs for an ongoing request");
+        if !request.done() {
+            this.timed_out.set(true);
+            fetch_controller.terminate();
+            this.handle_errors(vm).must();
+        }
+    }
+}
+
+/// When the synchronous request times out, https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
+#[derive(Clone, Trace)]
+struct SyncRequestTimeout {
+    request: Ref<XMLHttpRequest>,
+    sync_send: SyncSendRef,
+}
+
+impl WaitingSteps for SyncRequestTimeout {
+    fn run(self, _: &Vm) {
+        let Self {
+            request: this,
+            sync_send,
+        } = self;
+        sync_send.did_time_out.set(true);
+        this.stop_timeout_timer();
     }
 }

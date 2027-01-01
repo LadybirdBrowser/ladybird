@@ -17,8 +17,8 @@ use libjs_rust::api::{
 
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::promise::{
-    WebIdlPromise, create_promise, create_rejected_promise, create_resolved_promise, deferred_invoke, promise_object,
-    react_to_promise, reject_promise, resolve_promise,
+    WaitingSteps, WebIdlPromise, create_promise, create_rejected_promise, create_resolved_promise, deferred_invoke,
+    promise_object, react_to_promise, reject_promise, resolve_promise,
 };
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::document::CppDocument;
@@ -326,14 +326,7 @@ pub(super) fn execute_script(
         // 6. If timeout is not null:
         if let Some(timeout) = script.timeout {
             // 1. Start the timer with timer and timeout.
-            let timer = CppTimer::create_single_shot(vm, timeout, execution, |vm, execution| {
-                // 10. If promise is still pending and timer's timeout fired flag is set, return error with error code
-                //     script timeout.
-                if stop_waiting_for_execution(vm, execution) {
-                    let error = WebDriverError::new(ErrorCode::ScriptTimeoutError, "Script timed out");
-                    execution.command.complete(Err(error));
-                }
-            });
+            let timer = CppTimer::create_single_shot(vm, timeout, ScriptTimeout { execution });
             *execution.timer.borrow_mut(vm) = Some(timer);
         }
 
@@ -391,4 +384,22 @@ pub(super) fn extract_the_script_arguments_from_a_request(
 
     // 6. Return success with data script and arguments.
     Ok((utf16_string_of_utf8(Span::new(script)), arguments))
+}
+
+/// Return a script timeout error when the timer fires.
+#[derive(Clone, Trace)]
+struct ScriptTimeout {
+    execution: ScriptExecutionRef,
+}
+
+impl WaitingSteps for ScriptTimeout {
+    fn run(self, vm: &Vm) {
+        let Self { execution } = self;
+        // 10. If promise is still pending and timer's timeout fired flag is set, return error with error code
+        //     script timeout.
+        if stop_waiting_for_execution(vm, execution) {
+            let error = WebDriverError::new(ErrorCode::ScriptTimeoutError, "Script timed out");
+            execution.command.complete(Err(error));
+        }
+    }
 }

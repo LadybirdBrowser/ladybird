@@ -16,17 +16,17 @@ class Timer final : public GC::Cell {
     GC_DECLARE_ALLOCATOR(Timer);
 
 public:
-    using Steps = void (*)(void* cell, size_t data);
+    using Steps = void (*)(void* cell);
 
     Core::Timer& timer() { return m_timer; }
 
 private:
-    Timer(GC::Cell& cell, Steps steps, size_t data, bool repeating)
+    Timer(GC::Cell& cell, Steps steps, bool repeating)
         : m_cell(cell)
         , m_timer(Core::Timer::create())
     {
         m_timer->set_single_shot(!repeating);
-        m_timer->on_timeout = [this, steps, data] { steps(m_cell.ptr(), data); };
+        m_timer->on_timeout = [this, steps] { steps(m_cell.ptr()); };
     }
 
     virtual void finalize() override
@@ -49,13 +49,13 @@ GC_DEFINE_ALLOCATOR(Timer);
 
 extern "C" {
 
-Timer* web_platform_timer_create(void* cell, Timer::Steps, size_t data, bool repeating);
+Timer* web_platform_timer_create(void* cell, Timer::Steps, bool repeating);
 void web_platform_timer_restart(Timer*, i64 nanoseconds);
 void web_platform_timer_stop(Timer*);
 
-Timer* web_platform_timer_create(void* cell, Timer::Steps steps, size_t data, bool repeating)
+Timer* web_platform_timer_create(void* cell, Timer::Steps steps, bool repeating)
 {
-    return GC::Heap::the().allocate<Timer>(*static_cast<GC::Cell*>(cell), steps, data, repeating).ptr();
+    return GC::Heap::the().allocate<Timer>(*static_cast<GC::Cell*>(cell), steps, repeating).ptr();
 }
 
 void web_platform_timer_restart(Timer* timer, i64 nanoseconds)
