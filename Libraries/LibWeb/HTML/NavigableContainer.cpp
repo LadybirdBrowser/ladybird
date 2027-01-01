@@ -54,7 +54,7 @@ static void set_content_navigable(NavigableContainer& container, Navigable& navi
     DOM::RustFFI::rust_html_navigable_container_set_content_navigable(&container, &navigable);
 }
 
-DOM::Document const* content_document_without_origin_check(NavigableContainer const& container)
+static DOM::Document const* content_document_without_origin_check(NavigableContainer const& container)
 {
     auto content_navigable = HTML::content_navigable(container);
     if (!content_navigable)

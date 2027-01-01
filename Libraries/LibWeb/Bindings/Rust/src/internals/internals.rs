@@ -434,7 +434,8 @@ unsafe extern "C" {
     );
     safe fn web_internals_disconnect_media_server();
     safe fn web_internals_disconnect_audio_server();
-    fn web_internals_dump_layout_tree(node: *mut c_void) -> usize;
+    /// Brings the layout of the document of the node and of the documents nested in it up to date.
+    fn web_internals_update_layout_of_hosted_documents(node: *mut c_void);
     fn web_internals_dump_gc_graph() -> usize;
     fn web_internals_heap_census() -> usize;
     fn web_internals_has_populated_document(window: *mut c_void, iframe: *mut c_void) -> bool;
@@ -504,7 +505,6 @@ unsafe extern "C" {
     fn web_internals_set_page_focus(window: *mut c_void, has_focus: bool);
     safe fn web_internals_task_queue_length() -> u64;
     fn web_internals_canvas_color_scheme(window: *mut c_void) -> usize;
-    fn web_internals_viewport_overflow_x(window: *mut c_void) -> usize;
     fn web_internals_dictionary_lookup_at(window: *mut c_void, x: f64, y: f64) -> usize;
     safe fn web_internals_gc();
     safe fn web_internals_gc_young();
@@ -1110,13 +1110,10 @@ impl InputTraceRecord {
 }
 
 /// The dump of the layout tree of the node, whose own layout is not brought up to date.
-fn layout_tree_dump(node: &NodeCell) -> Utf16String {
-    // SAFETY: The node is live, and the callee gives up the string.
-    unsafe {
-        Utf16String::from_raw_owned(web_internals_dump_layout_tree(
-            core::ptr::from_ref(node).cast_mut().cast(),
-        ))
-    }
+fn dump_layout_tree(cx: impl dom_bindings::OnMainThread, node: &NodeCell) -> Utf16String {
+    // SAFETY: The node is live.
+    unsafe { web_internals_update_layout_of_hosted_documents(core::ptr::from_ref(node).cast_mut().cast()) };
+    render_state_testing::dump_layout_tree(cx, node).unwrap_or_else(|| Utf16String::from_ascii(b"(no layout node)"))
 }
 
 struct DisplayListDumpForChanges {
@@ -1147,7 +1144,7 @@ impl Internals {
         let document = document(cx);
         let dump_layout_tree = || {
             render_state_testing::update_layout(&*cx, document.cell());
-            layout_tree_dump(document.cell())
+            dump_layout_tree(&*cx, document.cell())
         };
 
         let incremental = dump_layout_tree();
@@ -3475,8 +3472,12 @@ impl Internals {
         ))
     }
 
-    pub(crate) fn dump_layout_tree(&self, _: &BrandedCallContext<'_>, node: CppInterface) -> WebIdlResult<Utf16String> {
-        Ok(layout_tree_dump(node_of(&node)))
+    pub(crate) fn dump_layout_tree(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        node: CppInterface,
+    ) -> WebIdlResult<Utf16String> {
+        Ok(dump_layout_tree(cx, node_of(&node)))
     }
 
     pub(crate) fn dump_stacking_context_tree(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
@@ -4180,9 +4181,9 @@ impl Internals {
         Ok(unsafe { Utf16String::from_raw_owned(web_internals_canvas_color_scheme(self.window.as_ptr())) })
     }
 
-    pub(crate) fn viewport_overflow_x(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        // SAFETY: The window is live, and the callee gives up the string.
-        Ok(unsafe { Utf16String::from_raw_owned(web_internals_viewport_overflow_x(self.window.as_ptr())) })
+    pub(crate) fn viewport_overflow_x(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+        let value = render_state_testing::viewport_overflow_x(cx, document(cx).cell());
+        Ok(Utf16String::from_utf8(value))
     }
 
     pub(crate) fn message_port_pending_outgoing_message_count(

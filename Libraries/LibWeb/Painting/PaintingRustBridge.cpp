@@ -5,7 +5,6 @@
  */
 
 #include <AK/StdLibExtras.h>
-#include <AK/StringBuilder.h>
 #include <LibGfx/CompositingAndBlendingOperator.h>
 #include <LibGfx/CornerRadii.h>
 #include <LibGfx/DecodedImageFrame.h>
@@ -19,8 +18,6 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/DOM/RustFFI.h>
-#include <LibWeb/HTML/DecodedImageData.h>
-#include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
@@ -43,14 +40,6 @@ void set_paint_viewport_scrollbars(bool enabled)
 static Compositing::RustFFI::NodeSlotId viewport_row_slot(Layout::BegunRead const& read, DOM::Document const& document)
 {
     return Layout::Node::slot_id(document.unsafe_layout_node(read));
-}
-
-// The node a layout row stands for, as the arena names it.
-static DOM::NodeIdentity node_identity_of(Layout::RustFFI::FfiNodeIdentity identity)
-{
-    if (identity.is_document)
-        return DOM::NodeIdentity::of_document();
-    return DOM::NodeIdentity::of_style_node(CSS::StyleNodeID { identity.style_node });
 }
 
 namespace {
@@ -190,61 +179,9 @@ OwnersOfVisualContextNodes describe_owners_of_visual_context_nodes(DOM::Document
     return { .structural_epoch = structural_epoch, .owners = move(context.owners) };
 }
 
-static void append_bytes_to_string_builder(void* context, u8 const* bytes, size_t byte_count)
-{
-    static_cast<StringBuilder*>(context)->append(StringView { bytes, byte_count });
-}
-
 Utf16String dump_stacking_context_tree(Layout::BegunRead const& read, DOM::Document const& document)
 {
     return Utf16String::adopt_raw(Layout::RustFFI::render_state_dump_stacking_context_tree(&document, document_host(document), &read));
-}
-
-static void push_bytes_to_dump_sink(void* sink, ReadonlyBytes bytes)
-{
-    Layout::RustFFI::layout_arena_paint_push_bytes(sink, bytes.data(), bytes.size());
-}
-
-static DOM::Document& document_of_dump(void* document)
-{
-    return static_cast<DOM::Document&>(*static_cast<DOM::Node*>(document));
-}
-
-static void dump_layout_tree(Layout::Node const& root, size_t initial_indent, bool interactive, void* output_context, void (*append_text)(void*, u8 const*, size_t))
-{
-    Layout::RustFFI::FfiLayoutTreeDumpCallbacks callbacks {
-        .context = output_context,
-        // NB: Rust reads the document as a node.
-        .document = static_cast<DOM::Node*>(&const_cast<DOM::Document&>(root.document())),
-        .navigable_container_content_document = [](void* document, Layout::RustFFI::FfiNodeIdentity node, void* url_sink) -> Layout::RustFFI::FfiNestedLayoutRoot {
-            auto const* container = as_if<HTML::NavigableContainer>(node_identity_of(node).resolve(document_of_dump(document)).ptr());
-            auto const* content_document = container ? HTML::content_document_without_origin_check(*container) : nullptr;
-            if (!content_document)
-                return { .has_document = false, .layout_root = nullptr };
-            auto serialized_url = content_document->url().serialize();
-            push_bytes_to_dump_sink(url_sink, serialized_url.bytes());
-            // The nested document's tree is the dump's own read of that document's render state.
-            Layout::ForcedReadScope read { *content_document };
-            return { .has_document = true, .layout_root = const_cast<Layout::NodeWithStyle*>(content_document->layout_node(read)) }; },
-        .svg_as_image_layout_root = [](void* document, Layout::RustFFI::FfiNodeIdentity node) -> void* {
-            auto const* image_element = as_if<HTML::HTMLImageElement>(node_identity_of(node).resolve(document_of_dump(document)).ptr());
-            if (!image_element)
-                return nullptr;
-            auto svg_image_data = HTML::shown_image_data_of(*image_element);
-            if (!svg_image_data || !svg_image_data->is_vector())
-                return nullptr;
-            // The image's tree is the dump's own read of its document's render state.
-            Layout::ForcedReadScope read { svg_image_data->svg_document() };
-            return const_cast<Layout::NodeWithStyle*>(svg_image_data->svg_document().unsafe_layout_node(read)); },
-        .dump_nested_layout_tree = [](void*, void* layout_root, size_t indent, bool interactive, void* output_sink) { dump_layout_tree(*static_cast<Layout::Node const*>(layout_root), indent, interactive, output_sink, Layout::RustFFI::layout_arena_paint_push_bytes); },
-        .append_text = append_text,
-    };
-    Layout::RustFFI::render_state_dump_layout_tree(root.document_host(), Layout::Node::slot_id(&root), initial_indent, interactive, callbacks);
-}
-
-void dump_layout_tree(StringBuilder& builder, Layout::Node const& root, bool interactive)
-{
-    dump_layout_tree(root, 0, interactive, &builder, append_bytes_to_string_builder);
 }
 
 void commit_unrecorded_frame(Layout::BegunRead const& read, DOM::Document& document, Compositor::FlightPresentation presentation)

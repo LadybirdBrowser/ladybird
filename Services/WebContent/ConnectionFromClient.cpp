@@ -1478,9 +1478,8 @@ void ConnectionFromClient::debug_request(Web::PageId page_id, ByteString request
     if (request == "dump-layout-tree") {
         if (auto doc = page->page().local_top_level_document()) {
             page->page().local_traversable()->update_layout_of_hosted_inclusive_descendant_documents(Web::DOM::UpdateLayoutReason::Debugging);
-            Web::Layout::ForcedReadScope read { *doc };
-            if (auto* viewport = doc->layout_node(read))
-                Web::dump_tree(*viewport);
+            if (auto dump = Web::dump_layout_tree(*doc, true); dump.has_value())
+                dbgln("{}", *dump);
         }
         return;
     }
@@ -1488,10 +1487,8 @@ void ConnectionFromClient::debug_request(Web::PageId page_id, ByteString request
     if (request == "dump-stacking-context-tree") {
         if (auto doc = page->page().local_top_level_document()) {
             Web::Layout::ForcedReadScope read { *doc };
-            if (doc->layout_node(read)) {
-                VERIFY(doc->has_committed_viewport_box());
+            if (doc->has_committed_viewport_box())
                 dbgln("{}", Web::Painting::dump_stacking_context_tree(read, *doc));
-            }
         }
         return;
     }
@@ -1888,9 +1885,8 @@ void ConnectionFromClient::highlight_dom_node(Web::PageId page_id, Web::UniqueNo
     if (!navigable || navigable->active_document() != GC::Ref { document })
         return;
 
-    Web::Layout::ForcedReadScope read { document };
     document.update_layout(Web::DOM::UpdateLayoutReason::Debugging);
-    if (!node->layout_node(read))
+    if (!node->has_layout_box())
         return;
 
     Web::DOM::Document::highlight_node(*node, pseudo_element);
@@ -1928,9 +1924,8 @@ void ConnectionFromClient::highlight_flexbox(Web::PageId page_id, Web::UniqueNod
         return;
 
     auto& document = node->document();
-    Web::Layout::ForcedReadScope read { document };
     document.update_layout(Web::DOM::UpdateLayoutReason::Debugging);
-    if (!node->layout_node(read))
+    if (!node->has_layout_box())
         return;
 
     Web::DOM::Document::put_flexbox_overlay(*node, inspector_overlay_color(options.is_object() ? options.as_object() : JsonObject {}, { 148, 0, 255 }));
@@ -1959,9 +1954,8 @@ void ConnectionFromClient::highlight_grid(Web::PageId page_id, Web::UniqueNodeID
         return;
 
     auto& document = node->document();
-    Web::Layout::ForcedReadScope read { document };
     document.update_layout(Web::DOM::UpdateLayoutReason::Debugging);
-    if (!node->layout_node(read))
+    if (!node->has_layout_box())
         return;
 
     Web::DOM::Document::put_grid_overlay(*node, grid_overlay_options_from_json(options.is_object() ? options.as_object() : JsonObject {}));
@@ -2617,14 +2611,10 @@ static void append_layout_tree(Web::Page& page, StringBuilder& builder)
 
     page.local_traversable()->update_layout_of_hosted_inclusive_descendant_documents(Web::DOM::UpdateLayoutReason::Debugging);
 
-    Web::Layout::ForcedReadScope read { *document };
-    auto* layout_root = document->layout_node(read);
-    if (!layout_root) {
+    if (auto dump = Web::dump_layout_tree(*document); dump.has_value())
+        builder.append(*dump);
+    else
         builder.append("(no layout tree)"sv);
-        return;
-    }
-
-    Web::dump_tree(builder, *layout_root);
 }
 
 static void append_stacking_context_tree(Web::Page& page, StringBuilder& builder)
@@ -2638,8 +2628,7 @@ static void append_stacking_context_tree(Web::Page& page, StringBuilder& builder
     Web::Layout::ForcedReadScope read { *document };
     document->update_layout(Web::DOM::UpdateLayoutReason::Debugging);
 
-    auto* layout_root = document->layout_node(read);
-    if (!layout_root) {
+    if (!document->has_layout_box()) {
         builder.append("(no layout tree)"sv);
         return;
     }
