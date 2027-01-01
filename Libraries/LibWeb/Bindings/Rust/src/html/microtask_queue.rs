@@ -23,13 +23,13 @@ use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::realm_data::{host_realm_may_see_frames_of_realm, realm_data};
+use crate::bindings::world::run_in_world_of_realm;
 use crate::dom::mutation_observer::notify_mutation_observers;
 use crate::html::async_wait_hooks::install_async_wait_hooks;
 use crate::html::diagnostic_hooks::install_diagnostic_hooks;
 use crate::html::environments::{
     agent_data, clean_up_after_running_a_callback, clean_up_after_running_script, incumbent_settings_object,
-    prepare_to_run_a_callback, prepare_to_run_script, run_in_realm_if_isolated, run_in_realm_of_world,
-    set_up_agent_data,
+    prepare_to_run_a_callback, prepare_to_run_script, run_in_realm_of_world, set_up_agent_data,
 };
 use crate::html::exception_reporting::{OmitError, report_an_exception};
 use crate::html::finalization_registry_cleanup::host_enqueue_finalization_registry_cleanup_job;
@@ -592,7 +592,7 @@ fn host_call_job_callback(
 
     // 5. Let result be Call(callback.[[Callback]], V, argumentsList).
     let function = callback.callback().upcast::<Object>();
-    let result = run_in_realm_if_isolated(vm, function.shape().realm(), || {
+    let result = run_in_world_of_realm(vm, function.shape().realm(), || {
         call(vm, Value::from_object(function), this_value, arguments_list)
     });
 

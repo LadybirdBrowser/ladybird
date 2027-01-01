@@ -226,6 +226,10 @@ compiler check this with the types of
   implementation that takes no script values takes it as
   `&BrandedCallContext<'_>`. So do the methods of the traits of the bindings,
   such as `ToJs` and `Maplike`.
+  If a realm is current while the steps of a context run, it is of the world of
+  the context, as the engine creates most of what it throws in the current
+  realm: `with_call_context()` enters the realm of the context if the current
+  realm is of another world.
 - `Value<'w>` is a script value of the world of that call, and `Promise<'w>` a
   Promise object of it. Both are `Copy` and as large as the raw value they wrap.
   They cannot outlive the call or pass to another call, as no other code can name

@@ -1,0 +1,3 @@
+invalid name: SyntaxError of the extension: true
+value that does not convert: TypeError of the extension: true
+item of another type: TypeError of the extension: true

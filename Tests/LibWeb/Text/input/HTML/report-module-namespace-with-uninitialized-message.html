@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        removeTestErrorHandler();
+        addEventListener("error", event => {
+            event.preventDefault();
+            println(`reported: ${event.message}`);
+            println(`error is the namespace: ${event.error[Symbol.toStringTag] === "Module"}`);
+            done();
+        });
+        const url = await httpTestServer().createEcho("GET", "/uninitialized-message.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript", "Access-Control-Allow-Origin": "*" },
+            body: `import * as namespace from "./uninitialized-message.js";
+                   queueMicrotask(() => { throw namespace; });
+                   await new Promise(() => {});
+                   export const message = "later";`,
+        });
+        import(url);
+    });
+</script>

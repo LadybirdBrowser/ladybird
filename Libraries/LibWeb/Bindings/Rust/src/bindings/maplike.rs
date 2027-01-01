@@ -13,13 +13,11 @@ use libjs_rust::api::{
     RawNativeFunctionPointer, Realm, ThrowCompletionOr, Value, Vm, call,
 };
 
-use crate::bindings::CallContext;
 use crate::bindings::conversions::{ToJs, to_dom_string};
 use crate::bindings::interface::{
     Interface, SecurityCheckType, define_attribute, define_operation, this_implementation,
 };
-use crate::bindings::world::BrandedCallContext;
-use crate::bindings::world::StoredValue;
+use crate::bindings::world::{BrandedCallContext, StoredValue};
 
 /// What the implementation of an interface with a maplike declaration, whose keys are strings, implements.
 pub(crate) trait Maplike: Interface {
@@ -85,15 +83,6 @@ pub(crate) fn define_maplike_properties(
     define_operation(vm, realm, prototype, "forEach", for_each, 1);
     define_operation(vm, realm, prototype, "get", get, 1);
     define_operation(vm, realm, prototype, "has", has, 1);
-}
-
-/// Runs the steps with a context of the realm that a collection of a wrapper world lives in.
-pub(crate) fn with_context_of_map<R>(
-    cx: &BrandedCallContext<'_>,
-    map: Gc<Map>,
-    steps: impl for<'w> FnOnce(&mut BrandedCallContext<'w>) -> R,
-) -> R {
-    CallContext::new(cx.vm(), map.upcast::<Object>().shape().realm()).with_brand(steps)
 }
 
 // https://webidl.spec.whatwg.org/#js-map-size

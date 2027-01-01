@@ -14,7 +14,6 @@ use libweb_rust::FontFeatureValuesRuleKind;
 use super::css_font_feature_values_rule::CSSFontFeatureValuesRule;
 use crate::bindings::conversions::ToJs;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::maplike::with_context_of_map;
 use crate::bindings::maplike::{Maplike, WritableMaplike};
 use crate::bindings::setlike::WorldEntries;
 use crate::bindings::world::BrandedCallContext;
@@ -119,8 +118,8 @@ impl CSSFontFeatureValuesMap {
             .native_rule()
             .set_font_feature_value(self.kind, &feature_value_name, values.clone());
         self.parent_rule.clear_caches();
-        self.map_entries.for_each_live(cx.vm(), |map| {
-            with_context_of_map(cx, map, |cx| set_map_entry(cx, map, &feature_value_name, &values));
+        self.map_entries.for_each_live(cx.vm(), |cx, map| {
+            set_map_entry(cx, map, &feature_value_name, &values);
         });
         Ok(())
     }
@@ -171,7 +170,7 @@ impl WritableMaplike for CSSFontFeatureValuesMap {
             .remove_font_feature_value(self.kind, key);
         if removed {
             self.parent_rule.clear_caches();
-            self.map_entries.for_each_live(cx.vm(), |map| {
+            self.map_entries.for_each_live(cx.vm(), |cx, map| {
                 let key = key.clone().to_js(cx).expect("a string converts to a JS value");
                 map.map_remove(cx.vm(), key);
             });
@@ -185,7 +184,7 @@ impl WritableMaplike for CSSFontFeatureValuesMap {
             .native_rule()
             .clear_font_feature_values(self.kind);
         self.parent_rule.clear_caches();
-        self.map_entries.for_each_live(cx.vm(), |map| {
+        self.map_entries.for_each_live(cx.vm(), |_, map| {
             map.map_clear(cx.vm());
         });
     }

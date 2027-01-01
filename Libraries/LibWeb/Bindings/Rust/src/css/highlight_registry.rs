@@ -29,7 +29,6 @@ use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{
     Ref, Wrappable, allocate, implementation_of, interface_cell, interface_object_ref, wrap,
 };
-use crate::bindings::maplike::with_context_of_map;
 use crate::bindings::maplike::{Maplike, WritableMaplike};
 use crate::bindings::setlike::WorldEntries;
 use crate::bindings::world::BrandedCallContext;
@@ -328,8 +327,8 @@ impl WritableMaplike for HighlightRegistry {
             previous.did_unregister(self.this());
         }
         highlight.did_register(cx.vm(), self.this());
-        self.map_entries.for_each_live(cx.vm(), |map| {
-            with_context_of_map(cx, map, |cx| set_map_entry(cx, map, &key, highlight));
+        self.map_entries.for_each_live(cx.vm(), |cx, map| {
+            set_map_entry(cx, map, &key, highlight);
         });
         self.invalidate_custom_highlights();
     }
@@ -341,7 +340,7 @@ impl WritableMaplike for HighlightRegistry {
         };
         let removed = self.highlights.borrow_mut(cx.vm()).remove(position);
         removed.highlight.did_unregister(self.this());
-        self.map_entries.for_each_live(cx.vm(), |map| {
+        self.map_entries.for_each_live(cx.vm(), |cx, map| {
             let key = key.clone().to_js(cx).expect("a string converts to a JS value");
             map.map_remove(cx.vm(), key);
         });
@@ -355,7 +354,7 @@ impl WritableMaplike for HighlightRegistry {
         for entry in removed.values().iter() {
             entry.highlight.did_unregister(self.this());
         }
-        self.map_entries.for_each_live(cx.vm(), |map| {
+        self.map_entries.for_each_live(cx.vm(), |_, map| {
             map.map_clear(cx.vm());
         });
         if !removed.is_empty() {

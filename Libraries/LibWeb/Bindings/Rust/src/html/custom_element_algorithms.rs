@@ -31,7 +31,6 @@ use crate::bindings::world;
 use crate::bindings::world::on_main_thread;
 use crate::bindings::world::with_call_context;
 use crate::html::custom_element_registry::{CustomElementDefinition, definition_from_abi};
-use crate::html::environments::run_in_realm_if_isolated;
 
 unsafe extern "C" {
     /// The relevant settings object of the document.
@@ -224,14 +223,12 @@ fn upgrade_an_element(
 
         // 4. If SameValue(constructResult, element) is false, then throw a TypeError.
         if !same_value(construct_result, Value::from_object(element_wrapper)) {
-            return run_in_realm_if_isolated(vm, constructor_realm, || {
-                vm.throw_completion_with_utf16_message(
-                    libjs_rust::api::ErrorKind::TypeError,
-                    ak::Utf16String::from_utf8(
-                        "Constructing the custom element returned a different element from the custom element",
-                    ),
+            return Err(with_call_context(vm, constructor_realm, |cx| {
+                Exception::type_error(
+                    "Constructing the custom element returned a different element from the custom element",
                 )
-            });
+                .throw(cx)
+            }));
         }
 
         Ok(())
