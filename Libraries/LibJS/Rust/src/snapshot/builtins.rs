@@ -13,6 +13,7 @@
 //! A realm makes most of its functions when something first asks for them. Those that nothing asked for are as new, so
 //! the writer makes those of the new realm, and hardly any of the page, which would grow by them as it is saved.
 
+use core::any::TypeId;
 use core::cmp::Reverse;
 use core::ptr;
 use std::collections::{HashMap, VecDeque};
@@ -80,6 +81,7 @@ enum Code {
     None,
     Native {
         index: u32,
+        type_of_steps: Option<TypeId>,
         initial_name: Option<Utf16FlyString>,
     },
     JavaScript {
@@ -100,6 +102,7 @@ impl Sort {
         } else if let Some(function) = object.downcast::<NativeFunction>() {
             Code::Native {
                 index: function.raw_native_function_index.get(),
+                type_of_steps: NativeFunction::type_of_steps(&object),
                 initial_name: function.initial_name(),
             }
         } else {

@@ -17,6 +17,7 @@
 //! may be of a class that overrides the method.
 
 use ak::Utf16FlyString;
+use libsnapshot_rust::Snapshot;
 
 use crate::gc::class::{Class, Extends, GcCell, class_of, define_cell};
 use crate::gc::class_id::ClassId;
@@ -36,7 +37,7 @@ use crate::runtime::object_environment::OBJECT_ENVIRONMENT_METHODS;
 use libjs_abi::value as nan_box;
 
 /// The [[ThisBindingStatus]] of a function Environment Record, which Environment keeps to pack better.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Snapshot)]
 #[repr(u8)]
 pub enum ThisBindingStatus {
     Lexical,
@@ -56,7 +57,7 @@ impl ThisBindingStatus {
 }
 
 /// Mirrors JS::Environment::InitializeBindingHint.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Snapshot)]
 pub enum InitializeBindingHint {
     Normal,
     SyncDispose,

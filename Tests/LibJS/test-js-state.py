@@ -7,6 +7,7 @@
 """Has one js write what a script left behind to a file, and another js go on with it."""
 
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -58,6 +59,55 @@ class StateTests(unittest.TestCase):
         script = f"{script}\n{self.checks_of(expectations)}"
         result = self.run_js(*options, "--load-state", self.file, "-c", script)
         self.assertEqual((result.returncode, result.stdout.strip(), result.stderr), (0, output, ""))
+
+    def check_lookalikes(self, make, *names):
+        """
+        `make` gives objects, each with a function that makes the ordinary object that a lookalike starts as, and the
+        names that it takes over, before or after loading. What a place in the code found in one object must not be taken
+        for a property of another.
+        """
+        self.save(
+            f"""
+            const copyProperties = ([object, , names], lookalike) => {{
+                for (const name of names)
+                    Object.defineProperty(lookalike, name, Object.getOwnPropertyDescriptor(object, name));
+            }};
+            const makeSamples = async () => {{
+                const samples = await ({make})();
+                return samples.map(sample => {{
+                    const [lookalike, unfinished] = [sample[1](), sample[1]()];
+                    copyProperties(sample, lookalike);
+                    return {{ objects: [sample[0], lookalike, unfinished], finish: () => copyProperties(sample, unfinished) }};
+                }});
+            }};
+            let samples;
+            makeSamples().then(made => {{ samples = made; }});
+            """
+        )
+        script = f"""
+            const names = {json.dumps(names)};
+            const resultOf = read => {{ try {{ return read(); }} catch (error) {{ return error.constructor; }} }};
+            makeSamples().then(newSamples => samples.forEach((sample, index) => {{
+                sample.finish();
+                newSamples[index].finish();
+                const objects = [...sample.objects, ...newSamples[index].objects];
+                for (const first of objects) for (const second of objects) for (const name of names) {{
+                    const key = JSON.stringify(name);
+                    const byName = Function("object", `return object[${{key}}]`);
+                    const byKey = Function("object", "key", "return object[key]");
+                    for (const object of [first, first, first, second, first, second]) {{
+                        const expected = resultOf(() => Reflect.get(object, name));
+                        const results = [() => byName(object), () => byKey(object, name)].map(resultOf);
+                        if (results.every(result => Object.is(result, expected))) continue;
+                        throw new Error(`${{key}} of ${{index}}: ${{objects.indexOf(first)}}, ${{objects.indexOf(second)}}`);
+                    }}
+                }}
+            }})).then(() => print(true), error => print(error));
+        """
+        for jit in ("off", "on,warmup=0,threshold=0,sync", "on,warmup=0,threshold=2,sync"):
+            with self.subTest(jit=jit):
+                result = self.run_js("--load-state", self.file, "-c", script, LIBJS_JIT=jit)
+                self.assertEqual((result.returncode, result.stdout.strip(), result.stderr), (0, "true", ""))
 
     def checks_of(self, expectations):
         return "".join(f"if (!({expectation})) throw new Error({expectation!r});\n" for expectation in expectations)
@@ -314,6 +364,28 @@ class StateTests(unittest.TestCase):
             "finished.next().done && finishedMap.next().done",
         )
 
+    def test_bound_functions(self):
+        self.check(
+            """
+            const list = [], none = Math.max.bind(), one = Array.prototype.push.bind(list, 1);
+            const several = Array.of.bind(null, 1, "two", list), nested = several.bind(null, 4), map = Map.bind(null, [[1, 2]]);
+            none.own = 1;
+            """,
+            "none(1, 2) === 2 && none.name === 'bound max' && none.length === 2 && none.own === 1",
+            "several(5)[2] === list && nested(5).length === 5 && nested.name === 'bound bound of'",
+            "new map().get(1) === 2 && typeof none === 'function' && !('prototype' in none)",
+        )
+        self.go_on("one(2);", "list.join() === '1,2'")
+
+    def test_many_bound_functions_in_each_other(self):
+        self.check(
+            """
+            var bound = () => 2;
+            for (let i = 0; i < 10_000; ++i) Object.defineProperty((bound = bound.bind()), "name", { value: "" });
+            """,
+            "bound() === 2",
+        )
+
     def test_objects_of_primitive_values(self):
         self.check(
             """
@@ -417,6 +489,30 @@ class StateTests(unittest.TestCase):
         self.go_on(
             "bytes[6] = 9; resizable.resize(64); growable.grow(8);",
             "shorts[1] === 1545 && tracking.length === 16 && growable.byteLength === 8",
+        )
+
+    def test_ordinary_objects_that_look_like_others(self):
+        self.check_lookalikes(
+            """
+            () => {
+                class Text extends String {}
+                class Bytes extends Uint8Array {}
+                class List extends Array {}
+                for (const { prototype } of [Text, Bytes, List]) Object.assign(prototype, { "1.5": 1, "-1": 2, NaN: 3 });
+                Object.setPrototypeOf(List.prototype, { __proto__: null, length: 4 });
+                const proxy = new Proxy({}, { get: () => "trap" });
+                return [
+                    [new String("ab"), () => Object.create(String.prototype), ["length"]],
+                    [new Text("ab"), () => Object.create(Text.prototype), ["length"]],
+                    [new Uint8Array(2), () => Object.create(Uint8Array.prototype), []],
+                    [new Bytes(2), () => Object.create(Bytes.prototype), []],
+                    [[1, 2], () => Object.create(Array.prototype), []],
+                    [new List(1, 2), () => Object.create(List.prototype), []],
+                    [proxy, () => Object.create(null), []], [proxy, () => ({}), []],
+                ];
+            }
+            """,
+            *("length", "toString", "0", "1", "1.5", "-1", "NaN", "missing"),
         )
 
     def test_typed_arrays_in_compiled_code(self):
@@ -936,6 +1032,340 @@ class StateTests(unittest.TestCase):
             "the elements of an object are out of order",
             "an array is shorter than its elements",
             every=5,
+        )
+
+    def test_functions_share_their_variables(self):
+        self.check_after_load(
+            """
+            let calls = 0;
+            function count() { return ++calls; }
+            count();
+            const counter = () => {
+                let value = 1;
+                return { add: amount => (value += amount), again: () => () => value * calls };
+            };
+            const [one, other] = [counter(), counter()];
+            one.add(4);
+            const later = one.again();
+            """,
+            "count() === 2 && calls === 2",
+            "later() === 10 && one.add(1) === 6 && later() === 12",
+            "other.add(0) === 1 && counter().add(1) === 2",
+            "count.name === 'count' && count.toString() === 'function count() { return ++calls; }'",
+        )
+
+    def test_properties_that_functions_make_late(self):
+        self.check_after_load(
+            """
+            function untouched(a, b) {}
+            function touched(a, b) {}
+            touched.prototype.own = 1;
+            const renamed = function (a) {};
+            Object.defineProperty(renamed, "name", { value: "another" });
+            delete renamed.length;
+            touched.extra = [touched];
+            """,
+            "Object.getOwnPropertyNames(untouched).join() === 'length,name,arguments,caller,prototype'"
+            " || Object.getOwnPropertyNames(untouched).join() === 'length,name,prototype'",
+            "untouched.length === 2 && untouched.prototype.constructor === untouched",
+            "new touched().own === 1 && touched.extra[0] === touched",
+            "renamed.name === 'another' && !Object.hasOwn(renamed, 'length')",
+        )
+
+    def test_functions_with_many_properties(self):
+        # NB: Functions that make their own properties late can have more properties than other objects without a
+        #     dictionary shape.
+        for function in ("function (a) {}", "a => a", "class { static #field = 1 }", "async a => a", "function* () {}"):
+            with self.subTest(function=function):
+                self.check_is_saved_as_the_same_file(
+                    f"""
+                    const looks = [
+                        f => f, f => f.name, f => f.prototype, f => Reflect.ownKeys(f), f => delete f.property0,
+                        f => Object.freeze(f),
+                    ];
+                    const counts = [1, 124, 125, 126, 127, 128, 129, 130, 131, 200];
+                    const makeFunctions = () => counts.flatMap(count => looks.map(look => {{
+                        const f = {function};
+                        for (let i = 0; i < count; ++i) f[`property${{i}}`] = i;
+                        look(f);
+                        return f;
+                    }}));
+                    const functions = makeFunctions(), others = makeFunctions().map(Object.getOwnPropertyDescriptors);
+                    """
+                )
+                self.go_on(
+                    "",
+                    "functions.every((f, i) => Reflect.ownKeys(f).join() === Reflect.ownKeys(others[i]).join())",
+                    "functions.every(f => Object.keys(f).every(key => key === `property${f[key]}`))",
+                    "functions.every(f => !Object.hasOwn(f.prototype ?? {}, 'constructor') || f.prototype.constructor === f)",
+                )
+
+    def test_kinds_of_functions(self):
+        self.check_after_load(
+            """
+            function* generator() { yield* [1, 2]; }
+            async function waiting() {}
+            async function* both() {}
+            const object = { method() { return super.toString === Object.prototype.toString; }, get x() { return 3; } };
+            const made = new Function("a", "b = 2", "return () => a + b");
+            const remade = made(5);
+            """,
+            "[...generator()].join() === '1,2'",
+            "Object.getPrototypeOf(waiting) === Object.getPrototypeOf(async () => {})",
+            "generator().__proto__ === generator.prototype && !Object.hasOwn(generator.prototype, 'constructor')",
+            "Object.getPrototypeOf(both.prototype) === Object.getPrototypeOf(async function* () {}.prototype)",
+            "object.method() && object.x === 3",
+            "remade() === 7 && made(1, 1)() === 2 && made.toString().startsWith('function anonymous(a,b = 2')",
+        )
+
+    def test_variables_of_direct_evals(self):
+        self.check_after_load(
+            """
+            const inEval = (function () {
+                eval("var added = 5; var gone = 6; function next() { return added++; } delete gone;");
+                return { next, hasGone: () => typeof gone };
+            })();
+            inEval.next();
+            const strict = (() => { "use strict"; return eval("var own = 1; () => own++"); })();
+            strict();
+            const indirect = (0, eval)("let hidden = 4; () => hidden++");
+            """,
+            "inEval.next() === 6 && inEval.hasGone() === 'undefined'",
+            "strict() === 2 && typeof own === 'undefined'",
+            "indirect() === 4 && indirect() === 5 && typeof hidden === 'undefined'",
+        )
+
+    def test_variables_that_evals_add(self):
+        self.check_after_load(
+            """
+            const added = (() => { eval("var gone = 1"); return { run: text => eval(text), read: () => typeof gone }; })();
+            var name = "global";
+            const make = text => { eval(text); return () => name; };
+            const [readGlobal, readLocal] = [make(""), make("var name = 'local'")];
+            """,
+            "added.read() === 'number' && added.run('delete gone') && added.read() === 'undefined'",
+            # NB: What a function found out about a variable when it ran can be wrong the next time.
+            "readGlobal() === 'global' && readGlobal() === 'global'",
+            "readLocal() === 'local' && readLocal() === 'local'",
+        )
+
+    def test_what_direct_evals_may_use(self):
+        self.check_after_load(
+            """
+            class Base { hi() { return "hi"; } }
+            class Derived extends Base {
+                field = eval("() => typeof new.target");
+                constructor() { super(); this.target = eval("() => new.target"); }
+                say() { return eval("() => super.hi()"); }
+            }
+            const derived = new Derived(), say = derived.say();
+            const readThis = (() => { "use strict"; return eval("(function () { return this; })"); })();
+            """,
+            "say() === 'hi' && derived.target() === Derived && derived.field() === 'undefined'",
+            "readThis() === undefined",
+        )
+
+    def test_variables_that_come_from_objects(self):
+        self.check_after_load(
+            """
+            const scope = { value: 1 };
+            let read;
+            with (scope) read = () => value++;
+            read();
+            """,
+            "read() === 2 && scope.value === 3",
+        )
+
+    def test_variables_without_a_value_yet(self):
+        self.save(
+            """
+            const early = () => late;
+            function fails() { try { early(); return false; } catch (error) { return error instanceof ReferenceError; } }
+            const inner = (() => { const read = () => never; return read; let never = 1; })();
+            """
+        )
+        self.go_on(
+            "let innerFails = false; try { inner(); } catch (error) { innerFails = error instanceof ReferenceError; }",
+            "innerFails",
+        )
+
+    def test_arguments_of_functions(self):
+        self.check_after_load(
+            """
+            function mapped(a, b, c) {
+                delete arguments[1];
+                return { all: arguments, a: () => a, setA: value => (a = value), b: () => b, c: () => c };
+            }
+            const call = mapped(1, 2, 3, 4);
+            call.setA(10);
+            const strict = (function () { "use strict"; return arguments; })(1, 2);
+            """,
+            "call.all.length === 4 && call.all[0] === 10 && !(1 in call.all) && call.all[3] === 4",
+            "(call.all[0] = 11) && call.a() === 11",
+            "(call.all[1] = 12) && call.b() === 2",
+            "(call.all[2] = 13) && call.c() === 13",
+            "call.all.callee === mapped && Object.prototype.toString.call(call.all) === '[object Arguments]'",
+            "strict.length === 2 && [...strict].join() === '1,2'",
+        )
+
+    def test_classes(self):
+        self.check_after_load(
+            """
+            class Base {
+                static made = 0;
+                static #secret = 7;
+                #own = 1;
+                field = this.#own + 1;
+                get own() { return this.#own; }
+                set own(value) { this.#own = value; }
+                #method() { return 9; }
+                callMethod() { return this.#method(); }
+                get #twice() { return this.#own * 2; }
+                set #twice(value) { this.#own = value / 2; }
+                static get #readOnly() { return 8; }
+                addTwo() { this.#twice += 4; return this.#twice; }
+                static readOnly() { return Base.#readOnly; }
+                static is(object) { return #own in object; }
+                static reveal() { return Base.#secret; }
+            }
+            class Derived extends Base {
+                ["computed"] = 3;
+                constructor() { super(); Base.made++; }
+                get own() { return super.own * 10; }
+            }
+            const base = new Base();
+            base.own = 5;
+            const derived = new Derived();
+            const nested = new (class { #x = 1; make() { const outer = this; return class { read() { return outer.#x; } }; } })();
+            const Inner = nested.make();
+            """,
+            "base.own === 5 && base.field === 2 && base.callMethod() === 9",
+            "derived.own === 10 && derived.computed === 3 && derived instanceof Base",
+            "new Derived().computed === 3 && Base.made === 2",
+            "Base.is(base) && Base.is(new Derived()) && !Base.is({}) && Base.reveal() === 7",
+            "(base.own = 6) && base.own === 6 && derived.own === 10",
+            "base.addTwo() === 16 && new Base().addTwo() === 6 && Base.readOnly() === 8",
+            "new Inner().read() === 1",
+            "Base.toString().startsWith('class Base {')",
+            "(() => { try { Base(); } catch (error) { return error instanceof TypeError; } })()",
+        )
+
+    def test_functions_from_before_super(self):
+        self.check_after_load(
+            """
+            const early = [];
+            class Derived extends Object { constructor() { early.push(() => this, () => super()); throw 1; } }
+            try { new Derived(); } catch {}
+            const fails = () => { try { early[0](); } catch (error) { return error instanceof ReferenceError; } };
+            """,
+            "fails() && early[1]() === early[0]() && early[0]() instanceof Derived",
+        )
+
+    def test_functions_that_are_no_constructors(self):
+        self.check_after_load(
+            """
+            const { get } = Object.getOwnPropertyDescriptor({ get x() { return 1; } }, "x");
+            const functions = [{ method() {} }.method, class { static method() {} }.method, get, () => {}];
+            const isConstructor = value => {
+                try { Reflect.construct(Object, [], value); return true; } catch { return false; }
+            };
+            """,
+            "!functions.some(isConstructor) && isConstructor(class {}) && isConstructor(function () {})",
+        )
+
+    def test_names_that_functions_get_when_they_are_made(self):
+        self.check_after_load(
+            """
+            const key = "dynamic", named = { [key + 1]() { return new Error().stack; } };
+            const Fields = class { [key] = () => 1; #own = () => 2; own() { return this.#own.name; } };
+            """,
+            "named.dynamic1.name === 'dynamic1' && named.dynamic1().includes('at dynamic1')",
+            "new Fields().dynamic.name === 'dynamic' && new Fields().own() === '#own'",
+        )
+
+    def test_template_objects_stay_the_same(self):
+        self.check_after_load(
+            """
+            const same = strings => strings;
+            const tags = () => [same`a${1}b`, () => same`c${2}\\n`];
+            const [outer, makeInner] = tags();
+            const inner = makeInner();
+            const nested = () => () => same`deep`;
+            const deep = nested()();
+            """,
+            "tags()[0] === outer && makeInner() === inner && tags()[1]() === inner",
+            "nested()() === deep",
+            "Object.isFrozen(inner) && inner.raw.join() === 'c,\\\\n'",
+        )
+
+    def test_functions_of_deep_sources(self):
+        depth = 200
+        self.check_after_load(
+            f"const deepest = ({'() => ' * depth} 5);",
+            f"deepest{'()' * depth} === 5",
+        )
+
+    def test_a_function_in_far_too_many_others(self):
+        def number(value):
+            return bytes([value]) if value < 128 else bytes([value % 128 + 128]) + number(value // 128)
+
+        content = self.save("function f() {}")
+        # NB: This part starts with the realm. The last of its cells is the function: its source, how many others it is
+        #     in, and its number. Then there are no cells of any of the other kinds.
+        start = content.index(b"\x01\x01\0\0\0\x01")
+        end = start + content[start - 1]
+        part, rest = content[start:end], content[end:]
+        function = part.rindex(1) + 1
+        others = number(500_000) + bytes(500_000)
+        part = part[: function + 1] + others + number(100) + part[function + 3 :]
+        damaged = content[: start - 1] + number(len(part)) + part + rest
+        self.check_damaged(damaged, "a source has no such function")
+
+    def test_ordinary_objects_that_look_like_functions_and_arguments(self):
+        self.check_lookalikes(
+            """
+            () => {
+                const withoutName = made => { delete made.name; return made; };
+                const entries = [
+                    [function late() {}, []], [function early() {}, ["length", "name", "prototype"]],
+                    [() => {}, []], [async function late() {}, []], [async () => {}, ["length", "name"]],
+                    [function* early() {}, ["length", "name", "prototype"]],
+                    [withoutName(function* () {}), ["length", "prototype"]],
+                    [async function* early() {}, ["length", "name", "prototype"]],
+                    [(function () {}).bind(), ["length", "name"]], [withoutName((() => {}).bind()), ["length"]],
+                    [class { static own = 1; }, ["length", "name", "prototype", "own"]],
+                    [(function (a) { return arguments; })(1), ["length", Symbol.iterator, "callee"]],
+                    [(function (a) { "use strict"; return arguments; })(1), ["length", Symbol.iterator]],
+                ];
+                return entries.map(([made, names]) => [made, () => Object.create(Object.getPrototypeOf(made)), names]);
+            }
+            """,
+            *("length", "name", "prototype", "0", "own", "toString", "missing"),
+        )
+
+    def test_damage_in_functions(self):
+        self.check_damage_everywhere(
+            """
+            let shared = 1;
+            const closure = ((a, b) => () => a + b + shared)(2, 3);
+            function mapped(a) { return [arguments, () => a]; }
+            const call = mapped(1);
+            class Base { #own = 1; static is(object) { return #own in object; } }
+            const base = new Base();
+            const made = new Function("return () => 1");
+            const inEval = (() => { eval("var added = 1"); return () => added; })();
+            const tag = (strings => strings)`a`;
+            """,
+            """
+            attempt(() => closure(), () => call[1](), () => (call[0][0] = 2), () => call[1](), () => inEval());
+            attempt(() => Base.is(base), () => new Base(), () => made()(), () => mapped(1)[1](), () => tag.raw);
+            """,
+            every=20,
+        )
+        self.check_damage_everywhere(
+            "function* generator() {} Object.preventExtensions(generator);",
+            "attempt(() => generator().next());",
+            "a function has properties that it can't make lazily",
         )
 
 

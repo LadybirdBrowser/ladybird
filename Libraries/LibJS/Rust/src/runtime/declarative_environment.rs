@@ -14,6 +14,7 @@ use std::collections::HashMap;
 
 use ak::Utf16FlyString;
 use libgc_api::Trace;
+use libsnapshot_rust::{Field, Loader, Refusal, Snapshot, SnapshotField, Wire, Writer};
 
 use crate::gc::class::{Class, GcCell, define_cell};
 use crate::gc::defer_gc::{DeferGc, Deferred};
@@ -34,11 +35,14 @@ use crate::layout::member::NullableMember;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{DisposeCapability, add_disposable_resource};
 use crate::runtime::completion::ThrowCompletionOr;
+use crate::runtime::environment::ThisBindingStatus;
 use crate::runtime::environment::{ENVIRONMENT_METHODS, Environment, EnvironmentMethods, InitializeBindingHint};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::module_environment::ModuleEnvironment;
 use crate::runtime::value_storage;
+use crate::snapshot::{RealmLoader, expect, read_name, write_name};
+use crate::utf16::Utf16View;
 
 /// A binding an environment holds itself, by index, or an import, which a module environment resolves when it is read.
 pub(crate) enum Binding<'a> {
@@ -611,6 +615,12 @@ impl DeclarativeEnvironment {
         module.has_indirect_binding(name).then_some(Binding::Indirect(module))
     }
 
+    /// Whether a mapped arguments object can read and write the binding.
+    pub(super) fn has_binding_of_parameter(&self, name: &Utf16FlyString) -> bool {
+        self.binding_index(name)
+            .is_some_and(|index| self.binding_is_initialized(index) && self.binding_is_mutable(index))
+    }
+
     /// The index of a binding the environment holds itself.
     pub(super) fn binding_index(&self, name: &Utf16FlyString) -> Option<usize> {
         if let Some(shape) = self.shape.get()
@@ -877,5 +887,131 @@ impl DeclarativeEnvironment {
         rare_data.binding_flags.shrink_to_fit();
 
         self.drop_rare_data_if_empty();
+    }
+}
+
+// SAFETY: The environment is whole before read_state() gets it. Its shape goes with the code that made it.
+unsafe impl Snapshot for Environment {
+    const KIND: &'static str = "Environment";
+
+    fn fields(fields: &mut Vec<Field>) {
+        fields.push(Field::new("[[OuterEnv]]", Wire::Reference));
+        fields.push(Field::new("[[ThisBindingStatus]]", ThisBindingStatus::wire()));
+        fields.push(Field::new("a direct eval can add bindings", Wire::Boolean));
+    }
+
+    fn write_state(&self, writer: &mut Writer<'_>) {
+        let Self {
+            outer,
+            shape: _,
+            header: _,
+            this_binding_status,
+            permanently_screwed_by_eval,
+            declarative: _,
+            inline_binding_capacity: _,
+        } = self;
+        writer.enter_field("[[OuterEnv]]");
+        match outer.get() {
+            Some(outer) => outer.write(writer),
+            None => writer.refuse("an environment without an [[OuterEnv]]"),
+        }
+        ThisBindingStatus::from_raw(this_binding_status.get()).write(writer);
+        writer.write_boolean(permanently_screwed_by_eval.get());
+    }
+
+    unsafe fn read_state(this: *mut Self, loader: &mut Loader<'_>) -> Result<(), Refusal> {
+        // SAFETY: The caller passes a whole environment.
+        let environment = unsafe { &*this };
+        let outer = Gc::<Self>::read(loader)?;
+        environment.outer.set(Some(outer));
+        let others = &RealmLoader::of(loader).outer_environments;
+        others.borrow_mut().insert(outer);
+        environment
+            .this_binding_status
+            .set(ThisBindingStatus::read(loader)? as u8);
+        environment.permanently_screwed_by_eval.set(loader.read_boolean()?);
+        Ok(())
+    }
+
+    fn after_load(&self, _: &mut Loader<'_>) -> Result<(), Refusal> {
+        Ok(())
+    }
+}
+
+/// The bindings that the code around an environment declares come first, in the order of its layout.
+// SAFETY: As for an Environment.
+unsafe impl Snapshot for DeclarativeEnvironment {
+    const KIND: &'static str = "DeclarativeEnvironment";
+
+    fn fields(fields: &mut Vec<Field>) {
+        Environment::fields(fields);
+        let value = ("value, if it is initialized", Wire::optional(Value::wire()));
+        fields.push(Field::new("bindings", Wire::list(value.1.clone())));
+        fields.push(Field::new(
+            "bindings that were added",
+            Wire::list(Wire::Record(vec![
+                Field::new("name", Wire::Unsigned),
+                Field::new("flags", Wire::Unsigned),
+                Field::new(value.0, value.1),
+            ])),
+        ));
+    }
+
+    fn write_state(&self, writer: &mut Writer<'_>) {
+        let Self {
+            base,
+            binding_values: _,
+            binding_count: _,
+            rare_data: _,
+        } = self;
+        base.write_state(writer);
+        if self.dispose_capability_if_exists().is_some() {
+            writer.refuse("an environment with resources to dispose of");
+        }
+        let value = |index| Some(self.binding_values().get(index)).filter(|value| !value.is_empty());
+        let count_of_declared = self.shape_binding_count();
+        writer.write_unsigned(count_of_declared as u64);
+        for index in 0..count_of_declared {
+            writer.enter_entry(|| Utf16View::of_fly_string(&self.binding_name(index)).to_utf8());
+            value(index).write(writer);
+        }
+        // NB: One that was deleted has no name anymore.
+        let added = (count_of_declared..self.binding_count()).filter(|&index| !self.binding_name(index).is_empty());
+        writer.write_unsigned(added.clone().count() as u64);
+        for index in added {
+            let name = self.binding_name(index);
+            writer.enter_entry(|| Utf16View::of_fly_string(&name).to_utf8());
+            write_name(&name, writer);
+            self.binding_flags(index).write(writer);
+            value(index).write(writer);
+        }
+    }
+
+    unsafe fn read_state(this: *mut Self, loader: &mut Loader<'_>) -> Result<(), Refusal> {
+        // SAFETY: The caller passes a whole environment.
+        let environment = unsafe { &*this };
+        // SAFETY: As above.
+        unsafe { Environment::read_state((&raw const environment.base).cast_mut(), loader) }?;
+        let count = loader.read_count()?;
+        let is_complete = count == environment.shape_binding_count();
+        expect(is_complete, "an environment has more or fewer values than names")?;
+        for index in 0..count {
+            let value = Option::<Value>::read(loader)?;
+            environment.binding_values().set(index, value.unwrap_or(Value::EMPTY));
+        }
+        for _ in 0..loader.read_count()? {
+            let (name, flags) = (read_name(loader)?, u8::read(loader)?);
+            let is_new = !name.is_empty() && environment.binding_index(&name).is_none();
+            expect(is_new, "an environment has a binding twice")?;
+            environment.append_binding(&name, flags);
+            let value = Option::<Value>::read(loader)?;
+            let index = environment.binding_count() - 1;
+            environment.binding_values().set(index, value.unwrap_or(Value::EMPTY));
+        }
+        Ok(())
+    }
+
+    fn after_load(&self, _: &mut Loader<'_>) -> Result<(), Refusal> {
+        Ok(())
     }
 }

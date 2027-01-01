@@ -210,7 +210,9 @@ trait IntrinsicSlot {
 
 impl<T: GcCell + Extends<CellHeader>> IntrinsicSlot for NullableMember<T> {
     fn object_if_made(&self) -> Option<Gc<Object>> {
-        self.get()?.upcast::<CellHeader>().downcast()
+        let cell = self.get()?.upcast::<CellHeader>();
+        let getter = || cell.downcast::<Accessor>()?.getter_if_made().map(Gc::upcast);
+        cell.downcast().or_else(getter)
     }
 }
 
@@ -242,7 +244,8 @@ macro_rules! define_intrinsics {
                 }
             }
 
-            /// Calls `visit` with the name of each slot, and the object in it if it holds one and that was made already.
+            /// Calls `visit` with the name of each slot, and the object in it, or the getter of the accessor in it, if it
+            /// holds one and that was made already.
             pub(crate) fn for_each_slot(&self, mut visit: impl FnMut(&'static str, Option<Gc<Object>>)) {
                 $(visit(stringify!($slot), self.$slot.object_if_made());)*
             }

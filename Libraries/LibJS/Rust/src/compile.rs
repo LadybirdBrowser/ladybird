@@ -897,6 +897,11 @@ pub fn parse_dynamic_function(
     // 23. NOTE: If this step is reached, sourceText must have the syntax of exprGrammar (although the reverse implication does not hold). The purpose of the next two steps is to enforce any Early Error rules which apply to exprGrammar directly.
     // 24. Let expr be ParseText(sourceText, exprGrammar).
     // 25. If expr is a List of errors, throw a SyntaxError exception.
+    parse_checked_dynamic_function(full_source)
+}
+
+/// Steps 24 and 25 of CreateDynamicFunction, for the source of a dynamic function that passed the steps before them.
+pub fn parse_checked_dynamic_function(full_source: &ak::Utf16String) -> Result<ParsedDynamicFunction, Vec<ParseError>> {
     // NB: As a function expression, the function has no Program scope whose globals its identifiers could bind to.
     let mut options = ParseOptions::new(ProgramType::Script);
     options.suppress_globals = true;

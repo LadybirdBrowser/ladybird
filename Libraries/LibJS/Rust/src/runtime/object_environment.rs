@@ -6,6 +6,7 @@
 
 use ak::Utf16FlyString;
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -28,10 +29,13 @@ pub enum IsWithEnvironment {
 
 // 9.1.1.2 Object Environment Records, https://tc39.es/ecma262/#sec-object-environment-records
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "ObjectEnvironment")]
 pub struct ObjectEnvironment {
     base: Environment,
+    #[snapshot("[[BindingObject]]")]
     binding_object: Gc<Object>,
+    #[snapshot("[[IsWithEnvironment]]")]
     with_environment: bool,
 }
 

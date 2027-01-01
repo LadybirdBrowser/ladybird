@@ -73,6 +73,7 @@ use crate::script::LexicalBinding;
 use crate::source_code::SourceCode;
 use crate::utf16::{Utf16Display, Utf16StringBuilder, Utf16View, to_utf16_fly_string};
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 /// The Object a function object starts with.
 pub fn function_object_as_object(function: Gc<FunctionObject>) -> Gc<Object> {
@@ -2194,17 +2195,21 @@ fn decimal_digits_value(digits: Utf16View<'_>) -> usize {
 }
 
 // 2.1.1 DisposeCapability Records, https://tc39.es/proposal-explicit-resource-management/#sec-disposecapability-records
-#[derive(Default, Trace)]
+#[derive(Default, Trace, Snapshot)]
 pub struct DisposeCapability {
+    #[snapshot("[[DisposableResourceStack]]")]
     pub disposable_resource_stack: Option<Vec<DisposableResource>>, // [[DisposableResourceStack]]
 }
 
 // 2.1.2 DisposableResource Records, https://tc39.es/proposal-explicit-resource-management/#sec-disposableresource-records
-#[derive(Clone, Copy, Trace)]
+#[derive(Clone, Copy, Trace, Snapshot)]
 pub struct DisposableResource {
+    #[snapshot("[[ResourceValue]]")]
     pub resource_value: Value, // [[ResourceValue]]
     #[gc(untraced)]
+    #[snapshot("[[Hint]]")]
     pub hint: InitializeBindingHint, // [[Hint]]
+    #[snapshot("[[DisposeMethod]]")]
     pub dispose_method: Option<Gc<FunctionObject>>, // [[DisposeMethod]]
 }
 

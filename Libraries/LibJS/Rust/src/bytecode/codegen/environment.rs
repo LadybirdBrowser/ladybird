@@ -45,6 +45,17 @@ impl EnclosingEnvironmentScope {
             parent: None,
         })
     }
+
+    /// Where the bindings of the environment are, or None if it starts out without any.
+    #[cfg(not(test))]
+    pub fn layout(&self) -> Option<&Arc<EnvironmentLayout>> {
+        self.layout.get().expect("the code of the scope is complete").as_ref()
+    }
+
+    #[cfg(not(test))]
+    pub fn parent(&self) -> Option<&Self> {
+        self.parent.as_deref()
+    }
 }
 
 #[derive(Clone, Copy)]

@@ -4,8 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use std::collections::HashSet;
+
 use ak::Utf16FlyString;
 use libgc_api::Trace;
+use libsnapshot_rust::{Field, Loader, Refusal, Snapshot, SnapshotField, Wire, Writer};
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::gc::gc_ref_cell::GcRefCell;
@@ -15,12 +18,15 @@ pub use crate::layout::environment::PrivateEnvironment;
 use crate::layout::member::NullableMember;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::symbol::Symbol;
+use crate::snapshot::{RealmLoader, expect};
 
 /// A Private Name, whose private elements are the properties an object stores under its symbol, which nothing outside
 /// the engine ever sees.
-#[derive(Clone, Trace)]
+#[derive(Clone, Trace, Snapshot)]
 pub struct PrivateName {
+    #[snapshot("identity")]
     pub symbol: Gc<Symbol>,
+    #[snapshot("[[Description]]")]
     pub description: Utf16FlyString,
 }
 
@@ -57,9 +63,10 @@ impl PrivateName {
 }
 
 /// The parts of a private environment the interpreter does not read.
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
 pub struct PrivateEnvironmentStorage {
     /// [[Names]]
+    #[snapshot("[[Names]]")]
     private_names: GcRefCell<Vec<PrivateName>>,
 }
 
@@ -71,6 +78,17 @@ define_cell!(PrivateEnvironment, Other);
 libgc_api::trace_fields!(unsafe PrivateEnvironment { outer, storage; untraced: header });
 
 impl PrivateEnvironment {
+    fn check_names(&self, loader: &mut Loader<'_>) -> Result<(), Refusal> {
+        let mut seen = HashSet::new();
+        for name in self.storage.private_names.borrow().iter() {
+            let is_new = name.symbol.is_private() && seen.insert(name.description.raw_identity());
+            expect(is_new, "a class has a private name twice")?;
+        }
+        let environments = &RealmLoader::of(loader).outer_private_environments;
+        environments.borrow_mut().extend(self.outer.get());
+        Ok(())
+    }
+
     /// The constructor, which only NewPrivateEnvironment calls.
     pub(crate) fn create(vm: &Vm, parent: Option<Gc<PrivateEnvironment>>) -> Gc<PrivateEnvironment> {
         vm.heap().allocate(|_| PrivateEnvironment {
@@ -128,5 +146,43 @@ impl PrivateEnvironment {
 
     pub fn outer_environment(&self) -> Option<Gc<PrivateEnvironment>> {
         self.outer.get()
+    }
+}
+
+// SAFETY: Both fields get values.
+unsafe impl Snapshot for PrivateEnvironment {
+    const KIND: &'static str = "PrivateEnvironment";
+
+    fn fields(fields: &mut Vec<Field>) {
+        fields.push(Field::new(
+            "[[OuterPrivateEnvironment]]",
+            Wire::optional(Wire::Reference),
+        ));
+        fields.push(Field::new("private names", PrivateEnvironmentStorage::wire()));
+    }
+
+    fn write_state(&self, writer: &mut Writer<'_>) {
+        let Self {
+            header: _,
+            outer,
+            storage,
+        } = self;
+        writer.enter_field("[[OuterPrivateEnvironment]]");
+        outer.write(writer);
+        writer.enter_field("private names");
+        storage.write(writer);
+    }
+
+    unsafe fn read_state(this: *mut Self, loader: &mut Loader<'_>) -> Result<(), Refusal> {
+        // SAFETY: The caller passes storage of an environment.
+        unsafe {
+            (&raw mut (*this).outer).write(SnapshotField::read(loader)?);
+            (&raw mut (*this).storage).write(SnapshotField::read(loader)?);
+        }
+        Ok(())
+    }
+
+    fn after_load(&self, loader: &mut Loader<'_>) -> Result<(), Refusal> {
+        self.check_names(loader)
     }
 }

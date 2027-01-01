@@ -17,13 +17,14 @@ use crate::gc::class::{Class, Extends, GcCell, downcast_ref};
 use crate::gc::class_id::ClassId;
 use crate::gc::defer_gc::{DeferGc, Deferred};
 use crate::layout::cell::Gc;
-use crate::layout::function_object::FunctionObject;
+use crate::layout::function_object::{FunctionObject, ecmascript_function_flags};
 use crate::layout::object::{Object, array_flags, object_flag};
 use crate::layout::shape::Shape;
 use crate::layout::value::Value;
 use crate::runtime::array::Array;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::Must;
+use crate::runtime::ecmascript_function_object::EcmascriptFunctionObject;
 use crate::runtime::indexed_properties::ValueAndAttributes;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, set_up_named_storage};
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
@@ -36,12 +37,18 @@ type Marks = (u16, u8);
 /// The marks that the constructors of a class give all of its objects. A loaded typed array has those of a new one without
 /// this, see TypedArrayBase::without_buffer().
 fn marks_of_class(class: &'static Class) -> Marks {
+    use ecmascript_function_flags::{HAS_RARE_DATA, IS_ECMASCRIPT_FUNCTION};
     use object_flag::*;
     const IS_EXOTIC: u16 = MAY_INTERFERE_WITH_INDEXED_PROPERTY_ACCESS;
     match class.id {
         ClassId::Array => (HAS_MAGICAL_LENGTH_PROPERTY, 0),
-        ClassId::StringObject => (IS_EXOTIC, 0),
+        ClassId::StringObject | ClassId::ArgumentsObject => (IS_EXOTIC, 0),
         ClassId::ProxyObject => (IS_EXOTIC | HAS_PROPERTIES_BEYOND_SHAPE | IS_FUNCTION, 0),
+        ClassId::EcmascriptFunctionObject => (IS_FUNCTION | IS_ECMASCRIPT_FUNCTION_OBJECT, IS_ECMASCRIPT_FUNCTION),
+        ClassId::EcmascriptFunctionObjectWithRareData => (
+            IS_FUNCTION | IS_ECMASCRIPT_FUNCTION_OBJECT,
+            IS_ECMASCRIPT_FUNCTION | HAS_RARE_DATA,
+        ),
         _ if class.is_subclass_of(FunctionObject::CLASS) => (IS_FUNCTION, 0),
         _ => (0, 0),
     }
@@ -51,7 +58,12 @@ fn marks_of_class(class: &'static Class) -> Marks {
 fn marks_of_state(class: &'static Class) -> Marks {
     let (flags, class_bits) = match class.id {
         ClassId::Array => (0, array_flags::LENGTH_NOT_WRITABLE | array_flags::IS_PROXY_TARGET),
+        // NB: New ones of functions without parameters don't have the flag, which only keeps fast paths away.
+        ClassId::ArgumentsObject => (object_flag::MAY_INTERFERE_WITH_INDEXED_PROPERTY_ACCESS, 0),
         ClassId::ProxyObject => (object_flag::IS_FUNCTION, 0),
+        ClassId::EcmascriptFunctionObject | ClassId::EcmascriptFunctionObjectWithRareData => {
+            (0, EcmascriptFunctionObject::flags_in_file())
+        }
         _ => (0, 0),
     };
     (flags | object_flag::IS_EXTENSIBLE, class_bits)

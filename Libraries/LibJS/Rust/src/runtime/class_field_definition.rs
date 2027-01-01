@@ -5,6 +5,7 @@
  */
 
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::layout::cell::Gc;
 use crate::layout::function_object::EcmascriptFunctionObject;
@@ -13,7 +14,7 @@ use crate::runtime::private_environment::PrivateName;
 use crate::runtime::property_key::PropertyKey;
 
 /// The name of a class element: Variant<PropertyKey, PrivateName>.
-#[derive(Clone, Debug, PartialEq, Eq, Trace)]
+#[derive(Clone, Debug, PartialEq, Eq, Trace, Snapshot)]
 pub enum ClassElementName {
     PropertyKey(PropertyKey),
     PrivateName(PrivateName),
@@ -30,7 +31,7 @@ impl ClassElementName {
 }
 
 /// [[Initializer]]: Variant<GC::Ref<ECMAScriptFunctionObject>, Value, Empty>.
-#[derive(Clone, Copy, Debug, Trace)]
+#[derive(Clone, Copy, Debug, Trace, Snapshot)]
 pub enum ClassFieldInitializer {
     Function(Gc<EcmascriptFunctionObject>),
     Value(Value),
@@ -38,8 +39,10 @@ pub enum ClassFieldInitializer {
 }
 
 // 6.2.10 The ClassFieldDefinition Record Specification Type, https://tc39.es/ecma262/#sec-classfielddefinition-record-specification-type
-#[derive(Clone, Debug, Trace)]
+#[derive(Clone, Debug, Trace, Snapshot)]
 pub struct ClassFieldDefinition {
-    pub name: ClassElementName,             // [[Name]]
+    #[snapshot("[[Name]]")]
+    pub name: ClassElementName, // [[Name]]
+    #[snapshot("[[Initializer]]")]
     pub initializer: ClassFieldInitializer, // [[Initializer]]
 }

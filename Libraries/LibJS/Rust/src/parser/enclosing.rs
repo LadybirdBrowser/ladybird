@@ -86,6 +86,13 @@ impl EnclosingCode {
         })
     }
 
+    /// The rows of the functions that this code is in, from the inside out, starting with its own.
+    #[cfg(not(test))]
+    pub(crate) fn rows(&self) -> impl Iterator<Item = u32> {
+        let codes = core::iter::successors(Some(self), |code| code.parent.as_deref());
+        codes.map(|code| code.row).filter(|&row| row != NONE)
+    }
+
     /// What `name` means in the function at `row`, nested in this code, if it is free there.
     pub(crate) fn resolution_in_function(
         self: &Arc<Self>,

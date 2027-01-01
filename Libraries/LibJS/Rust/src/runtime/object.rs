@@ -12,6 +12,7 @@ use ak::{Utf16FlyString, Utf16String};
 use libgc_api::Trace;
 pub use libjs_abi::PropertyKind;
 use libjs_abi::{Builtin, PutKind};
+use libsnapshot_rust::{Field, Loader, Refusal, Snapshot, SnapshotField, Wire, Writer};
 use smallvec::SmallVec;
 
 use crate::bytecode::executable::PropertyLookupCache;
@@ -65,6 +66,7 @@ use crate::runtime::symbol::Symbol;
 use crate::runtime::typed_array::{TYPED_ARRAY_BASE_METHODS, TypedArrayBase};
 use crate::runtime::value::{PreferredType, same_value};
 use crate::runtime::value_storage;
+use crate::snapshot::PropertyValue;
 use crate::utf16::{Utf16View, to_utf16_fly_string};
 
 /// The PropertyKind that an iterator keeps, which a page that is saved has as well.
@@ -72,7 +74,7 @@ use crate::utf16::{Utf16View, to_utf16_fly_string};
 #[repr(transparent)]
 pub struct IterationKind(pub PropertyKind);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Snapshot)]
 pub enum PrivateElementKind {
     Field,
     Method,
@@ -87,6 +89,30 @@ pub struct PrivateElement {
     #[gc(untraced)]
     pub kind: PrivateElementKind,
     pub value: Value,
+}
+
+impl SnapshotField for PrivateElement {
+    fn wire() -> Wire {
+        Wire::Record(vec![
+            Field::new("[[Key]]", PrivateName::wire()),
+            Field::new("[[Kind]]", PrivateElementKind::wire()),
+            Field::new("[[Value]]", PropertyValue::wire()),
+        ])
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        self.key.write(writer);
+        self.kind.write(writer);
+        PropertyValue(self.value).write(writer);
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        Ok(Self {
+            key: PrivateName::read(loader)?,
+            kind: PrivateElementKind::read(loader)?,
+            value: PropertyValue::read(loader)?.0,
+        })
+    }
 }
 
 /// How the own enumerable properties of an object are put on another object.

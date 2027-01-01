@@ -10,6 +10,7 @@ use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
 use libgc_api::Trace;
+use libsnapshot_rust::{Field, Loader, Refusal, Snapshot, SnapshotField, Wire, Writer};
 
 use crate::bytecode::dump_options::should_dump_bytecode;
 use crate::bytecode::executable::Executable;
@@ -22,8 +23,8 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::environment::{Environment, PrivateEnvironment};
 use crate::layout::execution_context::{ExecutionContext, ScriptOrModule};
+use crate::layout::function_object::{EcmascriptFunctionFields, RawNativeFunction, ecmascript_function_flags};
 pub use crate::layout::function_object::{EcmascriptFunctionObject, EcmascriptFunctionObjectWithRareData};
-use crate::layout::function_object::{RawNativeFunction, ecmascript_function_flags};
 use crate::layout::member::NullableMember;
 use crate::layout::object::{IndexedStorageKind, Object, typed_array_kind};
 use crate::layout::value::Value;
@@ -49,19 +50,25 @@ use crate::runtime::shape::Shape;
 use crate::runtime::shared_function_instance_data::{
     ClassFieldInitializerName, ClosureCount, ConstructorKind, FunctionKind, SharedFunctionInstanceData, ThisMode,
 };
+use crate::snapshot::code::compare_environments;
+use crate::snapshot::{RealmLoader, expect};
 use crate::utf16::to_utf16_fly_string;
 
-#[derive(Default, Trace)]
+#[derive(Default, Trace, Snapshot)]
 struct ClassData {
-    fields: Vec<ClassFieldDefinition>,    // [[Fields]]
+    #[snapshot("[[Fields]]")]
+    fields: Vec<ClassFieldDefinition>, // [[Fields]]
+    #[snapshot("[[PrivateMethods]]")]
     private_methods: Vec<PrivateElement>, // [[PrivateMethods]]
     /// The [[ClassFieldInitializerName]] of an initializer of a field whose key is computed.
+    #[snapshot("[[ClassFieldInitializerName]]")]
     class_field_initializer_name: ClassFieldInitializerName,
 }
 
 /// The parts of a class constructor, or of a field initializer, that the interpreter does not read.
-#[derive(Default)]
+#[derive(Default, Snapshot)]
 pub struct EcmascriptFunctionObjectStorage {
+    #[snapshot("[[Fields]] and [[PrivateMethods]]")]
     class_data: OnceCell<Box<GcRefCell<ClassData>>>,
 }
 
@@ -198,6 +205,26 @@ fn prototype_for_function_kind(realm: Gc<Realm>, kind: FunctionKind) -> Gc<Objec
 }
 
 impl EcmascriptFunctionObject {
+    /// Whether the properties that the flags of a loaded function announce can be put where they belong.
+    fn can_make_lazy_properties(&self) -> bool {
+        let shape = self.shape();
+        let position = |name| shape.lookup(name).map(|metadata| metadata.offset);
+        let has_lazy_length = self.has_flag(ecmascript_function_flags::HAS_LAZY_LENGTH_AND_NAME);
+        let has_lazy_prototype = self.has_flag(ecmascript_function_flags::MAY_NEED_LAZY_PROTOTYPE_INSTANTIATION);
+        if (has_lazy_length || has_lazy_prototype) && (!self.extensible() || shape.is_dictionary()) {
+            return false;
+        }
+        let is_generator = matches!(self.kind(), FunctionKind::Generator | FunctionKind::AsyncGenerator);
+        let (length, name) = (position(&NAMES.length), position(&NAMES.name));
+        if has_lazy_length && (is_generator || length.is_some() || name.is_some()) {
+            return false;
+        }
+        let has_prototype =
+            self.kind() == FunctionKind::Normal && !self.is_arrow_function() && !self.is_class_constructor();
+        let has_length_first = has_lazy_length || (length, name) == (Some(0), Some(1));
+        !has_lazy_prototype || (has_prototype && has_length_first && position(&NAMES.prototype).is_none())
+    }
+
     pub fn create_from_function_data_with_prototype(
         vm: &Vm,
         realm: Gc<Realm>,
@@ -1365,5 +1392,144 @@ impl EcmascriptFunctionObject {
         function.reify_lazy_properties(vm);
 
         object.ordinary_own_property_keys(vm)
+    }
+}
+
+/// The flags that a file has of a function. NB: Few functions are asked for the properties that they make when something
+/// looks for them, and without them a file is much smaller.
+const SAVED_FLAGS: [(u8, &str); 4] = [
+    (ecmascript_function_flags::IS_METHOD, "is a method"),
+    (ecmascript_function_flags::HAS_CUSTOM_NAME, "goes by its own name"),
+    (
+        ecmascript_function_flags::HAS_LAZY_LENGTH_AND_NAME,
+        "has yet to make its length and name",
+    ),
+    (
+        ecmascript_function_flags::MAY_NEED_LAZY_PROTOTYPE_INSTANTIATION,
+        "has yet to make its prototype",
+    ),
+];
+
+impl EcmascriptFunctionObject {
+    pub(crate) fn flags_in_file() -> u8 {
+        SAVED_FLAGS.iter().fold(0, |flags, (flag, _)| flags | flag)
+    }
+}
+
+// SAFETY: The function is an object, whose elements make room for its code and its environment. All three get values.
+unsafe impl Snapshot for EcmascriptFunctionObject {
+    const KIND: &'static str = "Function";
+
+    fn fields(fields: &mut Vec<Field>) {
+        fields.push(Field::new("[[ECMAScriptCode]]", Wire::Reference));
+        fields.push(Field::new("[[Environment]]", Wire::Reference));
+        fields.extend(SAVED_FLAGS.map(|(_, name)| Field::new(name, Wire::Boolean)));
+        Object::fields(fields);
+    }
+
+    fn write_state(&self, writer: &mut Writer<'_>) {
+        let EcmascriptFunctionFields {
+            shared_data: _,
+            environment,
+        } = self.fields();
+        writer.enter_field("[[ECMAScriptCode]]");
+        self.shared_data().write(writer);
+        writer.enter_field("[[Environment]]");
+        match environment.get() {
+            Some(environment) => {
+                environment.write(writer);
+                if let Err(refusal) = compare_environments(self.shared_data(), environment, |_, _| {}) {
+                    writer.refuse(refusal.what);
+                }
+            }
+            None => writer.refuse("a function without an [[Environment]]"),
+        }
+        for (flag, _) in SAVED_FLAGS {
+            writer.write_boolean(self.has_flag(flag));
+        }
+        Object::write_state(&self.base.base, writer);
+    }
+
+    unsafe fn read_state(this: *mut Self, loader: &mut Loader<'_>) -> Result<(), Refusal> {
+        // SAFETY: The caller passes a cell that starts with a whole object, which is all that a function has.
+        let function = unsafe { &*this };
+        let context = RealmLoader::of(loader);
+        let code = Gc::<SharedFunctionInstanceData>::read(loader)?;
+        function.fields().shared_data.set(Some(code));
+        function.fields().environment.set(Some(Gc::read(loader)?));
+        let mut flags = 0;
+        for (flag, _) in SAVED_FLAGS {
+            flags |= if loader.read_boolean()? { flag } else { 0 };
+        }
+        // NB: Steps of reading an object make the lazy properties of a function, so it must not seem to have any until
+        //     it is known that they can be made.
+        let flags_of_lazy_properties = flags
+            & (ecmascript_function_flags::HAS_LAZY_LENGTH_AND_NAME
+                | ecmascript_function_flags::MAY_NEED_LAZY_PROTOTYPE_INSTANTIATION);
+        function.set_flag(flags & !flags_of_lazy_properties, true);
+        code.note_closure_created(context.vm);
+        // NB: The premade shapes of generator functions have properties, so these keep the root shape of their class.
+        if matches!(code.kind(), FunctionKind::Normal | FunctionKind::Async) {
+            let is_method = function.has_flag(ecmascript_function_flags::IS_METHOD);
+            function.unsafe_set_shape(Self::premade_shape(context.realm, code, is_method));
+        }
+        // SAFETY: As above.
+        unsafe { Object::read_state(this.cast(), loader) }?;
+        function.set_flag(flags_of_lazy_properties, true);
+        expect(
+            function.can_make_lazy_properties(),
+            "a function has properties that it can't make lazily",
+        )
+    }
+
+    fn after_load(&self, loader: &mut Loader<'_>) -> Result<(), Refusal> {
+        let environment = self.environment().expect("every loaded function has one");
+        let code = &RealmLoader::of(loader).code;
+        compare_environments(self.shared_data(), environment, |environment, layout| {
+            code.adopt_layout(environment, layout);
+        })
+    }
+}
+
+// SAFETY: The function is one of the other kind first. Its other fields all get values.
+unsafe impl Snapshot for EcmascriptFunctionObjectWithRareData {
+    const KIND: &'static str = "Function with more slots";
+
+    fn fields(fields: &mut Vec<Field>) {
+        <EcmascriptFunctionObject as Snapshot>::fields(fields);
+        fields.push(Field::new("[[PrivateEnvironment]]", Wire::optional(Wire::Reference)));
+        fields.push(Field::new("[[HomeObject]]", Wire::optional(Wire::Reference)));
+        fields.push(Field::new("of a class", EcmascriptFunctionObjectStorage::wire()));
+    }
+
+    fn write_state(&self, writer: &mut Writer<'_>) {
+        let Self {
+            base,
+            private_environment,
+            home_object,
+            storage,
+        } = self;
+        base.write_state(writer);
+        writer.enter_field("[[PrivateEnvironment]]");
+        private_environment.write(writer);
+        writer.enter_field("[[HomeObject]]");
+        home_object.write(writer);
+        writer.enter_field("of a class");
+        storage.write(writer);
+    }
+
+    unsafe fn read_state(this: *mut Self, loader: &mut Loader<'_>) -> Result<(), Refusal> {
+        // SAFETY: The caller passes storage of a function, whose first part is whole.
+        unsafe {
+            EcmascriptFunctionObject::read_state(this.cast(), loader)?;
+            (&raw mut (*this).private_environment).write(SnapshotField::read(loader)?);
+            (&raw mut (*this).home_object).write(SnapshotField::read(loader)?);
+            (&raw mut (*this).storage).write(SnapshotField::read(loader)?);
+        }
+        Ok(())
+    }
+
+    fn after_load(&self, loader: &mut Loader<'_>) -> Result<(), Refusal> {
+        self.base.after_load(loader)
     }
 }

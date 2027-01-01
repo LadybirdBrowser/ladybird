@@ -5,6 +5,7 @@
  */
 
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -24,12 +25,16 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "FunctionEnvironment")]
 pub struct FunctionEnvironment {
     base: DeclarativeEnvironment,
-    this_value: RecordedCell<Value>,                 // [[ThisValue]]
+    #[snapshot("[[ThisValue]]")]
+    this_value: RecordedCell<Value>, // [[ThisValue]]
+    #[snapshot("[[FunctionObject]]")]
     function_object: NullableMember<FunctionObject>, // [[FunctionObject]]
     /// [[NewTarget]], which is undefined if null.
+    #[snapshot("[[NewTarget]]")]
     new_target: NullableMember<Object>,
 }
 
