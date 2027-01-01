@@ -13,7 +13,6 @@ namespace Web::HTML {
 extern "C" {
 // Defined in Libraries/LibWeb/Bindings/Rust/src/html/running_scripts.rs.
 bool web_html_run_a_classic_script(ClassicScript&);
-bool web_html_run_a_classic_script_for_string_result(ClassicScript&, FlatPtr* result);
 
 // Defined in Libraries/LibWeb/Bindings/Rust/src/html/scripts.rs.
 ClassicScript* web_html_create_a_classic_script(EnvironmentSettingsObject&, FlatPtr filename, FlatPtr source, URL::FFI::RustUrl const& base_url, GC::Cell* world_realm);
@@ -52,14 +51,6 @@ ClassicScript* web_html_allocate_a_classic_script(EnvironmentSettingsObject& set
 bool ClassicScript::run()
 {
     return web_html_run_a_classic_script(*this);
-}
-
-Optional<Utf16String> ClassicScript::run_for_string_result()
-{
-    FlatPtr result = 0;
-    if (!web_html_run_a_classic_script_for_string_result(*this, &result))
-        return {};
-    return Utf16String::adopt_raw(result);
 }
 
 ClassicScript::ClassicScript(URL::URL base_url, Utf16String filename, EnvironmentSettingsObject& settings, MutedErrors muted_errors)

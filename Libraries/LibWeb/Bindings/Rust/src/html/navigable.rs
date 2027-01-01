@@ -20,6 +20,7 @@ use libgc_api::ForeignCellRoot;
 use libgfx_rust::IntSize;
 use libjs_rust::api::{MarkedVec, Trace, Vm};
 use liburl_rust::origin::Origin;
+use liburl_rust::url::percent_decode_bytes;
 use liburl_rust::{FfiOrigin, RustUrl, Url};
 use libweb_rust::dom::bindings::{self as dom_bindings, OnMainThreadByContract};
 use libweb_rust::dom::node_class::node_classes;
@@ -53,6 +54,7 @@ use crate::bindings::world::{StoredValue, on_main_thread};
 use crate::dom::document::{CppDocument, document_from, document_of};
 use crate::fetch::infrastructure::http::requests::CppRequest;
 use crate::html::browsing_context::create_the_browsing_context_and_document_of_a_container;
+use crate::html::fetching::utf8_decode;
 use crate::html::history::HistoryHandlingBehavior;
 use crate::html::history_step_application::{
     restore_the_history_object_state, update_document_for_history_step_application,
@@ -61,6 +63,9 @@ use crate::html::navigation::{
     TrackerRef, navigation_of_node, set_focus_changed_during_ongoing_navigation_of_node, tracker_from_abi,
 };
 use crate::html::navigation_type::NavigationType;
+use crate::html::running_scripts::run_a_classic_script;
+use crate::html::script_fetch_options::ScriptFetchOptions;
+use crate::html::scripts::create_a_classic_script;
 use crate::webdriver::bidi::navigation_event;
 use crate::xhr::form_data::FormData;
 
@@ -104,15 +109,15 @@ unsafe extern "C" {
         navigation_type: CspNavigationType,
         navigable: *mut c_void,
     ) -> bool;
-    /// Returns an HTML::PendingDocument, or null. Runs script.
-    fn web_html_evaluate_a_javascript_url(
+    /// Steps 10 to 16 of evaluating a javascript: URL, given the result of the script, which return an
+    /// HTML::PendingDocument whose origin is the new document origin.
+    fn web_html_load_the_result_of_a_javascript_url(
         navigable: *mut c_void,
-        url: &RustUrl,
+        result: usize,
         new_document_origin: &FfiOrigin,
         target_snapshot_params: &FfiTargetSnapshotParams,
         raw_navigation_id: usize,
-    ) -> *mut c_void;
-    fn web_html_pending_document_origin_is(pending_document: *mut c_void, origin: &FfiOrigin) -> bool;
+    ) -> NonNull<c_void>;
     #[expect(improper_ctypes, reason = "C++ reads the entries through its own declaration")]
     fn web_html_finalize_a_javascript_url_navigation(
         navigable: *mut c_void,
@@ -601,6 +606,60 @@ impl CppNavigable {
     pub(crate) fn close_without_prompt(&self) {
         // SAFETY: The navigable is live.
         unsafe { web_html_navigable_close_without_prompt(self.0.as_ptr()) };
+    }
+
+    /// Steps 1 to 9 of evaluating a javascript: URL: the String that its script results in, if the navigable is still
+    /// to load a document of it.
+    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#evaluate-a-javascript:-url
+    fn result_of_a_javascript_url(&self, vm: &Vm, url: &Url) -> Option<Utf16String> {
+        // 1. Let encodedScriptSource be the result of running the URL serializer on url with exclude scheme set to
+        //    true.
+        // NB: LibURL has no exclude scheme option, so this removes the leading "javascript:" from the serialization.
+        let encoded_script_source = &url.as_str()["javascript:".len()..];
+
+        // 2. Let scriptSource be the UTF-8 decoding of the percent-decoding of encodedScriptSource.
+        let script_source = utf8_decode(&percent_decode_bytes(encoded_script_source.as_bytes()));
+
+        // 3. Let settings be targetNavigable's active document's relevant settings object.
+        let document = self.active_document().expect("the navigable has an active document");
+        let settings = document.relevant_settings_object();
+
+        // 4. Let baseURL be settings's API base URL.
+        let base_url = settings.api_base_url();
+
+        // 5. Let script be the result of creating a classic script given scriptSource, settings, baseURL, and the
+        //    default script fetch options.
+        let script = create_a_classic_script(
+            vm,
+            Utf16String::from_ascii(b"(javascript url)"),
+            script_source,
+            &settings,
+            base_url,
+            ScriptFetchOptions::default(),
+            false,
+            1,
+            false,
+            None,
+        );
+
+        // 6. Let evaluationStatus be the result of running the classic script script.
+        let evaluation_status = run_a_classic_script(vm, script.non_null(), false, None);
+
+        // 7. Let result be null.
+        // 8. If evaluationStatus is a normal completion, and evaluationStatus.[[Value]] is a String, then set result to
+        //    evaluationStatus.[[Value]].
+        // 9. Otherwise, return null.
+        let result = evaluation_status.ok().filter(|value| value.is_string())?;
+
+        // AD-HOC: As navigate_to_a_javascript_url() goes on for a navigation that a later one superseded, that one can
+        //         be the ongoing navigation here, or one the script itself began. It is what the navigable ends on, so
+        //         the script's result makes no document.
+        let is_still_to_load = !self.has_been_destroyed()
+            && self
+                .active_document()
+                .is_some_and(|active_document| active_document.as_ptr() == document.as_ptr())
+            && self.as_local_navigable_ref().ongoing_navigation().is_none();
+        is_still_to_load.then(|| result.as_string().utf16_string())
     }
 
     /// https://html.spec.whatwg.org/multipage/document-lifecycle.html#nav-stop
@@ -1630,27 +1689,14 @@ impl JavaScriptUrlNavigation {
         //    initiatorOrigin, userInvolvement, and navigationId.
         // AD-HOC: The script would run in targetNavigable's active document, which can allow scripts even if the Document that
         //         initiated the navigation does not. See https://github.com/whatwg/html/pull/13479
-        let new_document = if source_sandboxing_flags.contains(SandboxingFlagSet::SANDBOXED_SCRIPTS) {
+        let result = if source_sandboxing_flags.contains(SandboxingFlagSet::SANDBOXED_SCRIPTS) {
             None
         } else {
-            let url = request.parsed_url();
-            // SAFETY: The navigable is live, the URL, origin and ID live for the call, and LibWeb returns a live cell or null.
-            unsafe {
-                let new_document = FfiOrigin::with_origin(&initiator_origin, |new_document_origin| {
-                    web_html_evaluate_a_javascript_url(
-                        target_navigable.as_ptr(),
-                        &RustUrl::from_url(&url),
-                        new_document_origin,
-                        &target_snapshot_params,
-                        navigation_id.raw_identity(),
-                    )
-                });
-                NonNull::new(new_document).map(|new_document| CppCell::from_raw(new_document.as_ptr()))
-            }
+            target_navigable.result_of_a_javascript_url(vm, &request.parsed_url())
         };
 
         // 7. If newDocument is null:
-        let Some(new_document) = new_document else {
+        let Some(result) = result else {
             // 1. Let container be targetNavigable's container.
             // 2. If initialInsertion is true, container is non-null, and targetNavigable's active document's is initial
             //    about:blank is true:
@@ -1681,9 +1727,19 @@ impl JavaScriptUrlNavigation {
         };
 
         // 8. Assert: initiatorOrigin is newDocument's origin.
-        FfiOrigin::with_origin(&initiator_origin, |initiator_origin| {
-            // SAFETY: The document is live, and the origin lives for the call.
-            assert!(unsafe { web_html_pending_document_origin_is(new_document.as_ptr(), initiator_origin) });
+        let new_document = FfiOrigin::with_origin(&initiator_origin, |new_document_origin| {
+            // SAFETY: The navigable is live, the string, origin and ID live for the call, and LibWeb returns a live
+            //         cell.
+            unsafe {
+                let new_document = web_html_load_the_result_of_a_javascript_url(
+                    target_navigable.as_ptr(),
+                    result.raw_identity(),
+                    new_document_origin,
+                    &target_snapshot_params,
+                    navigation_id.raw_identity(),
+                );
+                CppCell::from_raw(new_document.as_ptr())
+            }
         });
 
         // 9. Let entryToReplace be targetNavigable's active session history entry.

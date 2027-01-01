@@ -171,29 +171,6 @@ pub extern "C" fn web_html_run_a_classic_script(script: NonNull<c_void>) -> bool
     run_a_classic_script(vm, script, false, None).is_ok()
 }
 
-/// run_a_classic_script(), for C++: runs the HTML::ClassicScript with rethrow errors set to false. Returns true,
-/// writing the string as a string that the caller owns, if its evaluation status is a normal completion whose value is
-/// a String.
-///
-/// # Safety
-/// The result must be valid for a write.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_run_a_classic_script_for_string_result(
-    script: NonNull<c_void>,
-    result: *mut usize,
-) -> bool {
-    let vm = Vm::of_this_thread();
-    let Ok(value) = run_a_classic_script(vm, script, false, None) else {
-        return false;
-    };
-    if !value.is_string() {
-        return false;
-    }
-    // SAFETY: The caller passes a pointer that is valid for a write.
-    unsafe { result.write(value.as_string().utf16_string().into_raw()) };
-    true
-}
-
 /// The chrome API takes JSON, falling back to null. The browser API takes a structured clone, encoded as
 /// a JSON string like a message reply. In that case null means that the value could not be cloned.
 fn json_of_result(vm: &Vm, value: Value, clone_result: bool) -> ak::Utf16String {

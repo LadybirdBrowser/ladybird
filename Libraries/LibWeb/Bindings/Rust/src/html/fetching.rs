@@ -542,7 +542,7 @@ fn create_compiled_script(vm: &Vm, script: Gc<EmbedderCell<CompiledScript>>) {
 }
 
 /// https://encoding.spec.whatwg.org/#utf-8-decode
-fn utf8_decode(bytes: &[u8]) -> Utf16String {
+pub(crate) fn utf8_decode(bytes: &[u8]) -> Utf16String {
     let (text, _) = UTF_8.decode_with_bom_removal(bytes);
     Utf16String::from_utf8(&text)
 }
