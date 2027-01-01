@@ -1435,6 +1435,10 @@ fn process_media_data(main_thread: &mut MayRunScript<'_>, element: NodeRef, fetc
                     if download_is_suspended(&element) {
                         return;
                     }
+                    // NB: The end of the resource may have been processed in the meantime.
+                    if remote_fetch_data(&element).is_some_and(|fetch_data| fetch_data.resource_was_complete.get()) {
+                        return;
+                    }
                     set_network_state(main_thread, element, NETWORK_LOADING);
                 },
             );
