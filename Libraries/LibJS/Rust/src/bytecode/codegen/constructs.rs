@@ -49,6 +49,7 @@ use super::stream::LoopKind;
 use super::stream::OpenIterator;
 use super::stream::ScopeEnvironment;
 use super::stream::TargetBinding;
+use super::stream::ValKind;
 use super::sweep::declaration_kind_of_mark;
 use super::sweep::is_anonymous_function_definition;
 use super::sweep::next_tag;
@@ -1075,7 +1076,7 @@ impl Generator<'_> {
         target: LoopTarget,
         position: u32,
         source: Operand,
-    ) -> Result<Option<ScopeBindings>, OutOfStack> {
+    ) -> Result<(Option<ScopeBindings>, GetIteratorMode), OutOfStack> {
         let tree = self.tree;
         let right = NodeId(tree.extra_at(tree.node_b(statement)));
         let bindings = self.begin_scope_bindings(position);
@@ -1099,7 +1100,13 @@ impl Generator<'_> {
         if let LoopTarget::Declared { target, kind, .. } = target {
             self.declare_target_names(target, kind);
         }
-        let value = self.sweep_value(tree.node_a(statement) as usize + 1, right)?;
+        self.sweep_rows(tree.node_a(statement) as usize + 1, right.index() + 1)?;
+        let mode = if matches!(self.top_value_kind(), ValKind::DirectIterator(_)) {
+            GetIteratorMode::Direct
+        } else {
+            GetIteratorMode::SyncAllowFastArray
+        };
+        let value = self.pop_operand().0;
         self.current_source_offset = SourceOffset(tree.node_pos(statement));
         self.move_value_to(source, value);
         self.pop_control();
@@ -1107,7 +1114,7 @@ impl Generator<'_> {
             self.leave_scope_environment(environment);
         }
         self.end_of_statement();
-        Ok(bindings)
+        Ok((bindings, mode))
     }
 
     /// The code that runs for each value of a loop.
@@ -1153,7 +1160,7 @@ impl Generator<'_> {
         let target = self.loop_target(statement, first_row)?;
         let held = self.hold_registers();
         let source = self.held_register();
-        let bindings = self.sweep_loop_head(statement, target, position, source)?;
+        let (bindings, _) = self.sweep_loop_head(statement, target, position, source)?;
         self.reset_completion();
 
         // NB: Nothing reads the source once the iterator has it.
@@ -1221,7 +1228,7 @@ impl Generator<'_> {
         let target = self.loop_target(statement, first_row)?;
         let held = self.hold_registers();
         let source = self.held_register();
-        let bindings = self.sweep_loop_head(statement, target, position, source)?;
+        let (bindings, mode) = self.sweep_loop_head(statement, target, position, source)?;
         self.reset_completion();
 
         // NB: Nothing reads the source once the iterator has it.
@@ -1239,11 +1246,7 @@ impl Generator<'_> {
             dst_iterator_next: next,
             dst_iterator_done: iterator_done,
             iterable: source,
-            mode: if is_await {
-                GetIteratorMode::Async
-            } else {
-                GetIteratorMode::SyncAllowFastArray
-            } as u8,
+            mode: if is_await { GetIteratorMode::Async } else { mode } as u8,
             cache,
             keyed_feedback,
         });

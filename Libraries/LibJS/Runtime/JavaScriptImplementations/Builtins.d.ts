@@ -83,6 +83,12 @@ declare function CopyPackedArray(array: Array<any>): Array<any>;
  */
 declare function CloseArrayIteratorAndThrow(arrayLike: object, steps: number, error: any): never;
 
+/** Used as the source of a for-of loop on an iterator, bypassing @@iterator. */
+declare function IterateDirect(iterator: object): Iterable<any>;
+
+/** Closes the iterator with a throw completion, without reading next. */
+declare function IteratorCloseAndThrow(iterator: object, error: any): never;
+
 /**
  * Creates an AsyncFromSyncIterator object.
  */

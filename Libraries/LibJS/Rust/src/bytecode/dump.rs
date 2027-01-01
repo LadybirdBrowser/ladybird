@@ -294,6 +294,7 @@ impl BytecodeDumper<'_> {
             mode if mode == GetIteratorMode::Sync as u8 => "Sync",
             mode if mode == GetIteratorMode::SyncAllowFastArray as u8 => "SyncAllowFastArray",
             mode if mode == GetIteratorMode::Async as u8 => "Async",
+            mode if mode == GetIteratorMode::Direct as u8 => "Direct",
             _ => unreachable!("invalid GetIteratorMode"),
         };
         self.append(name);

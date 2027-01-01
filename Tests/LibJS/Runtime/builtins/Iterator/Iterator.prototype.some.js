@@ -129,3 +129,27 @@ describe("normal behavior", () => {
         expect(result).toBeTrue();
     });
 });
+
+test("uses the captured next method and closes the receiver on an early return", () => {
+    const calls = [];
+    let index = 0;
+    const iterator = {
+        get [Symbol.iterator]() {
+            throw new Error("unexpected @@iterator lookup");
+        },
+        get next() {
+            calls.push("get next");
+            return function () {
+                calls.push("next");
+                return { value: ++index, done: index > 2 };
+            };
+        },
+        return() {
+            calls.push("return");
+            return {};
+        },
+    };
+
+    expect(Iterator.prototype.some.call(iterator, value => value === 2)).toBeTrue();
+    expect(calls).toEqual(["get next", "next", "next", "return"]);
+});

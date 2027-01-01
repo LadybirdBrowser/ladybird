@@ -263,13 +263,15 @@ pub enum IteratorHint {
     Async,
 }
 
-/// The iterator hint of a GetIterator instruction, and whether it may iterate an array in fast array mode.
+/// How a GetIterator instruction obtains its iterator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum GetIteratorMode {
     Sync,
     SyncAllowFastArray,
     Async,
+    /// GetIteratorDirect, for builtins that already have the iterator.
+    Direct,
 }
 
 /// Which bytecode suspended a frame, and thus how to interpret the value it returned.

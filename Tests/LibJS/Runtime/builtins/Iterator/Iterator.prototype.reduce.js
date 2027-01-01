@@ -140,3 +140,9 @@ describe("normal behavior", () => {
         expect(result).toBe(16);
     });
 });
+
+test("an explicit undefined is an initial value", () => {
+    expect([].values().reduce(() => 1, undefined)).toBeUndefined();
+    const pairs = [42].values().reduce((previous, value, index) => [previous, value, index], undefined);
+    expect(pairs).toEqual([undefined, 42, 0]);
+});

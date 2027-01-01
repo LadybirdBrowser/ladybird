@@ -93,6 +93,8 @@ pub enum ValKind {
     /// `this`, on its way to being what a property of `super` gets looked up for.
     SuperThis,
     BuiltinCallee(BuiltinOperation),
+    /// The iterator of a builtin's `for (const value of IterateDirect(iterator))`.
+    DirectIterator(Operand),
     /// `arguments`, about to be the base of `arguments.length` or `arguments[key]`.
     FrameArguments(ArgumentsKind),
 }
@@ -181,6 +183,7 @@ impl Val {
     fn operand(&self) -> Operand {
         match self.kind {
             ValKind::Value(operand)
+            | ValKind::DirectIterator(operand)
             | ValKind::Callee { callee: operand, .. }
             | ValKind::ObjectLiteral { object: operand, .. }
             | ValKind::ArrayList { array: operand, .. } => operand,
@@ -195,6 +198,7 @@ impl Val {
     fn for_each_read_operand(&mut self, mut visit: impl FnMut(&mut Operand)) {
         match &mut self.kind {
             ValKind::Value(operand)
+            | ValKind::DirectIterator(operand)
             | ValKind::ObjectLiteral { object: operand, .. }
             | ValKind::ArrayList { array: operand, .. } => visit(operand),
             ValKind::Callee { callee, this_value } => {
@@ -2174,6 +2178,10 @@ impl Generator<'_> {
         if let ValKind::BuiltinCallee(operation) = callee.kind {
             self.with_operands(argument_count, |generator, arguments| {
                 generator.pop_value();
+                if let (BuiltinOperation::IterateDirect, [iterator]) = (operation, arguments) {
+                    generator.push(ValKind::DirectIterator(*iterator), callee.first_temporary);
+                    return;
+                }
                 generator.push_result(callee.first_temporary, |generator, dst| {
                     generator.emit_builtin_operation(operation, arguments, dst);
                 });
