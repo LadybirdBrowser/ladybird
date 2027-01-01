@@ -103,21 +103,15 @@ public:
     bool is_attribute() const { return type() == NodeType::ATTRIBUTE_NODE; }
     bool is_shadow_root() const { return fast_is<ShadowRoot>(); }
 
-    bool is_svg_element() const { return fast_is<SVG::SVGElement>(); }
     bool is_mathml_anchor_element() const { return fast_is<MathML::MathMLAnchorElement>(); }
 
     // NOTE: This is intended for the JS bindings.
     u16 node_type() const { return (u16)m_core.node_type; }
 
-    bool is_editable_or_editing_host() const;
-
     bool has_spelling_markers() const { return m_core.flags & RustFFI::NODE_HAS_SPELLING_MARKERS; }
 
-    bool is_html_html_element() const { return fast_is<HTML::HTMLHtmlElement>(); }
     bool is_html_anchor_element() const { return fast_is<HTML::HTMLAnchorElement>(); }
     bool is_html_area_element() const { return fast_is<HTML::HTMLAreaElement>(); }
-    bool is_html_body_element() const { return fast_is<HTML::HTMLBodyElement>(); }
-    bool is_html_input_element() const { return fast_is<HTML::HTMLInputElement>(); }
     bool is_html_iframe_element() const { return fast_is<HTML::HTMLIFrameElement>(); }
 
     WebIDL::ExceptionOr<GC::Ref<Node>> pre_insert(GC::Ref<Node>, GC::Ptr<Node>);
@@ -128,7 +122,6 @@ public:
 
     void insert_before(GC::Ref<Node> node, GC::Ptr<Node> child, bool suppress_observers = false);
     void remove(bool suppress_observers = false);
-    void remove_all_children(bool suppress_observers = false);
 
     enum DocumentPosition : u16 {
         DOCUMENT_POSITION_EQUAL = 0,
@@ -140,19 +133,12 @@ public:
         DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC = 32,
     };
 
-    bool is_before(Node const&) const;
-
     WebIDL::ExceptionOr<GC::Ref<Node>> replace_child(GC::Ref<Node> node, GC::Ref<Node> child);
 
     WebIDL::ExceptionOr<GC::Ref<Node>> clone_node(GC::Ptr<Document> document = nullptr, bool subtree = false, GC::Ptr<Node> parent = nullptr, GC::Ptr<HTML::CustomElementRegistry> fallback_registry = nullptr) const;
 
-    // NOTE: This is intended for the JS bindings.
-    bool has_child_nodes() const { return has_children(); }
-
     Utf16String node_name() const;
 
-    Utf16String descendant_text_content() const;
-    Optional<Utf16String> text_content() const;
     WebIDL::ExceptionOr<void> set_text_content(Optional<Utf16String> const&);
 
     Optional<Utf16String> node_value() const;
@@ -170,7 +156,6 @@ public:
     //         Every bump takes a stamp no other tree has had, so a version remembered from one tree is never
     //         mistaken for the version of another.
     u64 dom_tree_version() const;
-    void bump_dom_tree_version();
 
     GC::Ptr<Document> owner_document() const;
 
@@ -206,23 +191,15 @@ public:
 
     static constexpr GC::MemberOffset parent_node_offset() { return GC_FIELD_OFFSET(Node, m_core.parent); }
 
-    GC::Ptr<Element> parent_element();
-    GC::Ptr<Element const> parent_element() const;
-
     // Whether the last layout tree build gave this node a box, and whether layout committed geometry for it. Code
     // that only needs to know whether there is a box should ask these instead of reaching for the box. libweb_rust
     // writes both after it changed the boxes they describe, so asking reads the node, not the layout arena.
     [[nodiscard]] bool has_layout_box() const { return m_core.cpp_flags.has_layout_box; }
-    [[nodiscard]] bool may_have_layout_box() const;
     [[nodiscard]] bool is_rendered() const { return m_core.cpp_flags.has_committed_box; }
     void set_needs_layout_update(RustFFI::LayoutUpdateReason);
 
     // Does what a removal does to the layout nodes of this subtree that stay until the parent's layout is rebuilt,
     // while the StyleNodeIDs they are found through are still current.
-
-    // The layout tree update marks live in the layout arena, keyed by the node's identity in the style mirror. A node
-    // the style mirror has not named holds none.
-    [[nodiscard]] bool needs_layout_tree_update() const;
 
     // The number of animations associated with this node's shadow-including inclusive subtree. A
     // synchronous read of layout geometry has to catch up the style of a throttled animation that
@@ -262,8 +239,6 @@ public:
 
     // NB: Empty if the steps threw.
     Optional<Utf16String> serialize_fragment(HTML::RequireWellFormed, FragmentSerializationMode = FragmentSerializationMode::Inner) const;
-
-    Utf16String debug_description() const;
 
     size_t length() const;
 

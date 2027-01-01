@@ -1212,12 +1212,6 @@ pub(crate) fn set_ready_for_post_load_tasks(document: NodeRef, ready: bool) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_set_ready_for_post_load_tasks(document: EntryNode<'_>, ready: bool) {
-    let (_, document) = document.enter();
-    set_ready_for_post_load_tasks(document, ready);
-}
-
 pub(crate) fn did_change_whether_it_delays_its_container(document: NodeRef) {
     if let Some(navigable) = node_navigable(document) {
         if let Some(container) = navigable.container() {
@@ -1697,7 +1691,7 @@ pub(crate) fn layout_is_known_stale(document: NodeRef) -> bool {
 
 /// Whether a layout update of `document` is running.
 pub(crate) fn is_running_update_layout(document: NodeRef) -> bool {
-    host_if_made(document).is_some_and(|host| document_host_update_layout_is_running(host))
+    host_if_made(document).is_some_and(document_host_update_layout_is_running)
 }
 
 /// Each thing that can stand between what script wrote and the committed layout, or that makes it unsafe for a geometry
@@ -2504,10 +2498,4 @@ pub extern "C" fn rust_dom_document_known_layout_staleness(document: EntryNode<'
 pub extern "C" fn rust_dom_document_update_layout(document: EntryNode<'_>, reason: UpdateLayoutReason) {
     let (mut main_thread, document) = document.enter();
     update_layout(&mut main_thread, document, reason);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_update_layout_if_needed_for_node(node: EntryNode<'_>, reason: UpdateLayoutReason) {
-    let (mut main_thread, node) = node.enter();
-    update_layout_if_needed_for_node(&mut main_thread, node, reason);
 }

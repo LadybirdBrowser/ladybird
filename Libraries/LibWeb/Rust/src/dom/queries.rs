@@ -485,14 +485,6 @@ pub(crate) fn descendant_text_content(main_thread: &MainThread<'_>, node: NodeRe
     concatenated_data(main_thread, text_descendants(node))
 }
 
-/// The raw word of a reference to the descendant text content of the node, which passes to the caller.
-/// https://dom.spec.whatwg.org/#concept-descendant-text-content
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_descendant_text_content(node: EntryNode<'_>) -> usize {
-    let (main_thread, node) = node.enter();
-    descendant_text_content(&main_thread, node).into_raw()
-}
-
 /// https://dom.spec.whatwg.org/#concept-child-text-content
 pub(crate) fn child_text_content(main_thread: &MainThread<'_>, node: NodeRef) -> ak::Utf16String {
     // The child text content of a node node is the concatenation of the data of all the Text node children of node, in
@@ -909,15 +901,6 @@ pub(super) fn equals(main_thread: &mut MainThread<'_>, a: NodeRef, b: NodeRef) -
             _ => return false,
         }
     }
-}
-
-/// Whether the node is before `other` in tree order: in the same tree, and preceding it.
-/// https://dom.spec.whatwg.org/#concept-tree-preceding
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_is_before(node: EntryNode<'_>, other: &NodeCell) -> bool {
-    let (main_thread, node) = node.enter();
-    let other = NodeRef::from_cell(other, &main_thread);
-    is_before(node, other)
 }
 
 /// Whether `node` is preceding `other`.

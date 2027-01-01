@@ -105,7 +105,6 @@ use crate::css::style::sheet_input::flush_deferred_style_change_event;
 use crate::css::style::style_computer::record_published_style_to_recompute;
 use crate::css::style::tree::StyleNodeID;
 use crate::dom::cssom_view::host_of;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::InlineType;
 use crate::dom::weak_node::WeakNode;
 use crate::editing::spelling;
@@ -1023,12 +1022,6 @@ pub(crate) fn animation_style_generation(main_thread: &mut MainThread<'_>, eleme
         generation.set(next_animation_style_generation());
     }
     generation.get()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_animation_style_generation(element: EntryNode<'_>) -> u64 {
-    let (mut main_thread, element) = element.enter();
-    animation_style_generation(&mut main_thread, element)
 }
 
 /// A stamp of the style of `element` and its flat tree descendants, which moves on as any of theirs does.

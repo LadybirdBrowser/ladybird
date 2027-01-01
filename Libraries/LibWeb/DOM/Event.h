@@ -39,9 +39,6 @@ public:
     bool is_trusted() const { return core().is_trusted; }
     void set_is_trusted(bool is_trusted) { core().is_trusted = is_trusted; }
 
-    // https://dom.spec.whatwg.org/#dom-event-preventdefault
-    void prevent_default();
-
 private:
     RustFFI::EventCore& core() { return *reinterpret_cast<RustFFI::EventCore*>(reinterpret_cast<u8*>(this) + RustFFI::EVENT_CORE_OFFSET); }
     RustFFI::EventCore const& core() const { return const_cast<Event&>(*this).core(); }

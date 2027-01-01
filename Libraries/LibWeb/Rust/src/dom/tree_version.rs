@@ -247,13 +247,6 @@ pub(super) fn bump_character_data_version(main_thread: &mut MainThread<'_>, node
     bump_tree_version(main_thread, node, TreeVersions::set_character_data_version);
 }
 
-/// Moves the DOM tree version of the tree `node` is in, for DOM::Node.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_bump_dom_tree_version(node: EntryNode<'_>) {
-    let (mut main_thread, node) = node.enter();
-    bump_dom_tree_version(&mut main_thread, node);
-}
-
 /// See [`dom_tree_version`], for DOM::Node.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_dom_tree_version(node: EntryNode<'_>) -> u64 {

@@ -11,7 +11,6 @@ use ak::Utf16View;
 
 use super::cssom_view::document_element;
 use super::document::{UpdateLayoutReason, update_layout};
-use super::entry_node::EntryNode;
 use super::hooks;
 use super::layout_invalidation::{
     LayoutTreeUpdateReason, mark_box_editing_facts, publish_dom_paint_facts, set_needs_layout_tree_update,
@@ -302,10 +301,4 @@ fn set_design_mode_enabled(main_thread: &mut MainThread<'_>, document: NodeRef, 
         document.read(main_thread).core().set_in_editable_subtree(enabled);
         set_needs_repaint_and_hit_test(main_thread, document);
     });
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_is_editable_or_editing_host(node: EntryNode<'_>) -> bool {
-    let (main_thread, node) = node.enter();
-    may_be_editable_or_editing_host(&main_thread, node) && is_editable_or_editing_host(&main_thread, node)
 }

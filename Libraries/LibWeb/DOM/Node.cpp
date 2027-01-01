@@ -245,22 +245,6 @@ Utf16String document_type_system_id(DocumentType const& doctype)
     return Utf16String::adopt_raw(RustFFI::rust_dom_document_type_system_id(&doctype));
 }
 
-// https://dom.spec.whatwg.org/#concept-descendant-text-content
-Utf16String Node::descendant_text_content() const
-{
-    // NB: libweb_rust runs the algorithm, see Rust/src/dom/queries.rs.
-    return Utf16String::adopt_raw(RustFFI::rust_dom_descendant_text_content(this));
-}
-
-// https://dom.spec.whatwg.org/#dom-node-textcontent
-Optional<Utf16String> Node::text_content() const
-{
-    // NB: libweb_rust runs the getter steps, see Rust/src/dom/node_interface.rs.
-    if (auto raw = RustFFI::rust_dom_text_content(this))
-        return Utf16String::adopt_raw(raw);
-    return {};
-}
-
 // https://dom.spec.whatwg.org/#ref-for-dom-node-textcontent%E2%91%A0
 WebIDL::ExceptionOr<void> Node::set_text_content(Optional<Utf16String> const& maybe_content)
 {
@@ -276,11 +260,6 @@ WebIDL::ExceptionOr<void> Node::set_text_content(Optional<Utf16String> const& ma
 u64 Node::dom_tree_version() const
 {
     return RustFFI::rust_dom_dom_tree_version(this);
-}
-
-void Node::bump_dom_tree_version()
-{
-    RustFFI::rust_dom_bump_dom_tree_version(this);
 }
 
 // https://dom.spec.whatwg.org/#dom-node-nodevalue
@@ -388,16 +367,6 @@ WebIDL::ExceptionOr<GC::Ref<Node>> Node::append_child(GC::Ref<Node> node)
     return pre_insert(node, nullptr);
 }
 
-// NB: A node hears of a box the frame in flight built for it as the frame lands, so it may have one already. Only an
-//     element or a text node can.
-bool Node::may_have_layout_box() const
-{
-    if (has_layout_box())
-        return true;
-    auto const* host = document().render_host_if_created();
-    return host && Layout::RustFFI::document_host_waits_for_frame(host) && (is<Element>(*this) || is<Text>(*this));
-}
-
 // https://dom.spec.whatwg.org/#concept-node-remove
 void Node::remove(bool suppress_observers)
 {
@@ -435,19 +404,6 @@ WebIDL::ExceptionOr<GC::Ref<Node>> Node::clone_node(GC::Ptr<Document> document, 
     if (!copy)
         return take_hook_exception(exception);
     return GC::Ref { *copy };
-}
-
-bool Node::is_editable_or_editing_host() const
-{
-    return RustFFI::rust_dom_is_editable_or_editing_host(this);
-}
-
-bool Node::needs_layout_tree_update() const
-{
-    // A document that needed no render state yet has made no layout tree update mark either.
-    auto identity = style_node_id();
-    auto* host = document().render_host_if_created();
-    return identity != 0 && host && Layout::RustFFI::render_state_needs_layout_tree_update(host, identity.value());
 }
 
 void Node::set_needs_layout_update(RustFFI::LayoutUpdateReason reason)
@@ -514,14 +470,6 @@ Element* Node::flat_tree_parent_element()
     return nullptr;
 }
 
-// https://dom.spec.whatwg.org/#concept-node-remove
-void Node::remove_all_children(bool suppress_observers)
-{
-    // NB: libweb_rust runs the remove algorithm for each child, see Rust/src/dom/remove.rs, and calls RustDOMHooks for the
-    //     steps whose state C++ keeps.
-    RustFFI::rust_dom_remove_all_children(this, suppress_observers);
-}
-
 // https://dom.spec.whatwg.org/#dom-node-ownerdocument
 GC::Ptr<Document> Node::owner_document() const
 {
@@ -541,13 +489,6 @@ bool Node::is_scripting_disabled() const
 {
     // Scripting is disabled for a node when scripting is not enabled, i.e., when its node document's browsing context is null or when scripting is disabled for its relevant settings object.
     return !document().browsing_context() || HTML::is_scripting_disabled(HTML::relevant_settings_object(*this));
-}
-
-// https://dom.spec.whatwg.org/#concept-tree-preceding
-bool Node::is_before(Node const& other) const
-{
-    // NB: libweb_rust runs the algorithm, see Rust/src/dom/queries.rs.
-    return RustFFI::rust_dom_is_before(this, &other);
 }
 
 // https://dom.spec.whatwg.org/#concept-shadow-including-inclusive-descendant
@@ -617,20 +558,6 @@ bool Node::is_default_namespace(Optional<Utf16View> namespace_) const
 
     // 3. Return true if defaultNamespace is the same as namespace; otherwise false.
     return default_namespace == namespace_;
-}
-
-Utf16String Node::debug_description() const
-{
-    Utf16StringBuilder builder;
-    builder.append(node_name().to_ascii_lowercase());
-    if (is_element()) {
-        auto const& element = static_cast<DOM::Element const&>(*this);
-        if (element.id().has_value())
-            builder.appendff("#{}", element.id().value());
-        for (auto const& class_name : element.class_names())
-            builder.appendff(".{}", class_name);
-    }
-    return builder.to_string();
 }
 
 // https://dom.spec.whatwg.org/#concept-node-length

@@ -546,15 +546,6 @@ EventResult EventHandler::perform_paste_action(Vector<Clipboard::SystemClipboard
     return result;
 }
 
-// https://w3c.github.io/input-events/#interface-InputEvent-Attributes
-// "insertReplacementText": insert or replace existing content by means of a spell checker, auto-correct, writing
-// suggestions or similar
-EventResult EventHandler::insert_replacement_text(Utf16String const& text)
-{
-    auto document = m_navigable->active_document();
-    return document ? from_rust(web_page_insert_replacement_text(*document, text.raw_identity())) : EventResult::Dropped;
-}
-
 void EventHandler::handle_gamepad_connected(Gamepad::GamepadDescription const& description)
 {
     auto active_document = m_navigable->active_document();

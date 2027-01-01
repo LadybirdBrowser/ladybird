@@ -25,7 +25,7 @@ use libweb_rust::editing::writing_suggestions::{self, Suggestion};
 use libweb_rust::html::key_input::{self, EventResult};
 
 use super::state::{PageState, PageStateRef, run_all};
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class, vm_of_cell};
+use crate::bindings::cpp_cell::{CppCell, WeakCppCell, vm_of_cell};
 use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::promise::{OnceSteps, TaskSource, queue_an_element_task};
 use crate::bindings::world::on_main_thread;
@@ -516,19 +516,4 @@ pub extern "C" fn web_page_did_complete_spelling_menu_action_for_testing(
     if let Some(answer) = answer {
         answer.resolve(vm, menu.to_utf16_string());
     }
-}
-
-/// Inserts the text over what is selected in the navigable whose active document this is.
-///
-/// # Safety
-///
-/// Runs script.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_page_insert_replacement_text(
-    document: &LentCppCell<cpp_class::Document>,
-    text: LentUtf16String<'_>,
-) -> EventResult {
-    let document = CppDocument::from_lent(document);
-    let cx = on_main_thread(Vm::of_this_thread());
-    key_input::insert_replacement_text(cx, document.cell(), &text.to_utf16_string())
 }
