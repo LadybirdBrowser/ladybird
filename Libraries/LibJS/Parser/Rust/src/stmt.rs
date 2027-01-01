@@ -170,6 +170,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
                 } else {
                     self.parse_expression(false, false)
                 };
+                self.note_result_use(argument, result_use::RETURN);
                 self.semicolon();
                 self.ast.push(tag::RETURN, start, argument, 0)
             }

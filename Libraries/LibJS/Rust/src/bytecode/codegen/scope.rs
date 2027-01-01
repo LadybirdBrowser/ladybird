@@ -478,6 +478,10 @@ impl CodeScope {
         self.current_block != BlockId::default()
     }
 
+    pub(super) fn has_scope_environment(&self) -> bool {
+        self.scope_environment_depth != 0
+    }
+
     pub(super) fn block_begin(&mut self) {
         self.block_starts
             .push((u32_from_usize(self.bindings.len()), self.current_block));

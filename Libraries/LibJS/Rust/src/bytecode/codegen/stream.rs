@@ -142,6 +142,7 @@ pub enum NameTargetKind {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ResultUse {
     Value,
+    Return,
     Discard,
     Test,
 }
@@ -708,6 +709,7 @@ pub(super) struct Disposal {
 #[derive(Clone, Copy)]
 enum BranchResult {
     Value(Operand),
+    Return,
     Discard,
     Test,
 }
@@ -2737,22 +2739,24 @@ impl Generator<'_> {
     }
 
     pub(super) fn conditional_after_consequent(&mut self) {
-        let end_label = self.new_label();
-        let expression = self.pop_branch_expression();
+        let mut expression = self.pop_branch_expression();
+        let else_label = expression.pending;
         match expression.result {
+            BranchResult::Return => self.return_statement(true),
             BranchResult::Value(dst) => self.finish_branch_value(dst),
             BranchResult::Discard | BranchResult::Test => self.discard_value(),
         }
-        self.jump(end_label);
-        self.bind_branch_label(expression.pending);
-        self.push_branch_expression(BranchExpression {
-            pending: end_label,
-            ..expression
-        });
+        if !matches!(expression.result, BranchResult::Return) {
+            expression.pending = self.new_label();
+            self.jump(expression.pending);
+        }
+        self.bind_branch_label(else_label);
+        self.push_branch_expression(expression);
     }
 
     /// The value on top of the stack is the left side of `&&`, `||` or `??`.
     pub(super) fn logical_after_left(&mut self, operator: LogicalOp, result_use: ResultUse) {
+        debug_assert!(result_use != ResultUse::Return);
         let (left, first_temporary, negated) = self.pop_test_operand();
         let expression = if self.shared_branches().is_some() {
             BranchExpression {
@@ -2829,6 +2833,7 @@ impl Generator<'_> {
     fn branch_result(&mut self, result_use: ResultUse) -> BranchResult {
         match result_use {
             ResultUse::Value => BranchResult::Value(self.temporary()),
+            ResultUse::Return => BranchResult::Return,
             ResultUse::Discard => BranchResult::Discard,
             ResultUse::Test => BranchResult::Test,
         }
@@ -2854,6 +2859,10 @@ impl Generator<'_> {
 
     pub(super) fn end_branch_expression(&mut self) {
         let expression = self.pop_branch_expression();
+        // NB: The consequent already returned. The enclosing return consumes the alternate directly.
+        if matches!(expression.result, BranchResult::Return) {
+            return;
+        }
         let BranchResult::Value(dst) = expression.result else {
             // NB: Nothing looks at this value.
             let value = self.pop_value();
@@ -3480,6 +3489,14 @@ impl Generator<'_> {
             result_use::STATEMENT if !self.tracks_completion() => ResultUse::Discard,
             result_use::TEST => ResultUse::Test,
             result_use::IF_TEST if !self.tracks_completion() => ResultUse::Test,
+            // Keep a single return when leaving the scope needs cleanup or an implicit await.
+            result_use::RETURN
+                if self.handler().is_none()
+                    && !self.context.scope.has_scope_environment()
+                    && !self.is_in_async_generator_function() =>
+            {
+                ResultUse::Return
+            }
             _ => ResultUse::Value,
         }
     }
