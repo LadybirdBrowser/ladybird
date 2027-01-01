@@ -1,0 +1,23 @@
+language = "C++"
+header = """/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */"""
+pragma_once = true
+include_version = true
+namespaces = ["DevTools", "FFI"]
+line_length = 120
+tab_width = 4
+no_includes = true
+sys_includes = ["stdint.h", "stddef.h"]
+includes = ["AK/Span.h"]
+usize_is_size_t = true
+documentation_style = "c++"
+
+[export]
+item_types = ["enums", "structs", "typedefs", "opaque", "functions"]
+
+[export.rename]
+# An ak::Span is laid out as an AK ReadonlySpan, which C++ passes it as.
+"Span" = "AK::ReadonlySpan"
