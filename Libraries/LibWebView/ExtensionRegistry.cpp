@@ -645,4 +645,9 @@ bool ExtensionRegistry::network_prediction_enabled()
     return FFI::web_extensions_network_prediction_enabled();
 }
 
+bool ExtensionRegistry::webrtc_may_bypass_proxies()
+{
+    return FFI::web_extensions_webrtc_may_bypass_proxies();
+}
+
 }

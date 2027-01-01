@@ -95,6 +95,12 @@ WEBVIEW_API void apply_dns_settings(Requests::RequestControlClient&);
 // Launches an ImageDecoder, which is listed with the given site, or with the given process if it serves no site.
 WEBVIEW_API ErrorOr<NonnullRefPtr<ImageDecoderControlClient>> launch_image_decoder_process(u64 owner_child_id, IsPrivate, Optional<Utf16String> const& site);
 
+// Whether WebRTC may use the network. None of its traffic can go through a proxy, so it may not while there is one, or
+// while an extension limits it to proxies.
+bool webrtc_may_use_network();
+// Ends the WebRTCClients. A renderer that needs one launches another.
+void terminate_webrtc_client_processes();
+
 // Launches a WebRTCClient that serves the given renderer alone, over the channel whose other end the renderer has, and
 // ends any helper the renderer had before. The helper exits once the renderer's end is gone.
 WEBVIEW_API ErrorOr<void> launch_webrtc_client_process(WebContentClient&, IPC::ChannelEnd<WebRTCClientServerEndpoint> const&);

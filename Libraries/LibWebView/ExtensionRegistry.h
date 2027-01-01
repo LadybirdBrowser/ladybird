@@ -256,6 +256,7 @@ public:
     // Keeps the values that extensions gave settings of the browser for their next start.
     void keep_browser_settings();
     static bool network_prediction_enabled();
+    static bool webrtc_may_bypass_proxies();
     RefPtr<Extension> find_by_uuid(StringView uuid) const;
     // The extension whose files the URL names, if it is an extension URL of a loaded extension.
     RefPtr<Extension> extension_for_url(URL::URL const&) const;

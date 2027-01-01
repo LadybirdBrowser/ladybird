@@ -2386,6 +2386,12 @@ pub extern "C" fn web_extensions_network_prediction_enabled() -> bool {
     abort_on_panic(browser_settings::network_prediction_enabled)
 }
 
+/// Whether WebRTC may connect without a proxy, see browser_settings::webrtc_may_bypass_proxies().
+#[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_webrtc_may_bypass_proxies() -> bool {
+    abort_on_panic(browser_settings::webrtc_may_bypass_proxies)
+}
+
 /// Calls `on_proxy` with the proxy for http URLs and the one for https URLs, and `on_excluded_host` with each entry that
 /// goes without one, of the configuration that an extension set. Returns false if none did, see
 /// browser_settings::proxy_configuration().

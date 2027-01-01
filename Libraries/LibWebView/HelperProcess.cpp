@@ -29,6 +29,7 @@
 #include <LibWebView/CameraDaemonSocket.h>
 #include <LibWebView/CameraServerControlClient.h>
 #include <LibWebView/CompositorClient.h>
+#include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionWebRequests.h>
 #include <LibWebView/HelperProcess.h>
 #include <LibWebView/ImageDecoderControlClient.h>
@@ -474,23 +475,39 @@ ErrorOr<NonnullRefPtr<ImageDecoderControlClient>> launch_image_decoder_process(u
     return launch_server_process_for<ImageDecoderControlClient>(owner_child_id, is_private, "ladybird-image"sv, {}, ImageDecoder::sandbox_policy(), site);
 }
 
+bool webrtc_may_use_network()
+{
+    return Application::proxy_configuration().is_empty()
+        && !Application::web_content_options().proxy_autoconfig_url.has_value()
+        && ExtensionRegistry::webrtc_may_bypass_proxies();
+}
+
+static void terminate_webrtc_client_processes(Function<bool(Process const&)> const& should_terminate)
+{
+    Vector<u64> child_ids;
+    Application::process_manager().for_each_process([&](Process& process) {
+        if (process.type() == ProcessType::WebRTCClient && should_terminate(process))
+            child_ids.append(process.child_id());
+    });
+    for (auto child_id : child_ids)
+        (void)Application::process_manager().terminate_child(child_id, Core::Process::TerminationMode::Forceful);
+}
+
+void terminate_webrtc_client_processes()
+{
+    terminate_webrtc_client_processes([](auto const&) { return true; });
+}
+
 ErrorOr<void> launch_webrtc_client_process(WebContentClient& client, IPC::ChannelEnd<WebRTCClientServerEndpoint> const& helper_end)
 {
     // A renderer only asks again once it has lost its helper, so one that is still around is on its way out. Never let
     // a renderer hold more than one.
-    Vector<u64> previous_helpers;
-    Application::process_manager().for_each_process([&](Process& process) {
-        if (process.type() == ProcessType::WebRTCClient && process.owner_child_id() == client.child_id())
-            previous_helpers.append(process.child_id());
-    });
-    for (auto child_id : previous_helpers)
-        (void)Application::process_manager().terminate_child(child_id, Core::Process::TerminationMode::Forceful);
+    terminate_webrtc_client_processes([&](auto const& process) { return process.owner_child_id() == client.child_id(); });
 
     Vector<ByteString> arguments;
-    // None of WebRTC's traffic could go through a proxy, so with one configured the helper gets no network access at
-    // all rather than reveal the user's address.
+    // Without the network, the helper cannot reveal the user's address.
     auto network_access = WebRTCClient::NetworkAccess::Allowed;
-    if (!Application::proxy_configuration().is_empty() || Application::web_content_options().proxy_autoconfig_url.has_value()) {
+    if (!webrtc_may_use_network()) {
         arguments.append("--disable-network"sv);
         network_access = WebRTCClient::NetworkAccess::Denied;
     }

@@ -236,10 +236,11 @@ const CONTROLLABLE: [((&str, &str), Accept); 4] = [
             .then(|| value.clone())
             .ok_or_else(|| "The value is not a boolean".to_owned())
     }),
-    // NB: Every other policy limits the routes or the interfaces that WebRTC may use, which the browser cannot do.
+    // NB: WebRTC cannot use a proxy, so it gets no network with "proxy_only". Every other policy limits the routes or the
+    //     interfaces that it may use, which the browser cannot do.
     (("privacy.network", "webRTCIPHandlingPolicy"), |value| {
         match value.as_str() {
-            Some("default") => Ok(value.clone()),
+            Some("default" | "proxy_only") => Ok(value.clone()),
             Some(policy) => Err(format!(
                 "The browser does not support the WebRTC IP handling policy {policy}"
             )),
@@ -456,6 +457,16 @@ pub fn network_prediction_enabled() -> bool {
             .winner("privacy.network", "networkPredictionEnabled")
             .map(|(_, value)| value)
             != Some(json!(false))
+    })
+}
+
+/// Whether WebRTC may connect without a proxy, as no extension limits it to proxies.
+pub fn webrtc_may_bypass_proxies() -> bool {
+    CONTROLLED.with_borrow(|controlled| {
+        controlled
+            .winner("privacy.network", "webRTCIPHandlingPolicy")
+            .map(|(_, value)| value)
+            != Some(json!("proxy_only"))
     })
 }
 
