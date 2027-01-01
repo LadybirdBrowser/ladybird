@@ -712,7 +712,7 @@ pub(crate) fn build_box_visual_context_nodes<Arena: PaintableRowsRead>(
         enclosing_stacking_context: if stacking_context_facts.establishes_stacking_context {
             slot
         } else {
-            inherited.enclosing_stacking_context
+            stacking_context_facts.enclosing_stacking_context
         },
     };
     assignment.record.output_for_descendants = descendant_contexts;
