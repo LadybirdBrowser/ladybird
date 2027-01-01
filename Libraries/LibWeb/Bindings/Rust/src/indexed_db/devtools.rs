@@ -52,19 +52,15 @@ fn name_of(string: &str) -> Name {
     name_from(&Utf16String::from_utf8(string))
 }
 
-fn utf8_of(string: &Utf16String) -> String {
-    String::from_utf16_lossy(&string.to_utf16())
-}
-
 fn string_of(name: &Name) -> String {
     String::from_utf16_lossy(&name.0)
 }
 
 /// The path of a database, or of an object store in it, which is a string that holds a JSON array.
 fn path_of(database_name: &Utf16String, object_store_name: Option<&Utf16String>) -> JsonValue {
-    let database_name = database_name_for_devtools(&utf8_of(database_name));
+    let database_name = database_name_for_devtools(&database_name.to_utf8());
     match object_store_name {
-        Some(object_store_name) => json!([database_name, utf8_of(object_store_name)]),
+        Some(object_store_name) => json!([database_name, object_store_name.to_utf8()]),
         None => json!([database_name]),
     }
     .to_string()
@@ -185,7 +181,7 @@ fn json_of_key_up_to_depth(key: &Key, depth: usize) -> JsonValue {
     }
     match key.value() {
         KeyValue::Double(value) => (*value).into(),
-        KeyValue::String(value) => utf8_of(value).into(),
+        KeyValue::String(value) => value.to_utf8().into(),
         KeyValue::Bytes(value) => value
             .iter()
             .map(|byte| format!("{byte:02x}"))
@@ -433,9 +429,9 @@ pub extern "C" fn web_rust_indexed_db_answer_devtools(
     let vm = Vm::of_this_thread();
     let document = document_of(vm, document);
     let json_of = |text: &LentUtf16String<'_>| -> JsonValue {
-        serde_json::from_str(&utf8_of(&text.to_utf16_string())).unwrap_or_default()
+        serde_json::from_str(&text.to_utf16_string().to_utf8()).unwrap_or_default()
     };
-    let host = utf8_of(&host.to_utf16_string());
+    let host = host.to_utf16_string().to_utf8();
     let names = json_of(&names);
     let realm = || {
         let (hosts, realms) = storage_hosts(vm, &document);

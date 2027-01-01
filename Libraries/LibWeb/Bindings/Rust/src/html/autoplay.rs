@@ -72,10 +72,7 @@ pub extern "C" fn web_html_add_autoplay_policy_of_site(site: usize, policy: Auto
     // SAFETY: Guaranteed by the caller.
     let site = unsafe { Utf16String::from_raw_borrowed(site) };
     let Some(url) = domurl::parse(site.as_units(), None, None) else {
-        ak::dbgln!(
-            "Invalid origin for autoplay exception: {}",
-            ak::Utf16View::from(site.as_units()).to_utf8()
-        );
+        ak::dbgln!("Invalid origin for autoplay exception: {}", site.to_utf8());
         return;
     };
     SETTINGS.with_borrow_mut(|settings| settings.site_policies.push((url.origin(), policy)));

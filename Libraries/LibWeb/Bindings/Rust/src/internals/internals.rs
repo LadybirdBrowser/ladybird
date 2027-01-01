@@ -1404,12 +1404,7 @@ impl Internals {
         url: UsvString,
     ) -> WebIdlResult<world::Value<'w>> {
         let url = Utf16String::from(url);
-        let type_error = |message: &str| {
-            Exception::type_error(&format!(
-                "{message}: '{}'",
-                ak::Utf16View::from(url.as_units()).to_utf8()
-            ))
-        };
+        let type_error = |message: &str| Exception::type_error(&format!("{message}: '{}'", url.to_utf8()));
         let document = document(cx);
         let parsed_url = document
             .encoding_parse_url(&url)

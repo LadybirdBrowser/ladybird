@@ -12,8 +12,8 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::time::{Duration, Instant};
 
+use ak::Utf16String;
 use ak::base64;
-use ak::{Utf16String, Utf16View};
 use encoding_rs::{Encoding, UTF_8};
 use libjs_rust::api::{
     ArrayBuffer, ArrayBufferShared, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Must as _, Object,
@@ -167,7 +167,7 @@ pub(crate) fn package_data(
             // If mimeType is not available return a Data URL without a media-type. [RFC2397].
             // https://github.com/w3c/FileAPI/issues/104
             let mime_string = match mime_type {
-                Some(mime_type) if !mime_type.is_empty() => Utf16View::from(mime_type.as_units()).to_utf8(),
+                Some(mime_type) if !mime_type.is_empty() => mime_type.to_utf8(),
                 _ => String::from("application/octet-stream"),
             };
             // OPTIMIZATION: Only the media type needs URL processing. Base64 symbols serialize unchanged.
