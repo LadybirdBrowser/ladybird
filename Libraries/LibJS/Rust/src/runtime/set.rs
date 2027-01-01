@@ -98,16 +98,18 @@ impl Set {
         self.storage.borrow().len()
     }
 
-    /// Calls the callback with every value, in insertion order. The callback must not modify the set.
-    pub fn for_each_value(&self, mut callback: impl FnMut(Value)) {
-        Storage::for_each_entry(&self.storage, |key, _| callback(key));
+    pub(super) fn next_value(&self, position: &Position) -> Option<Value> {
+        position.next(&self.storage.borrow()).map(|(key, _)| key)
     }
 
-    pub fn begin(&self) -> ConstIterator {
-        ConstIterator {
-            set: Gc::from_ref(self),
-            position: Position::first(&self.storage.borrow()),
-        }
+    /// Visit values in insertion order, including values added during iteration.
+    pub fn values(&self) -> impl Iterator<Item = Value> {
+        let position = Position::default();
+        core::iter::from_fn(move || self.next_value(&position))
+    }
+
+    pub fn for_each_value(&self, callback: impl FnMut(Value)) {
+        self.values().for_each(callback);
     }
 
     pub fn copy(&self, vm: &Vm) -> Gc<Set> {
@@ -115,39 +117,10 @@ impl Set {
         // FIXME: This is inefficient: it searches the result for every value. Copy the live entries of the storage
         //        instead.
         let result = Set::create(vm, realm);
-        let iterator = self.begin();
-        while !iterator.is_end() {
-            result.set_add(vm, iterator.current());
-            iterator.advance();
+        for value in self.values() {
+            result.set_add(vm, value);
         }
         result
-    }
-}
-
-/// An iterator that stays valid while the set is modified, with the visiting rules of Position.
-#[derive(Trace)]
-pub struct ConstIterator {
-    set: Gc<Set>,
-    position: Position,
-}
-
-impl ConstIterator {
-    pub(super) fn next_insertion_id(&self) -> u64 {
-        self.position.next_insertion_id()
-    }
-
-    pub fn is_end(&self) -> bool {
-        self.position.is_end(&self.set.storage.borrow())
-    }
-
-    /// operator++.
-    pub fn advance(&self) {
-        self.position.advance(&self.set.storage.borrow());
-    }
-
-    /// operator*.
-    pub fn current(&self) -> Value {
-        self.position.current(&self.set.storage.borrow()).0
     }
 }
 

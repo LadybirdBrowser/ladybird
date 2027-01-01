@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::cell::Cell;
-
 use libgc_api::Trace;
 
 use crate::bytecode::executable::StaticPropertyLookupCacheSite;
@@ -13,13 +11,14 @@ use crate::bytecode::property_access::get_own_property_without_side_effects;
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::member::NullableMember;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::array::Array;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::iterator::BuiltinIteratorNext;
-use crate::runtime::map::{ConstIterator, Map};
+use crate::runtime::map::{Map, Position};
 use crate::runtime::map_prototype::MapPrototype;
 use crate::runtime::object::{
     MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, PropertyKind, define_object_class,
@@ -30,7 +29,7 @@ use crate::runtime::realm_watchpoints::{inherits_without_own_properties, maps_ar
 
 /// Returns true if iterating a Map with iterator_method cannot be observed: iterator_method is this realm's original
 /// Map.prototype.entries, and %MapIteratorPrototype%.next is still the original data property. Walking the Map's
-/// storage with a live map::ConstIterator then produces the same entries as the iterator protocol.
+/// storage in insertion order then produces the same entries as the iterator protocol.
 pub fn map_iteration_is_unobservable(vm: &Vm, realm: Gc<Realm>, iterator_method: Gc<FunctionObject>) -> bool {
     let map_prototype = realm
         .intrinsics()
@@ -61,11 +60,10 @@ pub fn map_iteration_is_unobservable(vm: &Vm, realm: Gc<Realm>, iterator_method:
 #[derive(Trace)]
 pub struct MapIterator {
     base: Object,
-    map: Gc<Map>,
-    done: Cell<bool>,
+    map: NullableMember<Map>,
     #[gc(untraced)]
     iteration_kind: PropertyKind,
-    iterator: ConstIterator,
+    position: Position,
 }
 
 define_object_class!(MapIterator, extends: [Object], methods: {
@@ -98,15 +96,12 @@ impl MapIterator {
             return collect(map, PropertyKind::KeyAndValue, 0);
         }
         let iterator = Self::get_iterator_without_running_code(vm, realm, Value::from_object(object))?;
-        if iterator.done.get() {
-            return None;
-        }
         let result = collect(
-            iterator.map,
+            iterator.map.get()?,
             iterator.iteration_kind,
-            iterator.iterator.next_insertion_id(),
+            iterator.position.next_insertion_id(),
         )?;
-        iterator.done.set(true);
+        iterator.map.set(None);
         Some(result)
     }
 
@@ -141,10 +136,9 @@ impl MapIterator {
                 Some(realm.intrinsics().map_iterator_prototype()),
                 MayInterfereWithIndexedPropertyAccess::No,
             ),
-            map,
-            done: Cell::new(false),
+            map: NullableMember::new(Some(map)),
             iteration_kind,
-            iterator: map.begin(),
+            position: Position::default(),
         })
     }
 
@@ -169,29 +163,18 @@ impl MapIterator {
     /// code steps iterators with this too.
     #[inline(always)]
     pub fn step(&self, vm: &Vm) -> Option<Value> {
-        if self.done.get() {
+        let Some((key, value)) = self.map.get()?.next_entry(&self.position) else {
+            self.map.set(None);
             return None;
-        }
-        if self.iterator.is_end() {
-            self.done.set(true);
-            return None;
-        }
-
-        let entry = self.iterator.current();
-        self.iterator.advance();
+        };
         if self.iteration_kind == PropertyKind::Key {
-            return Some(entry.key);
+            return Some(key);
         }
         if self.iteration_kind == PropertyKind::Value {
-            return Some(entry.value);
+            return Some(value);
         }
 
         let realm = vm.current_realm().expect("an iterator steps in a realm");
-        Some(Value::from_object(Array::create_pair(
-            vm,
-            realm,
-            entry.key,
-            entry.value,
-        )))
+        Some(Value::from_object(Array::create_pair(vm, realm, key, value)))
     }
 }

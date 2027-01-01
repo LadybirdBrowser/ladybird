@@ -153,6 +153,29 @@ describe("Set and Map iteration while the collection changes", () => {
         expect(map.size).toBe(11);
     });
 
+    test("nested iteration resumes at each iterator's own position after compaction and clear", () => {
+        const map = new Map(Array.from({ length: 32 }, (_, i) => [i, i]));
+        const keys = map.keys();
+        const seen = [];
+        map.forEach((value, key) => {
+            seen.push(key);
+            if (key === 0) {
+                expect(keys.next().value).toBe(0);
+                expect(keys.next().value).toBe(1);
+                for (let i = 2; i < 31; ++i) map.delete(i);
+                expect(keys.next().value).toBe(31);
+            } else if (key === 1) {
+                map.clear();
+                map.set(2, 2);
+            }
+        });
+        expect(seen).toEqual([0, 1, 2]);
+        expect(keys.next()).toEqual({ value: 2, done: false });
+        expect(keys.next().done).toBeTrue();
+        map.set(3, 3);
+        expect(keys.next().done).toBeTrue();
+    });
+
     test("spread observes live semantics of partially consumed iterators", () => {
         const set = new Set([1, 2, 3]);
         const iterator = set.values();

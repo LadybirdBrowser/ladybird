@@ -302,14 +302,11 @@ fn print_map(print_context: &mut PrintContext<'_>, map: Gc<Map>, seen_objects: &
     print_type(print_context, "Map")?;
     js_out(print_context, " {")?;
     let mut first = true;
-    let iterator = map.begin();
-    while !iterator.is_end() {
-        let entry = iterator.current();
+    for (key, value) in map.entries() {
         print_separator(print_context, &mut first)?;
-        print_value(print_context, entry.key, seen_objects)?;
+        print_value(print_context, key, seen_objects)?;
         js_out(print_context, " => ")?;
-        print_value(print_context, entry.value, seen_objects)?;
-        iterator.advance();
+        print_value(print_context, value, seen_objects)?;
     }
     if !first {
         js_out(print_context, " ")?;
@@ -321,12 +318,9 @@ fn print_set(print_context: &mut PrintContext<'_>, set: Gc<Set>, seen_objects: &
     print_type(print_context, "Set")?;
     js_out(print_context, " {")?;
     let mut first = true;
-    let iterator = set.begin();
-    while !iterator.is_end() {
-        let value = iterator.current();
+    for value in set.values() {
         print_separator(print_context, &mut first)?;
         print_value(print_context, value, seen_objects)?;
-        iterator.advance();
     }
     if !first {
         js_out(print_context, " ")?;

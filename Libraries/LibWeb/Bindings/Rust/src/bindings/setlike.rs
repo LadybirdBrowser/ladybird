@@ -185,14 +185,10 @@ pub(crate) fn set_for_each<T: Setlike>(vm: &Vm) -> ThrowCompletionOr<Value> {
     let this_arg = vm.argument(1);
 
     // 6. For each value of set:
-    let iterator = set.begin();
-    while !iterator.is_end() {
+    for value in set.values() {
         // 1. Let jsValue be value converted to a JavaScript value.
-        let value = iterator.current();
-
         // 2. Perform ? Call(callbackFn, thisArg, « jsValue, jsValue, O»).
         call(vm, callback, this_arg, &[value, value, Value::from_object(wrapper)])?;
-        iterator.advance();
     }
 
     // 7. Return undefined.
