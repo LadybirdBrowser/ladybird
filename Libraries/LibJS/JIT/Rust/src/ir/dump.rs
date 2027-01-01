@@ -352,7 +352,11 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
             )
         }
         Op::InitializeNamed { offset } => inputs.after(f, format_args!("InitializeNamed +{offset}")),
-        Op::AllocateArray { count } => write!(f, "AllocateArray with {count} elements"),
+        Op::AllocateArray { count, shared: None } => write!(f, "AllocateArray with {count} elements"),
+        Op::AllocateArray {
+            count,
+            shared: Some(storage),
+        } => write!(f, "AllocateArray with {count} shared elements at {storage:#x}"),
         Op::VirtualObject {
             kind: VirtualObjectKind::Object { shape },
             ..

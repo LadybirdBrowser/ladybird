@@ -327,7 +327,7 @@ impl<'a> GraphBuilder<'a, '_> {
             debug_assert!(started, "iterators that are not done go on to the next case");
             let index = self.branch_to_next_case(&mut slow_paths, BranchCondition::NonNegativeInt32, &[iterator], true);
             let array = self.branch_to_slow_path(&mut slow_paths, BranchCondition::Object, &[next], true);
-            let array = self.branch_unless_elements_kind(&mut slow_paths, array, ElementsKind::Holey);
+            let array = self.branch_unless_elements_kind(&mut slow_paths, array, ElementsKind::HoleyOrShared);
             let array = self.cell_address(array);
             let array = self.branch_to_slow_path(&mut slow_paths, BranchCondition::MagicalLength, &[array], true);
             let index = self.emit(Op::UnboxInt32, &[index], Some(Repr::Int32));
@@ -442,7 +442,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let array = if kind == PropertyKind::Key {
             array
         } else {
-            self.branch_unless_elements_kind(slow_paths, array, ElementsKind::Holey)
+            self.branch_unless_elements_kind(slow_paths, array, ElementsKind::HoleyOrShared)
         };
         let array = self.cell_address(array);
         // NB: Array iterators iterate array-likes up to their `length`,

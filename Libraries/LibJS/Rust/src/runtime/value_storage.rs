@@ -10,8 +10,9 @@
 //! from the u32 immediately before that value, in the space left after the GC header. Storage
 //! beyond the largest size class is a large cell (see gc_allocator_set_large()), with blocks of its own.
 //!
-//! The object that owns the storage visits the values it uses and the ValueStorage cell, which visits nothing itself.
-//! An object can return large storage to the heap as soon as it replaces it. Smaller cells share a block
+//! The owner visits the values it uses and the ValueStorage cell. A shared buffer visits its own values
+//! once, independent of how many objects point into it. An object can return large, unshared storage
+//! to the heap as soon as it replaces it. Smaller cells share a block
 //! and are collected normally. Storage allocation never collects garbage, so an object may grow its storage in the middle
 //! of a change (a new shape set before its storage grows).
 
@@ -28,23 +29,139 @@ use crate::layout::member::ValueStorageSlot;
 use crate::layout::object::INDEXED_ELEMENTS_HEADER_SIZE;
 use crate::layout::value::Value;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+enum Ownership {
+    Private,
+    Shared,
+    /// At least one array using the shared buffer needed a private copy.
+    #[cfg(feature = "jit")]
+    SharedAndCopied,
+}
+
 #[repr(C)]
 pub struct ValueStorage {
     header: CellHeader,
-    _padding: [u8; 1],
+    ownership: Cell<Ownership>,
     capacity: u32,
     values: [Value; 0],
 }
 
 define_cell!(ValueStorage, Other);
 
-// SAFETY: The object that owns the storage visits the values it uses.
+// SAFETY: Visit all values when shared. Otherwise the owner visits the values it uses.
 unsafe impl Trace for ValueStorage {
-    fn trace(&self, _: &mut Visitor) {}
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        if self.ownership.get() != Ownership::Private {
+            visitor.visit_values(self.shared_values());
+        }
+    }
 
     fn edge_stores() -> EdgeStores {
         // SAFETY: store() and remember_range() record what goes into the values, and the collector reads the dirty parts itself.
         unsafe { EdgeStores::assume_recorded() }
+    }
+}
+
+impl ValueStorage {
+    fn new(capacity: u32, ownership: Ownership) -> Self {
+        Self {
+            header: CellHeader::for_class(Self::CLASS),
+            ownership: Cell::new(ownership),
+            capacity,
+            values: [],
+        }
+    }
+
+    #[inline(always)]
+    fn allocate(mut self, heap: &Heap, values: &[Value], fill: Value) -> Gc<Self> {
+        assert!(values.len() <= self.capacity as usize);
+        let Some(&index) = SIZE_CLASS_INDICES.get(self.capacity as usize) else {
+            return self.allocate_large(heap, values, fill);
+        };
+        let index = usize::from(index);
+        // A private buffer can use the spare slots. The capacity of a
+        // shared buffer is also the length of its immutable slice.
+        if self.ownership.get() == Ownership::Private {
+            self.capacity = SIZE_CLASS_CAPACITIES[index];
+        }
+        heap.allocate_storage_with_size_class(size_classes(heap)[index], self, values, fill)
+    }
+
+    /// Keep the requested capacity for large cells. Rounding up to whole
+    /// blocks would change when an object switches to sparse storage.
+    #[cold]
+    fn allocate_large(self, heap: &Heap, values: &[Value], fill: Value) -> Gc<Self> {
+        assert!(self.capacity <= MAX_CAPACITY);
+        let size = libgc_api::capi::gc_large_cell_capacity(VALUES_OFFSET + self.capacity as usize * size_of::<Value>());
+        let storage = heap.allocate_large_storage(size, self, fill);
+        // SAFETY: These are the newly allocated slots after the header.
+        // The caller checked that the initial values fit.
+        unsafe { core::ptr::copy_nonoverlapping(values.as_ptr(), storage.as_ptr().add(1).cast(), values.len()) };
+        storage
+    }
+
+    #[cfg(feature = "jit")]
+    pub(super) fn note_copy(&self) {
+        debug_assert!(self.ownership.get() != Ownership::Private);
+        self.ownership.set(Ownership::SharedAndCopied);
+    }
+
+    #[cfg(feature = "jit")]
+    pub(crate) fn has_been_copied(&self) -> bool {
+        self.ownership.get() == Ownership::SharedAndCopied
+    }
+
+    fn shared_values(&self) -> &[Value] {
+        debug_assert!(self.ownership.get() != Ownership::Private);
+        // SAFETY: The shared cell holds exactly capacity initialized values after its header.
+        unsafe { ak::slice_from_raw_parts(self.values.as_ptr(), self.capacity as usize) }
+    }
+}
+
+/// Packed immutable elements. Arrays can use them directly until the first write.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct SharedValues(Option<Gc<ValueStorage>>);
+
+impl SharedValues {
+    pub(super) fn new(heap: &Heap, values: &[Value]) -> Self {
+        if values.is_empty() {
+            return Self(None);
+        }
+        debug_assert!(!values.contains(&Value::EMPTY));
+        let count = u32::try_from(values.len()).expect("an array-like size fits in u32");
+        Self(Some(ValueStorage::new(count, Ownership::Shared).allocate(
+            heap,
+            values,
+            Value::EMPTY,
+        )))
+    }
+
+    #[cfg(feature = "jit")]
+    pub(crate) fn storage(&self) -> Option<Gc<ValueStorage>> {
+        self.0
+    }
+
+    /// The caller must not allow a collection while using this slice.
+    pub(crate) fn values(&self) -> &[Value] {
+        self.0.as_ref().map_or(&[], |storage| storage.shared_values())
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_none()
+    }
+
+    #[cfg(feature = "jit")]
+    pub(super) fn len(&self) -> usize {
+        self.0.map_or(0, |storage| storage.capacity as usize)
+    }
+}
+
+// SAFETY: This slot belongs to a shape's rare data, which traces it once.
+unsafe impl Trace for SharedValues {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        // SAFETY: The slot is owned by the shape, outside of the heap.
+        unsafe { visitor.visit_owned_option(&self.0) };
     }
 }
 
@@ -132,12 +249,7 @@ pub const CAPACITY_OFFSET: usize = core::mem::offset_of!(ValueStorage, capacity)
 /// The bytes every ValueStorage cell starts with, up to its values, as u64 words, with a capacity of zero, for JIT code
 /// that allocates storage itself.
 pub fn cell_header_template() -> [u64; VALUES_OFFSET / 8] {
-    let storage = ValueStorage {
-        header: CellHeader::for_class(ValueStorage::CLASS),
-        _padding: [0; 1],
-        capacity: 0,
-        values: [],
-    };
+    let storage = ValueStorage::new(0, Ownership::Private);
     let mut words = [0; VALUES_OFFSET / 8];
     // SAFETY: The cell is VALUES_OFFSET bytes of fields without padding, which the words have room for.
     unsafe {
@@ -165,57 +277,9 @@ pub fn allocate(heap: &Heap, capacity: u32, fill: Value) -> *mut Value {
 /// Like allocate(), with the initial values copied into the storage as it is made.
 #[inline(always)]
 pub fn allocate_with_values(heap: &Heap, capacity: u32, values: &[Value], fill: Value) -> *mut Value {
-    assert!(values.len() <= capacity as usize);
-    let Some(&index) = SIZE_CLASS_INDICES.get(capacity as usize) else {
-        let storage = allocate_large(heap, capacity, fill);
-        // SAFETY: This is new storage with room for at least values.len() values.
-        unsafe { core::ptr::copy_nonoverlapping(values.as_ptr(), storage, values.len()) };
-        return storage;
-    };
-    let index = usize::from(index);
-    let storage = heap.allocate_storage_with_size_class(
-        size_classes(heap)[index],
-        ValueStorage {
-            header: CellHeader::for_class(ValueStorage::CLASS),
-            _padding: [0; 1],
-            capacity: SIZE_CLASS_CAPACITIES[index],
-            values: [],
-        },
-        values,
-        fill,
-    );
-    // NB: The values follow the cell's header.
-    storage
-        .as_ptr()
-        .cast::<u8>()
-        .wrapping_add(VALUES_OFFSET)
-        .cast::<Value>()
-}
-
-/// Allocates a large cell for `capacity` values.
-///
-/// NB: The cell takes whole blocks, but its capacity stays the one asked for: objects store past their elements without
-///     checking that they stay dense as long as the storage has room, so more room would change what stays dense.
-#[cold]
-fn allocate_large(heap: &Heap, capacity: u32, fill: Value) -> *mut Value {
-    assert!(capacity <= MAX_CAPACITY);
-    let size = libgc_api::capi::gc_large_cell_capacity(VALUES_OFFSET + capacity as usize * size_of::<Value>());
-    let storage = heap.allocate_large_storage(
-        size,
-        ValueStorage {
-            header: CellHeader::for_class(ValueStorage::CLASS),
-            _padding: [0; 1],
-            capacity,
-            values: [],
-        },
-        fill,
-    );
-    // NB: The values follow the cell's header.
-    storage
-        .as_ptr()
-        .cast::<u8>()
-        .wrapping_add(VALUES_OFFSET)
-        .cast::<Value>()
+    let storage = ValueStorage::new(capacity, Ownership::Private).allocate(heap, values, fill);
+    // The values immediately follow the fixed-size header.
+    storage.as_ptr().wrapping_add(1).cast()
 }
 
 /// Tries to resize a large storage cell without copying it. Shrinking can return whole blocks,

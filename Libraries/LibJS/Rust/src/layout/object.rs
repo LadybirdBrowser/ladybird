@@ -46,6 +46,9 @@ pub enum IndexedStorageKind {
     Frozen,
     HoleySealed,
     HoleyFrozen,
+    /// Packed elements with default attributes in immutable storage.
+    /// A write must first give the object its own copy.
+    Shared,
 }
 
 /// The bits of Object::class_bits of an array.

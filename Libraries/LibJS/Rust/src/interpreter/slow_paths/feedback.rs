@@ -223,6 +223,7 @@ fn keyed_bits(vm: &Vm, keyed: KeyedSite<'_>, base: Value, property: Value) -> u3
         } else {
             bits |= match object.indexed_storage_kind() {
                 IndexedStorageKind::Packed => keyed_feedback_bits::PACKED,
+                IndexedStorageKind::Shared => keyed_feedback_bits::PACKED | keyed_feedback_bits::SHARED_ELEMENTS,
                 IndexedStorageKind::Holey => keyed_feedback_bits::HOLEY,
                 _ => return bits | keyed_feedback_bits::OTHER_ELEMENTS | keyed_feedback_bits::OUT_OF_BOUNDS,
             };

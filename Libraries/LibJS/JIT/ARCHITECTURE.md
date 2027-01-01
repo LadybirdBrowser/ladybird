@@ -250,7 +250,7 @@ names every op.
 | AppendElement | Appends an element below the capacity. |
 | PopElement | Takes the last packed element, below the capacity, leaving the empty value in its place. |
 | CallArrayPush | Appends an element, growing the elements, preserving every register. Pushes of several values that do not fit call it for each, and so do stores at the length that do not fit. |
-| CallStoreHoleyElement | Stores an element below the length of the holey elements of an array that `BranchCondition::HoleFillableArray` established runs no code, growing the elements where they have no room for it (or making them a dictionary, where the store is sparse), and making them packed where it filled their last hole, preserving every register. |
+| CallStoreIndexedElement | Stores a writable element below the length, detaching shared storage or growing holey storage as needed. For a hole, `BranchCondition::HoleFillableArray` has established that the store runs no code. Preserves every register. |
 | **Strings and for-in** | |
 | StringLength, LoadStringCodeUnit, LoadStringCodePoint | The length of a string, or a code unit or code point at an index in bounds. Reads return -1 if the storage requires a helper. Code points respect the logical length of a substring. Strings never change. |
 | SingleCharacterString | The VM's cached string for a Latin-1 code unit (refined below 256). |
@@ -267,7 +267,7 @@ names every op.
 | LoadGlobalBinding | A binding of the global declarative environment; exits while uninitialized. |
 | StoreGlobalBinding | Stores a mutable global binding; exits while uninitialized. |
 | **Allocation** | |
-| AllocateObject, AllocateArray | A new plain object or packed array; nothing can see it before it is stored. |
+| AllocateObject, AllocateArray | A new plain object or packed array. An array with a shared storage cell requires a private copy before writing. Nothing can see the result before it is stored. |
 | AllocateFunction, AllocateEnvironment | A new closure or lexical environment from its template. |
 | InitializeNamed, InitializeElement | Initializing stores into an object or array nothing else has seen. Those that directly follow the allocation need no write barrier, as their values were live while it ran. |
 | VirtualObject | An object escape analysis removed, as frame states need it; in no block, no code. Names the `AllocateObject` it stands for, which is the same object at every site of the code. |

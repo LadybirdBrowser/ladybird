@@ -2310,7 +2310,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.emit_allocate_object(node_id, *shape, *reserve)?;
             }
             Op::InitializeNamed { offset } => self.emit_initialize_named(node_id, *offset)?,
-            Op::AllocateArray { count } => self.emit_allocate_array(node_id, *count)?,
+            Op::AllocateArray { count, shared } => self.emit_allocate_array(node_id, *count, *shared)?,
             Op::AllocateFunction {
                 executable,
                 shared_function_data_index,
@@ -2625,7 +2625,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             Op::PopElement => self.emit_pop_element_node(node_id),
             Op::CallArrayPush => self.emit_call_array_push(node_id),
             Op::CallArraySplice { returns_removed } => self.emit_call_array_splice(node_id, *returns_removed),
-            Op::CallStoreHoleyElement => self.emit_call_store_holey_element(node_id),
+            Op::CallStoreIndexedElement => self.emit_call_store_indexed_element(node_id),
             Op::OpenArrayIteration => self.emit_open_iteration(node_id, self.runtime.open_array_iteration),
             Op::OpenPropertyIteration => self.emit_open_property_iteration(node_id),
             Op::LoadArrayIteratorArray => self.emit_load_array_iterator_array(node_id),

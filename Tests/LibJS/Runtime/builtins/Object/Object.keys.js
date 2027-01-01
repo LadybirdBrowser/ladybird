@@ -244,3 +244,76 @@ test("enumerating gapped indices across the small integer string cache", () => {
         expect(Reflect.ownKeys(array)).toEqual([...expected, "length"]);
     }
 });
+
+test("key arrays detach independently on writes, deletes and changes of length", () => {
+    const source = {};
+    for (let i = 0; i < 80; ++i) source["name" + i] = i;
+    const names = Object.getOwnPropertyNames(source);
+    const keys = Object.keys(source);
+    const all = Reflect.ownKeys(source);
+
+    keys.length = 5;
+    keys.length = 80;
+    expect(5 in keys).toBeFalse();
+    expect(79 in keys).toBeFalse();
+    expect(keys[4]).toBe("name4");
+    delete keys[1];
+    keys[0] = "changed";
+    names.reverse();
+    names.splice(2, 1, "other");
+    expect(names[0]).toBe("name79");
+    expect(names[2]).toBe("other");
+    expect(keys[2]).toBe("name2");
+    expect(all.length).toBe(80);
+    expect(all[0]).toBe("name0");
+    expect(all[1]).toBe("name1");
+    expect(all[79]).toBe("name79");
+    expect(Object.keys(source)).toEqual(all);
+});
+
+test("bulk array writes leave other key lists unchanged", () => {
+    const source = { a: 1, b: 2, c: 3, d: 4 };
+    const original = Object.keys(source);
+    const copied = Object.keys(source);
+    const spliced = Object.keys(source);
+    const filled = Object.keys(source);
+
+    copied.copyWithin(1, 0, 3);
+    expect(copied).toEqual(["a", "a", "b", "c"]);
+    expect(spliced.splice(1, 2, "x")).toEqual(["b", "c"]);
+    expect(spliced).toEqual(["a", "x", "d"]);
+    filled.fill("z", 1, 3);
+    expect(filled).toEqual(["a", "z", "z", "d"]);
+    expect(original).toEqual(["a", "b", "c", "d"]);
+    expect(Object.keys(source)).toEqual(original);
+});
+
+test("cached keys outlive changes to the source and moving collection", () => {
+    const source = {};
+    // Use enough keys that the storage takes a large cell.
+    for (let i = 0; i < 1100; ++i) source["long key " + i] = i;
+    const a = Symbol("a");
+    const b = Symbol("b");
+    source[a] = 1;
+    source[b] = 2;
+    const old = Object.keys(source);
+    const symbols = Object.getOwnPropertySymbols(source);
+    delete source[a];
+    delete source["long key 0"];
+    const keys = Object.keys(source);
+    const names = Object.getOwnPropertyNames(source);
+    runAfterMovingCollection(() => {
+        expect(old[0]).toBe("long key 0");
+        expect(old.pop()).toBe("long key 1099");
+        expect(symbols).toEqual([a, b]);
+        Object.seal(keys);
+        keys[0] = "changed";
+        Object.freeze(names);
+        gc();
+        expect(names[0]).toBe("long key 1");
+        expect(names.at(-1)).toBe("long key 1099");
+        expect(keys[0]).toBe("changed");
+        expect(Object.keys(source)).toEqual(names);
+        expect(Object.getOwnPropertySymbols(source)).toEqual([b]);
+    });
+});

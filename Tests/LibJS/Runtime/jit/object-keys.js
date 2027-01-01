@@ -36,3 +36,26 @@ test("Object.keys returns independent arrays and falls back before observing a p
     expect(keys("ab")).toEqual(["0", "1"]);
     expect(() => keys(null)).toThrow(TypeError);
 });
+
+test("compiled key lists keep their storage through a moving collection", () => {
+    const list = new Function("object", "return Object.keys(object);");
+    const source = {};
+    for (let i = 0; i < 80; ++i) source["long key " + i] = i;
+    jit.prepare(list);
+    for (let i = 0; i < 10; ++i) list(source);
+    expect(jit.compile(list)).toBe(jit.enabled);
+
+    const saved = list(source);
+    const exits = jit.exitCount(list);
+    runAfterMovingCollection(() => {
+        const keys = list(source);
+        keys[0] = 123;
+        expect(saved[0]).toBe("long key 0");
+        expect(keys[79]).toBe("long key 79");
+        expect(list(source)).toEqual(saved);
+        if (!jit.forcesExits) {
+            expect(jit.isCompiled(list)).toBe(jit.enabled);
+            expect(jit.exitCount(list)).toBe(exits);
+        }
+    });
+});

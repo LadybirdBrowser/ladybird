@@ -54,6 +54,19 @@ impl GraphBuilder<'_, '_> {
         })
     }
 
+    /// Loads can take shared storage. Keep the same check as for a store
+    /// at sites that have only seen writable elements.
+    pub(super) fn load_kind(&self, instruction: &Instruction, kind: ElementsKind) -> ElementsKind {
+        if self
+            .keyed_feedback_bits(instruction)
+            .is_some_and(|bits| bits & crate::snapshot::keyed_feedback_bits::SHARED_ELEMENTS != 0)
+        {
+            kind.including_shared()
+        } else {
+            kind
+        }
+    }
+
     /// The elements kind the keyed feedback of `instruction` saw, if it saw
     /// only int32 indices in bounds of one kind.
     fn speculated_elements_kind(&self, instruction: &Instruction) -> Option<ElementsKind> {
@@ -110,7 +123,7 @@ impl GraphBuilder<'_, '_> {
     pub(super) fn element_storage_and_bound(&mut self, kind: ElementsKind, address: NodeId) -> (NodeId, NodeId) {
         let count = |builder: &mut Self, op| builder.emit(op, &[address], Some(Repr::Int32));
         match kind {
-            ElementsKind::Packed | ElementsKind::Holey => {
+            ElementsKind::Packed | ElementsKind::Holey | ElementsKind::PackedOrShared | ElementsKind::HoleyOrShared => {
                 let length = count(self, Op::LoadElementsLength);
                 let capacity = count(self, Op::LoadElementsCapacity);
                 let bound = self.emit(Op::Uint32Min, &[length, capacity], Some(Repr::Int32));
@@ -285,7 +298,7 @@ impl GraphBuilder<'_, '_> {
         else {
             return Ok(false);
         };
-        let (address, index) = self.element_access(kind, object, index)?;
+        let (address, index) = self.element_access(self.load_kind(&load.instruction, kind), object, index)?;
         let mut present = self.constant(value::TRUE);
         if kind == ElementsKind::Holey {
             // A hole is absent only if the prototype chain supplies no element.
@@ -335,7 +348,7 @@ impl GraphBuilder<'_, '_> {
         let Some(kind) = self.speculated_elements_kind(instruction) else {
             return Ok(false);
         };
-        let (storage, index) = self.element_access(kind, base, property)?;
+        let (storage, index) = self.element_access(self.load_kind(instruction, kind), base, property)?;
         let mut value = self.load_element(kind, storage, index);
         if kind == ElementsKind::Holey {
             value = self.emit_checked(Op::CheckNotHole, &[value], Some(Repr::Tagged));
@@ -357,6 +370,16 @@ impl GraphBuilder<'_, '_> {
         let Some(kind) = self.speculated_elements_kind(instruction) else {
             return Ok(false);
         };
+        // The general store can copy shared buffers without exiting.
+        // An inlined literal may already have its own storage even
+        // though the interpreter saw a shared buffer.
+        if self.load_kind(instruction, kind) != kind
+            && !self
+                .peek(base)
+                .is_some_and(|base| matches!(self.graph.node(base.node).op, Op::AllocateArray { shared: None, .. }))
+        {
+            return Ok(false);
+        }
         let value = self.read_value(src)?;
         let value = match (kind.stored_repr(), self.graph.node(value).repr) {
             (Repr::Int32, Some(Repr::Int32)) => value,

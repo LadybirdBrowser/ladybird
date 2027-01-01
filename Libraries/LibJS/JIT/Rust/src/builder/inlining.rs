@@ -1329,7 +1329,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             return self.inlined_call_arguments();
         }
         let array = self.peek(operand)?.node;
-        let Op::AllocateArray { count } = self.graph.node(array).op else {
+        let Op::AllocateArray { count, shared: None } = self.graph.node(array).op else {
             return None;
         };
         // NB: Only the literal's initializers may follow the allocation. Nothing

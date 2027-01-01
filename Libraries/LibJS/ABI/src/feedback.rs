@@ -122,6 +122,8 @@ pub mod keyed_feedback_bits {
     pub const MAGICAL_LENGTH: u32 = 1 << 24;
     /// GetLength on a primitive string. This instruction records no keys, so it can share a bit with STRING_KEY.
     pub const STRING_LENGTH: u32 = STRING_KEY;
+    /// Indexed accesses to shared packed elements. GetLength sees no index keys.
+    pub const SHARED_ELEMENTS: u32 = MAGICAL_LENGTH;
     pub const DIRECT_INDEXED_GETTER: u32 = 1 << 25;
 
     // The kinds of iterators that GetIterator got, in the keyed feedback slot it shares with the IteratorStep and

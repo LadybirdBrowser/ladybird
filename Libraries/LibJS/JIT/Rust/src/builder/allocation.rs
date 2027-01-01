@@ -146,15 +146,20 @@ impl GraphBuilder<'_, '_> {
         Ok(true)
     }
 
-    /// Build a packed array literal or the pair produced by an entries iterator.
-    pub(super) fn allocate_array(&mut self, values: &[NodeId]) -> NodeId {
-        debug_assert!(self.can_allocate_array(values.len()));
+    /// A new array with its own or shared storage in this realm.
+    pub(super) fn allocate_array_storage(&mut self, count: u32, shared: Option<CellId>) -> NodeId {
         let shape = self.runtime.array_allocation.shape;
         if !shape.is_null() {
             self.embed(shape);
         }
+        self.emit(Op::AllocateArray { count, shared }, &[], Some(Repr::Tagged))
+    }
+
+    /// Build a packed array literal or the pair produced by an entries iterator.
+    pub(super) fn allocate_array(&mut self, values: &[NodeId]) -> NodeId {
+        debug_assert!(self.can_allocate_array(values.len()));
         let count = u32::try_from(values.len()).expect("array literals have fewer than 2^32 elements");
-        let array = self.emit(Op::AllocateArray { count }, &[], Some(Repr::Tagged));
+        let array = self.allocate_array_storage(count, None);
         for (index, value) in (0u32..).zip(values.iter().copied()) {
             self.emit(Op::InitializeElement { index }, &[array, value], None);
         }

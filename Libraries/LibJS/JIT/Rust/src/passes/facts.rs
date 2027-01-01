@@ -1244,9 +1244,11 @@ fn narrow_unless_shared<'w, T: Copy>(
 pub(super) fn elements_kind_implies(known: ElementsKind, kind: ElementsKind) -> Option<bool> {
     match (known, kind) {
         _ if known == kind => Some(true),
-        (ElementsKind::Packed, ElementsKind::Holey) => Some(true),
-        (ElementsKind::Holey, ElementsKind::Packed) => None,
-        _ => Some(false),
+        (ElementsKind::TypedArray(_), _) | (_, ElementsKind::TypedArray(_)) => Some(false),
+        (ElementsKind::Packed, _) | (_, ElementsKind::HoleyOrShared) => Some(true),
+        // A shared buffer passes a read check but still needs to detach
+        // before any store. A holey check may also have seen packed data.
+        _ => None,
     }
 }
 

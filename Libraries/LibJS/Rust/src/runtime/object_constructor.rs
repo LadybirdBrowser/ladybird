@@ -37,7 +37,7 @@ use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::set_iterator::SetIterator;
-use crate::runtime::shape::ShapeKey;
+use crate::runtime::shape::{Shape, ShapeKey};
 use crate::runtime::static_properties::{intrinsic, length, method, prototype, static_property_table, string};
 use crate::runtime::typed_array::{TypedArrayBase, typed_array_get_element};
 use crate::runtime::value::same_value;
@@ -634,6 +634,23 @@ impl OwnPropertyList {
         Some(indices + usize::from(length) + object.shape().own_key_count(self))
     }
 
+    /// Share a single key list unless we need to prepend indices or replace
+    /// the keys with key-value pairs. Only Reflect.ownKeys can need two lists.
+    #[inline(always)]
+    fn key_elements(self, vm: &Vm, defer_gc: &DeferGc<'_>, shape: &Shape, prefix: usize) -> NewElements {
+        if shape.property_count() == 0 {
+            return NewElements::allocate(vm, defer_gc, prefix);
+        }
+        let [keys, symbols] = shape.own_keys(vm, self);
+        if !symbols.is_empty() {
+            NewElements::packed_with_prefix(vm, defer_gc, prefix, &[keys.values(), symbols.values()])
+        } else if prefix == 0 && self != Self::Entries {
+            NewElements::shared(defer_gc, &keys)
+        } else {
+            NewElements::packed_with_prefix(vm, defer_gc, prefix, &[keys.values()])
+        }
+    }
+
     /// The JIT calls this without a native frame. Decline before invoking any user code.
     #[inline(always)]
     pub(crate) fn try_create_array(self, vm: &Vm, realm: Gc<Realm>, value: Value) -> Option<Value> {
@@ -652,21 +669,10 @@ impl OwnPropertyList {
         let enumerable_only = self.enumerable_only();
         let array = Array::create_with_elements(vm, realm, |defer_gc| {
             if self == Self::Symbols && object.shape().has_default_string_properties_in_order() {
-                return NewElements::packed(vm, defer_gc, &[]);
+                return NewElements::EMPTY;
             }
-            // NB: Copy out the named keys before allocating any strings. The array constructor defers
-            //     collection until the result owns all of them.
             let prefix = indices + usize::from(include_length);
-            let mut elements = object
-                .shape()
-                .with_own_keys(vm, |strings, enumerable, symbols| match self {
-                    Self::Keys | Self::Values | Self::Entries => {
-                        NewElements::packed_with_prefix(vm, defer_gc, prefix, &[enumerable])
-                    }
-                    Self::Names => NewElements::packed_with_prefix(vm, defer_gc, prefix, &[strings]),
-                    Self::Symbols => NewElements::packed(vm, defer_gc, &[symbols]),
-                    Self::AllKeys => NewElements::packed_with_prefix(vm, defer_gc, prefix, &[strings, symbols]),
-                });
+            let mut elements = self.key_elements(vm, defer_gc, &object.shape(), prefix);
             if prefix == 0 {
                 return elements;
             }
@@ -1321,6 +1327,7 @@ pub(crate) fn try_own_property_descriptor_without_running_code(vm: &Vm, receiver
 /// Object.values and Object.entries when the enumerable own properties are data properties in storage.
 /// Both operations read the same properties. Specialize the copy loop
 /// so Object.values can move contiguous runs without constructing pairs.
+#[inline(always)]
 fn values_from_storage<const ENTRIES: bool>(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) -> Option<Value> {
     let (indices, view) = object.enumerable_indices::<true>()?;
     let shape = object.shape();
@@ -1343,9 +1350,7 @@ fn values_from_storage<const ENTRIES: bool>(vm: &Vm, realm: Gc<Realm>, object: G
             PropertyKind::Value
         };
         let mut elements = if ENTRIES {
-            shape.with_own_keys(vm, |_, keys, _| {
-                NewElements::packed_with_prefix(vm, defer_gc, indices, &[keys])
-            })
+            OwnPropertyList::Entries.key_elements(vm, defer_gc, &shape, indices)
         } else {
             let named = offsets
                 .as_ref()

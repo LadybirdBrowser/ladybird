@@ -894,11 +894,15 @@ fn visit_node(graph: &mut Graph, node_id: NodeId, facts: &mut Facts, decisions: 
         // NB: SliceArguments is a runtime call that makes a new array and
         //     runs nothing else.
         Op::AllocateFunction { .. } | Op::SliceArguments => new_object(facts, node_id),
-        Op::AllocateArray { count } => {
-            // A new array, with packed elements if it has any.
+        Op::AllocateArray { count, shared } => {
             new_object(facts, node_id);
             if count != 0 {
-                facts.set_elements_kind(node_id, ElementsKind::Packed);
+                let kind = if shared.is_some() {
+                    ElementsKind::PackedOrShared
+                } else {
+                    ElementsKind::Packed
+                };
+                facts.set_elements_kind(node_id, kind);
                 facts.set_anchor(node_id, Established::ElementsKind, node_id);
             }
         }
@@ -999,7 +1003,13 @@ fn establishes(op: &Op, test: &Op) -> bool {
                     condition: BranchCondition::ElementsKind(kind),
                     holds: true,
                 } => *kind,
-                Op::AllocateArray { count } if *count != 0 => ElementsKind::Packed,
+                Op::AllocateArray { count, shared } if *count != 0 => {
+                    if shared.is_some() {
+                        ElementsKind::PackedOrShared
+                    } else {
+                        ElementsKind::Packed
+                    }
+                }
                 _ => return false,
             };
             elements_kind_implies(known, *kind) == Some(true)
