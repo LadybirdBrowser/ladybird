@@ -1320,6 +1320,8 @@ fn fake_object_layout() -> RuntimeLayout {
         object_flag_requires_slow_add_own_property: FLAG_REQUIRES_SLOW_ADD_OWN_PROPERTY,
         named_properties_capacity: -8,
         shape_property_count: 80,
+        shape_flags: 0,
+        shape_flag_needs_property_filter: 0,
         typed_array_cached_data_offset: 32,
         typed_array_cached_data_offset_invalid: u64::MAX,
         typed_array_array_length: 40,

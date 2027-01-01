@@ -80,3 +80,30 @@ test("Object.keys length falls back before calling proxy traps", () => {
     expect(() => count(proxy)).toThrow(RangeError);
     expect(calls).toBe(1);
 });
+
+test("property counts on different shapes follow index additions and new getters", () => {
+    for (const method of ["keys", "values", "entries", "getOwnPropertyNames"]) {
+        const count = new Function("o", "return Object." + method + "(o).length");
+        const object = {};
+        for (let i = 0; i < 160; ++i) object["k" + i] = i;
+        jit.prepare(count);
+        for (let i = 0; i < 10; ++i) count(i & 1 ? object : { a: 1 });
+        expect(jit.compile(count)).toBe(jit.enabled);
+        expect(count(object)).toBe(160);
+        object.extra = 1;
+        expect(count(object)).toBe(161);
+        expect(jit.exitCount(count)).toBe(0);
+        const readsValues = method === "values" || method === "entries";
+        let reads = 0;
+        Object.defineProperty(object, "k0", {
+            get() {
+                ++reads;
+                delete this.k1;
+            },
+        });
+        expect(count(object)).toBe(readsValues ? 160 : 161);
+        expect(reads).toBe(readsValues ? 1 : 0);
+        object[123] = 4;
+        expect(count(object)).toBe(readsValues ? 161 : 162);
+    }
+});

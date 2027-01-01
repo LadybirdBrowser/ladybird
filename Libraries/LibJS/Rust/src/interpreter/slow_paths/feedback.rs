@@ -317,21 +317,29 @@ pub fn record_forwarded_call_from_native(
 /// object without indices. JIT code checks both facts at the call site.
 pub fn record_own_keys_argument(vm: &Vm, argument: Value) {
     with_native_call_site(vm, |call| {
-        if call.flags.get() & call_feedback_flags::NO_SINGLE_ARGUMENT_SHAPE != 0 {
+        use call_feedback_flags::{NO_SINGLE_ARGUMENT_SHAPE, NON_DEFAULT_ARGUMENT_PROPERTIES};
+
+        let flags = call.flags.get();
+        let both = NO_SINGLE_ARGUMENT_SHAPE | NON_DEFAULT_ARGUMENT_PROPERTIES;
+        if flags & both == both {
             return;
         }
-        let shape = if let Some(object) = argument.is_object().then(|| argument.as_object())
-            && core::ptr::eq(object.class(), Object::CLASS)
-            && object.indexed_array_like_size() == 0
-            && !object.has_unimplemented_properties()
-            && !object.has_static_placeholders()
-            && !object.shape().is_dictionary()
-        {
-            Some(object.shape())
-        } else {
-            None
+        let Some(object) = argument.is_object().then(|| argument.as_object()).filter(|object| {
+            core::ptr::eq(object.class(), Object::CLASS)
+                && object.indexed_array_like_size() == 0
+                && !object.has_unimplemented_properties()
+                && !object.has_static_placeholders()
+        }) else {
+            call.flags.set(flags | both);
+            return;
         };
-        call.record_argument_shape(shape);
+        let shape = object.shape();
+        if !shape.has_default_string_properties_in_order() {
+            call.flags.set(flags | NON_DEFAULT_ARGUMENT_PROPERTIES);
+        }
+        if flags & NO_SINGLE_ARGUMENT_SHAPE == 0 {
+            call.record_argument_shape((!shape.is_dictionary()).then_some(shape));
+        }
     });
 }
 

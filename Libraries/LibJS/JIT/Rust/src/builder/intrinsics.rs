@@ -3011,15 +3011,17 @@ impl<'a> GraphBuilder<'a, '_> {
     /// A non-dictionary shape fixes the named keys. Objects of other
     /// classes can share the shape and have additional own keys, and
     /// adding an index does not cause a shape transition.
-    fn check_own_key_shape(&mut self, argument: NodeId, keys: OwnKeysSnapshot) -> Result<(), CompileFailure> {
-        let object = self.check_object(argument);
-        let object = self.check_shapes(
-            object,
-            &[ShapeCheck {
-                shape: keys.shape,
-                dictionary_generation: None,
-            }],
-        );
+    fn check_plain_named_object(&mut self, argument: NodeId, shape: Option<CellId>) -> Result<NodeId, CompileFailure> {
+        let mut object = self.check_object(argument);
+        if let Some(shape) = shape {
+            object = self.check_shapes(
+                object,
+                &[ShapeCheck {
+                    shape,
+                    dictionary_generation: None,
+                }],
+            );
+        }
         let address = self.cell_address(object);
         let mut slow_paths = self.start_slow_paths(None)?;
         self.exit_with_instead_of_slow_path(&mut slow_paths, ExitKind::BadShape);
@@ -3030,14 +3032,7 @@ impl<'a> GraphBuilder<'a, '_> {
             true,
         );
         self.join_slow_paths(slow_paths, None);
-        // Accessors can replace non-writable data properties without
-        // a shape change. Check those even for a count.
-        for slot in &self.snapshot[keys.values] {
-            if !slot.holds_data {
-                self.load_named(object, slot.offset);
-            }
-        }
-        Ok(())
+        Ok(object)
     }
 
     /// Compute the number of own properties without allocating the result array when the length
@@ -3110,8 +3105,33 @@ impl<'a> GraphBuilder<'a, '_> {
         let receiver = self.read(this_value)?;
         let argument = self.read(*object)?;
         let count = if let Some(keys) = self.own_key_shape(call_feedback) {
-            self.check_own_key_shape(argument, keys)?;
+            let object = self.check_plain_named_object(argument, Some(keys.shape))?;
+            // Accessors can replace non-writable data properties without
+            // a shape change. Check those even for a count.
+            for slot in &self.snapshot[keys.values] {
+                if !slot.holds_data {
+                    self.load_named(object, slot.offset);
+                }
+            }
             self.int32_constant(keys.count)
+        } else if self.may_speculate(ExitKind::BadShape)
+            && self.may_speculate(ExitKind::NotObject)
+            && self.call_feedback(call_feedback).is_some_and(|feedback| {
+                use call_feedback_flags::{NO_SINGLE_ARGUMENT_SHAPE, NON_DEFAULT_ARGUMENT_PROPERTIES};
+                feedback.flags & (NO_SINGLE_ARGUMENT_SHAPE | NON_DEFAULT_ARGUMENT_PROPERTIES)
+                    == NO_SINGLE_ARGUMENT_SHAPE
+            })
+        {
+            // Different shapes and dictionaries can still all have only
+            // default string properties. Read the current count each time.
+            let object = self.check_plain_named_object(argument, None)?;
+            let address = self.cell_address(object);
+            let count = self.emit_checked(Op::LoadDefaultPropertyCount, &[address], Some(Repr::Int32));
+            if intrinsic == Intrinsic::ObjectGetOwnPropertySymbols {
+                self.int32_constant(0)
+            } else {
+                self.emit_checked(Op::CheckNonNegativeInt32, &[count], Some(Repr::Int32))
+            }
         } else {
             let count = self.emit(
                 Op::CallIntrinsic { intrinsic: count },

@@ -2417,6 +2417,21 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.masm.bind(object);
             }
             Op::CheckShape { shapes } => self.emit_check_shape(node_id, shapes),
+            Op::LoadDefaultPropertyCount => {
+                let exit = self.exit_site(node_id);
+                let layout = self.runtime.layout;
+                let output = self.output(node_id);
+                let shape = Address::new(self.input(node_id, 0), self.runtime.offsets.object_shape as i32);
+                self.emit_load_compressed_cell(output, &shape);
+                self.masm.branch_test8_memory(
+                    Condition::NonZero,
+                    &Address::new(output, layout.shape_flags as i32),
+                    layout.shape_flag_needs_property_filter,
+                    exit,
+                );
+                self.masm
+                    .load32(output, &Address::new(output, layout.shape_property_count as i32));
+            }
             Op::CheckPrototypeChainValid { validity } => {
                 let exit = self.exit_site(node_id);
                 let scratch = self.pinned.scratch;
