@@ -1031,29 +1031,14 @@ impl Object {
 
     // 10.1.12 OrdinaryObjectCreate ( proto [ , additionalInternalSlotsList ] ), https://tc39.es/ecma262/#sec-ordinaryobjectcreate
     pub fn create(vm: &Vm, realm: Gc<Realm>, prototype: Option<Gc<Object>>) -> Gc<Object> {
-        let Some(prototype) = prototype else {
-            let object = Self::new_with_shape(
-                Self::CLASS,
-                realm.empty_object_shape(),
-                MayInterfereWithIndexedPropertyAccess::No,
-            );
-            return Self::allocate_plain_object(vm, object, 0);
+        let shape = match prototype {
+            None => realm.empty_object_shape(),
+            Some(prototype) if prototype == realm.object_prototype() => realm.new_object_shape(),
+            Some(prototype) => realm
+                .empty_object_shape()
+                .create_prototype_transition(vm, Some(prototype)),
         };
-        if prototype == realm.object_prototype() {
-            let object = Self::new_with_shape(
-                Self::CLASS,
-                realm.new_object_shape(),
-                MayInterfereWithIndexedPropertyAccess::No,
-            );
-            return Self::allocate_plain_object(vm, object, 0);
-        }
-        let object = Self::new_with_prototype(
-            vm,
-            Self::CLASS,
-            realm,
-            Some(prototype),
-            MayInterfereWithIndexedPropertyAccess::No,
-        );
+        let object = Self::new_with_shape(Self::CLASS, shape, MayInterfereWithIndexedPropertyAccess::No);
         Self::allocate_plain_object(vm, object, 0)
     }
 
