@@ -422,6 +422,12 @@ fn collect_garbage(vm: &Vm) -> ThrowCompletionOr<Value> {
     Ok(Value::UNDEFINED)
 }
 
+/// Zeroes the 8 KiB of stack below its caller, like GC::scrub_stack_for_testing() does for C++ tests.
+#[inline(never)]
+fn scrub_unused_stack() {
+    core::hint::black_box(&mut [0u8; 8 * 1024]);
+}
+
 /// Runs collections that flush the code of every function that nothing but the function holds, whatever its age:
 /// only the JIT code if the argument is "jit", only the executables without JIT code that needs them if it is
 /// "bytecode", and all of both otherwise.
@@ -437,6 +443,9 @@ fn flush_code(vm: &Vm) -> ThrowCompletionOr<Value> {
     };
     // NB: A compile job holds its executable, which would keep the code from being flushed.
     libjs_rust::jit::tier_up::wait_for_compile_jobs(vm);
+    // NB: The collector scans the stack conservatively, and its own frames do not overwrite all of what earlier calls
+    //     left there.
+    scrub_unused_stack();
     vm.code_flushing.flush_at_next_collection(layers);
     vm.heap().collect_garbage();
     // NB: JIT code holds its executable until it is flushed after the first collection, so the second one can flush

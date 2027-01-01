@@ -18,7 +18,8 @@
 //!   `jit.compile(f)`, never on its own.
 //! - `jit.feedback(f)`: the feedback the interpreter collected for `f` (see `feedback_dump::describe_feedback()`), or
 //!   undefined if it collected none.
-//! - `jit.compile(f)`: compiles `f` right away from the feedback it has. Returns whether `f` has code afterwards.
+//! - `jit.compile(f)`: compiles `f` right away from the feedback it has. Returns whether `f` has JIT code afterwards.
+//!   With the JIT off, it only compiles the bytecode of `f`, if `f` has none.
 //! - `jit.isCompiled(f)`: whether new calls of `f` run in compiled code.
 //! - `jit.discard(f)`: drops the code of `f`; it may be compiled again.
 //! - `jit.neverCompile(f)`: `f` runs in the interpreter for good.
@@ -141,6 +142,9 @@ fn feedback(vm: &Vm) -> ThrowCompletionOr<Value> {
 
 fn compile(vm: &Vm) -> ThrowCompletionOr<Value> {
     let function = function_argument(vm)?;
+    if !vm.jit.options.enabled {
+        function.compiled_executable(vm)?;
+    }
     Ok(Value::from_bool(tier_up::compile_now(vm, function)))
 }
 
