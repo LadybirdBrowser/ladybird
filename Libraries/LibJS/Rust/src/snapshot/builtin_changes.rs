@@ -8,7 +8,7 @@
 
 use std::collections::HashSet;
 
-use libsnapshot_rust::{Field, Kind, Refusal, SnapshotField, Wire};
+use libsnapshot_rust::{Field, Kind, Refusal, Snapshot, SnapshotField, Wire};
 
 use super::builtins::{Builtins, describe_way, object_of};
 use super::kinds::header;
@@ -17,11 +17,15 @@ use super::object::{
     named_keys, read_length, read_property, wire_of_length, wire_of_property, write_length, write_property,
 };
 use super::{RealmLoader, RealmWriter, expect};
+use crate::console::SavedConsole;
 use crate::gc::defer_gc::Deferred;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::runtime::array::Array;
+use crate::runtime::console_object::ConsoleObject;
 use crate::runtime::property_key::PropertyKey;
+use crate::runtime::regexp_constructor::RegExpConstructor;
+use crate::runtime::regexp_legacy_static_properties::SavedLegacyStaticProperties;
 use crate::runtime::value::same_value;
 
 impl<'a> Builtins<'a> {
@@ -109,6 +113,7 @@ impl<'a> Builtins<'a> {
             length: object
                 .downcast::<Array>()
                 .filter(|array| array.indexed_array_like_size() != 0 || !array.has_writable_array_length()),
+            slots: Slots::of(object),
         }
     }
 }
@@ -120,6 +125,7 @@ struct Changes<'a> {
     deleted: Deferred<'a, Vec<PropertyKey>>,
     defined: Deferred<'a, Vec<PropertyKey>>,
     length: Option<Gc<Array>>,
+    slots: Option<Slots>,
 }
 
 impl Changes<'_> {
@@ -129,6 +135,42 @@ impl Changes<'_> {
             && self.deleted.is_empty()
             && self.defined.is_empty()
             && self.length.is_none()
+            && self.slots.is_none()
+    }
+}
+
+/// What a built-in object has besides its properties. The functions that %Map.prototype% and %Set.prototype% remember are
+/// not here, as the realm that a page is loaded into has them too.
+#[derive(Snapshot)]
+enum Slots {
+    #[snapshot("console")]
+    Console(SavedConsole),
+    #[snapshot("%RegExp%")]
+    RegExp(SavedLegacyStaticProperties),
+}
+
+impl Slots {
+    /// None if they are as they are in a new realm.
+    fn of(object: Gc<Object>) -> Option<Self> {
+        if let Some(console) = object.downcast::<ConsoleObject>() {
+            return console.console().saved().map(Self::Console);
+        }
+        let constructor = object.downcast::<RegExpConstructor>()?;
+        constructor.legacy_static_properties().saved().map(Self::RegExp)
+    }
+
+    fn load(self, object: Gc<Object>) -> Result<(), Refusal> {
+        let other_object = || Refusal::damaged("a built-in object has the slots of another one");
+        match self {
+            Self::Console(saved) => {
+                let console = object.downcast::<ConsoleObject>().ok_or_else(other_object)?;
+                console.console().load(saved)
+            }
+            Self::RegExp(saved) => {
+                let constructor = object.downcast::<RegExpConstructor>().ok_or_else(other_object)?;
+                constructor.legacy_static_properties().load(saved)
+            }
+        }
     }
 }
 
@@ -141,6 +183,7 @@ pub static BUILTIN: Kind = Kind {
             Field::new("deleted", Wire::list(PropertyKey::wire())),
             Field::new("defined", Wire::list(wire_of_property())),
             Field::new("new length", Wire::optional(wire_of_length())),
+            Field::new("slots", Option::<Slots>::wire()),
         ]
     },
     write: |cell, writer| {
@@ -165,6 +208,8 @@ pub static BUILTIN: Kind = Kind {
         if let Some(array) = changes.length {
             write_length(&array, writer);
         }
+        writer.enter_field("slots");
+        changes.slots.write(writer);
     },
     holds_weakly: false,
     make: |loader| next_cell(loader, &BUILTIN),
@@ -188,6 +233,9 @@ pub static BUILTIN: Kind = Kind {
             let array = object.downcast::<Array>();
             let array = array.ok_or_else(|| Refusal::damaged("an object that is no array has a length"))?;
             read_length(&array, loader)?;
+        }
+        if let Some(slots) = Option::<Slots>::read(loader)? {
+            slots.load(object)?;
         }
         if is_no_longer_extensible {
             object.set_non_extensible(vm);

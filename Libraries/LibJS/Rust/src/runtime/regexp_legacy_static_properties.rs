@@ -7,6 +7,7 @@
 use core::cell::Cell;
 
 use libgc_api::Trace;
+use libsnapshot_rust::{Refusal, Snapshot};
 
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
@@ -18,6 +19,7 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::regexp_constructor::RegExpConstructor;
 use crate::runtime::value::same_value;
+use crate::snapshot::expect;
 
 const PAREN_COUNT: usize = 9;
 
@@ -71,6 +73,20 @@ pub struct RegExpLegacyStaticProperties {
     last_match_end: Cell<usize>,
     #[gc(untraced)]
     captures: Cell<LegacyCaptureSlots>,
+}
+
+/// The slots in a page that is saved.
+#[derive(Snapshot)]
+pub struct SavedLegacyStaticProperties {
+    #[snapshot("[[RegExpInput]]")]
+    input: Option<Gc<PrimitiveString>>,
+    #[snapshot("string that was matched")]
+    match_source: Option<Gc<PrimitiveString>>,
+    #[snapshot("range of [[RegExpLastMatch]]")]
+    last_match: (usize, usize),
+    /// Those of $1 through $9, and the last one.
+    #[snapshot("ranges of captures")]
+    captures: Vec<(i32, i32)>,
 }
 
 /// One of the getters of RegExpLegacyStaticProperties.
@@ -139,6 +155,50 @@ impl RegExpLegacyStaticProperties {
     pub fn invalidate(&self) {
         self.input.set(None);
         self.match_source.set(None);
+    }
+
+    /// What to save of the slots, unless they are as they are in a new realm.
+    pub fn saved(&self) -> Option<SavedLegacyStaticProperties> {
+        let (input, match_source) = (self.input.get(), self.match_source.get());
+        // NB: Once the slots are invalidated, the ranges are still those of the match before that.
+        let of_no_match = Self::default();
+        let ranges = if match_source.is_some() { self } else { &of_no_match };
+        let LegacyCaptureSlots {
+            starts,
+            ends,
+            last_paren,
+        } = ranges.captures.get();
+        (input.is_some() || match_source.is_some()).then(|| SavedLegacyStaticProperties {
+            input,
+            match_source,
+            last_match: (ranges.last_match_start.get(), ranges.last_match_end.get()),
+            captures: starts.into_iter().zip(ends).chain([last_paren]).collect(),
+        })
+    }
+
+    pub fn load(&self, saved: SavedLegacyStaticProperties) -> Result<(), Refusal> {
+        let length = saved
+            .match_source
+            .map_or(0, |source| source.length_in_utf16_code_units());
+        let (start, end) = saved.last_match;
+        let is_within_string = |&(start, end): &(i32, i32)| {
+            (start, end) == (-1, -1) || (0 <= start && start <= end && end as usize <= length)
+        };
+        expect(
+            start <= end && end <= length && saved.captures.iter().all(is_within_string),
+            "a match is out of the bounds of its string",
+        )?;
+        expect(saved.captures.len() == PAREN_COUNT + 1, "a match has too few captures")?;
+        self.input.set(saved.input);
+        self.match_source.set(saved.match_source);
+        self.last_match_start.set(start);
+        self.last_match_end.set(end);
+        self.captures.set(LegacyCaptureSlots {
+            starts: core::array::from_fn(|index| saved.captures[index].0),
+            ends: core::array::from_fn(|index| saved.captures[index].1),
+            last_paren: saved.captures[PAREN_COUNT],
+        });
+        Ok(())
     }
 
     pub fn last_match(&self, vm: &Vm) -> Option<Gc<PrimitiveString>> {
