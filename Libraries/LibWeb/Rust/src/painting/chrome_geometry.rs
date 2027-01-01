@@ -437,10 +437,20 @@ impl<'a, Arena: PaintRead> ChromeGeometry<'a, Arena> {
             (primary_size(scrollbar_rect.size(), direction) - thumb_margin * 2).max(CssPixels::from_raw(0));
         let scrollport_size = primary_size(paintable_geometry::page_padding_box_rect(arena, slot).size(), direction);
         let min_thumb_length = usable_length.min(metrics.scroll_thumb_min_length);
+        let overflows = overflow_length > scrollport_size;
+        // NB: A thumb whose length is a whole number of pixels keeps it wherever it is rounded to on its track. The thumb
+        //     of a box that overflows leaves room to drag it.
+        let max_thumb_length = if overflows {
+            usable_length.ceil() - CssPixels::from_integer(1)
+        } else {
+            usable_length.floor()
+        };
         let thumb_length = usable_length
             .mul_by_fraction(CssPixelFraction::ratio_of(scrollport_size, overflow_length))
+            .round()
+            .min(max_thumb_length)
             .max(min_thumb_length);
-        let ratio = if overflow_length > scrollport_size {
+        let ratio = if overflows {
             CssPixelFraction::ratio_of(usable_length - thumb_length, overflow_length - scrollport_size)
         } else {
             CssPixelFraction::zero()
