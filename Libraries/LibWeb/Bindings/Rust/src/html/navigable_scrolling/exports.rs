@@ -149,10 +149,8 @@ pub extern "C" fn web_navigable_scrolling_run_scrolls_for_rendering_update(
     }
 }
 
-/// Only a navigable with gestures that await layout needs this called, see ScrollingWork.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_navigable_scrolling_snap_user_scroll_gestures_that_awaited_layout(scrolling: &Scrolling) {
-    let _call_in = scrolling.call_in();
+/// Selects the snap positions that the user's scroll gestures end at, of those that ended while layout was out of date.
+pub(super) fn snap_user_scroll_gestures_that_awaited_layout(scrolling: &Scrolling) {
     let mut any_gesture_awaited_layout = false;
     let mut sequences = scrolling.sequences.borrow_mut(scrolling.vm());
     let gestures = sequences
@@ -165,6 +163,7 @@ pub extern "C" fn web_navigable_scrolling_snap_user_scroll_gestures_that_awaited
     }
     drop(sequences);
     if any_gesture_awaited_layout {
+        let _call_in = scrolling.call_in();
         scrolling.end_completed_scroll_sequences();
     }
 }

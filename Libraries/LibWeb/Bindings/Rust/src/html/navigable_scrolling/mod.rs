@@ -114,6 +114,11 @@ pub(crate) const HOOKS: ScrollHooks = ScrollHooks {
             scrolling.re_snap_scroll_containers_after_layout_change();
         }
     },
+    snap_user_scroll_gestures_that_awaited_layout: |document| {
+        if let Some(scrolling) = scrolling_of_document(document) {
+            exports::snap_user_scroll_gestures_that_awaited_layout(&scrolling);
+        }
+    },
     box_may_leave_its_offset: |document, id| {
         scrolling_of_document(document).is_some_and(|scrolling| scrolling.box_may_leave_its_offset(id))
     },
@@ -181,15 +186,14 @@ pub(crate) struct ScrollingWork {
 impl ScrollingWork {
     const RUNS_SCROLLS_FOR_RENDERING_UPDATE: u16 = 1 << 0;
     const ADOPTS_EVERY_UPDATE: u16 = 1 << 1;
-    const SNAPS_GESTURES_AFTER_LAYOUT: u16 = 1 << 2;
-    const HAS_UNSENT_SCROLL_REQUESTS: u16 = 1 << 3;
-    const HAS_USER_SCROLL_GESTURE: u16 = 1 << 4;
-    const HAS_USER_SCROLL_IN_FLIGHT: u16 = 1 << 5;
-    const HAS_WHEEL_USER_SCROLL_GESTURE_HOLD: u16 = 1 << 6;
-    const HAS_HELD_SCROLL_KEY: u16 = 1 << 7;
-    const HAS_AUTO_SCROLL: u16 = 1 << 8;
-    const HAS_MIDDLE_BUTTON_SCROLL: u16 = 1 << 9;
-    const MIDDLE_BUTTON_SCROLL_LEFT_DEAD_ZONE: u16 = 1 << 10;
+    const HAS_UNSENT_SCROLL_REQUESTS: u16 = 1 << 2;
+    const HAS_USER_SCROLL_GESTURE: u16 = 1 << 3;
+    const HAS_USER_SCROLL_IN_FLIGHT: u16 = 1 << 4;
+    const HAS_WHEEL_USER_SCROLL_GESTURE_HOLD: u16 = 1 << 5;
+    const HAS_HELD_SCROLL_KEY: u16 = 1 << 6;
+    const HAS_AUTO_SCROLL: u16 = 1 << 7;
+    const HAS_MIDDLE_BUTTON_SCROLL: u16 = 1 << 8;
+    const MIDDLE_BUTTON_SCROLL_LEFT_DEAD_ZONE: u16 = 1 << 9;
 }
 
 /// The user input being handled.
@@ -967,14 +971,6 @@ impl NavigableScrolling {
                 .as_ref()
                 .is_some_and(|hold| hold.held_box(0).is_some()),
             ScrollingWork::ADOPTS_EVERY_UPDATE,
-        );
-        note(
-            sequences.iter().any(|sequence| {
-                sequence
-                    .user_gesture
-                    .is_some_and(|gesture| gesture.awaits_layout_for_snapping)
-            }),
-            ScrollingWork::SNAPS_GESTURES_AFTER_LAYOUT,
         );
         note(
             state

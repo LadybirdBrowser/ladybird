@@ -950,19 +950,13 @@ static HeldTasks tasks_rendering_update_holds(Vector<GC::Root<DOM::Document>> co
     return HeldTasks::None;
 }
 
-enum class SkipsRowsEnrolledSinceLastRecord : bool {
-    No,
-    Yes,
-};
-static void update_style_and_layout_for_rendering(DOM::Document&, u64 update_serial, SkipsRowsEnrolledSinceLastRecord = SkipsRowsEnrolledSinceLastRecord::No);
-
 // https://drafts.csswg.org/css-sizing-4/#last-remembered
 // NB: The elements record the sizes that the layout of a rendering update gives them before script that runs beside it. This
 //     queues the record behind the layout as it begins to fly, ahead of whatever script writes. An element that the update
 //     gives auto in contain-intrinsic-size waits for the next update where the layout takes in style that script wrote.
-static void record_last_remembered_sizes_in_flown_layout_of(DOM::Document& document, SkipsRowsEnrolledSinceLastRecord skips_rows_enrolled_since_last_record)
+static void record_last_remembered_sizes_in_flown_layout_of(DOM::Document& document, bool skips_rows_enrolled_since_last_record)
 {
-    Layout::RustFFI::render_state_record_last_remembered_sizes(document.render_host(), skips_rows_enrolled_since_last_record == SkipsRowsEnrolledSinceLastRecord::Yes);
+    Layout::RustFFI::render_state_record_last_remembered_sizes(document.render_host(), skips_rows_enrolled_since_last_record);
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#update-the-rendering
@@ -1356,7 +1350,7 @@ void EventLoop::update_the_rendering()
                     if (auto* host = document.render_host_if_created())
                         Layout::RustFFI::render_state_note_rendering_update_flies(host);
                     if (style_taken_in == StyleTakenIn::Yes)
-                        record_last_remembered_sizes_in_flown_layout_of(document, SkipsRowsEnrolledSinceLastRecord::No);
+                        record_last_remembered_sizes_in_flown_layout_of(document, false);
                     // The rendering task ends here: a rendering opportunity meanwhile queues the next one, which keeps
                     // its place in the queue until this update has finished.
                     m_running_rendering_task = false;
@@ -1381,7 +1375,7 @@ void EventLoop::update_the_rendering()
                 }
             }
         }
-        update_style_and_layout_for_rendering(document, m_rendering_update_serial);
+        DOM::RustFFI::rust_html_update_style_and_layout_for_rendering(&document, m_rendering_update_serial, false);
     }
 
     update_the_rendering_after_style_and_layout(docs, frame_timestamp, m_rendering_update_serial);
@@ -1402,117 +1396,6 @@ void EventLoop::update_whether_font_face_sets_are_pending_on_the_environment(Vec
                 || document->has_pending_style_sheet_requests()
                 || (taken_layout == TakenLayout::UpToDate && !document->layout_is_up_to_date()));
     }
-}
-
-// Step 16 of updating the rendering, for one doc of docs: its style and layout, and the resize observations they
-// answer.
-static void update_style_and_layout_for_rendering(DOM::Document& document, u64 update_serial, SkipsRowsEnrolledSinceLastRecord skips_rows_enrolled_since_last_record)
-{
-    // 1. Let resizeObserverDepth be 0.
-    size_t resize_observer_depth = 0;
-
-    // https://github.com/whatwg/html/pull/11613
-    // AD-HOC: Let didRunSnapshotPostLayoutStateSteps be false.
-    bool did_run_snapshot_post_layout_state_steps = false;
-
-    // AD-HOC: Whether the update lays out again for contents that start to show, which it does once.
-    bool lays_out_shown_contents = true;
-
-    // 2. While true:
-    while (true) {
-        // 1. Recalculate styles and update layout for doc.
-        // NOTE: Recalculation of styles is handled by update_layout()
-        Layout::ForcedReadScope read { document };
-        document.update_layout(DOM::UpdateLayoutReason::HTMLEventLoopRenderingUpdate);
-
-        // AD-HOC: Script that ran earlier in this rendering update may have spun the event loop (e.g. with a
-        //         synchronous XHR) and run tasks that stopped document from being actively rendered, for example
-        //         by detaching it from its navigable after its iframe was removed. update_layout() is a no-op for
-        //         such documents, which can leave them without a paint tree, so skip the rest of this step.
-        if (!document.navigable() || document.navigable()->active_document().ptr() != &document)
-            break;
-
-        // Clamp viewport scroll offset to valid range after layout, in case the
-        // scrollable overflow area has shrunk (e.g. after a viewport size change).
-        if (auto navigable = document.navigable()) {
-            navigable->clamp_viewport_scroll_offset();
-
-            // AD-HOC: A user scroll gesture that ended while layout was out of date could not select the snap
-            //         position it ends at, so it does now.
-            if (navigable->has_scrolling_work(ScrollingWork::SnapsGesturesAfterLayout))
-                web_navigable_scrolling_snap_user_scroll_gestures_that_awaited_layout(navigable->scrolling());
-        }
-
-        // https://github.com/whatwg/html/pull/11613
-        // AD-HOC: If didRunSnapshotPostLayoutStateSteps is false:
-        if (!did_run_snapshot_post_layout_state_steps) {
-            // 1. Run snapshot post-layout state steps for doc.
-            // NB: The state these steps snapshot is what scroll-state() container queries read. The content-visibility
-            //     steps below are part of them in that change, but they stay where they are until it lands.
-            bool snapshotted_state_changed = DOM::RustFFI::rust_css_snapshot_post_layout_state(&document, read, false);
-
-            // 2. Set didRunSnapshotPostLayoutStateSteps to true.
-            did_run_snapshot_post_layout_state_steps = true;
-
-            // 3. If any snapshotted state changed, then continue.
-            if (snapshotted_state_changed)
-                continue;
-        }
-
-        // AD-HOC: Set didRunSnapshotPostLayoutStateSteps to false.
-        did_run_snapshot_post_layout_state_steps = false;
-
-        // NB: Rust takes steps 2 and 3.
-        // 4. If hadInitialVisibleContentVisibilityDetermination is true, then continue.
-        if (DOM::RustFFI::rust_dom_determine_content_visibility(&document, read, &lays_out_shown_contents, MonotonicTime::now().nanoseconds()))
-            continue;
-
-        // 5. Gather active resize observations at depth resizeObserverDepth for doc.
-        document.gather_active_resize_observations_at_depth(resize_observer_depth, update_serial);
-
-        // https://drafts.csswg.org/css-sizing-4/#last-remembered
-        // At the time that ResizeObserver events are determined and delivered, elements with auto in
-        // contain-intrinsic-size record their last remembered size.
-        // NB: The sizes are recorded before any ResizeObserver callback runs, which may already make an element skip
-        //     its contents.
-        if (auto* host = document.render_host_if_created())
-            Layout::RustFFI::render_state_record_last_remembered_sizes(host, skips_rows_enrolled_since_last_record == SkipsRowsEnrolledSinceLastRecord::Yes);
-
-        // 6. If doc has active resize observations:
-        if (document.has_active_resize_observations()) {
-            // 1. Set resizeObserverDepth to the result of broadcasting active resize observations given doc.
-            resize_observer_depth = document.broadcast_active_resize_observations();
-
-            // 2. Continue.
-            continue;
-        }
-
-        // https://drafts.csswg.org/css-anchor-position-1/#last-successful-position-option
-        // At the time that ResizeObserver events are determined and delivered, the box must record the last
-        // successful position option.
-        if (auto* host = document.render_host_if_created())
-            Layout::RustFFI::render_state_record_last_successful_position_options(host);
-
-        // 7. Otherwise, break.
-        break;
-    }
-
-    // 3. If doc has skipped resize observations, then deliver resize loop error given doc.
-    if (document.has_skipped_resize_observations()) {
-        // FIXME: Deliver resize loop error.
-    }
-
-    // https://drafts.csswg.org/scroll-animations-1/#event-loop
-    // During step 7.14.1 of the HTML Processing Model, any created scroll progress timelines or view progress
-    // timelines are collected into a stale timelines set. After step 7.14 if any timelines' named timeline ranges
-    // have changed, these timelines are added to the stale timelines set. If there are any stale timelines they now
-    // update their current time and associated ranges, the set of stale timelines is cleared and we run an additional
-    // step to recalculate styles and update layout.
-
-    // AD-HOC: This was step 7.14.1 at the time the CSS web-animations spec was written, but it has since been
-    //         moved, see https://github.com/w3c/csswg-drafts/issues/12120
-
-    Animations::RustFFI::animations_document_update_stale_timelines(&document);
 }
 
 // Steps 17 to 23 of updating the rendering, once step 16 has laid out every doc of docs.
@@ -1757,8 +1640,7 @@ void EventLoop::resume_rendering_update_in_flight()
         //     changes give auto in contain-intrinsic-size record their sizes in the next update, as resize observations
         //     it makes are gathered there.
         bool takes_in_what_script_wrote = update->layout_flew ? update->ran_script_of_beside(update->document()) : update->takes_in_style_written_beside;
-        auto skips_rows_enrolled_since_last_record = takes_in_what_script_wrote ? SkipsRowsEnrolledSinceLastRecord::Yes : SkipsRowsEnrolledSinceLastRecord::No;
-        update_style_and_layout_for_rendering(update->document(), update->serial, skips_rows_enrolled_since_last_record);
+        DOM::RustFFI::rust_html_update_style_and_layout_for_rendering(&update->document(), update->serial, takes_in_what_script_wrote);
         update_the_rendering_after_style_and_layout(update->docs, update->frame_timestamp, update->serial, TakenLayout::UpToDate, update.ptr());
     }
     // What the steps asked for, an animation frame of a promise they resolved for one, asks for the next rendering
@@ -2100,7 +1982,7 @@ bool EventLoop::let_layout_of_rendering_update_fly()
         if (!DOM::RustFFI::rust_dom_document_let_layout_fly(&document))
             return false;
     }
-    record_last_remembered_sizes_in_flown_layout_of(document, update.takes_in_style_written_beside ? SkipsRowsEnrolledSinceLastRecord::Yes : SkipsRowsEnrolledSinceLastRecord::No);
+    record_last_remembered_sizes_in_flown_layout_of(document, update.takes_in_style_written_beside);
     note_layout_of_rendering_update_flew(update);
     return true;
 }

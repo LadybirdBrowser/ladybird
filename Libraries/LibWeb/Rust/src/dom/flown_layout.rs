@@ -41,11 +41,16 @@ use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
 
 unsafe extern "C" {
-    /// Clamps the scroll offset of the viewport of the document, the active one of its navigable, to its layout.
     fn web_html_clamp_viewport_scroll_offset(document: RawNodeRef);
     /// Whether another process hosts the container of the document's navigable, and that is an embed or object element.
     fn web_html_remote_container_is_embed_or_object(document: RawNodeRef) -> bool;
     fn web_html_set_natural_size_for_remote_container(document: RawNodeRef, natural_size: &FfiNaturalSize);
+}
+
+/// Clamps the scroll offset of the viewport of `document`, the active one of its navigable, to its layout.
+pub(crate) fn clamp_viewport_scroll_offset(document: NodeRef) {
+    // SAFETY: The document is live.
+    unsafe { web_html_clamp_viewport_scroll_offset(document) };
 }
 
 /// What a document knows of its layout that flew last.
@@ -138,9 +143,9 @@ pub extern "C" fn rust_dom_document_let_style_update_fly(document: EntryNode<'_>
 /// event loop where nothing keeps it in step and the layout is not up to date. The next layout update takes it in.
 /// Answers whether the round flies.
 ///
-/// The style a rendering update's layout lays out is brought up to date first, as the layout update would: the round then
-/// reads it as it is, and what is written beside the round is the next layout update's. The round takes in the list items
-/// that wait to be renumbered and the top layer changes first, as the layout update's first round does.
+/// The style a rendering update's layout lays out is brought up to date first, as the layout update would: the round
+/// then reads it as it is, and what is written beside the round is the next layout update's. The round takes in the
+/// list items that wait to be renumbered and the top layer changes first, as the layout update's first round does.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_document_let_layout_fly(document: EntryNode<'_>) -> bool {
     let (mut main_thread, document) = document.enter();
@@ -168,8 +173,8 @@ pub enum LayoutOfFlownStyle {
 }
 
 /// As [`rust_dom_document_let_layout_fly`], for a style update that has landed: the layout goes on from the style as it
-/// flew, and what was written beside it is the next style update's, where that can be kept apart. The layout then records
-/// the last remembered sizes ahead of those writes.
+/// flew, and what was written beside it is the next style update's, where that can be kept apart. The layout then
+/// records the last remembered sizes ahead of those writes.
 ///
 /// What script writes beside a style update comes after the whole rendering update, so the writes wait: those of style
 /// held as they were beside the update, and the others set aside.
@@ -242,8 +247,8 @@ fn lay_out_flown_style(main_thread: &mut MainThread<'_>, document: NodeRef, host
 }
 
 fn let_first_round_fly(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
-    // The style update may have given the document what keeps its layout in step, such as the first animation that names
-    // its timeline.
+    // The style update may have given the document what keeps its layout in step, such as the first animation that
+    // names its timeline.
     let Some(license) = FlightLicense::of_rendering_update(document).filter(|_| is_active(document)) else {
         return false;
     };
@@ -295,8 +300,8 @@ pub extern "C" fn rust_dom_document_take_flown_layout_in(
     }
     let (host, read) = begin_layout_read(document);
     style_engine_begin_style_record_view_epoch(host);
-    // NB: A frame that is waited for skips the layout it has not begun, as what waits lays out again. The rendering update
-    //     goes on from that layout, so it runs first.
+    // NB: A frame that is waited for skips the layout it has not begun, as what waits lays out again. The rendering
+    //     update goes on from that layout, so it runs first.
     host.take_whole_frame_in(read);
     let laid_out = if style_left_nothing_to_lay_out {
         !has_size_containers_needing_evaluation_after_layout(host, read)
@@ -307,16 +312,15 @@ pub extern "C" fn rust_dom_document_take_flown_layout_in(
     hand_svg_root_natural_size_to_container(main_thread, document);
     layout_step(main_thread, document, DocumentLayoutStep::FlushPendingDomMutations);
     // As after a layout update's pass, a face the round reached is requested now. A box the round built that was handed
-    // an image already there, or a face that was requested, lays out again, as the layout update does: the round did not
-    // lay the document out.
+    // an image already there, or a face that was requested, lays out again, as the layout update does: the round did
+    // not lay the document out.
     request_wanted_font_faces(main_thread, host);
     let core = document.document_core();
     if !laid_out || core.owed_image_arrived.get() {
         return FlownLayout::GoesOn;
     }
     // As after a layout update, the scroll offsets follow the layout before intersections are observed in it.
-    // SAFETY: The document is live.
-    unsafe { web_html_clamp_viewport_scroll_offset(document) };
+    clamp_viewport_scroll_offset(document);
     if core.needs_scroll_container_resnap.get() {
         (scroll_hooks::hooks().re_snap_scroll_containers)(document.cell());
         layout_step(main_thread, document, DocumentLayoutStep::FlushPendingDomMutations);
@@ -343,9 +347,9 @@ pub(crate) fn take_requested_font_faces(document: NodeRef) -> bool {
         .take()
 }
 
-/// An `<embed>` or `<object>` showing `document` is sized from its `<svg>` document element, whose natural size only the
-/// layout of `document` works out. Hands it over as it changes, through the UI process to a container hosted in another
-/// process.
+/// An `<embed>` or `<object>` showing `document` is sized from its `<svg>` document element, whose natural size only
+/// the layout of `document` works out. Hands it over as it changes, through the UI process to a container hosted in
+/// another process.
 pub(crate) fn hand_svg_root_natural_size_to_container(main_thread: &mut MainThread<'_>, document: NodeRef) {
     let Some(navigable) =
         node_navigable(document).filter(|navigable| is_shown_by_embed_or_object(document, *navigable))
@@ -388,8 +392,8 @@ pub(crate) fn note_svg_paint_resources_changed(main_thread: &mut MainThread<'_>,
 }
 
 /// Whether the rendering update may have to fix up the focused area of `document`. Whether that stays focusable is only
-/// known once its style is taken in: from then on, only where there is a focused area to fix up, or where that takes its
-/// layout to tell.
+/// known once its style is taken in: from then on, only where there is a focused area to fix up, or where that takes
+/// its layout to tell.
 /// NB: A layout that may go on after the one that flew may restyle the focused area, as a container query it resolves
 ///     does.
 #[unsafe(no_mangle)]

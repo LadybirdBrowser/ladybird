@@ -163,10 +163,6 @@ bool web_rust_paint_timing_has_reported_paint(Document const&, bool contentful);
 void* web_rust_document_history(Document*);
 // Defined in Bindings/Rust/src/resize_observer/document_resize_observers.rs.
 bool web_rust_document_resize_observers_is_empty(GC::ForeignCell*);
-bool web_rust_document_resize_observers_gather_active_observations_at_depth(GC::ForeignCell*, size_t depth, u64 rendering_update_serial);
-bool web_rust_document_resize_observers_has_active_observations(GC::ForeignCell*);
-bool web_rust_document_resize_observers_has_skipped_observations(GC::ForeignCell*);
-size_t web_rust_document_resize_observers_broadcast_active_observations(GC::ForeignCell*);
 
 // Defined in Bindings/Rust/src/intersection_observer/document_intersection_observers.rs.
 bool web_rust_document_intersection_observers_has_observers(GC::ForeignCell*);
@@ -1807,32 +1803,6 @@ namespace Web::DOM {
 GC::Ptr<Element const> Document::scrolling_element() const
 {
     return static_cast<Element const*>(RustFFI::rust_dom_document_scrolling_element(this));
-}
-
-// NB: The steps of the rendering update that gather and broadcast the resize observations are in
-//     Bindings/Rust/src/resize_observer/document_resize_observers.rs.
-void Document::gather_active_resize_observations_at_depth(size_t depth, u64 rendering_update_serial)
-{
-    // NB: A document whose resize observers are all gone lets go of their cell, so that its rendering updates make no
-    //     call into Rust until another observer is registered.
-    if (m_document_core.resize_observers && !web_rust_document_resize_observers_gather_active_observations_at_depth(m_document_core.resize_observers.ptr(), depth, rendering_update_serial))
-        m_document_core.resize_observers = nullptr;
-}
-
-size_t Document::broadcast_active_resize_observations()
-{
-    VERIFY(m_document_core.resize_observers);
-    return web_rust_document_resize_observers_broadcast_active_observations(m_document_core.resize_observers.ptr());
-}
-
-bool Document::has_active_resize_observations()
-{
-    return m_document_core.resize_observers && web_rust_document_resize_observers_has_active_observations(m_document_core.resize_observers.ptr());
-}
-
-bool Document::has_skipped_resize_observations()
-{
-    return m_document_core.resize_observers && web_rust_document_resize_observers_has_skipped_observations(m_document_core.resize_observers.ptr());
 }
 
 Optional<Utf16String> Document::get_style_sheet_source(CSS::StyleSheetIdentifier const& identifier) const

@@ -6,6 +6,7 @@
 
 //! Whether elements are visible, skip their contents or are relevant to the user, as their style and layout have it.
 
+use ak::time::MonotonicTime;
 use libcompositing_rust::css_pixels::{CssPixelRect, CssPixels};
 use libcompositing_rust::node_slot_id::NodeSlotId;
 use smallvec::{SmallVec, smallvec};
@@ -26,7 +27,7 @@ use crate::dom::cssom_view::{
 };
 use crate::dom::dispatch;
 use crate::dom::document::{
-    UpdateLayoutReason, request_rendering_update, update_layout, update_layout_if_needed_for_node,
+    UpdateLayoutReason, begin_layout_read, request_rendering_update, update_layout, update_layout_if_needed_for_node,
 };
 use crate::dom::element::as_element;
 use crate::dom::element_core::{
@@ -50,7 +51,7 @@ use crate::layout::node_data::NodeFlag;
 use crate::layout::node_kind_for_element_box_kind;
 use crate::layout::tree_plan::planner::kind_can_have_children;
 use crate::painting::client_rects;
-use crate::painting::ffi::render_state_has_paintable_row;
+use crate::painting::ffi::{document_host_has_boxes_with_auto_content_visibility, render_state_has_paintable_row};
 use crate::painting::intersection_observer::intersection_rect;
 use crate::painting::paint_read::{GeometryRead as _, PaintRead};
 use crate::painting::viewport_mapping::{ViewportMapping, resolved_viewport_mapping_sampled_at};
@@ -552,15 +553,12 @@ pub fn set_captured_in_a_view_transition(cx: impl OnMainThread, element: &NodeCe
 /// 'content-visibility', and answers hadInitialVisibleContentVisibilityDetermination, or whether an element started to
 /// show its contents where the rendering update `lays_out_shown_contents`.
 /// https://html.spec.whatwg.org/multipage/webappapis.html#update-the-rendering
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_determine_content_visibility(
-    document: EntryNode<'_>,
+pub(crate) fn determine_content_visibility(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
     read: &BegunRead,
     lays_out_shown_contents: &mut bool,
-    visual_animation_sample_time_ns: i64,
 ) -> bool {
-    let (mut main_thread, document) = document.enter();
-
     // 2. Let hadInitialVisibleContentVisibilityDetermination be false.
     let mut had_initial_visible_content_visibility_determination = false;
 
@@ -575,7 +573,7 @@ pub extern "C" fn rust_dom_determine_content_visibility(
     if boxes.is_empty() {
         return false;
     }
-    let with_relevant_contents = ElementsWithRelevantContents::of(&main_thread, document);
+    let with_relevant_contents = ElementsWithRelevantContents::of(main_thread, document);
     let mut starts_showing_contents = false;
     let mut relevance = Vec::with_capacity(boxes.len());
     let mut relevant_for_contents = Vec::new();
@@ -588,10 +586,10 @@ pub extern "C" fn rust_dom_determine_content_visibility(
     );
     // NB: The compositor may have moved the boxes since the main thread last sampled its animations.
     let viewport_mapping = resolved_viewport_mapping_sampled_at(
-        &main_thread,
+        main_thread,
         host,
         read,
-        Some(visual_animation_sample_time_ns),
+        Some(MonotonicTime::now().nanoseconds()),
         viewport_and_page_facts(document).device_pixels_per_css_pixel as f32,
     );
     for slot in boxes {
@@ -600,7 +598,7 @@ pub extern "C" fn rust_dom_determine_content_visibility(
             continue;
         }
         let Some(element) =
-            dom_node_of_row(&main_thread, document, &host.fresh_rows(read), slot).filter(|node| node.is_element())
+            dom_node_of_row(main_thread, document, &host.fresh_rows(read), slot).filter(|node| node.is_element())
         else {
             continue;
         };
@@ -633,7 +631,7 @@ pub extern "C" fn rust_dom_determine_content_visibility(
             });
 
         // NB: The element skips its contents exactly where it is not relevant to the user.
-        queue_content_visibility_auto_state_change_event_if_needed(&mut main_thread, element, !is_relevant);
+        queue_content_visibility_auto_state_change_event_if_needed(main_thread, element, !is_relevant);
     }
     crate::layout::layout_changes::set_elements_relevant_to_the_user(host, relevance);
     host.elements_relevant_for_their_contents()
@@ -648,6 +646,24 @@ pub extern "C" fn rust_dom_determine_content_visibility(
         request_rendering_update(document);
     }
     had_initial_visible_content_visibility_determination
+}
+
+/// Determines the above for a screenshot of `document`, which can be captured before its first rendering update. As in
+/// the rendering update, laying out the contents of a newly visible box can give another box inside it its first chance
+/// to show its contents.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_determine_content_visibility_for_screenshot(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter();
+    let mut lays_out_shown_contents = true;
+    while host_if_made(document).is_some_and(|host| document_host_has_boxes_with_auto_content_visibility(host)) {
+        let (_, read) = begin_layout_read(document);
+        let needs_another_pass =
+            determine_content_visibility(&mut main_thread, document, read, &mut lays_out_shown_contents);
+        update_layout(&mut main_thread, document, UpdateLayoutReason::ProcessScreenshot);
+        if !needs_another_pass {
+            break;
+        }
+    }
 }
 
 /// Has the next layout of `document`, whose layout is up to date, lay out the contents of every element with

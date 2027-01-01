@@ -71,15 +71,14 @@ struct ScrollingWork {
     enum Flag : u16 {
         RunsScrollsForRenderingUpdate = 1 << 0,
         AdoptsEveryUpdate = 1 << 1,
-        SnapsGesturesAfterLayout = 1 << 2,
-        HasUnsentScrollRequests = 1 << 3,
-        HasUserScrollGesture = 1 << 4,
-        HasUserScrollInFlight = 1 << 5,
-        HasWheelUserScrollGestureHold = 1 << 6,
-        HasHeldScrollKey = 1 << 7,
-        HasAutoScroll = 1 << 8,
-        HasMiddleButtonScroll = 1 << 9,
-        MiddleButtonScrollLeftDeadZone = 1 << 10,
+        HasUnsentScrollRequests = 1 << 2,
+        HasUserScrollGesture = 1 << 3,
+        HasUserScrollInFlight = 1 << 4,
+        HasWheelUserScrollGestureHold = 1 << 5,
+        HasHeldScrollKey = 1 << 6,
+        HasAutoScroll = 1 << 7,
+        HasMiddleButtonScroll = 1 << 8,
+        MiddleButtonScrollLeftDeadZone = 1 << 9,
     };
     u16 flags;
     u32 held_scroll_key;
@@ -498,7 +497,6 @@ void web_navigable_scrolling_set_active_document(GC::ForeignCell&, DOM::Document
 bool web_navigable_scrolling_store_scroll_offset(GC::ForeignCell&, Web::AsyncScrollNodeStableID, CSSPixelPoint, CompositorScrollRequest);
 void web_navigable_scrolling_did_store_viewport_scroll_offset(GC::ForeignCell&, Web::AsyncScrollNodeStableID, CompositorScrollRequest, bool moved);
 void web_navigable_scrolling_extend_user_scroll_gesture_of(GC::ForeignCell&, Web::AsyncScrollNodeStableID);
-void web_navigable_scrolling_snap_user_scroll_gestures_that_awaited_layout(GC::ForeignCell&);
 enum class ScrollingTeardown : u8 {
     HoverUpdate,
     Destroyed,

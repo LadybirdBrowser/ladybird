@@ -38,6 +38,7 @@ use crate::html::link::LinkedResourceSteps;
 use crate::html::media_data::MediaElementOps;
 use crate::html::navigable_container::EmbeddedContentHooks;
 use crate::html::navigation_hooks::NavigationHooks;
+use crate::html::rendering_update::ResizeObserverHooks;
 use crate::html::script::{InlineScriptPosition, ScriptElementFetchOptions};
 use crate::html::window_hooks::WindowHooks;
 use crate::page::PageHooks;
@@ -139,7 +140,8 @@ pub struct MicrotaskHooks {
     /// Has checkpoints wait until as many calls of `resume_checkpoints` follow.
     pub defer_checkpoints: fn(),
     pub resume_checkpoints: fn(),
-    /// Has checkpoints wait, and a script or a callback that starts assert, until as many calls of `allow_script` follow.
+    /// Has checkpoints wait, and a script or a callback that starts assert, until as many calls of `allow_script`
+    /// follow.
     pub forbid_script: fn(),
     pub allow_script: fn(),
 }
@@ -180,6 +182,7 @@ pub struct BindingsHooks {
     pub promises: PromiseHooks,
     /// Runs the steps for the link element. Can start fetches, and run script.
     pub run_linked_resource_steps: fn(link: &NodeCell, LinkedResourceSteps),
+    pub resize_observers: ResizeObserverHooks,
     pub resource_documents: ResourceDocumentHooks,
     pub scripts: ScriptHooks,
     pub scrolling: ScrollHooks,
