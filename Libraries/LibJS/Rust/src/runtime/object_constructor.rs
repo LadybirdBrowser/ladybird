@@ -259,19 +259,7 @@ impl ObjectConstructor {
 
     // 20.1.2.5 Object.entries ( O ), https://tc39.es/ecma262/#sec-object.entries
     fn entries(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let realm = vm.current_realm().expect("a native function runs in a realm");
-
-        // 1. Let obj be ? ToObject(O).
-        let object = vm.argument(0).to_object(vm)?;
-
-        // 2. Let entryList be ? EnumerableOwnProperties(obj, key+value).
-        if let Some(entries) = try_values_from_storage(vm, object, PropertyKind::KeyAndValue) {
-            return Ok(entries);
-        }
-        let name_list = object.enumerable_own_property_names(vm, PropertyKind::KeyAndValue)?;
-
-        // 3. Return CreateArrayFromList(entryList).
-        Ok(Value::from_object(Array::create_from_list(vm, realm, &name_list)))
+        OwnPropertyList::Entries.create_array(vm, vm.argument(0))
     }
 
     // 20.1.2.6 Object.freeze ( O ), https://tc39.es/ecma262/#sec-object.freeze
@@ -377,40 +365,12 @@ impl ObjectConstructor {
 
     // 20.1.2.10 Object.getOwnPropertyNames ( O ), https://tc39.es/ecma262/#sec-object.getownpropertynames
     fn get_own_property_names(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let realm = vm.current_realm().expect("a native function runs in a realm");
-
-        // 1. Return CreateArrayFromList(? GetOwnPropertyKeys(O, string)).
-        if vm.argument(0).is_object()
-            && let Some(names) = try_own_property_keys_without_running_code(
-                vm,
-                realm,
-                vm.argument(0).as_object(),
-                OwnPropertyKeyTypes::String,
-            )
-        {
-            return Ok(names);
-        }
-        let keys = get_own_property_keys(vm, vm.argument(0), GetOwnPropertyKeysType::String)?;
-        Ok(Value::from_object(Array::create_from_list(vm, realm, &keys)))
+        OwnPropertyList::Names.create_array(vm, vm.argument(0))
     }
 
     // 20.1.2.11 Object.getOwnPropertySymbols ( O ), https://tc39.es/ecma262/#sec-object.getownpropertysymbols
     fn get_own_property_symbols(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let realm = vm.current_realm().expect("a native function runs in a realm");
-
-        // 1. Return CreateArrayFromList(? GetOwnPropertyKeys(O, symbol)).
-        if vm.argument(0).is_object()
-            && let Some(symbols) = try_own_property_keys_without_running_code(
-                vm,
-                realm,
-                vm.argument(0).as_object(),
-                OwnPropertyKeyTypes::Symbol,
-            )
-        {
-            return Ok(symbols);
-        }
-        let keys = get_own_property_keys(vm, vm.argument(0), GetOwnPropertyKeysType::Symbol)?;
-        Ok(Value::from_object(Array::create_from_list(vm, realm, &keys)))
+        OwnPropertyList::Symbols.create_array(vm, vm.argument(0))
     }
 
     // 20.1.2.12 Object.getPrototypeOf ( O ), https://tc39.es/ecma262/#sec-object.getprototypeof
@@ -516,21 +476,7 @@ impl ObjectConstructor {
 
     // 20.1.2.19 Object.keys ( O ), https://tc39.es/ecma262/#sec-object.keys
     fn keys(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let realm = vm.current_realm().expect("a native function runs in a realm");
-
-        // 1. Let obj be ? ToObject(O).
-        let object = vm.argument(0).to_object(vm)?;
-
-        // 2. Let keyList be ? EnumerableOwnProperties(obj, key).
-        if let Some(keys) =
-            try_own_property_keys_without_running_code(vm, realm, object, OwnPropertyKeyTypes::EnumerableString)
-        {
-            return Ok(keys);
-        }
-        let name_list = object.enumerable_own_property_names(vm, PropertyKind::Key)?;
-
-        // 3. Return CreateArrayFromList(keyList).
-        Ok(Value::from_object(Array::create_from_list(vm, realm, &name_list)))
+        OwnPropertyList::Keys.create_array(vm, vm.argument(0))
     }
 
     // 20.1.2.20 Object.preventExtensions ( O ), https://tc39.es/ecma262/#sec-object.preventextensions
@@ -614,34 +560,12 @@ impl ObjectConstructor {
 
     // 20.1.2.24 Object.values ( O ), https://tc39.es/ecma262/#sec-object.values
     fn values(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let realm = vm.current_realm().expect("a native function runs in a realm");
-
-        // 1. Let obj be ? ToObject(O).
-        let object = vm.argument(0).to_object(vm)?;
-
-        // 2. Let valueList be ? EnumerableOwnProperties(obj, value).
-        if let Some(values) = try_values_from_storage(vm, object, PropertyKind::Value) {
-            return Ok(values);
-        }
-        let name_list = object.enumerable_own_property_names(vm, PropertyKind::Value)?;
-
-        // 3. Return CreateArrayFromList(valueList).
-        Ok(Value::from_object(Array::create_from_list(vm, realm, &name_list)))
+        OwnPropertyList::Values.create_array(vm, vm.argument(0))
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum GetOwnPropertyKeysType {
-    String,
-    Symbol,
-}
-
 // 20.1.2.11.1 GetOwnPropertyKeys ( O, type ), https://tc39.es/ecma262/#sec-getownpropertykeys
-fn get_own_property_keys(
-    vm: &Vm,
-    value: Value,
-    key_type: GetOwnPropertyKeysType,
-) -> ThrowCompletionOr<MarkedVec<'_, Value>> {
+fn get_own_property_keys(vm: &Vm, value: Value, key_type: OwnPropertyList) -> ThrowCompletionOr<MarkedVec<'_, Value>> {
     // 1. Let obj be ? ToObject(O).
     let object = value.to_object(vm)?;
 
@@ -656,8 +580,8 @@ fn get_own_property_keys(
         let next_key = keys.get(index).expect("the index is in bounds");
 
         // a. If Type(nextKey) is Symbol and type is symbol or Type(nextKey) is String and type is string, then
-        if (next_key.is_symbol() && key_type == GetOwnPropertyKeysType::Symbol)
-            || (next_key.is_string() && key_type == GetOwnPropertyKeysType::String)
+        if (next_key.is_symbol() && key_type == OwnPropertyList::Symbols)
+            || (next_key.is_string() && key_type == OwnPropertyList::Names)
         {
             // i. Append nextKey as the last element of nameList.
             name_list.push(next_key);
@@ -668,63 +592,145 @@ fn get_own_property_keys(
     Ok(name_list)
 }
 
-/// The types of the own property keys that try_own_property_keys_without_running_code() lists.
+/// Which own properties to include in a list and whether to read their values.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum OwnPropertyKeyTypes {
-    EnumerableString,
-    String,
-    Symbol,
-    StringAndSymbol,
+pub(crate) enum OwnPropertyList {
+    Keys,
+    Values,
+    Entries,
+    Names,
+    Symbols,
+    AllKeys,
 }
 
-/// OPTIMIZATION: The own property keys of an object with the ordinary [[OwnPropertyKeys]] are its array indices in
-///               ascending order, then the string keys and then the symbol keys of its shape, which the shape keeps as
-///               values. Those of an Array have "length" after its array indices. Returns a new array of those of the
-///               types `types`, or None, having done nothing, for other objects. This runs no code, so JIT code calls it
-///               without a native frame.
-#[inline(always)]
-pub(crate) fn try_own_property_keys_without_running_code(
-    vm: &Vm,
-    realm: Gc<Realm>,
-    object: Gc<Object>,
-    types: OwnPropertyKeyTypes,
-) -> Option<Value> {
-    let enumerable_only = types == OwnPropertyKeyTypes::EnumerableString;
-    if enumerable_only {
-        if !object.enumerable_own_properties_are_in_storage() {
-            return None;
+impl OwnPropertyList {
+    #[inline]
+    pub(super) fn create_array(self, vm: &Vm, value: Value) -> ThrowCompletionOr<Value> {
+        let realm = vm.current_realm().expect("a native function runs in a realm");
+        if let Some(array) = self.try_create_array(vm, realm, value) {
+            return Ok(array);
         }
-    } else if !object.has_ordinary_own_property_keys() {
-        return None;
+
+        // ToObject followed by EnumerableOwnProperties, GetOwnPropertyKeys or [[OwnPropertyKeys]].
+        let enumerable = |kind| value.to_object(vm)?.enumerable_own_property_names(vm, kind);
+        let list = match self {
+            Self::Keys => enumerable(PropertyKind::Key)?,
+            Self::Values => enumerable(PropertyKind::Value)?,
+            Self::Entries => enumerable(PropertyKind::KeyAndValue)?,
+            Self::Names | Self::Symbols => get_own_property_keys(vm, value, self)?,
+            Self::AllKeys => value.as_object().internal_own_property_keys(vm)?,
+        };
+        Ok(Value::from_object(Array::create_from_list(vm, realm, &list)))
     }
 
-    let array = Array::create_with_elements(vm, realm, |defer_gc| {
-        // NB: Make the index strings before the shape lends its keys. The array constructor
-        //     defers collection until the result owns all of them.
-        let mut keys = Vec::new();
-        if types != OwnPropertyKeyTypes::Symbol {
-            if object.indexed_storage_kind() != IndexedStorageKind::None {
-                keys.reserve(object.indexed_real_size() + 1);
-                object.for_each_indexed_property(|index, property| {
-                    if !enumerable_only || property.attributes.is_enumerable() {
-                        keys.push(PropertyKey::from(index).to_value(vm));
-                    }
-                });
-            }
-            if !enumerable_only && object.has_magical_length_property() {
-                keys.push(NAMES.length.to_value(vm));
-            }
+    pub(super) fn enumerable_only(self) -> bool {
+        matches!(self, Self::Keys | Self::Values | Self::Entries)
+    }
+
+    #[cfg(feature = "jit")]
+    /// Only string wrappers contribute own keys. Reflect.ownKeys
+    /// rejects all primitives before the conversion.
+    #[inline]
+    fn primitive_count(self, value: Value) -> Option<usize> {
+        if value.is_nullish() || self == Self::AllKeys {
+            return None;
         }
-        object
-            .shape()
-            .with_own_keys(vm, |strings, enumerable, symbols| match types {
-                OwnPropertyKeyTypes::EnumerableString => NewElements::packed(vm, defer_gc, &[&keys, enumerable]),
-                OwnPropertyKeyTypes::String => NewElements::packed(vm, defer_gc, &[&keys, strings]),
-                OwnPropertyKeyTypes::Symbol => NewElements::packed(vm, defer_gc, &[symbols]),
-                OwnPropertyKeyTypes::StringAndSymbol => NewElements::packed(vm, defer_gc, &[&keys, strings, symbols]),
-            })
-    });
-    Some(Value::from_object(array))
+        if !value.is_string() || self == Self::Symbols {
+            return Some(0);
+        }
+        Some(value.as_string().length_in_utf16_code_units() + usize::from(self == Self::Names))
+    }
+
+    #[cfg(feature = "jit")]
+    /// The indices preceding the named properties in the shape. Even for a
+    /// length-only query we must rule out getters, proxies and lazy values.
+    #[inline(always)]
+    fn indexed_prefix(self, object: &Object) -> Option<(usize, bool)> {
+        let include_length = matches!(self, Self::Names | Self::AllKeys) && object.has_magical_length_property();
+        let indices = match self {
+            Self::Values | Self::Entries => {
+                if object.can_read_enumerable_own_properties_directly() {
+                    object.enumerable_indexed_property_count()
+                } else {
+                    return None;
+                }
+            }
+            Self::Keys if object.enumerable_own_properties_are_in_storage() => {
+                object.enumerable_indexed_property_count()
+            }
+            Self::Names | Self::AllKeys if object.has_ordinary_own_property_keys() => object.indexed_real_size(),
+            Self::Symbols => {
+                if !object.has_ordinary_own_property_keys() {
+                    return None;
+                }
+                0
+            }
+            _ => return None,
+        };
+        Some((indices, include_length))
+    }
+
+    #[cfg(feature = "jit")]
+    #[inline(always)]
+    pub(crate) fn count(self, value: Value) -> Option<usize> {
+        if !value.is_object() {
+            return self.primitive_count(value);
+        }
+        let object = value.as_object();
+        let (indices, length) = self.indexed_prefix(&object)?;
+        Some(indices + usize::from(length) + object.shape().own_key_count(self))
+    }
+
+    /// The JIT calls this without a native frame. Decline before invoking any user code.
+    #[inline(always)]
+    pub(crate) fn try_create_array(self, vm: &Vm, realm: Gc<Realm>, value: Value) -> Option<Value> {
+        if !value.is_object() {
+            return None;
+        }
+        match self {
+            Self::Values => return values_from_storage(vm, realm, value.as_object(), PropertyKind::Value),
+            Self::Entries => return values_from_storage(vm, realm, value.as_object(), PropertyKind::KeyAndValue),
+            _ => {}
+        }
+        let object = value.as_object();
+        let enumerable_only = self.enumerable_only();
+        if enumerable_only {
+            if !object.enumerable_own_properties_are_in_storage() {
+                return None;
+            }
+        } else if !object.has_ordinary_own_property_keys() {
+            return None;
+        }
+        let array = Array::create_with_elements(vm, realm, |defer_gc| {
+            // NB: Make the index strings before the shape lends its keys. The array constructor
+            //     defers collection until the result owns all of them.
+            let mut keys = Vec::new();
+            if self != Self::Symbols {
+                if object.indexed_storage_kind() != IndexedStorageKind::None {
+                    keys.reserve(object.indexed_real_size() + 1);
+                    object.for_each_indexed_property(|index, property| {
+                        if !enumerable_only || property.attributes.is_enumerable() {
+                            keys.push(PropertyKey::from(index).to_value(vm));
+                        }
+                    });
+                }
+                if !enumerable_only && object.has_magical_length_property() {
+                    keys.push(NAMES.length.to_value(vm));
+                }
+            }
+            object
+                .shape()
+                .with_own_keys(vm, |strings, enumerable, symbols| match self {
+                    Self::Keys | Self::Values | Self::Entries => {
+                        NewElements::packed(vm, defer_gc, &[&keys, enumerable])
+                    }
+                    Self::Names => NewElements::packed(vm, defer_gc, &[&keys, strings]),
+                    Self::Symbols => NewElements::packed(vm, defer_gc, &[symbols]),
+                    Self::AllKeys => NewElements::packed(vm, defer_gc, &[&keys, strings, symbols]),
+                })
+        });
+        Some(Value::from_object(array))
+    }
 }
 
 /// The steps of Object.defineProperty(target, key, attributes) and Reflect.defineProperty(target, key, attributes) after
@@ -793,14 +799,12 @@ pub(crate) fn try_own_property_descriptor_without_running_code(
 }
 
 /// Object.values and Object.entries when the enumerable own properties are data properties in storage.
-/// Like try_own_property_keys_without_running_code(), the JIT calls this without a native frame.
-pub(crate) fn try_values_from_storage(vm: &Vm, object: Gc<Object>, kind: PropertyKind) -> Option<Value> {
+fn values_from_storage(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>, kind: PropertyKind) -> Option<Value> {
     debug_assert!(kind != PropertyKind::Key);
     if !object.can_read_enumerable_own_properties_directly() {
         return None;
     }
     let shape = object.shape();
-    let realm = vm.current_realm().expect("a native function runs in a realm");
     if kind == PropertyKind::Value
         && matches!(
             object.indexed_storage_kind(),

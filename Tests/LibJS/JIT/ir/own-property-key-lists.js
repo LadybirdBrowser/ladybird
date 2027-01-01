@@ -8,12 +8,13 @@ const objects = [
 ];
 function keys(i) {
     const object = objects[i & 1];
-    return Reflect.ownKeys(object).length * 10 + Object.getOwnPropertySymbols(object).length;
+    return [Reflect.ownKeys(object), Object.getOwnPropertySymbols(object)];
 }
 jit.prepare(keys);
 for (let i = 0; i < 10; ++i) keys(i);
 jit.compile(keys);
-if (keys(0) !== 21 || keys(1) !== 20) throw new Error("wrong result");
+if (keys(0)[0].length !== 2 || keys(0)[1][0] !== s || keys(1)[0].length !== 2 || keys(1)[1].length !== 0)
+    throw new Error("wrong result");
 
 // CHECK-FUNCTION: keys
 // CHECK-PASS: frame initialization

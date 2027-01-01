@@ -64,7 +64,7 @@ use crate::runtime::object::CopyPropertiesWith;
 use crate::runtime::object::IntegrityLevel;
 use crate::runtime::object::PropertyKind;
 use crate::runtime::object_constructor::ObjectConstructor;
-use crate::runtime::object_constructor::{OwnPropertyKeyTypes, try_own_property_keys_without_running_code};
+use crate::runtime::object_constructor::OwnPropertyList;
 use crate::runtime::object_prototype::ObjectPrototype;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::promise::{FastPathCaller, as_promise, try_promise_resolve};
@@ -343,6 +343,10 @@ jit_intrinsics! {
         ObjectIs: native(object_constructor::IS_FUNCTION) helper(object_is);
         ObjectKeys: native(object_constructor::KEYS_FUNCTION) helper(object_keys);
         ObjectKeysLength: helper(object_keys_length);
+        ObjectGetOwnPropertyNamesLength: helper(object_get_own_property_names_length);
+        ObjectGetOwnPropertySymbolsLength: helper(object_get_own_property_symbols_length);
+        ReflectOwnKeysLength: helper(reflect_own_keys_length);
+        ObjectValuesLength: helper(object_values_length);
         ObjectValues: native(object_constructor::VALUES_FUNCTION) helper(object_values);
         ObjectEntries: native(object_constructor::ENTRIES_FUNCTION) helper(object_entries);
         GetPrototypeOf: native(object_constructor::GET_PROTOTYPE_OF_FUNCTION)
@@ -614,69 +618,36 @@ extern "C" fn number_constructor(vm: &Vm, _receiver: u64, argument: u64) -> Valu
     ValueResult(argument.to_number(vm).must().0)
 }
 
-/// `Object.keys(argument)`, or the empty value (see `own_property_keys()`).
-#[jit_abi]
-extern "C" fn object_keys(vm: &Vm, _receiver: u64, argument: u64) -> ValueResult {
-    ValueResult(own_property_keys(vm, argument, OwnPropertyKeyTypes::EnumerableString))
+/// The builder checks the realm. A list helper returns the empty value
+/// on failure. Its length-only counterpart returns -1 to resume at the call.
+macro_rules! define_own_property_lists {
+    ($($list:ident $(, $length:ident)? => $kind:expr;)*) => {
+        $(
+            #[jit_abi]
+            extern "C" fn $list(vm: &Vm, _receiver: u64, argument: u64) -> ValueResult {
+                let realm = vm.current_realm().expect("JIT code runs in a realm");
+                ValueResult(running_no_code(vm, $kind.try_create_array(vm, realm, Value::from_bits(argument))))
+            }
+
+            $(
+                #[jit_abi]
+                extern "C" fn $length(_vm: &Vm, _receiver: u64, argument: u64) -> Int32Result {
+                    let count = $kind.count(Value::from_bits(argument)).and_then(|n| u32::try_from(n).ok());
+                    Int32Result(u64::from(count.unwrap_or(u32::MAX)))
+                }
+            )?
+        )*
+    };
 }
 
-/// `Object.values(argument)` or `Object.entries(argument)` (by `kind`) of an object whose shape and storage hold its
-/// own properties as data properties, or the empty value.
-fn object_values_or_entries(vm: &Vm, argument: u64, kind: PropertyKind) -> u64 {
-    let argument = Value::from_bits(argument);
-    if !argument.is_object() {
-        return Value::EMPTY.0;
-    }
-    crate::runtime::object_constructor::try_values_from_storage(vm, argument.as_object(), kind)
-        .unwrap_or(Value::EMPTY)
-        .0
-}
-
-/// `Object.values(argument)`, or the empty value (see `object_values_or_entries()`).
-#[jit_abi]
-extern "C" fn object_values(vm: &Vm, _receiver: u64, argument: u64) -> ValueResult {
-    ValueResult(object_values_or_entries(vm, argument, PropertyKind::Value))
-}
-
-/// `Object.entries(argument)`, or the empty value (see `object_values_or_entries()`).
-#[jit_abi]
-extern "C" fn object_entries(vm: &Vm, _receiver: u64, argument: u64) -> ValueResult {
-    ValueResult(object_values_or_entries(vm, argument, PropertyKind::KeyAndValue))
-}
-
-/// A new array of the own property keys of the types `types` of an object with the ordinary [[OwnPropertyKeys]], or the
-/// empty value (see `try_own_property_keys_without_running_code()`). The builder checks that the builtin belongs to the
-/// calling realm, which supplies the array prototype.
-#[inline(always)]
-fn own_property_keys(vm: &Vm, argument: u64, types: OwnPropertyKeyTypes) -> u64 {
-    let argument = Value::from_bits(argument);
-    // NB: The builtins convert primitives to objects or throw for them.
-    if !argument.is_object() {
-        return declined(vm);
-    }
-    let realm = vm.current_realm().expect("JIT code runs in a realm");
-    running_no_code(
-        vm,
-        try_own_property_keys_without_running_code(vm, realm, argument.as_object(), types),
-    )
-}
-
-/// `Object.getOwnPropertyNames(argument)`, or the empty value (see `own_property_keys()`).
-#[jit_abi]
-extern "C" fn object_get_own_property_names(vm: &Vm, _receiver: u64, argument: u64) -> ValueResult {
-    ValueResult(own_property_keys(vm, argument, OwnPropertyKeyTypes::String))
-}
-
-/// `Object.getOwnPropertySymbols(argument)`, or the empty value (see `own_property_keys()`).
-#[jit_abi]
-extern "C" fn object_get_own_property_symbols(vm: &Vm, _receiver: u64, argument: u64) -> ValueResult {
-    ValueResult(own_property_keys(vm, argument, OwnPropertyKeyTypes::Symbol))
-}
-
-/// `Reflect.ownKeys(argument)`, or the empty value (see `own_property_keys()`).
-#[jit_abi]
-extern "C" fn reflect_own_keys(vm: &Vm, _receiver: u64, argument: u64) -> ValueResult {
-    ValueResult(own_property_keys(vm, argument, OwnPropertyKeyTypes::StringAndSymbol))
+define_own_property_lists! {
+    object_keys, object_keys_length => OwnPropertyList::Keys;
+    // Values and entries have the same count and must both perform Get.
+    object_values, object_values_length => OwnPropertyList::Values;
+    object_entries => OwnPropertyList::Entries;
+    object_get_own_property_names, object_get_own_property_names_length => OwnPropertyList::Names;
+    object_get_own_property_symbols, object_get_own_property_symbols_length => OwnPropertyList::Symbols;
+    reflect_own_keys, reflect_own_keys_length => OwnPropertyList::AllKeys;
 }
 
 /// Object.getPrototypeOf(value) and Reflect.getPrototypeOf(value), for an object with the ordinary [[GetPrototypeOf]],
@@ -933,21 +904,6 @@ fn reflect_get_of_object(vm: &Vm, target: Gc<Object>, key: Value) -> u64 {
 #[jit_abi]
 extern "C" fn error_is_error(_vm: &Vm, _receiver: u64, argument: u64) -> LookupResult {
     LookupResult(Value::from_bool(is_error(Value::from_bits(argument))).0)
-}
-
-/// Object.keys(argument).length, or -1 to resume at the call without running any user code.
-#[jit_abi]
-extern "C" fn object_keys_length(_vm: &Vm, _receiver: u64, argument: u64) -> Int32Result {
-    let argument = Value::from_bits(argument);
-    if argument.is_object() {
-        let object = argument.as_object();
-        if object.own_property_keys_are_those_of_its_shape()
-            && let Some(count) = object.shape().cached_enumerable_string_key_count()
-        {
-            return Int32Result(count as u64);
-        }
-    }
-    Int32Result(u64::from(u32::MAX))
 }
 
 /// `Object.isFrozen(value)`, or the empty value where testing the object may run code.

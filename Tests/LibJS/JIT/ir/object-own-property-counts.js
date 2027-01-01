@@ -1,0 +1,98 @@
+function valueCount(object) {
+    return Object.values(object).length;
+}
+
+function entryCount(object) {
+    return Object.entries(object).length;
+}
+
+function propertyNameCount(object) {
+    return Object.getOwnPropertyNames(object).length;
+}
+
+function symbolCount(object) {
+    return Object.getOwnPropertySymbols(object).length;
+}
+
+function ownKeyCount(object) {
+    return Reflect.ownKeys(object).length;
+}
+
+function escapingEntries(object) {
+    const entries = Object.entries(object);
+    return entries.length ? entries : null;
+}
+
+const symbol = Symbol();
+const array = [1, , 3];
+array.x = 2;
+array[symbol] = 4;
+Object.defineProperty(array, "hidden", { value: 12 });
+const functions = [valueCount, entryCount, propertyNameCount, symbolCount, ownKeyCount];
+for (const fn of [...functions, escapingEntries]) {
+    jit.prepare(fn);
+    for (let i = 0; i < 10; ++i) fn(array);
+    jit.compile(fn);
+}
+
+function checkCounts(object, expected) {
+    for (let i = 0; i < expected.length; ++i) {
+        const actual = functions[i](object);
+        if (actual !== expected[i]) throw new Error(`${functions[i].name} expected ${expected[i]}, got ${actual}`);
+    }
+}
+
+checkCounts(array, [3, 3, 5, 1, 6]);
+delete array[2];
+delete array[symbol];
+checkCounts(array, [2, 2, 4, 0, 4]);
+checkCounts({ a: 1, [symbol]: 1 }, [1, 1, 1, 1, 2]);
+checkCounts("😀", [2, 2, 3, 0]);
+checkCounts(true, [0, 0, 0, 0]);
+if (escapingEntries(array)[1][0] !== "x") throw new Error("escaping array lost");
+for (const fn of functions) {
+    if (jit.exitSites(fn).length) throw new Error(`exit from ${fn.name}`);
+}
+
+let reads = 0;
+const getter = {
+    get x() {
+        ++reads;
+        delete this.y;
+    },
+    y: 1,
+};
+checkCounts(getter, [1, 1, 1, 0, 1]);
+if (reads !== 2) throw new Error("getter count");
+try {
+    ownKeyCount("a");
+    throw new Error("missing TypeError");
+} catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+}
+
+// CHECK-FUNCTION: valueCount
+// CHECK-PASS: dead code elimination
+// CHECK: CallIntrinsic ObjectValuesLength
+// CHECK: CheckNonNegativeInt32
+
+// CHECK-FUNCTION: entryCount
+// CHECK-PASS: dead code elimination
+// CHECK: CallIntrinsic ObjectValuesLength
+// CHECK: CheckNonNegativeInt32
+
+// CHECK-FUNCTION: propertyNameCount
+// CHECK-PASS: dead code elimination
+// CHECK: CallIntrinsic ObjectGetOwnPropertyNamesLength
+
+// CHECK-FUNCTION: symbolCount
+// CHECK-PASS: dead code elimination
+// CHECK: CallIntrinsic ObjectGetOwnPropertySymbolsLength
+
+// CHECK-FUNCTION: ownKeyCount
+// CHECK-PASS: dead code elimination
+// CHECK: CallIntrinsic ReflectOwnKeysLength
+
+// CHECK-FUNCTION: escapingEntries
+// CHECK-PASS: dead code elimination
+// CHECK: CallIntrinsic ObjectEntries (
