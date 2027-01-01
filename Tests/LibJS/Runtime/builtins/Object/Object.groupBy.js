@@ -90,3 +90,58 @@ test("creates ordinary data properties on a null-prototype object", () => {
         configurable: true,
     });
 });
+
+test("converts each key once, before reading the next element", () => {
+    const input = [1, 2];
+    let conversions = 0;
+    const key = {
+        [Symbol.toPrimitive](hint) {
+            expect(hint).toBe("string");
+            if (++conversions === 1) input.push(3);
+            return "__proto__";
+        },
+    };
+    const groups = Object.groupBy(input, () => key);
+    expect(conversions).toBe(3);
+    expect(groups.__proto__).toEqual([1, 2, 3]);
+});
+
+test("closes the iterator if converting a key throws", () => {
+    const calls = [];
+    function* items() {
+        try {
+            yield 1;
+            yield 2;
+        } finally {
+            calls.push("closed");
+        }
+    }
+
+    expect(() =>
+        Object.groupBy(items(), () => ({
+            toString() {
+                calls.push("key");
+                throw new RangeError();
+            },
+        }))
+    ).toThrow(RangeError);
+    expect(calls).toEqual(["key", "closed"]);
+});
+
+test("group elements ignore inherited setters", () => {
+    let calls = 0;
+    let groups;
+    try {
+        Object.defineProperty(Array.prototype, 1, {
+            set() {
+                ++calls;
+            },
+            configurable: true,
+        });
+        groups = Object.groupBy([1, 2, 3], () => "key");
+    } finally {
+        delete Array.prototype[1];
+    }
+    expect(calls).toBe(0);
+    expect(groups.key).toEqual([1, 2, 3]);
+});

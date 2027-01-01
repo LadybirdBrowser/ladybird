@@ -8,7 +8,7 @@
 
 use core::cell::Cell;
 use core::ptr::NonNull;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use ak::{ScopeGuard, Utf16FlyString, Utf16String};
 use indexmap::IndexSet;
@@ -48,7 +48,6 @@ use crate::runtime::function_environment::FunctionEnvironment;
 use crate::runtime::global_environment::GlobalEnvironment;
 use crate::runtime::indexed_properties::ValueAndAttributes;
 use crate::runtime::intrinsics::Intrinsics;
-use crate::runtime::iterator::{IteratorHint, get_iterator, iterator_step_value, try_or_close_iterator};
 use crate::runtime::module_loading::{ImportedModulePayload, ImportedModuleReferrer};
 use crate::runtime::module_request::{ImportAttribute, ModuleRequest};
 use crate::runtime::native_function::{NativeFunction, raw_native};
@@ -59,7 +58,7 @@ use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::private_environment::PrivateEnvironment;
 use crate::runtime::promise_capability::{new_promise_capability, try_or_reject};
 use crate::runtime::property_descriptor::PropertyDescriptor;
-use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
+use crate::runtime::property_key::PropertyKey;
 use crate::runtime::proxy_object::ProxyObject;
 use crate::runtime::realm::Realm;
 use crate::runtime::shared_function_instance_data::{
@@ -70,7 +69,6 @@ use crate::runtime::string_prototype::string_index_of;
 use crate::runtime::suppressed_error::SuppressedError;
 use crate::runtime::temporal::abstract_operations::to_integer_with_truncation;
 use crate::runtime::value::{number_to_utf16_string, same_value};
-use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
 use crate::script::LexicalBinding;
 use crate::source_code::SourceCode;
 use crate::utf16::{Utf16Display, Utf16StringBuilder, Utf16View, to_utf16_fly_string};
@@ -479,175 +477,6 @@ pub fn get_function_realm(vm: &Vm, function: Gc<FunctionObject>) -> ThrowComplet
 
     // 4. Return the current Realm Record.
     Ok(vm.current_realm().expect("there is a current realm"))
-}
-
-/// The groups GroupBy collects, in the order their keys first appeared, for the key coercion that tells their keys
-/// apart.
-pub trait KeyedGroups<'vm> {
-    type Key;
-
-    fn new(vm: &'vm Vm) -> Self;
-
-    /// Steps g and h of GroupBy: the key the coercion makes of what the callback returned.
-    fn coerce_key(vm: &Vm, key: Value) -> ThrowCompletionOr<Self::Key>;
-
-    // 7.3.35 AddValueToKeyedGroup ( groups, key, value ), https://tc39.es/ecma262/#sec-add-value-to-keyed-group
-    fn add_value_to_keyed_group(&mut self, key: Self::Key, value: Value);
-}
-
-/// The groups of GroupBy with the property key coercion.
-pub struct PropertyKeyGroups<'vm> {
-    vm: &'vm Vm,
-    keys: MarkedVec<'vm, PropertyKey>,
-    elements: Vec<MarkedVec<'vm, Value>>,
-    /// Symbol keys are only kept in the marked list of keys and looked up one by one.
-    index_of_string_or_number_key: HashMap<NonSymbolPropertyKey, usize>,
-}
-
-impl<'vm> PropertyKeyGroups<'vm> {
-    pub fn len(&self) -> usize {
-        self.keys.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.keys.is_empty()
-    }
-
-    pub fn key(&self, index: usize) -> PropertyKey {
-        self.keys.get(index).expect("the group exists")
-    }
-
-    pub fn elements(&self, index: usize) -> &MarkedVec<'vm, Value> {
-        &self.elements[index]
-    }
-
-    fn find(&self, key: &PropertyKey) -> Option<usize> {
-        if key.is_symbol() {
-            return (0..self.keys.len()).find(|&index| self.keys.get(index).as_ref() == Some(key));
-        }
-        self.index_of_string_or_number_key.get(key).copied()
-    }
-}
-
-impl<'vm> KeyedGroups<'vm> for PropertyKeyGroups<'vm> {
-    type Key = PropertyKey;
-
-    fn new(vm: &'vm Vm) -> Self {
-        Self {
-            vm,
-            keys: MarkedVec::new(vm),
-            elements: Vec::new(),
-            index_of_string_or_number_key: HashMap::new(),
-        }
-    }
-
-    fn coerce_key(vm: &Vm, key: Value) -> ThrowCompletionOr<PropertyKey> {
-        // g. If keyCoercion is property, then
-        //     i. Set key to Completion(ToPropertyKey(key)).
-        key.to_property_key(vm)
-    }
-
-    fn add_value_to_keyed_group(&mut self, key: PropertyKey, value: Value) {
-        // 1. For each Record { [[Key]], [[Elements]] } g of groups, do
-        //      a. If SameValue(g.[[Key]], key) is true, then
-        //      NOTE: This is performed in KeyedGroupTraits::equals for groupToMap and Traits<JS::PropertyKey>::equals for group.
-        if let Some(existing_group) = self.find(&key) {
-            // i. Assert: exactly one element of groups meets this criteria.
-            // NOTE: This is done on insertion into the hash map, as only `set` tells us if we overrode an entry.
-
-            // ii. Append value as the last element of g.[[Elements]].
-            self.elements[existing_group].push(value);
-
-            // iii. Return unused.
-            return;
-        }
-
-        // 2. Let group be the Record { [[Key]]: key, [[Elements]]: « value » }.
-        let new_elements = MarkedVec::new(self.vm);
-        new_elements.push(value);
-
-        // 3. Append group as the last element of groups.
-        if let Some(key) = NonSymbolPropertyKey::new(key.clone()) {
-            self.index_of_string_or_number_key.insert(key, self.keys.len());
-        }
-        self.keys.push(key);
-        self.elements.push(new_elements);
-
-        // 4. Return unused.
-    }
-}
-
-// 7.3.36 GroupBy ( items, callbackfn, keyCoercion ), https://tc39.es/ecma262/#sec-groupby
-pub fn group_by<'vm, Groups: KeyedGroups<'vm>>(
-    vm: &'vm Vm,
-    items: Value,
-    callback_function: Value,
-) -> ThrowCompletionOr<Groups> {
-    // 1. Perform ? RequireObjectCoercible(items).
-    require_object_coercible(vm, items)?;
-
-    // 2. If IsCallable(callbackfn) is false, throw a TypeError exception.
-    if !callback_function.is_function() {
-        return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAFunction, &[&callback_function]);
-    }
-
-    // 3. Let groups be a new empty List.
-    let mut groups = Groups::new(vm);
-
-    // 4. Let iteratorRecord be ? GetIterator(items, sync).
-    let iterator_record = get_iterator(vm, items, IteratorHint::Sync)?;
-
-    // 5. Let k be 0.
-    let mut k: u64 = 0;
-
-    // 6. Repeat,
-    loop {
-        // a. If k ≥ 2^53 - 1, then
-        if k as f64 >= MAX_ARRAY_LIKE_INDEX {
-            // i. Let error be ThrowCompletion(a newly created TypeError object).
-            let error: ThrowCompletionOr<()> = vm.throw_completion(ErrorKind::TypeError, ErrorType::ArrayMaxSize, &[]);
-
-            // ii. Return ? IteratorClose(iteratorRecord, error).
-            try_or_close_iterator!(vm, &iterator_record, error);
-        }
-
-        // b. Let next be ? IteratorStepValue(iteratorRecord).
-        let next = iterator_step_value(vm, &iterator_record)?;
-
-        // c. If next is DONE, then
-        let Some(value) = next else {
-            // i. Return groups.
-            return Ok(groups);
-        };
-
-        // d. Let value be next.
-
-        // e. Let key be Completion(Call(callbackfn, undefined, « value, 𝔽(k) »)).
-        // f. IfAbruptCloseIterator(key, iteratorRecord).
-        let key = try_or_close_iterator!(
-            vm,
-            &iterator_record,
-            call(
-                vm,
-                callback_function,
-                Value::UNDEFINED,
-                &[value, Value::from_f64(k as f64)]
-            )
-        );
-
-        // g. If keyCoercion is property, then
-        //     ii. IfAbruptCloseIterator(key, iteratorRecord).
-        // h. Else,
-        //     i. Assert: keyCoercion is zero.
-        //     ii. Set key to CanonicalizeKeyedCollectionKey(key).
-        let key = try_or_close_iterator!(vm, &iterator_record, Groups::coerce_key(vm, key));
-
-        // i. Perform AddValueToKeyedGroup(groups, key, value).
-        groups.add_value_to_keyed_group(key, value);
-
-        // j. Set k to k + 1.
-        k += 1;
-    }
 }
 
 // 10.1.6.2 IsCompatiblePropertyDescriptor ( Extensible, Desc, Current ), https://tc39.es/ecma262/#sec-iscompatiblepropertydescriptor

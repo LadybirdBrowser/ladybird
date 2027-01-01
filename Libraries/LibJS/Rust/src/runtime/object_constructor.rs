@@ -12,9 +12,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
-use crate::runtime::abstract_operations::{
-    PropertyKeyGroups, group_by, ordinary_create_from_constructor, require_object_coercible,
-};
+use crate::runtime::abstract_operations::{ordinary_create_from_constructor, require_object_coercible};
 use crate::runtime::array::Array;
 use crate::runtime::canonical_index::{CanonicalIndex, CanonicalIndexType};
 use crate::runtime::common_property_names::NAMES;
@@ -39,7 +37,7 @@ use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::set_iterator::SetIterator;
 use crate::runtime::shape::ShapeKey;
-use crate::runtime::static_properties::{length, method, prototype, static_property_table, string};
+use crate::runtime::static_properties::{intrinsic, length, method, prototype, static_property_table, string};
 use crate::runtime::typed_array::{TypedArrayBase, typed_array_get_element};
 use crate::runtime::value::same_value;
 
@@ -92,7 +90,9 @@ impl ObjectConstructor {
                 method("getOwnPropertyNames", GET_OWN_PROPERTY_NAMES_FUNCTION, 1),
                 method("getOwnPropertySymbols", GET_OWN_PROPERTY_SYMBOLS_FUNCTION, 1),
                 method("getPrototypeOf", GET_PROTOTYPE_OF_FUNCTION, 1),
-                method("groupBy", raw_native!(ObjectConstructor::group_by), 2),
+                intrinsic("groupBy", |vm, realm| {
+                    Value::from_object(realm.intrinsics().group_by_object_constructor_function(vm))
+                }),
                 method("setPrototypeOf", SET_PROTOTYPE_OF_FUNCTION, 2),
                 method("isExtensible", IS_EXTENSIBLE_FUNCTION, 1),
                 method("isFrozen", IS_FROZEN_FUNCTION, 1),
@@ -406,33 +406,6 @@ impl ObjectConstructor {
         // 1. Let obj be ? ToObject(O).
         // 2. Return ? obj.[[GetPrototypeOf]]().
         vm.argument(0).prototype_of_to_object(vm)
-    }
-
-    // 20.1.2.13 Object.groupBy ( items, callbackfn ), https://tc39.es/ecma262/#sec-object.groupby
-    fn group_by(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let realm = vm.current_realm().expect("a native function runs in a realm");
-
-        let items = vm.argument(0);
-        let callback_function = vm.argument(1);
-
-        // 1. Let groups be ? GroupBy(items, callbackfn, property).
-        let groups: PropertyKeyGroups = group_by(vm, items, callback_function)?;
-
-        // 2. Let obj be OrdinaryObjectCreate(null).
-        let object = Object::create(vm, realm, None);
-
-        // 3. For each Record { [[Key]], [[Elements]] } g of groups, do
-        for index in 0..groups.len() {
-            // a. Let elements be CreateArrayFromList(g.[[Elements]]).
-            let elements = Array::create_from_list(vm, realm, groups.elements(index));
-
-            // b. Perform ! CreateDataPropertyOrThrow(obj, g.[[Key]], elements).
-            // The result is a fresh ordinary object and each group key is unique.
-            object.define_direct_property(vm, &groups.key(index), Value::from_object(elements), DEFAULT_ATTRIBUTES);
-        }
-
-        // 4. Return obj.
-        Ok(Value::from_object(object))
     }
 
     // 20.1.2.14 Object.hasOwn ( O, P ), https://tc39.es/ecma262/#sec-object.hasown

@@ -167,7 +167,7 @@ impl MapIterator {
 
     /// The value of the next step, or None where the iterator is done or has no entry left, which makes it done. JIT
     /// code steps iterators with this too.
-    #[inline]
+    #[inline(always)]
     pub fn step(&self, vm: &Vm) -> Option<Value> {
         if self.done.get() {
             return None;
@@ -187,10 +187,11 @@ impl MapIterator {
         }
 
         let realm = vm.current_realm().expect("an iterator steps in a realm");
-        Some(Value::from_object(Array::create_from(
+        Some(Value::from_object(Array::create_pair(
             vm,
             realm,
-            &[entry.key, entry.value],
+            entry.key,
+            entry.value,
         )))
     }
 }
