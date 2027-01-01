@@ -1,0 +1,5 @@
+imported: first
+imported again: first
+app/first/other.js: first/other.js
+app/first/module: second/shorter.js
+app/first/module.js/longer.js: second/longer.js

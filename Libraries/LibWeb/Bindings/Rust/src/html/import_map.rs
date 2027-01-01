@@ -28,6 +28,7 @@ use crate::bindings::interface::{
 };
 use crate::bindings::realm_data::{RealmData, realm_data};
 use crate::html::debug_output::output_debug_message;
+use crate::html::environments::SpecifierResolution;
 use crate::html::fetching::resolve_a_url_like_module_specifier;
 
 /// A key of an ordered map, where a key that is code unit less than another is greater than it, so that iterating the
@@ -49,6 +50,14 @@ impl DescendingKey {
     pub(crate) fn applies_to(&self, serialized_base_url: &Utf16String) -> bool {
         self.0 == *serialized_base_url
             || (self.ends_with_slash() && Utf16View::of_string(serialized_base_url).starts_with(self.view()))
+    }
+
+    /// Whether the key, a specifier of an import map, could have decided what the specifier of the record resolved to.
+    fn governs(&self, record: &SpecifierResolution) -> bool {
+        self.0 == record.specifier
+            || (self.ends_with_slash()
+                && Utf16View::of_string(&record.specifier).starts_with(self.view())
+                && record.specifier_is_bare_or_url_like_that_is_special)
     }
 }
 
@@ -482,12 +491,7 @@ fn merge_existing_and_new_import_maps(global: &RealmData, new_import_map: &Impor
                     //      * specifierKey is a code unit prefix of record's specifier;
                     //      * either record's specifier as a URL is null or is special,
                     //    then:
-                    let record_specifier = Utf16View::of_string(&record.specifier);
-                    if specifier_key.0 == record.specifier
-                        || (specifier_key.ends_with_slash()
-                            && record_specifier.starts_with(specifier_key.view())
-                            && record.specifier_is_bare_or_url_like_that_is_special)
-                    {
+                    if specifier_key.governs(record) {
                         // 1. The user agent may report a warning to the console indicating the ignored rule. They
                         //    may choose to avoid reporting if the rule is identical to an existing one.
                         report_an_ignored_rule(specifier_key);
@@ -537,7 +541,10 @@ fn merge_existing_and_new_import_maps(global: &RealmData, new_import_map: &Impor
         // 1. For each specifier → url of newImportMapImports:
         new_import_map_imports.retain(|specifier, _| {
             // 1. If specifier starts with record's specifier, then:
-            if specifier.view().starts_with(Utf16View::of_string(&record.specifier)) {
+            // AD-HOC: This asks for the conditions of step 4.1.1.1.1 instead. The ones here keep a rule for a prefix of
+            //         record's specifier, so importing the same specifier again would give another module.
+            //         Spec issue: https://github.com/whatwg/html/issues/11875
+            if specifier.governs(record) {
                 // 1. The user agent may report a warning to the console indicating the ignored rule. They may choose to
                 //    avoid reporting if the rule is identical to an existing one.
                 report_an_ignored_rule(specifier);
