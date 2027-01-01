@@ -1519,6 +1519,27 @@ fn svg_marker_clip_rect(layout_arena: &impl PaintRead, slot: NodeSlotId, scale: 
     ))
 }
 
+/// The rect a box's overflow clips its content to, in device pixels, but not rounded to whole ones. That's for a box
+/// whose own space is scaled along with its content, so that rounding the rect there would move its edges on screen.
+pub(crate) fn unrounded_overflow_clip_rect(
+    layout_arena: &impl PaintRead,
+    slot: NodeSlotId,
+    space: Space,
+    pixel_ratio: f64,
+) -> Option<libgfx_rust::FloatRect> {
+    let scale = pixel_ratio as f32;
+    if layout_arena.node_kind_if_live(slot) == Some(NodeKind::SVGMarkerBox) {
+        return svg_marker_clip_rect(layout_arena, slot, scale);
+    }
+    let rect = overflow_clip_rect(layout_arena, slot, space)?;
+    Some(libgfx_rust::FloatRect::new(
+        rect.x.to_float() * scale,
+        rect.y.to_float() * scale,
+        rect.width.to_float() * scale,
+        rect.height.to_float() * scale,
+    ))
+}
+
 pub(crate) fn overflow_clip(
     layout_arena: &impl PaintRead,
     slot: NodeSlotId,
@@ -1562,12 +1583,13 @@ pub(crate) fn compute_clip_data(
     pixel_ratio: f64,
 ) -> Option<ClipData> {
     let converter = DevicePixelConverter::new(pixel_ratio);
-    let (rect, radii) = if layout_arena.node_kind_if_live(slot) == Some(NodeKind::SVGMarkerBox) {
-        let rect = svg_marker_clip_rect(layout_arena, slot, pixel_ratio as f32)?;
-        (rect, BorderRadii::default())
+    let (clip_rect, radii) = overflow_clip(layout_arena, slot, space)?;
+    let is_css_box = layout_arena.node_kind_if_live(slot) == Some(NodeKind::SVGForeignObjectBox)
+        || style_queries::is_clipped_as_css_box(layout_arena, slot);
+    let rect = if is_css_box {
+        converter.rounded_device_rect(clip_rect).to_float()
     } else {
-        let (clip_rect, radii) = overflow_clip(layout_arena, slot, space)?;
-        (converter.rounded_device_rect(clip_rect).to_float(), radii)
+        unrounded_overflow_clip_rect(layout_arena, slot, space, pixel_ratio)?
     };
     Some(ClipData {
         rect,

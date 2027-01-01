@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<meta name="fuzzy" content="maxDifference=0-1;totalPixels=0-1000">
+<link rel="match" href="../expected/svg-image-fractional-size-edges-ref.html">
+<style>
+    body { margin: 0; background: red; }
+    body > * { position: absolute; left: 10px; }
+    img { width: 100px; height: 20.4px; }
+</style>
+<svg style="top: 10px" width="358" height="119">
+    <image preserveAspectRatio="none" width="121" height="119" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 484 409'><rect width='484' height='409' fill='green'/></svg>"/>
+    <image preserveAspectRatio="none" x="131" width="107" height="60" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 97 428'><rect width='97' height='428' fill='green'/></svg>"/>
+    <image preserveAspectRatio="none" x="248" width="100" height="100" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 1' style='filter: hue-rotate(0deg)'><rect width='1600' height='1' fill='green'/></svg>"/>
+</svg>
+<img style="top: 140px" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 20' preserveAspectRatio='none'><rect width='100' height='20' fill='green'/></svg>">
+<img style="top: 170px" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 20' style='background: green'/>">
+<img style="top: 200px" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 20' preserveAspectRatio='none' style='filter: hue-rotate(0deg)'><rect width='100' height='20' fill='green'/></svg>">
+<img style="top: 230px" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 20' preserveAspectRatio='none'><svg width='100' height='20'><rect width='100' height='30' fill='green'/></svg></svg>">
+<img style="top: 230px; left: 120px; height: 20px" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 20'><marker id='m' markerUnits='userSpaceOnUse' markerWidth='40' markerHeight='20'><rect width='40' height='20' fill='lime' opacity='.5'/></marker><rect width='100' height='20' fill='green'/><path d='M50 0h1' marker-start='url(%23m)'/></svg>">
+<svg style="top: 260px" width="100" height="19">
+    <g transform="scale(8)"><svg width="1.25" height="2.375"><rect width="9" height="9" fill="green"/></svg></g>
+    <rect x="10" width="90" height="19" fill="green"/>
+</svg>
+<svg style="top: 290px" width="100" height="19">
+    <mask id="mask" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="19">
+        <g transform="scale(8)"><svg width="1.25" height="2.375"><rect width="9" height="9" fill="white"/></svg></g>
+        <rect x="10" width="90" height="19" fill="white"/>
+    </mask>
+    <rect width="100" height="19" fill="green" mask="url(#mask)"/>
+</svg>

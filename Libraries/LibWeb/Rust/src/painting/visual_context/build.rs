@@ -128,7 +128,7 @@ impl BoxFacts {
         pixel_ratio: f64,
         force_dark: bool,
     ) -> (Self, Option<crate::layout::used_values::FfiCssPixelRect>) {
-        Self::gather(
+        let (mut facts, svg_filter_bounds) = Self::gather(
             layout_arena,
             slot,
             SpacesOfBox::ON_PAGE,
@@ -136,7 +136,14 @@ impl BoxFacts {
             force_dark,
             NodeSlotId::INVALID,
             crate::painting::style_queries::establishes_stacking_context(layout_arena, slot),
-        )
+        );
+        if let Some(clip) = &mut facts.overflow_clip
+            && let Some(rect) =
+                super::node_values::unrounded_overflow_clip_rect(layout_arena, slot, Space::PAGE, pixel_ratio)
+        {
+            clip.rect = rect;
+        }
+        (facts, svg_filter_bounds)
     }
 
     /// The box's stacking context controls both isolation and masking. Use the same
