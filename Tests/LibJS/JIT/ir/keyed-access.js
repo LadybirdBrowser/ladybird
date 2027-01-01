@@ -222,6 +222,53 @@ jit.compile(holey);
 // CHECK: LoadElementAt Holey
 // CHECK-NEXT: CheckNotHole
 
+// A read that handles holes can use the same path for all the empty
+// slots after the last element, up to the capacity of private storage.
+function readMissing(a, i) {
+    return a[i];
+}
+jit.prepare(readMissing);
+const sparse = new Array(8);
+sparse[1] = 2;
+sparse[3] = 4;
+for (let i = 0; i < 10; ++i) readMissing(sparse, i);
+jit.compile(readMissing);
+
+// CHECK-FUNCTION: readMissing
+// CHECK-PASS: frame initialization
+// CHECK: BranchElementsKind Holey
+// CHECK-NOT: LoadElementsLength
+// CHECK: LoadElementsCapacity
+// CHECK-NEXT: BranchIndexInBounds
+// CHECK: LoadElementAt Holey
+// CHECK-NEXT: BranchTaggedEquals
+// CHECK: BranchNoInheritedElements
+
+if (readMissing(sparse, 3) !== 4 || readMissing(sparse, 2) !== undefined) throw new Error("hole");
+sparse.length = 2;
+if (readMissing(sparse, 3) !== undefined || readMissing(sparse, 20) !== undefined) throw new Error("truncated array");
+Object.setPrototypeOf(sparse, { 3: 42 });
+if (readMissing(sparse, 3) !== 42) throw new Error("inherited element after truncation");
+
+// Truncating shared storage leaves the old keys in the buffer.
+function readKey(a, i) {
+    return a[i];
+}
+const keys = Object.keys({ a: 1, b: 2, c: 3 });
+jit.prepare(readKey);
+for (let i = 0; i < 10; ++i) readKey(i % 2 ? keys : holes, i % 4);
+jit.compile(readKey);
+
+// CHECK-FUNCTION: readKey
+// CHECK-PASS: frame initialization
+// CHECK: BranchElementsKind HoleyOrShared
+// CHECK: LoadElementsLength
+// CHECK: LoadElementsCapacity
+// CHECK-NEXT: BranchIndexInBothBounds
+
+keys.length = 1;
+if (readKey(keys, 1) !== undefined || readKey(keys, 0) !== "a") throw new Error("truncated shared storage");
+
 // Both accesses share the same kind check and element count. The loop guard
 // covers a[i], but a[i + 1] still needs its own bounds check.
 
