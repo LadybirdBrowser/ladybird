@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/NumericLimits.h>
 #include <LibGC/PrimitiveStorage.h>
 #include <LibTest/TestCase.h>
 #include <stdlib.h>
@@ -226,6 +227,13 @@ TEST_CASE(reserve_capacity)
     EXPECT(storage.capacity(handle) >= 128u * KiB);
 
     storage.free(handle);
+}
+
+TEST_CASE(reserving_the_largest_capacity_fails)
+{
+    auto& storage = GC::PrimitiveStorage::the();
+    EXPECT(storage.try_reserve(0, NumericLimits<size_t>::max()).is_error());
+    EXPECT(storage.try_reserve(0, 64 * KiB, GC::PrimitiveStorage::ZeroFillNewBytes::Yes, NumericLimits<size_t>::max()).is_error());
 }
 
 TEST_CASE(resize_and_reserve_failure_preserves_existing_storage)
