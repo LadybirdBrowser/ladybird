@@ -2495,16 +2495,20 @@ pub fn f64_to_binary16_bits(value: f64) -> u16 {
 }
 
 pub fn binary16_bits_to_f64(bits: u16) -> f64 {
-    let sign = if bits & 0x8000 != 0 { -1.0 } else { 1.0 };
-    let exponent = i32::from((bits >> 10) & 0x1f);
-    let significand = f64::from(bits & 0x3ff);
+    let exponent = (bits >> 10) & 0x1f;
+    let significand = bits & 0x3ff;
     let magnitude = match exponent {
-        0 => significand * 2f64.powi(-24),
-        0x1f if significand == 0.0 => f64::INFINITY,
+        0 => f64::from(significand) * 2f64.powi(-24),
+        0x1f if significand == 0 => f64::INFINITY,
         0x1f => f64::NAN,
-        _ => (1.0 + significand / 1024.0) * 2f64.powi(exponent - 15),
+        _ => {
+            // NB: Rebase the exponent from binary16 to binary64 and left-align
+            //     the ten fraction bits in the 52-bit binary64 fraction.
+            let biased_exponent = u64::from(exponent) + 1023 - 15;
+            f64::from_bits((biased_exponent << 52) | (u64::from(significand) << 42))
+        }
     };
-    sign * magnitude
+    if bits & 0x8000 == 0 { magnitude } else { -magnitude }
 }
 
 /// Write a list of numeric values to an unshared typed array. Integer
