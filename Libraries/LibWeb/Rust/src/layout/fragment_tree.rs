@@ -807,6 +807,7 @@ fn physical_offset(
 
 /// A link the builder holds until the physical size of its containing block is known, with its offset in `frame`, the
 /// frame in which the containing block lays out its contents.
+#[derive(Clone)]
 pub(crate) struct PendingLink {
     fragment: std::sync::Arc<Fragment>,
     offset_in_frame: FfiCssPixelPoint,
@@ -1420,6 +1421,9 @@ pub(crate) struct CellsInFrame {
 pub(crate) struct PlacedBoxes {
     placed_slots: Vec<u32>,
     cells_of_abspos_containing_blocks: HashMap<u32, CellsInFrame>,
+    /// The scrollable containing block of the run's root, where that reaches beyond its padding box, relative to the
+    /// content box of the root and in the frame the root establishes.
+    scrollable_containing_block_of_root: Option<geometry::LogicalRect>,
 }
 
 #[derive(Clone, Copy)]
@@ -2625,6 +2629,76 @@ impl RunFragmentBuilder {
             .insert(self.root_node.slot_index(), cells);
     }
 
+    /// Works out the scrollable containing block of the run's root, a scroll container with the layout `geometry` in
+    /// `frame` and `payload` from its formatting context, for the boxes the run lays out against it from here on.
+    pub(crate) fn determine_scrollable_containing_block_of_root(
+        &self,
+        pass: &LayoutPass<'_>,
+        geometry: FragmentGeometry,
+        frame: geometry::Frame,
+        payload: PendingPayload,
+    ) {
+        let root = self.root_node;
+        let PhysicalFragmentGeometry { sides, line_data } = geometry.into_physical(frame);
+        let content_size = sides.content_size;
+        let padding = sides.padding;
+        let children = self
+            .inner
+            .borrow()
+            .top_scope_links
+            .iter()
+            .filter(|link| effective_containing_block(pass, link) == root)
+            .map(|link| link.clone().into_link(content_size))
+            .collect();
+        let fragment = Fragment {
+            identity: 0,
+            node: root,
+            sides,
+            line_data,
+            payload: payload.payload,
+            line_clamp: payload.line_clamp,
+            breaks: BreakFacts::default(),
+            scrollable_overflow: Default::default(),
+            outer_links: OuterLinks::None,
+            children,
+        };
+        let rect = fragment_overflow::scrollable_containing_block_of(pass.arena(), &fragment);
+        let padding_box_size = (
+            content_size.width + padding.left + padding.right,
+            content_size.height + padding.top + padding.bottom,
+        );
+        if rect.x == CssPixels::default()
+            && rect.y == CssPixels::default()
+            && (rect.width, rect.height) == padding_box_size
+        {
+            return;
+        }
+        let rect = formatting_context::frame_established_by(pass, root).rect_from_physical(
+            CssPixelRect::new(rect.x - padding.left, rect.y - padding.top, rect.width, rect.height),
+            content_size,
+        );
+        self.inner.borrow_mut().placed_boxes.scrollable_containing_block_of_root = Some(geometry::LogicalRect {
+            offset: geometry::LogicalOffset {
+                inline_offset: rect.x,
+                block_offset: rect.y,
+            },
+            size: geometry::LogicalSize {
+                inline_size: rect.width,
+                block_size: rect.height,
+            },
+        });
+    }
+
+    /// The scrollable containing block of `containing_block`, where the run found it to reach beyond the padding box.
+    pub(crate) fn scrollable_containing_block_beyond_padding_box(
+        &self,
+        containing_block: crate::layout::node_data::NodeSlotId,
+    ) -> Option<geometry::LogicalRect> {
+        (containing_block == self.root_node)
+            .then(|| self.inner.borrow().placed_boxes.scrollable_containing_block_of_root)
+            .flatten()
+    }
+
     /// Takes the absolutely positioned boxes whose containing block is the run's root and whose positions the run
     /// knows, in tree order. Those inside a child the run left unplaced stay for the run's parent, as do those whose
     /// positions stand in a space beyond the root, which only the placement of the root relates to the root: a table
@@ -3387,6 +3461,7 @@ impl RunFragmentBuilder {
         let mut placed_boxes = std::mem::take(&mut inner.placed_boxes);
         placed_boxes.placed_slots.clear();
         placed_boxes.cells_of_abspos_containing_blocks.clear();
+        placed_boxes.scrollable_containing_block_of_root = None;
         return_spare_fragment_builder_buffers(
             pass.worker_scratch(),
             FragmentBuilderBuffers {

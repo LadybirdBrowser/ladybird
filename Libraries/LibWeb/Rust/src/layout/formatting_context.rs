@@ -3199,7 +3199,21 @@ fn lay_out_run_root_and_contents<'pass>(
         });
     let laid_out_abspos_contained_by_root = lays_out_abspos_contained_by_root
         && !is_column
-        && lay_out_abspos_contained_by_run_root(body_run, root_in_own_frame_left_by_run, own_frame);
+        && lay_out_abspos_contained_by_run_root(
+            body_run,
+            root_in_own_frame_left_by_run,
+            own_frame,
+            Some(&|| {
+                (
+                    fragment_tree::FragmentGeometry {
+                        cells: root_cells_left_by_run,
+                        line_data: root_line_data.clone(),
+                    },
+                    parent_frame,
+                    root_payload.clone(),
+                )
+            }),
+        );
     // NB: The root's descendants are laid out in the frame the root establishes. A fragmentainer has no fragment of its
     //     own, so the run hands what it laid out there to the run of the box the fragmentainer belongs to. Any other
     //     run builds its root's fragment around what it laid out inside it.
@@ -3315,11 +3329,19 @@ fn result_of_empty_root(
 }
 
 /// Lays out the absolutely positioned boxes whose containing block is the root of the fragments `body_run` builds,
-/// against the root's final sizes and box sides `root_in_own_frame`. Returns whether there were any.
+/// against the root's final sizes and box sides `root_in_own_frame`. Returns whether there were any. `root_contents`
+/// gives what the root's fragment shows of its layout, and the frame of that, where the root can be a scroll container.
 pub(super) fn lay_out_abspos_contained_by_run_root(
     body_run: &FormattingContextRun,
     root_in_own_frame: used_values::RootInputCells,
     own_frame: geometry::Frame,
+    root_contents: Option<
+        &dyn Fn() -> (
+            fragment_tree::FragmentGeometry,
+            geometry::Frame,
+            fragment_tree::PendingPayload,
+        ),
+    >,
 ) -> bool {
     let Some(fragments) = body_run.fragments else {
         return false;
@@ -3340,8 +3362,18 @@ pub(super) fn lay_out_abspos_contained_by_run_root(
     //     to lay out.
     let mut laid_out_ahead = lay_out_pending_abspos_children_ahead(body_run, &batch);
     let mut ready = std::collections::VecDeque::from(batch);
+    let mut root_contents =
+        root_contents.filter(|_| NodeFacts::new(&body_run.pass, body_run.box_).is_scroll_container());
     while let Some(entry) = ready.pop_front() {
         let handed_by = entry.child_box;
+        // OPTIMIZATION: Only anchored boxes look at the scrollable containing block, and few boxes are.
+        if root_contents.is_some()
+            && abspos_engine::AbsposEngine::for_run(body_run).may_use_scrollable_containing_block(handed_by)
+            && let Some(root_contents) = root_contents.take()
+        {
+            let (geometry, frame, payload) = root_contents();
+            fragments.determine_scrollable_containing_block_of_root(&body_run.pass, geometry, frame, payload);
+        }
         lay_out_pending_abspos_child(body_run, entry, &mut laid_out_ahead);
         let mut handed = fragments.take_abspos_contained_by_root(&body_run.pass);
         debug_assert!(handed.iter().all(|handed| {

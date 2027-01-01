@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<title>Anchor-positioned boxes follow changes of the scrollable containing block when the containing block's own size is unchanged</title>
+<link rel="help" href="https://drafts.csswg.org/css-position-4/#scrollable-containing-block">
+<link rel="help" href="https://github.com/w3c/csswg-drafts/issues/12552">
+<style>
+body {
+  margin: 0;
+}
+
+.scroller {
+  overflow: hidden;
+  position: relative;
+  width: 80px;
+  height: 80px;
+  padding: 10px;
+}
+
+.filler {
+  width: 100px;
+  height: 100px;
+}
+
+.target {
+  position: absolute;
+  inset: 0;
+  place-self: stretch;
+}
+</style>
+<script src="../../resources/testharness.js"></script>
+<script src="../../resources/testharnessreport.js"></script>
+
+<div class="scroller">
+  <div class="filler" style="anchor-name: --block"></div>
+  <div class="target" style="position-anchor: --block"></div>
+</div>
+
+<div class="scroller" style="display: flex">
+  <div class="filler" style="anchor-name: --flex"></div>
+  <div class="target" style="position-anchor: --flex"></div>
+</div>
+
+<div class="scroller" style="display: grid">
+  <div class="filler" style="anchor-name: --grid"></div>
+  <div class="target" style="position-anchor: --grid"></div>
+</div>
+
+<!-- The initial containing block. -->
+<div>
+  <div class="filler" style="anchor-name: --root"></div>
+  <div class="target" style="position-anchor: --root"></div>
+</div>
+
+<script>
+function rectOf(element) {
+  const { left, top, width, height } = element.getBoundingClientRect();
+  return { left, top, width, height };
+}
+
+for (const target of document.querySelectorAll(".target")) {
+  const name = target.style.positionAnchor;
+  test(() => {
+    const filler = target.previousElementSibling;
+    rectOf(target);
+
+    filler.style.width = filler.style.height = "3000px";
+    const incremental = rectOf(target);
+
+    // Rebuild the target so that it's laid out from scratch.
+    target.style.display = "none";
+    rectOf(target);
+    target.style.display = "";
+    const fresh = rectOf(target);
+
+    filler.style.width = filler.style.height = "";
+    for (const key of ["left", "top", "width", "height"]) {
+      assert_equals(incremental[key], fresh[key], key);
+    }
+  }, `Containing block of the target anchored to ${name}`);
+}
+</script>

@@ -73,10 +73,12 @@
         "background-origin", "background-position-x", "background-position-y", "background-repeat", "background-size",
         "mask-image", "mask-repeat", "mask-size", "opacity", "filter", "clip", "box-shadow", "cx", "cy", "r",
     ];
+    // NB: Anchored boxes are laid out in the whole scrollable area of the page, which printing makes taller.
+    const lines = [];
     function print(id, properties) {
         const style = getComputedStyle(document.getElementById(id));
         for (const property of properties)
-            println(`${id} ${property}: ${style.getPropertyValue(property)}`);
+            lines.push(`${id} ${property}: ${style.getPropertyValue(property)}`);
     }
     test(() => {
         // The values an element reads back, and those a child inheriting them computes from them, whatever fields of
@@ -95,5 +97,6 @@
         restored.style.removeProperty("top");
         restored.style.removeProperty("margin-top");
         print("restored", sizingAndSurround);
+        lines.forEach(line => println(line));
     });
 </script>
