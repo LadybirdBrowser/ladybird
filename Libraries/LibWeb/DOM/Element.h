@@ -61,14 +61,10 @@ class WEB_API AK_COMPACT_EMPTY_BASES Element
 
 public:
     Utf16FlyString const& qualified_name() const { return m_element_core.qualified_name.as_string(); }
-    Utf16FlyString const& html_uppercased_qualified_name() const;
 
     Utf16FlyString const& local_name() const { return m_element_core.qualified_name.local_name(); }
 
     Utf16FlyString const& lowercased_local_name() const { return m_element_core.qualified_name.lowercased_local_name(); }
-
-    // NOTE: This is for the JS bindings
-    Utf16FlyString const& tag_name() const { return html_uppercased_qualified_name(); }
 
     Optional<Utf16FlyString> const& prefix() const { return m_element_core.qualified_name.prefix(); }
 

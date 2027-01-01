@@ -55,7 +55,6 @@ public:
     Utf16FlyString const& lowercased_local_name() const { return m_impl->lowercased_local_name; }
 
     Utf16FlyString const& as_string() const { return m_impl->as_string; }
-    Utf16FlyString const& ascii_uppercased_as_string() const;
 
     // The interned parts of a name, which libweb_rust allocates, interns and frees, and whose layout it defines (see
     // Rust/src/dom/qualified_name.rs). C++ never constructs or destroys one: it only counts its references, and frees

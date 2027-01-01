@@ -93,7 +93,6 @@ public:
     NodeType type() const { return m_core.node_type; }
     bool is_element() const { return type() == NodeType::ELEMENT_NODE; }
     bool is_text() const { return type() == NodeType::TEXT_NODE || type() == NodeType::CDATA_SECTION_NODE; }
-    bool is_document() const { return type() == NodeType::DOCUMENT_NODE; }
     bool is_comment() const { return type() == NodeType::COMMENT_NODE; }
     bool is_attribute() const { return type() == NodeType::ATTRIBUTE_NODE; }
     bool is_shadow_root() const { return fast_is<ShadowRoot>(); }
