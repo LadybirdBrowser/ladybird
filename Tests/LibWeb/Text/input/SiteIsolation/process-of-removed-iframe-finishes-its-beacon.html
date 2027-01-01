@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A beacon that an iframe sends as it unloads follows its redirect, although the process of the iframe has nothing
+    // else left to do by then.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const name = `removed-iframe-${uniqueID()}`;
+        const headers = { "Content-Type": "text/plain" };
+        const destinationURL = await server.createEcho("POST", `/${name}-destination`, { status: 200, headers, body: "" });
+        const beaconURL = await server.createEcho("POST", `/${name}-beacon`, {
+            status: 307,
+            headers: { Location: destinationURL },
+            body: "",
+            wait_for_unblock: name,
+        });
+        const iframeURL = new URL(
+            await server.createEcho("GET", `/${name}.html`, {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: `<!DOCTYPE html><script>
+                    onpagehide = () => navigator.sendBeacon("${beaconURL}", "unload");
+                <\/script>`,
+            })
+        );
+        iframeURL.hostname = uniqueLocalhostHostname("removed-iframe");
+
+        const iframe = document.createElement("iframe");
+        iframe.src = iframeURL;
+        const loaded = new Promise(resolve => (iframe.onload = resolve));
+        document.body.append(iframe);
+        await loaded;
+        iframe.remove();
+
+        await server.waitForRequest(beaconURL);
+        println("The beacon arrived");
+        await timeout(200);
+        await fetch(new URL(`/unblock/${name}`, server.baseURL));
+        await server.waitForRequest(destinationURL);
+        println("The beacon followed its redirect");
+    });
+</script>

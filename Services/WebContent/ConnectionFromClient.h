@@ -355,6 +355,7 @@ private:
     bool m_gave_up_waiting_for_first_compositor_connection { false };
     NonnullOwnPtr<PageHost> m_page_host;
     OwnPtr<DevToolsDebugger> m_devtools_debugger;
+    RefPtr<Core::Timer> m_keepalive_fetches_timer;
 
     struct KeyboardScrollResult {
         bool performed_default_action;

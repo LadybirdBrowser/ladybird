@@ -23,6 +23,7 @@
 #include <LibCore/Process.h>
 #include <LibCore/StatsLog.h>
 #include <LibCore/System.h>
+#include <LibCore/Timer.h>
 #include <LibFetch/Loader/ContentBlocker.h>
 #include <LibFetch/Loader/LoaderConfig.h>
 #include <LibGC/Heap.h>
@@ -63,6 +64,7 @@
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/HTML/RemoteNavigable.h>
+#include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/DevToolsConsole.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
@@ -529,9 +531,25 @@ ErrorOr<OwnPtr<IPC::MessageBuffer>> ConnectionFromClient::handle_raw(Web::PageId
     return move(outcome.response);
 }
 
+static constexpr auto keepalive_fetches_check_interval = AK::Duration::from_milliseconds(10);
+
 void ConnectionFromClient::close_server()
 {
-    shutdown();
+    // NB: RequestServer drops the requests of a process that is gone. The UI process ends this one itself if its
+    //     fetches take too long.
+    auto& fetch_controllers = Web::HTML::surrounding_agent().fetch_controller_registry;
+    if (!fetch_controllers.has_unfinished_keepalive_fetch()) {
+        shutdown();
+        return;
+    }
+
+    m_keepalive_fetches_timer = Core::Timer::create_repeating(keepalive_fetches_check_interval, [this, &fetch_controllers] {
+        if (fetch_controllers.has_unfinished_keepalive_fetch())
+            return;
+        m_keepalive_fetches_timer->stop();
+        shutdown();
+    });
+    m_keepalive_fetches_timer->start();
 }
 
 void ConnectionFromClient::start_worker_thread(IPC::ChannelEnd<WebWorkerServerEndpoint> worker_end, Web::HTML::AgentType agent_type)
