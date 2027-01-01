@@ -76,5 +76,22 @@
         internals.disconnectCompositor();
         await gestureEnd;
         println("The gesture of the user ended");
+
+        // The listener may cancel both pinches, so the second waits until the page is done with the first. The first is
+        // still on its way to the page, behind this task, when the connection ends. The compositor scrolls the box once
+        // it has passed that pinch on.
+        const pinch = nextEvent(canvas, "wheel");
+        while (internals.compositorScrollState(box).wheelRoutingAdmission !== "accepted")
+            await animationFrame();
+        const compositorScrollTop = () => internals.compositorScrollState(box).scrollOffset.y;
+        const scrollTopBeforeWheel = compositorScrollTop();
+        internals.pinchThroughUIProcess(50, 250, 0.5);
+        internals.pinchThroughUIProcess(50, 250, -0.5, true);
+        internals.wheelThroughUIProcess(50, 50, 0, 50, true, "ongoing");
+        while (compositorScrollTop() === scrollTopBeforeWheel) {
+            // Stay in this task.
+        }
+        internals.disconnectCompositor();
+        println(`Pinch that reached the page: ${(await pinch).deltaY < 0 ? "first" : "second"}`);
     });
 </script>

@@ -2847,7 +2847,10 @@ void ViewImplementation::discard_input_events_routed_through_lost_compositor(Bad
 {
     // The compositor may have forwarded some of these before it died, and WebContent does not de-duplicate event ids,
     // so sending them again could run an event twice. Acknowledgements that still arrive for them are ignored.
-    m_pending_input_events.remove_all_matching([](auto const& pending) { return pending.routed_through_compositor; });
+    // NB: A pinch is no longer marked as routed once the compositor forwarded it, but may have been lost on its way.
+    m_pending_input_events.remove_all_matching([](PendingInputEvent const& pending) {
+        return pending.routed_through_compositor || (pending.sent && pending.event.has<Web::PinchEvent>());
+    });
     send_queued_input_events();
 }
 
