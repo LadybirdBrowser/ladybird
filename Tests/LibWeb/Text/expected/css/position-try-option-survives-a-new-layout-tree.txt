@@ -1,0 +1,8 @@
+Flipped: 200
+Neither option fits: 200
+Live rows: 0
+Shown again after no change: 200
+Live rows: 0
+Shown again after a change of its color: 200
+Live rows: 0
+Shown again after a change of its width: 0

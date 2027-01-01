@@ -606,6 +606,11 @@ impl QuoteTransfer {
 pub(crate) struct StyleRecordGroups(pub(in crate::css) crate::css::computed_values::StyleGroups);
 
 impl StyleRecordGroups {
+    /// Holds on to the groups, which then outlive the style record.
+    pub(crate) fn share(&self) -> crate::css::computed_values::StyleGroups {
+        self.0.clone()
+    }
+
     #[inline]
     pub(crate) fn of(groups: &crate::css::computed_values::StyleGroups) -> &Self {
         // SAFETY: The type is a transparent wrapper of the groups.
