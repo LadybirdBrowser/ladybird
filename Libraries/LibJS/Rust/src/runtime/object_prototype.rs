@@ -530,10 +530,10 @@ pub(crate) fn define_ordinary_accessor(
     function: Gc<FunctionObject>,
     part: AccessorPart,
 ) -> bool {
-    if object.has_static_placeholders() || !object.has_ordinary_own_property_methods_for(key) {
+    if !object.can_define_own_property_in_storage(key) {
         return false;
     }
-    let current = object.storage_get(vm, key);
+    let current = object.stored_property(key);
     let mut getter = None;
     let mut setter = None;
     if let Some(entry) = current {
@@ -592,16 +592,8 @@ pub(crate) fn try_lookup_accessor(vm: &Vm, receiver: Value, property: Value, par
         if !current.has_ordinary_get_own_property_for(&key) {
             return None;
         }
-        let value = if key.is_number() {
-            current.indexed_get(key.as_number()).map(|entry| entry.value)
-        } else {
-            current
-                .shape()
-                .lookup(&key)
-                .map(|metadata| current.get_direct(metadata.offset))
-        };
-        if let Some(value) = value {
-            // NB: Intrinsic properties whose values are not made yet are data properties too.
+        if let Some(entry) = current.stored_property(&key) {
+            let value = entry.value;
             if !value.is_accessor() {
                 return Some(Value::UNDEFINED);
             }

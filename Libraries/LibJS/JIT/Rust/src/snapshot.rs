@@ -1182,9 +1182,12 @@ intrinsics! {
     // NB: The helpers decline, before they define anything, where the
     //     fields of the attributes are not data properties of
     //     objects with the ordinary lookups, or the target lacks the
-    //     ordinary internal methods. Defining changes shapes and
-    //     slots.
-    ObjectDefineProperty: helper(Value; [Value, Value, Value] => Value, reads(NAMED), writes(NAMED));
+    //     ordinary internal methods for the key. An indexed definition
+    //     can change the storage kind, attributes and array length.
+    ObjectDefineProperty: helper(
+        Value; [Value, Value, Value] => Value,
+        reads(NAMED | ELEMENTS_AND_COUNTS), writes(NAMED | ELEMENTS_AND_COUNTS)
+    );
     /// `Reflect.defineProperty`.
     ReflectDefineProperty: like(ObjectDefineProperty);
     /// `Object.prototype.hasOwnProperty`.

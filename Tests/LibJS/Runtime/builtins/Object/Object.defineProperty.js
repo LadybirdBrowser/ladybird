@@ -236,3 +236,83 @@ describe("errors", () => {
         }).toThrowWithMessage(TypeError, "Object's [[DefineOwnProperty]] method returned false");
     });
 });
+
+test("property descriptor fields can appear on the prototype after an earlier lookup", () => {
+    const prototype = {};
+    const attributes = Object.create(prototype);
+    attributes.value = 42;
+    function define() {
+        return Object.defineProperty({}, "x", attributes);
+    }
+    for (let i = 0; i < 50; ++i) expect(define().x).toBe(42);
+    expect(Object.keys(define())).toEqual([]);
+    prototype.enumerable = true;
+    expect(Object.keys(define())).toEqual(["x"]);
+    delete prototype.enumerable;
+    expect(Object.keys(define())).toEqual([]);
+
+    let reads = 0;
+    Object.defineProperty(attributes, "value", {
+        get() {
+            return ++reads;
+        },
+    });
+    expect(define().x).toBe(1);
+    expect(define().x).toBe(2);
+});
+
+test("data properties and accessors of the same shape can supply descriptor fields", () => {
+    const attributes = {};
+    Object.defineProperty(attributes, "value", { value: 3, configurable: true });
+    function define() {
+        return Object.defineProperty({}, "x", attributes).x;
+    }
+    for (let i = 0; i < 50; ++i) expect(define()).toBe(3);
+    Object.defineProperty(attributes, "value", { get: () => 4 });
+    expect(define()).toBe(4);
+});
+
+test("an earlier descriptor getter can change later fields", () => {
+    const attributes = {
+        get enumerable() {
+            delete this.value;
+            this.get = () => 99;
+            return true;
+        },
+        value: 5,
+    };
+    const result = Object.defineProperty({}, "x", attributes);
+    expect(result.x).toBe(99);
+    expect(Object.keys(result)).toEqual(["x"]);
+});
+
+test("replacing only the value of a data property respects its attributes", () => {
+    function replace(object, key, value) {
+        return Reflect.defineProperty(object, key, { value });
+    }
+
+    for (const [object, key] of [
+        [{ x: 0 }, "x"],
+        [[0], 0],
+    ]) {
+        Object.seal(object);
+        for (let i = 0; i < 50; ++i) {
+            expect(replace(object, key, i)).toBeTrue();
+            expect(object[key]).toBe(i);
+        }
+        expect(replace(object, key, -0)).toBeTrue();
+        Object.freeze(object);
+        expect(replace(object, key, 0)).toBeFalse();
+        expect(replace(object, key, -0)).toBeTrue();
+        expect(Object.is(object[key], -0)).toBeTrue();
+    }
+    expect(replace(Object.freeze({ x: NaN }), "x", NaN)).toBeTrue();
+    const configurable = Object.defineProperty({}, "x", { value: 1, configurable: true });
+    expect(replace(configurable, "x", 2)).toBeTrue();
+    expect(Object.getOwnPropertyDescriptor(configurable, "x")).toEqual({
+        value: 2,
+        writable: false,
+        enumerable: false,
+        configurable: true,
+    });
+});

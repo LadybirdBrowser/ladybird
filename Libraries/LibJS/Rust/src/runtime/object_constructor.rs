@@ -794,15 +794,9 @@ fn copy_string_indices(vm: &Vm, string: &PrimitiveString, indices: &mut [Value],
     }
 }
 
-/// The steps of Object.defineProperty(target, key, attributes) and Reflect.defineProperty(target, key, attributes) after
-/// their check that the target is an object, where they run no code and throw nothing other than the TypeError of
-/// Object.defineProperty for a property it cannot define: the key is a string or a symbol, and not an array index,
-/// the fields of the attributes are found without running code (see to_property_descriptor_without_running_code()),
-/// the target has the ordinary internal methods for the key (see has_ordinary_own_property_methods_for()) and no
-/// intrinsic accessors, so they run no code, and the property is no accessor whose functions were not made yet, so
-/// they make none. Returns whether [[DefineOwnProperty]]
-/// defined the property, or None, having done nothing, where the steps need more. This runs no code, so JIT code calls
-/// it without a native frame.
+/// Object.defineProperty and Reflect.defineProperty for a stored property when
+/// converting the key, reading the descriptor and defining it run no user code.
+/// None leaves the operation to the builtin before anything changes.
 #[cfg(feature = "jit")]
 pub(crate) fn try_define_property_without_running_code(
     vm: &Vm,
@@ -810,32 +804,20 @@ pub(crate) fn try_define_property_without_running_code(
     key: Value,
     attributes: Value,
 ) -> Option<bool> {
-    // NB: Properties that wait for their values, and intrinsic accessors, make their values when [[GetOwnProperty]]
-    //     reads them.
-    if !(key.is_string() || key.is_symbol()) || !attributes.is_object() || target.has_static_placeholders() {
+    if !attributes.is_object() {
         return None;
     }
-    // NB: ToPropertyKey of a string or a symbol runs no code.
-    let key = key.to_property_key(vm).ok().filter(|key| !key.is_number())?;
-    if !target.has_ordinary_own_property_methods_for(&key) {
+    let key = PropertyKey::from_value_without_coercion(vm, key)?;
+    if !target.can_define_own_property_in_storage(&key) {
         return None;
     }
     let mut descriptor =
-        crate::runtime::property_descriptor::to_property_descriptor_without_running_code(&attributes.as_object())?;
-    // NB: The storage of the target decides what its [[GetOwnProperty]] gives for the key. Making the functions of a
-    //     native accessor is left to the builtin.
-    let current = target.ordinary_get_own_property_making_nothing(vm, &key)?;
-    // NB: The ordinary [[IsExtensible]] and [[DefineOwnProperty]] never throw, and ValidateAndApplyPropertyDescriptor
-    //     changes nothing where it returns false.
-    Some(
-        target
-            .internal_define_own_property(vm, &key, &mut descriptor, Some(&current))
-            .must(),
-    )
+        crate::runtime::property_descriptor::to_property_descriptor_without_running_code(vm, &attributes.as_object())?;
+    target.try_define_own_property_in_storage(vm, &key, &mut descriptor)
 }
 
 /// Object.getOwnPropertyDescriptor(object, key) for an object, where the steps run no code and make no shape: the key
-/// is no object, the object has the ordinary internal methods for the key (see has_ordinary_own_property_methods_for())
+/// is no object, the object has the ordinary [[GetOwnProperty]] for the key
 /// and no intrinsic accessors, the property is no accessor whose functions were not made yet, and the current realm has
 /// made the shape of the descriptor object (see from_property_descriptor_with_premade_shape()). None otherwise, having
 /// done nothing. JIT code calls this without a native frame.
@@ -850,7 +832,7 @@ pub(crate) fn try_own_property_descriptor_without_running_code(
     }
     // NB: ToPropertyKey of a primitive runs no code.
     let key = key.to_property_key(vm).ok()?;
-    if !object.has_ordinary_own_property_methods_for(&key) {
+    if !object.has_ordinary_get_own_property_for(&key) {
         return None;
     }
     // NB: The storage of the object decides what its [[GetOwnProperty]] gives for the key. Making the functions of a
