@@ -405,7 +405,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// absent ones of plain objects (which have only the properties of
     /// their shape), and elements of packed or holey storage. The
     /// runtime's helper answers out of line otherwise.
-    pub(in crate::codegen) fn emit_probe_has_property(&mut self, node: NodeId, test: PropertyTest) {
+    pub(in crate::codegen) fn emit_probe_has_property(&mut self, node: NodeId, test: PropertyTest, short_name: u64) {
         let (key, output) = (self.input(node, 1), self.output(node));
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
@@ -443,16 +443,29 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         if key_tag.is_none_or(|tag| tag == value::INT32_TAG) {
             self.emit_has_element(node, key, &registers, test != PropertyTest::Any, probe, done);
         }
+        // A constant short string is its own cache identity. Array length is
+        // always own and non-enumerable, and is absent from the shape.
+        if short_name == ak::short_ascii_literal_raw("length") as u64 {
+            let other = self.masm.new_label();
+            self.branch_on_object_flags(
+                Condition::Zero,
+                registers.object,
+                layout.object_flag_has_magical_length,
+                other,
+            );
+            self.emit_probe_answer(node, test != PropertyTest::Enumerable, done);
+            self.masm.bind(other);
+        }
+        let name = if short_name != 0 {
+            KeyName::Identity(short_name)
+        } else {
+            self.key_name(node, 1)
+        };
         self.emit_load_compressed_cell(
             registers.shape,
             &Address::new(registers.object, self.runtime.offsets.object_shape as i32),
         );
-        if self.emit_vm_keyed_cache_entry(
-            self.key_name(node, 1),
-            &registers,
-            layout.keyed_lookup_cache_entries,
-            probe,
-        ) {
+        if self.emit_vm_keyed_cache_entry(name, &registers, layout.keyed_lookup_cache_entries, probe) {
             let absent = self.masm.new_label();
             self.masm.branch32_memory_imm(
                 Condition::NotEqual,

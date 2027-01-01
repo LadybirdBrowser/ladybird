@@ -74,3 +74,26 @@ for (const [name, object] of objects) {
     console.log(`${name}: ${results[0]}`);
 }
 console.log(`proxy traps: ${traps.length > 0 && traps.every(key => typeof key === "string")}`);
+
+function lengthTests(value) {
+    return (
+        (Object.hasOwn(value, "length") ? 1 : 0) +
+        (value.hasOwnProperty("length") ? 2 : 0) +
+        (value.propertyIsEnumerable("length") ? 4 : 0) +
+        ("length" in value ? 8 : 0)
+    );
+}
+const lengthReceivers = [
+    [],
+    Object.freeze([1]),
+    { length: 1 },
+    Object.defineProperty({}, "length", { value: 1 }),
+    Object.create({ length: 1 }),
+    new Uint8Array(4),
+    new String("x"),
+    function sample(x) {},
+    new Proxy([], {}),
+];
+let lengthSum = 0;
+for (let i = 0; i < 2000; ++i) lengthSum += lengthTests(lengthReceivers[i % lengthReceivers.length]);
+console.log("length", lengthSum);

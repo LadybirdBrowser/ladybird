@@ -454,12 +454,15 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
         Op::ConcatenateStrings { key: true } => inputs.after(f, format_args!("ConcatenateKeyStrings")),
         Op::ProbeHasProperty {
             test: PropertyTest::Own,
+            ..
         } => inputs.after(f, format_args!("ProbeHasOwnProperty")),
         Op::ProbeHasProperty {
             test: PropertyTest::Enumerable,
+            ..
         } => inputs.after(f, format_args!("ProbePropertyIsEnumerable")),
         Op::ProbeHasProperty {
             test: PropertyTest::Any,
+            ..
         } => inputs.after(f, format_args!("ProbeHasProperty")),
         Op::ProbeGlobalCache { cache } | Op::ProbeGlobalStore { cache } => {
             inputs.after(f, format_args!("{name} cache {cache}"))

@@ -27,6 +27,7 @@ use crate::CompileFailure;
 use crate::bytecode::Instruction;
 use crate::bytecode::Operand;
 use crate::bytecode::PUT_KIND_NORMAL;
+use crate::bytecode::SlotKind;
 use crate::code::ExitKind;
 use crate::code::Repr;
 use crate::ir::BinaryOp;
@@ -766,8 +767,19 @@ impl<'a> GraphBuilder<'a, '_> {
         object: Operand,
         key: Operand,
     ) -> Result<NodeId, CompileFailure> {
+        let short_name = match self.function.layout.slot_kind(key) {
+            SlotKind::Constant(index) => self.snapshot[self.function.executable.short_string_constants]
+                .get(index as usize)
+                .copied()
+                .unwrap_or(0),
+            _ => 0,
+        };
         let object = self.read(object)?;
         let key = self.read(key)?;
-        Ok(self.emit(Op::ProbeHasProperty { test }, &[object, key], Some(Repr::Tagged)))
+        Ok(self.emit(
+            Op::ProbeHasProperty { test, short_name },
+            &[object, key],
+            Some(Repr::Tagged),
+        ))
     }
 }
