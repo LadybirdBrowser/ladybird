@@ -1,0 +1,56 @@
+<!doctype html>
+<script src="../../include.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+    select,
+    iframe {
+        display: block;
+        border: 0;
+    }
+    iframe {
+        width: 200px;
+        height: 150px;
+    }
+</style>
+<select size="4">
+    <option selected>A</option>
+    <option>B</option>
+</select>
+<script>
+    promiseTest(async () => {
+        const url = new URL(
+            await httpTestServer().createEcho("GET", "/oop-iframe-removed-by-pen-release", {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: `<!DOCTYPE html><script>parent.postMessage("ready", "*");<\/script>`,
+            })
+        );
+        url.hostname = uniqueLocalhostHostname("oop-iframe-removed-by-pen-release");
+
+        const ready = new Promise(resolve => addEventListener("message", resolve, { once: true }));
+        const iframe = document.createElement("iframe");
+        iframe.src = url;
+        document.body.appendChild(iframe);
+        await ready;
+        await animationFrame();
+        await animationFrame();
+        println(`Remote frames: ${remoteFrameCount()}`);
+
+        const select = document.querySelector("select");
+        select.addEventListener("change", () => {
+            println(`change: ${select.value}`);
+            iframe.remove();
+        });
+
+        const option = select.options[1].getBoundingClientRect();
+        const frame = iframe.getBoundingClientRect();
+        const pen = { pointer: { pointerType: "pen", pointerId: 2 } };
+        await internals.mouseEventThroughUIProcess("mousemove", option.x + 5, option.y + 5, pen);
+        await internals.mouseEventThroughUIProcess("mousedown", option.x + 5, option.y + 5, pen);
+        await internals.mouseEventThroughUIProcess("mousemove", frame.x + 50, frame.y + 50, { ...pen, buttons: 1 });
+        await internals.mouseEventThroughUIProcess("mouseup", frame.x + 50, frame.y + 50, pen);
+        println(`The iframe is still there: ${iframe.isConnected}`);
+    });
+</script>
