@@ -103,3 +103,12 @@ test("pushing onto a plain object preserves its named properties", () => {
     expect(Array.prototype.push.call(object, "a", "b")).toBe(2);
     expect(object).toEqual({ 0: "a", 1: "b", first: 1, second: 2, third: 3, length: 2 });
 });
+
+test("the first append to a one-element array keeps both values alive", () => {
+    const values = Object.values({ key: { id: 1 } });
+    gc();
+    values.push({ id: 2 });
+    gcYoung();
+    expect(values[0].id).toBe(1);
+    expect(values[1].id).toBe(2);
+});
