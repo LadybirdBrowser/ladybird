@@ -36,7 +36,6 @@ set(SOURCES
     DOM/RootedNodeList.cpp
     DOMURL/DOMURL.cpp
     Dump.cpp
-    EventTiming/EventTiming.cpp
     Fetch/Fetching/AgentFetching.cpp
     Fetch/Fetching/BodyStreamPullSource.cpp
     Fetch/Fetching/ClientContextSnapshots.cpp
@@ -198,7 +197,6 @@ set(SOURCES
     ServiceWorker/ServiceWorkerGlobalScope.cpp
     StorageAPI/StorageAreaMirrorClient.cpp
     StorageAPI/StorageKey.cpp
-    StorageAPI/StorageManager.cpp
     Streams/ReadableStream.cpp
     SVG/SVGDecodedImageData.cpp
     UIEvents/MouseEvent.cpp

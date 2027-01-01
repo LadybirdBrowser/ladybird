@@ -7,17 +7,12 @@
 
 //! Storage shelves, https://storage.spec.whatwg.org/#storage-shelf
 
-use core::ffi::c_void;
-
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Trace, Vm};
 
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
+use crate::bindings::global_object::window_from_global_object;
 use crate::storage_api::storage_bottle::{StorageBucket, StorageType};
 use crate::storage_api::storage_key::obtain_a_storage_key;
-
-unsafe extern "C" {
-    fn web_storage_api_storage_usage(environment: *mut c_void) -> u64;
-}
 
 // https://storage.spec.whatwg.org/#storage-shelf
 // A storage shelf exists for each storage key within a storage shed. It holds a bucket map, which is a map of strings to storage buckets.
@@ -66,8 +61,11 @@ impl StorageShelf {
     pub(crate) fn storage_usage(&self) -> u64 {
         // The storage usage of a storage shelf is an implementation-defined rough estimate of the amount of bytes used
         // by it.
-        // SAFETY: The environment settings object is live.
-        unsafe { web_storage_api_storage_usage(self.environment.as_ptr()) }
+        // FIXME: This should be implemented in a way that works for Workers.
+        window_from_global_object(self.environment.global_object())
+            .expect("the global object of the environment is a Window")
+            .page_client()
+            .page_did_request_storage_usage(&self.environment)
     }
 
     /// https://storage.spec.whatwg.org/#storage-quota
