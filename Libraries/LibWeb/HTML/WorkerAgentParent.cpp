@@ -94,7 +94,11 @@ void WorkerAgentParent::start()
     // FIXME: Specification says this supposed to happen in step 11 of onComplete handler defined in https://html.spec.whatwg.org/multipage/workers.html#run-a-worker
     //        but that would require introducing a new IPC message type to communicate this from the worker to its owner,
     //        so let's do it here for now.
-    m_outside_port->enable();
+    // AD-HOC: The specification enables the outside port of a new shared worker as well, but not that of one that runs
+    //         already. Script can only listen to the port of a SharedWorker once it has the object, so we leave it to
+    //         start() and onmessage to enable it, or what the worker posts until then would be lost.
+    if (m_agent_type == AgentType::DedicatedWorker)
+        m_outside_port->enable();
 
     // NB: The browser process runs steps 8 and 9 on its record of outsideSettings.
     WorkerAgentStartRequest request {

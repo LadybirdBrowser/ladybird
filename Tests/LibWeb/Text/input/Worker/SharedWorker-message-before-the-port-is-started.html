@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // What a shared worker posts waits in the port message queue until the page starts the port.
+    promiseTest(async () => {
+        const channelName = crypto.randomUUID();
+        const workerScript = `
+            const channel = new BroadcastChannel("${channelName}");
+            onconnect = event => {
+                event.ports[0].postMessage("first message");
+                channel.postMessage("posted");
+            };
+        `;
+        const workerURL = URL.createObjectURL(new Blob([workerScript], { type: "text/javascript" }));
+        const channel = new BroadcastChannel(channelName);
+
+        for (const state of ["new", "running"]) {
+            const posted = new Promise(resolve => (channel.onmessage = resolve));
+            const worker = new SharedWorker(workerURL);
+            const heard = [];
+            worker.port.addEventListener("message", event => heard.push(event.data));
+            await posted;
+            await timeout(10);
+            println(`${state} worker, before start(): ${heard.length} messages`);
+
+            const message = new Promise(resolve => (worker.port.onmessage = event => resolve(event.data)));
+            println(`${state} worker, after onmessage was set: ${await message}`);
+        }
+    });
+</script>

@@ -1,0 +1,4 @@
+new worker, before start(): 0 messages
+new worker, after onmessage was set: first message
+running worker, before start(): 0 messages
+running worker, after onmessage was set: first message
