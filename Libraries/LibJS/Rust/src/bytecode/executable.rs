@@ -54,6 +54,7 @@ pub use crate::layout::property_lookup_cache::{
 use crate::layout::shape::{Shape, WatchpointSet};
 use crate::layout::value::Value;
 use crate::layout_forward::FlyStringSlot;
+use crate::parser::SourcePositions;
 use crate::runtime::array::Array;
 use crate::runtime::big_int::{BigInt, SignedBigInteger};
 use crate::runtime::ecmascript_regex::EcmaScriptRegex;
@@ -1638,6 +1639,11 @@ impl Executable {
         self.code.source_positions()
     }
 
+    /// What turns the source offsets of the source map into lines and columns, which all the code of a source shares.
+    pub(crate) fn position_source(&self) -> &Arc<SourcePositions> {
+        &self.code.position_source
+    }
+
     pub fn source_map(&self) -> SourceMapEntries<'_> {
         SourceMapEntries::new(&self.code.source_map)
     }
@@ -1808,16 +1814,6 @@ impl Executable {
                     .map(|site| site.breakpoint_ids.clone())
             })
             .unwrap_or_default()
-    }
-
-    pub fn has_debugger_breakpoint(&self, breakpoint_id: BreakpointID) -> bool {
-        self.rare_data.get().is_some_and(|rare_data| {
-            rare_data
-                .debugger_breakpoint_sites
-                .borrow()
-                .values()
-                .any(|site| site.breakpoint_ids.contains(&breakpoint_id))
-        })
     }
 
     pub fn bytecode(&self) -> &[u8] {

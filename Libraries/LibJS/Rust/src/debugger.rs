@@ -12,15 +12,17 @@ use core::marker::PhantomData;
 use core::ops::ControlFlow;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::{Arc, Weak};
 
 use ak::{ScopeGuard, Utf16FlyString};
 use indexmap::IndexMap;
 use libgc_api::Trace;
 
 use crate::breakpoint::{Breakpoint, BreakpointID};
+use crate::breakpoint_positions::{BreakpointPosition, breakpoint_positions_of_program};
 use crate::bytecode::executable::{Executable, LocalVariableScopeRange};
 use crate::bytecode::operand::Register;
-use crate::bytecode::source_map::SourceMapEntry;
+use crate::compile::parse_with_options;
 use crate::gc::root::MarkedVec;
 use crate::gc::sweep::Sweep;
 use crate::gc::visitor::Visitor;
@@ -29,6 +31,7 @@ use crate::interpreter::vm::{EvalMode, StackTraceElement, Vm};
 use crate::layout::cell::Gc;
 use crate::layout::execution_context::ExecutionContext;
 use crate::layout::value::Value;
+use crate::parser::SourcePositions;
 use crate::runtime::abstract_operations::{CallerMode, new_declarative_environment, perform_eval};
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::ecmascript_function_object::EcmascriptFunctionObject;
@@ -145,6 +148,7 @@ pub struct Debugger {
     /// ones that die after each collection, and a collection that moves an executable rewrites its entry.
     executables: RefCell<ExecutableSet>,
     breakpoints: RefCell<Vec<Breakpoint>>,
+    breakpoint_positions: BreakpointPositionCache,
     next_breakpoint_id: Cell<BreakpointID>,
     step_state: RefCell<Option<StepState>>,
     pause_on_exceptions: Cell<PauseOnExceptions>,
@@ -181,6 +185,43 @@ impl core::ops::DerefMut for ExecutableSet {
     }
 }
 
+/// The breakpoint positions of the sources that breakpoints got looked for in. Finding those of a source parses and
+/// compiles all of it, so each source only goes through that once.
+#[derive(Default)]
+struct BreakpointPositionCache {
+    /// By the address of the source, which stays taken as long as the weak reference beside the positions is there.
+    sources: RefCell<HashMap<*const SourcePositions, CachedPositions, foldhash::fast::RandomState>>,
+}
+
+struct CachedPositions {
+    source: Weak<SourcePositions>,
+    positions: Rc<[BreakpointPosition]>,
+}
+
+impl BreakpointPositionCache {
+    fn positions_of(&self, source: &Arc<SourcePositions>) -> Rc<[BreakpointPosition]> {
+        if let Some(cached) = self.sources.borrow().get(&Arc::as_ptr(source)) {
+            return Rc::clone(&cached.positions);
+        }
+        let parsed = parse_with_options(&source.source.get(), source.options);
+        let positions: Rc<[BreakpointPosition]> = breakpoint_positions_of_program(parsed).into();
+        self.sources.borrow_mut().insert(
+            Arc::as_ptr(source),
+            CachedPositions {
+                source: Arc::downgrade(source),
+                positions: Rc::clone(&positions),
+            },
+        );
+        positions
+    }
+
+    fn remove_dead_sources(&self) {
+        self.sources
+            .borrow_mut()
+            .retain(|_, cached| cached.source.strong_count() != 0);
+    }
+}
+
 impl Default for Debugger {
     fn default() -> Self {
         Self::new()
@@ -193,6 +234,7 @@ impl Debugger {
             pause_callback: RefCell::new(None),
             executables: RefCell::new(ExecutableSet::default()),
             breakpoints: RefCell::new(Vec::new()),
+            breakpoint_positions: BreakpointPositionCache::default(),
             next_breakpoint_id: Cell::new(1),
             step_state: RefCell::new(None),
             pause_on_exceptions: Cell::new(PauseOnExceptions::None),
@@ -682,12 +724,17 @@ impl Debugger {
         self.breakpoints.borrow().clone()
     }
 
+    /// Whether the breakpoint has a place in any of the code that the debugger knows of, whether or not the function
+    /// that the place is in has run yet.
     pub fn is_breakpoint_resolved(&self, breakpoint_id: BreakpointID) -> bool {
+        let breakpoints = self.breakpoints.borrow();
+        let Some(breakpoint) = breakpoints.iter().find(|breakpoint| breakpoint.id == breakpoint_id) else {
+            return false;
+        };
         self.executables
             .borrow()
             .iter()
-            .copied()
-            .any(|executable| executable.has_debugger_breakpoint(breakpoint_id))
+            .any(|executable| self.position_of_breakpoint(breakpoint, executable).is_some())
     }
 
     pub fn register_executable(&self, executable: Gc<Executable>) {
@@ -710,78 +757,55 @@ impl Debugger {
                 unsafe { sweep.record_slot(executable) };
             }
         }
+        self.breakpoint_positions.remove_dead_sources();
     }
 
     fn resolve_breakpoint(&self, breakpoint: &Breakpoint) {
-        let executables = self.executables.borrow();
-        let mut resolved_positions: HashMap<*const SourceCode, Position> = HashMap::new();
-
-        for executable in executables.iter() {
-            executable.remove_debugger_breakpoint(breakpoint.id);
-            let Some(candidate) = breakpoint_candidate_for_executable(breakpoint, executable) else {
-                continue;
-            };
-
-            let candidate_position = Position {
-                line: candidate.line,
-                column: candidate.column,
-            };
-            let resolved_position = resolved_positions
-                .entry(source_code_pointer(executable))
-                .or_insert(candidate_position);
-            if candidate_position < *resolved_position {
-                *resolved_position = candidate_position;
-            }
-        }
-
-        for executable in executables.iter() {
-            let Some(candidate) = breakpoint_candidate_for_executable(breakpoint, executable) else {
-                continue;
-            };
-            let Some(resolved_position) = resolved_positions.get(&source_code_pointer(executable)) else {
-                continue;
-            };
-
-            if candidate.line == resolved_position.line && candidate.column == resolved_position.column {
-                executable.add_debugger_breakpoint(candidate.bytecode_offset, breakpoint.id);
-            }
+        for executable in self.executables.borrow().iter() {
+            self.resolve_breakpoint_in_executable(breakpoint, executable);
         }
     }
 
     fn resolve_breakpoint_in_executable(&self, breakpoint: &Breakpoint, executable: &Executable) {
-        let Some(candidate) = breakpoint_candidate_for_executable(breakpoint, executable) else {
+        let Some(position) = self.position_of_breakpoint(breakpoint, executable) else {
             return;
         };
-
-        let executables = self.executables.borrow();
-        let mut resolved_candidate = None;
-        for existing_executable in executables.iter() {
-            if source_code_pointer(existing_executable) != source_code_pointer(executable) {
-                continue;
-            }
-            if existing_executable.has_debugger_breakpoint(breakpoint.id) {
-                resolved_candidate = breakpoint_candidate_for_executable(breakpoint, existing_executable);
-                break;
-            }
+        if let Some(entry) = executable
+            .source_positions()
+            .find(|entry| entry.line == position.line && entry.column == position.column)
+        {
+            executable.add_debugger_breakpoint(entry.bytecode_offset, breakpoint.id);
         }
+    }
 
-        let position_is_before =
-            |a: &SourceMapEntry, b: &SourceMapEntry| a.line < b.line || (a.line == b.line && a.column < b.column);
-        if let Some(resolved_candidate) = &resolved_candidate {
-            if position_is_before(resolved_candidate, &candidate) {
-                return;
+    /// The place of the breakpoint in the source code of the executable, which may be in another executable of it: the
+    /// first position at or after the line and column of the breakpoint.
+    /// NB: This goes by all the positions of the source code, as functions that have not run yet have no executables.
+    fn position_of_breakpoint(&self, breakpoint: &Breakpoint, executable: &Executable) -> Option<BreakpointPosition> {
+        let source = executable.position_source();
+        match &breakpoint.source_code {
+            Some(source_code) => {
+                if source_code_pointer(executable) != Rc::as_ptr(source_code) {
+                    return None;
+                }
             }
-
-            if position_is_before(&candidate, resolved_candidate) {
-                for existing_executable in executables.iter() {
-                    if source_code_pointer(existing_executable) == source_code_pointer(executable) {
-                        existing_executable.remove_debugger_breakpoint(breakpoint.id);
-                    }
+            None => {
+                let filename = executable.source_code()?.filename();
+                // NB: Every inline script of a document has the filename of the document, so a breakpoint that is
+                //     before the first line of a script belongs to something else in the document.
+                if *filename != breakpoint.filename || breakpoint.line < source.options.initial_line_number {
+                    return None;
                 }
             }
         }
 
-        executable.add_debugger_breakpoint(candidate.bytecode_offset, breakpoint.id);
+        let positions = self.breakpoint_positions.positions_of(source);
+        let requested_position = BreakpointPosition {
+            line: breakpoint.line,
+            column: breakpoint.column.unwrap_or(0),
+        };
+        let index = positions.partition_point(|position| *position < requested_position);
+        positions.get(index).copied()
     }
 
     fn clear_executable_breakpoints(&self) {
@@ -912,36 +936,4 @@ fn is_same_source_code(a: Option<&Rc<SourceCode>>, b: Option<&Rc<SourceCode>>) -
         (Some(a), Some(b)) => Rc::ptr_eq(a, b),
         _ => false,
     }
-}
-
-fn breakpoint_candidate_for_executable(breakpoint: &Breakpoint, executable: &Executable) -> Option<SourceMapEntry> {
-    if let Some(source_code) = &breakpoint.source_code {
-        if source_code_pointer(executable) != Rc::as_ptr(source_code) {
-            return None;
-        }
-    } else {
-        let executable_filename = executable.source_code().map_or(Utf16View::EMPTY, |source_code| {
-            Utf16View::of_string(source_code.filename())
-        });
-        if executable_filename != Utf16View::of_string(&breakpoint.filename) {
-            return None;
-        }
-    }
-
-    let mut matching_entry: Option<SourceMapEntry> = None;
-    for entry in executable.source_positions() {
-        if entry.line == 0 || entry.line < breakpoint.line {
-            continue;
-        }
-        if entry.line == breakpoint.line && breakpoint.column.is_some_and(|column| entry.column < column) {
-            continue;
-        }
-        if matching_entry.is_none_or(|matching_entry| {
-            entry.line < matching_entry.line
-                || (entry.line == matching_entry.line && entry.column < matching_entry.column)
-        }) {
-            matching_entry = Some(entry);
-        }
-    }
-    matching_entry
 }

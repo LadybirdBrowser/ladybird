@@ -384,7 +384,8 @@ pub struct ParseError {
 /// rest of [`ScriptData`] is of no use to anything.
 pub struct SourcePositions {
     pub(crate) source: Arc<SourceText>,
-    initial_line_number: u32,
+    /// How the source got parsed, which parsing it again takes.
+    pub(crate) options: ParseOptions,
     /// Worked out when something first asks for a position, which most sources never see.
     lines: OnceLock<LineTable>,
 }
@@ -397,9 +398,9 @@ impl SourcePositions {
                 let source = self.source.get();
                 with_work_zone(|zone| match source.as_units() {
                     ak::Utf16StringUnits::Ascii(units) | ak::Utf16StringUnits::Latin1(units) => {
-                        LineTable::new(zone, units, self.initial_line_number)
+                        LineTable::new(zone, units, self.options.initial_line_number)
                     }
-                    ak::Utf16StringUnits::Utf16(units) => LineTable::new(zone, units, self.initial_line_number),
+                    ak::Utf16StringUnits::Utf16(units) => LineTable::new(zone, units, self.options.initial_line_number),
                 })
             })
             .position(offset)
@@ -407,7 +408,7 @@ impl SourcePositions {
 
     #[cfg(not(test))]
     pub(crate) fn initial_line_number(&self) -> u32 {
-        self.initial_line_number
+        self.options.initial_line_number
     }
 
     fn lines_memory_size(&self) -> usize {
@@ -536,6 +537,8 @@ pub struct ParseOptions {
     pub function_body: Option<crate::ast::FunctionKind>,
     /// No identifier may resolve to a global binding.
     pub suppress_globals: bool,
+    /// The code is that of a builtin file, whose functions compile with the builtin abstract operations.
+    pub is_builtin_file: bool,
     /// Keep the tree of everything, for a dump of it, rather than just of what runs first.
     pub keep_whole_tree: bool,
 }
@@ -587,6 +590,7 @@ impl ParseOptions {
             in_class_field_initializer: false,
             function_body: None,
             suppress_globals: false,
+            is_builtin_file: false,
             keep_whole_tree: false,
         }
     }
@@ -689,7 +693,7 @@ fn parse_code_units<'z, U: Unit, R>(
         names,
         positions: Arc::new(SourcePositions {
             source: SourceText::of(source),
-            initial_line_number: options.initial_line_number,
+            options: *options,
             lines: OnceLock::new(),
         }),
         program_type: options.program_type,

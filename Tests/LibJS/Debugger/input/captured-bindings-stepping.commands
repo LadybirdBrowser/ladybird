@@ -6,7 +6,6 @@ p assigned
 next
 p assigned
 c
-c
 p this.own
 p super.inherited
 p new.target
