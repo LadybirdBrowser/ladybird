@@ -413,6 +413,9 @@ fn write_command(out: &mut String, function: &Function) -> Result<(), String> {
                 &format!("{} points at what has no size", argument.name),
             ));
         } else {
+            if function.name == "glBufferData" && argument.cpp_type == "GLsizeiptr" {
+                writeln!(out, "        check_buffer_size(command.{field})?;").unwrap();
+            }
             arguments.push(scalar_argument(argument, "command"));
         }
     }
