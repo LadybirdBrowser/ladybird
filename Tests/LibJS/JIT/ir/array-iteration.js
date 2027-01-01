@@ -87,7 +87,7 @@ if (countHoles([1, , , 4]) !== 2) {
 // CHECK-FUNCTION: countHoles
 // CHECK-PASS: graph building
 // CHECK: LoadElementAt Holey
-// CHECK: BranchPlainArrayPrototypeChain
+// CHECK: BranchNoInheritedElements
 
 function sumKeys(array) {
     let sum = 0;

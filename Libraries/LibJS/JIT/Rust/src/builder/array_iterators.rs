@@ -533,7 +533,7 @@ impl<'a> GraphBuilder<'a, '_> {
 
         self.join_blocks(&[no_room, hole]);
         self.graph.blocks[self.block.index()].is_cold = true;
-        self.branch_unless_plain_array_prototype_chain(slow_paths, array);
+        self.branch_if_elements_may_be_inherited(slow_paths, array);
         self.graph.blocks[self.block.index()].is_cold = true;
         let undefined = self.constant(value::UNDEFINED);
         finish_step(self, slow_paths, undefined, index);

@@ -907,7 +907,7 @@ impl BranchCondition {
             | BranchCondition::ProxyObject
             | BranchCondition::DataView
             | BranchCondition::TypedArray
-            | BranchCondition::PlainArrayPrototypeChain
+            | BranchCondition::NoInheritedElements
             | BranchCondition::ArrayWithRealmArrayPrototypeAndNoNamedProperties
             | BranchCondition::HoldsValidWatchpointSet => &[Repr::Pointer],
             BranchCondition::PropertyIteratorCacheValid => &[Repr::Pointer, Repr::Pointer],

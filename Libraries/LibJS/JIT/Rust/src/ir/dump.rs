@@ -132,7 +132,7 @@ impl fmt::Display for ConditionText {
             BranchCondition::Date => "Date",
             BranchCondition::DataView => "DataView",
             BranchCondition::TypedArray => "TypedArray",
-            BranchCondition::PlainArrayPrototypeChain => "PlainArrayPrototypeChain",
+            BranchCondition::NoInheritedElements => "NoInheritedElements",
             BranchCondition::ArrayWithRealmArrayPrototypeAndNoNamedProperties => {
                 "ArrayWithRealmArrayPrototypeAndNoNamedProperties"
             }
