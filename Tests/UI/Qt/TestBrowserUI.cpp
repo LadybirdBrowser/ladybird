@@ -1798,6 +1798,340 @@ TEST_CASE(new_tab_from_tab_menu_focuses_the_address_bar)
     EXPECT_EQ(window.focusWidget(), &opened_tab->location_edit());
 }
 
+TEST_CASE(closing_a_new_tab_returns_to_the_tab_it_was_opened_from)
+{
+    auto& window = new_window_with_blank_tabs(5);
+    window.activate_tab(2);
+    auto* opener = window.current_tab();
+    window.open_new_tab();
+    VERIFY(window.definitely_close_tab(window.tab_widget().current_index()));
+    EXPECT_EQ(window.current_tab(), opener);
+}
+
+TEST_CASE(closing_a_link_returns_to_its_opener_after_going_back_to_it)
+{
+    auto& window = new_window_with_blank_tabs(3);
+    auto* opener = window.current_tab();
+    window.pin_tab(*opener);
+    opener->view().open_url_in_new_tab(URL::about_blank(), Web::HTML::ActivateTab::Yes);
+    window.activate_tab(1);
+    VERIFY(QTest::qWaitFor([&] { return window.tab_count() == 4; }));
+    auto* link = window.current_tab();
+    window.activate_tab(window.tab_index(opener));
+    window.activate_tab(window.tab_index(link));
+    VERIFY(window.definitely_close_tab(window.tab_index(link)));
+    EXPECT_EQ(window.current_tab(), opener);
+}
+
+TEST_CASE(closing_a_link_after_visiting_an_unrelated_tab_selects_its_neighbour)
+{
+    auto& window = new_window_with_blank_tabs(3);
+    auto* neighbour = window.tab_at(1);
+    auto* unrelated = window.tab_at(2);
+    auto& link = window.create_deferred_tab(URL::about_blank(), BrowserWindow::TabLocation::after_current_tab());
+    for (auto* tab : { &link, unrelated, &link })
+        window.activate_tab(window.tab_index(tab));
+    VERIFY(window.definitely_close_tab(window.tab_index(&link)));
+    EXPECT_EQ(window.current_tab(), neighbour);
+}
+
+TEST_CASE(closing_a_link_first_visited_after_an_unrelated_tab_returns_to_its_opener)
+{
+    auto& window = new_window_with_blank_tabs(3);
+    auto* opener = window.current_tab();
+    auto* unrelated = window.tab_at(2);
+    auto& link = window.create_deferred_tab(URL::about_blank(), BrowserWindow::TabLocation::after_current_tab());
+    for (auto* tab : { unrelated, &link })
+        window.activate_tab(window.tab_index(tab));
+    VERIFY(window.definitely_close_tab(window.tab_index(&link)));
+    EXPECT_EQ(window.current_tab(), opener);
+}
+
+TEST_CASE(closing_a_link_after_visiting_related_tabs_returns_to_its_opener)
+{
+    auto& window = new_window_with_blank_tabs(2);
+    auto* opener = window.current_tab();
+    auto location = BrowserWindow::TabLocation::after_current_tab();
+    auto& first = window.create_deferred_tab(URL::about_blank(), location);
+    auto& last = window.create_deferred_tab(URL::about_blank(), location);
+    for (auto* tab : { &last, &first, &last })
+        window.activate_tab(window.tab_index(tab));
+    window.open_new_tab();
+    window.activate_tab(window.tab_index(&last));
+    VERIFY(window.definitely_close_tab(window.tab_index(&last)));
+    EXPECT_EQ(window.current_tab(), opener);
+}
+
+TEST_CASE(closing_a_link_for_an_unrelated_successor_leaves_its_own_links_their_opener)
+{
+    auto& window = new_window_with_blank_tabs(3);
+    auto* opener = window.current_tab();
+    auto* successor = window.tab_at(2);
+    auto location = BrowserWindow::TabLocation::after_current_tab();
+    auto& link = window.create_deferred_tab(URL::about_blank(), location);
+    window.activate_tab(window.tab_index(&link));
+    auto& nested = window.create_deferred_tab(URL::about_blank(), location);
+    window.view().set_tab_successor(successor->view().view_id());
+    VERIFY(window.definitely_close_tab(window.tab_index(&link)));
+    EXPECT_EQ(window.current_tab(), successor);
+
+    window.activate_tab(window.tab_index(&nested));
+    VERIFY(window.definitely_close_tab(window.tab_index(&nested)));
+    EXPECT_EQ(window.current_tab(), opener);
+}
+
+TEST_CASE(closing_links_in_order_returns_to_the_opener_after_the_last_link)
+{
+    auto& window = new_window_with_blank_tabs(2);
+    auto* opener = window.current_tab();
+    auto location = BrowserWindow::TabLocation::after_current_tab();
+    auto& first = window.create_deferred_tab(URL::about_blank(), location);
+    auto& second = window.create_deferred_tab(URL::about_blank(), location);
+    window.activate_tab(window.tab_index(&first));
+    VERIFY(window.definitely_close_tab(window.tab_index(&first)));
+    EXPECT_EQ(window.current_tab(), &second);
+    VERIFY(window.definitely_close_tab(window.tab_index(&second)));
+    EXPECT_EQ(window.current_tab(), opener);
+}
+
+TEST_CASE(closing_the_last_link_does_not_select_an_earlier_link_or_an_older_batch)
+{
+    auto& window = new_window_with_blank_tabs(2);
+    auto* opener = window.current_tab();
+    auto location = BrowserWindow::TabLocation::after_current_tab();
+    auto& first = window.create_deferred_tab(URL::about_blank(), location);
+    auto& last = window.create_deferred_tab(URL::about_blank(), location);
+    window.activate_tab(window.tab_index(&last));
+    VERIFY(window.definitely_close_tab(window.tab_index(&last)));
+    EXPECT_EQ(window.current_tab(), opener);
+
+    auto& next = window.create_deferred_tab(URL::about_blank(), location);
+    EXPECT_EQ(window.tab_at(2), &first);
+    window.activate_tab(window.tab_index(&next));
+    VERIFY(window.definitely_close_tab(window.tab_index(&next)));
+    EXPECT_EQ(window.current_tab(), opener);
+}
+
+TEST_CASE(closing_a_link_does_not_skip_over_an_unrelated_tab)
+{
+    auto& window = new_window_with_blank_tabs(2);
+    auto* opener = window.current_tab();
+    auto location = BrowserWindow::TabLocation::after_current_tab();
+    auto& first = window.create_deferred_tab(URL::about_blank(), location);
+    window.create_deferred_tab(URL::about_blank(), location);
+    window.move_tab(3, 2);
+    window.activate_tab(window.tab_index(&first));
+    VERIFY(window.definitely_close_tab(window.tab_index(&first)));
+    EXPECT_EQ(window.current_tab(), opener);
+}
+
+TEST_CASE(closing_a_link_selects_the_links_opened_from_it_before_the_rest_of_its_batch)
+{
+    auto& window = new_window_with_blank_tabs(2);
+    auto* opener = window.current_tab();
+    auto location = BrowserWindow::TabLocation::after_current_tab();
+    auto& first = window.create_deferred_tab(URL::about_blank(), location);
+    auto& last = window.create_deferred_tab(URL::about_blank(), location);
+    window.activate_tab(window.tab_index(&first));
+    auto& first_nested = window.create_deferred_tab(URL::about_blank(), location);
+    auto& last_nested = window.create_deferred_tab(URL::about_blank(), location);
+    for (auto* next : { &first_nested, &last_nested, &last, opener }) {
+        VERIFY(window.definitely_close_tab(window.tab_widget().current_index()));
+        EXPECT_EQ(window.current_tab(), next);
+    }
+}
+
+TEST_CASE(a_link_that_opens_after_switching_tabs_joins_the_links_opened_from_its_source)
+{
+    auto& window = new_window_with_blank_tabs(2);
+    auto* opener = window.current_tab();
+    auto location = BrowserWindow::TabLocation::after_current_tab();
+    auto& first = window.create_deferred_tab(URL::about_blank(), location);
+    auto& last = window.create_deferred_tab(URL::about_blank(), location);
+    window.activate_tab(window.tab_index(&first));
+    auto& nested = window.create_deferred_tab(URL::about_blank(), location);
+
+    first.view().open_url_in_new_tab(URL::about_blank(), Web::HTML::ActivateTab::No);
+    window.activate_tab(window.tab_index(opener));
+    EXPECT_EQ(window.tab_count(), 5);
+    VERIFY(QTest::qWaitFor([&] { return window.tab_count() == 6; }));
+    EXPECT_EQ(window.current_tab(), opener);
+
+    auto* late = window.tab_at(window.tab_index(&nested) + 1);
+    EXPECT_NE(late, &last);
+    window.activate_tab(window.tab_index(&first));
+    for (auto* next : { &nested, late, &last, opener }) {
+        VERIFY(window.definitely_close_tab(window.tab_widget().current_index()));
+        EXPECT_EQ(window.current_tab(), next);
+    }
+}
+
+TEST_CASE(closing_links_returns_to_the_tab_that_their_closed_opener_was_opened_from)
+{
+    auto& window = new_window_with_blank_tabs(3);
+    auto* opener = window.current_tab();
+    window.open_new_tab();
+    auto location = BrowserWindow::TabLocation::after_current_tab();
+    auto& first = window.create_deferred_tab(URL::about_blank(), location);
+    auto& last = window.create_deferred_tab(URL::about_blank(), location);
+    for (auto* next : { &first, &last, opener }) {
+        VERIFY(window.definitely_close_tab(window.tab_widget().current_index()));
+        EXPECT_EQ(window.current_tab(), next);
+    }
+}
+
+TEST_CASE(closing_a_tab_opened_by_the_browser_ui_returns_to_the_previous_tab)
+{
+    auto& window = new_window_with_blank_tabs(4);
+    window.activate_tab(1);
+    auto* previous = window.current_tab();
+    auto check = [&](auto open_tab) {
+        open_tab();
+        EXPECT_EQ(window.tab_count(), 5);
+        EXPECT_NE(window.current_tab(), previous);
+        VERIFY(window.definitely_close_tab(window.tab_widget().current_index()));
+        EXPECT_EQ(window.current_tab(), previous);
+    };
+    check([&] { window.new_tab_from_url(URL::about_version(), Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_current_tab()); });
+    check([&] { window.duplicate_tab(*previous); });
+    check([&] { window.tab_at(2)->context_menu()->actions().first()->trigger(); });
+}
+
+TEST_CASE(closing_links_in_order_returns_to_the_opener_after_tabs_are_discarded)
+{
+    auto& window = new_window_with_blank_tabs(2);
+    auto cleanup = delete_after_test(window);
+    auto location = BrowserWindow::TabLocation::after_current_tab();
+    for (int i = 0; i < 3; ++i)
+        window.create_new_tab(Web::HTML::ActivateTab::No, location);
+    window.activate_tab(1);
+    for (int index : { 0, 2 }) {
+        window.unload_tab(*window.tab_at(index));
+        VERIFY(QTest::qWaitFor([&] { return !window.tab_at(index)->is_loaded(); }));
+    }
+
+    for (auto* next : { window.tab_at(2), window.tab_at(3), window.tab_at(0) }) {
+        VERIFY(window.definitely_close_tab(window.tab_widget().current_index()));
+        EXPECT_EQ(window.current_tab(), next);
+    }
+}
+
+TEST_CASE(closing_a_tab_returns_to_an_opener_that_was_discarded_in_another_window)
+{
+    auto& window = new_window_with_blank_tabs(3);
+    auto cleanup = delete_after_test(window);
+    auto& other = new_window_with_blank_tabs(1);
+    auto other_cleanup = delete_after_test(other);
+    window.open_new_tab();
+    window.move_tab_to_window(0, other, 1, Web::HTML::ActivateTab::No);
+    other.unload_tab(*other.tab_at(1));
+    VERIFY(QTest::qWaitFor([&] { return !other.tab_at(1)->is_loaded(); }));
+    auto* opener = other.tab_at(1);
+    other.move_tab_to_window(1, window, 0, Web::HTML::ActivateTab::No);
+    VERIFY(window.definitely_close_tab(window.tab_widget().current_index()));
+    EXPECT_EQ(window.current_tab(), opener);
+}
+
+TEST_CASE(an_extension_successor_takes_precedence_over_the_next_link_and_the_opener)
+{
+    auto& window = new_window_with_blank_tabs(2);
+    auto* successor = window.tab_at(1);
+    auto location = BrowserWindow::TabLocation::after_current_tab();
+    auto& first = window.create_deferred_tab(URL::about_blank(), location);
+    window.create_deferred_tab(URL::about_blank(), location);
+    window.activate_tab(window.tab_index(&first));
+    window.view().set_tab_successor(successor->view().view_id());
+    VERIFY(window.definitely_close_tab(window.tab_index(&first)));
+    EXPECT_EQ(window.current_tab(), successor);
+}
+
+static Tab& open_web_compat_report_review(BrowserWindow& window)
+{
+    window.view().on_request_web_compat_report_review({
+        .page = { .url = URL::about_blank(), .user_agent = {}, .viewport_size = {} },
+        .screenshot = {},
+        .page_dumps = Core::Promise<String>::construct(),
+    });
+    return *window.current_tab();
+}
+
+static void click_report_review_button(Tab& review, char const* name)
+{
+    auto* button = review.view().findChild<QPushButton*>(name);
+    VERIFY(button);
+    button->click();
+}
+
+TEST_CASE(going_back_to_the_site_from_a_report_ignores_successors_and_links)
+{
+    auto& window = new_window_with_blank_tabs(2);
+    auto cleanup = delete_after_test(window);
+    auto* reported = window.current_tab();
+
+    auto& review = open_web_compat_report_review(window);
+    review.view().set_tab_successor(window.tab_at(2)->view().view_id());
+    click_report_review_button(review, "WebCompatReportBackToSiteButton");
+    EXPECT_EQ(window.current_tab(), reported);
+
+    auto& next_review = open_web_compat_report_review(window);
+    window.create_deferred_tab(URL::about_blank(), BrowserWindow::TabLocation::after_current_tab());
+    click_report_review_button(next_review, "WebCompatReportBackToSiteButton");
+    EXPECT_EQ(window.current_tab(), reported);
+}
+
+TEST_CASE(going_back_to_the_site_from_a_report_works_after_visiting_an_unrelated_tab)
+{
+    auto& window = new_window_with_blank_tabs(3);
+    auto cleanup = delete_after_test(window);
+    auto* reported = window.current_tab();
+    auto& review = open_web_compat_report_review(window);
+    window.activate_tab(3);
+    window.activate_tab(window.tab_index(&review));
+    click_report_review_button(review, "WebCompatReportBackToSiteButton");
+    EXPECT_EQ(window.current_tab(), reported);
+}
+
+TEST_CASE(a_report_takes_its_screenshot_in_the_window_of_a_discarded_page)
+{
+    auto& window = new_window_with_blank_tabs(2);
+    auto cleanup = delete_after_test(window);
+    auto& review = open_web_compat_report_review(window);
+    auto& other = new_window_with_blank_tabs(1);
+    auto other_cleanup = delete_after_test(other);
+    window.move_tab_to_window(window.tab_index(&review), other, 1);
+    window.activate_tab(1);
+    window.unload_tab(*window.tab_at(0));
+    VERIFY(QTest::qWaitFor([&] { return !window.tab_at(0)->is_loaded(); }));
+
+    click_report_review_button(review, "WebCompatReportSelectScreenshotButton");
+    EXPECT(window.tab_at(0)->is_loaded());
+    EXPECT_EQ(window.current_tab(), window.tab_at(0));
+}
+
+TEST_CASE(closing_a_background_tab_does_not_select_its_opener)
+{
+    auto& window = new_window_with_blank_tabs(2);
+    auto* other = window.tab_at(1);
+    window.open_new_tab();
+    auto* opened = window.current_tab();
+    window.activate_tab(window.tab_index(other));
+    VERIFY(window.definitely_close_tab(window.tab_index(opened)));
+    EXPECT_EQ(window.current_tab(), other);
+}
+
+TEST_CASE(closing_a_tab_whose_opener_left_the_window_selects_its_neighbour)
+{
+    auto& window = new_window_with_blank_tabs(3);
+    auto* neighbour = window.tab_at(2);
+    window.open_new_tab();
+    auto* opened = window.current_tab();
+    auto& other = new_window_with_blank_tabs(1);
+    window.move_tab_to_window(0, other, 1);
+    EXPECT_EQ(window.current_tab(), opened);
+    VERIFY(window.definitely_close_tab(window.tab_index(opened)));
+    EXPECT_EQ(window.current_tab(), neighbour);
+}
+
 static bool menu_shows(QMenu const& menu, QAction const& application_action)
 {
     return any_of(menu.actions(), [&](auto const* action) { return action->text() == application_action.text(); });
@@ -6290,6 +6624,85 @@ TEST_CASE(close_tabs_to_the_right_returns_to_the_tab_selected_while_another_tab_
     second_prompt->accept();
     VERIFY(QTest::qWaitFor([&] { return window.tab_count() == 2; }));
     EXPECT_EQ(window.current_tab(), selected_tab);
+}
+
+TEST_CASE(a_page_that_opens_a_tab_after_switching_tabs_is_its_opener)
+{
+    auto& window = new_window_with_blank_tabs(3);
+    auto cleanup = delete_after_test(window);
+    window.activate_tab(2);
+    auto* source = window.current_tab();
+    load_html(source->view(), "<title>Source</title><script>onkeydown = () => window.open('about:blank')</script>"sv);
+    VERIFY(QTest::qWaitFor([&] { return source->title() == "Source"; }));
+
+    press_key_in_page(window);
+    window.activate_tab(0);
+    window.open_new_tab();
+    auto* selected = window.current_tab();
+    EXPECT_EQ(window.tab_count(), 4);
+    VERIFY(QTest::qWaitFor([&] { return window.tab_count() == 5; }));
+
+    auto* opened = window.current_tab();
+    EXPECT_NE(opened, selected);
+    EXPECT_EQ(window.tab_index(opened), window.tab_index(source) + 1);
+    VERIFY(window.definitely_close_tab(window.tab_index(opened)));
+    EXPECT_EQ(window.current_tab(), source);
+
+    // The new tab was unrelated to the selected one, which therefore forgot its own opener.
+    window.activate_tab(window.tab_index(selected));
+    VERIFY(window.definitely_close_tab(window.tab_index(selected)));
+    EXPECT_EQ(window.current_tab(), source);
+}
+
+TEST_CASE(closing_a_tab_returns_to_its_opener_after_closing_the_tabs_to_its_right)
+{
+    auto& window = new_window_with_blank_tabs(3);
+    auto cleanup = delete_after_test(window);
+    auto* opener = window.tab_at(0);
+    auto prompt = load_page_that_asks_to_stay(window, 2);
+    window.activate_tab(0);
+    window.open_new_tab(BrowserWindow::TabLocation::at_index(2));
+    auto* opened = window.current_tab();
+
+    tab_menu_action(*opened, "Close Tabs to the Right").trigger();
+    wait_for_close_prompt(prompt);
+    prompt->accept();
+    VERIFY(QTest::qWaitFor([&] { return window.tab_count() == 3; }));
+    EXPECT_EQ(window.current_tab(), opened);
+    VERIFY(window.definitely_close_tab(window.tab_index(opened)));
+    EXPECT_EQ(window.current_tab(), opener);
+}
+
+TEST_CASE(a_canceled_window_close_keeps_the_opener_and_links_of_the_current_tab)
+{
+    for (bool approve_first : { false, true }) {
+        auto& window = new_window_with_blank_tabs(2);
+        auto cleanup = delete_after_test(window);
+        auto* opener = window.tab_at(0);
+        auto prompt = load_page_that_asks_to_stay(window, 1);
+        window.activate_tab(0);
+        window.open_new_tab();
+        auto* opened = window.current_tab();
+        auto location = BrowserWindow::TabLocation::after_current_tab();
+        auto& first_link = window.create_deferred_tab(URL::about_blank(), location);
+
+        Optional<bool> approved;
+        window.request_close_preflight([&](bool answer) { approved = answer; });
+        wait_for_close_prompt(prompt);
+        if (approve_first)
+            prompt->accept();
+        else
+            prompt->dismiss();
+        VERIFY(QTest::qWaitFor([&] { return approved == approve_first; }));
+        window.cancel_window_close_preflight();
+        EXPECT_EQ(window.current_tab(), opened);
+
+        auto& last_link = window.create_deferred_tab(URL::about_blank(), location);
+        for (auto* next : { &first_link, &last_link, opener }) {
+            VERIFY(window.definitely_close_tab(window.tab_widget().current_index()));
+            EXPECT_EQ(window.current_tab(), next);
+        }
+    }
 }
 
 TEST_CASE(close_other_tabs_continues_when_a_view_disappears_during_the_close_check)
