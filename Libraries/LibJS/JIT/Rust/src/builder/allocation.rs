@@ -25,6 +25,7 @@ use crate::code::Repr;
 use crate::ir::FrameField;
 use crate::ir::NodeId;
 use crate::ir::Op;
+use crate::snapshot::CellId;
 use crate::snapshot::ClosureTemplateSnapshot;
 use crate::snapshot::ShapeSnapshot;
 
@@ -46,8 +47,14 @@ impl GraphBuilder<'_, '_> {
         else {
             return Ok(false);
         };
+        let object = self.allocate_object(shape, property_count);
+        self.write(dst, object)?;
+        Ok(true)
+    }
+
+    pub(super) fn allocate_object(&mut self, shape: CellId, property_count: u32) -> NodeId {
         self.embed(shape);
-        let object = self.emit(
+        self.emit(
             Op::AllocateObject {
                 shape,
                 property_count,
@@ -55,9 +62,7 @@ impl GraphBuilder<'_, '_> {
             },
             &[],
             Some(Repr::Tagged),
-        );
-        self.write(dst, object)?;
-        Ok(true)
+        )
     }
 
     /// Builds `InitObjectLiteralProperty` on an object literal allocated
@@ -257,7 +262,6 @@ mod tests {
     use crate::bytecode::Instruction;
     use crate::bytecode::PropertyKeyTableIndex;
     use crate::bytecode::test_support::*;
-    use crate::snapshot::CellId;
 
     const LITERAL_SHAPE: CellId = CellId::from_address(0x1000);
     const EMPTY_SHAPE: CellId = CellId::from_address(0x2000);
@@ -351,6 +355,28 @@ mod tests {
             ]
         );
         assert!(graph.embedded_cells.contains(&LITERAL_SHAPE));
+        assert!(graph.embedded_cells.contains(&EMPTY_SHAPE));
+    }
+
+    #[test]
+    fn new_object_with_no_prototype_uses_the_null_prototype_shape() {
+        let program = assemble_without_labels(vec![
+            Instruction::Enter,
+            Instruction::NewObjectWithNoPrototype { dst: r(5) },
+            Instruction::Return { value: r(5) },
+        ]);
+        let mut snapshot = snapshot_for(&program, test_layout());
+        snapshot.runtime.object_allocation.slow_path = 1;
+        snapshot.executables[0].null_prototype_shape = Some(EMPTY_SHAPE);
+        let graph = crate::builder::build_graph(&snapshot, crate::test_zone()).unwrap();
+        assert_eq!(
+            ops(&graph),
+            vec![Op::AllocateObject {
+                shape: EMPTY_SHAPE,
+                property_count: 0,
+                reserve: 0,
+            }]
+        );
         assert!(graph.embedded_cells.contains(&EMPTY_SHAPE));
     }
 

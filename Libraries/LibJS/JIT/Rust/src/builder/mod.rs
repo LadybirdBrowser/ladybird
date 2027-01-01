@@ -1867,6 +1867,13 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                     return Ok(None);
                 }
             }
+            Instruction::NewObjectWithNoPrototype { dst } => {
+                let Some(shape) = self.function.executable.null_prototype_shape else {
+                    return Ok(None);
+                };
+                let object = self.allocate_object(shape, 0);
+                self.write(dst, object)?;
+            }
             Instruction::NewObject { dst, cache } => {
                 if !self.try_build_new_object(dst, cache)? {
                     return Ok(None);
