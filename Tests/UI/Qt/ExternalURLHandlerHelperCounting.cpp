@@ -9,8 +9,30 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QUuid>
+#include <string>
+#include <string_view>
 
 #include <windows.h>
+
+static void trace(wchar_t const* stage)
+{
+    std::wstring_view command = GetCommandLineW();
+    auto directory = command.find(L"\\handler arguments ");
+    if (directory == command.npos)
+        return;
+    auto start = command.rfind(L'"', directory);
+    auto end = command.find(L'"', directory);
+    if (start == command.npos || end == command.npos)
+        return;
+    auto path = std::wstring(command.substr(start + 1, end - start - 1)) + L"\\" + std::to_wstring(GetCurrentProcessId()) + stage;
+    auto file = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file != INVALID_HANDLE_VALUE)
+        CloseHandle(file);
+}
+
+static struct StartupTrace {
+    StartupTrace() { trace(L".init"); }
+} startup_trace;
 
 static QString write_to(QString const& path, QByteArray const& bytes)
 {
@@ -22,6 +44,7 @@ static QString write_to(QString const& path, QByteArray const& bytes)
 
 int wmain(int argc, wchar_t** argv)
 {
+    trace(L".main");
     if (argc < 2)
         return 1;
 

@@ -102,6 +102,8 @@ static Optional<Association> association_of(StringView scheme)
     };
 }
 
+decltype(&ShellExecuteExW) trial_shell_execute = nullptr;
+
 static ErrorOr<void> open_url_with_class(StringView prog_id, StringView url)
 {
     auto wide_prog_id = TRY(to_wide_string(prog_id));
@@ -117,7 +119,7 @@ static ErrorOr<void> open_url_with_class(StringView prog_id, StringView url)
     execute_info.lpDirectory = directory.data();
     execute_info.nShow = SW_SHOWNORMAL;
     execute_info.lpClass = wide_prog_id.data();
-    if (!ShellExecuteExW(&execute_info))
+    if (!(trial_shell_execute ? trial_shell_execute(&execute_info) : ShellExecuteExW(&execute_info)))
         return Error::from_windows_error();
     return {};
 }

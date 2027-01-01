@@ -53,6 +53,12 @@ if (WIN32)
         add_dependencies(${test} ${helper})
     endforeach()
     target_compile_definitions(TestExternalURLHandlerWindowsWaiting PRIVATE WAIT_FOR_HELPER_EXIT)
+
+    add_executable(URLHandlerTrial URLHandlerTrial.cpp)
+    target_link_libraries(URLHandlerTrial PRIVATE AK LibCore LibURL LibWebView ladybird_impl advapi32 ole32 shell32 shlwapi user32)
+    target_compile_definitions(URLHandlerTrial PRIVATE URL_HANDLER_HELPER="$<TARGET_FILE:ExternalURLHandlerHelperCounting>")
+    add_dependencies(URLHandlerTrial ExternalURLHandlerHelperCounting)
+    ladybird_windows_bin(URLHandlerTrial CONSOLE)
 endif()
 
 set(TEST_SOURCES
