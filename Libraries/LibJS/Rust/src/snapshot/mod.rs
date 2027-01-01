@@ -16,6 +16,7 @@
 //! - `kinds` has all types of cells that a file can have. A page with a cell of another type is not saved.
 //! - `writer` and `loader` have what there is once in a file, and what the cells that others need first are made from.
 //! - `fields` is about values, property keys and references between cells.
+//! - `weak` is about what does not keep other objects alive.
 //! - `object` has the state of an object, and `primitives` strings, symbols and BigInts.
 //! - `code` is about functions, the sources that they are in, and where their variables are.
 //! - `builtins` is about the objects that every realm has, and `builtin_changes` about what scripts changed about them,
@@ -37,6 +38,7 @@ pub mod kinds;
 mod loader;
 pub mod object;
 mod primitives;
+pub mod weak;
 mod writer;
 
 pub use fields::{PropertyValue, read_name, write_name};

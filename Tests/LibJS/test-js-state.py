@@ -386,6 +386,57 @@ class StateTests(unittest.TestCase):
             "bound() === 2",
         )
 
+    def test_weak_collections(self):
+        self.check(
+            """
+            const key = { weak: 1 }, symbol = Symbol("key"), chain = new WeakMap(), keys = new WeakSet([key, symbol]);
+            const map = new WeakMap([[key, { next: "value" }], [Math, 1], [Symbol.iterator, 2], [symbol, 3]]);
+            chain.set(map.get(key), key).set(key, chain);
+            const target = new WeakRef(key), builtIn = new WeakRef(Array), ofSymbol = new WeakRef(symbol);
+            keys.add(Reflect);
+            """,
+            "map.get(key).next === 'value' && map.get(Math) === 1 && map.get(Symbol.iterator) === 2",
+            "map.get(symbol) === 3 && chain.get(map.get(key)) === key && chain.get(key) === chain",
+            "keys.has(key) && keys.has(symbol) && keys.has(Reflect) && !keys.has(map)",
+            "target.deref() === key && builtIn.deref() === Array && ofSymbol.deref() === symbol",
+        )
+
+    def test_a_long_chain_of_weak_references(self):
+        self.check_after_load(
+            """
+            const first = {}, links = new WeakMap();
+            for (let i = 0, last = first; i < 50_000; ++i) {
+                const next = {};
+                links.set(last, next);
+                last = next;
+            }
+            """,
+            "(() => { let count = -1; for (let at = first; at; at = links.get(at)) ++count; return count; })() === 50_000",
+        )
+
+    def test_what_only_weak_references_lead_to(self):
+        self.check(
+            """
+            const log = [], registry = new FinalizationRegistry(Array.prototype.push.bind(log)), kept = {}, token = {};
+            registry.register(kept, "kept", token);
+            let gone;
+            {
+                const lost = { name: "garbage" }, map = new WeakMap([[lost, "garbage"]]), set = new WeakSet([lost]);
+                gone = [new WeakRef(lost), map, set, new WeakMap([[{}, lost]])];
+                registry.register(lost, "lost");
+            }
+            """,
+            "log.length === 0 && gone[1] instanceof WeakMap",
+        )
+        self.assertFalse(b"garbage" in self.file.read_bytes())
+        self.go_on("const undefinedNow = gone[0].deref();", "undefinedNow === undefined")
+        # NB: What only weak references led to is garbage in the other js, so it cleans up after it.
+        result = self.run_js("--load-state", self.file, "--save-state", self.file)
+        self.assertEqual(result.stderr, "Not saved: a finalization registry is waiting to be cleaned up\n")
+        result = self.run_js("--load-state", self.file, "--save-state", self.file, "--as-module", "-c", ";")
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.go_on("const removed = registry.unregister(token);", "log.join() === 'lost' && removed")
+
     def test_objects_of_primitive_values(self):
         self.check(
             """

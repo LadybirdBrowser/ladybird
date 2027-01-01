@@ -30,6 +30,7 @@ use crate::layout::object::Object;
 use crate::layout::realm::Realm;
 use crate::layout::shape::Shape;
 use crate::runtime::bound_function::BoundFunction;
+use crate::runtime::finalization_registry::FinalizationRegistry;
 use crate::runtime::proxy_object::ProxyObject;
 
 type CellsToHandOut<'a> = Deferred<'a, IntoIter<Gc<CellHeader>>>;
@@ -56,6 +57,8 @@ pub struct RealmLoader<'a> {
     innermost_objects: RefCell<ObjectsOfObjects<'a>>,
     root_shapes: RefCell<RootShapes<'a>>,
     cells_with_external_memory: RefCell<Deferred<'a, Vec<Gc<CellHeader>>>>,
+    /// The registries with targets that are gone. The host hears of them once nothing can refuse the file anymore.
+    pub registries_to_clean_up: RefCell<Deferred<'a, Vec<Gc<FinalizationRegistry>>>>,
 }
 
 impl<'a> RealmLoader<'a> {
@@ -93,6 +96,7 @@ impl<'a> RealmLoader<'a> {
             innermost_objects: RefCell::new(defer_gc.cover(HashMap::default())),
             root_shapes: RefCell::new(defer_gc.cover(HashMap::default())),
             cells_with_external_memory: RefCell::new(defer_gc.cover(Vec::new())),
+            registries_to_clean_up: RefCell::new(defer_gc.cover(Vec::new())),
         };
         let mut heads = ByteReader::new(file.length_and_bytes()?);
         for kind in kinds_with_heads() {
@@ -300,5 +304,8 @@ fn load_file<'a>(vm: &'a Vm, defer_gc: &'a DeferGc<'a>, realm: Gc<Realm>, file: 
     )?;
     context.code.drop_executables();
     context.report_external_memory();
+    for &registry in context.registries_to_clean_up.borrow().iter() {
+        vm.host_enqueue_finalization_registry_cleanup_job()(vm, registry);
+    }
     Ok(())
 }

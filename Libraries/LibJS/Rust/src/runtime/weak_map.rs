@@ -6,6 +6,7 @@
 
 use hashbrown::HashMap;
 use libgc_api::Trace;
+use libsnapshot_rust::{Field, Loader, Refusal, Snapshot, SnapshotField, Wire, Writer};
 
 use crate::gc::class::{ExternalMemorySize, Finalize, GcCell, define_cell};
 use crate::gc::defer_gc::DeferGc;
@@ -19,6 +20,7 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, ObjectMethods};
 use crate::runtime::realm::Realm;
+use crate::snapshot::{RealmLoader, expect, weak};
 
 /// The entries of a WeakMap. This stores cell pointers instead of object pointers to aide with sweeping. The keys are
 /// weak: the VM's sweep callback removes the entries whose key died.
@@ -37,10 +39,39 @@ unsafe impl Trace for WeakMapValues {
     }
 }
 
+impl SnapshotField for WeakMapValues {
+    fn wire() -> Wire {
+        Wire::list(Wire::Record(vec![
+            Field::new("[[Key]]", Value::wire()),
+            Field::new("[[Value]]", Value::wire()),
+        ]))
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        let entries = weak::entries_to_keep(self.0.iter().map(|(&key, &value)| (key, value)), writer);
+        writer.write_unsigned(entries.len() as u64);
+        for &(key, value) in entries.iter() {
+            weak::write_key(key, writer);
+            value.write(writer);
+        }
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        let mut values = Self::default();
+        for _ in 0..loader.read_count()? {
+            let (key, value) = (weak::read_key(loader)?, Value::read(loader)?);
+            expect(values.0.insert(key, value).is_none(), "a collection has a key twice")?;
+        }
+        Ok(values)
+    }
+}
+
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "WeakMap", after = WeakMap::register_loaded)]
 pub struct WeakMap {
     base: Object,
+    #[snapshot("[[WeakMapData]]")]
     values: GcRefCell<WeakMapValues>,
 }
 
@@ -71,6 +102,11 @@ impl Finalize for WeakMap {
 }
 
 impl WeakMap {
+    fn register_loaded(&self, loader: &mut Loader<'_>) {
+        let RealmLoader { vm, realm, .. } = RealmLoader::of(loader);
+        WeakMap::initialize(self, vm, *realm);
+    }
+
     pub fn new(_: &DeferGc<'_>, vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) -> WeakMap {
         WeakMap {
             base: Object::new_with_prototype(

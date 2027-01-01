@@ -31,6 +31,8 @@ use crate::runtime::ecmascript_function_object::{EcmascriptFunctionObject, Ecmas
 use crate::runtime::error::{
     Error, EvalError, InternalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError,
 };
+use crate::runtime::finalization_registry::FinalizationRegistry;
+use crate::runtime::job_callback::JobCallback;
 use crate::runtime::map::Map;
 use crate::runtime::map_iterator::MapIterator;
 use crate::runtime::number_object::NumberObject;
@@ -49,6 +51,9 @@ use crate::runtime::typed_array::{
     self, BigInt64Array, BigUint64Array, Float16Array, Float32Array, Float64Array, Int8Array, Int16Array, Int32Array,
     Uint8Array, Uint8ClampedArray, Uint16Array, Uint32Array, make_loaded_typed_array,
 };
+use crate::runtime::weak_map::WeakMap;
+use crate::runtime::weak_ref::WeakRef;
+use crate::runtime::weak_set::WeakSet;
 use crate::script::Script;
 
 /// A kind of cells that other cells need as they are made, and not just to refer to them: a name has to be there for the
@@ -203,6 +208,11 @@ kinds! {
         Float16Array => Kind::of::<Float16Array>(|loader| make_loaded_typed_array::<Float16Array>(loader, typed_array::Kind::Float16Array)),
         Float32Array => Kind::of::<Float32Array>(|loader| make_loaded_typed_array::<Float32Array>(loader, typed_array::Kind::Float32Array)),
         Float64Array => Kind::of::<Float64Array>(|loader| make_loaded_typed_array::<Float64Array>(loader, typed_array::Kind::Float64Array)),
+        WeakMap => Kind { holds_weakly: true, ..object_kind::<WeakMap>() },
+        WeakSet => Kind { holds_weakly: true, ..object_kind::<WeakSet>() },
+        WeakRef => Kind { holds_weakly: true, ..object_kind::<WeakRef>() },
+        FinalizationRegistry => Kind { holds_weakly: true, ..object_kind::<FinalizationRegistry>() },
+        JobCallback => Kind::of::<JobCallback>(make_cell::<JobCallback>),
         BoundFunction => object_kind::<BoundFunction>(),
         EcmascriptFunctionObject => object_kind::<EcmascriptFunctionObject>(),
         EcmascriptFunctionObjectWithRareData => object_kind::<EcmascriptFunctionObjectWithRareData>(),
