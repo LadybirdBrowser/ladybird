@@ -351,6 +351,13 @@ impl CppNavigable {
         self.as_navigable_ref().as_local().expect("the navigable is local")
     }
 
+    /// The outermost navigable around this one whose document this process hosts.
+    // NB: The navigable must be local.
+    pub(crate) fn local_root(&self) -> CppNavigable {
+        // SAFETY: The local root is a live navigable.
+        unsafe { Self::from_raw(self.as_local_navigable_ref().local_root().as_ptr()) }
+    }
+
     pub(crate) fn is_in_a_destroyed_subtree(&self) -> bool {
         self.as_navigable_ref().is_in_a_destroyed_subtree()
     }

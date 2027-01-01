@@ -72,7 +72,6 @@ void web_page_picture_in_picture_window_did_resize(GC::ForeignCell&, Gfx::IntSiz
 void web_page_picture_in_picture_window_did_close(GC::ForeignCell&, bool pause_video);
 
 // Defined in Bindings/Rust/src/page/media_elements.rs.
-bool web_html_document_is_playing_audio(DOM::Document&);
 void web_page_register_video_sinks(GC::ForeignCell&);
 void web_page_unregister_video_sinks(GC::ForeignCell&);
 

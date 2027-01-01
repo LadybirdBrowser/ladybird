@@ -16,7 +16,6 @@ use libweb_rust::dom::node_directory::{live_node_from_unique_id, unique_id_of};
 use libweb_rust::dom::node_ref::NodeRef;
 
 use super::state::{PageState, PageStateRef};
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::on_main_thread;
 use crate::dom::document::{CppDocument, document_from, document_of};
@@ -106,11 +105,6 @@ pub(crate) fn document_is_playing_audio(vm: &Vm, document: &CppDocument) -> bool
         .values()
         .iter()
         .any(|element| dom_bindings::media_flag(on_main_thread(vm), element.cell(), MediaFlag::IsPlayingAudio))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_document_is_playing_audio(document: &LentCppCell<cpp_class::Document>) -> bool {
-    document_is_playing_audio(document.vm(), &CppDocument::from_lent(document))
 }
 
 fn for_each_video_element(vm: &Vm, document: &CppDocument, steps: impl Fn(&NodeCell)) {
