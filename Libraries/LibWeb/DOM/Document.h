@@ -560,10 +560,6 @@ public:
 
     bool has_completed_style_update() const { return m_document_core.style_update_flags & RustFFI::DOCUMENT_STYLE_UPDATE_HAS_COMPLETED; }
 
-    void flush_deferred_style_change_event();
-    // Whether the style engine may have a deferred style change event to consume, which libweb_rust reads before it
-    // asks for the flush as it mutates the tree.
-    bool may_have_deferred_style_change_event() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_MAY_HAVE_DEFERRED_STYLE_CHANGE_EVENT; }
     void set_needs_registered_properties_cache_update() { set_extra_flag(RustFFI::DOCUMENT_EXTRA_NEEDS_REGISTERED_PROPERTIES_CACHE_UPDATE, true); }
     [[nodiscard]] bool has_size_containers_needing_evaluation_after_layout(Layout::BegunRead const& read) const;
 
@@ -884,7 +880,6 @@ private:
     [[nodiscard]] bool has_layout_root() const { return has_layout_box(); }
     void tear_down_layout_tree();
 
-
     void destroy_navigables_of_containers();
 
     template<typename GetNotifier, typename... Args>
@@ -974,7 +969,6 @@ private:
     PermissionsPolicy::PermissionsPolicy m_permissions_policy { PermissionsPolicy::PermissionsPolicy::empty_permissions_policy() };
 
     bool m_temporary_document_for_fragment_parsing { false };
-
 
     // Whether a layout update requested web faces its layout wanted, which may have resolved at once.
     bool m_requested_wanted_font_faces { false };

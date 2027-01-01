@@ -34,7 +34,6 @@ use super::element_core::ELEMENT_STATE_STYLE_ATTRIBUTE_IS_DIRTY;
 use super::element_core::ElementCore;
 use super::element_core::SharedElementData;
 use super::element_steps;
-use super::hooks;
 use super::id_map;
 use super::inline_style::style_attribute_index;
 use super::mutation_observers::MutationRecordFacts;
@@ -77,6 +76,7 @@ use super::tree_version::bump_dom_tree_version;
 use super::weak_node::{NodeTimer, Repeats};
 use super::{attr, content_blocker};
 use crate::css::serialize::{serialize_a_css_declaration_block, sink_into_string};
+use crate::css::style::arrivals::request_frame_for_staged_first_input;
 use crate::css::style::dom_inputs;
 use crate::css::style::dom_inputs::record_element_attribute_changed;
 use crate::dom::element::as_element;
@@ -731,7 +731,7 @@ fn handle_attribute_changes_of(
         if style_engine_hears && id_changed {
             let element_read = as_element(main_thread, element);
             if dom_inputs::record_element_id_change(element_read) {
-                hooks::style_engine_staged_first_input(main_thread, element.document());
+                request_frame_for_staged_first_input(element.document());
             }
         }
     }
@@ -770,7 +770,7 @@ fn handle_attribute_changes_of(
             let staged_first_input = dom_inputs::record_element_class_change(element_read, old_classes.as_slice());
             old_classes.release(main_thread);
             if staged_first_input {
-                hooks::style_engine_staged_first_input(main_thread, element.document());
+                request_frame_for_staged_first_input(element.document());
             }
         } else {
             set_classes(main_thread, element, new_value);

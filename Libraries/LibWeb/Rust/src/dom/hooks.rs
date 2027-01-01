@@ -141,7 +141,6 @@ pub struct DomHooks {
         value: usize,
         verified_value: &mut usize,
     ) -> bool,
-    pub style_engine_staged_first_input: extern "C" fn(document: RawNodeRef),
     /// Destroys the exception that the slot holds, which nothing rethrew. Runs no script.
     pub drop_hook_exception: extern "C" fn(exception: &mut HookException),
     /// See [`ElementStepHooks`].
@@ -862,15 +861,6 @@ pub(crate) fn trusted_types_compliant_attribute_value(
     };
     // SAFETY: The callback passes a reference to the verified value where it did not throw.
     ok.then(|| unsafe { ak::Utf16String::from_raw_owned(verified_value) })
-}
-
-/// Has the style engine that tracks the tree of `document` request a frame, as the input the DOM algorithms just staged
-/// with it is the first since its last barrier, unless an arrival it awaits requests one.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn style_engine_staged_first_input(main_thread: &mut MainThread<'_>, document: NodeRef) {
-    (hooks(main_thread).style_engine_staged_first_input)(document);
 }
 
 /// What C++ answers of a document for the intersection observations of a rendering update, see

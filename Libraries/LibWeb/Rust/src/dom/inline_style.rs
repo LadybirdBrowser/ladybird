@@ -34,7 +34,9 @@ use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::declaration_block::{CssomDeclarationContext, DeclarationBlock, SharedDeclarationBlock};
 use crate::css::parser::syntax_parser::{Nested, RuleContext, parse_shared_block};
 use crate::css::parser::value_parser::{ParseContext, RandomFunctionIndex};
-use crate::css::style::arrivals::note_unpublished_inline_style_that_may_follow_scrolling;
+use crate::css::style::arrivals::{
+    note_unpublished_inline_style_that_may_follow_scrolling, request_frame_for_first_recorded_input,
+};
 use crate::css::style::bridge::{FfiElementDeclarationDelta, set_element_inline_style_properties};
 use crate::css::style::document_style::mark_style_attribute_dirty;
 use crate::css::style::dom_inputs::published_host;
@@ -169,9 +171,7 @@ pub(crate) fn record_inline_style_changed(
     // The block's contents moved even where the CSSOM object did not, so the identity that makes
     // this a change is a version rather than the object's address. The engine mints it as it
     // applies the delta.
-    host.engine_memo()
-        .arrivals
-        .request_frame_for_first_recorded_input(host, document, true);
+    request_frame_for_first_recorded_input(host, document, true);
     let delta = FfiElementDeclarationDelta {
         node: style_node.raw(),
         old_block: had_declarations.into(),

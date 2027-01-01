@@ -27,6 +27,7 @@ use super::style_update::update_style;
 use super::tree::StyleNodeID;
 use crate::css::element_states::link_href;
 use crate::css::state_invalidation::{record_current_state, record_validity_states};
+use crate::css::style::arrivals::request_frame_for_first_recorded_input;
 use crate::dom::attributes::synchronize_attribute;
 use crate::dom::cssom_view::forced_read;
 use crate::dom::element::as_element;
@@ -70,8 +71,7 @@ fn publish_withheld_element_features(
     }
     let memo = host.engine_memo();
     let record = |delta: &FfiLocalFeatureDelta| {
-        memo.arrivals
-            .request_frame_for_first_recorded_input(host, document, false);
+        request_frame_for_first_recorded_input(host, document, false);
         memo.projection.borrow_mut().writes().record_ffi_local_feature(delta);
     };
     // NB: A name comes to be read once in a document's life, so nothing is kept per element for it. An element whose
@@ -309,10 +309,4 @@ pub(super) fn flush_deferred(main_thread: &mut MainThread<'_>, document: NodeRef
     if begun {
         host.queue_change(ArenaChange::Style(StyleChange::EndDeferredGeometryTransactionFlush));
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_flush_deferred_style_change_event(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
-    flush_deferred(&mut main_thread, document);
 }

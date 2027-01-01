@@ -37,17 +37,6 @@ void StyleEngine::visit_edges(GC::Cell::Visitor& visitor)
     visitor.visit(m_style_computer);
 }
 
-void StyleEngineFFI::web_css_trim_style_scratch(DOM::Node const* document_node)
-{
-    auto& document = const_cast<DOM::Document&>(as<DOM::Document>(*document_node));
-    // NB: A destroyed document has nothing left to trim.
-    if (document.has_been_destroyed())
-        return;
-    auto* host = document.style_computer().style_engine().host();
-    if (style_engine_scratch_trim_is_due(host))
-        style_engine_trim_scratch(host, Layout::ForcedReadScope { document });
-}
-
 bool StyleEngine::has_starting_style_rules()
 {
     return StyleEngineFFI::style_engine_document_has_starting_style_rules(&m_style_computer->document());
@@ -58,38 +47,11 @@ bool StyleEngine::has_size_dependent_starting_style()
     return StyleEngineFFI::style_engine_document_has_size_dependent_starting_style(&m_style_computer->document());
 }
 
-// As web_css_request_frame_for_first_recorded_input(), after the fact, for an entry that answers whether it staged the
-// host's first input since its last barrier.
-static void request_frame_for_staged_first_input(StyleEngine const& style_engine, GC::Ptr<StyleComputer> style_computer, bool staged_first_input)
+void StyleEngineFFI::web_css_request_frame(DOM::Node const* node)
 {
-    if (!staged_first_input || StyleEngineFFI::style_engine_has_pending_arrivals(style_engine.host()) || !style_computer)
-        return;
-    set_rendering_pending(style_computer->document(), RenderingPendingReason::NeedsRenderingUpdate, 1);
-    style_computer->document().page().client().request_frame();
-}
-
-// Recording input gives the next rendering update style work to do, but touches no layout tree
-// and no paintable, so nothing else asks the page for a frame. On a quiet document a change made
-// from a timer would otherwise sit unflushed indefinitely, and a transition it should start would
-// not run until something unrelated woke the rendering loop. Only the first input needs the poke:
-// the frame it schedules flushes everything recorded before it runs.
-void StyleEngineFFI::web_css_request_frame_for_first_recorded_input(DOM::Node const* document_node, bool flush_deferred_geometry_transaction)
-{
-    auto& document = const_cast<DOM::Document&>(as<DOM::Document>(*document_node));
-    auto* style_computer = document.style_computer_if_created();
-    if (!style_computer)
-        return;
-    if (flush_deferred_geometry_transaction)
-        document.flush_deferred_style_change_event();
-    if (style_computer->style_engine().has_recorded_input())
-        return;
+    auto& document = const_cast<DOM::Document&>(as<DOM::Document>(*node));
     set_rendering_pending(document, RenderingPendingReason::NeedsRenderingUpdate, 1);
     document.page().client().request_frame();
-}
-
-void StyleEngine::note_staged_first_input()
-{
-    request_frame_for_staged_first_input(*this, m_style_computer, true);
 }
 
 bool StyleEngine::has_recorded_input() const

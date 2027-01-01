@@ -823,8 +823,7 @@ pub const DOCUMENT_VISIBILITY_STATE_HIDDEN: u8 = 1;
 // where noted.
 
 /// Whether the document's style engine may have deferred a style change transaction for a geometry read, which the
-/// DOM's mutations consume first, see DOM::Document::flush_deferred_style_change_event(). C++ keeps it as the style
-/// engine's state of it changes.
+/// DOM's mutations consume first, see flush_deferred_style_change_event().
 pub const DOCUMENT_STYLE_MAY_HAVE_DEFERRED_STYLE_CHANGE_EVENT: u8 = 1 << 0;
 /// Whether the document is in quirks mode, where its IDs and classes match without their ASCII case.
 /// https://dom.spec.whatwg.org/#concept-document-quirks

@@ -7,7 +7,7 @@
 //! What a font computer publishes for font resolution, and what a change of it does to the cascades resolved so far and
 //! to the styles that name them.
 
-use super::arrivals::web_css_request_frame_for_first_recorded_input;
+use super::arrivals::request_frame_for_first_recorded_input;
 use super::boundary::{LoadedFontFaceFills, StyleChange};
 use super::engine_calls::{EngineWrite, queue};
 use super::font_cascade::{generic_font_uses_feature_values_for_family, names_any_family};
@@ -459,8 +459,7 @@ fn address_of_font_list(font_list: &Arc<FrozenFontList>) -> u64 {
 // These are style inputs like any other: the transaction a geometry read deferred is flushed before them, and the first
 // one asks for a frame.
 fn prepare_font_style_inputs(document: NodeRef) {
-    // SAFETY: The document is live.
-    unsafe { web_css_request_frame_for_first_recorded_input(document.cell(), true) };
+    request_frame_for_first_recorded_input(host_of(document), document, true);
 }
 
 /// What the `@font-feature-values` and `@font-palette-values` rules of the tree scope of `document` declare, and of each

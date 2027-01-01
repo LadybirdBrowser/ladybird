@@ -835,12 +835,6 @@ bool Document::take_layout_step(RustFFI::DocumentLayoutStep step)
     VERIFY_NOT_REACHED();
 }
 
-void Document::flush_deferred_style_change_event()
-{
-    if (may_have_deferred_style_change_event())
-        CSS::StyleEngineFFI::rust_css_flush_deferred_style_change_event(this);
-}
-
 void Document::clear_devtools_layout_inspection_data()
 {
     remove_inspector_overlays(RustFFI::InspectorOverlayKind::Grid);
