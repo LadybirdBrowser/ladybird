@@ -752,6 +752,10 @@ interface Internals {
     // do that, with the Internals object of a window of the frozen one.
     undefined freezePage();
     undefined resumePage();
+    // Has the page hear of the freezing and then settle, which freezePage() or resumePage() ends, see
+    // Page::begin_freezing() and Page::has_settled().
+    undefined beginFreezingPage();
+    boolean hasPageSettled();
     // Simulates the page being shown or hidden (e.g. switching to another tab). Accepts "visible" or "hidden".
     undefined setSystemVisibilityState(DOMString state);
     // Overrides the interval between the wake-ups a hidden document holds its delayed timers back to (1000 ms by default).

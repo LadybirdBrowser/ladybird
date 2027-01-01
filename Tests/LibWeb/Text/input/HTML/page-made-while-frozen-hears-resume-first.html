@@ -1,0 +1,39 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        window.log = [];
+        const nextTask = () => new Promise(resolve => setTimeout(resolve, 0));
+
+        const page = window.open("about:blank");
+        page.internals.freezePage();
+        await nextTask();
+
+        const { promise, resolve } = Promise.withResolvers();
+        window.lastTimerFired = resolve;
+        page.eval(`
+            const log = opener.log;
+            document.addEventListener("freeze", () => log.push("freeze"));
+            document.addEventListener("resume", () => log.push("resume"));
+            setTimeout(() => log.push("timer"), 0);
+            Promise.resolve().then(() => {
+                log.push("microtask");
+                setTimeout(() => {
+                    log.push("timer of the microtask");
+                    opener.lastTimerFired();
+                }, 0);
+            });
+            const frame = document.body.appendChild(document.createElement("iframe"));
+            frame.contentDocument.addEventListener("resume", () => log.push("resume in the frame"));
+        `);
+        await nextTask();
+        await nextTask();
+        log.push("-- the page is ready");
+
+        page.internals.resumePage();
+        await promise;
+        for (const entry of log)
+            println(entry);
+        page.close();
+    });
+</script>

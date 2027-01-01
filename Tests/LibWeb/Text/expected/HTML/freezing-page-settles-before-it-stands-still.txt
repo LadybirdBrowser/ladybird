@@ -1,0 +1,13 @@
+freeze
+message
+native promise
+database
+-- settled
+-- a microtask waits, settled: false
+-- a task waits, settled: false
+promise that the other page settled
+message of the other page
+-- settled again
+resume
+Then: animation frame, blur, click, idle callback, interval, timeout of a signal, timer, timer of the resume listener
+In this order: timer, timer of the resume listener

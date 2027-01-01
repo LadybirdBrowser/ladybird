@@ -22,7 +22,7 @@ use libweb_rust::dom::node_core::DocumentReadyState;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::callback::CallbackFunction;
-use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{
     CppEnvironmentSettingsObject, relevant_settings_object, settings_object_of_realm,
 };
@@ -222,7 +222,7 @@ struct Timer {
     interval: Cell<i32>,
     #[gc(untraced)]
     earliest_firing: Cell<MonotonicTime>,
-    /// Whether the platform timer runs.
+    /// Whether the platform timer runs, or the timer came due while its page was frozen and waits for it to go on.
     active: Cell<bool>,
     has_queued_firing: Cell<bool>,
 }
@@ -434,6 +434,13 @@ impl GlobalTimers {
         self.window
             .as_ref()
             .map_or_else(DocumentState::default, document_state_of)
+    }
+
+    fn page_is_frozen(&self) -> bool {
+        self.window
+            .as_ref()
+            .and_then(CppWindow::associated_document_if_any)
+            .is_some_and(|document| document.page().is_frozen())
     }
 
     /// The number of timers of the map of active timers.
@@ -934,6 +941,15 @@ impl TimerSteps for TimerRef {
     /// Runs what the timer runs when it fires.
     fn run_completion_step(self, vm: &Vm) {
         let timers = self.timers;
+        if timers.page_is_frozen() {
+            // NB: The timer counts as one on the clock, so that realign_timers() starts it again as the page goes on.
+            self.platform_timer().stop();
+            self.active.set(true);
+            timers
+                .earliest_timer_deadline
+                .set(timers.earliest_timer_deadline.get().min(self.deadline.get()));
+            return;
+        }
         // NB: The intensive tier paces chained timers by their wake-ups (see throttled_timer_delay()), so note when one
         //     runs while the document holds its timers back.
         if self.throttling_class.get() == TimerThrottlingClass::Chained && timers.document_state().throttled {
@@ -1151,6 +1167,16 @@ pub(super) fn document_visibility_state_changed(vm: &Vm, window: &CppWindow) {
 /// Re-arms the timers of the Window of the document as the document starts or stops playing audio, which a hidden
 /// document that does keeps its timers for. The grace period keeps running either way.
 pub(crate) fn document_audio_play_state_changed(vm: &Vm, document: &CppDocument) {
+    realign_timers_of_document(vm, document);
+}
+
+/// Has the timers of the Window of the document that came due while its page was frozen fire, as the page goes on.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_page_of_document_resumed(document: &LentCppCell<cpp_class::Document>) {
+    realign_timers_of_document(Vm::of_this_thread(), &CppDocument::from_lent(document));
+}
+
+fn realign_timers_of_document(vm: &Vm, document: &CppDocument) {
     let window = document
         .window()
         .filter(|window| window.associated_document().as_ptr() == document.as_ptr());

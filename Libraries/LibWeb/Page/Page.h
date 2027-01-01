@@ -220,7 +220,16 @@ public:
     void freeze();
     void resume();
     bool is_frozen() const { return m_frozenness != Frozenness::Unfrozen; }
-    bool holds_microtasks() const { return m_frozenness == Frozenness::Frozen; }
+    bool stands_still() const { return m_frozenness == Frozenness::StandingStill; }
+
+    // The first half of freeze(), for one who needs a page with nothing left to run: the documents hear the freeze event,
+    // and then the tasks and microtasks of the page go on, while its timers, frames and input wait already. freeze() is
+    // to follow once the page has settled, or resume(), which is right at any moment. A page that stands still settles
+    // further without hearing of it.
+    void begin_freezing();
+    // Whether nothing that may belong to the page is left to run in the event loop, or waits for a nested one to end. What
+    // is under way elsewhere, such as a request or the work of a worker, does not show here, and can bring new tasks.
+    bool has_settled() const;
 
     void discard();
     bool has_been_discarded() const { return m_has_been_discarded; }
@@ -548,9 +557,9 @@ private:
 
     enum class Frozenness : u8 {
         Unfrozen,
-        // The documents hear the freeze event. Their microtasks still run, as those of the listeners do.
-        Freezing,
-        Frozen,
+        // The documents hear the freeze event, or settle after it. Only their tasks and microtasks run.
+        Settling,
+        StandingStill,
     };
     void set_frozenness(Frozenness);
     Frozenness m_frozenness { Frozenness::Unfrozen };

@@ -1227,6 +1227,18 @@ void web_internals_freeze_page(HTML::Window& window)
     }));
 }
 
+void web_internals_begin_freezing_page(HTML::Window& window)
+{
+    HTML::queue_a_task(HTML::Task::Source::Unspecified, nullptr, nullptr, GC::create_function(GC::Heap::the(), GC::captures(window.page()), [](Page& page) {
+        page.begin_freezing();
+    }));
+}
+
+bool web_internals_has_page_settled(HTML::Window& window)
+{
+    return window.page().has_settled();
+}
+
 void web_internals_resume_page(HTML::Window& window)
 {
     HTML::queue_a_task(HTML::Task::Source::Unspecified, nullptr, nullptr, GC::create_function(GC::Heap::the(), GC::captures(window.page()), [](Page& page) {
