@@ -11,7 +11,6 @@ use crate::css::style::scope_sheets::{STYLE_SCOPE_INITIAL_FLAGS, StyleScopeField
 use crate::dom::queries::hovered_element_of;
 use crate::html::available_images::AvailableImagesField;
 use ak::SmallGenerationCounter;
-use ak::time::Duration;
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
@@ -49,6 +48,7 @@ use super::trace::WrappableMember;
 use super::trace::{ForeignCellMember, InterfaceObjectMember};
 use super::visual_viewport::VisualViewportState;
 use super::weak_cells::WeakCoreListField;
+use super::weak_node::NodeTimerField;
 use crate::animations::document_animations::DocumentAnimationsField;
 use crate::css::style::document_style::DocumentStyleField;
 use crate::css::style::tree::StyleNodeID;
@@ -502,67 +502,12 @@ pub struct PerformanceNavigationTimingMember(WrappableMember);
 #[repr(transparent)]
 pub struct ParserStartMember(WrappableMember);
 
-/// Laid out as C++'s GC::Member<Platform::Timer>.
-#[derive(Trace)]
-#[repr(transparent)]
-pub struct TimerMember(WrappableMember);
-
-unsafe extern "C" {
-    fn web_platform_timer_start(timer: NonNull<c_void>);
-    fn web_platform_timer_stop(timer: NonNull<c_void>);
-    fn web_platform_timer_restart(timer: NonNull<c_void>, nanoseconds: i64);
-    fn web_platform_timer_is_active(timer: NonNull<c_void>) -> bool;
-}
-
-impl TimerMember {
-    pub(crate) const fn null() -> Self {
-        Self(WrappableMember::null())
-    }
-
-    pub(crate) fn is_set(&self) -> bool {
-        self.0.get().is_some()
-    }
-
-    pub(crate) fn is_active(&self) -> bool {
-        // SAFETY: The field keeps the timer alive.
-        self.0
-            .get()
-            .is_some_and(|timer| unsafe { web_platform_timer_is_active(timer) })
-    }
-
-    pub(crate) fn restart(&self, delay: Duration) {
-        if let Some(timer) = self.0.get() {
-            // SAFETY: The field keeps the timer alive.
-            unsafe { web_platform_timer_restart(timer, delay.to_nanoseconds()) };
-        }
-    }
-
-    pub(crate) fn set(&self, timer: NonNull<c_void>) {
-        self.0.set(timer);
-    }
-
-    pub(crate) fn start(&self) {
-        if let Some(timer) = self.0.get() {
-            // SAFETY: The field keeps the timer alive.
-            unsafe { web_platform_timer_start(timer) };
-        }
-    }
-
-    pub(crate) fn stop_and_clear(&self) {
-        if let Some(timer) = self.0.get() {
-            self.0.clear();
-            // SAFETY: The stack keeps the timer alive.
-            unsafe { web_platform_timer_stop(timer) };
-        }
-    }
-}
-
 /// A field that owns the host of a document's render state, or null until something needs the host, laid out as the
 /// pointer C++ sees it as.
 #[repr(transparent)]
 pub struct RenderHostField(Cell<*const DocumentHost>);
 
-// SAFETY: Visits the cells the host keeps: the nodes its style nodes name, and its timer.
+// SAFETY: Visits the cells the host keeps: the nodes its style nodes name.
 unsafe impl Trace for RenderHostField {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         // SAFETY: The field owns the host, which lives until the document is destroyed.
@@ -1170,8 +1115,6 @@ pub struct DocumentCore {
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#concept-document-bc
     browsing_context: BrowsingContextMember,
     deferred_parser_start: ParserStartMember,
-    parser_start_hold_cap: TimerMember,
-    active_refresh_timer: TimerMember,
     pub(crate) http_status: Cell<u16>,
     /// https://html.spec.whatwg.org/multipage/dom.html#load-timing-info
     #[gc(untraced = "the times hold no cells")]
@@ -1325,6 +1268,10 @@ pub struct DocumentCore {
     pub(crate) latest_entry: SessionHistoryEntryField,
     #[gc(untraced)]
     pub(super) shared_element_data: SharedElementDataField,
+    #[gc(untraced = "the timer holds the document weakly")]
+    pub(crate) parser_start_hold_cap: NodeTimerField,
+    #[gc(untraced = "the timer holds the document weakly")]
+    pub(crate) active_refresh_timer: NodeTimerField,
 }
 
 /// The number of attribute types whose changes DocumentCore counts for the collections.
@@ -1338,7 +1285,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 864);
+const _: () = assert!(size_of::<DocumentCore>() == 872);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -1421,8 +1368,8 @@ impl DocumentCore {
             favicons: ForeignCellMember::null(),
             browsing_context: BrowsingContextMember::null(),
             deferred_parser_start: ParserStartMember(WrappableMember::null()),
-            parser_start_hold_cap: TimerMember::null(),
-            active_refresh_timer: TimerMember::null(),
+            parser_start_hold_cap: NodeTimerField::default(),
+            active_refresh_timer: NodeTimerField::default(),
             http_status: Cell::new(0),
             load_timing_info: Cell::default(),
             previous_document_unload_timing: Cell::default(),
@@ -1619,14 +1566,6 @@ impl DocumentCore {
 
     pub(crate) fn parser_start_hold(&self) -> &Cell<ParserStartHold> {
         &self.parser_start_hold
-    }
-
-    pub(crate) fn parser_start_hold_cap(&self) -> &TimerMember {
-        &self.parser_start_hold_cap
-    }
-
-    pub(crate) fn active_refresh_timer(&self) -> &TimerMember {
-        &self.active_refresh_timer
     }
 
     /// https://html.spec.whatwg.org/multipage/parsing.html#ready-for-post-load-tasks

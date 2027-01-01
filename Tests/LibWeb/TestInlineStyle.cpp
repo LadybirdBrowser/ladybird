@@ -5,6 +5,7 @@
  */
 
 #include "StyleTestSupport.h"
+#include <LibCore/EventLoop.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
@@ -59,6 +60,7 @@ static bool is_installed(Web::DOM::Document& document, Utf16FlyString const& fam
 
 TEST_CASE(generic_font_families_follow_the_content_language)
 {
+    Core::EventLoop event_loop;
     auto document = create_document();
     auto parent = GC::Ref { *document->body() };
     auto child = MUST(Web::DOM::create_element(*document, "span"_utf16_fly_string, Web::Namespace::HTML));
@@ -87,6 +89,7 @@ TEST_CASE(generic_font_families_follow_the_content_language)
 
 TEST_CASE(generic_fonts_follow_font_feature_values_changes)
 {
+    Core::EventLoop event_loop;
     auto document = create_document();
     auto target = MUST(Web::DOM::create_element(*document, "span"_utf16_fly_string, Web::Namespace::HTML));
     MUST(target->set_text_content("1A"_utf16));
