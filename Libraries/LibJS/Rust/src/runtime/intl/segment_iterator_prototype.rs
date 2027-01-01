@@ -17,7 +17,6 @@ use crate::runtime::object::define_prototype;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 use crate::runtime::static_properties::{method, static_property_table, string};
-use crate::utf16::Utf16View;
 
 // 19.6.2 The %IntlSegmentIteratorPrototype% Object, https://tc39.es/ecma402/#sec-%intlsegmentiteratorprototype%-object
 define_prototype!(SegmentIteratorPrototype, prototype: |vm, realm| realm.intrinsics().iterator_prototype(vm));
@@ -47,13 +46,12 @@ impl SegmentIteratorPrototype {
 
         // 4. Let string be iterator.[[IteratedString]].
         let string = iterator.iterated_string();
-        let string_view = Utf16View::of_string(&string);
 
         // 5. Let startIndex be iterator.[[IteratedStringNextSegmentCodeUnitIndex]].
         let start_index = iterator.iterated_string_next_segment_code_unit_index();
 
         // 6. Let len be the length of string.
-        let length = string_view.length_in_code_units();
+        let length = string.length_in_utf16_code_units();
 
         // 7. If startIndex ≥ len, then
         if start_index >= length {
@@ -72,7 +70,7 @@ impl SegmentIteratorPrototype {
                 .borrow_mut()
                 .as_mut()
                 .expect("a Segment Iterator has an ICU segmenter"),
-            string_view,
+            string,
             start_index,
             Direction::After,
         );
@@ -81,14 +79,7 @@ impl SegmentIteratorPrototype {
         // NOTE: This is already handled by LibUnicode.
 
         // 10. Let segmentData be CreateSegmentDataObject(segmenter, string, startIndex, endIndex).
-        let segment_data = create_segment_data_object(
-            vm,
-            segmenter,
-            iterator.segments().segments_primitive_string(),
-            string_view,
-            start_index,
-            end_index,
-        )?;
+        let segment_data = create_segment_data_object(vm, segmenter, string, start_index, end_index)?;
 
         // 11. Return CreateIterResultObject(segmentData, false).
         Ok(Value::from_object(create_iterator_result_object(

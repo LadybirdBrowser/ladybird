@@ -827,7 +827,12 @@ fn print_intl_segments(
     seen_objects: &mut SeenObjects<'_>,
 ) -> io::Result<()> {
     print_type(print_context, "Segments")?;
-    print_string_property(print_context, "\n  string: ", segments.segments_string(), seen_objects)
+    print_string_property(
+        print_context,
+        "\n  string: ",
+        segments.segments_string().utf16_string(),
+        seen_objects,
+    )
 }
 
 fn print_regexp_object(print_context: &mut PrintContext<'_>, regexp_object: Gc<RegExpObject>) -> io::Result<()> {
