@@ -11,7 +11,6 @@
 //! Tree scopes are numbered per document, with zero naming the document's own scope. A scope is never numbered twice, so
 //! a sheet detached with an identity that has been retired detaches nothing rather than something else.
 
-use crate::dom::entry_node::EntryHost;
 use crate::fast_hash::FastSet;
 use core::ffi::c_void;
 use std::cell::{Cell, RefCell};
@@ -25,19 +24,12 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::{NodeRef, RawNullableNodeRef};
-use crate::dom::weak_node::WeakNode;
 use crate::render_state::DocumentHost;
 
 unsafe extern "C" {
     /// Publishes what the attributes of `element`, an SVG or MathML element, say beyond its style, which its
     /// registration under its first style node starts.
     fn web_css_publish_attribute_facts_of_registered_element(element: &NodeCell);
-}
-
-/// A tree scope and the shadow root it numbers, which the table holds weakly.
-struct NumberedTreeScope {
-    tree_scope: TreeScopeID,
-    shadow_root: WeakNode,
 }
 
 #[derive(Default)]
@@ -48,12 +40,7 @@ pub(crate) struct StyleNodes {
     texts: RefCell<Vec<NodeMember>>,
     /// The element identities that left their nodes since a rendering update last took in what the lanes reported.
     retired_beside_lanes: RefCell<FastSet<u32>>,
-    /// The root each scope numbers, in the order of the scopes, which only grow. The entries of roots that died or moved
-    /// to another document are dropped as more scopes are numbered, so that the table stays about as big as the set of
-    /// numbered roots alive in it.
-    tree_scopes: RefCell<Vec<NumberedTreeScope>>,
     last_tree_scope: Cell<u32>,
-    tree_scopes_after_last_prune: Cell<usize>,
 }
 
 fn register_node(nodes: &mut Vec<NodeMember>, index: usize, node: NodeRef) {
@@ -67,17 +54,6 @@ fn register_node(nodes: &mut Vec<NodeMember>, index: usize, node: NodeRef) {
         nodes.resize_with(index + 1, NodeMember::null);
     }
     nodes[index].set(Some(node.pointer()));
-}
-
-/// Whether the root a scope numbered no longer holds it in `document`. An adopted root gives its scope up, and the
-/// document it moved to numbers it again, perhaps with this number.
-fn tree_scope_is_retired(document: NodeRef, tree_scope: TreeScopeID, shadow_root: Option<NodeRef>) -> bool {
-    shadow_root.is_none_or(|shadow_root| {
-        shadow_root.document() != document
-            || shadow_root
-                .document_fragment_core()
-                .is_none_or(|core| core.style_engine_tree_scope() != tree_scope)
-    })
 }
 
 impl StyleNodes {
@@ -158,24 +134,13 @@ impl StyleNodes {
             return TreeScopeID::DOCUMENT;
         };
         if core.style_engine_tree_scope() == TreeScopeID::DOCUMENT {
-            let tree_scope = self.allocate_tree_scope(document_or_shadow_root);
+            let tree_scope = self.allocate_tree_scope();
             core.set_style_engine_tree_scope(tree_scope);
         }
         core.style_engine_tree_scope()
     }
 
-    fn allocate_tree_scope(&self, shadow_root: NodeRef) -> TreeScopeID {
-        let document = shadow_root.document();
-        let shadow_root_weak = WeakNode::new(shadow_root);
-        let mut tree_scopes = self.tree_scopes.borrow_mut();
-        // OPTIMIZATION: A page that keeps making and dropping shadow roots, such as the user-agent shadow tree of each
-        //               form control in a list it renders again, numbers a scope for each. The entries of the retired
-        //               ones are dropped once they could make up half of the table, which keeps every walk over it
-        //               proportional to the roots alive in it, at a constant cost per scope numbered.
-        if tree_scopes.len() >= 64.max(2 * self.tree_scopes_after_last_prune.get()) {
-            tree_scopes.retain(|entry| !tree_scope_is_retired(document, entry.tree_scope, entry.shadow_root.get()));
-            self.tree_scopes_after_last_prune.set(tree_scopes.len());
-        }
+    fn allocate_tree_scope(&self) -> TreeScopeID {
         // NB: A number is never given out twice, not even once the root it numbered is gone.
         let tree_scope = self
             .last_tree_scope
@@ -183,26 +148,7 @@ impl StyleNodes {
             .checked_add(1)
             .expect("tree scope numbers left");
         self.last_tree_scope.set(tree_scope);
-        tree_scopes.push(NumberedTreeScope {
-            tree_scope: TreeScopeID(tree_scope),
-            shadow_root: shadow_root_weak,
-        });
         TreeScopeID(tree_scope)
-    }
-
-    /// The first shadow root numbered after `*tree_scope` and no later than `last`, while it lives and still belongs to
-    /// `document`, whose scope it leaves in `*tree_scope`.
-    fn next_shadow_root(&self, document: NodeRef, tree_scope: &mut u32, last: u32) -> Option<NodeRef> {
-        let tree_scopes = self.tree_scopes.borrow();
-        let start = tree_scopes.partition_point(|entry| entry.tree_scope.0 <= *tree_scope);
-        tree_scopes[start..]
-            .iter()
-            .take_while(|entry| entry.tree_scope.0 <= last)
-            .find_map(|entry| {
-                let shadow_root = entry.shadow_root.get();
-                *tree_scope = entry.tree_scope.0;
-                (!tree_scope_is_retired(document, entry.tree_scope, shadow_root)).then_some(shadow_root?)
-            })
     }
 
     pub(super) fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
@@ -260,31 +206,6 @@ pub unsafe extern "C" fn style_engine_node_for_lane_style_node(
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_forget_style_nodes_retired_beside_lanes(host: &DocumentHost) {
     host.engine_memo().style_nodes.retired_beside_lanes.borrow_mut().clear();
-}
-
-/// The last tree scope numbered in the document of `host`, or zero.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_last_tree_scope(host: &DocumentHost) -> u32 {
-    host.engine_memo().style_nodes.last_tree_scope.get()
-}
-
-/// The first shadow root numbered in `document`, the document of `host`, after `*tree_scope` and no later than `last`,
-/// while it lives and still belongs to it, whose scope it leaves in `*tree_scope`, or null once there is none.
-///
-/// The caller roots the shadow root before it next calls into anything that may collect.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_next_numbered_shadow_root(
-    host: EntryHost<'_>,
-    document: &NodeCell,
-    tree_scope: &mut u32,
-    last: u32,
-) -> RawNullableNodeRef {
-    let (main_thread, host) = host.enter();
-    let document = NodeRef::from_cell(document, &main_thread);
-    host.engine_memo()
-        .style_nodes
-        .next_shadow_root(document, tree_scope, last)
-        .into()
 }
 
 /// Visits each node the document of `host` names by a style node identity, and the timer of its style engine.

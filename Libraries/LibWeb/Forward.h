@@ -164,7 +164,6 @@ class SubtleCrypto;
 
 namespace Web::CSS {
 
-class PropertyNameAndID;
 class StyleComputer;
 
 enum class PropertyID : u16;

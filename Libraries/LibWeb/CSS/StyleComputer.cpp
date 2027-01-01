@@ -25,7 +25,6 @@
 #include <AK/Utf8View.h>
 #include <LibGC/Heap.h>
 #include <LibWeb/CSS/FontComputer.h>
-#include <LibWeb/CSS/PropertyNameAndID.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleSheetIdentifier.h>
 #include <LibWeb/DOM/Document.h>
@@ -67,15 +66,6 @@ void StyleEngineFFI::web_css_publish_attribute_facts_of_registered_element(DOM::
         Layout::RustFFI::rust_svg_publish_attribute_facts(element.document().layout_node_arena().host(), &element);
     else if (auto* mathml_element = as_if<MathML::MathMLElement>(element))
         DOM::RustFFI::rust_mathml_publish_attribute_facts(mathml_element->document().layout_node_arena().host(), mathml_element);
-}
-
-void StyleComputer::for_each_shadow_root(Function<void(DOM::ShadowRoot&)> const& callback) const
-{
-    auto* host = m_style_engine.host();
-    auto last_tree_scope = StyleEngineFFI::style_engine_last_tree_scope(host);
-    u32 tree_scope = 0;
-    while (auto* shadow_root = StyleEngineFFI::style_engine_next_numbered_shadow_root(host, m_document.ptr(), &tree_scope, last_tree_scope))
-        callback(as<DOM::ShadowRoot>(*shadow_root));
 }
 
 void StyleComputer::prepare_elements_for_style_computation()

@@ -52,10 +52,6 @@ public:
     [[nodiscard]] GC::Ptr<DOM::Node> node_for_lane_style_node(StyleNodeID style_node_id) const { return StyleEngineFFI::style_engine_node_for_lane_style_node(m_style_engine.host(), style_node_id.value()); }
     void prepare_elements_for_style_computation();
 
-    // Each shadow root a tree scope numbers, while it lives and still belongs to this document, in the order of the
-    // scopes. A scope numbered during the walk is not visited.
-    void for_each_shadow_root(Function<void(DOM::ShadowRoot&)> const&) const;
-
 private:
     GC::Ref<DOM::Document> m_document;
     mutable StyleEngine m_style_engine;
