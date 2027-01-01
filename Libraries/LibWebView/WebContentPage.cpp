@@ -318,6 +318,9 @@ bool WebContentPage::displays_tab() const
 
 String WebContentPage::dump_process_tree() const
 {
+    if (!is_open())
+        return "No WebContent process\n"_string;
+
     StringBuilder builder;
     Vector<WebContentClient const*> processes;
 
@@ -874,6 +877,11 @@ void WebContentPage::did_request_navigation_of_navigable(Web::HTML::CrossProcess
     auto source_of_this_navigation = source_of_navigation(*source, *source_page, *fetch_client);
     if (!source_of_this_navigation.has_value())
         return;
+    if (target->is_top_level_traversable()) {
+        auto view = static_cast<CanonicalTraversable&>(*target).view();
+        if (view.has_value() && !view->prepare_for_navigation_by_another_page(navigation, *source_of_this_navigation))
+            return;
+    }
     target->begin_navigation(move(navigation), source_of_this_navigation.release_value());
 }
 

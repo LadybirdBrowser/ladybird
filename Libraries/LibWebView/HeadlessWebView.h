@@ -58,6 +58,8 @@ public:
 
     Function<void(ContextMenuRequest const&)> on_request_context_menu;
 
+    void report_only_own_crashes() { m_reports_crashes_of_children = false; }
+
     void disconnect_child_crash_handlers()
     {
         // Disconnect crash handlers so child crashes don't propagate to parent.
@@ -100,6 +102,7 @@ protected:
     RefPtr<Core::Timer> m_forced_close_timer;
     WeakPtr<HeadlessWebView> m_parent_web_view;
     bool m_propagate_crashes_to_parent { true };
+    bool m_reports_crashes_of_children { true };
     Vector<NonnullOwnPtr<HeadlessWebView>> m_child_web_views;
 };
 
