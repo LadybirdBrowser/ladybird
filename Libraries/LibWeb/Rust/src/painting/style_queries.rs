@@ -287,11 +287,12 @@ pub(crate) fn is_scroll_container(arena: &impl PaintRead, node: NodeSlotId) -> b
 
 pub(crate) fn has_style_containment(style: ComputedValuesView<'_>) -> bool {
     let box_values = style.box_values();
-    box_values.style_containment
-        || box_values.is_size_container
-        || box_values.is_inline_size_container
-        // NB: content-visibility has no effect on an element without a principal box.
-        || (style.content_visibility() == content_visibility::AUTO && !box_values.display.is_contents())
+    // NB: Containment has no effect on an element without a principal box.
+    !box_values.display.is_contents()
+        && (box_values.style_containment
+            || box_values.is_size_container
+            || box_values.is_inline_size_container
+            || style.content_visibility() == content_visibility::AUTO)
 }
 
 pub(crate) fn has_paint_containment(arena: &impl PaintRead, node: NodeSlotId, style: ComputedValuesView<'_>) -> bool {
