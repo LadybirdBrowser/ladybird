@@ -13,7 +13,11 @@ use libgfx_rust::IntSize;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libipc_rust::cpp_connection::{RawAttachment, RawMessage};
 use libipc_rust::wire::{AsyncMessage, Decode, EncodedMessage, EndpointMessage};
-use libjs_rust::api::{EmbedderCell, Root, Trace, Value, Vm};
+use libjs_rust::api::{Root, Trace, Value, Vm};
+use libscreencapture_rust::ipc_types::{
+    ScreenCapture_DisplayCaptureDenial as DisplayCaptureDenial,
+    ScreenCapture_DisplayCaptureOutcome as DisplayCaptureOutcome, ScreenCapture_SelectionOptions as SelectionOptions,
+};
 use liburl_rust::{RustUrl, Url};
 use libweb_rust::dom::fullscreen::FullscreenRequestType;
 use libweb_rust::editing::spelling::SpellingError;
@@ -37,7 +41,7 @@ use crate::ipc_types::web_content_client;
 use crate::ipc_types::web_content_client::messages::*;
 use crate::permissions::permissions::PermissionName;
 use crate::permissions_api::permission_status::PermissionState;
-use crate::permissions_api::permissions::{DeviceIsNamed, PendingDecision, did_answer_permission_request};
+use crate::permissions_api::permissions::DeviceIsNamed;
 use crate::pointer_lock::PointerLockResponse;
 use crate::web_authentication::ceremony::{
     AuthenticatorError, CeremonyResult, GetAssertionRequest, GetAssertionResponse, MakeCredentialRequest,
@@ -160,14 +164,6 @@ unsafe extern "C" {
         document_id: &CrossProcessId,
     );
     fn web_page_client_page_did_cancel_geolocation_position_request(page_client: *mut c_void);
-    fn web_page_client_request_permission(
-        page_client: *mut c_void,
-        document: *mut c_void,
-        name: PermissionName,
-        names_device: bool,
-        request: *mut c_void,
-        on_answer: unsafe extern "C" fn(&EmbedderCell<PendingDecision>, PermissionState),
-    );
 }
 
 /// Ends the requests that were sent in it as it is dropped: Their callbacks are dropped without a call, and the Browser
@@ -634,27 +630,44 @@ impl CppPageClient {
         self.post_to_browser(DidStopGeolocationPositionWatch { page_id, request_id });
     }
 
-    // SAFETY (of each request): The page client is live, the strings are lent for the call, and the function that C++
-    //                           hands the client keeps the request alive until the answer calls back with it.
-
     pub(crate) fn request_permission(
         &self,
         document: &CppDocument,
         name: PermissionName,
         device_is_named: DeviceIsNamed,
-        request: &EmbedderCell<PendingDecision>,
+        on_reply: impl FnOnce(PermissionState) + 'static,
     ) {
-        // SAFETY: See above. The document is live.
-        unsafe {
-            web_page_client_request_permission(
-                self.0.as_ptr(),
-                document.as_ptr(),
-                name,
-                device_is_named == DeviceIsNamed::Yes,
-                core::ptr::from_ref(request).cast_mut().cast(),
-                did_answer_permission_request,
-            );
-        }
+        let request = DidRequestPermission {
+            page_id: self.id(),
+            document_id: document.cross_process_id(),
+            name: name.as_str().into(),
+            names_device: device_is_named == DeviceIsNamed::Yes,
+        };
+        self.request_from_browser(request, |reply| {
+            on_reply(reply.map_or(PermissionState::Denied, |reply| reply.outcome));
+        });
+    }
+
+    /// Asks the Browser to have the user select a display to capture for the document, of the kinds of surface given, of
+    /// which there is at least one, and says whether the page wants the cursor in the frames. A grant names the session
+    /// that the process may open streams of on its connection to its ScreenCaptureServer, and never the source.
+    pub(crate) fn request_display_capture(
+        &self,
+        document: &CppDocument,
+        options: SelectionOptions,
+        show_cursor: bool,
+        on_reply: impl FnOnce(DisplayCaptureOutcome) + 'static,
+    ) {
+        let request = DidRequestDisplayCapture {
+            page_id: self.id(),
+            document_id: document.cross_process_id(),
+            options,
+            show_cursor,
+        };
+        self.request_from_browser(request, |reply| {
+            let failed = DisplayCaptureOutcome::Denied(DisplayCaptureDenial::Failed);
+            on_reply(reply.map_or(failed, |reply| reply.outcome));
+        });
     }
 
     pub(super) fn request_spell_check(&self, text: &Utf16String, on_reply: impl FnOnce(Vec<SpellingError>) + 'static) {

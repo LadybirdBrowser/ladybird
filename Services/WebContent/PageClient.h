@@ -346,8 +346,6 @@ private:
     virtual void page_did_request_geolocation_position(u64 request_id, Web::HTML::CrossProcessId requesting_document_id) override;
     virtual void page_did_cancel_geolocation_position_request() override;
     virtual void page_did_cancel_screenshot(Compositing::ScreenshotRequestId) override;
-    virtual void page_did_request_permission(Web::HTML::CrossProcessId requesting_document_id, Utf16String const& name, bool names_device, PermissionPromptCallback) override;
-    virtual void page_did_request_display_capture(Web::HTML::CrossProcessId requesting_document_id, ScreenCapture::SelectionOptions options, bool show_cursor, Web::Page::DisplayCaptureCallback) override;
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_request_permission_snapshot(Web::HTML::EnvironmentId const& requesting_environment_id) override;
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_set_permission_for_testing(Web::HTML::CrossProcessId document_id, String const& name, String const& state) override;
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_advance_permission_clock_for_testing(u64 milliseconds) override;

@@ -44,7 +44,6 @@
 #include <LibRequests/CacheState.h>
 #include <LibRequests/NetworkError.h>
 #include <LibRequests/RequestTimingInfo.h>
-#include <LibScreenCapture/DisplayCaptureRequest.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibWeb/Bindings/AgentType.h>
@@ -429,13 +428,6 @@ public:
     void stop_translation();
     void set_writing_suggestions_available(bool available);
     void receive_geolocation_position(u64 request_id, Geolocation::GeolocationPositionResult const&);
-
-    // Asks the UI process to have the user select a display to capture for the document, of the kinds of surface given,
-    // of which there is at least one, and says whether the page wants the cursor in the frames. A grant names the
-    // session that the process may open streams of on its connection to its ScreenCaptureServer, and never the source.
-    using DisplayCaptureOutcome = Variant<ScreenCapture::DisplayCaptureGrant, ScreenCapture::DisplayCaptureDenial>;
-    using DisplayCaptureCallback = GC::Ref<GC::Function<void(DisplayCaptureOutcome)>>;
-    void request_display_capture(HTML::CrossProcessId requesting_document_id, ScreenCapture::SelectionOptions, bool show_cursor, DisplayCaptureCallback);
 
     // What the UI process reports back about a notification that it was asked to show.
     enum class NotificationReport : u8 {
@@ -942,10 +934,6 @@ public:
     virtual void page_did_request_geolocation_position([[maybe_unused]] u64 request_id, [[maybe_unused]] HTML::CrossProcessId requesting_document_id) { }
     // The page has one such request at a time.
     virtual void page_did_cancel_geolocation_position_request() { }
-    // A caller that names a camera leaves the user no choice of device.
-    using PermissionPromptCallback = GC::Ref<GC::Function<void(Web::Permissions::EffectiveState)>>;
-    virtual void page_did_request_permission([[maybe_unused]] HTML::CrossProcessId requesting_document_id, [[maybe_unused]] Utf16String const& name, [[maybe_unused]] bool names_device, PermissionPromptCallback) { }
-    virtual void page_did_request_display_capture([[maybe_unused]] HTML::CrossProcessId requesting_document_id, [[maybe_unused]] ScreenCapture::SelectionOptions options, [[maybe_unused]] bool show_cursor, Page::DisplayCaptureCallback) { }
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_request_permission_snapshot([[maybe_unused]] HTML::EnvironmentId const& requesting_environment_id) { return {}; }
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_set_permission_for_testing([[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] String const& name, [[maybe_unused]] String const& state) { return {}; }
     // Has the browser carry out the request of a test, named by the action, with the arguments, and gives its answer:

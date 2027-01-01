@@ -256,9 +256,9 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_request_geolocation_position(Web::PageId page_id, u64 request_id, Web::HTML::CrossProcessId document_id) => async (WebView::GeolocationPositionData position, Optional<u16> error_code)
     [RustSender] did_start_geolocation_position_watch(Web::PageId page_id, u64 request_id, Web::HTML::CrossProcessId document_id) =|
     [RustSender] did_stop_geolocation_position_watch(Web::PageId page_id, u64 request_id) =|
-    did_request_permission(Web::PageId page_id, Web::HTML::CrossProcessId document_id, Utf16String name, bool names_device) => async (Web::Permissions::EffectiveState outcome)
+    [RustSender] did_request_permission(Web::PageId page_id, Web::HTML::CrossProcessId document_id, Utf16String name, bool names_device) => async (Web::Permissions::EffectiveState outcome)
     // The user can override the page's choice of whether to show the cursor.
-    did_request_display_capture(Web::PageId page_id, Web::HTML::CrossProcessId document_id, ScreenCapture::SelectionOptions options, bool show_cursor) => async (Variant<ScreenCapture::DisplayCaptureGrant, ScreenCapture::DisplayCaptureDenial> outcome)
+    [RustSender] did_request_display_capture(Web::PageId page_id, Web::HTML::CrossProcessId document_id, ScreenCapture::SelectionOptions options, bool show_cursor) => async (ScreenCapture::DisplayCaptureOutcome outcome)
     // The page did not start capturing the session it was granted, and is done with it.
     [RustSender] did_fail_to_start_display_capture(Web::PageId page_id, u64 session_id) =|
     [NotRouted] did_request_permission_snapshot(Web::PageId page_id, Web::HTML::EnvironmentId environment_id) => (Web::Permissions::PermissionSnapshot snapshot)

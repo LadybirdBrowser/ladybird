@@ -22,9 +22,14 @@ use libcompositing_rust::scrolling::{
 };
 use libipc_rust::wire::{Decode, Encode};
 use libjs_rust::api::{
-    Array, DEFAULT_ATTRIBUTES, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, GcRefCell,
-    MarkedVec, Object, PropertyKey, Realm, Strict, Throw, Trace, Utf16View, Value, Vm, can_be_held_weakly,
+    Array, CellRoot, DEFAULT_ATTRIBUTES, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc,
+    GcRefCell, MarkedVec, Object, PropertyKey, Realm, Strict, Throw, Trace, Utf16View, Value, Vm, can_be_held_weakly,
     compile_function_now as js_compile_function_now, functions_share_code as js_functions_share_code, wrappable_of,
+};
+use libscreencapture_rust::ipc_types::{
+    ScreenCapture_DisplayCaptureDenial as DisplayCaptureDenial,
+    ScreenCapture_DisplayCaptureOutcome as DisplayCaptureOutcome, ScreenCapture_SelectionOptions as SelectionOptions,
+    ScreenCapture_SurfaceKind as SurfaceKind,
 };
 use liburl_rust::url::ExcludeFragment;
 use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
@@ -475,7 +480,6 @@ unsafe extern "C" {
     fn web_internals_load_url(window: *mut c_void, url: usize);
     fn web_internals_has_cookie_for_url(window: *mut c_void, url: *const RustUrl, name: usize, value: usize) -> bool;
     fn web_internals_set_permission(window: *mut c_void, name: usize, state: usize) -> *mut c_void;
-    fn web_internals_request_display_capture(window: *mut c_void, monitors: bool, windows: bool) -> *mut c_void;
     fn web_internals_advance_permission_clock(window: *mut c_void, milliseconds: u64) -> *mut c_void;
     fn web_internals_decoded_image_frame_size(image: *mut c_void) -> usize;
     fn web_internals_dump_display_list(
@@ -4578,9 +4582,34 @@ impl Internals {
                 "A display capture request offers monitors, windows, or both",
             ));
         }
-        // SAFETY: The window is live.
-        let promise = unsafe { web_internals_request_display_capture(self.window.as_ptr(), monitors, windows) };
-        Ok(cpp_promise(cx, promise))
+        let answer = PendingAnswer::new(cx);
+        let promise = answer.promise;
+        let answer = CellRoot::new(PENDING_ANSWER_CLASS.allocate(cx.vm(), |_| answer));
+        let options = SelectionOptions {
+            offer_monitors: monitors,
+            offer_windows: windows,
+        };
+        let document = self.window.associated_document();
+        let client = self.window.page_client();
+        client.request_display_capture(&document, options, true, move |outcome| {
+            let description = match outcome {
+                DisplayCaptureOutcome::Granted(grant) => match grant.kind {
+                    SurfaceKind::Monitor => "granted monitor",
+                    SurfaceKind::Window => "granted window",
+                },
+                DisplayCaptureOutcome::Denied(denial) => match denial {
+                    DisplayCaptureDenial::CancelledByUser => "denied cancelled-by-user",
+                    DisplayCaptureDenial::NotAllowed => "denied not-allowed",
+                    DisplayCaptureDenial::NotAvailable => "denied not-available",
+                    DisplayCaptureDenial::AnotherRequestPending => "denied another-request-pending",
+                    DisplayCaptureDenial::Failed => "denied failed",
+                },
+            };
+            answer
+                .cell()
+                .resolve(Vm::of_this_thread(), Utf16String::from_utf8(description));
+        });
+        Ok(promise.load_as_operation_result(cx))
     }
 
     pub(crate) fn advance_permission_clock<'w>(

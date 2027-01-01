@@ -11,13 +11,10 @@ use core::cell::RefCell;
 use libjs_rust::api::ref_cell_for_trace;
 
 use ak::Utf16String;
-use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Throw, Trace, Value, Visitor, Vm,
-};
+use libjs_rust::api::{CellRoot, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Throw, Trace, Value, Visitor, Vm};
 
 #[cfg(web_idl_bindings)]
 use crate::bindings::conversions::FromJs;
-use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Wrappable, with_temporary_execution_context, wrap};
@@ -48,20 +45,19 @@ pub(crate) struct PermissionDescriptor {
 }
 
 impl PermissionName {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Camera => "camera",
+            Self::Geolocation => "geolocation",
+            Self::Microphone => "microphone",
+            Self::Notifications => "notifications",
+        }
+    }
+
     pub(crate) fn from_name(name: &Utf16String) -> Option<Self> {
-        if *name == "camera" {
-            return Some(Self::Camera);
-        }
-        if *name == "geolocation" {
-            return Some(Self::Geolocation);
-        }
-        if *name == "microphone" {
-            return Some(Self::Microphone);
-        }
-        if *name == "notifications" {
-            return Some(Self::Notifications);
-        }
-        None
+        [Self::Camera, Self::Geolocation, Self::Microphone, Self::Notifications]
+            .into_iter()
+            .find(|permission| *name == permission.as_str())
     }
 }
 
@@ -138,7 +134,7 @@ impl<C: Trace + Clone + 'static> DecisionSteps for CapturedDecisionSteps<C> {
 }
 
 /// A permission request that the user has yet to answer.
-pub(crate) struct PendingDecision {
+struct PendingDecision {
     name: PermissionName,
     settings: CppEnvironmentSettingsObject,
     steps: RefCell<Option<Box<dyn DecisionSteps>>>,
@@ -189,12 +185,8 @@ fn store_permission_decision(
     );
 }
 
-pub(crate) unsafe extern "C" fn did_answer_permission_request(
-    pending: &EmbedderCell<PendingDecision>,
-    answer: PermissionState,
-) {
-    // SAFETY: The request is a live cell.
-    let vm = unsafe { vm_of_cell(core::ptr::from_ref(pending).cast()) };
+fn did_answer_permission_request(pending: &PendingDecision, answer: PermissionState) {
+    let vm = Vm::of_this_thread();
 
     // 4. If the user gives express permission to use the powerful feature, set current state to "granted"; otherwise to "denied".
     //    The user's interaction may provide new information about the user's intent for the origin.
@@ -259,9 +251,12 @@ pub(crate) fn request_permission_to_use<C: Trace + Clone + 'static>(
         settings: settings.clone(),
         steps: RefCell::new(Some(Box::new(CapturedDecisionSteps { captures, steps }))),
     });
+    let pending = CellRoot::new(pending);
     window
         .page_client()
-        .request_permission(&window.associated_document(), name, device_is_named, &pending);
+        .request_permission(&window.associated_document(), name, device_is_named, move |answer| {
+            did_answer_permission_request(&pending.cell(), answer);
+        });
 }
 
 // https://w3c.github.io/permissions/#permissions-interface

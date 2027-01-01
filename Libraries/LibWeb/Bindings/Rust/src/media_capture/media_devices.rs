@@ -14,8 +14,12 @@ use std::collections::HashMap;
 use ak::Utf16String;
 use libcrypto_rust::{ShaHashKind, hmac_sign};
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, GcWeak, MarkedVec, NativeClosure, NativeFunction,
-    PropertyKey, ThrowCompletionOr, Trace, Value, Vm,
+    CellRoot, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, GcWeak, MarkedVec, NativeClosure,
+    NativeFunction, PropertyKey, ThrowCompletionOr, Trace, Value, Vm,
+};
+use libscreencapture_rust::ipc_types::{
+    ScreenCapture_DisplayCaptureDenial as DisplayCaptureDenial,
+    ScreenCapture_DisplayCaptureOutcome as DisplayCaptureOutcome, ScreenCapture_SelectionOptions as SelectionOptions,
 };
 use libscreencapture_rust::stream::{OpenFailure, StreamConfiguration, SurfaceKind};
 use libweb_rust::crypto::crypto::generate_random_uuid;
@@ -79,18 +83,6 @@ enum DeviceAccess {
     Failed,
 }
 
-/// ScreenCapture::DisplayCaptureDenial.
-#[repr(u8)]
-#[derive(Clone, Copy)]
-#[allow(dead_code, reason = "C++ makes the values")]
-enum DisplayCaptureDenial {
-    CancelledByUser,
-    NotAllowed,
-    NotAvailable,
-    AnotherRequestPending,
-    Failed,
-}
-
 unsafe extern "C" {
     fn web_media_devices_add_audio_device_list_listener(media_devices: *mut c_void) -> u64;
     safe fn web_media_devices_remove_audio_device_list_listener(listener_id: u64);
@@ -136,15 +128,6 @@ unsafe extern "C" {
         on_opened: unsafe extern "C" fn(*mut c_void, DeviceAccess, *mut c_void, StreamRequest),
     );
     fn web_media_devices_set_camera_source(track_media: *mut c_void, source: *mut c_void);
-
-    fn web_media_devices_request_display_capture(
-        window: *mut c_void,
-        offer_monitors: bool,
-        show_cursor: bool,
-        selection: *mut c_void,
-        on_granted: unsafe extern "C" fn(*mut c_void, u64, SurfaceKind, bool),
-        on_denied: unsafe extern "C" fn(*mut c_void, DisplayCaptureDenial),
-    );
 }
 
 #[derive(Clone, Copy, Default)]
@@ -645,32 +628,25 @@ unsafe extern "C" fn on_camera_opened(
     MediaDevices::finish_opening_camera(Vm::of_this_thread(), &opening, access, source, settings);
 }
 
-unsafe extern "C" fn on_display_granted(
-    selection: *mut c_void,
-    session_id: u64,
-    surface: SurfaceKind,
-    show_cursor: bool,
-) {
-    // SAFETY: LibWeb kept the cell alive.
-    let selection = unsafe { embedder_cell_from_abi::<DisplaySelection>(selection) };
-    let configuration = StreamConfiguration {
-        show_cursor,
-        ..selection.configuration.clone()
-    };
-    MediaDevices::start_display_capture(
-        selection.media_devices,
-        Vm::of_this_thread(),
-        selection.promise,
-        session_id,
-        surface,
-        &configuration,
-    );
-}
-
-unsafe extern "C" fn on_display_denied(selection: *mut c_void, denial: DisplayCaptureDenial) {
-    // SAFETY: LibWeb kept the cell alive.
-    let selection = unsafe { embedder_cell_from_abi::<DisplaySelection>(selection) };
-    reject(Vm::of_this_thread(), selection.promise, exception_for_denial(denial));
+fn on_display_selected(selection: &DisplaySelection, outcome: DisplayCaptureOutcome) {
+    let vm = Vm::of_this_thread();
+    match outcome {
+        DisplayCaptureOutcome::Granted(grant) => {
+            let configuration = StreamConfiguration {
+                show_cursor: grant.shows_cursor,
+                ..selection.configuration.clone()
+            };
+            MediaDevices::start_display_capture(
+                selection.media_devices,
+                vm,
+                selection.promise,
+                grant.session_id,
+                grant.kind,
+                &configuration,
+            );
+        }
+        DisplayCaptureOutcome::Denied(denial) => reject(vm, selection.promise, exception_for_denial(denial)),
+    }
 }
 
 fn reject(vm: &Vm, promise: StoredPromise, exception: Exception) {
@@ -2344,17 +2320,17 @@ impl MediaDevices {
             promise,
             configuration,
         });
-        // SAFETY: The Window and the cell are live.
-        unsafe {
-            web_media_devices_request_display_capture(
-                this.window.as_ptr(),
-                offer_monitors,
-                show_cursor,
-                selection.as_ptr().cast(),
-                on_display_granted,
-                on_display_denied,
-            );
-        }
+        let selection = CellRoot::new(selection);
+        let options = SelectionOptions {
+            offer_monitors,
+            offer_windows: true,
+        };
+        this.window.page_client().request_display_capture(
+            &this.window.associated_document(),
+            options,
+            show_cursor,
+            move |outcome| on_display_selected(&selection.cell(), outcome),
+        );
 
         // 14. Return p.
         Ok(())

@@ -12,6 +12,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
+use libipc_rust::wire::{Decode, Encode};
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
@@ -28,7 +29,7 @@ use crate::permissions_api::permission_store::register_status;
 use crate::permissions_api::permissions::{PermissionDescriptor, permission_query_algorithm, permission_state};
 
 // https://w3c.github.io/permissions/#dom-permissionstate
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Encode, Decode)]
 #[repr(u8)]
 pub(crate) enum PermissionState {
     Granted,

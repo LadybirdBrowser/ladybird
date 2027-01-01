@@ -7,5 +7,6 @@
 #![allow(non_camel_case_types)]
 
 include!(concat!(env!("OUT_DIR"), "/ScreenCaptureTypes.rs"));
+include!(concat!(env!("OUT_DIR"), "/DisplayCaptureRequest.rs"));
 include!(concat!(env!("OUT_DIR"), "/ScreenCaptureClient.rs"));
 include!(concat!(env!("OUT_DIR"), "/ScreenCaptureServer.rs"));

@@ -27,3 +27,5 @@ enum ScreenCapture::DisplayCaptureDenial : u8 {
     AnotherRequestPending,
     Failed,
 }
+
+variant ScreenCapture::DisplayCaptureOutcome { Granted ScreenCapture::DisplayCaptureGrant, Denied ScreenCapture::DisplayCaptureDenial }

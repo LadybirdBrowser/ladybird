@@ -10,7 +10,6 @@
 #include <LibGC/Heap.h>
 #include <LibGC/Root.h>
 #include <LibGC/Weak.h>
-#include <LibScreenCapture/DisplayCaptureRequest.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
@@ -42,8 +41,6 @@ enum class DeviceAccess : u8 {
 using OnDevice = void (*)(void* devices, DeviceABI);
 using OnMicrophoneOpened = void (*)(GC::Cell* opening, DeviceAccess);
 using OnCameraOpened = void (*)(GC::Cell* opening, DeviceAccess, CameraVideoSource*, Camera::StreamRequest settings);
-using OnDisplayGranted = void (*)(GC::Cell* selection, u64 session_id, ScreenCapture::SurfaceKind, bool shows_cursor);
-using OnDisplayDenied = void (*)(GC::Cell* selection, ScreenCapture::DisplayCaptureDenial);
 
 extern "C" {
 // Defined in Bindings/Rust/src/media_capture/media_devices.rs.
@@ -73,7 +70,6 @@ FlatPtr web_media_devices_platform_device_id(TrackMedia const*);
 void web_media_devices_start_audio_capture(TrackMedia*, GC::Cell* opening, OnMicrophoneOpened);
 void web_media_devices_open_camera(HTML::Window*, FlatPtr platform_device_id, Camera::StreamRequest const*, GC::Cell* opening, OnCameraOpened);
 void web_media_devices_set_camera_source(TrackMedia*, CameraVideoSource*);
-void web_media_devices_request_display_capture(HTML::Window*, bool offer_monitors, bool show_cursor, GC::Cell* selection, OnDisplayGranted, OnDisplayDenied);
 }
 
 HTML::Window& MediaDevices::window() const
@@ -259,20 +255,6 @@ void web_media_devices_open_camera(HTML::Window* window, FlatPtr platform_device
 void web_media_devices_set_camera_source(TrackMedia* track_media, CameraVideoSource* source)
 {
     track_media->set_video_picture_source(*source);
-}
-
-void web_media_devices_request_display_capture(HTML::Window* window, bool offer_monitors, bool show_cursor, GC::Cell* selection, OnDisplayGranted on_granted, OnDisplayDenied on_denied)
-{
-    window->page().request_display_capture(window->associated_document().id(), { .offer_monitors = offer_monitors, .offer_windows = true }, show_cursor,
-        GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *selection }, on_granted, on_denied), [](auto& selection, auto& on_granted, auto& on_denied, Page::DisplayCaptureOutcome outcome) {
-            outcome.visit(
-                [&](ScreenCapture::DisplayCaptureDenial denial) {
-                    on_denied(selection.ptr(), denial);
-                },
-                [&](ScreenCapture::DisplayCaptureGrant const& grant) {
-                    on_granted(selection.ptr(), grant.session_id, grant.kind, grant.shows_cursor);
-                });
-        }));
 }
 
 }

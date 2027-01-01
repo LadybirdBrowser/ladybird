@@ -1592,12 +1592,6 @@ void Page::did_complete_spelling_menu_action_for_testing(String const& menu)
     web_page_did_complete_spelling_menu_action_for_testing(m_state, Utf16String::from_utf8(menu).raw_identity());
 }
 
-void Page::request_display_capture(HTML::CrossProcessId requesting_document_id, ScreenCapture::SelectionOptions options, bool show_cursor, DisplayCaptureCallback callback)
-{
-    VERIFY(options.offer_monitors || options.offer_windows);
-    client().page_did_request_display_capture(requesting_document_id, options, show_cursor, callback);
-}
-
 void Page::receive_notification_report(u64 notification_id, NotificationReport report)
 {
     web_page_receive_notification_report(m_state, notification_id, report);
@@ -2129,7 +2123,6 @@ void web_page_client_received_message_from_web_ui(PageClient&, FlatPtr name, voi
 void web_page_client_page_did_complete_container_unfullscreen(PageClient&, HTML::CrossProcessId const& requesting_navigable_id);
 void web_page_client_page_did_request_geolocation_position(PageClient&, u64 request_id, HTML::CrossProcessId const& document_id);
 void web_page_client_page_did_cancel_geolocation_position_request(PageClient&);
-void web_page_client_request_permission(PageClient&, DOM::Document&, Permissions::PermissionName, bool names_device, GC::Cell& request, void (*on_answer)(GC::Cell*, Permissions::EffectiveState));
 void web_page_client_close_select_dropdown(DOM::Node&);
 void web_page_client_withdraw_picker(DOM::Node&);
 void web_page_client_request_color_picker(DOM::Node& input, u64 request_id, u32 color);
@@ -2398,13 +2391,6 @@ void web_page_client_page_did_request_geolocation_position(PageClient& page_clie
 void web_page_client_page_did_cancel_geolocation_position_request(PageClient& page_client)
 {
     page_client.page_did_cancel_geolocation_position_request();
-}
-
-void web_page_client_request_permission(PageClient& page_client, DOM::Document& document, Permissions::PermissionName name, bool names_device, GC::Cell& request, void (*on_answer)(GC::Cell*, Permissions::EffectiveState))
-{
-    page_client.page_did_request_permission(document.id(), Utf16String::from_utf8(Permissions::to_string(name)), names_device, GC::create_function(page_client.heap(), GC::captures(GC::Ref { request }, on_answer), [](auto& request, auto& on_answer, Permissions::EffectiveState answer) {
-        on_answer(request.ptr(), answer);
-    }));
 }
 
 void web_page_client_close_select_dropdown(DOM::Node& document)
