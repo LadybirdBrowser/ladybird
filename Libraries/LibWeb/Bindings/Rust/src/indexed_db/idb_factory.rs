@@ -22,7 +22,7 @@ use crate::indexed_db::idb_open_db_request::IDBOpenDBRequest;
 use crate::indexed_db::idb_request::AnyIDBRequest;
 use crate::indexed_db::internal::algorithms::{
     DeleteResult, OpenResult, convert_a_value_to_a_key, delete_a_database, fire_a_version_change_event,
-    open_a_database_connection, queue_a_database_task, set_idb_request_result,
+    open_a_database_connection, queue_a_database_task, queue_a_database_task_of_realm, set_idb_request_result,
 };
 use crate::indexed_db::internal::function::{NoCells, create_function, create_function_with};
 use crate::indexed_db::internal::key::Key;
@@ -96,8 +96,9 @@ impl IDBFactory {
                 request.set_processed(true);
 
                 // 3. Queue a database task to run these steps:
-                queue_a_database_task(
+                queue_a_database_task_of_realm(
                     vm,
+                    realm,
                     create_function(vm, (realm, request, result), |vm, &(realm, request, ref result), ()| {
                         match result {
                             // 1. If result is an error, then:
@@ -200,14 +201,15 @@ impl IDBFactory {
             storage_key,
             name,
             AnyIDBRequest::IDBOpenDBRequest(request),
-            create_function_with(vm, request, |vm, &request, result: DeleteResult| {
+            create_function_with(vm, (realm, request), |vm, &(realm, request), result: DeleteResult| {
                 // 2. Set request’s processed flag to true.
                 let request = AnyIDBRequest::IDBOpenDBRequest(request);
                 request.set_processed(true);
 
                 // 3. Queue a database task to run these steps:
-                queue_a_database_task(
+                queue_a_database_task_of_realm(
                     vm,
+                    realm,
                     create_function(vm, (request, result), |vm, &(request, ref result), ()| {
                         match result {
                             // 1. If result is an error, set request’s error to result, set request’s done flag to true, and fire an event

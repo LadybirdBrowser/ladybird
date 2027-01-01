@@ -25,7 +25,7 @@ use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{
     Interface, Ref, implementation_if, implementation_of, with_temporary_execution_context_and_callbacks,
 };
-use crate::bindings::promise::TaskSource;
+use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
 use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
@@ -44,7 +44,7 @@ use crate::indexed_db::idb_request::{AnyIDBRequest, IDBRequest, IDBRequestSource
 use crate::indexed_db::idb_transaction::{IDBTransaction, IDBTransactionMode, TransactionState};
 use crate::indexed_db::idb_version_change_event::{IDBVersionChangeEvent, IDBVersionChangeEventInit};
 use crate::indexed_db::internal::function::{
-    Conversion, Function, FunctionWith, NoCells, convert_result, create_function, create_function_with,
+    Conversion, Function, FunctionWith, NoCells, call_function, convert_result, create_function, create_function_with,
 };
 use crate::indexed_db::internal::index::IndexRef;
 use crate::indexed_db::internal::key::{Key, KeyType};
@@ -527,7 +527,7 @@ pub(crate) fn delete_a_database(
         return;
     };
     // NB: The backend queues and deletes the database; the agent fires the events in steps 6 and 8.
-    remote::delete_a_database(vm, client_id, &name, request, on_complete);
+    remote::delete_a_database(vm, realm, client_id, &name, request, on_complete);
 }
 
 // https://w3c.github.io/IndexedDB/#abort-an-upgrade-transaction
@@ -1804,6 +1804,18 @@ pub(crate) enum RecordKind {
 pub(crate) fn queue_a_database_task(_: &Vm, steps: Function) {
     // To queue a database task, perform queue a task on the database access task source.
     steps.queue_a_task(TaskSource::DatabaseAccess);
+}
+
+/// Queues a database task that only runs while the document of the realm is fully active. The steps must do nothing that
+/// the backend or another document waits for.
+pub(crate) fn queue_a_database_task_of_realm(vm: &Vm, realm: Gc<Realm>, steps: Function) {
+    queue_a_global_task(
+        vm,
+        realm.global_object(),
+        TaskSource::DatabaseAccess,
+        steps,
+        call_function,
+    );
 }
 
 // https://w3c.github.io/IndexedDB/#cleanup-indexed-database-transactions

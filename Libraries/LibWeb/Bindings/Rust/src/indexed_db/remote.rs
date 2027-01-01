@@ -29,6 +29,7 @@ use crate::indexed_db::idb_request::AnyIDBRequest;
 use crate::indexed_db::idb_transaction::{IDBTransaction, TransactionState};
 use crate::indexed_db::internal::algorithms::{
     KeyPath, abort_a_transaction, close_a_database_connection, fire_a_version_change_event, queue_a_database_task,
+    queue_a_database_task_of_realm,
 };
 use crate::indexed_db::internal::database::{Database, DatabaseRef};
 use crate::indexed_db::internal::function::{Function, FunctionWith, NoCells, create_function};
@@ -83,6 +84,7 @@ struct PendingOpen {
 
 #[derive(Trace)]
 struct PendingDelete {
+    realm: Gc<Realm>,
     request: AnyIDBRequest,
     on_complete: FunctionWith<DeleteResult>,
 }
@@ -451,17 +453,21 @@ pub(crate) fn open_a_database_connection(
 // https://w3c.github.io/IndexedDB/#delete-a-database
 pub(crate) fn delete_a_database(
     vm: &Vm,
+    realm: Gc<Realm>,
     client_id: u64,
     name: &Utf16String,
     request: AnyIDBRequest,
     on_complete: FunctionWith<DeleteResult>,
 ) {
     let request_id = next_id(vm);
-    remote(vm)
-        .remote()
-        .deletes
-        .borrow_mut(vm)
-        .insert((client_id, request_id), PendingDelete { request, on_complete });
+    remote(vm).remote().deletes.borrow_mut(vm).insert(
+        (client_id, request_id),
+        PendingDelete {
+            realm,
+            request,
+            on_complete,
+        },
+    );
     // NB: The backend queues and deletes the database; the agent fires versionchange and blocked.
     send(
         client_id,
@@ -689,19 +695,20 @@ pub(crate) fn handle_event(vm: &Vm, client_id: u64, event: Event) {
                 .opens
                 .borrow()
                 .get(&(client_id, request))
-                .map(|pending| pending.request)
+                .map(|pending| (pending.realm, pending.request))
                 .or_else(|| {
                     remote
                         .deletes
                         .borrow()
                         .get(&(client_id, request))
-                        .map(|pending| pending.request)
+                        .map(|pending| (pending.realm, pending.request))
                 });
-            let Some(request) = target else {
+            let Some((realm, request)) = target else {
                 return;
             };
-            queue_a_database_task(
+            queue_a_database_task_of_realm(
                 vm,
+                realm,
                 create_function(
                     vm,
                     (request, NoCells((old_version, new_version))),
