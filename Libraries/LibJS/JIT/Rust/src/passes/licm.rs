@@ -30,7 +30,7 @@
 //! input, so where one stays in the loop, no load after it moves.
 //!
 //! If every ordinary element store goes through the same elements check,
-//! a guard there can also let loads of other arrays move out of the loop.
+//! a guard before the stores can let loads of other arrays leave the loop.
 //! The store exits before touching an object one of those loads read.
 
 use ak::Zone;
@@ -157,11 +157,11 @@ struct StoreGuard {
 }
 
 /// Find one branch that guards every write to ordinary indexed storage.
-/// Its success edge refines the object the stores address. Its failure edge
-/// exits before the store, so taking the same exit when the object aliases
-/// a hoisted load also preserves any earlier effects of the iteration.
-fn store_guard(graph: &Graph, loop_: &Loop, block_of: &[Option<usize>]) -> Option<StoreGuard> {
+/// Its failure edge exits before the store, so taking the same exit when
+/// the object aliases a hoisted load preserves earlier effects of the iteration.
+fn store_guard(graph: &Graph, loop_: &Loop, block_of: &[Option<usize>], dominators: &Dominators) -> Option<StoreGuard> {
     let mut address = None;
+    let mut before_stores = None;
     for block in loop_.blocks.iter() {
         for node in graph.block_nodes(BlockId::from_index(block)) {
             let data = graph.node(node);
@@ -176,10 +176,19 @@ fn store_guard(graph: &Graph, loop_: &Loop, block_of: &[Option<usize>]) -> Optio
             if address.replace(base).is_some_and(|other| other != base) {
                 return None;
             }
+
+            // The guard goes at the end of a block, so it must strictly dominate each store.
+            let store = BlockId::from_index(block);
+            let mut before = before_stores.unwrap_or(store);
+            while before == store || !dominators.dominates(before, store) {
+                before = dominators.idom(before)?;
+            }
+            before_stores = Some(before);
         }
     }
 
-    let target = object_at(graph, address?)?;
+    let address = address?;
+    let target = object_at(graph, address)?;
     let refinement = graph.node(target);
     let Op::Refine {
         condition: BranchCondition::ElementsKind(kind),
@@ -208,11 +217,42 @@ fn store_guard(graph: &Graph, loop_: &Loop, block_of: &[Option<usize>]) -> Optio
     {
         return None;
     }
-    let failure = graph.block(if_false);
-    if failure.predecessors != [block] || !failure.phis.is_empty() || !failure.body.is_empty() {
+    // A read can check the elements every iteration while only some iterations store to them.
+    // Prefer a bounds check on the store path in that case. Its own exit state accounts for any
+    // intervening effects, for example a store to a typed array.
+    let mut guard = block;
+    let mut failure = if_false;
+    let mut current = before_stores?;
+    while dominators.dominates(success, current) && !dominators.runs_every_iteration(current, &loop_.back_edge_sources)
+    {
+        let control = graph.control(current);
+        if let Op::Branch {
+            condition: BranchCondition::IndexInBounds,
+            if_false,
+            ..
+        } = control.op
+            && let length = graph.node(control.inputs[1])
+            && length.op == Op::LoadElementsLength
+            && graph.unrefined(length.inputs[0]) == address
+            && matches!(
+                graph.control(if_false).op,
+                Op::Exit {
+                    kind: ExitKind::OutOfBounds
+                }
+            )
+        {
+            guard = current;
+            failure = if_false;
+            break;
+        }
+        current = dominators.idom(current)?;
+    }
+
+    let failure_block = graph.block(failure);
+    if failure_block.predecessors != [guard] || !failure_block.phis.is_empty() || !failure_block.body.is_empty() {
         return None;
     }
-    let exit = graph.control(if_false);
+    let exit = graph.control(failure);
     if !matches!(exit.op, Op::Exit { .. }) {
         return None;
     }
@@ -225,7 +265,7 @@ fn store_guard(graph: &Graph, loop_: &Loop, block_of: &[Option<usize>]) -> Optio
         return None;
     }
     Some(StoreGuard {
-        block,
+        block: guard,
         target: branch.inputs[0],
         state,
     })
@@ -442,7 +482,7 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
             }
         }
         let guard = if writes != Locations::ALL && writes.intersects(Locations::ELEMENTS_AND_COUNTS) {
-            store_guard(graph, loop_, &block_of)
+            store_guard(graph, loop_, &block_of, dominators)
         } else {
             None
         };

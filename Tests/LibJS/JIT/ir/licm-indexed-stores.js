@@ -86,3 +86,51 @@ jit.compile(update);
 
 const writer = new Int32Array(1);
 if (update(new Int32Array(writer.buffer), writer, makeRows()) !== 6) throw new Error("Aliasing views");
+
+// Checking the row on the read would guard even an iteration that never
+// writes. The bounds check of the conditional store is late enough that
+// resuming the read on an alias would repeat the increment.
+function conditional(source, rows, counts) {
+    let result = 0;
+    for (let i = 0; i < 4; ++i) {
+        result = (result + source[0]) | 0;
+        const row = rows[i];
+        if (row[1] === undefined) {
+            counts[i]++;
+            row[0] = i + 5;
+        }
+    }
+    return result;
+}
+
+jit.prepare(conditional);
+for (let i = 0; i < 10; ++i) {
+    const rows = makeRows();
+    rows[0][1] = 1;
+    conditional([3, 1], rows, new Int32Array(4));
+}
+jit.compile(conditional);
+
+// CHECK-FUNCTION: conditional
+// CHECK-PASS: loop invariant code motion
+// CHECK: LoadElementAt Packed
+// CHECK: loop:
+// CHECK: [[ROW:v[0-9]+]] = LoadElementAt Packed
+// CHECK-NOT: CheckNoAlias
+// CHECK: BranchElementsKind Holey ([[ROW]], {{v[0-9]+}})
+// CHECK: StoreElementAt TypedArray(Int32)
+// CHECK: CheckNoAlias ({{v[0-9]+}}, [[ROW]])
+// CHECK: BranchIndexInBounds
+
+const readOnly = [3, 1];
+const readOnlyRows = makeRows();
+readOnlyRows[1] = readOnly;
+if (conditional(readOnly, readOnlyRows, new Int32Array(4)) !== 12 || jit.exitCount(conditional) !== 0)
+    throw new Error("Exited on a read without a store");
+
+const written = [3, undefined];
+const writtenRows = makeRows();
+writtenRows[1] = written;
+const writtenCounts = new Int32Array(4);
+if (conditional(written, writtenRows, writtenCounts) !== 18 || writtenCounts.join() !== "1,1,1,1" || written[0] !== 6)
+    throw new Error("Resumed at the wrong instruction on an alias");
