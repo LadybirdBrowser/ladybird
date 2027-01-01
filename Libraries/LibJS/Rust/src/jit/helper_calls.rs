@@ -823,23 +823,10 @@ extern "C" fn object_prototype_to_locale_string(vm: &Vm, receiver: u64) -> Looku
 #[jit_abi]
 extern "C" fn object_prototype_to_string(vm: &Vm, receiver: u64) -> LookupResult {
     let receiver = Value::from_bits(receiver);
-    // NB: The tests of the receiver come first, so that the call does nothing else before the code for objects, and
-    //     declines for symbols and big ints, the primitives the builtin's own steps take, right away.
     if !receiver.is_object() {
-        if ObjectPrototype::is_symbol_or_big_int(receiver) {
-            return LookupResult::DECLINED;
-        }
-        return LookupResult(primitive_object_prototype_to_string(vm, receiver));
+        return LookupResult(ObjectPrototype::primitive_to_string_without_running_code(vm, receiver).0);
     }
     LookupResult(crate::runtime::special_property_cache::object_to_string(vm, &receiver.as_object()).0)
-}
-
-/// `object_prototype_to_string()` of a primitive.
-#[inline(never)]
-fn primitive_object_prototype_to_string(vm: &Vm, receiver: Value) -> u64 {
-    ObjectPrototype::primitive_to_string_without_running_code(vm, receiver)
-        .map_or(Value::EMPTY, Value::from_string)
-        .0
 }
 
 /// Function.prototype.toString of a function, or the empty value.

@@ -26,6 +26,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::member::RecordedCell;
 use crate::layout::object::Object;
+use crate::layout::shape::Shape;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::common_property_names::NAMES;
@@ -34,6 +35,8 @@ use crate::runtime::object_prototype::ObjectPrototype;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::regexp_constructor::is_raw_native_function_running;
+use crate::runtime::string_object::StringObject;
+use crate::runtime::string_prototype::StringPrototype;
 use crate::runtime::value::PreferredType;
 use crate::runtime::watchpoint_set::WatchpointSet;
 
@@ -235,8 +238,7 @@ impl SpecialPropertyCache {
 fn cache_of(object: &Object) -> Option<Gc<SpecialPropertyCache>> {
     let cache = object.shape().special_property_cache()?;
     let class = cache.class.get()?;
-    // NB: The cache only knows of objects with ordinary property lookup, which only an object with unimplemented
-    //     properties has without its class saying so.
+    // NB: Objects with unimplemented properties cannot use what the cache knows of others of their class.
     (core::ptr::eq(class, object.class()) && !object.has_unimplemented_properties()).then_some(cache)
 }
 
@@ -268,6 +270,18 @@ pub fn to_primitive_without_running_code(
         return None;
     }
     Some(cache.object_to_string.get().as_string())
+}
+
+/// What %Object.prototype.toString% would give for a new primitive wrapper, without making it. No wrapper
+/// has its own @@toStringTag, so the common result of the shape applies. Check the class just as cache_of does.
+#[inline]
+pub(crate) fn wrapper_to_string(shape: &Shape, class: &'static Class) -> Value {
+    if let Some(cache) = shape.special_property_cache()
+        && cache.class.get().is_some_and(|known| core::ptr::eq(known, class))
+    {
+        return cache.object_to_string.get();
+    }
+    Value::EMPTY
 }
 
 /// What %Object.prototype.toString% gives for `object`, if the string is already made.
@@ -344,12 +358,21 @@ pub fn get(vm: &Vm, object: &Object, key: SpecialPropertyKey) -> ThrowCompletion
     Ok(value)
 }
 
+fn can_cache_lookup(object: &Object, key: SpecialPropertyKey) -> bool {
+    // NB: String exotic objects provide indexed characters, but handle symbols ordinarily.
+    object.has_ordinary_named_property_lookup()
+        || (key == SpecialPropertyKey::ToStringTag
+            && !object.has_unimplemented_properties()
+            && (core::ptr::eq(object.class(), StringObject::CLASS)
+                || core::ptr::eq(object.class(), StringPrototype::CLASS)))
+}
+
 /// Has the cache of the shape of `object` know that Get(object, key) gives `value`, if that holds without running code
 /// for as long as the watchpoint sets it relies on do not fire.
 pub(crate) fn learn(vm: &Vm, object: &Object, key: SpecialPropertyKey, property_key: &PropertyKey, value: Value) {
     // NB: The objects of a dictionary shape or of a prototype shape change it in place.
     let shape = object.shape();
-    if shape.is_dictionary() || shape.is_prototype_shape() || !object.has_ordinary_named_property_lookup() {
+    if shape.is_dictionary() || shape.is_prototype_shape() || !can_cache_lookup(object, key) {
         return;
     }
 
@@ -403,7 +426,7 @@ pub(crate) fn learn(vm: &Vm, object: &Object, key: SpecialPropertyKey, property_
     while let Some(prototype) = current {
         chain_length += 1;
         // NB: %Object.prototype% only has an exotic [[SetPrototypeOf]].
-        let is_ordinary = Some(prototype) == object_prototype || prototype.has_ordinary_named_property_lookup();
+        let is_ordinary = Some(prototype) == object_prototype || can_cache_lookup(&prototype, key);
         if chain_length > MAX_PROTOTYPE_CHAIN_LENGTH || !is_ordinary || prototype.has_unimplemented_properties() {
             return;
         }

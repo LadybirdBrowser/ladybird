@@ -11,7 +11,8 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::runtime::big_int::BigInt;
-use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
+use crate::runtime::intrinsics::PrimitiveWrapper;
+use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, allocate_object};
 use crate::runtime::realm::Realm;
 
 /// A BigInt object, whose [[BigIntData]] is `bigint`.
@@ -26,14 +27,9 @@ define_cell!(BigIntObject, Object, extends: [Object]);
 
 impl BigIntObject {
     pub fn create(vm: &Vm, realm: Gc<Realm>, bigint: Gc<BigInt>) -> Gc<BigIntObject> {
-        realm.create_object(vm, |_| BigIntObject {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.intrinsics().bigint_prototype(vm)),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
+        let shape = realm.intrinsics().wrapper_shape(vm, PrimitiveWrapper::BigInt);
+        allocate_object(vm, |_| Self {
+            base: Object::new_with_shape(Self::CLASS, shape, MayInterfereWithIndexedPropertyAccess::No),
             bigint,
         })
     }

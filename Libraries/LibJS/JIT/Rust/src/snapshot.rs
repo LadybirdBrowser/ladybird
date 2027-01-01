@@ -1199,9 +1199,8 @@ intrinsics! {
     // NB: The helper gives what the special property cache of the
     //     shape of an object knows the builtin gives, which depends on
     //     the shapes and the @@toStringTag properties along its
-    //     prototype chain, the strings for undefined and null, and for
-    //     strings, numbers and booleans whose prototypes have no
-    //     @@toStringTag along their chains, and declines for the rest.
+    //     prototype chain. For primitives it reads the cache of the
+    //     wrapper shape or returns the strings for undefined and null.
     ObjectPrototypeToString: helper(Value; [] => Lookup, reads(NAMED));
     /// `Object.prototype.toLocaleString` with a known builtin `toString` and result.
     ObjectPrototypeToLocaleString: like(ObjectPrototypeToString);

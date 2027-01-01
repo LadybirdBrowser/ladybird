@@ -10,7 +10,8 @@ use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
-use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
+use crate::runtime::intrinsics::PrimitiveWrapper;
+use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, allocate_object};
 use crate::runtime::realm::Realm;
 use crate::runtime::symbol::Symbol;
 
@@ -26,14 +27,9 @@ define_cell!(SymbolObject, Object, extends: [Object]);
 
 impl SymbolObject {
     pub fn create(vm: &Vm, realm: Gc<Realm>, primitive_symbol: Gc<Symbol>) -> Gc<SymbolObject> {
-        realm.create_object(vm, |_| SymbolObject {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.intrinsics().symbol_prototype(vm)),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
+        let shape = realm.intrinsics().wrapper_shape(vm, PrimitiveWrapper::Symbol);
+        allocate_object(vm, |_| Self {
+            base: Object::new_with_shape(Self::CLASS, shape, MayInterfereWithIndexedPropertyAccess::No),
             symbol: primitive_symbol,
         })
     }
