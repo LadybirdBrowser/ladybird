@@ -42,12 +42,12 @@ struct ElementSnapshot {
 // no box to record. Records the document's viewport for the host to publish, or, given `committed`, the presentation of
 // the navigable's next frame, commits the frame to the render owner, which presents it beside the event loop.
 WEB_API Optional<DisplayListRecording> start_rust_display_list_recording(Layout::BegunRead const&, DOM::Document&, u64 visual_context_tree_structural_epoch, Optional<Gfx::Color> surface_clear_color, PaintCommandCacheMode, HTML::PaintConfig const&, Optional<Compositor::FlightPresentation> committed = {});
-// Has the compositor keep a snapshot of the box `layout_node` of the document alone, scaled down to fit in
+// Has the compositor keep a snapshot of the box of the element alone, scaled down to fit in
 // `maximum_size`, if given. Returns the snapshot, its size after that scale, and where `point_in_viewport` lands in it.
-WEB_API Optional<ElementSnapshot> snapshot_element(Layout::BegunRead const&, DOM::Document&, Layout::Node const&, Optional<CSSPixelSize> maximum_size = {}, Optional<CSSPixelPoint> point_in_viewport = {});
+WEB_API Optional<ElementSnapshot> snapshot_element(Layout::BegunRead const&, DOM::Element&, Optional<CSSPixelSize> maximum_size = {}, Optional<CSSPixelPoint> point_in_viewport = {});
 // Captures the image of an element with a box for a view transition into `image`, which Rust lends, see
 // render_state_capture_view_transition_image().
-void capture_view_transition_image(Layout::BegunRead const&, DOM::Document&, Layout::Node const&, bool is_document_element, void* image);
+void capture_view_transition_image(Layout::BegunRead const&, DOM::Element&, bool is_document_element, void* image);
 // Commits the navigable's next frame, which keeps the display list the compositor has, to the render owner, which
 // presents it with `presentation` beside the event loop.
 WEB_API void commit_unrecorded_frame(Layout::BegunRead const&, DOM::Document&, Compositor::FlightPresentation presentation);

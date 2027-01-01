@@ -2352,14 +2352,10 @@ Utf16String Document::dump_display_list(Painting::DisplayListDumpOptions const& 
     return Painting::serialize_painting_dump(read, *this, options);
 }
 
-Layout::Node const* Document::prepare_to_record_element(Layout::BegunRead const& read, Element& element)
+bool Document::prepare_to_record_element(Layout::BegunRead const& read, Element& element)
 {
-    if (!has_committed_viewport_box() || !page().has_compositor_host())
-        return nullptr;
-
-    auto const* layout_node = element.layout_node(read);
-    if (!layout_node || !element.is_rendered())
-        return nullptr;
+    if (!has_committed_viewport_box() || !page().has_compositor_host() || !element.is_rendered())
+        return false;
 
     update_highlight_states_if_needed(read);
     DOM::RustFFI::rust_html_publish_image_map_areas_if_needed(this, layout_node_arena().host(), &read);
@@ -2372,7 +2368,7 @@ Layout::Node const* Document::prepare_to_record_element(Layout::BegunRead const&
         return TraversalDecision::Continue;
     });
     page().compositor_host().flush_canvas_2d_stream();
-    return layout_node;
+    return true;
 }
 
 Optional<Painting::ElementSnapshot> Document::snapshot_element(Element& element, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport)
@@ -2380,17 +2376,16 @@ Optional<Painting::ElementSnapshot> Document::snapshot_element(Element& element,
     Layout::ForcedReadScope read { *this };
     update_layout(UpdateLayoutReason::RasterizeElement);
 
-    auto const* layout_node = prepare_to_record_element(read, element);
-    if (!layout_node)
+    if (!prepare_to_record_element(read, element))
         return {};
-    return Painting::snapshot_element(read, *this, *layout_node, maximum_size, point_in_viewport);
+    return Painting::snapshot_element(read, element, maximum_size, point_in_viewport);
 }
 
 void Document::capture_view_transition_image(Element& element, bool is_document_element, void* image)
 {
     Layout::ForcedReadScope read { *this };
-    if (auto const* layout_node = prepare_to_record_element(read, element))
-        Painting::capture_view_transition_image(read, *this, *layout_node, is_document_element, image);
+    if (prepare_to_record_element(read, element))
+        Painting::capture_view_transition_image(read, element, is_document_element, image);
 }
 
 void Document::ensure_cookie_version_index(URL::URL const& new_url, URL::URL const& old_url)

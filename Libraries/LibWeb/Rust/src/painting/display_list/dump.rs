@@ -31,6 +31,7 @@ use crate::painting::paint_read::PaintRead;
 use crate::painting::vector_image_records::display_list_holding_vector_image_records;
 use crate::painting::visual_context::VisualContextTreeDump;
 use crate::painting::visual_context::dump::{DumpedNode, SlotKind, tree_section_text};
+use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
 use libcompositing_rust::visual_context::CompositorScrollTable;
 use libgfx_rust::path::Path;
@@ -175,6 +176,13 @@ pub(crate) fn compositor_animations(arena: &LayoutNodeArena) -> Option<Composito
     })
 }
 
+/// The row of the viewport of `host`'s document, or `INVALID` where it has none.
+fn viewport_row(host: &DocumentHost, read: &BegunRead) -> NodeSlotId {
+    host.row_identities(read)
+        .bound_viewport_row()
+        .unwrap_or(NodeSlotId::INVALID)
+}
+
 /// What describing the owners of nodes of the visual context tree asks the document. The fields are private: the
 /// callbacks are reached only through the method below, which takes the main thread token.
 ///
@@ -210,7 +218,6 @@ pub unsafe extern "C" fn painting_describe_owners_of_visual_context_nodes(
     document: &crate::dom::node::NodeCell,
     host: EntryHost<'_>,
     read: &crate::render_state::BegunRead,
-    viewport: NodeSlotId,
     spatial_node_indices: *const u32,
     spatial_node_count: usize,
     effect_node_indices: *const u32,
@@ -234,17 +241,22 @@ pub unsafe extern "C" fn painting_describe_owners_of_visual_context_nodes(
                 .map(|index| (SlotKind::Effect, index)),
         )
         .collect();
-    let live_owners = crate::painting::ffi::read_arena(host, read, (viewport, nodes), |arena, (viewport, nodes)| {
-        let owners = VisualContextNodeOwners::collect(arena, viewport);
-        nodes
-            .into_iter()
-            .map(|(kind, index)| {
-                owners
-                    .owner(kind, index)
-                    .filter(|&owner| owner != NodeSlotId::INVALID && arena.slot_is_live(owner))
-            })
-            .collect::<Vec<_>>()
-    });
+    let live_owners = crate::painting::ffi::read_arena(
+        host,
+        read,
+        (viewport_row(host, read), nodes),
+        |arena, (viewport, nodes)| {
+            let owners = VisualContextNodeOwners::collect(arena, viewport);
+            nodes
+                .into_iter()
+                .map(|(kind, index)| {
+                    owners
+                        .owner(kind, index)
+                        .filter(|&owner| owner != NodeSlotId::INVALID && arena.slot_is_live(owner))
+                })
+                .collect::<Vec<_>>()
+        },
+    );
     for (position, owner) in live_owners.into_iter().enumerate() {
         if let Some(owner) = owner {
             let description = crate::dom::box_description::describe_box(&main_thread, document, host, read, owner);
@@ -265,7 +277,6 @@ pub unsafe extern "C" fn painting_dump(
     document: &crate::dom::node::NodeCell,
     host: EntryHost<'_>,
     read: &crate::render_state::BegunRead,
-    viewport: NodeSlotId,
     device_viewport_rect: IntRect,
     options: FfiDisplayListDumpOptions,
     callbacks: FfiPaintingDumpCallbacks,
@@ -298,7 +309,7 @@ pub unsafe extern "C" fn painting_dump(
         &recording.resources.vector_images,
     ));
     let owners = {
-        crate::painting::ffi::read_arena(host, read, viewport, |arena, viewport| {
+        crate::painting::ffi::read_arena(host, read, viewport_row(host, read), |arena, viewport| {
             let mut owners = VisualContextNodeOwners::collect(arena, viewport);
             for owners in [&mut owners.spatial, &mut owners.clip, &mut owners.effect] {
                 owners.retain(|_, &mut owner| arena.slot_is_live(owner));

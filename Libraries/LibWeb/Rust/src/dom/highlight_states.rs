@@ -12,7 +12,6 @@ use super::document_highlights::{
 };
 use super::flat_tree::FlatRange;
 use super::inspector_overlays::inspector_overlay_inputs;
-use super::node::NodeCell;
 use super::node_class::NodeClassId;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
@@ -22,6 +21,7 @@ use super::user_select::box_user_select_used_value;
 use crate::css::css_enums::user_select;
 use crate::css::style::host_atoms::intern;
 use crate::editing::spelling::for_each_spelling_marked_text;
+use crate::html::accessibility_actions::focus_target;
 use crate::html::focus::{focused_area, is_inert};
 use crate::html::fragment_scrolling::{for_each_text_fragment_range, has_text_fragment_ranges};
 use crate::html::image::next_image_associated_with_area;
@@ -410,6 +410,12 @@ pub(super) fn paint_custom_highlights(
 /// area element and of its text fragment directives, which it reads off the document rather than the boxes.
 pub(crate) struct DocumentRecordingFacts {
     pub document_id: i64,
+    /// The row of the viewport, or `INVALID` where the document has none.
+    pub viewport: NodeSlotId,
+    /// The row of the element that an assistive technology shows its focus ring on. The ring paints as an outline of
+    /// that box, whether or not the element has a CSS outline of its own, so the recorder learns up front which box it
+    /// is: its paint-phase mask would otherwise skip the outline phase of the box as empty.
+    pub accessibility_focus_target: Option<NodeSlotId>,
     pub focused_text_control: Option<FocusedTextControlSelection>,
     pub focused_area_outline: Option<FocusedAreaOutline>,
     pub text_fragment_indications: Box<[FfiTextFragmentIndicationRange]>,
@@ -419,11 +425,10 @@ pub(crate) struct DocumentRecordingFacts {
 /// The facts a recording of `document` reads off it. Runs no script.
 pub(crate) fn document_recording_facts(
     main_thread: &mut MainThread<'_>,
-    document: &NodeCell,
+    document: NodeRef,
     host: &DocumentHost,
     read: &BegunRead,
 ) -> DocumentRecordingFacts {
-    let document = NodeRef::from_cell(document, main_thread);
     let document_id = crate::dom::node_directory::unique_id(main_thread, document);
     let focused_area = focused_area(document);
     let mut reads = HighlightReads::new(main_thread, host, document, read);
@@ -503,6 +508,8 @@ pub(crate) fn document_recording_facts(
     }
     DocumentRecordingFacts {
         document_id,
+        viewport: reads.viewport_row(),
+        accessibility_focus_target: focus_target(document).and_then(|target| reads.row_of(target)),
         focused_text_control,
         focused_area_outline,
         text_fragment_indications: text_fragment_indications.into(),

@@ -861,8 +861,9 @@ protected:
     }
 
 private:
-    // Brings what a recording of the element alone reads up to date. Null for an element without a box to record.
-    Layout::Node const* prepare_to_record_element(Layout::BegunRead const&, Element&);
+    // Brings what a recording of the element alone reads up to date. False for an element without a box to
+    // record.
+    bool prepare_to_record_element(Layout::BegunRead const&, Element&);
 
     void set_extra_flag(u8 flag, bool value)
     {
