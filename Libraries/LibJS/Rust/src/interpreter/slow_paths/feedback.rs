@@ -13,12 +13,13 @@
 use crate::bytecode::executable::Executable;
 use crate::bytecode::executable::PropertyLookupCache;
 use crate::bytecode::feedback::{
-    ExecutableFeedback, KeyedSite, are_closures_of_one_function, call_feedback_flags, keyed_feedback_bits,
+    CallSite, ExecutableFeedback, KeyedSite, are_closures_of_one_function, call_feedback_flags, keyed_feedback_bits,
 };
 use crate::bytecode::instruction::OpCode;
 use crate::bytecode::instruction_at;
 use crate::bytecode::op;
 use crate::embedding::host::host_object::host_class_of;
+use crate::gc::class::GcCell;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::CellHeader;
 use crate::layout::cell::Gc;
@@ -264,6 +265,18 @@ pub fn record_forwarded_call(
     forwarding: CallFeedbackForwarding,
     argument_count: usize,
 ) {
+    with_call_site(vm, frame, pc, callee, |call| {
+        call.record_forwarded_call(target, forwarding, argument_count);
+    });
+}
+
+fn with_call_site(
+    vm: &Vm,
+    frame: &ExecutionContext,
+    pc: u32,
+    callee: Gc<CellHeader>,
+    record: impl FnOnce(CallSite<'_>),
+) {
     if !vm.jit.collects_feedback() {
         return;
     }
@@ -283,7 +296,7 @@ pub fn record_forwarded_call(
     if call_feedback.target() != Some(callee) {
         return;
     }
-    call_feedback.record_forwarded_call(target, forwarding, argument_count);
+    record(call_feedback);
 }
 
 /// record_forwarded_call() for the call that the running frame, the frame the interpreter's call fast path built for a
@@ -294,6 +307,33 @@ pub fn record_forwarded_call_from_native(
     forwarding: CallFeedbackForwarding,
     argument_count: usize,
 ) {
+    with_native_call_site(vm, |call| {
+        call.record_forwarded_call(target, forwarding, argument_count);
+    });
+}
+
+/// Record the shape when a builtin is asked for the own keys of a plain
+/// object without indices. JIT code checks both facts at the call site.
+pub fn record_own_keys_argument(vm: &Vm, argument: Value) {
+    with_native_call_site(vm, |call| {
+        if call.flags.get() & call_feedback_flags::NO_SINGLE_ARGUMENT_SHAPE != 0 {
+            return;
+        }
+        let shape = if let Some(object) = argument.is_object().then(|| argument.as_object())
+            && core::ptr::eq(object.class(), Object::CLASS)
+            && object.indexed_array_like_size() == 0
+            && !object.has_unimplemented_properties()
+            && !object.shape().is_dictionary()
+        {
+            Some(object.shape())
+        } else {
+            None
+        };
+        call.record_argument_shape(shape);
+    });
+}
+
+fn with_native_call_site(vm: &Vm, record: impl FnOnce(CallSite<'_>)) {
     if !vm.jit.collects_feedback() {
         return;
     }
@@ -310,13 +350,5 @@ pub fn record_forwarded_call_from_native(
     // SAFETY: A frame's caller outlives it.
     let caller = unsafe { &*caller };
     let function = function.upcast::<CellHeader>();
-    record_forwarded_call(
-        vm,
-        caller,
-        caller.program_counter.get(),
-        function,
-        target,
-        forwarding,
-        argument_count,
-    );
+    with_call_site(vm, caller, caller.program_counter.get(), function, record);
 }

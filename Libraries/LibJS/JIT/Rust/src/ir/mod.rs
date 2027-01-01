@@ -158,6 +158,9 @@ pub enum BranchCondition {
     /// The input is the `Repr::Pointer` of an object: does it have a
     /// magical length, like an array?
     MagicalLength,
+    /// Is the object at the input pointer a plain object whose keys
+    /// are all in its shape, with no indexed or unimplemented properties?
+    PlainNamedObject,
     /// The input is the `Repr::Pointer` of an object: is it extensible?
     Extensible,
     /// The input is the `Repr::Pointer` of an object: is its

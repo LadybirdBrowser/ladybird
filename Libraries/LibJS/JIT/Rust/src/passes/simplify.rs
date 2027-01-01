@@ -317,6 +317,7 @@ fn constant_condition(graph: &Graph, condition: BranchCondition, input: NodeId, 
         | BranchCondition::ElementsKind(_)
         | BranchCondition::IndexInBounds
         | BranchCondition::IndexInBothBounds
+        | BranchCondition::PlainNamedObject
         | BranchCondition::MagicalLength
         | BranchCondition::Extensible
         | BranchCondition::OrdinaryIsExtensible

@@ -558,6 +558,8 @@ pub struct CallFeedbackSnapshot {
     /// How `target` forwarded the calls of this site, if it always forwarded
     /// them the same way to the same function.
     pub forwarded: OptionalRow<ForwardedCallSnapshot>,
+    /// The keys of a plain object enumerated at this call site, if it only saw one shape.
+    pub own_keys: OptionalRow<OwnKeysSnapshot>,
     /// Which intrinsic `target` is, if it is one the compiler knows.
     pub target_intrinsic: Option<Intrinsic>,
     /// The callee a site that saw several callees called last, as far as
@@ -568,6 +570,13 @@ pub struct CallFeedbackSnapshot {
     pub target_builtin: Option<Builtin>,
     /// `target`, if JIT code can inline its constructs.
     pub construct: Option<ConstructTarget>,
+}
+
+/// The named keys a builtin returns for an object of this non-dictionary shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OwnKeysSnapshot {
+    pub shape: CellId,
+    pub count: i32,
 }
 
 /// A constructor whose construct JIT code can inline: a base constructor
@@ -2895,6 +2904,7 @@ rows! {
     call_feedback: CallFeedbackSnapshot,
     direct_call_targets: DirectCallTarget,
     forwarded_calls: ForwardedCallSnapshot,
+    own_keys: OwnKeysSnapshot,
     proxy_gets: ProxyGetSnapshot,
     keyed_feedback: KeyedFeedbackSnapshot,
     captured_bindings: (EnvironmentCoordinate, GlobalValueSnapshot),
@@ -3200,6 +3210,8 @@ pub struct RuntimeLayout {
     pub object_flag_is_global_object: u16,
     /// The flag of objects with other properties than those of their shape.
     pub object_flag_has_properties_beyond_shape: u16,
+    /// `Object::Flag::HasUnimplementedProperties`.
+    pub object_flag_has_unimplemented_properties: u16,
     /// `Object::Flag::RequiresSlowAddOwnProperty`.
     pub object_flag_requires_slow_add_own_property: u16,
     /// The capacity (u32) of heap named property storage, relative to the

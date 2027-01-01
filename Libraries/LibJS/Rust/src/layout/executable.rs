@@ -88,8 +88,10 @@ pub struct CallCache {
     /// The first object called at this site, function or not: the interpreter reads it as an `Object`. Weak: cleared
     /// when the callee dies.
     pub first_callee: Cell<Option<Gc<CellHeader>>>,
-    /// The function the first callee forwarded the first call through it to. Weak: cleared when it dies.
-    pub forwarded_target: Cell<Option<Gc<CellHeader>>>,
+    /// Either the function the first callee forwarded the call to, or the
+    /// shape of the argument of a builtin that enumerates properties.
+    /// These uses are mutually exclusive. Weak, like the first callee.
+    pub callee_feedback: Cell<Option<Gc<CellHeader>>>,
 }
 
 const _: () = assert!(size_of::<CallCache>() == 32);
@@ -100,7 +102,7 @@ impl Default for CallCache {
             callee: Cell::new(CALL_CACHE_EMPTY_CALLEE),
             target: Cell::new(0),
             first_callee: Cell::new(None),
-            forwarded_target: Cell::new(None),
+            callee_feedback: Cell::new(None),
         }
     }
 }

@@ -23,6 +23,7 @@ use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::executable::{CALL_CACHE_EMPTY_CALLEE, CallCache};
 pub use crate::layout::feedback::*;
 use crate::layout::object::Object;
+use crate::layout::shape::Shape;
 use crate::layout::value::Value;
 use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
 
@@ -263,7 +264,7 @@ impl ExecutableFeedback {
             if clear_if_dead(&cache.first_callee) || cache.has_dead_cell(sweep) {
                 cache.clear();
             }
-            clear_if_dead(&cache.forwarded_target);
+            clear_if_dead(&cache.callee_feedback);
         }
         for last_key in &self.last_keys {
             clear_if_dead(&last_key.0);
@@ -383,7 +384,29 @@ impl CallSite<'_> {
 
     /// The function the first callee forwarded the first call through it to, if it is still alive.
     pub fn forwarded_target(&self) -> Option<Gc<CellHeader>> {
-        self.cache.forwarded_target.get()
+        self.cache
+            .callee_feedback
+            .get()
+            .filter(|cell| cell.downcast::<Object>().is_some())
+    }
+
+    /// The first argument shape of a builtin that enumerates properties.
+    /// Such a builtin never forwards its calls, so it can use the same
+    /// weak slot in the call cache.
+    pub fn argument_shape(&self) -> Option<Gc<Shape>> {
+        self.cache.callee_feedback.get()?.downcast::<Shape>()
+    }
+
+    pub fn record_argument_shape(&self, shape: Option<Gc<Shape>>) {
+        if let Some(shape) = shape {
+            match self.cache.callee_feedback.get() {
+                None => return self.cache.callee_feedback.set(Some(shape.upcast())),
+                Some(first) if first == shape.upcast() => return,
+                _ => {}
+            }
+        }
+        self.flags
+            .set(self.flags.get() | call_feedback_flags::NO_SINGLE_ARGUMENT_SHAPE);
     }
 
     /// Records that the first callee forwarded a call to `target`.
@@ -395,7 +418,7 @@ impl CallSite<'_> {
     ) {
         let argument_count = u16::try_from(argument_count).unwrap_or(u16::MAX);
         let Some(forwarded_target) = self.forwarded_target() else {
-            self.cache.forwarded_target.set(Some(target));
+            self.cache.callee_feedback.set(Some(target));
             self.forwarding.set(forwarding as u8);
             self.forwarded_argument_count.set(argument_count);
             return;
