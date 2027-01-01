@@ -18,7 +18,6 @@ use crate::dom::element_steps::ChildrenChangeKind;
 use crate::dom::hooks;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::insert::insert;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_interface::string_replace_all;
@@ -282,12 +281,4 @@ pub(crate) fn set_document_title(
 pub extern "C" fn rust_html_document_title(document: EntryNode<'_>) -> usize {
     let (main_thread, document) = document.enter();
     document_title(&main_thread, document).into_raw()
-}
-
-/// The title element of `document`, or null, for C++.
-/// https://html.spec.whatwg.org/multipage/dom.html#the-title-element-2
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_document_title_element(document: EntryNode<'_>) -> *const NodeCell {
-    let (_, document) = document.enter();
-    title_element(document).map_or(core::ptr::null(), |element| element.cell() as *const NodeCell)
 }

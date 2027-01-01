@@ -49,8 +49,6 @@ public:
     Page& page() { return m_page; }
     Page const& page() const { return m_page; }
 
-    bool is_ancestor_of(Navigable const&) const;
-
     template<typename T>
     bool fast_is() const = delete;
 

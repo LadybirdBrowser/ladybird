@@ -69,7 +69,6 @@
 #include <LibWeb/HTML/HTMLFieldSetElement.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
 #include <LibWeb/HTML/HTMLHeadElement.h>
-#include <LibWeb/HTML/HTMLHtmlElement.h>
 #include <LibWeb/HTML/HTMLIFrameElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
@@ -85,7 +84,6 @@
 #include <LibWeb/HTML/HTMLTableRowElement.h>
 #include <LibWeb/HTML/HTMLTableSectionElement.h>
 #include <LibWeb/HTML/HTMLTextAreaElement.h>
-#include <LibWeb/HTML/HTMLTitleElement.h>
 #include <LibWeb/HTML/History.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
@@ -557,21 +555,6 @@ Element* Document::document_element()
             return element;
     }
     return nullptr;
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#the-html-element-2
-HTML::HTMLHtmlElement* Document::html_element()
-{
-    // The html element of a document is its document element, if it's an html element, and null otherwise.
-    auto* html = document_element();
-    return as_if<HTML::HTMLHtmlElement>(html);
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#the-title-element-2
-// NB: libweb_rust finds the title element, see Rust/src/html/title.rs.
-GC::Ptr<HTML::HTMLTitleElement> Document::title_element()
-{
-    return static_cast<HTML::HTMLTitleElement*>(const_cast<Node*>(RustFFI::rust_html_document_title_element(this)));
 }
 
 void Document::update_has_mutation_listener()

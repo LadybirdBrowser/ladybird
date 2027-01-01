@@ -52,16 +52,6 @@ extern "C" void web_dom_scroll_into_view(Node&, Bindings::ScrollBehavior, Bindin
 // NB: For callers outside LibWeb, which cannot link against an export of the Rust crates directly.
 WEB_API void scroll_element_into_view(Element&, Bindings::ScrollBehavior, Bindings::ScrollLogicalPosition block, Bindings::ScrollLogicalPosition inline_);
 
-// https://dom.spec.whatwg.org/#concept-element-custom-element-state
-// An element’s custom element state is one of "undefined", "failed", "uncustomized", "precustomized", or "custom".
-enum class CustomElementState : u8 {
-    Undefined,
-    Failed,
-    Uncustomized,
-    Precustomized,
-    Custom,
-};
-
 // NB: libweb_rust defines, allocates and destroys every element whose class is Element, see
 //     Rust/src/dom/element_objects.rs.
 class WEB_API AK_COMPACT_EMPTY_BASES Element
@@ -96,12 +86,9 @@ public:
     Utf16String hyperlink_href() const;
     ReferrerPolicy::ReferrerPolicy hyperlink_referrer_policy() const;
 
-    Optional<Utf16String> lang() const;
-
     void set_attribute_value(Utf16FlyString const& local_name, Utf16View value, Optional<Utf16FlyString> const& prefix = {}, Optional<Utf16FlyString> const& namespace_ = {});
     void set_attribute_value(Utf16FlyString const& local_name, Utf16String value, Optional<Utf16FlyString> const& prefix = {}, Optional<Utf16FlyString> const& namespace_ = {});
 
-    void append_attribute(QualifiedName, Utf16String value);
     void remove_attribute(Utf16FlyString const& name);
 
     size_t attribute_list_size() const;
@@ -117,8 +104,6 @@ public:
 
     Optional<CSS::PseudoElement> associated_shadow_host_pseudo_element() const;
 
-    u64 animation_subtree_style_generation() const { return m_element_core.animation_subtree_style_generation; }
-
     // NB: Empty if the steps threw.
     Optional<Utf16String> inner_html() const;
     // NB: False if the steps threw.
@@ -129,8 +114,6 @@ public:
     Optional<Utf16String> outer_html() const;
     // NB: False if the steps threw.
     bool set_outer_html(Utf16String const& html);
-
-    bool is_document_element() const;
 
     GC::Ptr<ShadowRoot> shadow_root() { return m_element_core.shadow_root; }
     GC::Ptr<ShadowRoot const> shadow_root() const { return m_element_core.shadow_root; }
@@ -159,15 +142,10 @@ public:
     // Rust/src/dom/element_core.rs.
     u8 class_state() const { return m_element_core.class_state; }
 
-    // The RustFFI::HTML_ELEMENT_STATE_* bits of an HTML element.
-    u8 html_element_state() const { return m_element_core.html_element_state; }
-
 protected:
     explicit Element(RustMadePrefix);
     // NB: Never runs: libweb_rust destroys every element.
     virtual ~Element() override { }
-
-    CustomElementState custom_element_state() const { return static_cast<CustomElementState>(m_element_core.custom_element_state); }
 
 private:
     void synchronize_style_attribute() const;

@@ -179,20 +179,6 @@ WebIDL::ExceptionOr<void> Node::set_text_content(Optional<Utf16String> const& ma
     return {};
 }
 
-u64 Node::dom_tree_version() const
-{
-    return RustFFI::rust_dom_dom_tree_version(this);
-}
-
-// https://dom.spec.whatwg.org/#dom-node-nodevalue
-Optional<Utf16String> Node::node_value() const
-{
-    // NB: libweb_rust runs the getter steps, see Rust/src/dom/node_interface.rs.
-    if (auto raw = RustFFI::rust_dom_node_value(this))
-        return Utf16String::adopt_raw(raw);
-    return {};
-}
-
 // https://html.spec.whatwg.org/multipage/document-sequences.html#node-navigable
 GC::Ptr<HTML::LocalNavigable> Node::navigable() const
 {
@@ -392,13 +378,6 @@ Element* Node::flat_tree_parent_element()
     return nullptr;
 }
 
-// https://dom.spec.whatwg.org/#dom-node-ownerdocument
-GC::Ptr<Document> Node::owner_document() const
-{
-    // NB: libweb_rust runs the getter steps, see Rust/src/dom/node_interface.rs.
-    return static_cast<Document*>(const_cast<Node*>(RustFFI::rust_dom_owner_document(this)));
-}
-
 // https://html.spec.whatwg.org/multipage/webappapis.html#concept-n-script
 bool Node::is_scripting_enabled() const
 {
@@ -492,12 +471,6 @@ size_t Node::length() const
 void RustFFI::web_dom_run_content_scripts_whose_time_came(Node* document)
 {
     WebExtensions::run_content_scripts_whose_time_came(as<Document>(*document));
-}
-
-GC::Ptr<ShadowRoot> Node::containing_shadow_root()
-{
-    // NB: libweb_rust finds it, see Rust/src/dom/queries.rs.
-    return static_cast<ShadowRoot*>(const_cast<Node*>(RustFFI::rust_dom_containing_shadow_root(this)));
 }
 
 // NB: The callbacks take nodes as GC::Ref<Node> and GC::Ptr<Node>, which libweb_rust passes as pointers.

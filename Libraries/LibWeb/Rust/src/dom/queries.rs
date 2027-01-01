@@ -384,18 +384,6 @@ pub(crate) fn containing_shadow_root(node: NodeRef) -> Option<NodeRef> {
     Some(node.root()).filter(|root| root.is_shadow_root())
 }
 
-/// The shadow root that holds the node, see containing_shadow_root(), for DOM::Node.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_containing_shadow_root(node: EntryNode<'_>) -> Option<&NodeCell> {
-    let (_, node) = node.enter();
-    // SAFETY: The shadow root is live as long as the node is.
-    containing_shadow_root(node).map(|root| unsafe { &*core::ptr::from_ref(root.cell()) })
-}
-
 /// A string built from appended code units, one byte per code unit until a code unit above U+00FF comes along.
 pub(super) struct ConcatenatedUnits {
     latin1: Vec<u8>,

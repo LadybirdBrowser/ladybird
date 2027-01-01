@@ -247,13 +247,6 @@ pub(super) fn bump_character_data_version(main_thread: &mut MainThread<'_>, node
     bump_tree_version(main_thread, node, TreeVersions::set_character_data_version);
 }
 
-/// See [`dom_tree_version`], for DOM::Node.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_dom_tree_version(node: EntryNode<'_>) -> u64 {
-    let (_, node) = node.enter();
-    dom_tree_version(node)
-}
-
 /// Starts both version counters of the tree `shadow_root` heads over, with a stamp no tree has had, as it leaves the
 /// document whose counters its tree followed while it was connected.
 pub(super) fn restart_tree_versions(main_thread: &mut MainThread<'_>, shadow_root: NodeRef) {

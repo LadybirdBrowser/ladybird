@@ -139,23 +139,10 @@ public:
 
     WebIDL::ExceptionOr<void> set_text_content(Optional<Utf16String> const&);
 
-    Optional<Utf16String> node_value() const;
-
     GC::Ptr<HTML::LocalNavigable> navigable() const;
 
     Document& document() { return *m_core.document; }
     Document const& document() const { return *m_core.document; }
-
-    // AD-HOC: Version counters of the tree this node is in, for caches that depend on tree structure or contents.
-    //         The DOM tree version moves whenever a node is inserted into or removed from the tree, or an element
-    //         attribute in it changes; the character data version whenever CharacterData in it is modified.
-    //         A connected node's tree is its document; a disconnected node's is the tree under its root. Counting
-    //         per tree keeps a document's churn from invalidating caches keyed on disconnected trees, and vice versa.
-    //         Every bump takes a stamp no other tree has had, so a version remembered from one tree is never
-    //         mistaken for the version of another.
-    u64 dom_tree_version() const;
-
-    GC::Ptr<Document> owner_document() const;
 
     Element const* enclosing_link_element() const;
 
@@ -169,10 +156,6 @@ public:
     Node const& root() const { return *m_core.root; }
 
     bool is_connected() const { return m_core.flags & RustFFI::NODE_IS_CONNECTED; }
-
-    // The node's identity in its document's style engine, which only an element, a text node, a shadow root or a
-    // document takes.
-    [[nodiscard]] CSS::StyleNodeID style_node_id() const { return m_core.style_node_id; }
 
     // Whether this subtree waits to take its place in the style engine's tree, and whether a shadow-including
     // descendant's subtree does. See CSS::take_in_pending_style_arrivals().
@@ -205,12 +188,6 @@ public:
 
     // Does what a removal does to the layout nodes of this subtree that stay until the parent's layout is rebuilt,
     // while the StyleNodeIDs they are found through are still current.
-
-    // The number of animations associated with this node's shadow-including inclusive subtree. A
-    // synchronous read of layout geometry has to catch up the style of a throttled animation that
-    // could change what it sees, and this count answers "there is none in here" for a whole subtree
-    // at once, so a read far away from the page's animations never looks at an animation.
-    [[nodiscard]] u32 associated_animation_count_in_subtree() const { return m_associated_animation_count_in_subtree; }
 
     // Whether the node is of class T, or of a class that descends from it, which its class id tells. See
     // DOM/NodeClassId.h.
@@ -260,12 +237,6 @@ public:
     Optional<Utf16String> locate_a_namespace(Optional<Utf16View> prefix) const;
     bool is_default_namespace(Optional<Utf16View> namespace_) const;
 
-    GC::Ptr<ShadowRoot> containing_shadow_root();
-    GC::Ptr<ShadowRoot const> containing_shadow_root() const
-    {
-        return const_cast<Node*>(this)->containing_shadow_root();
-    }
-
 protected:
     explicit Node(RustMadePrefix);
 
@@ -276,6 +247,7 @@ protected:
         RustFFI::NodeCore m_core;
     };
 
+    // The number of animations associated with this node's shadow-including inclusive subtree.
     // NB: libweb_rust keeps the count, see Rust/src/dom/links.rs.
     u32 m_associated_animation_count_in_subtree { 0 };
     // The slot of the node directory that names the node by its unique id, or 0 before anything asked for the id.
