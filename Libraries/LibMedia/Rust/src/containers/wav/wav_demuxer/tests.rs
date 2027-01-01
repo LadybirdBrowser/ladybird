@@ -145,6 +145,10 @@ fn demuxer_reads_every_sample_frame_with_exact_timestamps() {
         assert!(packet.is_keyframe());
         assert_eq!(packet.new_codec_configuration().is_some(), packet_count == 0);
         frame_count += (packet.data().len() / 4) as i64;
+        assert_eq!(
+            packet.presentation_timestamp() + packet.duration(),
+            Duration::from_time_units(frame_count, 1, 48000)
+        );
         packet_count += 1;
     }
 

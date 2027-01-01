@@ -500,12 +500,16 @@ impl DemuxerTrackReader for FLACTrackReader {
 
         let timestamp =
             Duration::from_time_units(ak::math::clamp_to::<i64, _>(frame.header.sample_number), 1, sample_rate);
-        let duration = Duration::from_time_units(i64::from(frame.header.block_size), 1, sample_rate);
+        let end_sample = frame
+            .header
+            .sample_number
+            .saturating_add(u64::from(frame.header.block_size));
+        let end = Duration::from_time_units(ak::math::clamp_to::<i64, _>(end_sample), 1, sample_rate);
         Ok(CodedFrame::new(
             CodecID::FLAC,
             timestamp,
             timestamp,
-            duration,
+            end - timestamp,
             FrameFlags::Keyframe,
             frame.data,
             codec_configuration,

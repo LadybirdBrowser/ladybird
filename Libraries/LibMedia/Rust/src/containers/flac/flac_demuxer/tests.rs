@@ -120,6 +120,10 @@ fn demuxer_reads_every_frame_with_its_sample_number() {
         }
 
         expected_sample += frame.duration().to_time_units(1, TONE_SAMPLE_RATE) as u64;
+        assert_eq!(
+            frame.presentation_timestamp() + frame.duration(),
+            time_of_sample(expected_sample, TONE_SAMPLE_RATE)
+        );
         frame_count += 1;
     }
 

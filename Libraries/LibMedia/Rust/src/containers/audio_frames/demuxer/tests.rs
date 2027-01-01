@@ -212,6 +212,7 @@ fn demuxer_places_the_channels_of_every_channel_configuration() {
 
 #[test]
 fn demuxer_reads_every_frame_of_the_stream() {
+    let mut previous_end = None;
     let demuxer = create_demuxer("bbb.adts");
     let (_, mut reader) = audio_track(&*demuxer);
 
@@ -224,6 +225,10 @@ fn demuxer_reads_every_frame_of_the_stream() {
                 break;
             }
         };
+        if let Some(end) = previous_end {
+            assert_eq!(frame.presentation_timestamp(), end);
+        }
+        previous_end = Some(frame.presentation_timestamp() + frame.duration());
         assert_eq!(
             frame.presentation_timestamp().to_time_units(1, 44100),
             (frame_count as i64 - 1) * 1024

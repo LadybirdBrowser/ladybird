@@ -363,11 +363,12 @@ impl<Header: FrameHeader> DemuxerTrackReader for TrackContext<Header> {
             sample_count: u32::from(frame.header.sample_count()),
             sample_rate: frame.header.sample_rate(),
         };
-        let duration = Duration::from_time_units(i64::from(frame.header.sample_count()), 1, frame.header.sample_rate());
-        let timestamp = status.read_start_timestamp + duration_from_ticks(status.ticks_read_since_start);
+        let start = duration_from_ticks(status.ticks_read_since_start);
         status.ticks_read_since_start = status
             .ticks_read_since_start
             .saturating_add(frame_duration_in_ticks(&sample_duration));
+
+        let duration = duration_from_ticks(status.ticks_read_since_start) - start;
 
         // Even a decoder that needs no configuration needs one frame to be marked as the start of a decode
         // sequence.
@@ -377,7 +378,7 @@ impl<Header: FrameHeader> DemuxerTrackReader for TrackContext<Header> {
             codec_configuration = Some(try_copy_bytes(&self.codec_configuration)?);
         }
 
-        let timestamp = timestamp - self.timing.delay;
+        let timestamp = status.read_start_timestamp + start - self.timing.delay;
         let mut coded_frame = CodedFrame::new(
             Header::CODEC_ID,
             timestamp,
