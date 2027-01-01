@@ -77,6 +77,7 @@
 #include <LibWebCommon/ServiceWorker/ServiceWorkerTypes.h>
 #include <LibWebCommon/StorageAPI/StorageAreaId.h>
 #include <LibWebCommon/StorageAPI/StorageEndpoint.h>
+#include <LibWebCommon/WebLocks/WebLockMessages.h>
 #include <LibWebCommon/WebView/AccessibilityNodeData.h>
 #include <LibWebCommon/WebView/Attribute.h>
 #include <LibWebCommon/WebView/ConsoleOutput.h>
@@ -199,6 +200,7 @@ endpoint WebContentClient routed by Web::PageId page_id
     indexed_db_inspect(u64 client_id, ByteBuffer inspection) => (ByteBuffer result)
     did_update_indexed_database(Web::PageId page_id, String update) =|
     did_post_broadcast_channel_message(Web::PageId page_id, Web::HTML::PostedBroadcastChannelMessage message) =|
+    did_issue_web_lock_command(Web::PageId page_id, Web::WebLocks::LockCommand command) =|
     did_schedule_service_worker_job(Web::PageId page_id, Web::ServiceWorker::ServiceWorkerJobRequest request) => async (Web::ServiceWorker::ServiceWorkerJobResult result)
     did_request_service_worker_registration(Web::PageId page_id, Web::HTML::EnvironmentId environment_id, URL::URL client_url) => async (Vector<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot> registrations)
     did_request_service_worker_registrations(Web::PageId page_id, Web::HTML::EnvironmentId environment_id) => async (Vector<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot> registrations)
@@ -350,4 +352,5 @@ endpoint WebContentClient routed by Web::PageId page_id
     [NotRouted] start_worker_agent(Web::PageId page_id, Web::HTML::WorkerAgentStartRequest request) => (Web::HTML::WorkerAgentId agent_id, Optional<IPC::ChannelEnd<WebWorkerServerEndpoint>> worker_end, bool is_hosted_in_caller_process)
     [NotRouted] close_worker_agent(Web::PageId page_id, Web::HTML::WorkerAgentId agent_id, Web::HTML::WorkerAgentOwnerToken owner_token) =|
     [NotRouted] register_dedicated_worker(Web::PageId page_id, Web::HTML::WorkerAgentStartRequest request, IPC::ChannelEnd<WebWorkerClientEndpoint> end) =|
+    did_terminate_dedicated_worker(Web::HTML::WorkerAgentOwnerToken owner_token) =|
 }

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<body></body>
+<script src="include.js"></script>
+<script src="../data/web-locks.js"></script>
+<script>
+    // A lock can guard what its origin has stored, which is the same under every top-level site.
+    promiseTest(async () => {
+        const frame = await embedPage(uniqueLocalhostHostname("web-locks"));
+        const tabIsInAnotherProcess = await frame.run(async () => {
+            window.tab = await openTabInAnotherProcess();
+            return (await tab.run(processId)) !== processId();
+        });
+        println(`The tab of the frame's origin is in another process: ${tabIsInAnotherProcess}`);
+
+        await frame.run(() => localStorage.setItem("item", "stored by the frame"));
+        println(`The tab finds: ${await frame.run(() => tab.run(() => localStorage.getItem("item")))}`);
+
+        await frame.run(hold, "lock");
+        println(`Is available to the tab while the frame holds it: ${await frame.run(() => tab.run(isAvailable, "lock"))}`);
+        await frame.run(release, "lock");
+        await frame.run(() => tab.run(hold, "lock"));
+        println(`Is available to the frame while the tab holds it: ${await frame.run(isAvailable, "lock")}`);
+
+        frame.run(() => tab.run(() => window.close()));
+    });
+</script>

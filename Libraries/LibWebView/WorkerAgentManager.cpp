@@ -238,9 +238,20 @@ void WorkerAgentManager::register_dedicated_worker(WebContentClient& host, Reque
     }
 
     auto client = client_or_error.release_value();
+    client->set_owner_token(request.owner_token);
     set_up_worker(*client, request, outside_settings);
     auto serialized_outside_settings = outside_settings.serialize(request.outside_settings);
     start_worker(*client, move(request), serialized_outside_settings, false, Web::HighResolutionTime::unsafe_shared_current_time(), {});
+}
+
+// NB: The worker closes once its thread gets out of the builtin that it may be in, which can take long. Until then it
+//     must not keep others from its locks.
+void WorkerAgentManager::owner_did_terminate_dedicated_worker(WebContentClient const& host, Web::HTML::WorkerAgentOwnerToken owner_token)
+{
+    for (auto& client : m_clients) {
+        if (client->agent_type() == Web::HTML::AgentType::DedicatedWorker && client->host() == &host && client->owner_token() == owner_token)
+            client->end_web_locks();
+    }
 }
 
 // NB: A top-level site may run only so many workers at once, wherever its documents and workers start them. An opaque

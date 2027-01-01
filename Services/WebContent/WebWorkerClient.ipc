@@ -14,6 +14,7 @@
 #include <LibWebCommon/Permissions/Permissions.h>
 #include <LibWebCommon/ServiceWorker/CacheStorageTypes.h>
 #include <LibWebCommon/ServiceWorker/ServiceWorkerTypes.h>
+#include <LibWebCommon/WebLocks/WebLockMessages.h>
 
 endpoint WebWorkerClient {
     did_add_blob_url_entry(Web::HTML::EnvironmentId environment_id, Web::FileAPI::SerializedBlobURLEntry entry) => (Optional<Utf16String> url, URL::BlobURLEntry::Token token)
@@ -39,7 +40,9 @@ endpoint WebWorkerClient {
     request_compositor_connection(IPC::ChannelEnd<CompositorWebContentServerEndpoint> client) => async (u64 compositor_generation)
     did_release_image_decoder() =|
     did_post_broadcast_channel_message(Web::HTML::PostedBroadcastChannelMessage message) =|
+    did_issue_web_lock_command(Web::WebLocks::LockCommand command) =|
     register_dedicated_worker(Web::HTML::WorkerAgentStartRequest request, IPC::ChannelEnd<WebWorkerClientEndpoint> end) =|
+    did_terminate_dedicated_worker(Web::HTML::WorkerAgentOwnerToken owner_token) =|
     connect_to_indexed_db(Web::HTML::EnvironmentId environment_id) => (Optional<u64> client_id)
     indexed_db_request(u64 client_id, ByteBuffer request) =|
     disconnect_from_indexed_db(u64 client_id) =|

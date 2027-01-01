@@ -24,6 +24,7 @@
 #include <LibWebView/Export.h>
 #include <LibWebView/IndexedDBRegistry.h>
 #include <LibWebView/RequestServerSiteBindings.h>
+#include <LibWebView/WebLockRegistry.h>
 #include <WebContent/WebWorkerClientEndpoint.h>
 #include <WebContent/WebWorkerServerEndpoint.h>
 
@@ -37,7 +38,8 @@ namespace WebView {
 class WEBVIEW_API WebWorkerClient final
     : public IPC::ConnectionToServer<WebWorkerClientEndpoint, WebWorkerServerEndpoint>
     , public WebWorkerClientEndpoint
-    , public IndexedDBClientOwner {
+    , public IndexedDBClientOwner
+    , public WebLockClient {
     C_OBJECT_ABSTRACT(WebWorkerClient);
 
 public:
@@ -50,6 +52,10 @@ public:
     // Every dedicated worker has the agent ID 0.
     Web::HTML::WorkerAgentId agent_id() const { return m_agent_id; }
     Web::HTML::AgentType agent_type() const { return m_agent_type; }
+
+    // What the owner of a dedicated worker calls it, which no other dedicated worker of the process has.
+    Web::HTML::WorkerAgentOwnerToken owner_token() const { return m_owner_token; }
+    void set_owner_token(Web::HTML::WorkerAgentOwnerToken owner_token) { m_owner_token = owner_token; }
 
     // The sites this worker asked for the permissions of: at most its top-level site.
     Vector<URL::Origin> const& permission_origins() const { return m_permission_origins; }
@@ -97,7 +103,10 @@ public:
     virtual void did_release_image_decoder() override;
     virtual void request_compositor_connection(IPC::ChannelEnd<CompositorWebContentServerEndpoint> client, IPC::Reply<u64> reply) override;
     virtual void did_post_broadcast_channel_message(Web::HTML::PostedBroadcastChannelMessage) override;
+    virtual void did_issue_web_lock_command(Web::WebLocks::LockCommand) override;
+    virtual void send_web_lock_notice(Web::WebLocks::LockNotice) override;
     virtual void register_dedicated_worker(Web::HTML::WorkerAgentStartRequest request, IPC::ChannelEnd<WebWorkerClientEndpoint> end) override;
+    virtual void did_terminate_dedicated_worker(Web::HTML::WorkerAgentOwnerToken owner_token) override;
     virtual Messages::WebWorkerClient::ConnectToIndexedDbResponse connect_to_indexed_db(Web::HTML::EnvironmentId environment_id) override;
     virtual void indexed_db_request(u64 client_id, ByteBuffer request) override;
     virtual void disconnect_from_indexed_db(u64 client_id) override;
@@ -140,6 +149,7 @@ private:
     WeakPtr<WebContentClient> m_host;
     Optional<u64> m_image_decoder_client_generation;
     Web::HTML::WorkerAgentId m_agent_id { 0 };
+    Web::HTML::WorkerAgentOwnerToken m_owner_token { 0 };
     ResourceRequesterID m_resource_requester_id { next_resource_requester_id() };
     Web::HTML::AgentType m_agent_type;
     Vector<URL::Origin> m_permission_origins;

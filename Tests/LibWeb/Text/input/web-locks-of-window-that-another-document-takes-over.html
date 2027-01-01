@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<body></body>
+<script src="include.js"></script>
+<script>
+    // A same-origin document takes over the window of the initial about:blank document, and its environment with it. So
+    // the locks that were requested through that window are still held, until the document that took it over goes away.
+    promiseTest(async () => {
+        const isAvailable = name => navigator.locks.request(name, { ifAvailable: true }, lock => lock !== null);
+
+        const frame = document.createElement("iframe");
+        document.body.append(frame);
+        const frameWindow = frame.contentWindow;
+        frameWindow.markOfInitialWindow = true;
+        await new Promise(resolve => {
+            frameWindow.navigator.locks.request("lock", () => {
+                resolve();
+                return new Promise(() => {});
+            });
+        });
+        println(`Available while the initial document is there: ${await isAvailable("lock")}`);
+
+        await new Promise(resolve => {
+            frame.onload = resolve;
+            frame.src = "../data/blank.html";
+        });
+        println(`The window was taken over: ${frame.contentWindow.markOfInitialWindow === true}`);
+        println(`Available after that: ${await isAvailable("lock")}`);
+
+        const granted = navigator.locks.request("lock", () => println("Granted once the frame is removed"));
+        frame.remove();
+        await granted;
+    });
+</script>

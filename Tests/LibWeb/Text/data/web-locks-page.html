@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<body>
+<script src="web-locks.js"></script>
+<script>
+    const parameters = new URLSearchParams(location.search);
+    if (parameters.has("continue")) {
+        location.replace(parameters.get("continue"));
+    } else if (parameters.has("channel")) {
+        const channel = new BroadcastChannel(parameters.get("channel"));
+        runFunctionsFor(channel, channel);
+    } else {
+        const ownerWindow = opener ?? parent;
+        runFunctionsFor({ postMessage: message => ownerWindow.postMessage(message, "*") }, window);
+    }
+</script>
+</body>

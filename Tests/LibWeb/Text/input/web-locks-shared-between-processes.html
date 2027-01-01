@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<body></body>
+<script src="include.js"></script>
+<script src="../data/web-locks.js"></script>
+<script>
+    promiseTest(async () => {
+        const otherTab = await openTabInAnotherProcess();
+        println(`The other tab is in another process: ${(await otherTab.run(processId)) !== processId()}`);
+
+        println("== A lock that the other tab holds");
+        await otherTab.run(hold, "waited-for");
+        println(`Is available here: ${await isAvailable("waited-for")}`);
+        println(`Seen here: ${await lockState()}`);
+
+        println("== A request for it waits until the other tab releases it");
+        let isGranted = false;
+        const granted = hold("waited-for").then(() => (isGranted = true));
+        await requestsHaveArrived();
+        println(`Seen by the other tab: ${await otherTab.run(lockState)}`);
+        println(`Is granted before the release: ${isGranted}`);
+        println(`The other tab's lock is ${await otherTab.run(release, "waited-for")}`);
+        await granted;
+        println(`Seen by the other tab: ${await otherTab.run(lockState)}`);
+        println(`Is available to the other tab: ${await otherTab.run(isAvailable, "waited-for")}`);
+        println(`The lock here is ${await release("waited-for")}`);
+        println(`Is available to the other tab: ${await otherTab.run(isAvailable, "waited-for")}`);
+
+        println("== Shared locks of both tabs");
+        await hold("shared", { mode: "shared" });
+        await otherTab.run(hold, "shared", { mode: "shared" });
+        println(`Seen here: ${await lockState()}`);
+        println(`Is available as an exclusive lock: ${await isAvailable("shared")}`);
+        await release("shared");
+        await otherTab.run(release, "shared");
+
+        println("== Stealing");
+        await otherTab.run(hold, "stolen");
+        await hold("stolen", { steal: true });
+        println(`The other tab's lock ended with: ${await otherTab.run(outcome, "stolen")}`);
+        await otherTab.run(hold, "stolen", { steal: true });
+        println(`The lock here ended with: ${await outcome("stolen")}`);
+        println(`Seen here: ${await lockState()}`);
+        await otherTab.run(release, "stolen");
+
+        println("== An aborted request");
+        await otherTab.run(hold, "aborted");
+        const controller = new AbortController();
+        hold("aborted", { signal: controller.signal });
+        await requestsHaveArrived();
+        println(`Seen by the other tab: ${await otherTab.run(lockState)}`);
+        controller.abort();
+        println(`The request here ended with: ${await outcome("aborted")}`);
+        println(`Seen here: ${await lockState()}`);
+        await otherTab.run(release, "aborted");
+        println(`Seen here after the release: ${await lockState()}`);
+
+        otherTab.run(() => window.close());
+    });
+</script>

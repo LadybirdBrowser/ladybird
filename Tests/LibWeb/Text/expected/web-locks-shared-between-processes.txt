@@ -1,0 +1,24 @@
+The other tab is in another process: true
+== A lock that the other tab holds
+Is available here: false
+Seen here: held: waited-for (exclusive); pending: none
+== A request for it waits until the other tab releases it
+Seen by the other tab: held: waited-for (exclusive); pending: waited-for (exclusive)
+Is granted before the release: false
+The other tab's lock is released
+Seen by the other tab: held: waited-for (exclusive); pending: none
+Is available to the other tab: false
+The lock here is released
+Is available to the other tab: true
+== Shared locks of both tabs
+Seen here: held: shared (shared), shared (shared); pending: none
+Is available as an exclusive lock: false
+== Stealing
+The other tab's lock ended with: AbortError
+The lock here ended with: AbortError
+Seen here: held: stolen (exclusive); pending: none
+== An aborted request
+Seen by the other tab: held: aborted (exclusive); pending: aborted (exclusive)
+The request here ended with: AbortError
+Seen here: held: aborted (exclusive); pending: none
+Seen here after the release: held: none; pending: none

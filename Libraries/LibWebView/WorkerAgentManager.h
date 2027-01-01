@@ -68,6 +68,7 @@ public:
     StartedWorkerAgent start_worker_agent(WebContentClient&, Web::PageId page_id, CanonicalEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest);
 
     void register_dedicated_worker(WebContentClient& host, RequestServerSiteBindings const& owner_bindings, CanonicalEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest, IPC::ChannelEnd<WebWorkerClientEndpoint> end);
+    void owner_did_terminate_dedicated_worker(WebContentClient const& host, Web::HTML::WorkerAgentOwnerToken);
 
     // A service worker runs on a thread of a WebContent process of its own, which has no pages.
     struct ServiceWorkerAgent {

@@ -66,6 +66,7 @@ void WebWorkerClient::did_misbehave(StringView message_name, StringView reason)
 
 void WebWorkerClient::die()
 {
+    end_web_locks();
     remove_blob_url_entries();
     release_file_system_handles();
     IndexedDBRegistry::the().remove_owner(*this);
@@ -164,6 +165,7 @@ bool WebWorkerClient::may_read_local_files() const
 
 void WebWorkerClient::forget_inside_settings_of_closing_worker()
 {
+    end_web_locks();
     m_inside_settings = nullptr;
     m_script_blob_url = {};
 }
@@ -394,6 +396,16 @@ void WebWorkerClient::did_post_broadcast_channel_message(Web::HTML::PostedBroadc
         WorkerAgentManager::the().post_broadcast_channel_message(move(message), *settings, *this, m_is_private);
 }
 
+void WebWorkerClient::did_issue_web_lock_command(Web::WebLocks::LockCommand command)
+{
+    WebLockRegistry::the().handle_command(*this, session().ptr(), hosted_environment(command.environment_id).ptr(), command);
+}
+
+void WebWorkerClient::send_web_lock_notice(Web::WebLocks::LockNotice notice)
+{
+    async_web_lock_notice(move(notice));
+}
+
 void WebWorkerClient::did_schedule_service_worker_job(Web::ServiceWorker::ServiceWorkerJobRequest request, IPC::Reply<Web::ServiceWorker::ServiceWorkerJobResult> reply)
 {
     auto session = m_session.strong_ref();
@@ -621,6 +633,12 @@ void WebWorkerClient::register_dedicated_worker(Web::HTML::WorkerAgentStartReque
     if (!outside_settings.has_value() || !m_host)
         return;
     WorkerAgentManager::the().register_dedicated_worker(*m_host, m_request_server_site_bindings, *outside_settings, move(request), move(end));
+}
+
+void WebWorkerClient::did_terminate_dedicated_worker(Web::HTML::WorkerAgentOwnerToken owner_token)
+{
+    if (m_host)
+        WorkerAgentManager::the().owner_did_terminate_dedicated_worker(*m_host, owner_token);
 }
 
 Messages::WebWorkerClient::ConnectToIndexedDbResponse WebWorkerClient::connect_to_indexed_db(Web::HTML::EnvironmentId environment_id)
