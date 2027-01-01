@@ -144,3 +144,116 @@ fn dtd_defaulted_name_errors_come_before_the_element() {
     assert_eq!(document.errors.len(), 1);
     assert!((0..document.tape.len()).all(|row| kind_of(&document, row) != kind::START));
 }
+
+fn first_error(source: &str) -> Option<String> {
+    let document = parse(source.as_bytes(), Options::default());
+    document.errors.first().map(|error| error.message.to_string())
+}
+
+fn parses(source: &str) -> bool {
+    first_error(source).is_none()
+}
+
+#[test]
+fn documents_that_end_early_are_errors() {
+    assert!(!parses("<C>]]>"));
+    // A character reference that does not fit in 32 bits.
+    assert!(!parses("<G>&#6666666666"));
+}
+
+#[test]
+fn predefined_entities_are_text() {
+    let source = b"<a>Well hello &amp;, &lt;, &gt;, &apos;, and &quot;!</a>";
+    let document = parse(source, Options::default());
+    assert!(document.errors.is_empty());
+    let text: String = (0..document.tape.len())
+        .filter(|&row| kind_of(&document, row) == kind::TEXT)
+        .map(|row| string(&document, source, row))
+        .collect();
+    assert_eq!(text, "Well hello &, <, >, ', and \"!");
+}
+
+#[test]
+fn names_need_not_be_ascii() {
+    assert!(parses("<div 中文=\"\"></div>"));
+}
+
+#[test]
+fn a_dtd_defaulted_attribute_name_must_be_a_qualified_name() {
+    for name in ["a::b", "a:", ":b", "a:b:c", "a:1b"] {
+        assert!(!parses(&format!(
+            "<!DOCTYPE svg [<!ATTLIST svg {name} CDATA \"\">]><svg xmlns:a=\"urn:a\"/>"
+        )));
+    }
+    assert_eq!(
+        first_error("<!DOCTYPE svg [<!ATTLIST svg a::b CDATA \"\">]><svg xmlns:a=\"urn:a\"/>").unwrap(),
+        "Attribute name 'a::b' is not a qualified name"
+    );
+
+    // U+1200 became a NameStartChar in XML 1.0 fifth edition: the parser and the NCName check have to agree on it.
+    for name in ["a:b", "b", "\u{1200}"] {
+        assert!(parses(&format!(
+            "<!DOCTYPE svg [<!ATTLIST svg {name} CDATA \"\">]><svg xmlns:a=\"urn:a\"/>"
+        )));
+    }
+}
+
+#[test]
+fn a_dtd_defaulted_namespace_prefix_must_be_an_ncname() {
+    assert!(!parses(
+        "<!DOCTYPE svg [<!ATTLIST svg xmlns:a:b CDATA \"urn:a\">]><svg/>"
+    ));
+    assert_eq!(
+        first_error("<!DOCTYPE svg [<!ATTLIST svg xmlns:a::b CDATA \"urn:a\">]><svg/>").unwrap(),
+        "Namespace prefix 'a::b' is not an NCName"
+    );
+    assert!(parses(
+        "<!DOCTYPE svg [<!ATTLIST svg xmlns:a CDATA \"urn:a\">]><svg a:b=\"\"/>"
+    ));
+}
+
+#[test]
+fn a_dtd_defaulted_namespace_declaration_must_respect_reserved_bindings() {
+    const XML: &str = "http://www.w3.org/XML/1998/namespace";
+    const XMLNS: &str = "http://www.w3.org/2000/xmlns/";
+    let declares = |attribute: &str, default: &str, namespace: &str, tag: &str| {
+        first_error(&format!(
+            "<!DOCTYPE svg [<!ATTLIST svg {attribute} CDATA {default}\"{namespace}\">]>{tag}"
+        ))
+    };
+
+    // The XML namespace name belongs to the xml prefix alone.
+    assert_eq!(
+        declares("xmlns:p", "", XML, "<svg p:lang=\"e\"/>").unwrap(),
+        "Namespace prefix 'p' must not be bound to the XML namespace"
+    );
+    assert!(declares("xmlns:p", "#FIXED ", XML, "<svg p:lang=\"e\"/>").is_some());
+    assert!(declares("xmlns", "", XML, "<svg/>").is_some());
+    // The xmlns prefix is never declared, and its namespace name is never bound.
+    assert!(declares("xmlns:xmlns", "", "urn:x", "<svg/>").is_some());
+    assert!(declares("xmlns:p", "", XMLNS, "<svg/>").is_some());
+    assert!(declares("xmlns", "", XMLNS, "<svg/>").is_some());
+    // A prefix can't be bound to an empty namespace name; the default namespace can be.
+    assert!(declares("xmlns:p", "", "", "<svg/>").is_some());
+    assert!(declares("xmlns", "", "", "<svg/>").is_none());
+
+    assert!(
+        declares(
+            "xmlns:p",
+            "",
+            "http://www.w3.org/XML/1998/namespacX",
+            "<svg p:lang=\"e\"/>"
+        )
+        .is_none()
+    );
+    assert!(declares("xmlns", "", "urn:x", "<svg/>").is_none());
+}
+
+#[test]
+fn the_default_namespace_is_no_binding_of_the_xmlns_prefix() {
+    assert!(!parses("<b xmlns=\"urn:x\"><xmlns:a/></b>"));
+    assert_eq!(
+        first_error("<xmlns:a xmlns=\"urn:x\"/>").unwrap(),
+        "Namespace prefix xmlns on a is not defined"
+    );
+}
