@@ -307,46 +307,6 @@ bool Node::is_scripting_disabled() const
     return !document().browsing_context() || HTML::is_scripting_disabled(HTML::relevant_settings_object(*this));
 }
 
-// https://dom.spec.whatwg.org/#locate-a-namespace
-static Optional<Utf16String> located_namespace(RustFFI::LocatedNamespace located)
-{
-    switch (located.kind) {
-    case RustFFI::LocatedNamespaceKind::Null:
-        return {};
-    case RustFFI::LocatedNamespaceKind::Xml:
-        return Web::Namespace::XML.to_utf16_string();
-    case RustFFI::LocatedNamespaceKind::Xmlns:
-        return Web::Namespace::XMLNS.to_utf16_string();
-    case RustFFI::LocatedNamespaceKind::String:
-        return Utf16String::from_raw(located.string);
-    }
-    VERIFY_NOT_REACHED();
-}
-
-// https://dom.spec.whatwg.org/#locate-a-namespace
-Optional<Utf16String> Node::locate_a_namespace(Optional<Utf16View> prefix) const
-{
-    // NB: libweb_rust runs the algorithm, see Rust/src/dom/queries.rs.
-    Optional<Utf16String> prefix_string;
-    if (prefix.has_value())
-        prefix_string = Utf16String::from_utf16(*prefix);
-    return located_namespace(RustFFI::rust_dom_locate_a_namespace(this, prefix_string.has_value() ? prefix_string->raw_identity() : 0, !prefix_string.has_value()));
-}
-
-// https://dom.spec.whatwg.org/#dom-node-isdefaultnamespace
-bool Node::is_default_namespace(Optional<Utf16View> namespace_) const
-{
-    // 1. If namespace is the empty string, then set it to null.
-    if (namespace_.has_value() && namespace_->is_empty())
-        namespace_ = {};
-
-    // 2. Let defaultNamespace be the result of running locate a namespace for this using null.
-    auto default_namespace = locate_a_namespace({});
-
-    // 3. Return true if defaultNamespace is the same as namespace; otherwise false.
-    return default_namespace == namespace_;
-}
-
 // https://dom.spec.whatwg.org/#concept-node-length
 size_t Node::length() const
 {

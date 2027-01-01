@@ -105,19 +105,11 @@ fn dump_fragment(
     fragment: &FragmentRecord,
     fragment_index: usize,
     indent: usize,
-    interactive: bool,
 ) {
-    let (color_on, color_off): (&[u8], &[u8]) = if interactive {
-        (b"\x1b[35;1m", b"\x1b[0m")
-    } else {
-        (b"", b"")
-    };
     push_indent(out, indent);
     out.extend_from_slice(b"  ");
-    out.extend_from_slice(color_on);
     out.extend_from_slice(b"frag ");
     push_usize(out, fragment_index);
-    out.extend_from_slice(color_off);
     let Some(kind) = layout_arena.node_kind_if_live(fragment.layout_node) else {
         out.extend_from_slice(b" with detached layout node\n");
         return;
@@ -158,7 +150,6 @@ pub(crate) fn dump_block_fragments(
     layout_arena: &impl PaintableRowsRead,
     block: NodeSlotId,
     indent: usize,
-    interactive: bool,
 ) {
     let mut fragment_index = 0usize;
     for fragment in layout_arena.committed_side_data(block).fragments() {
@@ -167,7 +158,7 @@ pub(crate) fn dump_block_fragments(
         {
             continue;
         }
-        dump_fragment(out, layout_arena, fragment, fragment_index, indent, interactive);
+        dump_fragment(out, layout_arena, fragment, fragment_index, indent);
         fragment_index += 1;
     }
 }
@@ -177,7 +168,6 @@ pub(crate) fn dump_inline_piece_fragments(
     layout_arena: &impl PaintableRowsRead,
     inline_paintable: NodeSlotId,
     indent: usize,
-    interactive: bool,
 ) {
     let Some(root) = layout_arena.inline_pieces_root(inline_paintable) else {
         return;
@@ -194,14 +184,7 @@ pub(crate) fn dump_inline_piece_fragments(
             {
                 continue;
             }
-            dump_fragment(
-                out,
-                layout_arena,
-                fragment,
-                fragment_index_within_piece,
-                indent,
-                interactive,
-            );
+            dump_fragment(out, layout_arena, fragment, fragment_index_within_piece, indent);
             fragment_index_within_piece += 1;
         }
     }

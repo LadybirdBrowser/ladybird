@@ -39,7 +39,6 @@ use crate::html::presentational_hints::attribute;
 use crate::render_state::BegunRead;
 use crate::stage::MainThread;
 use crate::stage::MayRunScript;
-use ak::Utf16View;
 use libgc_api::Trace;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
@@ -839,25 +838,6 @@ pub fn list_length(cx: impl OnMainThread, scope: &NodeCell) -> usize {
 pub unsafe extern "C" fn rust_css_number_of_style_sheets(document: &NodeCell) -> usize {
     // SAFETY: Guaranteed by the caller.
     list_length(unsafe { crate::dom::bindings::OnMainThreadByContract::new() }, document)
-}
-
-/// Prints what `describe` says about each style sheet of `document` and of its shadow trees, for developers.
-pub fn dump_style_sheets(
-    cx: impl OnMainThread,
-    document: &NodeCell,
-    describe: &mut dyn FnMut(&NativeStyleSheet) -> ak::Utf16String,
-) {
-    let main_thread = &MainThread::of(cx);
-    let document = crate::dom::bindings::node(cx, document);
-    let print = &mut |sheet: &NativeStyleSheet| ak::dbgln!("{}", Utf16View::from(describe(sheet).as_units()).to_utf8());
-    ak::dbgln!("=== In document: ===");
-    for_each_sheet(document, FfiScopeSheets::List, print);
-    for shadow_root in shadow_roots(document) {
-        let host = shadow_root.host().expect("a shadow root has a host");
-        let host = crate::dom::render_state_testing::debug_description(main_thread, host);
-        ak::dbgln!("=== In shadow root {}: ===", String::from_utf16_lossy(&host));
-        for_each_sheet(shadow_root, FfiScopeSheets::ListAndAdopted, print);
-    }
 }
 
 /// Replaces the rules of the view transition sheet of `document` with those `text` is the text of.

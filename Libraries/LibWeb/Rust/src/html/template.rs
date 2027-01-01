@@ -7,8 +7,6 @@
 //! The template element, https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
 
 use crate::dom::adopt::adopt_from_other_document;
-use crate::dom::entry_node::EntryNode;
-use core::ptr::NonNull;
 
 use libgc_api::Trace;
 
@@ -19,7 +17,6 @@ use crate::dom::document::create_document;
 use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DOCUMENT_IS_HTML_DOCUMENT, NodeMember};
 use crate::dom::node_objects::create_document_fragment;
@@ -185,11 +182,4 @@ pub(crate) fn adopting_steps(tree: &mut TreeChange<'_, '_>, node: NodeRef, _old_
     if document != old_document {
         adopt_from_other_document(tree, contents, old_document, document);
     }
-}
-
-/// The template contents of `template`, a template element.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_template_contents(template: EntryNode<'_>) -> NonNull<NodeCell> {
-    let (_, template) = template.enter();
-    NonNull::from(template_contents(template).cell())
 }

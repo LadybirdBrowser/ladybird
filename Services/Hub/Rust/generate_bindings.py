@@ -92,7 +92,6 @@ APPLICATION_METHODS = {
     "set_shows_line_box_borders",
     "set_shows_caret_hit_test_debug_overlay",
     "set_shows_compositor_layers",
-    "dump_cookies",
     "crash_compositor_process",
     "reset_private_browsing_session",
     "set_extension_pinned",

@@ -18,7 +18,6 @@ use libgc_api::Trace;
 
 use super::element_core::ELEMENT_MAY_HAVE_SYNTHETIC_PSEUDO_ELEMENTS;
 use super::element_core::InstalledStyleField;
-use super::entry_node::EntryNode;
 use super::layout_invalidation::publish_dom_paint_facts;
 use super::node_core::ElementMember;
 use super::node_ref::NodeRef;
@@ -253,12 +252,6 @@ pub(super) fn ensure_synthetic_pseudo_element<'a>(
     }
     let synthetic = elements.synthetic(pseudo_element).expect("the pseudo-element was made");
     &synthetic.installed_style
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_associated_shadow_host_pseudo_element_plus_one(element: EntryNode<'_>) -> u8 {
-    let (_, element) = element.enter();
-    associated_shadow_host_pseudo_element_plus_one(element)
 }
 
 /// What the synthetic pseudo-element `pseudo_element` of `element` has scrolled to.

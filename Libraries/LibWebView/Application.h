@@ -600,7 +600,6 @@ public:
 
     bool devtools_enabled() const { return m_devtools; }
     Optional<u16> bound_devtools_port() const { return m_bound_devtools_port; }
-    void dump_cookies() const;
     void crash_compositor_process();
     bool has_compositor_process() const { return m_compositor_client; }
 

@@ -43,7 +43,6 @@
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLSlotElement.h>
-#include <LibWeb/HTML/HTMLTemplateElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
@@ -237,16 +236,6 @@ void Element::request_fullscreen_for_webdriver(GC::Ref<WebIDL::Promise> promise)
     web_page_request_fullscreen_for_webdriver(*this, *promise);
 }
 
-void Element::for_each_attribute(Function<void(Utf16FlyString, Utf16String)> callback) const
-{
-    synchronize_all_attributes();
-    for (size_t index = 0; index < m_element_core.data.size(); ++index) {
-        auto name = m_element_core.data.at(index).name.as_string();
-        auto value = m_element_core.data.at(index).value;
-        callback(move(name), move(value));
-    }
-}
-
 void Element::for_each_attribute(Function<void(QualifiedName, Utf16String)> callback) const
 {
     synchronize_all_attributes();
@@ -267,14 +256,6 @@ ReadonlySpan<Element::Attribute> Element::attribute_list() const
 {
     synchronize_all_attributes();
     return m_element_core.data.span();
-}
-
-Optional<CSS::PseudoElement> Element::associated_shadow_host_pseudo_element() const
-{
-    auto pseudo_element_plus_one = RustFFI::rust_dom_element_associated_shadow_host_pseudo_element_plus_one(this);
-    if (pseudo_element_plus_one == 0)
-        return {};
-    return static_cast<CSS::PseudoElement>(pseudo_element_plus_one - 1);
 }
 
 Optional<Utf16FlyString> Element::name() const

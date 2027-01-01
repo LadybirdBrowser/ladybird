@@ -4207,13 +4207,6 @@ ContentBlockingSnapshot ViewImplementation::content_blocking_snapshot() const
 
 void ViewImplementation::debug_request(ByteString const& request, ByteString const& argument)
 {
-    if (request == "dump-session-history"sv)
-        dump_session_history("debug-request"sv, SessionHistoryDumpMode::Always);
-    if (request == "dump-site-isolation-process-tree"sv) {
-        dbgln("{}", page().dump_process_tree());
-        return;
-    }
-
     page().async_debug_request(request, argument);
 }
 
@@ -6468,9 +6461,9 @@ void ViewImplementation::did_reset_state_for_testing(
         promise->resolve({});
 }
 
-void ViewImplementation::dump_session_history(StringView reason, SessionHistoryDumpMode mode) const
+void ViewImplementation::dump_session_history(StringView reason) const
 {
-    if (mode == SessionHistoryDumpMode::IfDebuggingEnabled && !history_debug_enabled())
+    if (!history_debug_enabled())
         return;
 
     auto traversal = traversable().browser_history_traversal_for_testing();

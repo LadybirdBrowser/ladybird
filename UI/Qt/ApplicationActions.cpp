@@ -744,23 +744,6 @@ void Application::create_debug_actions(PageOptions const& options)
         });
     };
 
-    auto* dump_menu = m_debug_menu->addMenu("Dump");
-    add_menu_action(*dump_menu, "Session History Tree"sv, debug_request("dump-session-history"sv));
-    add_menu_action(*dump_menu, "DOM Tree"sv, debug_request("dump-dom-tree"sv));
-    add_menu_action(*dump_menu, "Layout Tree"sv, debug_request("dump-layout-tree"sv));
-    add_menu_action(*dump_menu, "Stacking Context Tree"sv, debug_request("dump-stacking-context-tree"sv));
-    add_menu_action(*dump_menu, "Site Isolation Process Tree"sv, debug_request("dump-site-isolation-process-tree"sv));
-    add_menu_action(*dump_menu, "Display List"sv, debug_request("dump-display-list"sv));
-    add_menu_action(*dump_menu, "Style Sheets"sv, debug_request("dump-style-sheets"sv));
-    add_menu_action(*dump_menu, "All Resolved Styles"sv, debug_request("dump-all-resolved-styles"sv));
-    add_menu_action(*dump_menu, "Cookies"sv, []() { HubConnection::the().async_dump_cookies(); });
-    add_menu_action(*dump_menu, "Local Storage"sv, debug_request("dump-local-storage"sv));
-    add_menu_action(*dump_menu, "Session Storage"sv, debug_request("dump-session-storage"sv));
-    add_menu_action(*dump_menu, "GC Graph"sv, on_active_view([](auto& view) {
-        HubConnection::the().async_view_dump_gc_graph(view.view_id());
-    }));
-    m_debug_menu->addSeparator();
-
     auto add_switch = [&](StringView name, bool checked, Function<void(bool)> callback) {
         auto* action = add_checkable_menu_action(*m_debug_menu, name, move(callback));
         action->setChecked(checked);
@@ -789,6 +772,9 @@ void Application::create_debug_actions(PageOptions const& options)
     m_debug_menu->addSeparator();
 
     add_menu_action(*m_debug_menu, "Report Leaked Documents"sv, debug_request("report-leaked-documents"sv));
+    add_menu_action(*m_debug_menu, "Dump GC Graph"sv, on_active_view([](auto& view) {
+        HubConnection::the().async_view_dump_gc_graph(view.view_id());
+    }));
     add_menu_action(*m_debug_menu, "Collect Garbage"sv, debug_request("collect-garbage"sv));
     add_menu_action(*m_debug_menu, "Crash Current Page"sv, debug_request("crash-current-page"sv));
     add_menu_action(*m_debug_menu, "Crash Compositor Process"sv, []() { HubConnection::the().async_crash_compositor_process(); });

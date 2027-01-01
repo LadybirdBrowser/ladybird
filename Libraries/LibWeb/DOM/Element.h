@@ -93,10 +93,7 @@ public:
     ReadonlySpan<Attribute> attribute_list() const;
 
     void for_each_attribute(Function<void(QualifiedName, Utf16String)>) const;
-    void for_each_attribute(Function<void(Utf16FlyString, Utf16String)>) const;
     void synchronize_all_attributes() const;
-
-    Optional<CSS::PseudoElement> associated_shadow_host_pseudo_element() const;
 
     void request_fullscreen_for_webdriver(GC::Ref<WebIDL::Promise>);
 

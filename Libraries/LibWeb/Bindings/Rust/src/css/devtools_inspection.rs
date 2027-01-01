@@ -16,8 +16,8 @@ use libweb_rust::applied_rules::{
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::inspected_style::{
-    ComputedProperty, InspectedBox, InspectedLayout, UsedFont, dump_computed_styles, inspected_computed_style,
-    inspected_layout, prepare_to_inspect, used_fonts,
+    ComputedProperty, InspectedBox, InspectedLayout, UsedFont, inspected_computed_style, inspected_layout,
+    prepare_to_inspect, used_fonts,
 };
 use libweb_rust::{NativeRuleType, NativeStyleSheet};
 
@@ -266,10 +266,4 @@ pub extern "C" fn web_css_inspect_element(
         }
     };
     json.append_to(builder);
-}
-
-/// Logs the computed style of every element of the document.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_css_dump_computed_styles(document: &NodeCell) {
-    dump_computed_styles(on_main_thread(), document);
 }

@@ -16,26 +16,6 @@ namespace HTTP::Cookie {
 
 static constexpr auto LAX_ALLOWING_UNSAFE_MAXIMUM_COOKIE_AGE = AK::Duration::from_seconds(120);
 
-static String time_to_string(UnixDateTime const& time)
-{
-    return MUST(time.to_string("%Y-%m-%d %H:%M:%S %Z"sv));
-}
-
-String Cookie::creation_time_to_string() const
-{
-    return time_to_string(creation_time);
-}
-
-String Cookie::last_access_time_to_string() const
-{
-    return time_to_string(last_access_time);
-}
-
-String Cookie::expiry_time_to_string() const
-{
-    return time_to_string(expiry_time);
-}
-
 StringView same_site_to_string(SameSite same_site)
 {
     switch (same_site) {

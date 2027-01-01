@@ -4779,11 +4779,6 @@ void Application::set_shows_compositor_layers(bool shows)
     });
 }
 
-void Application::dump_cookies() const
-{
-    m_default_session->cookie_jar->dump_cookies();
-}
-
 // The options every page hosting the tab's document runs with.
 void Application::apply_view_options(Badge<ViewImplementation>, WebContentPage& page)
 {

@@ -50,10 +50,6 @@ struct SameSiteContext {
 };
 
 struct Cookie {
-    String creation_time_to_string() const;
-    String last_access_time_to_string() const;
-    String expiry_time_to_string() const;
-
     String name;
     String value;
     SameSite same_site { SameSite::Default };

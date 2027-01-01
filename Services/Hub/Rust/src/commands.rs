@@ -551,7 +551,6 @@ impl Handler for Rc<Service> {
         set_shows_line_box_borders => SetShowsLineBoxBorders,
         set_shows_caret_hit_test_debug_overlay => SetShowsCaretHitTestDebugOverlay,
         set_shows_compositor_layers => SetShowsCompositorLayers,
-        dump_cookies => DumpCookies,
         crash_compositor_process => CrashCompositorProcess,
         launch_devtools_client => LaunchDevtoolsClient,
         reset_private_browsing_session => ResetPrivateBrowsingSession,

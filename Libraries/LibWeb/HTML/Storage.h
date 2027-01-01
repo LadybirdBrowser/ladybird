@@ -30,8 +30,6 @@ public:
     };
 
     void for_each_item(Function<void(Utf16String const& key, Utf16String const& value)> const&);
-
-    void dump();
 };
 
 }

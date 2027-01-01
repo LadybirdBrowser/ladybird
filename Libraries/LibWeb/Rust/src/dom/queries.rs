@@ -20,7 +20,6 @@ use super::strings::BorrowedString;
 use super::strings::FlyStringField;
 use super::strings::units_equal;
 use super::strings::units_equal_ascii;
-use crate::dom::entry_node::EntryNode;
 use crate::editing::algorithms::is_text;
 use crate::stage::MainThread;
 use crate::stage::MayRunScript;
@@ -459,7 +458,6 @@ pub(crate) fn child_text_content(main_thread: &MainThread<'_>, node: NodeRef) ->
 }
 
 /// What locating a namespace answers, as C++ reads it.
-#[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum LocatedNamespaceKind {
     Null,
@@ -472,8 +470,7 @@ pub enum LocatedNamespaceKind {
 }
 
 /// What locating a namespace or a namespace prefix answers: a kind, and for LocatedNamespaceKind::String, the raw word
-/// of a string the node keeps, which C++ takes a reference of its own to.
-#[repr(C)]
+/// of a string the node keeps, which the caller takes a reference of its own to.
 pub struct LocatedNamespace {
     pub kind: LocatedNamespaceKind,
     pub string: usize,
@@ -715,25 +712,6 @@ pub(crate) fn for_each_namespace_declaration_in_scope(
             declare(None, namespace.units());
         }
     }
-}
-
-/// Locates a namespace for the node using the prefix `prefix`, which is null where `prefix_is_null` says so.
-/// https://dom.spec.whatwg.org/#locate-a-namespace
-///
-/// # Safety
-///
-/// The node must be live, `prefix` the raw word of a live string unless `prefix_is_null`, and the
-/// call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_locate_a_namespace(
-    node: EntryNode<'_>,
-    prefix: usize,
-    prefix_is_null: bool,
-) -> LocatedNamespace {
-    let (_, node) = node.enter();
-    // SAFETY: The prefix is live for the call.
-    let prefix = (!prefix_is_null).then(|| unsafe { BorrowedString::from_raw(prefix) });
-    locate_a_namespace(node, prefix)
 }
 
 /// The result of lookupPrefix(namespace) on the node, for a namespace that is neither null nor the empty string.

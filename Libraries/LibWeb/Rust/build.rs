@@ -551,8 +551,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "MediaCore".to_string(),
         "ShadowRootCore".to_string(),
         "ToggleAttributeForce".to_string(),
-        "LocatedNamespace".to_string(),
-        "LocatedNamespaceKind".to_string(),
         "DecodedImageKind".to_string(),
         "DecodedImageDataFacts".to_string(),
         "AnimatedImageFactsForTesting".to_string(),
