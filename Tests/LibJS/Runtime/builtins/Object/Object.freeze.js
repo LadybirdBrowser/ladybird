@@ -265,3 +265,109 @@ test("indexed integrity checks honor attributes and preserve accessors", () => {
     expect(Object.isFrozen(o)).toBeTrue();
     expect(Object.keys(o)).toEqual(["3", "400000"]);
 });
+
+test("sealing and freezing a dictionary copy leaves the original writable", () => {
+    const source = {};
+    for (let i = 0; i < 200; ++i) source["key" + i] = i;
+    const copy = Object.assign({}, source);
+    expect(Object.keys(copy)).toEqual(Object.keys(source));
+    const another = { ...source };
+    Object.seal(copy);
+    expect(Object.isSealed(copy)).toBeTrue();
+    expect(Object.isFrozen(copy)).toBeFalse();
+    expect(Reflect.deleteProperty(copy, "key0")).toBeFalse();
+    expect(Reflect.set(copy, "key1", 42)).toBeTrue();
+    Object.freeze(copy);
+    expect(Reflect.set(copy, "key1", 1)).toBeFalse();
+    expect(Object.isFrozen(copy)).toBeTrue();
+    expect(copy.key1).toBe(42);
+    expect(Object.isExtensible(source)).toBeTrue();
+    expect(Reflect.deleteProperty(source, "key0")).toBeTrue();
+    expect(Reflect.set(another, "key1", 99)).toBeTrue();
+    expect(Object.keys(copy)).toHaveLength(200);
+    expect(copy.key0).toBe(0);
+    expect(source.key1).toBe(1);
+});
+
+test("freezing a dictionary preserves accessors, symbols and order", () => {
+    let calls = 0;
+    const key = Symbol();
+    const object = {
+        get first() {
+            ++calls;
+        },
+        [key]: 17,
+    };
+    for (let i = 0; i < 200; ++i) object["k" + i] = i;
+    delete object.k7;
+    Object.defineProperty(object, "x", { value: 1, writable: true });
+    const keys = Reflect.ownKeys(object);
+    const getter = Object.getOwnPropertyDescriptor(object, "first").get;
+    Object.freeze(object);
+    expect(Object.isFrozen(object)).toBeTrue();
+    expect(Reflect.ownKeys(object)).toEqual(keys);
+    expect(Object.getOwnPropertyDescriptor(object, "first").get).toBe(getter);
+    expect(Reflect.set(object, "x", 3)).toBeFalse();
+    expect(Reflect.set(object, key, 5)).toBeFalse();
+    expect(calls).toBe(0);
+});
+
+test("copies of a dictionary detach from shared sealed and frozen tables independently", () => {
+    const source = {};
+    for (let i = 0; i < 200; ++i) source["key" + i] = i;
+    const one = Object.seal({ ...source });
+    const two = Object.seal({ ...source });
+    const frozen = Object.freeze({ ...source });
+    Object.defineProperty(one, "key3", { writable: false });
+    expect(Reflect.set(one, "key3", 100)).toBeFalse();
+    expect(Reflect.set(two, "key3", 200)).toBeTrue();
+    expect(Reflect.set(frozen, "key3", 300)).toBeFalse();
+    Object.freeze(two);
+    expect(Object.isFrozen(one)).toBeFalse();
+    expect(Object.isFrozen(two)).toBeTrue();
+    expect(Object.isFrozen(frozen)).toBeTrue();
+    expect(two.key3).toBe(200);
+    expect(frozen.key3).toBe(3);
+    const three = Object.seal({ ...source });
+    expect(Reflect.set(three, "key3", 300)).toBeTrue();
+    expect(Reflect.deleteProperty(three, "key3")).toBeFalse();
+    source.after = 42;
+    expect(Object.freeze({ ...source }).after).toBe(42);
+    expect(Object.hasOwn(frozen, "after")).toBeFalse();
+});
+
+test("only freezing reads each descriptor before changing a proxy property", () => {
+    function changes(operation) {
+        const log = [];
+        const target = {
+            data: 1,
+            get accessor() {
+                throw new Error("unexpected getter");
+            },
+        };
+        operation(
+            new Proxy(target, {
+                getOwnPropertyDescriptor(target, key) {
+                    log.push(["read", key]);
+                    return Reflect.getOwnPropertyDescriptor(target, key);
+                },
+                defineProperty(target, key, descriptor) {
+                    log.push(["define", key, descriptor]);
+                    return Reflect.defineProperty(target, key, descriptor);
+                },
+            })
+        );
+        return log;
+    }
+
+    expect(changes(Object.seal)).toEqual([
+        ["define", "data", { configurable: false }],
+        ["define", "accessor", { configurable: false }],
+    ]);
+    expect(changes(Object.freeze)).toEqual([
+        ["read", "data"],
+        ["define", "data", { configurable: false, writable: false }],
+        ["read", "accessor"],
+        ["define", "accessor", { configurable: false }],
+    ]);
+});
