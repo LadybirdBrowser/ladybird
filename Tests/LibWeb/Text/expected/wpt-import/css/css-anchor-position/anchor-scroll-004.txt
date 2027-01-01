@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	Initial position of the targets
+Pass	#target1 should scroll with #anchor1
+Pass	#target2 should scroll with #anchor2

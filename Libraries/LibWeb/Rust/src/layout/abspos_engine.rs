@@ -784,12 +784,31 @@ impl AbsposEngine<'_> {
         {
             return false;
         }
-        let mut ancestor = arena.node_containing_block_if_live(anchor_box);
-        while let Some(block) = ancestor {
+        let containing_block_search = |node: Node| {
+            let mut search =
+                abspos_inputs::ContainingBlockSearch::starting_at(node, self.facts(node).is_fixed_position());
+            arena.continue_containing_block_search(&mut search, NodeSlotId::INVALID);
+            search
+        };
+        let mut contained = anchor_box;
+        while let Some(block) = arena.node_containing_block_if_live(contained) {
             if block == containing_block {
-                return true;
+                // NB: An inline box that contains the positioned box only contains the anchor if that is in it as well.
+                let inline_containing_block = containing_block_search(positioned_box).inline_containing_block;
+                if inline_containing_block.is_invalid() {
+                    return true;
+                }
+                let container = if self.facts(contained).is_absolutely_positioned() {
+                    containing_block_search(contained).inline_containing_block
+                } else {
+                    contained
+                };
+                return !container.is_invalid()
+                    && std::iter::successors(Some(container), |&node| arena.node_parent_if_live(node))
+                        .take_while(|&node| node != block)
+                        .any(|node| node == inline_containing_block);
             }
-            ancestor = arena.node_containing_block_if_live(block);
+            contained = block;
         }
         false
     }
@@ -4263,7 +4282,10 @@ impl<'pass> AbsposEngine<'pass> {
             //     functions resolve against.
             let anchor_resolution_geometry = containing_block_info_override
                 .map(|info| info.rect)
-                .or(scrollable_containing_block)
+                .or(
+                    (inline_containing_block_rect.is_some() || scrollable_containing_block.is_some())
+                        .then_some(base_containing_block_info.rect),
+                )
                 .map_or(containing_block_geometry, |rect| {
                     ContainingBlockGeometry::of_rect_in(&containing_block_geometry, rect)
                 });
