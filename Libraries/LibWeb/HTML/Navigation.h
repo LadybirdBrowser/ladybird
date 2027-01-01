@@ -41,7 +41,7 @@ public:
     void set_focus_changed_during_ongoing_navigation(bool);
     void set_was_initial_about_blank_opened();
 
-    bool fire_a_traverse_navigate_event(SessionHistoryEntry& destination_she, UserNavigationInvolvement = UserNavigationInvolvement::None, Optional<CrossProcessId> paused_traversal_check_id = {});
+    bool fire_a_traverse_navigate_event(SessionHistoryEntry& destination_she, UserNavigationInvolvement);
     bool fire_a_download_request_navigate_event(URL::URL const& destination_url, UserNavigationInvolvement, GC::Ptr<DOM::Element> source_element, Utf16String const& filename);
 
     void initialize_the_navigation_api_entries_for_reconstructed_session_history(Vector<NonnullRefPtr<SessionHistoryEntry>> const& new_shes, SessionHistoryEntry& initial_she);

@@ -25,7 +25,6 @@
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/HTML/BrowsingContext.h>
-#include <LibWeb/HTML/CheckUnloadingCanceledState.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
@@ -179,8 +178,6 @@ void Page::visit_edges(GC::Cell::Visitor& visitor)
     visitor.visit(m_state);
     visitor.visit(m_on_pending_dialog_closed);
     visitor.visit(m_offscreen_canvases_pending_placeholder_commit);
-
-    visitor.visit(m_unloading_canceled_checks);
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#user-attention
@@ -1592,16 +1589,6 @@ void Page::request_display_capture(HTML::CrossProcessId requesting_document_id, 
 {
     VERIFY(options.offer_monitors || options.offer_windows);
     client().page_did_request_display_capture(requesting_document_id, options, show_cursor, callback);
-}
-
-void Page::add_unloading_canceled_check(Badge<HTML::CheckUnloadingCanceledState>, GC::Ref<HTML::CheckUnloadingCanceledState> check)
-{
-    m_unloading_canceled_checks.set(check);
-}
-
-void Page::remove_unloading_canceled_check(Badge<HTML::CheckUnloadingCanceledState>, GC::Ref<HTML::CheckUnloadingCanceledState> check)
-{
-    m_unloading_canceled_checks.remove(check);
 }
 
 void Page::receive_notification_report(u64 notification_id, NotificationReport report)

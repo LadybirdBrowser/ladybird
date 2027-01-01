@@ -414,9 +414,6 @@ public:
     void dismiss_dialog(GC::Ref<GC::Function<void()>> on_dialog_closed);
     void accept_dialog(GC::Ref<GC::Function<void()>> on_dialog_closed);
 
-    void add_unloading_canceled_check(Badge<HTML::CheckUnloadingCanceledState>, GC::Ref<HTML::CheckUnloadingCanceledState>);
-    void remove_unloading_canceled_check(Badge<HTML::CheckUnloadingCanceledState>, GC::Ref<HTML::CheckUnloadingCanceledState>);
-
     void color_picker_update(u64 request_id, Optional<Color> picked_color, HTML::ColorPickerUpdateState state);
 
     // Has the client show the items below the element, in the drop-down box that already shows if the ID is 0.
@@ -694,10 +691,6 @@ private:
     bool m_dialog_accepted { false };
     Optional<Utf16String> m_prompt_response;
     GC::Ptr<GC::Function<void()>> m_on_pending_dialog_closed;
-
-    // The checks if unloading is canceled that are still running. They wait on tasks and dialogs that may never come
-    // back, so this page keeps them alive until they finish, if need be by timing out.
-    HashTable<GC::Ref<HTML::CheckUnloadingCanceledState>> m_unloading_canceled_checks;
 
     Vector<UniqueNodeID> m_canvas_elements;
     Vector<GC::Ref<HTML::OffscreenCanvas>> m_offscreen_canvases_pending_placeholder_commit;

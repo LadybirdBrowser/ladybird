@@ -1797,12 +1797,6 @@ void Document::set_caret_hit_test_debug_rect(Optional<CSSPixelRect> rect)
     RustFFI::web_dom_document_request_rendering_update(this);
 }
 
-// https://html.spec.whatwg.org/multipage/browsing-the-web.html#steps-to-fire-beforeunload
-RustFFI::StepsToFireBeforeunloadResult Document::steps_to_fire_beforeunload(bool unload_prompt_shown, HTML::CrossProcessId check_id)
-{
-    return RustFFI::rust_html_steps_to_fire_beforeunload(this, unload_prompt_shown, &check_id);
-}
-
 bool Document::has_active_view_transition() const
 {
     return m_document_core.view_transitions && web_rust_document_has_active_view_transition(*this);
@@ -2084,7 +2078,7 @@ void web_dom_document_set_unload_of_replaced_document(Node* document, void* unlo
     };
 }
 
-bool web_html_confirm_unload(Node* document, void const* check_id)
+bool web_html_confirm_unload(Node* document, HTML::CrossProcessId const* check_id)
 {
     auto& page = document->document().page();
     auto top_level_traversable = page.top_level_traversable();
@@ -2096,7 +2090,7 @@ bool web_html_confirm_unload(Node* document, void const* check_id)
         ? MUST(String::formatted("{}://", top_level_url->scheme()))
         : top_level_origin->serialize();
     HTML::TemporaryExecutionContext context { HTML::relevant_settings_object(*document) };
-    return page.did_request_before_unload(*static_cast<HTML::CrossProcessId const*>(check_id), source, *HTML::relevant_agent(*document).event_loop);
+    return page.did_request_before_unload(*check_id, source, *HTML::relevant_agent(*document).event_loop);
 }
 
 void web_dom_document_node_navigable_changed(Node* document, HTML::Navigable* previous_navigable, HTML::Navigable* navigable)

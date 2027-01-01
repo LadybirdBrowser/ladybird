@@ -32,7 +32,7 @@ void web_rust_navigation_clear_ongoing_navigation(void* navigation);
 bool web_rust_navigation_suppress_normal_scroll_restoration_during_ongoing_navigation(void* navigation);
 void web_rust_navigation_set_focus_changed_during_ongoing_navigation(void* navigation, bool);
 void web_rust_navigation_set_was_initial_about_blank_opened(void* navigation);
-bool web_rust_navigation_fire_a_traverse_navigate_event(void* navigation, SessionHistoryEntry* destination_she, u8 user_involvement, bool has_paused_traversal_check_id, u64 check_namespace_id, u64 check_local_id);
+bool web_rust_navigation_fire_a_traverse_navigate_event(void* navigation, SessionHistoryEntry* destination_she, u8 user_involvement);
 bool web_rust_navigation_fire_a_download_request_navigate_event(void* navigation, URL::FFI::RustUrl const* destination_url, u8 user_involvement, DOM::Element* source_element, FlatPtr filename);
 void web_rust_navigation_initialize_the_navigation_api_entries_for_reconstructed_session_history(void* navigation, ReadonlySpan<SessionHistoryEntry*> new_shes, SessionHistoryEntry* initial_she);
 void web_rust_navigation_traversal_rejected(void* navigation, NavigationAPIMethodTracker* api_method_tracker);
@@ -93,10 +93,9 @@ void Navigation::set_was_initial_about_blank_opened()
     web_rust_navigation_set_was_initial_about_blank_opened(to_abi(this));
 }
 
-bool Navigation::fire_a_traverse_navigate_event(SessionHistoryEntry& destination_she, UserNavigationInvolvement user_involvement, Optional<CrossProcessId> paused_traversal_check_id)
+bool Navigation::fire_a_traverse_navigate_event(SessionHistoryEntry& destination_she, UserNavigationInvolvement user_involvement)
 {
-    auto check_id = paused_traversal_check_id.value_or({});
-    return web_rust_navigation_fire_a_traverse_navigate_event(to_abi(this), &destination_she, to_underlying(user_involvement), paused_traversal_check_id.has_value(), check_id.namespace_id, check_id.local_id);
+    return web_rust_navigation_fire_a_traverse_navigate_event(to_abi(this), &destination_she, to_underlying(user_involvement));
 }
 
 bool Navigation::fire_a_download_request_navigate_event(URL::URL const& destination_url, UserNavigationInvolvement user_involvement, GC::Ptr<DOM::Element> source_element, Utf16String const& filename)

@@ -274,7 +274,6 @@ enum class CheckIfUnloadingIsCanceledResult;
 enum class HoverUpdatePoint : u8;
 
 class BrowsingContext;
-class CheckUnloadingCanceledState;
 class ClassicScript;
 class CustomElementRegistry;
 class DecodedImageData;

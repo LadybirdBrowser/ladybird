@@ -1490,8 +1490,7 @@ impl LocalNavigableRef {
                 continue;
             }
             // NB: Passing unloadPromptShown as true keeps the document from showing a prompt, which none of them could.
-            let check_id = CrossProcessId::default();
-            steps_to_fire_beforeunload(main_thread, document, true, (&raw const check_id).cast());
+            steps_to_fire_beforeunload(main_thread, document, true, &CrossProcessId::default());
         }
         true
     }

@@ -1828,7 +1828,7 @@ impl Navigation {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#fire-a-traverse-navigate-event
-    fn fire_a_traverse_navigate_event(
+    pub(crate) fn fire_a_traverse_navigate_event(
         &self,
         vm: &Vm,
         destination_she: Rc<SessionHistoryEntry>,
@@ -2252,20 +2252,13 @@ pub extern "C" fn web_rust_navigation_fire_a_traverse_navigate_event(
     navigation: &InterfaceCell,
     destination_she: *const SessionHistoryEntry,
     user_involvement: UserNavigationInvolvement,
-    has_paused_traversal_check_id: bool,
-    check_namespace_id: u64,
-    check_local_id: u64,
 ) -> bool {
     let vm = navigation.vm();
     // SAFETY: LibWeb passes a live session history entry.
     let destination_she = unsafe { SessionHistoryEntry::from_raw(destination_she) };
-    let paused_traversal_check_id = has_paused_traversal_check_id.then_some((check_namespace_id, check_local_id));
-    navigation.object::<Navigation>().fire_a_traverse_navigate_event(
-        vm,
-        destination_she,
-        user_involvement,
-        paused_traversal_check_id,
-    )
+    navigation
+        .object::<Navigation>()
+        .fire_a_traverse_navigate_event(vm, destination_she, user_involvement, None)
 }
 
 #[unsafe(no_mangle)]

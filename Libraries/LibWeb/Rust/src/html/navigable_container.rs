@@ -596,8 +596,8 @@ pub(super) fn report_container_state(_: &mut MainThread<'_>, container: NodeRef)
     unsafe { web_html_navigable_container_report_state(container) };
 }
 
-/// Reports the state of the containers of `document` that processes hosting their content navigables read, which includes
-/// the policy container of `document`.
+/// Reports the state of the containers of `document` that processes hosting their content navigables read, which
+/// includes the policy container of `document`.
 pub(super) fn report_container_state_of_child_navigables(main_thread: &mut MainThread<'_>, document: NodeRef) {
     // NB: Navigable containers in shadow trees have child navigables too.
     for_each_shadow_including_descendant(document, &mut |node| {
@@ -645,8 +645,8 @@ pub extern "C" fn rust_html_navigable_container_content_navigable_completely_fin
     content_navigable_completely_finished_loading(&mut main_thread, container);
 }
 
-/// Has the document of `container` see whether its parser can go on, as its content navigable may not delay the load event
-/// of the document anymore.
+/// Has the document of `container` see whether its parser can go on, as its content navigable may not delay the load
+/// event of the document anymore.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_navigable_container_schedule_parser_end_check(container: EntryNode<'_>) {
     let (_, container) = container.enter();

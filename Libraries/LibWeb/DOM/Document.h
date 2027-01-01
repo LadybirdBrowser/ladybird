@@ -390,9 +390,6 @@ public:
     //         own use this cache mode too. Otherwise, this is "default".
     HTTP::CacheMode cache_mode_while_loading() const { return is_completely_loaded() ? HTTP::CacheMode::Default : m_document_core.navigation_cache_mode; }
 
-    // Reports the state of the containers of this document's child navigables to the UI process, which forwards it to
-    // the processes that host child navigables whose documents are in another process.
-
     bool is_fully_active() const;
     bool is_active() const;
 
@@ -621,8 +618,6 @@ public:
 
     void set_needs_to_record_display_list(InvalidateDisplayList = InvalidateDisplayList::PaintCommandsAndHitTestList);
 
-    RustFFI::StepsToFireBeforeunloadResult steps_to_fire_beforeunload(bool unload_prompt_shown, HTML::CrossProcessId check_id);
-
     bool has_active_view_transition() const;
     void update_view_transition_pseudo_element_styles();
     bool rendering_suppression_for_view_transitions() const { return RustFFI::rust_dom_document_rendering_is_suppressed_for_view_transitions(this); }
@@ -698,7 +693,6 @@ private:
 
     // The layout node arena reports the presence of the viewport's box, the layout tree's root, as it builds it.
     [[nodiscard]] bool has_layout_root() const { return has_layout_box(); }
-
 
     template<typename GetNotifier, typename... Args>
     void notify_each_document_observer(GetNotifier&& get_notifier, Args&&... args)

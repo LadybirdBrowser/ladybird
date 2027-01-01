@@ -234,6 +234,16 @@ pub(crate) const HOOKS: NavigationHooks = NavigationHooks {
             SameDocumentNavigationKind::UrlAndHistoryUpdateOfCreation,
         );
     },
+    fire_a_traverse_navigate_event: |document, target_entry, user_involvement, check_id| {
+        let vm = Vm::of_this_thread();
+        let window = (document_of(vm, document).window()).expect("the active document of a navigable has a window");
+        window.state().navigation(vm).fire_a_traverse_navigate_event(
+            vm,
+            target_entry,
+            user_involvement,
+            Some((check_id.namespace_id, check_id.local_id)),
+        )
+    },
     reload: |navigable| {
         CppNavigable::from(navigable).reload(Vm::of_this_thread(), None, UserNavigationInvolvement::None, None);
     },
