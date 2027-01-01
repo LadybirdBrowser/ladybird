@@ -95,11 +95,6 @@ u8 StyleEngineFFI::web_css_preferred_color_scheme(DOM::Node const* document)
     return to_underlying(as<DOM::Document>(*document).page().preferred_color_scheme());
 }
 
-u64 StyleEngineFFI::web_css_timeline_declarations_generation(DOM::Node const* document)
-{
-    return as<DOM::Document>(*document).timeline_declarations_generation();
-}
-
 bool StyleEngineFFI::web_css_is_in_rendering_update(DOM::Node const* document)
 {
     auto const& event_loop = HTML::main_thread_event_loop();

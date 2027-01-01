@@ -19,6 +19,7 @@ use super::timeline::{ScrollTimelineSource, TimelineCell, TimelineHandle, Timeli
 use super::timeline_source::{FoundBoxes, find_scroll_timeline_boxes, source_for_observation};
 use super::timing::TimeValueType;
 use super::timing::{TimeValue, is_at_timeline_boundary};
+use crate::css::style::document_style::timeline_declarations_generation;
 use crate::dom::cssom_view::forced_read;
 use crate::dom::document::{
     UpdateLayoutReason, current_high_resolution_time, relative_high_resolution_time, update_layout,
@@ -334,13 +335,10 @@ impl DocumentAnimations {
 }
 
 /// Updates the timelines of `document` that the style and the layout that just ran left stale, and then style and
-/// layout again if that moved any. The timeline declarations of the document are at `timeline_declarations_generation`.
+/// layout again if that moved any.
 /// https://drafts.csswg.org/scroll-animations-1/#stale-timelines
 #[unsafe(no_mangle)]
-pub extern "C" fn animations_document_update_stale_timelines(
-    document: EntryNode<'_>,
-    timeline_declarations_generation: u64,
-) {
+pub extern "C" fn animations_document_update_stale_timelines(document: EntryNode<'_>) {
     let (mut main_thread, document) = document.enter();
     with_temporary_execution_context(&mut main_thread, document, |main_thread| {
         // NB: The animations stay alive through what can run script.
@@ -348,7 +346,8 @@ pub extern "C" fn animations_document_update_stale_timelines(
             // NB: The animations that name their timeline find the timelines that style update and layout declared. An
             //     animation that moved to another timeline takes its time from it in this frame, so the timelines
             //     update their current time and style and layout run again.
-            let animations_changed_timeline = update_named_timelines(document, timeline_declarations_generation, roots);
+            let animations_changed_timeline =
+                update_named_timelines(document, timeline_declarations_generation(document), roots);
 
             // NB: Updating a timeline can run script, which can associate new timelines with the document.
             // SAFETY: The document is live, and the borrow ends here.

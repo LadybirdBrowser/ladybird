@@ -19,7 +19,8 @@ use super::computed_style_read::{display_is_none, has_animated_overlay, is_in_di
 use super::custom_property_environments::environment_identity;
 use super::document_style::{
     is_in_style_stabilization_epoch, is_in_style_stabilization_feedback_epoch,
-    note_animated_custom_properties_moved_in_stabilization_epoch, supported_color_scheme_codes, transition_generation,
+    note_animated_custom_properties_moved_in_stabilization_epoch, supported_color_scheme_codes,
+    timeline_declarations_generation, transition_generation,
 };
 use super::engine_calls::{
     EngineWrite, answer_element_record_demand, answer_pseudo_element_record_demand,
@@ -94,7 +95,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub(crate) const DEFAULT_USER_FONT_SIZE: CssPixels = CssPixels::from_raw(16 * FIXED_POINT_DENOMINATOR);
 
 unsafe extern "C" {
-    fn web_css_timeline_declarations_generation(document: &NodeCell) -> u64;
     /// Whether the event loop is updating the rendering of `document`, or has an update of it in flight.
     fn web_css_is_in_rendering_update(document: &NodeCell) -> bool;
     fn web_css_preferred_color_scheme(document: &NodeCell) -> u8;
@@ -1062,15 +1062,13 @@ pub(crate) fn apply_settled_animation_plan(main_thread: &MainThread<'_>, read: &
         .is_some_and(|animations| !animations.css_animations(slot).is_empty());
     let pseudo_kind = target.pseudo_element_for_host();
     let apply = |definitions: &[_], in_display_none_subtree| {
-        // SAFETY: The document is live.
-        let generation = unsafe { web_css_timeline_declarations_generation(element.document().cell()) };
         let animations = ensure_element_animations(element).as_ptr();
         let owner = owning_element(target);
         let style_engine = Some(StyleEngineTarget { host, node });
         AnimationRoots::scope(|roots| {
             let application = CssAnimationApplication {
                 roots,
-                timeline_declarations_generation: generation,
+                timeline_declarations_generation: timeline_declarations_generation(element.document()),
             };
             // SAFETY: The lists are those of the live element, to which nothing holds a reference, and the plan keeps
             //         what the definitions name alive.

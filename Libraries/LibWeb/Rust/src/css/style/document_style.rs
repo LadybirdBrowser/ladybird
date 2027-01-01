@@ -113,6 +113,8 @@ pub(crate) struct DocumentStyle {
     style_stabilization_pass_count: Cell<u64>,
     /// https://drafts.csswg.org/css-transitions-2/#current-transition-generation
     transition_generation: Cell<u64>,
+    /// Moves on whenever the timelines an element declares by name, or the timeline names it scopes, may have changed.
+    timeline_declarations_generation: Cell<u64>,
     style_stabilization_has_style_reactions: Cell<bool>,
     animated_custom_property_changes_in_stabilization_epoch: RefCell<FastMap<u32, u64>>,
     animated_custom_property_moves_in_stabilization_epoch: Cell<u64>,
@@ -147,6 +149,7 @@ impl Default for DocumentStyle {
             style_stabilization_epoch_depth: Cell::default(),
             style_stabilization_pass_count: Cell::default(),
             transition_generation: Cell::default(),
+            timeline_declarations_generation: Cell::default(),
             style_stabilization_has_style_reactions: Cell::default(),
             animated_custom_property_changes_in_stabilization_epoch: RefCell::default(),
             animated_custom_property_moves_in_stabilization_epoch: Cell::default(),
@@ -568,6 +571,15 @@ pub(crate) fn style_stabilization_has_style_reactions(document: NodeRef) -> bool
 pub(super) fn note_style_stabilization_has_style_reactions(document: NodeRef) {
     assert!(is_in_style_stabilization_epoch(document));
     style_of(&document).style_stabilization_has_style_reactions.set(true);
+}
+
+pub(crate) fn timeline_declarations_generation(document: NodeRef) -> u64 {
+    style_of(&document).timeline_declarations_generation.get()
+}
+
+pub(crate) fn note_timeline_declarations_changed(document: NodeRef) {
+    let generation = &style_of(&document).timeline_declarations_generation;
+    generation.set(generation.get() + 1);
 }
 
 /// https://drafts.csswg.org/css-transitions-2/#current-transition-generation

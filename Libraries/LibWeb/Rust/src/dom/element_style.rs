@@ -28,7 +28,7 @@ use super::layout_invalidation::{
 };
 use super::node_class::NodeClassId;
 use super::node_core::{CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT, CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING, NodeType};
-use super::node_ref::{NodeRef, RawNodeRef};
+use super::node_ref::NodeRef;
 use super::pseudo_element::{self, ensure_synthetic_pseudo_element, referenced_element, synthetic_pseudo_elements};
 use super::slots::{is_slot, slot_core};
 use super::tree::for_each_shadow_including_descendant;
@@ -49,6 +49,7 @@ use crate::css::style::computed_style_read::{
     display_is_none, display_is_none_ignoring_animations, has_inclusive_ancestor_hidden_by_display_none,
 };
 use crate::css::style::custom_property_environments::environment_identity;
+use crate::css::style::document_style::note_timeline_declarations_changed;
 use crate::css::style::engine_calls::{
     held_environment, set_element_custom_property_data, set_pseudo_element_custom_property_data,
 };
@@ -83,10 +84,6 @@ use crate::stage::MainThread;
 use crate::svg::referrers::followed_shape_changed;
 use crate::svg::{style_references, svg_element};
 use std::sync::Arc;
-
-unsafe extern "C" {
-    fn web_dom_document_did_change_timeline_declarations(document: RawNodeRef);
-}
 
 pub(crate) const COMPUTED_PSEUDO_ELEMENTS: [u8; 9] = [
     PseudoElementType::Before as u8,
@@ -1028,8 +1025,7 @@ pub(crate) fn apply_style_main_effects(
 
     // https://drafts.csswg.org/scroll-animations-1/#timeline-scoping
     if effects.intersects(MainEffects::TIMELINES) {
-        // SAFETY: The document is live.
-        unsafe { web_dom_document_did_change_timeline_declarations(document) };
+        note_timeline_declarations_changed(document);
     }
 
     // The host styles the boxes of the element and its pseudo-elements the render side left to it.
@@ -1355,8 +1351,7 @@ fn replace_installed_style(
         );
     }
     if timeline_declarations_changed {
-        // SAFETY: The document is live.
-        unsafe { web_dom_document_did_change_timeline_declarations(document) };
+        note_timeline_declarations_changed(document);
     }
 }
 
