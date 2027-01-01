@@ -1423,10 +1423,10 @@ Optional<URL::URL> PageClient::generate_text_fragment_url(u64 generation_id)
     GC::Ptr<Web::DOM::Document> document;
     if (navigable)
         document = navigable->active_document();
-    if (!document || &(*range)->start_container()->document() != document.ptr() || &(*range)->end_container()->document() != document.ptr())
+    if (!document)
         return {};
 
-    return document->generate_text_fragment_url(**range, document->url());
+    return document->generate_text_fragment_url(**range);
 }
 
 void PageClient::page_did_request_context_menu(Web::HTML::CrossProcessId local_root_id, Web::HTML::CrossProcessId navigable_id, Web::CSSPixelPoint content_position, Web::ContextMenuForInputEventsTarget for_input_events_target, Optional<Utf16String> misspelled_word, GC::Ptr<Web::DOM::Range> selected_text_range, String extension_options)

@@ -182,7 +182,7 @@ impl LiveRangeCore {
     }
 }
 
-/// The cell of a range, which C++ sees as a DOM::AbstractRange.
+/// The cell of a range, which C++ sees as a DOM::Range.
 #[repr(C)]
 pub struct RangeCell {
     // NB: The cell's state changes behind shared references to it.
@@ -2159,11 +2159,3 @@ mod tests {
 
 // NB: The bindings keep a live range as a LiveRangeCore, whose start they read as a RangeCore.
 const _: () = assert!(offset_of!(LiveRangeCore, range) == 0);
-
-// NB: AbstractRange.cpp asserts the same layout of the struct it includes.
-const _: () = assert!(size_of::<RangeCore>() == 20 && align_of::<RangeCore>() == 4);
-const _: () = assert!(offset_of!(RangeCore, start_container) == 0);
-const _: () = assert!(offset_of!(RangeCore, start_offset) == 4);
-const _: () = assert!(offset_of!(RangeCore, end_container) == 8);
-const _: () = assert!(offset_of!(RangeCore, end_offset) == 12);
-const _: () = assert!(offset_of!(RangeCore, flags) == 16);

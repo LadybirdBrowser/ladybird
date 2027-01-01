@@ -43,7 +43,6 @@ use crate::dom::cssom_view::{forced_read, host_of};
 use crate::dom::document::{UpdateLayoutReason, layout_is_up_to_date, update_layout_if_needed_for_node};
 use crate::dom::element::as_element;
 use crate::dom::element_style::set_synthetic_pseudo_element_style;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -1228,56 +1227,4 @@ mod ffi_test_stubs {
     extern "C" fn web_css_prepare_to_take_frame_in(_: &NodeCell) {}
     #[unsafe(no_mangle)]
     extern "C" fn web_css_update_view_transition_pseudo_element_styles(_: &NodeCell) {}
-}
-
-/// The font that text shows in, for the browser to draw the same text over the page.
-#[repr(C)]
-pub struct FfiShownFont {
-    /// The raw word of a string that the caller takes, or 0 where there is no font.
-    pub family: usize,
-    pub pixel_size: f32,
-    pub ascent: f32,
-    /// The value of the font's `opsz` axis, or NaN for a font that sets none.
-    pub optical_size: f32,
-    pub weight: u16,
-    pub slope: u8,
-}
-
-/// The first available font, as the document sees the cascade now, of the closest element with a style from `node` up.
-/// Loads no face.
-/// https://drafts.csswg.org/css-fonts/#first-available-font
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_node_shown_font(node: EntryNode<'_>) -> FfiShownFont {
-    let (main_thread, node) = node.enter();
-    let style = std::iter::successors(Some(node), |node| node.parent_or_shadow_host())
-        .filter(|node| node.is_element())
-        .find_map(|element| as_element(&main_thread, element).installed_style());
-    let Some(style) = style else {
-        return FfiShownFont {
-            family: 0,
-            pixel_size: 0.0,
-            ascent: 0.0,
-            optical_size: f32::NAN,
-            weight: 0,
-            slope: 0,
-        };
-    };
-    let values = style.computed_values();
-    let fonts = values.font().frozen_font_list.list();
-    let font = fonts
-        .expect("the style of a document has fonts")
-        .live_first_available_font();
-    let facts = font.facts();
-    let axes = facts.request.variations.as_slice();
-    FfiShownFont {
-        family: Utf16String::from(&font.typeface().facts().family).into_raw(),
-        pixel_size: facts.pixel_size,
-        ascent: facts.metrics.ascent,
-        optical_size: axes
-            .iter()
-            .find(|axis| axis.tag == *b"opsz")
-            .map_or(f32::NAN, |axis| axis.value),
-        weight: facts.style.weight,
-        slope: facts.style.slope,
-    }
 }

@@ -103,7 +103,6 @@ use crate::dom::flown_layout::{
     hand_svg_root_natural_size_to_container, note_svg_paint_resources_changed, request_wanted_font_faces,
     take_requested_font_faces,
 };
-use crate::dom::range::RangeCell;
 use crate::dom::weak_node::{NodeTimer, Repeats};
 use crate::domurl;
 use crate::encoding_detection::get_an_encoding;
@@ -147,7 +146,6 @@ use crate::namespace;
 use crate::painting::ffi::render_state_has_paintable_row;
 use crate::render_state::BegunRead;
 use crate::render_state::DocumentHost;
-use crate::selection::core::selection_range_of;
 use crate::stage::MainThread;
 use crate::stage::OnMainThread;
 use crate::svg::referrers;
@@ -578,13 +576,6 @@ pub(crate) fn serialized_url(url: &Url) -> ak::Utf16String {
 
 pub(crate) fn serialized_document_url(document: NodeRef) -> ak::Utf16String {
     ak::Utf16String::from_ascii(document.document_core().url.get().as_str().as_bytes())
-}
-
-/// The range of the selection of `document`, or null.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_selection_range(document: EntryNode<'_>) -> *mut RangeCell {
-    let (_, document) = document.enter();
-    selection_range_of(document).map_or(core::ptr::null_mut(), NonNull::as_ptr)
 }
 
 /// The URL of `document`, lent until the document changes it.

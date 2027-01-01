@@ -28,6 +28,7 @@ use super::node_ref::RawNodeRef;
 use super::node_ref::RawNullableNodeRef;
 use super::qualified_name::QualifiedNameImpl;
 use super::range::RangeCell;
+use crate::bindings_hooks::bindings_hooks;
 use crate::css::color_resolution::Rgba;
 use crate::css::css_pixels::{CssPixelRect, CssPixels};
 use crate::css::display::FfiDisplay;
@@ -117,12 +118,6 @@ pub struct DomHooks {
     pub throw_not_supported_error: extern "C" fn(exception: &mut HookException, message: ak::Span<'_, u8>),
     pub update_primary_selection: extern "C" fn(document: RawNodeRef),
     pub request_frame_for_pending_repaint: extern "C" fn(document: RawNodeRef),
-    pub create_range: extern "C" fn(
-        start_node: RawNodeRef,
-        start_offset: u32,
-        end_node: RawNodeRef,
-        end_offset: u32,
-    ) -> NonNull<RangeCell>,
     pub mutation_side_effects: unsafe extern "C" fn(
         target: RawNodeRef,
         facts: &MutationRecordFacts,
@@ -739,13 +734,13 @@ pub(crate) fn request_frame_for_pending_repaint(main_thread: &mut MainThread<'_>
 /// Allocates from the heap. Runs no script, and leaves the tree as it is.
 #[inline]
 pub(crate) fn create_range(
-    main_thread: &mut MainThread<'_>,
+    _: &mut MainThread<'_>,
     start_node: NodeRef,
     start_offset: u32,
     end_node: NodeRef,
     end_offset: u32,
 ) -> NonNull<RangeCell> {
-    (hooks(main_thread).create_range)(start_node, start_offset, end_node, end_offset)
+    (bindings_hooks().create_range)(start_node.cell(), start_offset, end_node.cell(), end_offset)
 }
 
 /// Tells what hears of every mutation in the document of `target` but its mutation observers, an assistive

@@ -219,6 +219,7 @@ pub extern "C" fn web_rust_create_agent_vm() {
         animations: crate::animations::animation::HOOKS,
         clipboard: clipboard_actions::HOOKS,
         close_watchers: close_watcher::HOOKS,
+        create_range: crate::dom::range::create_range,
         custom_elements: custom_element_registry::HOOKS,
         discard_speculative_preloads: preload_entry::discard_speculative_preloads,
         document_lifecycle: document_lifecycle::HOOKS,

@@ -53,8 +53,8 @@ pub(crate) struct ContextMenuTarget {
 pub(crate) struct ContextMenuText {
     /// The raw word of the misspelled word at the mouse, whose reference passes to C++, or 0 for none.
     misspelled_word: usize,
-    /// The range of the selection where the menu opens, or null.
-    selected_range: *mut c_void,
+    /// A range of the selection where the menu opens, which a text fragment can be generated for, or null.
+    range_for_text_fragment: *mut c_void,
     /// Whether something is selected where the menu opens, which has no range where it spans shadow roots.
     has_selection: bool,
 }
@@ -167,7 +167,7 @@ impl Pointers {
     ) -> ContextMenuText {
         let mut text = ContextMenuText {
             misspelled_word: 0,
-            selected_range: null_mut(),
+            range_for_text_fragment: null_mut(),
             has_selection: false,
         };
         let Some(document) = self.active_document.get() else {
@@ -206,8 +206,10 @@ impl Pointers {
         }
         text.has_selection = context_menu::has_selection(on_main_thread(vm), document.cell(), position);
         let viewport_position = position.map(|position| position.in_layout_viewport);
-        if let Some(range) = context_menu::selected_range(on_main_thread(vm), document.cell(), viewport_position) {
-            text.selected_range = range.as_ptr().cast();
+        if let Some(range) =
+            context_menu::range_for_text_fragment(on_main_thread(vm), document.cell(), viewport_position)
+        {
+            text.range_for_text_fragment = range.as_ptr().cast();
         }
         text
     }

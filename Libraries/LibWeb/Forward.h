@@ -163,7 +163,6 @@ namespace Web::DOM {
 
 class AbortController;
 class AbortSignal;
-class AbstractRange;
 class CharacterData;
 class Comment;
 class Document;

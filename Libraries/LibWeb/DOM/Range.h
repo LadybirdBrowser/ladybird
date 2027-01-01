@@ -9,29 +9,13 @@
 
 #pragma once
 
-#include <LibGfx/Rect.h>
-#include <LibWeb/DOM/AbstractRange.h>
-#include <LibWeb/DOM/Node.h>
-#include <LibWeb/Export.h>
-#include <LibWebCommon/WebIDL/Types.h>
+#include <LibWeb/Bindings/RustInterface.h>
 
 namespace Web::DOM {
 
 // https://dom.spec.whatwg.org/#concept-live-range
-class WEB_API Range final : public AbstractRange {
+class Range final : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(Range, range)
-
-public:
-    [[nodiscard]] static GC::Ref<Range> create(Document&);
-    [[nodiscard]] static GC::Ref<Range> create(GC::Ref<Node> start_container, WebIDL::UnsignedLong start_offset, GC::Ref<Node> end_container, WebIDL::UnsignedLong end_offset);
-
-    GC::Ref<Range> clone_range() const;
-
-    // NB: For WebContent, which cannot call into Rust directly.
-    Gfx::DoubleRect bounding_client_rect();
 };
-
-template<>
-inline bool AbstractRange::fast_is<Range>() const { return core().flags & RustFFI::RANGE_IS_LIVE; }
 
 }

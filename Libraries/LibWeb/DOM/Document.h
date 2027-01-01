@@ -369,8 +369,8 @@ public:
     // container in this document.
     void navigate_focus_sequentially_into(bool forward);
     void navigate_focus_sequentially_from_container(Node& container, bool forward);
-    bool selection_is_eligible_for_text_fragment_generation(Range const&) const;
-    Optional<URL::URL> generate_text_fragment_url(Range const&, URL::URL const& current_url);
+    // NB: For WebContent, which cannot call into Rust directly.
+    Optional<URL::URL> generate_text_fragment_url(Range const&) const;
     bool browsing_context_group_has_multiple_contexts() const;
     bool browsing_context_group_has_remote_contexts() const { return m_browsing_context_group_has_remote_contexts; }
 

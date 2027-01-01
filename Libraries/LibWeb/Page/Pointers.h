@@ -163,7 +163,8 @@ struct ContextMenuTarget {
 struct ContextMenuText {
     // The raw misspelled word at the mouse, whose reference this holds, or 0 for none.
     FlatPtr misspelled_word { 0 };
-    GC::Ptr<DOM::Range> selected_range;
+    // A range of its own of what is selected where the menu opens, if a text fragment can be generated for it.
+    GC::Ptr<DOM::Range> range_for_text_fragment;
     // Whether something is selected where the menu opens, which has no range where it spans shadow roots.
     bool has_selection { false };
 };

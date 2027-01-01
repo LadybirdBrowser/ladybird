@@ -45,7 +45,7 @@ use crate::bindings::global_object::{
     CppWindow, realm_window_associated_document, window_cell_of_global_object, window_from_global_object,
 };
 use crate::bindings::interface::{
-    InterfaceCell, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi, with_temporary_execution_context, wrap,
+    InterfaceCell, Ref, Wrappable, allocate, cell_from_abi, with_temporary_execution_context, wrap,
 };
 use crate::bindings::promise::{OnceSteps, promise_from_abi, promise_object};
 use crate::bindings::world::{
@@ -55,6 +55,7 @@ use crate::bindings::world_realms::{principal_realm_of_window, realm_execution_c
 use crate::bindings::wrapper_world::extension_world;
 use crate::css::font_computer::FontComputerRef;
 use crate::css::font_face::FontFace;
+use crate::dom::abstract_range::cell_of_range;
 use crate::dom::document::{CppDocument, document_of};
 use crate::dom::document_or_shadow_root::query_selector_all_nodes;
 use crate::dom::element::CppElement;
@@ -112,7 +113,6 @@ use crate::webdriver::json::{
     json_clone_steps, json_node_steps,
 };
 use crate::xhr::xml_http_request::XMLHttpRequest;
-use libweb_rust::AnimationRecordRef;
 use libweb_rust::dom::collection::has_valid_cache;
 use libweb_rust::dom::node_directory::live_node_from_unique_id;
 use libweb_rust::editing::document_editing::{EDITING_SERVICE_SPELL_CHECKING, EDITING_SERVICE_WRITING_SUGGESTIONS};
@@ -120,6 +120,7 @@ use libweb_rust::editing::spelling;
 use libweb_rust::web_animations::{
     self, TimelineDescription, TimelineRecordRef, associated_animations, pseudo_element_name,
 };
+use libweb_rust::{AnimationRecordRef, domurl};
 
 #[repr(u8)]
 #[derive(Clone, Copy)]
@@ -518,7 +519,6 @@ unsafe extern "C" {
         time_zone: usize,
         previous_time_zone: &mut usize,
     ) -> bool;
-    fn web_internals_generate_text_fragment_url(window: *mut c_void, range: *mut c_void, current_url: usize) -> usize;
     fn web_internals_current_caret_rect(window: *mut c_void) -> *mut c_void;
     fn web_internals_grant_transient_activation(window: *mut c_void);
     fn web_internals_set_blocks_pop_ups(window: *mut c_void, blocks: bool);
@@ -4370,20 +4370,15 @@ impl Internals {
 
     pub(crate) fn generate_text_fragment_url(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         range: Ref<Range>,
         current_url: UsvString,
     ) -> WebIdlResult<Option<Utf16String>> {
         let current_url = Utf16String::from(current_url);
-        // SAFETY: The window and the range are live, the URL is lent for the call, and the callee gives up the
-        // string, if any.
-        Ok(unsafe {
-            nullable_string(web_internals_generate_text_fragment_url(
-                self.window.as_ptr(),
-                cell_into_abi(range),
-                current_url.raw_identity(),
-            ))
-        })
+        let document = self.window.associated_document();
+        let url = domurl::parse(current_url.as_units(), None, None)
+            .and_then(|url| dom_bindings::generate_text_fragment_url(cx, document.cell(), cell_of_range(&range), url));
+        Ok(url.map(|url| Utf16String::from_ascii(url.as_str().as_bytes())))
     }
 
     pub(crate) fn complete_console_input(

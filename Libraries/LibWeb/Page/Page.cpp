@@ -704,57 +704,28 @@ EventResult Page::handle_mousecancel()
     return handle_mousecancel(local_traversable());
 }
 
-static Optional<Gfx::IntPoint> dictionary_lookup_baseline_origin(DOM::Range const& range, Gfx::DoubleRect const& rect, Page& page, float font_ascent)
-{
-    auto navigable = range.start_container()->document().navigable();
-    if (!navigable || rect.width() <= 0 || rect.height() <= 0)
-        return {};
-
-    CSSPixelPoint baseline_origin {
-        CSSPixels::nearest_value_for(rect.x()),
-        CSSPixels::nearest_value_for(rect.y() + font_ascent),
-    };
-    return page.css_to_device_point(navigable->to_page_position(baseline_origin)).to_type<int>();
-}
-
 Optional<WebView::DictionaryLookup> Page::dictionary_lookup(Optional<DevicePixelPoint> position)
 {
     auto navigable = hosted_focused_navigable();
-    if (!navigable)
+    auto document = navigable ? navigable->active_document() : nullptr;
+    if (!document)
         return {};
 
     GC::Ptr<DOM::Range> range;
-    Utf16String text;
     if (position.has_value()) {
         range = navigable->local_root()->event_handler().dictionary_lookup_range_at(device_to_css_point(*position));
         if (!range)
             return {};
-        text = Utf16String::adopt_raw(DOM::RustFFI::rust_editing_serialize_range_as_plain_text_for_clipboard(range.ptr()));
-    } else {
-        text = navigable->selected_text();
-        if (auto document = navigable->active_document())
-            range = static_cast<DOM::Range*>(DOM::RustFFI::rust_dom_document_selection_range(document.ptr()));
     }
-    if (text.is_empty())
+
+    DOM::Node* shown_in = nullptr;
+    auto shown = DOM::RustFFI::rust_html_dictionary_text(document.ptr(), range.ptr(), &shown_in);
+    if (!shown.text)
         return {};
 
-    // Computing the range's rect can update the style that the font is read from below.
-    Optional<Gfx::DoubleRect> range_rect;
-    if (range)
-        range_rect = range->bounding_client_rect();
-
-    DOM::Node const* shown_node = range ? range->start_container().ptr() : nullptr;
-    if (!shown_node) {
-        if (auto document = navigable->active_document())
-            shown_node = DOM::RustFFI::rust_html_active_element(document.ptr());
-    }
-
     WebView::DictionaryLookup lookup;
-    lookup.text = text.to_utf8();
-    if (!shown_node)
-        return lookup;
-    auto font = CSS::StyleEngineFFI::rust_dom_node_shown_font(shown_node);
-    if (font.family) {
+    lookup.text = Utf16String::adopt_raw(shown.text).to_utf8();
+    if (auto const& font = shown.font; font.family) {
         // The word is drawn over the page as the user sees it, which the local root's visual viewport may magnify.
         auto scale = client().zoom_level();
         if (auto local_root_document = navigable->local_root()->active_document())
@@ -766,8 +737,10 @@ Optional<WebView::DictionaryLookup> Page::dictionary_lookup(Optional<DevicePixel
             .weight = font.weight,
             .slope = font.slope,
         };
-        if (range)
-            lookup.baseline_origin = dictionary_lookup_baseline_origin(*range, *range_rect, *this, font.ascent);
+        if (auto shown_navigable = shown_in->document().navigable(); shown_navigable && shown.has_baseline_origin) {
+            CSSPixelPoint baseline_origin { CSSPixels::nearest_value_for(shown.baseline_x), CSSPixels::nearest_value_for(shown.baseline_y) };
+            lookup.baseline_origin = css_to_device_point(shown_navigable->to_page_position(baseline_origin)).to_type<int>();
+        }
     }
     return lookup;
 }

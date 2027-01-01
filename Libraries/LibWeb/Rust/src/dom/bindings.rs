@@ -1094,6 +1094,17 @@ pub fn check_if_a_text_directive_can_be_scrolled(
     fragment_scrolling::check_if_a_text_directive_can_be_scrolled(document, initiator_origin, user_involvement)
 }
 
+/// See [`crate::html::text_directive::generate_text_fragment_url`].
+pub fn generate_text_fragment_url(
+    cx: impl OnMainThread,
+    document: &NodeCell,
+    range: &RangeCell,
+    url: Url,
+) -> Option<Url> {
+    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    crate::html::text_directive::generate_text_fragment_url(&mut main_thread, document, range, url)
+}
+
 /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#try-to-scroll-to-the-fragment
 pub fn try_to_scroll_to_the_fragment(cx: impl OnMainThread, document: &NodeCell, allow_text_directive_scroll: bool) {
     let (mut main_thread, document) = main_thread_and_node(cx, document);

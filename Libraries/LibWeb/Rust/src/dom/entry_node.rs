@@ -19,7 +19,6 @@ use super::event_target::EventTargetCell;
 use super::event_target::EventTargetRef;
 use super::node::NodeCell;
 use super::node_ref::NodeRef;
-use super::range::RangeCell;
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
 use crate::stage::OnMainThread;
@@ -68,21 +67,6 @@ impl EntryEventTarget<'_> {
         let main_thread = MainThread::of(Entered(PhantomData));
         let event_target = EventTargetRef::from_cell(self.cell, &main_thread);
         (main_thread, event_target)
-    }
-}
-
-/// The range that C++ enters Rust with, see [`EntryNode`].
-#[repr(transparent)]
-pub struct EntryRange<'call> {
-    cell: &'call RangeCell,
-    not_send_or_sync: PhantomData<*const ()>,
-}
-
-impl<'call> EntryRange<'call> {
-    /// The main thread token of the call, and the range.
-    #[inline(always)]
-    pub(crate) fn enter(self) -> (MainThread<'static>, &'call RangeCell) {
-        (MainThread::of(Entered(PhantomData)), self.cell)
     }
 }
 
