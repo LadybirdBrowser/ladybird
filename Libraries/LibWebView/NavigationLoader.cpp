@@ -1085,6 +1085,9 @@ void NavigationLoader::did_place_document(CanonicalDocument const& document, Web
     auto& updates = m_result->history_entry_updates;
     updates.ever_populated = true;
 
+    // NB: A push or a replace can change the entry's URL while its document loads.
+    updates.url = m_request.history_entry.url;
+
     // 2. If saveExtraDocumentState is true:
     if (save_extra_document_state) {
         // 1. Let document be entry's document state's document.
