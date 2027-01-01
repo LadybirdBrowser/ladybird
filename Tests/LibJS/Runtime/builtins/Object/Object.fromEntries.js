@@ -149,3 +149,145 @@ test("builds consecutive indices from numbers and canonical index strings", () =
         ])
     ).toEqual({ 0: 3, "01": 4, 2: 5 });
 });
+
+test("uses live map entries in order and observes custom iterators", () => {
+    const map = new Map([
+        ["a", 1],
+        ["b", 2],
+        ["c", 3],
+    ]);
+    map.delete("b");
+    map.set("b", 42);
+    const result = Object.fromEntries(map);
+    expect(Object.keys(result)).toEqual(["a", "c", "b"]);
+    expect(result.b).toBe(42);
+    map[Symbol.iterator] = function* () {
+        yield ["other", 5];
+    };
+    expect(Object.fromEntries(map)).toEqual({ other: 5 });
+});
+
+test("observes map changes made by key conversion and closes on errors", () => {
+    const map = new Map();
+    map.set("first", 1);
+    map.set(
+        {
+            toString() {
+                map.delete("removed");
+                map.set("added", 4);
+                return "middle";
+            },
+        },
+        2
+    );
+    map.set("removed", 3);
+    expect(Object.fromEntries(map)).toEqual({ first: 1, middle: 2, added: 4 });
+
+    const badKey = {
+        toString() {
+            throw new RangeError();
+        },
+    };
+    const source = new Map([
+        ["first", 1],
+        [badKey, 2],
+        ["last", 3],
+    ]);
+    const prototype = Object.getPrototypeOf(source.entries());
+    let remaining;
+    prototype.return = function () {
+        remaining = this.next().value;
+        return {};
+    };
+    try {
+        expect(() => Object.fromEntries(source)).toThrow(RangeError);
+    } finally {
+        delete prototype.return;
+    }
+    expect(remaining).toEqual(["last", 3]);
+});
+
+test("uses a Set's live values and falls back before observable reads", () => {
+    const removed = ["removed", 0];
+    const set = new Set([removed, ["first", 1], ["second", 2], ["first", 3]]);
+    set.delete(removed);
+    expect(Object.fromEntries(set)).toEqual({ first: 3, second: 2 });
+
+    let reads = 0;
+    set.add({
+        get 0() {
+            ++reads;
+            set.add(["added", 5]);
+            return "third";
+        },
+        1: 4,
+    });
+    expect(Object.fromEntries(set)).toEqual({ first: 3, second: 2, third: 4, added: 5 });
+    expect(reads).toBe(1);
+
+    set[Symbol.iterator] = function* () {
+        yield ["other", 6];
+    };
+    expect(Object.fromEntries(set)).toEqual({ other: 6 });
+});
+
+test("consumes only the remaining Map and Set entries and leaves iterators done", () => {
+    const map = new Map([
+        ["a", 1],
+        ["b", 2],
+        ["c", 3],
+    ]);
+    const entries = map.entries();
+    entries.next();
+    map.delete("b");
+    map.set("b", 4);
+    const result = Object.fromEntries(entries);
+    expect(Object.keys(result)).toEqual(["c", "b"]);
+    expect(result.b).toBe(4);
+    map.set("d", 5);
+    expect(entries.next().done).toBeTrue();
+    expect(Object.fromEntries(entries)).toEqual({});
+
+    const set = new Set(["a", "b", "c"]);
+    const pairs = set.entries();
+    pairs.next();
+    set.clear();
+    set.add("d");
+    expect(Object.fromEntries(pairs)).toEqual({ d: "d" });
+    set.add("e");
+    expect(pairs.next().done).toBeTrue();
+
+    const pairMap = new Map([
+        [
+            ["key", 1],
+            ["value", 2],
+        ],
+    ]);
+    expect(Object.fromEntries(pairMap.keys())).toEqual({ key: 1 });
+    expect(Object.fromEntries(pairMap.values())).toEqual({ value: 2 });
+    expect(Object.fromEntries(new Set(pairMap.values()).values())).toEqual({ value: 2 });
+});
+
+test("an entry iterator advances only as far as a failing key conversion", () => {
+    const key = {
+        toString() {
+            throw new RangeError();
+        },
+    };
+    const entries = new Map([
+        ["a", 1],
+        [key, 2],
+        ["c", 3],
+    ]).entries();
+    expect(() => Object.fromEntries(entries)).toThrow(RangeError);
+    expect(entries.next().value).toEqual(["c", 3]);
+
+    const custom = new Set([["x", 1]]).values();
+    let done = false;
+    custom.next = function () {
+        const result = { done, value: ["y", 2] };
+        done = true;
+        return result;
+    };
+    expect(Object.fromEntries(custom)).toEqual({ y: 2 });
+});
