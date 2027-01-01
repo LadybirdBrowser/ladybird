@@ -1528,12 +1528,34 @@ int WindowToolbar::sidebar_footer_height()
     return SIDEBAR_FOOTER_HEIGHT;
 }
 
-void WindowToolbar::set_sidebar_footer_leading_room(int room)
+void WindowToolbar::set_sidebar_on_right(bool on_right)
 {
-    m_sidebar_footer_leading_room = room;
-    auto margins = m_sidebar_footer->layout()->contentsMargins();
-    margins.setLeft(room);
-    m_sidebar_footer->layout()->setContentsMargins(margins);
+    if (m_sidebar_on_right == on_right)
+        return;
+    m_sidebar_on_right = on_right;
+    lay_out_sidebar_footer();
+    update_field_panel();
+}
+
+bool WindowToolbar::is_in_sidebar_on_right() const
+{
+    return m_arrangement == ToolbarArrangement::Sidebar && m_sidebar_on_right;
+}
+
+void WindowToolbar::set_sidebar_footer_room_in_corner(int room)
+{
+    m_sidebar_footer_room_in_corner = room;
+    lay_out_sidebar_footer();
+}
+
+void WindowToolbar::lay_out_sidebar_footer()
+{
+    auto& footer_layout = static_cast<QBoxLayout&>(*m_sidebar_footer->layout());
+    footer_layout.setDirection(m_sidebar_on_right ? QBoxLayout::RightToLeft : QBoxLayout::LeftToRight);
+    if (m_sidebar_on_right)
+        footer_layout.setContentsMargins(m_sidebar_inset, 0, m_sidebar_footer_room_in_corner, 0);
+    else
+        footer_layout.setContentsMargins(m_sidebar_footer_room_in_corner, 0, m_sidebar_inset, 0);
 }
 
 void WindowToolbar::size_navigation_buttons(QSize size, int spacing)
@@ -1625,7 +1647,7 @@ void WindowToolbar::lay_out_in_sidebar()
     if (m_feedback_button)
         footer_layout->addWidget(m_feedback_button, 0, Qt::AlignVCenter);
     footer_layout->addWidget(m_update_button, 0, Qt::AlignVCenter);
-    footer_layout->setContentsMargins(m_sidebar_footer_leading_room, 0, m_sidebar_inset, 0);
+    lay_out_sidebar_footer();
 
     layout()->setContentsMargins(0, 0, 0, 0);
 }
@@ -1750,7 +1772,12 @@ void WindowToolbar::update_field_panel()
         auto field_rect = QRect(position, m_field_slot->size() + QSize(0, overlap)).marginsRemoved(margins_at_rest);
         position = field_rect.topLeft();
         auto wanted_width = m_arrangement == ToolbarArrangement::Sidebar ? FIELD_PANEL_WIDTH : FIELD_PANEL_MINIMUM_WIDTH;
-        auto width = max(field_rect.width(), min(wanted_width, window.width() - position.x() - FIELD_PANEL_WINDOW_MARGIN));
+        // The panel grows over the page, which is to the left of a sidebar on the right.
+        auto field_end = field_rect.x() + field_rect.width();
+        auto room = is_in_sidebar_on_right() ? field_end : window.width() - position.x();
+        auto width = max(field_rect.width(), min(wanted_width, room - FIELD_PANEL_WINDOW_MARGIN));
+        if (is_in_sidebar_on_right())
+            position.setX(field_end - width);
         size = QSize(width, min(m_field_panel->sizeHint().height(), window.height() - position.y()));
     }
     m_field_panel->setGeometry(QRect(position, size));
