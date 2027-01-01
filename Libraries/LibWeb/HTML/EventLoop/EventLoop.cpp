@@ -17,7 +17,6 @@
 #include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/EventTiming/EventTiming.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventLoop/FrameCompletion.h>
@@ -739,11 +738,7 @@ static GC::RootVector<GC::Ref<Page>> pages_of_local_roots()
     return pages;
 }
 
-enum class HeldTasks : u8 {
-    None,
-    OfLastDocument,
-    All,
-};
+using DOM::RustFFI::HeldTasks;
 
 // A rendering update whose style update flies for its last document, with what its steps from that document's style
 // and layout on read.
@@ -873,75 +868,18 @@ enum class StyleTakenIn : u8 {
     Yes,
 };
 
-enum class LayoutHeldForTesting : bool {
-    No,
-    Yes,
-};
-
-// Whether the style update of `document` that flies may start a CSS transition. The first one of a document only does
-// from a starting style, as no element has a style to change from yet.
-static bool style_update_may_start_transitions(DOM::Document& document)
+static GC::RootVector<DOM::Node const*> nodes_of(Vector<GC::Root<DOM::Document>> const& docs)
 {
-    return CSS::StyleEngineFFI::style_engine_css_transitions_may_observe_style_changes(document.render_host())
-        && (document.has_completed_style_update() || CSS::StyleEngineFFI::style_engine_document_has_starting_style_rules(&document));
+    GC::RootVector<DOM::Node const*> nodes;
+    nodes.ensure_capacity(docs.size());
+    for (auto const& document : docs)
+        nodes.unchecked_append(document.ptr());
+    return nodes;
 }
 
-static bool focus_fixup_rule_may_apply(DOM::Document& document, StyleTakenIn style_taken_in)
+static HeldTasks tasks_rendering_update_holds(Vector<GC::Root<DOM::Document>> const& docs, StyleTakenIn style_taken_in, bool layout_held_for_testing)
 {
-    return DOM::RustFFI::rust_dom_document_focus_fixup_rule_may_apply_in_update(&document, style_taken_in == StyleTakenIn::Yes);
-}
-
-// Which tasks a rendering update whose style update flies for its last doc holds back until the whole of it has
-// run, as the steps after its style and layout deliver to script what comes before any task: the intersection
-// observations of every doc, whose roots and targets the script of any document may reach, rendered or not, the resize
-// observations the last doc's layout answers, and the animations it samples and transitions it starts, whose timing
-// script sees follow the update. Once the transaction is taken in, those are the ones its style began, and the ones
-// running on the compositor, which the update's frame publishes.
-// The Event Timing entries pending for any doc count too: The update sets their durations from the time it reaches them,
-// and queues those that lasted 16ms or more for observers to see.
-// AD-HOC: The render clock's lanes of the docs the update took in present nothing until its frame: a task beside the
-//         update would leave the pointer unhovered and the animations still for as long as it runs, where the lanes
-//         would hover or animate beside it. A test that holds the layout that flies runs the doc's tasks beside it.
-
-static HeldTasks tasks_rendering_update_holds(Vector<GC::Root<DOM::Document>> const& docs, StyleTakenIn style_taken_in, LayoutHeldForTesting layout_held_for_testing)
-{
-    // The layout of an update of one doc is observed as it flew, whatever script writes beside it. The style it flies
-    // with, the layout of an earlier doc, or the rounds of a layout that goes on after the one that flew, are not kept
-    // apart from what script writes.
-    if ((style_taken_in == StyleTakenIn::No || docs.size() > 1 || DOM::RustFFI::rust_dom_document_flown_layout_may_go_on(docs.last().ptr())) && any_of(docs, [](auto const& document) { return DOM::RustFFI::rust_dom_document_has_intersection_observation_targets(document.ptr()); }))
-        return HeldTasks::All;
-    // Only the writes to the docs of the update are kept apart from its layout.
-    if (DOM::RustFFI::rust_dom_document_observes_intersections_in_other_documents(docs.last().ptr()))
-        return HeldTasks::All;
-    // The focus fixup of every doc whose focused area is not its viewport reads that area as the update leaves it, and
-    // the Event Timing entries pending for a doc are reported as the update reaches them.
-    if (any_of(docs.span().slice(0, docs.size() - 1), [](auto const& document) { return DOM::RustFFI::rust_html_focus_fixup_rule_may_apply(document->focused_area().ptr()) || EventTiming::has_pending_event_timing_entries(*document); }))
-        return HeldTasks::All;
-    // The lanes of a doc the update took in present nothing until it seals their plan, which its tasks would hold up.
-    auto lanes_wait = [&](DOM::Document const& document) {
-        auto* host = document.render_host_if_created();
-        return host && layout_held_for_testing == LayoutHeldForTesting::No && Layout::RustFFI::document_host_lanes_wait_for_the_update(host);
-    };
-    if (any_of(docs.span().slice(0, docs.size() - 1), [&](auto const& document) { return lanes_wait(*document); }))
-        return HeldTasks::All;
-    auto& document = *docs.last();
-    // Style that follows scroll containers, through scroll timelines or scroll-state() queries, settles only once the
-    // update has laid the doc out, and script of any doc may read it.
-    if (style_taken_in == StyleTakenIn::No && CSS::StyleEngineFFI::style_engine_style_may_follow_scrolling(document.render_host()))
-        return HeldTasks::All;
-    // NB: Only an update that holds no tasks is observed before script changes what it observes, and script of any doc may.
-    auto held_tasks = DOM::RustFFI::rust_dom_document_has_intersection_observation_targets(&document) ? HeldTasks::All : HeldTasks::OfLastDocument;
-    if (document.has_resize_observers() || EventTiming::has_pending_event_timing_entries(document))
-        return held_tasks;
-    if (lanes_wait(document))
-        return held_tasks;
-    if (Animations::RustFFI::animations_document_timelines_hold_rendering_update_tasks(&document, style_taken_in == StyleTakenIn::Yes))
-        return held_tasks;
-    if (style_taken_in == StyleTakenIn::No && style_update_may_start_transitions(document))
-        return held_tasks;
-    if (focus_fixup_rule_may_apply(document, style_taken_in))
-        return held_tasks;
-    return HeldTasks::None;
+    return DOM::RustFFI::rust_html_tasks_rendering_update_holds(docs.last().ptr(), nodes_of(docs).span(), style_taken_in == StyleTakenIn::Yes, layout_held_for_testing);
 }
 
 // https://drafts.csswg.org/css-sizing-4/#last-remembered
@@ -1129,15 +1067,6 @@ void EventLoop::process_input_events_that_waited_for_rendering_update()
         queue_task_to_process_input_events();
 }
 
-static GC::RootVector<DOM::Node const*> nodes_of(Vector<GC::Root<DOM::Document>> const& docs)
-{
-    GC::RootVector<DOM::Node const*> nodes;
-    nodes.ensure_capacity(docs.size());
-    for (auto const& document : docs)
-        nodes.unchecked_append(document.ptr());
-    return nodes;
-}
-
 // https://html.spec.whatwg.org/multipage/webappapis.html#update-the-rendering
 void EventLoop::update_the_rendering()
 {
@@ -1200,18 +1129,7 @@ void EventLoop::update_the_rendering()
     //    - the user agent believes that updating the rendering of doc's node navigable would have no visible effect; and
     //    - doc's map of animation frame callbacks is empty.
     docs.remove_all_matching([](auto const& document) {
-        // NB: Nothing of a document whose navigable container isn't being rendered (e.g. a display: none iframe) can be
-        //     seen. Its animations, observers, media query lists and last resize still report through the steps below,
-        //     so keep a document that has any of them to report.
-        auto container = document->navigable()->container();
-        if (!container || container->has_layout_box())
-            return false;
-        return !web_html_global_scope_has_animation_frame_callbacks(*document->window())
-            && !document->has_associated_animations()
-            && !DOM::RustFFI::rust_dom_document_has_intersection_observers(document.ptr())
-            && !document->has_resize_observers()
-            && !document->needs_media_query_list_evaluation()
-            && !DOM::RustFFI::rust_dom_has_resize_steps_to_run(document);
+        return DOM::RustFFI::rust_html_updating_the_rendering_is_unnecessary(document.ptr());
     });
 
     // FIXME: 5. Remove from docs all Document objects for which the user agent believes that it's preferable to skip updating the rendering for other reasons.
@@ -1276,7 +1194,7 @@ void EventLoop::update_the_rendering()
                     // The rendering task ends here: a rendering opportunity meanwhile queues the next one, which keeps
                     // its place in the queue until this update has finished.
                     m_running_rendering_task = false;
-                    auto layout_held_for_testing = style_taken_in == StyleTakenIn::Yes && exchange(m_holds_next_layout_for_testing, false) ? LayoutHeldForTesting::Yes : LayoutHeldForTesting::No;
+                    auto layout_held_for_testing = style_taken_in == StyleTakenIn::Yes && exchange(m_holds_next_layout_for_testing, false);
                     auto held_tasks = tasks_rendering_update_holds(docs, style_taken_in, layout_held_for_testing);
                     // NB: Where the doc's own tasks wait for its first style update, the tasks of other docs, whose
                     //     script may reach it, do as well: only an update that holds none ends behind that style.
@@ -1462,7 +1380,7 @@ bool EventLoop::finish_rendering_update_before_writes_beside_it(StyleLeftNothing
     auto& document = update.document();
     // NB: The style that flew may have the update hold tasks from its layout on, as where it starts an animation. Script
     //     that ran beside that style still comes after the whole update.
-    if (!update.ended() && (!update.style_flew_apart_from_writes_beside || document.has_resize_observers() || EventTiming::has_pending_event_timing_entries(document) || focus_fixup_rule_may_apply(document, StyleTakenIn::Yes)))
+    if (!update.ended() && (!update.style_flew_apart_from_writes_beside || DOM::RustFFI::rust_html_rendering_update_may_run_script_after_layout(&document)))
         return false;
     {
         Layout::ForcedReadScope read { document };
@@ -1777,7 +1695,7 @@ bool EventLoop::let_layout_of_rendering_update_fly()
 void EventLoop::note_layout_of_rendering_update_flew(RenderingUpdateInFlight& update)
 {
     update.layout_flew = true;
-    update.held_tasks = tasks_rendering_update_holds(update.docs, StyleTakenIn::Yes, exchange(m_holds_next_layout_for_testing, false) ? LayoutHeldForTesting::Yes : LayoutHeldForTesting::No);
+    update.held_tasks = tasks_rendering_update_holds(update.docs, StyleTakenIn::Yes, exchange(m_holds_next_layout_for_testing, false));
     update.least_held_tasks = min(update.least_held_tasks, update.held_tasks);
 }
 

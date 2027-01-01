@@ -3333,19 +3333,6 @@ pub unsafe extern "C" fn rust_html_run_focus_update_steps_between(
     run_focus_update_steps_between(&mut main_thread, old_focused_area, new_focused_area);
 }
 
-/// Whether a document whose focused area is `focused_area` has one the focus fixup rule may find not focusable.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_focus_fixup_rule_may_apply(focused_area: Option<&NodeCell>) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    let focused_area = focused_area.map(|node| NodeRef::from_cell(node, &main_thread));
-    focus_fixup_rule_may_apply(focused_area)
-}
-
 /// Publishes whether the rows built for `node`, a node of the user agent shadow tree of a text control, sit in the
 /// focused text control, which is what a caret is painted inside. The overflow pass reserves a pixel for the caret, so
 /// it reads the published answer rather than asking the document who has focus.

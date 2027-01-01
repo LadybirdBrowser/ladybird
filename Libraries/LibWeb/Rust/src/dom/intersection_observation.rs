@@ -841,22 +841,18 @@ pub(crate) fn intersection_observer_hooks(_: &mut MainThread<'_>) -> &'static In
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_has_intersection_observers(document: EntryNode<'_>) -> bool {
-    let (mut main_thread, document) = document.enter();
-    (intersection_observer_hooks(&mut main_thread).has_observers)(document.cell())
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_document_has_intersection_observation_targets(document: EntryNode<'_>) -> bool {
     let (mut main_thread, document) = document.enter();
-    (intersection_observer_hooks(&mut main_thread).has_observation_targets)(document.cell())
+    has_intersection_observation_targets(&mut main_thread, document)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_observes_intersections_in_other_documents(document: EntryNode<'_>) -> bool {
-    let (mut main_thread, document) = document.enter();
-    (intersection_observer_hooks(&mut main_thread).any_target)(document.cell(), &|target| {
-        NodeRef::from_cell(target, &main_thread).document() != document
+pub(crate) fn has_intersection_observation_targets(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+    (intersection_observer_hooks(main_thread).has_observation_targets)(document.cell())
+}
+
+pub(crate) fn observes_intersections_in_other_documents(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+    (intersection_observer_hooks(main_thread).any_target)(document.cell(), &|target| {
+        NodeRef::from_cell(target, main_thread).document() != document
     })
 }
 

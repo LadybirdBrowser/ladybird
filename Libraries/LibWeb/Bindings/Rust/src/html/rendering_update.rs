@@ -13,15 +13,15 @@ use libweb_rust::html::rendering_update::RenderingUpdateHooks;
 use crate::css::document_media_query_lists::evaluate_media_queries_and_report_changes;
 use crate::css::image_resources::remove_unused_image_resources;
 use crate::dom::document::{CppDocument, document_of};
-use crate::event_timing::event_timing::dispatch_pending_event_timing_entries;
-use crate::html::animation_frame_callbacks::run_the_animation_frame_callbacks;
+use crate::event_timing::event_timing::{dispatch_pending_event_timing_entries, has_pending_event_timing_entries};
+use crate::html::animation_frame_callbacks::{has_animation_frame_callbacks, run_the_animation_frame_callbacks};
 use crate::intersection_observer::document_intersection_observers::run_the_update_intersection_observations_steps;
 use crate::page::media_elements::{
     release_video_frames_held_for_callbacks, run_the_video_frame_request_callbacks, sync_video_sink_ticking,
 };
 use crate::paint_timing::paint_timing::mark_paint_timing;
 use crate::resize_observer::document_resize_observers::{
-    broadcast_active_observations, gather_active_observations_at_depth,
+    broadcast_active_observations, gather_active_observations_at_depth, has_resize_observers,
 };
 
 fn document(node: &NodeCell) -> CppDocument {
@@ -31,6 +31,12 @@ fn document(node: &NodeCell) -> CppDocument {
 pub(crate) const HOOKS: RenderingUpdateHooks = RenderingUpdateHooks {
     gather_active_observations_at_depth,
     broadcast_active_observations,
+    has_animation_frame_callbacks: |node| {
+        document(node)
+            .window()
+            .is_some_and(|window| has_animation_frame_callbacks(&window))
+    },
+    has_resize_observers: |node| has_resize_observers(&document(node)),
     has_active_view_transition: |node| document(node).active_view_transition().is_some(),
     perform_pending_transition_operations: |node| {
         document(node).perform_pending_transition_operations(Vm::of_this_thread());
@@ -50,6 +56,11 @@ pub(crate) const HOOKS: RenderingUpdateHooks = RenderingUpdateHooks {
         if !document.font_computer().should_defer_initial_paint() {
             mark_paint_timing(Vm::of_this_thread(), &document);
         }
+    },
+    has_pending_event_timing_entries: |node| {
+        document(node)
+            .window()
+            .is_some_and(|window| has_pending_event_timing_entries(Vm::of_this_thread(), &window))
     },
     dispatch_pending_event_timing_entries: |node| {
         // 1. Let window be doc's relevant global object.

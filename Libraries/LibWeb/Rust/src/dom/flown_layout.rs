@@ -396,12 +396,7 @@ pub(crate) fn note_svg_paint_resources_changed(main_thread: &mut MainThread<'_>,
 /// its layout to tell.
 /// NB: A layout that may go on after the one that flew may restyle the focused area, as a container query it resolves
 ///     does.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_focus_fixup_rule_may_apply_in_update(
-    document: EntryNode<'_>,
-    style_taken_in: bool,
-) -> bool {
-    let (_, document) = document.enter();
+pub(crate) fn focus_fixup_rule_may_apply_in_update(document: NodeRef, style_taken_in: bool) -> bool {
     match host_if_made(document).map(|host| &host.host_tables().flown_layout) {
         // NB: The style of that layout tells, which was read ahead of it: a read beside the layout waits for it.
         Some(state) if style_taken_in && !state.may_go_on.get() => state.focus_fixup_rule_may_apply.get(),
@@ -412,9 +407,7 @@ pub extern "C" fn rust_dom_document_focus_fixup_rule_may_apply_in_update(
 
 /// Whether the layout of `document` that flew last may ask for another round, which takes in what was written since it
 /// flew: it built boxes, or a container query may restyle what it laid out.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_flown_layout_may_go_on(document: EntryNode<'_>) -> bool {
-    let (_, document) = document.enter();
+pub(crate) fn flown_layout_may_go_on(document: NodeRef) -> bool {
     host_if_made(document).is_some_and(|host| host.host_tables().flown_layout.may_go_on.get())
 }
 

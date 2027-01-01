@@ -298,6 +298,12 @@ pub extern "C" fn web_html_global_scope_has_animation_frame_callbacks(
         .is_some_and(|animation_frame_callbacks| animation_frame_callbacks.callback_count() != 0)
 }
 
+pub(crate) fn has_animation_frame_callbacks(window: &CppWindow) -> bool {
+    let window = NonNull::new(window.as_ptr()).expect("a CppWindow is never null");
+    // SAFETY: The window is live.
+    web_html_global_scope_has_animation_frame_callbacks(unsafe { window.cast().as_ref() })
+}
+
 /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#run-the-animation-frame-callbacks
 pub(crate) fn run_the_animation_frame_callbacks(vm: &Vm, window: &CppWindow, now: f64) {
     let window = NonNull::new(window.as_ptr()).expect("a CppWindow is never null");

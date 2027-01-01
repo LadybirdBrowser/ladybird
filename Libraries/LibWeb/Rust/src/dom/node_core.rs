@@ -1665,6 +1665,10 @@ impl DocumentCore {
         self.set_needs_media_rule_evaluation(true);
     }
 
+    pub(crate) fn needs_media_query_list_evaluation(&self) -> bool {
+        self.needs_media_query_list_evaluation.get()
+    }
+
     pub(crate) fn take_needs_media_query_list_evaluation(&self) -> bool {
         self.needs_media_query_list_evaluation.take()
     }

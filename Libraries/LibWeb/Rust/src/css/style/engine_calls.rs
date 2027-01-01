@@ -485,11 +485,6 @@ pub extern "C" fn style_engine_css_transitions_may_observe_style_changes(host: &
     host.engine_memo().css_transitions_may_observe_style_changes.get()
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_style_may_follow_scrolling(host: &DocumentHost) -> bool {
-    host.engine_memo().style_may_follow_scrolling.get()
-}
-
 /// The document host `host` names.
 ///
 /// # Safety

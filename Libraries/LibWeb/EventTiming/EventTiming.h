@@ -14,8 +14,4 @@ namespace Web::EventTiming {
 //     of events that are timed.
 HTML::Window* relevant_window_of_event_target(DOM::EventTarget&);
 
-// Whether dispatching the document's pending Event Timing entries would deliver anything to script: an entry it would
-// queue, or the duration and event count of a pending pointerdown or keydown it would set.
-bool has_pending_event_timing_entries(DOM::Document const&);
-
 }

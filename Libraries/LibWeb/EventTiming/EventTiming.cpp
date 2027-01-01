@@ -13,9 +13,6 @@
 namespace Web::EventTiming {
 
 extern "C" {
-// Defined in Bindings/Rust/src/event_timing/event_timing.rs.
-bool web_rust_event_timing_has_pending_event_timing_entries(HTML::Window*);
-
 // Called by Bindings/Rust/src/event_timing.
 void web_event_timing_request_frame(HTML::Window*);
 
@@ -32,14 +29,6 @@ HTML::Window* relevant_window_of_event_target(DOM::EventTarget& target)
     if (auto* node = as_if<DOM::Node>(target))
         return as_if<HTML::Window>(*node->document().relevant_global_event_target());
     return nullptr;
-}
-
-bool has_pending_event_timing_entries(DOM::Document const& document)
-{
-    auto window = document.window();
-    if (!window)
-        return false;
-    return web_rust_event_timing_has_pending_event_timing_entries(window.ptr());
 }
 
 }
