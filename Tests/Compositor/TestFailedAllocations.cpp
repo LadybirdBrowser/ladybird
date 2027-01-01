@@ -9,6 +9,7 @@
 #include <AK/Vector.h>
 #include <AK/kmalloc.h>
 #include <Compositor/BackingStoreFactory.h>
+#include <Compositor/OpenGLContext.h>
 #include <Compositor/PaintingSurface.h>
 #include <LibGfx/Bitmap.h>
 #include <LibTest/TestCase.h>
@@ -83,6 +84,54 @@ TEST_CASE(surface_without_memory_is_an_error)
     ExhaustedBitmapMemory exhausted_memory;
     EXPECT(Gfx::PaintingSurface::try_create_with_size(size_without_memory, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied).is_error());
     EXPECT(Compositor::create_backing_store(Compositor::RustFFI::StoreKind::Offscreen, size_without_memory, nullptr).is_error());
+}
+
+TEST_CASE(webgl_context_without_memory_is_lost)
+{
+    if (!ak_kmalloc_uses_ladybird_allocator())
+        return;
+
+    auto context = Compositor::OpenGLContext::create(nullptr, Compositor::OpenGLContext::WebGLVersion::WebGL1, { .depth = false, .stencil = false, .antialias = false, .premultiplied_alpha = true });
+    if (!context) {
+        warnln("Skipping test: no OpenGL context is available");
+        return;
+    }
+
+    context->set_size({ 1, 1 });
+    context->make_current();
+    EXPECT(!context->loss().is_lost);
+    context->present_drawing_buffer(false);
+    EXPECT(context->presented_surface());
+
+    ExhaustedBitmapMemory exhausted_memory;
+    context->set_size(size_without_memory);
+    context->make_current();
+    EXPECT(context->loss().is_lost);
+    EXPECT(!context->loss().is_gpu_reset);
+
+    context->present_drawing_buffer(false);
+    EXPECT(!context->presented_surface());
+}
+
+TEST_CASE(webgl_context_that_cannot_be_read_back_is_lost)
+{
+    if (!ak_kmalloc_uses_ladybird_allocator())
+        return;
+
+    auto context = Compositor::OpenGLContext::create(nullptr, Compositor::OpenGLContext::WebGLVersion::WebGL1, { .depth = false, .stencil = false, .antialias = false, .premultiplied_alpha = true });
+    if (!context) {
+        warnln("Skipping test: no OpenGL context is available");
+        return;
+    }
+
+    context->set_size(size_without_memory);
+    context->make_current();
+    EXPECT(!context->loss().is_lost);
+
+    ExhaustedBitmapMemory exhausted_memory;
+    context->present_drawing_buffer(false);
+    EXPECT(context->loss().is_lost);
+    EXPECT(!context->presented_surface());
 }
 
 #endif
