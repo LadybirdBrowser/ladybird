@@ -1292,6 +1292,7 @@ fn fake_object_layout() -> RuntimeLayout {
         object_indexed_array_like_size: 28,
         indexed_elements_capacity: -8,
         indexed_storage_kind_none: 0,
+        indexed_storage_kind_dictionary: 3,
         indexed_storage_kind_packed: PACKED,
         indexed_storage_kind_holey: HOLEY,
         indexed_elements_max_cell_capacity: 1024,

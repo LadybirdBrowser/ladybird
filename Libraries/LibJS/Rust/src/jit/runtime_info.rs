@@ -191,6 +191,7 @@ fn runtime_layout() -> RuntimeLayout {
         object_indexed_storage_kind: offset(offset_of!(Object, indexed_storage_kind)),
         object_indexed_array_like_size: offset(offset_of!(Object, indexed_array_like_size)),
         indexed_elements_capacity: -(INDEXED_ELEMENTS_HEADER_SIZE as i32),
+        indexed_storage_kind_dictionary: IndexedStorageKind::Dictionary as u8,
         indexed_storage_kind_none: IndexedStorageKind::None as u8,
         indexed_storage_kind_packed: IndexedStorageKind::Packed as u8,
         indexed_storage_kind_holey: IndexedStorageKind::Holey as u8,
