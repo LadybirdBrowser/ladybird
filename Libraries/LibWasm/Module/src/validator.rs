@@ -1897,11 +1897,15 @@ fn check_limits(limits: &Limits, bound: u64) -> Result<()> {
 
 fn check_table_type(module: &Module, table: &crate::types::TableType) -> Result<()> {
     check_heap_type(module, table.element.heap)?;
-    let bound = match table.limits.address_type {
+    check_table_limits(&table.limits)
+}
+
+pub fn check_table_limits(limits: &Limits) -> Result<()> {
+    let bound = match limits.address_type {
         AddressType::I32 => u64::from(u32::MAX),
         AddressType::I64 => u64::MAX,
     };
-    check_limits(&table.limits, bound)
+    check_limits(limits, bound)
 }
 
 pub fn check_memory_type(memory: &crate::types::MemoryType) -> Result<()> {

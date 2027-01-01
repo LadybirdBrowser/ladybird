@@ -131,7 +131,10 @@ pub(crate) unsafe extern "C" fn exception_visit_edges(cell: *mut c_void, visitor
         let length: u64 = read(cell, EXCEPTION_LENGTH_OFFSET);
         let kinds: *const u8 = read(cell, EXCEPTION_KINDS_OFFSET);
         let tag: *const TagInstance = read(cell, EXCEPTION_TAG_OFFSET);
-        visitor.visit_cell(TagAddress::from_ptr(tag).cell());
+        // NB: An unfilled exception has none (see allocate_unfilled_exception()).
+        if !tag.is_null() {
+            visitor.visit_cell(TagAddress::from_ptr(tag).cell());
+        }
         for index in 0..length as usize {
             visitor.visit_value(*payload.add(index), *kinds.add(index));
         }

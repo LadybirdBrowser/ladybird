@@ -44,6 +44,9 @@ pub const ENTITY_NAMES: [&str; ENTITY_KIND_COUNT] = [
 /// What the first word of an entity's cell holds, besides its kind.
 const ENTITY_MAGIC: u64 = 0x5741_534d_0000_0000;
 
+/// What the first word holds beside the kind for as long as the cell has no entity (see allocate_unfilled()).
+const ENTITY_IS_UNFILLED: usize = 0x100;
+
 pub trait Entity: Sized {
     const KIND: usize;
 
@@ -89,7 +92,7 @@ impl<T> core::fmt::Debug for Handle<T> {
 impl<T: Entity> Handle<T> {
     /// # Safety
     ///
-    /// `pointer` must be the address of a live entity of this kind.
+    /// `pointer` must be the address of a live entity of this kind, or of one that its live cell does not have yet.
     pub unsafe fn from_ptr(pointer: *const T) -> Self {
         Self(NonNull::new(pointer.cast_mut()).expect("an entity is never null"))
     }
@@ -106,6 +109,46 @@ impl<T: Entity> Handle<T> {
         Some(Self(unsafe {
             NonNull::new_unchecked(cell.cast::<u8>().add(CELL_HEADER_SIZE).cast())
         }))
+    }
+
+    /// The entity of a cell, if the cell is for an entity of this kind, whether it has one yet or not.
+    ///
+    /// # Safety
+    ///
+    /// `cell` must be a live cell of the runtime.
+    pub unsafe fn from_cell_that_may_be_unfilled(cell: *mut c_void) -> Option<Self> {
+        const { assert!(ENTITY_IS_UNFILLED > ENTITY_KIND_COUNT) };
+        // SAFETY: The cell is live, and its first word belongs to the runtime.
+        if cell.is_null()
+            || unsafe { cell.cast::<u64>().read() } & !(ENTITY_IS_UNFILLED as u64) != ENTITY_MAGIC | T::KIND as u64
+        {
+            return None;
+        }
+        // SAFETY: The entity is, or will be, right after the header of its cell.
+        Some(Self(unsafe {
+            NonNull::new_unchecked(cell.cast::<u8>().add(CELL_HEADER_SIZE).cast())
+        }))
+    }
+
+    /// Whether the cell has its entity, which only one of allocate_unfilled() may lack.
+    pub fn is_filled(self) -> bool {
+        // SAFETY: The cell of a handle is live.
+        unsafe { self.cell().cast::<u64>().read() == ENTITY_MAGIC | T::KIND as u64 }
+    }
+
+    /// Gives a cell of allocate_unfilled() its entity. Returns false if it has one already.
+    #[must_use]
+    pub(super) fn fill(self, entity: T) -> bool {
+        // SAFETY: The cell of a handle is live. An unfilled one has room for the entity, and nothing in it to drop.
+        unsafe {
+            let header = self.cell().cast::<u64>();
+            if header.read() != ENTITY_MAGIC | (ENTITY_IS_UNFILLED | T::KIND) as u64 {
+                return false;
+            }
+            self.as_ptr().write(entity);
+            header.write(ENTITY_MAGIC | T::KIND as u64);
+        }
+        true
     }
 
     pub fn as_ptr(self) -> *mut T {
@@ -161,6 +204,20 @@ pub fn allocate<T: Entity>(heap: &Heap, entity: T) -> Handle<T> {
     handle
 }
 
+/// Make a cell for an entity that comes later (see Handle::fill()), so that entities can refer to each other in
+/// circles. The collector follows nothing from the cell until then.
+pub(super) fn allocate_unfilled<T: Entity>(heap: &Heap) -> Handle<T> {
+    const { assert!(align_of::<T>() <= 16, "cells are 16-byte aligned") };
+    let cell = heap.allocate_cell(CellType::Entity(T::KIND));
+    // SAFETY: The cell was just allocated, with room for the entity after its header.
+    unsafe {
+        cell.cast::<u64>()
+            .write(ENTITY_MAGIC | (ENTITY_IS_UNFILLED | T::KIND) as u64);
+        Handle::from_ptr(cell.add(CELL_HEADER_SIZE).cast())
+    }
+}
+
+/// The kind of an entity, with ENTITY_IS_UNFILLED set for a cell that has none.
 unsafe fn kind_of(cell: *mut c_void) -> usize {
     let word = unsafe { cell.cast::<u64>().read() };
     debug_assert_eq!(word & !0xffff, ENTITY_MAGIC);
@@ -185,6 +242,7 @@ pub unsafe extern "C" fn entity_visit_edges(cell: *mut c_void, visitor: *mut GCV
             ENTITY_GLOBAL => visit::<GlobalInstance>(cell, visitor),
             ENTITY_TAG => visit::<TagInstance>(cell, visitor),
             ENTITY_INSTANCE => visit::<Instance>(cell, visitor),
+            kind if kind & ENTITY_IS_UNFILLED != 0 => {}
             _ => unreachable!("there are {ENTITY_KIND_COUNT} entity kinds"),
         }
     }
@@ -233,6 +291,7 @@ pub unsafe extern "C" fn destroy_entity(cell: *mut u8) {
             ENTITY_GLOBAL => destroy::<GlobalInstance>(cell),
             ENTITY_TAG => destroy::<TagInstance>(cell),
             ENTITY_INSTANCE => destroy::<Instance>(cell),
+            kind if kind & ENTITY_IS_UNFILLED != 0 => cell.cast::<u64>().write(0),
             _ => unreachable!("there are {ENTITY_KIND_COUNT} entity kinds"),
         }
     }
