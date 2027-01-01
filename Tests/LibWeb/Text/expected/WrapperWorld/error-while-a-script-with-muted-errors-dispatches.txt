@@ -1,0 +1,1 @@
+messages that the extension got: TypeError: 5 is not a function
