@@ -1306,9 +1306,9 @@ impl Deserializer<'_, '_, '_> {
 
                 let bytes = self.serialized.decode_bytes()?;
 
-                if let Some(array_buffer) =
-                    self.serialized
-                        .array_buffer_sharing_side_table_entry(vm, side_table_index, bytes.len(), None)?
+                if let Some(array_buffer) = self
+                    .serialized
+                    .array_buffer_sharing_side_table_entry(vm, side_table_index)?
                 {
                     value = Value::from_object(array_buffer);
                     break 'shared_array_buffer;
@@ -1339,22 +1339,20 @@ impl Deserializer<'_, '_, '_> {
                 let bytes = self.serialized.decode_bytes()?;
                 let max_byte_length = self.serialized.decode_size()?;
 
+                if let Some(array_buffer) = self
+                    .serialized
+                    .array_buffer_sharing_side_table_entry(vm, side_table_index)?
+                {
+                    value = Value::from_object(array_buffer);
+                    break 'growable_shared_array_buffer;
+                }
+
                 // NB: Creating a resizable buffer throws a RangeError if its byte length is greater than its max byte length.
                 if max_byte_length < bytes.len() {
                     return Err(data_clone_error_from_serialization_error(
                         realm,
                         "ArrayBuffer byte length exceeds its max byte length",
                     ));
-                }
-
-                if let Some(array_buffer) = self.serialized.array_buffer_sharing_side_table_entry(
-                    vm,
-                    side_table_index,
-                    bytes.len(),
-                    Some(max_byte_length),
-                )? {
-                    value = Value::from_object(array_buffer);
-                    break 'growable_shared_array_buffer;
                 }
 
                 let data = array_buffer_from_bytes(vm, realm, bytes, ArrayBufferShared::Yes)?;

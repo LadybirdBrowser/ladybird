@@ -27,6 +27,7 @@ use libwebcommon_rust::html::serialization_records::{DecodeError, RecordDecoder,
 
 use crate::bindings::WebIdlResult;
 use crate::file_api::blob::SharedBytes;
+use crate::html::structured_serialize::array_buffer_from_bytes;
 use crate::html::structured_serialize::cpp::{
     ReceivedIPCSerializationRecord, data_clone_error_from_serialization_error,
 };
@@ -242,47 +243,21 @@ impl<'a> StructuredSerializeReader<'a> {
     }
 
     /// A new SharedArrayBuffer that shares the storage of the buffer at the index of the record's same-agent side
-    /// table, if there is such a buffer, and its storage can be shared. The buffer is growable if the record has a max
-    /// byte length. Throws if the lengths in the record are not those of the buffer.
+    /// table, if there is such a buffer. Its lengths are those of that buffer, which may have grown since it was
+    /// serialized.
     pub(crate) fn array_buffer_sharing_side_table_entry(
         &self,
         vm: &Vm,
         side_table_index: u32,
-        byte_length: usize,
-        max_byte_length: Option<usize>,
     ) -> WebIdlResult<Option<Gc<ArrayBuffer>>> {
         let source_buffer = match self.shared_array_buffers {
             SharedArrayBuffers::None => None,
             SharedArrayBuffers::Lent(record) => record.shared_array_buffer(side_table_index),
             SharedArrayBuffers::Message(record) => record.shared_array_buffers.get(side_table_index as usize).copied(),
         };
-        let Some(source_buffer) = source_buffer else {
-            return Ok(None);
-        };
-        // NB: A growable buffer may have grown since it was serialized.
-        let lengths_match = match max_byte_length {
-            None => source_buffer.is_fixed_length() && byte_length == source_buffer.byte_length(),
-            Some(max_byte_length) => {
-                !source_buffer.is_fixed_length()
-                    && byte_length <= source_buffer.byte_length()
-                    && max_byte_length == source_buffer.max_byte_length()
-            }
-        };
-        if !lengths_match {
-            return Err(data_clone_error_from_serialization_error(
-                self.realm,
-                "SharedArrayBuffer record does not match its buffer",
-            ));
-        }
-        let Some(array_buffer) =
-            array_buffer_sharing_storage_with(vm, self.realm, source_buffer, byte_length, max_byte_length.is_some())
-        else {
-            return Ok(None);
-        };
-        if let Some(max_byte_length) = max_byte_length {
-            array_buffer.set_max_byte_length(vm, max_byte_length);
-        }
-        Ok(Some(array_buffer))
+        source_buffer
+            .map(|source_buffer| array_buffer_sharing_storage_with(vm, self.realm, source_buffer))
+            .transpose()
     }
 }
 
@@ -293,16 +268,13 @@ fn foreign_cell_slot(cell: NonNull<c_void>) -> ForeignCellSlot {
     slot
 }
 
-// Returns None when the source storage cannot be aliased, allowing the caller to copy it.
 fn array_buffer_sharing_storage_with(
     vm: &Vm,
     realm: Gc<Realm>,
     source_buffer: Gc<ArrayBuffer>,
-    byte_length: usize,
-    preserve_growability: bool,
-) -> Option<Gc<ArrayBuffer>> {
+) -> WebIdlResult<Gc<ArrayBuffer>> {
     assert!(source_buffer.is_shared_array_buffer());
-    let fixed_byte_length = (!preserve_growability).then_some(byte_length);
+    let fixed_byte_length = source_buffer.is_fixed_length().then(|| source_buffer.byte_length());
     let data_block = source_buffer.with_data_block(|source_block| match &source_block.byte_buffer {
         // Flatten alias chains to the actual owner. Keep this buffer's byte length because the owner's
         // storage may be larger (for example, a fixed-length view of growable WebAssembly.Memory).
@@ -332,8 +304,14 @@ fn array_buffer_sharing_storage_with(
             ))
         }
 
-        // A detached block has no storage to share.
         DataBlockStorage::Empty => None,
-    })?;
-    Some(ArrayBuffer::create_from_data_block(vm, realm, data_block))
+    });
+    let array_buffer = match data_block {
+        Some(data_block) => ArrayBuffer::create_from_data_block(vm, realm, data_block),
+        None => array_buffer_from_bytes(vm, realm, &[], ArrayBufferShared::Yes)?,
+    };
+    if !source_buffer.is_fixed_length() {
+        array_buffer.set_max_byte_length(vm, source_buffer.max_byte_length());
+    }
+    Ok(array_buffer)
 }
