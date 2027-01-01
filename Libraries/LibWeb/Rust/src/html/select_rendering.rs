@@ -774,7 +774,7 @@ fn request_the_picker(main_thread: &mut MainThread<'_>, select: NodeRef) -> bool
 }
 
 /// Closes the drop-down box of `select`, where it's open, without a choice.
-fn close_the_picker(main_thread: &mut MainThread<'_>, select: NodeRef) {
+pub(crate) fn close_the_picker(main_thread: &mut MainThread<'_>, select: NodeRef) {
     if !select::has_flag(select, SELECT_IS_OPEN) {
         return;
     }

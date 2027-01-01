@@ -4441,8 +4441,10 @@ void ViewImplementation::withdraw_file_picker()
 
 void ViewImplementation::did_request_select_dropdown(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items, IPC::Reply<Optional<u32>> reply)
 {
-    // Tests can choose an item in the page without a native menu.
-    if (!on_request_select_dropdown && Application::browser_options().headless_mode != HeadlessMode::Test)
+    // A headless view shows no menu, but the select is open all the same. Tests can choose an item in the page.
+    // NB: In a terminal, someone uses the page. Without a menu, they can only choose with the keys of a closed select.
+    auto headless_mode = Application::browser_options().headless_mode;
+    if (!on_request_select_dropdown && (!headless_mode.has_value() || headless_mode == HeadlessMode::Terminal))
         return;
     if (another_page_awaits(m_select_dropdown_page, requesting_page))
         return;
