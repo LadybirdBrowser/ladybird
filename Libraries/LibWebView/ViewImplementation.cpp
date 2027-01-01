@@ -3280,6 +3280,11 @@ void ViewImplementation::inspect_dom_tree(DevTools::DevToolsDelegate::OnTabInspe
     }));
 }
 
+void ViewImplementation::answer_devtools_request(String const& request, DevTools::DevToolsDelegate::OnRequestAnswered on_complete)
+{
+    page().async_answer_devtools_request(request, m_page_requests.track(IPC::settling(move(on_complete))));
+}
+
 void ViewImplementation::inspect_storage(Web::StorageAPI::StorageEndpointType storage_endpoint, DevTools::DevToolsDelegate::OnStorageItemsReceived on_complete)
 {
     page().async_inspect_storage(storage_endpoint, m_page_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<JsonValue> reply) {
@@ -4058,6 +4063,18 @@ void ViewImplementation::set_listen_for_dom_mutations(bool listen_for_dom_mutati
     page().async_set_listen_for_dom_mutations(listen_for_dom_mutations);
 }
 
+void ViewImplementation::listen_for_dom_changes(Function<void(String)> on_changes)
+{
+    on_dom_changes_received = move(on_changes);
+    page().async_set_listen_for_dom_changes(true);
+}
+
+void ViewImplementation::stop_listening_for_dom_changes()
+{
+    on_dom_changes_received = nullptr;
+    page().async_set_listen_for_dom_changes(false);
+}
+
 void ViewImplementation::did_connect_devtools_client()
 {
     m_devtools_connected = true;
@@ -4230,6 +4247,11 @@ void ViewImplementation::run_javascript(String const& js_source)
 void ViewImplementation::js_console_input(String const& js_source, DevTools::DevToolsDelegate::OnScriptEvaluationComplete on_complete)
 {
     page().async_js_console_input(js_source, m_page_requests.track(IPC::settling(move(on_complete))));
+}
+
+void ViewImplementation::evaluate_console_input(String const& source, DevTools::DevToolsDelegate::OnConsoleInputEvaluated on_complete)
+{
+    page().async_evaluate_console_input(source, m_page_requests.track(IPC::settling(move(on_complete))));
 }
 
 void ViewImplementation::exit_fullscreen()
@@ -5623,6 +5645,8 @@ void ViewImplementation::display_page_changed(RefPtr<WebContentPage> previous_pa
         if (previous_page->is_open()) {
             Application::the().update_compositor_context_visibility(previous_page->compositor_context_id(), Web::HTML::VisibilityState::Hidden);
             previous_page->async_set_has_devtools_client(false);
+            if (on_dom_changes_received)
+                previous_page->async_set_listen_for_dom_changes(false);
         }
     }
     m_backing_stores->clear();
@@ -5656,6 +5680,8 @@ void ViewImplementation::display_page_changed(RefPtr<WebContentPage> previous_pa
     // DevTools inspects the page that displays the tab, and no other. A client that took the console's messages or
     // errors takes those of this page too.
     page.async_set_has_devtools_client(m_devtools_connected);
+    if (on_dom_changes_received)
+        page.async_set_listen_for_dom_changes(true);
     if (m_devtools_takes_console_messages || m_devtools_takes_console_errors)
         page.async_start_sending_console_output(m_devtools_takes_console_messages, m_devtools_takes_console_errors);
     handle_resize();

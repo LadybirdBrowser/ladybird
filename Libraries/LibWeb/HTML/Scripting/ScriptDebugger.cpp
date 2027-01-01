@@ -63,7 +63,7 @@ void web_html_script_debugger_frame_this_value(size_t frame, WebView::DebuggerVa
 void web_html_script_debugger_frame_arguments(size_t frame, Vector<WebView::DebuggerValue>&);
 void web_html_script_debugger_exception(WebView::DebuggerValue&);
 void web_html_script_debugger_frame_environments(size_t frame, Vector<WebView::DebuggerEnvironment>&, u64* next_environment_id);
-bool web_html_script_debugger_evaluate_in_frame(size_t frame, FlatPtr source_text, WebView::DebuggerValue&);
+bool web_html_script_debugger_evaluate_in_frame(size_t frame, FlatPtr source_text, WebView::DebuggerValue&, FlatPtr* exception_message);
 PropertiesError web_html_script_debugger_object_properties(u64 object_id, WebView::DebuggerObjectProperties&);
 }
 
@@ -213,7 +213,10 @@ WebView::DebuggerEvaluationResult evaluate_in_script_debugger_frame(size_t frame
 {
     auto source_text_string = Utf16String::from_utf16(source_text);
     WebView::DebuggerEvaluationResult result;
-    result.is_throw = !web_html_script_debugger_evaluate_in_frame(frame, source_text_string.raw_identity(), result.value);
+    FlatPtr exception_message = 0;
+    result.is_throw = !web_html_script_debugger_evaluate_in_frame(frame, source_text_string.raw_identity(), result.value, &exception_message);
+    if (result.is_throw)
+        result.exception_message = Utf16String::adopt_raw(exception_message);
     return result;
 }
 

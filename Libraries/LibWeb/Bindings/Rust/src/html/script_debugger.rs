@@ -21,6 +21,7 @@ use libjs_rust::api::{
 use crate::bindings::global_object::window_from_global_object;
 use crate::html::devtools_console::serialize_console_value;
 use crate::html::devtools_object_table::{DebuggerObjectProperties, DebuggerValue, OwnedObjectTable, PropertiesError};
+use crate::html::exception_reporting::extract_error_information;
 use crate::html::script_registry::ScriptSources;
 use crate::webdriver::json::{Json, JsonBuilder};
 
@@ -583,16 +584,17 @@ pub unsafe extern "C" fn web_html_script_debugger_frame_environments(
 }
 
 /// Evaluates the source text in the frame, and serializes its completion value into the result. Returns whether it
-/// completed normally.
+/// completed normally, and otherwise writes the text of what it threw, which the caller adopts.
 ///
 /// # Safety
 ///
-/// `source_text` must be a live Utf16String that C++ keeps for the call.
+/// `source_text` must be a live Utf16String that C++ keeps for the call, and `exception_message` must be writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_html_script_debugger_evaluate_in_frame(
     frame: usize,
     source_text: usize,
     result: *const DebuggerValue,
+    exception_message: *mut usize,
 ) -> bool {
     // SAFETY: The caller lends a live string.
     let source_text = unsafe { Utf16String::from_raw_borrowed(source_text) };
@@ -604,6 +606,9 @@ pub unsafe extern "C" fn web_html_script_debugger_evaluate_in_frame(
             }
             Err(exception) => {
                 paused.serialize_into(vm, exception, result);
+                let information = extract_error_information(vm, exception);
+                // SAFETY: Guaranteed by the caller.
+                unsafe { exception_message.write(information.message.into_raw()) };
                 false
             }
         },

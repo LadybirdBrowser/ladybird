@@ -1535,6 +1535,14 @@ void ConnectionFromClient::inspect_dom_tree(Web::PageId page_id, IPC::Reply<Stri
     }
 }
 
+void ConnectionFromClient::answer_devtools_request(Web::PageId page_id, String request, IPC::Reply<String> reply)
+{
+    if (auto page = this->page(page_id); page.has_value()) {
+        if (auto document = page->page().local_top_level_document())
+            reply(Web::answer_devtools_request(*document, request));
+    }
+}
+
 void ConnectionFromClient::inspect_storage(Web::PageId page_id, Web::StorageAPI::StorageEndpointType storage_endpoint, IPC::Reply<JsonValue> reply)
 {
     auto page = this->page(page_id);
@@ -1651,7 +1659,8 @@ void ConnectionFromClient::inspect_dom_node(Web::PageId page_id, WebView::DOMNod
     auto const& options = options_value.is_object() ? options_value.as_object() : empty_options;
     auto include_inherited_rules = options.get_bool("inherited"sv).value_or(false);
     auto include_user_agent_rules = options.get_string("filter"sv).map([](auto const& filter) { return filter == "ua"sv; }).value_or(false);
-    reply(Web::inspect_element(element, pseudo_element, property_type, include_inherited_rules, include_user_agent_rules));
+    auto tell_rule_identity = options.get_bool("ruleIdentity"sv).value_or(false);
+    reply(Web::inspect_element(element, pseudo_element, property_type, include_inherited_rules, include_user_agent_rules, tell_rule_identity));
 }
 
 void ConnectionFromClient::inspect_grid_layouts(Web::PageId page_id, Web::UniqueNodeID root_node_id, IPC::Reply<JsonValue> reply)
@@ -2119,6 +2128,12 @@ void ConnectionFromClient::set_listen_for_dom_mutations(Web::PageId page_id, boo
     page->page().set_listen_for_dom_mutations(listen_for_dom_mutations);
     if (!listen_for_dom_mutations)
         page->clear_pending_dom_mutations();
+}
+
+void ConnectionFromClient::set_listen_for_dom_changes(Web::PageId page_id, bool listen_for_dom_changes)
+{
+    if (auto page = this->page(page_id); page.has_value())
+        page->page().set_listen_for_dom_changes(listen_for_dom_changes);
 }
 
 void ConnectionFromClient::set_has_devtools_client(Web::PageId page_id, bool has_devtools_client)
@@ -2876,6 +2891,16 @@ void ConnectionFromClient::js_console_input(Web::PageId page_id, String js_sourc
 
     if (auto result = page->js_console_input(js_source); result.has_value())
         reply(*result);
+}
+
+void ConnectionFromClient::evaluate_console_input(Web::PageId page_id, String source, IPC::Reply<WebView::DebuggerEvaluationResult> reply)
+{
+    auto page = this->page(page_id);
+    if (!page.has_value())
+        return;
+
+    if (auto result = page->evaluate_console_input(source); result.has_value())
+        reply(result.release_value());
 }
 
 void ConnectionFromClient::complete_js_console_input(Web::PageId page_id, String input, IPC::Reply<Optional<Vector<String>>, String> reply)

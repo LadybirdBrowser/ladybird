@@ -3610,6 +3610,12 @@ void WebContentPage::did_mutate_dom(Mutation mutation)
     }
 }
 
+void WebContentPage::did_change_dom(String changes)
+{
+    if (displays_tab() && view().on_dom_changes_received)
+        view().on_dom_changes_received(move(changes));
+}
+
 void WebContentPage::did_receive_network_response_headers(u64 request_id, u32 status_code, Optional<String> reason_phrase, Vector<HTTP::Header> response_headers, Requests::CacheState cache_state)
 {
     if (displays_tab()) {

@@ -5732,6 +5732,29 @@ void Application::clear_grid_highlight(DevTools::TabDescription const& descripti
         view->clear_grid_highlight(node_id);
 }
 
+void Application::answer_request(DevTools::TabDescription const& description, String const& request, OnRequestAnswered on_complete) const
+{
+    auto view = ViewImplementation::find_view_by_id(description.id);
+    if (!view.has_value()) {
+        on_complete(Error::from_string_literal("Unable to locate tab"));
+        return;
+    }
+
+    view->answer_devtools_request(request, move(on_complete));
+}
+
+void Application::listen_for_dom_changes(DevTools::TabDescription const& description, OnDOMChangesReceived on_dom_changes_received) const
+{
+    if (auto view = ViewImplementation::find_view_by_id(description.id); view.has_value())
+        view->listen_for_dom_changes(move(on_dom_changes_received));
+}
+
+void Application::stop_listening_for_dom_changes(DevTools::TabDescription const& description) const
+{
+    if (auto view = ViewImplementation::find_view_by_id(description.id); view.has_value())
+        view->stop_listening_for_dom_changes();
+}
+
 void Application::listen_for_dom_mutations(DevTools::TabDescription const& description, OnDOMMutationReceived on_dom_mutation_received) const
 {
     auto view = ViewImplementation::find_view_by_id(description.id);
@@ -6057,6 +6080,17 @@ void Application::evaluate_javascript(DevTools::TabDescription const& descriptio
     }
 
     view->js_console_input(script, move(on_complete));
+}
+
+void Application::evaluate_console_input(DevTools::TabDescription const& description, String const& source, OnConsoleInputEvaluated on_complete) const
+{
+    auto view = ViewImplementation::find_view_by_id(description.id);
+    if (!view.has_value()) {
+        on_complete(Error::from_string_literal("Unable to locate tab"));
+        return;
+    }
+
+    view->evaluate_console_input(source, move(on_complete));
 }
 
 void Application::listen_for_console_messages(DevTools::TabDescription const& description, OnConsoleMessage on_console_message) const

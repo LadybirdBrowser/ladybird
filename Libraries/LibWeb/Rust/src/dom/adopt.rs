@@ -119,8 +119,8 @@ pub(crate) fn adopt_from_other_document(
     let keeps_adopted_style_sheets = is_template_contents_document_of(tree, document, old_document)
         || is_template_contents_document_of(tree, old_document, document);
 
-    with_rooted_nodes(tree, |tree, shadow_roots_with_adopted_sheets| {
-        // A sheet adopted into a shadow root travels with it, and its identity in the style engine
+    with_rooted_nodes(tree, |tree, shadow_roots_with_sheets_to_move| {
+        // A sheet adopted or injected into a shadow root travels with it, and its identity in the style engine
         // belongs to the document it is leaving. Give it up here, while that document is still the
         // one the sheet answers to, and take a new one below.
         // OPTIMIZATION: Few documents have a shadow root, and the old one lists all of its own, also those in subtrees that
@@ -131,14 +131,15 @@ pub(crate) fn adopt_from_other_document(
                     return;
                 };
                 // NB: Removing the sheets detaches them, while the shadow root is still in the document they left.
-                if !keeps_adopted_style_sheets {
-                    if shadow_root.adopted_style_sheets().get().is_some() {
-                        (node_object_hooks::hooks().clear_adopted_style_sheets)(inclusive_descendant.cell());
-                    }
-                    return;
+                if !keeps_adopted_style_sheets && shadow_root.adopted_style_sheets().get().is_some() {
+                    (node_object_hooks::hooks().clear_adopted_style_sheets)(inclusive_descendant.cell());
                 }
-                shadow_roots_with_adopted_sheets.push(inclusive_descendant);
-                crate::css::style::scope_sheets::shadow_root_adopted_sheets_moved(tree, inclusive_descendant, false);
+                shadow_roots_with_sheets_to_move.push(inclusive_descendant);
+                crate::css::style::scope_sheets::shadow_root_sheets_without_owner_node_moved(
+                    tree,
+                    inclusive_descendant,
+                    false,
+                );
             });
         }
 
@@ -292,9 +293,9 @@ pub(crate) fn adopt_from_other_document(
         // The engine the adopted sheets were attached to belongs to the document they left;
         // attaching them again is what tells this one that they decide here. Do this after the
         // shadow root has given up the identities it had in its old document.
-        for index in 0..shadow_roots_with_adopted_sheets.len() {
-            let shadow_root = shadow_roots_with_adopted_sheets.get(index);
-            crate::css::style::scope_sheets::shadow_root_adopted_sheets_moved(tree, shadow_root, true);
+        for index in 0..shadow_roots_with_sheets_to_move.len() {
+            let shadow_root = shadow_roots_with_sheets_to_move.get(index);
+            crate::css::style::scope_sheets::shadow_root_sheets_without_owner_node_moved(tree, shadow_root, true);
         }
     });
 

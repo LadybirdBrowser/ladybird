@@ -46,6 +46,7 @@ use super::cssom_view::forced_read;
 use super::cssom_view::layout_node;
 use super::cssom_view::viewport_rect;
 use super::cssom_view::{page_scales, viewport_scroll_offset};
+use super::devtools_changes;
 use super::element::as_element;
 use super::element_core::ELEMENT_STYLE_IS_STYLE_QUERY_CONTAINER;
 use super::element_factory::ElementRegistry;
@@ -2448,6 +2449,7 @@ fn update_style_and_layout_once(
         (super::scroll_hooks::hooks().re_snap_scroll_containers.get(main_thread))(document.cell());
     }
     layout_step(main_thread, document, Step::FlushPendingDomMutations);
+    devtools_changes::flush(main_thread, document);
     end_style_stabilization_epoch(main_thread, document);
 }
 

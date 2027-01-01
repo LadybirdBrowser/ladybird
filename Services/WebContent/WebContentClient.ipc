@@ -158,6 +158,7 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_change_accessibility_tree(Web::PageId page_id, u64 base_sequence, u64 sequence, WebView::EncodedAccessibilityTreeDelta delta) =|
     did_accessibility_focus_change(Web::PageId page_id, i64 focused_node_id) =|
     did_mutate_dom(Web::PageId page_id, WebView::Mutation mutation) =|
+    did_change_dom(Web::PageId page_id, String changes) =|
 
     did_add_devtools_source(Web::PageId page_id, Web::HTML::ScriptRegistryDescription source) =|
     did_pause_debugger(Web::PageId page_id, WebView::DebuggerPause pause) =|

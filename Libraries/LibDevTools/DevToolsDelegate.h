@@ -130,6 +130,16 @@ public:
     virtual void highlight_grid(TabDescription const&, Web::UniqueNodeID, JsonValue) const { }
     virtual void clear_grid_highlight(TabDescription const&, Web::UniqueNodeID) const { }
 
+    // A request about the DOM or the style rules of the page, and its answer, which are both JSON objects. The answer has
+    // the member "error" alone where the request has none.
+    using OnRequestAnswered = Function<void(ErrorOr<String>)>;
+    virtual void answer_request(TabDescription const&, String const&, OnRequestAnswered) const { }
+
+    // The changes to the DOM since the last ones, as a JSON array.
+    using OnDOMChangesReceived = Function<void(String)>;
+    virtual void listen_for_dom_changes(TabDescription const&, OnDOMChangesReceived) const { }
+    virtual void stop_listening_for_dom_changes(TabDescription const&) const { }
+
     using OnDOMMutationReceived = Function<void(WebView::Mutation)>;
     virtual void listen_for_dom_mutations(TabDescription const&, OnDOMMutationReceived) const { }
     virtual void stop_listening_for_dom_mutations(TabDescription const&) const { }
@@ -194,6 +204,11 @@ public:
 
     using OnScriptEvaluationComplete = Function<void(ErrorOr<WebView::DebuggerValue>)>;
     virtual void evaluate_javascript(TabDescription const&, String const&, OnScriptEvaluationComplete) const { }
+
+    // Unlike evaluate_javascript(), this completes with what the input threw, or with its parse error, and the page does
+    // not hear of it.
+    using OnConsoleInputEvaluated = Function<void(ErrorOr<WebView::DebuggerEvaluationResult>)>;
+    virtual void evaluate_console_input(TabDescription const&, String const&, OnConsoleInputEvaluated) const { }
 
     using OnConsoleMessage = Function<void(WebView::ConsoleOutput)>;
     virtual void listen_for_console_messages(TabDescription const&, OnConsoleMessage) const { }

@@ -814,6 +814,9 @@ private:
     virtual void clear_flexbox_highlight(DevTools::TabDescription const&, Web::UniqueNodeID) const override;
     virtual void highlight_grid(DevTools::TabDescription const&, Web::UniqueNodeID, JsonValue) const override;
     virtual void clear_grid_highlight(DevTools::TabDescription const&, Web::UniqueNodeID) const override;
+    virtual void answer_request(DevTools::TabDescription const&, String const&, OnRequestAnswered) const override;
+    virtual void listen_for_dom_changes(DevTools::TabDescription const&, OnDOMChangesReceived) const override;
+    virtual void stop_listening_for_dom_changes(DevTools::TabDescription const&) const override;
     virtual void listen_for_dom_mutations(DevTools::TabDescription const&, OnDOMMutationReceived) const override;
     virtual void stop_listening_for_dom_mutations(DevTools::TabDescription const&) const override;
     virtual void get_dom_node_inner_html(DevTools::TabDescription const&, Web::UniqueNodeID, OnDOMNodeHTMLReceived) const override;
@@ -848,6 +851,7 @@ private:
     virtual void complete_console_input(DevTools::TabDescription const&, String const&, OnConsoleInputCompleted) const override;
     virtual void resolve_dom_node_url(DevTools::TabDescription const&, Optional<Web::UniqueNodeID>, String const&, OnResolvedURLReceived) const override;
     virtual void evaluate_javascript(DevTools::TabDescription const&, String const&, OnScriptEvaluationComplete) const override;
+    virtual void evaluate_console_input(DevTools::TabDescription const&, String const&, OnConsoleInputEvaluated) const override;
     virtual void listen_for_console_messages(DevTools::TabDescription const&, OnConsoleMessage) const override;
     virtual void stop_listening_for_console_messages(DevTools::TabDescription const&) const override;
     virtual void start_sending_console_output(DevTools::TabDescription const&, bool messages, bool errors) const override;

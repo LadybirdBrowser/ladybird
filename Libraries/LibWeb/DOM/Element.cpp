@@ -182,7 +182,8 @@ bool Element::has_attribute(Utf16FlyString const& name) const
 
 bool RustFFI::web_dom_page_listens_for_dom_mutations(Node* document)
 {
-    return document->document().page().listen_for_dom_mutations();
+    auto const& page = document->document().page();
+    return page.listen_for_dom_mutations() || page.listen_for_dom_changes();
 }
 
 void Element::synchronize_style_attribute() const

@@ -34,6 +34,7 @@ use crate::html::devtools_object_table::{
     DebuggerObjectProperties, DebuggerValue, LoggedObjects, OwnedObjectTable, PropertiesError, compact_text,
     preview_text,
 };
+use crate::html::exception_reporting::extract_error_information;
 use crate::html::running_scripts::run_a_classic_script;
 use crate::webdriver::json::{ErrorSlot, Json, JsonBuilder, JsonCloneSteps, JsonObject, json_clone_steps};
 
@@ -181,6 +182,12 @@ fn stack_frame<'a>(
 }
 
 impl DevToolsConsole {
+    fn serialize_value_into(&self, vm: &Vm, value: Value, result: &DebuggerValue) {
+        with_temporary_execution_context(self.binding_object.shape().realm(), || {
+            self.object_table.serialize_value_into(vm, value, result);
+        });
+    }
+
     fn send_log(
         &self,
         level: ConsoleLogLevel,
@@ -780,8 +787,44 @@ pub unsafe extern "C" fn web_html_devtools_console_attach(console: NonNull<c_voi
         .set_client(devtools_console.client);
 }
 
-/// Runs the HTML::ClassicScript of the console input with a with-scope over the helpers, and serializes its result into
-/// `result`. Returns whether the script completed normally.
+/// What becomes of an exception that console input does not catch.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UncaughtInputException {
+    /// The page is told of it, as of an exception of a script of its own.
+    Report,
+    /// Only the console that asked for the input to run is told of it.
+    Return,
+}
+
+/// Runs the HTML::ClassicScript of the console input with a with-scope over the helpers, and serializes its result
+/// into `result`.
+fn run_input(
+    vm: &Vm,
+    devtools_console: &DevToolsConsole,
+    script: NonNull<c_void>,
+    uncaught_exception: UncaughtInputException,
+    result: &DebuggerValue,
+) -> ThrowCompletionOr<()> {
+    let realm = devtools_console.binding_object.shape().realm();
+    let with_scope = new_object_environment(
+        vm,
+        devtools_console.binding_object,
+        true,
+        Some(realm.global_environment().upcast()),
+    );
+    let value = run_a_classic_script(
+        vm,
+        script,
+        uncaught_exception == UncaughtInputException::Return,
+        Some(with_scope.upcast()),
+    )?;
+    devtools_console.most_recent_result.set(value);
+    devtools_console.serialize_value_into(vm, value, result);
+    Ok(())
+}
+
+/// Runs the HTML::ClassicScript of the console input, and serializes its result into `result`. Returns whether the
+/// script completed normally. An exception it does not catch is reported to the page.
 ///
 /// # Safety
 ///
@@ -792,24 +835,39 @@ pub unsafe extern "C" fn web_html_devtools_console_run_input(
     script: NonNull<c_void>,
     result: &DebuggerValue,
 ) -> bool {
-    let vm = Vm::of_this_thread();
     // SAFETY: Guaranteed by the caller.
     let devtools_console = unsafe { console_from_abi(console) };
-    let realm = devtools_console.binding_object.shape().realm();
-    let with_scope = new_object_environment(
-        vm,
-        devtools_console.binding_object,
-        true,
-        Some(realm.global_environment().upcast()),
-    );
-    let Ok(value) = run_a_classic_script(vm, script, false, Some(with_scope.upcast())) else {
-        return false;
-    };
-    devtools_console.most_recent_result.set(value);
-    with_temporary_execution_context(realm, || {
-        devtools_console.object_table.serialize_value_into(vm, value, result);
-    });
-    true
+    let vm = Vm::of_this_thread();
+    run_input(vm, &devtools_console, script, UncaughtInputException::Report, result).is_ok()
+}
+
+/// Runs the HTML::ClassicScript of the console input, and serializes into `result` its result, or the exception it did
+/// not catch or that parsing it gave. Returns whether the script completed normally, and otherwise writes the text of
+/// the exception, which the caller adopts.
+///
+/// # Safety
+///
+/// `console` must be a live DevToolsConsole cell, and `exception_message` must be writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_devtools_console_evaluate_input(
+    console: NonNull<c_void>,
+    script: NonNull<c_void>,
+    result: &DebuggerValue,
+    exception_message: *mut usize,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let devtools_console = unsafe { console_from_abi(console) };
+    let vm = Vm::of_this_thread();
+    match run_input(vm, &devtools_console, script, UncaughtInputException::Return, result) {
+        Ok(()) => true,
+        Err(exception) => {
+            devtools_console.serialize_value_into(vm, exception.value(), result);
+            let information = extract_error_information(vm, exception.value());
+            // SAFETY: Guaranteed by the caller.
+            unsafe { exception_message.write(information.message.into_raw()) };
+            false
+        }
+    }
 }
 
 /// Whether DevTools may expand the object of the ID in the console.

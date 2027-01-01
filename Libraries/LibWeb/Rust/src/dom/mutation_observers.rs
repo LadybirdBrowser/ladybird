@@ -31,6 +31,7 @@ use core::cell::Cell;
 use libgc_api::Trace;
 use libgc_api::member::store_member;
 
+use super::devtools_changes;
 use super::hooks;
 use super::node::NodeCell;
 use super::node::heap_region_base;
@@ -525,6 +526,7 @@ fn queue_a_mutation_record_for_listeners_or_observers(
     if target.document_core().flags() & DOCUMENT_HAS_MUTATION_LISTENER != 0 {
         document_accessibility::invalidate(main_thread, target, facts.name, added_nodes, removed_nodes);
         hooks::mutation_side_effects(main_thread, target, facts, added_nodes, removed_nodes);
+        devtools_changes::note_mutation(main_thread, target, facts, added_nodes, removed_nodes);
         crate::translation::did_mutate(main_thread, target, facts);
     }
 

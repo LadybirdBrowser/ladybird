@@ -2107,6 +2107,11 @@ void PageClient::did_terminate_dedicated_worker(Web::HTML::WorkerAgentOwnerToken
     client().async_did_terminate_dedicated_worker(owner_token);
 }
 
+void PageClient::page_did_change_dom(String changes)
+{
+    client().async_did_change_dom(m_id, move(changes));
+}
+
 void PageClient::page_did_mutate_dom(Web::DOM::Node const& target, WebView::Mutation::Type mutation)
 {
     WebView::Mutation mutation_message { target.unique_id(), {}, move(mutation) };
@@ -2350,6 +2355,13 @@ Optional<WebView::DebuggerValue> PageClient::js_console_input(StringView js_sour
 {
     if (auto document = m_top_level_console_document.ptr())
         return Web::HTML::run_devtools_console_input(*document, js_source);
+    return {};
+}
+
+Optional<WebView::DebuggerEvaluationResult> PageClient::evaluate_console_input(StringView source)
+{
+    if (auto document = m_top_level_console_document.ptr())
+        return Web::HTML::evaluate_devtools_console_input(*document, source);
     return {};
 }
 

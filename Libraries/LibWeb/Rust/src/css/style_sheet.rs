@@ -50,6 +50,9 @@ pub enum NativeStyleSheetFlag {
     /// Whether the sheet was injected into its document from outside of it, as by a WebExtension.
     #[snapshot(refused = "a style sheet of an extension")]
     Injected = 32,
+    /// Whether the injected sheet holds the rules that DevTools added to its document or shadow root.
+    #[snapshot(refused = "a style sheet of DevTools")]
+    Inspector = 64,
 }
 
 /// Where a style sheet came from.
@@ -161,6 +164,10 @@ pub struct NativeStyleSheet {
     parent: Cell<Weak<NativeStyleSheet>>,
     #[snapshot(flags = NativeStyleSheetFlag)]
     flags: Cell<u8>,
+    /// The text that someone last gave the declarations of a rule in DevTools, by the identity of the rule. It has what
+    /// the rule does not keep of it, such as comments.
+    #[snapshot(refused = "a style sheet that DevTools edited")]
+    edited_texts: RefCell<Option<Box<FastMap<u64, Utf16String>>>>,
     #[snapshot(made_again = "as style runs again")]
     media_state: Cell<NativeStyleSheetMediaState>,
     /// What the media queries of the sheet held when they were last evaluated in each document, by the liveness token
@@ -203,6 +210,17 @@ impl NativeStyleSheet {
 
     pub fn source(&self) -> &StyleSheetSource {
         &self.source
+    }
+
+    pub(crate) fn edited_text_of_rule(&self, rule: u64) -> Option<Utf16String> {
+        self.edited_texts.borrow().as_ref()?.get(&rule).cloned()
+    }
+
+    pub fn set_edited_text_of_rule(&self, rule: u64, text: Utf16String) {
+        self.edited_texts
+            .borrow_mut()
+            .get_or_insert_default()
+            .insert(rule, text);
     }
 
     pub(crate) fn media_state(&self) -> NativeStyleSheetMediaState {
@@ -276,7 +294,7 @@ impl NativeStyleSheet {
                 .is_some_and(|parent| parent.is_or_is_imported_by_a_sheet_from(url))
     }
 
-    pub(crate) fn identity(&self) -> u64 {
+    pub fn identity(&self) -> u64 {
         self.identity
     }
 
@@ -804,6 +822,7 @@ impl NativeStyleSheet {
             media,
             source,
             flags: Cell::new(NativeStyleSheetFlag::OriginClean as u8),
+            edited_texts: RefCell::new(None),
             media_state: Cell::new(NativeStyleSheetMediaState::Unevaluated),
             imports: RefCell::default(),
             shared_compiled: Cell::new(None),

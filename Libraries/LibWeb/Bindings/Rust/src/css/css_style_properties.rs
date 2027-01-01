@@ -163,6 +163,14 @@ impl CSSStyleProperties {
         })
     }
 
+    /// Replaces the declarations with those that `text` parses as.
+    pub(crate) fn set_declarations_from_text(&self, text: &Utf16String) {
+        self.declared().change_declarations(|_| {
+            self.declared().set_declarations_from_text(text);
+            true
+        });
+    }
+
     fn declared(&self) -> &DeclaredDeclarations {
         self.declaration.declared().expect("C++ holds no computed style")
     }

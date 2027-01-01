@@ -250,8 +250,8 @@ pub struct StyleScopeData {
     /// The sheets of the array of adoptedStyleSheets of the main world, as the array held them after it last changed.
     #[snapshot(refused = "an adopted style sheet")]
     adopted: RefCell<Vec<Rc<NativeStyleSheet>>>,
-    /// The sheets added to a document from outside of it, see FfiInjectedOrigin.
-    #[snapshot(refused = "a style sheet of an extension")]
+    /// The sheets added to a document, or by DevTools to a shadow root, from outside of it, see FfiInjectedOrigin.
+    #[snapshot(refused = "a style sheet of an extension or of DevTools")]
     injected: RefCell<Vec<InjectedSheet>>,
     #[snapshot(refused = "a view transition")]
     view_transition_sheet: RefCell<Option<ScopeSheet>>,
@@ -938,25 +938,68 @@ pub fn add_injected_sheet(
     let document = crate::dom::bindings::node(cx, document);
     let rules = parse_the_rules_of_a_style_sheet(Some(document), text.as_units().into(), false);
     let sheet = ScopeSheet::create(Some(document), rules, MediaList::default(), StyleSheetSource::default());
+    let identity = sheet.identity();
+    if origin == FfiInjectedOrigin::User {
+        sheet.set_flag(NativeStyleSheetFlag::Injected, true);
+        data_of(document)
+            .injected
+            .borrow_mut()
+            .push(InjectedSheet { origin, text, sheet });
+        injected_user_sheets_did_change(main_thread, document);
+        return identity;
+    }
+    inject_author_sheet(main_thread, document, text, sheet);
+    identity
+}
+
+/// Adds `sheet`, whose text is `text`, as the last author sheet of `scope`.
+fn inject_author_sheet(main_thread: &mut MayRunScript<'_>, scope: NodeRef, text: ak::Utf16String, sheet: ScopeSheet) {
     sheet.set_flag(NativeStyleSheetFlag::Injected, true);
-    data_of(document).injected.borrow_mut().push(InjectedSheet {
-        origin,
+    data_of(scope).injected.borrow_mut().push(InjectedSheet {
+        origin: FfiInjectedOrigin::Author,
         text,
         sheet: sheet.clone(),
     });
-    if origin == FfiInjectedOrigin::User {
-        injected_user_sheets_did_change(main_thread, document);
-        return sheet.identity();
-    }
-    // NB: These are the steps of adding a sheet to the list of document CSS style sheets, without the list. As the last
-    //     injected author sheet, the sheet follows every other author sheet of the document.
-    sheet_input::add_owner(main_thread, &sheet, document);
-    synchronize_css_connected_font_order(main_thread, document, &sheet);
-    sheet_input::record_stylesheet_attached(main_thread, &sheet, document, None);
+    // NB: These are the steps of adding a sheet to the list of document or shadow root CSS style sheets, without the
+    //     list. As the last injected author sheet, the sheet follows every other author sheet of the scope.
+    let document = scope.document();
+    sheet_input::add_owner(main_thread, &sheet, scope);
+    synchronize_css_connected_font_order(main_thread, scope, &sheet);
+    sheet_input::record_stylesheet_attached(main_thread, &sheet, scope, None);
     sheet_input::evaluate_media_queries(main_thread, &sheet, document);
-    sheet_input::record_stylesheet_conditions_in_scope(main_thread, &sheet, document);
-    invalidate_rule_cache_after_style_sheet_change(document, &sheet);
-    sheet.identity()
+    sheet_input::record_stylesheet_conditions_in_scope(main_thread, &sheet, scope);
+    invalidate_rule_cache_after_style_sheet_change(scope, &sheet);
+}
+
+/// Has `edit` edit the sheet that holds the rules DevTools adds to the document or shadow root around `element`, which the
+/// first call makes.
+pub fn with_inspector_sheet<R>(
+    cx: impl OnMainThread,
+    element: NodeRef,
+    edit: impl FnOnce(&NativeStyleSheet) -> R,
+) -> R {
+    let main_thread = &mut MayRunScript::of(cx);
+    let scope = style_scope_of(element);
+    let existing = data_of(scope)
+        .injected
+        .borrow()
+        .iter()
+        .find(|injected| injected.sheet.flag(NativeStyleSheetFlag::Inspector))
+        .map(|injected| injected.sheet.clone());
+    let sheet = existing.unwrap_or_else(|| {
+        sheet_input::flush_deferred_style_change_event(main_thread, scope.document());
+        let rules = NativeRuleList::new(Vec::new(), None);
+        let sheet = ScopeSheet::create(
+            Some(scope.document()),
+            rules,
+            MediaList::default(),
+            StyleSheetSource::default(),
+        );
+        sheet.set_flag(NativeStyleSheetFlag::Inspector, true);
+        inject_author_sheet(main_thread, scope, ak::Utf16String::default(), sheet.clone());
+        sheet
+    });
+    edit(&sheet)
 }
 
 /// Removes the injected sheet of `document` with `handle`, and returns whether there was one.
@@ -981,7 +1024,7 @@ pub fn remove_injected_sheets(
     let document = crate::dom::bindings::node(cx, document);
     let mut any = false;
     while remove_first_injected_sheet(main_thread, document, |injected| {
-        injected.origin == origin && injected.text == *text
+        injected.origin == origin && injected.text == *text && !injected.sheet.flag(NativeStyleSheetFlag::Inspector)
     }) {
         any = true;
     }
@@ -1108,11 +1151,10 @@ pub fn adopted_sheet_attached(
 ) {
     let main_thread = &mut MainThread::of(cx);
     let scope = crate::dom::bindings::node(cx, scope);
-    // The injected author sheets of a document cascade after its adopted sheets.
+    // The injected author sheets of a scope cascade after its adopted sheets.
     let following = match before {
         Some(before) => Some(before.retained()),
-        None if scope.is_document() => field_of(scope).get().and_then(first_injected_author_sheet),
-        None => None,
+        None => field_of(scope).get().and_then(first_injected_author_sheet),
     };
     sheet_input::record_stylesheet_attached(main_thread, sheet, scope, following.as_deref());
     invalidate_style_after_adopting_style_sheet(main_thread, scope, sheet);
@@ -1141,20 +1183,26 @@ pub fn adopted_sheet_detached(cx: impl OnMainThread, scope: &NodeCell, sheet: &N
     invalidate_rule_cache_after_style_sheet_change(scope, sheet);
 }
 
-/// The adopted sheets of `shadow_root`, as it is adopted into another document, leave the engine of its old document
-/// (`attach` false) or join that of its new one.
-pub(crate) fn shadow_root_adopted_sheets_moved(main_thread: &mut MainThread<'_>, shadow_root: NodeRef, attach: bool) {
+/// The adopted and injected sheets of `shadow_root`, as it is adopted into another document, leave the engine of its old
+/// document (`attach` false) or join that of its new one.
+pub(crate) fn shadow_root_sheets_without_owner_node_moved(
+    main_thread: &mut MainThread<'_>,
+    shadow_root: NodeRef,
+    attach: bool,
+) {
     let Some(data) = field_of(shadow_root).get() else {
         return;
     };
-    for_each_in(&data.adopted, live, &mut |sheet| {
+    let mut move_sheet = |sheet: &NativeStyleSheet| {
         if attach {
             sheet_input::record_stylesheet_attached(main_thread, sheet, shadow_root, None);
             invalidate_style_after_adopting_style_sheet(main_thread, shadow_root, sheet);
         } else {
             sheet_input::record_stylesheet_detached(main_thread, sheet, shadow_root);
         }
-    });
+    };
+    for_each_in(&data.adopted, live, &mut move_sheet);
+    for_each_in(&data.injected, |injected| Some(&*injected.sheet.0), &mut move_sheet);
 }
 
 /// The precedences of the cascade origins of rules that are not cascaded: user agent, then user, then author.

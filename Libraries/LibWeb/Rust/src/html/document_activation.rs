@@ -23,6 +23,7 @@ use super::navigable_container::{node_navigable, report_container_state_of_child
 use super::the_end;
 use super::title::document_title;
 use super::window_hooks;
+use crate::dom::devtools_changes;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks;
 use crate::dom::node_core::DocumentLifecycleFlag;
@@ -51,6 +52,9 @@ pub(crate) fn make_active(main_thread: &mut MayRunScript<'_>, document: NodeRef)
 
     if let Some(navigable) = node_navigable(document) {
         run(main_thread, document, Operation::TellBrowserDocumentIsActiveInNavigable);
+        if let Some(container) = navigable.container() {
+            devtools_changes::note_children_changed(main_thread, container);
+        }
 
         // NB: A document whose title element was parsed before it became active, such as an error page made from
         //     inline content, hasn't reported its title yet. It's reported in a task, after the page has learned of

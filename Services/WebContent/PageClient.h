@@ -118,6 +118,7 @@ public:
 
     void for_each_document_with_devtools_console(Function<void(Web::DOM::Document&)> const&);
     Optional<WebView::DebuggerValue> js_console_input(StringView js_source);
+    Optional<WebView::DebuggerEvaluationResult> evaluate_console_input(StringView source);
     Optional<Web::HTML::ConsoleInputCompletion> complete_js_console_input(StringView input);
     ErrorOr<WebView::DebuggerObjectProperties> console_object_properties(u64 object_id);
     void run_javascript(StringView js_source);
@@ -357,6 +358,7 @@ private:
     virtual void did_terminate_dedicated_worker(Web::HTML::WorkerAgentOwnerToken) override;
     virtual void page_did_mutate_dom(Web::DOM::Node const& target, WebView::Mutation::Type) override;
     virtual void flush_pending_dom_mutations() override;
+    virtual void page_did_change_dom(String changes) override;
     virtual void page_did_change_accessibility_tree() override;
     virtual void received_message_from_web_ui(Utf16String const& name, JsonValue data) override;
     virtual void page_did_block_resource(URL::URL const&, StringView kind) override;

@@ -49,6 +49,7 @@ struct WebView::DebuggerObjectProperties {
 struct WebView::DebuggerEvaluationResult {
     WebView::DebuggerValue value;
     bool is_throw;
+    Optional<Utf16String> exception_message;
 }
 
 [ExistingCpp]

@@ -581,6 +581,7 @@ public:
     void report_website_issue();
 
     void inspect_dom_tree(DevTools::DevToolsDelegate::OnTabInspectionComplete);
+    void answer_devtools_request(String const& request, DevTools::DevToolsDelegate::OnRequestAnswered);
     void inspect_storage(Web::StorageAPI::StorageEndpointType, DevTools::DevToolsDelegate::OnStorageItemsReceived);
     void inspect_accessibility_tree(DevTools::DevToolsDelegate::OnAccessibilityTreeInspectionComplete);
     void request_accessibility_tree();
@@ -626,6 +627,8 @@ public:
     void clear_grid_highlight(Web::UniqueNodeID node_id);
 
     void set_listen_for_dom_mutations(bool);
+    void listen_for_dom_changes(Function<void(String)>);
+    void stop_listening_for_dom_changes();
     void did_connect_devtools_client();
     void did_disconnect_devtools_client();
     void start_sending_console_output(bool messages, bool errors);
@@ -653,6 +656,7 @@ public:
 
     void run_javascript(String const&);
     void js_console_input(String const&, DevTools::DevToolsDelegate::OnScriptEvaluationComplete);
+    void evaluate_console_input(String const& source, DevTools::DevToolsDelegate::OnConsoleInputEvaluated);
     void exit_fullscreen();
     void deny_fullscreen_window();
     // The user lets go of the pointer, as with the default unlock gesture.
@@ -893,6 +897,7 @@ public:
     Function<void(u64 base_sequence, u64 sequence, EncodedAccessibilityTreeDelta)> on_accessibility_tree_changed;
     Function<void(i64)> on_accessibility_focus_changed;
     Function<void(Mutation)> on_dom_mutation_received;
+    Function<void(String)> on_dom_changes_received;
     Function<void(Web::HTML::ScriptRegistryDescription)> on_devtools_source_available;
     DevTools::DevToolsDelegate::OnDebuggerPaused on_debugger_paused;
     DevTools::DevToolsDelegate::OnDebuggerResumed on_debugger_resumed;
