@@ -491,8 +491,10 @@ impl SourceBufferDemuxer {
         // gap that would make the two sides separately decodable.
         let mut run_to_continue = data.run_ending_with_last_appended_frame;
         if let Some(run_index) = run_to_continue {
-            let delta = frame.decode_timestamp() - data.runs[run_index].frames.last().unwrap().decode_timestamp();
-            if delta < Duration::zero() || delta > Self::maximum_time_range_gap(data) {
+            let previous = data.runs[run_index].frames.last().unwrap();
+            let delta = frame.decode_timestamp() - previous.decode_timestamp();
+            let maximum_duration = data.maximum_frame_duration.max(previous.duration());
+            if delta < Duration::zero() || delta > maximum_duration + maximum_duration {
                 run_to_continue = None;
             }
         }

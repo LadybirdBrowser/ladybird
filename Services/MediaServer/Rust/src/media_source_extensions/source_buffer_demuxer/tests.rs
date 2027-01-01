@@ -79,6 +79,34 @@ fn frame_with_rounded_timestamp(index: i64) -> CodedFrame {
 }
 
 #[test]
+fn clipping_audio_does_not_break_a_contiguous_decode_run() {
+    let track = track_of_type(TrackType::Audio, 1);
+    let demuxer = SourceBufferDemuxer::new(std::slice::from_ref(&track));
+    let duration = Duration::from_seconds(1);
+    let mut first = coded_frame_at(0, Some(&[]), CodecID::AAC);
+    first.constrain_output(Duration::from_milliseconds(900)..Duration::max());
+    demuxer.add_coded_frame(&track, first);
+    let next = CodedFrame::new(
+        CodecID::AAC,
+        duration,
+        duration,
+        duration,
+        FrameFlags::None,
+        Box::new([1]),
+        None,
+    );
+    demuxer.add_coded_frame(&track, next);
+
+    seek_to_start(&demuxer, &track);
+    let first = demuxer.get_next_sample_for_track(&track).unwrap();
+    assert_eq!(first.presented_duration(), Duration::from_milliseconds(100));
+    assert_eq!(
+        demuxer.get_next_sample_for_track(&track).unwrap().decode_timestamp(),
+        duration
+    );
+}
+
+#[test]
 fn seek_provides_the_active_codec_configuration() {
     let track = track_of_type(TrackType::Video, 1);
     let initial_configuration = [1u8];
