@@ -190,7 +190,7 @@ public:
         --m_microtask_checkpoint_state.microtask_checkpoint_deferrals;
     }
 
-    void unregister_document(Badge<DOM::Document>, DOM::Document&);
+    void unregister_document(DOM::Document&);
 
     // An SVG image document with animations asked for a frame, so the next rendering update updates its animations.
     void decoded_svg_document_with_animations_did_request_frame(DOM::Document&);

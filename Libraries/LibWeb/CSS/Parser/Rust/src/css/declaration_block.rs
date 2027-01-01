@@ -1416,13 +1416,13 @@ fn for_each_declaration(declaration: DeclaredProperty, mut visit: impl FnMut(Dec
     });
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_declaration_block_external_memory_size(block: &DeclarationBlock) -> usize {
-    size_of::<DeclarationBlock>().saturating_add(block.cssom_external_memory_size())
-}
-
 /// What the CSSOM reads and changes of a block, for libweb_bindings_rust.
 impl DeclarationBlock {
+    /// The size of the memory that the block holds, and its own.
+    pub fn external_memory_size(&self) -> usize {
+        size_of::<Self>().saturating_add(self.cssom_external_memory_size())
+    }
+
     fn set_expanding_shorthands(&self, declaration: DeclaredProperty) -> bool {
         self.mutate_indexed(|data| {
             // 7. Let updated be false.

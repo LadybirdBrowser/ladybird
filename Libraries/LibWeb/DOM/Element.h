@@ -164,20 +164,15 @@ public:
 
 protected:
     explicit Element(RustMadePrefix);
-    GC_ALLOW_CELL_DESTRUCTOR virtual ~Element() override;
-
-    virtual size_t external_memory_size() const override;
+    // NB: Never runs: libweb_rust destroys every element.
+    virtual ~Element() override { }
 
     CustomElementState custom_element_state() const { return static_cast<CustomElementState>(m_element_core.custom_element_state); }
-
-    struct RareData;
 
 private:
     void synchronize_style_attribute() const;
     Optional<size_t> find_attribute_index(Utf16FlyString const& qualified_name) const;
     Optional<size_t> find_attribute_index_ns(Optional<Utf16FlyString> const&, Utf16FlyString const& local_name) const;
-
-    virtual OwnPtr<Node::RareData> create_rare_data() const override;
 
     // The element's lists of its animations, or null, which only libweb_rust reads and writes, see
     // Rust/src/animations/element_animations.rs.
@@ -185,7 +180,7 @@ private:
 
     // The state that names the element, whose layout libweb_rust defines (see Rust/src/dom/element_core.rs), which reads
     // it in place.
-    // NB: In a union, so that Element(RustMadePrefix) can leave it as libweb_rust made it. ~Element() destroys it.
+    // NB: In a union, so that Element(RustMadePrefix) can leave it as libweb_rust made it.
     union {
         RustFFI::ElementCore m_element_core;
     };

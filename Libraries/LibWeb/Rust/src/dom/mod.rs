@@ -84,6 +84,7 @@ pub mod qualified_name;
 pub mod queries;
 pub mod range;
 pub mod range_contents;
+pub mod rare_data;
 pub mod rare_extras;
 pub mod raw_buffer;
 pub mod remove;

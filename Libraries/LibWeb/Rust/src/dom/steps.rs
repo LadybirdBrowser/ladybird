@@ -536,7 +536,8 @@ pub(super) fn try_finish_element_removing_steps(
     // SAFETY: The prefix belongs to a live HTML element, unchanged during the checks.
     if element.core.id().is_some()
         || element.has_animations()
-        || unsafe { element.has_rare_data() || element.installed_style().is_some() }
+        || element.has_rare_data()
+        || unsafe { element.installed_style().is_some() }
     {
         return false;
     }

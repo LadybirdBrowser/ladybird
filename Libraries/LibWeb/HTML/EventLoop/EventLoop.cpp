@@ -1904,7 +1904,7 @@ void EventLoop::add_stats(JsonObject& values) const
     values.set("rendering.update_duration_us"sv, m_rendering_scheduler_counters.update_microseconds);
 }
 
-void EventLoop::unregister_document(Badge<DOM::Document>, DOM::Document& document)
+void EventLoop::unregister_document(DOM::Document& document)
 {
     forget_rendering_stats(document);
 }

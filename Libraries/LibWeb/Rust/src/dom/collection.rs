@@ -48,7 +48,6 @@ use libwebcommon_rust::infra::strings::split_on_ascii_whitespace;
 
 use super::child_index::element_children_stamp;
 use super::element::{Element, as_element};
-use super::hooks;
 use super::node::NodeCell;
 use super::node::heap_region_base;
 use super::node_class::NodeClassId;
@@ -93,10 +92,6 @@ crate::stage::main_thread_ffi_entries!(without_host);
 /// Where the cells of HTMLCollection, NodeList and the interfaces that inherit from them hold their Collection, in bytes
 /// from their start, which html_collection.rs and node_list.rs in the Rust bindings assert.
 pub const COLLECTION_OFFSET: usize = 24;
-
-/// Where Node::RareData caches the childNodes and children collections. Node.cpp verifies both offsets.
-pub const RARE_DATA_CHILD_NODES_OFFSET: usize = 32;
-pub const RARE_DATA_CHILDREN_OFFSET: usize = 36;
 
 /// The length of a collection that has not counted its nodes since they last changed.
 pub const COLLECTION_LENGTH_UNKNOWN: u32 = u32::MAX;
@@ -1561,7 +1556,7 @@ impl CollectionRecipe {
     }
 }
 
-/// The collections that Node::RareData keeps for the childNodes and children attributes.
+/// The collections that the rare data of a node keeps for the childNodes and children attributes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChildCollection {
     ChildNodes,
@@ -1574,13 +1569,12 @@ pub(crate) fn child_collection(
     node: NodeRef,
     which: ChildCollection,
 ) -> NonNull<CollectionCell> {
-    let (offset, flags) = match which {
-        ChildCollection::ChildNodes => (RARE_DATA_CHILD_NODES_OFFSET, COLLECTION_OF_NODES),
-        ChildCollection::Children => (RARE_DATA_CHILDREN_OFFSET, 0),
+    let rare_data = node.rare_data().ensure(main_thread);
+    let (member, flags) = match which {
+        ChildCollection::ChildNodes => (&rare_data.child_nodes, COLLECTION_OF_NODES),
+        ChildCollection::Children => (&rare_data.children, 0),
     };
-    if let Some(slot) = node.rare_data().collection_slot(offset)
-        && let Some(collection) = super::trace::member_cell_address(slot.get())
-    {
+    if let Some(collection) = member.get() {
         return collection.cast();
     }
     let recipe = CollectionRecipe {
@@ -1590,15 +1584,7 @@ pub(crate) fn child_collection(
         names: CollectionNames::default(),
     };
     let collection = create_collection(node, recipe);
-    if node.rare_data().is_null() {
-        hooks::ensure_rare_data(main_thread, node);
-    }
-    let slot = node
-        .rare_data()
-        .collection_slot(offset)
-        .expect("a node has rare data once it was ensured");
-    let compressed = libgc_api::member::compress(heap_region_base(), collection.as_ptr().addr());
-    store_member(slot, compressed);
+    member.set(collection.cast());
     collection
 }
 

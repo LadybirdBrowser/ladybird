@@ -20,7 +20,6 @@
 #include <LibGC/Heap.h>
 #include <LibGC/WeakHashMap.h>
 #include <LibGfx/Bitmap.h>
-#include <LibJS/Runtime/ExternalMemory.h>
 #include <LibURL/RustIntegration.h>
 #include <LibUnicode/Locale.h>
 #include <LibWeb/Bindings/Wrappable.h>
@@ -30,7 +29,6 @@
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/ElementFactory.h>
-#include <LibWeb/DOM/ElementRareData.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
@@ -94,28 +92,6 @@ namespace Web::DOM {
 static_assert(sizeof(Element) == 184);
 #endif
 
-Element::RareData::~RareData() = default;
-
-void Element::RareData::visit_edges(Cell::Visitor& visitor)
-{
-    Node::RareData::visit_edges(visitor);
-    visitor.visit(core.class_list);
-    visitor.visit(core.attribute_style_map);
-    visitor.visit(core.registered_intersection_observers);
-    visitor.visit(core.registered_resize_observers);
-}
-
-OwnPtr<Node::RareData> Element::create_rare_data() const
-{
-    // NB: Many elements have rare data only for their class list, so it fits a 128-byte allocation.
-#if ARCH(X86_64)
-    static_assert(sizeof(RareData) <= 128);
-#endif
-    // NB: libweb_rust reads and writes the core directly in the element's rare data.
-    static_assert(offsetof(RareData, core) == RustFFI::RARE_DATA_ELEMENT_CORE_OFFSET);
-    return make<RareData>();
-}
-
 // NB: Leaves the core of the element as libweb_rust made it. The default member initializers give the other members the
 //     values libweb_rust gave them.
 Element::Element(RustMadePrefix prefix)
@@ -129,11 +105,6 @@ Element::Element(RustMadePrefix prefix)
     // NB: The fields libweb_rust reads start after all of the base class, where every C++ ABI places them, and not in
     //     its tail padding, where only the Itanium ABI could.
     static_assert(offsetof(Element, m_element_core) >= sizeof(ParentNode));
-}
-
-Element::~Element()
-{
-    m_element_core.~ElementCore();
 }
 
 void Element::synchronize_all_attributes() const
@@ -177,21 +148,6 @@ Optional<size_t> Element::find_attribute_index_ns(Optional<Utf16FlyString> const
     if (index < 0)
         return {};
     return static_cast<size_t>(index);
-}
-
-size_t Element::external_memory_size() const
-{
-    auto size = Base::external_memory_size();
-    if (!m_element_core.data.memory())
-        return size;
-
-    size_t list_size = m_element_core.data.allocation_size();
-    if (auto const* declarations = m_element_core.data.inline_declarations())
-        list_size = JS::saturating_add_external_memory_size(list_size, CSS::Parser::ValueParserFFI::rust_declaration_block_external_memory_size(declarations));
-    for (auto const& attribute : m_element_core.data.span())
-        list_size = JS::saturating_add_external_memory_size(list_size, JS::utf16_string_external_memory_size(attribute.value));
-    // NB: Elements that share a list each answer for their share of it.
-    return JS::saturating_add_external_memory_size(size, list_size / m_element_core.data.holder_count());
 }
 
 // https://dom.spec.whatwg.org/#dom-element-getattribute
@@ -371,7 +327,7 @@ ReadonlySpan<Element::Attribute> Element::attribute_list() const
 
 Optional<CSS::PseudoElement> Element::associated_shadow_host_pseudo_element() const
 {
-    auto pseudo_element_plus_one = rare_data() ? RustFFI::rust_dom_element_associated_shadow_host_pseudo_element_plus_one(this) : 0;
+    auto pseudo_element_plus_one = RustFFI::rust_dom_element_associated_shadow_host_pseudo_element_plus_one(this);
     if (pseudo_element_plus_one == 0)
         return {};
     return static_cast<CSS::PseudoElement>(pseudo_element_plus_one - 1);

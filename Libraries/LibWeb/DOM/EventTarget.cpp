@@ -65,8 +65,7 @@ void EventTarget::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
 
-    // NB: libweb_rust traces the fields it defines of a target that is no node, and its data, see Rust/src/dom/trace.rs.
-    //     Every node is an object libweb_rust defines, which traces them before it calls this.
+    // NB: libweb_rust traces the fields it defines of a target that is no node, see Rust/src/dom/trace.rs.
     RustFFI::rust_dom_trace_event_target(this, reinterpret_cast<GCVisitor*>(&visitor));
 }
 

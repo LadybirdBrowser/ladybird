@@ -14,11 +14,11 @@ use libjs_abi::direct_getter::{ClassIdRange, WrapperLink};
 pub use libjs_abi::direct_getter::{DirectGetterField as Field, FieldKind};
 
 use super::attr::AttrCore;
-use super::collection::{RARE_DATA_CHILD_NODES_OFFSET, RARE_DATA_CHILDREN_OFFSET};
 use super::node_class::NodeClassId;
 use super::node_core::{DocumentCore, NODE_IS_CONNECTED, NodeCore};
 use super::node_objects::AttrObject;
 use super::prefix::{DocumentPrefix, NodePrefix, WrappablePrefix};
+use super::rare_data::RareData;
 use crate::html::text_control::{INPUT_CHECKED, INPUT_INDETERMINATE, TEXT_CONTROL_CORE_OFFSET, TextControlCore};
 
 /// Fields of C++ implementations, named by interface and attribute.
@@ -92,14 +92,14 @@ impl Fields {
     };
     pub const NODE_PARENT_NODE: Field = member(NODE_CORE + NodeCore::PARENT_OFFSET);
     pub const NODE_PARENT_ELEMENT: Field = element_link(NodeCore::PARENT_OFFSET, None);
-    pub const NODE_CHILD_NODES: Field = lazy_member(RARE_DATA_CHILD_NODES_OFFSET);
+    pub const NODE_CHILD_NODES: Field = lazy_member(offset_of!(RareData, child_nodes));
     pub const NODE_FIRST_CHILD: Field = member(FIRST_CHILD_OFFSET);
     pub const NODE_HAS_CHILD_NODES: Field = Field::new(FIRST_CHILD_OFFSET, FieldKind::HasCompressedPointer);
     pub const NODE_LAST_CHILD: Field = member(NODE_CORE + NodeCore::LAST_CHILD_OFFSET);
     pub const NODE_PREVIOUS_SIBLING: Field = member(NODE_CORE + NodeCore::PREVIOUS_SIBLING_OFFSET);
     pub const NODE_NEXT_SIBLING: Field = member(NEXT_SIBLING_OFFSET);
 
-    pub const NODE_CHILDREN: Field = lazy_member(RARE_DATA_CHILDREN_OFFSET);
+    pub const NODE_CHILDREN: Field = lazy_member(offset_of!(RareData, children));
     pub const FIRST_ELEMENT_CHILD: Field =
         element_link(NodeCore::FIRST_CHILD_OFFSET, Some(NodeCore::NEXT_SIBLING_OFFSET));
     pub const LAST_ELEMENT_CHILD: Field =

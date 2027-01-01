@@ -441,13 +441,6 @@ Optional<CSSPixelSize> Document::size_of_content() const
     return size;
 }
 
-void Document::finalize()
-{
-    Layout::RustFFI::rust_dom_document_finalize(this);
-    Base::finalize();
-    HTML::main_thread_event_loop().unregister_document({}, *this);
-}
-
 // Defined in Bindings/Rust/src/selection/selection.rs.
 extern "C" void web_dom_document_create_selection(Document&);
 

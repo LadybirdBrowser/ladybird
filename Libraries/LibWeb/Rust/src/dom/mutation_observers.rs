@@ -7,10 +7,9 @@
 //! The registered observer lists of nodes, and queuing mutation records for the observers on them.
 //! https://dom.spec.whatwg.org/#mutation-observers
 //!
-//! A node keeps its registered observer list in a [`RegisteredObserverList`] that Rust owns, at a fixed place in the
-//! node's rare data, which C++ allocates as the node first needs it and has Rust free as it destroys it. The node's
-//! NodePrefix traces the observers of the list, and the sources of its transient registered observers, as owned slots,
-//! see [`RareDataField`]. Each entry keeps its options as OBSERVE_* flags and its attribute filter as interned strings.
+//! A node keeps its registered observer list in a [`RegisteredObserverList`] in its rare data, which traces the
+//! observers of the list, and the sources of its transient registered observers, as owned slots, see rare_data.rs. Each
+//! entry keeps its options as OBSERVE_* flags and its attribute filter as interned strings.
 //!
 //! A transient registered observer's source is the registered observer whose observer is the transient one's in the
 //! registered observer list of a node, which holds at most one that is not transient for each observer, so an entry
@@ -31,10 +30,7 @@ use core::cell::Cell;
 
 use libgc_api::Trace;
 use libgc_api::member::store_member;
-use libgc_api::visitor::EdgeStores;
 
-use super::element_core::ElementRareCore;
-use super::element_core::RARE_DATA_ELEMENT_CORE_OFFSET;
 use super::hooks;
 use super::node::NodeCell;
 use super::node::heap_region_base;
@@ -44,8 +40,6 @@ use super::node_core::DOCUMENT_OBSERVES_CHARACTER_DATA;
 use super::node_core::DOCUMENT_OBSERVES_CHILD_LIST;
 use super::node_core::NodeMember;
 use super::node_ref::NodeRef;
-use super::rare_extras::RARE_DATA_EXTRAS_OFFSET;
-use super::rare_extras::RareExtrasField;
 use super::raw_buffer::RawBuffer;
 use super::strings::BorrowedString;
 use super::trace::member_cell_address;
@@ -69,10 +63,6 @@ pub const OBSERVE_ATTRIBUTE_OLD_VALUE: u8 = 1 << 4;
 pub const OBSERVE_CHARACTER_DATA_OLD_VALUE: u8 = 1 << 5;
 /// Whether options["attributeFilter"] exists.
 pub const OBSERVE_HAS_ATTRIBUTE_FILTER: u8 = 1 << 6;
-
-/// Where Node::RareData keeps its registered observer list, in bytes from its start, after its vtable pointer, which
-/// Node.h asserts.
-pub const RARE_DATA_REGISTERED_OBSERVER_LIST_OFFSET: usize = 8;
 
 /// The type of a mutation record.
 /// https://dom.spec.whatwg.org/#dom-mutationrecord-type
@@ -298,12 +288,23 @@ impl RegisteredObserver {
     }
 }
 
-/// A node's registered observer list, laid out as Node::RareData keeps it: the entries in a buffer Rust allocates, as
-/// many as the size, with room for the capacity. Only Rust writes it. C++ has Rust free the buffer as it destroys the
-/// rare data.
 /// https://dom.spec.whatwg.org/#registered-observer-list
-#[repr(transparent)]
-pub struct RegisteredObserverList(RawBuffer<RegisteredObserver>);
+pub(super) struct RegisteredObserverList(RawBuffer<RegisteredObserver>);
+
+impl Default for RegisteredObserverList {
+    fn default() -> Self {
+        Self(RawBuffer::new())
+    }
+}
+
+impl Drop for RegisteredObserverList {
+    fn drop(&mut self) {
+        for entry in self.entries() {
+            entry.release_attribute_filter();
+        }
+        self.0.free();
+    }
+}
 
 // SAFETY: Visits the observer and the source of every entry of the list in place.
 unsafe impl Trace for RegisteredObserverList {
@@ -326,6 +327,10 @@ impl RegisteredObserverList {
     fn entries(&self) -> &[RegisteredObserver] {
         // SAFETY: Nothing grows or frees the buffer while the list is borrowed.
         unsafe { self.0.as_slice() }
+    }
+
+    pub(super) fn external_memory_size(&self) -> usize {
+        self.0.capacity() * size_of::<RegisteredObserver>()
     }
 
     fn push(&self, init: RegisteredObserverInit) {
@@ -375,126 +380,17 @@ impl RegisteredObserverList {
     }
 }
 
-/// DOM::Node::m_rare_data, an OwnPtr<Node::RareData> that C++ allocates and frees, and which keeps the node's
-/// registered observer list at RARE_DATA_REGISTERED_OBSERVER_LIST_OFFSET, and the field that points at the extras Rust
-/// keeps for the node at RARE_DATA_EXTRAS_OFFSET.
-#[repr(transparent)]
-pub struct RareDataField(Cell<*mut u8>);
-
-// SAFETY: Visits the entries of the registered observer list as owned slots, and the extras of the node. Only
-//         the DOM algorithms write the list while the node lives, and C++ frees it as it destroys the node, never in a
-//         finalizer.
-unsafe impl Trace for RareDataField {
-    #[inline(always)]
-    fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
-        if self.is_null() {
-            return;
-        }
-        // NB: C++ and Rust store into the rare data all over, which is outside the heap, so a node that has some stays
-        //     remembered. Whatever gives a node its rare data dirties it for the first time.
-        // SAFETY: The field is in a live node, which is traced on the thread that owns its heap once it has rare data.
-        unsafe { libgc_api::member::remember(self) };
-        if let Some(list) = self.registered_observer_list() {
-            // SAFETY: See above.
-            unsafe { visitor.visit_owned_slots(list) };
-        }
-        if let Some(extras) = self.extras_field() {
-            extras.trace(visitor);
-        }
-    }
-
-    fn edge_stores() -> EdgeStores {
-        // SAFETY: trace() dirties the field while there is rare data, so every minor collection visits such a node.
-        unsafe { EdgeStores::assume_recorded() }
-    }
-}
-
-impl RareDataField {
-    /// A null OwnPtr.
-    #[inline(always)]
-    pub(super) const fn null() -> Self {
-        Self(Cell::new(core::ptr::null_mut()))
-    }
-
-    /// Whether the node has no rare data.
-    #[inline(always)]
-    pub(crate) fn is_null(&self) -> bool {
-        self.0.get().is_null()
-    }
-
-    /// The registered observer list of the rare data, or none where the node has no rare data.
-    #[inline(always)]
-    pub(super) fn registered_observer_list<'a>(&self) -> Option<&'a RegisteredObserverList> {
-        let rare_data = self.0.get();
-        if rare_data.is_null() {
-            return None;
-        }
-        // SAFETY: Node::RareData keeps its list at the offset, which Node.h asserts, and lives as long as its node.
-        Some(unsafe { &*rare_data.add(RARE_DATA_REGISTERED_OBSERVER_LIST_OFFSET).cast() })
-    }
-
-    /// The field that points at the extras of the node, or none where the node has no rare data.
-    #[inline(always)]
-    pub(super) fn extras_field<'a>(&self) -> Option<&'a RareExtrasField> {
-        let rare_data = self.0.get();
-        if rare_data.is_null() {
-            return None;
-        }
-        // SAFETY: Node::RareData keeps the field at the offset, which Node.cpp asserts, and lives as long as its node.
-        Some(unsafe { &*rare_data.add(RARE_DATA_EXTRAS_OFFSET).cast() })
-    }
-
-    /// The GC::Member at `offset` in the rare data, one of the collections it keeps, or none where the node has no rare
-    /// data.
-    #[inline(always)]
-    pub(super) fn collection_slot<'a>(&self, offset: usize) -> Option<&'a Cell<u32>> {
-        let rare_data = self.0.get();
-        if rare_data.is_null() {
-            return None;
-        }
-        // SAFETY: Node::RareData keeps the member at the offset, which Node.cpp asserts, and lives as long as its node.
-        Some(unsafe { &*rare_data.add(offset).cast() })
-    }
-
-    /// The core of the rare data of an element, or none where it has no rare data.
-    ///
-    /// # Safety
-    ///
-    /// The field must be that of an element.
-    #[inline(always)]
-    pub(super) unsafe fn element_rare_core<'a>(&self) -> Option<&'a ElementRareCore> {
-        let rare_data = self.0.get();
-        if rare_data.is_null() {
-            return None;
-        }
-        // SAFETY: Element::RareData keeps the core at the offset, which Element.cpp asserts, and lives as long as its
-        //         element.
-        Some(unsafe { &*rare_data.add(RARE_DATA_ELEMENT_CORE_OFFSET).cast() })
-    }
-
-    /// Points the field at `rare_data`, for a test tree, which owns it.
-    #[cfg(test)]
-    pub(crate) fn set_for_test(&self, rare_data: *mut u8) {
-        self.0.set(rare_data);
-    }
-}
-
 /// The registered observer list of `node`, or none where it has none yet.
 #[inline(always)]
 fn registered_observer_list<'a>(node: NodeRef) -> Option<&'a RegisteredObserverList> {
-    node.rare_data().registered_observer_list()
+    node.rare_data().get().map(|data| &data.registered_observer_list)
 }
 
 /// Appends a new registered observer made of `init` to `node`'s registered observer list. The document of `node`
 /// notes the record types it asks for.
 fn append_registered_observer(main_thread: &mut MainThread<'_>, node: NodeRef, init: RegisteredObserverInit) {
     let options = init.options;
-    if registered_observer_list(node).is_none() {
-        hooks::ensure_rare_data(main_thread, node);
-    }
-    registered_observer_list(node)
-        .expect("a node has rare data once it was ensured")
-        .push(init);
+    node.rare_data().ensure(main_thread).registered_observer_list.push(init);
     node.core().set_has_registered_observers(true);
     note_observed_types(node, options);
     node.document_core().count_registered_observer_append();
@@ -944,21 +840,6 @@ pub fn remove_registered_observers_of(
     });
 }
 
-/// Frees the buffer of a registered observer list, and the attribute filters of its entries, as C++ destroys the rare
-/// data that holds it.
-///
-/// # Safety
-///
-/// The list must be that of rare data that is being destroyed, which nothing reads after this, and the call must be made
-/// on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_registered_observer_list_destroy(list: &RegisteredObserverList) {
-    for entry in list.entries() {
-        entry.release_attribute_filter();
-    }
-    list.0.free();
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::element_core::ElementCore;
@@ -1001,7 +882,7 @@ mod tests {
 
     #[test]
     fn a_list_removes_the_entries_that_match_and_keeps_the_order_of_the_rest() {
-        let list = RegisteredObserverList(RawBuffer::new());
+        let list = RegisteredObserverList::default();
         for observer in 1..=5 {
             list.push(RegisteredObserverInit {
                 observer,
@@ -1014,7 +895,5 @@ mod tests {
         let observers: Vec<u32> = list.entries().iter().map(|entry| entry.observer.compressed()).collect();
         assert_eq!(observers, [1, 3, 5]);
         assert!(list.entries().iter().all(|entry| entry.attribute_filter().len() == 1));
-        // SAFETY: Nothing reads the list after this.
-        unsafe { rust_dom_registered_observer_list_destroy(&list) };
     }
 }

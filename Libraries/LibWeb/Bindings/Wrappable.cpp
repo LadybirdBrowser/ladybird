@@ -21,20 +21,4 @@ void Wrappable::visit_edges(GC::Cell::Visitor& visitor)
     Base::visit_edges(visitor);
 }
 
-void GCAllocatedWrappable::visit_edges(GC::Cell::Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    visit_preserved_wrapper_edges(visitor);
-}
-
-void GCAllocatedWrappable::visit_preserved_wrapper_edges(GC::Cell::Visitor& visitor)
-{
-    // NB: The wrappers that a world other than the main one preserves are ephemerons of the wrappable in the data of
-    //     the world, which the Rust bindings visit.
-    if (main_world_wrapper_is_preserved()) {
-        VERIFY(m_main_world_wrapper);
-        visitor.visit(*m_main_world_wrapper);
-    }
-}
-
 }

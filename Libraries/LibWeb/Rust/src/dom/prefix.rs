@@ -11,14 +11,11 @@
 //!
 //! The fields of a level that C++ owns, and which Rust never reads, sit in its prefix as opaque slots, each the size
 //! and alignment of the C++ member it stands for. They are what keeps C++ inside the region Rust lays out, and the
-//! list below is meant to shrink. A field that C++ owns but Rust reads, like the pointer to an event target's data, is
-//! typed as what C++ keeps there instead. A level whose class has no subclass with a prefix of its own ends with its
+//! list below is meant to shrink. A level whose class has no subclass with a prefix of its own ends with its
 //! last Rust field, and the C++ members of the class follow it.
 //!
 //! For the classes whose objects Rust defines whole (see node_objects.rs and element_objects.rs), Rust writes each slot
-//! of a new node as the C++ constructors would, and C++ visits, finalizes and destroys what the slots hold through
-//! hooks. For an element, and as it finalizes or destroys any other node Rust defines whole, Rust compares the slots
-//! with what they start out as, so that it only calls a hook when C++ has something to do.
+//! of a new node as the C++ constructors would, and traces, finalizes and destroys the node itself.
 //!
 //! | Prefix | Slot | What C++ keeps there | What would let Rust own it |
 //! |---|---|---|---|
@@ -51,11 +48,11 @@ use liburl_rust::Url;
 
 use super::element_core::ElementCore;
 use super::element_core::ElementRareCore;
+use super::event_target::EventTargetData;
 use super::event_target::EventTargetDataField;
 use super::event_target::WRAPPABLE_IS_EVENT_TARGET_THAT_IS_NO_NODE;
 use super::event_target::WRAPPABLE_MAIN_WORLD_WRAPPER_IS_PRESERVED;
 use super::event_target::{EventTargetCore, EventTargetMember};
-use super::mutation_observers::RareDataField;
 use super::node_class::NodeClassId;
 use super::node_core::CharacterDataCore;
 use super::node_core::DocumentCore;
@@ -64,6 +61,7 @@ use super::node_core::NodeCore;
 use super::node_core::NodePointer;
 use super::node_core::NodeType;
 use super::node_core::TreeVersions;
+use super::rare_data::RareDataField;
 use super::slots::ShadowRootCore;
 use crate::animations::element_animations::ElementAnimationsField;
 use crate::css::style::pipeline::Record;
@@ -80,13 +78,12 @@ pub(super) unsafe fn prefix_of<'a, P, T>(cell: *const T) -> &'a P {
     unsafe { &*cell.cast::<P>() }
 }
 
-/// A C++ member inside a prefix, as `N` units of `T`, which give it the member's size and alignment. Rust never writes it
-/// once the object exists, and only reads it to compare it with what it starts out as. C++ changes it behind shared
-/// references to the prefix.
+/// A C++ member inside a prefix, as `N` units of `T`, which give it the member's size and alignment. C++ changes it
+/// behind shared references to the prefix.
 #[repr(transparent)]
 pub struct OpaqueCxx<T, const N: usize>(UnsafeCell<MaybeUninit<[T; N]>>);
 
-// SAFETY: C++ owns what the slot holds, and visits the cells it can hold in its visit_edges().
+// SAFETY: What owns the slot visits the cells it can hold.
 unsafe impl<T, const N: usize> Trace for OpaqueCxx<T, N> {
     #[inline(always)]
     fn trace(&self, _: &mut libgc_api::Visitor<'_>) {}
@@ -106,28 +103,17 @@ impl<T, const N: usize> OpaqueCxx<T, N> {
     }
 }
 
-impl<T: Copy + PartialEq, const N: usize> OpaqueCxx<T, N> {
-    /// Whether the slot holds `units`, which is what the C++ member it stands for starts out as, as C++ left it.
+impl<T: Copy, const N: usize> OpaqueCxx<T, N> {
+    /// What the slot holds, as C++ left it.
     ///
     /// # Safety
     ///
     /// The slot must be one of a live object, whose C++ constructor initialized it, and which C++ does not change during
     /// the call.
     #[inline(always)]
-    pub(super) unsafe fn holds(&self, units: [T; N]) -> bool {
+    pub(super) unsafe fn read(&self) -> [T; N] {
         // SAFETY: Guaranteed by the caller. Every member these slots stand for is plain data in every bit pattern C++
         //         leaves in it.
-        unsafe { (*self.0.get()).assume_init_read() == units }
-    }
-
-    /// What the slot holds, as C++ left it.
-    ///
-    /// # Safety
-    ///
-    /// As for holds().
-    #[inline(always)]
-    pub(super) unsafe fn read(&self) -> [T; N] {
-        // SAFETY: As in holds().
         unsafe { (*self.0.get()).assume_init_read() }
     }
 
@@ -135,7 +121,7 @@ impl<T: Copy + PartialEq, const N: usize> OpaqueCxx<T, N> {
     ///
     /// # Safety
     ///
-    /// As for holds(), and nothing may hold a reference into the slot during the call.
+    /// As for read(), and nothing may hold a reference into the slot during the call.
     #[inline(always)]
     pub(super) unsafe fn write(&self, units: [T; N]) {
         // SAFETY: Guaranteed by the caller.
@@ -152,7 +138,6 @@ impl<T, const N: usize> OpaqueCxx<T, N> {
 
 /// The start of every Bindings::Wrappable: the header of its GC::Cell, with the wrapper preservation flags and the
 /// class id in the embedder's bytes of it, and the fields of Wrappable.
-#[derive(Trace)]
 #[repr(C)]
 pub struct WrappablePrefix {
     vtable: OpaqueCxx<u64, 1>,
@@ -164,6 +149,25 @@ pub struct WrappablePrefix {
     /// Bindings::Wrappable::m_main_world_wrapper, a GC::Weak, which C++ only constructs and destroys, and which the Rust
     /// bindings read and write in place: the weak reference to the wrapper of the wrappable in the main world.
     main_world_wrapper: OpaqueCxx<u64, 1>,
+}
+
+// SAFETY: Visits the wrapper in the main world while the wrappable preserves it. It otherwise only refers to it weakly.
+unsafe impl Trace for WrappablePrefix {
+    #[inline(always)]
+    fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
+        // SAFETY: The wrappable is live, and so is a wrapper that it preserves.
+        unsafe {
+            if self.has_preservation_flag(WRAPPABLE_MAIN_WORLD_WRAPPER_IS_PRESERVED) {
+                let wrapper = self.main_world_wrapper().expect("a preserved wrapper is alive");
+                visitor.visit_foreign_cell(wrapper);
+            }
+        }
+    }
+
+    fn edge_stores() -> EdgeStores {
+        // SAFETY: set_main_world_wrapper() and set_preservation_flag() dirty the wrappable.
+        unsafe { EdgeStores::assume_recorded() }
+    }
 }
 
 impl WrappablePrefix {
@@ -293,8 +297,8 @@ impl WrappablePrefix {
 pub struct EventTargetPrefix {
     pub(super) wrappable: WrappablePrefix,
     pub(super) core: EventTargetCore,
-    /// The target's EventTargetData, which Rust allocates as the target first needs it, and frees as C++ destroys the
-    /// target.
+    /// The target's EventTargetData, which Rust allocates as the target first needs it, and frees as the target is
+    /// destroyed.
     pub(super) data: EventTargetDataField,
 }
 
@@ -310,8 +314,7 @@ pub struct NodePrefix {
     /// DOM::Node::m_node_directory_slot, the node's slot in the node directory, or 0 where it has none, which only Rust
     /// reads and writes, see node_directory.rs.
     pub(super) node_directory_slot: Cell<u32>,
-    /// DOM::Node::m_rare_data, which C++ allocates and frees, and which keeps the node's registered observer list, see
-    /// mutation_observers.rs.
+    /// The state that few nodes have, see rare_data.rs.
     pub(super) rare_data: RareDataField,
 }
 
@@ -430,32 +433,23 @@ impl NodePrefix {
                     main_world_wrapper: OpaqueCxx::new([words.null_weak_impl]),
                 },
                 core: EventTargetCore::for_new_node(),
-                data: EventTargetDataField::null(),
+                data: EventTargetDataField::default(),
             },
             core: NodeCore::new(node_type, node, document),
             associated_animation_count_in_subtree: Cell::new(0),
             node_directory_slot: Cell::new(0),
-            // NB: A null OwnPtr.
-            rare_data: RareDataField::null(),
+            rare_data: RareDataField::default(),
         }
     }
 
-    /// Whether a C++ member in the slots of the finalized node holds anything the destructor of DOM::Node has to
-    /// release: its event target data or its rare data. The caller releases the weak reference to its wrapper first,
-    /// see WrappablePrefix::release_main_world_wrapper().
-    ///
-    /// NB: The other members that destructor and those of the classes it derives from destroy have nothing to release:
-    ///     the cores of DOM::Node and DOM::EventTarget are trivially destructible fields in unions, the counters of
-    ///     DOM::Node are u32s, the header of GC::Cell is plain data, and the GC::Weak then holds the null impl, which
-    ///     counts no references.
-    ///
-    /// # Safety
-    ///
-    /// The prefix must be that of a node LibGC is destroying, which C++ does not change during the call.
-    #[inline(always)]
-    pub(super) unsafe fn needs_cxx_destroy(&self) -> bool {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { !self.event_target.data.is_null() || !self.rare_data.is_null() }
+    /// The size of the memory outside the heap that the event target data and the rare data of the node hold.
+    pub(super) fn external_memory_size(&self) -> usize {
+        let data_size = self
+            .event_target
+            .data
+            .get()
+            .map_or(0, EventTargetData::external_memory_size);
+        data_size.saturating_add(self.rare_data.external_memory_size())
     }
 }
 
@@ -498,8 +492,7 @@ impl ElementPrefix {
     /// The state that few elements have, or none where the element has no rare data.
     #[inline(always)]
     pub(super) fn rare_core(&self) -> Option<&ElementRareCore> {
-        // SAFETY: The rare data is that of an element.
-        unsafe { self.parent_node.node.rare_data.element_rare_core() }
+        self.parent_node.node.rare_data.get().map(|data| &data.element)
     }
 
     /// The record of the style the element installed, or none while it holds no style.
@@ -513,70 +506,13 @@ impl ElementPrefix {
         unsafe { self.core.installed_style().get() }
     }
 
-    /// Whether C++ keeps cells in the slots of the element, which only it can visit: a preserved wrapper or its rare
-    /// data.
-    ///
-    /// # Safety
-    ///
-    /// The prefix must be that of a live element, which C++ does not change during the call.
-    #[inline(always)]
-    pub(super) unsafe fn has_cxx_edges(&self) -> bool {
-        let node = &self.parent_node.node;
-        let event_target = &node.event_target;
-        // SAFETY: Guaranteed by the caller.
-        unsafe { !event_target.wrappable.preservation_flags.holds([0]) || !node.rare_data.is_null() }
-    }
-
-    /// Whether the element holds memory outside the heap that only C++ measures, on the main thread: its event target
-    /// data, its rare data, or the declarations of its style attribute, which its data keeps, and whose block only the
-    /// main thread may read.
-    ///
-    /// # Safety
-    ///
-    /// As for has_cxx_edges().
-    #[inline(always)]
-    pub(super) unsafe fn has_cxx_external_memory(&self) -> bool {
-        let node = &self.parent_node.node;
-        // SAFETY: Guaranteed by the caller.
-        let has_event_target_data = unsafe { !node.event_target.data.is_null() };
-        has_event_target_data || !node.rare_data.is_null() || self.core.data().inline_declarations().is_some()
-    }
-
-    /// Whether DOM::Node::finalize() has anything to do for the dead element: a node directory slot to free.
-    /// NB: That is all it does. DOM::Node::finalize() frees the slot, and the classes it
-    ///     derives from, DOM::EventTarget, Bindings::GCAllocatedWrappable, Bindings::Wrappable and JS::Cell, keep the
-    ///     empty GC::Cell::finalize(). A preserved wrapper is only visited, so it needs no finalize.
-    #[inline(always)]
-    pub(super) fn needs_cxx_finalize(&self) -> bool {
-        self.parent_node.node.node_directory_slot.get() != 0
-    }
-
-    /// Whether a C++ member in the slots of the finalized element holds anything its destructor has to release: its
-    /// event target data or its rare data. The caller releases the weak reference to its wrapper first,
-    /// see WrappablePrefix::release_main_world_wrapper(), after which that member holds the null impl, whose destructor
-    /// does nothing.
-    ///
-    /// # Safety
-    ///
-    /// As for has_cxx_edges().
-    #[inline(always)]
-    pub(super) unsafe fn needs_cxx_destroy(&self) -> bool {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { self.parent_node.node.needs_cxx_destroy() }
-    }
-
     #[inline(always)]
     pub(super) fn has_animations(&self) -> bool {
         !self.animations.is_null()
     }
 
-    /// Whether the element has rare data, which C++ keeps.
-    ///
-    /// # Safety
-    ///
-    /// As for has_cxx_edges().
     #[inline(always)]
-    pub(super) unsafe fn has_rare_data(&self) -> bool {
+    pub(super) fn has_rare_data(&self) -> bool {
         !self.parent_node.node.rare_data.is_null()
     }
 }
@@ -699,7 +635,7 @@ impl EventTargetPrefix {
         Self {
             wrappable: WrappablePrefix::for_test(class_id),
             core: EventTargetCore::for_new_node(),
-            data: EventTargetDataField::null(),
+            data: EventTargetDataField::default(),
         }
     }
 }
@@ -712,7 +648,7 @@ impl NodePrefix {
             core,
             associated_animation_count_in_subtree: Cell::new(0),
             node_directory_slot: Cell::new(0),
-            rare_data: RareDataField::null(),
+            rare_data: RareDataField::default(),
         }
     }
 }

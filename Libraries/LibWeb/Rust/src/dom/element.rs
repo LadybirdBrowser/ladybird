@@ -42,7 +42,6 @@ use super::element_style::{
     record_partial_relayout_escape,
 };
 use super::fullscreen;
-use super::hooks;
 use super::hooks::IsSubtreeRoot;
 use super::inline_style::set_inline_style_from_attribute;
 use super::language::parent_or_shadow_host_element;
@@ -709,8 +708,7 @@ fn rare_core(element: &NodeRef) -> Option<&ElementRareCore> {
 }
 
 fn ensure_rare_core<'a>(main_thread: &mut MainThread<'_>, element: &'a NodeRef) -> &'a ElementRareCore {
-    hooks::ensure_rare_data(main_thread, *element);
-    rare_core(element).expect("the element has rare data")
+    &element.rare_data().ensure(main_thread).element
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-classlist

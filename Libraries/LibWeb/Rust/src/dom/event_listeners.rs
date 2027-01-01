@@ -354,15 +354,13 @@ pub(crate) fn event_type_summary_bit(type_raw: usize) -> u16 {
 /// The event listener list of `target`, if it ever needed one.
 #[inline(always)]
 fn listener_list(target: &EventTargetRef) -> Option<&EventListenerList> {
-    // SAFETY: The target is alive for as long as the reference is held, and keeps its data until it dies.
-    unsafe { target.prefix().data.listener_list() }
+    target.prefix().data.get().map(|data| &data.listener_list)
 }
 
 /// The event listener list of `target`, which this makes if the target never needed one before.
 #[inline(always)]
 fn ensure_listener_list(target: &EventTargetRef) -> &EventListenerList {
-    // SAFETY: The target is alive for as long as the reference is held, and keeps its data until it dies.
-    unsafe { &target.prefix().data.ensure().listener_list }
+    &target.prefix().data.ensure().listener_list
 }
 
 /// Works the listener type summaries of `target`'s core out again from its listeners.

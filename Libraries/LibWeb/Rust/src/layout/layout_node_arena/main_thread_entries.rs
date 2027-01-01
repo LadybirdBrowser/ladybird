@@ -13,7 +13,6 @@ use crate::animations::compositor_timers::stop_compositor_animation_timers;
 use crate::css::style::sheet_input::host_if_made;
 use crate::dom::cssom_view::forced_read;
 use crate::dom::document::is_fully_active;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::node_ref::NodeRef;
 use crate::html::event_loop::documents::unregister_document;
 use crate::layout::layout_changes::{LayoutWrite, set_needs_full_layout_tree_update};
@@ -170,15 +169,13 @@ pub(crate) fn tear_down_layout_tree(_: &mut MainThread<'_>, document: NodeRef) {
 
 /// Has the event loop forget `document`, which is being finalized, lets go of its layout tree, and has its host forget
 /// it.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_finalize(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
+pub(crate) fn forget_finalized_document(main_thread: &mut MainThread<'_>, document: NodeRef) {
     unregister_document(document);
     let Some(host) = host_if_made(document) else {
         return;
     };
     host.host_tables().note_document_is_finalizing();
-    tear_down_layout_tree(&mut main_thread, document);
+    tear_down_layout_tree(main_thread, document);
     host.host_tables().forget_document();
     assert!(!host.has_made_state() || crate::render_state::devtools::live_slot_count(host) == 0);
 }

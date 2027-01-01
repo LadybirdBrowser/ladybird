@@ -42,8 +42,9 @@ mod intrinsic_sizing;
 pub(crate) mod layout_changes;
 mod layout_node_arena;
 pub(crate) use layout_node_arena::main_thread_entries::{
-    release_rendering_while_hidden, render_state_node_is_live, render_state_refresh_line_and_letter_styles,
-    render_state_reinherit_display_contents_text, tear_down_layout_tree, tear_down_layout_tree_and_release_frames,
+    forget_finalized_document, release_rendering_while_hidden, render_state_node_is_live,
+    render_state_refresh_line_and_letter_styles, render_state_reinherit_display_contents_text, tear_down_layout_tree,
+    tear_down_layout_tree_and_release_frames,
 };
 pub(crate) use layout_node_arena::set_node_needs_compositor_animation_frame;
 mod layout_pass;
