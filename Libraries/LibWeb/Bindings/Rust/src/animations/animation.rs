@@ -8,6 +8,7 @@
 
 //! Animation, https://www.w3.org/TR/web-animations-1/#the-animation-interface
 
+use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ops::Deref;
 use core::ptr::NonNull;
@@ -17,7 +18,10 @@ use libweb_rust::dom::bindings::ScriptHook;
 use ak::Utf16String;
 pub(crate) use libcompositing_rust::animation_timing::{AnimationPlayState, AnimationReplaceState};
 use libcompositing_rust::animation_timing::{TimeValue, TimeValueType};
-use libjs_rust::api::{Gc, MarkedVec, Realm, RecordedCell, ThrowCompletionOr, Trace, Value, Visitor, Vm};
+use libjs_rust::api::{
+    EmbedderCell, EmbedderClass, EmbedderValue, Gc, MarkedVec, Realm, RecordedCell, ThrowCompletionOr, Trace, Value,
+    Visitor, Vm,
+};
 use libweb_rust::AnimationRecordRef;
 use libweb_rust::dom::bindings::EventTargetCell;
 use libweb_rust::dom::node::NodeCell;
@@ -43,7 +47,7 @@ use crate::bindings::global_object::realm_window_associated_document;
 use crate::bindings::interface::{
     Ref, Wrappable, allocate, cell_from_abi, cell_into_abi, realm_of_node_document, with_temporary_execution_context,
 };
-use crate::bindings::promise::{TaskSource, queue_a_global_task};
+use crate::bindings::promise::{TaskPriority, TaskSource, queue_a_global_task, queue_a_global_task_with_cell};
 use crate::bindings::world::on_main_thread;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, ToWorldValue};
 use crate::bindings::{Exception, WebIdlResult};
@@ -981,6 +985,57 @@ fn relevant_realm(animation: &AnimationRecordRef) -> Gc<Realm> {
     )
 }
 
+/// What the task that runs the finish notification steps of an animation holds until it has run them.
+struct FinishNotification {
+    animation: RefCell<Option<AnimationRecordRef>>,
+    realm: Gc<Realm>,
+}
+
+// SAFETY: Visits the realm, and the cells that keep alive what the record names.
+unsafe impl Trace for FinishNotification {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        visitor.visit(self.realm);
+        if let Some(animation) = self.animation.borrow().as_ref() {
+            animation.visit_host_cells(visitor);
+        }
+    }
+}
+
+static FINISH_NOTIFICATION_CLASS: EmbedderClass<FinishNotification> =
+    EmbedderClass::new("FinishNotification").traced_on_owner_thread_only();
+
+impl EmbedderValue for FinishNotification {
+    const CLASS: &'static EmbedderClass<Self> = &FINISH_NOTIFICATION_CLASS;
+}
+
+/// Runs the finish notification steps of the animation that the cell holds.
+///
+/// # Safety
+///
+/// `cell` must be a live cell of FINISH_NOTIFICATION_CLASS whose steps have not run.
+unsafe extern "C" fn run_finish_notification(cell: *mut c_void) {
+    let cell = NonNull::new(cell.cast::<EmbedderCell<FinishNotification>>()).expect("the task keeps its cell alive");
+    // SAFETY: Guaranteed by the caller.
+    let notification = unsafe { Gc::from_non_null(cell) };
+    let animation = notification.animation.borrow().clone().expect("the steps run once");
+    let vm = Vm::of_this_thread();
+    with_temporary_execution_context(notification.realm, || {
+        animation.run_finish_notification_steps(on_main_thread(vm));
+    });
+    notification.animation.take();
+}
+
+/// An animation in the list of a MarkedVec, whose roots LibGC gathers on the main thread.
+#[derive(Clone)]
+struct RootedAnimation(AnimationRecordRef);
+
+// SAFETY: Visits the cells that keep alive what the record names.
+unsafe impl Trace for RootedAnimation {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        self.0.visit_host_cells(visitor);
+    }
+}
+
 pub(crate) const HOOKS: AnimationHooks = AnimationHooks {
     perform_object_effect: ScriptHook::new(|animation, effect| {
         // NB: Only an animation with an object has promises script can observe, and hears its playback events.
@@ -990,15 +1045,20 @@ pub(crate) const HOOKS: AnimationHooks = AnimationHooks {
     }),
     queue_finish_notification_task: |animation| {
         let realm = relevant_realm(animation);
-        let task = queue_a_global_task(
-            Vm::of_this_thread(),
-            realm.global_object(),
-            TaskSource::DOMManipulation,
-            (animation.clone(), realm),
-            |vm, (animation, realm)| {
-                with_temporary_execution_context(realm, || animation.run_finish_notification_steps(on_main_thread(vm)));
-            },
-        );
+        let notification = FINISH_NOTIFICATION_CLASS.allocate(Vm::of_this_thread(), |_| FinishNotification {
+            animation: RefCell::new(Some(animation.clone())),
+            realm,
+        });
+        // SAFETY: The cell is live, and is the one that the steps take.
+        let task = unsafe {
+            queue_a_global_task_with_cell(
+                realm.global_object(),
+                TaskSource::DOMManipulation,
+                TaskPriority::Normal,
+                notification.as_ptr().cast(),
+                run_finish_notification,
+            )
+        };
         animation.set_finish_notification_task(task.host_id());
     },
     with_temporary_execution_context: |animation, steps| {
@@ -1006,7 +1066,9 @@ pub(crate) const HOOKS: AnimationHooks = AnimationHooks {
     },
     with_animation_roots: |steps| {
         let animations = MarkedVec::new(Vm::of_this_thread());
-        steps(AnimationRoots::new(&|animation| animations.push(animation)));
+        steps(AnimationRoots::new(&|animation| {
+            animations.push(RootedAnimation(animation));
+        }));
     },
 };
 

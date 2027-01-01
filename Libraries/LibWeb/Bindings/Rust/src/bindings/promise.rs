@@ -911,15 +911,32 @@ pub(crate) fn queue_a_global_task_with_priority<C: Trace + Clone + 'static>(
     steps: fn(&Vm, C),
 ) -> TaskId {
     let cell = pending_steps(vm, captures, steps);
+    // SAFETY: The cell is live, and is the one that the steps take.
+    unsafe { queue_a_global_task_with_cell(global, task_source, priority, cell, run_pending_steps) }
+}
+
+/// Queues a global task on the task source, given the global object, that runs the steps with the cell, which it keeps
+/// alive until then.
+///
+/// # Safety
+///
+/// `cell` must be a live cell of the type that the steps take.
+pub(crate) unsafe fn queue_a_global_task_with_cell(
+    global: Gc<Object>,
+    task_source: TaskSource,
+    priority: TaskPriority,
+    cell: *mut c_void,
+    steps: unsafe extern "C" fn(*mut c_void),
+) -> TaskId {
     let global_settings_object = relevant_settings_object(global);
-    // SAFETY: The settings object and the cell are live.
+    // SAFETY: The settings object is live, and the caller guarantees the rest.
     TaskId(unsafe {
         web_bindings_queue_a_global_task(
             global_settings_object.as_ptr(),
             task_source as i32,
             priority,
             cell,
-            run_pending_steps,
+            steps,
         )
     })
 }
