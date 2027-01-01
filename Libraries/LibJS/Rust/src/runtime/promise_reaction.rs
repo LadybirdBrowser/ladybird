@@ -68,6 +68,11 @@ pub enum PromiseReactionHandlers {
         on_fulfilled: NullableMember<JobCallback>,
         on_rejected: NullableMember<JobCallback>,
     },
+    FinallyContinuation {
+        result: Member<Promise>,
+        reaction_type: PromiseReactionType,
+        value: Value,
+    },
     AsyncFunctionAwait(Member<AsyncFunctionDriverWrapper>),
     AsyncGeneratorAwait(Member<AsyncGenerator>),
 }
@@ -107,6 +112,23 @@ impl PromiseReactionHandlers {
                     argument,
                 )
             }
+            PromiseReactionHandlers::FinallyContinuation {
+                result,
+                reaction_type: original,
+                value,
+            } => PromiseJobAndRealm {
+                job: PromiseJob::Reaction {
+                    capability: Some(ReactionCapability::intrinsic(result.get())),
+                    handler: None,
+                    reaction_type: if fulfilled {
+                        *original
+                    } else {
+                        PromiseReactionType::Reject
+                    },
+                    argument: if fulfilled { *value } else { argument },
+                },
+                realm: fulfilled.then(|| result.get().shape().realm()),
+            },
             PromiseReactionHandlers::AsyncFunctionAwait(driver) => PromiseJobAndRealm {
                 job: PromiseJob::ResumeAsyncFunction {
                     driver: driver.get(),

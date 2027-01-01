@@ -6,6 +6,7 @@
 
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::member::Member;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{call, species_constructor};
@@ -19,10 +20,11 @@ use crate::runtime::native_function::{
 };
 use crate::runtime::object::define_prototype;
 use crate::runtime::promise::{
-    FastPathCaller, Promise, as_promise, can_invoke_intrinsic_then, is_plain_promise_to_then, promise_resolve,
+    FastPathCaller, Promise, PromiseState, as_promise, can_invoke_intrinsic_then, is_plain_promise_to_then,
+    promise_resolve,
 };
 use crate::runtime::promise_capability::new_promise_capability;
-use crate::runtime::promise_reaction::ReactionCapability;
+use crate::runtime::promise_reaction::{PromiseReactionHandlers, PromiseReactionType, ReactionCapability};
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 use crate::runtime::static_properties::{intrinsic, method, static_property_table, string};
@@ -117,7 +119,7 @@ pub(crate) fn try_finally(
         return None;
     }
     let constructor = realm.intrinsics().promise_constructor(vm).upcast();
-    let (then_finally, catch_finally) = finally_functions(vm, constructor, on_finally);
+    let (then_finally, catch_finally) = finally_functions(vm, constructor, on_finally, Some(promise.state()));
     Some(then_with_result(
         vm,
         Promise::create(vm, realm),
@@ -128,7 +130,12 @@ pub(crate) fn try_finally(
 }
 
 /// Steps 5 and 6 of Promise.prototype.finally: thenFinally and catchFinally of onFinally and the constructor C.
-fn finally_functions(vm: &Vm, constructor: Gc<FunctionObject>, on_finally: Value) -> (Value, Value) {
+fn finally_functions(
+    vm: &Vm,
+    constructor: Gc<FunctionObject>,
+    on_finally: Value,
+    state: Option<PromiseState>,
+) -> (Value, Value) {
     // 5. If IsCallable(onFinally) is false, then
     if !on_finally.is_function() {
         // a. Let thenFinally be onFinally.
@@ -137,29 +144,36 @@ fn finally_functions(vm: &Vm, constructor: Gc<FunctionObject>, on_finally: Value
     }
 
     // 6. Else,
+    // OPTIMIZATION: Only the builtin then of a settled promise can discard one of the handlers.
+    let create = |reaction_type| {
+        Value::from_object(NativeFunction::create_anonymous_closure(
+            vm,
+            Finally {
+                constructor,
+                on_finally,
+                reaction_type,
+            },
+            1,
+        ))
+    };
+
     // a. Let thenFinallyClosure be a new Abstract Closure with parameters (value) that captures onFinally and C and performs the following steps when called:
     // b. Let thenFinally be CreateBuiltinFunction(thenFinallyClosure, 1, "", « »).
-    let then_finally = NativeFunction::create_anonymous_closure(
-        vm,
-        ThenFinally {
-            constructor,
-            on_finally,
-        },
-        1,
-    );
+    let then_finally = if state == Some(PromiseState::Rejected) {
+        Value::UNDEFINED
+    } else {
+        create(PromiseReactionType::Fulfill)
+    };
 
     // c. Let catchFinallyClosure be a new Abstract Closure with parameters (reason) that captures onFinally and C and performs the following steps when called:
     // d. Let catchFinally be CreateBuiltinFunction(catchFinallyClosure, 1, "", « »).
-    let catch_finally = NativeFunction::create_anonymous_closure(
-        vm,
-        CatchFinally {
-            constructor,
-            on_finally,
-        },
-        1,
-    );
+    let catch_finally = if state == Some(PromiseState::Fulfilled) {
+        Value::UNDEFINED
+    } else {
+        create(PromiseReactionType::Reject)
+    };
 
-    (Value::from_object(then_finally), Value::from_object(catch_finally))
+    (then_finally, catch_finally)
 }
 
 impl PromisePrototype {
@@ -272,98 +286,82 @@ impl PromisePrototype {
 
         // 5. If IsCallable(onFinally) is false, then
         // 6. Else,
-        let (then_finally, catch_finally) = finally_functions(vm, constructor, on_finally);
+        let (then_finally, catch_finally) = finally_functions(vm, constructor, on_finally, None);
 
         // 7. Return ? Invoke(promise, "then", « thenFinally, catchFinally »).
         promise.invoke(vm, &NAMES.then, &[then_finally, catch_finally])
     }
 }
 
-/// Promise.prototype.finally: thenFinallyClosure
+/// Promise.prototype.finally: thenFinallyClosure and catchFinallyClosure
 #[derive(Trace)]
-struct ThenFinally {
+struct Finally {
     constructor: Gc<FunctionObject>,
     on_finally: Value,
+    reaction_type: PromiseReactionType,
 }
 
-impl NativeClosure for ThenFinally {
+impl NativeClosure for Finally {
     fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
-        let Self {
-            constructor,
-            on_finally,
-        } = *self;
         let value = vm.argument(0);
 
         // i. Let result be ? Call(onFinally, undefined).
-        let result = call(vm, on_finally, Value::UNDEFINED, &[])?;
+        let result = call(vm, self.on_finally, Value::UNDEFINED, &[])?;
 
         // ii. Let promise be ? PromiseResolve(C, result).
-        let promise = promise_resolve(vm, constructor.upcast(), result)?;
+        let promise = promise_resolve(vm, self.constructor.upcast(), result)?;
+
+        // OPTIMIZATION: With the builtin then and species, the fulfillment handler can keep the
+        //               original completion directly in its reaction. A rejection still passes through.
+        let realm = vm.current_realm().expect("there is a current realm");
+        if let Some(promise) = promise.downcast::<Promise>()
+            && can_invoke_intrinsic_then(vm, realm, &promise, FastPathCaller::Builtin)
+        {
+            let result = Promise::create(vm, realm);
+            let handlers = PromiseReactionHandlers::FinallyContinuation {
+                result: Member::new(result),
+                reaction_type: self.reaction_type,
+                value,
+            };
+            promise.perform_then_with(vm, handlers);
+            return Ok(Value::from_object(result));
+        }
 
         // iii. Let returnValue be a new Abstract Closure with no parameters that captures value and performs the following steps when called:
         // iv. Let valueThunk be CreateBuiltinFunction(returnValue, 0, "", « »).
-        let value_thunk = NativeFunction::create_anonymous_closure(vm, ValueThunk { value }, 0);
-
-        // v. Return ? Invoke(promise, "then", « valueThunk »).
-        Value::from_object(promise).invoke(vm, &NAMES.then, &[Value::from_object(value_thunk)])
-    }
-}
-
-/// Promise.prototype.finally: catchFinallyClosure
-#[derive(Trace)]
-struct CatchFinally {
-    constructor: Gc<FunctionObject>,
-    on_finally: Value,
-}
-
-impl NativeClosure for CatchFinally {
-    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
-        let Self {
-            constructor,
-            on_finally,
-        } = *self;
-        let reason = vm.argument(0);
-
-        // i. Let result be ? Call(onFinally, undefined).
-        let result = call(vm, on_finally, Value::UNDEFINED, &[])?;
-
-        // ii. Let promise be ? PromiseResolve(C, result).
-        let promise = promise_resolve(vm, constructor.upcast(), result)?;
-
         // iii. Let throwReason be a new Abstract Closure with no parameters that captures reason and performs the following steps when called:
         // iv. Let thrower be CreateBuiltinFunction(throwReason, 0, "", « »).
-        let thrower = NativeFunction::create_anonymous_closure(vm, Thrower { reason }, 0);
-
+        let handler = NativeFunction::create_anonymous_closure(
+            vm,
+            FinallyContinuation {
+                reaction_type: self.reaction_type,
+                value,
+            },
+            0,
+        );
+        // v. Return ? Invoke(promise, "then", « valueThunk »).
         // v. Return ? Invoke(promise, "then", « thrower »).
-        Value::from_object(promise).invoke(vm, &NAMES.then, &[Value::from_object(thrower)])
+        Value::from_object(promise).invoke(vm, &NAMES.then, &[Value::from_object(handler)])
     }
 }
 
-/// Promise.prototype.finally: returnValue
+/// The value thunk and thrower of Promise.prototype.finally.
 #[derive(Trace)]
-struct ValueThunk {
+struct FinallyContinuation {
+    reaction_type: PromiseReactionType,
     value: Value,
 }
 
-impl NativeClosure for ValueThunk {
-    fn call(&self, _: &Vm) -> ThrowCompletionOr<Value> {
-        let Self { value } = *self;
-        // 1. Return value.
-        Ok(value)
-    }
-}
-
-/// Promise.prototype.finally: throwReason
-#[derive(Trace)]
-struct Thrower {
-    reason: Value,
-}
-
-impl NativeClosure for Thrower {
+impl NativeClosure for FinallyContinuation {
     fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
-        let Self { reason } = *self;
-        // 1. Return ThrowCompletion(reason).
-        crate::embedding::completion::log_exception_if_enabled(vm, reason);
-        Err(Throw::new(reason))
+        match self.reaction_type {
+            // 1. Return value.
+            PromiseReactionType::Fulfill => Ok(self.value),
+            // 1. Return ThrowCompletion(reason).
+            PromiseReactionType::Reject => {
+                crate::embedding::completion::log_exception_if_enabled(vm, self.value);
+                Err(Throw::new(self.value))
+            }
+        }
     }
 }
