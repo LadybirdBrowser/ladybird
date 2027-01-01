@@ -59,7 +59,7 @@ use crate::dom::strings::equals_ignoring_ascii_case;
 use crate::dom::strings::units_equal_ascii;
 use crate::html::constraint_validation::VALIDITY_VALUE_MISSING;
 use crate::html::constraint_validation::with_length_validity_flags;
-use crate::html::focus::{FocusTrigger, last_focus_trigger};
+use crate::html::focus::{FocusChange, FocusTrigger, last_focus_trigger};
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::form_controls::non_negative_attribute;
 use crate::html::html_element::set_attribute_value;
@@ -558,23 +558,25 @@ pub(crate) fn cloning_steps(
     Ok(())
 }
 
-pub(crate) fn focus_change_steps(main_thread: &mut MayRunScript<'_>, text_area: NodeRef, has_focus: bool) {
-    if has_focus {
-        let document = text_area.document();
-        let given_by_user = matches!(last_focus_trigger(document), FocusTrigger::Click | FocusTrigger::Key);
-        web_authentication_field_received_focus(main_thread, text_area, given_by_user);
+pub(crate) fn focus_change_steps(main_thread: &mut MayRunScript<'_>, text_area: NodeRef, change: FocusChange) {
+    match change {
+        FocusChange::Received => {
+            let document = text_area.document();
+            let given_by_user = matches!(last_focus_trigger(document), FocusTrigger::Click | FocusTrigger::Key);
+            web_authentication_field_received_focus(main_thread, text_area, given_by_user);
 
-        if text_node(&text_area).is_none() {
-            return;
+            if text_node(&text_area).is_none() {
+                return;
+            }
+            repaint_text(main_thread, text_area);
+            remove_all_ranges_of(main_thread, text_area.document());
         }
-        repaint_text(main_thread, text_area);
-        remove_all_ranges_of(main_thread, text_area.document());
-        return;
+        FocusChange::Lost => {
+            reveal_cursor_in_control_if_pending(main_thread, text_area);
+            repaint_text(main_thread, text_area);
+            commit_user_edit(main_thread, text_area);
+        }
     }
-
-    reveal_cursor_in_control_if_pending(main_thread, text_area);
-    repaint_text(main_thread, text_area);
-    commit_user_edit(main_thread, text_area);
 }
 
 fn repaint_text(main_thread: &mut MainThread<'_>, text_area: NodeRef) {

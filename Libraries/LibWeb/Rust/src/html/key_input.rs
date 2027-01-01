@@ -58,7 +58,7 @@ use crate::html::data_list_suggestions;
 use crate::html::date_time_fields::{self, DateTimeFieldKey};
 use crate::html::directionality::directionality;
 use crate::html::focus::{
-    FocusTrigger, RequestedFocusVisibility, ScrollIntoViewOnFocus, SequentialFocusDirection, focused_area,
+    FocusChange, FocusTrigger, RequestedFocusVisibility, ScrollIntoViewOnFocus, SequentialFocusDirection, focused_area,
     keyboard_activation_target, navigate_focus_sequentially, radio_button_group_neighbor, run_focusing_steps,
 };
 use crate::html::input_activation;
@@ -1222,9 +1222,9 @@ pub extern "C" fn rust_html_note_keyboard_scroll_state_taken(document: EntryNode
         .set_open_flag(DOCUMENT_OPEN_HAS_HAD_KEYBOARD_SCROLL_STATE, true);
 }
 
-/// Places the cursor in `element`, where it is a contenteditable element that received the focus, as `focused` says.
-pub(crate) fn editing_host_focus_changed(main_thread: &mut MayRunScript<'_>, element: NodeRef, focused: bool) {
-    if !focused {
+/// Places the cursor in `element`, where it is a contenteditable element that received the focus, as `change` says.
+pub(crate) fn editing_host_focus_changed(main_thread: &mut MayRunScript<'_>, element: NodeRef, change: FocusChange) {
+    if change != FocusChange::Received {
         return;
     }
     let Some(prefix) = element.html_element_prefix() else {

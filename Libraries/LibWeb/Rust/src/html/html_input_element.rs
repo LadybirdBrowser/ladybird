@@ -31,7 +31,7 @@ use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::NodeRef;
 use crate::html::data_list_suggestions::close_data_list_suggestions;
 use crate::html::date_time_fields;
-use crate::html::focus::{FocusTrigger, last_focus_trigger};
+use crate::html::focus::{FocusChange, FocusTrigger, last_focus_trigger};
 use crate::html::input_interaction::commit_changes_that_lost_focus;
 use crate::html::input_shadow_tree::ensure_text_node;
 use crate::html::input_shadow_tree::update_text_overflow;
@@ -154,11 +154,10 @@ pub(crate) fn moving_steps(
     update_radio_button_group_registration_if_needed(tree, input);
 }
 
-pub(crate) fn focus_change_steps(main_thread: &mut MayRunScript<'_>, input: NodeRef, has_focus: bool) {
-    if has_focus {
-        did_receive_focus(main_thread, input);
-    } else {
-        did_lose_focus(main_thread, input);
+pub(crate) fn focus_change_steps(main_thread: &mut MayRunScript<'_>, input: NodeRef, change: FocusChange) {
+    match change {
+        FocusChange::Received => did_receive_focus(main_thread, input),
+        FocusChange::Lost => did_lose_focus(main_thread, input),
     }
 }
 

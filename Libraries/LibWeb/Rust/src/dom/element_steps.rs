@@ -59,6 +59,7 @@ use crate::html::details;
 use crate::html::dialog;
 use crate::html::embed;
 use crate::html::field_set;
+use crate::html::focus::FocusChange;
 use crate::html::form;
 use crate::html::form_controls;
 use crate::html::form_owner::is_form_associated_element;
@@ -208,8 +209,7 @@ pub(crate) type ResetStep = fn(&mut MayRunScript<'_>, NodeRef);
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-optional-value
 pub(crate) type FormValueStep = fn(&mut MayRunScript<'_>, NodeRef) -> Option<ak::Utf16String>;
 
-/// The bool is whether the element receives the focus.
-pub(crate) type FocusChangeStep = fn(&mut MayRunScript<'_>, NodeRef, bool);
+pub(crate) type FocusChangeStep = fn(&mut MayRunScript<'_>, NodeRef, FocusChange);
 /// Runs once the computed properties of the element changed.
 pub(crate) type ComputedPropertiesChangeStep = fn(&mut MayRunScript<'_>, NodeRef);
 

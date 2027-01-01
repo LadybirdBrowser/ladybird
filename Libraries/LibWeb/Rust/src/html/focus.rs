@@ -1541,11 +1541,18 @@ pub extern "C" fn rust_html_note_keyboard_interaction(document: EntryNode<'_>) {
     }
 }
 
-/// Runs the steps for `element` as it becomes the focused area of its document, where `has_focus`, or stops being it.
-fn run_focus_change_steps(main_thread: &mut MayRunScript<'_>, element: NodeRef, has_focus: bool) {
+/// What a change of the focused area of a document is for an element.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FocusChange {
+    Received,
+    Lost,
+}
+
+/// Runs the steps for `element` as it becomes the focused area of its document, or stops being it.
+fn run_focus_change_steps(main_thread: &mut MayRunScript<'_>, element: NodeRef, change: FocusChange) {
     match element_steps(element.class_id()).focus_change_steps {
-        Some(focus_change_steps) => focus_change_steps(main_thread, element, has_focus),
-        None => editing_host_focus_changed(main_thread, element, has_focus),
+        Some(focus_change_steps) => focus_change_steps(main_thread, element, change),
+        None => editing_host_focus_changed(main_thread, element, change),
     }
 }
 
@@ -1663,7 +1670,7 @@ pub(crate) fn unset_focused_area_as_it_is_removed(tree: &mut TreeChange<'_, '_>,
             |main_thread, element| {
                 // NB: Script can have given the element the focus again, once it was back in a tree.
                 if focused_area(element.document()) != Some(element) {
-                    run_focus_change_steps(main_thread, element, false);
+                    run_focus_change_steps(main_thread, element, FocusChange::Lost);
                 }
             },
             removed_area,
@@ -1733,7 +1740,7 @@ pub(crate) fn set_focused_area(
     }
 
     if let Some(old_focused_area) = old_focused_area.filter(|area| area.is_element()) {
-        run_focus_change_steps(main_thread, old_focused_area, false);
+        run_focus_change_steps(main_thread, old_focused_area, FocusChange::Lost);
     }
 
     change_focused_area(
@@ -1744,7 +1751,7 @@ pub(crate) fn set_focused_area(
         invalidate_focus_pseudo_classes,
     );
     if let Some(focused_element) = focused_area.filter(|area| area.is_element()) {
-        run_focus_change_steps(main_thread, focused_element, true);
+        run_focus_change_steps(main_thread, focused_element, FocusChange::Received);
     }
     focused_area_changed(main_thread, document);
 }
