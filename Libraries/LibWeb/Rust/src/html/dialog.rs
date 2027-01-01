@@ -449,6 +449,12 @@ fn show_a_modal_dialog(
     // 20. Run the dialog focusing steps given subject.
     focus::run_dialog_focusing_steps(main_thread, subject);
 
+    // INTEROP: The focused area can be inert by now, because the document is blocked and nothing in the dialog could
+    //          take the focus. Other engines reset it at once, rather than in the next rendering update.
+    if focused_area(subject).is_some_and(inertness::nearest_html_element_is_inert) {
+        focus::run_focus_fixup_rule(main_thread, subject.document());
+    }
+
     Ok(())
 }
 

@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	dialog.show(): focusing steps should not change focus when dialog is inert
+Pass	dialog.showModal(): focusing steps should apply focus fixup rule when dialog is inert
