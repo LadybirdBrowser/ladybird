@@ -12,11 +12,9 @@
 //! a sheet detached with an identity that has been retired detaches nothing rather than something else.
 
 use crate::fast_hash::FastSet;
-use core::ffi::c_void;
 use std::cell::{Cell, RefCell};
 
 use libgc_api::Visitor;
-use libgc_api::capi::GCVisitor;
 
 use super::sheet_input::host_of;
 use super::tree::{StyleNodeID, TreeScopeID};
@@ -157,25 +155,13 @@ pub(crate) fn unregister(document: NodeRef, style_node: StyleNodeID) {
     host.engine_memo().style_nodes.unregister(host, style_node);
 }
 
-/// The node `style_node` names in the document of `host`, or null.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread. The caller roots the node before it next calls into
-/// anything that may collect.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_node_for_style_node(host: &DocumentHost, style_node: u32) -> RawNullableNodeRef {
-    StyleNodeID::from_raw(style_node)
-        .and_then(|style_node| host.engine_memo().style_nodes.node(style_node))
-        .into()
-}
-
 /// The node an identity the render clock's lanes report names in the document of `host`, or null where the identity
 /// left its node since a rendering update last took in what the lanes reported.
 ///
 /// # Safety
 ///
-/// As for [`style_engine_node_for_style_node`].
+/// `host` must be a live document host, on its document's thread. The caller roots the node before it next calls into
+/// anything that may collect.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn style_engine_node_for_lane_style_node(
     host: &DocumentHost,
@@ -190,19 +176,6 @@ pub unsafe extern "C" fn style_engine_node_for_lane_style_node(
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_forget_style_nodes_retired_beside_lanes(host: &DocumentHost) {
     host.engine_memo().style_nodes.retired_beside_lanes.borrow_mut().clear();
-}
-
-/// Visits each node the document of `host` names by a style node identity, and the timer of its style engine.
-///
-/// # Safety
-///
-/// `host` must be a live document host, and `visitor` a visitor LibGC passed the visit_edges() of its document's
-/// StyleComputer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_visit_style_nodes(host: &DocumentHost, visitor: *mut c_void) {
-    // SAFETY: Guaranteed by the caller.
-    host.engine_memo()
-        .trace(&mut unsafe { Visitor::from_raw(visitor.cast::<GCVisitor>()) });
 }
 
 #[cfg(test)]

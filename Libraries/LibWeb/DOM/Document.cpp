@@ -41,7 +41,6 @@
 #include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/ProcessStyleData.h>
 #include <LibWeb/CSS/PropertyID.h>
-#include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleSheetIdentifier.h>
 #include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
@@ -110,8 +109,8 @@
 #include <LibWeb/HighResolutionTime/Performance.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Infra/SerializedURL.h>
+#include <LibWeb/Layout/ForcedReadScope.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
-#include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/Layout/TreeBuilderRustFFI.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/NavigationTiming/PerformanceNavigationTiming.h>
@@ -428,21 +427,11 @@ Document::Document(RustMadePrefix prefix, Page& page, GC::Ref<EventTarget> relev
 
 Document::~Document() { }
 
-void Document::create_style_computer()
+Layout::RustFFI::DocumentHost* Document::render_host() const
 {
-    m_style_computer = GC::Heap::the().allocate<CSS::StyleComputer>(*this);
-    CSS::prepare_user_agent_rules(*this);
-}
-
-Layout::RenderDocument& Document::layout_node_arena()
-{
-    // Created on first layout node so documents that never build a layout tree (e.g. temporary
-    // fragment-parsing documents) skip the Rust arena round-trip entirely.
-    if (!m_layout_node_arena) {
-        m_layout_node_arena = style_computer().style_engine().render_document();
-        Layout::RustFFI::document_host_set_document(m_layout_node_arena->host(), this);
-    }
-    return *m_layout_node_arena;
+    if (!m_document_core.render_host) [[unlikely]]
+        CSS::StyleEngineFFI::rust_css_make_render_host(this);
+    return m_document_core.render_host;
 }
 
 Optional<CSSPixelSize> Document::size_of_content() const
@@ -455,23 +444,22 @@ Optional<CSSPixelSize> Document::size_of_content() const
 
 void Document::set_needs_full_layout_tree_update()
 {
-    if (m_layout_node_arena)
-        Layout::RustFFI::render_state_set_needs_full_layout_tree_update(m_layout_node_arena->host());
+    if (auto* host = render_host_if_created())
+        Layout::RustFFI::render_state_set_needs_full_layout_tree_update(host);
 }
 
 bool Document::is_running_update_layout() const
 {
-    return m_layout_node_arena && Layout::RustFFI::document_host_update_layout_is_running(m_layout_node_arena->host());
+    auto const* host = render_host_if_created();
+    return host && Layout::RustFFI::document_host_update_layout_is_running(host);
 }
 
 void Document::finalize()
 {
-    if (m_layout_node_arena)
-        Layout::RustFFI::document_host_note_document_is_finalizing(m_layout_node_arena->host());
-    tear_down_layout_tree();
-    if (m_layout_node_arena) {
-        Layout::RustFFI::document_host_clear_callbacks(m_layout_node_arena->host());
-        VERIFY(Layout::RustFFI::render_state_live_slot_count(m_layout_node_arena->host()) == 0);
+    if (auto* host = render_host_if_created()) {
+        Layout::RustFFI::document_host_note_document_is_finalizing(host);
+        tear_down_layout_tree();
+        Layout::RustFFI::document_host_forget_document(host);
     }
     Base::finalize();
     HTML::main_thread_event_loop().unregister_document({}, *this);
@@ -500,7 +488,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_relevant_global_event_target);
     visitor.visit(m_inspected_node);
     visitor.visit(m_associated_inert_template_document);
-    visitor.visit(m_style_computer);
 
     visitor.visit(m_font_computer);
 
@@ -666,14 +653,13 @@ Utf16String Document::title() const
 
 void Document::tear_down_layout_tree()
 {
-    // NB: A document that never made a style computer never built a layout tree. This also runs from finalizers, where
-    //     making one would allocate while the heap sweeps.
-    if (!m_style_computer)
+    // NB: A document that needed no render state yet never built a layout tree.
+    auto* host = render_host_if_created();
+    if (!host)
         return;
 
     Layout::ForcedReadScope read { *this };
-    if (m_layout_node_arena)
-        Layout::RustFFI::render_state_tear_down_layout_tree(m_layout_node_arena->host(), read);
+    Layout::RustFFI::render_state_tear_down_layout_tree(host, read);
     m_hit_test_items_on_screen = {};
     m_document_core.has_paint_state = false;
     set_needs_full_layout_tree_update();
@@ -687,7 +673,7 @@ void Document::release_rendering_while_hidden()
         return;
     Animations::RustFFI::animations_document_stop_compositor_animation_timers(this);
     tear_down_layout_tree();
-    Layout::RustFFI::document_host_release_frames(m_layout_node_arena->host());
+    Layout::RustFFI::document_host_release_frames(render_host());
 }
 
 void Document::tear_down_layout_tree_for_svg_image_document()
@@ -789,7 +775,7 @@ void Document::invalidate_layout_tree(InvalidateLayoutTreeReason reason)
 
 bool Document::has_size_containers_needing_evaluation_after_layout(Layout::BegunRead const& read) const
 {
-    return CSS::StyleEngineFFI::style_engine_has_size_containers_needing_evaluation_after_layout(style_computer().style_engine().host(), &read);
+    return CSS::StyleEngineFFI::style_engine_has_size_containers_needing_evaluation_after_layout(render_host(), &read);
 }
 
 void Document::update_layout(UpdateLayoutReason reason)
@@ -804,7 +790,6 @@ void Document::update_layout_if_needed_for_node(Node const& node, UpdateLayoutRe
 
 bool Document::take_layout_step(RustFFI::DocumentLayoutStep step)
 {
-    auto begun_read = [&] { return Layout::ForcedReadScope { style_computer().style_engine().render_document() }; };
     switch (step) {
     case RustFFI::DocumentLayoutStep::ObserveIntersectionsInLayoutInFlight:
         HTML::main_thread_event_loop().observe_intersections_in_layout_in_flight_of(*this);
@@ -826,7 +811,7 @@ bool Document::take_layout_step(RustFFI::DocumentLayoutStep step)
     case RustFFI::DocumentLayoutStep::TakeRequestedFontFace:
         return exchange(m_requested_wanted_font_faces, false);
     case RustFFI::DocumentLayoutStep::HandSvgRootNaturalSizeToContainer:
-        hand_svg_root_natural_size_to_container(begun_read());
+        hand_svg_root_natural_size_to_container(Layout::ForcedReadScope { *this });
         return false;
     case RustFFI::DocumentLayoutStep::FlushPendingDomMutations:
         page().client().flush_pending_dom_mutations();
@@ -860,7 +845,7 @@ RustFFI::DocumentLayoutState Document::layout_state() const
 {
     return {
         .reads_layout_as_it_flew = m_reads_layout_as_it_flew,
-        .has_layout_node_arena = m_layout_node_arena != nullptr,
+        .has_layout_node_arena = render_host_if_created() != nullptr,
     };
 }
 
@@ -1071,7 +1056,7 @@ Optional<URL::URL> Document::generate_text_fragment_url(Range const& range, URL:
     auto const& fragment = current_url.fragment();
     auto result = current_url;
     auto generated = RustFFI::rust_html_generate_text_fragment(
-        this, layout_node_arena().host(), read, &range,
+        this, render_host(), read, &range,
         fragment.has_value() ? fragment->bytes().data() : nullptr, fragment.has_value() ? fragment->bytes().size() : 0,
         fragment.has_value(), &result,
         [](void* context, u8 const* bytes, size_t length) {
@@ -1428,8 +1413,8 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
         tear_down_layout_tree();
         // AD-HOC: A destroyed document presents no frame again, so it lets go of the frames it presented and published,
         //         which would otherwise keep its whole layout and paint state alive until it is collected.
-        if (m_layout_node_arena)
-            Layout::RustFFI::document_host_release_frames(m_layout_node_arena->host());
+        if (auto* host = render_host_if_created())
+            Layout::RustFFI::document_host_release_frames(host);
         return;
     case RemoveTasks:
         HTML::main_thread_event_loop().task_queue().remove_tasks_matching([this](auto& task) {
@@ -1783,7 +1768,7 @@ void Document::run_the_update_intersection_observations_steps(HighResolutionTime
 
 bool Document::has_boxes_with_auto_content_visibility() const
 {
-    return has_paint_state() && Layout::RustFFI::document_host_has_boxes_with_auto_content_visibility(m_layout_node_arena->host());
+    return has_paint_state() && Layout::RustFFI::document_host_has_boxes_with_auto_content_visibility(render_host());
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#update-document-for-history-step-application
@@ -2079,9 +2064,7 @@ void Document::request_frame_for_pending_repaint()
 void Document::note_svg_paint_resources_changed()
 {
     ++m_svg_paint_resource_changes;
-    if (!m_layout_node_arena)
-        return;
-    if (Layout::RustFFI::render_state_note_svg_paint_resources_changed(m_layout_node_arena->host()))
+    if (auto* host = render_host_if_created(); host && Layout::RustFFI::render_state_note_svg_paint_resources_changed(host))
         set_needs_repaint(InvalidateDisplayList::No);
 }
 
@@ -2107,8 +2090,8 @@ bool Document::svg_paint_resources_are_as_painted_frame_saw_them() const
 
 void Document::schedule_full_accumulated_visual_context_rebuild(Layout::RustFFI::VisualContextUpdateScope scope)
 {
-    if (m_layout_node_arena)
-        Layout::RustFFI::render_state_visual_context_request_full_rebuild(m_layout_node_arena->host(), scope);
+    if (auto* host = render_host_if_created())
+        Layout::RustFFI::render_state_visual_context_request_full_rebuild(host, scope);
     set_needs_repaint(InvalidateDisplayList::No);
 }
 
@@ -2148,7 +2131,7 @@ Painting::DisplayListRecording Document::commit_display_list_recording(Layout::B
 Optional<Painting::DisplayListRecording> Document::start_recording(Layout::BegunRead const& read, HTML::PaintConfig config, Painting::PaintCommandCacheMode cache_mode, Optional<Compositor::FlightPresentation>&& committed)
 {
     update_highlight_states_if_needed(read);
-    DOM::RustFFI::rust_html_publish_image_map_areas_if_needed(this, layout_node_arena().host(), &read);
+    DOM::RustFFI::rust_html_publish_image_map_areas_if_needed(this, render_host(), &read);
     VERIFY(has_committed_viewport_box());
 
     bool const line_box_border_overlays_replace_cacheable_content = config.should_show_line_box_borders;
@@ -2157,7 +2140,7 @@ Optional<Painting::DisplayListRecording> Document::start_recording(Layout::Begun
 
     // NB: Reading the epoch brings the visual context tree up to date, which the recording freezes. It does so before
     //     the inputs are gathered, as bringing the tree up to date can clamp scroll offsets.
-    auto visual_context_tree_structural_epoch = Layout::RustFFI::render_state_visual_context_tree_structural_epoch(layout_node_arena().host(), &read);
+    auto visual_context_tree_structural_epoch = Layout::RustFFI::render_state_visual_context_tree_structural_epoch(render_host(), &read);
 
     Optional<Gfx::Color> surface_clear_color;
 
@@ -2182,7 +2165,7 @@ bool Document::hit_test_items_on_screen_are_as_adopted() const
 {
     if (!m_hit_test_items_on_screen.has_value() || m_hit_test_items_on_screen->generation == 0)
         return false;
-    return Layout::RustFFI::layout_hit_test_items_on_screen_generation(m_layout_node_arena->host()) == m_hit_test_items_on_screen->generation;
+    return Layout::RustFFI::layout_hit_test_items_on_screen_generation(render_host()) == m_hit_test_items_on_screen->generation;
 }
 
 Painting::HitTestItemsAdoption Document::adopt_published_recording(Painting::HitTestItemsStand hit_test_items_stand, Painting::DisplayListRecording const& recording)
@@ -2194,7 +2177,7 @@ Painting::HitTestItemsAdoption Document::adopt_published_recording(Painting::Hit
     if (hit_test_items_on_screen_are_as_adopted())
         return Painting::HitTestItemsAdoption::Kept;
     m_hit_test_items_on_screen = HitTestItemsOnScreen {
-        .generation = Layout::RustFFI::layout_hit_test_items_on_screen_generation(layout_node_arena().host()),
+        .generation = Layout::RustFFI::layout_hit_test_items_on_screen_generation(render_host()),
         .visual_context_tree_structural_epoch = recording.visual_context_tree_structural_epoch,
     };
     return Painting::HitTestItemsAdoption::TookNew;
@@ -2204,9 +2187,9 @@ bool Document::hit_test_items_on_screen_are_current(Layout::BegunRead const& rea
 {
     if (!has_committed_viewport_box())
         return false;
-    DOM::RustFFI::rust_html_publish_image_map_areas_if_needed(this, layout_node_arena().host(), &read);
+    DOM::RustFFI::rust_html_publish_image_map_areas_if_needed(this, render_host(), &read);
     // Reading the epoch prepares the paint properties, which can change what the rows say can be hit.
-    auto structural_epoch = Layout::RustFFI::render_state_visual_context_tree_structural_epoch(layout_node_arena().host(), &read);
+    auto structural_epoch = Layout::RustFFI::render_state_visual_context_tree_structural_epoch(render_host(), &read);
     return hit_test_items_on_screen_are_as_adopted() && m_hit_test_items_on_screen->visual_context_tree_structural_epoch == structural_epoch;
 }
 
@@ -2281,7 +2264,7 @@ Utf16String Document::dump_display_list(Painting::DisplayListDumpOptions const& 
     if (!has_committed_viewport_box())
         return "No paintable"_utf16;
 
-    if (Layout::RustFFI::render_state_has_visual_context_tree(layout_node_arena().host(), read))
+    if (Layout::RustFFI::render_state_has_visual_context_tree(render_host(), read))
         schedule_full_accumulated_visual_context_rebuild(Layout::RustFFI::VisualContextUpdateScope::FreshTree);
 
     HTML::PaintConfig config { .records_whole_document = true, .notes_record_origins = options.owners || options.text || options.jsonl };
@@ -2297,9 +2280,9 @@ bool Document::prepare_to_record_element(Layout::BegunRead const& read, Element&
         return false;
 
     update_highlight_states_if_needed(read);
-    DOM::RustFFI::rust_html_publish_image_map_areas_if_needed(this, layout_node_arena().host(), &read);
+    DOM::RustFFI::rust_html_publish_image_map_areas_if_needed(this, render_host(), &read);
     // Reading the epoch brings the visual context tree up to date, which the recording freezes.
-    (void)Layout::RustFFI::render_state_visual_context_tree_structural_epoch(layout_node_arena().host(), &read);
+    (void)Layout::RustFFI::render_state_visual_context_tree_structural_epoch(render_host(), &read);
 
     element.for_each_shadow_including_inclusive_descendant([](Node& node) {
         if (auto* canvas = as_if<HTML::HTMLCanvasElement>(node); canvas && HTML::canvas_context_mode(*canvas) == HTML::CanvasContextMode::TwoD)

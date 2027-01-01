@@ -6,14 +6,12 @@
 
 //! The Rust style computation core.
 //!
-//! This module is growing into StyleComputer's cascade and compute logic. The
-//! first piece is length absolutization: resolving font-relative, viewport-
-//! relative and absolute lengths to pixels during style computation, exactly
-//! as the C++ implementation does (the resolved value is the unrounded double;
+//! It resolves font-relative, viewport-relative and absolute lengths to pixels
+//! during style computation (the resolved value is the unrounded double;
 //! CSSPixels fixed-point rounding happens later at the consumers).
 //!
 //! Element-bound inputs, such as container sizes and tree positions, are
-//! snapshotted by C++ before entering the Rust computation drive.
+//! snapshotted before the computation drive.
 
 use crate::css::computed_values::GroupValuesWriter;
 use crate::css::css_string::CssString;

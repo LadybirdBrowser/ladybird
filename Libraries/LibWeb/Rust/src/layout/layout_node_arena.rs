@@ -8327,12 +8327,6 @@ pub(crate) fn prepare_subtree_for_detach(host_calls: HostCalls<'_>, arena: &mut 
     }
 }
 
-/// Forgets every callback the document registered with its host, as the document is finalized.
-#[unsafe(no_mangle)]
-pub extern "C" fn document_host_clear_callbacks(host: &DocumentHost) {
-    host.host_tables().clear_callbacks();
-}
-
 /// Whether the layout of `host`'s document is up to date, where the host knows it without asking and no frame brings
 /// layout the host waits for.
 fn known_layout_is_up_to_date(host: &DocumentHost, _: &crate::render_state::NoFrameInFlight) -> Option<bool> {

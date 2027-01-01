@@ -761,6 +761,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("CacheMode", "HTTP::CacheMode"),
         ("StyleNodeField", "Web::CSS::StyleNodeID"),
         ("TreeScopeField", "Web::CSS::TreeScopeID"),
+        ("RenderHostField", "Web::Layout::RustFFI::DocumentHost*"),
         ("StyleEngineHostField", "Web::Layout::RustFFI::DocumentHost*"),
         // NB: The document host and the begun read of a document's layout, which text directives search.
         ("DocumentHost", "Web::Layout::RustFFI::DocumentHost"),

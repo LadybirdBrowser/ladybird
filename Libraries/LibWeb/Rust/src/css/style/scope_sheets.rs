@@ -15,7 +15,7 @@ use super::rule_cache::{
     PublishedPositionTryRules, StyleRuleCache, give_up_animation_keyframes, give_up_position_try_rules,
 };
 use super::sheet_imports::collect_imports;
-use super::sheet_input::{self, FfiSheetFontsChange, RecordInEngine, node};
+use super::sheet_input::{self, FfiSheetFontsChange, RecordInEngine, host_of, node};
 use super::sheet_parsing::parse_the_rules_of_a_style_sheet;
 use crate::css::counter_representation::RegisteredCounterStyles;
 use crate::css::counter_style::CounterStyleRules;
@@ -44,12 +44,6 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::rc::Rc;
 use std::sync::Arc;
-
-unsafe extern "C" {
-    /// The Layout::RustFFI::DocumentHost of the layout node arena of `document`, which it makes where it has none and
-    /// `create`, or null.
-    fn web_css_layout_node_arena_host(document: &NodeCell, create: bool) -> *const c_void;
-}
 
 /// A sheet that a scope, an element, a font face or an object of CSSOM holds. A sheet that nothing holds this way is
 /// dead: it forgets its documents, though a reference to it may live on.
@@ -1114,12 +1108,7 @@ pub(super) fn set_flag(scope: NodeRef, flag: u16, value: bool) {
 }
 
 pub(crate) fn layout_node_arena_host(document: NodeRef, create: bool) -> Option<&'static DocumentHost> {
-    // SAFETY: The document is live, and the host lives as long as it.
-    unsafe {
-        web_css_layout_node_arena_host(document.cell(), create)
-            .cast::<DocumentHost>()
-            .as_ref()
-    }
+    (create || document.document_core().render_host().is_some()).then(|| host_of(document))
 }
 
 /// The tree scope of a document.

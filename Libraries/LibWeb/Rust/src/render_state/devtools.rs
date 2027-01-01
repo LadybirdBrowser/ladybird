@@ -31,7 +31,6 @@ fn read_arena<R>(host: &DocumentHost, read: impl FnOnce(&mut LayoutNodeArena) ->
 }
 
 /// How many rows the document's layout arena holds.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_live_slot_count(host: &DocumentHost) -> u64 {
-    read_arena(host, |arena| arena.live_slot_count().into())
+pub(crate) fn live_slot_count(host: &DocumentHost) -> u32 {
+    read_arena(host, |arena| arena.live_slot_count())
 }

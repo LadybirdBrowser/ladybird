@@ -7,7 +7,7 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/RustFFI.h>
-#include <LibWeb/Layout/RenderDocument.h>
+#include <LibWeb/Layout/ForcedReadScope.h>
 #include <LibWebCommon/WebView/AccessibilityNodeData.h>
 
 namespace Web::DOM {

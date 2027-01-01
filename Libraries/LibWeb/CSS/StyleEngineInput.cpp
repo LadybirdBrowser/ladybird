@@ -7,15 +7,15 @@
 
 #include <LibFetch/Loader/LoaderConfig.h>
 #include <LibWeb/CSS/FontComputer.h>
-#include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/Layout/RenderDocument.h>
+#include <LibWeb/Layout/ForcedReadScope.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/StyleValueRustFFI.h>
 #include <LibWebCommon/CSS/SizeWithAspectRatio.h>
 
@@ -26,9 +26,22 @@ static DOM::Document& document_of(DOM::Node const* document)
     return const_cast<DOM::Document&>(as<DOM::Document>(*document));
 }
 
-void const* StyleEngineFFI::web_css_style_engine_host(DOM::Node const* document)
+u8 StyleEngineFFI::web_css_preferred_color_scheme(DOM::Node const* document)
 {
-    return document_of(document).style_computer().style_engine().host();
+    return to_underlying(document_of(document).page().preferred_color_scheme());
+}
+
+bool StyleEngineFFI::web_css_is_in_rendering_update(DOM::Node const* document)
+{
+    auto const& event_loop = HTML::main_thread_event_loop();
+    return event_loop.running_rendering_task() || event_loop.has_rendering_update_in_flight_of(document_of(document));
+}
+
+void StyleEngineFFI::web_css_request_frame(DOM::Node const* node)
+{
+    auto& document = document_of(node);
+    set_rendering_pending(document, RenderingPendingReason::NeedsRenderingUpdate, 1);
+    document.page().client().request_frame();
 }
 
 void StyleEngineFFI::web_css_enter_style_stabilization_epoch(DOM::Node const*)
@@ -72,15 +85,6 @@ void StyleEngineFFI::web_css_for_each_user_style_source(DOM::Node const* documen
         callback(context, FfiUserStyleSource::SelectorToHide, Utf16String::from_utf8(selector).into_raw());
 }
 
-void const* StyleEngineFFI::web_css_layout_node_arena_host(DOM::Node const* document_node, bool create)
-{
-    auto& document = document_of(document_node);
-    if (create)
-        return document.layout_node_arena().host();
-    auto* arena = document.layout_node_arena_if_created();
-    return arena ? arena->host() : nullptr;
-}
-
 void StyleEngineFFI::web_css_set_needs_to_record_display_list(DOM::Node* document, DisplayListInvalidation invalidate)
 {
     static_assert(to_underlying(DisplayListInvalidation::No) == to_underlying(InvalidateDisplayList::No));
@@ -103,9 +107,9 @@ void StyleEngineFFI::web_css_prepare_to_take_frame_in(DOM::Node const* element)
     //     then runs itself, along with the style script writes after the read. The transitions that starts are the next
     //     update's, so where there may be any, the layout runs now for the update to go on from as it flew.
     if (!event_loop.running_rendering_task() && event_loop.has_rendering_update_in_flight_of(document) && event_loop.lays_out_rendering_update_in_flight()
-        && document.layout_node_arena_if_created() && document.style_computer().style_engine().css_transitions_may_observe_style_changes()) {
+        && StyleEngineFFI::style_engine_css_transitions_may_observe_style_changes(document.render_host())) {
         Layout::ForcedReadScope read { document };
-        Layout::RustFFI::document_host_take_whole_frame_in(document.layout_node_arena_if_created()->host(), read);
+        Layout::RustFFI::document_host_take_whole_frame_in(document.render_host(), read);
     }
 }
 

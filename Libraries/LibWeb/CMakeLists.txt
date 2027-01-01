@@ -18,8 +18,6 @@ set(SOURCES
     CSS/ProcessStyleData.cpp
     CSS/MediaList.cpp
     CSS/Screen.cpp
-    CSS/StyleComputer.cpp
-    CSS/StyleEngineBridge.cpp
     CSS/StyleEngineInput.cpp
     CSS/StyleSheetIdentifier.cpp
     CSS/StyleValues/RustStyleValueHandle.cpp
@@ -164,7 +162,6 @@ set(SOURCES
     Internals/Internals.cpp
     Internals/WebUI.cpp
     IntersectionObserver/IntersectionObserver.cpp
-    Layout/RenderDocument.cpp
     Layout/UpdateLayout.cpp
     Loader/FileRequest.cpp
     Loader/ResourceLoader.cpp

@@ -19,7 +19,6 @@
 #include <LibGC/HeapRegion.h>
 #include <LibGC/RootVector.h>
 #include <LibJS/Runtime/ExternalMemory.h>
-#include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/DOM/CharacterData.h>
 #include <LibWeb/DOM/CharacterDataInlines.h>
 #include <LibWeb/DOM/Document.h>
@@ -68,7 +67,7 @@
 #include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/IntersectionObserver/IntersectionObserver.h>
 #include <LibWeb/InvalidateDisplayList.h>
-#include <LibWeb/Layout/RenderDocument.h>
+#include <LibWeb/Layout/ForcedReadScope.h>
 #include <LibWeb/Layout/TreeBuilderRustFFI.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Page/EventHandler.h>
@@ -403,8 +402,8 @@ bool Node::may_have_layout_box() const
 {
     if (has_layout_box())
         return true;
-    auto const* arena = document().layout_node_arena_if_created();
-    return arena && arena->waits_for_frame() && (is<Element>(*this) || is<Text>(*this));
+    auto const* host = document().render_host_if_created();
+    return host && Layout::RustFFI::document_host_waits_for_frame(host) && (is<Element>(*this) || is<Text>(*this));
 }
 
 // https://dom.spec.whatwg.org/#concept-node-remove
@@ -453,10 +452,10 @@ bool Node::is_editable_or_editing_host() const
 
 bool Node::needs_layout_tree_update() const
 {
-    // A document that has made no layout arena has made no layout tree update mark either.
+    // A document that needed no render state yet has made no layout tree update mark either.
     auto identity = style_node_id();
-    auto* arena = document().layout_node_arena_if_created();
-    return identity != 0 && arena && Layout::RustFFI::render_state_needs_layout_tree_update(arena->host(), identity.value());
+    auto* host = document().render_host_if_created();
+    return identity != 0 && host && Layout::RustFFI::render_state_needs_layout_tree_update(host, identity.value());
 }
 
 void Node::set_needs_layout_update(RustFFI::LayoutUpdateReason reason)

@@ -164,8 +164,6 @@ class SubtleCrypto;
 
 namespace Web::CSS {
 
-class StyleComputer;
-
 enum class PropertyID : u16;
 
 enum class AbsoluteSize : u8;
@@ -508,7 +506,6 @@ struct BegunRead;
 namespace Web::Layout {
 
 class ForcedReadScope;
-class RenderDocument;
 
 using BegunRead = RustFFI::BegunRead;
 

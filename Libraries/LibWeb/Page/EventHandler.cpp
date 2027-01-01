@@ -11,7 +11,6 @@
 #include <AK/Math.h>
 #include <LibGC/Heap.h>
 #include <LibURL/Parser.h>
-#include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Event.h>
@@ -31,8 +30,8 @@
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
+#include <LibWeb/Layout/ForcedReadScope.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
-#include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/PageState.h>
@@ -293,7 +292,7 @@ bool EventHandler::update_hover_where_the_pointer_rests(HTML::HoverUpdatePoint h
         return true;
     }
     Layout::ForcedReadScope read { *document };
-    if (hover_update_point == HTML::HoverUpdatePoint::BetweenTasks && (document->style_computer().style_engine().has_pending_transaction(read) || !document->layout_is_up_to_date())) {
+    if (hover_update_point == HTML::HoverUpdatePoint::BetweenTasks && (CSS::StyleEngineFFI::rust_css_has_pending_style_transaction(document.ptr(), read) || !document->layout_is_up_to_date())) {
         return true;
     }
     if (hover_update_point == HTML::HoverUpdatePoint::RenderingUpdateBegins) {
@@ -962,8 +961,8 @@ void EventHandler::clear_per_test_input_state()
     m_pointers = nullptr;
     m_visual_animation_sample_time_nanoseconds.clear();
     if (auto document = m_navigable->active_document()) {
-        if (auto* arena = document->layout_node_arena_if_created())
-            Layout::RustFFI::document_host_forget_pointer_for_testing(arena->host());
+        if (auto* host = document->render_host_if_created())
+            Layout::RustFFI::document_host_forget_pointer_for_testing(host);
     }
     m_navigable->page().clear_context_menu_request();
 }
