@@ -3350,45 +3350,54 @@ void ConnectionFromClient::get_dictionary_lookup(Web::PageId page_id, Optional<W
     reply(page.has_value() ? page->page().dictionary_lookup(position) : Optional<WebView::DictionaryLookup> {});
 }
 
-void ConnectionFromClient::copy_selection(Web::PageId page_id)
+static GC::Ptr<Web::HTML::LocalNavigable> focused_navigable_showing(Web::Page& page, Optional<Web::HTML::CrossProcessId> const& only_document)
+{
+    auto navigable = page.hosted_focused_navigable();
+    if (!navigable || !only_document.has_value())
+        return navigable;
+    auto document = navigable->active_document();
+    return document && document->optional_id() == only_document ? navigable : nullptr;
+}
+
+void ConnectionFromClient::copy_selection(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> only_document)
 {
     if (auto page = this->page(page_id); page.has_value()) {
-        if (auto navigable = page->page().hosted_focused_navigable())
+        if (auto navigable = focused_navigable_showing(page->page(), only_document))
             navigable->copy_selection();
     }
     async_did_run_clipboard_command(page_id);
 }
 
-void ConnectionFromClient::cut_selection(Web::PageId page_id)
+void ConnectionFromClient::cut_selection(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> only_document)
 {
     if (auto page = this->page(page_id); page.has_value()) {
-        if (auto navigable = page->page().hosted_focused_navigable())
+        if (auto navigable = focused_navigable_showing(page->page(), only_document))
             navigable->cut_selection();
     }
     async_did_run_clipboard_command(page_id);
 }
 
-void ConnectionFromClient::select_all(Web::PageId page_id)
+void ConnectionFromClient::select_all(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> only_document)
 {
     if (auto page = this->page(page_id); page.has_value()) {
-        if (auto navigable = page->page().hosted_focused_navigable())
+        if (auto navigable = focused_navigable_showing(page->page(), only_document))
             navigable->select_all();
     }
 }
 
-void ConnectionFromClient::undo(Web::PageId page_id)
+void ConnectionFromClient::undo(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> only_document)
 {
     if (auto page = this->page(page_id); page.has_value()) {
-        if (auto navigable = page->page().hosted_focused_navigable())
+        if (auto navigable = focused_navigable_showing(page->page(), only_document))
             navigable->undo();
     }
     update_input_method_state(page_id);
 }
 
-void ConnectionFromClient::redo(Web::PageId page_id)
+void ConnectionFromClient::redo(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> only_document)
 {
     if (auto page = this->page(page_id); page.has_value()) {
-        if (auto navigable = page->page().hosted_focused_navigable())
+        if (auto navigable = focused_navigable_showing(page->page(), only_document))
             navigable->redo();
     }
     update_input_method_state(page_id);
@@ -3441,10 +3450,10 @@ void ConnectionFromClient::paste(Web::PageId page_id, Utf16String text)
     }
 }
 
-void ConnectionFromClient::paste_from_clipboard(Web::PageId page_id, Vector<Web::Clipboard::SystemClipboardItem> system_clipboard_data)
+void ConnectionFromClient::paste_from_clipboard(Web::PageId page_id, Vector<Web::Clipboard::SystemClipboardItem> system_clipboard_data, Optional<Web::HTML::CrossProcessId> only_document)
 {
     if (auto page = this->page(page_id); page.has_value()) {
-        if (auto navigable = page->page().hosted_focused_navigable())
+        if (auto navigable = focused_navigable_showing(page->page(), only_document))
             navigable->paste_from_clipboard(move(system_clipboard_data));
     }
 }

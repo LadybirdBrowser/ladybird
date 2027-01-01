@@ -2651,6 +2651,174 @@ TEST_CASE(escape_does_not_close_a_find_bar_opened_after_keydown)
     EXPECT(bar->isVisible());
 }
 
+TEST_CASE(window_shortcut_with_two_tabs)
+{
+    auto& other_window = Application::the().new_window({ URL::about_blank() });
+    auto cleanup_of_other_window = delete_after_test(other_window);
+    auto& window = new_window_with_blank_tabs(2);
+    auto cleanup = delete_after_test(window);
+    window.activateWindow();
+    VERIFY(QTest::qWaitFor([&] { return window.isActiveWindow(); }));
+    auto& view = window.tab_at(0)->view();
+    load_html(view, R"~~~(
+        <!doctype html><title>Ready</title>
+        <script>
+            let keys = 0;
+            addEventListener("keydown", () => {
+                const end = performance.now() + 200;
+                while (performance.now() < end);
+                document.title = String(++keys);
+            });
+        </script>
+    )~~~"sv);
+    VERIFY(QTest::qWaitFor([&] { return view.title() == "Ready"_utf16 && !view.is_loading(); }));
+    view.setFocus();
+    VERIFY(view.hasFocus());
+
+    size_t triggered = 0;
+    QAction action;
+    action.setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_J));
+    QObject::connect(&action, &QAction::triggered, &window, [&] { ++triggered; });
+    window.addAction(&action);
+
+    send_key_event(view, QEvent::KeyPress, Qt::Key_J, Qt::ControlModifier | Qt::AltModifier);
+    EXPECT(QTest::qWaitFor([&] { return triggered == 1; }));
+
+    send_key_event(view, QEvent::KeyPress, Qt::Key_J, Qt::ControlModifier | Qt::AltModifier);
+    window.activate_tab(1);
+    VERIFY(QTest::qWaitFor([&] { return view.title() == "2"_utf16; }));
+    QTest::qWait(200);
+    EXPECT_EQ(triggered, 1u);
+
+    window.activate_tab(0);
+    view.setFocus();
+    VERIFY(QTest::qWaitFor([&] { return window.isActiveWindow() && Application::the().active_view() == &view; }));
+    Application::the().set_active_window(other_window);
+    send_key_event(view, QEvent::KeyPress, Qt::Key_J, Qt::ControlModifier | Qt::AltModifier);
+    VERIFY(QTest::qWaitFor([&] { return view.title() == "3"_utf16; }));
+    QTest::qWait(200);
+    EXPECT_EQ(triggered, 1u);
+}
+
+TEST_CASE(shortcuts_during_navigation)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto cleanup = delete_after_test(window);
+    window.activateWindow();
+    VERIFY(QTest::qWaitFor([&] { return window.isActiveWindow(); }));
+    auto& view = window.view();
+    load_html(view, R"~~~(
+        <!doctype html><title>First</title>
+        <script>
+            addEventListener("keydown", () => {
+                const end = performance.now() + 200;
+                while (performance.now() < end);
+            });
+        </script>
+    )~~~"sv);
+    VERIFY(QTest::qWaitFor([&] { return view.title() == "First"_utf16 && !view.is_loading(); }));
+    view.setFocus();
+    VERIFY(view.hasFocus());
+
+    size_t triggered = 0;
+    QAction action;
+    action.setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_J));
+    QObject::connect(&action, &QAction::triggered, &window, [&] { ++triggered; });
+    window.addAction(&action);
+
+    send_key_event(view, QEvent::KeyPress, Qt::Key_A, Qt::NoModifier, "a");
+    send_key_event(view, QEvent::KeyPress, Qt::Key_J, Qt::ControlModifier | Qt::AltModifier);
+    load_html(view, "<!doctype html><title></title><script>document.title = `Second ${Math.random()}`;</script>"sv);
+    QKeyEvent focus_location(QEvent::KeyPress, Qt::Key_L, Qt::ControlModifier);
+    QApplication::sendEvent(&view, &focus_location);
+    EXPECT(qobject_cast<QLineEdit*>(QApplication::focusWidget()));
+    EXPECT(QTest::qWaitFor([&] { return view.title().starts_with(u"Second"sv) && !view.is_loading() && triggered == 1; }));
+
+    auto title = view.title();
+    size_t reloads_triggered = 0;
+    QObject::connect(Application::the().reload_action(), &QAction::triggered, &window, [&] { ++reloads_triggered; });
+    auto finish_handling_key_event = move(view.on_finish_handling_key_event);
+    view.on_finish_handling_key_event = [&](Web::KeyEvent const& event) {
+        const_cast<Web::KeyEvent&>(event).document_id = Web::HTML::CrossProcessId {};
+        finish_handling_key_event(event);
+    };
+    view.setFocus();
+    send_key_event(view, QEvent::KeyPress, Qt::Key_F5);
+    EXPECT(QTest::qWaitFor([&] { return reloads_triggered == 1; }));
+    view.on_finish_handling_key_event = move(finish_handling_key_event);
+    QTest::qWait(500);
+    EXPECT_EQ(view.title(), title);
+    Application::the().reload_action()->trigger();
+    EXPECT(QTest::qWaitFor([&] { return view.title().starts_with(u"Second"sv) && view.title() != title; }));
+}
+
+TEST_CASE(reload_shortcut_does_not_repeat)
+{
+    EXPECT(!Application::the().reload_action()->autoRepeat());
+}
+
+TEST_CASE(select_all_shortcut_after_page)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto cleanup = delete_after_test(window);
+    window.activateWindow();
+    VERIFY(QTest::qWaitFor([&] { return window.isActiveWindow(); }));
+    auto& view = window.view();
+    load_html(view, "<!doctype html><title>Ready</title><script>document.onselectionchange = () => document.title = String(getSelection()).trim();</script>Text"sv);
+    VERIFY(QTest::qWaitFor([&] { return view.title() == "Ready"_utf16 && !view.is_loading(); }));
+    view.setFocus();
+
+    // The menu bar has the editing shortcuts, and only while it shows.
+    auto& action = *Application::the().select_all_action();
+    window.addAction(&action);
+    size_t triggered = 0;
+    QObject::connect(&action, &QAction::triggered, &window, [&] { ++triggered; });
+    auto shortcut = action.shortcut()[0];
+    QKeyEvent press(QEvent::KeyPress, shortcut.key(), shortcut.keyboardModifiers());
+    Application::the().run_shortcut_after_page(view, press, Web::HTML::CrossProcessId {});
+    EXPECT_EQ(triggered, 1u);
+    QTest::qWait(200);
+    EXPECT_EQ(view.title(), "Ready"_utf16);
+
+    action.trigger();
+    EXPECT(QTest::qWaitFor([&] { return view.title() == "Text"_utf16; }));
+}
+
+TEST_CASE(select_all_shortcut_in_extension_side_panel)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto cleanup = delete_after_test(window);
+    window.resize(1100, 720);
+    window.activateWindow();
+    VERIFY(QTest::qWaitFor([&] { return window.isActiveWindow(); }));
+    auto page = "<!doctype html><title>Ready</title><script>document.onselectionchange = () => document.title = String(getSelection()).trim();</script>Text"sv;
+    auto& view = window.view();
+    load_html(view, page);
+    VERIFY(QTest::qWaitFor([&] { return view.title() == "Ready"_utf16 && !view.is_loading(); }));
+    auto& panel = window.open_extension_side_panel({}, "example"_string);
+    load_html(panel.view(), page);
+    VERIFY(QTest::qWaitFor([&] { return panel.view().title() == "Ready"_utf16 && !panel.view().is_loading(); }));
+    panel.view().setFocus();
+    VERIFY(QTest::qWaitFor([&] { return panel.view().hasFocus(); }));
+
+    Optional<Web::HTML::CrossProcessId> document_of_panel;
+    auto finish_handling_key_event = move(panel.view().on_finish_handling_key_event);
+    panel.view().on_finish_handling_key_event = [&](Web::KeyEvent const& event) { document_of_panel = event.document_id; };
+    send_key_event(panel.view(), QEvent::KeyPress, Qt::Key_F8);
+    VERIFY(QTest::qWaitFor([&] { return document_of_panel.has_value(); }));
+    panel.view().on_finish_handling_key_event = move(finish_handling_key_event);
+
+    auto& action = *Application::the().select_all_action();
+    window.addAction(&action);
+    auto shortcut = action.shortcut()[0];
+    QKeyEvent press(QEvent::KeyPress, shortcut.key(), shortcut.keyboardModifiers());
+    Application::the().run_shortcut_after_page(panel.view(), press, document_of_panel);
+    EXPECT(QTest::qWaitFor([&] { return panel.view().title() == "Text"_utf16; }));
+    QTest::qWait(200);
+    EXPECT_EQ(view.title(), "Ready"_utf16);
+    window.close_extension_side_panel(panel);
+}
+
 TEST_CASE(page_does_not_get_the_rest_of_a_key_press_that_closed_a_dialog)
 {
     auto& store = Application::bookmark_store();

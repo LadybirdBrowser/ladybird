@@ -824,7 +824,7 @@ ByteString CanonicalTraversable::queued_same_document_session_history_entries_fo
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#reload
 // NB: This is a reload from the browser's UI. One by script fires the navigate event in the process hosting the active
 //     document, which then asks for the reload history step.
-void CanonicalTraversable::reload(BypassCache bypass_cache, Optional<Utf16String> navigation_id)
+void CanonicalTraversable::reload(BypassCache bypass_cache, Optional<Utf16String> navigation_id, Optional<Web::HTML::CrossProcessId> only_document)
 {
     auto user_involvement = Web::HTML::UserNavigationInvolvement::BrowserUI;
 
@@ -840,6 +840,8 @@ void CanonicalTraversable::reload(BypassCache bypass_cache, Optional<Utf16String
         .document = {},
         .bypasses_cache = bypass_cache == BypassCache::Yes,
     };
+    if (only_document.has_value())
+        reload_request.document = ReloadRequest::Document { .id = *only_document, .entry_url = {} };
 
     // 3. Let traversable be navigable's traversable navigable.
     // 4. Append the following session history traversal steps to traversable:
@@ -1442,8 +1444,8 @@ void CanonicalTraversable::did_receive_changing_navigable_history_job_reached_po
     // AD-HOC: A reload fetches the URL its document's entry had when it was requested, which targetEntry then takes.
     auto const& reload_request = operation->reload_request;
     auto is_reloaded_entry = changing_navigable->target_entry.ptr() == operation->target_entry.ptr();
-    if (is_reloaded_entry && reload_request.has_value() && reload_request->document.has_value() && history_entry.url != reload_request->document->entry_url) {
-        history_entry.url = reload_request->document->entry_url;
+    if (is_reloaded_entry && reload_request.has_value() && reload_request->document.has_value() && reload_request->document->entry_url.has_value() && history_entry.url != *reload_request->document->entry_url) {
+        history_entry.url = *reload_request->document->entry_url;
         history_entry.classic_history_api_state = Web::HTML::storage_serialization_record_for_null();
         changing_navigable->reload_url = history_entry.url;
     }
@@ -2454,12 +2456,12 @@ void CanonicalTraversable::apply_the_reload_history_step(HistoryOperation& opera
 
     // AD-HOC: Reload sets reload pending before queueing these steps, on a document state that pushState() and fragment
     //         entries share, so a traversal to one of them queued ahead of the reload would fetch its URL instead. It is
-    //         set here, and for a document's own reload only while navigable still displays that document.
+    //         set here, and a reload of one document only while navigable still displays that document.
     auto navigable = find(parameters.navigable_id);
     RefPtr entry = navigable.has_value() ? navigable->active_session_history_entry() : nullptr;
     auto const& reload_request = operation.reload_request;
-    auto asked_by_another_document = entry && reload_request.has_value() && reload_request->document.has_value() && navigable->active_document().id() != reload_request->document->id;
-    if (!entry || !reload_request.has_value() || asked_by_another_document) {
+    auto is_of_another_document = entry && reload_request.has_value() && reload_request->document.has_value() && navigable->active_document().id() != reload_request->document->id;
+    if (!entry || !reload_request.has_value() || is_of_another_document) {
         // NB: This reload has not set reload pending yet, so any that is set is left alone.
         did_not_apply_reload(parameters.navigable_id, nullptr, reload_navigation_id(operation.operation_id));
         finish_history_operation(operation.operation_id);

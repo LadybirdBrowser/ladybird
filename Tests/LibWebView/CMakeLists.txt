@@ -220,6 +220,7 @@ if (NOT WIN32)
         TestImageDecoderIsolation.cpp
         TestInputMethodState.cpp
         TestInspectDOMTree.cpp
+        TestKeyEventDocuments.cpp
         TestLinkHoverStatus.cpp
         TestLocalFileNavigation.cpp
         TestMessagesToUnloadedPage.cpp
