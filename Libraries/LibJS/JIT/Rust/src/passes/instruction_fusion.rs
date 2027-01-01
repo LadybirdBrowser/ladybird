@@ -14,6 +14,9 @@
 //! `element_storage_and_bound()`). The passes before this one see a single
 //! bound, which leaves loops with a single comparison where it is invariant.
 //!
+//! A check against a typed array length can compare directly with the
+//! length in memory, without loading it into a register first.
+//!
 //! A branch on the result of a bitwise AND can test the bits directly,
 //! without computing the masked value into a register.
 
@@ -53,6 +56,17 @@ fn fuse_bounds(graph: &mut Graph, bound: NodeId, check: NodeId) -> bool {
     let data = &mut graph.nodes[check.index()];
     data.op = op;
     data.inputs.assign(&[index, first, second]);
+    true
+}
+
+fn fuse_typed_array_bounds(graph: &mut Graph, length: NodeId, check: NodeId) -> bool {
+    if graph.node(check).op != Op::CheckBounds || graph.node(check).inputs[1] != length {
+        return false;
+    }
+    let array = graph.node(length).inputs[0];
+    let data = &mut graph.nodes[check.index()];
+    data.op = Op::CheckTypedArrayBounds;
+    data.inputs[1] = array;
     true
 }
 
@@ -96,6 +110,7 @@ pub fn run(graph: &mut Graph, work: &Zone) {
             let next = block.body.get(position + 1).copied();
             let fuse = match graph.node(input).op {
                 Op::Uint32Min => fuse_bounds,
+                Op::LoadTypedArrayLength => fuse_typed_array_bounds,
                 Op::Int32Binary {
                     op: BinaryOp::BitwiseAnd,
                 } if next.is_none() => fuse_bit_test,

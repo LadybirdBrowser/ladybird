@@ -980,6 +980,9 @@ define_ops! {
         /// Like `CheckBounds`, with two counts, the `Repr::Int32` inputs 1 and
         /// 2, which the index must both be below.
         CheckBothBounds,
+        /// Like `CheckBounds`, comparing the index (input 0) directly with
+        /// the cached length of the typed array at the address in input 1.
+        CheckTypedArrayBounds,
         /// Element input 1 (a `Repr::Int32` index, which must be below the
         /// object's `LoadElementsLength` and `LoadElementsCapacity`, or its
         /// `LoadTypedArrayLength`) of the object at the `Repr::Pointer` input 0,

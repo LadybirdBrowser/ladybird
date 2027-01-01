@@ -1505,14 +1505,14 @@ pub(crate) mod property_access {
 
     #[test]
     fn keyed_feedback_of_one_elements_kind_loads_elements_directly() {
-        // Int32 indices into Uint16Arrays: the kind, the length and the
-        // bounds checked once, loaded unboxed.
+        // Int32 indices into Uint16Arrays: the kind and bounds checked
+        // once, comparing with the length in memory, loaded unboxed.
         let text = dump_element_loads(1 | (1 << (9 + 3)), Vec::new());
         assert_eq!(text.matches("CheckElements TypedArray(Uint16)").count(), 1, "{text}");
         assert_eq!(text.matches("CheckInt32").count(), 1, "{text}");
-        assert_eq!(text.matches("LoadTypedArrayLength").count(), 1, "{text}");
+        assert!(!text.contains("LoadTypedArrayLength"), "{text}");
         assert_eq!(text.matches("LoadTypedArrayDataOffset").count(), 1, "{text}");
-        assert_eq!(text.matches("CheckBounds").count(), 1, "{text}");
+        assert_eq!(text.matches("CheckTypedArrayBounds").count(), 1, "{text}");
         // NB: The first load is dead.
         assert_eq!(
             text.matches(":int32 = LoadElementAt TypedArray(Uint16)").count(),
@@ -1700,7 +1700,7 @@ pub(crate) mod property_access {
             }]);
             snapshot.executables[0].exit_sites = List::empty();
             let text = dump(&optimized_graph(&snapshot), &test_layout());
-            for name in ["CheckNumber", "CheckBounds"] {
+            for name in ["CheckNumber", "CheckTypedArrayBounds"] {
                 assert!(text.contains(name), "{text}");
             }
             assert!(
@@ -3185,7 +3185,7 @@ fn captured_typed_arrays_use_guarded_fixed_lengths() {
         .unwrap()
         .fixed_length = None;
     let text = dump(&optimized_graph(&snapshot), &test_layout());
-    assert!(text.contains("LoadTypedArrayLength"), "{text}");
+    assert!(text.contains("CheckTypedArrayBounds"), "{text}");
     assert!(!text.contains("CheckTypedArrayStorage"), "{text}");
     assert!(!text.contains("CheckElements"), "{text}");
 
@@ -3201,7 +3201,7 @@ fn captured_typed_arrays_use_guarded_fixed_lengths() {
         .unwrap()
         .fixed_length = Some(1 << 31);
     let text = dump(&optimized_graph(&snapshot), &test_layout());
-    assert!(text.contains("LoadTypedArrayLength"), "{text}");
+    assert!(text.contains("CheckTypedArrayBounds"), "{text}");
     assert!(!text.contains("CheckTypedArrayStorage"), "{text}");
 }
 

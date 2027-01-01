@@ -442,6 +442,10 @@ impl Op<'_> {
             Op::CheckLoopLimit => OpInfo::pure(I::INT32_2).exiting(ExitKind::Hoisted),
             Op::CheckBounds => OpInfo::check(ExitKind::OutOfBounds, I::INT32_2),
             Op::CheckBothBounds => OpInfo::check(ExitKind::OutOfBounds, I::INT32_3),
+            Op::CheckTypedArrayBounds => {
+                OpInfo::check(ExitKind::OutOfBounds, I::Exactly(&[Repr::Int32, Repr::Pointer]))
+                    .with_properties(P::reading(Locations::TYPED_ARRAY_STORAGE))
+            }
             // NB: Typed array accesses take the address of the typed array last, which keeps it alive.
             Op::LoadElementAt { kind } => {
                 let inputs = match kind {
