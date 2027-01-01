@@ -144,7 +144,8 @@ private:
         };
 
         struct Bottle {
-            HashMap<Utf16String, Entry> items;
+            // In the order in which their keys were added.
+            OrderedHashMap<Utf16String, Entry> items;
             // The sum of the quota sizes of the items, so a set need not add them up again.
             u64 usage { 0 };
         };

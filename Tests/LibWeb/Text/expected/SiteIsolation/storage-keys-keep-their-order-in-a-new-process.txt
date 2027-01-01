@@ -1,0 +1,2 @@
+localStorage: zebra=1, apple=2, kiwi=1, plum=1, cherry=1, banana=1, date=1, mango=3
+sessionStorage: zebra=1, apple=2, kiwi=1, plum=1, cherry=1, banana=1, date=1, mango=3
