@@ -69,6 +69,7 @@ use crate::runtime::object_prototype::ObjectPrototype;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::promise::{FastPathCaller, as_promise, try_promise_resolve};
 use crate::runtime::promise_prototype::{try_catch, try_finally, try_then};
+use crate::runtime::property_key::PropertyKey;
 use crate::runtime::proxy_constructor::{ProxyConstructor, proxy_create};
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
@@ -364,6 +365,8 @@ jit_intrinsics! {
         ObjectPrototypePropertyIsEnumerable: native(object_prototype::PROPERTY_IS_ENUMERABLE_FUNCTION);
         ObjectPrototypeHasOwnProperty: native(object_prototype::HAS_OWN_PROPERTY_FUNCTION);
         ObjectPrototypeIsPrototypeOf: native(object_prototype::IS_PROTOTYPE_OF_FUNCTION);
+        ObjectPrototypeDefineGetter: native(object_prototype::DEFINE_GETTER_FUNCTION) helper(define_getter);
+        ObjectPrototypeDefineSetter: native(object_prototype::DEFINE_SETTER_FUNCTION) helper(define_setter);
         ObjectPrototypeLookupGetter: native(object_prototype::LOOKUP_GETTER_FUNCTION) helper(lookup_getter);
         ObjectPrototypeLookupSetter: native(object_prototype::LOOKUP_SETTER_FUNCTION) helper(lookup_setter);
         ObjectPrototypeProtoGetter: native(object_prototype::PROTO_GETTER) helper(proto_getter);
@@ -670,26 +673,46 @@ extern "C" fn get_prototype_of(_vm: &Vm, _receiver: u64, value: u64) -> LookupRe
     LookupResult(value.as_object().prototype().map_or(Value::NULL, Value::from_object).0)
 }
 
+fn define_accessor(vm: &Vm, receiver: u64, property: u64, function: u64, part: AccessorPart) -> ValueResult {
+    let receiver = Value::from_bits(receiver);
+    let function = Value::from_bits(function);
+    if !receiver.is_object() || !function.is_function() {
+        return ValueResult::DECLINED;
+    }
+    let Some(key) = PropertyKey::from_value_without_coercion(vm, Value::from_bits(property)) else {
+        return ValueResult::DECLINED;
+    };
+    if object_prototype::define_ordinary_accessor(vm, &receiver.as_object(), &key, function.as_function(), part) {
+        ValueResult(Value::UNDEFINED.0)
+    } else {
+        ValueResult::DECLINED
+    }
+}
+
 #[jit_abi]
-extern "C" fn lookup_getter(vm: &Vm, receiver: u64, property: u64) -> ValueResult {
-    let result = object_prototype::try_lookup_accessor(
-        vm,
-        Value::from_bits(receiver),
-        Value::from_bits(property),
-        AccessorPart::Getter,
-    );
+extern "C" fn define_getter(vm: &Vm, receiver: u64, property: u64, function: u64) -> ValueResult {
+    define_accessor(vm, receiver, property, function, AccessorPart::Getter)
+}
+
+#[jit_abi]
+extern "C" fn define_setter(vm: &Vm, receiver: u64, property: u64, function: u64) -> ValueResult {
+    define_accessor(vm, receiver, property, function, AccessorPart::Setter)
+}
+
+fn lookup_accessor(vm: &Vm, receiver: u64, property: u64, part: AccessorPart) -> ValueResult {
+    let result =
+        object_prototype::try_lookup_accessor(vm, Value::from_bits(receiver), Value::from_bits(property), part);
     ValueResult(result.unwrap_or(Value::EMPTY).0)
 }
 
 #[jit_abi]
+extern "C" fn lookup_getter(vm: &Vm, receiver: u64, property: u64) -> ValueResult {
+    lookup_accessor(vm, receiver, property, AccessorPart::Getter)
+}
+
+#[jit_abi]
 extern "C" fn lookup_setter(vm: &Vm, receiver: u64, property: u64) -> ValueResult {
-    let result = object_prototype::try_lookup_accessor(
-        vm,
-        Value::from_bits(receiver),
-        Value::from_bits(property),
-        AccessorPart::Setter,
-    );
-    ValueResult(result.unwrap_or(Value::EMPTY).0)
+    lookup_accessor(vm, receiver, property, AccessorPart::Setter)
 }
 
 /// OrdinarySetPrototypeOf never runs code and only changes the object on success.
