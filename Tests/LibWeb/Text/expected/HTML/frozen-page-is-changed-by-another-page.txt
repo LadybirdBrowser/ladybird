@@ -1,0 +1,7 @@
+freeze
+mutation observer of the other page
+resume
+promise of the frozen page
+mutation observer of the frozen page
+slotchange in the frozen page
+microtask of the frozen page

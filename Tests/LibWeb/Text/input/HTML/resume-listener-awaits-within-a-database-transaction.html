@@ -1,0 +1,34 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const openRequest = indexedDB.open("resume-listener-awaits-within-a-database-transaction", 1);
+        openRequest.onupgradeneeded = () => openRequest.result.createObjectStore("store");
+        await new Promise(resolve => (openRequest.onsuccess = resolve));
+        const database = openRequest.result;
+
+        const otherPage = window.open("about:blank");
+        otherPage.eval(`
+            addEventListener("message", () => opener.internals.resumePage(), { once: true });
+        `);
+        document.addEventListener("freeze", () => otherPage.postMessage("The page is frozen", "*"));
+
+        const count = new Promise((resolve, reject) => {
+            document.addEventListener("resume", async () => {
+                try {
+                    const store = database.transaction("store").objectStore("store");
+                    await null;
+                    const request = store.count();
+                    request.onsuccess = () => resolve(request.result);
+                } catch (error) {
+                    reject(error);
+                }
+            });
+        });
+
+        internals.freezePage();
+        println(`Records counted after an await in the resume listener: ${await count}`);
+        database.close();
+        otherPage.close();
+    });
+</script>

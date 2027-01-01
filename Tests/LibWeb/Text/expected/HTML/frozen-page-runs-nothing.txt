@@ -1,0 +1,5 @@
+freeze
+the other page has gone on
+resume
+Then: animation frame, blur, click, database, idle callback, messages, native promise, timer
+Messages: 1, 2

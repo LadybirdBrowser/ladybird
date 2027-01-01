@@ -1,0 +1,15 @@
+page: freeze
+page: microtask of the freeze listener
+frame: freeze
+frame: microtask of the freeze listener
+nested frame: freeze
+nested frame: microtask of the freeze listener
+page: resume
+frame: resume
+nested frame: resume
+page: microtask of the resume listener
+frame: microtask of the resume listener
+nested frame: microtask of the resume listener
+page: message
+frame: message
+nested frame: message

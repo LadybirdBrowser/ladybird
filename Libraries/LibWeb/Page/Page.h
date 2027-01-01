@@ -231,6 +231,21 @@ public:
     // of the navigable whose container yet another process holds, if any.
     Optional<HTML::CrossProcessId> fullscreen_container(HTML::NavigableContainer&, Fullscreen::RequestType);
 
+    // A frozen page stands still while the other pages of the process go on: no task, timer, callback or animation frame
+    // of its documents runs, and its input events wait. Its documents hear a freeze event first. Once the page goes on,
+    // they hear a resume event before anything that has waited happens. A page that is discarded goes without it.
+    // To be called from a task without a document, since one with a document of the page would wait as well.
+    // https://wicg.github.io/page-lifecycle/#frozenness-state
+    // FIXME: Script of the page still runs for tasks that were queued without a document, for what the UI process asks of
+    //        the page directly, such as the choice in the menu of a select element, and for calls from other pages.
+    // FIXME: Media elements and workers of the page go on, unlike in the specification. Only what they tell the page waits.
+    // NB: This freezes the documents that this process hosts. The frames of a tab that another process hosts belong to a
+    //     page of that process.
+    void freeze();
+    void resume();
+    bool is_frozen() const { return m_frozenness != Frozenness::Unfrozen; }
+    bool holds_microtasks() const { return m_frozenness == Frozenness::Frozen; }
+
     void discard();
     bool has_been_discarded() const { return m_has_been_discarded; }
 
@@ -593,6 +608,7 @@ private:
     void own_dialog_closed();
     void run_steps_after_dialog_closed();
     void finish_discarding();
+    Vector<GC::Root<DOM::Document>> fully_active_hosted_documents() const;
 
     GC::Ref<PageClient> m_client;
     // What the page asked its client for, see Bindings/Rust/src/page/state.rs.
@@ -623,6 +639,16 @@ private:
     size_t m_local_roots_left_to_discard { 0 };
 
     HTML::VisibilityState m_system_visibility_state { HTML::VisibilityState::Hidden };
+
+    enum class Frozenness : u8 {
+        Unfrozen,
+        // The documents hear the freeze event. Their microtasks still run, as those of the listeners do.
+        Freezing,
+        Frozen,
+    };
+    void set_frozenness(Frozenness);
+    Frozenness m_frozenness { Frozenness::Unfrozen };
+    bool m_had_system_focus_when_frozen { false };
 
     GC::Ref<HTML::HistoryExecutor> m_history_executor;
 

@@ -1,0 +1,1 @@
+Records counted after an await in the resume listener: 0

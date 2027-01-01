@@ -27,6 +27,8 @@ unsafe extern "C" {
     fn web_page_pdf_viewer_supported(page: *mut c_void) -> bool;
     fn web_page_is_webdriver_active(page: *mut c_void) -> bool;
     fn web_page_is_background_page_of_extension(page: *mut c_void) -> bool;
+    fn web_page_is_frozen(page: *mut c_void) -> bool;
+    fn web_page_holds_microtasks(page: *mut c_void) -> bool;
     fn web_page_preferred_color_scheme(page: *mut c_void) -> u8;
     fn web_page_window_position(page: *mut c_void, position: &mut IntPoint);
     fn web_page_window_size(page: *mut c_void, size: &mut IntSize);
@@ -87,6 +89,18 @@ impl CppPage {
     pub(crate) fn is_background_page_of_extension(&self) -> bool {
         // SAFETY: The page is live.
         unsafe { web_page_is_background_page_of_extension(self.as_ptr()) }
+    }
+
+    /// Whether the page is frozen, see Page::freeze().
+    pub(crate) fn is_frozen(&self) -> bool {
+        // SAFETY: The page is live.
+        unsafe { web_page_is_frozen(self.as_ptr()) }
+    }
+
+    /// Whether the microtasks of the page wait, as they do from after the page heard that it is frozen until it goes on.
+    pub(crate) fn holds_microtasks(&self) -> bool {
+        // SAFETY: The page is live.
+        unsafe { web_page_holds_microtasks(self.as_ptr()) }
     }
 
     /// CSS::PreferredColorScheme.

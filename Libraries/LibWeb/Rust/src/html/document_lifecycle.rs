@@ -380,6 +380,20 @@ pub extern "C" fn rust_html_update_the_visibility_state(document: EntryNode<'_>,
     update_the_visibility_state(&mut main_thread, document, visibility_state);
 }
 
+/// Step 2 of https://wicg.github.io/page-lifecycle/#freeze-steps, which Page::freeze() runs for each document.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_fire_freeze_event(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter_to_run_script();
+    fire_an_event(&mut main_thread, document, ak::fly_string_raw!("freeze"), 0);
+}
+
+/// Step 2 of https://wicg.github.io/page-lifecycle/#resume-steps, which Page::resume() runs for each document.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_fire_resume_event(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter_to_run_script();
+    fire_an_event(&mut main_thread, document, ak::fly_string_raw!("resume"), 0);
+}
+
 #[derive(Clone, Copy)]
 enum UnloadTimingRecipient {
     NewDocument(NodeRef),
