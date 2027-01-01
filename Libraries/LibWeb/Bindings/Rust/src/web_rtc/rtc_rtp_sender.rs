@@ -16,6 +16,7 @@ use libjs_rust::api::{RecordedCell, Trace, Vm};
 use libwebrtcclient_rust::webrtc_client_server::messages;
 
 use super::agent;
+use super::encoded_streams::EncodedStreamsSlot;
 use super::rtc_peer_connection::RTCPeerConnection;
 use super::rtc_rtp_capabilities::capabilities_for_sending;
 use super::rtc_rtp_script_transform::{RTCRtpScriptTransform, RTCRtpSenderTransform};
@@ -27,6 +28,8 @@ use crate::bindings::world::{BrandedCallContext, StoredPromise, Value};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::media_capture::media_stream::MediaStream;
 use crate::media_capture::media_stream_track::AnyMediaStreamTrack;
+use crate::streams::readable_stream::ReadableStream;
+use crate::streams::writable_stream::WritableStream;
 
 // https://w3c.github.io/webrtc-pc/#dom-rtcrtpparameters
 #[derive(Clone, Default)]
@@ -121,6 +124,12 @@ pub(crate) struct RTCRtpHeaderExtensionCapability {
 // https://w3c.github.io/webrtc-pc/#dom-rtcsetparameteroptions
 pub(crate) struct RTCSetParameterOptions {}
 
+/// See the RTCInsertableStreams dictionary in WebRTC/RTCRtpSender.idl.
+pub(crate) struct RTCInsertableStreams {
+    pub(crate) readable: Option<Ref<ReadableStream>>,
+    pub(crate) writable: Option<Ref<WritableStream>>,
+}
+
 // https://w3c.github.io/webrtc-pc/#rtcrtpsender-interface
 #[derive(Trace)]
 pub(crate) struct RTCRtpSender {
@@ -150,6 +159,9 @@ pub(crate) struct RTCRtpSender {
     last_returned_parameters: RefCell<Option<RTCRtpSendParameters>>,
 
     transform: RecordedCell<Option<RTCRtpSenderTransform>>,
+
+    /// An RTCRtpScriptTransform takes precedence over these streams.
+    encoded_streams: EncodedStreamsSlot,
 }
 
 impl Wrappable for RTCRtpSender {}
@@ -181,6 +193,7 @@ impl RTCRtpSender {
             send_encodings: RefCell::new(vec![encoding]),
             last_returned_parameters: RefCell::new(None),
             transform: RecordedCell::new(None),
+            encoded_streams: EncodedStreamsSlot::default(),
         })
     }
 
@@ -259,6 +272,16 @@ impl RTCRtpSender {
         this.transform.set(value);
         this.connection.media().on_sender_transform_changed(*this);
         Ok(())
+    }
+
+    /// Chromium's createEncodedStreams(), see encoded_streams.rs.
+    pub(crate) fn create_encoded_streams(
+        this: &Ref<Self>,
+        cx: &BrandedCallContext<'_>,
+    ) -> WebIdlResult<RTCInsertableStreams> {
+        let streams = this.encoded_streams.create(cx)?;
+        this.connection.media().on_sender_transform_changed(*this);
+        Ok(streams)
     }
 
     /// https://w3c.github.io/webrtc-pc/#dom-rtcrtpsender-getcapabilities
@@ -436,7 +459,8 @@ pub extern "C" fn web_rust_rtc_rtp_sender_track(sender: &InterfaceCell) -> *mut 
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_rtc_rtp_sender_has_transform(sender: &InterfaceCell) -> bool {
-    sender.implementation::<RTCRtpSender>().transform.get().is_some()
+    let sender = sender.implementation::<RTCRtpSender>();
+    sender.transform.get().is_some() || sender.encoded_streams.exists()
 }
 
 /// The transform of the sender if it is an RTCRtpScriptTransform, or null.
@@ -444,4 +468,10 @@ pub extern "C" fn web_rust_rtc_rtp_sender_has_transform(sender: &InterfaceCell) 
 pub extern "C" fn web_rust_rtc_rtp_sender_script_transform(sender: &InterfaceCell) -> *mut c_void {
     let script_transform = sender.implementation::<RTCRtpSender>().script_transform();
     script_transform.map_or(core::ptr::null_mut(), cell_into_abi)
+}
+
+/// Returns null until the sender creates its streams.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_rtc_rtp_sender_encoded_streams(sender: &InterfaceCell) -> *mut c_void {
+    sender.implementation::<RTCRtpSender>().encoded_streams.as_ptr()
 }

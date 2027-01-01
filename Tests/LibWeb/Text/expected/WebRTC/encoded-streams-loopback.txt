@@ -1,0 +1,5 @@
+a second createEncodedStreams(): InvalidStateError
+the other end shows the canvas
+video frames in the worker are RTCEncodedVideoFrames: true
+the other end shows what was drawn since
+audio frames passed through the window both ways: true

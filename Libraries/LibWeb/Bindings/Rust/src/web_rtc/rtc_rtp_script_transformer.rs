@@ -110,7 +110,7 @@ impl Wrappable for RTCRtpScriptTransformer {
 
 impl RTCRtpScriptTransformer {
     // https://w3c.github.io/webrtc-encoded-transform/#create-an-rtcrtpscripttransformer
-    fn create(cx: &BrandedCallContext<'_>, options: Value) -> Ref<RTCRtpScriptTransformer> {
+    pub(super) fn create(cx: &BrandedCallContext<'_>, options: Value) -> Ref<RTCRtpScriptTransformer> {
         // 1. Let transformer be a new RTCRtpScriptTransformer with:
         //    [[frameSource]] = undefined (set later via set_write_encoded_data_algorithm)
         //    [[options]] = options

@@ -5,7 +5,7 @@
  */
 
 #include <LibWeb/HTML/DedicatedWorkerThreadLink.h>
-#include <LibWeb/WebRTC/RTCRtpScriptTransform.h>
+#include <LibWeb/WebRTC/EncodedStreams.h>
 #include <LibWeb/WebRTC/TransformedAudioSink.h>
 
 namespace Web::WebRTC {
@@ -23,20 +23,20 @@ void TransformedAudioSink::set_route(Route route)
     m_route = move(route);
 }
 
-void TransformedAudioSink::set_route_for_transform(bool has_transform, GC::Ptr<RTCRtpScriptTransform> script_transform)
+void TransformedAudioSink::set_route_for_transform(bool has_transform, Optional<FrameTransform> transform)
 {
     if (!has_transform) {
         set_route(Direct {});
         return;
     }
-    auto worker = script_transform ? script_transform->worker_thread_link() : nullptr;
+    auto worker = transform.has_value() ? transform->worker_thread_link() : nullptr;
     if (!worker) {
         // FIXME: An SFrame transform should encrypt or decrypt the packets, rather than keep them from going anywhere.
         set_route(Nowhere {});
         return;
     }
     // NB: The worker has to know where the transform's output goes before it is given the first packet.
-    auto transform_id = script_transform->transform_id();
+    auto transform_id = transform->transform_id();
     worker->rtc_transform_give_audio_to(transform_id, *this);
     set_route(ToScriptTransform { .worker = worker.release_nonnull(), .transform_id = transform_id });
 }

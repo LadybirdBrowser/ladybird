@@ -18,9 +18,11 @@ use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, MarkedVec, RecordedCell, Trace, Vm};
 use libwebcommon_rust::high_resolution_time::clocks::coarsen_time;
 
+use super::encoded_streams::EncodedStreamsSlot;
 use super::frame_source_log::{DeliveredSource, DeliveredSources, FrameSourceLog};
 use super::rtc_rtp_capabilities::capabilities_for_receiving;
 use super::rtc_rtp_script_transform::{RTCRtpReceiverTransform, RTCRtpScriptTransform};
+use super::rtc_rtp_sender::RTCInsertableStreams;
 use super::rtc_rtp_sender::RTCRtpCapabilities;
 use crate::bindings::WebIdlResult;
 use crate::bindings::environment_settings_object::relevant_settings_object;
@@ -109,6 +111,9 @@ pub(crate) struct RTCRtpReceiver {
 
     transform: RecordedCell<Option<RTCRtpReceiverTransform>>,
 
+    /// An RTCRtpScriptTransform takes precedence over these streams.
+    encoded_streams: EncodedStreamsSlot,
+
     // [[AssociatedRemoteMediaStreams]]
     associated_remote_streams: GcRefCell<Vec<Ref<MediaStream>>>,
 
@@ -133,6 +138,7 @@ impl RTCRtpReceiver {
             last_query_task: Cell::new(None),
             track: AnyMediaStreamTrack::MediaStreamTrack(track),
             transform: RecordedCell::new(None),
+            encoded_streams: EncodedStreamsSlot::default(),
             associated_remote_streams: GcRefCell::default(),
             encoded_video_source: RefCell::new(None),
             incoming_audio: RefCell::new(None),
@@ -209,6 +215,17 @@ impl RTCRtpReceiver {
         Ok(())
     }
 
+    /// Chromium's createEncodedStreams(), see encoded_streams.rs.
+    pub(crate) fn create_encoded_streams(
+        this: &Ref<Self>,
+        cx: &BrandedCallContext<'_>,
+    ) -> WebIdlResult<RTCInsertableStreams> {
+        let streams = this.encoded_streams.create(cx)?;
+        // SAFETY: The receiver is live.
+        unsafe { web_rtc_rtp_receiver_transform_changed(cell_into_abi(*this)) };
+        Ok(streams)
+    }
+
     /// https://w3c.github.io/webrtc-pc/#dom-rtcrtpreceiver-getcapabilities
     pub(crate) fn get_capabilities(
         _: &BrandedCallContext<'_>,
@@ -255,7 +272,8 @@ pub extern "C" fn web_rust_rtc_rtp_receiver_acquire_frame_source_log(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_rtc_rtp_receiver_has_transform(receiver: &InterfaceCell) -> bool {
-    receiver.implementation::<RTCRtpReceiver>().transform.get().is_some()
+    let receiver = receiver.implementation::<RTCRtpReceiver>();
+    receiver.transform.get().is_some() || receiver.encoded_streams.exists()
 }
 
 /// The transform of the receiver if it is an RTCRtpScriptTransform, or null.
@@ -299,4 +317,10 @@ pub extern "C" fn web_rust_rtc_rtp_receiver_incoming_audio(receiver: &InterfaceC
         .borrow()
         .as_ref()
         .map_or(core::ptr::null_mut(), |incoming_audio| incoming_audio.0.as_ptr())
+}
+
+/// Returns null until the receiver creates its streams.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_rtc_rtp_receiver_encoded_streams(receiver: &InterfaceCell) -> *mut c_void {
+    receiver.implementation::<RTCRtpReceiver>().encoded_streams.as_ptr()
 }

@@ -6,10 +6,12 @@
 
 #pragma once
 
+#include <AK/Optional.h>
 #include <AK/Types.h>
 #include <LibGC/Ptr.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Forward.h>
+#include <LibWeb/WebRTC/EncodedStreams.h>
 
 namespace Web::WebRTC {
 
@@ -28,6 +30,8 @@ public:
 
     bool has_transform() const;
     GC::Ptr<RTCRtpScriptTransform> script_transform() const;
+    // Only includes transforms run by script.
+    Optional<FrameTransform> frame_transform() const;
 };
 
 }

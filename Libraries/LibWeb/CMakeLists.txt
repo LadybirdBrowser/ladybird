@@ -222,6 +222,7 @@ set(SOURCES
     WebIDL/CallbackType.cpp
     WebIDL/DOMException.cpp
     WebIDL/Promise.cpp
+    WebRTC/EncodedStreams.cpp
     WebRTC/FrameSourceLog.cpp
     WebRTC/HelperConnection.cpp
     WebRTC/IncomingAudioReceiver.cpp

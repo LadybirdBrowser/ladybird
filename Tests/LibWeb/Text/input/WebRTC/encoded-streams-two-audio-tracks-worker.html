@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+// Check track routing after transferring the streams to a worker, as LiveKit does.
+asyncTest(async done => {
+    const connections = [];
+    const oscillators = [];
+    try {
+        // Use numeric host candidates so this loopback test does not depend on mDNS multicast.
+        await internals.setPermission("microphone", "granted");
+        internals.grantTransientActivation();
+        const context = new AudioContext();
+        const a = new RTCPeerConnection({ encodedInsertableStreams: true });
+        const b = new RTCPeerConnection({ encodedInsertableStreams: true });
+        connections.push(a, b);
+        a.onicecandidate = event => event.candidate && b.addIceCandidate(event.candidate).catch(() => {});
+        b.onicecandidate = event => event.candidate && a.addIceCandidate(event.candidate).catch(() => {});
+
+        const pitches = [440, 1320];
+        const worker = new Worker(URL.createObjectURL(new Blob([`
+            onmessage = ({ data: { readable, writable } }) => readable.pipeTo(writable);
+        `], { type: "text/javascript" })));
+        const through = (endpoint, counts, index) => {
+            const { readable, writable } = endpoint.createEncodedStreams();
+            worker.postMessage({ readable, writable }, [readable, writable]);
+            counts[index] = 10;
+        };
+        const sent = [0, 0];
+        const received = [0, 0];
+        const tracks = [];
+        const events = [];
+        const bothArrived = new Promise(resolve => b.ontrack = event => {
+            events.push(event);
+            through(event.receiver, received, events.length - 1);
+            if (events.length === 2)
+                resolve();
+        });
+        for (const [index, pitch] of pitches.entries()) {
+            const oscillator = context.createOscillator();
+            oscillator.frequency.value = pitch;
+            const gain = context.createGain();
+            gain.gain.value = 0.3;
+            const destination = context.createMediaStreamDestination();
+            oscillator.connect(gain).connect(destination);
+            oscillator.start();
+            oscillators.push(oscillator);
+            through(a.addTrack(destination.stream.getAudioTracks()[0], destination.stream), sent, index);
+        }
+        await a.setLocalDescription(await a.createOffer());
+        await b.setRemoteDescription(a.localDescription);
+        await b.setLocalDescription(await b.createAnswer());
+        await a.setRemoteDescription(b.localDescription);
+        await Promise.race([bothArrived, new Promise((_, reject) => setTimeout(() => reject(new Error("no two track events")), 10000))]);
+
+        // Match by MID to avoid relying on track event order.
+        for (const [index, transceiver] of a.getTransceivers().entries())
+            tracks[index] = events.find(event => event.transceiver.mid === transceiver.mid).track;
+        const analysers = tracks.map(track => {
+            const analyser = context.createAnalyser();
+            analyser.fftSize = 4096;
+            context.createMediaStreamSource(new MediaStream([track])).connect(analyser);
+            return analyser;
+        });
+        const dominant = analyser => {
+            const bins = new Float32Array(analyser.frequencyBinCount);
+            analyser.getFloatFrequencyData(bins);
+            let best = 1;
+            for (let i = 1; i < bins.length; ++i) {
+                if (bins[i] > bins[best])
+                    best = i;
+            }
+            return best * context.sampleRate / analyser.fftSize;
+        };
+        const deadline = performance.now() + 10000;
+        let heard = [];
+        while (performance.now() < deadline) {
+            await new Promise(resolve => setTimeout(resolve, 200));
+            heard = analysers.map(dominant);
+            if (heard.every((frequency, index) => Math.abs(frequency - pitches[index]) < 30))
+                break;
+        }
+        println(`frames through the streams both ways: ${sent.every(count => count > 5) && received.every(count => count > 5)}`);
+        for (const [index, pitch] of pitches.entries())
+            println(`track ${index + 1} plays its own ${pitch} Hz: ${Math.abs(heard[index] - pitch) < 30}`);
+        context.close();
+    } catch (error) {
+        println(`FAIL: ${error.name}: ${error.message}`);
+    } finally {
+        for (const oscillator of oscillators)
+            oscillator.stop();
+        for (const connection of connections)
+            connection.close();
+        done();
+    }
+});
+</script>

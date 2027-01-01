@@ -6,10 +6,12 @@
 
 #pragma once
 
+#include <AK/Optional.h>
 #include <AK/RefPtr.h>
 #include <LibGC/Ptr.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Forward.h>
+#include <LibWeb/WebRTC/EncodedStreams.h>
 
 namespace Web::MediaCapture {
 
@@ -29,6 +31,8 @@ public:
 
     bool has_transform() const;
     GC::Ptr<RTCRtpScriptTransform> script_transform() const;
+    // Only includes transforms run by script.
+    Optional<FrameTransform> frame_transform() const;
 
     // What the receiver receives video from, which its track and that track's clones share.
     RefPtr<MediaCapture::EncodedVideoSource> encoded_video_source() const;

@@ -18,6 +18,7 @@ void web_rust_rtc_rtp_sender_set_ssrc(RTCRtpSender*, u32 ssrc);
 MediaCapture::MediaStreamTrack* web_rust_rtc_rtp_sender_track(RTCRtpSender const*);
 bool web_rust_rtc_rtp_sender_has_transform(RTCRtpSender const*);
 RTCRtpScriptTransform* web_rust_rtc_rtp_sender_script_transform(RTCRtpSender const*);
+EncodedStreams* web_rust_rtc_rtp_sender_encoded_streams(RTCRtpSender const*);
 }
 
 u64 RTCRtpSender::sender_id() const
@@ -48,6 +49,15 @@ bool RTCRtpSender::has_transform() const
 GC::Ptr<RTCRtpScriptTransform> RTCRtpSender::script_transform() const
 {
     return web_rust_rtc_rtp_sender_script_transform(this);
+}
+
+Optional<FrameTransform> RTCRtpSender::frame_transform() const
+{
+    if (GC::Ptr script_transform = this->script_transform())
+        return FrameTransform { *script_transform };
+    if (auto* streams = web_rust_rtc_rtp_sender_encoded_streams(this))
+        return FrameTransform { NonnullRefPtr { *streams } };
+    return {};
 }
 
 }

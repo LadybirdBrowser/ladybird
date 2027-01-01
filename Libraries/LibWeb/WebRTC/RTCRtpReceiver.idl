@@ -13,6 +13,11 @@ interface RTCRtpReceiver {
     [FIXME] attribute DOMHighResTimeStamp? jitterBufferTarget;
 };
 
+// NB: Not in any specification, see RTCRtpSender.idl.
+partial interface RTCRtpReceiver {
+    RTCInsertableStreams createEncodedStreams();
+};
+
 dictionary RTCRtpContributingSource {
     required DOMHighResTimeStamp timestamp;
     required unsigned long source;

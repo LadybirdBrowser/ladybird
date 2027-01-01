@@ -109,6 +109,8 @@ class TrackMedia;
 
 namespace Web::WebRTC {
 
+class EncodedStreams;
+class FrameTransform;
 class IncomingAudioReceiver;
 class OutgoingAudioSender;
 class PeerConnectionMedia;

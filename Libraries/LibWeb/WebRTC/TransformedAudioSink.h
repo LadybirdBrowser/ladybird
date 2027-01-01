@@ -9,6 +9,7 @@
 #include <AK/AtomicRefCounted.h>
 #include <AK/Mutex.h>
 #include <AK/NonnullRefPtr.h>
+#include <AK/Optional.h>
 #include <AK/Types.h>
 #include <AK/Variant.h>
 #include <LibGC/Ptr.h>
@@ -33,7 +34,7 @@ public:
     using Route = Variant<Direct, ToScriptTransform, Nowhere>;
     void set_route(Route);
     // Takes the transform of an RTCRtpSender or an RTCRtpReceiver, which is no script transform if it is an SFrame one.
-    void set_route_for_transform(bool has_transform, GC::Ptr<RTCRtpScriptTransform>);
+    void set_route_for_transform(bool has_transform, Optional<FrameTransform>);
 
     // Called on the thread of the worker whose transform wrote the frame.
     WEB_API void take_transformed_frame(u64 transform_id, EncodedFrame const&);
