@@ -86,12 +86,18 @@ FetchEventResponse describe_response(Fetch::Infrastructure::Response const& resp
 {
     auto const* filtered_response = as_if<Fetch::Infrastructure::FilteredResponse>(response);
     auto const& internal_response = filtered_response ? *filtered_response->internal_response() : response;
+
+    // An opaque response without a URL of its own must not turn into one of the URL that it was requested with.
+    auto url_list = response.type() == Fetch::Infrastructure::Response::Type::Opaque && internal_response.url_list_is_from_request()
+        ? Vector<URL::URL> {}
+        : internal_response.url_list();
+
     return FetchEventResponse {
         .type = response.type(),
         .status = internal_response.status(),
         .status_message = internal_response.status_message(),
         .header_list = internal_response.header_list()->headers(),
-        .url_list = internal_response.url_list(),
+        .url_list = move(url_list),
         .cors_exposed_header_name_list = internal_response.cors_exposed_header_name_list(),
         .range_requested = internal_response.range_requested(),
         .request_includes_credentials = internal_response.request_includes_credentials(),

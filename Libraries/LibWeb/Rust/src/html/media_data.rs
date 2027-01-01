@@ -42,6 +42,7 @@ use libmedia_rust::track::Track;
 use libmediaclient_rust::remote_media_stream::RemoteMediaStream;
 use liburl_rust::RustUrl;
 use liburl_rust::Url;
+use liburl_rust::origin::Origin;
 
 use crate::dom::document::is_fully_active;
 use crate::dom::hooks::MediaStep;
@@ -152,9 +153,21 @@ pub(crate) enum FailureSteps {
     Elements(Generation),
 }
 
+/// https://html.spec.whatwg.org/multipage/media.html#media-resource
+pub enum MediaResourceOrigin {
+    None,
+    Multiple,
+    Rewritten,
+    Origin(Origin),
+}
+
 /// The fetch of the media resource of a media element, whatever ranges of it are requested.
 pub struct RemoteFetchData {
     pub url_record: Url,
+    pub redirected_url_list: RefCell<Vec<Url>>,
+    pub continues_after_redirect: Cell<bool>,
+    pub origin: RefCell<MediaResourceOrigin>,
+    pub data_is_cors_cross_origin: Cell<bool>,
     pub stream: Rc<RemoteMediaStream>,
     fetch_controller: RefCell<Option<WeakImpl>>,
     pub accepts_byte_ranges: Cell<bool>,
@@ -636,6 +649,10 @@ pub(crate) fn load_url_resource(
     })));
     let fetch_data = Rc::new(RemoteFetchData {
         url_record,
+        redirected_url_list: RefCell::default(),
+        continues_after_redirect: Cell::new(false),
+        origin: RefCell::new(MediaResourceOrigin::None),
+        data_is_cors_cross_origin: Cell::new(false),
         stream,
         fetch_controller: RefCell::default(),
         accepts_byte_ranges: Cell::new(false),
@@ -765,6 +782,17 @@ fn stall_timeout_elapsed(main_thread: &mut MayRunScript<'_>, element: NodeRef) {
             fire_media_event(main_thread, element, ak::fly_string_raw!("stalled"));
         },
     );
+}
+
+/// Fetches the media resource of `element` from `first_byte` on again, from where a redirect led an earlier request.
+pub(crate) fn fetch_again_after_redirect(main_thread: &mut MayRunScript<'_>, element: NodeRef, first_byte: u64) {
+    let fetch_data = remote_fetch_data(&element).expect("the element fetches its media resource");
+    fetch_data.continues_after_redirect.set(true);
+    fetch_data.stop_fetch();
+    drop(fetch_data);
+
+    let fetch_generation = next_fetch_generation(&element);
+    run_remote_mode_resource_fetch_steps(main_thread, element, first_byte, fetch_generation);
 }
 
 /// The steps of updateMedia, with the bytes of the media data that arrived in the fetch from `first_byte` on.

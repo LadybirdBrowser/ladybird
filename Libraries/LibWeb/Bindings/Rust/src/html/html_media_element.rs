@@ -14,16 +14,18 @@ use libweb_rust::dom::bindings::ScriptHook;
 use std::rc::Rc;
 
 use ak::{Generation, Utf16String};
+use libfetch_rust::infrastructure::http::request::{Referrer, ResponseTainting, ServiceWorkersMode};
 use libhttp_rust::header_list::{ExtractedHeaderListValues, ExtractedLength, HeaderListView};
 use libjs_rust::api::{Date, Object, Trace, Value, Vm};
 use libmedia_rust::media_support::MediaSupport;
 use libmedia_rust::track::Track;
 use libmedia_rust::track_type::TrackType;
 use libmediaclient_rust::remote_playback_manager::RemotePlaybackManager;
+use liburl_rust::origin::{OpaqueOriginKind, Origin};
 use libweb_rust::dom::bindings::{
     self as dom_bindings, HAVE_NOTHING, InterfaceObjectRef, MEDIA_ERR_SRC_NOT_SUPPORTED, MediaElementOps,
-    MediaException, MediaFlag, MediaNumber, MediaObject, MediaProviderKind, MediaSteps, MediaTrackLists,
-    RemoteFetchData, TaskRetention,
+    MediaException, MediaFlag, MediaNumber, MediaObject, MediaProviderKind, MediaResourceOrigin, MediaSteps,
+    MediaTrackLists, RemoteFetchData, TaskRetention,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
@@ -197,6 +199,19 @@ fn fetch_media_resource(element: &NodeCell, first_byte: u64, fetch_generation: G
         cors_setting_attribute_from_keyword(crossorigin.as_ref()),
     );
 
+    // AD-HOC: A server may redirect each request to a different origin. Once it did, continue from where it redirected
+    //         an earlier request. Neither script nor a service worker sees the URL that it led to. The redirect may
+    //         have changed the referrer policy, so send no referrer.
+    if fetch_data.continues_after_redirect.get() {
+        request.url_list = fetch_data.redirected_url_list.borrow().clone();
+        request.redirect_count = 1;
+        request.service_workers_mode = ServiceWorkersMode::None;
+        request.referrer = Referrer::NoReferrer;
+        if fetch_data.data_is_cors_cross_origin.get() {
+            request.response_tainting = ResponseTainting::Opaque;
+        }
+    }
+
     // 4. Set request's client to the media element's node document's relevant settings object.
     let vm = Vm::of_this_thread();
     let settings_object = settings_object_of_realm(vm, realm_of_node_document(element.cell()));
@@ -336,16 +351,21 @@ fn process_media_response(
     first_byte: u64,
     fetch_generation: Generation,
 ) {
+    // NB: A response to a range fetch that a later one has replaced has nothing left to report.
+    if !dom_bindings::media_is_current_fetch_generation(element.on_main_thread(), element.cell(), fetch_generation) {
+        return;
+    }
+
     let Some(fetch_data) = dom_bindings::media_remote_fetch_data(element.on_main_thread(), element.cell()) else {
         return;
     };
 
-    let response = response.describe();
-    let response_is_cors_cross_origin = response.is_cors_cross_origin();
+    let filtered_response = response.describe();
+    let response_is_cors_cross_origin = filtered_response.is_cors_cross_origin();
 
     // FIXME: If the response is CORS cross-origin, we must use its internal response to query any of its data. See:
     //        https://github.com/whatwg/html/issues/9355
-    let response = response.unsafe_response();
+    let response = filtered_response.unsafe_response();
 
     // 1. Let global be the media element's node document's relevant global object.
     let global = realm_of_node_document(element.cell());
@@ -363,15 +383,17 @@ fn process_media_response(
     // 4. If the result of verifying response given the current media resource and byteRange is false, then abort these
     //    steps.
     // NB: We do this step before creating the updateMedia task so that we can run the failure steps.
-    if let Err(failure_reason) = verify_a_media_response(response, &fetch_data, first_byte) {
-        // NB: A response to a range fetch that a later one has replaced has nothing left to report.
-        if !dom_bindings::media_is_current_fetch_generation(element.on_main_thread(), element.cell(), fetch_generation)
+    if let Err(failure) = verify_a_media_response(&filtered_response, &fetch_data, first_byte) {
+        if matches!(failure, MediaResponseFailure::DifferentOrigin)
+            && !fetch_data.continues_after_redirect.get()
+            && !fetch_data.redirected_url_list.borrow().is_empty()
         {
+            dom_bindings::fetch_media_again_after_redirect(element.on_main_thread(), element.cell(), first_byte);
             return;
         }
 
         // AD-HOC: A server answers 416 when no bytes exist from the start of the range, so the resource ends there.
-        if response.status == 416 {
+        if response.status == 416 && !matches!(failure, MediaResponseFailure::DifferentOrigin) {
             fetch_data.clear_fetch_controller();
             fetch_data.stream.set_expected_size(first_byte);
             fetch_data.stream.close();
@@ -382,11 +404,7 @@ fn process_media_response(
         //    trying to fetch the resource
         if dom_bindings::media_ready_state(element.on_main_thread(), element.cell()) == u16::from(HAVE_NOTHING) {
             fetch_data.stream.close();
-            dom_bindings::media_resource_fetch_failed(
-                element.on_main_thread(),
-                element.cell(),
-                Utf16String::from_utf8(&failure_reason),
-            );
+            dom_bindings::media_resource_fetch_failed(element.on_main_thread(), element.cell(), failure.message());
             return;
         }
 
@@ -396,6 +414,10 @@ fn process_media_response(
         //     So it's a fatal network error, not a candidate to fail over from. Gecko/WebKit/Blink do so too.
         dom_bindings::queue_media_interrupted_fetch_steps(element.on_main_thread(), element.cell());
         return;
+    }
+
+    if response.url_list.len() > 1 && !fetch_data.continues_after_redirect.get() {
+        fetch_data.redirected_url_list.replace(response.url_list.clone());
     }
 
     // 2. Let updateMedia be to queue a media element task given the media element to run the first appropriate steps
@@ -426,19 +448,33 @@ fn process_media_response(
     incrementally_read(vm, body, steps, global);
 }
 
+enum MediaResponseFailure {
+    DifferentOrigin,
+    Unusable(String),
+}
+
+impl MediaResponseFailure {
+    fn message(&self) -> Utf16String {
+        match self {
+            Self::DifferentOrigin => Utf16String::from_ascii(b"Response is not of the same origin as the media data"),
+            Self::Unusable(reason) => Utf16String::from_utf8(reason),
+        }
+    }
+}
+
 /// Returns why the response is not a media response where the result is false.
 /// https://html.spec.whatwg.org/multipage/media.html#verify-a-media-response
 fn verify_a_media_response(
     response: &InfrastructureResponse,
     fetch_data: &RemoteFetchData,
     first_byte: u64,
-) -> Result<(), String> {
+) -> Result<(), MediaResponseFailure> {
+    use MediaResponseFailure::{DifferentOrigin, Unusable};
+
     // 1. If response is a network error, then return false.
     if response.is_network_error() {
-        return Err(response
-            .network_error_message
-            .clone()
-            .expect("a network error has a message"));
+        let message = response.network_error_message.clone();
+        return Err(Unusable(message.expect("a network error has a message")));
     }
 
     // 2. If byteRange is "entire resource", then return true.
@@ -447,6 +483,62 @@ fn verify_a_media_response(
     // 3. Let internalResponse be response's unsafe response.
     let internal_response = response.unsafe_response();
     let header_list = internal_response.header_list.borrow();
+
+    // AD-HOC: Run steps 7 to 9 before the steps that look at the status. A response with status 200 or 416 affects the
+    //         media data of the other responses too.
+
+    // 7. Let origin be "rewritten" if internalResponse's URL is null; otherwise internalResponse's URL's origin.
+    // NB: Main fetch sets the URL list of a response that has none to the URL list of the request.
+    let origin = match internal_response.url() {
+        Some(url) if !internal_response.url_list_is_from_request => MediaResourceOrigin::Origin(url.origin()),
+        _ => MediaResourceOrigin::Rewritten,
+    };
+
+    // 8. Let previousOrigin be resource's origin.
+    let previous_origin = fetch_data.origin.borrow();
+
+    // 9. If any of the following are true:
+    let is_first_response = matches!(*previous_origin, MediaResourceOrigin::None);
+    let is_same_origin = match (&origin, &*previous_origin) {
+        // - previousOrigin is "none";
+        (_, MediaResourceOrigin::None)
+        // - origin and previousOrigin are "rewritten"; or
+        | (MediaResourceOrigin::Rewritten, MediaResourceOrigin::Rewritten) => true,
+        // AD-HOC: Every file: URL has an opaque origin of its own. Only documents from file: URLs can load them.
+        (
+            MediaResourceOrigin::Origin(Origin::Opaque { kind: OpaqueOriginKind::File, .. }),
+            MediaResourceOrigin::Origin(Origin::Opaque { kind: OpaqueOriginKind::File, .. }),
+        ) => true,
+        // - origin and previousOrigin are origins, and origin is same origin with previousOrigin,
+        (MediaResourceOrigin::Origin(origin), MediaResourceOrigin::Origin(previous_origin)) => {
+            origin.is_same_origin(previous_origin)
+        }
+        _ => false,
+    };
+    drop(previous_origin);
+
+    // AD-HOC: Return false if only one of the response and the media data is CORS-cross-origin.
+    let response_is_cors_cross_origin = response.is_cors_cross_origin();
+    if is_first_response {
+        fetch_data.data_is_cors_cross_origin.set(response_is_cors_cross_origin);
+    } else if response_is_cors_cross_origin != fetch_data.data_is_cors_cross_origin.get() {
+        return Err(DifferentOrigin);
+    }
+
+    // then set resource's origin to origin.
+    if is_same_origin {
+        fetch_data.origin.replace(origin);
+    }
+    // Otherwise, if response is CORS-cross-origin, then return false.
+    else if response_is_cors_cross_origin {
+        return Err(DifferentOrigin);
+    }
+    // Otherwise, set resource's origin to "multiple".
+    // NOTE: This ensures that opaque responses with range headers do not leak information by being patched together with
+    //       other responses from different origins.
+    else {
+        fetch_data.origin.replace(MediaResourceOrigin::Multiple);
+    }
 
     // 4. If internalResponse's status is 200, then return true.
     if internal_response.status == 200 {
@@ -463,7 +555,10 @@ fn verify_a_media_response(
 
     // 5. If internalResponse's status is not 206, then return false.
     if internal_response.status != 206 {
-        return Err(format!("Unexpected status code: {}", internal_response.status));
+        return Err(Unusable(format!(
+            "Unexpected status code: {}",
+            internal_response.status
+        )));
     }
 
     // 6. If the result of extracting content-range values from internalResponse is failure, then return false.
@@ -474,34 +569,34 @@ fn verify_a_media_response(
         )
     };
     let Some(content_range) = header_list.extract_content_range_values() else {
-        return Err(format!(
+        return Err(Unusable(format!(
             "Failed to extract values from Content-Range: {}",
             content_range_header()
-        ));
+        )));
     };
 
     // AD-HOC: The server chooses where its bytes land in the resource, so hold it to the range that was asked for.
     //         Otherwise a response could place bytes anywhere, including past the end of the representable resource.
     if content_range.last_byte_pos < content_range.first_byte_pos {
-        return Err(format!(
+        return Err(Unusable(format!(
             "Content-Range ends before it begins: {}",
             content_range_header()
-        ));
+        )));
     }
     if content_range
         .complete_length
         .is_some_and(|complete_length| content_range.last_byte_pos >= complete_length)
     {
-        return Err(format!(
+        return Err(Unusable(format!(
             "Content-Range extends past the complete length: {}",
             content_range_header()
-        ));
+        )));
     }
     if content_range.first_byte_pos != first_byte {
-        return Err(format!(
+        return Err(Unusable(format!(
             "Content-Range does not begin at the requested byte {first_byte}: {}",
             content_range_header()
-        ));
+        )));
     }
 
     fetch_data.offset.set(content_range.first_byte_pos);
@@ -513,6 +608,7 @@ fn verify_a_media_response(
         fetch_data.stream.set_expected_size(complete_length);
     }
 
+    // 10. Return true.
     Ok(())
 }
 

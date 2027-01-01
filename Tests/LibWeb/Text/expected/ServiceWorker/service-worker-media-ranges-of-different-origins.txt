@@ -1,0 +1,1 @@
+First part from this origin, then a service worker's response from another: error
