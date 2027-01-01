@@ -6,8 +6,9 @@
 
 use std::sync::OnceLock;
 
-use ak::Utf16String;
+use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::Utf16View;
+use libweb_rust::dom::event_handlers::EVENT_HANDLER_CONTENT_ATTRIBUTES;
 use libweb_rust::html::sanitizer_configuration::{HTML, MATHML, SVG, find_element};
 pub(crate) use libweb_rust::html::sanitizer_configuration::{
     SanitizerConfiguration, SanitizerElementWithAttributes, SanitizerName, sanitizer_list_contains,
@@ -870,13 +871,14 @@ pub(crate) fn remove_unsafe_from_sanitizer_config(configuration: &mut SanitizerC
     }
 
     // 5. For each attribute that is an event handler content attribute:
-    for &attribute in event_handler_content_attributes() {
+    // NB: Those of the SVG animation elements are not among the event handler content attributes of every element.
+    let svg_animation_attributes = ["onbegin", "onend", "onrepeat"].map(Utf16FlyString::from_utf8);
+    for attribute in EVENT_HANDLER_CONTENT_ATTRIBUTES.iter().chain(&svg_animation_attributes) {
         // 1. If removing attribute from configuration is true, then set result to true.
         if remove_an_attribute_from_sanitizer_config(
             configuration,
             &SanitizerName {
-                // SAFETY: C++ lends its immutable process-lifetime list of event handler names.
-                name: unsafe { Utf16String::from_raw_borrowed(attribute) },
+                name: attribute.into(),
                 namespace_: None,
             },
         ) {
@@ -1244,15 +1246,4 @@ pub(crate) fn get_a_sanitizer_from_sanitizer_input(
 
     // 10. Return sanitizer.
     Ok(Sanitizer::create_with_configuration(vm, canonical_configuration))
-}
-
-unsafe extern "C" {
-    fn web_sanitizer_event_handler_content_attributes(out: &mut ak::Span<'static, usize>);
-}
-
-fn event_handler_content_attributes() -> &'static [usize] {
-    let mut names = ak::Span::default();
-    // SAFETY: C++ lends its immutable process-lifetime list of live string representations.
-    unsafe { web_sanitizer_event_handler_content_attributes(&mut names) };
-    names.as_slice()
 }

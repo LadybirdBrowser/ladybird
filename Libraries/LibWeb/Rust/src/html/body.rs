@@ -42,32 +42,6 @@ use crate::stage::MainThread;
 use crate::stage::MayRunScript;
 use crate::stage::TreeChange;
 
-/// The local names of the event handler content attributes of the WindowEventHandlers interface mixin, which a body
-/// element and a frameset element have as the event handlers of the window of their node document.
-/// https://html.spec.whatwg.org/multipage/webappapis.html#windoweventhandlers
-pub(super) const WINDOW_EVENT_HANDLER_CONTENT_ATTRIBUTES: [&[u8]; 20] = [
-    b"onafterprint",
-    b"onbeforeprint",
-    b"onbeforeunload",
-    b"ongamepadconnected",
-    b"ongamepaddisconnected",
-    b"onhashchange",
-    b"onlanguagechange",
-    b"onmessage",
-    b"onmessageerror",
-    b"onoffline",
-    b"ononline",
-    b"onpagehide",
-    b"onpagereveal",
-    b"onpageshow",
-    b"onpageswap",
-    b"onpopstate",
-    b"onrejectionhandled",
-    b"onstorage",
-    b"onunhandledrejection",
-    b"onunload",
-];
-
 /// The colors of the links of a document, as red, green, blue and alpha, where a body element gives them.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct LinkColors {
@@ -175,7 +149,7 @@ pub(crate) fn attribute_change_steps(
         set_link_colors(main_thread, document, link_colors);
         return;
     }
-    if WINDOW_EVENT_HANDLER_CONTENT_ATTRIBUTES.contains(&local_name) {
+    if event_handlers::WINDOW_EVENT_HANDLER_CONTENT_ATTRIBUTES.contains(&local_name) {
         let value = changed_attribute_value(main_thread, element, name, |value| value.raw());
         event_handlers::element_event_handler_attribute_changed(
             main_thread,
