@@ -28,6 +28,7 @@ pub use libweb_css_parser::css::style_compute::*;
 use smallvec::SmallVec;
 use std::ffi::c_void;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::css::animated_overlay::{AnimatedOverlay, overlay_wins};
 use crate::css::cascaded_properties::{CascadeOrigin, CascadedPropertyStore};
@@ -5259,6 +5260,9 @@ pub struct HostAnimationSampleResult {
     pub animated_custom_property_count: usize,
     /// Whether the working set's composition takes the box type transformation and element adjustments.
     pub requires_post_compute_adjustments: bool,
+    /// The size of the transform reference box where the sample resolved percentages of transforms against it: none
+    /// where the element had no box yet.
+    pub transform_percentages_resolved_against: Option<Option<CssPixelSize>>,
 }
 
 impl HostAnimationSampleResult {
@@ -5274,6 +5278,7 @@ impl HostAnimationSampleResult {
             substitution_marks: 0,
             animated_custom_property_count: 0,
             requires_post_compute_adjustments: false,
+            transform_percentages_resolved_against: None,
         }
     }
 }
@@ -5329,12 +5334,13 @@ pub(crate) fn working_set_current_color(
 
 impl AnimationSampleInput<'_> {
     /// The context the effects evaluate in, resolving lengths against `length_resolution_context`
-    /// where there is one, and transforms against `reference_box`.
-    fn animation_context(
-        &self,
+    /// where there is one, and transforms against `reference_box`, which sets `resolved_transform_percentage`.
+    fn animation_context<'a>(
+        &'a self,
         length_resolution_context: Option<&FfiLengthResolutionContext>,
         reference_box: Option<CssPixelSize>,
-    ) -> crate::css::animation::FfiAnimationContext<'_> {
+        resolved_transform_percentage: &'a AtomicBool,
+    ) -> crate::css::animation::FfiAnimationContext<'a> {
         let mut context = crate::css::animation::FfiAnimationContext {
             allow_discrete: length_resolution_context.is_some(),
             allow_keyword_size_interpolation: crate::css::animation::allows_keyword_size_interpolation(
@@ -5346,6 +5352,7 @@ impl AnimationSampleInput<'_> {
             has_transform_reference_box: false,
             transform_reference_box_width: 0.0,
             transform_reference_box_height: 0.0,
+            resolved_transform_percentage: Some(resolved_transform_percentage),
         };
         context.set_transform_reference_box(reference_box);
         context
@@ -5934,8 +5941,9 @@ fn begin_animation_sample(
     // A preparation the overlay already holds for exactly these effects needs no declarations and
     // no keyframe values at all.
     if anim::animation_preparation_matches(Some(mutated_overlay), &composed, input.custom_property_environments) {
+        let resolved_transform_percentage = AtomicBool::new(false);
         anim::evaluate_animations(anim::ComputedAnimationBatch {
-            context: input.animation_context(None, reference_box),
+            context: input.animation_context(None, reference_box, &resolved_transform_percentage),
             device_pixels_per_css_pixel: input.environment.device_pixels_per_css_pixel,
             sampled_effects: &composed,
             custom_property_environments: input.custom_property_environments,
@@ -5947,7 +5955,10 @@ fn begin_animation_sample(
             custom_underlying_values: &[],
             custom_initial_values: &[],
         });
-        return finished(Evaluated);
+        let mut result = HostAnimationSampleResult::with_outcome(Evaluated);
+        result.transform_percentages_resolved_against =
+            resolved_transform_percentage.into_inner().then_some(reference_box);
+        return AnimationSampleStep::Sampled(result);
     }
 
     let stores = input.stores;
@@ -6156,8 +6167,13 @@ fn finish_animation_sample(
 
     let has_non_custom_property_animation = resolved.properties.iter().any(|property| property.custom_name_id == 0);
 
+    let resolved_transform_percentage = AtomicBool::new(false);
     let mut batch = anim::ComputedAnimationBatch {
-        context: input.animation_context(Some(&length_contexts.remaining), reference_box),
+        context: input.animation_context(
+            Some(&length_contexts.remaining),
+            reference_box,
+            &resolved_transform_percentage,
+        ),
         device_pixels_per_css_pixel: input.environment.device_pixels_per_css_pixel,
         sampled_effects: &composed,
         custom_property_environments: input.custom_property_environments,
@@ -6175,6 +6191,9 @@ fn finish_animation_sample(
     let mut preparation = anim::prepare_animations(&mut batch);
     let custom_results = anim::evaluate_prepared_animations(&preparation, &mut batch);
     result.outcome = HostAnimationSampleOutcome::Evaluated;
+    result.transform_percentages_resolved_against = resolved_transform_percentage
+        .load(Ordering::Relaxed)
+        .then_some(reference_box);
     if !custom_results.is_empty() {
         let mut retained = custom_results
             .into_iter()

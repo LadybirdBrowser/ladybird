@@ -18,6 +18,7 @@ use libgfx_rust::matrix::DoubleMatrix4x4;
 use libgfx_rust::trigonometry;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::animations::keyframes::KeyframeValue;
 use crate::css::color_interpolation::{carry_forward_missing_components, substitute_missing_components};
@@ -143,6 +144,8 @@ pub struct FfiAnimationContext<'a> {
     pub has_transform_reference_box: bool,
     pub transform_reference_box_width: f64,
     pub transform_reference_box_height: f64,
+    /// Set as a transform resolves a percentage against the reference box, or would if there was one.
+    pub resolved_transform_percentage: Option<&'a AtomicBool>,
 }
 
 /// Whether the computed interpolate-size of a style lets sizing keywords interpolate with lengths.
@@ -4809,6 +4812,9 @@ fn transformation_to_matrix(
     let length = |argument: &RetainedStyleValueData, reference_length: Option<f64>| match argument.data() {
         StyleValueData::Length { value, unit } => crate::css::style_compute::absolute_length_to_px(*value, *unit),
         StyleValueData::Percentage { value } => {
+            if let Some(resolved_percentage) = context.and_then(|context| context.resolved_transform_percentage) {
+                resolved_percentage.store(true, Ordering::Relaxed);
+            }
             reference_length.map(|reference_length| value / 100.0 * reference_length)
         }
         _ => None,
@@ -7470,6 +7476,9 @@ fn evaluate_animation_value(
     // NB: What the percentages of a custom property's transform refer to isn't known until another property uses it.
     let context = &FfiAnimationContext {
         has_transform_reference_box: context.has_transform_reference_box && input.property_id != property_id::CUSTOM,
+        resolved_transform_percentage: context
+            .resolved_transform_percentage
+            .filter(|_| input.property_id != property_id::CUSTOM),
         ..*context
     };
     let keyframes = input.keyframes;
@@ -8638,6 +8647,7 @@ pub(crate) fn prepare_animations(batch: &mut ComputedAnimationBatch<'_>) -> Arc<
                     has_transform_reference_box: sample_context.has_transform_reference_box,
                     transform_reference_box_width: sample_context.transform_reference_box_width,
                     transform_reference_box_height: sample_context.transform_reference_box_height,
+                    resolved_transform_percentage: None,
                 },
             })
         });
@@ -8669,6 +8679,7 @@ pub(crate) fn evaluate_prepared_animations(
         has_transform_reference_box: sample_context.has_transform_reference_box,
         transform_reference_box_width: sample_context.transform_reference_box_width,
         transform_reference_box_height: sample_context.transform_reference_box_height,
+        resolved_transform_percentage: sample_context.resolved_transform_percentage,
         ..preparation.context
     };
 
@@ -9104,6 +9115,7 @@ mod tests {
             has_transform_reference_box: false,
             transform_reference_box_width: 0.0,
             transform_reference_box_height: 0.0,
+            resolved_transform_percentage: None,
         }
     }
 

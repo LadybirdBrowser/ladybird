@@ -36,6 +36,7 @@ use super::style_nodes::node_for_style_node;
 use super::{StyleNodeID, StyleRecordView, TransitionBaseline, TransitionBaselines};
 use crate::animations::animated_style_updates::{
     animations_of, clear_needs_animated_style_update, needs_animated_style_update,
+    note_no_transform_percentages_resolved, note_transform_percentages_resolved_against,
 };
 use crate::animations::animation::OwningElement;
 use crate::animations::animation_effect;
@@ -867,6 +868,11 @@ pub(crate) fn refresh_animations_into_each(
     for ((request, (sample, _)), result) in requests.iter_mut().zip(&samples).zip(&results) {
         sample.finish(main_thread, read, result);
         publish_animated_custom_properties(main_thread, read, request.target, request.working_set, result);
+        if let Some(reference_box) = result.transform_percentages_resolved_against {
+            note_transform_percentages_resolved_against(document, request.effects, reference_box);
+        } else if result.outcome != HostAnimationSampleOutcome::Unchanged {
+            note_no_transform_percentages_resolved(document, request.effects);
+        }
         if result.requires_post_compute_adjustments
             && let Some(node) = request.target.element.style_node_id()
         {

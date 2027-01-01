@@ -26,7 +26,7 @@ animation: 500 elements
   hostMemo: within 0
   cppInstalledStyles: within 8
   animationObjects: within 0
-  animationRecords: within 888
+  animationRecords: within 896
 transition: 500 elements
   initial: within 0
   ruleStore: within 0
@@ -55,4 +55,4 @@ transition: 500 elements
   hostMemo: within 0
   cppInstalledStyles: within 8
   animationObjects: within 0
-  animationRecords: within 1074
+  animationRecords: within 1082

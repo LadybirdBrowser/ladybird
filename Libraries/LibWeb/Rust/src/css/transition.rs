@@ -598,6 +598,7 @@ impl TransitionDecision {
             has_transform_reference_box: false,
             transform_reference_box_width: 0.0,
             transform_reference_box_height: 0.0,
+            resolved_transform_percentage: None,
         };
         context.set_transform_reference_box(reference_box);
         context
@@ -1887,6 +1888,7 @@ mod tests {
             has_transform_reference_box: false,
             transform_reference_box_width: 0.0,
             transform_reference_box_height: 0.0,
+            resolved_transform_percentage: None,
         }
     }
 

@@ -1,0 +1,10 @@
+After the first layout:
+  finished: matrix(0.92388, 0.382683, -0.382683, 0.92388, 5, 1)
+  paused: matrix(0.92388, 0.382683, -0.382683, 0.92388, 5, 1)
+  finished on ::before: matrix(0.92388, 0.382683, -0.382683, 0.92388, 5, 1)
+  finished while hidden: matrix(0.92388, 0.382683, -0.382683, 0.92388, 5, 1)
+Three times as high:
+  finished: matrix(0.92388, 0.382683, -0.382683, 0.92388, 5, 3)
+  paused: matrix(0.92388, 0.382683, -0.382683, 0.92388, 5, 3)
+  finished on ::before: matrix(0.92388, 0.382683, -0.382683, 0.92388, 5, 3)
+  finished while hidden: matrix(0.92388, 0.382683, -0.382683, 0.92388, 5, 3)

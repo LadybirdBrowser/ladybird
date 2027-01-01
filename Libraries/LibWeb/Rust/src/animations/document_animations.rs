@@ -96,6 +96,9 @@ pub struct DocumentAnimations {
     needing_animated_style_update_after_current_update: WeakEffectSet,
     /// The effects dirtied beside the transaction of a style update that flew, which the next style update samples.
     needing_animated_style_update_beside_flown_style_update: WeakEffectSet,
+    /// The effects whose last sample resolved percentages of transforms, which a layout that gives the box of their
+    /// target another size has sampled again.
+    resolving_transform_percentages: WeakEffectSet,
     /// https://www.w3.org/TR/web-animations-1/#pending-animation-event-queue
     pub(crate) pending_events: PendingAnimationEvents,
     /// https://www.w3.org/TR/web-animations-1/#timeline-associated-with-a-document
@@ -242,6 +245,7 @@ impl DocumentAnimations {
             self.needing_animated_style_update_after_current_update.remove(effect);
             self.needing_animated_style_update_beside_flown_style_update
                 .remove(effect);
+            self.resolving_transform_percentages.remove(effect);
         }
         self.associated.remove(animation);
         self.held_in_skipped_contents.remove(animation);
@@ -290,6 +294,11 @@ impl DocumentAnimations {
     /// The effects asked for an observation sample while an animated style update ran.
     pub(crate) fn needing_animated_style_update_after_current_update(&mut self) -> &mut WeakEffectSet {
         &mut self.needing_animated_style_update_after_current_update
+    }
+
+    /// The effects whose last sample resolved percentages of transforms.
+    pub(super) fn resolving_transform_percentages(&mut self) -> &mut WeakEffectSet {
+        &mut self.resolving_transform_percentages
     }
 
     pub(super) fn forget_effects_needing_animated_style_update(&mut self) {
