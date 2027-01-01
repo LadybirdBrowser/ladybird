@@ -12,7 +12,7 @@ use super::effect::EffectHandle;
 use super::ffi::element_tree_order;
 use super::provisional_transitions::TransitionTarget;
 use super::timeline_host::document_animations;
-use super::timing::AnimationPlayState;
+use super::timing::{AnimationPlayState, AnimationReplaceState};
 use crate::css::property_metadata::property_id;
 use crate::css::style::bridge::{
     AnimationOverlayPublication, FIRST_ELEMENT_REFERENCE_PSEUDO_ELEMENT_KIND,
@@ -192,7 +192,12 @@ fn collect_effects(data: &mut ElementData) -> bool {
     // A dirty effect may have just become irrelevant. Include it once so rebuilding the
     // animated overlay removes its terminal contribution.
     for dirty_effect in std::mem::take(&mut data.effects) {
-        if !effects.iter().any(|effect| effect.ptr_eq(&dirty_effect)) {
+        // NB: The effect of a removed animation no longer takes part in the style, even where script changes it.
+        let was_removed = dirty_effect
+            .borrow()
+            .associated_animation()
+            .is_some_and(|animation| animation.borrow().playback().replace_state == AnimationReplaceState::Removed);
+        if !was_removed && !effects.iter().any(|effect| effect.ptr_eq(&dirty_effect)) {
             effects.push(dirty_effect);
         }
     }

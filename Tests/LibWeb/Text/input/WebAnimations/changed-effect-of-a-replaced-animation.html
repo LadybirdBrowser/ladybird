@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<div id="otherTarget"></div>
+<script>
+    promiseTest(async () => {
+        const fillWithOpacity = (opacity, element = target) => {
+            const animation = element.animate({ opacity: [0, opacity] }, { duration: 1000, fill: "forwards" });
+            animation.finish();
+            return animation;
+        };
+        const replaced = fillWithOpacity(0.5);
+        fillWithOpacity(0.25);
+        await animationFrame();
+        await animationFrame();
+        const printOpacity = async title => {
+            println(`${title}: ${getComputedStyle(target).opacity}`);
+            await animationFrame();
+            await animationFrame();
+            println(`${title}, two frames later: ${getComputedStyle(target).opacity}`);
+        };
+        println(`replace state: ${replaced.replaceState}`);
+        await printOpacity("replaced");
+        replaced.effect.setKeyframes({ opacity: [0, 0.75] });
+        await printOpacity("new keyframes");
+        replaced.effect.updateTiming({ duration: 500 });
+        await printOpacity("new duration");
+        replaced.currentTime = 100;
+        await printOpacity("new time");
+        replaced.persist();
+        await printOpacity("persisted below the other one");
+
+        const changedWhileRemoved = fillWithOpacity(0.5, otherTarget);
+        const newer = fillWithOpacity(0.25, otherTarget);
+        await animationFrame();
+        await animationFrame();
+        newer.cancel();
+        await animationFrame();
+        await animationFrame();
+        changedWhileRemoved.effect.setKeyframes({ opacity: [0, 0.75] });
+        println(`removed and changed, without the other one: ${getComputedStyle(otherTarget).opacity}`);
+        changedWhileRemoved.persist();
+        println(`persisted without the other one: ${getComputedStyle(otherTarget).opacity}`);
+    });
+</script>
