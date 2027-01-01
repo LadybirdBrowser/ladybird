@@ -22,7 +22,6 @@ extern "C" {
 FlatPtr web_dom_document_cookie_string(Document*);
 void web_dom_document_receive_set_cookie_string(Document*, FlatPtr set_cookie_string);
 GC::ForeignCell* web_dom_document_font_computer(Document*);
-HTML::WindowProxy* web_dom_document_default_view(Document*);
 
 FlatPtr web_dom_document_cookie_string(Document* document)
 {
@@ -37,12 +36,6 @@ void web_dom_document_receive_set_cookie_string(Document* document, FlatPtr set_
 GC::ForeignCell* web_dom_document_font_computer(Document* document)
 {
     return &document->font_computer();
-}
-
-// NB: The bindings convert the WindowProxy to the object that scripts of the realm of the call see for it.
-HTML::WindowProxy* web_dom_document_default_view(Document* document)
-{
-    return document->default_view().ptr();
 }
 }
 

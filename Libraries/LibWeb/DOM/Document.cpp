@@ -504,22 +504,6 @@ void Document::update_highlight_states_if_needed(Layout::BegunRead const& read)
     RustFFI::rust_dom_update_highlight_states_if_needed(this, &read);
 }
 
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-document-defaultview
-GC::Ptr<HTML::WindowProxy> Document::default_view()
-{
-    // If this's browsing context is null, then return null.
-    if (!browsing_context())
-        return {};
-
-    // 2. Return this's browsing context's WindowProxy object.
-    return browsing_context()->window_proxy();
-}
-
-GC::Ptr<HTML::WindowProxy const> Document::default_view() const
-{
-    return const_cast<Document*>(this)->default_view();
-}
-
 // https://dom.spec.whatwg.org/#concept-document-origin
 URL::Origin Document::origin() const
 {

@@ -1118,7 +1118,6 @@ unsafe extern "C" {
     fn web_dom_document_cookie_string(document: *mut c_void) -> usize;
     fn web_dom_document_receive_set_cookie_string(document: *mut c_void, set_cookie_string: usize);
     fn web_dom_document_font_computer(document: *mut c_void) -> *mut c_void;
-    fn web_dom_document_default_view(document: *mut c_void) -> *mut c_void;
     fn web_dom_document_entry_document() -> *mut c_void;
     fn web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(document: *mut c_void);
 }
@@ -1458,6 +1457,8 @@ pub(crate) fn ready_state(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdl
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-document-defaultview
 pub(crate) fn default_view(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
+    // If this's browsing context is null, then return null.
+    // 2. Return this's browsing context's WindowProxy object.
     // NB: The conversion to a JS value finds the object that scripts of the realm of the call see for the WindowProxy.
     let window_proxy = window_proxy_of_document(this);
     // SAFETY: LibWeb returns null or a live WindowProxy.
@@ -1466,8 +1467,10 @@ pub(crate) fn default_view(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdl
 
 /// The WindowProxy of the browsing context of `document`, or null where it has none.
 pub(crate) fn window_proxy_of_document(document: &DomNode) -> *mut c_void {
-    // SAFETY: The node is a live document.
-    unsafe { web_dom_document_default_view(document_ptr(document)) }
+    // SAFETY: A node is only used on the main thread.
+    dom_bindings::document_browsing_context(unsafe { OnMainThreadByContract::new() }, document.cell())
+        .and_then(BrowsingContextRef::window_proxy)
+        .map_or(core::ptr::null_mut(), NonNull::as_ptr)
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#designMode
