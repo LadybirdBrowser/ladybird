@@ -217,7 +217,14 @@ impl ReadableByteStreamController {
         }
 
         // 3. Perform ? ReadableByteStreamControllerClose(this).
-        readable_byte_stream_controller_close(cx, *this)
+        readable_byte_stream_controller_close(cx, *this);
+
+        // AD-HOC: The spec has ReadableByteStreamControllerClose throw this error.
+        //         See: https://github.com/whatwg/streams/pull/1388
+        if stream.state() == ReadableStreamState::Errored {
+            return Err(Exception::Thrown(Throw::new(stream.stored_error())));
+        }
+        Ok(())
     }
 
     // https://streams.spec.whatwg.org/#rbs-controller-error
@@ -468,13 +475,13 @@ pub(crate) fn readable_byte_stream_controller_clear_pending_pull_intos(
 pub(crate) fn readable_byte_stream_controller_close(
     cx: &BrandedCallContext<'_>,
     controller: Ref<ReadableByteStreamController>,
-) -> WebIdlResult<()> {
+) {
     // 1. Let stream be controller.[[stream]].
     let stream = controller.stream();
 
     // 2. If controller.[[closeRequested]] is true or stream.[[state]] is not "readable", return.
     if controller.close_requested() || stream.state() != ReadableStreamState::Readable {
-        return Ok(());
+        return;
     }
 
     complete_rendering_pending_stream(stream);
@@ -485,7 +492,7 @@ pub(crate) fn readable_byte_stream_controller_close(
         controller.close_requested.set(true);
 
         // 2. Return.
-        return Ok(());
+        return;
     }
 
     // 4. If controller.[[pendingPullIntos]] is not empty,
@@ -506,7 +513,9 @@ pub(crate) fn readable_byte_stream_controller_close(
             readable_byte_stream_controller_error(cx, controller, error);
 
             // 3. Throw e.
-            return Err(Exception::Thrown(Throw::new(error)));
+            // AD-HOC: Only controller.close() throws e, since every other caller relies on these steps never throwing.
+            //         See: https://github.com/whatwg/streams/pull/1388
+            return;
         }
     }
 
@@ -515,7 +524,6 @@ pub(crate) fn readable_byte_stream_controller_close(
 
     // 6. Perform ! ReadableStreamClose(stream).
     readable_stream_close(cx.vm(), stream);
-    Ok(())
 }
 
 // https://streams.spec.whatwg.org/#readable-byte-stream-controller-commit-pull-into-descriptor

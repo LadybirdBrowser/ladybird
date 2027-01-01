@@ -608,12 +608,12 @@ impl ByteTeeState {
 
             // 2. If canceled1 is false, perform ! ReadableByteStreamControllerClose(branch1.[[controller]]).
             if !this.canceled1.get() {
-                readable_byte_stream_controller_close(cx, controller1).must();
+                readable_byte_stream_controller_close(cx, controller1);
             }
 
             // 3. If canceled2 is false, perform ! ReadableByteStreamControllerClose(branch2.[[controller]]).
             if !this.canceled2.get() {
-                readable_byte_stream_controller_close(cx, controller2).must();
+                readable_byte_stream_controller_close(cx, controller2);
             }
 
             // 4. If branch1.[[controller]].[[pendingPullIntos]] is not empty, perform
@@ -804,12 +804,12 @@ impl ByteTeeBYOBReadRequest {
 
             // 4. If byobCanceled is false, perform ! ReadableByteStreamControllerClose(byobBranch.[[controller]]).
             if !byob_canceled {
-                readable_byte_stream_controller_close(cx, byob_controller).must();
+                readable_byte_stream_controller_close(cx, byob_controller);
             }
 
             // 5. If otherCanceled is false, perform ! ReadableByteStreamControllerClose(otherBranch.[[controller]]).
             if !other_canceled {
-                readable_byte_stream_controller_close(cx, other_controller).must();
+                readable_byte_stream_controller_close(cx, other_controller);
             }
 
             // 6. If chunk is not undefined,
@@ -818,7 +818,9 @@ impl ByteTeeBYOBReadRequest {
 
                 // 2. If byobCanceled is false, perform
                 //    ! ReadableByteStreamControllerRespondWithNewView(byobBranch.[[controller]], chunk).
-                if !byob_canceled {
+                // AD-HOC: There's nothing to respond to if step 4 errored the branch, and so cleared its pending
+                //         pull-intos. See: https://github.com/whatwg/streams/pull/1388
+                if !byob_canceled && !byob_controller.pending_pull_intos_is_empty() {
                     cx.with_brand(|cx| {
                         readable_byte_stream_controller_respond_with_new_view(
                             cx,

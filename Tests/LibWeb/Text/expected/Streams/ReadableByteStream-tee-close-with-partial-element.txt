@@ -1,0 +1,62 @@
+Blob, every element size
+  Uint8Array
+  read: resolved done=false value=[5]
+  read: resolved done=true value=[0]
+  read: resolved done=true value=[0]
+  closed: resolved
+  Uint16Array
+  read: resolved done=false value=[4]
+  read: rejected with TypeError
+  read: rejected with TypeError
+  closed: rejected with TypeError
+  Uint32Array
+  read: resolved done=false value=[4]
+  read: rejected with TypeError
+  read: rejected with TypeError
+  closed: rejected with TypeError
+  Float64Array
+  read: rejected with TypeError
+  read: rejected with TypeError
+  read: rejected with TypeError
+  closed: rejected with TypeError
+  DataView
+  read: resolved done=false value=[5]
+  read: resolved done=true value=[0]
+  read: resolved done=true value=[0]
+  closed: resolved
+Response
+  read: resolved done=false value=[1684234849]
+  read: rejected with TypeError
+  other branch: resolved with "abcde"
+second branch
+  read: rejected with TypeError
+  closed: rejected with TypeError
+  other branch: resolved done=false value=[97]
+source closes after a branch let go of its reader
+  released read: rejected with TypeError
+  other branch: resolved done=false value=[1]
+  other branch: resolved done=true value=[]
+  errored branch: rejected with TypeError
+source closes during a default read
+  released read: rejected with TypeError
+  other branch: resolved done=false value=[1]
+  pulls: 2, BYOB request: null
+  other branch: resolved done=true value=[]
+  errored branch: rejected with TypeError
+other branch has a pending read
+  other branch: resolved done=false value=[1]
+  read: rejected with TypeError
+  other branch: resolved done=true value=[]
+  other branch closed: resolved
+both branches have part of an element
+  read: rejected with TypeError
+  other branch: rejected with TypeError
+other branch is canceled
+  read: rejected with TypeError
+  cancel: resolved
+tee of a branch
+  read: rejected with TypeError
+  other branch: resolved done=false value=[97]
+close() without a tee
+  read: rejected with TypeError
+  close() threw the stored error: true
