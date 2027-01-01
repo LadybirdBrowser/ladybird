@@ -124,7 +124,6 @@ impl DynamicsCompressorNode {
             reduction: 0.,
         });
         node.node.set_this(AnyAudioNode::DynamicsCompressorNode(node));
-        node.node.event_target().set_owner(node);
         node.threshold.set_owner(AnyAudioNode::DynamicsCompressorNode(node));
         node.knee.set_owner(AnyAudioNode::DynamicsCompressorNode(node));
         node.ratio.set_owner(AnyAudioNode::DynamicsCompressorNode(node));

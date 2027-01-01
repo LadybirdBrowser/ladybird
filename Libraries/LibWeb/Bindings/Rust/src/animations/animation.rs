@@ -240,14 +240,6 @@ impl AnyAnimation {
             Self::CSSTransition(animation) => cell_into_abi(animation),
         }
     }
-
-    fn event_target_owner(self) {
-        match self {
-            Self::Animation(animation) => animation.event_target.set_owner(animation),
-            Self::CSSAnimation(animation) => animation.event_target.set_owner(animation),
-            Self::CSSTransition(animation) => animation.event_target.set_owner(animation),
-        }
-    }
 }
 
 impl ToWorldValue for AnyAnimation {
@@ -293,7 +285,6 @@ pub(crate) fn animation_object(vm: &Vm, animation: &AnimationRecordRef) -> AnyAn
             unreachable!("only CSS animations and transitions get their objects lazily")
         }
     };
-    object.event_target_owner();
     animation.set_object_cell(NonNull::new(object.cell()));
     object
 }
@@ -353,7 +344,6 @@ impl Animation {
     ) -> Ref<Self> {
         // 1. Let animation be a new Animation object.
         let animation = allocate(vm, |_| Self::new(realm, AnimationRecordRef::new_script_animation()));
-        animation.event_target.set_owner(animation);
         animation.record.set_object_cell(NonNull::new(cell_into_abi(animation)));
 
         // 2. Run the procedure to set the timeline of an animation on animation passing timeline as the new timeline;

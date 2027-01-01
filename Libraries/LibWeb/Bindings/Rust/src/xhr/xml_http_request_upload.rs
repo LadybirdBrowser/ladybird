@@ -33,11 +33,9 @@ impl Wrappable for XMLHttpRequestUpload {
 
 impl XMLHttpRequestUpload {
     pub(crate) fn create(vm: &Vm) -> Ref<Self> {
-        let upload = allocate(vm, |_| Self {
+        allocate(vm, |_| Self {
             target: XMLHttpRequestEventTarget::new(),
-        });
-        upload.event_target().set_owner(upload);
-        upload
+        })
     }
 
     pub(crate) fn event_target(&self) -> &CppEventTarget {

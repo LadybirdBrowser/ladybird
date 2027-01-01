@@ -124,7 +124,6 @@ impl SharedWorker {
             port: outside_port,
             agent: GcRefCell::new(None),
         });
-        worker.event_target.set_owner(worker);
 
         // 11. Enqueue the following steps to the shared worker manager:
         // NB: The actual shared worker manager is owned by the UI process. It will either start a new worker agent or

@@ -458,12 +458,10 @@ impl Wrappable for Clipboard {
 
 impl Clipboard {
     pub(crate) fn create(vm: &Vm, realm: Gc<Realm>) -> Ref<Clipboard> {
-        let clipboard = allocate(vm, |_| Clipboard {
+        allocate(vm, |_| Clipboard {
             event_target: CppEventTarget::new(),
             realm,
-        });
-        clipboard.event_target.set_owner(clipboard);
-        clipboard
+        })
     }
 
     // https://w3c.github.io/clipboard-apis/#dom-clipboard-read

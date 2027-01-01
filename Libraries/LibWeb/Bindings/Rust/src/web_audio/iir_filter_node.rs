@@ -98,7 +98,6 @@ impl IIRFilterNode {
             feedback: normalized_feedback.clone(),
         });
         node.node.set_this(AnyAudioNode::IIRFilterNode(node));
-        node.node.event_target().set_owner(node);
 
         // https://webaudio.github.io/web-audio-api/#IIRFilterNode
         // FIXME: Set tail-time to yes

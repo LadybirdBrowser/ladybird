@@ -67,7 +67,6 @@ impl MediaQueryList {
             matches: Cell::new(false),
             has_changed_state: Cell::new(false),
         });
-        object.event_target.set_owner(object);
         object.evaluate(vm);
         add_media_query_list(vm, on_main_thread(vm), object.document.cell(), object);
         object

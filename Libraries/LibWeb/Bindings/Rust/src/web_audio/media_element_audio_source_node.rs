@@ -43,7 +43,6 @@ impl MediaElementAudioSourceNode {
             media_element,
         });
         node.node.set_this(AnyAudioNode::MediaElementAudioSourceNode(node));
-        node.node.event_target().set_owner(node);
         Ok(node)
     }
 

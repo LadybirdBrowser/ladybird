@@ -38,11 +38,9 @@ impl RTCSFrameReceiverTransform {
     // https://w3c.github.io/webrtc-encoded-transform/#dom-rtcsframereceivertransform-rtcsframereceivertransform
     pub(crate) fn construct(cx: &BrandedCallContext<'_>, _: SFrameTransformOptions) -> WebIdlResult<Ref<Self>> {
         // FIXME: RTCSFrameReceiverTransform is a stub. Wire up the options once SFrame transforms are implemented.
-        let transform = allocate(cx.vm(), |_| Self {
+        Ok(allocate(cx.vm(), |_| Self {
             event_target: CppEventTarget::new(),
             realm: cx.realm(),
-        });
-        transform.event_target.set_owner(transform);
-        Ok(transform)
+        }))
     }
 }

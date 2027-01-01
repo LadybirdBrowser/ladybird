@@ -35,10 +35,8 @@ impl SFrameDecrypterStream {
         cx: &BrandedCallContext<'_>,
         _options: SFrameTransformOptions,
     ) -> WebIdlResult<Ref<SFrameDecrypterStream>> {
-        let object = allocate(cx.vm(), |_| SFrameDecrypterStream {
+        Ok(allocate(cx.vm(), |_| SFrameDecrypterStream {
             event_target: CppEventTarget::new(),
-        });
-        object.event_target.set_owner(object);
-        Ok(object)
+        }))
     }
 }

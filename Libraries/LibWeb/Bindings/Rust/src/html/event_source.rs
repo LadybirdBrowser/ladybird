@@ -250,7 +250,6 @@ impl EventSource {
             fetch_controller: GcRefCell::new(None),
             reconnection_timer: GcRefCell::new(None),
         });
-        ev.event_target.set_owner(ev);
 
         // 2. Let settings be ev's relevant settings object.
         let settings = relevant_settings_object(realm.global_object());

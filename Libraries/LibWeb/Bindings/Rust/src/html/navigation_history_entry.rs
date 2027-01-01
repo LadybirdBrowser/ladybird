@@ -46,13 +46,11 @@ impl Wrappable for NavigationHistoryEntry {
 impl NavigationHistoryEntry {
     /// A new NavigationHistoryEntry in the relevant realm of the Window, whose session history entry is the entry.
     pub(crate) fn create(vm: &Vm, window: &CppWindow, session_history_entry: Rc<SessionHistoryEntry>) -> Ref<Self> {
-        let entry = allocate(vm, |_| Self {
+        allocate(vm, |_| Self {
             event_target: CppEventTarget::new(),
             window: window.clone(),
             session_history_entry,
-        });
-        entry.event_target.set_owner(entry);
-        entry
+        })
     }
 
     pub(crate) fn event_target(&self) -> &CppEventTarget {

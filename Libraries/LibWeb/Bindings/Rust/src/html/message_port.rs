@@ -162,7 +162,6 @@ impl MessagePort {
 
     pub(crate) fn create(vm: &Vm, realm: Gc<Realm>) -> Ref<Self> {
         let port = allocate(vm, |defer_gc| Self::new(defer_gc, realm));
-        port.event_target.set_owner(port);
         MESSAGE_PORTS.with_borrow_mut(|message_ports| message_ports.add(vm, port));
         port
     }

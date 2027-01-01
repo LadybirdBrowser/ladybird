@@ -42,7 +42,6 @@ impl ManagedMediaSource {
         let media_source = allocate(cx.vm(), |_| Self {
             media_source: MediaSource::new(cx.vm(), cx.realm()),
         });
-        media_source.media_source.event_target().set_owner(media_source);
         media_source
             .media_source
             .set_this(AnyMediaSource::ManagedMediaSource(media_source));

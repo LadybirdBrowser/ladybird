@@ -45,7 +45,7 @@ impl Wrappable for SpeechSynthesisUtterance {
 )]
 impl SpeechSynthesisUtterance {
     pub(crate) fn construct(cx: &BrandedCallContext<'_>, text: Utf16String) -> WebIdlResult<Ref<Self>> {
-        let utterance = allocate(cx.vm(), |_| Self {
+        Ok(allocate(cx.vm(), |_| Self {
             event_target: CppEventTarget::new(),
             text: RefCell::new(text),
             lang: RefCell::new(Utf16String::default()),
@@ -53,9 +53,7 @@ impl SpeechSynthesisUtterance {
             volume: Cell::new(1.0),
             rate: Cell::new(1.0),
             pitch: Cell::new(1.0),
-        });
-        utterance.event_target.set_owner(utterance);
-        Ok(utterance)
+        }))
     }
 
     // https://wicg.github.io/speech-api/#dom-speechsynthesisutterance-text

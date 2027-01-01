@@ -109,7 +109,6 @@ impl BiquadFilterNode {
             ),
         });
         node.node.set_this(AnyAudioNode::BiquadFilterNode(node));
-        node.node.event_target().set_owner(node);
         node.frequency.set_owner(AnyAudioNode::BiquadFilterNode(node));
         node.detune.set_owner(AnyAudioNode::BiquadFilterNode(node));
         node.q.set_owner(AnyAudioNode::BiquadFilterNode(node));

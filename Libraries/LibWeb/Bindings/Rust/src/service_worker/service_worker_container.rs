@@ -304,7 +304,6 @@ impl ServiceWorkerContainer {
             realm,
             ready_promises: GcRefCell::new(Vec::new()),
         });
-        container.event_target.set_owner(container);
         data.service_worker_container.set(Some(container));
         container
     }

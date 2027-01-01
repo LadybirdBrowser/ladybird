@@ -101,7 +101,6 @@ impl CloseWatcher {
             window,
             internal_close_watcher: Cell::new(None),
         });
-        this.event_target.set_owner(this);
 
         // 1. If this's relevant global object's associated Document is not fully active, then throw an
         //    "InvalidStateError" DOMException.

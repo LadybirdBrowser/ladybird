@@ -67,14 +67,12 @@ impl Wrappable for Screen {
 
 impl Screen {
     pub(crate) fn create(vm: &Vm, realm: Gc<Realm>, window: CppCell) -> Ref<Self> {
-        let object = allocate(vm, |_| Screen {
+        allocate(vm, |_| Screen {
             event_target: CppEventTarget::new(),
             realm,
             window,
             orientation: GcRefCell::new(None),
-        });
-        object.event_target.set_owner(object);
-        object
+        })
     }
 
     fn area(&self, area: ScreenArea) -> IntRect {

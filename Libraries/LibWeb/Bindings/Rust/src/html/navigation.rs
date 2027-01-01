@@ -318,7 +318,7 @@ pub(crate) fn structured_serialize_session_history_state(
 
 impl Navigation {
     pub(crate) fn create(vm: &Vm, window: CppWindow) -> Ref<Self> {
-        let navigation = allocate(vm, |_| Self {
+        allocate(vm, |_| Self {
             event_target: CppEventTarget::new(),
             window,
             entry_list: GcRefCell::new(Vec::new()),
@@ -331,9 +331,7 @@ impl Navigation {
             ongoing_api_method_tracker: RecordedCell::new(None),
             upcoming_traverse_api_method_trackers: GcRefCell::new(HashMap::new()),
             was_initial_about_blank_opened: Cell::new(false),
-        });
-        navigation.event_target.set_owner(navigation);
-        navigation
+        })
     }
 
     fn realm(&self) -> Gc<Realm> {

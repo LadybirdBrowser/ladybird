@@ -60,7 +60,6 @@ impl ConvolverNode {
             normalize: Cell::new(!options.disable_normalization),
         });
         node.node.set_this(AnyAudioNode::ConvolverNode(node));
-        node.node.event_target().set_owner(node);
         node.node.queue_render_node_creation(create_convolver_render_node(
             node.node.node_id(),
             BaseAudioContext::RENDER_QUANTUM_SIZE as usize,

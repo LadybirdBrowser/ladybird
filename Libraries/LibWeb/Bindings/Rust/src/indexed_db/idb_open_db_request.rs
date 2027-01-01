@@ -42,10 +42,8 @@ impl Wrappable for IDBOpenDBRequest {
 impl IDBOpenDBRequest {
     // NOTE: The source of an open request is always null.
     pub(crate) fn create(vm: &Vm) -> Ref<IDBOpenDBRequest> {
-        let request = allocate(vm, |_| IDBOpenDBRequest {
+        allocate(vm, |_| IDBOpenDBRequest {
             request: IDBRequest::new(IDBRequestSource::Empty),
-        });
-        request.request.event_target().set_owner(request);
-        request
+        })
     }
 }

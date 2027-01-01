@@ -114,9 +114,7 @@ impl IDBRequest {
     }
 
     pub(crate) fn create(vm: &Vm, source: IDBRequestSource) -> Ref<IDBRequest> {
-        let request = allocate(vm, |_| IDBRequest::new(source));
-        request.event_target.set_owner(request);
-        request
+        allocate(vm, |_| IDBRequest::new(source))
     }
 
     pub(crate) fn event_target(&self) -> &CppEventTarget {

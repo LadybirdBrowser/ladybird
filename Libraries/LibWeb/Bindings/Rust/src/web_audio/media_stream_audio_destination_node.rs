@@ -157,7 +157,6 @@ impl MediaStreamAudioDestinationNode {
             pipe: OnceCell::new(),
         });
         node.node.set_this(AnyAudioNode::MediaStreamAudioDestinationNode(node));
-        node.node.event_target().set_owner(node);
 
         // https://webaudio.github.io/web-audio-api/#MediaStreamAudioDestinationNode
         let default_options = AudioNodeDefaultOptions {

@@ -47,7 +47,6 @@ impl VideoTrackList {
             video_tracks: GcRefCell::new(Vec::new()),
             media_element,
         });
-        list.event_target.set_owner(list);
         list.this.set(Some(list));
         list
     }

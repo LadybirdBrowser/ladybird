@@ -201,7 +201,6 @@ impl AudioWorkletNode {
             pipe: RefCell::new(None),
         });
         node.node.set_this(AnyAudioNode::AudioWorkletNode(node));
-        node.node.event_target().set_owner(node);
         node.node
             .initialize_audio_node_options(cx, &options.parent, &AudioNodeDefaultOptions::default())?;
 

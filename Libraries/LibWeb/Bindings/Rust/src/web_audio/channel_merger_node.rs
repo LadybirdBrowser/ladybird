@@ -61,7 +61,6 @@ impl ChannelMergerNode {
             number_of_inputs: options.number_of_inputs,
         });
         node.node.set_this(AnyAudioNode::ChannelMergerNode(node));
-        node.node.event_target().set_owner(node);
 
         // Default options for channel count and interpretation
         // https://webaudio.github.io/web-audio-api/#ChannelMergerNode

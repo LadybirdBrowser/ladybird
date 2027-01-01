@@ -185,7 +185,6 @@ impl VTTCue {
             // 15. Let cue’s WebVTT cue text alignment be center alignment.
             text_alignment: Cell::new(AlignSetting::Center),
         });
-        cue.cue.event_target().set_owner(cue);
 
         // 16. Return the VTTCue object representing cue.
         Ok(cue)

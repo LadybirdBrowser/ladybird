@@ -141,7 +141,6 @@ impl AudioContext {
         context
             .context
             .initialize(cx.vm(), AnyBaseAudioContext::AudioContext(context));
-        context.context.event_target().set_owner(context);
         context.context.listener.set(Some(AudioListener::create(
             cx.vm(),
             AnyBaseAudioContext::AudioContext(context),
