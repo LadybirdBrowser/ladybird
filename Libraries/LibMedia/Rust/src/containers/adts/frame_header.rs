@@ -11,6 +11,7 @@ use crate::codecs::bit_reader::BitReader;
 use crate::container_id::ContainerID;
 use crate::containers::audio_frames;
 use crate::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
+use ak::time::Duration;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
@@ -136,6 +137,19 @@ impl audio_frames::FrameHeader for FrameHeader {
             return None;
         }
         Some(header)
+    }
+
+    fn default_timing(&self) -> audio_frames::AudioTiming {
+        if u32::from(self.audio_object_type) != aac::LOW_COMPLEXITY_AUDIO_OBJECT_TYPE {
+            return audio_frames::AudioTiming::default();
+        }
+        // ADTS has no encoder delay field. Assume the minimum AAC-LC delay of one core block.
+        let block = Duration::from_time_units(i64::from(Self::SAMPLES_PER_BLOCK), 1, self.sample_rate);
+        audio_frames::AudioTiming {
+            delay: block,
+            seek_preroll: block,
+            output_end: None,
+        }
     }
 
     fn sample_rate(&self) -> u32 {
