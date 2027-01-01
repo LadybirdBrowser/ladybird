@@ -501,8 +501,6 @@ pub enum MediaStep {
     /// Removes the tasks of the media element event task source of the element from their task queues, as the media
     /// element load algorithm does.
     RemovePendingTasks,
-    /// Creates the playback manager of the element, which plays a live source where the argument is not zero.
-    CreatePlaybackManager,
     /// Tells the page of the element, the player of a Picture-in-Picture window, whether its controls show, which the
     /// argument says.
     PictureInPicturePlayerControlsVisibilityChanged,

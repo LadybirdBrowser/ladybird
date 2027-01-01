@@ -492,7 +492,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "LibWeb/DOM/OpaqueCxx.h".to_string(),
         "LibWeb/DOM/QualifiedName.h".to_string(),
         "LibWeb/HTMLTokenizerRustFFI.h".to_string(),
-        "LibWeb/MediaClient/PlaybackManagerField.h".to_string(),
         "LibWebCommon/DOM/NodeType.h".to_string(),
         "LibWebCommon/Forward.h".to_string(),
         "LibWebCommon/HTML/CrossProcessId.h".to_string(),
@@ -699,7 +698,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("ElementDataField", "Web::DOM::ElementData"),
         ("StringField", "AK::Utf16String"),
         ("FlyStringField", "AK::Utf16FlyString"),
-        ("PlaybackManagerField", "MediaClient::PlaybackManagerField"),
+        ("PlaybackManagerField", "void const*"),
         // NB: Rust hands the registry back to C++, which alone names it.
         ("RawCustomElementRegistry", "Web::HTML::CustomElementRegistry*"),
         // NB: The cell of the pointers of a navigable, which the bindings make.

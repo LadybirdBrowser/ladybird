@@ -61,7 +61,7 @@ unsafe extern "C" {
     fn web_page_client_id(page_client: *mut c_void) -> u64;
     fn web_page_client_allocate_cross_process_id(page_client: *mut c_void, id: &mut CrossProcessId);
     fn web_page_client_device_pixels_per_css_pixel(page_client: *mut c_void) -> f64;
-    fn web_page_client_audio_context_playback_group(page_client: *mut c_void) -> u64;
+    fn web_page_client_audio_playback_group(page_client: *mut c_void) -> u64;
     fn web_page_client_maximum_frames_per_second(page_client: *mut c_void) -> f64;
     fn web_page_client_wait_for_display_tick(page_client: *mut c_void) -> bool;
     fn web_page_client_page_did_report_worker_exception(
@@ -232,9 +232,9 @@ impl CppPageClient {
         unsafe { web_page_client_device_pixels_per_css_pixel(self.0.as_ptr()) }
     }
 
-    pub(crate) fn audio_context_playback_group(&self) -> PlaybackGroupId {
+    pub(crate) fn audio_playback_group(&self) -> PlaybackGroupId {
         // SAFETY: The page client is live.
-        PlaybackGroupId::new(unsafe { web_page_client_audio_context_playback_group(self.0.as_ptr()) })
+        PlaybackGroupId::new(unsafe { web_page_client_audio_playback_group(self.0.as_ptr()) })
     }
 
     pub(crate) fn maximum_frames_per_second(&self) -> f64 {

@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-// The C ABI of the client, for the C++ facade in LibWeb/MediaClient.
+// The C ABI of the client, for LibWeb.
 
 #![allow(unsafe_code)]
 #![allow(clippy::missing_safety_doc)]
@@ -14,13 +14,11 @@ use crate::live_audio_feed::LiveAudioFeed;
 use crate::remote_audio_encoder::RemoteAudioEncoder;
 use crate::remote_live_audio_source::RemoteLiveAudioSource;
 use crate::remote_live_picture_source::RemoteLivePictureSource;
-use crate::remote_playback_manager::RemotePlaybackManager;
 use crate::remote_video_encoder::RemoteVideoEncoder;
 use ak::shared_memory_value::{DurationRepresentation, SharedMemoryCodec};
 use ak::time::Duration;
 use ak::time::MonotonicTime;
 use core::ffi::c_void;
-use libaudio_rust::playback_group_id::PlaybackGroupId;
 use libaudio_rust::sample_specification::SampleSpecification;
 use libipc_rust::transport_handle_ffi::{FfiTransportHandle, transport_handle_from_ffi};
 use libipc_rust::wire::Decoder;
@@ -35,7 +33,6 @@ use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory};
 use libmedia_rust::demuxer_registry::is_supported_file_container;
 use libmedia_rust::frame_flags::FrameFlags;
 use libmedia_rust::gfx::IntSize;
-use libmedia_rust::playback_mode::PlaybackMode;
 use libmediadecoders_rust::ffmpeg::ffmpeg_audio_decoder::FFmpegAudioDecoder;
 use libmediadecoders_rust::ffmpeg::ffmpeg_decoder_shim::FFmpegLibrary;
 use std::rc::Rc;
@@ -298,48 +295,6 @@ pub unsafe extern "C" fn media_client_audio_decoder_write_next_block(
 #[unsafe(no_mangle)]
 pub extern "C" fn media_client_forget_client_of_this_thread() {
     Client::forget_client_of_this_thread();
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_create(
-    audio_group: u64,
-    mode: PlaybackMode,
-) -> *const RemotePlaybackManager {
-    Rc::into_raw(RemotePlaybackManager::create(PlaybackGroupId::new(audio_group), mode))
-}
-
-// One more reference to the playback manager, for Rust code that C++ lends the facade's manager to.
-pub unsafe fn playback_manager_from_facade(
-    playback_manager: *const RemotePlaybackManager,
-) -> Rc<RemotePlaybackManager> {
-    // SAFETY: The caller lends a manager that a facade holds.
-    unsafe { borrow_rc(playback_manager) }
-}
-
-// The facade lets go of the playback manager.
-pub fn release_playback_manager_of_facade(playback_manager: Rc<RemotePlaybackManager>) {
-    playback_manager.set_on_playback_state_change(None);
-    playback_manager.set_on_playback_state_settled_change(None);
-    playback_manager.set_on_duration_change(None);
-    playback_manager.set_on_buffered_ranges_change(None);
-    playback_manager.set_on_seek_decided(None);
-    playback_manager.set_on_seekable_ranges_change(None);
-    playback_manager.set_on_error(None);
-    drop(playback_manager);
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_playback_manager_destroy(playback_manager: *const RemotePlaybackManager) {
-    // SAFETY: The facade gives up its reference.
-    release_playback_manager_of_facade(unsafe { adopt_rc(playback_manager) });
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_set_audio_group(
-    playback_manager: &RemotePlaybackManager,
-    audio_group: u64,
-) {
-    playback_manager.set_audio_group(PlaybackGroupId::new(audio_group));
 }
 
 // Null if there is no channel for the samples of the source.

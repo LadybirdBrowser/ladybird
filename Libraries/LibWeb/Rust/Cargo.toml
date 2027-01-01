@@ -21,6 +21,7 @@ encoding_rs = "0.8.44"
 foldhash = "0.2"
 hashbrown = "0.17.1"
 indexmap = "2"
+libaudio_rust = { path = "../../LibAudio/Rust" }
 libcompositing_rust = { path = "../../LibCompositing/Rust" }
 libgc_api = { path = "../../LibGC/RustAPI" }
 libcore_rust = { path = "../../LibCore/Rust" }
@@ -50,7 +51,6 @@ ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 
 [dev-dependencies]
-libaudio_rust = { path = "../../LibAudio/Rust" }
 ladybird_test_links = { path = "../../../Meta/RustTestLinks", features = ["harfbuzz"] }
 libweb_css_parser = { path = "../CSS/Parser/Rust", features = ["test-support"] }
 libweb_test_allocations = { path = "../../../Tests/LibWeb/AllocationCount" }

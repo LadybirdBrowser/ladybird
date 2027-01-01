@@ -51,7 +51,6 @@
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Infra/SerializedURL.h>
-#include <LibWeb/MediaClient/RemotePlaybackManager.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
@@ -2590,24 +2589,9 @@ void PageClient::page_did_update_primary_selection(Utf16String const& text)
 
 // The UI process derives the group from the page's ID too, and has the AudioServer play it while the page hosts
 // documents.
-static Audio::PlaybackGroupId audio_playback_group(Web::PageId page_id)
+Audio::PlaybackGroupId PageClient::audio_playback_group()
 {
-    return Audio::PlaybackGroupId { page_id.value() };
-}
-
-Audio::PlaybackGroupId PageClient::audio_context_playback_group()
-{
-    return audio_playback_group(m_id);
-}
-
-MediaClient::OwnedRemotePlaybackManager PageClient::create_media_playback_manager(MediaClient::PlaybackMode mode)
-{
-    return MediaClient::OwnedRemotePlaybackManager::create(audio_playback_group(m_id), mode);
-}
-
-void PageClient::rebind_media_playback_manager(MediaClient::RemotePlaybackManager const& playback_manager)
-{
-    playback_manager.set_audio_group(audio_playback_group(m_id));
+    return Audio::PlaybackGroupId { m_id.value() };
 }
 
 // The UI process takes the label of a camera stream for the ID of the page it captures for.
@@ -2618,7 +2602,7 @@ NonnullRefPtr<Camera::CaptureStream::CreatePromise> PageClient::create_camera_ca
 
 NonnullRefPtr<Audio::RecordStream::CreatePromise> PageClient::create_audio_record_stream(StringView device_id, Audio::RecordStream::RecordCallback callback)
 {
-    return Audio::RecordStream::create(device_id, audio_playback_group(m_id), move(callback));
+    return Audio::RecordStream::create(device_id, audio_playback_group(), move(callback));
 }
 
 void PageClient::page_did_change_media_session_state(Optional<Web::MediaSession::MediaSessionState> const& state)

@@ -15,7 +15,6 @@
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
-#include <LibWeb/MediaClient/RemotePlaybackManager.h>
 #include <LibWeb/MediaSourceExtensions/MediaSource.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/StorageAPI/StorageKey.h>
@@ -87,11 +86,6 @@ void run_media_step(DOM::Node* node, DOM::RustFFI::MediaStep step, double argume
             return task.source() == media_element_event_task_source(self);
         });
         return;
-    case Step::CreatePlaybackManager: {
-        auto mode = argument != 0 ? MediaClient::PlaybackMode::Live : MediaClient::PlaybackMode::Default;
-        DOM::RustFFI::rust_html_media_adopt_playback_manager(&media_core(self), self.document().page().client().create_media_playback_manager(mode).leak());
-        return;
-    }
     case Step::PictureInPicturePlayerControlsVisibilityChanged:
         self.document().page().client().page_did_change_picture_in_picture_player_controls_visibility(argument != 0);
         return;
@@ -160,13 +154,9 @@ Compositor::CompositorConnection const* web_dom_node_compositor_connection(Node*
     return node->document().page().compositor_host().compositor_connection();
 }
 
-void web_html_media_element_adopting_steps(Node* element, Node* old_document)
+u64 web_html_audio_playback_group_of_page(Node* document)
 {
-    // The element's sound plays for the page of the document it is in, without restarting its playback.
-    auto& page = element->document().page();
-    auto* playback_manager = rust_html_media_core(element)->playback_manager.playback_manager();
-    if (playback_manager && &as<Document>(*old_document).page() != &page)
-        page.client().rebind_media_playback_manager(MediaClient::RemotePlaybackManager { *playback_manager });
+    return as<Document>(*document).page().client().audio_playback_group().value();
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource

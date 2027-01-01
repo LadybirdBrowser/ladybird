@@ -16,21 +16,20 @@ use ak::{Generation, GenerationCounter};
 use core::cell::Cell;
 use core::cell::OnceCell;
 use core::cell::RefCell;
-use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use ak::Utf16StringUnits;
 use ak::time::{Duration, MonotonicTime};
+use libaudio_rust::playback_group_id::PlaybackGroupId;
 use libgc_api::Trace;
 use libgc_api::Visitor;
 use libmedia_rust::media_support::MediaSupport;
+use libmedia_rust::playback_mode::PlaybackMode;
 use libmedia_rust::playback_states::playback_state::PlaybackState;
 use libmedia_rust::seek_mode::SeekDecision;
 use libmediaclient_rust::client::Client;
-use libmediaclient_rust::ffi::playback_manager_from_facade;
-use libmediaclient_rust::ffi::release_playback_manager_of_facade;
 use libmediaclient_rust::remote_playback_manager::RemotePlaybackManager;
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
@@ -139,6 +138,8 @@ pub struct MediaCore {
     pub timeline_offset: Cell<f64>,
     // The playback manager that decodes and plays the media data of the element.
     pub playback_manager: PlaybackManagerField,
+    // Tells each playback manager that the element had from the ones before it.
+    pub playback_manager_generation: Cell<u64>,
     /// The MEDIA_* flags of the element.
     pub flags: Cell<u32>,
     /// Moves on as the resource selection algorithm of the element reaches its waiting step, or starts over, which tells
@@ -201,10 +202,8 @@ impl RustPayload for MediaCore {
             playback_rate: Cell::new(1.0),
             volume: Cell::new(1.0),
             timeline_offset: Cell::new(f64::NAN),
-            playback_manager: PlaybackManagerField {
-                playback_manager: Cell::new(core::ptr::null()),
-                generation: Cell::new(0),
-            },
+            playback_manager: PlaybackManagerField(Cell::new(None)),
+            playback_manager_generation: Cell::new(0),
             flags: Cell::new(MEDIA_INITIAL_FLAGS),
             source_selection_wait: GenerationCounter::new(),
             source_candidate: NodeMember::null(),
@@ -235,7 +234,7 @@ pub(crate) static AUDIO_PAYLOAD: PayloadClass = payload_class::<MediaCore>();
 
 unsafe extern "C" {
     // None of these runs script, or updates style or layout.
-    fn web_html_media_element_adopting_steps(element: RawNodeRef, old_document: RawNodeRef);
+    fn web_html_audio_playback_group_of_page(document: RawNodeRef) -> u64;
 }
 
 /// The state of a media element that only Rust reads.
@@ -487,44 +486,26 @@ enum IgnoreLoopAttribute {
     Yes,
 }
 
-// A reference to a playback manager, laid out as C++'s MediaClient::PlaybackManagerField. The generation tells each
-// playback manager the element had from the ones before it.
-#[repr(C)]
-pub struct PlaybackManagerField {
-    playback_manager: Cell<*const RemotePlaybackManager>,
-    generation: Cell<u64>,
-}
+/// A reference to the playback manager of a media element.
+#[repr(transparent)]
+pub struct PlaybackManagerField(Cell<Option<Rc<RemotePlaybackManager>>>);
 
 impl PlaybackManagerField {
     fn get(&self) -> Option<Rc<RemotePlaybackManager>> {
-        let playback_manager = self.playback_manager.get();
-        if playback_manager.is_null() {
-            return None;
-        }
-        // SAFETY: The field holds a reference to the playback manager, of which this makes one more.
-        Some(unsafe { playback_manager_from_facade(playback_manager) })
-    }
-
-    pub(super) fn is_set(&self) -> bool {
-        !self.playback_manager.get().is_null()
-    }
-
-    pub(super) fn generation_of_current(&self) -> Option<u64> {
-        self.is_set().then(|| self.generation.get())
-    }
-
-    fn adopt(&self, playback_manager: *const RemotePlaybackManager) {
-        self.clear();
-        self.playback_manager.set(playback_manager);
-        self.generation.set(self.generation.get().wrapping_add(1));
+        let playback_manager = self.0.take();
+        self.0.set(playback_manager.clone());
+        playback_manager
     }
 
     fn clear(&self) {
-        let old_playback_manager = self.playback_manager.replace(core::ptr::null());
-        if !old_playback_manager.is_null() {
-            // SAFETY: The field held this reference, which it gives up.
-            release_playback_manager_of_facade(unsafe { Rc::from_raw(old_playback_manager) });
-        }
+        let Some(playback_manager) = self.0.take() else { return };
+        playback_manager.set_on_playback_state_change(None);
+        playback_manager.set_on_playback_state_settled_change(None);
+        playback_manager.set_on_duration_change(None);
+        playback_manager.set_on_buffered_ranges_change(None);
+        playback_manager.set_on_seek_decided(None);
+        playback_manager.set_on_seekable_ranges_change(None);
+        playback_manager.set_on_error(None);
     }
 }
 
@@ -550,6 +531,13 @@ pub(crate) fn media_core(element: &NodeRef) -> &MediaCore {
 }
 
 impl MediaCore {
+    /// Which of the playback managers that the element had is its one now, if it has one.
+    pub(super) fn current_playback_manager_generation(&self) -> Option<u64> {
+        self.playback_manager
+            .get()
+            .map(|_| self.playback_manager_generation.get())
+    }
+
     #[inline(always)]
     pub(crate) fn has(&self, flag: u32) -> bool {
         self.flags.get() & flag != 0
@@ -861,8 +849,13 @@ pub(crate) fn adopting_steps(tree: &mut TreeChange<'_, '_>, element: NodeRef, ol
     //     active document resumes it. Without the former, the latter would find a fetch controller that is still live
     //     and start a second fetch on top of it.
     document_followers::adopting_steps(tree, element, old_document);
-    // SAFETY: The element and the document are live.
-    unsafe { web_html_media_element_adopting_steps(element, old_document) };
+    // The element's sound plays for the page of the document it is in, without restarting its playback.
+    if let Some(playback_manager) = media_core(&element).playback_manager.get() {
+        let audio_group = audio_playback_group_of_page(element.document());
+        if audio_group != audio_playback_group_of_page(old_document) {
+            playback_manager.set_audio_group(audio_group);
+        }
+    }
     (ops().adopted)(element.cell(), old_document.cell());
     media_presentation::adopting_steps(tree, element, old_document);
 
@@ -951,7 +944,7 @@ pub fn media_element_playback_manager(cx: impl OnMainThread, element: &NodeCell)
 }
 
 pub(crate) fn has_playback_manager(_main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
-    media_core(&element).playback_manager.is_set()
+    media_core(&element).playback_manager.get().is_some()
 }
 
 pub(crate) fn playback_manager_state(main_thread: &mut MainThread<'_>, element: NodeRef) -> PlaybackState {
@@ -3102,12 +3095,20 @@ pub(super) fn report_playback_debug_info(main_thread: &mut MainThread<'_>, eleme
     })));
 }
 
-// Makes `playback_manager`, a reference that the caller gives up, the playback manager of the element whose core
-// `core` is, and lets go of the one it had.
-#[allow(clippy::missing_safety_doc)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_adopt_playback_manager(core: &MediaCore, playback_manager: *const c_void) {
-    core.playback_manager.adopt(playback_manager.cast());
+/// The group that the sound of the page of `document` plays in.
+fn audio_playback_group_of_page(document: NodeRef) -> PlaybackGroupId {
+    // SAFETY: The document is live.
+    PlaybackGroupId::new(unsafe { web_html_audio_playback_group_of_page(document) })
+}
+
+/// Gives `element` a new playback manager, in place of the one it may have had.
+pub(super) fn replace_playback_manager(_: &mut MainThread<'_>, element: NodeRef, mode: PlaybackMode) {
+    let playback_manager = RemotePlaybackManager::create(audio_playback_group_of_page(element.document()), mode);
+    let core = media_core(&element);
+    core.playback_manager.clear();
+    core.playback_manager.0.set(Some(playback_manager));
+    core.playback_manager_generation
+        .set(core.playback_manager_generation.get().wrapping_add(1));
 }
 
 /// Drops the latest report of the playback manager of `element`, if any.
