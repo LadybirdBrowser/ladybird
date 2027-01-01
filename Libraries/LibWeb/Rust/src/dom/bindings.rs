@@ -359,6 +359,7 @@ pub use crate::html::text_control::SelectionMode;
 use crate::html::the_end;
 use crate::html::title;
 use crate::html::web_view_hints::WebViewHints;
+use crate::html::window::WindowCore;
 use crate::html::xml_parser;
 use crate::layout::tear_down_layout_tree;
 use crate::painting::rasterize::{RasterImage, rasterize_image};
@@ -2626,6 +2627,13 @@ pub fn set_document_readiness(cx: impl OnMainThread, this: &NodeCell, readiness:
     node(cx, this).document_core().set_readiness(readiness);
 }
 
+/// https://html.spec.whatwg.org/multipage/document-lifecycle.html#destroy-a-document
+pub fn document_has_been_destroyed(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    node(cx, this)
+        .document_core()
+        .has_lifecycle_flag(DocumentLifecycleFlag::HasBeenDestroyed)
+}
+
 /// Whether the DOCUMENT_OPEN_* flag `flag` of `this`, a document, is set.
 #[inline(always)]
 pub fn document_has_open_flag(cx: impl OnMainThread, this: &NodeCell, flag: u8) -> bool {
@@ -2638,17 +2646,19 @@ pub fn set_document_open_flag(cx: impl OnMainThread, this: &NodeCell, flag: u8, 
     node(cx, this).document_core().set_open_flag(flag, value);
 }
 
-/// Erases all event listeners and handlers given each shadow-including inclusive descendant of `this`, as step 9 of the
-/// document open steps does.
+/// Erases all event listeners and handlers given each shadow-including inclusive descendant of `this`, and given the
+/// relevant global object that it is the associated Document of, as steps 9 and 10 of the document open steps do.
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-open-steps
-pub fn erase_all_event_listeners_and_handlers_of_shadow_including_inclusive_descendants(
-    cx: impl OnMainThread,
-    this: &NodeCell,
-) {
+pub fn erase_all_event_listeners_and_handlers_for_document_open(cx: impl OnMainThread, this: &NodeCell) {
     let (mut main_thread, document) = main_thread_and_node(cx, this);
     for_each_shadow_including_inclusive_descendant(document, &mut |node| {
         erase_all_event_listeners_and_handlers(&mut main_thread, node.into());
     });
+    if let Some(window) = document.relevant_window()
+        && WindowCore::of_event_target(&window).associated_document() == Some(document)
+    {
+        erase_all_event_listeners_and_handlers(&mut main_thread, window);
+    }
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#state-override

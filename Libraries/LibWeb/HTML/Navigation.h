@@ -38,11 +38,8 @@ public:
     void clear_ongoing_navigate_event_and_api_method_tracker();
 
     bool suppress_normal_scroll_restoration_during_ongoing_navigation() const;
-    void set_focus_changed_during_ongoing_navigation(bool);
-    void set_was_initial_about_blank_opened();
 
     bool fire_a_traverse_navigate_event(SessionHistoryEntry& destination_she, UserNavigationInvolvement);
-    bool fire_a_download_request_navigate_event(URL::URL const& destination_url, UserNavigationInvolvement, GC::Ptr<DOM::Element> source_element, Utf16String const& filename);
 
     void initialize_the_navigation_api_entries_for_reconstructed_session_history(Vector<NonnullRefPtr<SessionHistoryEntry>> const& new_shes, SessionHistoryEntry& initial_she);
 };

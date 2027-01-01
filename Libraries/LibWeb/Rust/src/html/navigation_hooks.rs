@@ -9,6 +9,7 @@
 use core::ptr::NonNull;
 use std::rc::Rc;
 
+use ak::Utf16String;
 use liburl_rust::Url;
 use libwebcommon_rust::html::cross_process_id::CrossProcessId;
 
@@ -33,6 +34,15 @@ pub struct NavigationHooks {
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#fire-a-traverse-navigate-event
     pub fire_a_traverse_navigate_event:
         fn(document: &NodeCell, Rc<SessionHistoryEntry>, UserNavigationInvolvement, CrossProcessId) -> bool,
+    /// Fires a download request navigate event at the navigation API of the relevant global object of an element, and
+    /// answers whether to continue. Can run script.
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#fire-a-download-request-navigate-event
+    pub fire_a_download_request_navigate_event:
+        fn(source_element: &NodeCell, destination_url: &Url, UserNavigationInvolvement, filename: Utf16String) -> bool,
+    /// Sets the focus changed during ongoing navigation flag of the navigation API of the relevant global object of a
+    /// node.
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#focus-changed-during-ongoing-navigation
+    pub set_focus_changed_during_ongoing_navigation: fn(node: &NodeCell, value: bool),
     /// Can run script.
     /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#reload
     pub reload: fn(LocalNavigableRef),

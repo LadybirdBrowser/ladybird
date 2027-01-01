@@ -89,6 +89,7 @@ use crate::html::navigable_container::{
     active_document_of_content_navigable, container_of_node_navigable, content_navigable, is_top_level_document,
     node_navigable, top_level_document,
 };
+use crate::html::navigation_hooks;
 use crate::html::popover;
 use crate::html::presentational_hints::attribute;
 use crate::html::radio_button_group::checked_element_in_group;
@@ -1900,12 +1901,7 @@ pub(crate) fn set_focus_changed_during_ongoing_navigation(
     node: NodeRef,
     value: bool,
 ) {
-    hooks::focus_action(
-        main_thread,
-        node,
-        FocusAction::SetFocusChangedDuringOngoingNavigation,
-        u8::from(value),
-    );
+    (navigation_hooks::hooks(main_thread).set_focus_changed_during_ongoing_navigation)(node.cell(), value);
 }
 
 /// An element or a Window object, which focus events are fired at.

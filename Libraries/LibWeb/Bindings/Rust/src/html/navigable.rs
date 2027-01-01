@@ -56,7 +56,7 @@ use crate::html::history::HistoryHandlingBehavior;
 use crate::html::history_step_application::{
     restore_the_history_object_state, update_document_for_history_step_application,
 };
-use crate::html::navigation::{TrackerRef, tracker_from_abi};
+use crate::html::navigation::{TrackerRef, navigation_of_node, tracker_from_abi};
 use crate::html::navigation_type::NavigationType;
 use crate::webdriver::bidi::navigation_event;
 use crate::xhr::form_data::FormData;
@@ -243,6 +243,20 @@ pub(crate) const HOOKS: NavigationHooks = NavigationHooks {
             user_involvement,
             Some((check_id.namespace_id, check_id.local_id)),
         )
+    },
+    fire_a_download_request_navigate_event: |source_element, destination_url, user_involvement, filename| {
+        let vm = Vm::of_this_thread();
+        navigation_of_node(vm, source_element).fire_a_download_request_navigate_event(
+            vm,
+            destination_url.clone(),
+            user_involvement,
+            // SAFETY: The element is live.
+            Some(unsafe { CppCell::from_raw(NonNull::from(source_element).as_ptr().cast()) }),
+            filename,
+        )
+    },
+    set_focus_changed_during_ongoing_navigation: |node, value| {
+        navigation_of_node(Vm::of_this_thread(), node).set_focus_changed_during_ongoing_navigation(value);
     },
     reload: |navigable| {
         CppNavigable::from(navigable).reload(Vm::of_this_thread(), None, UserNavigationInvolvement::None, None);

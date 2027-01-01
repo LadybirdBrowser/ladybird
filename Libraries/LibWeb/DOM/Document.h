@@ -342,9 +342,6 @@ public:
 
     void set_window(HTML::Window&);
 
-    // NB: Steps of LibWeb that the document open steps run, see Bindings/Rust/src/dom/document.rs.
-    void erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated();
-
     GC::Ptr<HTML::WindowProxy const> default_view() const;
     GC::Ptr<HTML::WindowProxy> default_view();
 
@@ -356,9 +353,6 @@ public:
 
     bool ready_for_post_load_tasks() const { return m_document_core.ready_for_post_load_tasks; }
     bool active_parser_was_aborted() const { return has_loading_flag(RustFFI::DocumentLoadingFlag::ActiveParserWasAborted); }
-
-    // https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#print-when-loaded
-    void set_print_when_loaded() { set_loading_flag(RustFFI::DocumentLoadingFlag::PrintWhenLoaded, true); }
 
     void completely_finish_loading();
     bool completely_loaded_deferred() const { return has_lifecycle_flag(RustFFI::DocumentLifecycleFlag::CompletelyLoadedIsDeferred); }

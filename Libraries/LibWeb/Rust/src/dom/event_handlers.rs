@@ -19,7 +19,6 @@
 //! main world's, which content attributes set.
 
 use crate::bindings_hooks::security_hooks;
-use crate::dom::entry_node::EntryEventTarget;
 use crate::dom::hooks::InlineType;
 use crate::stage::OnMainThread;
 use core::cell::Cell;
@@ -999,12 +998,4 @@ pub unsafe fn set_uncompiled_event_handler_value(handler: &UncompiledEventHandle
         handler.event_target.prefix().data.record_change();
         event_handler.set_value(EventHandlerValue::Callback(CellMember::new(value)));
     }
-}
-
-/// Erases all event listeners and handlers of `event_target`, for C++.
-/// https://html.spec.whatwg.org/multipage/webappapis.html#erase-all-event-listeners-and-handlers
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_erase_all_event_listeners_and_handlers(event_target: EntryEventTarget<'_>) {
-    let (mut main_thread, event_target) = event_target.enter();
-    erase_all_event_listeners_and_handlers(&mut main_thread, event_target);
 }

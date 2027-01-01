@@ -23,6 +23,7 @@ use libjs_rust::api::{
 use liburl_rust::url::ExcludeFragment;
 use liburl_rust::{RustUrl, Url};
 use libweb_rust::dom::bindings::{self as dom_bindings, HookException, OnMainThreadByContract};
+use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_directory::unique_id_of;
 use libweb_rust::html::navigable::is_document_too_deeply_nested_to_load;
 pub(crate) use libweb_rust::html::navigable::{NavigationHistoryBehavior, UserNavigationInvolvement};
@@ -33,13 +34,13 @@ use libwebcommon_rust::html::serialization_records::{
 use libwebcommon_rust::html::url_length::is_url_too_long_to_navigate_to;
 
 use crate::bindings::conversions::UsvString;
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::hook_exception_in_realm;
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::event_target::CppEventTarget;
-use crate::bindings::global_object::CppWindow;
+use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{
-    InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, with_temporary_execution_context,
+    InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, realm_of_node_document, with_temporary_execution_context,
     with_temporary_execution_context_and_callbacks, wrap,
 };
 use crate::bindings::promise::{TaskSource, create_promise, exception_value, queue_a_global_task, wait_for_all};
@@ -275,6 +276,13 @@ pub(crate) fn navigation_of_window(vm: &Vm, window: &CppWindow) -> Ref<Navigatio
     window.state().navigation(vm)
 }
 
+/// The navigation API of the relevant global object of the node, a Window.
+pub(crate) fn navigation_of_node(vm: &Vm, node: &NodeCell) -> Ref<Navigation> {
+    let window = window_from_global_object(realm_of_node_document(node).global_object())
+        .expect("the relevant global object of the node is a Window");
+    navigation_of_window(vm, &window)
+}
+
 /// Whether the document can have its URL rewritten to the URL,
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#can-have-its-url-rewritten
 pub(crate) fn can_have_its_url_rewritten(document: &CppDocument, target_url: &Url) -> bool {
@@ -364,6 +372,11 @@ impl Navigation {
 
     pub(crate) fn focus_changed_during_ongoing_navigation(&self) -> bool {
         self.focus_changed_during_ongoing_navigation.get()
+    }
+
+    /// Notes that document.open() cleared the initial about:blank flag of the Document.
+    pub(crate) fn set_was_initial_about_blank_opened(&self) {
+        self.was_initial_about_blank_opened.set(true);
     }
 
     pub(crate) fn set_focus_changed_during_ongoing_navigation(&self, value: bool) {
@@ -1966,7 +1979,7 @@ impl Navigation {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#fire-a-download-request-navigate-event
-    fn fire_a_download_request_navigate_event(
+    pub(crate) fn fire_a_download_request_navigate_event(
         &self,
         vm: &Vm,
         destination_url: Url,
@@ -2230,24 +2243,6 @@ pub extern "C" fn web_rust_navigation_suppress_normal_scroll_restoration_during_
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_navigation_set_focus_changed_during_ongoing_navigation(
-    navigation: &InterfaceCell,
-    value: bool,
-) {
-    navigation
-        .object::<Navigation>()
-        .set_focus_changed_during_ongoing_navigation(value);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_navigation_set_was_initial_about_blank_opened(navigation: &InterfaceCell) {
-    navigation
-        .object::<Navigation>()
-        .was_initial_about_blank_opened
-        .set(true);
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn web_rust_navigation_fire_a_traverse_navigate_event(
     navigation: &InterfaceCell,
     destination_she: *const SessionHistoryEntry,
@@ -2259,28 +2254,6 @@ pub extern "C" fn web_rust_navigation_fire_a_traverse_navigate_event(
     navigation
         .object::<Navigation>()
         .fire_a_traverse_navigate_event(vm, destination_she, user_involvement, None)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_navigation_fire_a_download_request_navigate_event(
-    navigation: &InterfaceCell,
-    destination_url: &RustUrl,
-    user_involvement: UserNavigationInvolvement,
-    source_element: Option<&LentCppCell<cpp_class::Element>>,
-    filename: crate::bindings::lent_string::LentUtf16String<'_>,
-) -> bool {
-    let vm = navigation.vm();
-    // SAFETY: LibWeb lends a URL for the call.
-    let destination_url = unsafe { destination_url.to_url() };
-    navigation
-        .object::<Navigation>()
-        .fire_a_download_request_navigate_event(
-            vm,
-            destination_url,
-            user_involvement,
-            source_element.map(CppCell::from_lent),
-            filename.to_utf16_string(),
-        )
 }
 
 #[unsafe(no_mangle)]

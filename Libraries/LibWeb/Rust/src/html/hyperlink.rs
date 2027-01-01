@@ -70,6 +70,7 @@ use crate::html::navigable::{
     ActivateTab, NavigateParams, ReceiveLentValue, UserNavigationInvolvement, navigate, receive_from, receive_origin,
 };
 use crate::html::navigable_container::node_navigable;
+use crate::html::navigation_hooks;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::reflected_token_lists::TokenListAttribute;
@@ -91,14 +92,6 @@ unsafe extern "C" {
         context: *mut c_void,
         receive: ReceiveLentValue,
     );
-    /// Fires a download request navigate event at the navigation API of the relevant global object of `source_element`,
-    /// and returns whether to continue. `url` is a URL::FFI::RustUrl, and `filename` the raw word of a string.
-    fn web_html_fire_a_download_request_navigate_event(
-        source_element: RawNodeRef,
-        url: *const c_void,
-        user_involvement: UserNavigationInvolvement,
-        filename: usize,
-    ) -> bool;
     /// Asks the Hub process to download `url`, a URL::FFI::RustUrl. `proposed_filename` is the raw word of a string, or
     /// 0, and `referrer_policy` a ReferrerPolicy::ReferrerPolicy.
     fn web_dom_document_request_hyperlink_download(
@@ -1137,27 +1130,22 @@ fn download_the_hyperlink(
     let download_attribute =
         attribute(as_element(main_thread, subject), ak::fly_string_raw!("download")).map(StringField::to_utf16_string);
 
-    let rust_url = RustUrl::from_url(&url);
-
     // 7. If userInvolvement is not "browser UI":
     if user_involvement != UserNavigationInvolvement::BrowserUI {
         // 1. Assert: subject has a download attribute.
         // 2. Let navigation be subject's relevant global object's navigation API.
         // 3. Let filename be the value of subject's download attribute.
-        let filename = download_attribute.as_ref().expect("subject has a download attribute");
+        let filename = download_attribute.clone().expect("subject has a download attribute");
 
         // 4. Let continue be the result of firing a download request navigate event at navigation with destinationURL
         //    set to urlString, userInvolvement set to userInvolvement, sourceElement set to subject, and filename set
         //    to filename.
-        // SAFETY: The element is live, and the URL and the filename live for the call.
-        let continue_ = unsafe {
-            web_html_fire_a_download_request_navigate_event(
-                subject,
-                (&raw const rust_url).cast(),
-                user_involvement,
-                filename.raw_identity(),
-            )
-        };
+        let continue_ = (navigation_hooks::hooks(main_thread).fire_a_download_request_navigate_event)(
+            subject.cell(),
+            &url,
+            user_involvement,
+            filename,
+        );
 
         // 5. If continue is false, then return.
         if !continue_ {
@@ -1177,6 +1165,7 @@ fn download_the_hyperlink(
     }
 
     // NB: The Hub process runs the remaining steps.
+    let rust_url = RustUrl::from_url(&url);
     // SAFETY: The document is live, and the URL and the filename live for the call.
     unsafe {
         web_dom_document_request_hyperlink_download(
