@@ -1657,7 +1657,8 @@ define_ops! {
         /// 1 names under `test`, as a tagged boolean, where
         /// the VM can tell without running code (from its keyed lookup cache,
         /// the elements, or the runtime's lookup of objects whose lookups run no
-        /// code). The empty value otherwise, and for other values than objects.
+        /// code). Own property probes can also test primitive receivers. The
+        /// empty value otherwise.
         /// Like `ProbeKeyedCache`, it may have a for-in loop's property
         /// iterator cache address and index as inputs 2 and 3, which tell for own
         /// properties of objects of the cache's shape.

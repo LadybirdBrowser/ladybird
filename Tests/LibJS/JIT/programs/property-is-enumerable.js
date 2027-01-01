@@ -65,3 +65,30 @@ for (let i = 0; i < 1500; ++i) {
     sum += testProperty(wide, "k7");
 }
 print(sum);
+
+const primitives = ["a😀", "", false, 7, 42n, Symbol()];
+let coercions = 0;
+const names = [
+    "length",
+    0,
+    "0",
+    -0,
+    "-0",
+    1,
+    2,
+    3,
+    0n,
+    {
+        toString() {
+            ++coercions;
+            return "length";
+        },
+    },
+];
+let total = 0;
+for (let i = 0; i < 200; ++i) {
+    for (const primitive of primitives) {
+        for (const key of names) total += testProperty(primitive, key);
+    }
+}
+print(total, coercions);

@@ -419,7 +419,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             hit: done,
             miss: failure.0,
         });
-        self.unbox_object_input_or_branch(registers.object, node, 0, failure.0);
+        // Own property tests can query a primitive's wrapper without allocating it.
+        let non_object = if test == PropertyTest::Any { failure.0 } else { probe };
+        self.unbox_object_input_or_branch(registers.object, node, 0, non_object);
         // An own property also answers `in`, even when the loop iterates over
         // a different object of the same shape.
         if self.graph.node(node).inputs.len() == 4 {
