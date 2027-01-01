@@ -12,12 +12,13 @@ use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{FloatRect, IntSize};
 
 use crate::css::computed_color::for_style;
-use crate::css::computed_value_types::{ComputedCursor, ComputedStyleValueHandle};
+use crate::css::computed_value_types::ComputedCursor;
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_enums::{image_rendering, user_select};
 use crate::css::css_pixels::{CssPixelSize, CssPixels};
 use crate::css::style::sheet_input::host_if_made;
 use crate::css::style::style_computer::preferred_color_scheme;
+use crate::css::style_value::RetainedStyleValueData;
 use crate::css::style_value::StyleValueData;
 use crate::dom::bindings::main_thread_and_node;
 use crate::dom::bindings::{OnMainThread, may_run_script_and_node};
@@ -39,7 +40,6 @@ use crate::painting::rasterize::{RasterImage, rasterize_image};
 use crate::painting::record::paint::background::to_gfx_scaling_mode;
 use crate::painting::record::paint::gradient_resolution::resolve_gradient_paint_with_input;
 use crate::painting::record::vector_images::render_vector_image;
-use crate::painting::style_queries::handle_value;
 use crate::render_state::{DocumentHost, resolve_predefined_cursor, standard_cursor_for_css_cursor};
 use crate::stage::MayRunScript;
 
@@ -97,10 +97,10 @@ impl PaintedSource {
 /// The image of a cursor value as it was painted.
 pub(crate) struct PaintedCursor {
     // NB: This keeps the value alive, so another value cannot have the same address.
-    value: ComputedStyleValueHandle,
+    value: RetainedStyleValueData,
     source: PaintedSource,
     /// The color, and its value without the rounding, which relative colors in a gradient start from.
-    current_color: (u32, ComputedStyleValueHandle),
+    current_color: (u32, RetainedStyleValueData),
     color_scheme: u8,
     device_pixels_per_css_pixel: f64,
     frame: ImageFrameHandle,
@@ -118,7 +118,7 @@ fn show_image_cursor(
     owner: NodeSlotId,
     painted_for: NodeSlotId,
 ) -> bool {
-    let value = handle_value(&cursor.cursor).expect("a cursor value is there");
+    let value = cursor.cursor.optional_data().expect("a cursor value is there");
     let Some(image) = style_cursor_image(host, owner, index, value) else {
         return false;
     };
@@ -144,7 +144,7 @@ fn show_image_cursor(
             .borrow()
             .iter()
             .find(|painted| {
-                painted.value.pointer == cursor.cursor.pointer
+                painted.value.pointer() == cursor.cursor.pointer()
                     && painted.source.is(&image.content)
                     && painted.current_color == current_color
                     && painted.color_scheme == color_scheme

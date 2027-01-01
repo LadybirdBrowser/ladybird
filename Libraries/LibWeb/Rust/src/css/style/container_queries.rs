@@ -642,7 +642,7 @@ impl RetainedState {
                     color: crate::css::color_resolution::ColorResolutionInput {
                         scheme: Some(values.inherited_ui().color_scheme),
                         current_color: Some(crate::css::color_resolution::Rgba::from_packed(inherited_text.color)),
-                        current_color_value: inherited_text.color_style_value.data(),
+                        current_color_value: inherited_text.color_style_value.optional_data(),
                         length: Some(&length),
                         channels: None,
                     },

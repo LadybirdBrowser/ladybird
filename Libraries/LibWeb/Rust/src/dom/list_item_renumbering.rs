@@ -35,13 +35,13 @@ use super::slots::assigned_node;
 use super::slots::assigned_node_count;
 use super::slots::is_slot;
 use super::slots::uses_document_style_sheets;
-use crate::css::computed_value_types::ComputedStyleValueHandle;
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::selector::PseudoElementType;
 use crate::css::style::scope_sheets::list_style_type_depends_on_counter_value;
 use crate::css::style::scope_sheets::style_scope_of;
 use crate::css::style::sheet_input::host_if_made;
 use crate::css::style::style_nodes::node_for_style_node;
+use crate::css::style_value::RetainedStyleValueData;
 use crate::editing::algorithms::is_li;
 use crate::html::offset_parent::flat_tree_parent_element;
 use crate::layout::counters::style_resets_forward_list_item_counter;
@@ -238,7 +238,7 @@ pub(super) fn schedule_for_removal(main_thread: &mut MainThread<'_>, node: NodeR
 fn marker_string_depends_on_counter_value(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
-    list_style_type: &ComputedStyleValueHandle,
+    list_style_type: &RetainedStyleValueData,
     read: &BegunRead,
 ) -> bool {
     let scope = style_scope_of(element);
@@ -247,7 +247,7 @@ fn marker_string_depends_on_counter_value(
     } else {
         scope
     };
-    let list_style_type = list_style_type.data().expect("list-style-type has a value");
+    let list_style_type = list_style_type.optional_data().expect("list-style-type has a value");
     list_style_type_depends_on_counter_value(main_thread, scope, read, list_style_type)
 }
 

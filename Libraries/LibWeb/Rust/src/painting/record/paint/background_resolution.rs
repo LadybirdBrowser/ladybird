@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::css::style_value::RetainedStyleValueData;
 use crate::css::style_value::{BackgroundSizePayload, ImageSetPayload, PositionPayload};
 use crate::painting::record::trace::Observer;
 
@@ -189,10 +190,10 @@ fn any_background_layer_has_an_image_with_attachment(
         return false;
     }
     let background = style.background();
-    let Some(image_value) = style_queries::handle_value(&background.background_image) else {
+    let Some(image_value) = background.background_image.optional_data() else {
         return false;
     };
-    let Some(attachment_value) = style_queries::handle_value(&background.background_attachment) else {
+    let Some(attachment_value) = background.background_attachment.optional_data() else {
         return false;
     };
     let image_items = style_queries::comma_items(image_value);
@@ -451,8 +452,8 @@ fn contained_or_covering_size(natural: &SizeWithAspectRatio, area: CssPixelSize,
 fn background_image_clip(style: ComputedValuesView<'_>) -> Option<u8> {
     use css_enums::background_box;
     let background = style.background();
-    let images = style_queries::comma_items(style_queries::handle_value(&background.background_image)?);
-    let clips = style_queries::comma_items(style_queries::handle_value(&background.background_clip)?);
+    let images = style_queries::comma_items(background.background_image.optional_data()?);
+    let clips = style_queries::comma_items(background.background_clip.optional_data()?);
     let mut outermost = None;
     for (index, image) in images.iter().enumerate() {
         if !style_queries::is_abstract_image(image) {
@@ -533,15 +534,16 @@ pub(crate) fn background_samples(arena: &impl PaintRead, id: NodeSlotId, viewpor
     (color & visible, images & visible)
 }
 
-fn computed_background_layers(style: ComputedValuesView<'_>, facts_owner: NodeSlotId) -> Vec<ComputedLayer<'_>> {
+fn computed_background_layers<'a>(style: ComputedValuesView<'a>, facts_owner: NodeSlotId) -> Vec<ComputedLayer<'a>> {
     // Without images only the background color is painted. Its clip is resolved
     // separately, so none of the image-layer properties need to be expanded.
     if !style_queries::background_layers_have_image(style) {
         return Vec::new();
     }
     let background = style.background();
-    let items = |handle| {
-        style_queries::handle_value(handle)
+    let items = |handle: &'a RetainedStyleValueData| {
+        handle
+            .optional_data()
             .map(style_queries::comma_items)
             .unwrap_or_default()
     };
@@ -609,11 +611,12 @@ pub(crate) fn background_color_can_be_compositor_animated(
     })
 }
 
-fn computed_mask_layers(style: ComputedValuesView<'_>, facts_owner: NodeSlotId) -> Vec<ComputedLayer<'_>> {
+fn computed_mask_layers<'a>(style: ComputedValuesView<'a>, facts_owner: NodeSlotId) -> Vec<ComputedLayer<'a>> {
     use css_enums::mix_blend_mode;
     let mask = style.mask();
-    let items = |handle| {
-        style_queries::handle_value(handle)
+    let items = |handle: &'a RetainedStyleValueData| {
+        handle
+            .optional_data()
             .map(style_queries::comma_items)
             .unwrap_or_default()
     };

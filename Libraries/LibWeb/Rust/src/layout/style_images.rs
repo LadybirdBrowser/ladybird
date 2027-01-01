@@ -38,7 +38,7 @@ use crate::painting::host::{FfiLayerImageList, FfiNaturalSize};
 use crate::painting::image_content::ImageContent;
 use crate::painting::layer_image_paint_facts::{LayerImagePaintFacts, LayerImagePaintFactsEntry};
 use crate::painting::paint_changes::{queue_paint_facts_of_node, set_layer_image_paint_facts};
-use crate::painting::style_queries::{comma_items, handle_value, is_abstract_image};
+use crate::painting::style_queries::{comma_items, is_abstract_image};
 use crate::render_state::DocumentHost;
 
 crate::stage::main_thread_ffi_entries!();
@@ -416,7 +416,7 @@ fn attach_style_images(
         (StyleImageList::Background, &style.background().background_image),
         (StyleImageList::Mask, &style.mask().mask_image),
     ] {
-        if let Some(value) = handle_value(handle) {
+        if let Some(value) = handle.optional_data() {
             for (index, item) in comma_items(value).into_iter().enumerate() {
                 add_image(list, index, item);
             }
@@ -426,18 +426,18 @@ fn attach_style_images(
         (StyleImageList::BorderImageSource, &style.border().border_image_source),
         (StyleImageList::MaskBorderSource, &style.mask().mask_border_source),
     ] {
-        if let Some(value) = handle_value(handle) {
+        if let Some(value) = handle.optional_data() {
             add_image(list, 0, value);
         }
     }
     for (index, cursor) in style.inherited_ui().cursor.as_slice().iter().enumerate() {
         if cursor.is_cursor_value
-            && let Some(StyleValueData::Cursor(payload)) = handle_value(&cursor.cursor)
+            && let Some(StyleValueData::Cursor(payload)) = cursor.cursor.optional_data()
         {
             add_image(StyleImageList::Cursor, index, payload.image.data());
         }
     }
-    if let Some(value) = handle_value(&style.inherited_list().list_style_image) {
+    if let Some(value) = style.inherited_list().list_style_image.optional_data() {
         add_image(StyleImageList::ListStyleImage, 0, value);
     }
     // TODO: Observe other <image> accepting properties once we support them.

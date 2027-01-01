@@ -703,7 +703,7 @@ impl RetainedState {
             crate::css::computed_value_views::ComputedValuesView::of(view.payloads)
                 .font()
                 .font_family
-                .data()
+                .optional_data()
         });
         if bridge::GenericFontLanguage::CHOOSES_FONTS
             && let Some((parent, _)) = parent

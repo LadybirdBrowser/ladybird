@@ -5,6 +5,7 @@
  */
 
 use crate::css::computed_value_types::text_decoration_thickness_kind;
+use crate::css::computed_value_views::LengthPercentageRef;
 use crate::css::css_pixels::CssPixels;
 use crate::css::style::index::StyleAtomID;
 use crate::css::style::tree::StyleNodeID;
@@ -472,9 +473,7 @@ fn highlight_pseudo_style_of_record(
         decoration_metrics = Some(HighlightDecorationMetrics {
             thickness: (text_reset.text_decoration_thickness_kind == text_decoration_thickness_kind::LENGTH_PERCENTAGE)
                 .then(|| {
-                    text_reset
-                        .text_decoration_thickness
-                        .length_percentage()
+                    LengthPercentageRef::of(&text_reset.text_decoration_thickness)
                         .map_or(CssPixels::from_integer(1), |value| value.to_px(element_font_size))
                         .max(CssPixels::from_integer(1))
                 }),

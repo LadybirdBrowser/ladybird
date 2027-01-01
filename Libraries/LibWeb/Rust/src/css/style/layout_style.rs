@@ -14,6 +14,7 @@ use crate::css::css_enums::{
     display_inside, display_internal, display_outside, flex_direction, justify_content, vertical_align,
 };
 use crate::css::display::FfiDisplay;
+use crate::css::style_value::RetainedStyleValueData;
 use crate::css::table_group_builder::group_index;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -369,29 +370,25 @@ impl LayoutStyle {
         }
         let em = self.group::<FontValues>().font_size;
         self.edit::<FontValues>(|values| {
-            values.line_height = ComputedStyleValueHandle::length(em.to_double());
+            values.line_height = RetainedStyleValueData::length(em.to_double());
             values.resolved_line_height_used = em;
         });
         self.edit::<InheritedTextValues>(|values| {
             values.letter_spacing = crate::css::css_pixels::CssPixels::default();
-            values.letter_spacing_style_value = ComputedStyleValueHandle::keyword(css_enums::keyword::NORMAL);
+            values.letter_spacing_style_value =
+                RetainedStyleValueData::shared_keyword(css_enums::keyword::NORMAL).clone();
             values.word_spacing = crate::css::css_pixels::CssPixels::default();
-            values.word_spacing_style_value = ComputedStyleValueHandle::keyword(css_enums::keyword::NORMAL);
+            values.word_spacing_style_value =
+                RetainedStyleValueData::shared_keyword(css_enums::keyword::NORMAL).clone();
             values.text_indent = ComputedTextIndent {
-                length_percentage: ComputedStyleValueHandle::length(0.0),
+                length_percentage: RetainedStyleValueData::length(0.0),
                 each_line: false,
                 hanging: false,
             };
         });
         self.edit::<SizingValues>(|values| {
-            values.width = ComputedSize::new(
-                ComputedSizeKind::Length,
-                ComputedStyleValueHandle::length(em.to_double()),
-            );
-            values.height = ComputedSize::new(
-                ComputedSizeKind::Length,
-                ComputedStyleValueHandle::length(em.to_double()),
-            );
+            values.width = ComputedSize::new(ComputedSizeKind::Length, RetainedStyleValueData::length(em.to_double()));
+            values.height = ComputedSize::new(ComputedSizeKind::Length, RetainedStyleValueData::length(em.to_double()));
         });
     }
 
@@ -714,10 +711,8 @@ impl LayoutStyle {
                     values.flex_direction = flex_direction::COLUMN;
                 });
                 style.edit::<SizingValues>(|values| {
-                    values.height = ComputedSize::new(
-                        ComputedSizeKind::Percentage,
-                        ComputedStyleValueHandle::percentage(100.0),
-                    );
+                    values.height =
+                        ComputedSize::new(ComputedSizeKind::Percentage, RetainedStyleValueData::percentage(100.0));
                 });
             }
             AnonymousStyleKind::FieldsetContentWrapper => {
@@ -794,7 +789,7 @@ impl LayoutStyle {
                 values.vertical_align = ComputedVerticalAlign {
                     is_keyword: true,
                     keyword: vertical_align::MIDDLE,
-                    value: ComputedStyleValueHandle::empty(),
+                    value: RetainedStyleValueData::none(),
                 }
             });
         }
@@ -803,7 +798,7 @@ impl LayoutStyle {
         }
         if kind == AnonymousStyleKind::ButtonContentBox {
             style.edit::<SizingValues>(|values| {
-                values.min_height = ComputedSize::new(ComputedSizeKind::Length, ComputedStyleValueHandle::length(0.0));
+                values.min_height = ComputedSize::new(ComputedSizeKind::Length, RetainedStyleValueData::length(0.0));
             });
         }
         style

@@ -20,7 +20,6 @@ use super::style_computer::{compose_installed_engine_record, custom_property_reg
 use super::style_update::{container_query_style_awaits_layout, update_style_for_element};
 use crate::animations::timeline_source::row_of;
 use crate::css::computed_color;
-use crate::css::computed_value_types::ComputedStyleValueHandle;
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_enums::{keyword, positioning};
 use crate::css::css_pixels::{MAX_INTEGER_VALUE, MIN_INTEGER_VALUE};
@@ -121,12 +120,10 @@ pub(crate) fn computed_style_value_without_animations(record: &Record, property:
     computed_style_value(base, property)
 }
 
-pub(crate) fn handle_value(handle: &ComputedStyleValueHandle) -> Option<StyleValueArc> {
-    // SAFETY: A handle that is not null points at the counted value its group keeps.
-    handle.data().map(|value| unsafe {
-        StyleValueArc::increment_strong_count(value);
-        StyleValueArc::from_raw(value)
-    })
+/// The value of `handle`, or none for an empty handle.
+pub(crate) fn handle_value(handle: &RetainedStyleValueData) -> Option<StyleValueArc> {
+    handle.optional_data()?;
+    Some(handle.clone().into_arc())
 }
 
 fn is_keyword(value: &StyleValueData, expected: u16) -> bool {
@@ -508,7 +505,7 @@ impl AbstractElement {
                 display.is_internal() || display.is_table_inside() || !is_absolute_length()
             }
 
-            property_id::TRANSFORM => !style.transform().transformations.pointer.is_null(),
+            property_id::TRANSFORM => style.transform().transformations.optional_data().is_some(),
 
             property_id::TRANSFORM_ORIGIN | property_id::PERSPECTIVE_ORIGIN => true,
 

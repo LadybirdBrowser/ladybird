@@ -27,6 +27,7 @@ use crate::css::absolutize::{Absolutized, ElementFacts, absolutize_with_element_
 use crate::css::color_resolution::EMPTY_INPUT;
 use crate::css::computed_color::for_style;
 use crate::css::computed_value_views::ComputedValuesView;
+use crate::css::computed_value_views::LengthPercentageRef;
 use crate::css::css_enums::{keyword, overflow, positioning, transform_box, vector_effect};
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixelSize, CssPixels};
 use crate::css::custom_properties::CustomPropertyStore;
@@ -1008,15 +1009,14 @@ impl Pass<'_> {
 
             let transform = style.transform();
             let targets = |property: u8| targeted & property != 0;
-            let origin_z = transform
-                .transform_origin_z
-                .length_percentage()
+            let origin_z = LengthPercentageRef::of(&transform.transform_origin_z)
                 .expect("computed transform-origin lost its style value")
                 .to_px(CssPixels::from_raw(0));
-            !((!targets(TARGETED_TRANSFORM_PROPERTY_TRANSLATE) && !transform.translate.pointer.is_null())
-                || (!targets(TARGETED_TRANSFORM_PROPERTY_ROTATE) && !transform.rotate.pointer.is_null())
-                || (!targets(TARGETED_TRANSFORM_PROPERTY_SCALE) && !transform.scale.pointer.is_null())
-                || (!targets(TARGETED_TRANSFORM_PROPERTY_TRANSFORM) && !transform.transformations.pointer.is_null())
+            !((!targets(TARGETED_TRANSFORM_PROPERTY_TRANSLATE) && transform.translate.optional_data().is_some())
+                || (!targets(TARGETED_TRANSFORM_PROPERTY_ROTATE) && transform.rotate.optional_data().is_some())
+                || (!targets(TARGETED_TRANSFORM_PROPERTY_SCALE) && transform.scale.optional_data().is_some())
+                || (!targets(TARGETED_TRANSFORM_PROPERTY_TRANSFORM)
+                    && transform.transformations.optional_data().is_some())
                 || origin_z != CssPixels::from_raw(0))
         })
     }
@@ -1199,7 +1199,7 @@ impl Pass<'_> {
                     style_queries::has_css_transform(rows, slot, style)
                         || style.transform().has_perspective
                         || style_queries::is_sticky_position(style)
-                        || style_queries::handle_value(&style.effects().filter.filter_list).is_some()
+                        || style.effects().filter.filter_list.optional_data().is_some()
                 }) || self
                     .ancestor_animation_moves_paint(slot, dom_node_of_row(&main_thread, document, &snapshot, slot));
                 if can_move_or_expand_paint {
@@ -1282,7 +1282,9 @@ fn svg_box_uses_its_bounding_box(
 
     // NB: A clip path element in user space leaves the bounding box alone, unlike its other units and a basic shape.
     let mask = style.mask();
-    let clip_path_is_none = style_queries::handle_value(&mask.clip_path)
+    let clip_path_is_none = mask
+        .clip_path
+        .optional_data()
         .is_some_and(|value| matches!(value, StyleValueData::Keyword { keyword } if *keyword == keyword::NONE));
     if !clip_path_is_none && !resource_in_user_space(NodeKind::SVGClipBox) {
         return true;
@@ -1294,7 +1296,7 @@ fn svg_box_uses_its_bounding_box(
     }
 
     // NB: So is a mask element, unless its area and content are both in user space.
-    let first_mask_layer = style_queries::handle_value(&mask.mask_image).and_then(|value| match value {
+    let first_mask_layer = mask.mask_image.optional_data().and_then(|value| match value {
         StyleValueData::ValueList { values, separator, .. } if *separator == style_queries::SEPARATOR_COMMA => {
             values.as_slice().first().map(|item| item.data())
         }

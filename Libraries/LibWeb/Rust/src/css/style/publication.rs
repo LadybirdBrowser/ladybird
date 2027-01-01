@@ -11,8 +11,9 @@ use super::pipeline::compute::RootFontInputs;
 use super::*;
 use crate::css::cascaded_properties::NO_PSEUDO_ELEMENT;
 use crate::css::computed_longhand_table::IN_DISPLAY_NONE_SUBTREE;
-use crate::css::computed_value_types::{AnimationValues, ComputedStyleValueHandle};
+use crate::css::computed_value_types::AnimationValues;
 use crate::css::computed_value_views::QuoteTransfer;
+use crate::css::style_value::RetainedStyleValueData;
 use crate::css::table_group_builder::group_index::ANIMATION;
 use animations::DeclarationScope;
 pub(crate) use demand::{PendingDemandInput, RecordDemand, RecordDemandAnswer};
@@ -269,7 +270,7 @@ impl RetainedState {
         &self,
         old: u64,
         new: u64,
-        declarations: impl Fn(&AnimationValues) -> [&ComputedStyleValueHandle; N],
+        declarations: impl Fn(&AnimationValues) -> [&RetainedStyleValueData; N],
     ) -> bool {
         if old == new {
             return false;

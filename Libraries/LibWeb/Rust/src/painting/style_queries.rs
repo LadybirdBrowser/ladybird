@@ -6,7 +6,7 @@
 
 use smallvec::{SmallVec, smallvec};
 
-use crate::css::computed_value_types::{ComputedFilter, ComputedStyleValueHandle, MaskValues};
+use crate::css::computed_value_types::{ComputedFilter, MaskValues};
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_enums::{
     backface_visibility, content_visibility, isolation, keyword, line_style, mix_blend_mode, outline_style, overflow,
@@ -25,12 +25,6 @@ pub(crate) const SEPARATOR_COMMA: u8 = 1;
 
 fn has_flag(arena: &impl PaintRead, node: NodeSlotId, flag: NodeFlag) -> bool {
     arena.node_flags_if_live(node) & flag as u32 != 0
-}
-
-pub(crate) fn handle_value(handle: &ComputedStyleValueHandle) -> Option<&StyleValueData> {
-    // SAFETY: A non-null handle points at the retained style value owned by the
-    // node's style group payload, which outlives every reader of the pass.
-    unsafe { handle.pointer.cast::<StyleValueData>().as_ref() }
 }
 
 fn for_each_comma_item(value: &StyleValueData, mut f: impl FnMut(&StyleValueData) -> bool) -> bool {
@@ -64,7 +58,7 @@ pub(crate) fn has_css_borders(style: ComputedValuesView<'_>) -> bool {
 }
 
 pub(crate) fn background_layers_have_image(style: ComputedValuesView<'_>) -> bool {
-    let Some(value) = handle_value(&style.background().background_image) else {
+    let Some(value) = style.background().background_image.optional_data() else {
         return false;
     };
     for_each_comma_item(value, is_abstract_image)
@@ -76,7 +70,7 @@ pub(crate) fn background_layers_have_image(style: ComputedValuesView<'_>) -> boo
 fn will_change_query(style: ComputedValuesView<'_>) -> impl Fn(&[&[u8]]) -> bool + '_ {
     let misc = style.misc_interaction();
     let hints = misc.implicit_will_change.as_slice();
-    let will_change = handle_value(&misc.will_change);
+    let will_change = misc.will_change.optional_data();
     let has_properties = !hints.is_empty() || matches!(will_change, Some(StyleValueData::ValueList { .. }));
     move |names| has_properties && will_change_has_any_property_slow(hints, will_change, names)
 }
@@ -179,14 +173,14 @@ fn filter_has_filters(filter: &ComputedFilter) -> bool {
 }
 
 pub(crate) fn mask_layers_reference_url(mask: &MaskValues) -> bool {
-    let Some(value) = handle_value(&mask.mask_image) else {
+    let Some(value) = mask.mask_image.optional_data() else {
         return false;
     };
     for_each_comma_item(value, |item| matches!(item, StyleValueData::Url { .. }))
 }
 
 pub(crate) fn mask_layers_have_image(mask: &MaskValues) -> bool {
-    let Some(value) = handle_value(&mask.mask_image) else {
+    let Some(value) = mask.mask_image.optional_data() else {
         return false;
     };
     for_each_comma_item(value, is_abstract_image)
@@ -194,13 +188,18 @@ pub(crate) fn mask_layers_have_image(mask: &MaskValues) -> bool {
 
 // https://drafts.csswg.org/css-masking-1/#the-mask-border-source
 pub(crate) fn mask_border_has_image(mask: &MaskValues) -> bool {
-    handle_value(&mask.mask_border_source).is_some_and(StyleValueData::is_image)
+    mask.mask_border_source
+        .optional_data()
+        .is_some_and(StyleValueData::is_image)
 }
 
 /// Whether the box has more than one mask layer, and one of them names a mask by URL. Such layers paint with the rest,
 /// rather than as the lone SVG mask that [`mask_source_is_url`] tells of.
 pub(crate) fn is_multi_layer_mask_with_url(mask: &MaskValues) -> bool {
-    handle_value(&mask.mask_image).is_some_and(|value| comma_items(value).len() > 1) && mask_layers_reference_url(mask)
+    mask.mask_image
+        .optional_data()
+        .is_some_and(|value| comma_items(value).len() > 1)
+        && mask_layers_reference_url(mask)
 }
 
 /// Whether the box is masked by its mask layers or by its mask border.
@@ -210,7 +209,7 @@ pub(crate) fn has_css_mask_image(mask: &MaskValues) -> bool {
 
 pub(crate) fn clip_path_has_value(mask: &MaskValues) -> bool {
     // NB: Besides none, clip-path is a <clip-source>, or a <basic-shape>, a <geometry-box>, or both.
-    handle_value(&mask.clip_path).is_some_and(|value| match value {
+    mask.clip_path.optional_data().is_some_and(|value| match value {
         StyleValueData::Url { .. } | StyleValueData::BasicShape { .. } | StyleValueData::ValueList { .. } => true,
         StyleValueData::Keyword { keyword } => *keyword != crate::css::css_enums::keyword::NONE,
         _ => false,
@@ -218,7 +217,7 @@ pub(crate) fn clip_path_has_value(mask: &MaskValues) -> bool {
 }
 
 pub(crate) fn mask_source_is_url(mask: &MaskValues) -> bool {
-    match handle_value(&mask.mask_image) {
+    match mask.mask_image.optional_data() {
         Some(StyleValueData::ValueList { values, .. }) => {
             let [item] = values.as_slice() else { return false };
             matches!(item.data(), StyleValueData::Url { .. })
@@ -232,14 +231,18 @@ pub(crate) fn references_svg_resource(mask: &MaskValues) -> bool {
 }
 
 pub(crate) fn clip_path_is_url(mask: &MaskValues) -> bool {
-    matches!(handle_value(&mask.clip_path), Some(StyleValueData::Url { .. }))
+    matches!(mask.clip_path.optional_data(), Some(StyleValueData::Url { .. }))
 }
 
 fn view_transition_name_has_value(style: ComputedValuesView<'_>) -> bool {
-    handle_value(&style.misc_interaction().view_transition_name).is_some_and(|value| match value {
-        StyleValueData::Keyword { keyword } => *keyword != crate::css::css_enums::keyword::NONE,
-        _ => true,
-    })
+    style
+        .misc_interaction()
+        .view_transition_name
+        .optional_data()
+        .is_some_and(|value| match value {
+            StyleValueData::Keyword { keyword } => *keyword != crate::css::css_enums::keyword::NONE,
+            _ => true,
+        })
 }
 
 /// Whether the element has a view transition name or is captured in a view transition, either of which makes it form a
@@ -381,16 +384,16 @@ fn style_establishes_fixed_positioning_containing_block(
     let transformable = || is_transformable(arena, node);
     let transform = style.transform();
 
-    if (!transform.transformations.pointer.is_null() || will_change(b"transform")) && transformable() {
+    if (transform.transformations.optional_data().is_some() || will_change(b"transform")) && transformable() {
         return true;
     }
-    if (!transform.translate.pointer.is_null() || will_change(b"translate")) && transformable() {
+    if (transform.translate.optional_data().is_some() || will_change(b"translate")) && transformable() {
         return true;
     }
-    if (!transform.rotate.pointer.is_null() || will_change(b"rotate")) && transformable() {
+    if (transform.rotate.optional_data().is_some() || will_change(b"rotate")) && transformable() {
         return true;
     }
-    if (!transform.scale.pointer.is_null() || will_change(b"scale")) && transformable() {
+    if (transform.scale.optional_data().is_some() || will_change(b"scale")) && transformable() {
         return true;
     }
     // https://drafts.csswg.org/motion-1/#offset-path-property
@@ -462,11 +465,11 @@ pub(crate) fn style_may_establish_containing_block_apart_from_position(style: Co
     let box_values = style.box_values();
     let misc = style.misc_interaction();
     !misc.implicit_will_change.as_slice().is_empty()
-        || matches!(handle_value(&misc.will_change), Some(StyleValueData::ValueList { .. }))
-        || !transform.transformations.pointer.is_null()
-        || !transform.translate.pointer.is_null()
-        || !transform.rotate.pointer.is_null()
-        || !transform.scale.pointer.is_null()
+        || matches!(misc.will_change.optional_data(), Some(StyleValueData::ValueList { .. }))
+        || transform.transformations.optional_data().is_some()
+        || transform.translate.optional_data().is_some()
+        || transform.rotate.optional_data().is_some()
+        || transform.scale.optional_data().is_some()
         || transform.has_offset_path
         || transform.has_perspective
         || filter_has_filters(&effects.filter)
@@ -541,17 +544,17 @@ pub(crate) fn alters_what_it_paints(style: ComputedValuesView<'_>) -> bool {
     filter_has_filters(&effects.filter)
         || effects.mix_blend_mode != crate::css::css_enums::mix_blend_mode::NORMAL
         || (effects.clip_is_rect && style.is_absolutely_positioned())
-        || !style_value_is_none(mask.clip_path.data())
-        || !style_value_is_none(mask.mask_image.data())
-        || !style_value_is_none(mask.mask_border_source.data())
+        || !style_value_is_none(mask.clip_path.optional_data())
+        || !style_value_is_none(mask.mask_image.optional_data())
+        || !style_value_is_none(mask.mask_border_source.optional_data())
 }
 
 pub(crate) fn has_css_transform(arena: &impl PaintRead, node: NodeSlotId, style: ComputedValuesView<'_>) -> bool {
     let transform = style.transform();
-    let has_transform = !transform.transformations.pointer.is_null()
-        || !transform.rotate.pointer.is_null()
-        || !transform.translate.pointer.is_null()
-        || !transform.scale.pointer.is_null()
+    let has_transform = transform.transformations.optional_data().is_some()
+        || transform.rotate.optional_data().is_some()
+        || transform.translate.optional_data().is_some()
+        || transform.scale.optional_data().is_some()
         || transform.has_offset_path;
     has_transform && is_transformable(arena, node)
 }
@@ -955,16 +958,16 @@ pub(crate) fn establishes_stacking_context(arena: &impl PaintRead, node: NodeSlo
     let transformable = is_transformable(arena, node);
     let transform = style.transform();
     if transformable {
-        if !transform.transformations.pointer.is_null() || will_change(b"transform") {
+        if transform.transformations.optional_data().is_some() || will_change(b"transform") {
             return true;
         }
-        if !transform.translate.pointer.is_null() || will_change(b"translate") {
+        if transform.translate.optional_data().is_some() || will_change(b"translate") {
             return true;
         }
-        if !transform.rotate.pointer.is_null() || will_change(b"rotate") {
+        if transform.rotate.optional_data().is_some() || will_change(b"rotate") {
             return true;
         }
-        if !transform.scale.pointer.is_null() || will_change(b"scale") {
+        if transform.scale.optional_data().is_some() || will_change(b"scale") {
             return true;
         }
         // https://drafts.csswg.org/motion-1/#offset-path-property

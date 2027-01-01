@@ -2202,7 +2202,7 @@ pub(crate) fn shaping_language(
     style: &StyleValues<'_>,
 ) -> libgfx_rust::text_layout::ShapingLanguage {
     if let Some(crate::css::style_value::StyleValueData::String { string, .. }) =
-        style.font().font_language_override.style_value()
+        style.font().font_language_override.optional_data()
     {
         let mut tag = [b' '; 4];
         for (byte, &unit) in tag.iter_mut().zip(string.units()) {

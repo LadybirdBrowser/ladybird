@@ -1100,9 +1100,10 @@ impl LayoutNodeArena {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::css::computed_values::{ComputedLengthPercentageOrAuto, ComputedStyleValueHandle};
+    use crate::css::computed_values::ComputedLengthPercentageOrAuto;
     use crate::css::css_enums::overflow;
     use crate::css::style::layout_style::LayoutScratchStyle;
+    use crate::css::style_value::RetainedStyleValueData;
 
     #[test]
     fn discarded_fragment_links_leave_the_containing_block_index() {
@@ -1155,7 +1156,7 @@ mod tests {
             // SAFETY: The container's style outlives the child's.
             let child_style = LayoutScratchStyle::over(unsafe { container_style.style().view() }, |style| {
                 style.surround_mut().margin.bottom =
-                    ComputedLengthPercentageOrAuto::new(false, ComputedStyleValueHandle::percentage(50.0));
+                    ComputedLengthPercentageOrAuto::new(false, RetainedStyleValueData::percentage(50.0));
             });
             let root = arena.allocate_for_test().slot;
             arena.write_shape(root).set_kind(NodeKind::BlockContainer);

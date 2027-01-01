@@ -15,7 +15,6 @@ use crate::layout::geometry::{Frame, Sides};
 use crate::layout::style_values::StyleValues;
 use crate::layout::used_values::RootInputCells;
 use crate::painting::border_radii::{BorderRadii, normalize_border_radii_data};
-use crate::painting::style_queries;
 use crate::painting::visual_context::{basic_shapes, node_values};
 use libgfx_rust::path::Path;
 
@@ -206,7 +205,7 @@ pub(crate) fn float_shape(
     percentage_basis: CssPixels,
 ) -> Option<FloatShape> {
     let misc = style.misc_layout();
-    let shape_outside = style_queries::handle_value(&misc.shape_outside)?;
+    let shape_outside = misc.shape_outside.optional_data()?;
     let mut linear_gradient = None;
     let (shape, shape_box) = match shape_outside {
         StyleValueData::BasicShape { shape } => (Some(&**shape), keyword::MARGIN_BOX),
@@ -345,7 +344,9 @@ pub(crate) fn float_shape(
 
     // https://drafts.csswg.org/css-shapes-1/#shape-margin-property
     // Percentages resolve against the inline size of the containing block.
-    let shape_margin = style_queries::handle_value(&misc.shape_margin)
+    let shape_margin = misc
+        .shape_margin
+        .optional_data()
         .map_or(CssPixels::default(), |value| {
             LengthPercentageRef::over(value).to_px(percentage_basis)
         })

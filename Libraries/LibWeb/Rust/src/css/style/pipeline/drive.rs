@@ -219,10 +219,10 @@ impl RetainedState {
                     .pointer()
                     .cast::<std::ffi::c_void>()
                 },
-                |font| font.font_family.pointer,
+                |font| font.font_family.pointer().cast(),
             );
             let (parent_font_slope, parent_font_oblique_angle) =
-                match parent_font.and_then(|font| font.font_style.style_value()) {
+                match parent_font.and_then(|font| font.font_style.optional_data()) {
                     Some(StyleValueData::FontStyle {
                         font_style,
                         angle_value,
@@ -243,7 +243,7 @@ impl RetainedState {
                 font_family: bridge::FfiHostHandle::from_pointer(parent_font_family),
                 generic_font_language: parent_font.map_or(bridge::GenericFontLanguage::Default, |font| {
                     self.generic_font_language(views[index - 1].0)
-                        .for_family(font.font_family.data())
+                        .for_family(font.font_family.optional_data())
                 }),
                 font_feature_values: [bridge::FfiHostHandle::default(); bridge::FONT_RESOLUTION_FEATURE_INPUT_COUNT],
                 font_size_raw: CssPixels::nearest_value_for(inherited_size).raw_value(),
@@ -498,7 +498,7 @@ impl RetainedState {
                         .cast::<crate::css::computed_value_types::FontValues>()
                         .deref()
                 };
-                font.font_family.data().is_some_and(font_family_is_monospace)
+                font.font_family.optional_data().is_some_and(font_family_is_monospace)
             });
         let font_family_is_monospace = match store.winning_declaration(prop::FONT_FAMILY) {
             Some((value, ..)) => match value.data() {

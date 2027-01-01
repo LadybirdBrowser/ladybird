@@ -1340,7 +1340,7 @@ fn derived_record_key_salt(payloads: &crate::css::computed_values::StyleGroups) 
     // NB: The image is hashed by its address, as hashing its value would read all of a `data:` URL for every record.
     //     Equal images at different addresses only cost their records a slot each.
     if view.list_style_image_is_set() {
-        let image = view.inherited_list().list_style_image.data();
+        let image = view.inherited_list().list_style_image.optional_data();
         image.map(std::ptr::from_ref).hash(&mut hasher);
     }
     hasher.finish()

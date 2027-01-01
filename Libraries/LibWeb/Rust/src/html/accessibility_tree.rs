@@ -1313,7 +1313,7 @@ impl Build<'_, '_> {
                 .installed_style()?
                 .computed_values();
             let font_values = style.font();
-            let font_style = match font_values.font_style.style_value() {
+            let font_style = match font_values.font_style.optional_data() {
                 Some(StyleValueData::FontStyle { font_style, .. }) if *font_style == font_style_keyword::ITALIC => {
                     "italic"
                 }

@@ -38,7 +38,7 @@ pub(crate) fn marker_gradient(style: ComputedValuesView<'_>) -> Option<&StyleVal
     style
         .inherited_list()
         .list_style_image
-        .data()
+        .optional_data()
         .filter(|image| image.is_generated_image())
 }
 
@@ -243,7 +243,7 @@ pub(crate) fn marker_content<'a>(
     if marker_style.list_style_image_is_set() {
         return MarkerContent::Image;
     }
-    let list_style_type = list_item_style.inherited_list().list_style_type.data();
+    let list_style_type = list_item_style.inherited_list().list_style_type.optional_data();
     if let Some(StyleValueData::String { string, .. }) = list_style_type {
         return MarkerContent::String(string.units());
     }
@@ -460,7 +460,8 @@ pub(crate) fn marker_shows_predefined_symbol(
     if !marker_style.content_keyword_is_normal() || marker_style.list_style_image_is_set() {
         return false;
     }
-    let Some(StyleValueData::CounterStyle(counter_style)) = list_item_style.inherited_list().list_style_type.data()
+    let Some(StyleValueData::CounterStyle(counter_style)) =
+        list_item_style.inherited_list().list_style_type.optional_data()
     else {
         return false;
     };

@@ -8,6 +8,7 @@ use super::*;
 use crate::css::computed_value_types::text_decoration_thickness_kind;
 use crate::css::property_metadata::property_id;
 use crate::css::style_compute::FfiLengthResolutionContext;
+use crate::css::style_value::RetainedStyleValueData;
 use crate::dom::node_ref::NodeRef;
 use crate::fast_hash::FastMap;
 use crate::layout::used_transform;
@@ -171,10 +172,8 @@ impl ShapedSvgText {
 
 /// A geometry property's value in user units, without rounding it to the precision of CssPixels, as the transforms of
 /// the user space can scale it up.
-fn user_units_of(handle: &ComputedStyleValueHandle, basis: CssPixels) -> f32 {
-    handle
-        .length_percentage()
-        .map_or(0.0, |value| value.to_px_without_rounding(basis) as f32)
+fn user_units_of(handle: &RetainedStyleValueData, basis: CssPixels) -> f32 {
+    LengthPercentageRef::of(handle).map_or(0.0, |value| value.to_px_without_rounding(basis) as f32)
 }
 
 /// A path with a closed subpath around each of the given rects.
@@ -1833,7 +1832,7 @@ impl SvgShapeGeometry {
         let shape = style
             .svg_reset()
             .d
-            .style_value()
+            .optional_data()
             .and_then(crate::css::style_value::StyleValueData::basic_shape)?;
         // The C++ BasicShape variant `d` holds is a path().
         const BASIC_SHAPE_PATH: u8 = 6;
@@ -2977,9 +2976,7 @@ impl<'pass> SvgFormattingContext<'pass> {
         lines.style = text_reset.text_decoration_style;
         // https://drafts.csswg.org/css-text-decor-4/#valdef-text-decoration-thickness-length-percentage
         if text_reset.text_decoration_thickness_kind == text_decoration_thickness_kind::LENGTH_PERCENTAGE {
-            lines.thickness = text_reset
-                .text_decoration_thickness
-                .length_percentage()
+            lines.thickness = LengthPercentageRef::of(&text_reset.text_decoration_thickness)
                 .map(|value| value.to_px(style.font_size()).to_double() as f32);
         }
         Some(lines)
@@ -3504,8 +3501,7 @@ impl<'pass> SvgFormattingContext<'pass> {
             width: self.viewport_width,
             height: self.viewport_height,
         });
-        svg.stroke_width
-            .length_percentage()
+        LengthPercentageRef::of(&svg.stroke_width)
             .map_or(0.0, |value| value.to_px_without_rounding(percentage_basis) as f32)
     }
 

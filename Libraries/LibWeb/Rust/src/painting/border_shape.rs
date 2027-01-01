@@ -46,7 +46,10 @@ pub(crate) enum BorderShape {
 
 /// Whether the computed value of 'border-shape' is not none.
 pub(crate) fn has_border_shape(style: ComputedValuesView<'_>) -> bool {
-    style_queries::handle_value(&style.border().border_shape)
+    style
+        .border()
+        .border_shape
+        .optional_data()
         .is_some_and(|value| !matches!(value, StyleValueData::Keyword { .. }))
 }
 
@@ -228,7 +231,7 @@ impl BorderShape {
         pixel_ratio: f64,
     ) -> Option<Self> {
         let style = layout_arena.node_style_if_live(slot)?;
-        let value = style_queries::handle_value(&style.border().border_shape)?;
+        let value = style.border().border_shape.optional_data()?;
         // [ <basic-shape> <geometry-box>? ]{1,2}, as a lone shape or a list of shapes and boxes.
         let mut shapes: Vec<(&BasicShapeData, Option<u16>)> = Vec::new();
         let items = match value {

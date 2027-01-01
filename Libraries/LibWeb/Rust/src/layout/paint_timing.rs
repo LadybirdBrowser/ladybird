@@ -31,7 +31,7 @@ use crate::painting::host::FfiLayerImageList;
 use crate::painting::layer_image_paint_facts::LayerImagePaintFacts;
 use crate::painting::paint_read::{GeometryRead, PaintRead, PaintSource};
 use crate::painting::replaced_paint_facts::{ReplacedPaintFacts, VideoPaintFacts};
-use crate::painting::style_queries::{comma_items, handle_value, is_abstract_image};
+use crate::painting::style_queries::{comma_items, is_abstract_image};
 use crate::painting::viewport_mapping::resolved_viewport_mapping;
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::{MainThread, OnMainThread};
@@ -136,7 +136,7 @@ fn is_contentful_image(facts: Option<LayerImagePaintFacts>) -> bool {
 
 /// Whether the used background-size of the background layer `layer_index` has a zero width or height.
 fn background_size_is_empty(style: ComputedValuesView<'_>, layer_index: usize) -> bool {
-    let Some(background_size) = handle_value(&style.background().background_size) else {
+    let Some(background_size) = style.background().background_size.optional_data() else {
         return false;
     };
     let items = comma_items(background_size);
@@ -229,8 +229,11 @@ fn contentful(
 
     // - target has a background-image which is a contentful image, and its used background-size has non-zero width
     //   and height values.
-    let background_image_count =
-        handle_value(&style.background().background_image).map_or(0, |images| comma_items(images).len());
+    let background_image_count = style
+        .background()
+        .background_image
+        .optional_data()
+        .map_or(0, |images| comma_items(images).len());
     for layer_index in 0..background_image_count {
         let facts = rows.layer_image_paint_facts(row, FfiLayerImageList::Background, layer_index as u32);
         if is_contentful_image(facts) && !background_size_is_empty(style, layer_index) {
@@ -259,7 +262,10 @@ fn paints_non_default_content(kind: NodeKind, style: ComputedValuesView<'_>) -> 
     if kind == NodeKind::NavigableContainerViewport || style.background_color() >> 24 != 0 {
         return true;
     }
-    if handle_value(&style.background().background_image)
+    if style
+        .background()
+        .background_image
+        .optional_data()
         .is_some_and(|images| comma_items(images).iter().any(|image| is_abstract_image(image)))
     {
         return true;

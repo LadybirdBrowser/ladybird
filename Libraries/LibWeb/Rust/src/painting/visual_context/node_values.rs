@@ -5,12 +5,13 @@
  */
 
 use super::{ClipData, EffectsData, PerspectiveData, TransformData};
-use crate::css::computed_value_types::{ComputedClipEdge, ComputedStyleValueHandle};
+use crate::css::computed_value_types::ComputedClipEdge;
 use crate::css::computed_value_views::{ComputedValuesView, LengthPercentageRef};
 use crate::css::css_enums;
 use crate::css::css_pixels::CssPixels;
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixelSize};
 use crate::css::style_value::BorderRadiusPayload;
+use crate::css::style_value::RetainedStyleValueData;
 use crate::css::style_value::StyleValueData;
 use crate::layout::fragment_overflow::physical_border_box_around;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
@@ -270,14 +271,10 @@ pub(crate) fn compute_perspective_data(
     // https://drafts.csswg.org/css-transforms-2/#perspective-origin-property
     // Percentages: refer to the size of the reference box
     let reference_box = transform_reference_box(style, layout_arena, slot, space);
-    let origin_x = transform_values
-        .perspective_origin_x
-        .length_percentage()
+    let origin_x = LengthPercentageRef::of(&transform_values.perspective_origin_x)
         .expect("computed perspective-origin lost its style value")
         .to_px(reference_box.width);
-    let origin_y = transform_values
-        .perspective_origin_y
-        .length_percentage()
+    let origin_y = LengthPercentageRef::of(&transform_values.perspective_origin_y)
         .expect("computed perspective-origin lost its style value")
         .to_px(reference_box.height);
     let computed_x = (reference_box.x + origin_x).to_float();
@@ -345,9 +342,9 @@ fn resolved_clip_edge_px(edge: &ComputedClipEdge, auto_value: CssPixels) -> CssP
 }
 
 pub(crate) fn border_radius_pair(
-    handle: &ComputedStyleValueHandle,
+    handle: &RetainedStyleValueData,
 ) -> (LengthPercentageRef<'_>, LengthPercentageRef<'_>) {
-    let Some(value) = style_queries::handle_value(handle) else {
+    let Some(value) = handle.optional_data() else {
         unreachable!("computed border-radius lost its style value");
     };
     border_radius_pair_of_value(value)
@@ -370,8 +367,8 @@ pub(crate) fn border_radius_pair_of_value(
     )
 }
 
-fn border_radius_is_initial(handle: &ComputedStyleValueHandle) -> bool {
-    let Some(StyleValueData::BorderRadius(border_radius_payload)) = style_queries::handle_value(handle) else {
+fn border_radius_is_initial(handle: &RetainedStyleValueData) -> bool {
+    let Some(StyleValueData::BorderRadius(border_radius_payload)) = handle.optional_data() else {
         unreachable!("computed border-radius lost its style value");
     };
     let BorderRadiusPayload {
@@ -1283,7 +1280,7 @@ pub(super) fn mask_layer_presence(
                 area.unite(rect);
             });
         }
-        if style_queries::handle_value(&style.mask().mask_clip).is_some_and(|clips| {
+        if style.mask().mask_clip.optional_data().is_some_and(|clips| {
             style_queries::comma_items(clips).iter().any(|clip| {
                 matches!(
                     clip,

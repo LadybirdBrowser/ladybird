@@ -15,7 +15,6 @@ use crate::css::style_value::{BorderRadiusPayload, BorderRadiusRectPayload, Posi
 use crate::layout::node_data::NodeSlotId;
 use crate::layout::node_facts::NodeShape;
 use crate::painting::paint_read::PaintRead;
-use crate::painting::style_queries;
 use ak::math;
 use libgfx_rust::{FloatMatrix4x4, FloatPoint, rotation_matrix, translation_matrix};
 
@@ -66,9 +65,9 @@ fn containing_block_inset_shape(arena: &impl PaintRead, node: NodeSlotId) -> Bas
         .and_then(|containing_block| arena.node_style_if_live(containing_block));
     let radius = |select: fn(
         &crate::css::computed_value_types::BorderValues,
-    ) -> &crate::css::computed_value_types::ComputedStyleValueHandle| {
+    ) -> &crate::css::style_value::RetainedStyleValueData| {
         let value = containing_block_style
-            .and_then(|style| style_queries::handle_value(select(style.border())))
+            .and_then(|style| select(style.border()).optional_data())
             .filter(|value| matches!(value, StyleValueData::BorderRadius { .. }));
         match value {
             // SAFETY: The containing block's style keeps the value alive while it gains one.
@@ -157,7 +156,7 @@ pub(crate) fn compute_offset_transform(
     origin: (f64, f64),
 ) -> Option<FloatMatrix4x4> {
     let transform_values = style.transform();
-    let offset_path = style_queries::handle_value(&transform_values.offset_path)?;
+    let offset_path = transform_values.offset_path.optional_data()?;
 
     // offset-path: <offset-path> || <coord-box>
     // If <coord-box> is omitted, it defaults to border-box.
@@ -201,7 +200,7 @@ pub(crate) fn compute_offset_transform(
     };
 
     // https://drafts.csswg.org/motion-1/#offset-position-property
-    let offset_position = style_queries::handle_value(&transform_values.offset_position);
+    let offset_position = transform_values.offset_position.optional_data();
     let starting_position = match offset_position {
         // normal: The element does not have an offset starting position.
         Some(StyleValueData::Keyword {
@@ -359,13 +358,16 @@ pub(crate) fn compute_offset_transform(
     // 2. Convert offset distance to pixels, with 100% being converted to total length.
     // NB: A percentage resolves against the unrounded length, so that a percentage of the path such as 150% of a closed
     //     loop lands exactly on its vertex.
-    let offset_distance = style_queries::handle_value(&transform_values.offset_distance).map_or(0.0, |distance| {
-        let distance = LengthPercentageRef::over(distance);
-        distance.percentage_fraction().map_or_else(
-            || distance.to_px(CssPixels::nearest_value_for(path_length)).to_double(),
-            |fraction| fraction * path_length,
-        )
-    });
+    let offset_distance = transform_values
+        .offset_distance
+        .optional_data()
+        .map_or(0.0, |distance| {
+            let distance = LengthPercentageRef::over(distance);
+            distance.percentage_fraction().map_or_else(
+                || distance.to_px(CssPixels::nearest_value_for(path_length)).to_double(),
+                |fraction| fraction * path_length,
+            )
+        });
     // 3. If offset path is an unbounded ray: Let used offset distance be equal to offset distance.
     let used_distance = if is_unbounded_ray {
         offset_distance
@@ -390,14 +392,16 @@ pub(crate) fn compute_offset_transform(
     // https://drafts.csswg.org/motion-1/#offset-anchor-property
     // auto: The anchor point is the same as the point indicated by transform-origin.
     // <position>: The anchor point is the result of resolving the <position> against the element's reference box.
-    let anchor = style_queries::handle_value(&transform_values.offset_anchor)
+    let anchor = transform_values
+        .offset_anchor
+        .optional_data()
         .and_then(|anchor| resolve_position(anchor, reference_box))
         .map_or(origin, |(x, y)| {
             (x - reference_box.x.to_double(), y - reference_box.y.to_double())
         });
 
     // https://drafts.csswg.org/motion-1/#offset-rotate-property
-    let rotation = match style_queries::handle_value(&transform_values.offset_rotate) {
+    let rotation = match transform_values.offset_rotate.optional_data() {
         // auto <angle>?: The offset transform will have a rotation component equal to the difference between the
         // offset path's direction at the offset position and the direction of the positive X axis (that is, a line
         // going toward the right). If specified with an <angle>, the angle is added to the rotation component.

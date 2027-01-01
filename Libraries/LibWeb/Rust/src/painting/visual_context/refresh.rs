@@ -63,11 +63,11 @@ pub(crate) fn resolve_sticky_insets_in_css_pixels(
     // An anchor() function in the inset of a box that is not absolutely positioned resolves to its fallback value. One
     // without a fallback value makes the declaration invalid at computed-value time, which makes the inset auto.
     let resolve_side = |side: &ComputedLengthPercentageOrAuto,
-                        bare_anchor: &crate::css::computed_value_types::ComputedStyleValueHandle,
+                        bare_anchor: &crate::css::style_value::RetainedStyleValueData,
                         scrollport_extent: CssPixels| {
-        if !bare_anchor.pointer.is_null() {
+        if bare_anchor.optional_data().is_some() {
             return crate::layout::style_values::resolve_calc_with_unresolvable_anchor_functions_if_valid(
-                bare_anchor.pointer.cast(),
+                bare_anchor.pointer().cast(),
                 scrollport_extent,
             )
             .map(CssPixels::truncated_value_for);

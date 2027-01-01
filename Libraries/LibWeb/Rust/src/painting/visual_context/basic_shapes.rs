@@ -13,8 +13,8 @@ use crate::css::style_value::{BorderRadiusRectPayload, PositionPayload, RadialSi
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::border_radii::{BorderRadii, normalize_border_radii_data};
 use crate::painting::paint_read::PaintRead;
+use crate::painting::paintable_geometry;
 use crate::painting::space::{PageRect, Space};
-use crate::painting::{paintable_geometry, style_queries};
 use libgfx_rust::path::Path;
 use libgfx_rust::{AffineTransform, FloatPoint, FloatSize, WindingRule};
 
@@ -866,7 +866,7 @@ pub(crate) fn compute_basic_shape_clip_path_data(
 ) -> Option<(Path, libgfx_rust::IntRect, WindingRule)> {
     let node = slot;
     let style = layout_arena.node_style_if_live(node)?;
-    let clip_path = style_queries::handle_value(&style.mask().clip_path)?;
+    let clip_path = style.mask().clip_path.optional_data()?;
     if let StyleValueData::Url { .. } = clip_path {
         let (path, winding_rule) = crate::painting::svg_masking::css_box_clip_path_of_lone_shape(layout_arena, slot)?;
         let border_box = paintable_geometry::page_border_box_rect(layout_arena, slot).in_space(space);

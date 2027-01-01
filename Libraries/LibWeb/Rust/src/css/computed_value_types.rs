@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::css::style_value::RetainedStyleValueData;
+
 /// The computed forms accepted by width and height sizing properties.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,20 +21,6 @@ pub enum ComputedSizeKind {
     None,
 }
 
-/// A computed sizing value. Scalar and calculated values retain their
-/// immutable Rust style-value identity. Fit-content retains only its
-/// argument, and keyword-only forms leave the handle empty.
-#[repr(C)]
-#[derive(Debug)]
-pub struct ComputedStyleValueHandle {
-    pub pointer: *const std::ffi::c_void,
-}
-
-// SAFETY: A non-null handle owns an Arc reference to immutable style value data and only exposes
-// shared access to it, as `RetainedStyleValueData` does.
-unsafe impl Send for ComputedStyleValueHandle where crate::css::style_value::StyleValueData: Send + Sync {}
-unsafe impl Sync for ComputedStyleValueHandle where crate::css::style_value::StyleValueData: Send + Sync {}
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct ComputedSize {
@@ -41,7 +29,7 @@ pub struct ComputedSize {
     /// `inline_value`, one of the forms `InlineLengthPercentage` decodes.
     pub inline_form: u8,
     pub inline_value: u32,
-    pub value: ComputedStyleValueHandle,
+    pub value: RetainedStyleValueData,
 }
 
 /// Layout of the six computed sizing properties.
@@ -71,7 +59,7 @@ pub struct ComputedFlexBasis {
 #[derive(Clone, PartialEq)]
 pub struct ComputedGap {
     pub is_normal: bool,
-    pub value: ComputedStyleValueHandle,
+    pub value: RetainedStyleValueData,
 }
 
 /// Layout of the computed flexbox and box-alignment properties.
@@ -125,7 +113,7 @@ pub struct ComputedLengthPercentageOrAuto {
     /// The plain length or percentage `value` holds, as in [`ComputedSize`].
     pub inline_form: u8,
     pub inline_value: u32,
-    pub value: ComputedStyleValueHandle,
+    pub value: RetainedStyleValueData,
 }
 
 /// Four physical computed length-percentage-or-auto sides.
@@ -146,15 +134,15 @@ pub struct ComputedLengthBox {
 #[repr(C)]
 pub struct SurroundValues {
     pub inset: ComputedLengthBox,
-    pub top_anchor_inset: ComputedStyleValueHandle,
-    pub right_anchor_inset: ComputedStyleValueHandle,
-    pub bottom_anchor_inset: ComputedStyleValueHandle,
-    pub left_anchor_inset: ComputedStyleValueHandle,
-    pub top_anchor_inset_wrapper: ComputedStyleValueHandle,
-    pub right_anchor_inset_wrapper: ComputedStyleValueHandle,
-    pub bottom_anchor_inset_wrapper: ComputedStyleValueHandle,
-    pub left_anchor_inset_wrapper: ComputedStyleValueHandle,
-    pub position_anchor: ComputedStyleValueHandle,
+    pub top_anchor_inset: RetainedStyleValueData,
+    pub right_anchor_inset: RetainedStyleValueData,
+    pub bottom_anchor_inset: RetainedStyleValueData,
+    pub left_anchor_inset: RetainedStyleValueData,
+    pub top_anchor_inset_wrapper: RetainedStyleValueData,
+    pub right_anchor_inset_wrapper: RetainedStyleValueData,
+    pub bottom_anchor_inset_wrapper: RetainedStyleValueData,
+    pub left_anchor_inset_wrapper: RetainedStyleValueData,
+    pub position_anchor: RetainedStyleValueData,
     pub margin: ComputedLengthBox,
     pub padding: ComputedLengthBox,
 }
@@ -166,7 +154,7 @@ pub struct SurroundValues {
 pub struct ComputedVerticalAlign {
     pub is_keyword: bool,
     pub keyword: u8,
-    pub value: ComputedStyleValueHandle,
+    pub value: RetainedStyleValueData,
 }
 
 /// The computed aspect-ratio value, carrying both the used form and the
@@ -347,29 +335,29 @@ pub struct BorderValues {
     pub border_top: ComputedBorderSide,
     pub border_right: ComputedBorderSide,
     pub border_bottom: ComputedBorderSide,
-    pub border_left_color_style_value: ComputedStyleValueHandle,
-    pub border_top_color_style_value: ComputedStyleValueHandle,
-    pub border_right_color_style_value: ComputedStyleValueHandle,
-    pub border_bottom_color_style_value: ComputedStyleValueHandle,
+    pub border_left_color_style_value: RetainedStyleValueData,
+    pub border_top_color_style_value: RetainedStyleValueData,
+    pub border_right_color_style_value: RetainedStyleValueData,
+    pub border_bottom_color_style_value: RetainedStyleValueData,
     pub border_left_computed_width: crate::css::css_pixels::CssPixels,
     pub border_top_computed_width: crate::css::css_pixels::CssPixels,
     pub border_right_computed_width: crate::css::css_pixels::CssPixels,
     pub border_bottom_computed_width: crate::css::css_pixels::CssPixels,
-    pub border_bottom_left_radius: ComputedStyleValueHandle,
-    pub border_bottom_right_radius: ComputedStyleValueHandle,
-    pub border_top_left_radius: ComputedStyleValueHandle,
-    pub border_top_right_radius: ComputedStyleValueHandle,
+    pub border_bottom_left_radius: RetainedStyleValueData,
+    pub border_bottom_right_radius: RetainedStyleValueData,
+    pub border_top_left_radius: RetainedStyleValueData,
+    pub border_top_right_radius: RetainedStyleValueData,
     pub has_noninitial_border_radii: bool,
     pub corner_bottom_left_shape: f64,
     pub corner_bottom_right_shape: f64,
     pub corner_top_left_shape: f64,
     pub corner_top_right_shape: f64,
-    pub border_image_source: ComputedStyleValueHandle,
-    pub border_shape: ComputedStyleValueHandle,
-    pub border_image_slice: ComputedStyleValueHandle,
-    pub border_image_width: ComputedStyleValueHandle,
-    pub border_image_outset: ComputedStyleValueHandle,
-    pub border_image_repeat: ComputedStyleValueHandle,
+    pub border_image_source: RetainedStyleValueData,
+    pub border_shape: RetainedStyleValueData,
+    pub border_image_slice: RetainedStyleValueData,
+    pub border_image_width: RetainedStyleValueData,
+    pub border_image_outset: RetainedStyleValueData,
+    pub border_image_repeat: RetainedStyleValueData,
 }
 
 /// Canonical generated-content and counter values. C++ materializes its
@@ -377,10 +365,10 @@ pub struct BorderValues {
 #[repr(C)]
 #[derive(Clone, PartialEq)]
 pub struct ContentValues {
-    pub content: ComputedStyleValueHandle,
-    pub counter_increment: ComputedStyleValueHandle,
-    pub counter_reset: ComputedStyleValueHandle,
-    pub counter_set: ComputedStyleValueHandle,
+    pub content: RetainedStyleValueData,
+    pub counter_increment: RetainedStyleValueData,
+    pub counter_reset: RetainedStyleValueData,
+    pub counter_set: RetainedStyleValueData,
 }
 
 /// Canonical inherited list and table values. Counter-style and image presentation objects are
@@ -389,9 +377,9 @@ pub struct ContentValues {
 #[repr(C)]
 #[derive(Clone, PartialEq)]
 pub struct InheritedListTableValues {
-    pub list_style_type: ComputedStyleValueHandle,
-    pub list_style_image: ComputedStyleValueHandle,
-    pub quotes: ComputedStyleValueHandle,
+    pub list_style_type: RetainedStyleValueData,
+    pub list_style_image: RetainedStyleValueData,
+    pub quotes: RetainedStyleValueData,
     pub border_spacing_horizontal: i32,
     pub border_spacing_vertical: i32,
     pub ruby_align: u8,
@@ -438,13 +426,13 @@ pub mod user_agent_margin_side {
 #[derive(Clone, PartialEq)]
 pub struct ComputedGapRules {
     /// The computed lists of colors, styles and widths, which can hold repeat() functions.
-    pub color: ComputedStyleValueHandle,
-    pub style: ComputedStyleValueHandle,
-    pub width: ComputedStyleValueHandle,
-    pub inset_cap_start: ComputedStyleValueHandle,
-    pub inset_cap_end: ComputedStyleValueHandle,
-    pub inset_junction_start: ComputedStyleValueHandle,
-    pub inset_junction_end: ComputedStyleValueHandle,
+    pub color: RetainedStyleValueData,
+    pub style: RetainedStyleValueData,
+    pub width: RetainedStyleValueData,
+    pub inset_cap_start: RetainedStyleValueData,
+    pub inset_cap_end: RetainedStyleValueData,
+    pub inset_junction_start: RetainedStyleValueData,
+    pub inset_junction_end: RetainedStyleValueData,
     pub rule_break: u8,
     pub visibility_items: u8,
 }
@@ -454,7 +442,7 @@ pub struct ComputedGapRules {
 /// float shapes.
 #[repr(C)]
 pub struct MiscLayoutValues {
-    pub outline_offset_style_value: ComputedStyleValueHandle,
+    pub outline_offset_style_value: RetainedStyleValueData,
     pub overflow_clip_margin: ComputedOverflowClipMargin,
     pub column_span: u8,
     pub break_before: u8,
@@ -478,11 +466,11 @@ pub struct MiscLayoutValues {
     pub column_rule_color: StyleColor,
     pub column_rule_width: crate::css::css_pixels::CssPixels,
     pub outline_offset: crate::css::css_pixels::CssPixels,
-    pub object_position_x: ComputedStyleValueHandle,
-    pub object_position_y: ComputedStyleValueHandle,
+    pub object_position_x: RetainedStyleValueData,
+    pub object_position_y: RetainedStyleValueData,
     pub shape_image_threshold: f64,
-    pub shape_margin: ComputedStyleValueHandle,
-    pub shape_outside: ComputedStyleValueHandle,
+    pub shape_margin: RetainedStyleValueData,
+    pub shape_outside: RetainedStyleValueData,
     pub column_rules: ComputedGapRules,
     pub row_rules: ComputedGapRules,
     pub rule_overlap: u8,
@@ -496,8 +484,8 @@ pub struct MiscLayoutValues {
 pub struct MiscInteractionValues {
     pub scroll_margin: ComputedLengthBox,
     pub scroll_padding: ComputedLengthBox,
-    pub view_transition_name: ComputedStyleValueHandle,
-    pub will_change: ComputedStyleValueHandle,
+    pub view_transition_name: RetainedStyleValueData,
+    pub will_change: RetainedStyleValueData,
     pub implicit_will_change: RetainedWillChangePropertyList,
     pub user_select: u8,
     pub scroll_behavior: u8,
@@ -517,7 +505,7 @@ pub struct MiscInteractionValues {
 #[repr(C)]
 #[derive(Clone, PartialEq)]
 pub struct ComputedTextIndent {
-    pub length_percentage: ComputedStyleValueHandle,
+    pub length_percentage: RetainedStyleValueData,
     pub each_line: bool,
     pub hanging: bool,
 }
@@ -544,7 +532,7 @@ pub struct ComputedTextUnderlinePosition {
 pub struct ComputedTextUnderlineOffset {
     pub used_value: crate::css::css_pixels::CssPixels,
     pub is_auto: bool,
-    pub value: ComputedStyleValueHandle,
+    pub value: RetainedStyleValueData,
 }
 
 /// Layout of the inherited text computed values.
@@ -554,15 +542,15 @@ pub struct ComputedTextUnderlineOffset {
 pub struct InheritedTextValues {
     pub tab_size_number: f64,
     pub text_indent: ComputedTextIndent,
-    pub color_style_value: ComputedStyleValueHandle,
+    pub color_style_value: RetainedStyleValueData,
     pub webkit_text_stroke_width: f64,
     pub text_shadow: RetainedComputedShadowList,
-    pub text_emphasis_style: ComputedStyleValueHandle,
-    pub text_emphasis_position: ComputedStyleValueHandle,
+    pub text_emphasis_style: RetainedStyleValueData,
+    pub text_emphasis_position: RetainedStyleValueData,
     pub text_underline_offset: ComputedTextUnderlineOffset,
-    pub block_ellipsis: ComputedStyleValueHandle,
-    pub word_spacing_style_value: ComputedStyleValueHandle,
-    pub letter_spacing_style_value: ComputedStyleValueHandle,
+    pub block_ellipsis: RetainedStyleValueData,
+    pub word_spacing_style_value: RetainedStyleValueData,
+    pub letter_spacing_style_value: RetainedStyleValueData,
     pub orphans: u64,
     pub widows: u64,
     pub letter_spacing: crate::css::css_pixels::CssPixels,
@@ -605,29 +593,29 @@ pub mod text_autospace {
 #[repr(C)]
 #[derive(Clone, PartialEq)]
 pub struct AnimationValues {
-    pub animation_name: ComputedStyleValueHandle,
-    pub animation_composition: ComputedStyleValueHandle,
-    pub animation_delay: ComputedStyleValueHandle,
-    pub animation_direction: ComputedStyleValueHandle,
-    pub animation_duration: ComputedStyleValueHandle,
-    pub animation_fill_mode: ComputedStyleValueHandle,
-    pub animation_iteration_count: ComputedStyleValueHandle,
-    pub animation_play_state: ComputedStyleValueHandle,
-    pub animation_range_start: ComputedStyleValueHandle,
-    pub animation_range_end: ComputedStyleValueHandle,
-    pub animation_timeline: ComputedStyleValueHandle,
-    pub animation_timing_function: ComputedStyleValueHandle,
-    pub scroll_timeline_name: ComputedStyleValueHandle,
-    pub scroll_timeline_axis: ComputedStyleValueHandle,
-    pub timeline_scope: ComputedStyleValueHandle,
-    pub view_timeline_name: ComputedStyleValueHandle,
-    pub view_timeline_axis: ComputedStyleValueHandle,
-    pub view_timeline_inset: ComputedStyleValueHandle,
-    pub transition_property: ComputedStyleValueHandle,
-    pub transition_duration: ComputedStyleValueHandle,
-    pub transition_timing_function: ComputedStyleValueHandle,
-    pub transition_delay: ComputedStyleValueHandle,
-    pub transition_behavior: ComputedStyleValueHandle,
+    pub animation_name: RetainedStyleValueData,
+    pub animation_composition: RetainedStyleValueData,
+    pub animation_delay: RetainedStyleValueData,
+    pub animation_direction: RetainedStyleValueData,
+    pub animation_duration: RetainedStyleValueData,
+    pub animation_fill_mode: RetainedStyleValueData,
+    pub animation_iteration_count: RetainedStyleValueData,
+    pub animation_play_state: RetainedStyleValueData,
+    pub animation_range_start: RetainedStyleValueData,
+    pub animation_range_end: RetainedStyleValueData,
+    pub animation_timeline: RetainedStyleValueData,
+    pub animation_timing_function: RetainedStyleValueData,
+    pub scroll_timeline_name: RetainedStyleValueData,
+    pub scroll_timeline_axis: RetainedStyleValueData,
+    pub timeline_scope: RetainedStyleValueData,
+    pub view_timeline_name: RetainedStyleValueData,
+    pub view_timeline_axis: RetainedStyleValueData,
+    pub view_timeline_inset: RetainedStyleValueData,
+    pub transition_property: RetainedStyleValueData,
+    pub transition_duration: RetainedStyleValueData,
+    pub transition_timing_function: RetainedStyleValueData,
+    pub transition_delay: RetainedStyleValueData,
+    pub transition_behavior: RetainedStyleValueData,
     pub transition_delay_and_duration_are_single_zero: bool,
 }
 
@@ -636,22 +624,22 @@ pub struct AnimationValues {
 #[repr(C)]
 #[derive(Clone, PartialEq)]
 pub struct MaskValues {
-    pub mask_image: ComputedStyleValueHandle,
-    pub mask_type: ComputedStyleValueHandle,
-    pub clip_path: ComputedStyleValueHandle,
-    pub mask_mode: ComputedStyleValueHandle,
-    pub mask_repeat: ComputedStyleValueHandle,
-    pub mask_position: ComputedStyleValueHandle,
-    pub mask_clip: ComputedStyleValueHandle,
-    pub mask_origin: ComputedStyleValueHandle,
-    pub mask_size: ComputedStyleValueHandle,
-    pub mask_composite: ComputedStyleValueHandle,
-    pub mask_border_source: ComputedStyleValueHandle,
-    pub mask_border_slice: ComputedStyleValueHandle,
-    pub mask_border_width: ComputedStyleValueHandle,
-    pub mask_border_outset: ComputedStyleValueHandle,
-    pub mask_border_repeat: ComputedStyleValueHandle,
-    pub mask_border_mode: ComputedStyleValueHandle,
+    pub mask_image: RetainedStyleValueData,
+    pub mask_type: RetainedStyleValueData,
+    pub clip_path: RetainedStyleValueData,
+    pub mask_mode: RetainedStyleValueData,
+    pub mask_repeat: RetainedStyleValueData,
+    pub mask_position: RetainedStyleValueData,
+    pub mask_clip: RetainedStyleValueData,
+    pub mask_origin: RetainedStyleValueData,
+    pub mask_size: RetainedStyleValueData,
+    pub mask_composite: RetainedStyleValueData,
+    pub mask_border_source: RetainedStyleValueData,
+    pub mask_border_slice: RetainedStyleValueData,
+    pub mask_border_width: RetainedStyleValueData,
+    pub mask_border_outset: RetainedStyleValueData,
+    pub mask_border_repeat: RetainedStyleValueData,
+    pub mask_border_mode: RetainedStyleValueData,
 }
 
 /// The background computed values. Rust keeps every canonical longhand while
@@ -660,17 +648,17 @@ pub struct MaskValues {
 #[derive(Clone, PartialEq)]
 pub struct BackgroundValues {
     pub background_color: StyleColor,
-    pub background_color_style_value: ComputedStyleValueHandle,
+    pub background_color_style_value: RetainedStyleValueData,
     pub background_color_clip: u8,
-    pub background_image: ComputedStyleValueHandle,
-    pub background_attachment: ComputedStyleValueHandle,
-    pub background_blend_mode: ComputedStyleValueHandle,
-    pub background_clip: ComputedStyleValueHandle,
-    pub background_origin: ComputedStyleValueHandle,
-    pub background_position_x: ComputedStyleValueHandle,
-    pub background_position_y: ComputedStyleValueHandle,
-    pub background_repeat: ComputedStyleValueHandle,
-    pub background_size: ComputedStyleValueHandle,
+    pub background_image: RetainedStyleValueData,
+    pub background_attachment: RetainedStyleValueData,
+    pub background_blend_mode: RetainedStyleValueData,
+    pub background_clip: RetainedStyleValueData,
+    pub background_origin: RetainedStyleValueData,
+    pub background_position_x: RetainedStyleValueData,
+    pub background_position_y: RetainedStyleValueData,
+    pub background_repeat: RetainedStyleValueData,
+    pub background_size: RetainedStyleValueData,
 }
 
 /// Canonical inherited font values and their derived platform font facts.
@@ -698,28 +686,28 @@ pub struct FontValues {
     pub math_shift: u8,
     pub math_style: u8,
     pub math_depth: i32,
-    pub font_family: ComputedStyleValueHandle,
-    pub font_style: ComputedStyleValueHandle,
-    pub font_optical_sizing: ComputedStyleValueHandle,
-    pub font_synthesis_weight: ComputedStyleValueHandle,
-    pub font_synthesis_style: ComputedStyleValueHandle,
-    pub font_synthesis_small_caps: ComputedStyleValueHandle,
-    pub font_feature_settings: ComputedStyleValueHandle,
-    pub font_kerning: ComputedStyleValueHandle,
-    pub font_language_override: ComputedStyleValueHandle,
-    pub font_variant_alternates: ComputedStyleValueHandle,
-    pub font_variant_caps: ComputedStyleValueHandle,
-    pub font_variant_east_asian: ComputedStyleValueHandle,
-    pub font_variant_ligatures: ComputedStyleValueHandle,
-    pub font_variant_numeric: ComputedStyleValueHandle,
-    pub font_variant_position: ComputedStyleValueHandle,
-    pub font_variation_settings: ComputedStyleValueHandle,
-    pub text_rendering: ComputedStyleValueHandle,
-    pub line_height: ComputedStyleValueHandle,
-    pub math_shift_value: ComputedStyleValueHandle,
-    pub math_style_value: ComputedStyleValueHandle,
-    pub math_depth_value: ComputedStyleValueHandle,
-    pub font_size_value: ComputedStyleValueHandle,
+    pub font_family: RetainedStyleValueData,
+    pub font_style: RetainedStyleValueData,
+    pub font_optical_sizing: RetainedStyleValueData,
+    pub font_synthesis_weight: RetainedStyleValueData,
+    pub font_synthesis_style: RetainedStyleValueData,
+    pub font_synthesis_small_caps: RetainedStyleValueData,
+    pub font_feature_settings: RetainedStyleValueData,
+    pub font_kerning: RetainedStyleValueData,
+    pub font_language_override: RetainedStyleValueData,
+    pub font_variant_alternates: RetainedStyleValueData,
+    pub font_variant_caps: RetainedStyleValueData,
+    pub font_variant_east_asian: RetainedStyleValueData,
+    pub font_variant_ligatures: RetainedStyleValueData,
+    pub font_variant_numeric: RetainedStyleValueData,
+    pub font_variant_position: RetainedStyleValueData,
+    pub font_variation_settings: RetainedStyleValueData,
+    pub text_rendering: RetainedStyleValueData,
+    pub line_height: RetainedStyleValueData,
+    pub math_shift_value: RetainedStyleValueData,
+    pub math_style_value: RetainedStyleValueData,
+    pub math_depth_value: RetainedStyleValueData,
+    pub font_size_value: RetainedStyleValueData,
 }
 
 /// The metrics of a style's first available font that lengths and line layout read.
@@ -736,7 +724,7 @@ impl FontValues {
     /// The computed font size, which `font_size` holds rounded to the nearest pixel fraction, as
     /// the lengths relative to it read it: An em or rem length scales the size unrounded.
     pub fn font_size_for_lengths(&self) -> f64 {
-        match self.font_size_value.style_value() {
+        match self.font_size_value.optional_data() {
             Some(crate::css::style_value::StyleValueData::Length { value, unit })
                 if *unit == crate::css::style_compute::px_length_unit() =>
             {
@@ -769,7 +757,7 @@ impl FontValues {
     /// new style.
     pub fn line_height_used(&self) -> crate::css::css_pixels::CssPixels {
         let is_normal = matches!(
-            self.line_height.style_value(),
+            self.line_height.optional_data(),
             Some(crate::css::style_value::StyleValueData::Keyword { keyword })
                 if *keyword == crate::css::style_compute::keyword::NORMAL
         );
@@ -923,30 +911,30 @@ pub struct GridValues {
     pub column_end: ComputedGridPlacement,
     pub row_start: ComputedGridPlacement,
     pub row_end: ComputedGridPlacement,
-    pub grid_template_columns_style_value: ComputedStyleValueHandle,
-    pub grid_template_rows_style_value: ComputedStyleValueHandle,
-    pub grid_auto_columns_style_value: ComputedStyleValueHandle,
-    pub grid_auto_rows_style_value: ComputedStyleValueHandle,
-    pub grid_template_areas_style_value: ComputedStyleValueHandle,
-    pub grid_column_start_style_value: ComputedStyleValueHandle,
-    pub grid_column_end_style_value: ComputedStyleValueHandle,
-    pub grid_row_start_style_value: ComputedStyleValueHandle,
-    pub grid_row_end_style_value: ComputedStyleValueHandle,
-    pub fit_tolerance_style_value: ComputedStyleValueHandle,
+    pub grid_template_columns_style_value: RetainedStyleValueData,
+    pub grid_template_rows_style_value: RetainedStyleValueData,
+    pub grid_auto_columns_style_value: RetainedStyleValueData,
+    pub grid_auto_rows_style_value: RetainedStyleValueData,
+    pub grid_template_areas_style_value: RetainedStyleValueData,
+    pub grid_column_start_style_value: RetainedStyleValueData,
+    pub grid_column_end_style_value: RetainedStyleValueData,
+    pub grid_row_start_style_value: RetainedStyleValueData,
+    pub grid_row_end_style_value: RetainedStyleValueData,
+    pub fit_tolerance_style_value: RetainedStyleValueData,
 }
 
 /// Layout of the non-inherited SVG geometry and painting properties.
 #[repr(C)]
 #[derive(Clone, PartialEq)]
 pub struct SVGResetValues {
-    pub cx: ComputedStyleValueHandle,
-    pub cy: ComputedStyleValueHandle,
-    pub d: ComputedStyleValueHandle,
-    pub r: ComputedStyleValueHandle,
+    pub cx: RetainedStyleValueData,
+    pub cy: RetainedStyleValueData,
+    pub d: RetainedStyleValueData,
+    pub r: RetainedStyleValueData,
     pub rx: ComputedLengthPercentageOrAuto,
     pub ry: ComputedLengthPercentageOrAuto,
-    pub x: ComputedStyleValueHandle,
-    pub y: ComputedStyleValueHandle,
+    pub x: RetainedStyleValueData,
+    pub y: RetainedStyleValueData,
     pub stop_color: StyleColor,
     pub stop_opacity: f32,
     pub flood_color: StyleColor,
@@ -977,7 +965,7 @@ pub struct TextResetValues {
     pub text_decoration_lines: RetainedTextDecorationLineList,
     /// One of the `text_decoration_thickness_kind` values.
     pub text_decoration_thickness_kind: u8,
-    pub text_decoration_thickness: ComputedStyleValueHandle,
+    pub text_decoration_thickness: RetainedStyleValueData,
     pub text_decoration_style: u8,
     pub text_decoration_color: StyleColor,
     pub white_space_trim_discard_before: bool,
@@ -995,8 +983,8 @@ pub struct ComputedResolvedTransform {
     pub x_px: f32,
     pub y_px: f32,
     pub z_px: f32,
-    pub x_percentage: ComputedStyleValueHandle,
-    pub y_percentage: ComputedStyleValueHandle,
+    pub x_percentage: RetainedStyleValueData,
+    pub y_percentage: RetainedStyleValueData,
 }
 
 /// A Rust-owned array of paint-ready transforms.
@@ -1010,28 +998,28 @@ pub struct RetainedComputedResolvedTransformList {
 #[repr(C)]
 #[derive(Clone, PartialEq)]
 pub struct TransformValues {
-    pub transformations: ComputedStyleValueHandle,
+    pub transformations: RetainedStyleValueData,
     pub resolved_transforms: RetainedComputedResolvedTransformList,
     pub transform_box: u8,
-    pub transform_origin_x: ComputedStyleValueHandle,
-    pub transform_origin_y: ComputedStyleValueHandle,
-    pub transform_origin_z: ComputedStyleValueHandle,
+    pub transform_origin_x: RetainedStyleValueData,
+    pub transform_origin_y: RetainedStyleValueData,
+    pub transform_origin_z: RetainedStyleValueData,
     pub transform_style: u8,
     pub backface_visibility: u8,
-    pub rotate: ComputedStyleValueHandle,
-    pub translate: ComputedStyleValueHandle,
-    pub scale: ComputedStyleValueHandle,
+    pub rotate: RetainedStyleValueData,
+    pub translate: RetainedStyleValueData,
+    pub scale: RetainedStyleValueData,
     pub has_perspective: bool,
     pub perspective_px: i32,
-    pub perspective_origin_x: ComputedStyleValueHandle,
-    pub perspective_origin_y: ComputedStyleValueHandle,
+    pub perspective_origin_x: RetainedStyleValueData,
+    pub perspective_origin_y: RetainedStyleValueData,
     /// Whether offset-path is not none, which is all elements without an offset path pay for.
     pub has_offset_path: bool,
-    pub offset_path: ComputedStyleValueHandle,
-    pub offset_distance: ComputedStyleValueHandle,
-    pub offset_position: ComputedStyleValueHandle,
-    pub offset_anchor: ComputedStyleValueHandle,
-    pub offset_rotate: ComputedStyleValueHandle,
+    pub offset_path: RetainedStyleValueData,
+    pub offset_distance: RetainedStyleValueData,
+    pub offset_position: RetainedStyleValueData,
+    pub offset_anchor: RetainedStyleValueData,
+    pub offset_rotate: RetainedStyleValueData,
 }
 
 /// One paint-ready CSS filter operation.
@@ -1045,7 +1033,7 @@ pub struct ComputedFilterOperation {
     pub shadow_offset_y: i32,
     pub shadow_radius: i32,
     pub shadow_color: u32,
-    pub url_value: ComputedStyleValueHandle,
+    pub url_value: RetainedStyleValueData,
 }
 
 #[repr(C)]
@@ -1057,7 +1045,7 @@ pub struct RetainedComputedFilterOperationList {
 #[repr(C)]
 #[derive(Clone, PartialEq)]
 pub struct ComputedFilter {
-    pub filter_list: ComputedStyleValueHandle,
+    pub filter_list: RetainedStyleValueData,
     pub operations: RetainedComputedFilterOperationList,
 }
 
@@ -1107,13 +1095,13 @@ pub struct EffectsValues {
     pub clip_edges: [ComputedClipEdge; 4],
     /// Canonical longhands retained so payload equality implies computed-value
     /// equality even when distinct syntax lowers to the same used facts.
-    pub opacity_style_value: ComputedStyleValueHandle,
-    pub filter_style_value: ComputedStyleValueHandle,
-    pub backdrop_filter_style_value: ComputedStyleValueHandle,
-    pub mix_blend_mode_style_value: ComputedStyleValueHandle,
-    pub isolation_style_value: ComputedStyleValueHandle,
-    pub box_shadow_style_value: ComputedStyleValueHandle,
-    pub clip_style_value: ComputedStyleValueHandle,
+    pub opacity_style_value: RetainedStyleValueData,
+    pub filter_style_value: RetainedStyleValueData,
+    pub backdrop_filter_style_value: RetainedStyleValueData,
+    pub mix_blend_mode_style_value: RetainedStyleValueData,
+    pub isolation_style_value: RetainedStyleValueData,
+    pub box_shadow_style_value: RetainedStyleValueData,
+    pub clip_style_value: RetainedStyleValueData,
 }
 
 #[repr(C)]
@@ -1173,7 +1161,7 @@ pub struct ComputedColorOrAuto {
 #[derive(Clone, PartialEq)]
 pub struct ComputedCursor {
     pub is_cursor_value: bool,
-    pub cursor: ComputedStyleValueHandle,
+    pub cursor: RetainedStyleValueData,
     pub predefined: u8,
 }
 
@@ -1219,7 +1207,7 @@ pub struct ComputedSvgPaint {
     pub kind: u8,
     pub has_color: bool,
     pub color: StyleColor,
-    pub url: ComputedStyleValueHandle,
+    pub url: RetainedStyleValueData,
 }
 
 // The bytes and the color lead the handle so that they share its first eight bytes.
@@ -1232,7 +1220,7 @@ const _: () = assert!(size_of::<ComputedSvgPaint>() == 24);
 pub struct ComputedSvgDash {
     pub is_number: bool,
     pub number: f64,
-    pub value: ComputedStyleValueHandle,
+    pub value: RetainedStyleValueData,
 }
 
 #[repr(C)]
@@ -1248,12 +1236,12 @@ pub struct InheritedSVGValues {
     // NB: The pointer-sized fields lead, then the four-byte ones, then the bytes, so that the group packs without padding.
     pub fill: ComputedSvgPaint,
     pub stroke: ComputedSvgPaint,
-    pub marker_start: ComputedStyleValueHandle,
-    pub marker_mid: ComputedStyleValueHandle,
-    pub marker_end: ComputedStyleValueHandle,
+    pub marker_start: RetainedStyleValueData,
+    pub marker_mid: RetainedStyleValueData,
+    pub marker_end: RetainedStyleValueData,
     pub stroke_dasharray: RetainedComputedSvgDashList,
-    pub stroke_dashoffset: ComputedStyleValueHandle,
-    pub stroke_width: ComputedStyleValueHandle,
+    pub stroke_dashoffset: RetainedStyleValueData,
+    pub stroke_width: RetainedStyleValueData,
     pub fill_opacity: f32,
     pub stroke_opacity: f32,
     /// Held as the f32 its one reader, the stroke style, uses.
