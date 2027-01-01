@@ -20,6 +20,7 @@ use super::builtin_changes::BUILTIN;
 use super::builtins::Builtins;
 use super::code::CodeToWrite;
 use super::kinds::{header, kinds_with_heads, place_among_heads, rule_of_cell};
+use super::paused_code::PausePoints;
 use crate::gc::defer_gc::{DeferGc, Deferred};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
@@ -60,6 +61,7 @@ pub struct RealmWriter<'a> {
     names: RefCell<Numbered<Utf16FlyString, Utf16FlyString>>,
     pub size_of_strings: Cell<usize>,
     pub code: RefCell<CodeToWrite>,
+    pub pause_points: PausePoints<'a>,
     /// The cells of each kind with a head, in the order of their numbers.
     cells_with_heads: Vec<RefCell<Deferred<'a, Vec<Gc<CellHeader>>>>>,
 }
@@ -138,6 +140,7 @@ pub fn write_realm(vm: &Vm, realm: Gc<Realm>, make_realm: &dyn Fn(&Vm) -> Gc<Rea
             names: RefCell::default(),
             size_of_strings: Cell::default(),
             code: RefCell::default(),
+            pause_points: PausePoints::new(defer_gc),
             cells_with_heads: kinds_with_heads()
                 .iter()
                 .map(|_| RefCell::new(defer_gc.cover(Vec::new())))

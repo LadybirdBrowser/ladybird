@@ -7,6 +7,7 @@
 use core::cell::Cell;
 
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::bytecode::executable::StaticPropertyLookupCacheSite;
 use crate::gc::class::{Finalize, GcCell, define_cell};
@@ -417,20 +418,26 @@ impl IteratorConstructor {
 }
 
 /// An iterable that Iterator.concat opens once the iteration reaches it.
-#[derive(Clone, Copy, Trace)]
+#[derive(Clone, Copy, Trace, Snapshot)]
 struct ConcatIterable {
+    #[snapshot("[[OpenMethod]]")]
     open_method: Gc<FunctionObject>, // [[OpenMethod]]
-    iterable: Gc<Object>,            // [[Iterable]]
+    #[snapshot("[[Iterable]]")]
+    iterable: Gc<Object>, // [[Iterable]]
 }
 
 /// The state of the closure of Iterator.concat: the iterables it captures and the iterator it is reading.
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "ConcatIterator")]
 pub struct ConcatIterator {
     header: CellHeader,
+    #[snapshot("iterables")]
     iterables: GcRefCell<Vec<ConcatIterable>>,
     #[gc(untraced)]
+    #[snapshot("index")]
     index: Cell<usize>,
+    #[snapshot("innerIterator")]
     inner_iterator: RecordedCell<Option<Gc<IteratorRecord>>>,
 }
 
@@ -531,7 +538,7 @@ impl ConcatIterator {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Snapshot)]
 pub enum ZipMode {
     Shortest,
     Longest,
@@ -539,24 +546,35 @@ pub enum ZipMode {
 }
 
 /// The finishResults closures of Iterator.zip and Iterator.zipKeyed, with what they capture.
-#[derive(Clone, Copy, Trace)]
+#[derive(Clone, Copy, Trace, Snapshot)]
 enum ZipFinishResults {
     CreateArrayFromList,
-    CreateObjectFromKeys { iterator_count: usize },
+    CreateObjectFromKeys {
+        #[snapshot("iterCount")]
+        iterator_count: usize,
+    },
 }
 
 /// The state of IteratorZip: the iterators it zips, which of them are still open, and what pads them.
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "ZipIterator")]
 pub struct ZipIterator {
     header: CellHeader,
+    #[snapshot("realm")]
     realm: Gc<Realm>,
     #[gc(untraced)]
+    #[snapshot("mode")]
     mode: ZipMode,
+    #[snapshot("iters")]
     iterators: GcRefCell<Vec<Option<Gc<IteratorRecord>>>>,
+    #[snapshot("number of openIters")]
     open_iterator_count: Cell<usize>,
+    #[snapshot("keys")]
     keys: GcRefCell<Vec<PropertyKey>>,
+    #[snapshot("padding")]
     padding: GcRefCell<Vec<Value>>,
+    #[snapshot("finishResults")]
     finish_results: RecordedCell<Option<ZipFinishResults>>,
 }
 

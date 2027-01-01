@@ -11,6 +11,7 @@ use core::any::TypeId;
 use libsnapshot_rust::stream::{ByteReader, ByteWriter};
 use libsnapshot_rust::{AnyCell, Kind, Loader, Refusal, Rule, Snapshot, Writer};
 
+use super::frames::KEYS_OF_FOR_IN_LOOP;
 use super::object::{make_array, make_object, make_object_with_root_shape};
 use super::primitives::{self, BIGINT, GLOBAL_ENVIRONMENT, REALM, STRING, SYMBOL};
 use super::{RealmLoader, RealmWriter, builtins, code};
@@ -19,21 +20,37 @@ use crate::gc::class_id::ClassId;
 use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::environment::{Environment, PrivateEnvironment};
 use crate::layout::object::Object;
+use crate::runtime::abstract_operations::DisposeSynchronously;
 use crate::runtime::aggregate_error::AggregateError;
 use crate::runtime::arguments_object::ArgumentsObject;
 use crate::runtime::array::Array;
 use crate::runtime::array_buffer::ArrayBuffer;
 use crate::runtime::array_iterator::ArrayIterator;
+use crate::runtime::async_disposable_stack::AsyncDisposableStack;
+use crate::runtime::async_disposable_stack_prototype::{DisposeAdoptedAsync, DisposeAwaited, DisposeRejected};
+use crate::runtime::async_from_sync_iterator::AsyncFromSyncIterator;
+use crate::runtime::async_from_sync_iterator_prototype::{CloseIterator, Unwrap};
+use crate::runtime::async_function_driver_wrapper::AsyncFunctionDriverWrapper;
+use crate::runtime::async_generator::{AsyncGenerator, ReturnAwaited, ReturnRejected};
+use crate::runtime::async_iterator_prototype::UnwrapDisposed;
 use crate::runtime::big_int_object::BigIntObject;
 use crate::runtime::boolean_object::BooleanObject;
 use crate::runtime::bound_function::BoundFunction;
 use crate::runtime::data_view::DataView;
 use crate::runtime::date::Date;
+use crate::runtime::disposable_resource_stack::DisposableResourceStack;
+use crate::runtime::disposable_stack::DisposableStack;
+use crate::runtime::disposable_stack_prototype::DisposeAdopted;
 use crate::runtime::ecmascript_function_object::{EcmascriptFunctionObject, EcmascriptFunctionObjectWithRareData};
 use crate::runtime::error::{
     Error, EvalError, InternalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError,
 };
 use crate::runtime::finalization_registry::FinalizationRegistry;
+use crate::runtime::generator_object::GeneratorObject;
+use crate::runtime::iterator::{Iterator, IteratorRecord};
+use crate::runtime::iterator_constructor::{ConcatIterator, ZipIterator};
+use crate::runtime::iterator_helper::IteratorHelper;
+use crate::runtime::iterator_prototype::{FlatMapIterator, WindowsIterator};
 use crate::runtime::job_callback::JobCallback;
 use crate::runtime::map::Map;
 use crate::runtime::map_iterator::MapIterator;
@@ -165,9 +182,19 @@ macro_rules! kinds_of_closures {
 
 kinds_of_closures! {
     CapabilitiesExecutor,
+    CloseIterator,
+    DisposeAdopted,
+    DisposeAdoptedAsync,
+    DisposeAwaited,
+    DisposeRejected,
+    DisposeSynchronously,
     Finally,
     FinallyContinuation,
+    ReturnAwaited,
+    ReturnRejected,
     Revoker,
+    Unwrap,
+    UnwrapDisposed,
 }
 
 /// What becomes of a cell that is not a built-in object.
@@ -282,6 +309,21 @@ kinds! {
         PromiseResolvingFunction => object_kind::<PromiseResolvingFunction>(),
         PromiseCombinator => Kind::of::<PromiseCombinator>(make_cell::<PromiseCombinator>),
         PromiseResolvingElementFunction => object_kind::<PromiseResolvingElementFunction>(),
+        GeneratorObject => object_kind::<GeneratorObject>(),
+        IteratorHelper => object_kind::<IteratorHelper>(),
+        AsyncGenerator => object_kind::<AsyncGenerator>(),
+        AsyncFunctionDriverWrapper => Kind::of::<AsyncFunctionDriverWrapper>(make_cell::<AsyncFunctionDriverWrapper>),
+        ObjectPropertyIteratorCacheData => KEYS_OF_FOR_IN_LOOP,
+        IteratorRecord => Kind::of::<IteratorRecord>(make_cell::<IteratorRecord>),
+        Iterator => object_kind::<Iterator>(),
+        ConcatIterator => Kind::of::<ConcatIterator>(make_cell::<ConcatIterator>),
+        ZipIterator => Kind::of::<ZipIterator>(make_cell::<ZipIterator>),
+        WindowsIterator => Kind::of::<WindowsIterator>(make_cell::<WindowsIterator>),
+        FlatMapIterator => Kind::of::<FlatMapIterator>(make_cell::<FlatMapIterator>),
+        AsyncFromSyncIterator => object_kind::<AsyncFromSyncIterator>(),
+        DisposableResourceStack => Kind::of::<DisposableResourceStack>(make_cell::<DisposableResourceStack>),
+        DisposableStack => object_kind::<DisposableStack>(),
+        AsyncDisposableStack => object_kind::<AsyncDisposableStack>(),
     }
 }
 

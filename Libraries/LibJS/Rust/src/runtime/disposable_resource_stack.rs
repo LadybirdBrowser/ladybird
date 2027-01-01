@@ -7,6 +7,7 @@
 use core::cell::Cell;
 
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::gc::class::{Finalize, GcCell, class_of, define_cell};
 use crate::gc::gc_ref_cell::GcRefCell;
@@ -31,16 +32,23 @@ use libjs_abi::value as nan_box;
 /// It also keeps the state of a DisposeResources of an `await using` scope, which the bytecode performs one step at a
 /// time so that it can await between the steps.
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "DisposableResourceStack")]
 pub struct DisposableResourceStack {
     header: CellHeader,
+    #[snapshot("[[DisposableResourceStack]]")]
     dispose_capability: GcRefCell<DisposeCapability>,
+    #[snapshot("async disposal started")]
     async_disposal_started: Cell<bool>,
+    #[snapshot("needsAwait")]
     needs_await: Cell<bool>,
+    #[snapshot("hasAwaited")]
     has_awaited: Cell<bool>,
+    #[snapshot("is awaiting a dispose method")]
     is_awaiting_dispose_result: Cell<bool>,
-    // The [[Value]] of outputCompletion while it is a throw completion, and empty while it is a normal completion.
-    output_completion_value: RecordedCell<Value>,
+    // The [[Value]] of outputCompletion while it is a throw completion.
+    #[snapshot("outputCompletion")]
+    output_completion_value: RecordedCell<Option<Value>>,
 }
 
 define_cell!(DisposableResourceStack, Other, finalize: finalize);
@@ -68,7 +76,7 @@ impl DisposableResourceStack {
             needs_await: Cell::new(false),
             has_awaited: Cell::new(false),
             is_awaiting_dispose_result: Cell::new(false),
-            output_completion_value: RecordedCell::new(Value::EMPTY),
+            output_completion_value: RecordedCell::new(None),
         })
     }
 
@@ -125,7 +133,7 @@ impl DisposableResourceStack {
 
             // 3. Let outputCompletion be completion.
             if completion.is_error() {
-                self.output_completion_value.set(completion.value());
+                self.output_completion_value.set(Some(completion.value()));
             }
         } else if self.is_awaiting_dispose_result.get() {
             self.is_awaiting_dispose_result.set(false);
@@ -223,8 +231,7 @@ impl DisposableResourceStack {
         self.dispose_capability.borrow_mut(vm).disposable_resource_stack = None;
 
         // 7. Return ? outputCompletion.
-        let output_completion_value = self.output_completion_value.replace(Value::EMPTY);
-        if !output_completion_value.is_empty() {
+        if let Some(output_completion_value) = self.output_completion_value.take() {
             return Err(Throw::new(output_completion_value));
         }
         Ok(AsyncDisposeResourcesStep::Done)
@@ -232,14 +239,10 @@ impl DisposableResourceStack {
 
     // Steps 4.e.iii.1-2 of DisposeResources, for a result that is a throw completion.
     fn dispose_method_threw(&self, vm: &Vm, result: Value) {
-        let output_completion_value = self.output_completion_value.get();
-
         // 1. If outputCompletion is a throw completion, then
-        if !output_completion_value.is_empty() {
-            // a. Set result to result.[[Value]].
-            // b. Let suppressed be outputCompletion.[[Value]].
-            let suppressed = output_completion_value;
-
+        // a. Set result to result.[[Value]].
+        // b. Let suppressed be outputCompletion.[[Value]].
+        if let Some(suppressed) = self.output_completion_value.get() {
             // c. Let error be a newly created SuppressedError object.
             let error = SuppressedError::create(vm, vm.current_realm().expect("DisposeResources runs in a realm"));
 
@@ -251,12 +254,12 @@ impl DisposableResourceStack {
 
             // f. Set outputCompletion to ThrowCompletion(error).
             crate::embedding::completion::log_exception_if_enabled(vm, Value::from_object(error));
-            self.output_completion_value.set(Value::from_object(error));
+            self.output_completion_value.set(Some(Value::from_object(error)));
         }
         // 2. Else,
         else {
             // a. Set outputCompletion to result.
-            self.output_completion_value.set(result);
+            self.output_completion_value.set(Some(result));
         }
     }
 }

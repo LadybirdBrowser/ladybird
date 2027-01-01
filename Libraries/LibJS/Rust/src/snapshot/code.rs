@@ -16,7 +16,7 @@
 //! gets is refused.
 
 use core::cell::{OnceCell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -206,7 +206,7 @@ pub struct LoadedCode<'a> {
     sources: Deferred<'a, Vec<LoadedSource>>,
     /// The functions in all code that was compiled so far, by the numbers of the source and of the function.
     functions: RefCell<Deferred<'a, SharedFunctions<'a>>>,
-    compiled_functions: RefCell<Deferred<'a, Vec<Gc<SharedFunctionInstanceData>>>>,
+    functions_to_drop_code_of: RefCell<Deferred<'a, HashSet<Gc<SharedFunctionInstanceData>, RandomState>>>,
     shapes: Deferred<'a, Vec<Gc<EnvironmentShape>>>,
     /// The shapes of the environments that compiled code makes, by the addresses of their layouts.
     shapes_of_code: RefCell<Deferred<'a, HashMap<*const EnvironmentLayout, Gc<EnvironmentShape>, RandomState>>>,
@@ -257,7 +257,7 @@ impl<'a> LoadedCode<'a> {
             realm,
             sources,
             functions: RefCell::new(defer_gc.cover(HashMap::default())),
-            compiled_functions: RefCell::new(defer_gc.cover(Vec::new())),
+            functions_to_drop_code_of: RefCell::new(defer_gc.cover(HashSet::default())),
             shapes,
             shapes_of_code: RefCell::new(defer_gc.cover(HashMap::default())),
         })
@@ -380,7 +380,14 @@ impl<'a> LoadedCode<'a> {
         let executable = SharedFunctionInstanceData::compile_function(self.vm, function, false);
         let executable = executable.map_err(|_| Refusal::new("compiling a function runs out of stack"))?;
         function.set_executable(Some(executable));
-        self.compiled_functions.borrow_mut().push(function);
+        self.functions_to_drop_code_of.borrow_mut().insert(function);
+        Ok(executable)
+    }
+
+    /// The code that a paused function goes on in, which it shares with later calls of the function.
+    pub fn compile_paused(&self, function: Gc<SharedFunctionInstanceData>) -> Result<Gc<Executable>, Refusal> {
+        let executable = self.compile(function)?;
+        self.functions_to_drop_code_of.borrow_mut().remove(&function);
         Ok(executable)
     }
 
@@ -394,7 +401,7 @@ impl<'a> LoadedCode<'a> {
 
     /// Most of the code was only compiled to find functions in it.
     pub fn drop_executables(&self) {
-        for function in self.compiled_functions.borrow().iter() {
+        for function in self.functions_to_drop_code_of.borrow().iter() {
             function.drop_executable_that_did_not_run();
         }
     }

@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use libsnapshot_rust::{Field, Loader, Refusal, SnapshotField, Wire, Writer};
+
 use crate::layout::value::Value;
 
 /// A thrown value. Throws are kept distinct from values so that one cannot be mistaken for a normal result.
@@ -112,5 +114,37 @@ impl From<ThrowCompletionOr<Value>> for Completion {
             Ok(value) => Self::normal(value),
             Err(throw) => throw.into(),
         }
+    }
+}
+
+impl SnapshotField for Completion {
+    fn wire() -> Wire {
+        Wire::Record(vec![
+            Field::new("[[Type]]", Wire::Unsigned),
+            Field::new("[[Value]]", Value::wire()),
+        ])
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        writer.write_unsigned(self.completion_type as u64);
+        writer.enter_field("[[Value]]");
+        self.value.write(writer);
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        const ALL: [CompletionType; 6] = [
+            CompletionType::Empty,
+            CompletionType::Normal,
+            CompletionType::Break,
+            CompletionType::Continue,
+            CompletionType::Return,
+            CompletionType::Throw,
+        ];
+        let completion_type = ALL.get(loader.read_index()? as usize);
+        let completion_type = *completion_type.ok_or_else(Refusal::unknown_choice)?;
+        Ok(Self {
+            completion_type,
+            value: Value::read(loader)?,
+        })
     }
 }

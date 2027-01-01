@@ -10,6 +10,7 @@ use std::collections::VecDeque;
 
 use libgc_api::Trace;
 use libjs_abi::SuspendKind;
+use libsnapshot_rust::{Loader, Refusal, Snapshot};
 
 use crate::gc::class::{Finalize, GcCell, define_cell};
 use crate::gc::gc_ref_cell::GcRefCell;
@@ -32,8 +33,9 @@ use crate::runtime::promise_capability::IntrinsicPromiseCapability;
 use crate::runtime::promise_jobs::run_as_job_callback;
 use crate::runtime::promise_reaction::PromiseReactionHandlers;
 use crate::runtime::realm::Realm;
+use crate::snapshot::frames::check_paused_function;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Trace)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Trace, Snapshot)]
 pub enum AsyncGeneratorState {
     SuspendedStart,
     SuspendedYield,
@@ -44,14 +46,20 @@ pub enum AsyncGeneratorState {
 
 // 27.6.2 Properties of AsyncGenerator Instances, https://tc39.es/ecma262/#sec-properties-of-asyncgenerator-intances
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "AsyncGenerator", after = AsyncGenerator::check_loaded)]
 pub struct AsyncGenerator {
     base: Object,
+    #[snapshot("[[AsyncGeneratorState]]")]
     async_generator_state: Cell<AsyncGeneratorState>, // [[AsyncGeneratorState]]
+    #[snapshot("[[AsyncGeneratorContext]]")]
     async_generator_context: GcRefCell<Option<OwnedExecutionContext>>, // [[AsyncGeneratorContext]]
+    #[snapshot("[[AsyncGeneratorQueue]]")]
     async_generator_queue: GcRefCell<VecDeque<AsyncGeneratorRequest>>, // [[AsyncGeneratorQueue]]
-    generator_brand: Option<&'static str>,            // [[GeneratorBrand]]
+    #[snapshot(made_again = "only the built-in functions of a page could have another")]
+    generator_brand: Option<&'static str>, // [[GeneratorBrand]]
     /// The script or module that the last await of a generator without one of its own captured from its caller.
+    #[snapshot("[[ScriptOrModule]] of the caller")]
     script_or_module_of_caller: GcRefCell<ScriptOrModule>,
 }
 
@@ -65,6 +73,15 @@ impl Finalize for AsyncGenerator {
 }
 
 impl AsyncGenerator {
+    fn check_loaded(&self, loader: &mut Loader<'_>) -> Result<(), Refusal> {
+        use AsyncGeneratorState::{Completed, DrainingQueue};
+        let is_suspended = !matches!(self.async_generator_state.get(), DrainingQueue | Completed);
+        check_paused_function(self.async_generator_context.borrow().as_deref(), is_suspended, loader)?;
+        let queue = self.async_generator_queue.borrow();
+        let mut promises = queue.iter().map(|request| request.capability.promise());
+        promises.try_for_each(|promise| promise.check_loaded_is_unresolved())
+    }
+
     pub fn create(
         vm: &Vm,
         realm: Gc<Realm>,
@@ -545,8 +562,9 @@ impl AsyncGenerator {
 }
 
 /// AsyncGeneratorAwaitReturn: fulfilledClosure
-#[derive(Trace)]
-struct ReturnAwaited {
+#[derive(Trace, Snapshot)]
+pub(crate) struct ReturnAwaited {
+    #[snapshot("gen")]
     generator: Gc<AsyncGenerator>,
 }
 
@@ -571,8 +589,9 @@ impl NativeClosure for ReturnAwaited {
 }
 
 /// AsyncGeneratorAwaitReturn: rejectedClosure
-#[derive(Trace)]
-struct ReturnRejected {
+#[derive(Trace, Snapshot)]
+pub(crate) struct ReturnRejected {
+    #[snapshot("gen")]
     generator: Gc<AsyncGenerator>,
 }
 

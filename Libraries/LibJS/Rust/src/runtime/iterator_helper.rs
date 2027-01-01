@@ -7,6 +7,7 @@
 use core::cell::Cell;
 
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -24,7 +25,7 @@ use crate::runtime::realm::Realm;
 /// The abstract closure an iterator helper runs, and the one it runs for an abrupt completion, with what they capture.
 /// The closures are functions of the files whose built-ins create them, and the state that changes as the helper runs
 /// lives in cells they capture.
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
 pub enum IteratorHelperClosure {
     Chunks {
         iterated: IteratorRecordImpl,
@@ -99,11 +100,14 @@ impl IteratorHelperClosure {
 }
 
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "IteratorHelper")]
 pub struct IteratorHelper {
     base: GeneratorObject,
+    #[snapshot("closure")]
     closure: IteratorHelperClosure,
     #[gc(untraced)]
+    #[snapshot("counter")]
     counter: Cell<f64>,
 }
 

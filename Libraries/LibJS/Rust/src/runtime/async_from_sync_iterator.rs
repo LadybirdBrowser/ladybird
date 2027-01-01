@@ -5,6 +5,7 @@
  */
 
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -17,9 +18,11 @@ use crate::runtime::realm::Realm;
 
 // 27.1.4.3 Properties of Async-from-Sync Iterator Instances, https://tc39.es/ecma262/#sec-properties-of-async-from-sync-iterator-instances
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "AsyncFromSyncIterator")]
 pub struct AsyncFromSyncIterator {
     base: Object,
+    #[snapshot("[[SyncIteratorRecord]]")]
     sync_iterator_record: RecordedCell<Gc<IteratorRecord>>, // [[SyncIteratorRecord]]
 }
 

@@ -201,6 +201,23 @@ pub fn generate_instruction_is_terminator_from_opcode(
     Ok(())
 }
 
+pub fn generate_instruction_falls_through_from_opcode(
+    mut w: impl Write,
+    ops: &[InstructionDefinition],
+) -> GeneratorResult {
+    writeln!(w, "pub fn instruction_falls_through_from_opcode(opcode: u8) -> bool {{")?;
+    let others = ops
+        .iter()
+        .enumerate()
+        .filter(|(_, op)| !op.can_fall_through())
+        .map(|(i, _)| i.to_string())
+        .collect::<Vec<_>>();
+    writeln!(w, "    !matches!(opcode, {})", others.join(" | "))?;
+    writeln!(w, "}}")?;
+    writeln!(w)?;
+    Ok(())
+}
+
 /// Emit `instruction_length_from_bytes(opcode, bytes, at)`. `error` is the path
 /// of an error enum with `TruncatedInstruction` and `UnknownOpcode` variants.
 pub fn generate_instruction_length_from_bytes(

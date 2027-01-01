@@ -5,6 +5,7 @@
  */
 
 use libgc_api::Trace;
+use libsnapshot_rust::{Loader, Refusal, Snapshot};
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::gc::gc_ref_cell::GcRefCell;
@@ -19,21 +20,36 @@ use crate::runtime::promise::{FastPathCaller, Promise, PromiseResolution};
 use crate::runtime::promise_jobs::run_as_job_callback;
 use crate::runtime::promise_reaction::PromiseReactionHandlers;
 use crate::runtime::realm::Realm;
+use crate::snapshot::frames::check_paused_function;
 
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "AsyncFunction", after = AsyncFunctionDriverWrapper::finish_loading)]
 pub struct AsyncFunctionDriverWrapper {
     header: CellHeader,
+    #[snapshot("[[Promise]] of the promiseCapability")]
     top_level_promise: Gc<Promise>,
     #[gc(owned = "the driver owns its context until the function completes or the driver dies")]
+    #[snapshot("asyncContext")]
     context: GcRefCell<Option<OwnedExecutionContext>>,
     /// The script or module that the awaits of a function without one of its own capture from its caller.
+    #[snapshot("[[ScriptOrModule]] of the caller")]
     script_or_module_of_caller: ScriptOrModule,
 }
 
 define_cell!(AsyncFunctionDriverWrapper, Other);
 
 impl AsyncFunctionDriverWrapper {
+    fn finish_loading(&self, loader: &mut Loader<'_>) -> Result<(), Refusal> {
+        let context = self.context.borrow();
+        check_paused_function(context.as_deref(), false, loader)?;
+        if let Some(context) = &*context {
+            context.is_resumed_async_function.set(true);
+            self.top_level_promise.check_loaded_is_unresolved()?;
+        }
+        Ok(())
+    }
+
     // 15.8.4 Runtime Semantics: EvaluateAsyncFunctionBody, https://tc39.es/ecma262/#sec-runtime-semantics-evaluateasyncfunctionbody
     // 27.7.5.1 AsyncFunctionStart ( promiseCapability, asyncFuncBody ), https://tc39.es/ecma262/#sec-async-functions-abstract-operations-async-function-start
     /// Starts an async function whose bytecode just ran in its call's execution context until it first awaited,

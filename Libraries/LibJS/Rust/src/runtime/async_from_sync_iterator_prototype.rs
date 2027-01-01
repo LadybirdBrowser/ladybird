@@ -28,6 +28,7 @@ use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 use crate::runtime::static_properties::{method, static_property_table};
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 // 27.1.4.2 The %AsyncFromSyncIteratorPrototype% Object, https://tc39.es/ecma262/#sec-%asyncfromsynciteratorprototype%-object
 define_prototype!(AsyncFromSyncIteratorPrototype, prototype: |_, realm| realm.intrinsics().async_iterator_prototype());
@@ -339,8 +340,9 @@ pub fn create_async_from_sync_iterator(vm: &Vm, sync_iterator_record: Gc<Iterato
 }
 
 /// %AsyncFromSyncIteratorPrototype%: unwrap
-#[derive(Trace)]
-struct Unwrap {
+#[derive(Trace, Snapshot)]
+pub(crate) struct Unwrap {
+    #[snapshot("done")]
     done: bool,
 }
 
@@ -359,8 +361,9 @@ impl NativeClosure for Unwrap {
 }
 
 /// %AsyncFromSyncIteratorPrototype%: closeIterator
-#[derive(Trace)]
-struct CloseIterator {
+#[derive(Trace, Snapshot)]
+pub(crate) struct CloseIterator {
+    #[snapshot("syncIteratorRecord")]
     sync_iterator_record: Gc<IteratorRecord>,
 }
 

@@ -19,6 +19,7 @@ use crate::runtime::promise_capability::{new_promise_capability, try_or_reject};
 use crate::runtime::realm::Realm;
 use crate::runtime::static_properties::{method, static_property_table};
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 /// %AsyncIteratorPrototype%[@@asyncIterator], which JIT code computes inline: it returns its `this` value.
 pub(crate) static SYMBOL_ASYNC_ITERATOR_FUNCTION: RawNativeFunctionPointer =
@@ -105,8 +106,8 @@ impl AsyncIteratorPrototype {
 }
 
 /// %AsyncIteratorPrototype%[@@asyncDispose]: unwrap
-#[derive(Trace)]
-struct UnwrapDisposed;
+#[derive(Trace, Snapshot)]
+pub(crate) struct UnwrapDisposed;
 
 impl NativeClosure for UnwrapDisposed {
     fn call(&self, _: &Vm) -> ThrowCompletionOr<Value> {

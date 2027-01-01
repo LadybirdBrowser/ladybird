@@ -15,6 +15,7 @@ use flapc::rust_bytecode::GeneratorResult;
 use flapc::rust_bytecode::InstructionSet;
 use flapc::rust_bytecode::count_field_name;
 use flapc::rust_bytecode::generate_field_reads;
+use flapc::rust_bytecode::generate_instruction_falls_through_from_opcode;
 use flapc::rust_bytecode::generate_instruction_is_terminator_from_opcode;
 use flapc::rust_bytecode::generate_instruction_length_from_bytes;
 use flapc::rust_bytecode::generate_instruction_name_from_opcode;
@@ -46,6 +47,7 @@ fn generate_rust_code(mut w: impl Write, instruction_set: &InstructionSet) -> Re
     generate_visit_labels_from_bytes(&mut w, ops)?;
     generate_visit_operands_from_bytes(&mut w, ops)?;
     generate_instruction_is_terminator_from_opcode(&mut w, ops)?;
+    generate_instruction_falls_through_from_opcode(&mut w, ops)?;
     generate_typed_instructions(
         &mut w,
         ops,
