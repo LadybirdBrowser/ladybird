@@ -260,7 +260,7 @@ impl ErrorData {
     /// Vm::realm_may_see_frame()). That realm need not be the current one, as for an error that the host creates in
     /// the realm of a script while code of another realm runs. The frames are left out here, at capture, so that no
     /// script of another realm can read them from the error later. The last value says whether the outermost frame the
-    /// walk got to was one of them.
+    /// walk got to was one of them. The frames that run no code count as such frames, as script knows nothing of them.
     ///
     /// The frames of the builtins that forward their call to another function are left out too, as JIT code calls
     /// and constructs their targets without them (see forwards_its_call()).
@@ -297,7 +297,7 @@ impl ErrorData {
                 reached_limit = true;
                 return ControlFlow::Break(());
             }
-            if !vm.realm_may_see_frame(observer, &frame) {
+            if !frame.runs_code() || !vm.realm_may_see_frame(observer, &frame) {
                 outermost_frame_is_hidden = true;
                 return ControlFlow::Continue(());
             }
