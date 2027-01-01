@@ -445,12 +445,10 @@ fn host_enqueue_promise_job(vm: &Vm, job: PromiseJob, realm: Option<Gc<Realm>>) 
     // NB: The microtask finds the settings object for the realm when it runs.
     // AD-HOC: The spec leaves a job with a null realm without job settings, since no author code would run. But such a
     //         job can still run a getter for "then" or a resolving function of a Promise subclass. So, it gets the
-    //         realm of the active script, or the current realm if there is none or if the two are isolated.
+    //         realm of the active script, or the current realm if there is none.
     let explicit_or_current_realm = realm.or_else(|| vm.current_realm());
     let realm = realm
-        .or(active_script_realm.filter(|script_realm| {
-            explicit_or_current_realm.is_none_or(|current_realm| !script_realm.is_isolated_from(current_realm))
-        }))
+        .or(active_script_realm)
         .or(explicit_or_current_realm)
         .expect("a promise job is enqueued in a realm");
 

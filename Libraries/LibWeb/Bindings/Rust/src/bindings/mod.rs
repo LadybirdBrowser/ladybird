@@ -60,7 +60,7 @@ pub(crate) mod wrapper;
 pub(crate) mod wrapper_world;
 
 use ak::Utf16String;
-use libjs_rust::api::{ErrorKind, Gc, Realm, Throw, ThrowCompletionOr, Value, Vm};
+use libjs_rust::api::{ErrorKind, Gc, Realm, Throw, Value, Vm, log_exception_if_enabled};
 use libweb_rust::dom::bindings::OnMainThreadByContract;
 
 use crate::bindings::world::BrandedCallContext;
@@ -105,7 +105,7 @@ impl<'vm> CallContext<'vm> {
 pub(crate) enum Exception {
     /// A value that JavaScript code threw.
     Thrown(Throw),
-    /// A simple exception with the message, which the bindings create in the current realm.
+    /// A simple exception with the message, which throw() creates in the realm of its context.
     TypeError(Utf16String),
     RangeError(Utf16String),
     /// A DOMException with the name, one of https://webidl.spec.whatwg.org/#dfn-error-names-table, and the message.
@@ -162,11 +162,10 @@ impl Exception {
     }
 }
 
-fn thrown(completion: ThrowCompletionOr<()>) -> Throw {
-    match completion {
-        Err(throw) => throw,
-        Ok(()) => unreachable!("throwing a completion throws"),
-    }
+fn throw_new_error(cx: &BrandedCallContext<'_>, kind: ErrorKind, message: Utf16String) -> Throw {
+    let error = Value::from_object(kind.create(cx.vm(), cx.realm(), message));
+    log_exception_if_enabled(cx.vm(), error);
+    Throw::new(error)
 }
 
 pub(crate) type WebIdlResult<T> = Result<T, Exception>;

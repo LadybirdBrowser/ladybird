@@ -64,11 +64,10 @@ fn resolution_error(vm: &Vm, world_realm: Option<Gc<Realm>>, message: Utf16Strin
 ///
 /// NB: A load without a loadState is that of import() or of the requested modules of a module that it imports, which
 ///     LibJS loads while code of the realm that it imports for runs. Such a load is for the world of the current realm,
-///     whatever the referencing script is, so that code of a world never gets a module of another world. A function
-///     of one world that script of another world creates, such as with the Function constructor of that world, has the
-///     script of the other world as its ScriptOrModule. A load with a loadState is that of fetching the descendants of
-///     a module script, which may run while code of another world runs, as when that code inserts a script element into
-///     the page: it is for the world of the module script whose requested modules it loads.
+///     whatever the referencing script is, so that code of a world never gets a module of another world. A load
+///     with a loadState is that of fetching the descendants of a module script, which may run while code of another
+///     world runs, as when that code inserts a script element into the page: it is for the world of the module script
+///     whose requested modules it loads.
 fn world_realm_of_module_load(
     vm: &Vm,
     referencing_script: Option<NonNull<c_void>>,
@@ -225,9 +224,9 @@ pub(crate) fn host_load_imported_module(
     // NB: See world_realm_of_module_load().
     let world_realm = world_realm_of_module_load(vm, referencing_script, load_state.is_some());
     // AD-HOC: The [[LoadedModules]] of a Script Record or a Cyclic Module Record hold the modules of one world. A load
-    //         for a world other than that of the referencing script, such as that of a function of a world that script
-    //         of another world created, has the realm of its world as the referrer, and no referencing script. So the
-    //         base URL is the API base URL of the settings object, and the fetch options are the default ones.
+    //         for a world other than that of the referencing script has the realm of its world as the referrer, and no
+    //         referencing script. So the base URL is the API base URL of the settings object, and the fetch options
+    //         are the default ones.
     if load_state.is_none()
         && let Some(script) = referencing_script
         && javascript_state_of(script).world_realm() != world_realm
