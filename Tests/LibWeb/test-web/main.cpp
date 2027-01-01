@@ -1231,6 +1231,14 @@ static bool test_run_was_stopped()
     return s_all_tests_complete && s_all_tests_complete->is_rejected();
 }
 
+static bool ensure_page_for_test(TestWebView& view)
+{
+    if (view.ensure_page_to_load_in())
+        return true;
+    s_all_tests_complete->reject(Error::from_string_literal("Could not start a WebContent process"));
+    return false;
+}
+
 static ErrorOr<int> run_tests(Core::AnonymousBuffer const& theme, Web::DevicePixelSize window_size)
 {
     auto& app = Application::the();
@@ -1377,6 +1385,8 @@ static ErrorOr<int> run_tests(Core::AnonymousBuffer const& theme, Web::DevicePix
     // Initialize view display states (used for idle tracking even when not on TTY)
     s_view_display_states.resize(concurrency);
     for (auto [i, view] : enumerate(views)) {
+        if (!view->ensure_page_to_load_in())
+            return Error::from_string_literal("Could not start a WebContent process for each view");
         s_view_display_states[i].pid = view->web_content_pid();
         s_view_display_states[i].active = false;
         s_view_index_by_view.set(view.ptr(), i);
@@ -1435,7 +1445,7 @@ static ErrorOr<int> run_tests(Core::AnonymousBuffer const& theme, Web::DevicePix
             view->reset_display_capture_choice();
 
             // Don't try to reset state if WebContent crashed - it's gone
-            if (test_result != TestResult::Crashed) {
+            if (test_result != TestResult::Crashed && view->page().is_open()) {
                 view->clear_content_blockers();
                 view->reset_zoom();
                 view->reset_force_dark();
@@ -1485,6 +1495,8 @@ static ErrorOr<int> run_tests(Core::AnonymousBuffer const& theme, Web::DevicePix
             test.index = index;
 
             // Mark this view as active (for variant wake-up tracking)
+            if (!ensure_page_for_test(*view))
+                return;
             display.on_test_started(view_id, test, view->web_content_pid());
             try_write_harness_status(ByteString::formatted("running {}", test.relative_path));
 
@@ -1517,7 +1529,7 @@ static ErrorOr<int> run_tests(Core::AnonymousBuffer const& theme, Web::DevicePix
 
                 if (app.fail_fast && !fail_fast_triggered && should_trigger_fail_fast) {
                     fail_fast_triggered = true;
-                    auto const pid = view->web_content_pid();
+                    auto const pid = view->page().is_open() ? view->web_content_pid() : s_view_display_states[view_id].pid;
                     Display::the().on_fail_fast(test, result.result, pid);
                     try_write_harness_status(ByteString::formatted("fail-fast after {}: {}", test.relative_path, test_result_to_string(result.result)));
 
@@ -1552,7 +1564,7 @@ static ErrorOr<int> run_tests(Core::AnonymousBuffer const& theme, Web::DevicePix
                     return;
                 if (s_skipped_tests.contains_slow(tests[index].input_path))
                     view->on_test_complete({ index, TestResult::Skipped });
-                else
+                else if (ensure_page_for_test(*view))
                     run_test(*view, context, index, app, test_run_capture);
             });
         };

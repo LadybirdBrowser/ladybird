@@ -328,8 +328,11 @@ public:
     void request_discard(DiscardReason);
     void discard_for_extension(Function<void()> on_complete);
     bool has_discarded_document() const { return m_document_discarded; }
+    // Whether the tab has neither a document nor an open page to load one in, as when it's discarded.
+    bool has_lost_stand_in_page() const;
     bool is_discarded() const { return m_deferred_first_load.has_value() || has_discarded_document(); }
-    [[nodiscard]] bool ensure_page_for_discarded_tab();
+    [[nodiscard]] bool ensure_page_to_load_in();
+    [[nodiscard]] bool prepare_for_navigation_by_another_page(Web::HTML::PreparedNavigationDescriptor const&, WebContentPage::NavigationInitiator const&);
     // The UI may keep a tab that the Hub asked it to discard, such as one with an unfinished edit of its address.
     void did_decline_discard(u64 generation);
 
@@ -405,6 +408,7 @@ public:
     void stop_loading();
     bool is_loading() const { return m_is_loading; }
 
+    bool loads_page_after_crash() const;
     bool crash_overlay_active() const { return m_crash_state.has_value(); }
     String crash_overlay_failed_url() const;
     bool crash_overlay_is_for_memory_limit() const { return m_crash_state.has_value() && m_crash_state->exceeded_memory_limit; }
@@ -1162,6 +1166,7 @@ protected:
     void did_save_crash_report(ByteString report_name);
     [[nodiscard]] bool respawn_web_content_process_after_crash();
     [[nodiscard]] bool create_page_for_lost_document();
+    [[nodiscard]] bool ensure_open_page();
     [[nodiscard]] bool prepare_for_navigation();
     void prepare_for_navigation_after_crash(Web::HTML::PreparedNavigationDescriptor const&, WebContentPage::NavigationInitiator const&, ShowPendingURL);
     void set_crash_state(Optional<CrashState>);
@@ -1460,7 +1465,6 @@ protected:
     Optional<Web::HTML::CrossProcessId> m_page_source_document_state;
 
     size_t m_crash_count = 0;
-    RefPtr<Core::Timer> m_repeated_crash_timer;
 
     RefPtr<Core::Promise<LexicalPath>> m_pending_screenshot;
     Optional<Compositing::ScreenshotRequestId> m_pending_screenshot_request_id;

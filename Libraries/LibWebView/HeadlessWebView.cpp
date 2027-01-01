@@ -222,7 +222,7 @@ void HeadlessWebView::propagate_web_content_crash(WebContentCrashReason crash_re
         return;
     }
 
-    if (on_web_content_crashed)
+    if (m_reports_crashes_of_children && on_web_content_crashed)
         on_web_content_crashed(crash_reason);
 }
 

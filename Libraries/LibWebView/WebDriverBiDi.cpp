@@ -1265,7 +1265,7 @@ void WebDriverBiDi::browsing_context_close(JsonObject const& params, CommandResu
     auto* traversable = TRY_OR_COMPLETE(get_a_top_level_traversable(navigable_id));
     auto view = traversable->view();
 
-    if (view->has_discarded_document() && !view->page().is_open())
+    if (view->has_lost_stand_in_page())
         return view->close_discarded_tab_for_webdriver(move(on_complete));
 
     // 6. If prompt unload is true:
@@ -1849,7 +1849,7 @@ void WebDriverBiDi::browsing_context_traverse_history(JsonObject const& params, 
         return on_complete(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchHistoryEntry, "No history entry at the given delta"sv));
 
     // Restore only for a valid entry, before installing the traversal's success callback.
-    if (!traversable->view()->ensure_page_for_discarded_tab())
+    if (!traversable->view()->ensure_page_to_load_in())
         return on_complete(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnknownError, "Could not restore the discarded tab"sv));
 
     // 9. Traverse the history by a delta given delta and navigable.
