@@ -25,7 +25,6 @@ class SharedImageBuffer {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    static SharedImageBuffer create(IntSize);
     static ErrorOr<SharedImageBuffer> try_create(IntSize, PixelRange = PixelRange::Standard);
     static ErrorOr<SharedImageBuffer> import_from_shared_image(SharedImage);
     // Fails where import_from_shared_image() would, without importing anything.

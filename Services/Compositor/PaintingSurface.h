@@ -64,9 +64,8 @@ public:
         LCD,
     };
 
-    // A surface whose pixels are in the color space, which is sRGB unless one is given.
-    static NonnullRefPtr<PaintingSurface> create_with_size(IntSize size, BitmapFormat color_type, AlphaType alpha_type, RefPtr<SkiaBackendContext> = {}, ColorSpace const& = {}, TextAntialiasing = TextAntialiasing::Grayscale);
-    // Fails when neither a GPU surface nor a bitmap of the size can be allocated.
+    // A surface whose pixels are in the color space, which is sRGB unless one is given. Fails when neither a GPU surface
+    // nor a bitmap of the size can be allocated.
     static ErrorOr<NonnullRefPtr<PaintingSurface>> try_create_with_size(IntSize size, BitmapFormat color_type, AlphaType alpha_type, RefPtr<SkiaBackendContext> = {}, ColorSpace const& = {}, TextAntialiasing = TextAntialiasing::Grayscale, PixelRange = PixelRange::Standard);
     static NonnullRefPtr<PaintingSurface> wrap_bitmap(Bitmap&, TextAntialiasing = TextAntialiasing::Grayscale);
 
