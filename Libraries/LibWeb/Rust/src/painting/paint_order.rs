@@ -90,9 +90,18 @@ pub(crate) fn paint_parent(layout_arena: &impl PaintRead, slot: NodeSlotId) -> O
     None
 }
 
+/// Which of the boxes that are laid out a walk visits.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum VisitedBoxes {
+    Painted,
+    /// Those removed from the display too, which are still boxes a script can measure.
+    LaidOut,
+}
+
 fn first_paintable_in_layout_siblings(
     layout_arena: &impl PaintRead,
     first_node: Option<NodeSlotId>,
+    visited_boxes: VisitedBoxes,
 ) -> Option<NodeSlotId> {
     let mut pending_siblings = Vec::new();
     let mut current = first_node;
@@ -108,7 +117,8 @@ fn first_paintable_in_layout_siblings(
             if !layout_arena
                 .node_kind_if_live(node)
                 .is_some_and(crate::layout::node_facts::kind_is_svg_resource_box)
-                && !crate::painting::paintable_geometry::committed_hidden_from_display(layout_arena, node)
+                && (visited_boxes == VisitedBoxes::LaidOut
+                    || !crate::painting::paintable_geometry::committed_hidden_from_display(layout_arena, node))
             {
                 return Some(node);
             }
@@ -132,18 +142,27 @@ pub(crate) fn first_paint_child(layout_arena: &impl PaintRead, slot: NodeSlotId)
     if layout_arena.node(slot).is_some_and(|row| row.skips_contents()) {
         return None;
     }
-    first_laid_out_child(layout_arena, slot)
+    first_child(layout_arena, slot, VisitedBoxes::Painted)
 }
 
-/// The first child of `slot` that is laid out, whether it paints or is in skipped contents that a script had laid out.
+/// The first child of `slot` that is laid out, whether it paints, is removed from the display, or is in skipped
+/// contents that a script had laid out.
 pub(crate) fn first_laid_out_child(layout_arena: &impl PaintRead, slot: NodeSlotId) -> Option<NodeSlotId> {
+    first_child(layout_arena, slot, VisitedBoxes::LaidOut)
+}
+
+fn first_child(layout_arena: &impl PaintRead, slot: NodeSlotId, visited_boxes: VisitedBoxes) -> Option<NodeSlotId> {
     if !layout_arena.paintable_row_is_populated(slot) {
         return None;
     }
-    first_paintable_in_layout_siblings(layout_arena, layout_arena.node_first_child_if_live(slot))
+    first_paintable_in_layout_siblings(layout_arena, layout_arena.node_first_child_if_live(slot), visited_boxes)
 }
 
 pub(crate) fn next_paint_sibling(layout_arena: &impl PaintRead, slot: NodeSlotId) -> Option<NodeSlotId> {
+    next_sibling(layout_arena, slot, VisitedBoxes::Painted)
+}
+
+fn next_sibling(layout_arena: &impl PaintRead, slot: NodeSlotId, visited_boxes: VisitedBoxes) -> Option<NodeSlotId> {
     if !layout_arena.paintable_row_is_populated(slot)
         || layout_arena
             .node_kind_if_live(slot)
@@ -151,18 +170,28 @@ pub(crate) fn next_paint_sibling(layout_arena: &impl PaintRead, slot: NodeSlotId
     {
         return None;
     }
-    next_paint_sibling_of_paint_child(layout_arena, slot)
+    next_sibling_of_child(layout_arena, slot, visited_boxes)
 }
 
 pub(crate) fn next_paint_sibling_of_paint_child(
     layout_arena: &impl PaintRead,
     paint_child: NodeSlotId,
 ) -> Option<NodeSlotId> {
-    let mut node = paint_child;
+    next_sibling_of_child(layout_arena, paint_child, VisitedBoxes::Painted)
+}
+
+fn next_sibling_of_child(
+    layout_arena: &impl PaintRead,
+    child: NodeSlotId,
+    visited_boxes: VisitedBoxes,
+) -> Option<NodeSlotId> {
+    let mut node = child;
     loop {
-        if let Some(sibling) =
-            first_paintable_in_layout_siblings(layout_arena, layout_arena.node_next_sibling_if_live(node))
-        {
+        if let Some(sibling) = first_paintable_in_layout_siblings(
+            layout_arena,
+            layout_arena.node_next_sibling_if_live(node),
+            visited_boxes,
+        ) {
             return Some(sibling);
         }
         let parent = layout_arena.node_parent_if_live(node)?;
@@ -175,7 +204,12 @@ pub(crate) fn next_paint_sibling_of_paint_child(
 }
 
 pub(crate) fn for_each_paint_child(layout_arena: &impl PaintRead, slot: NodeSlotId, callback: impl FnMut(NodeSlotId)) {
-    for_each_sibling_from(layout_arena, first_paint_child(layout_arena, slot), callback);
+    for_each_sibling_from(
+        layout_arena,
+        first_paint_child(layout_arena, slot),
+        VisitedBoxes::Painted,
+        callback,
+    );
 }
 
 /// Calls `callback` for each child of `slot` that is laid out, see [`first_laid_out_child`].
@@ -184,16 +218,22 @@ pub(crate) fn for_each_laid_out_child(
     slot: NodeSlotId,
     callback: impl FnMut(NodeSlotId),
 ) {
-    for_each_sibling_from(layout_arena, first_laid_out_child(layout_arena, slot), callback);
+    for_each_sibling_from(
+        layout_arena,
+        first_laid_out_child(layout_arena, slot),
+        VisitedBoxes::LaidOut,
+        callback,
+    );
 }
 
 fn for_each_sibling_from(
     layout_arena: &impl PaintRead,
     mut child: Option<NodeSlotId>,
+    visited_boxes: VisitedBoxes,
     mut callback: impl FnMut(NodeSlotId),
 ) {
     while let Some(current) = child {
-        child = next_paint_sibling(layout_arena, current);
+        child = next_sibling(layout_arena, current, visited_boxes);
         callback(current);
     }
 }
