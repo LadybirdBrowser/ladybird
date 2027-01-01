@@ -619,10 +619,10 @@ void LocalNavigable::activate_history_entry(NonnullRefPtr<SessionHistoryEntry> e
     //         their loading lifecycle before being activated (when they had no navigable).
     //         Re-trigger the post-load steps that were skipped:
     //         - completely_finish_loading: fires the iframe load event on the container
-    //         - schedule_html_parser_end_check: allows the parent's parser end state to progress
+    //         - schedule_parser_end_check: allows the parent's parser end state to progress
     if (new_document->ready_for_post_load_tasks()) {
         if (auto nav_container = container())
-            nav_container->document().schedule_html_parser_end_check();
+            DOM::RustFFI::rust_html_navigable_container_schedule_parser_end_check(nav_container.ptr());
     }
     if (new_document->completely_loaded_deferred())
         new_document->completely_finish_loading();

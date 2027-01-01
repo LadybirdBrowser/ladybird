@@ -410,10 +410,6 @@ public:
     GC::Ref<HTML::History> history();
     GC::Ref<HTML::History> history() const;
 
-    // The state of "the end", which Rust/src/html/the_end.rs keeps.
-    void schedule_html_parser_end_check();
-    bool has_html_parser_end_state() const { return m_document_core.parser_end_state != nullptr; }
-
     bool hidden() const;
     // https://html.spec.whatwg.org/multipage/interaction.html#visibility-state
     HTML::VisibilityState visibility_state() const { return static_cast<HTML::VisibilityState>(m_document_core.visibility_state); }

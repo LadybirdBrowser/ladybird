@@ -46,7 +46,6 @@ use super::cssom_view::forced_read;
 use super::cssom_view::layout_node;
 use super::cssom_view::viewport_and_page_facts;
 use super::cssom_view::viewport_rect;
-use super::document_load_event_delayer::web_dom_document_report_navigable_state_to_remote_container;
 use super::element::as_element;
 use super::element_core::ELEMENT_STYLE_IS_STYLE_QUERY_CONTAINER;
 use super::element_factory::ElementRegistry;
@@ -130,8 +129,8 @@ use crate::html::navigable_container::url_matches_about_srcdoc;
 use crate::html::parser::active_parser;
 use crate::html::parser::utf16_view_from_ffi;
 use crate::html::presentational_hints::has_attribute;
-use crate::html::script::web_dom_document_schedule_html_parser_end_check;
 use crate::html::the_end::release_service_worker_jobs;
+use crate::html::the_end::schedule_parser_end_check;
 use crate::layout::CommittedRect;
 use crate::layout::committed_box_rect_holds;
 use crate::layout::committed_box_size_holds;
@@ -1210,13 +1209,10 @@ pub extern "C" fn rust_dom_document_set_ready_for_post_load_tasks(document: Entr
 
 pub(crate) fn did_change_whether_it_delays_its_container(document: NodeRef) {
     if let Some(navigable) = node_navigable(document) {
-        // SAFETY: The documents are live.
-        unsafe {
-            if let Some(container) = navigable.container() {
-                web_dom_document_schedule_html_parser_end_check(container.document().cell().into());
-            } else {
-                web_dom_document_report_navigable_state_to_remote_container(document);
-            }
+        if let Some(container) = navigable.container() {
+            schedule_parser_end_check(container.document());
+        } else {
+            navigable.report_state_to_remote_container();
         }
     }
 }

@@ -153,7 +153,7 @@ void RemoteNavigable::set_replicated_state(ReplicatedNavigableState state)
     if (previous_compositor_context_id != m_replicated_state.compositor_context_id)
         DOM::RustFFI::rust_html_content_navigable_changed(container.ptr());
     if (was_delaying_the_load_event_of_its_container != m_replicated_state.delays_the_load_event_of_its_container)
-        container->document().schedule_html_parser_end_check();
+        DOM::RustFFI::rust_html_navigable_container_schedule_parser_end_check(container.ptr());
     if (previous_natural_size != m_replicated_state.natural_size_of_active_document)
         give_natural_size_to_container();
 }

@@ -13,17 +13,13 @@ use core::ptr::NonNull;
 use super::bindings::{OnMainThread, node};
 use super::node::NodeCell;
 use super::node_core::DocumentLifecycleFlag;
-use super::node_ref::{NodeRef, RawNodeRef};
+use super::node_ref::NodeRef;
 use super::rendering_pending::{
     RenderingPendingReason, number_of_pending_style_sheet_requests_changed, set_rendering_pending,
 };
 use crate::dom::weak_node::WeakNode;
 use crate::html::navigable_container;
-use crate::html::script::web_dom_document_schedule_html_parser_end_check;
-
-unsafe extern "C" {
-    pub(super) fn web_dom_document_report_navigable_state_to_remote_container(document: RawNodeRef);
-}
+use crate::html::the_end::schedule_parser_end_check;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DocumentLoadEventDelayerReason {
@@ -91,12 +87,11 @@ fn start_delaying_the_load_event(document: NodeRef) {
         RenderingPendingReason::LoadEventDelayers,
         number.get() as usize,
     );
-    // SAFETY: The document is live.
-    unsafe {
-        // NB: The container of this document, which can live in another process, may have to wait again.
-        web_dom_document_report_navigable_state_to_remote_container(document);
-        web_dom_document_schedule_html_parser_end_check(document.cell().into());
+    // NB: The container of this document, which can live in another process, may have to wait again.
+    if let Some(navigable) = navigable_container::node_navigable(document) {
+        navigable.report_state_to_remote_container();
     }
+    schedule_parser_end_check(document);
 }
 
 fn stop_delaying_the_load_event(document: NodeRef) {
@@ -112,8 +107,7 @@ fn stop_delaying_the_load_event(document: NodeRef) {
         RenderingPendingReason::LoadEventDelayers,
         number.get() as usize,
     );
-    // SAFETY: The document is live.
-    unsafe { web_dom_document_schedule_html_parser_end_check(document.cell().into()) };
+    schedule_parser_end_check(document);
 }
 
 fn increment_number_of_pending_style_sheet_requests(document: NodeRef) {
@@ -160,14 +154,12 @@ pub(crate) fn anything_is_delaying_the_load_event(document: NodeRef) -> bool {
 
 #[cfg(test)]
 mod ffi_test_stubs {
-    use super::{RawNodeRef, RenderingPendingReason};
+    use super::RenderingPendingReason;
+    use crate::dom::node_ref::RawNodeRef;
 
     #[unsafe(no_mangle)]
     extern "C" fn web_dom_document_set_rendering_pending(_: RawNodeRef, _: RenderingPendingReason, _: usize) {}
 
     #[unsafe(no_mangle)]
     extern "C" fn web_dom_document_request_rendering_update(_: RawNodeRef) {}
-
-    #[unsafe(no_mangle)]
-    extern "C" fn web_dom_document_report_navigable_state_to_remote_container(_: RawNodeRef) {}
 }

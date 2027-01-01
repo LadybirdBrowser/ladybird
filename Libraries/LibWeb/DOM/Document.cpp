@@ -875,17 +875,6 @@ bool RustFFI::web_dom_documents_have_same_relevant_settings_object(Node* a, Node
 }
 
 // NB: What the script elements ask of documents, see Rust/src/html/script.rs.
-void RustFFI::web_dom_document_schedule_html_parser_end_check(Node* document)
-{
-    as<Document>(*document).schedule_html_parser_end_check();
-}
-
-void RustFFI::web_dom_document_report_navigable_state_to_remote_container(Node* document)
-{
-    if (auto navigable = document->navigable())
-        navigable->report_state_to_remote_container();
-}
-
 void RustFFI::web_dom_document_set_rendering_pending(Node* document, RenderingPendingReason reason, size_t count)
 {
     set_rendering_pending(as<Document>(*document), reason, count);
@@ -1139,27 +1128,6 @@ bool Document::allow_focus() const
 void Document::register_document_observer(Badge<DocumentObserver>, DocumentObserver& document_observer)
 {
     m_document_observers.set(document_observer);
-}
-
-void Document::schedule_html_parser_end_check()
-{
-    if (has_html_parser_end_state())
-        HTML::Parser::rust_html_the_end_schedule_progress_check(*this);
-    if (auto parser = this->parser())
-        parser->schedule_resume_check();
-
-    // NB: Whatever unblocked this document's load event may also have been the last thing delaying the load event of
-    //     an ancestor document, since a container delays it while anything delays the load event of its active
-    //     document. Wake ancestor parser end states so they notice.
-    //     This implements the re-evaluation implied by "the end" step 8, which spins the event loop until there is
-    //     nothing that delays the load event in the ancestor's document. Repeated wake-ups within one event loop
-    //     turn coalesce into a single deferred progress check in Rust/src/html/the_end.rs.
-    if (auto navigable = this->navigable()) {
-        if (auto container = navigable->container())
-            container->document().schedule_html_parser_end_check();
-        else if (!navigable->delays_the_load_event_of_its_container())
-            navigable->report_state_to_remote_container();
-    }
 }
 
 void Document::set_ready_for_post_load_tasks(bool ready)

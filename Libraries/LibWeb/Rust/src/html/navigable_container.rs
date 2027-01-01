@@ -33,7 +33,7 @@ use super::navigable::{
 };
 use super::navigation_hooks;
 use super::presentational_hints::{attribute, attribute_in_no_namespace};
-use super::script::web_dom_document_schedule_html_parser_end_check;
+use super::the_end::schedule_parser_end_check;
 use super::{embed, iframe, object};
 use crate::bindings_hooks::bindings_hooks;
 use crate::crypto::crypto::generate_random_uuid;
@@ -383,8 +383,7 @@ pub(super) fn destroy_the_child_navigable(main_thread: &mut MainThread<'_>, cont
     }
     forget_reports(container);
     navigable.set_container(None);
-    // SAFETY: The document is live.
-    unsafe { web_dom_document_schedule_html_parser_end_check(container.document().cell().into()) };
+    schedule_parser_end_check(container.document());
     content_navigable_changed(main_thread, container);
 
     let local_navigable = navigable.as_local();
@@ -604,8 +603,7 @@ pub(super) fn content_navigable_completely_finished_loading(main_thread: &mut Ma
 
     // AD-HOC: Finishing a child document can unblock its parent's load-event-delay phase, so wake the parent parser end
     //         state after queueing the container's load event.
-    // SAFETY: The document is live.
-    unsafe { web_dom_document_schedule_html_parser_end_check(container.document().cell().into()) };
+    schedule_parser_end_check(container.document());
 }
 
 #[unsafe(no_mangle)]
@@ -614,6 +612,14 @@ pub extern "C" fn rust_html_navigable_container_content_navigable_completely_fin
 ) {
     let (mut main_thread, container) = container.enter();
     content_navigable_completely_finished_loading(&mut main_thread, container);
+}
+
+/// Has the document of `container` see whether its parser can go on, as its content navigable may not delay the load event
+/// of the document anymore.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_navigable_container_schedule_parser_end_check(container: EntryNode<'_>) {
+    let (_, container) = container.enter();
+    schedule_parser_end_check(container.document());
 }
 
 /// The natural size of the document that `container` shows in its content navigable, if it is an embed or object element
@@ -856,8 +862,7 @@ pub(super) fn set_potentially_delays_the_load_event(main_thread: &mut MainThread
         .potentially_delays_the_load_event
         .set(value);
     if !value {
-        // SAFETY: The document is live.
-        unsafe { web_dom_document_schedule_html_parser_end_check(container.document().cell().into()) };
+        schedule_parser_end_check(container.document());
     }
 }
 
