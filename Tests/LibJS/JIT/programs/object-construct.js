@@ -50,3 +50,40 @@ globalThis.Object = function () {
 console.log("replaced", JSON.stringify(make(6)), JSON.stringify(makeEmpty()));
 globalThis.Object = OriginalObject;
 console.log("restored", JSON.stringify(make(7)), describe(makeEmpty()));
+
+function ordinary() {
+    return Object();
+}
+function callMixed(value) {
+    return Object(value);
+}
+function constructMixed(value) {
+    return new Object(value);
+}
+let evaluations = 0;
+function extra(value) {
+    return new Object(value, ++evaluations);
+}
+const argumentsToTest = [null, undefined, { x: 1 }, [2], false, 1, -0, NaN, "str", 2n, Symbol()];
+for (let i = 0; i < 2000; ++i) {
+    const value = argumentsToTest[i % argumentsToTest.length];
+    const a = callMixed(value);
+    const b = constructMixed(value);
+    const c = extra(value);
+    if (value == null) {
+        if (a === b || b === c || a === c || Object.getPrototypeOf(a) !== Object.prototype) throw new Error("fresh");
+    } else if (!Object.is(a.valueOf(), value) || !Object.is(b.valueOf(), value) || !Object.is(c.valueOf(), value))
+        throw new Error("box");
+    if (ordinary() === ordinary()) throw new Error("identity");
+}
+console.log("extra arguments", evaluations);
+globalThis.Object = function Replacement(value) {
+    return { replacement: value };
+};
+console.log(
+    "call replaced",
+    JSON.stringify(callMixed(42)),
+    JSON.stringify(constructMixed(1)),
+    JSON.stringify(ordinary())
+);
+globalThis.Object = OriginalObject;

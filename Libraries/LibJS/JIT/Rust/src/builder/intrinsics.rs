@@ -1964,53 +1964,87 @@ impl<'a> GraphBuilder<'a, '_> {
         Ok(())
     }
 
-    /// Builds `new Object()` of the `Object` constructor, if the site saw
-    /// only it, and that of the realm of the code: since the constructor is
-    /// its own NewTarget, it makes what an empty object literal of the code
-    /// makes, `OrdinaryObjectCreate(%Object.prototype%)`. Returns `None`,
-    /// having built nothing, if the construct is no such construct.
+    /// Calls and direct constructs of Object are identical. In the same realm,
+    /// a missing or nullish argument makes the object of an empty literal.
+    /// Other values go through ToObject, which leaves objects unchanged.
     pub(super) fn try_build_object_construct(
         &mut self,
         instruction: &Instruction,
     ) -> Result<Option<Flow>, CompileFailure> {
-        let Instruction::CallConstruct {
+        let (Instruction::Call {
             call_feedback,
             dst,
             callee,
-            arguments: &[],
+            arguments,
             ..
-        } = *instruction
+        }
+        | Instruction::CallConstruct {
+            call_feedback,
+            dst,
+            callee,
+            arguments,
+            ..
+        }) = *instruction
         else {
             return Ok(None);
         };
-        if self.peek_intrinsic_callee(call_feedback) != Some(Intrinsic::ObjectConstructor) {
-            return Ok(None);
-        }
-        let realm = self.calling_realm();
-        let Some(new_object_shape) = self.function.executable.new_object_shape else {
-            return Ok(None);
-        };
-        if self
-            .call_feedback(call_feedback)
-            .and_then(|feedback| feedback.native_call)
-            .map(|native| native.realm)
-            != Some(realm)
-            || self.checked_intrinsic_callee(call_feedback, callee)?.is_none()
+        if self.peek_intrinsic_callee(call_feedback) != Some(Intrinsic::ObjectConstructor)
+            || arguments.iter().any(|operand| self.holds_virtual_arguments(*operand))
         {
             return Ok(None);
         }
-        self.embed(new_object_shape.shape);
-        let object = self.emit(
-            Op::AllocateObject {
-                shape: new_object_shape.shape,
-                property_count: new_object_shape.property_count,
-                reserve: new_object_shape.property_count,
-            },
-            &[],
-            Some(Repr::Tagged),
-        );
-        self.write(dst, object)?;
-        Ok(Some(Flow::Continue))
+        let realm = self.calling_realm();
+        let same_realm = self
+            .call_feedback(call_feedback)
+            .and_then(|feedback| feedback.native_call)
+            .is_some_and(|native| native.realm == realm);
+        let shape = self.function.executable.new_object_shape.filter(|_| same_realm);
+        if (arguments.is_empty() && shape.is_none()) || self.checked_intrinsic_callee(call_feedback, callee)?.is_none()
+        {
+            return Ok(None);
+        }
+
+        // 20.1.1.1 Object ( [ value ] ), https://tc39.es/ecma262/#sec-object-value
+        let make_empty = |builder: &mut Self| {
+            let shape = shape.expect("checked that we know the new object shape");
+            builder.embed(shape.shape);
+            builder.emit(
+                Op::AllocateObject {
+                    shape: shape.shape,
+                    property_count: shape.property_count,
+                    reserve: shape.property_count,
+                },
+                &[],
+                Some(Repr::Tagged),
+            )
+        };
+        let Some(&argument) = arguments.first() else {
+            let object = make_empty(self);
+            self.write(dst, object)?;
+            return Ok(Some(Flow::Continue));
+        };
+
+        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+        let value = self.read(argument)?;
+        let (object, other) = self.branch_both_ways(BranchCondition::Object, &[value]);
+        self.block = object;
+        let object = self.refine(BranchCondition::Object, true, &[value]);
+        self.end_hot_path(&mut slow_paths, &[object]);
+        self.block = other;
+        let primitive = if shape.is_some() {
+            let (nullish, primitive) = self.branch_both_ways(BranchCondition::Nullish, &[value]);
+            self.block = nullish;
+            let empty = make_empty(self);
+            self.end_hot_path(&mut slow_paths, &[empty]);
+            self.block = primitive;
+            self.refine(BranchCondition::Nullish, false, &[value])
+        } else {
+            self.branch_to_slow_path(&mut slow_paths, BranchCondition::Nullish, &[value], false)
+        };
+        let function = self.read(callee)?;
+        let object = self.emit(Op::ToObject, &[primitive, function], Some(Repr::Tagged));
+        let result = self.branch_if_empty(&mut slow_paths, object);
+        self.finish(slow_paths, result, dst).map(Some)
     }
 
     /// Builds a call or construct of the `Array` constructor `callee`, which
@@ -2256,12 +2290,11 @@ impl<'a> GraphBuilder<'a, '_> {
             .is_some_and(|native| native.realm == self.calling_realm())
     }
 
-    /// Builds calls of the `String`, `Array`, `Object` and `Boolean`
+    /// Builds calls of the `String`, `Array` and `Boolean`
     /// constructors with at most one argument, if the site saw only that
     /// constructor: `Boolean(x)` is the truthiness of `x`, `String(x)` is a
     /// string `x` itself or the string of another primitive, `Array(n)` an
-    /// array of length `n`, and `Object(x)` an object `x` itself or the
-    /// object of another primitive but undefined and null. The call runs in
+    /// array of length `n`. The call runs in
     /// a cold slow path otherwise. Returns `None`, having built nothing, if
     /// the `Call` is no such call.
     pub(super) fn try_build_builtin_constructor_call(
@@ -2284,15 +2317,12 @@ impl<'a> GraphBuilder<'a, '_> {
         let Some(constructor) = self.peek_intrinsic_callee(*call_feedback).filter(|intrinsic| {
             matches!(
                 intrinsic,
-                Intrinsic::StringConstructor
-                    | Intrinsic::ArrayConstructor
-                    | Intrinsic::ObjectConstructor
-                    | Intrinsic::BooleanConstructor
+                Intrinsic::StringConstructor | Intrinsic::ArrayConstructor | Intrinsic::BooleanConstructor
             )
         }) else {
             return Ok(None);
         };
-        // NB: String, Object and Boolean ignore the arguments after their first, like those an array builtin passes
+        // NB: String and Boolean ignore the arguments after their first, like those an array builtin passes
         //     its callback, but the Array constructor makes an array of several.
         if arguments.len() > 1 && constructor == Intrinsic::ArrayConstructor {
             return Ok(None);
@@ -2319,44 +2349,32 @@ impl<'a> GraphBuilder<'a, '_> {
         };
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
         let value = self.read(*argument)?;
-        let result = if constructor == Intrinsic::StringConstructor {
-            // 22.1.1.1 String ( value ), https://tc39.es/ecma262/#sec-string-constructor-string-value
-            let (string, other) = self.branch_both_ways(BranchCondition::String, &[value]);
-            self.block = string;
-            let string = self.refine(BranchCondition::String, true, &[value]);
-            self.end_hot_path(&mut slow_paths, &[string]);
-            // NB: The VM has the strings of small integers.
-            self.block = other;
-            let (int32, other) = self.branch_both_ways(BranchCondition::Int32Value, &[value]);
-            self.block = int32;
-            let integer = self.refine(BranchCondition::Int32Value, true, &[value]);
-            let unboxed = self.emit(Op::UnboxInt32, &[integer], Some(Repr::Int32));
-            let cached = self.emit(Op::IntegerToString, &[unboxed], Some(Repr::Tagged));
-            let empty = self.constant(crate::ir::value::EMPTY);
-            let missing = BranchCondition::TaggedEquals { equal: true };
-            let (miss, hit) = self.branch_both_ways(missing, &[cached, empty]);
-            self.block = hit;
-            let cached = self.refine(missing, false, &[cached, empty]);
-            self.end_hot_path(&mut slow_paths, &[cached]);
-            self.block = miss;
-            let string = self.emit(Op::PrimitiveToString, &[integer], Some(Repr::Tagged));
-            self.end_hot_path(&mut slow_paths, &[string]);
-            self.block = other;
-            let primitive = self.branch_to_slow_path(&mut slow_paths, BranchCondition::Object, &[value], false);
-            let string = self.emit(Op::PrimitiveToString, &[primitive], Some(Repr::Tagged));
-            self.branch_if_empty(&mut slow_paths, string)
-        } else {
-            // 20.1.1.1 Object ( [ value ] ), https://tc39.es/ecma262/#sec-object-value
-            let (object, other) = self.branch_both_ways(BranchCondition::Object, &[value]);
-            self.block = object;
-            let object = self.refine(BranchCondition::Object, true, &[value]);
-            self.end_hot_path(&mut slow_paths, &[object]);
-            self.block = other;
-            let primitive = self.branch_to_slow_path(&mut slow_paths, BranchCondition::Nullish, &[value], false);
-            let function = self.read(*callee)?;
-            let object = self.emit(Op::ToObject, &[primitive, function], Some(Repr::Tagged));
-            self.branch_if_empty(&mut slow_paths, object)
-        };
+        debug_assert_eq!(constructor, Intrinsic::StringConstructor);
+        // 22.1.1.1 String ( value ), https://tc39.es/ecma262/#sec-string-constructor-string-value
+        let (string, other) = self.branch_both_ways(BranchCondition::String, &[value]);
+        self.block = string;
+        let string = self.refine(BranchCondition::String, true, &[value]);
+        self.end_hot_path(&mut slow_paths, &[string]);
+        // NB: The VM has the strings of small integers.
+        self.block = other;
+        let (int32, other) = self.branch_both_ways(BranchCondition::Int32Value, &[value]);
+        self.block = int32;
+        let integer = self.refine(BranchCondition::Int32Value, true, &[value]);
+        let unboxed = self.emit(Op::UnboxInt32, &[integer], Some(Repr::Int32));
+        let cached = self.emit(Op::IntegerToString, &[unboxed], Some(Repr::Tagged));
+        let empty = self.constant(crate::ir::value::EMPTY);
+        let missing = BranchCondition::TaggedEquals { equal: true };
+        let (miss, hit) = self.branch_both_ways(missing, &[cached, empty]);
+        self.block = hit;
+        let cached = self.refine(missing, false, &[cached, empty]);
+        self.end_hot_path(&mut slow_paths, &[cached]);
+        self.block = miss;
+        let string = self.emit(Op::PrimitiveToString, &[integer], Some(Repr::Tagged));
+        self.end_hot_path(&mut slow_paths, &[string]);
+        self.block = other;
+        let primitive = self.branch_to_slow_path(&mut slow_paths, BranchCondition::Object, &[value], false);
+        let string = self.emit(Op::PrimitiveToString, &[primitive], Some(Repr::Tagged));
+        let result = self.branch_if_empty(&mut slow_paths, string);
         self.end_hot_path(&mut slow_paths, &[result]);
         let result = self.join_hot_paths(slow_paths).expect("calls have a value");
         self.write(*dst, result)?;
