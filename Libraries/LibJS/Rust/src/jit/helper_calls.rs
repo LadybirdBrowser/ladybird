@@ -350,6 +350,7 @@ jit_intrinsics! {
         ObjectValuesLength: helper(object_values_length);
         ObjectValues: native(object_constructor::VALUES_FUNCTION) helper(object_values);
         ObjectEntries: native(object_constructor::ENTRIES_FUNCTION) helper(object_entries);
+        ObjectFromEntries: native(object_constructor::FROM_ENTRIES_FUNCTION) helper(object_from_entries);
         GetPrototypeOf: native(object_constructor::GET_PROTOTYPE_OF_FUNCTION) helper(get_prototype_of);
         ReflectGetPrototypeOf: native(reflect_object::GET_PROTOTYPE_OF_FUNCTION) helper(get_prototype_of);
         ObjectCreate: native(object_constructor::CREATE_FUNCTION) helper(object_create);
@@ -816,6 +817,17 @@ unsafe extern "C" fn object_assign(
         }
     }
     ValueResult(target.0)
+}
+
+/// Build an object if the entries can be consumed without running user code.
+#[jit_abi]
+extern "C" fn object_from_entries(vm: &Vm, _receiver: u64, argument: u64) -> ValueResult {
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    ValueResult(
+        object_constructor::try_from_entries(vm, realm, Value::from_bits(argument))
+            .map_or(Value::EMPTY, Value::from_object)
+            .0,
+    )
 }
 
 /// Ordinary descriptor maps, or the empty value if the builtin must handle the input.

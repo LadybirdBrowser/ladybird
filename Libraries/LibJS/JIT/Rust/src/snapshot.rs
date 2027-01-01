@@ -1168,6 +1168,13 @@ intrinsics! {
     ObjectValues: helper(Value; [Value] => Value, reads(NAMED | ELEMENTS_AND_COUNTS | TYPED_ARRAY_STORAGE | BUFFER_BYTES));
     /// `Object.entries`.
     ObjectEntries: like(ObjectValues);
+    /// `Object.fromEntries`. Making the result can create transitions and
+    /// consuming a Map or Set iterator can leave it done.
+    ObjectFromEntries: helper(
+        Value; [Value] => Value,
+        reads(NAMED | ELEMENTS_AND_COUNTS | COLLECTIONS | ITERATORS),
+        writes(SHAPES | ITERATORS), facts(declines_for_whole_kinds)
+    );
     /// `Object.getPrototypeOf`. Code can return the wrapper prototype for primitives.
     GetPrototypeOf: helper(Value; [Value] => Lookup, reads(SHAPES));
     /// `Reflect.getPrototypeOf` throws for primitives.

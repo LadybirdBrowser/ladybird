@@ -49,6 +49,7 @@ pub(crate) static IS_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectCons
 pub(crate) static KEYS_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::keys);
 pub(crate) static VALUES_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::values);
 pub(crate) static ENTRIES_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::entries);
+pub(crate) static FROM_ENTRIES_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::from_entries);
 pub(crate) static HAS_OWN_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::has_own);
 pub(crate) static GET_PROTOTYPE_OF_FUNCTION: RawNativeFunctionPointer =
     raw_native!(ObjectConstructor::get_prototype_of);
@@ -98,7 +99,7 @@ impl ObjectConstructor {
                 method("isSealed", IS_SEALED_FUNCTION, 1),
                 method("preventExtensions", PREVENT_EXTENSIONS_FUNCTION, 1),
                 method("freeze", FREEZE_FUNCTION, 1),
-                method("fromEntries", raw_native!(ObjectConstructor::from_entries), 1),
+                method("fromEntries", FROM_ENTRIES_FUNCTION, 1),
                 method("seal", SEAL_FUNCTION, 1),
                 method("keys", KEYS_FUNCTION, 1),
                 method("values", VALUES_FUNCTION, 1),
@@ -848,7 +849,7 @@ pub(crate) fn try_define_property_without_running_code(
 
 /// Object.fromEntries on packed arrays, maps or sets. No part of the attempt may run
 /// user code, so it is safe to start over with AddEntriesFromIterable.
-fn try_from_entries(vm: &Vm, realm: Gc<Realm>, iterable: Value) -> Option<Gc<Object>> {
+pub(crate) fn try_from_entries(vm: &Vm, realm: Gc<Realm>, iterable: Value) -> Option<Gc<Object>> {
     if !iterable.is_object() {
         return None;
     }
