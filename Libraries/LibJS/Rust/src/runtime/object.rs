@@ -47,7 +47,6 @@ use crate::runtime::error::{ErrorKind, error_data_of_error};
 use crate::runtime::error_data::ErrorData;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::indexed_properties::{IndexedDictionary, ValueAndAttributes};
-use crate::runtime::iterator::BuiltinIteratorNext;
 use crate::runtime::native_function::{NativeFunctionMethods, RawNativeFunction};
 use crate::runtime::object_prototype::ObjectPrototype;
 use crate::runtime::primitive_string::PrimitiveString;
@@ -381,9 +380,6 @@ pub struct ObjectMethods {
     pub is_cacheable_across_realms: bool,
     /// None when the class always supports enumerating its own properties directly.
     pub eligible_for_own_property_enumeration_fast_path: Option<fn(&Object) -> bool>,
-    /// The step of a built-in iterator whose next method is the original one, which IteratorStep takes without calling
-    /// it; given the iterator and the next method of its iterator record.
-    pub as_builtin_iterator_if_next_is_not_redefined: fn(&Object, Value) -> Option<BuiltinIteratorNext>,
     /// The [[ErrorData]] internal slot, which Error objects have.
     pub error_data: fn(&Object) -> Option<&ErrorData>,
     /// Whether the objects of this class have internal slots other than [[Prototype]], [[Extensible]] and
@@ -432,7 +428,6 @@ pub static ORDINARY_OBJECT_METHODS: ObjectMethods = ObjectMethods {
     is_cacheable_for_inherited_property: None,
     is_cacheable_across_realms: true,
     eligible_for_own_property_enumeration_fast_path: None,
-    as_builtin_iterator_if_next_is_not_redefined: |_, _| None,
     error_data: error_data_of_error,
     has_internal_slots: None,
     preserve_identity: None,
@@ -3158,10 +3153,6 @@ impl Object {
 
     pub fn initialize(&self, vm: &Vm, realm: Gc<Realm>) {
         (self.methods().initialize)(self, vm, realm);
-    }
-
-    pub fn as_builtin_iterator_if_next_is_not_redefined(&self, next_method: Value) -> Option<BuiltinIteratorNext> {
-        (self.methods().as_builtin_iterator_if_next_is_not_redefined)(self, next_method)
     }
 
     pub fn error_data(&self) -> Option<&ErrorData> {

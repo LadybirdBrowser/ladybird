@@ -27,8 +27,8 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::generator_object::IterationResult as HelperIterationResult;
 use crate::runtime::iterator::{
-    IterationResult, IteratorRecord, PrimitiveHandling, get_iterator_direct, get_iterator_flattenable, iterator_close,
-    iterator_step, iterator_step_value, setter_that_ignores_prototype_properties, try_or_close_iterator,
+    IteratorRecord, PrimitiveHandling, get_iterator_direct, get_iterator_flattenable, iterator_close, iterator_step,
+    iterator_step_value, setter_that_ignores_prototype_properties, try_or_close_iterator,
 };
 use crate::runtime::iterator_helper::{IteratorHelper, IteratorHelperClosure};
 use crate::runtime::native_function::raw_native;
@@ -1123,7 +1123,7 @@ pub fn drop_closure(
         let next = iterator_step(vm, &iterated)?;
 
         // iii. If next is DONE, return ReturnCompletion(undefined).
-        if matches!(next, IterationResult::Done) {
+        if !next {
             return Ok(return_undefined());
         }
     }

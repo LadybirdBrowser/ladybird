@@ -313,7 +313,6 @@ define_intrinsics! {
     unescape_function: NullableMember<FunctionObject>,
 
     // Namespace/constructor object functions
-    generator_prototype_next_function: NullableMember<FunctionObject>,
     json_stringify_function: NullableMember<FunctionObject>,
     object_prototype_to_string_function: NullableMember<FunctionObject>,
     array_prototype_entries_function: NullableMember<FunctionObject>,
@@ -568,7 +567,6 @@ created_intrinsics! {
         generator_prototype: Object => "%GeneratorPrototype%",
         wrap_for_valid_iterator_prototype: Object => "%WrapForValidIteratorPrototype%",
         intl_segments_prototype: Object => "%IntlSegmentsPrototype%",
-        generator_prototype_next_function: FunctionObject => "%GeneratorFunction.prototype.prototype.next%",
         array_iterator_prototype: Object => "%ArrayIteratorPrototype%",
         async_iterator_prototype: Object => "%AsyncIteratorPrototype%",
         intl_segment_iterator_prototype: Object => "%IntlSegmentIteratorPrototype%",
@@ -1430,12 +1428,6 @@ impl Intrinsics {
             offset_of(async_generator_function_shape, &names.prototype)
                 == self.generator_function_prototype_property_offset.get()
         );
-
-        self.generator_prototype_next_function.set(Some(
-            self.generator_prototype()
-                .get_without_side_effects(vm, &names.next)
-                .as_function(),
-        ));
 
         assert!(self.array_prototype(vm).indexed_array_like_size() == 0);
         assert!(self.object_prototype(vm).indexed_array_like_size() == 0);

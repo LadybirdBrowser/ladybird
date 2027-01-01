@@ -17,12 +17,9 @@ use crate::layout::value::Value;
 use crate::runtime::array::Array;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::function_object::FunctionObject;
-use crate::runtime::iterator::BuiltinIteratorNext;
 use crate::runtime::map::{Map, Position};
 use crate::runtime::map_prototype::MapPrototype;
-use crate::runtime::object::{
-    MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, PropertyKind, define_object_class,
-};
+use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, PropertyKind};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints::{inherits_without_own_properties, maps_are_iterated_with_builtin_iterators};
@@ -66,10 +63,7 @@ pub struct MapIterator {
     position: Position,
 }
 
-define_object_class!(MapIterator, extends: [Object], methods: {
-    as_builtin_iterator_if_next_is_not_redefined: MapIterator::as_builtin_iterator_if_next_is_not_redefined,
-    ..ORDINARY_OBJECT_METHODS
-});
+define_cell!(MapIterator, Object, extends: [Object]);
 
 impl MapIterator {
     /// Whether GetIterator on the map gets the entries iterator of this realm
@@ -140,23 +134,6 @@ impl MapIterator {
             iteration_kind,
             position: Position::default(),
         })
-    }
-
-    fn as_builtin_iterator_if_next_is_not_redefined(_: &Object, next_method: Value) -> Option<BuiltinIteratorNext> {
-        // NB: Only functions are native functions, so this only needs to look at functions.
-        if next_method.is_function() {
-            let next_function = next_method.as_function();
-            if next_function.as_native_function().is_some() && next_function.is_map_prototype_next_builtin() {
-                return Some(|object, vm| {
-                    let iterator = object
-                        .as_gc()
-                        .downcast::<MapIterator>()
-                        .expect("the builtin step of a MapIterator steps a MapIterator");
-                    Ok(iterator.step(vm).into())
-                });
-            }
-        }
-        None
     }
 
     /// The value of the next step, or None where the iterator is done or has no entry left, which makes it done. JIT

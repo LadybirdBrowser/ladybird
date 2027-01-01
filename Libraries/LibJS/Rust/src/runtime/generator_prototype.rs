@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use libjs_abi::Builtin;
+
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -28,7 +30,7 @@ impl GeneratorPrototype {
         object.define_static_properties(
             vm,
             static_property_table!([
-                method("next", raw_native!(GeneratorPrototype::next), 1),
+                method("next", raw_native!(GeneratorPrototype::next), 1).with_builtin(Builtin::GeneratorPrototypeNext),
                 method("return", raw_native!(GeneratorPrototype::return_), 1),
                 method("throw", raw_native!(GeneratorPrototype::throw_), 1),
                 // 27.5.1.1 Generator.prototype.constructor, https://tc39.es/ecma262/#sec-generator.prototype.constructor

@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use libjs_abi::Builtin;
+
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -28,7 +30,8 @@ impl IteratorHelperPrototype {
         object.define_static_properties(
             vm,
             static_property_table!([
-                method("next", raw_native!(IteratorHelperPrototype::next), 0),
+                method("next", raw_native!(IteratorHelperPrototype::next), 0)
+                    .with_builtin(Builtin::IteratorHelperPrototypeNext),
                 method("return", raw_native!(IteratorHelperPrototype::return_), 0),
                 // 27.1.2.1.3 %IteratorHelperPrototype% [ %Symbol.toStringTag% ], https://tc39.es/ecma262/#sec-%iteratorhelperprototype%-%symbol.tostringtag%
                 string("@@toStringTag", "Iterator Helper"),

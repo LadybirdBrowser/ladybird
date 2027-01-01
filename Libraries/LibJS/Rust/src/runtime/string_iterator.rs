@@ -17,10 +17,7 @@ use crate::layout::cell::Gc;
 use crate::layout::member::Member;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::iterator::BuiltinIteratorNext;
-use crate::runtime::object::{
-    MayInterfereWithIndexedPropertyAccess, NewElements, ORDINARY_OBJECT_METHODS, define_object_class,
-};
+use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, NewElements};
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::realm::Realm;
 use crate::runtime::string_prototype::primitive_string_code_point_at;
@@ -36,10 +33,7 @@ pub struct StringIterator {
     pub(crate) position: Cell<u32>,
 }
 
-define_object_class!(StringIterator, extends: [Object], methods: {
-    as_builtin_iterator_if_next_is_not_redefined: StringIterator::as_builtin_iterator_if_next_is_not_redefined,
-    ..ORDINARY_OBJECT_METHODS
-});
+define_cell!(StringIterator, Object, extends: [Object]);
 
 impl StringIterator {
     pub fn create(vm: &Vm, realm: Gc<Realm>, string: Gc<PrimitiveString>) -> Gc<StringIterator> {
@@ -54,22 +48,6 @@ impl StringIterator {
             string: Member::new(string),
             position: Cell::new(0),
         })
-    }
-
-    fn as_builtin_iterator_if_next_is_not_redefined(_: &Object, next_method: Value) -> Option<BuiltinIteratorNext> {
-        if next_method.is_function()
-            && let Some(native_function) = next_method.as_function().as_native_function()
-            && native_function.is_string_prototype_next_builtin()
-        {
-            return Some(|object, vm| {
-                let iterator = object
-                    .as_gc()
-                    .downcast::<StringIterator>()
-                    .expect("the builtin step of a string iterator is taken on a string iterator");
-                Ok(iterator.step(vm).into())
-            });
-        }
-        None
     }
 
     /// The remaining code units and the number of array elements they will produce.
