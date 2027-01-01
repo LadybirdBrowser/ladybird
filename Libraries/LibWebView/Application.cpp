@@ -965,6 +965,7 @@ void Application::initialize_extensions(ProfileOwnership ownership)
     auto ui_locale = m_settings->languages().is_empty() ? "en-US"_string : m_settings->languages().first();
     auto uuids_path = LexicalPath::join(profile().paths().data, "Extensions"sv, "ExtensionUUIDs.json"sv).string();
     m_extension_registry = make<ExtensionRegistry>(move(uuids_path), ui_locale);
+    m_webrtc_may_use_network = webrtc_may_use_network();
     m_extension_registry->reserve_browser_shortcuts(browser_shortcuts());
     m_extension_registry->set_allow_unsigned(settings().config_variable_as_bool(ConfigVariableID::AllowUnsignedExtensions));
 
@@ -4942,11 +4943,18 @@ void Application::update_ui_process_loader_config()
 // NB: An extension that loads again sets the same proxies once more, and no request may go out without them meanwhile.
 void Application::update_proxy_configuration_set_by_extension()
 {
-    if (!m_proxy_configuration_may_have_changed || m_extension_loads_again)
+    if (m_extension_loads_again)
         return;
-    m_proxy_configuration_may_have_changed = false;
-    m_proxy_configuration_set_by_extension = Extension::proxy_configuration_set_by_extension();
-    request_server_manager().proxy_configuration_changed();
+    if (m_proxy_configuration_may_have_changed) {
+        m_proxy_configuration_may_have_changed = false;
+        m_proxy_configuration_set_by_extension = Extension::proxy_configuration_set_by_extension();
+        request_server_manager().proxy_configuration_changed();
+    }
+    // NB: A WebRTCClient keeps the network access that it was launched with, so the next one gets what holds now.
+    if (auto may_use_network = webrtc_may_use_network(); may_use_network != m_webrtc_may_use_network) {
+        m_webrtc_may_use_network = may_use_network;
+        terminate_webrtc_client_processes();
+    }
 }
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/types/BrowserSetting/onChange
@@ -4966,11 +4974,9 @@ void Application::extension_settings_may_have_changed()
             return IterationDecision::Continue;
         });
     }
-    if (changed.contains_slow("proxy.settings"sv)) {
-        // FIXME: End the WebRTC connections that were made without a proxy.
+    if (changed.contains_slow("proxy.settings"sv))
         m_proxy_configuration_may_have_changed = true;
-        update_proxy_configuration_set_by_extension();
-    }
+    update_proxy_configuration_set_by_extension();
     auto event_name = "settings.onChange"_string;
     for (auto const& setting : changed) {
         for (auto const& extension : m_extension_registry->extensions()) {
