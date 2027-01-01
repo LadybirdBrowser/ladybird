@@ -105,6 +105,7 @@ class ViewImplementation;
 class WebContentClient;
 class WebContentTestClient;
 class WebDriverBrowserConnection;
+class WebLockRegistry;
 class WebWorkerClient;
 class WebUI;
 

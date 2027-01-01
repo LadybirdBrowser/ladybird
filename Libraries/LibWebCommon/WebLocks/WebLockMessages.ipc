@@ -1,0 +1,51 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/WebLocks/WebLockMessages.h>
+
+[ExistingCpp]
+struct Web::WebLocks::RequestLock {
+    u64 id;
+    Utf16String name;
+    Web::WebLocks::LockMode mode;
+    bool if_available;
+    bool steal;
+}
+
+[ExistingCpp]
+struct Web::WebLocks::ReleaseLock {
+    u64 id;
+}
+
+[ExistingCpp]
+struct Web::WebLocks::QueryLocks {
+    u64 id;
+}
+
+[ExistingCpp]
+struct Web::WebLocks::TerminateRemainingLocksAndRequests {
+}
+
+[ExistingCpp]
+struct Web::WebLocks::LockCommand {
+    Web::HTML::EnvironmentId environment_id;
+    Variant<Web::WebLocks::RequestLock, Web::WebLocks::ReleaseLock, Web::WebLocks::QueryLocks, Web::WebLocks::TerminateRemainingLocksAndRequests> operation;
+}
+
+[ExistingCpp]
+struct Web::WebLocks::LockInfo {
+    Utf16String name;
+    Web::WebLocks::LockMode mode;
+    Web::HTML::EnvironmentId client_id;
+}
+
+[ExistingCpp]
+struct Web::WebLocks::LockManagerSnapshot {
+    Vector<Web::WebLocks::LockInfo> held;
+    Vector<Web::WebLocks::LockInfo> pending;
+}
+
+[ExistingCpp]
+struct Web::WebLocks::LockNotice {
+    u64 id;
+    Variant<Web::WebLocks::LockEvent, Web::WebLocks::LockManagerSnapshot> news;
+}
