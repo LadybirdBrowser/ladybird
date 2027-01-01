@@ -5,6 +5,7 @@
  */
 
 use libgc_api::Trace;
+use libsnapshot_rust::{Field, Loader, Refusal, Snapshot, SnapshotField, Wire, Writer};
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -19,8 +20,9 @@ use crate::runtime::promise::Promise;
 use crate::runtime::promise_capability::{IntrinsicPromiseCapability, PromiseCapability};
 use crate::runtime::promise_combinator::PromiseCombinator;
 use crate::runtime::promise_jobs::{PromiseJob, PromiseJobAndRealm, create_promise_reaction_job};
+use crate::snapshot::{RealmLoader, RealmWriter};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Trace)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Trace, Snapshot)]
 pub enum PromiseReactionType {
     Fulfill,
     Reject,
@@ -54,6 +56,12 @@ impl ReactionCapability {
         }
     }
 
+    fn check_loaded(self) -> Result<(), Refusal> {
+        // NB: A PromiseCapability checks itself.
+        let promise = self.0.downcast::<Promise>();
+        promise.map_or(Ok(()), |promise| promise.check_loaded_is_unresolved())
+    }
+
     fn as_explicit(self) -> Gc<PromiseCapability> {
         self.0
             .downcast()
@@ -61,21 +69,93 @@ impl ReactionCapability {
     }
 }
 
-/// The [[Handler]]s of the fulfill reaction and the reject reaction of one PerformPromiseThen.
+mod capability_choice {
+    pub const INTRINSIC: u64 = 0;
+    pub const EXPLICIT: u64 = 1;
+}
+
+impl SnapshotField for ReactionCapability {
+    fn wire() -> Wire {
+        Wire::Choice(vec![
+            Field::new("[[Promise]], whose resolving functions nothing has", Wire::Reference),
+            Field::new("PromiseCapability", Wire::Reference),
+        ])
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        if let Some(promise) = self.0.downcast::<Promise>() {
+            writer.write_unsigned(capability_choice::INTRINSIC);
+            promise.write(writer);
+        } else {
+            writer.write_unsigned(capability_choice::EXPLICIT);
+            self.as_explicit().write(writer);
+        }
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        match loader.read_unsigned()? {
+            capability_choice::INTRINSIC => Gc::read(loader).map(Self::intrinsic),
+            capability_choice::EXPLICIT => Gc::read(loader).map(Self::explicit),
+            _ => Err(Refusal::unknown_choice()),
+        }
+    }
+}
+
+/// The place of an optional ReactionCapability in a cell.
 #[derive(Trace)]
+pub struct ReactionCapabilitySlot(NullableMember<CellHeader>);
+
+impl ReactionCapabilitySlot {
+    fn new(capability: Option<ReactionCapability>) -> Self {
+        Self(NullableMember::new(capability.map(|capability| capability.0)))
+    }
+
+    #[inline(always)]
+    fn get(&self) -> Option<ReactionCapability> {
+        self.0.get().map(ReactionCapability)
+    }
+}
+
+impl SnapshotField for ReactionCapabilitySlot {
+    fn wire() -> Wire {
+        Option::<ReactionCapability>::wire()
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        self.get().write(writer);
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        Option::read(loader).map(Self::new)
+    }
+}
+
+/// The [[Handler]]s of the fulfill reaction and the reject reaction of one PerformPromiseThen.
+#[derive(Trace, Snapshot)]
 pub enum PromiseReactionHandlers {
+    #[snapshot("functions")]
     JobCallbacks {
-        capability: NullableMember<CellHeader>,
+        #[snapshot("[[Capability]]")]
+        capability: ReactionCapabilitySlot,
+        #[snapshot("onFulfilled")]
         on_fulfilled: NullableMember<JobCallback>,
+        #[snapshot("onRejected")]
         on_rejected: NullableMember<JobCallback>,
     },
+    #[snapshot("the rest of finally()")]
     FinallyContinuation {
+        #[snapshot("[[Promise]] of [[Capability]]")]
         result: Member<Promise>,
+        #[snapshot("what becomes of it if the cleanup succeeds")]
         reaction_type: PromiseReactionType,
+        #[snapshot("value or reason")]
         value: Value,
     },
+    #[snapshot("an element of a combinator")]
     Combinator {
+        #[snapshot("combinator")]
         state: Member<PromiseCombinator>,
+        #[snapshot("[[Index]]")]
         index: u32,
     },
     AsyncFunctionAwait(Member<AsyncFunctionDriverWrapper>),
@@ -89,7 +169,7 @@ impl PromiseReactionHandlers {
         on_rejected: Option<Gc<JobCallback>>,
     ) -> Self {
         Self::JobCallbacks {
-            capability: NullableMember::new(capability.map(|capability| capability.0)),
+            capability: ReactionCapabilitySlot::new(capability),
             on_fulfilled: NullableMember::new(on_fulfilled),
             on_rejected: NullableMember::new(on_rejected),
         }
@@ -109,13 +189,7 @@ impl PromiseReactionHandlers {
                 } else {
                     on_rejected.get()
                 };
-                create_promise_reaction_job(
-                    vm,
-                    capability.get().map(ReactionCapability),
-                    handler,
-                    reaction_type,
-                    argument,
-                )
+                create_promise_reaction_job(vm, capability.get(), handler, reaction_type, argument)
             }
             PromiseReactionHandlers::FinallyContinuation {
                 result,
@@ -215,5 +289,78 @@ impl PromiseReaction {
         }
 
         // 2. Return unused.
+    }
+}
+
+/// [[PromiseFulfillReactions]] and [[PromiseRejectReactions]] of a promise, as a list that starts at the reactions added
+/// last.
+#[derive(Trace)]
+pub(super) struct PromiseReactions(NullableMember<PromiseReaction>);
+
+impl PromiseReactions {
+    pub const fn none() -> Self {
+        Self(NullableMember::null())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_null()
+    }
+
+    #[inline(always)]
+    pub fn add(&self, vm: &Vm, handlers: PromiseReactionHandlers) {
+        let reaction = PromiseReaction::create(vm, handlers, self.0.get());
+        self.0.set(Some(reaction));
+    }
+
+    pub fn trigger(&self, vm: &Vm, reaction_type: PromiseReactionType, argument: Value) {
+        if let Some(first) = self.0.take() {
+            PromiseReaction::trigger(vm, first, reaction_type, argument);
+        }
+    }
+
+    fn last_to_first(&self) -> impl Iterator<Item = Gc<PromiseReaction>> {
+        core::iter::successors(self.0.get(), |reaction| reaction.next.get())
+    }
+
+    pub fn check_loaded(&self) -> Result<(), Refusal> {
+        for reaction in self.last_to_first() {
+            match &reaction.handlers {
+                PromiseReactionHandlers::JobCallbacks { capability, .. } => {
+                    capability.get().map_or(Ok(()), ReactionCapability::check_loaded)?;
+                }
+                PromiseReactionHandlers::FinallyContinuation { result, .. } => {
+                    result.get().check_loaded_is_unresolved()?;
+                }
+                PromiseReactionHandlers::Combinator { state, index } => state.get().check_loaded_index(*index)?,
+                // NB: These check themselves.
+                PromiseReactionHandlers::AsyncFunctionAwait(_) | PromiseReactionHandlers::AsyncGeneratorAwait(_) => {}
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The file has them from first to last, as the lists of the specification do.
+impl SnapshotField for PromiseReactions {
+    fn wire() -> Wire {
+        Wire::list(PromiseReactionHandlers::wire())
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        let defer_gc = RealmWriter::of(writer).defer_gc;
+        let reactions = defer_gc.cover(self.last_to_first().collect::<Vec<_>>());
+        writer.write_unsigned(reactions.len() as u64);
+        for (index, reaction) in reactions.iter().rev().enumerate() {
+            writer.enter_entry(|| format!("[{index}]"));
+            reaction.handlers.write(writer);
+        }
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        let (vm, reactions) = (RealmLoader::of(loader).vm, Self::none());
+        for _ in 0..loader.read_count()? {
+            reactions.add(vm, PromiseReactionHandlers::read(loader)?);
+        }
+        Ok(reactions)
     }
 }

@@ -8,6 +8,7 @@ use core::cell::Cell;
 
 use ak::Utf16String;
 use libgc_api::Trace;
+use libsnapshot_rust::{Loader, Refusal, Snapshot};
 
 use crate::embedding::host::host_object::host_object_has_impure_lookup_internal_methods;
 use crate::gc::class::{GcCell, define_cell};
@@ -16,7 +17,7 @@ use crate::gc::heap_function::create_heap_function;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::function_object::EcmascriptFunctionObject;
-use crate::layout::member::{NullableMember, RecordedCell};
+use crate::layout::member::RecordedCell;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::call_function_object;
@@ -31,7 +32,7 @@ use crate::runtime::promise_jobs::{
     PromiseJob, ThenAction, create_promise_resolve_thenable_job, perform_promise_resolve_thenable, run_as_job_callback,
 };
 use crate::runtime::promise_reaction::{
-    PromiseReaction, PromiseReactionHandlers, PromiseReactionType, ReactionCapability,
+    PromiseReactionHandlers, PromiseReactionType, PromiseReactions, ReactionCapability,
 };
 use crate::runtime::promise_resolving_function::PromiseResolvingFunction;
 use crate::runtime::property_key::PropertyKey;
@@ -40,6 +41,7 @@ use crate::runtime::realm_watchpoints;
 use crate::runtime::shape::Shape;
 use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
 use crate::runtime::value::same_value;
+use crate::snapshot::expect;
 
 // 27.2.4.7.1 PromiseResolve ( C, x ), https://tc39.es/ecma262/#sec-promise-resolve
 pub fn promise_resolve(vm: &Vm, constructor: Gc<Object>, value: Value) -> ThrowCompletionOr<Gc<Object>> {
@@ -414,7 +416,7 @@ pub fn safe_promise_resolve(
     Ok(Value::UNDEFINED)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Trace)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Trace, Snapshot)]
 pub enum PromiseState {
     Pending,
     Fulfilled,
@@ -435,17 +437,22 @@ pub struct ResolvingFunctions {
 
 // 27.2 Promise Objects, https://tc39.es/ecma262/#sec-promise-objects
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "Promise", after = Promise::check_loaded)]
 pub struct Promise {
     base: Object,
     // 27.2.6 Properties of Promise Instances, https://tc39.es/ecma262/#sec-properties-of-promise-instances
+    #[snapshot("[[PromiseState]]")]
     state: Cell<PromiseState>, // [[PromiseState]]
-    is_handled: Cell<bool>,    // [[PromiseIsHandled]]
+    #[snapshot("[[PromiseIsHandled]]")]
+    is_handled: Cell<bool>, // [[PromiseIsHandled]]
     /// Whether something may resolve the promise: resolving functions CreateResolvingFunctions made for it, or the
     /// direct resolve() of a promise nothing else resolves.
+    #[snapshot("something may resolve it")]
     has_resolver: Cell<bool>,
-    /// [[PromiseFulfillReactions]] and [[PromiseRejectReactions]], as a list that starts at the reactions added last.
-    reactions: NullableMember<PromiseReaction>,
+    #[snapshot("[[PromiseFulfillReactions]] and [[PromiseRejectReactions]]")]
+    reactions: PromiseReactions,
+    #[snapshot("[[PromiseResult]]")]
     result: RecordedCell<Value>, // [[PromiseResult]]
 }
 
@@ -498,9 +505,21 @@ impl Promise {
             state: Cell::new(PromiseState::Pending),
             is_handled: Cell::new(false),
             has_resolver: Cell::new(false),
-            reactions: NullableMember::null(),
+            reactions: PromiseReactions::none(),
             result: RecordedCell::new(Value::UNDEFINED),
         }
+    }
+
+    fn check_loaded(&self, _: &mut Loader<'_>) -> Result<(), Refusal> {
+        self.reactions.check_loaded()
+    }
+
+    /// For a promise that something resolves later, without resolving functions.
+    pub(super) fn check_loaded_is_unresolved(&self) -> Result<(), Refusal> {
+        expect(
+            self.state() == PromiseState::Pending && !self.has_resolver.get(),
+            "a promise is resolved, and what resolves it did not do that yet",
+        )
     }
 
     pub fn as_gc(&self) -> Gc<Promise> {
@@ -651,7 +670,7 @@ impl Promise {
     /// FulfillPromise for a promise that has no reactions, and that nothing else resolves.
     pub fn fulfill_without_reactions(&self, value: Value) {
         assert!(self.state.get() == PromiseState::Pending);
-        assert!(self.reactions.get().is_none() && !self.has_resolver.get());
+        assert!(self.reactions.is_empty() && !self.has_resolver.get());
         self.has_resolver.set(true);
         self.result.set(value);
         self.state.set(PromiseState::Fulfilled);
@@ -675,9 +694,7 @@ impl Promise {
         self.state.set(PromiseState::Fulfilled);
 
         // 7. Perform TriggerPromiseReactions(reactions, value).
-        if let Some(reactions) = self.reactions.take() {
-            PromiseReaction::trigger(vm, reactions, PromiseReactionType::Fulfill, value);
-        }
+        self.reactions.trigger(vm, PromiseReactionType::Fulfill, value);
 
         // 8. Return unused.
     }
@@ -708,9 +725,7 @@ impl Promise {
         }
 
         // 8. Perform TriggerPromiseReactions(reactions, reason).
-        if let Some(reactions) = self.reactions.take() {
-            PromiseReaction::trigger(vm, reactions, PromiseReactionType::Reject, reason);
-        }
+        self.reactions.trigger(vm, PromiseReactionType::Reject, reason);
 
         // 9. Return unused.
     }
@@ -801,8 +816,7 @@ impl Promise {
             PromiseState::Pending => {
                 // a. Append fulfillReaction as the last element of the List that is promise.[[PromiseFulfillReactions]].
                 // b. Append rejectReaction as the last element of the List that is promise.[[PromiseRejectReactions]].
-                let reaction = PromiseReaction::create(vm, handlers, self.reactions.get());
-                self.reactions.set(Some(reaction));
+                self.reactions.add(vm, handlers);
             }
             // 10. Else if promise.[[PromiseState]] is fulfilled, then
             PromiseState::Fulfilled => {

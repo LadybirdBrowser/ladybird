@@ -7,6 +7,7 @@
 use core::cell::Cell;
 
 use libgc_api::Trace;
+use libsnapshot_rust::{Loader, Refusal, Snapshot};
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -24,18 +25,25 @@ use crate::runtime::promise::Promise;
 use crate::runtime::promise_resolving_function::PromiseResolvingFunction;
 use crate::runtime::realm::Realm;
 use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
+use crate::snapshot::expect;
 
 // 27.2.1.1 PromiseCapability Records, https://tc39.es/ecma262/#sec-promisecapability-records
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "PromiseCapability", after = PromiseCapability::check_loaded)]
 pub struct PromiseCapability {
     header: CellHeader,
+    #[snapshot("[[Promise]]")]
     promise: Member<Object>,
+    #[snapshot("[[Resolve]]")]
     resolve: NullableMember<FunctionObject>,
+    #[snapshot("[[Reject]]")]
     reject: NullableMember<FunctionObject>,
     /// The realm of the resolving functions, for a capability that has not created them.
+    #[snapshot("realm of the resolving functions that are not made yet")]
     realm: NullableMember<Realm>,
     /// [[AlreadyResolved]] until the resolving functions are created.
+    #[snapshot("[[AlreadyResolved]] before the resolving functions were made")]
     already_resolved: Cell<bool>,
 }
 
@@ -44,6 +52,19 @@ const _: () = assert!(size_of::<PromiseCapability>() == 32);
 define_cell!(PromiseCapability, Other);
 
 impl PromiseCapability {
+    fn check_loaded(&self, _: &mut Loader<'_>) -> Result<(), Refusal> {
+        let nothing_settles_it = "a PromiseCapability has nothing that settles its promise";
+        if self.realm.is_null() {
+            return expect(!self.resolve.is_null() && !self.reject.is_null(), nothing_settles_it);
+        }
+        let promise = self.promise().downcast::<Promise>();
+        let promise = promise.ok_or_else(|| Refusal::damaged(nothing_settles_it))?;
+        if self.was_resolved_directly() {
+            return Ok(());
+        }
+        promise.check_loaded_is_unresolved()
+    }
+
     pub fn create(
         vm: &Vm,
         promise: Gc<Object>,
@@ -138,9 +159,11 @@ impl PromiseCapability {
 /// A PromiseCapability Record of %Promise% whose [[Resolve]] and [[Reject]] nothing else can reach.
 ///
 /// OPTIMIZATION: The resolving functions are only created when the host may look for the running one.
-#[derive(Clone, Copy, Trace)]
+#[derive(Clone, Copy, Trace, Snapshot)]
 pub struct IntrinsicPromiseCapability {
+    #[snapshot("[[Promise]]")]
     promise: Gc<Promise>,
+    #[snapshot("realm")]
     realm: Gc<Realm>,
 }
 
@@ -235,10 +258,13 @@ pub(crate) use {try_or_must_reject, try_or_reject};
 
 /// The Record { [[Resolve]], [[Reject]] } the executor of NewPromiseCapability fills in.
 #[repr(C)]
-#[derive(Trace)]
-struct ResolvingFunctions {
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "ResolvingFunctions")]
+pub(crate) struct ResolvingFunctions {
     header: CellHeader,
+    #[snapshot("[[Resolve]]")]
     resolve: Cell<Value>,
+    #[snapshot("[[Reject]]")]
     reject: Cell<Value>,
 }
 
@@ -310,8 +336,9 @@ pub fn new_promise_capability(vm: &Vm, constructor: Value) -> ThrowCompletionOr<
 }
 
 /// NewPromiseCapability: executorClosure
-#[derive(Trace)]
-struct CapabilitiesExecutor {
+#[derive(Trace, Snapshot)]
+pub(crate) struct CapabilitiesExecutor {
+    #[snapshot("resolvingFunctions")]
     resolving_functions: Gc<ResolvingFunctions>,
 }
 

@@ -29,6 +29,7 @@ use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 use crate::runtime::static_properties::{intrinsic, method, static_property_table, string};
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 define_prototype!(PromisePrototype);
 
@@ -294,10 +295,13 @@ impl PromisePrototype {
 }
 
 /// Promise.prototype.finally: thenFinallyClosure and catchFinallyClosure
-#[derive(Trace)]
-struct Finally {
+#[derive(Trace, Snapshot)]
+pub(crate) struct Finally {
+    #[snapshot("C")]
     constructor: Gc<FunctionObject>,
+    #[snapshot("onFinally")]
     on_finally: Value,
+    #[snapshot("what the promise did")]
     reaction_type: PromiseReactionType,
 }
 
@@ -346,9 +350,11 @@ impl NativeClosure for Finally {
 }
 
 /// The value thunk and thrower of Promise.prototype.finally.
-#[derive(Trace)]
-struct FinallyContinuation {
+#[derive(Trace, Snapshot)]
+pub(crate) struct FinallyContinuation {
+    #[snapshot("what the promise did")]
     reaction_type: PromiseReactionType,
+    #[snapshot("value or reason")]
     value: Value,
 }
 

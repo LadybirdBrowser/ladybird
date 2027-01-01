@@ -6,6 +6,8 @@
 
 //! The kinds of cells that a file can have.
 
+use core::any::TypeId;
+
 use libsnapshot_rust::stream::{ByteReader, ByteWriter};
 use libsnapshot_rust::{AnyCell, Kind, Loader, Refusal, Rule, Snapshot};
 
@@ -35,8 +37,15 @@ use crate::runtime::finalization_registry::FinalizationRegistry;
 use crate::runtime::job_callback::JobCallback;
 use crate::runtime::map::Map;
 use crate::runtime::map_iterator::MapIterator;
+use crate::runtime::native_function::{NativeFunction, kind_of_closures};
 use crate::runtime::number_object::NumberObject;
 use crate::runtime::object_environment::ObjectEnvironment;
+use crate::runtime::promise::Promise;
+use crate::runtime::promise_capability::{CapabilitiesExecutor, PromiseCapability, ResolvingFunctions};
+use crate::runtime::promise_combinator::{PromiseCombinator, PromiseResolvingElementFunction};
+use crate::runtime::promise_prototype::{Finally, FinallyContinuation};
+use crate::runtime::promise_resolving_function::PromiseResolvingFunction;
+use crate::runtime::proxy_constructor::Revoker;
 use crate::runtime::proxy_object::ProxyObject;
 use crate::runtime::raw_json_object::RawJSONObject;
 use crate::runtime::regexp_object::RegExpObject;
@@ -128,9 +137,42 @@ fn make_proxy(loader: &mut Loader<'_>) -> Result<AnyCell, Refusal> {
     make_object_with_root_shape::<ProxyObject>(loader, root_shape)
 }
 
+/// A kind of native functions that captured something. They all have the same class.
+struct KindOfClosures {
+    type_of_steps: fn() -> TypeId,
+    kind: Kind,
+}
+
+macro_rules! kinds_of_closures {
+    ($($steps:ident),* $(,)?) => {
+        static KINDS_OF_CLOSURES: &[KindOfClosures] = &[$(KindOfClosures {
+            type_of_steps: TypeId::of::<$steps>,
+            kind: kind_of_closures::<$steps>(stringify!($steps)),
+        }),*];
+    };
+}
+
+kinds_of_closures! {
+    CapabilitiesExecutor,
+    Finally,
+    FinallyContinuation,
+    Revoker,
+}
+
 /// What becomes of a cell that is not a built-in object.
 pub fn rule_of_cell(cell: Gc<CellHeader>) -> Rule {
-    Rule::Written(kind_of_class(class_of(cell).id).unwrap_or(&UNKNOWN))
+    let kind = match class_of(cell).id {
+        ClassId::CapturingNativeFunction => kind_of_closure(cell),
+        class => kind_of_class(class),
+    };
+    Rule::Written(kind.unwrap_or(&UNKNOWN))
+}
+
+fn kind_of_closure(cell: Gc<CellHeader>) -> Option<&'static Kind> {
+    let function = cell.downcast::<Object>()?;
+    let steps = NativeFunction::type_of_steps(&function)?;
+    let mut kinds = KINDS_OF_CLOSURES.iter();
+    Some(&kinds.find(|kind| (kind.type_of_steps)() == steps)?.kind)
 }
 
 macro_rules! kinds {
@@ -220,13 +262,23 @@ kinds! {
         ObjectEnvironment => Kind::of::<ObjectEnvironment>(make_object_environment),
         PrivateEnvironment => Kind::of::<PrivateEnvironment>(make_cell::<PrivateEnvironment>),
         Script => Kind::of::<Script>(make_cell::<Script>),
+        Promise => object_kind::<Promise>(),
+        PromiseCapability => Kind::of::<PromiseCapability>(make_cell::<PromiseCapability>),
+        ResolvingFunctions => Kind::of::<ResolvingFunctions>(make_cell::<ResolvingFunctions>),
+        PromiseResolvingFunction => object_kind::<PromiseResolvingFunction>(),
+        PromiseCombinator => Kind::of::<PromiseCombinator>(make_cell::<PromiseCombinator>),
+        PromiseResolvingElementFunction => object_kind::<PromiseResolvingElementFunction>(),
     }
 }
 
 pub fn find_kind(name: &str) -> Option<&'static Kind> {
     let with_heads = kinds_with_heads().iter().map(|kind| kind.kind);
     let without_heads = CLASSES_WITHOUT_HEADS.iter().filter_map(|&class| kind_of_class(class));
-    with_heads.chain(without_heads).find(|kind| kind.name == name)
+    let of_closures = KINDS_OF_CLOSURES.iter().map(|kind| &kind.kind);
+    with_heads
+        .chain(without_heads)
+        .chain(of_closures)
+        .find(|kind| kind.name == name)
 }
 
 /// A cell of a class that nobody has said anything about. It is no kind that a file can have.

@@ -109,6 +109,15 @@ class StateTests(unittest.TestCase):
                 result = self.run_js("--load-state", self.file, "-c", script, LIBJS_JIT=jit)
                 self.assertEqual((result.returncode, result.stdout.strip(), result.stderr), (0, "true", ""))
 
+    def check_goes_on(self, script, rest):
+        """The rest has the same output, whether it is in the same js as the script or in one that loaded its state."""
+        rest = f"(async () => {{ for (let i = 0; i < 50; ++i) await 0;\n{rest}\n}})();"
+        expected = self.run_js("-c", f"{script}\n{rest}")
+        self.assertEqual((expected.returncode, expected.stderr), (0, ""))
+        self.assertNotEqual(expected.stdout, "")
+        self.save(script)
+        self.go_on(rest, output=expected.stdout.strip())
+
     def checks_of(self, expectations):
         return "".join(f"if (!({expectation})) throw new Error({expectation!r});\n" for expectation in expectations)
 
@@ -1417,6 +1426,343 @@ class StateTests(unittest.TestCase):
             "function* generator() {} Object.preventExtensions(generator);",
             "attempt(() => generator().next());",
             "a function has properties that it can't make lazily",
+        )
+
+    def test_promises(self):
+        self.save(
+            """
+            const log = [];
+            let settle = {};
+            const waiting = new Promise((resolve, reject) => (settle = { resolve, reject }));
+            waiting.then(value => log.push("first " + value));
+            const next = waiting.then(value => value + 1).finally(() => log.push("finally"));
+            next.then(value => log.push("next " + value));
+            waiting.then(undefined, () => log.push("never"));
+            const [fulfilled, rejected] = [Promise.resolve("kept"), Promise.reject("reason")];
+            rejected.catch(() => {});
+            const extra = Object.assign(Promise.resolve(), { own: 1 });
+            """
+        )
+        self.go_on(
+            """
+            settle.resolve(1);
+            settle.resolve(2);
+            settle.reject(3);
+            fulfilled.then(value => log.push(value));
+            rejected.catch(reason => log.push(reason));
+            Promise.resolve().then(() => {}).then(() => {}).then(() => {}).then(() => {}).then(() => {}).then(() => {
+                    print(log.join());
+            });
+            """,
+            "log.length === 0 && extra.own === 1 && extra instanceof Promise",
+            "settle.resolve.length === 1 && settle.resolve.name === ''",
+            output='"first 1,kept,reason,finally,next 2"',
+        )
+
+    def test_promises_that_are_settled_later(self):
+        self.save(
+            """
+            let settle, settleInner, reject;
+            new Promise(resolve => { settle = resolve; }).then(print);
+            settle(new Promise(resolve => { settleInner = resolve; }));
+            new Promise((_, rejectPromise) => { reject = rejectPromise; });
+            """
+        )
+        self.go_on("settle(2); settleInner(1);", output="1")
+        result = self.run_js("--load-state", self.file, "-c", "reject('nobody waits for it');")
+        self.assertIn("nobody waits for it", result.stdout + result.stderr)
+
+    def test_promises_that_wait_for_others(self):
+        self.save(
+            """
+            const results = {};
+            const settle = [];
+            const all = new Array(5).fill().map((_, index) => new Promise((resolve, reject) => {
+                settle[index] = index === 1 ? reject : resolve;
+            }));
+            Promise.all([all[0], all[2]]).then(values => (results.all = values.join()));
+            Promise.allSettled([all[0], all[1]]).then(values => (results.settled = values.map(it => it.status).join()));
+            Promise.any([all[1], all[3]]).then(value => (results.any = value));
+            Promise.any([all[1]]).catch(error => (results.none = error.errors.join()));
+            Promise.race([all[3], all[4]]).then(value => (results.race = value));
+            class Own extends Promise {}
+            const own = Own.resolve(all[4]).then(value => value);
+            settle[0]("a");
+            """
+        )
+        self.go_on(
+            """
+            settle.slice(1).forEach((settle, index) => settle("bcde"[index]));
+            let last = Promise.resolve();
+            for (let i = 0; i < 20; i++) last = last.then(() => {});
+            last.then(() => print(Object.keys(results).sort().map(key => `${key}: ${results[key]}`).join("; ")));
+            """,
+            "own instanceof Own",
+            output='"all: a,c; any: d; none: b; race: d; settled: fulfilled,rejected"',
+        )
+
+    def test_combinators_at_every_step(self):
+        """
+        Each combinator is saved after 0, 1, 2... of the steps that settle its elements, and the others follow after
+        loading. Only a reaction has the function for an element, or only script has it, or both have it.
+        """
+        self.save(
+            """
+            class Own extends Promise { static resolve(value) { return value; } }
+            const describe = values => [values].flat().map(it => it.status ? `${it.status} ${it.value ?? it.reason}` : it);
+            const makeCase = name => {
+                const [settle, handlers, results] = [[], [], []];
+                const waiting = index => new Promise((...functions) => { settle[index] = functions; });
+                const ofScript = index => ({ then(...functions) { handlers[index] = functions; } });
+                const ofBoth = index => ({
+                    then(...functions) { handlers[index] = functions; waiting(index).then(...functions); },
+                });
+                const combine = (group, constructor, elements) => constructor[name](elements).then(
+                    value => { results[group] = `fulfilled: ${describe(value)}`; },
+                    reason => { results[group] = `rejected: ${describe(reason.errors ?? reason)}`; },
+                );
+                combine(0, Promise, [waiting(0), waiting(1), waiting(2)]);
+                combine(1, Own, [ofScript(3), ofScript(4), ofScript(5)]);
+                const { resolve } = Promise;
+                Promise.resolve = value => value;
+                combine(2, Promise, [waiting(6), ofScript(7), ofBoth(8), ofBoth(9)]);
+                Promise.resolve = resolve;
+                const [pass, decide] = name === "any" ? [1, 0] : [0, 1];
+                const steps = [
+                    () => settle[0][pass]("a"),
+                    () => handlers[3][pass]("b"),
+                    () => handlers[3][pass]("late"),
+                    () => handlers[8][pass]("c"),
+                    () => settle[8][pass]("late"),
+                    () => settle[1][pass]("d"),
+                    () => handlers[4][decide]("e"),
+                    () => handlers[4][pass]("late"),
+                    () => settle[9][pass]("f"),
+                    () => handlers[9][pass]("late"),
+                    () => settle[6][pass]("g"),
+                    () => settle[2][pass]("h"),
+                    () => handlers[5][pass]("i"),
+                    () => handlers[7][pass]("j"),
+                    () => handlers[7][decide]("late"),
+                ];
+                return { results, steps };
+            };
+            const run = async steps => {
+                for (const step of steps) {
+                    step();
+                    for (let i = 0; i < 10; ++i) await 0;
+                }
+            };
+            const cases = [];
+            const makeCases = async name => {
+                for (let count = 0; count <= makeCase(name).steps.length; ++count) {
+                    const { results, steps } = makeCase(name);
+                    await run(steps.splice(0, count));
+                    cases.push({ name, results, steps });
+                }
+            };
+            ["all", "allSettled", "any", "race"].forEach(makeCases);
+            """
+        )
+        self.go_on(
+            """
+            const report = async () => {
+                for (const { steps } of cases) await run(steps);
+                for (const [name, casesOfName] of Map.groupBy(cases, ({ name }) => name)) {
+                    const results = new Set(casesOfName.map(({ results }) => results.join("; ")));
+                    print([name, casesOfName.length, ...results].join(" | "));
+                }
+            };
+            report();
+            """,
+            output="\n".join(
+                (
+                    '"all | 16 | fulfilled: a,d,h; rejected: e; fulfilled: g,j,c,f"',
+                    '"allSettled | 16 | fulfilled: fulfilled a,fulfilled d,fulfilled h;'
+                    " fulfilled: fulfilled b,rejected e,fulfilled i;"
+                    ' fulfilled: fulfilled g,fulfilled j,fulfilled c,fulfilled f"',
+                    '"any | 16 | rejected: a,d,h; fulfilled: e; rejected: g,j,c,f"',
+                    '"race | 16 | fulfilled: a; fulfilled: b; fulfilled: c"',
+                )
+            ),
+        )
+
+    def test_functions_that_script_and_a_promise_have(self):
+        script = """
+            const made = [];
+            class Own extends Promise {
+                constructor(executor) {
+                    super((...functions) => { made.push(functions); executor(...functions); });
+                }
+                static resolve(value) { return value; }
+            }
+            const handlers = [];
+            Own.race([1, 2].map(() => ({ then(...functions) { handlers.push(functions); } })));
+            const [resolveRace, rejectRace] = made.at(-1);
+
+            // The capability of a reaction has the functions that script has, or they are its handlers.
+            const makers = {
+                capability() {
+                    const { promise: waiting, resolve: settle } = Own.withResolvers();
+                    const promise = waiting.then(value => value);
+                    const [resolve, reject] = made.at(-1);
+                    return { settle, promise, resolve, reject };
+                },
+                handlers() {
+                    const { promise: waiting, resolve: settle } = Promise.withResolvers();
+                    const { promise, resolve, reject } = Promise.withResolvers();
+                    waiting.then(resolve, reject);
+                    return { settle, promise, resolve, reject };
+                },
+            };
+            const cases = [];
+            for (const make of Object.values(makers)) {
+                for (const order of ["012", "021", "102", "120", "201", "210"]) {
+                    for (let count = 0; count <= order.length; ++count) {
+                        const { settle, promise, resolve, reject } = make();
+                        promise.catch(() => {});
+                        const steps = [() => settle("waited"), () => resolve("script"), () => reject("script rejects")];
+                        const rest = Array.from(order, index => steps[index]);
+                        rest.splice(0, count).forEach(step => step());
+                        cases.push({ promise, rest });
+                    }
+                }
+            }
+        """
+        self.check(script, "handlers.every(([resolve, reject]) => resolve === resolveRace && reject === rejectRace)")
+        self.check_goes_on(
+            script,
+            """
+            cases.forEach(({ rest }) => rest.forEach(step => step()));
+            const results = await Promise.allSettled(cases.map(({ promise }) => promise));
+            print(results.map(({ value, reason }) => value ?? reason).join());
+            """,
+        )
+
+    def test_promises_of_which_script_has_one_function(self):
+        self.check_goes_on(
+            """
+            const inner = [], held = [], promises = [];
+            for (const index of [0, 1]) {
+                for (const isLockedIn of [false, true]) {
+                    promises.push(new Promise((...functions) => {
+                        held.push(functions[index]);
+                        if (isLockedIn) functions[0](new Promise(resolve => { inner.push(resolve); }));
+                    }));
+                }
+            }
+            """,
+            """
+            gc();
+            held.forEach(settle => settle("outer"));
+            inner.forEach(settle => settle("inner"));
+            print(JSON.stringify(await Promise.allSettled(promises)));
+            """,
+        )
+
+    def test_reactions_whose_promise_nobody_has(self):
+        script = """
+            class Own extends Promise {}
+            const log = [];
+            let settle;
+            const waiting = new Promise(resolve => { settle = resolve; });
+            waiting.then(value => log.push(`first ${value}`));
+            Own.resolve(waiting).then(value => log.push(`own ${value}`));
+            waiting.then(value => { throw `nobody hears ${value}`; });
+            waiting.then(value => log.push(`last ${value}`)).then(() => print(log.join()));
+        """
+        rest = "gc(); settle('it');"
+        expected = self.run_js("-c", f"{script}\n{rest}")
+        self.assertIn("nobody hears it", expected.stdout + expected.stderr)
+        self.save(script)
+        result = self.run_js("--load-state", self.file, "-c", rest)
+        self.assertEqual(
+            (result.returncode, result.stdout, result.stderr), (expected.returncode, expected.stdout, expected.stderr)
+        )
+
+    def test_promises_that_are_cleaned_up_or_adopt_others(self):
+        self.check_goes_on(
+            """
+            class Own extends Promise {}
+            const [log, settleLast] = [[], []];
+            const note = (name, promise) => promise.then(
+                value => log.push(`${name} is fulfilled: ${value}`),
+                reason => log.push(`${name} is rejected: ${reason}`),
+            );
+            for (const constructor of [Promise, Own]) for (const other of [Promise, Own]) for (const end of [0, 1]) {
+                const wait = () => new other((...functions) => { settleLast.push(() => functions[end]("the last")); });
+                const name = `${constructor.name} that waits for ${other.name}`;
+                note(`then, ${name}`, constructor.resolve("value").finally(wait));
+                note(`catch, ${name}`, constructor.reject("reason").finally(wait));
+                const adopts = new constructor(resolve => resolve(wait()));
+                note(`adoption, ${name}`, new constructor(resolve => resolve(adopts)));
+            }
+            """,
+            """
+            settleLast.forEach(settle => settle());
+            for (let i = 0; i < 50; ++i) await 0;
+            print(JSON.stringify([settleLast.length, log]));
+            """,
+        )
+
+    def test_functions_of_the_engine_that_captured_something(self):
+        self.check_after_load(
+            """
+            const { proxy, revoke } = Proxy.revocable({ value: 1 }, {});
+            revoke.own = 2;
+            class Own { constructor(executor) { this.executor = executor; executor(() => {}, () => {}); } then() {} }
+            const capability = Promise.resolve.call(Own, 1);
+            const handlers = [];
+            const like = { constructor: Promise, then: (...functions) => handlers.push(...functions) };
+            Promise.prototype.finally.call(like, () => "ignored");
+            const last = [];
+            class Like {
+                static get [Symbol.species]() { return this; }
+                constructor(executor) { executor(() => {}, () => {}); }
+                then(handler) { last.push(handler); }
+            }
+            Promise.prototype.finally.call(
+                { constructor: Like, then: (...functions) => functions.forEach((handler, index) => handler(index)) },
+                () => "ignored",
+            );
+            """,
+            "proxy.value === 1 && revoke.own === 2 && revoke.length === 0 && revoke.name === ''",
+            "revoke() === undefined",
+            "(() => { try { proxy.value; } catch (error) { return error instanceof TypeError; } })()",
+            "(() => { try { capability.executor(1, 2); } catch (error) { return error instanceof TypeError; } })()",
+            "handlers.length === 2 && handlers[0](3) instanceof Promise",
+            "last.length === 2 && last[0]('ignored') === 0",
+            "(() => { try { last[1]('ignored'); } catch (reason) { return reason === 1; } })()",
+        )
+
+    def test_damage_in_promises(self):
+        self.check_damage_everywhere(
+            """
+            const settle = [];
+            const waiting = new Promise((...functions) => settle.push(...functions));
+            const next = waiting.then(() => {}).finally(() => {});
+            const { revoke } = Proxy.revocable({}, {});
+            """,
+            "attempt(() => settle[0](1), () => settle[1](1), () => revoke(), () => next.then());",
+            "a promise is settled, and its resolving functions were not called yet",
+            "a promise is resolved, and what resolves it did not do that yet",
+            every=20,
+        )
+
+    def test_damage_in_combinators(self):
+        self.check_damage_everywhere(
+            """
+            const settle = [], handlers = [];
+            const waiting = new Promise((...functions) => settle.push(...functions));
+            const thenable = { then: (...functions) => handlers.push(...functions) };
+            class Own extends Promise { static resolve(value) { return value; } }
+            const results = [Own.allSettled([waiting, thenable, waiting]), Promise.any([1, waiting, 2])];
+            Promise.resolve(1).finally(() => waiting);
+            """,
+            "attempt(...settle, ...handlers, ...results.map(result => () => result.then(() => {})));",
+            "a combinator does not wait for as many promises as it has values",
+            "a combinator has no value with the index of a promise it waits for",
+            every=10,
         )
 
 
