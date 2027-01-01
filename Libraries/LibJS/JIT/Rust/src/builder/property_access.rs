@@ -898,6 +898,15 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let value = self.read(src)?;
         let (object, setter) = self.check_accessor_call(base, entries, AccessorPart::Setter)?;
         debug_assert!(setter.is_none(), "all entries have the same checked setter");
+        if target.realm == self.calling_realm()
+            && self.may_speculate(ExitKind::SlowPath)
+            && let Some(intrinsic @ Intrinsic::ObjectPrototypeProtoSetter) =
+                entries[0].accessor_function.and_then(|accessor| accessor.intrinsic)
+        {
+            let result = self.emit(Op::CallIntrinsic { intrinsic }, &[object, value], Some(Repr::Tagged));
+            self.exit_if_empty(result, ExitKind::SlowPath);
+            return Ok(true);
+        }
         self.emit_native_accessor_call(
             AccessorPart::Setter,
             target,

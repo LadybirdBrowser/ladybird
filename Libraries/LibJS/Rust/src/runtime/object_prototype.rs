@@ -156,6 +156,7 @@ pub(crate) static HAS_OWN_PROPERTY_FUNCTION: RawNativeFunctionPointer = raw_nati
 pub(crate) static PROPERTY_IS_ENUMERABLE_FUNCTION: RawNativeFunctionPointer =
     raw_native!(ObjectPrototype::property_is_enumerable);
 pub(crate) static IS_PROTOTYPE_OF_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectPrototype::is_prototype_of);
+pub(crate) static PROTO_SETTER: RawNativeFunctionPointer = raw_native!(ObjectPrototype::proto_setter);
 pub(crate) static PROTO_GETTER: RawNativeFunctionPointer = raw_native!(ObjectPrototype::proto_getter);
 
 impl ObjectPrototype {
@@ -186,7 +187,7 @@ impl ObjectPrototype {
                 method("__defineSetter__", raw_native!(ObjectPrototype::define_setter), 2),
                 method("__lookupGetter__", raw_native!(ObjectPrototype::lookup_getter), 1),
                 method("__lookupSetter__", raw_native!(ObjectPrototype::lookup_setter), 1),
-                accessor("__proto__", PROTO_GETTER, raw_native!(ObjectPrototype::proto_setter)),
+                accessor("__proto__", PROTO_GETTER, PROTO_SETTER),
                 intrinsic("constructor", |vm, realm| {
                     Value::from_object(realm.intrinsics().object_constructor(vm))
                 }),

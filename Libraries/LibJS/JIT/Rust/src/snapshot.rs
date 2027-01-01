@@ -1197,6 +1197,12 @@ intrinsics! {
     // NB: Like `GetPrototypeOf`, of the `this` value, for which the
     //     getter converts primitives to objects.
     ObjectPrototypeProtoGetter: helper(Value; [] => Lookup, reads(SHAPES));
+    /// The setter of `Object.prototype.__proto__`.
+    // NB: Setting a prototype can change the shapes of both objects and reify properties
+    //     on the new prototype. The ordinary operation makes no changes on failure.
+    ObjectPrototypeProtoSetter: helper(Value; [Value] => Value, reads(NAMED), writes(NAMED), facts(declines_for_whole_kinds));
+    /// `Object.setPrototypeOf`.
+    ObjectSetPrototypeOf: helper(Value; [Value, Value] => Value, reads(NAMED), writes(NAMED), facts(declines_for_whole_kinds));
     /// `Object.prototype.toString`.
     // NB: The helper gives what the special property cache of the
     //     shape of an object knows the builtin gives, which depends on

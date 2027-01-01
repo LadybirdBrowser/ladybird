@@ -2881,6 +2881,10 @@ impl Object {
         }
     }
 
+    pub fn has_ordinary_set_prototype_of(&self) -> bool {
+        self.methods().internal_set_prototype_of.is_none()
+    }
+
     pub fn internal_set_prototype_of(&self, vm: &Vm, prototype: Option<Gc<Object>>) -> ThrowCompletionOr<bool> {
         (self
             .methods()
@@ -3166,13 +3170,15 @@ impl Object {
             if current == self.as_gc() {
                 return Ok(false);
             }
-            // c. Else,
+            // OPTIMIZATION: Every object installed as a prototype has a prototype shape.
+            //               Otherwise O cannot occur further up the ordinary chain.
+            if !self.shape().is_prototype_shape() {
+                break;
+            }
 
+            // c. Else,
             // i. If p.[[GetPrototypeOf]] is not the ordinary object internal method defined in 10.1.1, set done to true.
-            // NOTE: This is a best-effort implementation; we don't have a good way of detecting whether certain virtual
-            // Object methods have been overridden by a given object, but as ProxyObject is the only one doing that for
-            // [[SetPrototypeOf]], this check does the trick.
-            if current.is_proxy_object() {
+            if !current.has_ordinary_get_prototype_of() {
                 break;
             }
 
