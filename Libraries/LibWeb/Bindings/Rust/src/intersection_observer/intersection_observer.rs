@@ -297,20 +297,6 @@ impl IntersectionObserver {
         })
     }
 
-    /// Whether `matches` answers yes for a target of the observer.
-    pub(crate) fn any_target(&self, matches: impl Fn(*mut c_void) -> bool) -> bool {
-        self.observation_targets
-            .borrow()
-            .iter()
-            .filter_map(|observed_target| observed_target.target.get())
-            .any(|target| matches(target.as_ptr()))
-    }
-
-    /// Whether the observer has a target, and `matches` answers yes for its root.
-    pub(crate) fn root_of_targets_matches(&self, matches: impl Fn(*mut c_void) -> bool) -> bool {
-        !self.observation_targets.borrow().is_empty() && self.root.as_ref().is_some_and(|root| matches(root.as_ptr()))
-    }
-
     pub(crate) fn remove_dead_observation_targets(&self) {
         self.observation_targets
             .borrow_mut()

@@ -160,12 +160,6 @@ void* web_rust_document_history(Document*);
 // Defined in Bindings/Rust/src/resize_observer/document_resize_observers.rs.
 bool web_rust_document_resize_observers_is_empty(GC::ForeignCell*);
 
-// Defined in Bindings/Rust/src/intersection_observer/document_intersection_observers.rs.
-bool web_rust_document_intersection_observers_has_observers(GC::ForeignCell*);
-bool web_rust_document_intersection_observers_has_observation_targets(GC::ForeignCell*);
-bool web_rust_document_intersection_observers_any_target(void* observers, void const* context, bool (*matches)(void const*, void*));
-bool web_rust_document_intersection_observers_any_root(void* observers, void const* context, bool (*matches)(void const*, void*));
-
 // Defined in Bindings/Rust/src/view_transition/document_view_transitions.rs.
 bool web_rust_document_has_active_view_transition(Document const&);
 void web_rust_document_update_view_transition_pseudo_element_styles(Document const&);
@@ -1475,44 +1469,6 @@ CSSPixelRect Document::viewport_rect() const
     if (auto const navigable = this->navigable())
         return navigable->viewport_rect();
     return CSSPixelRect {};
-}
-
-bool Document::has_intersection_observation_targets() const
-{
-    return m_document_core.intersection_observers && web_rust_document_intersection_observers_has_observation_targets(m_document_core.intersection_observers.ptr());
-}
-
-bool Document::observes_intersections_within(Node const& node) const
-{
-    if (!has_intersection_observers())
-        return false;
-    // NB: Script may remove many nodes in a row, so this looks for targets and roots in what it removes, not through all
-    //     of them.
-    bool has_root = false;
-    bool has_target = const_cast<Node&>(node).for_each_shadow_including_inclusive_descendant([&](Node& descendant) {
-        auto const* element = as_if<Element>(descendant);
-        if (!element)
-            return TraversalDecision::Continue;
-        has_root |= element->is_intersection_observer_root();
-        return element->is_intersection_observation_target() ? TraversalDecision::Break : TraversalDecision::Continue;
-    }) == TraversalDecision::Break;
-    if (has_target || !has_root)
-        return has_target;
-    return web_rust_document_intersection_observers_any_root(m_document_core.intersection_observers.ptr(), &node, [](void const* node, void* root) {
-        return as<Node>(*static_cast<GC::Cell*>(root)).is_shadow_including_inclusive_descendant_of(*static_cast<Node const*>(node));
-    });
-}
-
-bool Document::observes_intersections_in_other_documents() const
-{
-    return m_document_core.intersection_observers && web_rust_document_intersection_observers_any_target(m_document_core.intersection_observers.ptr(), this, [](void const* document, void* target) {
-        return &as<Node>(*static_cast<GC::Cell*>(target)).document() != document;
-    });
-}
-
-bool Document::has_intersection_observers() const
-{
-    return m_document_core.intersection_observers && web_rust_document_intersection_observers_has_observers(m_document_core.intersection_observers.ptr());
 }
 
 bool Document::has_resize_observers() const

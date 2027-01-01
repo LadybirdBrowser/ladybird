@@ -413,11 +413,6 @@ Optional<CSS::PseudoElement> Element::associated_shadow_host_pseudo_element() co
     return static_cast<CSS::PseudoElement>(pseudo_element_plus_one - 1);
 }
 
-bool Element::is_intersection_observation_target() const
-{
-    return RustFFI::rust_dom_element_is_intersection_observation_target(this);
-}
-
 // https://html.spec.whatwg.org/multipage/dom.html#the-directionality
 // NB: libweb_rust computes the directionality, see Rust/src/html/directionality.rs.
 Element::Directionality Element::directionality() const

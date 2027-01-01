@@ -538,13 +538,7 @@ public:
     bool cancel_navigation_fetch();
     bool cancel_other_fetches();
 
-    bool has_intersection_observation_targets() const;
-    // Whether a target or a root of an intersection observation of the document is in the subtree of `node`.
-    bool observes_intersections_within(Node const& node) const;
-    bool observes_intersections_in_other_documents() const;
-
     bool has_resize_observers() const;
-    bool has_intersection_observers() const;
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#unload-counter
     u32 unload_counter() const { return m_document_core.unload_counter; }
