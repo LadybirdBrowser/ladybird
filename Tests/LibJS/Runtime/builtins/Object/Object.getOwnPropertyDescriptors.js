@@ -143,3 +143,44 @@ test("descriptor maps track a resized buffer", () => {
     expect(Object.getOwnPropertyDescriptors(tracking)[4].value).toBe(0);
     expect(Object.keys(Object.getOwnPropertyDescriptors(fixed))).toEqual(["0", "1"]);
 });
+
+test("descriptor maps of arrays keep length ahead of named properties and symbols", () => {
+    const symbol = Symbol();
+    function getter() {
+        throw new Error("unexpected call");
+    }
+    const array = [1, , 3];
+    array[symbol] = getter;
+    Object.defineProperty(array, "extra", { get: getter });
+    Object.defineProperty(array, "__proto__", { value: 42 });
+    Object.freeze(array);
+    const descriptors = Object.getOwnPropertyDescriptors(array);
+    expect(Reflect.ownKeys(descriptors)).toEqual(["0", "2", "length", "extra", "__proto__", symbol]);
+    expect(descriptors.extra.get).toBe(getter);
+    expect(descriptors[symbol].value).toBe(getter);
+    expect(descriptors.__proto__.value).toBe(42);
+    expect(descriptors.length.writable).toBeFalse();
+    expect(Object.getPrototypeOf(descriptors)).toBe(Object.prototype);
+});
+
+test("descriptor maps include sparse entries with individual attributes and extra properties on views", () => {
+    const array = [];
+    function setter() {}
+    array[3000000] = 10;
+    Object.defineProperty(array, 20, { set: setter });
+    array.name = "sparse";
+    const descriptors = Object.getOwnPropertyDescriptors(array);
+    expect(Reflect.ownKeys(descriptors)).toEqual(["20", "3000000", "length", "name"]);
+    expect(descriptors[20]).toEqual({ get: undefined, set: setter, enumerable: false, configurable: false });
+    expect(descriptors.length.value).toBe(3000001);
+    expect(descriptors[3000000].value).toBe(10);
+
+    const view = new Float32Array([1.5, 2]);
+    Object.defineProperty(view, "length", { value: 0 });
+    view.extra = array;
+    const named = Object.getOwnPropertyDescriptors(view);
+    expect(Reflect.ownKeys(named)).toEqual(["0", "1", "length", "extra"]);
+    expect(named[0].value).toBe(1.5);
+    expect(named.length.value).toBe(0);
+    expect(named.extra.value).toBe(array);
+});

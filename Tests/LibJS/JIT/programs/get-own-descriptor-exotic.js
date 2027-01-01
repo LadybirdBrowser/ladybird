@@ -1,6 +1,21 @@
 function getDescriptor(o, k) {
     return Object.getOwnPropertyDescriptor(o, k);
 }
+
+// Both results must survive a collection while the next descriptor is allocated.
+for (let i = 0; i < 32; ++i) {
+    const value = { i };
+    const source = {
+        x: value,
+        get y() {
+            return value;
+        },
+    };
+    const data = Object.getOwnPropertyDescriptor(source, "x");
+    const accessor = Object.getOwnPropertyDescriptor(source, "y");
+    if (data.value !== value || accessor.get() !== value) throw Error("wrong descriptor");
+}
+
 for (let i = 0; i < 100; ++i) {
     const d = getDescriptor("abc", i % 3);
     if (d.value !== "abc"[i % 3] || d.writable || !d.enumerable || d.configurable) throw Error("wrong string element");

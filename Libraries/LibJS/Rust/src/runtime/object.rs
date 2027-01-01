@@ -664,6 +664,55 @@ pub fn plain_object_size_classes(heap: &Heap) -> &[SizeClassAllocator<Object>] {
     heap.size_classes(&PLAIN_OBJECT_SIZE_CLASS_CELL_SIZES)
 }
 
+/// Allocate plain objects of one small shape. The size class and copy
+/// size are constants. Keep collection deferred until every object's
+/// named storage points to its initialized values.
+pub(crate) struct InlineObjectAllocator<'vm, const N: usize> {
+    heap: &'vm Heap,
+    shape: Gc<Shape>,
+    allocator: SizeClassAllocator<Object>,
+    defer_gc: DeferGc<'vm>,
+}
+
+impl<'vm, const N: usize> InlineObjectAllocator<'vm, N> {
+    #[inline(always)]
+    pub(crate) fn new(vm: &'vm Vm, shape: Gc<Shape>) -> Self {
+        const { assert!(N > 0 && N <= MAX_PLAIN_OBJECT_INLINE_CAPACITY as usize) };
+        assert_eq!(shape.property_count(), N as u32);
+        debug_assert!(!shape.is_dictionary() && !shape.is_prototype_shape());
+        let index = plain_object_size_class(N as u32);
+        let heap = vm.heap();
+        let allocator = plain_object_size_classes(heap)[index];
+        assert_eq!(allocator.cell_size(), PLAIN_OBJECT_SIZE_CLASS_CELL_SIZES[index]);
+        Self {
+            heap,
+            shape,
+            allocator,
+            defer_gc: DeferGc::new(vm),
+        }
+    }
+
+    #[inline(always)]
+    pub(crate) fn create(&self, values: [Value; N]) -> Gc<Object> {
+        let object = Object::new_with_shape(Object::CLASS, self.shape, MayInterfereWithIndexedPropertyAccess::No);
+        let index = plain_object_size_class(N as u32);
+        object.inline_named_capacity.set(PLAIN_OBJECT_INLINE_CAPACITIES[index]);
+        // The first slot of a plain object occupies the indexed elements word.
+        object
+            .indexed_elements
+            .set(core::ptr::without_provenance_mut(values[0].to_raw() as usize));
+        let cell = self.heap.allocate_with_initial_values(
+            &self.defer_gc,
+            self.allocator,
+            object,
+            &values[1..],
+            Value::UNDEFINED,
+        );
+        cell.named_properties.set(cell.indexed_elements.as_ptr().cast());
+        cell
+    }
+}
+
 const SPARSE_ARRAY_HOLE_THRESHOLD: u32 = 200;
 
 /// Holey elements whose storage grows stay holey while at least one in this many of them is filled. At that density,
@@ -1009,34 +1058,31 @@ impl Object {
         Self::create_in_size_class(vm, shape, property_count)
     }
 
-    /// A plain object of a known small shape. The size class and copy
-    /// size are both constants, and the values fit in the cell.
+    /// Fill a fresh object's named properties in slot order with a single
+    /// write barrier. Keep the new storage private and stationary throughout.
     #[inline(always)]
-    pub(crate) fn create_with_inline_named_values<const N: usize>(
+    pub(super) fn create_with_named_values(
         vm: &Vm,
+        _defer_gc: &DeferGc<'_>,
         shape: Gc<Shape>,
-        values: [Value; N],
-    ) -> Gc<Object> {
-        const { assert!(N > 0 && N <= MAX_PLAIN_OBJECT_INLINE_CAPACITY as usize) };
-        assert_eq!(shape.property_count(), N as u32);
-        let object = Self::new_with_shape(Self::CLASS, shape, MayInterfereWithIndexedPropertyAccess::No);
-        let size_class = plain_object_size_class(N as u32);
-        object
-            .inline_named_capacity
-            .set(PLAIN_OBJECT_INLINE_CAPACITIES[size_class]);
-        // The first slot of a plain object occupies the indexed elements word.
-        // Leave GC deferred until the trace can find all the values.
-        object
-            .indexed_elements
-            .set(core::ptr::without_provenance_mut(values[0].to_raw() as usize));
-        let allocator = plain_object_size_classes(vm.heap())[size_class];
-        assert_eq!(allocator.cell_size(), PLAIN_OBJECT_SIZE_CLASS_CELL_SIZES[size_class]);
-        let defer_gc = DeferGc::new(vm);
-        let cell = vm
-            .heap()
-            .allocate_with_initial_values(&defer_gc, allocator, object, &values[1..], Value::UNDEFINED);
-        cell.named_properties.set(cell.indexed_elements.as_ptr().cast());
-        cell
+        mut make_value: impl FnMut(usize) -> Option<Value>,
+    ) -> Option<Gc<Self>> {
+        let object = Self::create_with_premade_shape(vm, shape);
+        let count = shape.property_count();
+        if count != 0 {
+            assert!(count <= object.named_storage_capacity());
+            debug_assert!((0..count).all(|offset| !shape.is_slot_watched(offset)));
+            let storage = object.named_properties.get();
+            // SAFETY: The object just acquired these slots. No other code can
+            // access them during initialization and collection is deferred.
+            let slots = unsafe { ak::slice_from_raw_parts_mut(storage, count as usize) };
+            for (offset, slot) in slots.iter_mut().enumerate() {
+                *slot = make_value(offset)?;
+            }
+            // SAFETY: These are the slots initialized above.
+            unsafe { value_storage::remember_range(storage, count as usize) };
+        }
+        Some(object)
     }
 
     /// OrdinaryObjectCreate(prototype) for the `this` of a construction of the function with `shared_data`, with
@@ -2176,19 +2222,26 @@ impl Object {
         {
             return false;
         }
-        self.replace_indices(vm, count, fill);
+        self.replace_indices(vm, count, IndexedStorageKind::Packed, fill);
         true
     }
 
-    /// Build new packed storage in one go. The caller has either checked that
+    /// Build new dense storage in one go. The caller has either checked that
     /// writing the indices is unobservable or is initializing a fresh object.
-    pub(crate) fn replace_indices(&self, vm: &Vm, count: usize, fill: impl FnOnce(&DeferGc<'_>, &mut [Value])) {
+    pub(crate) fn replace_indices(
+        &self,
+        vm: &Vm,
+        count: usize,
+        kind: IndexedStorageKind,
+        fill: impl FnOnce(&DeferGc<'_>, &mut [Value]),
+    ) {
+        assert!(matches!(kind, IndexedStorageKind::Packed | IndexedStorageKind::Holey));
         let defer_gc = DeferGc::new(vm);
         let mut elements = NewElements::allocate(vm, &defer_gc, count);
         fill(&defer_gc, elements.values_mut(&defer_gc));
         self.free_indexed_elements();
         self.adopt_indexed_elements(elements.values);
-        self.indexed_storage_kind.set(IndexedStorageKind::Packed);
+        self.indexed_storage_kind.set(kind);
         self.set_indexed_array_like_size_field(elements.count);
     }
 
