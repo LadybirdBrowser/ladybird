@@ -470,7 +470,7 @@ fn try_read_block(
         let track_number = block.track_number();
         let track = state.track_parsing_states.get_mut(&track_number).unwrap();
         let mut frames = track.frame_reader.read_frames(streamer, &block)?;
-        if frames.len() == 1 && frames[0].duration().is_zero() {
+        if block.duration().is_none() && frames.len() == 1 && frames[0].duration().is_zero() {
             let block_size = block_end.wrapping_sub(block_position);
             state.media_segment_data.block_waiting_for_duration = Some(BlockWaitingForDuration {
                 frame: DemuxedCodedFrame {

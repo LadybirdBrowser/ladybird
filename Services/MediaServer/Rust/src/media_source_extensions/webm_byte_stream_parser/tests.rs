@@ -719,6 +719,26 @@ fn block_group_element_at(track_number: u8, timestamp_offset: i16) -> Vec<u8> {
     element
 }
 
+#[test]
+fn a_declared_zero_duration_does_not_wait_for_a_successor() {
+    let mut data = vp9_in_webm_initialization_segment_without_a_default_duration();
+    let mut contents = timecode_element(0);
+    let mut group = block_group_element_at(1, 0);
+    group[1] += 3;
+    group.extend_from_slice(&[0x9b, 0x81, 0x00]);
+    contents.extend(group);
+    append_cluster_of_unknown_size(&mut data, &contents);
+
+    let mut parser = WebMByteStreamParser::new();
+    let mut cursor = ReadonlyBytesCursor::new(&data);
+    parse_up_to_the_first_media_segment(&mut parser, &mut cursor);
+    let result = parser.parse_media_segment(&mut cursor).unwrap();
+    assert_eq!(
+        timestamps_and_durations(&result.coded_frames),
+        [(1, Duration::zero(), Duration::zero())]
+    );
+}
+
 fn void_element() -> Vec<u8> {
     vec![0xec, 0x82, 0x00, 0x00]
 }
