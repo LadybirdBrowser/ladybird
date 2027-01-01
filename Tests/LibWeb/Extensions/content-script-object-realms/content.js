@@ -44,6 +44,12 @@
     tell("dispatch-with-callback", "");
     await new Promise(resolve => setTimeout(resolve));
 
+    tell("case", "string timer that the page sets as the script reads its object");
+    addEventListener("with-timer", event => event.detail);
+    const timerRan = new Promise(resolve => document.addEventListener("timer-ran", resolve, { once: true }));
+    tell("dispatch-with-timer", "");
+    await timerRan;
+
     const { object, trappedFunction, target } = page;
     say("get", () => object.x);
     say("set", () => (object.x = 1));
