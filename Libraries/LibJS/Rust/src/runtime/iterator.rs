@@ -864,6 +864,11 @@ pub fn add_entries_from_iterable(
             );
         }
 
+        // OPTIMIZATION: The two Gets of a packed entry only read its elements.
+        if let Some((key, value)) = next.as_object().packed_entry() {
+            return add_entry(key, value);
+        }
+
         // d. Let key be Completion(Get(next, "0")).
         // e. IfAbruptCloseIterator(key, iteratorRecord).
         let key = next.as_object().get(vm, &PropertyKey::from(0))?;
