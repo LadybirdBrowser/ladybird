@@ -1494,9 +1494,20 @@ impl SnapshotBuilder<'_> {
             return None;
         }
         let count = i32::try_from(shape.own_key_count(types)).ok()?;
+        // Each key becomes a store in compiled code. Use the runtime to
+        // copy longer lists, but keep the count for a length-only use.
+        const MAX_INLINED_KEYS: i32 = 32;
+        let keys = self.snapshot.begin();
+        if count <= MAX_INLINED_KEYS {
+            shape.for_each_cached_own_key(types, |value| {
+                let bits = self.value_bits(value);
+                self.snapshot.push(bits);
+            });
+        }
         Some(OwnKeysSnapshot {
             shape: self.cell(shape),
             count,
+            keys: self.snapshot.end(keys),
         })
     }
 

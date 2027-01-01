@@ -898,7 +898,7 @@ impl BranchCondition {
                 &[Repr::Int32, Repr::Int32]
             }
             BranchCondition::IndexInBothBounds => &[Repr::Int32, Repr::Int32, Repr::Int32],
-            BranchCondition::PlainNamedObject
+            BranchCondition::PlainNamedObject(_)
             | BranchCondition::MagicalLength
             | BranchCondition::Extensible
             | BranchCondition::OrdinaryIsExtensible

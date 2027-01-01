@@ -61,6 +61,26 @@ describe("array literals in JIT code", () => {
         }
     });
 
+    test("constants interleaved with references in indexed storage", () => {
+        function make(a, b) {
+            return ["first", a, 17, b, -0, a, "last"];
+        }
+        for (let i = 0; i < iterations; ++i) {
+            const left = { i };
+            const right = { i: -i };
+            const array = make(left, right);
+            if (i % 20 === 0) gc();
+            expect(array.length).toBe(7);
+            expect(array[0]).toBe("first");
+            expect(array[1]).toBe(left);
+            expect(array[2]).toBe(17);
+            expect(array[3]).toBe(right);
+            expect(Object.is(array[4], -0)).toBeTrue();
+            expect(array[5]).toBe(left);
+            expect(array[6]).toBe("last");
+        }
+    });
+
     test("arrays with more elements than allocate inline, and collections", () => {
         // NB: An array literal of 70 elements.
         const wide = new Function("i", `return [${Array(70).fill("i").join(", ")}];`);

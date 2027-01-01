@@ -707,7 +707,7 @@ fn branch_lowering_info(condition: BranchCondition, plain: LoweringInfo) -> Lowe
         | BranchCondition::ElementsKind(_)
         | BranchCondition::IndexInBounds
         | BranchCondition::IndexInBothBounds
-        | BranchCondition::PlainNamedObject
+        | BranchCondition::PlainNamedObject(_)
         | BranchCondition::MagicalLength
         | BranchCondition::Extensible
         | BranchCondition::OrdinaryIsExtensible

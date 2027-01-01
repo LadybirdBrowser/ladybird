@@ -160,7 +160,8 @@ pub enum BranchCondition {
     MagicalLength,
     /// Is the object at the input pointer a plain object whose keys
     /// are all in its shape, with no indexed or unimplemented properties?
-    PlainNamedObject,
+    /// If given, its shape must be the one specified as well.
+    PlainNamedObject(Option<CellId>),
     /// The input is the `Repr::Pointer` of an object: is it extensible?
     Extensible,
     /// The input is the `Repr::Pointer` of an object: is its

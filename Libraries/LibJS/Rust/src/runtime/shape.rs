@@ -1409,6 +1409,26 @@ impl Shape {
         .ok()
     }
 
+    /// Visit already materialized keys for a compilation snapshot. The
+    /// visitor must not collect or mutate the shape.
+    #[cfg(feature = "jit")]
+    pub(crate) fn for_each_cached_own_key(&self, types: OwnPropertyList, mut visit: impl FnMut(Value)) {
+        let Some(keys) = self.cached_own_keys() else {
+            return;
+        };
+        let strings = match types {
+            OwnPropertyList::Keys | OwnPropertyList::Values | OwnPropertyList::Entries => {
+                keys.enumerable_keys.as_deref().unwrap_or(&keys.keys)
+            }
+            OwnPropertyList::Symbols => &[],
+            _ => &keys.keys[..],
+        };
+        strings.iter().copied().for_each(&mut visit);
+        if matches!(types, OwnPropertyList::Symbols | OwnPropertyList::AllKeys) {
+            keys.symbol_keys.iter().copied().for_each(visit);
+        }
+    }
+
     /// Calls `callback` with all own string keys of this shape in insertion order, the enumerable subset of those
     /// string keys, and the own symbol keys other than private names in insertion order, as slices of values. They are
     /// made the first time they are asked for, and kept on the shape until its properties change. The callback must not

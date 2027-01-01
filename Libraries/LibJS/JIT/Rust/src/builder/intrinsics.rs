@@ -2455,11 +2455,6 @@ impl<'a> GraphBuilder<'a, '_> {
         {
             return Ok(Some(flow));
         }
-        if matches!(callee_check, HelperCallee::Feedback)
-            && let Some(flow) = self.try_build_own_property_count(instruction, intrinsic)?
-        {
-            return Ok(Some(flow));
-        }
         self.build_helper_call(instruction, intrinsic, callee_check)
     }
 
@@ -2567,6 +2562,43 @@ impl<'a> GraphBuilder<'a, '_> {
                 }
             }
             HelperCallee::Known => {}
+        }
+        if matches!(callee_check, HelperCallee::Feedback)
+            && let Some(flow) = self.try_build_own_property_count(instruction, intrinsic)?
+        {
+            return Ok(Some(flow));
+        }
+        if matches!(callee_check, HelperCallee::Feedback)
+            && let [object, ..] = arguments
+            && let Some(keys) = self.own_key_shape(*call_feedback)
+            && self.snapshot[keys.keys].len() == keys.count as usize
+            && self.can_allocate_array(keys.count as usize)
+        {
+            let argument = self.read(*object)?;
+            let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+            // Keep a native fallback for other shapes. In a loop, exit
+            // on the first miss so a possible call into JS does not
+            // prevent hoisting checks out of the loop.
+            if self.in_loop() {
+                self.exit_with_instead_of_slow_path(&mut slow_paths, ExitKind::BadShape);
+            }
+            let object = self.branch_to_slow_path(&mut slow_paths, BranchCondition::Object, &[argument], true);
+            let address = self.cell_address(object);
+            self.embed(keys.shape);
+            self.branch_to_slow_path(
+                &mut slow_paths,
+                BranchCondition::PlainNamedObject(Some(keys.shape)),
+                &[address],
+                true,
+            );
+            let mut values = self.node_list();
+            for &key in &self.snapshot[keys.keys] {
+                self.embed_value(key);
+                values.push(self.constant(key));
+            }
+            let array = self.allocate_array(&values);
+            self.release_node_list(values);
+            return self.finish(slow_paths, array, *dst).map(Some);
         }
         if matches!(
             intrinsic,
@@ -2931,6 +2963,27 @@ impl<'a> GraphBuilder<'a, '_> {
         self.finish(slow_paths, value, dst)
     }
 
+    /// The current instruction, or an inlined call that led to it,
+    /// is in a loop.
+    fn in_loop(&self) -> bool {
+        core::iter::once(&self.function)
+            .chain(self.callers.iter())
+            .any(|function| {
+                let cfg = function.cfg;
+                !cfg.loops.is_empty()
+                    && cfg
+                        .block_for_pc(function.pc)
+                        .is_some_and(|block| cfg.loops.iter().any(|body| body.blocks.binary_search(&block).is_ok()))
+            })
+    }
+
+    fn own_key_shape(&self, call_feedback: u16) -> Option<OwnKeysSnapshot> {
+        if !self.may_speculate(ExitKind::BadShape) || !self.may_speculate(ExitKind::NotObject) {
+            return None;
+        }
+        self.snapshot.optional(self.call_feedback(call_feedback)?.own_keys)
+    }
+
     /// A non-dictionary shape fixes the named keys. Objects of other
     /// classes can share the shape and have additional own keys, and
     /// adding an index does not cause a shape transition.
@@ -2946,7 +2999,12 @@ impl<'a> GraphBuilder<'a, '_> {
         let address = self.cell_address(object);
         let mut slow_paths = self.start_slow_paths(None)?;
         self.exit_with_instead_of_slow_path(&mut slow_paths, ExitKind::BadShape);
-        self.branch_to_slow_path(&mut slow_paths, BranchCondition::PlainNamedObject, &[address], true);
+        self.branch_to_slow_path(
+            &mut slow_paths,
+            BranchCondition::PlainNamedObject(None),
+            &[address],
+            true,
+        );
         self.join_slow_paths(slow_paths, None);
         Ok(())
     }
@@ -2971,7 +3029,6 @@ impl<'a> GraphBuilder<'a, '_> {
         let Instruction::Call {
             call_feedback,
             dst: keys,
-            callee,
             this_value,
             arguments: [object],
             ..
@@ -2991,47 +3048,37 @@ impl<'a> GraphBuilder<'a, '_> {
         let Instruction::GetLength { base, dst, .. } = first.instruction else {
             return Ok(None);
         };
+        // For comparisons such as Object.keys(a).length == b.length
+        // either length can come first. Only move past the other read
+        // if it is an array length guarded below.
         let (skip, length) = if base == keys {
             (1, dst)
-        } else {
-            let Some(second) = next.get(1) else {
-                return Ok(None);
-            };
-            let Instruction::GetLength {
+        } else if let Some(second) = next.get(1)
+            && let Instruction::GetLength {
                 base: other,
                 dst: length,
                 ..
             } = second.instruction
-            else {
-                return Ok(None);
-            };
-            if other != keys
-                || dst == keys
-                || self.holds_virtual_arguments(base)
-                || self.keyed_feedback_bits(&first.instruction) != Some(keyed_feedback_bits::MAGICAL_LENGTH)
-            {
-                return Ok(None);
-            }
+            && other == keys
+            && dst != keys
+            && !self.holds_virtual_arguments(base)
+            && self.keyed_feedback_bits(&first.instruction) == Some(keyed_feedback_bits::MAGICAL_LENGTH)
+        {
             (2, length)
+        } else {
+            return Ok(None);
         };
+
         if !self.consumed_by_read(keys, index + skip, length)
             || !self.instruction_has_run(&next[skip - 1])
-            || self.holds_virtual_arguments(this_value)
-            || self.holds_virtual_arguments(*object)
             || !self.may_speculate(ExitKind::Overflow)
             || !self.may_speculate(ExitKind::BadType)
-            || self.checked_intrinsic_callee(call_feedback, callee)?.is_none()
         {
             return Ok(None);
         }
         let receiver = self.read(this_value)?;
         let argument = self.read(*object)?;
-        let count = if self.may_speculate(ExitKind::BadShape)
-            && self.may_speculate(ExitKind::NotObject)
-            && let Some(keys) = self
-                .call_feedback(call_feedback)
-                .and_then(|call| self.snapshot.optional(call.own_keys))
-        {
+        let count = if let Some(keys) = self.own_key_shape(call_feedback) {
             self.check_own_key_shape(argument, keys)?;
             self.int32_constant(keys.count)
         } else {
