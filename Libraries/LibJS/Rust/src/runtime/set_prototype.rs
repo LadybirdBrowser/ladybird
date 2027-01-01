@@ -95,7 +95,7 @@ impl SetPrototype {
         function
     }
 
-    fn of_realm(vm: &Vm, realm: Gc<Realm>) -> Gc<SetPrototype> {
+    pub(super) fn of_realm(vm: &Vm, realm: Gc<Realm>) -> Gc<SetPrototype> {
         realm
             .intrinsics()
             .set_prototype(vm)

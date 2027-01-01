@@ -787,7 +787,7 @@ fn try_assign_typed_array(vm: &Vm, target: &Object, from: &Object) -> bool {
         return false;
     };
     target.try_assign_all_indices(vm, view.length_or_zero(), |defer_gc, indices| {
-        view.copy_elements_to_values(vm, defer_gc, indices);
+        view.copy_elements_to_values(vm, defer_gc, 0, indices);
     })
 }
 
@@ -881,12 +881,12 @@ fn from_collection_entries(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) -> Opt
     if let Some(result) = MapIterator::try_consume(vm, realm, object, |map, kind, start| {
         DeferGc::scope(vm, |defer_gc| {
             let storage = map.borrow_storage(defer_gc);
-            let (count, entries) = storage.live_entries_from(start);
+            let entries = storage.live_entries_from(start);
             if kind == PropertyKind::KeyAndValue {
-                return from_live_entries(vm, realm, defer_gc, count, entries.map(Some));
+                return from_live_entries(vm, realm, defer_gc, entries.map(Some));
             }
             let pairs = entries.map(|(key, value)| packed_entry(if kind == PropertyKind::Key { key } else { value }));
-            from_live_entries(vm, realm, defer_gc, count, pairs)
+            from_live_entries(vm, realm, defer_gc, pairs)
         })
     }) {
         return Some(result);
@@ -894,13 +894,13 @@ fn from_collection_entries(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) -> Opt
     SetIterator::try_consume(vm, realm, object, |set, kind, start| {
         DeferGc::scope(vm, |defer_gc| {
             let storage = set.borrow_storage(defer_gc);
-            let (count, entries) = storage.live_entries_from(start);
+            let entries = storage.live_entries_from(start);
             if kind == PropertyKind::KeyAndValue {
                 let pairs = entries.map(|(entry, _)| Some((entry, entry)));
-                return from_live_entries(vm, realm, defer_gc, count, pairs);
+                return from_live_entries(vm, realm, defer_gc, pairs);
             }
             let pairs = entries.map(|(entry, _)| packed_entry(entry));
-            from_live_entries(vm, realm, defer_gc, count, pairs)
+            from_live_entries(vm, realm, defer_gc, pairs)
         })
     })
 }
@@ -909,9 +909,9 @@ fn from_live_entries(
     vm: &Vm,
     realm: Gc<Realm>,
     defer_gc: &DeferGc<'_>,
-    count: usize,
-    mut entries: impl Iterator<Item = Option<(Value, Value)>> + Clone,
+    mut entries: impl ExactSizeIterator<Item = Option<(Value, Value)>> + Clone,
 ) -> Option<Gc<Object>> {
+    let count = entries.len();
     if count > crate::runtime::value_storage::MAX_CAPACITY as usize {
         return None;
     }
@@ -1138,7 +1138,7 @@ fn descriptors_of_view(vm: &Vm, realm: Gc<Realm>, view: &TypedArrayBase) -> Opti
     if count != 0 {
         let descriptors = DescriptorObjects::data(vm, realm);
         result.replace_indices(vm, count, IndexedStorageKind::Packed, |defer_gc, values| {
-            view.copy_elements_to_values(vm, defer_gc, values);
+            view.copy_elements_to_values(vm, defer_gc, 0, values);
             for slot in values {
                 *slot = descriptors.create_data(*slot, DEFAULT_ATTRIBUTES);
             }
@@ -1532,7 +1532,7 @@ fn copy_dense_values(
     indexed: &mut [Value],
 ) -> bool {
     if let Some(view) = view {
-        view.copy_elements_to_values(vm, defer_gc, indexed);
+        view.copy_elements_to_values(vm, defer_gc, 0, indexed);
         true
     } else {
         object.copy_dense_indexed_values(indexed)
