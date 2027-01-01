@@ -488,6 +488,45 @@ impl Value {
         Ok(self)
     }
 
+    /// Object.hasOwn, hasOwnProperty and propertyIsEnumerable convert the key
+    /// in different orders relative to ToObject. The caller has already checked
+    /// the receiver if ToObject must throw before key conversion.
+    #[inline(always)]
+    pub(crate) fn test_own_property(
+        self,
+        vm: &Vm,
+        key: &PropertyKey,
+        enumerable_only: bool,
+    ) -> ThrowCompletionOr<Value> {
+        if !self.is_object() && !self.is_nullish() {
+            return Ok(Value::from_bool(self.primitive_has_own_property(key, enumerable_only)));
+        }
+        let object = self.to_object(vm)?;
+        if !enumerable_only {
+            return Ok(Value::from_bool(object.has_own_property(vm, key)?));
+        }
+        if let Some(enumerable) = object.own_property_is_enumerable(key) {
+            return Ok(Value::from_bool(enumerable));
+        }
+        let descriptor = object.internal_get_own_property(vm, key)?;
+        Ok(Value::from_bool(descriptor.is_some_and(|descriptor| {
+            descriptor.enumerable.expect("an own property descriptor is complete")
+        })))
+    }
+
+    /// Of the wrappers ToObject creates for primitives, only String objects have
+    /// own properties. The indices are enumerable, the length is not.
+    pub(crate) fn primitive_has_own_property(self, key: &PropertyKey, enumerable_only: bool) -> bool {
+        debug_assert!(!self.is_object() && !self.is_nullish());
+        if !self.is_string() {
+            return false;
+        }
+        if key.is_number() {
+            return (key.as_number() as usize) < self.as_string().length_in_utf16_code_units();
+        }
+        !enumerable_only && *key == NAMES.length
+    }
+
     // 7.1.18 ToObject ( argument ), https://tc39.es/ecma262/#sec-toobject
     #[inline]
     pub fn to_object(self, vm: &Vm) -> ThrowCompletionOr<Gc<Object>> {

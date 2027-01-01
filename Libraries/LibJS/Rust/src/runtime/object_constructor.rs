@@ -415,13 +415,16 @@ impl ObjectConstructor {
     // 20.1.2.14 Object.hasOwn ( O, P ), https://tc39.es/ecma262/#sec-object.hasown
     fn has_own(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let obj be ? ToObject(O).
-        let object = vm.argument(0).to_object(vm)?;
+        let value = vm.argument(0);
+        if value.is_nullish() {
+            return vm.throw_completion(ErrorKind::TypeError, ErrorType::ToObjectNullOrUndefined, &[]);
+        }
 
         // 2. Let key be ? ToPropertyKey(P).
         let key = vm.argument(1).to_property_key(vm)?;
 
         // 3. Return ? HasOwnProperty(obj, key).
-        Ok(Value::from_bool(object.has_own_property(vm, &key)?))
+        value.test_own_property(vm, &key, false)
     }
 
     // 20.1.2.15 Object.is ( value1, value2 ), https://tc39.es/ecma262/#sec-object.is

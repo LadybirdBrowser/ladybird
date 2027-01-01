@@ -226,11 +226,30 @@ fn has_own_property(vm: &Vm, object: Gc<Object>, key: &PropertyKey) -> Option<bo
     object.has_own_property(vm, key).ok()
 }
 
+/// Leave nullish receivers and observable key conversions to the builtin.
+fn test_primitive_property(vm: &Vm, receiver: Value, key: u64, enumerable_only: bool) -> u64 {
+    let key = Value::from_bits(key);
+    if receiver.is_nullish() || key.is_object() {
+        return Value::EMPTY.0;
+    }
+    if !receiver.is_string() {
+        return Value::FALSE.0;
+    }
+    let Some(key) = PropertyKey::from_value_without_coercion(vm, key) else {
+        return Value::EMPTY.0;
+    };
+    Value::from_bool(receiver.primitive_has_own_property(&key, enumerable_only)).0
+}
+
 /// `Object.prototype.hasOwnProperty` called on `object` with `key`.
 ///
 /// JIT code calls this with its VM.
 #[jit_abi]
 pub extern "C" fn libjs_jit_has_own_property(vm: &Vm, object: u64, key: u64) -> u64 {
+    let receiver = Value::from_bits(object);
+    if !receiver.is_object() {
+        return test_primitive_property(vm, receiver, key, false);
+    }
     start_property_lookup(vm, object, key)
         .and_then(|(object, key)| has_own_property(vm, object, &key))
         .map_or(Value::EMPTY, Value::from_bool)
@@ -240,6 +259,10 @@ pub extern "C" fn libjs_jit_has_own_property(vm: &Vm, object: u64, key: u64) -> 
 /// `Object.prototype.propertyIsEnumerable` called on `object` with `key`.
 #[jit_abi]
 pub extern "C" fn libjs_jit_property_is_enumerable(vm: &Vm, object: u64, key: u64) -> u64 {
+    let receiver = Value::from_bits(object);
+    if !receiver.is_object() {
+        return test_primitive_property(vm, receiver, key, true);
+    }
     start_property_lookup(vm, object, key)
         .and_then(|(object, key)| {
             has_own_named_property(vm, object, &key, true).or_else(|| object.own_property_is_enumerable(&key))

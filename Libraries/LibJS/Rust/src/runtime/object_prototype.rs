@@ -200,10 +200,8 @@ impl ObjectPrototype {
         let property_key = vm.argument(0).to_property_key(vm)?;
 
         // 2. Let O be ? ToObject(this value).
-        let this_object = vm.this_value().to_object(vm)?;
-
         // 3. Return ? HasOwnProperty(O, P).
-        Ok(Value::from_bool(this_object.has_own_property(vm, &property_key)?))
+        vm.this_value().test_own_property(vm, &property_key, false)
     }
 
     // 20.1.3.3 Object.prototype.isPrototypeOf ( V ), https://tc39.es/ecma262/#sec-object.prototype.isprototypeof
@@ -243,25 +241,8 @@ impl ObjectPrototype {
         let property_key = vm.argument(0).to_property_key(vm)?;
 
         // 2. Let O be ? ToObject(this value).
-        let this_object = vm.this_value().to_object(vm)?;
-
-        // 3. Let desc be ? O.[[GetOwnProperty]](P).
-        if let Some(enumerable) = this_object.own_property_is_enumerable(&property_key) {
-            return Ok(Value::from_bool(enumerable));
-        }
-        let property_descriptor = this_object.internal_get_own_property(vm, &property_key)?;
-
-        // 4. If desc is undefined, return false.
-        let Some(property_descriptor) = property_descriptor else {
-            return Ok(Value::FALSE);
-        };
-
-        // 5. Return desc.[[Enumerable]].
-        Ok(Value::from_bool(
-            property_descriptor
-                .enumerable
-                .expect("an own property descriptor is complete"),
-        ))
+        // 3. Check the enumerable attribute of the own property, if present.
+        vm.this_value().test_own_property(vm, &property_key, true)
     }
 
     // 20.1.3.5 Object.prototype.toLocaleString ( [ reserved1 [ , reserved2 ] ] ), https://tc39.es/ecma262/#sec-object.prototype.tolocalestring
