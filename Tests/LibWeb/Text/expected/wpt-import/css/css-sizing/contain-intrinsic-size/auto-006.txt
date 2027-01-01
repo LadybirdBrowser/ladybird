@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 19 tests
 
-18 Pass
-1 Fail
+19 Pass
 Pass	Basic usage
 Pass	Last remembered size can be 0
 Pass	Last remembered size can be set to 0 after losing display:none
@@ -16,7 +15,7 @@ Pass	Losing cis:auto removes last remembered size immediately
 Pass	Losing cis:auto during display:none doesn't remove last remembered size
 Pass	Lack of cis:auto during box creation removes last remembered size
 Pass	Last remembered size can be removed synchronously
-Fail	Disconnected element can briefly keep last remembered size
+Pass	Disconnected element can briefly keep last remembered size
 Pass	Disconnected element ends up losing last remembered size
 Pass	Disconnected element ends up losing last remembered size, parent removes all children
 Pass	Disconnected element ends up losing last remembered size, the parent node is removed

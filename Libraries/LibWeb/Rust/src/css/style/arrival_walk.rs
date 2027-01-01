@@ -57,6 +57,7 @@ use crate::dom::node_core::{
     DOCUMENT_HIGHLIGHT_SPELLING_ERROR_STYLE_NEEDS_UPDATE, NodePointer, NodeType,
 };
 use crate::dom::node_directory;
+use crate::dom::node_directory::unique_id_if_named;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::tree::shadow_including_inclusive_descendants;
@@ -69,6 +70,7 @@ use crate::html::{
     details, directionality, frameset, html_element, html_image_element, input_shadow_tree, select, select_rendering,
     table,
 };
+use crate::layout::layout_changes::LayoutChange;
 use crate::mathml;
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use crate::stage::MainThread;
@@ -1098,6 +1100,15 @@ fn record_subtree_arrivals_with(
                             language::invalidate(main_thread, node);
                             set_element_style_node_id(main_thread, node, Some(style_node));
                             register(host, style_node, node);
+                            if host.may_have_last_remembered_sizes()
+                                && let Some(element) = unique_id_if_named(main_thread, node)
+                            {
+                                let change = LayoutChange::TakeBackLastRememberedSize {
+                                    node: style_node,
+                                    element,
+                                };
+                                crate::layout::layout_changes::queue(host, change);
+                            }
                             let class = node.class_id();
                             if class.is_a(NodeClassId::SVGElement) {
                                 geometry::publish_attribute_facts(main_thread, host, node);

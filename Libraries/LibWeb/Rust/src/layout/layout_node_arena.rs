@@ -1296,6 +1296,9 @@ struct StyleNodeTables {
     /// The last remembered size of each element that has one. It is state of the element, not of its box, so it
     /// outlives the element's rows, as across display: none.
     last_remembered_sizes: CowMap<StyleNodeID, LastRememberedSize>,
+    /// The last remembered sizes of the elements that left the document since sizes were last recorded, by the unique ID
+    /// of the element.
+    last_remembered_sizes_of_departed_elements: CowMap<i64, LastRememberedSize>,
     /// https://drafts.csswg.org/css-contain-2/#relevant-to-the-user
     /// The elements with content-visibility: auto that the document last found relevant to the user. Any other such
     /// element skips its contents, as one whose proximity to the viewport is not determined yet does.
@@ -3231,6 +3234,7 @@ impl LayoutNodeArena {
             pseudo_element_scroll_offsets,
             last_successful_position_options,
             last_remembered_sizes,
+            last_remembered_sizes_of_departed_elements: _,
             elements_relevant_to_the_user,
             writing_suggestion,
         } = &mut self.style_node_tables;
@@ -7637,6 +7641,36 @@ impl LayoutNodeArena {
         }
     }
 
+    /// Keeps the last remembered size of the element of `node`, which leaves the document, until sizes are recorded next.
+    /// NB: An element only loses its size at the time ResizeObserver events are determined, so one that is back in the
+    ///     document by then still has it, while its identity does not outlive its departure.
+    pub(crate) fn keep_last_remembered_size_of_departing_element(&mut self, node: StyleNodeID, element: i64) {
+        if let Some(size) = self.last_remembered_size(node) {
+            self.style_node_tables
+                .last_remembered_sizes_of_departed_elements
+                .insert(element, size);
+        }
+    }
+
+    /// Gives the element that arrives as `node` the last remembered size it left the document with, if that was kept.
+    pub(crate) fn take_back_last_remembered_size(&mut self, node: StyleNodeID, element: i64) {
+        let sizes = &mut self.style_node_tables.last_remembered_sizes_of_departed_elements;
+        if !sizes.is_empty()
+            && let Some(size) = sizes.remove(&element)
+        {
+            self.style_node_tables.last_remembered_sizes.insert(node, size);
+        }
+    }
+
+    /// Forgets the last remembered size that `element` left the document with. Its layout in the document it moved to
+    /// may have it lose that size, which this document is not told of.
+    pub(crate) fn forget_last_remembered_size_of_departed_element(&mut self, element: i64) {
+        let sizes = &mut self.style_node_tables.last_remembered_sizes_of_departed_elements;
+        if !sizes.is_empty() {
+            sizes.remove(&element);
+        }
+    }
+
     /// Whether an element may record or hold a last remembered size.
     pub(crate) fn may_have_last_remembered_sizes(&self) -> bool {
         !self.rows_remembering_their_size.is_empty() || !self.style_node_tables.last_remembered_sizes.is_empty()
@@ -7670,6 +7704,13 @@ impl LayoutNodeArena {
     /// sizes in the next update.
     pub(crate) fn record_last_remembered_sizes(&mut self, skips_rows_enrolled_since_last_time: bool) {
         use crate::css::css_enums::writing_mode;
+        if !self
+            .style_node_tables
+            .last_remembered_sizes_of_departed_elements
+            .is_empty()
+        {
+            self.style_node_tables.last_remembered_sizes_of_departed_elements = Default::default();
+        }
         if !self.may_have_last_remembered_sizes() {
             return;
         }

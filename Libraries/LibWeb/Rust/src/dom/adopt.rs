@@ -29,6 +29,7 @@ use super::node_class::NODE_CLASS_HAS_ADOPTING_STEPS;
 use super::node_core::DOCUMENT_MAY_HAVE_BLOCKING_WHEEL_EVENT_LISTENER;
 use super::node_core::DOCUMENT_STYLE_HAS_SPELLING_MARKERS;
 use super::node_core::NodeType;
+use super::node_directory::unique_id_if_named;
 use super::node_object_hooks;
 use super::node_ref::NodeRef;
 use super::range::move_live_ranges;
@@ -43,6 +44,7 @@ use super::tree::for_each_shadow_including_inclusive_descendant;
 use super::tree_version::tree_joined_another_document;
 use crate::animations::animatable::move_animations_to_document;
 use crate::css::style::environment_changes::note_element_whose_style_may_read_viewport;
+use crate::css::style::sheet_input::host_if_made;
 use crate::editing::spelling;
 use crate::html::custom_element_reactions::enqueue_an_adopted_callback_reaction;
 use crate::html::custom_element_registry::CustomElementRegistry;
@@ -51,6 +53,8 @@ use crate::html::custom_element_registry::keep_custom_element_registry_null;
 use crate::html::custom_element_registry::look_up_a_custom_element_registry;
 use crate::html::custom_element_registry::set_custom_element_registry;
 use crate::html::template::appropriate_template_contents_owner_document;
+use crate::layout::layout_changes;
+use crate::layout::layout_changes::LayoutChange;
 use crate::stage::MainThread;
 use crate::stage::MayRunScript;
 use crate::stage::TreeChange;
@@ -147,6 +151,9 @@ pub(crate) fn adopt_from_other_document(
             )
         };
 
+        let old_host_with_remembered_sizes =
+            host_if_made(old_document).filter(|host| host.may_have_last_remembered_sizes());
+
         // OPTIMIZATION: While changing the owner document, note whether either
         //               of the next two walks has work. Adopting steps can
         //               change the tree, so keep following live links there.
@@ -160,6 +167,13 @@ pub(crate) fn adopt_from_other_document(
             //     the new document does not contain it.
             if inclusive_descendant.is_element() && top_layer::is_contained_in_top_layer(inclusive_descendant) {
                 top_layer::remove_an_element_from_the_top_layer_immediately(tree, inclusive_descendant);
+            }
+            if let Some(old_host) = old_host_with_remembered_sizes
+                && inclusive_descendant.is_element()
+                && let Some(element) = unique_id_if_named(tree, inclusive_descendant)
+            {
+                let change = LayoutChange::ForgetLastRememberedSizeOfDepartedElement(element);
+                layout_changes::queue(old_host, change);
             }
             // 1. Set inclusiveDescendant’s node document to document.
             set_document(tree, inclusive_descendant, document, preserves_wrappers);
