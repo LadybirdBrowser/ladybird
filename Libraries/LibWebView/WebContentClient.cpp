@@ -1084,12 +1084,15 @@ void WebContentClient::did_lose_process()
         // An owned view has no tab of its own to recover, so its owner decides what becomes of it, and the owner's
         // crash screen is the one that offers the crash report.
         bool shows_crash_screen { false };
+        Optional<URL::URL> url_of_next_document {};
         Optional<ViewImplementation::CrashState> crash_state {};
     };
     Vector<LostPage> lost_pages;
     for_each_page([&](WebContentPage& page) {
         LostPage lost { page, {} };
-        if (page.displays_tab()) {
+        // NB: The tab is left without a document then, as the one that it had is unloaded before the next is activated.
+        lost.url_of_next_document = page.traversable().url_of_next_document_hosted_by(page);
+        if (page.displays_tab() || lost.url_of_next_document.has_value()) {
             auto& view = page.view();
             lost.view_id = view.view_id();
             // NB: The background page of a WebExtension has no tab to show a crash screen in, and its extension
@@ -1112,7 +1115,7 @@ void WebContentClient::did_lose_process()
         if (!lost.shows_crash_screen)
             continue;
         if (auto view = ViewImplementation::find_view_by_id(*lost.view_id); view.has_value())
-            lost.crash_state = view->crash_state_for_web_content_process_crash();
+            lost.crash_state = view->crash_state_for_web_content_process_crash(move(lost.url_of_next_document));
     }
 
     destroy_all_compositor_contexts();

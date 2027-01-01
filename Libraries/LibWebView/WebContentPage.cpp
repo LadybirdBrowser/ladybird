@@ -5454,9 +5454,12 @@ void WebContentPage::did_request_close_tab_for_testing()
 
 void WebContentPage::did_request_crash_of_remote_frame_processes_for_testing()
 {
-    traversable().for_each_in_subtree([](CanonicalNavigable& child_frame) {
-        if (child_frame.has_remote_host())
-            child_frame.remote_host().async_debug_request("crash-current-page"sv, ""sv);
+    traversable().for_each_in_inclusive_subtree([](CanonicalNavigable& navigable) {
+        if (navigable.has_remote_host())
+            navigable.remote_host().async_debug_request("crash-current-page"sv, ""sv);
+        navigable.for_each_pending_host([](WebContentPage& host) {
+            host.async_debug_request("crash-current-page"sv, ""sv);
+        });
         return IterationDecision::Continue;
     });
 }
