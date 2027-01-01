@@ -22,12 +22,15 @@ use crate::css::cascaded_properties::CascadeOrigin;
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::declaration_block::{DeclarationBlock, DeclarationBlockHeader};
 use crate::css::media_list::MediaList;
-use crate::css::parser::syntax_parser::{Nested, RuleContext, parse_shared_block};
+use crate::css::parser::syntax_parser::{
+    Nested, RuleContext, parse_shared_block, preparsed_user_agent_style_sheet_source_text,
+};
 use crate::css::parser::value_parser::{ParseContext, RandomFunctionIndex};
 use crate::css::property_metadata::{property_id, property_id_from_name, property_is_inherited, property_name};
 use crate::css::rule::{NativeRule, NativeRuleList, NativeRuleType};
 use crate::css::selector_serialization::serialize_selector_ref;
 use crate::css::serialize::{SerializationMode, TextSink, serialize_style_value};
+use crate::css::static_data::UserAgentStyleSheetKind;
 use crate::css::style_sheet::NativeStyleSheet;
 use crate::css::style_value::StyleValueData;
 use crate::dom::attributes::synchronize_attribute;
@@ -138,6 +141,29 @@ pub unsafe extern "C" fn rust_css_style_sheet_source(
         });
     }
     source.map_or(0, Utf16String::into_raw)
+}
+
+/// The text of the user agent style sheet that DevTools names by the raw string `url`. Returns a raw string which the
+/// caller takes over, or 0 if there is no such sheet.
+///
+/// # Safety
+///
+/// `url` must be a raw string that the caller gives up.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_css_user_agent_style_sheet_source(url: usize) -> usize {
+    // SAFETY: Guaranteed by the caller.
+    let url = unsafe { Utf16String::from_raw_owned(url) };
+    [
+        ("CSS/Default.css", UserAgentStyleSheetKind::Default),
+        ("CSS/QuirksMode.css", UserAgentStyleSheetKind::QuirksMode),
+        ("MathML/Default.css", UserAgentStyleSheetKind::MathML),
+        ("SVG/Default.css", UserAgentStyleSheetKind::SVG),
+    ]
+    .into_iter()
+    .find(|(name, _)| url == Utf16String::from_utf8(name))
+    .map_or(0, |(_, kind)| {
+        preparsed_user_agent_style_sheet_source_text(kind).into_raw()
+    })
 }
 
 /// What DevTools names a style sheet of a document by, as CSS::StyleSheetIdentifier keeps it.

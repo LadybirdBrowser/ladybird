@@ -27,8 +27,6 @@ class WEB_API StyleComputer final : public GC::Cell {
     GC_DECLARE_ALLOCATOR(StyleComputer);
 
 public:
-    static Optional<Utf16String> user_agent_style_sheet_source(Utf16View name);
-
     explicit StyleComputer(DOM::Document&);
     virtual ~StyleComputer() override = default;
 

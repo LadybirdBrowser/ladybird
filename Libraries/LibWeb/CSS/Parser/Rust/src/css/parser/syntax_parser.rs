@@ -2369,14 +2369,9 @@ pub fn preparsed_user_agent_rules(kind: UserAgentStyleSheetKind) -> Rc<NativeRul
     NativeRuleList::from_parsed(SharedSheet::Static(preparsed_user_agent_stylesheet(kind)))
 }
 
-/// Returns the text the compile-time parsed UA style sheet for `kind` was parsed from, as an owned
-/// `Utf16String`.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_preparsed_user_agent_stylesheet_source_text(kind: UserAgentStyleSheetKind) -> usize {
-    preparsed_user_agent_stylesheet(kind)
-        .source_text()
-        .to_utf16_string()
-        .into_raw()
+/// The text the compile-time parsed UA style sheet for `kind` was parsed from.
+pub fn preparsed_user_agent_style_sheet_source_text(kind: UserAgentStyleSheetKind) -> ak::Utf16String {
+    preparsed_user_agent_stylesheet(kind).source_text().to_utf16_string()
 }
 
 /// A declaration that DevTools shows as its author wrote it, whether it is valid or not.
