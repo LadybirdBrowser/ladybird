@@ -229,3 +229,18 @@ test("typed array key lists follow the current view and keep named properties", 
     check(tracking, 0);
     check(fixed, 0);
 });
+
+test("enumerating gapped indices across the small integer string cache", () => {
+    const array = [];
+    const expected = [];
+    for (let i = 0; i < 1031; ++i) {
+        array.push(i);
+        if (i % 5) expected.push(String(i));
+        else delete array[i];
+    }
+    for (let i = 0; i < 3; ++i) {
+        expect(Object.keys(array)).toEqual(expected);
+        expect(Object.getOwnPropertyNames(array)).toEqual([...expected, "length"]);
+        expect(Reflect.ownKeys(array)).toEqual([...expected, "length"]);
+    }
+});

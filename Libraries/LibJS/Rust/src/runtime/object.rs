@@ -1580,29 +1580,6 @@ impl Object {
         self.has_ordinary_own_properties() || core::ptr::eq(self.methods(), &raw const ARRAY_OBJECT_METHODS)
     }
 
-    /// Reading an enumerable property must not run a getter or create a lazy property.
-    pub(crate) fn can_read_enumerable_own_properties_directly(&self) -> bool {
-        self.enumerable_own_properties_are_in_storage()
-            && (self.indexed_storage_kind() != IndexedStorageKind::Dictionary
-                || self.can_read_enumerable_dictionary_values())
-            && self.can_read_named_values_directly()
-    }
-
-    #[inline(never)]
-    fn can_read_enumerable_dictionary_values(&self) -> bool {
-        let dictionary = self.indexed_dictionary();
-        if dictionary.all_have_default_attributes() {
-            return true;
-        }
-        let mut readable = true;
-        dictionary.for_each(|_, entry| {
-            if entry.attributes.is_enumerable() && entry.value.is_accessor() {
-                readable = false;
-            }
-        });
-        readable
-    }
-
     fn can_read_named_values_directly(&self) -> bool {
         self.methods().internal_get.is_none() && self.has_only_data_slots()
     }
@@ -1634,8 +1611,8 @@ impl Object {
         unsafe { ak::slice_from_raw_parts(self.named_properties.get(), count as usize) }
     }
 
-    /// Copy the packed elements and named values of an object that passed
-    /// can_read_enumerable_own_properties_directly() and whose slots are in enumeration order.
+    /// Copy the packed elements and named values of an object with directly
+    /// readable data properties in enumeration order.
     #[inline]
     pub(crate) fn packed_property_values(&self, vm: &Vm, defer_gc: &DeferGc<'_>) -> NewElements {
         // SAFETY: Collection is deferred, and only the new storage is written to.
@@ -2150,7 +2127,8 @@ impl Object {
     fn try_assign_indexed_properties(&self, from: &Object) -> bool {
         if from.shape().property_count() != 0
             || from.indexed_storage_kind() == IndexedStorageKind::Dictionary
-            || !from.can_read_enumerable_own_properties_directly()
+            || !from.enumerable_own_properties_are_in_storage()
+            || !from.can_read_named_values_directly()
             || !self.can_assign_indices()
         {
             return false;
@@ -5877,38 +5855,46 @@ impl Object {
             IndexedStorageKind::Packed | IndexedStorageKind::Sealed | IndexedStorageKind::Frozen => {
                 self.indexed_packed_element_count() as usize
             }
-            IndexedStorageKind::Holey | IndexedStorageKind::HoleySealed | IndexedStorageKind::HoleyFrozen => (0..self
-                .indexed_packed_element_count())
-                .filter(|index| !self.indexed_element(*index).is_empty())
-                .count(),
+            IndexedStorageKind::Holey | IndexedStorageKind::HoleySealed | IndexedStorageKind::HoleyFrozen => {
+                self.count_non_empty_elements()
+            }
             IndexedStorageKind::Dictionary => self.indexed_dictionary().size(),
         }
     }
 
-    /// Counts need no index order, even when dictionary entries have different attributes.
-    #[inline]
-    pub(crate) fn enumerable_indexed_property_count(&self) -> usize {
-        match self.indexed_storage_kind() {
-            IndexedStorageKind::None => 0,
-            IndexedStorageKind::Packed | IndexedStorageKind::Sealed | IndexedStorageKind::Frozen => {
-                self.indexed_packed_element_count() as usize
-            }
-            IndexedStorageKind::Holey | IndexedStorageKind::HoleySealed | IndexedStorageKind::HoleyFrozen => {
-                self.indexed_real_size()
-            }
-            IndexedStorageKind::Dictionary => self.enumerable_dictionary_index_count(),
-        }
+    // Keep the vectorized loop out of the common packed and empty cases.
+    #[inline(never)]
+    fn count_non_empty_elements(&self) -> usize {
+        // Count holes so the vectorized loop can accumulate comparison masks directly.
+        let count = self.indexed_packed_element_count();
+        count as usize
+            - (0..count)
+                .filter(|&index| self.indexed_element(index).is_empty())
+                .count()
     }
 
-    #[inline(never)]
-    fn enumerable_dictionary_index_count(&self) -> usize {
-        let dictionary = self.indexed_dictionary();
-        if dictionary.all_have_default_attributes() {
-            return dictionary.size();
+    /// Count enumerable indices and check that listing the requested properties
+    /// cannot run user code. A typed array supplies its current view instead of
+    /// indexed storage. Inspect each dictionary entry only once.
+    #[inline(always)]
+    pub(crate) fn enumerable_indices<const READ_VALUES: bool>(&self) -> Option<(usize, Option<&TypedArrayBase>)> {
+        if !self.enumerable_own_properties_are_in_storage() {
+            let view = if READ_VALUES {
+                self.typed_array_for_value_enumeration()?
+            } else {
+                self.typed_array_for_enumeration()?
+            };
+            return Some((view.enumeration_length(), Some(view)));
         }
-        let mut count = 0;
-        dictionary.for_each(|_, entry| count += usize::from(entry.attributes.is_enumerable()));
-        count
+        if READ_VALUES && !self.can_read_named_values_directly() {
+            return None;
+        }
+        let count = if self.indexed_storage_kind() == IndexedStorageKind::Dictionary {
+            self.indexed_dictionary().enumerable_count::<READ_VALUES>()?
+        } else {
+            self.indexed_real_size()
+        };
+        Some((count, None))
     }
 
     /// If there are as many enumerable indices as the array-like size, each index is exactly
@@ -5936,9 +5922,8 @@ impl Object {
     /// Visit own indices in ascending order without running user code. Only dictionaries need sorting.
     pub(crate) fn for_each_indexed_property(&self, mut visit: impl FnMut(u32, ValueAndAttributes)) {
         if self.indexed_storage_kind() == IndexedStorageKind::Dictionary {
-            let dictionary = self.indexed_dictionary();
-            for index in self.indexed_indices() {
-                visit(index, dictionary.get(index).expect("only present indices are listed"));
+            for (index, entry) in self.indexed_dictionary().entries_in_order(false) {
+                visit(index, entry);
             }
             return;
         }
@@ -6102,6 +6087,20 @@ impl Object {
         self.indexed_packed_element_count()
     }
 
+    /// All allocated dense elements up to the array-like size, including holes.
+    ///
+    /// # Safety
+    /// The caller must not let the object or its storage move or be written to while reading the slice.
+    #[inline]
+    pub(crate) unsafe fn dense_indexed_values(&self) -> &[Value] {
+        let count = self.indexed_packed_element_count();
+        if count == 0 {
+            return &[];
+        }
+        // SAFETY: The count fits the storage and the caller keeps it live and unchanged.
+        unsafe { ak::slice_from_raw_parts(self.indexed_elements.get(), count as usize) }
+    }
+
     /// Visit the allocated part of dense storage. Empty values represent holes.
     ///
     /// # Safety
@@ -6109,13 +6108,8 @@ impl Object {
     #[inline]
     pub(crate) unsafe fn with_dense_elements<R>(&self, visit: impl FnOnce(&[Value]) -> R) -> R {
         assert_ne!(self.indexed_storage_kind(), IndexedStorageKind::Dictionary);
-        let count = self.indexed_packed_element_count();
-        if count == 0 {
-            return visit(&[]);
-        }
-        // SAFETY: The count is within the buffer, which the caller does not write.
-        let elements = unsafe { ak::slice_from_raw_parts(self.indexed_elements.get(), count as usize) };
-        visit(elements)
+        // SAFETY: The caller keeps the elements unchanged throughout the visit.
+        visit(unsafe { self.dense_indexed_values() })
     }
 
     /// Calls `change` with the allocated elements of dense storage to change in place, and remembers them all for the

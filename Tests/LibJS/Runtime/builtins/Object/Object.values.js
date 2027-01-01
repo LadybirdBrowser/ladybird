@@ -333,3 +333,49 @@ test("dense sealed and frozen arrays keep index order when enumerated", () => {
         expect(Object.getOwnPropertyNames(array)).toEqual([...indices, "length"]);
     }
 });
+
+test("enumerating only present indices before named properties", () => {
+    const hidden = Symbol();
+    const array = [1, , undefined, , 5];
+    array.length = 100;
+    array[hidden] = 9;
+    array.tail = "end";
+    expect(Object.values(array)).toEqual([1, undefined, 5, "end"]);
+    expect(Object.entries(array)).toEqual([
+        ["0", 1],
+        ["2", undefined],
+        ["4", 5],
+        ["tail", "end"],
+    ]);
+
+    array[4294967294] = "last";
+    delete array[2];
+    array[30] = 6;
+    Object.defineProperty(array, 3, { value: 4 });
+    expect(Object.keys(array)).toEqual(["0", "4", "30", "4294967294", "tail"]);
+    expect(Object.values(array)).toEqual([1, 5, 6, "last", "end"]);
+    expect(Object.entries(array)).toEqual([
+        ["0", 1],
+        ["4", 5],
+        ["30", 6],
+        ["4294967294", "last"],
+        ["tail", "end"],
+    ]);
+    expect(Reflect.ownKeys(array)).toEqual(["0", "3", "4", "30", "4294967294", "length", "tail", hidden]);
+});
+
+test("packing values preserves every pattern of holes and short tails", () => {
+    const values = [null, 1.25, Symbol(), {}, -0, NaN, 1n, undefined, true, "last"];
+    for (let mask = 0; mask < 256; ++mask) {
+        const input = values.slice();
+        const expected = [];
+        for (let i = 0; i < values.length; ++i) {
+            if (mask & (1 << i)) delete input[i];
+            else expected.push(values[i]);
+        }
+        input.length += 2;
+        const actual = Object.values(input);
+        expect(actual).toHaveLength(expected.length);
+        for (let i = 0; i < expected.length; ++i) expect(actual[i]).toBe(expected[i]);
+    }
+});
