@@ -191,3 +191,13 @@ describe("normal behavior", () => {
         });
     });
 });
+
+test("overlapping ranges on a shared view", () => {
+    const all = new Uint16Array(new SharedArrayBuffer(14));
+    const view = all.subarray(1, 6);
+    all.set([11, 1000, 2000, 3000, 4000, 5000, 22]);
+    view.copyWithin(1, 0);
+    expect(Array.from(all)).toEqual([11, 1000, 1000, 2000, 3000, 4000, 22]);
+    view.copyWithin(0, 1);
+    expect(Array.from(all)).toEqual([11, 1000, 2000, 3000, 4000, 4000, 22]);
+});
