@@ -354,26 +354,24 @@ def write_resolution_at_distinguishing_index(
     out.write("                vm.throw_completion(ErrorKind::TypeError, ErrorType::OverloadResolutionFailed, &[])\n")
 
 
-def write_overload_resolution(
+def write_overload_choice(
     out: TextIO,
     context: GenerationContext,
     interface: Interface,
     overloads: Sequence[Union[Constructor, Operation]],
-    signature: str,
-    documentation: str,
     steps_functions: List[str],
+    steps_arguments: List[str],
     what: str,
 ) -> dict[int, Optional[int]]:
-    """Return the sequence argument whose iterator method each overload receives from dispatch."""
+    """Writes the expression that chooses an overload and calls its steps function with the arguments. Return the
+    sequence argument whose iterator method each overload receives from dispatch."""
     iterator_indices: dict[int, Optional[int]] = {}
 
     def call_for(callable_id: int, iterator_index: Optional[int]) -> str:
         if iterator_indices.setdefault(callable_id, iterator_index) != iterator_index:
             raise UnsupportedByRustBindings(f"{what} resolve different sequence arguments at different arities")
-        arguments = "vm, new_target" if isinstance(overloads[callable_id], Constructor) else "vm"
-        if iterator_index is not None:
-            arguments += ", method"
-        return f"{steps_functions[callable_id]}({arguments})"
+        arguments = steps_arguments if iterator_index is None else [*steps_arguments, "method"]
+        return f"{steps_functions[callable_id]}({', '.join(arguments)})"
 
     maximum_argument_count = 0
     entries_by_argument_count: dict[int, List[EffectiveOverloadItem]] = {}
@@ -381,12 +379,7 @@ def write_overload_resolution(
         maximum_argument_count = max(maximum_argument_count, len(entry.types))
         entries_by_argument_count.setdefault(len(entry.types), []).append(entry)
 
-    out.write(
-        f"""
-{documentation}    {signature} {{
-        match vm.argument_count().min({maximum_argument_count}) {{
-"""
-    )
+    out.write(f"        match vm.argument_count().min({maximum_argument_count}) {{\n")
     for argument_count, entries in sorted(entries_by_argument_count.items()):
         if len(entries) == 1:
             out.write(f"            {argument_count} => {call_for(entries[0].callable_id, None)},\n")
@@ -397,9 +390,26 @@ def write_overload_resolution(
     out.write(
         """            _ => vm.throw_completion(ErrorKind::TypeError, ErrorType::OverloadResolutionFailed, &[]),
         }
-    }
 """
     )
+    return iterator_indices
+
+
+def write_overload_resolution(
+    out: TextIO,
+    context: GenerationContext,
+    interface: Interface,
+    overloads: Sequence[Union[Constructor, Operation]],
+    signature: str,
+    documentation: str,
+    steps_functions: List[str],
+    steps_arguments: List[str],
+    what: str,
+) -> dict[int, Optional[int]]:
+    """Writes the function that chooses an overload, see write_overload_choice()."""
+    out.write(f"\n{documentation}    {signature} {{\n")
+    iterator_indices = write_overload_choice(out, context, interface, overloads, steps_functions, steps_arguments, what)
+    out.write("    }\n")
     return iterator_indices
 
 
@@ -419,6 +429,7 @@ def write_constructor_overload_resolution(
     /// https://webidl.spec.whatwg.org/#dfn-overload-resolution-algorithm
 """,
         steps_functions,
+        ["vm", "new_target"],
         f"The constructors of {interface.name}",
     )
 
@@ -432,9 +443,9 @@ def write_operation_overload_resolution(
     operations: List[Operation],
     steps_functions: List[str],
 ) -> dict[int, Optional[int]]:
-    """Writes the native function of an overloaded operation, which chooses the overload for the arguments of a call.
-    The function of the steps of each overload is named in the order of the overloads. Like the C++ bindings, it does
-    not look at the this value, which the steps of the chosen overload check."""
+    """Writes the native function of an overloaded operation without an entry, which chooses the overload for the
+    arguments of a call. The function of the steps of each overload is named in the order of the overloads. Like the C++
+    bindings, it does not look at the this value, which the steps of the chosen overload check."""
     return write_overload_resolution(
         out,
         context,
@@ -445,5 +456,26 @@ def write_operation_overload_resolution(
     /// algorithm that can select one of them, https://webidl.spec.whatwg.org/#dfn-overload-resolution-algorithm
 """,
         steps_functions,
+        ["vm"],
         f"The overloads of {interface.name}.{name}()",
+    )
+
+
+def write_operation_overload_choice(
+    out: TextIO,
+    context: GenerationContext,
+    interface: Interface,
+    name: str,
+    operations: List[Operation],
+    steps_closures: List[str],
+) -> dict[int, Optional[int]]:
+    """Writes the end of the entry of an overloaded operation, which chooses the overload for the arguments of a call
+    once the this value is checked. The closure of the steps of each overload is named in the order of the overloads."""
+    out.write(
+        """        // Choose the overload with the steps of the overload resolution algorithm that can select one of them,
+        // https://webidl.spec.whatwg.org/#dfn-overload-resolution-algorithm
+"""
+    )
+    return write_overload_choice(
+        out, context, interface, operations, steps_closures, [], f"The overloads of {interface.name}.{name}()"
     )

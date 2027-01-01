@@ -1,0 +1,39 @@
+<!doctype html>
+<script src="include.js"></script>
+<script>
+    function outcome(callback) {
+        try {
+            callback();
+            return "no exception";
+        } catch (error) {
+            return `${error.name}: ${error.message}`;
+        }
+    }
+
+    test(() => {
+        const context = document.createElement("canvas").getContext("2d");
+        const { drawImage, fill } = CanvasRenderingContext2D.prototype;
+        const { append } = FormData.prototype;
+        const image = document.createElement("canvas");
+
+        // The this value is checked before an overload is chosen, which these arguments have none of.
+        println(`drawImage() on an object: ${outcome(() => drawImage.call({}))}`);
+        println(`drawImage() on another platform object: ${outcome(() => drawImage.call(document))}`);
+        println(`drawImage() on undefined: ${outcome(() => drawImage.call(undefined))}`);
+        println(`append() on an object: ${outcome(() => append.call({}))}`);
+
+        println(`drawImage() without arguments: ${outcome(() => context.drawImage())}`);
+        println(`drawImage() with 4 arguments: ${outcome(() => context.drawImage(image, 0, 0, 1))}`);
+        println(`append() with 1 argument: ${outcome(() => new FormData().append("name"))}`);
+
+        // The same call site, once it is compiled, with this values and arguments of every kind.
+        const call = (thisValue, argument) => fill.call(thisValue, argument);
+        for (let i = 0; i < 20000; ++i) call(context, i % 2 ? "evenodd" : undefined);
+        println(`fill(undefined): ${outcome(() => call(context, undefined))}`);
+        println(`fill("nonzero"): ${outcome(() => call(context, "nonzero"))}`);
+        println(`fill(path): ${outcome(() => call(context, new Path2D()))}`);
+        println(`fill("invalid"): ${outcome(() => call(context, "invalid"))}`);
+        println(`fill(path) on an object: ${outcome(() => call({}, new Path2D()))}`);
+        println(`fill(path) on a path: ${outcome(() => call(new Path2D(), new Path2D()))}`);
+    });
+</script>
