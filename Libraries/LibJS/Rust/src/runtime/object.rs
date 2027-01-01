@@ -52,7 +52,7 @@ use crate::runtime::object_prototype::ObjectPrototype;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::private_environment::PrivateName;
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
-use crate::runtime::property_descriptor::{PropertyDescriptor, to_property_descriptor};
+use crate::runtime::property_descriptor::{DescriptorFieldCache, PropertyDescriptor, to_property_descriptor};
 use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
@@ -4746,50 +4746,125 @@ impl Object {
             .is_some_and(|properties| properties.contains(property_key.as_string()))
     }
 
+    /// Steps 2 to 4 of ObjectDefineProperties for descriptor maps that
+    /// require no user code. Indices precede strings, and symbols come last.
+    /// On failure the caller can discard everything collected so far.
+    fn collect_stored_descriptors(
+        &self,
+        fields: &DescriptorFieldCache,
+        descriptors: &MarkedVec<'_, (PropertyKey, PropertyDescriptor)>,
+    ) -> bool {
+        // A stored descriptor must itself be an object. Accessors and
+        // placeholders fail that check and take the ordinary path.
+        if !self.enumerable_own_properties_are_in_storage()
+            || self.methods().internal_get.is_some()
+            || self.has_static_placeholders()
+        {
+            return false;
+        }
+        let collect = |key: PropertyKey, value: Value| {
+            if !value.is_object() {
+                return false;
+            }
+            let Some(descriptor) = fields.read_descriptor(&value.as_object()) else {
+                return false;
+            };
+            descriptors.push((key, descriptor));
+            true
+        };
+        let mut valid = true;
+        if self.indexed_storage_kind() != IndexedStorageKind::None {
+            self.for_each_indexed_property(|index, entry| {
+                if valid && entry.attributes.is_enumerable() {
+                    valid = collect(PropertyKey::from(index), entry.value);
+                }
+            });
+            if !valid {
+                return false;
+            }
+        }
+        let shape = self.shape();
+        let mut has_symbols = false;
+        for symbols in [false, true] {
+            shape.for_each_property_in_insertion_order(|key, metadata| {
+                if !metadata.attributes.is_enumerable() || key.is_private() {
+                    return ControlFlow::Continue(());
+                }
+                has_symbols |= key.is_symbol();
+                if key.is_symbol() != symbols {
+                    return ControlFlow::Continue(());
+                }
+                if !collect(key.clone(), self.get_direct(metadata.offset)) {
+                    valid = false;
+                    return ControlFlow::Break(());
+                }
+                ControlFlow::Continue(())
+            });
+            if !valid || !has_symbols {
+                break;
+            }
+        }
+        valid
+    }
+
     // 20.1.2.3.1 ObjectDefineProperties ( O, Properties ), https://tc39.es/ecma262/#sec-objectdefineproperties
     pub fn define_properties(&self, vm: &Vm, properties: Value) -> ThrowCompletionOr<Gc<Object>> {
         // 1. Let props be ? ToObject(Properties).
         let props = properties.to_object(vm)?;
 
-        // 2. Let keys be ? props.[[OwnPropertyKeys]]().
-        let keys = props.internal_own_property_keys(vm)?;
-
+        let shape = props.shape();
+        if shape.property_count() == 0 && props.own_property_keys_are_those_of_its_shape() {
+            return Ok(self.as_gc());
+        }
         // 3. Let descriptors be a new empty List.
-        let descriptors: MarkedVec<(PropertyKey, PropertyDescriptor)> = MarkedVec::new(vm);
+        let capacity = if shape.has_default_string_properties_in_order() {
+            shape.property_count() as usize
+        } else {
+            0
+        };
+        let descriptors = MarkedVec::with_capacity(vm, capacity);
+        // Keep collection deferred while appending to the list under the
+        // source shape's borrow. Definitions below can run user code.
+        if !DeferGc::scope(vm, |_| {
+            props.collect_stored_descriptors(vm.descriptor_field_cache(), &descriptors)
+        }) {
+            descriptors.clear();
+            // 2. Let keys be ? props.[[OwnPropertyKeys]]().
+            let keys = props.internal_own_property_keys(vm)?;
 
-        // 4. For each element nextKey of keys, do
-        for index in 0..keys.len() {
-            let next_key = keys.get(index).expect("the index is in bounds");
-            let property_key = PropertyKey::from_value(vm, next_key).must();
+            // 4. For each element nextKey of keys, do
+            for index in 0..keys.len() {
+                let next_key = keys.get(index).expect("the index is in bounds");
+                let property_key = PropertyKey::from_value(vm, next_key).must();
 
-            // a. Let propDesc be ? props.[[GetOwnProperty]](nextKey).
-            let property_descriptor = props.internal_get_own_property(vm, &property_key)?;
+                // a. Let propDesc be ? props.[[GetOwnProperty]](nextKey).
+                let property_descriptor = props.internal_get_own_property(vm, &property_key)?;
 
-            // b. If propDesc is not undefined and propDesc.[[Enumerable]] is true, then
-            if let Some(property_descriptor) = property_descriptor
-                && property_descriptor
-                    .enumerable
-                    .expect("a property descriptor of an own property is complete")
-            {
-                // i. Let descObj be ? Get(props, nextKey).
-                let descriptor_object = props.get(vm, &property_key)?;
+                // b. If propDesc is not undefined and propDesc.[[Enumerable]] is true, then
+                if let Some(property_descriptor) = property_descriptor
+                    && property_descriptor
+                        .enumerable
+                        .expect("a property descriptor of an own property is complete")
+                {
+                    // i. Let descObj be ? Get(props, nextKey).
+                    let descriptor_object = props.get(vm, &property_key)?;
 
-                // ii. Let desc be ? ToPropertyDescriptor(descObj).
-                let descriptor = to_property_descriptor(vm, descriptor_object)?;
+                    // ii. Let desc be ? ToPropertyDescriptor(descObj).
+                    let descriptor = to_property_descriptor(vm, descriptor_object)?;
 
-                // iii. Append the pair (a two element List) consisting of nextKey and desc to the end of descriptors.
-                descriptors.push((property_key, descriptor));
+                    // iii. Append the pair (a two element List) consisting of nextKey and desc to the end of descriptors.
+                    descriptors.push((property_key, descriptor));
+                }
             }
         }
 
         // 5. For each element pair of descriptors, do
-        for index in 0..descriptors.len() {
+        for (name, descriptor) in descriptors.values().iter() {
             // a. Let P be the first element of pair.
             // b. Let desc be the second element of pair.
-            let (name, mut descriptor) = descriptors.get(index).expect("the index is in bounds");
-
+            let mut descriptor = *descriptor;
             // c. Perform ? DefinePropertyOrThrow(O, P, desc).
-            self.define_property_or_throw(vm, &name, &mut descriptor)?;
+            self.define_property_or_throw(vm, name, &mut descriptor)?;
         }
 
         // 6. Return O.

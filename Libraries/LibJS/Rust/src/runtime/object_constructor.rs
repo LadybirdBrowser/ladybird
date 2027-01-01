@@ -823,8 +823,7 @@ pub(crate) fn try_define_property_without_running_code(
     if !target.can_define_own_property_in_storage(&key) {
         return None;
     }
-    let mut descriptor =
-        crate::runtime::property_descriptor::to_property_descriptor_without_running_code(vm, &attributes.as_object())?;
+    let mut descriptor = vm.descriptor_field_cache().read_descriptor(&attributes.as_object())?;
     target.try_define_own_property_in_storage(vm, &key, &mut descriptor)
 }
 
