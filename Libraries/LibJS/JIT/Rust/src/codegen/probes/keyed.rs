@@ -406,7 +406,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// their shape), and elements of packed or holey storage. The
     /// runtime's helper answers out of line otherwise.
     pub(in crate::codegen) fn emit_probe_has_property(&mut self, node: NodeId, test: PropertyTest, short_name: u64) {
-        let (key, output) = (self.input(node, 1), self.output(node));
+        let output = self.output(node);
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
         let registers = self.cache_registers(node);
@@ -437,11 +437,15 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             );
             self.masm.bind(probe_cache);
         }
-        // NB: An element of the storage is an own property. A key that is
-        //     known to be no int32 names none.
-        let key_tag = self.graph.known_tag(self.graph.node(node).inputs[1]);
+        // A known int32 key cannot name a property in the keyed cache.
+        let key = self.graph.node(node).inputs[1];
+        let key_tag = self.graph.known_tag(key);
         if key_tag.is_none_or(|tag| tag == value::INT32_TAG) {
-            self.emit_has_element(node, key, &registers, test != PropertyTest::Any, probe, done);
+            self.emit_has_element(node, &registers, test != PropertyTest::Any, probe, done);
+            if key_tag.is_some() {
+                self.bind_probe_failure(output, value::EMPTY, failure, done);
+                return;
+            }
         }
         // A constant short string is its own cache identity. Array length is
         // always own and non-enumerable, and is absent from the shape.
@@ -506,26 +510,33 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// entries are enumerable. Missing elements and holes answer an own
     /// property test, but require a prototype lookup for `in`. Continue for
     /// non-integer keys, clobbering the shape and scratch registers.
-    fn emit_has_element(
-        &mut self,
-        node: NodeId,
-        key: Gpr,
-        registers: &CacheRegisters,
-        own: bool,
-        probe: Label,
-        done: Label,
-    ) {
+    fn emit_has_element(&mut self, node: NodeId, registers: &CacheRegisters, own: bool, probe: Label, done: Label) {
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
         let (address, elements) = (registers.object, registers.shape);
+        let key = self.input(node, 1);
+        let index = self
+            .graph
+            .constant_value(self.graph.node(node).inputs[1])
+            .and_then(value::as_int32);
         let not_index = self.masm.new_label();
-        self.branch_on_tag(Condition::NotEqual, key, value::INT32_TAG, scratch, not_index);
-        self.masm.branch_test32(Condition::NonZero, key, 0x8000_0000, probe);
+        match index {
+            Some(i) if i < 0 => {
+                self.masm.jump(probe);
+                return;
+            }
+            Some(_) => {}
+            None => {
+                self.branch_on_tag(Condition::NotEqual, key, value::INT32_TAG, scratch, not_index);
+                self.masm.branch_test32(Condition::NonZero, key, 0x8000_0000, probe);
+            }
+        }
+        let exotic = self.masm.new_label();
         self.branch_on_object_flags(
             Condition::NonZero,
             address,
             layout.object_flag_is_typed_array | layout.object_flag_may_interfere,
-            probe,
+            exotic,
         );
         self.masm.load8(
             scratch,
@@ -544,26 +555,61 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             i32::from(layout.indexed_storage_kind_none),
             absent,
         );
-        self.masm.load32(
-            scratch,
+        self.masm.branch32_memory(
+            Condition::BelowOrEqual,
             &Address::new(address, layout.object_indexed_array_like_size as i32),
+            key,
+            absent,
         );
-        self.masm.branch32(Condition::AboveOrEqual, key, scratch, absent);
+        // A packed object has every index below the length. Only
+        // holey storage needs the capacity check and element load.
+        let present = self.masm.new_label();
+        self.masm.branch_test32(
+            Condition::Zero,
+            scratch,
+            u32::from(layout.indexed_storage_kind_holey),
+            present,
+        );
         self.masm
             .load64(elements, &Address::new(address, layout.object_indexed_elements as i32));
         self.masm.branch_test64(Condition::Zero, elements, u64::MAX, absent);
-        self.masm
-            .load32(scratch, &Address::new(elements, layout.indexed_elements_capacity));
-        self.masm.branch32(Condition::AboveOrEqual, key, scratch, absent);
-        let element = self.masm.address_with_index32(elements, key, scratch, Scale::Eight, 0);
+        self.masm.branch32_memory(
+            Condition::BelowOrEqual,
+            &Address::new(elements, layout.indexed_elements_capacity),
+            key,
+            absent,
+        );
+        let element = match index.and_then(|i| i.checked_mul(8)) {
+            Some(offset) => Address::new(elements, offset),
+            None => self.masm.address_with_index32(elements, key, scratch, Scale::Eight, 0),
+        };
         self.masm.load64(scratch, &element);
         self.masm
             .branch64_imm(Condition::Equal, scratch, value::EMPTY as i64, absent);
+        self.masm.bind(present);
         self.emit_probe_answer(node, true, done);
+        // A typed array with cached data is attached and in bounds.
+        // Its indexable length is capped at 2^31, enough for any
+        // nonnegative int32 index.
+        self.masm.bind(exotic);
+        self.branch_on_object_flags(Condition::Zero, address, layout.object_flag_is_typed_array, probe);
+        self.masm.branch64_memory_imm(
+            Condition::Equal,
+            &Address::new(address, layout.typed_array_cached_data_offset as i32),
+            layout.typed_array_cached_data_offset_invalid as i64,
+            probe,
+        );
+        self.masm.branch32_memory(
+            Condition::Above,
+            &Address::new(address, layout.typed_array_indexable_length as i32),
+            key,
+            present,
+        );
+        // Typed arrays never inherit integer indices, even for "in".
         if own {
             self.masm.bind(absent);
-            self.emit_probe_answer(node, false, done);
         }
+        self.emit_probe_answer(node, false, done);
         self.masm.bind(not_index);
     }
 

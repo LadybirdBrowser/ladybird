@@ -126,3 +126,16 @@ for (const test of [hasField, hasLength, enumerableField]) {
 // CHECK: CheckShape
 // CHECK: Return (#false)
 // CHECK-COUNT-0: ProbePropertyIsEnumerable
+
+function hasSeventh(o) {
+    return Object.hasOwn(o, "7");
+}
+jit.prepare(hasSeventh);
+for (let i = 0; i < 10; ++i) hasSeventh([0, 1, 2]);
+jit.compile(hasSeventh);
+
+// CHECK-FUNCTION: hasSeventh
+// CHECK-PASS: frame initialization
+// CHECK: ProbeHasOwnProperty ({{v[0-9]+}}, #7)
+
+if (!hasSeventh({ 7: true }) || hasSeventh({ "07": true })) throw new Error("index key");
