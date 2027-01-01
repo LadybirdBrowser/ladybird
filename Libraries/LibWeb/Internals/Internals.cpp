@@ -1788,7 +1788,7 @@ void web_internals_force_incompatible_visual_context_tree_rebuild(HTML::Window& 
     auto& document = window.associated_document();
     if (!document.has_committed_viewport_box())
         return;
-    document.schedule_full_accumulated_visual_context_rebuild(Layout::RustFFI::VisualContextUpdateScope::FreshTree);
+    CSS::StyleEngineFFI::rust_css_rebuild_visual_contexts(&document);
 }
 
 void web_internals_set_force_dark_enabled(HTML::Window& window, bool enabled)
@@ -1825,7 +1825,7 @@ void web_internals_send_mismatched_visual_context_tree_update_to_compositor(HTML
 
     // Force a fresh, incompatible rebuild — so the tree is minted with a new structural epoch that the Compositor's installed
     // display list was never recorded against.
-    document.schedule_full_accumulated_visual_context_rebuild(Layout::RustFFI::VisualContextUpdateScope::FreshTree);
+    CSS::StyleEngineFFI::rust_css_rebuild_visual_contexts(&document);
 
     // Send a visual-context-tree update carrying that new structural epoch *without* re-recording the display list —
     // deliberately reproducing the peer inconsistency behind issue #10368.
@@ -1872,7 +1872,7 @@ void web_internals_record_display_list_for_testing(HTML::Window& window, bool pa
         return;
     // A recording against a visual context tree built fresh copies nothing from the published one.
     if (cold)
-        document.schedule_full_accumulated_visual_context_rebuild(Layout::RustFFI::VisualContextUpdateScope::FreshTree);
+        CSS::StyleEngineFFI::rust_css_rebuild_visual_contexts(&document);
     (void)document.record_display_list(read, HTML::PaintConfig { .paint_overlay = paint_overlay, .records_in_finest_runs = finest_runs }, Painting::PaintCommandCacheMode::ReadWrite);
 }
 

@@ -17,7 +17,6 @@
 #include <AK/Utf16String.h>
 #include <AK/Utf16View.h>
 #include <LibCore/Forward.h>
-#include <LibCore/StatsLog.h>
 #include <LibGC/RootVector.h>
 #include <LibGC/WeakHashSet.h>
 #include <LibWeb/Compositor/CompositorHost.h>
@@ -37,8 +36,8 @@
 #include <LibWeb/HTML/SourceSnapshotParams.h>
 #include <LibWeb/HTML/StructuredSerializeTypes.h>
 #include <LibWeb/HTML/TargetSnapshotParams.h>
-#include <LibWeb/InvalidateDisplayList.h>
 #include <LibWeb/Page/EventHandler.h>
+#include <LibWeb/StyleEngineRustFFI.h>
 #include <LibWeb/XHR/FormDataEntry.h>
 #include <LibWebCommon/Bindings/CSS.h>
 #include <LibWebCommon/Bindings/Navigation.h>
@@ -220,7 +219,7 @@ public:
 
     CSSPixelRect viewport_rect() const { return m_local_core.viewport_rect; }
     CSSPixelSize viewport_size() const { return m_local_core.viewport_rect.size(); }
-    void set_viewport_size(CSSPixelSize, InvalidateDisplayList = InvalidateDisplayList::No);
+    void set_viewport_size(CSSPixelSize, CSS::StyleEngineFFI::DisplayListInvalidation = CSS::StyleEngineFFI::DisplayListInvalidation::No);
     Gfx::IntSize viewport_size_in_device_pixels() const;
     Gfx::IntRect present_viewport_rect() const;
 
@@ -327,16 +326,11 @@ public:
     bool stats_ancestors_displayed() const { return m_stats_ancestors_displayed; }
     bool update_stats_ancestors_displayed(bool displayed) { return exchange(m_stats_ancestors_displayed, displayed) != displayed; }
 
-    bool needs_repaint() const { return m_needs_repaint; }
-    void set_needs_repaint()
-    {
-        m_needs_repaint = true;
-        if (Core::StatsLog::the())
-            record_rendering_invalidation();
-    }
-    u64 generation_of_current_content() const { return m_needs_repaint ? m_committed_generation + 1 : m_committed_generation; }
-    bool needs_to_record_display_list() const { return m_needs_to_record_display_list; }
-    void set_needs_to_record_display_list() { m_needs_to_record_display_list = true; }
+    bool needs_repaint() const { return m_local_core.needs_repaint; }
+    void set_needs_repaint();
+    u64 generation_of_current_content() const { return m_local_core.needs_repaint ? m_committed_generation + 1 : m_committed_generation; }
+    bool needs_to_record_display_list() const { return m_local_core.needs_to_record_display_list; }
+    void set_needs_to_record_display_list() { m_local_core.needs_to_record_display_list = true; }
     void forget_darkness_of_active_document();
     void repaint_after_compositor_process_reconnect();
 
@@ -389,10 +383,6 @@ private:
     // NB: libweb_rust defines this state, see Rust/src/html/navigable.rs.
     DOM::RustFFI::LocalNavigableCore m_local_core {};
 
-    // The hooks of the scrolls in Rust store scroll offsets and ask for repaints as the navigable does.
-    friend struct NavigableScrollingHooks;
-    static Badge<LocalNavigable> scrolling_hooks_badge() { return {}; }
-
     struct ScreenshotFrame {
         Compositing::ScreenshotRequestId request_id;
         Gfx::IntSize size;
@@ -403,7 +393,6 @@ private:
     void render_screenshot_frame(ScreenshotFrame);
     void commit_screenshot_frame(ScreenshotFrame const&);
     void retry_screenshot_on_compositor_reconnect(ScreenshotFrame const&);
-    void record_rendering_invalidation();
 
     // A rendering update's recording that flies beside the event loop, with what its frame is finished with.
     struct RecordingInFlight;
@@ -435,8 +424,6 @@ private:
 
     bool m_is_svg_page { false };
     bool m_stats_ancestors_displayed { false };
-    bool m_needs_repaint { true };
-    bool m_needs_to_record_display_list { true };
 
     OwnPtr<RecordingInFlight> m_recording_in_flight;
 

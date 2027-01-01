@@ -184,12 +184,6 @@ pub(crate) fn mark_box(main_thread: &mut MainThread<'_>, node: NodeRef, marks: F
     request_document_repaint(main_thread, node.document(), invalidation);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_set_needs_repaint(node: EntryNode<'_>) {
-    let (mut main_thread, node) = node.enter();
-    set_needs_repaint(&mut main_thread, node);
-}
-
 pub(crate) fn set_needs_layout_update(main_thread: &mut MainThread<'_>, node: NodeRef, reason: LayoutUpdateReason) {
     if UPDATE_LAYOUT_DEBUG {
         ak::dbgln!("NEED LAYOUT {reason:?}");

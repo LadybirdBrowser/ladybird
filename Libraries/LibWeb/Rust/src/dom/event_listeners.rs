@@ -41,7 +41,6 @@ use super::document::request_rendering_update;
 use super::event_target::EventTargetRef;
 use super::event_target::RawEventTargetRef;
 use super::event_target::RustEventTargetCore;
-use super::hooks;
 use super::layout_invalidation::set_needs_repaint_and_hit_test;
 use super::node::NodeCell;
 use super::node::compress;
@@ -52,6 +51,7 @@ use super::node_core::NodePointer;
 use super::node_ref::NodeRef;
 use super::node_ref::RawNodeRef;
 use crate::css::style::reaction_application::{DisplayListInvalidation, set_needs_to_record_display_list};
+use crate::dom::document::request_frame_for_pending_repaint;
 use crate::html::body::body_element;
 use crate::html::navigable::LocalNavigableRef;
 use crate::html::navigable_container::node_navigable;
@@ -440,7 +440,7 @@ fn invalidate_compositor_wheel_event_listener_state(
         document,
         DisplayListInvalidation::PaintCommandsAndHitTestList,
     );
-    hooks::request_frame_for_pending_repaint(main_thread, document);
+    request_frame_for_pending_repaint(document);
 }
 
 /// The node document of `target`, a node, or the associated document of a window.

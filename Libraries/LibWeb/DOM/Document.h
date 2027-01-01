@@ -45,7 +45,6 @@
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/Scripting/ScriptRegistry.h>
 #include <LibWeb/HTML/SessionHistoryEntry.h>
-#include <LibWeb/InvalidateDisplayList.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Painting/DisplayListRecording.h>
 #include <LibWeb/Painting/Forward.h>
@@ -155,8 +154,6 @@ public:
     u64 style_environment_version() const { return m_document_core.style_environment_version; }
 
     void populate_with_html_head_and_body();
-
-    void request_frame_for_pending_repaint();
 
     bool has_spelling_markers() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_HAS_SPELLING_MARKERS; }
 
@@ -534,7 +531,6 @@ public:
 
     // What the paint and hit testing properties of the document are prepared for.
     Layout::RustFFI::PaintPreparationFacts paint_preparation_facts();
-    void schedule_full_accumulated_visual_context_rebuild(Layout::RustFFI::VisualContextUpdateScope);
 
     // The page's wheel event listener state generation at the newest change to this document's blocking listeners.
     u64 wheel_event_listener_state_generation() const { return m_wheel_event_listener_state_generation; }
@@ -570,11 +566,6 @@ public:
     void set_navigable(GC::Ptr<HTML::LocalNavigable>);
     void node_navigable_did_change(GC::Ptr<HTML::Navigable> previous_navigable, GC::Ptr<HTML::Navigable>);
 
-    void set_needs_repaint(Badge<Page, HTML::LocalNavigable, Web::EventHandler>, InvalidateDisplayList should_invalidate_display_list = InvalidateDisplayList::PaintCommandsAndHitTestList)
-    {
-        set_needs_repaint(should_invalidate_display_list);
-    }
-
     // Records the document's display list in step with the host, once a recording in flight has been taken in, and
     // answers whether it had a box to record.
     bool record_display_list(Layout::BegunRead const& read, HTML::PaintConfig, Painting::PaintCommandCacheMode);
@@ -595,7 +586,6 @@ public:
     RenderingStats* rendering_stats() const { return m_rendering_stats.ptr(); }
     RenderingStats& ensure_rendering_stats() const;
 
-    void set_needs_to_record_display_list(InvalidateDisplayList = InvalidateDisplayList::PaintCommandsAndHitTestList);
 
     bool has_active_view_transition() const;
     void update_view_transition_pseudo_element_styles();
@@ -660,8 +650,6 @@ private:
 
     // Records the document's viewport for the host to publish, or, given `committed`, commits the recording.
     Optional<Painting::DisplayListRecording> start_recording(Layout::BegunRead const&, HTML::PaintConfig, Painting::PaintCommandCacheMode, Optional<Compositor::FlightPresentation>&& committed);
-
-    void set_needs_repaint(InvalidateDisplayList = InvalidateDisplayList::PaintCommandsAndHitTestList);
 
     friend struct RustNodeObjectHooks;
 

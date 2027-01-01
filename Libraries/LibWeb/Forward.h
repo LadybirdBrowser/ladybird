@@ -50,7 +50,6 @@ class PageClient;
 class Resource;
 class ResourceLoader;
 
-enum class InvalidateDisplayList;
 enum class TraversalDecision;
 
 struct AsyncScrollOperation;
