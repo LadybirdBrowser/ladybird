@@ -15,7 +15,9 @@
 //! Not everything can be saved, such as what is in the middle of something. The writer then goes on without writing a
 //! file, to find everything else that is in the way, and says of each thing how the page leads to it.
 
+use core::ffi::c_void;
 use core::hash::BuildHasherDefault;
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use ak::{FastHasher, Utf16StringUnits};
@@ -60,21 +62,27 @@ impl Section {
     }
 }
 
+/// What a path has for one cell on the way.
+type Step = Cow<'static, str>;
+
 /// While a record is written once more to find out which of its fields leads to a cell.
 struct Search {
-    target: AnyCell,
-    found: Option<Vec<&'static str>>,
+    target: Option<AnyCell>,
+    found: Option<Vec<Step>>,
+    name_of_cell: Option<String>,
 }
 
 pub struct Writer<'a> {
     _deferral: &'a dyn DefersCollections,
+    /// What the kinds know of the page that is saved. Only their crate knows its type.
+    pub vm: *const c_void,
     cells: &'a dyn Cells,
     output: ByteWriter,
     sections: Vec<Section>,
     references: HashMap<AnyCell, Reference, BuildHasherDefault<FastHasher>>,
     /// The cell whose record is being written, and the field of it, after those that it is in.
     writing: Option<Reference>,
-    current_field: Vec<&'static str>,
+    current_field: Vec<Step>,
     count_of_outer_fields: usize,
     search: Option<Search>,
     refusals: Vec<Refusal>,
@@ -88,9 +96,10 @@ const MOST_REFUSALS: usize = 200;
 const LONGEST_PATH: usize = 40;
 
 impl<'a> Writer<'a> {
-    pub fn new(deferral: &'a dyn DefersCollections, cells: &'a dyn Cells) -> Self {
+    pub fn new(deferral: &'a dyn DefersCollections, vm: *const c_void, cells: &'a dyn Cells) -> Self {
         Self {
             _deferral: deferral,
+            vm,
             cells,
             output: ByteWriter::default(),
             sections: Vec::new(),
@@ -107,7 +116,8 @@ impl<'a> Writer<'a> {
     ///
     /// # Safety
     ///
-    /// The roots have to be cells that `cells` knows, and no script may run meanwhile.
+    /// The roots have to be cells that `cells` knows, `vm` has to be what the kinds take it for, and no script may run
+    /// meanwhile.
     pub unsafe fn write(mut self, roots: &[AnyCell]) -> Result<Vec<u8>, Vec<Refusal>> {
         // SAFETY: The caller says that the roots are cells.
         let roots = roots.iter().filter_map(|&root| unsafe { self.reference_to(root) });
@@ -164,8 +174,21 @@ impl<'a> Writer<'a> {
     /// Says which field follows, which is where the page leads to what is in it.
     #[inline]
     pub fn enter_field(&mut self, name: &'static str) {
+        self.enter(Cow::Borrowed(name));
+    }
+
+    /// Says which entry of the field follows, where a path had better have that than the field: the page leads through
+    /// an object by the key of a property. Only a refusal needs the name.
+    #[inline]
+    pub fn enter_entry(&mut self, name: impl FnOnce() -> String) {
+        if self.search.is_some() {
+            self.enter(Cow::Owned(name()));
+        }
+    }
+
+    fn enter(&mut self, step: Step) {
         self.current_field.truncate(self.count_of_outer_fields);
-        self.current_field.push(name);
+        self.current_field.push(step);
     }
 
     /// Has the fields that `write` enters be within the current one, for a value with fields of its own.
@@ -175,6 +198,14 @@ impl<'a> Writer<'a> {
         write(self);
         self.current_field.truncate(self.count_of_outer_fields);
         self.count_of_outer_fields = count;
+    }
+
+    /// Says what the cell itself is called, for a path that starts with it. Otherwise that has the name of its kind.
+    #[inline]
+    pub fn name_cell(&mut self, name: impl FnOnce() -> String) {
+        if let Some(search) = &mut self.search {
+            search.name_of_cell = Some(name());
+        }
     }
 
     pub fn write_boolean(&mut self, value: bool) {
@@ -206,7 +237,7 @@ impl<'a> Writer<'a> {
     /// The cell has to be one that the writer's `cells` knows.
     pub unsafe fn write_reference(&mut self, cell: AnyCell) {
         if let Some(search) = &mut self.search {
-            if search.target == cell {
+            if search.target == Some(cell) {
                 search.found.get_or_insert_with(|| self.current_field.clone());
             }
             return;
@@ -219,15 +250,16 @@ impl<'a> Writer<'a> {
 
     /// Notes what keeps the page from being saved.
     pub fn refuse(&mut self, what: impl Into<String>) {
-        self.refuse_because_of(what.into(), false);
+        self.refuse_because_of(what.into(), None, false);
     }
 
     /// The same for something that is mostly over a little later, so that it is worth trying again.
     pub fn refuse_for_now(&mut self, what: impl Into<String>) {
-        self.refuse_because_of(what.into(), true);
+        self.refuse_because_of(what.into(), None, true);
     }
 
-    fn refuse_because_of(&mut self, what: String, is_temporary: bool) {
+    /// `cell` is the one that can't be saved, if it is a cell and not what is being written.
+    fn refuse_because_of(&mut self, what: String, cell: Option<AnyCell>, is_temporary: bool) {
         if self.search.is_some() {
             return;
         }
@@ -235,7 +267,7 @@ impl<'a> Writer<'a> {
             known.times += 1;
             known.is_temporary &= is_temporary;
         } else if self.refusals.len() < MOST_REFUSALS {
-            let path = self.path_to_current_field();
+            let path = self.path_to(cell);
             self.refusals.push(Refusal {
                 is_temporary,
                 ..Refusal::at(what, &path)
@@ -256,11 +288,11 @@ impl<'a> Writer<'a> {
         let kind = match unsafe { self.cells.rule_of(cell) } {
             Rule::Written(kind) => kind,
             Rule::WaitedFor(what) => {
-                self.refuse_for_now(what);
+                self.refuse_because_of(what.into(), Some(cell), true);
                 return None;
             }
             Rule::Refused(what) => {
-                self.refuse(what);
+                self.refuse_because_of(what.into(), Some(cell), false);
                 return None;
             }
         };
@@ -288,32 +320,49 @@ impl<'a> Writer<'a> {
         Some(reference)
     }
 
-    /// The fields that lead from a root to the one that is being written, such as "Document → listeners → callback".
-    fn path_to_current_field(&mut self) -> String {
-        let mut path: Vec<_> = self.current_field.iter().rev().copied().collect();
+    /// The fields that lead from a root to `cell`, such as "Document → listeners → callback", or to the field that is
+    /// being written.
+    fn path_to(&mut self, cell: Option<AnyCell>) -> String {
+        let mut path = match (cell, self.writing) {
+            (Some(cell), Some(by)) => self.field_that_leads_to(cell, by),
+            _ => self.current_field.clone(),
+        };
+        path.reverse();
         let mut at = self.writing;
         while let Some(reference) = at.filter(|_| path.len() < LONGEST_PATH) {
             let section = &self.sections[reference.kind as usize];
-            let Met { cell, by } = section.cells[reference.index as usize];
+            let (name_of_kind, Met { cell, by }) = (section.kind.name, section.cells[reference.index as usize]);
             match by {
                 Some(by) => path.extend(self.field_that_leads_to(cell, by).into_iter().rev()),
-                None => path.push(section.kind.name),
+                None => {
+                    let name = self.search(None, reference).name_of_cell;
+                    path.push(name.map_or(Cow::Borrowed(name_of_kind), Cow::Owned));
+                }
             }
             at = by;
         }
         if at.is_some() {
-            path.push("…");
+            path.push(Cow::Borrowed("…"));
         }
         path.reverse();
         path.join(" → ")
     }
 
+    fn field_that_leads_to(&mut self, target: AnyCell, from: Reference) -> Vec<Step> {
+        let found = self.search(Some(target), from).found;
+        found.unwrap_or_else(|| vec![Cow::Borrowed("?")])
+    }
+
     /// NB: Almost nobody asks, so the writer doesn't keep the field for each cell, but writes the record again, to
     /// nowhere.
-    fn field_that_leads_to(&mut self, target: AnyCell, from: Reference) -> Vec<&'static str> {
+    fn search(&mut self, target: Option<AnyCell>, from: Reference) -> Search {
         let section = &self.sections[from.kind as usize];
         let (kind, Met { cell, .. }) = (section.kind, section.cells[from.index as usize]);
-        self.search = Some(Search { target, found: None });
+        self.search = Some(Search {
+            target,
+            found: None,
+            name_of_cell: None,
+        });
         let (output, field) = (
             core::mem::take(&mut self.output),
             core::mem::take(&mut self.current_field),
@@ -322,7 +371,6 @@ impl<'a> Writer<'a> {
         // SAFETY: As in write_record().
         unsafe { (kind.write)(cell, self) };
         (self.output, self.current_field, self.count_of_outer_fields) = (output, field, count_of_outer_fields);
-        let found = self.search.take().and_then(|search| search.found);
-        found.unwrap_or_else(|| vec!["?"])
+        self.search.take().expect("writing a record doesn't end the search")
     }
 }

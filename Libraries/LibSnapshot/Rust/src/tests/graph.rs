@@ -238,6 +238,56 @@ fn everything_in_the_way_is_named_with_the_way_to_it() {
 }
 
 #[test]
+fn a_path_has_the_names_of_cells_and_entries() {
+    static WITH_NAMED_FRIENDS: Kind = Kind {
+        write: |cell, writer| {
+            let person = To::<Person>(cell.cast());
+            writer.name_cell(|| person.name.to_utf8());
+            writer.enter_field("friends");
+            for friend in &*person.friends.borrow() {
+                writer.enter_entry(|| friend.name.to_utf8());
+                friend.write(writer);
+            }
+            writer.enter_field("pet");
+            write_optional_reference(person.pet.get(), writer);
+        },
+        ..PERSON
+    };
+    let person_with_named_friends = |name| {
+        let Person { name, .. } = &*person(name);
+        To::with_rule(Rule::Written(&WITH_NAMED_FRIENDS), |header| Person {
+            header,
+            name: name.clone(),
+            friends: RefCell::default(),
+            pet: Cell::new(None),
+            is_on_the_phone: Cell::new(false),
+            count_of_friends: Cell::new(0),
+        })
+    };
+    let [anna, boris, carla] = ["Anna", "Boris", "Carla"].map(person_with_named_friends);
+    anna.friends.borrow_mut().extend([carla, boris]);
+    boris.pet.set(Some(pet(Rule::Refused("a pet that is not ours"))));
+    carla
+        .friends
+        .borrow_mut()
+        .push(To::with_rule(Rule::Refused("a stranger"), |header| Person {
+            header,
+            name: Utf16String::from_utf8("Dmitri"),
+            friends: RefCell::default(),
+            pet: Cell::new(None),
+            is_on_the_phone: Cell::new(false),
+            count_of_friends: Cell::new(0),
+        }));
+    assert_eq!(
+        words(&save_unchecked(anna).unwrap_err()),
+        [
+            "a stranger (at Anna → Carla → Dmitri)",
+            "a pet that is not ours (at Anna → Boris → pet)",
+        ]
+    );
+}
+
+#[test]
 fn what_is_in_the_way_for_good_somewhere_is_not_temporary() {
     for rules in [
         [Rule::WaitedFor("a pet"), Rule::Refused("a pet")],

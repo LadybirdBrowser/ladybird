@@ -35,7 +35,8 @@ struct Section<'a> {
 
 pub struct Loader<'a> {
     _deferral: &'a dyn DefersCollections,
-    /// What the kinds make their cells in, such as a virtual machine with a heap. Only their crate knows its type.
+    /// What the kinds make their cells in, such as a virtual machine with a heap, and what they know of the page so far.
+    /// Only their crate knows its type.
     pub vm: *const c_void,
     input: ByteReader<'a>,
     sections: Vec<Section<'a>>,
