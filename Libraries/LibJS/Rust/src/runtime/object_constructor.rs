@@ -877,8 +877,7 @@ fn values_from_storage<const ENTRIES: bool>(vm: &Vm, realm: Gc<Realm>, object: G
     let shape = object.shape();
     if !ENTRIES
         && view.is_none()
-        && (object.indexed_storage_kind() == IndexedStorageKind::None
-            || object.indexed_storage_kind() == IndexedStorageKind::Packed)
+        && (object.indexed_storage_kind() == IndexedStorageKind::None || object.indexed_storage_kind().is_packed())
         && shape.has_default_string_properties_in_order()
     {
         let array = Array::create_with_elements(vm, realm, |defer_gc| object.packed_property_values(vm, defer_gc));

@@ -214,3 +214,54 @@ test("integrity levels preserve accessors, symbols and private fields", () => {
     }
     expect(reads).toBe(0);
 });
+
+test("sealing and freezing arrays accounts for holes, length and named properties", () => {
+    for (const array of [[1, 2, 3], [1, , 3], [], Array(10000)]) {
+        const originalKeys = Object.keys(array);
+        const length = array.length;
+        array.extra = 42;
+        Object.seal(array);
+        expect(Object.isSealed(array)).toBeTrue();
+        expect(Object.isFrozen(array)).toBeFalse();
+        expect(Object.keys(array)).toEqual([...originalKeys, "extra"]);
+        expect(Reflect.set(array, length, 1)).toBeFalse();
+        expect(Reflect.set(array, "length", length + 1)).toBeTrue();
+        if (originalKeys.length) {
+            expect(Reflect.set(array, 0, 10)).toBeTrue();
+            expect(Reflect.deleteProperty(array, 0)).toBeFalse();
+            expect(Reflect.set(array, "length", 0)).toBeFalse();
+            expect(array.length).toBe(length);
+        }
+        Object.freeze(array);
+        expect(Object.isFrozen(array)).toBeTrue();
+        expect(Object.isSealed(array)).toBeTrue();
+        expect(Reflect.set(array, 0, 11)).toBeFalse();
+        expect(Reflect.set(array, "length", 0)).toBeFalse();
+        expect(Reflect.set(array, "extra", 3)).toBeFalse();
+        expect(Object.getOwnPropertyDescriptor(array, "length").writable).toBeFalse();
+        expect(Object.keys(array)).toEqual([...originalKeys, "extra"]);
+    }
+});
+
+test("indexed integrity checks honor attributes and preserve accessors", () => {
+    let written = 0;
+    const setter = v => (written = v);
+    const a = Object.defineProperty([1, 2], 101, { set: setter, enumerable: false });
+    Object.seal(a);
+    expect(Object.isFrozen(a)).toBeFalse();
+    expect(Object.isSealed(a)).toBeTrue();
+    Object.freeze(a);
+    a[101] = 20;
+    expect(written).toBe(20);
+    expect(Object.getOwnPropertyDescriptor(a, "101").set).toBe(setter);
+    expect(Object.isFrozen(a)).toBeTrue();
+    const o = { 3: 1, 400000: 2 };
+    Object.preventExtensions(o);
+    expect(Object.isSealed(o)).toBeFalse();
+    Object.seal(o);
+    expect(Object.isSealed(o)).toBeTrue();
+    expect(Object.isFrozen(o)).toBeFalse();
+    Object.freeze(o);
+    expect(Object.isFrozen(o)).toBeTrue();
+    expect(Object.keys(o)).toEqual(["3", "400000"]);
+});

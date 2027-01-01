@@ -443,10 +443,7 @@ impl DescriptorArray {
             if key.is_private() {
                 continue;
             }
-            attributes.set_configurable(false);
-            if level == IntegrityLevel::Frozen {
-                attributes.set_writable(false);
-            }
+            level.apply_to(attributes);
         }
     }
 

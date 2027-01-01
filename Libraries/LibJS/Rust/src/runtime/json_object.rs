@@ -1581,7 +1581,7 @@ impl JSONObject {
             }
         }
 
-        if object.indexed_storage_kind() == IndexedStorageKind::Packed {
+        if object.indexed_storage_kind().is_packed() {
             for index in start..object.indexed_packed_element_count() {
                 Self::serialize_json_indexed_property(vm, state, object, first, index)?;
             }
@@ -1653,7 +1653,7 @@ impl JSONObject {
                     *first = false;
                 }
             }
-            IndexedStorageKind::Packed | IndexedStorageKind::Holey => {
+            _ => {
                 if Self::append_json_indexed_primitives(builder, object, first) != object.indexed_packed_element_count()
                 {
                     return false;

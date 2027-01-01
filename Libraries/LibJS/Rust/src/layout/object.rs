@@ -39,6 +39,13 @@ pub enum IndexedStorageKind {
     Packed,
     Holey,
     Dictionary,
+    /// Packed and holey data properties with uniform non-default attributes. All are
+    /// enumerable and non-configurable. Only the sealed kinds are writable. Keeping
+    /// these distinct excludes them from stores checking for Packed or Holey.
+    Sealed,
+    Frozen,
+    HoleySealed,
+    HoleyFrozen,
 }
 
 /// The bits of Object::class_bits of an array.

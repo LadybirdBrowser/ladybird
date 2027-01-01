@@ -13,6 +13,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::member::ValueStorageSlot;
 use crate::layout::value::Value;
+use crate::runtime::object::IntegrityLevel;
 use crate::runtime::property_attributes::{DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::value_storage;
 
@@ -245,15 +246,44 @@ impl IndexedDictionary {
         self.count.set(self.count.get() - 1);
     }
 
-    /// Calls `callback` with the index and the value and attributes of every element, in no particular order.
-    pub fn for_each(&self, mut callback: impl FnMut(u32, ValueAndAttributes)) {
-        for entry in 0..self.capacity.get() {
+    /// Table positions and keys of the live entries, in no particular order.
+    fn entries(&self) -> impl Iterator<Item = (u32, u32, PropertyAttributes)> {
+        (0..self.capacity.get()).filter_map(|entry| {
             let word = self.index_word(entry);
-            if is_element(word) {
-                let (index, attributes) = decode_index(word);
-                callback(index, ValueAndAttributes::new(self.value_word(entry), attributes));
+            if !is_element(word) {
+                return None;
+            }
+            let (index, attributes) = decode_index(word);
+            Some((entry, index, attributes))
+        })
+    }
+
+    pub fn for_each(&self, mut callback: impl FnMut(u32, ValueAndAttributes)) {
+        self.entries().for_each(|(entry, index, attributes)| {
+            callback(index, ValueAndAttributes::new(self.value_word(entry), attributes));
+        });
+    }
+
+    /// Change all index words in place, without sorting the keys or looking up the entries again.
+    pub(super) fn set_integrity_level(&self, level: IntegrityLevel) {
+        for (entry, index, mut attributes) in self.entries() {
+            level.apply_to(&mut attributes);
+            // SAFETY: The entry is within the table and an index word holds no cell.
+            unsafe {
+                self.table
+                    .get()
+                    .add(entry as usize * VALUES_PER_ENTRY)
+                    .write(encode_index(index, attributes));
             }
         }
+        self.non_default_count.set(self.count.get());
+    }
+
+    pub(super) fn has_integrity_level(&self, level: IntegrityLevel) -> bool {
+        if self.all_have_default_attributes() {
+            return self.size() == 0;
+        }
+        self.entries().all(|(_, _, attributes)| level.allows(attributes))
     }
 
     /// Whether every element has the default attributes.

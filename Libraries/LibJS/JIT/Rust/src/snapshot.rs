@@ -1225,10 +1225,8 @@ intrinsics! {
     /// `Reflect.isExtensible`.
     ReflectIsExtensible;
     /// `Object.isFrozen`.
-    // NB: The helpers also decline for non-extensible objects whose own properties are not only those of
-    //     their shape, like arrays with elements. They read the attributes of the properties of the shape,
-    //     and whether the values of the properties are accessors.
-    ObjectIsFrozen: helper(Value; [Value] => Lookup, reads(NAMED));
+    // NB: The helpers read extensibility, named and indexed attributes and array length writability.
+    ObjectIsFrozen: helper(Value; [Value] => Lookup, reads(NAMED | ELEMENTS_AND_COUNTS));
     /// `Object.isSealed`.
     ObjectIsSealed: like(ObjectIsFrozen);
     /// `String.fromCharCode`.
