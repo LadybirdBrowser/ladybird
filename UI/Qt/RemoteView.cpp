@@ -177,6 +177,13 @@ void RemoteView::reload(WebView::BypassCache bypass_cache)
     HubConnection::the().async_view_reload(view_id(), move(bypass_cache));
 }
 
+void RemoteView::run_command_for_document(Web::HTML::CrossProcessId document_id, WebView::DocumentCommand command)
+{
+    if (first_is_one_of(command, WebView::DocumentCommand::Reload, WebView::DocumentCommand::ReloadBypassingCache))
+        cancel_external_url_from_address_bar();
+    HubConnection::the().async_view_run_command_for_document(view_id(), document_id, command);
+}
+
 RemoteView::~RemoteView()
 {
     release_navigation_once_opened();

@@ -64,9 +64,10 @@ public:
     struct ReloadRequest {
         struct Document {
             Web::HTML::CrossProcessId id;
-            URL::URL entry_url;
+            // The URL of its entry when it asked for the reload itself.
+            Optional<URL::URL> entry_url;
         };
-        // The document that asked for the reload, and the URL of its entry then. The browser's UI names none.
+        // The document that asked for the reload, or that the user asked to reload with a key.
         Optional<Document> document;
         bool bypasses_cache { false };
     };
@@ -200,7 +201,7 @@ public:
     Vector<NonnullRefPtr<CanonicalSessionHistoryEntry>> queued_same_document_session_history_entries(CanonicalNavigable const&) const;
     ByteString queued_same_document_session_history_entries_for_debug() const;
 
-    void reload(BypassCache, Optional<Utf16String> navigation_id = {});
+    void reload(BypassCache, Optional<Utf16String> navigation_id = {}, Optional<Web::HTML::CrossProcessId> only_document = {});
     void stop_loading();
     static CanonicalTraversable& create_a_new_top_level_traversable(Web::HTML::CrossProcessId id, Optional<CanonicalNavigable&> opener, Web::HTML::SessionHistoryEntryDescriptor initial_history_entry, Web::HTML::CrossProcessId document_id, Optional<Web::HTML::EnvironmentId> environment_id = {}, Web::HTML::SandboxingFlagSet popup_sandboxing_flags = {});
     static CanonicalTraversable* traversable_containing(Web::HTML::CrossProcessId navigable_id);

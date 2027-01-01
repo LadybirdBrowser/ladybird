@@ -544,6 +544,15 @@ void EventLoop::process_input_events() const
             else if (page.has_local_traversable())
                 root = page.local_traversable();
 
+            // A key is for the document that the tab showed as it was pressed. One sent to a page that only hosted frames
+            // of it names none, and the tab still shows those while a stand-in waits for the page's own document.
+            if (auto const* key_event = event.event.get_pointer<Web::KeyEvent>()) {
+                auto hosts_document = page.has_local_traversable() && !page.local_traversable()->is_provisional();
+                auto document = hosts_document ? page.local_traversable()->active_document() : nullptr;
+                if ((document ? document->optional_id() : OptionalNone {}) != key_event->document_id)
+                    root = nullptr;
+            }
+
             if (!root) {
                 finish_handling_coalesced_input_events(event);
                 finish_handling_input_event(input_event_id(event.event), EventResult::Dropped, InputRoutingDecision::DroppedWithoutLocalRoot);

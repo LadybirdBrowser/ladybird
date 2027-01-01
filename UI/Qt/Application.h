@@ -18,6 +18,7 @@
 #include <LibCore/Process.h>
 #include <LibIPC/Reply.h>
 #include <LibURL/URL.h>
+#include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebCommon/Loader/NavigatorCompatibilityMode.h>
 #include <LibWebCommon/Page/PageId.h>
 #include <LibWebView/Application.h>
@@ -216,6 +217,17 @@ public:
 
     // The page that the user looks at, in the current tab of the active window, or in a window of an extension.
     WebContentView* active_view() const;
+
+    // Runs the browser's shortcut for a key that the page in a view got first and left to the browser. The document is
+    // the one that the view showed as the key was pressed.
+    void run_shortcut_after_page(WebContentView&, QKeyEvent&, Optional<Web::HTML::CrossProcessId> document_id);
+    struct ShortcutAfterPage {
+        int event_loop_level { 0 };
+        WebContentView* view { nullptr };
+        Web::HTML::CrossProcessId document_id;
+    };
+    Optional<ShortcutAfterPage const&> shortcut_after_page() const;
+
     Tab* active_tab() const { return m_active_window ? m_active_window->current_tab() : nullptr; }
     void update_reopen_recently_closed_actions() const;
     void update_actions_for_active_view() const;
@@ -544,6 +556,7 @@ private:
     HashMap<u64, NonnullRefPtr<WebView::ExternalURLHandler>> m_external_url_handlers;
     u64 m_next_external_url_handler_id { 1 };
     BrowserWindow* m_active_window { nullptr };
+    Optional<ShortcutAfterPage> m_shortcut_after_page;
     OwnPtr<ProcessManagerWindow> m_process_manager_window;
     OwnPtr<CompositorLayersWindow> m_compositor_layers_window;
     QPointer<WebContentView> m_view_picking_compositor_layer;

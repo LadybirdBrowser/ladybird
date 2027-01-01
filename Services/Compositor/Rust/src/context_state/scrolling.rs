@@ -1494,6 +1494,7 @@ mod tests {
             native_editing_binding_resolved: false,
             physical_key: key,
             unmodified_key: key,
+            document_id: None,
         }
     }
 
