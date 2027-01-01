@@ -79,7 +79,9 @@ impl StyleEngine {
         clock: &mut TransactionClock,
     ) -> Vec<PublishedStyleDeltaRecord> {
         self.reclaim_unreachable_computed_records();
-        for (node, input) in std::mem::take(&mut self.host.deferred_element_style_inputs) {
+        let deferred_inputs = std::mem::take(&mut self.host.deferred_element_style_inputs);
+        self.host.deferred_element_style_inputs_moved |= !deferred_inputs.is_empty();
+        for (node, input) in deferred_inputs {
             self.host.element_inputs.note_style_input(
                 node,
                 ElementStyleInput {

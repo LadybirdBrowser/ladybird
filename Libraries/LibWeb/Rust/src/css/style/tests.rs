@@ -1193,6 +1193,22 @@ fn installing_a_hover_wave_consumes_the_elements_input_even_if_its_composition_s
 }
 
 #[test]
+fn a_style_update_tells_the_host_that_it_took_the_inputs_deferred_without_a_document_root() {
+    let (mut engine, nodes) = nested_document();
+    discard_transaction(&mut engine);
+    let node = nodes[0];
+    engine.record_derived_element_style_input(node, input_types::STYLE_REACTION_RECOMPUTE_STYLE, 0);
+    engine.flush_without_document_root();
+    assert!(
+        engine
+            .take_moved_deferred_element_style_inputs()
+            .is_some_and(|inputs| inputs.iter().any(|&(deferred, ..)| deferred == node))
+    );
+    engine.run_style_update(node);
+    assert_eq!(engine.take_moved_deferred_element_style_inputs(), Some(Vec::new()));
+}
+
+#[test]
 fn held_style_records_outlive_engine_assignments_and_release_on_retirement() {
     let mut engine = StyleEngine::new();
     let mut raw_nodes = [0; 2];
