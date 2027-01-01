@@ -200,6 +200,13 @@ impl<'a> OutOfFlowBox<'a> {
     }
 }
 
+/// What references an anchor by its name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AnchorNameSource {
+    PositionAnchor,
+    AnchorFunction,
+}
+
 /// An element or pseudo-element that may be an anchor, with the box it would anchor with.
 #[derive(Clone, Copy)]
 struct AnchorCandidate {
@@ -510,7 +517,11 @@ impl AbsposEngine<'_> {
     fn default_anchor(&self, positioned_box: Node) -> Option<Node> {
         let style = self.style(positioned_box);
         match style.anchor().position_anchor_type {
-            3 => self.anchor_lookup(positioned_box, style.position_anchor_name()),
+            3 => self.anchor_lookup(
+                positioned_box,
+                style.position_anchor_name(),
+                AnchorNameSource::PositionAnchor,
+            ),
             0 if style.anchor().position_area.as_slice().is_empty() => None,
             0 | 2 => {
                 let arena = self.pass.arena();
@@ -560,13 +571,13 @@ impl AbsposEngine<'_> {
                 .any(|margin| margin.references_default_anchor())
     }
 
-    /// The box `anchor_name` names for `positioned_box`.
+    /// The box `anchor_name`, which `source` references, names for `positioned_box`.
     ///
-    /// https://drafts.csswg.org/css-shadow-1/#tree-scoped-name
-    /// An anchor name is tree-scoped: the search starts in the tree scope the querying element is
-    /// in, and when that is a shadow tree and nothing acceptable is found there, it continues in the
-    /// tree scope of the shadow host, up to the document tree.
-    fn anchor_lookup(&self, positioned_box: Node, anchor_name: usize) -> Option<Node> {
+    /// https://drafts.csswg.org/css-anchor-position-1/#name
+    /// An anchor name is a loosely matched tree-scoped name: the search starts in the tree scope of the reference, and
+    /// when that is a shadow tree and nothing acceptable is found there, it continues in the tree scope of the shadow
+    /// host, up to the document tree.
+    fn anchor_lookup(&self, positioned_box: Node, anchor_name: usize, source: AnchorNameSource) -> Option<Node> {
         let arena = self.pass.arena();
         // A pseudo-element queries from its generator. Any other anonymous box stands for no element
         // and has no tree scope to search.
@@ -580,11 +591,25 @@ impl AbsposEngine<'_> {
         let querier_scope_start = if is_pseudo_element {
             Some(querying_element)
         } else {
-            arena.style_node_parent(querying_element)
+            arena.style_node_flat_tree_parent(querying_element)
         };
         let containing_block = arena.node_containing_block_if_live(positioned_box)?;
-        let mut scope_host = arena.tree_scope_host(querying_element);
-        loop {
+        // FIXME: An anchor function, and the position-anchor of a pseudo-element, are also in the tree scope that their
+        //        declaration was written in. Until then, those of a pseudo-element of a shadow host that find nothing in
+        //        the tree scope of the host are in the tree that it hosts, as with :host::before.
+        let hosts_shadow_tree =
+            |element| arena.with_style_store(|engine| engine.shadow_root_and_assigned_nodes(element).0.is_some());
+        let hosted_scope = (is_pseudo_element && hosts_shadow_tree(querying_element)).then_some(Some(querying_element));
+        let first_scope = match source {
+            AnchorNameSource::PositionAnchor if !is_pseudo_element => {
+                arena.tree_scope_host_of_position_anchor(querying_element)
+            }
+            _ => arena.tree_scope_host(querying_element),
+        };
+        let scopes_around = std::iter::successors(Some(first_scope), |&scope_host| {
+            scope_host.map(|scope_host| arena.tree_scope_host(scope_host))
+        });
+        for scope_host in scopes_around.chain(hosted_scope) {
             // https://drafts.csswg.org/css-anchor-position-1/#anchor-scope
             // NB: An anchor-scope element both keeps the matching anchor names of its subtree from everything outside
             //     it, and limits lookups from its descendants to anchors inside it. So an anchor is visible exactly
@@ -637,8 +662,8 @@ impl AbsposEngine<'_> {
             if let Some(found) = found {
                 return Some(found.row);
             }
-            scope_host = arena.tree_scope_host(scope_host?);
         }
+        None
     }
 
     /// Whether the anchor candidate `a` comes before `b` in tree order, where a pseudo-element comes in its place among
@@ -689,8 +714,8 @@ impl AbsposEngine<'_> {
         })
     }
 
-    /// The nearest inclusive ancestor of `element` whose anchor-scope covers `anchor_name`, among the elements of the
-    /// tree scope `scope_host` names.
+    /// The nearest inclusive flat tree ancestor of `element` whose anchor-scope covers `anchor_name`, where that was
+    /// declared in the tree scope `scope_host` names.
     /// https://drafts.csswg.org/css-anchor-position-1/#anchor-scope
     fn nearest_anchor_scope(
         &self,
@@ -707,12 +732,12 @@ impl AbsposEngine<'_> {
                 // The <anchor-name> represents a strictly matched tree-scoped name, i.e. it can only match against
                 // anchor names in the same shadow tree.
                 if (anchor.anchor_scope_all || anchor.anchor_scope_names.raws().contains(&anchor_name))
-                    && arena.tree_scope_host(current) == scope_host
+                    && arena.tree_scope_host_of_anchor_scope(current) == scope_host
                 {
                     return Some(current);
                 }
             }
-            candidate = arena.style_node_parent(current);
+            candidate = arena.style_node_flat_tree_parent(current);
         }
         None
     }
@@ -1813,7 +1838,7 @@ unsafe extern "C" fn resolve_anchor_non_math_function(context: *mut c_void, valu
 
     let bound_anchor_name = has_anchor_name.then(|| explicit_anchor_name.to_fly_string());
     let anchor_box = if let Some(name) = &bound_anchor_name {
-        engine.anchor_lookup(context.positioned_box, name.raw())
+        engine.anchor_lookup(context.positioned_box, name.raw(), AnchorNameSource::AnchorFunction)
     } else {
         engine.default_anchor(context.positioned_box)
     };

@@ -5,6 +5,7 @@
     .scroller { overflow: scroll; width: 100px; height: 100px; }
     .content { height: 300px; }
     #target { animation: anim 1s linear; animation-timeline: --t; }
+    #host::part(scroller) { scroll-timeline: --t; }
 </style>
 <div id="host"><div id="slotted" class="scroller" style="scroll-timeline: --t"><div class="content"></div></div></div>
 <div id="target"></div>
@@ -15,7 +16,7 @@
         const shadow = document.getElementById("host").attachShadow({ mode: "open" });
         shadow.innerHTML = `<style>.scroller { overflow: scroll; width: 100px; height: 100px; } .content { height: 300px; }</style>
             <slot></slot>
-            <div id="in-shadow" class="scroller" style="scroll-timeline: --t"><div class="content"></div></div>`;
+            <div id="in-shadow" class="scroller" part="scroller"><div class="content"></div></div>`;
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         const source = document.getElementById("target").getAnimations()[0].timeline.source;
         println(`source: ${source === shadow.getElementById("in-shadow") ? "in-shadow" : source && source.id}`);

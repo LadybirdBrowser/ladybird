@@ -174,12 +174,14 @@ fn begin_move(
     // A move into another tree scope keeps the style of the elements it takes along, so nothing unregisters the anchor
     // names they registered in the old scope. The elements of shadow trees inside the moved subtree stay in their own
     // scope. The moving steps register the names in the new scope.
-    if node.is_connected() && old_parent_root != new_parent.root() {
+    // NB: A slotted element can also have names in the scope of the shadow tree that it is slotted into, which the move
+    //     can take it out of.
+    if node.is_connected() && (old_parent_root != new_parent.root() || node.assigned_slot().is_some()) {
         for element in node
             .inclusive_descendants()
             .filter(|descendant| descendant.is_element())
         {
-            unregister_anchor_names_before_leaving_tree_scope(main_thread, element, old_parent_root);
+            unregister_anchor_names_before_leaving_tree_scope(main_thread, element);
         }
     }
     holds_a_propagating_state_source

@@ -1265,6 +1265,8 @@ struct StyleNodeTables {
     /// The elements carrying each anchor name, in tree order. The DOM's registry republishes a
     /// name's list whenever it changes.
     anchor_name_elements: CowMap<ScopedAnchorName, Vec<StyleNodeID>>,
+    /// The elements whose anchor properties were declared in another tree scope than the one they are in.
+    anchor_tree_scopes: CowMap<StyleNodeID, AnchorTreeScopes>,
     implicit_anchor_elements: CowMap<StyleNodeID, StyleNodeID>,
     /// Elements that have served as implicit anchors retain their geometry until their identity is retired.
     implicit_anchor_candidates: CowSet<StyleNodeID>,
@@ -1312,6 +1314,14 @@ fn pseudo_element_scroll_offset_index(generated_for: u8) -> usize {
         "only a synthetic pseudo-element scrolls"
     );
     usize::from(generated_for - GENERATED_FOR_AFTER)
+}
+
+/// The shadow hosts of the tree scopes that the anchor properties of an element were declared in, or none for that of the
+/// document, where that is not the tree scope the element is in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct AnchorTreeScopes {
+    pub(crate) anchor_scope: Option<Option<StyleNodeID>>,
+    pub(crate) position_anchor: Option<Option<StyleNodeID>>,
 }
 
 /// An anchor name as a tree scope registers it.
@@ -2911,6 +2921,36 @@ impl LayoutNodeArena {
         }
     }
 
+    pub(crate) fn set_anchor_tree_scopes(&mut self, element: StyleNodeID, scopes: AnchorTreeScopes) {
+        let old_scopes = if scopes == AnchorTreeScopes::default() {
+            self.style_node_tables.anchor_tree_scopes.remove(&element)
+        } else {
+            self.style_node_tables.anchor_tree_scopes.insert(element, scopes)
+        };
+        // NB: The same name can come from another style sheet with a change of style that affects no layout.
+        let row = self.bound_row(element);
+        if old_scopes.unwrap_or_default().position_anchor != scopes.position_anchor && self.slot_is_live(row) {
+            self.mark_positioned_box_for_layout(row);
+        }
+    }
+
+    /// The shadow host of the tree scope that the anchor-scope of `element` was declared in, or none for the document.
+    pub(crate) fn tree_scope_host_of_anchor_scope(&self, element: StyleNodeID) -> Option<StyleNodeID> {
+        let scopes = self.style_node_tables.anchor_tree_scopes.get(&element);
+        scopes
+            .and_then(|scopes| scopes.anchor_scope)
+            .unwrap_or_else(|| self.tree_scope_host(element))
+    }
+
+    /// The shadow host of the tree scope that the position-anchor of `element` was declared in, or none for the
+    /// document.
+    pub(crate) fn tree_scope_host_of_position_anchor(&self, element: StyleNodeID) -> Option<StyleNodeID> {
+        let scopes = self.style_node_tables.anchor_tree_scopes.get(&element);
+        scopes
+            .and_then(|scopes| scopes.position_anchor)
+            .unwrap_or_else(|| self.tree_scope_host(element))
+    }
+
     /// The last element in tree order registered under `anchor_name` in the tree scope hosted by
     /// `scope_host` that `is_acceptable` accepts.
     pub(crate) fn last_element_with_anchor_name(
@@ -2931,9 +2971,9 @@ impl LayoutNodeArena {
             .find(is_acceptable)
     }
 
-    /// The parent element of `element` in the style tree, if any.
-    pub(crate) fn style_node_parent(&self, element: StyleNodeID) -> Option<StyleNodeID> {
-        self.with_style_store(|engine| engine.dom_parent(element))
+    /// The parent of `element` in the flat tree, where it is in that.
+    pub(crate) fn style_node_flat_tree_parent(&self, element: StyleNodeID) -> Option<StyleNodeID> {
+        self.with_style_store(|engine| engine.inheritance_parent(element))
     }
 
     /// The shadow host of the shadow tree `element` is in, or none in the document tree. A shadow
@@ -3154,6 +3194,7 @@ impl LayoutNodeArena {
             svg_text_positions,
             css_box_mask_layer_references,
             anchor_name_elements,
+            anchor_tree_scopes,
             implicit_anchor_elements,
             implicit_anchor_candidates,
             identities_in_focused_text_control,
@@ -3174,6 +3215,7 @@ impl LayoutNodeArena {
             svg_text_positions.remove(&style_node);
             let removed_mask_layer_references = css_box_mask_layer_references.remove(&style_node);
             math_attribute_facts.remove(&style_node);
+            anchor_tree_scopes.remove(&style_node);
             implicit_anchor_elements.retain(|element, anchor| *element != style_node && *anchor != style_node);
             let removed_implicit_anchor = implicit_anchor_candidates.remove(&style_node);
             element_scroll_offsets.remove(&style_node);

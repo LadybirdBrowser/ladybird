@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Should be able to set anchor-name to a shadow DOM part and anchor to it
+Pass	Should be able to set anchor-name to the shadow host and anchor to it

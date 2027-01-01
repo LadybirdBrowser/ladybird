@@ -624,10 +624,7 @@ pub(super) fn removing_steps(
         }
         // Only an element with an installed style could have registered anchor names.
         if has_installed_style {
-            // NB: An element that left with its shadow host still has its shadow root, which holds its anchor names.
-            let root = removed_node.root();
-            let anchor_name_root = if root.is_shadow_root() { root } else { old_root };
-            unregister_anchor_names_before_leaving_tree_scope(main_thread, removed_node, anchor_name_root);
+            unregister_anchor_names_before_leaving_tree_scope(main_thread, removed_node);
         }
     }
 
@@ -672,15 +669,11 @@ pub(super) fn children_changed_steps(main_thread: &mut MainThread<'_>, element: 
     }
 }
 
-/// Unregisters the anchor names `element` registered in the tree scope `tree_root` is the root of.
-pub(super) fn unregister_anchor_names_before_leaving_tree_scope(
-    main_thread: &MainThread<'_>,
-    element: NodeRef,
-    tree_root: NodeRef,
-) {
+/// Unregisters the anchor names of `element` from the tree scope that they are registered in.
+pub(super) fn unregister_anchor_names_before_leaving_tree_scope(main_thread: &MainThread<'_>, element: NodeRef) {
     // Positioned boxes in the scope left behind may hold geometry resolved against these names, which the partial
     // relayout planner's subtree check can no longer see.
-    if anchor_name_map::unregister_names_of(main_thread, element, tree_root) {
+    if anchor_name_map::unregister_names_of(main_thread, element) {
         record_partial_relayout_escape(main_thread, element, "AnchorNamesUnregisteredByElementRemoval");
     }
 }
@@ -694,7 +687,7 @@ pub(super) fn moving_steps(
     subtree_root: NodeRef,
 ) {
     if moved_node.is_connected() {
-        anchor_name_map::register_again_after_move(main_thread, moved_node);
+        anchor_name_map::register_again_after_move(main_thread, moved_node, subtree_root, old_ancestor.root());
     }
 
     if is_subtree_root == IsSubtreeRoot::Yes {

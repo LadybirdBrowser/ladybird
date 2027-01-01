@@ -22,12 +22,14 @@ use super::timeline::{
     ViewTimelineState,
 };
 use super::timeline_host::{create_timeline, document_animations, update_current_time_from_layout};
+use crate::css::property_metadata::property_id;
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
 use crate::css::style_compute::{TimelineScope, timeline_declarations, timeline_scope};
 use crate::dom::cssom_view::document_element;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::slots::{assigned_node, assigned_node_count};
+use crate::dom::tree_scoped_names::{is_tree_within, root_of_declaring_tree};
 use crate::dom::tree_version::dom_tree_version;
 use crate::html::offset_parent::flat_tree_parent_element;
 use crate::stage::MainThread;
@@ -36,6 +38,8 @@ crate::stage::main_thread_ffi_entries!(without_host);
 
 struct Declaration {
     name: RetainedUtf16FlyString,
+    /// The root of the tree that the style sheet which declares the timeline is in.
+    tree_root: NodeRef,
     is_view: bool,
     axis: u8,
     view_inset: ViewTimelineInset,
@@ -46,19 +50,46 @@ struct DeclaringElement {
     declarations: Vec<Declaration>,
     scopes_all_names: bool,
     scoped_names: Vec<RetainedUtf16FlyString>,
+    /// The root of the tree that the style sheet which scopes the names is in.
+    tree_root_of_scope: NodeRef,
+}
+
+/// A reference to a timeline by name from a style sheet.
+/// https://drafts.csswg.org/css-shadow-1/#css-tree-scoped-reference
+#[derive(Clone, Copy)]
+struct TimelineReference {
+    name: usize,
+    /// The root of the tree that the style sheet is in.
+    tree_root: NodeRef,
 }
 
 impl DeclaringElement {
-    fn declaration_named(&self, name: usize) -> Option<&Declaration> {
+    /// The timeline the element defines that `reference` matches, which is one of its name from the tree that the
+    /// reference is in, or a tree around that.
+    fn declaration_for(&self, reference: TimelineReference) -> Option<&Declaration> {
         // NB: Of the declarations that share a name, the last one is the one the element defines.
-        self.declarations
-            .iter()
-            .rev()
-            .find(|declaration| declaration.name.raw() == name)
+        self.declarations.iter().rev().find(|declaration| {
+            declaration.name.raw() == reference.name && is_tree_within(reference.tree_root, declaration.tree_root)
+        })
     }
 
-    fn scopes(&self, name: usize) -> bool {
+    /// Whether the element defines a timeline by `name` from the tree whose root has the compressed address `tree_root`.
+    fn declares_in_tree(&self, name: usize, tree_root: u32) -> bool {
+        self.declarations.iter().any(|declaration| {
+            declaration.name.raw() == name && declaration.tree_root.pointer().compressed() == tree_root
+        })
+    }
+
+    fn declares(&self, reference: TimelineReference) -> bool {
+        self.declaration_for(reference).is_some()
+    }
+
+    fn scopes_name(&self, name: usize) -> bool {
         self.scopes_all_names || self.scoped_names.iter().any(|scoped| scoped.raw() == name)
+    }
+
+    fn scopes(&self, reference: TimelineReference) -> bool {
+        self.scopes_name(reference.name) && is_tree_within(reference.tree_root, self.tree_root_of_scope)
     }
 }
 
@@ -70,7 +101,7 @@ pub(crate) struct NamedTimelines {
     declaring_element_indices: HashMap<u32, usize>,
     collected_dom_tree_version: Option<u64>,
     collected_declarations_generation: Option<u64>,
-    timelines: HashMap<(u32, usize), (RetainedUtf16FlyString, TimelineHandle)>,
+    timelines: HashMap<(u32, usize, u32), (RetainedUtf16FlyString, TimelineHandle)>,
     /// The inactive timelines of names that elements scope with no timeline of that name among their descendants.
     inactive_timelines: HashMap<(u32, usize), (RetainedUtf16FlyString, TimelineHandle)>,
     tracked_animations_need_update: bool,
@@ -122,10 +153,19 @@ impl NamedTimelines {
                 declarations: Vec::new(),
                 scopes_all_names: false,
                 scoped_names: Vec::new(),
+                tree_root_of_scope: root_of_declaring_tree(main_thread, None, node, property_id::TIMELINE_SCOPE),
             };
+            let root_of = |property| root_of_declaring_tree(main_thread, None, node, property);
+            let tree_root_of_scroll_timelines = root_of(property_id::SCROLL_TIMELINE_NAME);
+            let tree_root_of_view_timelines = root_of(property_id::VIEW_TIMELINE_NAME);
             timeline_declarations(values, |declaration| {
                 declaring_element.declarations.push(Declaration {
                     name: declaration.name.to_fly_string(),
+                    tree_root: if declaration.is_view {
+                        tree_root_of_view_timelines
+                    } else {
+                        tree_root_of_scroll_timelines
+                    },
                     is_view: declaration.is_view,
                     axis: declaration.axis,
                     // SAFETY: The calculations of the inset are live style values the style holds.
@@ -143,17 +183,25 @@ impl NamedTimelines {
         //     timeline up again.
         let indices = &self.declaring_element_indices;
         let elements = &self.declaring_elements;
-        self.timelines.retain(|&(element, name), _| {
+        self.timelines.retain(|&(element, name, tree_root), _| {
             indices
                 .get(&element)
-                .is_some_and(|&index| elements[index].declaration_named(name).is_some())
+                .is_some_and(|&index| elements[index].declares_in_tree(name, tree_root))
         });
-        self.inactive_timelines
-            .retain(|&(element, name), _| indices.get(&element).is_some_and(|&index| elements[index].scopes(name)));
+        self.inactive_timelines.retain(|&(element, name), _| {
+            indices
+                .get(&element)
+                .is_some_and(|&index| elements[index].scopes_name(name))
+        });
     }
 
     // https://drafts.csswg.org/scroll-animations-1/#target-timeline
-    fn target_timeline_declaration(&self, owner: OwningElement, document: NodeRef, name: usize) -> TargetTimeline {
+    fn target_timeline_declaration(
+        &self,
+        owner: OwningElement,
+        document: NodeRef,
+        reference: TimelineReference,
+    ) -> TargetTimeline {
         // Whether |descendant| is a flat tree descendant of |ancestor| that a timeline name it defines is in scope for:
         // no element between them limits the scope of |name| to its own descendants.
         // INTEROP: The spec looks at all flat tree descendants, but like other browsers, a timeline inside an element
@@ -166,7 +214,7 @@ impl NamedTimelines {
                 }
                 if self
                     .declaring_element(current)
-                    .is_some_and(|declaring| declaring.scopes(name))
+                    .is_some_and(|declaring| declaring.scopes(reference))
                 {
                     return false;
                 }
@@ -183,23 +231,25 @@ impl NamedTimelines {
             let declaring_element = (!is_pseudo_element).then(|| self.declaring_element(current)).flatten();
 
             // If element defines a timeline matching name,
-            if declaring_element.is_some_and(|declaring| declaring.declaration_named(name).is_some()) {
+            if declaring_element.is_some_and(|declaring| declaring.declares(reference)) {
                 // That timeline.
-                return TargetTimeline::DeclaredBy(current);
+                return TargetTimeline::DeclaredBy(current, reference);
             }
 
             // Otherwise, if name is scoped by element, or if element is the document element,
-            let is_scoped_by_element = declaring_element.is_some_and(|declaring| declaring.scopes(name));
+            let is_scoped_by_element = declaring_element.is_some_and(|declaring| declaring.scopes(reference));
             if is_scoped_by_element || (!is_pseudo_element && document_element(document) == Some(current)) {
                 // The last defined timeline matching name among element's flat tree descendants in flat tree order, or,
                 // if no such timeline exists, an inactive timeline.
                 // INTEROP: Like other browsers, a name nothing scopes or defines leaves the animation without a
                 //          timeline rather than with an inactive one.
-                let declared_by = self.declaring_elements.iter().rev().find(|candidate| {
-                    candidate.declaration_named(name).is_some() && is_in_scope_of(candidate.element, current)
-                });
+                let declared_by = self
+                    .declaring_elements
+                    .iter()
+                    .rev()
+                    .find(|candidate| candidate.declares(reference) && is_in_scope_of(candidate.element, current));
                 return match declared_by {
-                    Some(candidate) => TargetTimeline::DeclaredBy(candidate.element),
+                    Some(candidate) => TargetTimeline::DeclaredBy(candidate.element, reference),
                     None if is_scoped_by_element => TargetTimeline::InactiveScopedBy(current),
                     None => TargetTimeline::None,
                 };
@@ -222,7 +272,7 @@ impl NamedTimelines {
 /// What the target timeline lookup found for a timeline name.
 enum TargetTimeline {
     /// The timeline that the element declares.
-    DeclaredBy(NodeRef),
+    DeclaredBy(NodeRef, TimelineReference),
     /// An inactive timeline, as the element scopes the name with no timeline of that name among its descendants.
     InactiveScopedBy(NodeRef),
     None,
@@ -282,23 +332,28 @@ fn for_each_flat_tree_inclusive_descendant(node: NodeRef, callback: &mut impl Fn
     }
 }
 
-/// The timeline `element` defines by `name`, which keeps its identity while its axis and inset change.
+/// The timeline `element` defines that `reference` matches, which keeps its identity while its axis and inset change.
 fn timeline_for(
     state: &RefCell<NamedTimelines>,
     document: NonNull<c_void>,
     element: NodeRef,
-    name: usize,
+    reference: TimelineReference,
     roots: AnimationRoots<'_>,
 ) -> TimelineHandle {
-    let key = (element.pointer().compressed(), name);
-    let (existing, axis, is_view, view_inset, name) = {
+    let (key, existing, axis, is_view, view_inset, name) = {
         let state = state.borrow();
         let declaration = state
             .declaring_element(element)
-            .and_then(|declaring| declaring.declaration_named(name))
+            .and_then(|declaring| declaring.declaration_for(reference))
             .expect("the element declares the timeline");
+        let key = (
+            element.pointer().compressed(),
+            reference.name,
+            declaration.tree_root.pointer().compressed(),
+        );
         let existing = state.timelines.get(&key).map(|(_, timeline)| timeline.clone());
         (
+            key,
             existing,
             declaration.axis,
             declaration.is_view,
@@ -388,11 +443,33 @@ pub(crate) unsafe fn target_timeline(
     let state = refreshed_state(&main_thread, document, declarations_generation, true)?;
     // SAFETY: The document is a live node.
     let document_node = unsafe { NodeRef::from_cell_unchecked(document.cast()) };
-    let target = state
-        .borrow()
-        .target_timeline_declaration(owner, document_node, name.raw());
+    // SAFETY: The owner of an animation is a live element.
+    let owning_element = unsafe { NodeRef::from_cell_unchecked(owner.element.cast()) };
+    let target_in_scope_of = |tree_root| {
+        let reference = TimelineReference {
+            name: name.raw(),
+            tree_root,
+        };
+        state
+            .borrow()
+            .target_timeline_declaration(owner, document_node, reference)
+    };
+    // FIXME: The animation-timeline of a pseudo-element is also in the tree scope that it was declared in. Until then, one
+    //        of a shadow host that names nothing in the tree of the host is in the tree that it hosts, as with
+    //        :host::before.
+    let target = if owner.pseudo_element.is_some() {
+        match (target_in_scope_of(owning_element.root()), owning_element.shadow_root()) {
+            (TargetTimeline::None, Some(shadow_root)) => target_in_scope_of(shadow_root),
+            (target, _) => target,
+        }
+    } else {
+        let property = property_id::ANIMATION_TIMELINE;
+        target_in_scope_of(root_of_declaring_tree(&main_thread, None, owning_element, property))
+    };
     match target {
-        TargetTimeline::DeclaredBy(element) => Some(timeline_for(&state, document, element, name.raw(), roots)),
+        TargetTimeline::DeclaredBy(element, reference) => {
+            Some(timeline_for(&state, document, element, reference, roots))
+        }
         TargetTimeline::InactiveScopedBy(element) => Some(inactive_timeline_for(&state, document, element, name)),
         TargetTimeline::None => None,
     }
