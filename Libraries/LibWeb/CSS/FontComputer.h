@@ -18,7 +18,6 @@ extern "C" {
 GC::ForeignCell* web_css_font_computer_create(DOM::Document&, HTML::EnvironmentSettingsObject&);
 bool web_css_font_computer_should_defer_initial_paint(GC::ForeignCell const&);
 size_t web_css_font_computer_font_face_count(GC::ForeignCell const&);
-void web_css_font_computer_did_change_environment(GC::ForeignCell const&);
 }
 
 }

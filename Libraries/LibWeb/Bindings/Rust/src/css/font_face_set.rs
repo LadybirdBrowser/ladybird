@@ -17,6 +17,7 @@ use std::collections::{HashMap, HashSet};
 use ak::Utf16String;
 use libjs_rust::api::{Array, Gc, GcRefCell, MarkedVec, Object, Realm, RecordedCell, Set, Trace, Value, Vm};
 use libweb_rust::dom::bindings::OnMainThread;
+use libweb_rust::dom::rendering_pending::{fonts_are_pending_on_the_environment, number_of_loading_fonts_changed};
 use libweb_rust::dom::strings::equals_ignoring_ascii_case;
 use libweb_rust::fonts::font_face_rules_of_document;
 use libweb_rust::typed_om::font_family_names;
@@ -38,13 +39,6 @@ use crate::bindings::world::{self, BrandedCallContext, StoredPromise, on_main_th
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::document::CppDocument;
 use crate::dom::event::EventInit;
-
-unsafe extern "C" {
-    /// Records with the rendering statistics of `document`, where they are kept, that it waits for `count` fonts.
-    fn web_css_record_loading_fonts(document: *mut c_void, count: usize);
-    /// Whether `document` keeps its fonts pending on the environment, given if it did at its last rendering update.
-    fn web_css_fonts_are_pending_on_the_environment(document: *const c_void, was_pending: bool) -> bool;
-}
 
 /// The enumeration FontFaceSetLoadStatus of CSS/FontFaceSet.idl.
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -146,12 +140,12 @@ impl FontFaceSet {
             .count()
     }
 
-    fn did_change_loading_fonts(&self) {
+    fn did_change_loading_fonts(&self, vm: &Vm) {
         if let Some(document) = self.document()
             && document.font_computer().fonts() == self.this()
         {
-            // SAFETY: The document is live.
-            unsafe { web_css_record_loading_fonts(document.as_ptr(), self.loading_fonts.borrow().len()) };
+            let count = self.loading_fonts.borrow().len();
+            number_of_loading_fonts_changed(on_main_thread(vm), document.cell(), count);
         }
     }
 
@@ -161,11 +155,10 @@ impl FontFaceSet {
         }
     }
 
-    fn is_still_pending_on_the_environment(&self) -> bool {
+    fn is_still_pending_on_the_environment(&self, vm: &Vm) -> bool {
         let was_pending = self.is_pending_on_the_environment.get();
-        // SAFETY: The document is live.
-        self.document().map_or(was_pending, |document| unsafe {
-            web_css_fonts_are_pending_on_the_environment(document.as_ptr(), was_pending)
+        self.document().map_or(was_pending, |document| {
+            fonts_are_pending_on_the_environment(on_main_thread(vm), document.cell(), was_pending)
         })
     }
 
@@ -238,7 +231,7 @@ impl FontFaceSet {
 
         // 2. Append font to the FontFaceSet’s [[LoadingFonts]] list.
         self.loading_fonts.borrow_mut(vm).push(font);
-        self.did_change_loading_fonts();
+        self.did_change_loading_fonts(vm);
     }
 
     /// What every FontFaceSet does when a font in it loaded, or failed to.
@@ -258,7 +251,7 @@ impl FontFaceSet {
         // 2. Remove font face from the FontFaceSet’s [[LoadingFonts]] list. If font was the last item in that list
         //    (and so the list is now empty), switch the FontFaceSet to loaded.
         self.loading_fonts.borrow_mut(vm).retain(|entry| *entry != font);
-        self.did_change_loading_fonts();
+        self.did_change_loading_fonts(vm);
         if self.loading_fonts.borrow().is_empty() {
             self.switch_to_loaded(vm);
         }
@@ -378,7 +371,7 @@ impl FontFaceSet {
         //    If font was the last item in that list (and so the list is now empty), switch the FontFaceSet to loaded.
         let was_in_loading_fonts = self.loading_fonts.borrow().contains(&font);
         self.loading_fonts.borrow_mut(vm).retain(|entry| *entry != font);
-        self.did_change_loading_fonts();
+        self.did_change_loading_fonts(vm);
         if was_in_loading_fonts && self.loading_fonts.borrow().is_empty() {
             match allow_css_connected {
                 AllowCSSConnected::No => self.switch_to_loaded(vm),
@@ -430,7 +423,7 @@ impl FontFaceSet {
         //    then switch the FontFaceSet to loaded.
         if !self.loading_fonts.borrow().is_empty() {
             self.loading_fonts.borrow_mut(vm).clear();
-            self.did_change_loading_fonts();
+            self.did_change_loading_fonts(vm);
             self.switch_to_loaded(vm);
         }
         Ok(())
@@ -696,7 +689,7 @@ impl FontFaceSet {
         // 1. Let font face set be the given FontFaceSet.
         // 2. If font face set is pending on the environment, mark it as stuck on the environment, and exit this
         //    algorithm.
-        if self.is_still_pending_on_the_environment() {
+        if self.is_still_pending_on_the_environment(vm) {
             return;
         }
 

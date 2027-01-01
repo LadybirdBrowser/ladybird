@@ -66,6 +66,7 @@ use crate::dom::node_core::ParserStartHold;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::node_ref::RawNodeRef;
 use crate::dom::node_ref::RawNullableNodeRef;
+use crate::dom::rendering_pending::tell_fonts_environment_changed;
 use crate::dom::visual_viewport::record_initial_viewport_sizes;
 use crate::layout::{tear_down_layout_tree, tear_down_layout_tree_and_release_frames};
 use crate::page;
@@ -96,7 +97,6 @@ pub enum DocumentLifecycleOperation {
     // Updating the visibility state.
     RenderingPendingDocumentChanged,
     RunPageVisibilityChangeSteps,
-    TellFontsDocumentBecameHidden,
 
     // Destroying.
     TellBrowserDocumentIsGoingAway,
@@ -355,7 +355,7 @@ fn update_the_visibility_state(main_thread: &mut MainThread<'_>, document: NodeR
         flush_throttled_animation_style_update(main_thread, document);
         request_rendering_update(document);
     } else {
-        run(main_thread, document, Operation::TellFontsDocumentBecameHidden);
+        tell_fonts_environment_changed(document);
     }
 }
 

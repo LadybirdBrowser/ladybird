@@ -86,7 +86,6 @@ void HTMLParser::abort(UpdateReadiness update_readiness)
 
 // The Document operations of "the end", which Rust/src/html/the_end.rs runs in the order the spec gives.
 enum class TheEndOperation : u8 {
-    UpdateRenderingForReadiness,
     ReportFinishedLoading,
     NotifyOfReadiness,
     LogDOMContentLoadedStatsEvent,
@@ -152,9 +151,6 @@ static void invoke_webdriver_bidi_navigation_event(DOM::Document& document, Stri
 void web_html_the_end_run(DOM::Document& document, TheEndOperation operation)
 {
     switch (operation) {
-    case TheEndOperation::UpdateRenderingForReadiness:
-        document.update_rendering_for_readiness();
-        return;
     case TheEndOperation::ReportFinishedLoading:
         document.report_finished_loading();
         return;
