@@ -1,0 +1,13 @@
+::-webkit-meter-optimum-value
+meter::-webkit-meter-suboptimum-value
+meter::-webkit-meter-even-less-good-value
+.contents::-webkit-meter-inner-element, .contents::-webkit-meter-bar
+progress::slider-fill
+progress::-webkit-meter-optimum-value
+rgb(255, 192, 203)
+rgb(0, 0, 255)
+rgb(255, 0, 0)
+rgb(255, 192, 203)
+contents
+contents
+rgb(0, 0, 0)

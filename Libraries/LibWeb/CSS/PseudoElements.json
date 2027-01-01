@@ -19,6 +19,19 @@
   "-webkit-meter-bar": {
     "alias-for": "slider-track"
   },
+  "-webkit-meter-even-less-good-value": {
+    "alias-for": "slider-fill"
+  },
+  "-webkit-meter-inner-element": {
+    "spec": "https://drafts.csswg.org/css-forms-1/#vendor-pseudo-element-compatibility",
+    "implementation": "element-reference"
+  },
+  "-webkit-meter-optimum-value": {
+    "alias-for": "slider-fill"
+  },
+  "-webkit-meter-suboptimum-value": {
+    "alias-for": "slider-fill"
+  },
   "-webkit-progress-bar": {
     "alias-for": "slider-track"
   },

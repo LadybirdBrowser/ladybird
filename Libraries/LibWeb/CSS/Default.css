@@ -311,6 +311,11 @@ meter {
     block-size: 1em;
     vertical-align: -0.2em;
 
+    &::-webkit-meter-inner-element {
+        display: flow-root;
+        block-size: 100%;
+    }
+
     &::slider-track {
         display: block;
         block-size: 0.5em;

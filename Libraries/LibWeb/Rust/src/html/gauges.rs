@@ -55,8 +55,16 @@ fn create_shadow_tree_if_needed(main_thread: &mut MainThread<'_>, host: NodeRef)
     }
     let shadow_root = create_user_agent_shadow_root(main_thread, host, false);
 
+    let parent = if host.class_id() == NodeClassId::HTMLMeterElement {
+        let inner = element_factory::create_html_element(main_thread, host.document(), CreatedElementName::Div);
+        append(main_thread, shadow_root, inner);
+        set_associated_shadow_host_pseudo_element(main_thread, inner, PseudoElementType::WebkitMeterInnerElement);
+        inner
+    } else {
+        shadow_root
+    };
     let bar = element_factory::create_html_element(main_thread, host.document(), CreatedElementName::Div);
-    append(main_thread, shadow_root, bar);
+    append(main_thread, parent, bar);
     set_associated_shadow_host_pseudo_element(main_thread, bar, PseudoElementType::SliderTrack);
 
     let fill = element_factory::create_html_element(main_thread, host.document(), CreatedElementName::Div);

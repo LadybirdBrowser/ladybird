@@ -1,0 +1,18 @@
+<!doctype html>
+<style>
+    meter { width: 100px; height: 16px; }
+    .plain { appearance: none; }
+    .bar::-webkit-meter-bar, .inner::-webkit-meter-inner-element { display: contents; }
+    meter:optimal-value::slider-fill { background: #ff90e8; }
+    meter:suboptimal-value::slider-fill { background: cyan; }
+    meter:even-less-good-value::slider-fill { background: purple; }
+    meter.override::slider-fill { background: blue; }
+</style>
+<script>
+    for (const classes of ["", "plain", "plain bar", "plain inner", "plain bar inner", "override"]) {
+        for (const value of [2, 5, 8])
+            document.write(`<meter class="${classes}" max="10" low="3" high="7" optimum="1" value="${value}"></meter>`);
+        document.write("<br>");
+    }
+</script>
+<meter max="10" low="3" high="7" optimum="1" value="8"></meter>

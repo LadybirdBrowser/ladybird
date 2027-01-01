@@ -1,0 +1,23 @@
+<!doctype html>
+<link rel="match" href="../expected/meter-value-pseudo-elements-ref.html">
+<style>
+    meter { width: 100px; height: 16px; }
+    .plain { appearance: none; }
+    .bar::-webkit-meter-bar, .inner::-webkit-meter-inner-element { display: contents; }
+    meter::-webkit-meter-optimum-value { background: #ff90e8; }
+    meter::-webkit-meter-suboptimum-value { background: cyan; }
+    meter::-webkit-meter-even-less-good-value { background: purple; }
+    .override::slider-fill { background: blue; }
+</style>
+<script>
+    for (const classes of ["", "plain", "plain bar", "plain inner", "plain bar inner", "override"]) {
+        for (const value of [2, 5, 8])
+            document.write(`<meter class="${classes}" max="10" low="3" high="7" optimum="1" value="${value}"></meter>`);
+        document.write("<br>");
+    }
+</script>
+<meter id="changing" max="10" low="3" high="7" optimum="1" value="2"></meter>
+<script>
+    changing.getBoundingClientRect();
+    changing.value = 8;
+</script>

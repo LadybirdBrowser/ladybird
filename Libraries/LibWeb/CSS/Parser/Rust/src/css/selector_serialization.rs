@@ -274,7 +274,17 @@ fn serialize_selector(sink: &mut TextSink, selector: Selector<'_>, context: &Nam
                 );
             }
         } else {
-            for simple in compound.simple_selectors.iter() {
+            let mut simple_selectors = compound.simple_selectors.iter();
+            if let Some(next) = compounds.get(index + 1)
+                && let Some(SimpleSelector::PseudoElement(element)) = next.simple_selectors.first()
+                && element
+                    .serialized_name
+                    .and_then(super::selector_parser::meter_value_state)
+                    .is_some()
+            {
+                simple_selectors.next_back();
+            }
+            for simple in simple_selectors {
                 let simple = &simple;
                 if let SimpleSelector::Universal(qualified_name) = simple
                     && (compound.is_implicit_universal_anchor || should_skip_universal(qualified_name, context))
