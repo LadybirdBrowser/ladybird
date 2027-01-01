@@ -192,3 +192,40 @@ test("consecutive index strings survive collections and do not share array stora
     expect(keys[49]).toBeUndefined();
     expect(keys).toHaveLength(99);
 });
+
+test("typed array key lists follow the current view and keep named properties", () => {
+    const buffer = new ArrayBuffer(8, { maxByteLength: 20 });
+    const tracking = new Uint16Array(buffer, 2);
+    const fixed = new Uint16Array(buffer, 2, 2);
+    const symbol = Symbol();
+    for (const view of [tracking, fixed]) {
+        view[symbol] = 5;
+        view.a = "a";
+        Object.defineProperty(view, "hidden", { value: 1 });
+        Object.defineProperty(view, "length", {
+            get() {
+                throw new Error("length getter");
+            },
+        });
+    }
+    function check(view, n) {
+        const indices = Array.from({ length: n }, (_, i) => String(i));
+        expect(Object.keys(view)).toEqual([...indices, "a"]);
+        expect(Object.getOwnPropertyNames(view)).toEqual([...indices, "a", "hidden", "length"]);
+        expect(Object.getOwnPropertySymbols(view)).toEqual([symbol]);
+        expect(Reflect.ownKeys(view)).toEqual([...indices, "a", "hidden", "length", symbol]);
+        expect(Object.keys(view).length).toBe(n + 1);
+        expect(Reflect.ownKeys(view).length).toBe(n + 4);
+    }
+    check(tracking, 3);
+    check(fixed, 2);
+    buffer.resize(5);
+    check(tracking, 1);
+    check(fixed, 0);
+    buffer.resize(12);
+    check(tracking, 5);
+    check(fixed, 2);
+    buffer.transfer();
+    check(tracking, 0);
+    check(fixed, 0);
+});

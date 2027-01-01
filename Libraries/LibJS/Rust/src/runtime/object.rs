@@ -60,6 +60,7 @@ use crate::runtime::shape::{CopyFacts, CopyMove, CopyPlan, Shape};
 use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
 use crate::runtime::static_properties::{StaticPropertyTable, StaticPropertyValue};
 use crate::runtime::symbol::Symbol;
+use crate::runtime::typed_array::{TYPED_ARRAY_BASE_METHODS, TypedArrayBase};
 use crate::runtime::value::{PreferredType, same_value};
 use crate::runtime::value_storage;
 use crate::utf16::{Utf16View, to_utf16_fly_string};
@@ -1519,6 +1520,19 @@ impl Object {
     /// Whether all the own keys of this object are in its shape.
     pub fn own_property_keys_are_those_of_its_shape(&self) -> bool {
         self.indexed_storage_kind() == IndexedStorageKind::None && self.has_ordinary_own_properties()
+    }
+
+    /// Typed arrays have a dense range of own indices and ordinary named keys. Leave shared buffers
+    /// to the builtin since the helper's reads must not observe another thread growing the buffer.
+    pub(crate) fn typed_array_for_enumeration(&self) -> Option<&TypedArrayBase> {
+        if !self.is_typed_array()
+            || !core::ptr::eq(self.methods(), &raw const TYPED_ARRAY_BASE_METHODS)
+            || self.has_unimplemented_properties()
+        {
+            return None;
+        }
+        let view: &TypedArrayBase = cast_ref(self);
+        (!view.viewed_array_buffer().is_shared_array_buffer()).then_some(view)
     }
 
     /// Whether storage lists all enumerable keys with their attributes.

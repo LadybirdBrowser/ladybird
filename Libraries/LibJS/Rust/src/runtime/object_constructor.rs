@@ -661,11 +661,11 @@ impl OwnPropertyList {
             Self::Names | Self::AllKeys if object.has_ordinary_own_property_keys() => object.indexed_real_size(),
             Self::Symbols => {
                 if !object.has_ordinary_own_property_keys() {
-                    return None;
+                    object.typed_array_for_enumeration()?;
                 }
                 0
             }
-            _ => return None,
+            _ => object.typed_array_for_enumeration()?.enumeration_length(),
         };
         Some((indices, include_length))
     }
@@ -720,7 +720,7 @@ impl OwnPropertyList {
                 values[indices] = NAMES.length.to_value(vm);
             }
             let keys = &mut values[..indices];
-            if object.indexed_storage_kind() == IndexedStorageKind::Packed {
+            if object.indexed_storage_kind() == IndexedStorageKind::Packed || object.is_typed_array() {
                 fill_index_strings(vm, keys);
             } else if !keys.is_empty() {
                 let mut keys = keys.iter_mut();
