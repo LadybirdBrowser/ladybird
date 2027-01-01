@@ -462,7 +462,7 @@ TEST_CASE(reload_activation_preserves_history_fields_population_did_not_change)
     entry->classic_history_api_state = Web::HTML::storage_serialization_record_for_undefined();
     entry->directive_state_value = "text=replaced"_string;
     navigable.apply_history_entry_updates(*entry, loader->history_entry_updates());
-    EXPECT_EQ(entry->url, replacement_url);
+    EXPECT_EQ(entry->url, url);
     EXPECT_EQ(entry->classic_history_api_state, Web::HTML::storage_serialization_record_for_undefined());
     EXPECT_EQ(entry->directive_state_value, Optional<String> { "text=replaced"_string });
     EXPECT(entry->document_state->ever_populated);

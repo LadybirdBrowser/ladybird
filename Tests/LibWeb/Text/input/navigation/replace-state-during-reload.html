@@ -11,8 +11,9 @@
 
         const pageBody = `<!DOCTYPE html>
             <script>
-                if (!sessionStorage.getItem("${runId}")) {
-                    sessionStorage.setItem("${runId}", "reloading");
+                const reloadedURL = sessionStorage.getItem("${runId}");
+                if (!reloadedURL) {
+                    sessionStorage.setItem("${runId}", location.href);
                     location.reload();
                     history.replaceState({ replaced: true }, "", "?replaced");
                 } else {
@@ -25,6 +26,8 @@
                         "navigation.activation.from is navigation.currentEntry":
                             navigation.activation.from === navigation.currentEntry,
                         "navigation.activation.navigationType": navigation.activation.navigationType,
+                        "location.href is the reloaded URL": location.href === reloadedURL,
+                        "navigation.currentEntry.url is the reloaded URL": navigation.currentEntry.url === reloadedURL,
                         "history.state": JSON.stringify(history.state),
                     }, "*");
                 }
