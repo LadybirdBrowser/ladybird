@@ -1,0 +1,19 @@
+speakers, 1 response channels (301 frames), then silence: 0/0 0/0 10/100 10/100 10/100 10/100 0/0 0/0 0/0 0/0 0/0 0/0
+speakers, 1 response channels (301 frames), then mono: 0/0 0/0 11/101 11/101 11/101 11/101 1/1 1/1 1/1 1/1 1/1 1/1
+speakers, 2 response channels (301 frames), then silence: 0/0 0/0 10/200 10/200 10/200 10/200 0/0 0/0 0/0 0/0 0/0 0/0
+speakers, 2 response channels (301 frames), then mono: 0/0 0/0 11/202 11/202 11/202 11/202 1/2 1/2 1/2 1/2 1/2 1/2
+speakers, 4 response channels (301 frames), then silence: 0/0 0/0 310/420 310/420 310/420 310/420 0/0 0/0 0/0 0/0 0/0 0/0
+speakers, 4 response channels (301 frames), then mono: 0/0 0/0 314/426 314/426 314/426 314/426 4/6 4/6 4/6 4/6 4/6 4/6
+discrete, 1 response channels (301 frames), then silence: 0/0 0/0 10/100 10/100 10/100 10/100 0/0 0/0 0/0 0/0 0/0 0/0
+discrete, 1 response channels (301 frames), then mono: 0/0 0/0 11/100 11/100 11/100 11/100 1/0 1/1 1/1 1/1 1/1 1/1
+discrete, 2 response channels (301 frames), then silence: 0/0 0/0 10/200 10/200 10/200 10/200 0/0 0/0 0/0 0/0 0/0 0/0
+discrete, 2 response channels (301 frames), then mono: 0/0 0/0 11/200 11/200 11/200 11/200 1/2 1/2 1/2 1/2 1/2 1/2
+discrete, 4 response channels (301 frames), then silence: 0/0 0/0 310/420 310/420 310/420 310/420 0/0 0/0 0/0 0/0 0/0 0/0
+discrete, 4 response channels (301 frames), then mono: 0/0 0/0 311/422 311/422 311/422 311/422 4/6 4/6 4/6 4/6 4/6 4/6
+discrete, 1 response channels (1 frames), then mono: 11/100 11/100 11/100 11/100 1/1 1/1 1/1 1/1 1/1 1/1 1/1 1/1
+discrete, 1 response channels (2 frames), then mono: 11/100 11/100 11/100 11/100 1/0 1/1 1/1 1/1 1/1 1/1 1/1 1/1
+discrete, 1 response channels (128 frames), then mono: 0/0 11/100 11/100 11/100 11/100 1/1 1/1 1/1 1/1 1/1 1/1 1/1
+discrete, 1 response channels (129 frames), then mono: 0/0 11/100 11/100 11/100 11/100 1/1 1/1 1/1 1/1 1/1 1/1 1/1
+discrete, 1 response channels (130 frames), then mono: 0/0 11/100 11/100 11/100 11/100 1/0 1/1 1/1 1/1 1/1 1/1 1/1
+discrete, 1 response channels (301 frames, then 2), then mono: 0/0 0/0 11/100 11/100 11/100 2/2 2/2 2/2 2/2 2/2 2/2 2/2
+discrete, 1 response channels (301 frames, then 401), then mono: 0/0 0/0 11/100 11/100 11/100 1/1 1/1 1/1 2/2 2/2 2/2 2/2

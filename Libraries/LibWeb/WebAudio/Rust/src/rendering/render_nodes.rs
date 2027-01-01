@@ -1405,7 +1405,10 @@ struct ConvolverRenderNode {
     // The previous and the current quantum's samples for each input channel, which the direct convolution reaches back
     // into and which the transform consumes as a whole.
     window: [Vec<f32>; 2],
-    input_channel_count: usize,
+
+    // How many channels the history has. It stays stereo until the last stereo input no longer affects the output.
+    channel_count: usize,
+    quanta_since_stereo_input: usize,
     transform_real: Vec<f32>,
     transform_imag: Vec<f32>,
 
@@ -1418,19 +1421,17 @@ struct ConvolverRenderNode {
     silent_input_quanta: usize,
 }
 
-// Folds a second channel's history into the first the way down-mixing folds the channels themselves.
-fn average_history(into: &mut [f32], other: &[f32]) {
-    for index in 0..into.len() {
-        into[index] = 0.5 * (into[index] + other[index]);
-    }
-}
-
 impl NodeProcessor for ConvolverRenderNode {
     fn handle_message(&mut self, message: &NodeMessage) {
         if let NodeMessage::SetConvolverKernel(set_kernel) = message {
             self.kernel = set_kernel.kernel.clone();
             self.delay_line = set_kernel.delay_line.clone();
             self.delay_line_index = 0;
+
+            // The new delay line is empty, so only the last quantum of input is left.
+            if self.quanta_since_stereo_input > 0 {
+                self.channel_count = 1;
+            }
         }
     }
 
@@ -1454,37 +1455,58 @@ impl NodeProcessor for ConvolverRenderNode {
                 0
             };
             let convolver_output = BusRef(data.output(0));
-            let input_channel_count = input
-                .channel_count()
-                .min(super::convolver_kernel::ConvolverDelayLine::MAX_CHANNEL_COUNT);
 
-            // Mix the history the same way the input itself is mixed, so that the tail of the impulse response keeps playing
-            // across a change in the number of input channels.
-            // https://webaudio.github.io/web-audio-api/#channel-up-mixing-and-down-mixing
-            if self.input_channel_count == 1 && input_channel_count == 2 {
+            // https://webaudio.github.io/web-audio-api/#channels-tail-time
+            // When there is a decrease in input channel count, the change in output channel count MUST happen when the
+            // input that was received with greater channel count no longer affects the output.
+            // For other AudioNodes that have a tail-time, the number of output channels MUST increase immediately.
+            let input_is_stereo = input.channel_count() > 1;
+            self.quanta_since_stereo_input = if input_is_stereo {
+                0
+            } else {
+                self.quanta_since_stereo_input.saturating_add(1)
+            };
+            let tail_quantum_count = self.kernel.as_ref().map_or(0, |kernel| kernel.tail_quantum_count());
+            let channel_count = if input_is_stereo
+                || (self.channel_count == 2 && self.quanta_since_stereo_input <= tail_quantum_count)
+            {
+                2
+            } else {
+                1
+            };
+
+            // A mono impulse response gives mono output for mono input, which is then up-mixed like any other. The other
+            // impulse responses take both of their input channels from mono input.
+            let mono_input_fills_right_channel = data.channel_interpretation.get() == ChannelInterpretation::Speakers
+                || self.kernel.as_ref().is_some_and(|kernel| kernel.channel_count() > 1);
+            if self.channel_count == 1 && channel_count == 2 {
+                let fill_right = |left: &[f32], right: &mut [f32]| {
+                    if mono_input_fills_right_channel {
+                        right.copy_from_slice(left);
+                    } else {
+                        right.fill(0.);
+                    }
+                };
                 let [left, right] = &mut self.window;
-                right.copy_from_slice(left);
+                fill_right(left, right);
                 if let Some(delay_line) = &self.delay_line {
-                    delay_line.real_shared(1).copy_from_slice(delay_line.real_shared(0));
-                    delay_line.imag_shared(1).copy_from_slice(delay_line.imag_shared(0));
-                }
-            } else if self.input_channel_count == 2 && input_channel_count == 1 {
-                let [left, right] = &mut self.window;
-                average_history(left, right);
-                if let Some(delay_line) = &self.delay_line {
-                    average_history(delay_line.real_shared(0), delay_line.real_shared(1));
-                    average_history(delay_line.imag_shared(0), delay_line.imag_shared(1));
+                    fill_right(delay_line.real_shared(0), delay_line.real_shared(1));
+                    fill_right(delay_line.imag_shared(0), delay_line.imag_shared(1));
                 }
             }
-            self.input_channel_count = input_channel_count;
+            self.channel_count = channel_count;
             let partition_size = context.quantum_size;
-            for channel in 0..input_channel_count {
+            for channel in 0..channel_count {
                 // Slide this quantum's samples into the window, dropping the oldest half.
                 let window = &mut self.window[channel];
-                let input_samples = input.channel(channel);
-                for frame in 0..partition_size {
-                    window[frame] = window[partition_size + frame];
-                    window[partition_size + frame] = input_samples[frame];
+                window.copy_within(partition_size.., 0);
+                let newest = &mut window[partition_size..];
+                if channel == 0 || input_is_stereo {
+                    newest.copy_from_slice(&input.channel(channel)[..partition_size]);
+                } else if mono_input_fills_right_channel {
+                    newest.copy_from_slice(&input.channel(0)[..partition_size]);
+                } else {
+                    newest.fill(0.);
                 }
             }
             let Some(kernel) = &self.kernel else {
@@ -1493,12 +1515,12 @@ impl NodeProcessor for ConvolverRenderNode {
                 return;
             };
             let transform_size = self.fft.size();
-            let partition_count = kernel.partition_count();
             let delay_line = self.delay_line.as_ref().unwrap();
             let delay_line_length = delay_line.length();
+            let partition_count = kernel.partition_count();
             let bin_count = kernel.bin_count();
             if partition_count > 0 {
-                for channel in 0..input_channel_count {
+                for channel in 0..channel_count {
                     let window = &self.window[channel];
                     for frame in 0..transform_size {
                         self.transform_real[frame] = window[frame];
@@ -1520,7 +1542,7 @@ impl NodeProcessor for ConvolverRenderNode {
             }
 
             // https://webaudio.github.io/web-audio-api/#Convolution-channel-configurations
-            let right_channel = if input_channel_count > 1 { 1 } else { 0 };
+            let right_channel = if channel_count > 1 { 1 } else { 0 };
             let mut routes = [Route::default(); 4];
             let mut route_count = 0;
             match kernel.channel_count() {
@@ -1531,7 +1553,7 @@ impl NodeProcessor for ConvolverRenderNode {
                         output_channel: 0,
                     };
                     route_count += 1;
-                    if input_channel_count > 1 {
+                    if channel_count > 1 {
                         routes[route_count] = Route {
                             input_channel: 1,
                             kernel_channel: 0,
@@ -1582,7 +1604,7 @@ impl NodeProcessor for ConvolverRenderNode {
                 }
                 _ => unreachable!(),
             }
-            let output_channel_count = if kernel.channel_count() == 1 && input_channel_count == 1 {
+            let output_channel_count = if kernel.channel_count() == 1 && channel_count == 1 {
                 1
             } else {
                 2
@@ -2041,7 +2063,8 @@ pub fn create_convolver_render_node(node_id: u64, quantum_size: usize) -> Box<No
             delay_line: None,
             delay_line_index: 0,
             window: std::array::from_fn(|_| vec![0.; 2 * quantum_size]),
-            input_channel_count: 0,
+            channel_count: 0,
+            quanta_since_stereo_input: 0,
             transform_real: vec![0.; 2 * quantum_size],
             transform_imag: vec![0.; 2 * quantum_size],
             accumulator_real: vec![0.; quantum_size + 1],

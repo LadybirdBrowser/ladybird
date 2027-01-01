@@ -44,6 +44,7 @@ pub struct ConvolverKernel {
     channels: Vec<Channel>,
     partition_count: usize,
     bin_count: usize,
+    tail_quantum_count: usize,
 }
 
 // https://webaudio.github.io/web-audio-api/#dom-convolvernode-normalize
@@ -152,6 +153,7 @@ impl ConvolverKernel {
             channels,
             partition_count,
             bin_count,
+            tail_quantum_count: (length - 1).div_ceil(partition_size),
         }))
     }
 
@@ -162,6 +164,11 @@ impl ConvolverKernel {
     // The number of partitions that are held in the frequency domain, which excludes the time-domain head.
     pub fn partition_count(&self) -> usize {
         self.partition_count
+    }
+
+    // For how many quanta after the one it came in with, a sample can still affect the output.
+    pub fn tail_quantum_count(&self) -> usize {
+        self.tail_quantum_count
     }
 
     pub fn bin_count(&self) -> usize {
