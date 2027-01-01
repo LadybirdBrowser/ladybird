@@ -570,12 +570,11 @@ Node* RustFFI::web_dom_document_create(Node* node, NodeClassId class_id, URL::FF
 
 Element* Document::document_element()
 {
-    return first_child_of_type<Element>();
-}
-
-Element const* Document::document_element() const
-{
-    return first_child_of_type<Element>();
+    for (auto* child = first_child(); child; child = child->next_sibling()) {
+        if (auto* element = as_if<Element>(*child))
+            return element;
+    }
+    return nullptr;
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#the-html-element-2

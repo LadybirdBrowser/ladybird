@@ -177,7 +177,7 @@ static bool start_decoding_svg_image(GC::Ref<Page> host_page, URL::URL const& ur
     if (!rust_dom_parse_svg_image(document, data))
         return false;
 
-    auto* svg_root = document->first_child_of_type<SVG::SVGSVGElement>();
+    auto* svg_root = as_if<SVG::SVGSVGElement>(document->document_element());
     if (!svg_root) {
         dbgln("SVGDecodedImageData: Invalid SVG input (no SVGSVGElement found)");
         return false;
@@ -190,12 +190,7 @@ static bool start_decoding_svg_image(GC::Ref<Page> host_page, URL::URL const& ur
         auto pending_decode = captured_decode;
         pending_decode->observer->set_document_completely_loaded(nullptr);
         // NB: Whether the image holds foreign content decides how it is drawn, see web_svg_image_render().
-        bool holds_foreign_content = false;
-        document->template for_each_in_subtree_of_type<SVGForeignObjectElement>([&](auto&) {
-            holds_foreign_content = true;
-            return TraversalDecision::Break;
-        });
-        document->set_decoded_svg_holds_foreign_content(holds_foreign_content);
+        document->set_decoded_svg_holds_foreign_content(DOM::RustFFI::rust_svg_document_holds_foreign_content(document.ptr()));
         GC::Ref svg_image_data = *web_rust_decoded_image_data_create_vector(svg_root);
         page_client->register_svg_image_data(svg_image_data);
         pending_decode->on_decoded(svg_image_data.ptr());

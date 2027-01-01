@@ -21,6 +21,7 @@ use crate::dom::abstract_element::AbstractElement;
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::element::{Element, as_element};
 use crate::dom::element_steps::{ChildrenChangeKind, PresentationalHints};
+use crate::dom::entry_node::EntryNode;
 use crate::dom::event_handlers::global_event_handler_attribute_change_steps;
 use crate::dom::flown_layout::note_svg_paint_resources_changed;
 use crate::dom::hooks::IsSubtreeRoot;
@@ -634,4 +635,13 @@ pub(crate) fn update_boxes_clipped_by_enclosing_clip_path(
             schedule_accumulated_visual_context_update(main_thread, read, target, true);
         }
     }
+}
+
+/// Whether `document`, that of an SVG image, holds foreign content, which decides how the image is drawn.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_svg_document_holds_foreign_content(document: EntryNode<'_>) -> bool {
+    let (_, document) = document.enter();
+    document
+        .descendants()
+        .any(|node| node.class_id() == NodeClassId::SVGForeignObjectElement)
 }
