@@ -187,3 +187,11 @@ test("clamped array conversions round halfway cases to even", () => {
     const source = new Float64Array([NaN, -Infinity, -0.5, 0.5, 1.5, 2.5, 3.5, 253.5, 254.5, 255.5, Infinity]);
     expect([...new Uint8ClampedArray(source)]).toEqual([0, 0, 0, 0, 2, 2, 4, 254, 254, 255, 255]);
 });
+
+test("widening Float16 elements preserves the normal and subnormal boundaries", () => {
+    const bits = new Uint16Array([0x8000, 0x0001, 0x03ff, 0x0400, 0xbc01, 0x7bff, 0xfc00, 0x7c01]);
+    const source = new Float16Array(bits.buffer);
+    const expected = [-0, 2 ** -24, 1023 * 2 ** -24, 2 ** -14, -1 - 2 ** -10, 65504, -Infinity, NaN];
+    expectSameElements(new Float64Array(source), expected);
+    expectSameElements(new Float32Array(source), expected);
+});
