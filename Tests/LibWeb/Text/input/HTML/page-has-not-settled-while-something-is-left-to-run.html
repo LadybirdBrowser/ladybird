@@ -1,0 +1,57 @@
+<!doctype html>
+<script src="../include.js"></script>
+<body>
+<script>
+    promiseTest(async () => {
+        const turn = () => new Promise(resolve => setTimeout(resolve, 0));
+        async function pageSettles() {
+            while (!internals.hasPageSettled()) await turn();
+        }
+        async function report(whatIsLeft, start) {
+            await pageSettles();
+            const ended = start();
+            println(`${whatIsLeft}: ${internals.hasPageSettled() ? "settled" : "not settled"}`);
+            await ended;
+        }
+
+        await report("A task of the page", () => {
+            const { promise, resolve } = Promise.withResolvers();
+            addEventListener("message", resolve, { once: true });
+            postMessage(null, "*");
+            return promise;
+        });
+        await report("A task without a document", () => internals.resumePage());
+        await report("A microtask", () => new Promise(resolve => queueMicrotask(resolve)));
+        await report("Steps in parallel", () => crypto.subtle.digest("SHA-256", new Uint8Array()));
+
+        const lateScript = await httpTestServer().createEcho("GET", "/late-script.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: "",
+            delay_ms: 5000,
+        });
+        const { promise: parserReachesLateScript, resolve } = Promise.withResolvers();
+        window.parserReachesLateScript = resolve;
+        const markup = `<html xmlns="http://www.w3.org/1999/xhtml">
+            <script>parent.parserReachesLateScript()<\/script>
+            <script src="${lateScript}"><\/script>
+        </html>`;
+        const frame = document.createElement("iframe");
+        frame.src = URL.createObjectURL(new Blob([markup], { type: "application/xhtml+xml" }));
+        document.body.append(frame);
+
+        // The XML parser spins the event loop until the script is there, and the timers of the page fire meanwhile.
+        await parserReachesLateScript;
+        let hasSettled = false;
+        for (let i = 0; i < 10; ++i) {
+            await turn();
+            hasSettled ||= internals.hasPageSettled();
+        }
+        println(`A parser that waits in a nested event loop: ${hasSettled ? "settled" : "not settled"}`);
+
+        frame.remove();
+        await pageSettles();
+        println("Nothing: settled");
+    });
+</script>
+</body>

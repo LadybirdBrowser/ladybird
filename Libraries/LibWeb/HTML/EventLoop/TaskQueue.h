@@ -23,6 +23,7 @@ public:
     size_t size_slow() const { return m_tasks.size_slow() + m_idle_tasks.size_slow(); }
 
     bool has_runnable_tasks() const;
+    bool has_tasks_that_may_belong_to(Page const&) const;
 
     void add(GC::Ref<HTML::Task>);
     GC::Ptr<HTML::Task> take_first_runnable();

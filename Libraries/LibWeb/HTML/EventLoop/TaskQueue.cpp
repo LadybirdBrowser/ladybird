@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AnyOf.h>
 #include <AK/ScopeGuard.h>
 #include <LibCore/ThreadEventQueue.h>
 #include <LibGC/RootVector.h>
@@ -73,13 +74,13 @@ void TaskQueue::add(GC::Ref<Task> task)
     m_event_loop->schedule_for_queued_task();
 }
 
-// A task that is runnable, whose page is not frozen, and that no rendering update in flight holds back.
+// A task that is runnable, whose page does not stand still, and that no rendering update in flight holds back.
 // https://wicg.github.io/page-lifecycle/#html-html-event-loop-definitions
 bool TaskQueue::is_runnable_now(Task const& task) const
 {
     auto const* document = task.document();
     return Task::is_runnable_with_document(document)
-        && !(document && document->page().is_frozen())
+        && !(document && document->page().stands_still())
         && !m_event_loop->holds_tasks_of(document);
 }
 
@@ -189,6 +190,17 @@ bool TaskQueue::has_runnable_tasks() const
             return true;
     }
     return false;
+}
+
+bool TaskQueue::has_tasks_that_may_belong_to(Page const& page) const
+{
+    auto may_belong_to_page = [&](Task const& task) {
+        // NB: A task without a document does not say whose it is, but a rendering update passes over frozen pages.
+        if (auto const* document = task.document())
+            return &document->page() == &page;
+        return task.source() != Task::Source::Rendering;
+    };
+    return any_of(m_tasks, may_belong_to_page) || any_of(m_idle_tasks, may_belong_to_page);
 }
 
 void TaskQueue::remove_tasks_matching(Function<bool(HTML::Task const&)> filter)

@@ -50,7 +50,7 @@ impl FrozenPagesOfAgent {
 
 /// Whether the microtasks of the document wait, as its page is frozen.
 pub(crate) fn document_holds_microtasks(vm: &Vm, document: &CppDocument) -> bool {
-    agent_data(vm).frozen_pages.pages_holding_microtasks.get() > 0 && document.page().holds_microtasks()
+    agent_data(vm).frozen_pages.pages_holding_microtasks.get() > 0 && document.page().stands_still()
 }
 
 /// Whether the realm is that of a Window whose document holds its microtasks.
@@ -64,14 +64,24 @@ pub(crate) fn realm_holds_microtasks(vm: &Vm, realm: Gc<Realm>) -> bool {
         .is_some_and(|document| document_holds_microtasks(vm, &document))
 }
 
-/// Notes that Page::holds_microtasks() is true for one more page.
+/// Whether a microtask waits for a page that stands still.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_any_microtask_is_held() -> bool {
+    !agent_data(Vm::of_this_thread())
+        .frozen_pages
+        .held_microtasks
+        .borrow()
+        .is_empty()
+}
+
+/// Notes that one more page stands still.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_html_page_began_to_hold_microtasks() {
     let count = &agent_data(Vm::of_this_thread()).frozen_pages.pages_holding_microtasks;
     count.set(count.get() + 1);
 }
 
-/// Notes that Page::holds_microtasks() is not true anymore for a page, and queues the microtasks that waited for it.
+/// Notes that a page does not stand still anymore, and queues the microtasks that waited for it.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_html_page_ceased_to_hold_microtasks() {
     let vm = Vm::of_this_thread();

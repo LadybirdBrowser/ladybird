@@ -60,6 +60,8 @@ void web_html_restore_the_javascript_execution_context_stack();
 bool web_html_javascript_execution_context_stack_is_empty();
 // Defined in Bindings/Rust/src/html/environments.rs.
 bool web_html_backup_incumbent_settings_object_stack_is_empty();
+// Defined in Bindings/Rust/src/html/frozen_pages.rs.
+bool web_html_any_microtask_is_held();
 // Defined in Bindings/Rust/src/html/shared_resource_request.rs.
 size_t web_rust_shared_resource_requests_count(DOM::Document&);
 // Defined in Bindings/Rust/src/request_idle_callback/idle_periods.rs.
@@ -145,6 +147,20 @@ void EventLoop::visit_edges(Visitor& visitor)
     visitor.visit(m_rendering_task_function);
     visitor.visit(m_navigables_with_frames_in_flight);
     visitor.visit(m_navigables_with_clock_lanes);
+}
+
+bool EventLoop::has_work_that_may_belong_to(Page const& page) const
+{
+    // NB: A nested event loop has script waiting further up the stack. Steps in parallel are posted to the platform event
+    //     loop, without a word of whose they are.
+    auto const& platform_event_queue = Core::ThreadEventQueue::current();
+    return platform_event_queue.is_processing_nested()
+        || platform_event_queue.has_undispatched_events()
+        || platform_event_queue.has_pending_events()
+        || !microtask_queue_empty()
+        || web_html_any_microtask_is_held()
+        || !m_reached_step_1_tasks.is_empty()
+        || m_task_queue->has_tasks_that_may_belong_to(page);
 }
 
 void EventLoop::schedule()

@@ -151,6 +151,9 @@ public:
 
     bool microtask_queue_empty() const { return m_microtask_checkpoint_state.microtask_queue_size == 0; }
 
+    // Whether a task, a microtask or another step that is yet to run or to end is the page's, or does not say whose it is.
+    bool has_work_that_may_belong_to(Page const&) const;
+
     void spin_until(GC::Ref<GC::Function<bool()>> goal_condition);
     void process();
     void note_rendering_update_request(bool coalesced);

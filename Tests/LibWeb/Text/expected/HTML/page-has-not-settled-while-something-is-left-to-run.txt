@@ -1,0 +1,6 @@
+A task of the page: not settled
+A task without a document: not settled
+A microtask: not settled
+Steps in parallel: not settled
+A parser that waits in a nested event loop: not settled
+Nothing: settled

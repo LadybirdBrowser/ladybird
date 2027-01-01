@@ -1,0 +1,6 @@
+-- the page is ready
+resume
+resume in the frame
+microtask
+timer
+timer of the microtask

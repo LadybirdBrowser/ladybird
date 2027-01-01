@@ -1,0 +1,114 @@
+<!doctype html>
+<script src="../include.js"></script>
+<body style="height: 100px">
+<script>
+    promiseTest(async () => {
+        window.log = [];
+        const waitingForResume = [];
+        function record(name, start) {
+            const { promise, resolve } = Promise.withResolvers();
+            waitingForResume.push(promise);
+            start(() => {
+                log.push(name);
+                resolve();
+            });
+        }
+
+        const promiseSettledByOtherPage = Promise.withResolvers();
+        window.settlePromise = promiseSettledByOtherPage.resolve;
+        promiseSettledByOtherPage.promise.then(() => log.push("promise that the other page settled"));
+        addEventListener("message", () => log.push("message of the other page"));
+
+        const otherPage = window.open("about:blank");
+        otherPage.eval(`
+            const turn = () => new Promise(resolve => setTimeout(resolve, 0));
+            async function pageSettles() {
+                while (!opener.internals.hasPageSettled()) await turn();
+            }
+
+            addEventListener("message", async () => {
+                while (!opener.databaseIsOpen) await turn();
+                await pageSettles();
+                // The timers of the page are due by now.
+                await new Promise(resolve => setTimeout(resolve, 20));
+                opener.log.push("-- settled");
+
+                opener.internals.freezePage();
+                await turn();
+                opener.settlePromise();
+                await turn();
+                opener.log.push("-- a microtask waits, settled: " + opener.internals.hasPageSettled());
+                opener.postMessage("The page stands still", "*");
+                await turn();
+                await turn();
+                opener.log.push("-- a task waits, settled: " + opener.internals.hasPageSettled());
+
+                opener.internals.beginFreezingPage();
+                await turn();
+                await pageSettles();
+                opener.log.push("-- settled again");
+
+                opener.internals.resumePage();
+                opener.internals.resumePage();
+            }, { once: true });
+        `);
+
+        internals.setPageFocus(true);
+        document.addEventListener("freeze", () => {
+            log.push("freeze");
+
+            const channel = new MessageChannel();
+            channel.port1.onmessage = async () => {
+                log.push("message");
+                await internals.gcAsync();
+                log.push("native promise");
+                const request = indexedDB.open("freezing-page-settles-before-it-stands-still");
+                request.onsuccess = () => {
+                    log.push("database");
+                    request.result.close();
+                    window.databaseIsOpen = true;
+                };
+            };
+            channel.port2.postMessage(null);
+
+            record("timer", done => setTimeout(done, 0));
+            record("interval", done => {
+                const interval = setInterval(() => {
+                    clearInterval(interval);
+                    done();
+                }, 1);
+            });
+            record("timeout of a signal", done => AbortSignal.timeout(1).addEventListener("abort", done));
+            record("animation frame", done => requestAnimationFrame(done));
+            record("idle callback", done => requestIdleCallback(done));
+            record("blur", done => addEventListener("blur", done, { once: true }));
+            internals.setPageFocus(false);
+            record("click", done => addEventListener("click", done, { once: true }));
+            internals.clickThroughUIProcess(10, 10);
+
+            otherPage.postMessage("The page heard the freeze event", "*");
+        });
+        const resumed = new Promise(resolve => {
+            document.addEventListener("resume", () => {
+                log.push("resume");
+                record("timer of the resume listener", done => setTimeout(done, 0));
+                resolve();
+            });
+        });
+
+        internals.beginFreezingPage();
+        await resumed;
+        await Promise.all(waitingForResume);
+
+        const indexOfResume = log.indexOf("resume");
+        for (const entry of log.slice(0, indexOfResume + 1))
+            println(entry);
+        const afterResume = log.slice(indexOfResume + 1);
+        println(`Then: ${afterResume.toSorted().join(", ")}`);
+        println(`In this order: ${afterResume.filter(entry => entry.startsWith("timer")).join(", ")}`);
+
+        internals.setPageFocus(true);
+        otherPage.close();
+    });
+</script>
+</body>

@@ -81,6 +81,8 @@ void web_html_restore_placeholder_canvases_of_this_thread();
 // Defined in Bindings/Rust/src/html/frozen_pages.rs.
 void web_html_page_began_to_hold_microtasks();
 void web_html_page_ceased_to_hold_microtasks();
+// Defined in Bindings/Rust/src/html/timers.rs.
+void web_html_page_of_document_resumed(Web::DOM::Document&);
 // Defined in Bindings/Rust/src/web_gl/exports.rs.
 void web_webgl_lose_contexts_of_this_thread();
 void web_webgl_restore_contexts_of_this_thread();
@@ -1227,33 +1229,48 @@ Vector<GC::Root<DOM::Document>> Page::fully_active_hosted_documents() const
 //         them hear.
 void Page::freeze()
 {
-    if (m_has_been_discarded)
+    VERIFY(!stands_still());
+    begin_freezing();
+    // NB: The page can be discarded or go on while a listener shows a dialog.
+    if (m_frozenness == Frozenness::Settling)
+        set_frozenness(Frozenness::StandingStill);
+}
+
+void Page::begin_freezing()
+{
+    if (m_has_been_discarded || m_frozenness == Frozenness::Settling)
         return;
-    VERIFY(!is_frozen());
     auto& event_loop = HTML::main_thread_event_loop();
+    if (stands_still()) {
+        set_frozenness(Frozenness::Settling);
+        // NB: The microtasks that the page held wait for the checkpoint after a task.
+        event_loop.queue_task_to_process_input_events();
+        return;
+    }
     VERIFY(!event_loop.running_rendering_task());
     // What is left of a rendering update tells script of what it observed.
     event_loop.finish_rendering_update_in_flight();
-    // NB: The page can be discarded while an observer, or a listener below, shows a dialog.
-    if (m_has_been_discarded)
+    // NB: The page can be discarded, or frozen, while an observer shows a dialog.
+    if (m_has_been_discarded || is_frozen())
         return;
     m_had_system_focus_when_frozen = client().has_focus();
 
-    set_frozenness(Frozenness::Freezing);
+    set_frozenness(Frozenness::Settling);
     for (auto const& document : fully_active_hosted_documents()) {
-        if (document->is_fully_active())
+        if (is_frozen() && document->is_fully_active())
             DOM::RustFFI::rust_html_fire_freeze_event(document.ptr());
     }
+}
 
-    if (!m_has_been_discarded)
-        set_frozenness(Frozenness::Frozen);
+bool Page::has_settled() const
+{
+    return !HTML::main_thread_event_loop().has_work_that_may_belong_to(*this);
 }
 
 void Page::resume()
 {
-    if (m_has_been_discarded)
+    if (!is_frozen())
         return;
-    VERIFY(m_frozenness == Frozenness::Frozen);
 
     // NB: A microtask checkpoint after a listener would set aside what the listener queued, and yet make the database
     //     transactions that it started inactive.
@@ -1267,6 +1284,8 @@ void Page::resume()
 
     set_frozenness(Frozenness::Unfrozen);
 
+    for (auto const& document : event_loop.documents_in_this_event_loop_matching([&](DOM::Document& document) { return &document.page() == this; }))
+        web_html_page_of_document_resumed(*document);
     if (client().has_focus() != m_had_system_focus_when_frozen)
         system_focus_changed();
     event_loop.queue_task_to_process_input_events();
@@ -1275,11 +1294,11 @@ void Page::resume()
 
 void Page::set_frozenness(Frozenness frozenness)
 {
-    auto const held_microtasks = holds_microtasks();
+    auto const stood_still = stands_still();
     m_frozenness = frozenness;
-    if (held_microtasks == holds_microtasks())
+    if (stood_still == stands_still())
         return;
-    if (held_microtasks)
+    if (stood_still)
         web_html_page_ceased_to_hold_microtasks();
     else
         web_html_page_began_to_hold_microtasks();
@@ -1850,7 +1869,7 @@ bool web_page_is_webdriver_active(Page const&);
 bool web_page_is_background_page_of_extension(Page const&);
 bool web_page_is_frozen(Page const&);
 bool web_page_enables_primary_paste(Page const&);
-bool web_page_holds_microtasks(Page const&);
+bool web_page_stands_still(Page const&);
 void web_page_window_position(Page const&, Gfx::IntPoint&);
 void web_page_window_size(Page const&, Gfx::IntSize&);
 void web_page_prepare_canvas_contexts_for_compositing(Page&);
@@ -1927,9 +1946,9 @@ bool web_page_enables_primary_paste(Page const& page)
     return page.enable_primary_paste();
 }
 
-bool web_page_holds_microtasks(Page const& page)
+bool web_page_stands_still(Page const& page)
 {
-    return page.holds_microtasks();
+    return page.stands_still();
 }
 
 void web_page_window_position(Page const& page, Gfx::IntPoint& position)
