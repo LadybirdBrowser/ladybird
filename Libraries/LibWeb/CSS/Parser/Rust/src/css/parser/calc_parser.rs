@@ -6,9 +6,6 @@
 
 //! Front-end parser for CSS calculations.
 
-// Calculation trees are main-thread-only because some leaves retain C++ style values.
-#![allow(clippy::arc_with_non_send_sync)]
-
 use super::value_parser::{
     ANGLE_UNIT_NAMES, FLEX_UNIT_NAMES, FREQUENCY_UNIT_NAMES, NumericRange, ParseContext, RESOLUTION_UNIT_NAMES,
     RandomFunctionIndex, TIME_UNIT_NAMES, context_allows_tree_counting_functions,

@@ -1559,9 +1559,7 @@ pub(crate) fn canonicalize_linear_easing(value: &StyleValueData) -> RetainedStyl
     match absolutize_easing(value, &mut |child, _| Some(child.clone())) {
         Some(Absolutized::Changed(canonical)) => canonical,
         // SAFETY: The caller's reference keeps the value alive while it gains one.
-        _ => unsafe {
-            RetainedStyleValueData::from_retained_pointer(crate::css::style_value::retain_style_value(value))
-        },
+        _ => unsafe { RetainedStyleValueData::retaining(value) },
     }
 }
 

@@ -576,10 +576,20 @@ impl RetainedStyleValueData {
         }
     }
 
+    /// Another reference to the value at `pointer`, or none where it is null.
+    ///
+    /// # Safety
+    /// `pointer` must be null or the value of a live shared allocation.
+    #[inline]
+    pub unsafe fn retaining(pointer: *const StyleValueData) -> Self {
+        // SAFETY: Guaranteed by the caller, and the handle takes the reference that this adds.
+        unsafe { Self::from_retained_optional_pointer(retain_style_value(pointer)) }
+    }
+
     #[inline]
     pub fn clone_retained(&self) -> Self {
-        let pointer = unsafe { retain_style_value(self.pointer.cast()) };
-        unsafe { Self::from_retained_optional_pointer(pointer) }
+        // SAFETY: The handle keeps its value alive.
+        unsafe { Self::retaining(self.pointer()) }
     }
 
     /// Releases the handle's reference to the caller as a raw pointer, null for an empty handle.
@@ -781,24 +791,7 @@ pub fn map_transform_matrix_values(
 
 impl Clone for RetainedStyleValueDataList {
     fn clone(&self) -> Self {
-        let mut cloned_by_pointer = Vec::new();
-        let values = self
-            .as_slice()
-            .iter()
-            .map(|value| {
-                let Some(data) = value.optional_data() else {
-                    return RetainedStyleValueData::none();
-                };
-                let pointer = data as *const StyleValueData as usize;
-                if let Some((_, cloned)) = cloned_by_pointer.iter().find(|(original, _)| *original == pointer) {
-                    return unsafe { RetainedStyleValueData::from_retained_pointer(retain_style_value(*cloned)) };
-                }
-                let cloned = StyleValueArc::into_raw(StyleValueArc::new(data.clone()));
-                cloned_by_pointer.push((pointer, cloned));
-                unsafe { RetainedStyleValueData::from_retained_pointer(cloned) }
-            })
-            .collect();
-        Self::from_retained_values(values)
+        Self::from_retained_values(self.as_slice().to_vec())
     }
 }
 
@@ -3499,39 +3492,11 @@ impl Hash for StyleValueData {
     }
 }
 
-/// Takes ownership of one strong reference to each track size.
-pub(crate) unsafe fn style_value_create_grid_track_size_list(
-    track_sizes: *const *const StyleValueData,
-    length: usize,
-) -> *const StyleValueData {
-    let entries = unsafe { ak::slice_from_raw_parts(track_sizes, length) }
-        .iter()
-        .map(|&track_size| RetainedGridTrackEntry {
-            size_value: unsafe { RetainedStyleValueData::from_retained_pointer(track_size) },
-            ..RetainedGridTrackEntry::empty(GridTrackEntryKind::Size)
-        })
-        .collect();
-    StyleValueArc::into_raw(StyleValueArc::new(StyleValueData::GridTrackSizeList(
-        StyleValueBox::new(GridTrackSizeListPayload {
-            is_subgrid: false,
-            preserve_line_name_sets: false,
-            entries: RetainedGridTrackEntryList::from_vec(entries),
-        }),
-    )))
-}
-
-/// The track size of a grid track size list that holds just one track size, without line names, or null. The
-/// returned value is borrowed from `data`.
-pub(crate) fn style_value_grid_track_size_list_single_size(data: &StyleValueData) -> *const StyleValueData {
-    let StyleValueData::GridTrackSizeList(grid_track_size_list) = data else {
-        return std::ptr::null();
-    };
-    if grid_track_size_list.is_subgrid {
-        return std::ptr::null();
-    }
-    match grid_track_size_list.entries.as_slice() {
-        [entry] if entry.kind == GridTrackEntryKind::Size => entry.size_value.pointer(),
-        _ => std::ptr::null(),
+/// The track size of a grid track size list that holds just one track size, without line names.
+pub(crate) fn single_size_of_grid_track_size_list(list: &GridTrackSizeListPayload) -> Option<&RetainedStyleValueData> {
+    match list.entries.as_slice() {
+        [entry] if !list.is_subgrid && entry.kind == GridTrackEntryKind::Size => Some(&entry.size_value),
+        _ => None,
     }
 }
 
@@ -3642,45 +3607,6 @@ mod substitution_clone_tests {
         assert_eq!(StyleValueArc::strong_count(&written), 2);
         drop(pending);
         assert_eq!(StyleValueArc::strong_count(&written), 1);
-    }
-
-    #[test]
-    fn shorthand_clone_preserves_repeated_child_aliases() {
-        let child = StyleValueArc::new(StyleValueData::Keyword { keyword: 1 });
-        let children = vec![
-            RetainedStyleValueData::from_arc(child.clone()),
-            RetainedStyleValueData::from_arc(child),
-        ];
-        let shorthand = StyleValueArc::into_raw(StyleValueArc::new(StyleValueData::Shorthand(StyleValueBox::new(
-            ShorthandPayload {
-                shorthand_property: 3,
-                sub_properties: RetainedPropertyIdList::from_vec(vec![1, 2]),
-                values: RetainedStyleValueDataList::from_retained_values(children),
-            },
-        ))));
-        let cloned_shorthand = StyleValueArc::into_raw(StyleValueArc::new(unsafe { (*shorthand).clone() }));
-
-        let StyleValueData::Shorthand(shorthand_payload) = (unsafe { &*shorthand }) else {
-            unreachable!()
-        };
-        let ShorthandPayload { values: original, .. } = &**shorthand_payload;
-        let StyleValueData::Shorthand(shorthand_payload) = (unsafe { &*cloned_shorthand }) else {
-            unreachable!()
-        };
-        let ShorthandPayload {
-            values: cloned_values, ..
-        } = &**shorthand_payload;
-        assert_eq!(original.as_slice()[0].pointer(), original.as_slice()[1].pointer());
-        assert_eq!(
-            cloned_values.as_slice()[0].pointer(),
-            cloned_values.as_slice()[1].pointer()
-        );
-        assert_ne!(original.as_slice()[0].pointer(), cloned_values.as_slice()[0].pointer());
-
-        unsafe {
-            drop(StyleValueArc::from_raw(shorthand));
-            drop(StyleValueArc::from_raw(cloned_shorthand));
-        }
     }
 }
 

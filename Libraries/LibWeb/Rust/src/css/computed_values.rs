@@ -5654,8 +5654,7 @@ impl AlignmentValues {
 
 /// A handle to the calculated style value wrapping the anchor() or anchor-size() value `data` holds.
 fn anchor_function_calculated_handle(data: &RetainedStyleValueData) -> ComputedStyleValueHandle {
-    // SAFETY: The caller matched `data` as live anchor() or anchor-size() style value data.
-    let calculated = unsafe { crate::css::calc::create_anchor_function_calculated(data.pointer().cast()) };
+    let calculated = crate::css::calc::create_anchor_function_calculated(data.clone());
     ComputedStyleValueHandle {
         pointer: StyleValueArc::into_raw(calculated).cast(),
     }
@@ -6737,7 +6736,9 @@ pub(crate) fn rust_build_surround_group(
                 return ComputedStyleValueHandle::empty();
             }
             // SAFETY: The handle retains anchor style value data.
-            let calculated = unsafe { crate::css::calc::create_anchor_function_calculated(handle.pointer.cast()) };
+            let calculated = crate::css::calc::create_anchor_function_calculated(unsafe {
+                RetainedStyleValueData::retaining(handle.pointer.cast())
+            });
             ComputedStyleValueHandle {
                 pointer: StyleValueArc::into_raw(calculated).cast(),
             }

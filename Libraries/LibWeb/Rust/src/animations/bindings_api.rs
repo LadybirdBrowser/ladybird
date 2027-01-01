@@ -35,7 +35,7 @@ use crate::css::retained_fly_string::RetainedUtf16FlyString;
 use crate::css::serialize::SerializationMode;
 use crate::css::style::effect_descriptions::easing_from_computed_timing_function;
 use crate::css::style::sheet_input::host_of;
-use crate::css::style_value::{RetainedStyleValueData, StyleValueData, retain_style_value};
+use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use crate::dom::bindings::may_run_script_and_node;
 use crate::dom::cssom_view::forced_read;
 use crate::dom::document::observe_intersections_in_layout_in_flight_of;
@@ -1145,14 +1145,12 @@ pub fn attachment_range_edge_from_computed_value(value: &StyleValue, is_end: boo
         return None;
     }
     // SAFETY: The calculation is null or one `value` holds, which this takes a reference of its own to.
-    let calculated = unsafe { retain_style_value(edge.offset_calculated.cast()) };
+    let calculated = unsafe { RetainedStyleValueData::retaining(edge.offset_calculated.cast()) };
     Some(AttachmentRangeEdgeValue {
         name: edge.name,
         px: edge.offset_px,
         percentage: edge.offset_percentage,
-        calculated: (!calculated.is_null())
-            // SAFETY: The reference was just taken.
-            .then(|| unsafe { RetainedStyleValueData::from_retained_pointer(calculated) }),
+        calculated: (!calculated.pointer().is_null()).then_some(calculated),
     })
 }
 

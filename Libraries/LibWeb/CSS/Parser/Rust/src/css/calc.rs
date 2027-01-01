@@ -826,7 +826,6 @@ impl CalcNode {
 }
 
 #[cfg(test)]
-#[allow(clippy::arc_with_non_send_sync)]
 mod tests {
     use super::*;
 
@@ -1255,13 +1254,10 @@ impl Drop for CalcNodeHandle {
     }
 }
 
-#[allow(clippy::arc_with_non_send_sync)]
 fn handle(node: CalcNode) -> *const CalcNode {
     Arc::into_raw(Arc::new(node))
 }
 
-// NB: Same main-thread-only contract as `handle` above.
-#[allow(clippy::arc_with_non_send_sync)]
 fn shared(node: CalcNode) -> Arc<CalcNode> {
     Arc::new(node)
 }
@@ -2716,29 +2712,18 @@ pub fn length_percentage_calculated_style_value(
 /// length, and no integer rounding. Those properties accept the full float
 /// range for both length and percentage, which equals the clamp fallback for
 /// an absent accepted-range entry, so the wrapper carries an empty range list.
-///
-/// # Safety
-/// `anchor` must point at live anchor() or anchor-size() style value data.
-// NB: Same main-thread-only contract as `handle` above.
-#[allow(clippy::arc_with_non_send_sync)]
-pub unsafe fn create_anchor_function_calculated(
-    anchor: *const crate::css::style_value::StyleValueData,
-) -> StyleValueArc {
-    use crate::css::style_value::StyleValueData;
-
+pub fn create_anchor_function_calculated(anchor: RetainedStyleValueData) -> StyleValueArc {
     assert!(
         matches!(
-            unsafe { &*anchor },
+            anchor.data(),
             StyleValueData::Anchor { .. } | StyleValueData::AnchorSize { .. }
         ),
         "anchor function handle holds a non-anchor style value"
     );
-    unsafe { StyleValueArc::increment_strong_count(anchor) };
-    let anchor_value = unsafe { RetainedStyleValueData::from_retained_pointer(anchor) };
     let length_type = CalcNumericType::of_base_type(BASE_TYPE_LENGTH);
     StyleValueArc::new(length_percentage_calculated_style_value(
         shared(CalcNode::NonMathFunction {
-            value: anchor_value,
+            value: anchor,
             numeric_type: length_type,
         }),
         FfiNumericType::from_calc(Some(length_type)),
@@ -4128,7 +4113,6 @@ pub fn absolutize_anchor_function(
 /// resolve from the immutable context, and fixed random sharing resolves without external state.
 /// Relative-color channel keywords remain unresolved, and element-cached random sharing resolves
 /// from the supplied snapshots. Other unavailable external state declines.
-#[allow(clippy::arc_with_non_send_sync)]
 pub fn absolutize_calculation_value(
     value: &crate::css::style_value::StyleValueData,
     length_context: &crate::css::style_compute::FfiLengthResolutionContext,
@@ -4326,7 +4310,6 @@ fn computed_calculation_from_simplified(
 /// of them has no fallback value.
 /// https://drafts.csswg.org/css-anchor-position-1/#anchor-size-resolution
 /// If no fallback value is specified, it makes the declaration referencing it invalid at computed-value time.
-#[allow(clippy::arc_with_non_send_sync)]
 pub(crate) fn substitute_unresolvable_anchor_functions(
     value: &crate::css::style_value::StyleValueData,
 ) -> Option<Option<RetainedStyleValueData>> {
@@ -4430,7 +4413,6 @@ pub fn style_value_with_unresolvable_anchor_functions(
 }
 
 /// A calculation leaf for a length-percentage style value, or None for other kinds.
-#[allow(clippy::arc_with_non_send_sync)]
 fn length_percentage_calc_node(value: &crate::css::style_value::StyleValueData) -> Option<Arc<CalcNode>> {
     use crate::css::style_value::StyleValueData;
     match value {
@@ -4450,7 +4432,6 @@ fn length_percentage_calc_node(value: &crate::css::style_value::StyleValueData) 
 /// Builds the unsimplified 100%-minus-values calculation the basic-shape lowering uses,
 /// wrapped as a length-percentage calculated value; the caller absolutizes (and thereby
 /// simplifies) it. None when a value kind cannot become a calculation leaf.
-#[allow(clippy::arc_with_non_send_sync)]
 pub fn one_hundred_percent_minus_value(
     values: &[&crate::css::style_value::StyleValueData],
 ) -> Option<crate::css::style_value::StyleValueData> {
@@ -4468,7 +4449,6 @@ pub fn one_hundred_percent_minus_value(
 
 /// Builds the flipped right/bottom position edge offset: 100% minus the offset, simplified with percentages resolving
 /// as lengths, always wrapped as a calculation. None when the offset kind cannot become a calculation leaf.
-#[allow(clippy::arc_with_non_send_sync)]
 pub fn flipped_edge_offset(
     offset: &crate::css::style_value::StyleValueData,
 ) -> Option<crate::css::style_value::StyleValueData> {

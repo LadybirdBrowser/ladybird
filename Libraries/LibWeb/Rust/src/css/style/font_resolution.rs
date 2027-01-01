@@ -14,7 +14,7 @@ use super::font_cascade_memo::{FontCascadeMemo, ResolvedFor};
 use super::font_face_snapshot::FontFaceSnapshot;
 use super::pointer_key::{PointerKey, PointerLookup};
 use super::tree::TreeScopeID;
-use crate::css::style_value::{RetainedStyleValueData, StyleValueData, retain_style_value};
+use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use crate::fork::ForkShared;
 use libgfx_rust::font::{FrozenFontList, FrozenFontListRef};
 use smallvec::SmallVec;
@@ -160,13 +160,8 @@ const _: () = assert!(size_of::<FontRequest>() <= 64);
 
 impl FontRequest {
     pub fn new(ffi: FontResolutionRequest) -> Self {
-        let retain = |handle: FfiHostHandle| {
-            if handle.as_pointer().is_null() {
-                return RetainedStyleValueData::none();
-            }
-            // SAFETY: A request names live style values, a reference to which this takes.
-            unsafe { RetainedStyleValueData::from_retained_pointer(retain_style_value(handle.as_pointer().cast())) }
-        };
+        // SAFETY: A request names live style values, a reference to which this takes.
+        let retain = |handle: FfiHostHandle| unsafe { RetainedStyleValueData::retaining(handle.as_pointer().cast()) };
         let names_feature_values = ffi
             .font_feature_values
             .iter()

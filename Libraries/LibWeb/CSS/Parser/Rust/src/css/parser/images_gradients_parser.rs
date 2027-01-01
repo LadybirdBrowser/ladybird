@@ -935,7 +935,6 @@ fn side_or_corner_from_points(first: &WebKitGradientPoint, second: &WebKitGradie
     }
 }
 
-#[allow(clippy::arc_with_non_send_sync)]
 fn shared_calc_node(node: CalcNode) -> Arc<CalcNode> {
     Arc::new(node)
 }

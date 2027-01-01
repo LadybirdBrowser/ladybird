@@ -1399,7 +1399,7 @@ fn started_transition_effects(
     actions: &[FfiTransitionAction],
 ) -> Option<Vec<crate::css::style::effect_descriptions::PublishedEffect>> {
     use crate::css::style::effect_descriptions::PublishedEffect;
-    use crate::css::style_value::{RetainedStyleValueData, retain_style_value};
+    use crate::css::style_value::RetainedStyleValueData;
 
     let mut effects = Vec::new();
     for action in actions {
@@ -1414,8 +1414,8 @@ fn started_transition_effects(
         })?;
         let identity = crate::animations::effect::AnimationEffectId(effects.len() as u64 + 1);
         // SAFETY: The decision compared live values, which the records it decided over hold.
-        let [start, end] = [action.start_value, action.end_value]
-            .map(|value| unsafe { RetainedStyleValueData::from_retained_pointer(retain_style_value(value)) });
+        let [start, end] =
+            [action.start_value, action.end_value].map(|value| unsafe { RetainedStyleValueData::retaining(value) });
         effects.push(PublishedEffect::lane_transition(
             identity,
             action.property_id,
@@ -1516,13 +1516,12 @@ fn hover_transition_effects(
     &'static str,
 > {
     use crate::css::style::effect_descriptions::PublishedEffect;
-    use crate::css::style_value::{RetainedStyleValueData, retain_style_value};
+    use crate::css::style_value::RetainedStyleValueData;
     use FfiTransitionActionKind as Kind;
     // SAFETY: The values a decision compared live in the records it decided over, or in the effects of the transitions
     //         it decided over, which the caller keeps live.
-    let retain = |value: *const StyleValueData| {
-        (!value.is_null()).then(|| unsafe { RetainedStyleValueData::from_retained_pointer(retain_style_value(value)) })
-    };
+    let retain =
+        |value: *const StyleValueData| (!value.is_null()).then(|| unsafe { RetainedStyleValueData::retaining(value) });
     let mut effects = Vec::new();
     let mut runs = Vec::new();
     for action in &decision.actions {
@@ -1876,7 +1875,6 @@ pub(crate) fn has_matching_transition_entries(
 }
 
 #[cfg(test)]
-#[allow(clippy::arc_with_non_send_sync)]
 mod tests {
     use super::*;
 
