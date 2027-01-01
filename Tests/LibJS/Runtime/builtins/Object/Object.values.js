@@ -116,3 +116,46 @@ test("a getter in a dictionary can remove later properties during Object.values"
     expect(values[149]).toBe("changed");
     expect(values[198]).toBe(199);
 });
+
+test("packed indices precede named values and the result owns its elements", () => {
+    const object = { a: 10, 0: 0, b: 20, 1: 1 };
+    const first = Object.values(object);
+    expect(first).toEqual([0, 1, 10, 20]);
+
+    object[1] = 2;
+    object.b = 30;
+    first[0] = 100;
+    expect(Object.values(object)).toEqual([0, 2, 10, 30]);
+    expect(first).toEqual([100, 1, 10, 20]);
+
+    Object.defineProperty(object, "a", { enumerable: false });
+    object[Symbol()] = 40;
+    expect(Object.values(object)).toEqual([0, 2, 30]);
+});
+
+test("copies of dictionaries retain the order and types of their keys", () => {
+    const object = {};
+    for (let i = 0; i < 160; ++i) object["k" + i] = i;
+    object[Symbol()] = -1;
+    delete object.k1;
+    const copy = Object.assign({}, object);
+    expect(Object.values(copy)).toEqual(Object.keys(object).map(key => object[key]));
+});
+
+test("accessors in every slot of a wide object are evaluated in order", () => {
+    for (let position = 0; position < 19; ++position) {
+        const object = {};
+        for (let i = 0; i < 19; ++i) object["k" + i] = i;
+        let reads = 0;
+        Object.defineProperty(object, "k" + position, {
+            get() {
+                ++reads;
+                return -1;
+            },
+        });
+        expect(Object.values(object)[position]).toBe(-1);
+        expect(Object.entries(object)[position]).toEqual(["k" + position, -1]);
+        expect(Object.assign({}, object)["k" + position]).toBe(-1);
+        expect(reads).toBe(3);
+    }
+});
