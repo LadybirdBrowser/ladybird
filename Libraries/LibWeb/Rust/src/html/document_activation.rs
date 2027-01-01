@@ -23,7 +23,6 @@ use super::navigable_container::{node_navigable, report_container_state_of_child
 use super::the_end;
 use super::title::document_title;
 use super::window_hooks;
-use crate::dom::dispatch::relevant_window;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks;
 use crate::dom::node_core::DocumentLifecycleFlag;
@@ -35,7 +34,9 @@ use crate::svg::animation::begin_timelines_once_loaded;
 /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#make-active
 pub(crate) fn make_active(main_thread: &mut MainThread<'_>, document: NodeRef) {
     // 1. Let window be document's relevant global object.
-    let window = relevant_window(main_thread, document.into()).expect("a document that is made active has a Window");
+    let window = document
+        .relevant_window()
+        .expect("a document that is made active has a Window");
     document.document_core().set_window(window);
 
     // 2. Set document's browsing context's active document to document.

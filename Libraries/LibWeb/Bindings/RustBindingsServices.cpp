@@ -80,7 +80,6 @@ struct FfiFileSystemRequest {
 void web_bindings_file_system_request(HTML::EnvironmentSettingsObject*, FfiFileSystemRequest const*, FfiFileSystemResponse*, void* ctx, void (*on_child_name)(void*, u8 const*, size_t));
 Page* web_bindings_document_page(DOM::Document*);
 void web_bindings_document_set_print_when_loaded(DOM::Document*);
-HTML::Window* web_bindings_document_window(DOM::Document*);
 bool web_bindings_document_is_allowed_to_use_feature(DOM::Document*, u8 feature);
 bool web_bindings_document_is_fully_active_descendant_of_a_top_level_traversable_with_user_attention(DOM::Document*);
 bool web_bindings_document_has_been_destroyed(DOM::Document*);
@@ -180,11 +179,6 @@ Page* web_bindings_document_page(DOM::Document* document)
 void web_bindings_document_set_print_when_loaded(DOM::Document* document)
 {
     document->set_print_when_loaded();
-}
-
-HTML::Window* web_bindings_document_window(DOM::Document* document)
-{
-    return document->window().ptr();
 }
 
 static_assert(to_underlying(DOM::PolicyControlledFeature::EncryptedMedia) == 4);

@@ -26,7 +26,6 @@ use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::css::style::input_types::StateFact;
 use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
 use crate::dom::cssom_view::{document_element, host_of, layout_node};
-use crate::dom::dispatch::relevant_window;
 use crate::dom::dispatch::{self, FocusEventAt, FocusEventType, retarget_node};
 use crate::dom::document::{UpdateLayoutReason, is_active, is_fully_active, update_layout_if_needed_for_node};
 use crate::dom::editability;
@@ -340,13 +339,13 @@ fn has_focusable_viewport(document: NodeRef) -> bool {
 
 /// Whether a listener for blur or focusout events can run as they are dispatched at `element`: whether there is one on
 /// its flat tree inclusive ancestors, its node document, or its relevant global object.
-fn a_handler_may_read_style_during_blur(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+fn a_handler_may_read_style_during_blur(element: NodeRef) -> bool {
     let listens = |target: EventTargetRef| {
         has_event_listener_of_type_in(target, &[ak::fly_string_raw!("blur"), ak::fly_string_raw!("focusout")])
     };
     core::iter::successors(Some(element), |node| flat_tree_parent(*node)).any(|node| listens(node.into()))
         || listens(element.document().into())
-        || relevant_window(main_thread, element.into()).is_some_and(listens)
+        || element.relevant_window().is_some_and(listens)
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#allow-focus-steps
@@ -2311,7 +2310,7 @@ pub(crate) fn run_focus_update_steps(
                         transition.source_indicated_focus = should_indicate_focus(main_thread, entry);
                     }
                     set_focused_area(main_thread, document, None, !preserve_focus_state);
-                    if preserve_focus_state && a_handler_may_read_style_during_blur(main_thread, entry) {
+                    if preserve_focus_state && a_handler_may_read_style_during_blur(entry) {
                         transition.publish_focus_state_of_transition_source(false);
                         transition.state_published_for_blur_handlers = true;
                     }

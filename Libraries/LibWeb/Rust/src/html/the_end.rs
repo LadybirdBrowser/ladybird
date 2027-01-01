@@ -815,7 +815,8 @@ impl EndState {
             .set_loading_flag(DocumentLoadingFlag::PageShowing, true);
 
         // 11. Fire a page transition event named pageshow at window with false.
-        let window = dispatch::relevant_window(&mut main_thread, document_ref.into())
+        let window = document_ref
+            .relevant_window()
             .expect("a document with a browsing context has a Window");
         fire_a_page_transition_event(&mut main_thread, window, ak::fly_string_raw!("pageshow"), false);
 

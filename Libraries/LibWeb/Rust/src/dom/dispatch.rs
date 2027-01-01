@@ -27,7 +27,6 @@ use super::event::EventCore;
 use super::event::EventKind;
 use super::event::EventPathItem;
 use super::event::EventRef;
-use super::event_handlers::WindowOfDocument;
 use super::event_listeners;
 use super::event_listeners::ClonedListeners;
 use super::event_listeners::EventListenerRef;
@@ -37,15 +36,12 @@ use super::event_listeners::with_cloned_listeners;
 use super::event_target::EventTargetCell;
 use super::event_target::EventTargetMember;
 use super::event_target::EventTargetRef;
-use super::event_target::RawEventTargetRef;
-use super::event_target::RawNullableEventTargetRef;
 use super::event_target::RustEventTargetCore;
 use super::node::NodeCell;
 use super::node_class::NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;
 use super::node_class::NodeClassId;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
-use super::node_ref::RawNodeRef;
 use super::trace::InterfaceObjectRef;
 use crate::animations::animation::AnimationRecordRef;
 use crate::animations::pending_animation_events::FfiPendingAnimationEvent;
@@ -268,13 +264,6 @@ impl EventTimingEntry {
     }
 }
 
-unsafe extern "C" {
-    /// See [`window_of_document`].
-    fn web_dom_window_of_document(document: RawNodeRef, which: WindowOfDocument) -> RawNullableEventTargetRef;
-    /// See [`relevant_window`].
-    fn web_dom_relevant_window_of_event_target(target: RawEventTargetRef) -> RawNullableEventTargetRef;
-}
-
 /// The type of a focus event, https://html.spec.whatwg.org/multipage/interaction.html#fire-a-focus-event
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -456,7 +445,7 @@ pub(crate) fn fire_an_event(
 pub(crate) fn fire_an_event_at_the_window(main_thread: &mut MainThread<'_>, document: NodeRef, event_type: usize) {
     // NB: The event stays on the stack while listeners run, which keeps it alive.
     let event = create_event(main_thread, event_type, 0);
-    let window = relevant_window(main_thread, document.into()).expect("the document has a Window");
+    let window = document.relevant_window().expect("the document has a Window");
     let mut legacy_output_did_listeners_throw = false;
     dispatch_event(
         main_thread,
@@ -475,7 +464,7 @@ pub(crate) fn fire_an_event_at_the_window(main_thread: &mut MainThread<'_>, docu
 pub(crate) fn fire_beforeunload_event(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
     // NB: The event stays on the stack while listeners run, which keeps it alive.
     let event = (hooks(main_thread).create_beforeunload_event)();
-    let window = relevant_window(main_thread, document.into()).expect("the document has a Window");
+    let window = document.relevant_window().expect("the document has a Window");
     dispatch_event_at(main_thread, event, window).not_canceled
         && (hooks(main_thread).beforeunload_return_value_is_empty)(event.cell())
 }
@@ -567,9 +556,9 @@ pub(crate) fn fire_focus_event(
         (hooks(main_thread).create_focus_event)(node.cell(), event_type, related_target.as_ref().map(NodeRef::cell));
     let target = match at {
         FocusEventAt::Node => EventTargetRef::from(node),
-        FocusEventAt::RelevantGlobalObject => {
-            relevant_window(main_thread, node.into()).expect("the relevant global object of a document is a Window")
-        }
+        FocusEventAt::RelevantGlobalObject => node
+            .relevant_window()
+            .expect("the relevant global object of a document is a Window"),
     };
     dispatch_event_at(main_thread, event, target);
 }
@@ -803,32 +792,19 @@ pub(super) fn add_event_handler_listener(
     (hooks(main_thread).add_event_handler_listener)(target.cell(), name, value, other_world)
 }
 
-/// The Window of `document` that `which` asks for, if any, which C++ keeps.
-///
-/// Runs no script, and leaves the tree as it is.
-pub(crate) fn window_of_document(
-    _main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    which: WindowOfDocument,
-) -> Option<EventTargetRef> {
-    // SAFETY: The callback is called on the main thread with a live document.
-    unsafe { web_dom_window_of_document(document, which) }.into()
-}
-
-/// The relevant global object of `target`, if `target` is a node or a Window and that is a Window, which C++ keeps.
-///
-/// Runs no script, and leaves the tree as it is.
-pub(crate) fn relevant_window(_main_thread: &mut MainThread<'_>, target: EventTargetRef) -> Option<EventTargetRef> {
-    // SAFETY: The function is called on the main thread with a live target.
-    unsafe { web_dom_relevant_window_of_event_target(target) }.into()
+/// The relevant global object of `target`, if `target` is a node or a Window and that is a Window.
+pub(crate) fn relevant_window(target: EventTargetRef) -> Option<EventTargetRef> {
+    match target.as_node() {
+        Some(node) => node.document().relevant_window(),
+        None => Some(target).filter(EventTargetRef::is_window),
+    }
 }
 
 /// The document whose base URL is the API base URL of the relevant settings object of `document`: the associated
 /// Document of its relevant global object.
 pub(crate) fn document_with_api_base_url(document: NodeRef) -> NodeRef {
-    // SAFETY: The document is live.
-    let window: Option<EventTargetRef> = unsafe { web_dom_relevant_window_of_event_target(document.into()) }.into();
-    window
+    document
+        .relevant_window()
         .and_then(|window| WindowCore::of_event_target(&window).associated_document())
         .expect("the relevant global object of a document is a Window")
 }
@@ -2099,7 +2075,7 @@ pub(crate) fn dispatch_event(
     // target's relevant global object's has dispatched scroll event to true.
     if is_trusted
         && event_type == SCROLL
-        && let Some(window) = relevant_window(main_thread, target)
+        && let Some(window) = relevant_window(target)
     {
         WindowCore::of_event_target(&window).set_has_dispatched_scroll_event();
     }
@@ -2108,7 +2084,7 @@ pub(crate) fn dispatch_event(
     // NB: The timing entry and its Window stay on the stack while listeners run, which keeps them alive.
     let mut timing: Option<(EventTimingEntry, EventTargetRef)> = None;
     if is_considered_for_event_timing(event)
-        && let Some(timing_window) = relevant_window(main_thread, target)
+        && let Some(timing_window) = relevant_window(target)
     {
         // 1. Let interactionId be the result of computing interactionId given event.
         // 2. Let timingEntry be the result of initializing event timing given event, the current high resolution time,
@@ -2174,7 +2150,7 @@ pub(crate) fn dispatch_event(
         // 1. If timingEntry is null, then return.
         // 2. Let relevantGlobal be target's relevant global object.
         // 3. If relevantGlobal does not implement Window, return.
-        if let Some(relevant_global) = relevant_window(main_thread, last_target) {
+        if let Some(relevant_global) = relevant_window(last_target) {
             (hooks(main_thread).finalize_event_timing)(
                 timing_entry,
                 event.cell(),

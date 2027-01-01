@@ -36,6 +36,7 @@ use smallvec::SmallVec;
 
 use super::attributes::changed_attribute_value;
 use super::dispatch;
+use super::document::is_active;
 use super::event_listeners::EventListenerMember;
 use super::event_listeners::remove_an_event_listener;
 use super::event_target::EventTargetRef;
@@ -355,11 +356,7 @@ fn is_body_or_frameset_element(node: NodeRef) -> bool {
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#determining-the-target-of-an-event-handler
-fn determine_target_of_event_handler(
-    main_thread: &mut MainThread<'_>,
-    event_target: EventTargetRef,
-    name: usize,
-) -> Option<EventTargetRef> {
+fn determine_target_of_event_handler(event_target: EventTargetRef, name: usize) -> Option<EventTargetRef> {
     // To determine the target of an event handler, given an EventTarget object eventTarget on which the event handler
     // is exposed, and an event handler name name, the following steps are taken:
 
@@ -376,17 +373,8 @@ fn determine_target_of_event_handler(
 
     // 3. If eventTarget's node document is not an active document, then return null.
     // 4. Return eventTarget's node document's relevant global object.
-    dispatch::window_of_document(main_thread, element.document(), WindowOfDocument::IfActive)
-}
-
-/// Which window of a document a hook answers.
-#[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum WindowOfDocument {
-    /// The window of the document, if it has one.
-    Any,
-    /// The document's relevant global object, if the document is an active document.
-    IfActive,
+    let document = element.document();
+    document.window().filter(|_| is_active(document))
 }
 
 /// The event target whose event handler an event handler IDL attribute gets and sets, given the object it is on, as
@@ -402,12 +390,7 @@ pub enum EventHandlerOwner {
     BodyOrFrameSet,
 }
 
-fn event_handler_owner(
-    main_thread: &mut MainThread<'_>,
-    object: EventTargetRef,
-    name: usize,
-    owner: EventHandlerOwner,
-) -> Option<EventTargetRef> {
+fn event_handler_owner(object: EventTargetRef, name: usize, owner: EventHandlerOwner) -> Option<EventTargetRef> {
     let element = match owner {
         EventHandlerOwner::Object => return Some(object),
         EventHandlerOwner::HTMLElement => {
@@ -425,7 +408,7 @@ fn event_handler_owner(
     };
     // AD-HOC: This is the window of the node document even where that document is not active, which determining the
     //         target of an event handler has no target for.
-    dispatch::window_of_document(main_thread, element.document(), WindowOfDocument::Any)
+    element.document().window()
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#getting-the-current-value-of-the-event-handler
@@ -582,7 +565,7 @@ fn set_event_handler_attribute(
 ) {
     // 1. Let eventTarget be the result of determining the target of an event handler given this object and name.
     // 2. If eventTarget is null, then return.
-    let Some(event_target) = determine_target_of_event_handler(main_thread, this, name) else {
+    let Some(event_target) = determine_target_of_event_handler(this, name) else {
         return;
     };
 
@@ -613,7 +596,7 @@ fn set_other_world_event_handler_attribute(
 ) {
     // 1. Let eventTarget be the result of determining the target of an event handler given this object and name.
     // 2. If eventTarget is null, then return.
-    let Some(event_target) = determine_target_of_event_handler(main_thread, this, name) else {
+    let Some(event_target) = determine_target_of_event_handler(this, name) else {
         return;
     };
 
@@ -847,7 +830,7 @@ pub(crate) fn element_event_handler_attribute_changed(
 
     // 2. Let eventTarget be the result of determining the target of an event handler given element and localName.
     // 3. If eventTarget is null, then return.
-    let Some(event_target) = determine_target_of_event_handler(main_thread, EventTargetRef::from(element), name) else {
+    let Some(event_target) = determine_target_of_event_handler(EventTargetRef::from(element), name) else {
         return;
     };
 
@@ -911,15 +894,14 @@ pub unsafe fn event_handler_attribute(
     owner: EventHandlerOwner,
     world: Option<NonNull<c_void>>,
 ) -> CurrentEventHandlerValue {
-    let mut main_thread = MainThread::of(cx);
     let object = crate::dom::bindings::event_target(cx, object);
-    let Some(this) = event_handler_owner(&mut main_thread, object, name, owner) else {
+    let Some(this) = event_handler_owner(object, name, owner) else {
         return CurrentEventHandlerValue::Null;
     };
 
     // 1. Let eventTarget be the result of determining the target of an event handler given this object and name.
     // 2. If eventTarget is null, then return null.
-    let Some(event_target) = determine_target_of_event_handler(&mut main_thread, this, name) else {
+    let Some(event_target) = determine_target_of_event_handler(this, name) else {
         return CurrentEventHandlerValue::Null;
     };
 
@@ -949,7 +931,7 @@ pub unsafe fn set_event_handler_attribute_of(
 ) {
     let mut main_thread = MainThread::of(cx);
     let object = crate::dom::bindings::event_target(cx, object);
-    let Some(this) = event_handler_owner(&mut main_thread, object, name, owner) else {
+    let Some(this) = event_handler_owner(object, name, owner) else {
         return;
     };
     match world {

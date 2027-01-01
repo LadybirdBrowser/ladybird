@@ -191,7 +191,6 @@ set(SOURCES
     Page/PageCursor.cpp
     Page/PointersExports.cpp
     Page/RenderingStats.cpp
-    Painting/DocumentPaintState.cpp
     Painting/PaintingRustBridge.cpp
     PermissionsAPI/Permissions.cpp
     PointerLock/PointerLock.cpp

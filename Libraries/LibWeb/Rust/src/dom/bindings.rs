@@ -104,7 +104,6 @@ use super::event_listeners::event_listener_at as event_listener_in_list;
 use super::event_listeners::has_event_listener_of_type_in;
 use super::event_listeners::remove_an_event_listener as remove_an_event_listener_from_list;
 use super::event_listeners::remove_matching_event_listener;
-use super::event_target::EVENT_TARGET_IS_WINDOW;
 pub use super::event_target::EventTargetCell;
 use super::event_target::EventTargetRef;
 use super::fullscreen;
@@ -589,14 +588,18 @@ pub unsafe fn wrappable_as_event_target_with_flag(
 /// Whether the event target is a Window object.
 #[inline(always)]
 pub fn event_target_is_window(cx: impl OnMainThread, this: &EventTargetCell) -> bool {
-    let target = event_target(cx, this);
-    target.core().flags() & EVENT_TARGET_IS_WINDOW != 0
+    event_target(cx, this).is_window()
 }
 
 /// The relevant global object of the event target, a node or a Window, if that is a Window.
 pub fn relevant_window(cx: impl OnMainThread, this: &EventTargetCell) -> Option<NonNull<EventTargetCell>> {
-    let window = super::dispatch::relevant_window(&mut main_thread(cx), event_target(cx, this))?;
+    let window = super::dispatch::relevant_window(event_target(cx, this))?;
     Some(NonNull::from(window.cell()))
+}
+
+/// The Window of the document, if it has one.
+pub fn document_window(cx: impl OnMainThread, document: &NodeCell) -> Option<NonNull<EventTargetCell>> {
+    Some(NonNull::from(node(cx, document).window()?.cell()))
 }
 
 /// Whether the event target's core has any of the flags, which are EVENT_TARGET_* flags.

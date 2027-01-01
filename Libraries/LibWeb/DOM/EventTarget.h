@@ -54,7 +54,6 @@ public:
     // https://dom.spec.whatwg.org/#eventtarget-event-listener-list
     size_t event_listener_count() const;
     Utf16FlyString event_listener_type_at(size_t index) const;
-    bool has_blocking_wheel_event_listener() const;
     bool has_blocking_keyboard_event_listener() const;
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-attributes:concept-element-attributes-change-ext

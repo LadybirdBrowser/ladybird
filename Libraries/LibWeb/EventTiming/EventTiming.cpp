@@ -5,7 +5,6 @@
  */
 
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/EventTiming/EventTiming.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Page/Page.h>
@@ -20,15 +19,6 @@ void web_event_timing_request_frame(HTML::Window* window)
 {
     window->associated_document().page().client().request_frame();
 }
-}
-
-HTML::Window* relevant_window_of_event_target(DOM::EventTarget& target)
-{
-    if (auto* window = as_if<HTML::Window>(target))
-        return window;
-    if (auto* node = as_if<DOM::Node>(target))
-        return as_if<HTML::Window>(*node->document().relevant_global_event_target());
-    return nullptr;
 }
 
 }

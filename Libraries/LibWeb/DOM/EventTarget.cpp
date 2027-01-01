@@ -10,15 +10,10 @@
 
 #include <LibGC/Heap.h>
 #include <LibJS/Runtime/ExternalMemory.h>
-#include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/DOM/Node.h>
-#include <LibWeb/EventTiming/EventTiming.h>
-#include <LibWeb/HTML/Window.h>
-#include <LibWeb/HighResolutionTime/TimeOrigin.h>
 
 namespace Web::DOM {
 
@@ -121,37 +116,9 @@ Utf16FlyString EventTarget::event_listener_type_at(size_t index) const
     return Utf16FlyString::from_raw(RustFFI::rust_dom_event_listener_type_at(this, index));
 }
 
-bool EventTarget::has_blocking_wheel_event_listener() const
-{
-    return RustFFI::rust_dom_event_listener_list_has(this, RustFFI::EventListenerQuery::BlockingWheel, 0);
-}
-
 bool EventTarget::has_blocking_keyboard_event_listener() const
 {
     return RustFFI::rust_dom_event_listener_list_has(this, RustFFI::EventListenerQuery::BlockingKeyboard, 0);
-}
-
-}
-
-namespace Web::DOM {
-
-// Called by the dispatch in libweb_rust, see Rust/src/dom/dispatch.rs.
-extern "C" {
-EventTarget* web_dom_window_of_document(Node* document, RustFFI::WindowOfDocument);
-EventTarget* web_dom_relevant_window_of_event_target(EventTarget*);
-}
-
-EventTarget* web_dom_window_of_document(Node* document, RustFFI::WindowOfDocument which)
-{
-    auto& node_document = as<Document>(*document);
-    if (which == RustFFI::WindowOfDocument::IfActive && !node_document.is_active())
-        return nullptr;
-    return node_document.window().ptr();
-}
-
-EventTarget* web_dom_relevant_window_of_event_target(EventTarget* target)
-{
-    return EventTiming::relevant_window_of_event_target(*target);
 }
 
 }

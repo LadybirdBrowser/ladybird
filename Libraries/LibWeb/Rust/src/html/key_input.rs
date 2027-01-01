@@ -30,14 +30,13 @@ use crate::dom::cssom_view::document_element;
 use crate::dom::dispatch;
 use crate::dom::dispatch::{
     DispatchOutcome, PlatformInputEvent, PlatformKeyboardEvent, UserInputEventType, create_beforeinput_event,
-    create_keyboard_event, create_text_input_event, fire_user_input_event, window_of_document,
+    create_keyboard_event, create_text_input_event, fire_user_input_event,
 };
 use crate::dom::document::is_fully_active;
 use crate::dom::editability::{editing_host, is_editable_or_editing_host};
 use crate::dom::element_core::{
     INPUT_TYPE_STATE_NUMBER, INPUT_TYPE_STATE_PASSWORD, INPUT_TYPE_STATE_RADIO_BUTTON, INPUT_TYPE_STATE_RANGE,
 };
-use crate::dom::event_handlers::WindowOfDocument;
 use crate::dom::fullscreen::fullscreen_element;
 use crate::dom::hooks::{self, DIRECTIONALITY_LTR, SelectStep};
 use crate::dom::node::NodeCell;
@@ -163,7 +162,8 @@ impl Drop for UserKeyPressOrPaste {
 
 /// Whether script may write to the clipboard, which it may do while the window of `document` has transient activation.
 fn script_may_access_clipboard(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
-    window_of_document(main_thread, document, WindowOfDocument::Any)
+    document
+        .window()
         .is_some_and(|window| (window_hooks::hooks(main_thread).has_transient_activation)(window.cell()))
 }
 
