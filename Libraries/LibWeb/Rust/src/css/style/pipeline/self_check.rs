@@ -21,7 +21,7 @@ use super::traversal;
 use super::write_once::WriteOnce;
 use crate::css::custom_properties::CustomPropertyStore;
 use crate::css::property_metadata::{FIRST_LONGHAND_PROPERTY_ID, LAST_LONGHAND_PROPERTY_ID, property_name};
-use crate::css::style_value::{RetainedStyleValueData, retained_style_values_equal};
+use crate::css::style_value::RetainedStyleValueData;
 use std::sync::Arc;
 
 /// What `LIBWEB_STYLE_SELFCHECK` asks for.
@@ -188,13 +188,8 @@ fn custom_property_differences(
                 first.and_then(|store| store.get(name)),
                 second.and_then(|store| store.get(name)),
             );
-            let equal = match (first, second) {
-                (None, None) => true,
-                (Some(first), Some(second)) => {
-                    first.important == second.important && retained_style_values_equal(&first.value, &second.value)
-                }
-                _ => false,
-            };
+            let equal = first.map(|entry| (entry.important, &entry.value))
+                == second.map(|entry| (entry.important, &entry.value));
             (!equal).then(|| (describe(first), describe(second)))
         })
         .collect()
@@ -220,12 +215,7 @@ pub(super) fn record_differences(live: &Record, cold: &Record) -> Vec<String> {
     let longhands: Vec<_> = (FIRST_LONGHAND_PROPERTY_ID..=LAST_LONGHAND_PROPERTY_ID)
         .filter_map(|property| {
             let (ours, theirs) = (live_longhands.handle(property), cold_longhands.handle(property));
-            let equal = match (ours, theirs) {
-                (None, None) => true,
-                (Some(ours), Some(theirs)) => retained_style_values_equal(ours, theirs),
-                _ => false,
-            };
-            (!equal).then(|| {
+            (ours != theirs).then(|| {
                 format!(
                     "{}: live {}, cold {}",
                     property_name(property),
@@ -287,7 +277,7 @@ pub(super) fn record_differences(live: &Record, cold: &Record) -> Vec<String> {
             let same_declaration =
                 |first: &(CustomDeclaration, RetainedStyleValueData),
                  second: &(CustomDeclaration, RetainedStyleValueData)| {
-                    first.0 == second.0 && retained_style_values_equal(&first.1, &second.1)
+                    first.0 == second.0 && first.1 == second.1
                 };
             first.len() == second.len()
                 && (first

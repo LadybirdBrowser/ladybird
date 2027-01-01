@@ -474,9 +474,7 @@ unsafe fn should_update_timeline(
         // SAFETY: Guaranteed by the caller.
         return target != owner.element
             || pseudo_element != owner.pseudo_element
-            || !view
-                .inset
-                .equals(&unsafe { retained_view_inset(&definition.view_inset) });
+            || view.inset != unsafe { retained_view_inset(&definition.view_inset) };
     }
     if scroll.view.is_some() {
         return true;

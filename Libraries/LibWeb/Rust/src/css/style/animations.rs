@@ -118,9 +118,9 @@ fn would_change_nothing(
         ]
         .into_iter()
         .all(|(value, applied_value)| {
+            let value = value.cast::<crate::css::style_value::StyleValueData>();
             // SAFETY: Each is null or a value the plan holds live.
-            let value = unsafe { value.cast::<crate::css::style_value::StyleValueData>().as_ref() };
-            crate::css::style_value::optional_style_values_equal(value, applied_value.optional_data())
+            value == applied_value.pointer() || unsafe { value.as_ref() } == applied_value.optional_data()
         })
 }
 
@@ -174,15 +174,9 @@ impl AppliedAnimationDefinition {
     #[must_use]
     pub(crate) fn applies_the_same_properties(&self, other: &Self) -> bool {
         self.values == other.values
-            && [
-                (&self.timing_function, &other.timing_function),
-                (&self.range_start_calculated, &other.range_start_calculated),
-                (&self.range_end_calculated, &other.range_end_calculated),
-            ]
-            .into_iter()
-            .all(|(value, other_value)| {
-                crate::css::style_value::optional_style_values_equal(value.optional_data(), other_value.optional_data())
-            })
+            && self.timing_function == other.timing_function
+            && self.range_start_calculated == other.range_start_calculated
+            && self.range_end_calculated == other.range_end_calculated
     }
 }
 

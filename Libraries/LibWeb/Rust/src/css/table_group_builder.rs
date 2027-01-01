@@ -764,12 +764,9 @@ fn build_grid_group(values: &LonghandSource, parent: GroupShares<'_>) -> *const 
         property_id::GRID_ROW_START,
         property_id::GRID_ROW_END,
     ];
-    let all_initial = GRID_PROPERTIES.iter().all(|property| {
-        crate::css::style_value::retained_style_values_equal(
-            values.handle(*property),
-            crate::css::style_compute::initial_value_handle(*property),
-        )
-    });
+    let all_initial = GRID_PROPERTIES
+        .iter()
+        .all(|property| values.handle(*property) == crate::css::style_compute::initial_value_handle(*property));
     if all_initial {
         return crate::css::computed_values::share_default_group_payload(group_index::GRID, parent);
     }

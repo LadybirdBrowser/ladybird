@@ -4135,7 +4135,6 @@ impl GroupValueFacts {
     /// Whether these and `other` publish the same recorded specified values, zoom, box display
     /// and color scheme.
     pub(crate) fn publication_equals(&self, other: &Self) -> bool {
-        use crate::css::style_value::retained_style_values_equal;
         let (mine, theirs) = (self.recorded_values(), other.recorded_values());
         let same_recorded_values = std::ptr::eq(mine, theirs);
         self.effective_zoom.to_bits() == other.effective_zoom.to_bits()
@@ -4150,7 +4149,7 @@ impl GroupValueFacts {
                         from.iter()
                             .chain(before)
                             .find(|other| other.property == held.property)
-                            .is_some_and(|other| retained_style_values_equal(&held.value, &other.value))
+                            .is_some_and(|other| held.value == other.value)
                     })))
     }
 

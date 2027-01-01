@@ -10,5 +10,28 @@
         target.style.rowRuleColor = "rgb(1 2 4)";
         println(`different rule: "${target.style.rule}"`);
         println(`different rule-color: "${target.style.ruleColor}"`);
+        for (const [columnColor, rowColor] of [
+            ["rgb(1, 2, 3), rgb(4, 5, 6)", "rgb(1 2 3), rgb(4 5 6)"],
+            ["repeat(2, rgb(1, 2, 3)), red", "repeat(2, rgb(1 2 3)), red"],
+            ["repeat(2, rgb(1, 2, 3)), red", "repeat(2, rgb(1 2 4)), red"],
+            ["light-dark(rgb(1, 2, 3), red)", "light-dark(rgb(1 2 3), red)"],
+            ["color-mix(in srgb, rgb(1, 2, 3), red)", "color-mix(in srgb, rgb(1 2 3), red)"],
+            ["rgb(from rgb(1, 2, 3) r g b)", "rgb(from rgb(1 2 3) r g b)"],
+        ]) {
+            target.style.columnRuleColor = columnColor;
+            target.style.rowRuleColor = rowColor;
+            println(`${columnColor} and ${rowColor}: "${target.style.ruleColor}"`);
+        }
+        // Each longhand has a random value of its own unless they name the one they share.
+        for (const color of ["rgb(random(0, 255), 0, 0)", "rgb(random(--shared, 0, 255), 0, 0)"]) {
+            target.style.columnRuleColor = color;
+            target.style.rowRuleColor = color;
+            println(`${color} twice: "${target.style.ruleColor}"`);
+        }
+        for (const width of ["random(1px, 100px)", "random(--shared, 1px, 100px)"]) {
+            target.style.columnRuleWidth = width;
+            target.style.rowRuleWidth = width;
+            println(`${width} twice: "${target.style.ruleWidth}"`);
+        }
     });
 </script>

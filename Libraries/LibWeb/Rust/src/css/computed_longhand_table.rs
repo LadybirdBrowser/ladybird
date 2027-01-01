@@ -201,20 +201,11 @@ impl LonghandTableFlags {
 
     /// Whether these are the flags `other` are, as a publication compares them.
     pub(crate) fn publication_equals(&self, other: &Self) -> bool {
-        use crate::css::style_value::optional_style_values_equal;
         self.important_bits == other.important_bits
             && self.inherited_bits == other.inherited_bits
             && self.evaluated_bits == other.evaluated_bits
             && self.overflow_before_adjustment == other.overflow_before_adjustment
-            && optional_style_values_equal(
-                self.raw_cascaded_font_size
-                    .as_ref()
-                    .and_then(RetainedStyleValueData::optional_data),
-                other
-                    .raw_cascaded_font_size
-                    .as_ref()
-                    .and_then(RetainedStyleValueData::optional_data),
-            )
+            && self.raw_cascaded_font_size == other.raw_cascaded_font_size
     }
 
     /// What these flags hold differently from `other`, by name, for a diagnostic to show.
@@ -247,10 +238,7 @@ impl LonghandTableFlags {
             format!("{:?}", self.overflow_before_adjustment),
             format!("{:?}", other.overflow_before_adjustment),
         );
-        if !crate::css::style_value::optional_style_values_equal(
-            self.raw_cascaded_font_size_value(),
-            other.raw_cascaded_font_size_value(),
-        ) {
+        if self.raw_cascaded_font_size != other.raw_cascaded_font_size {
             differences.push("cascaded font size".into());
         }
         differences

@@ -1297,10 +1297,7 @@ impl CustomPropertyStore {
                 .take_while(|store| !chain(shared_with).any(|shared| std::ptr::eq(*store, shared)))
                 .flat_map(|store| store.own_values.iter())
                 .all(|(name_raw, _)| match (self.get(name_raw), other.get(name_raw)) {
-                    (Some(first), Some(second)) => {
-                        first.important == second.important
-                            && crate::css::style_value::retained_style_values_equal(&first.value, &second.value)
-                    }
+                    (Some(first), Some(second)) => first.important == second.important && first.value == second.value,
                     _ => false,
                 })
         };
