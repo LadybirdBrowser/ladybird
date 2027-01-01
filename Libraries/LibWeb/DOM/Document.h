@@ -339,10 +339,6 @@ public:
 
     GC::Ptr<Node const> target_element() const { return m_document_core.target_element; }
 
-    bool created_for_appropriate_template_contents() const { return m_document_core.extra_flags & RustFFI::DOCUMENT_EXTRA_CREATED_FOR_APPROPRIATE_TEMPLATE_CONTENTS; }
-
-    GC::Ref<Document> appropriate_template_contents_owner_document();
-
     HTML::DocumentReadyState readiness() const { return static_cast<HTML::DocumentReadyState>(m_document_core.readiness); }
 
     void set_has_service_worker_jobs_waiting_for_dom_content_loaded() { m_document_core.has_service_worker_jobs_waiting_for_dom_content_loaded = true; }
@@ -761,8 +757,6 @@ private:
 
     Optional<CSS::PreferredColorScheme> m_svg_image_color_scheme;
     bool m_decoded_svg_holds_foreign_content { false };
-
-    GC::Ptr<Document> m_associated_inert_template_document;
 
     bool m_browsing_context_group_has_remote_contexts { false };
 

@@ -946,11 +946,6 @@ public:
             return task.id() == HTML::TaskID { task_id };
         });
     }
-
-    static Node* appropriate_template_contents_owner_document(Node* document)
-    {
-        return as<Document>(*document).appropriate_template_contents_owner_document().ptr();
-    }
 };
 
 extern "C" void web_page_client_request_select_dropdown(Node*, ReadonlySpan<RustFFI::SelectPickerItem>, CSSPixelRect const& element_rect, i32 item_font_size_raw, u64 request_id, double* anchor);
@@ -1012,7 +1007,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .theme_color_changed = RustDOMHooks::theme_color_changed,
         .set_referrer_policy = RustDOMHooks::set_referrer_policy,
         .enforce_meta_content_security_policy = RustDOMHooks::enforce_meta_content_security_policy,
-        .appropriate_template_contents_owner_document = RustDOMHooks::appropriate_template_contents_owner_document,
         .accessibility_tree_changed = RustDOMHooks::accessibility_tree_changed,
         .format_date_time_parts = HTML::format_date_time_parts,
         .did_focus_web_authentication_field = [](Node* document) { document->document().page().client().page_did_focus_web_authentication_field(document->document().id()); },
