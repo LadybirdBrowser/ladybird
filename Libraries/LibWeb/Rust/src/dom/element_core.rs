@@ -94,58 +94,47 @@ unsafe impl libgc_api::MemberSlot for AttributeMapSlot {
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-/// A field that holds the classes of an element, laid out as C++'s DOM::ClassNames, which is what C++ sees it as: one
-/// word, which is 0 where there is no class, the raw word of the class where there is one, and the address of an
-/// outline list of all of them, tagged with CLASS_NAMES_OUTLINE_TAG, where there are more, or where they are those of a
-/// class attribute value that is not one short class kept in place. C++ moves the field, and
-/// changes it, and drops it, through the functions below, so that only Rust allocates and frees the list.
+/// A field that holds the classes of an element: one word, which is 0 where there is no class, the raw word of the
+/// class where the class attribute value is one short class, and otherwise the address of an outline list of all of
+/// them, tagged with CLASS_NAMES_OUTLINE_TAG.
 ///
 /// The elements whose class attribute values have the same code units all hold a reference to one list, see
 /// ClassValueLists, so an element with a value that another one has gets its classes without splitting the value.
-///
-/// NB: This mirrors the C++ layout, which ClassNames.cpp asserts.
 #[repr(transparent)]
 pub struct ClassNamesField(UnsafeCell<usize>);
 
 /// The low bits of a ClassNamesField that tell an outline list from one class. Those of the address of a list hold
 /// CLASS_NAMES_OUTLINE_TAG, and those of the raw word of a class never do: a short string has AK's short string flag
 /// set, and a long one is the address of its data, which is aligned to 8 bytes.
-pub const CLASS_NAMES_TAG_MASK: usize = 3;
-pub const CLASS_NAMES_OUTLINE_TAG: usize = 2;
+const CLASS_NAMES_TAG_MASK: usize = 3;
+const CLASS_NAMES_OUTLINE_TAG: usize = 2;
 
 const _: () = assert!(ak::SHORT_STRING_FLAG == 1 && CLASS_NAMES_OUTLINE_TAG & ak::SHORT_STRING_FLAG == 0);
 const _: () = assert!(align_of::<ak::Utf16StringDataHeader>() > CLASS_NAMES_TAG_MASK);
 
-/// The start of the outline list of the classes of an element that has more than one, whose classes follow it in its
-/// allocation, as the raw words of AK::Utf16FlyStrings that each hold a reference.
-///
-/// NB: ClassNames.h mirrors this layout.
+/// The start of the outline list of the classes of a class attribute value, whose classes follow it in its allocation,
+/// as the raw words of AK::Utf16FlyStrings that each hold a reference.
 #[repr(C)]
 struct OutlineClassNames {
-    size: u32,
-    /// The number of classes the list has room for.
-    capacity: u32,
+    size: usize,
     /// The number of fields that hold the list, which only the main thread changes.
     reference_count: usize,
-    /// The subtree name filter bits of the classes of a list of a class attribute value.
+    /// The subtree name filter bits of the classes.
     filter_bits: u64,
     /// The raw word of a reference to the class attribute value the list has the classes of, by which
-    /// ClassValueLists finds it, or 0 for a list that is of no value, which one field holds and may append to.
+    /// ClassValueLists finds it.
     value: usize,
 }
 
 const _: () = assert!(size_of::<OutlineClassNames>() == 32 && align_of::<OutlineClassNames>() <= align_of::<usize>());
 const _: () = assert!(align_of::<usize>() > CLASS_NAMES_TAG_MASK);
 
-/// The number of classes a new outline list has room for.
-const OUTLINE_CLASS_NAMES_INITIAL_CAPACITY: u32 = 4;
-
 impl OutlineClassNames {
-    /// The layout of a list with room for `capacity` classes.
+    /// The layout of a list of `size` classes.
     #[inline(always)]
-    fn layout(capacity: u32) -> Layout {
+    fn layout(size: usize) -> Layout {
         let size = size_of::<usize>()
-            .checked_mul(capacity as usize)
+            .checked_mul(size)
             .and_then(|size| size.checked_add(size_of::<Self>()))
             .expect("a class list is never that long");
         Layout::from_size_align(size, align_of::<usize>()).expect("a class list is never that long")
@@ -164,7 +153,7 @@ impl OutlineClassNames {
 }
 
 impl ClassNamesField {
-    /// A field that holds no class, as DOM::ClassNames's default constructor makes it.
+    /// A field that holds no class.
     #[inline(always)]
     pub(super) fn new() -> Self {
         Self(UnsafeCell::new(0))
@@ -190,7 +179,7 @@ impl ClassNamesField {
             if let Some(list) = Self::outline_list(word) {
                 return ak::slice_from_raw_parts(
                     OutlineClassNames::classes(list).cast::<FlyStringField>().cast_const(),
-                    (*list).size as usize,
+                    (*list).size,
                 );
             }
             ak::slice_from_raw_parts(
@@ -214,11 +203,9 @@ impl ClassNamesField {
     /// Nothing may borrow the classes.
     pub(super) unsafe fn clear(&self, main_thread: &mut MainThread<'_>) {
         // SAFETY: Guaranteed by the caller. The field owns a reference to its one class, or to the outline list, which
-        //         owns a reference to each class it holds, and was allocated with the capacity it keeps.
+        //         owns a reference to each class it holds, and was allocated for as many as it holds.
         unsafe {
             let word = core::ptr::replace(self.0.get(), 0);
-            // OPTIMIZATION: A field without classes holds nothing, as DOM::ClassNames's destructor takes it to, so
-            //               there is nothing to release.
             if word == 0 {
                 return;
             }
@@ -230,41 +217,34 @@ impl ClassNamesField {
             if (*list).reference_count != 0 {
                 return;
             }
-            let (size, capacity, value) = ((*list).size as usize, (*list).capacity, (*list).value);
-            if value != 0 {
-                class_value_lists::with(main_thread, |lists| lists.remove(list));
-                drop(ak::Utf16String::from_raw_owned(value));
-            }
+            class_value_lists::with(main_thread, |lists| lists.remove(list));
+            drop(ak::Utf16String::from_raw_owned((*list).value));
+            let size = (*list).size;
             let classes = OutlineClassNames::classes(list);
             for index in 0..size {
                 drop(ak::Utf16FlyString::from_raw_owned(classes.add(index).read()));
             }
-            std::alloc::dealloc(list.cast::<u8>(), OutlineClassNames::layout(capacity));
+            std::alloc::dealloc(list.cast::<u8>(), OutlineClassNames::layout(size));
         }
     }
 
-    /// A field with the same classes, which shares the list of a class attribute value that this one holds.
+    /// A field with the same classes, which shares the list that this one holds.
     ///
     /// # Safety
     ///
     /// Nothing may change the classes during the call.
     pub(super) unsafe fn clone_sharing_list_of_value(&self) -> Self {
-        // SAFETY: Guaranteed by the caller. The lists of values are only ever shared, never changed, and only the main
-        //         thread counts the references to them.
+        // SAFETY: Guaranteed by the caller. The lists are only ever shared, never changed, and only the main thread
+        //         counts the references to them.
         unsafe {
             let word = *self.0.get();
-            if let Some(list) = Self::outline_list(word)
-                && (*list).value != 0
-            {
+            if let Some(list) = Self::outline_list(word) {
                 (*list).reference_count += 1;
                 return Self(UnsafeCell::new(word));
             }
-            let classes = Self::new();
-            for class in self.as_slice() {
-                classes.append(class.to_fly_string());
-            }
-            classes
         }
+        let class = self.as_slice().first().map(FlyStringField::to_fly_string);
+        Self(UnsafeCell::new(class.map_or(0, ak::Utf16FlyString::into_raw)))
     }
 
     /// Gives the field, which holds no class, the classes of the class attribute value `value`, if a live element
@@ -304,7 +284,7 @@ impl ClassNamesField {
         classes: impl ExactSizeIterator<Item = ak::Utf16FlyString>,
         filter_bits: u64,
     ) {
-        let size = u32::try_from(classes.len()).expect("an element has fewer than 2^31 classes");
+        let size = classes.len();
         let layout = OutlineClassNames::layout(size);
         // SAFETY: Guaranteed by the caller. The list has room for each class, and each passes its reference to it.
         unsafe {
@@ -315,7 +295,6 @@ impl ClassNamesField {
             }
             list.write(OutlineClassNames {
                 size,
-                capacity: size,
                 reference_count: 1,
                 filter_bits,
                 value: value.into_raw(),
@@ -340,65 +319,16 @@ impl ClassNamesField {
         TakenClassNames(Self(UnsafeCell::new(word)))
     }
 
-    /// Appends the class `class`.
+    /// Gives the field, which holds no class, the one class `class`.
     ///
     /// # Safety
     ///
-    /// Nothing may borrow the classes, which must not be those of a class attribute value that has more than one.
-    pub(super) unsafe fn append(&self, class: ak::Utf16FlyString) {
-        // SAFETY: Guaranteed by the caller. The outline list, if there is one, is one this field allocated with the
-        //         capacity it keeps, and holds `size` classes, and the class in place, if there is one, moves to the
-        //         list this makes.
+    /// Nothing may borrow the classes.
+    pub(super) unsafe fn set_class(&self, class: ak::Utf16FlyString) {
+        // SAFETY: Guaranteed by the caller.
         unsafe {
-            let word = *self.0.get();
-            if word == 0 {
-                *self.0.get() = class.into_raw();
-                return;
-            }
-            if let Some(list) = Self::outline_list(word) {
-                assert!((*list).value == 0 && (*list).reference_count == 1);
-            }
-            let list = match Self::outline_list(word) {
-                Some(list) if (*list).size < (*list).capacity => list,
-                Some(list) => {
-                    let capacity = (*list).capacity;
-                    let new_capacity = capacity.checked_mul(2).expect("an element has fewer than 2^31 classes");
-                    let new_layout = OutlineClassNames::layout(new_capacity);
-                    let new_list = std::alloc::realloc(
-                        list.cast::<u8>(),
-                        OutlineClassNames::layout(capacity),
-                        new_layout.size(),
-                    );
-                    if new_list.is_null() {
-                        std::alloc::handle_alloc_error(new_layout);
-                    }
-                    let new_list = new_list.cast::<OutlineClassNames>();
-                    (*new_list).capacity = new_capacity;
-                    new_list
-                }
-                None => {
-                    let layout = OutlineClassNames::layout(OUTLINE_CLASS_NAMES_INITIAL_CAPACITY);
-                    let new_list = std::alloc::alloc(layout).cast::<OutlineClassNames>();
-                    if new_list.is_null() {
-                        std::alloc::handle_alloc_error(layout);
-                    }
-                    new_list.write(OutlineClassNames {
-                        size: 1,
-                        capacity: OUTLINE_CLASS_NAMES_INITIAL_CAPACITY,
-                        reference_count: 1,
-                        filter_bits: 0,
-                        value: 0,
-                    });
-                    OutlineClassNames::classes(new_list).write(word);
-                    new_list
-                }
-            };
-            let size = (*list).size;
-            OutlineClassNames::classes(list)
-                .add(size as usize)
-                .write(class.into_raw());
-            (*list).size = size + 1;
-            *self.0.get() = list.expose_provenance() | CLASS_NAMES_OUTLINE_TAG;
+            debug_assert!(*self.0.get() == 0);
+            *self.0.get() = class.into_raw();
         }
     }
 }
@@ -518,32 +448,6 @@ mod class_value_lists {
     pub(super) fn with<R>(_main_thread: &mut MainThread<'_>, f: impl FnOnce(&mut ClassValueLists) -> R) -> R {
         CLASS_VALUE_LISTS.with_borrow_mut(f)
     }
-}
-
-/// Appends the class `class`, whose reference passes to the call, to the classes `classes`.
-///
-/// # Safety
-///
-/// `classes` must be a live DOM::ClassNames that nothing borrows the classes of, and `class` the raw word of a
-/// reference to an AK::Utf16FlyString.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_class_names_append(classes: &ClassNamesField, class: usize) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { classes.append(ak::Utf16FlyString::from_raw_owned(class)) }
-}
-
-/// Removes every class from the classes `classes`, which frees their storage.
-///
-/// # Safety
-///
-/// `classes` must be a live DOM::ClassNames that nothing borrows the classes of, and the call must be made on the main
-/// thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_class_names_clear(classes: &ClassNamesField) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    unsafe { classes.clear(&mut main_thread) }
 }
 
 const _: () = assert!(size_of::<ClassNamesField>() == 8 && align_of::<ClassNamesField>() == 8);
@@ -1946,9 +1850,23 @@ impl ClassNamesField {
     /// The classes `classes`, which the test leaks.
     pub(crate) fn for_test(classes: &[&str]) -> Self {
         let field = Self::new();
-        for class in classes {
-            // SAFETY: Nothing borrows the classes yet.
-            unsafe { field.append(ak::Utf16FlyString::from_utf8(class)) };
+        // SAFETY: Nothing borrows the classes yet, and the test stands in for the main thread.
+        unsafe {
+            match classes {
+                [] => {}
+                [class] => field.set_class(ak::Utf16FlyString::from_utf8(class)),
+                _ => {
+                    let value = ak::Utf16String::from_utf8(&classes.join(" "));
+                    let mut main_thread = main_thread();
+                    if field
+                        .share_classes_of_value(&mut main_thread, BorrowedString::from_raw(value.raw_identity()))
+                        .is_none()
+                    {
+                        let classes = classes.iter().map(|class| ak::Utf16FlyString::from_utf8(class));
+                        field.set_classes_of_value(&mut main_thread, value, classes, 0);
+                    }
+                }
+            }
         }
         field
     }
@@ -2071,7 +1989,7 @@ mod tests {
             let mut main_thread = unsafe { main_thread() };
             taken.release(&mut main_thread);
             // SAFETY: Nothing borrows the classes.
-            unsafe { field.append(ak::Utf16FlyString::from_utf8("z")) };
+            unsafe { field.set_class(ak::Utf16FlyString::from_utf8("z")) };
             assert_eq!(identities(field.as_slice()), expected(&["z"]));
             // SAFETY: Nothing borrows the classes.
             unsafe { field.clear(&mut main_thread) };

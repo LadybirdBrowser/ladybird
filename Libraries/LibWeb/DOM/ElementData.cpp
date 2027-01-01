@@ -11,7 +11,6 @@
 namespace Web::DOM {
 
 constinit Optional<Utf16FlyString> const ElementData::s_no_id {};
-constinit ElementData::NoClasses const ElementData::s_no_classes {};
 
 void ElementData::destroy_data()
 {

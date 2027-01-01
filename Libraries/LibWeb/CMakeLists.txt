@@ -25,7 +25,6 @@ set(SOURCES
     DOM/AbstractRange.cpp
     DOM/AccessibilityTree.cpp
     DOM/ElementData.cpp
-    DOM/ClassNames.cpp
     DOM/Document.cpp
     DOM/DocumentBindingsExports.cpp
     DOM/DocumentLoading.cpp
