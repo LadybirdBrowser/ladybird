@@ -38,6 +38,9 @@ pub enum SelectorType {
 pub use super::ffi_support::StyleNestingParent;
 use super::selector_arena::{NestingTarget, RuleOrdinal};
 
+/// The name of the part that the element behind ::details-content is of its details element.
+pub const DETAILS_CONTENT_PART_NAME: &str = "-libweb-details-content";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SelectorParsingMode {
     Standard,
@@ -522,7 +525,26 @@ impl<'a> SelectorParser<'a> {
         {
             compounds.remove(0);
         }
-        Self::compile_complex_selector(compounds)
+        self.compile_complex_selector(compounds)
+    }
+
+    /// Has the ::details-content in `compounds`, which another pseudo-element follows, select its element as a part of the
+    /// details element. Rules for the pseudo-elements of a part are found and matched from the element itself.
+    fn select_details_content_as_part(&self, compounds: &mut [CompoundSelector]) {
+        for compound in compounds {
+            if let Some(SimpleSelector::PseudoElement(pseudo_element)) = compound.simple_selectors.first_mut()
+                && pseudo_element.pseudo_element == PseudoElementType::DetailsContent
+            {
+                let part_name: Vec<u16> = DETAILS_CONTENT_PART_NAME.encode_utf16().collect();
+                let serialized_name: Vec<u16> = pseudo_element.pseudo_element.name().encode_utf16().collect();
+                **pseudo_element = PseudoElementSelector {
+                    pseudo_element: PseudoElementType::Part,
+                    serialized_name: Some(serialized_name.into()),
+                    identifier_identities: Box::new([self.name(&part_name)]),
+                    value: PseudoElementValue::Identifiers(Box::new([part_name.into()])),
+                };
+            }
+        }
     }
 
     /// Checks the compound selectors of a complex selector, and makes the selector of them.
@@ -530,9 +552,10 @@ impl<'a> SelectorParser<'a> {
     //     at each depth.
     #[inline(never)]
     fn compile_complex_selector<const COMPOUNDS: usize>(
+        &self,
         compounds: SmallVec<[CompoundSelector; COMPOUNDS]>,
     ) -> Result<CompiledSelector, ()> {
-        let compounds = normalize_pseudo_element_transitions(compounds);
+        let mut compounds = normalize_pseudo_element_transitions(compounds);
         // NB: Only the first two pseudo-elements and their count decide whether the selector is valid.
         let mut pseudo_elements = [PseudoElementType::Part; 2];
         let mut pseudo_element_count = 0_usize;
@@ -549,6 +572,18 @@ impl<'a> SelectorParser<'a> {
                 pseudo_element_count += 1;
             }
         }
+        // https://drafts.csswg.org/css-pseudo-4/#details-content-pseudo
+        // ::details-content is an element-backed pseudo-element, which can be followed by other pseudo-elements.
+        let is_pseudo_element_of_details_content = pseudo_element_count == 2
+            && pseudo_elements[0] == PseudoElementType::DetailsContent
+            && matches!(
+                pseudo_elements[1],
+                PseudoElementType::Before
+                    | PseudoElementType::After
+                    | PseudoElementType::Marker
+                    | PseudoElementType::FirstLetter
+                    | PseudoElementType::FirstLine
+            );
         // https://drafts.csswg.org/css-shadow-1/#slotted-pseudo
         // The ::slotted() pseudo-element can be followed by a tree-abiding pseudo-element, like ::slotted()::marker.
         if pseudo_element_count > 1
@@ -569,8 +604,12 @@ impl<'a> SelectorParser<'a> {
                         .is_some_and(|compound| compound.simple_selectors.len() == 1),
                     _ => false,
                 })
+            && !is_pseudo_element_of_details_content
         {
             return Err(());
+        }
+        if is_pseudo_element_of_details_content {
+            self.select_details_content_as_part(&mut compounds);
         }
         for compound in &compounds {
             if !matches!(compound.simple_selectors.first(), Some(SimpleSelector::PseudoElement(pseudo_element))

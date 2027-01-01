@@ -10,6 +10,7 @@
 //! C++ builds that shadow tree and styles it, which the steps here reach through hooks.
 
 use crate::css::selector::PseudoElementType;
+use crate::css::selector_parser::DETAILS_CONTENT_PART_NAME;
 use crate::css::style::arrival_walk::note_awaiting_preparation_for_style_computation;
 use crate::dom::layout_invalidation::{LayoutTreeUpdateReason, set_needs_layout_tree_update};
 use crate::dom::pseudo_element::set_associated_shadow_host_pseudo_element;
@@ -278,6 +279,13 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
         let descendants_slot = element_factory::create_html_element(main_thread, document, CreatedElementName::Slot);
         append(main_thread, shadow_root, descendants_slot);
         set_associated_shadow_host_pseudo_element(main_thread, descendants_slot, PseudoElementType::DetailsContent);
+        // NB: The pseudo-elements of ::details-content are selected as those of a part.
+        set_attribute_value(
+            main_thread,
+            descendants_slot,
+            const { BorrowedString::constant("part") },
+            ak::Utf16String::from_utf8(DETAILS_CONTENT_PART_NAME),
+        );
 
         let core = details_core(&inserted_node);
         core.summary_slot.set(Some(summary_slot.pointer()));
