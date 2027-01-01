@@ -20,6 +20,7 @@
 
 use crate::dom::character_data::word_segmenter;
 use core::cell::RefCell;
+use libipc_rust::wire::{Decode, Encode};
 use std::collections::VecDeque;
 
 use ak::{Utf16String, Utf16StringUnits};
@@ -71,8 +72,7 @@ pub struct SpellingMarker {
 }
 
 /// A misspelled run of a checked text, in UTF-16 code units, as the UI process answers it.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct SpellingError {
     pub offset: u32,
     pub length: u32,

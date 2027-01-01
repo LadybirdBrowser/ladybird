@@ -220,8 +220,14 @@ mod ipc_types {
 
     use crate::html::window::UserActivationConsumption as Web_HTML_UserActivationConsumption;
     use crate::internals::internals::SpellingMenuItem as Web_SpellingMenuActionForTesting;
+    use crate::page::text_services::TextReplacement as Web_TextReplacement;
+    use crate::page::translation::TranslationUnit as Web_TranslationUnit;
+    use crate::pointer_lock::PointerLockResponse as Web_PointerLockResponse;
     use libgfx_rust::IntSize as Gfx_IntSize;
     use libweb_rust::dom::fullscreen::FullscreenRequestType as Web_Fullscreen_RequestType;
+    use libweb_rust::editing::spelling::SpellingError as Web_SpellingError;
+    use libweb_rust::editing::writing_suggestions::Suggestion as Web_WritingSuggestion;
+    use libweb_rust::translation::Run as Web_TranslationRun;
     use libwebcommon_rust::html::cross_process_id::CrossProcessId as Web_HTML_CrossProcessId;
 }
 

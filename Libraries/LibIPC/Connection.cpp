@@ -269,13 +269,33 @@ bool ConnectionBase::send_raw_sync_request(MessageBuffer& request, u32 response_
     auto response = wait_for_response_impl(response_endpoint_magic, request_id.value(), MayCancel::Yes);
     if (!response)
         return false;
-    auto outcome = static_cast<RawMessage&>(*response).hand_to_rust(hand_over_response);
-    if (outcome.misbehavior.has_value()) {
-        dbgln("IPC::ConnectionBase ({:p}) got a response it cannot use ({}), disconnecting.", this, *outcome.misbehavior);
-        shutdown();
-        return false;
-    }
-    return true;
+    return hand_response_to_rust(*response, hand_over_response);
+}
+
+void ConnectionBase::send_raw_request(MessageBuffer& request, i32 response_message_id, ReplyCallback<FfiRawMessage> on_reply)
+{
+    auto terms = on_reply.terms();
+    auto hand_over_reply = [this, on_reply = move(on_reply)](ReplyOr<NonnullOwnPtr<Message>> response) {
+        if (response.is_error()) {
+            on_reply.deliver(response.release_error());
+            return;
+        }
+        // NB: The callback can let go of the connection.
+        NonnullRefPtr protector { *this };
+        (void)hand_response_to_rust(*response.value(), [&](FfiRawMessage message) { on_reply.deliver(message); });
+    };
+    send_request(request, response_message_id, { move(hand_over_reply), move(terms) });
+}
+
+// Answers whether Rust could use the response. If not, the connection ends.
+bool ConnectionBase::hand_response_to_rust(Message& response, Function<void(FfiRawMessage)> const& hand_over_response)
+{
+    auto outcome = static_cast<RawMessage&>(response).hand_to_rust(hand_over_response);
+    if (!outcome.misbehavior.has_value())
+        return true;
+    dbgln("IPC::ConnectionBase ({:p}) got a response it cannot use ({}), disconnecting.", this, *outcome.misbehavior);
+    shutdown();
+    return false;
 }
 
 bool ConnectionBase::send_sync_request_from_rust(void* connection, ReadonlyBytes bytes, ReadonlySpan<RawAttachment> attachments, u32 response_endpoint_magic, i32 response_message_id, void* response_sink, void (*take_response)(void* response_sink, FfiRawMessage))

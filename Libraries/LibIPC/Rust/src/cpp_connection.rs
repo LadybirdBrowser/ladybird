@@ -144,6 +144,27 @@ pub struct RawMessage<'a> {
 }
 
 impl RawMessage<'_> {
+    /// Decodes the response to a request. None if the peer sent something else, for which the connection ends.
+    ///
+    /// # Safety
+    ///
+    /// As for `hand_to()`.
+    pub unsafe fn into_response<R: EndpointMessage + Decode>(self) -> Option<R> {
+        let mut response = None;
+        let decode = |bytes: &[u8], attachments, _| {
+            let mut decoder = Decoder::new(bytes, attachments);
+            let (magic, id) = decode_message_header(&mut decoder)?;
+            if magic != R::ENDPOINT_MAGIC || id != R::MESSAGE_ID {
+                return Err(DecodeError::InvalidValue("response header").into());
+            }
+            response = Some(decoder.decode()?);
+            Ok(None)
+        };
+        // SAFETY: Guaranteed by the caller.
+        unsafe { self.hand_to(decode) };
+        response
+    }
+
     /// Has `dispatch`, the dispatcher of the message's endpoint over a stub, decode the message and hand it to that
     /// stub. The connection gets the response of a synchronous message, or what its peer did that it must not do.
     ///
@@ -277,18 +298,7 @@ impl CppConnection {
             response: RawMessage<'_>,
         ) {
             // SAFETY: send_sync() passes its sink of the response type, and C++ hands the response over once.
-            unsafe {
-                let response_sink = &mut *response_sink.cast::<Option<R>>();
-                response.hand_to(|bytes, attachments, _| {
-                    let mut decoder = Decoder::new(bytes, attachments);
-                    let (magic, id) = decode_message_header(&mut decoder)?;
-                    if magic != R::ENDPOINT_MAGIC || id != R::MESSAGE_ID {
-                        return Err(DecodeError::InvalidValue("response header").into());
-                    }
-                    *response_sink = Some(decoder.decode()?);
-                    Ok(None)
-                });
-            }
+            unsafe { *response_sink.cast::<Option<R>>() = response.into_response() };
         }
 
         let Ok((bytes, attachments)) = request.encode_message() else {

@@ -12,13 +12,12 @@ use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 
 use ak::{Span, Utf16String};
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, GcRefCell, Trace, Vm};
+use libipc_rust::wire::{Decode, Encode};
+use libjs_rust::api::{CellRoot, EmbedderClass, EmbedderValue, GcRefCell, Trace, Vm};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::translation::{self, Run};
 
 use super::state::{PageState, PageStateRef, run_all};
-use crate::bindings::cpp_cell::{CppCell, vm_of_cell};
-use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::promise::{OnceSteps, TaskSource, queue_an_element_task};
 use crate::bindings::world::on_main_thread;
 use crate::dom::document::{CppDocument, WeakCppDocument, document_of};
@@ -50,7 +49,7 @@ pub(super) struct Translation {
 }
 
 #[derive(Trace)]
-pub(super) struct PendingUnit {
+struct PendingUnit {
     page: PageStateRef,
     document: WeakCppDocument,
     unit_id: u64,
@@ -63,32 +62,10 @@ impl EmbedderValue for PendingUnit {
     const CLASS: &'static EmbedderClass<Self> = &PENDING_UNIT_CLASS;
 }
 
-pub(super) type LentUnit = EmbedderCell<PendingUnit>;
-
-/// A run of a unit, as it is lent to C++ and back.
-#[repr(C)]
-pub(super) struct LentRun<'a> {
-    text: LentUtf16String<'a>,
-    token: u32,
-    keep_as_is: bool,
-}
-
-impl<'a> LentRun<'a> {
-    fn from_run(run: &'a Run) -> Self {
-        Self {
-            text: LentUtf16String::of(&run.text),
-            token: run.token,
-            keep_as_is: run.keep_as_is,
-        }
-    }
-
-    fn to_run(&self) -> Run {
-        Run {
-            text: self.text.to_utf16_string(),
-            token: self.token,
-            keep_as_is: self.keep_as_is,
-        }
-    }
+/// What the UI process translates at once.
+#[derive(Encode, Decode)]
+pub(crate) struct TranslationUnit {
+    runs: Vec<Run>,
 }
 
 impl PageState {
@@ -123,7 +100,6 @@ impl PageState {
                 break;
             };
             let runs = translation::take_unit(cx, document.cell(), unit_id);
-            let runs: Vec<_> = runs.iter().map(LentRun::from_run).collect();
             translation.units_in_flight.set(translation.units_in_flight.get() + 1);
             let unit = PENDING_UNIT_CLASS.allocate(vm, |_| PendingUnit {
                 page,
@@ -131,9 +107,9 @@ impl PageState {
                 unit_id,
                 generation: translation.generation.get(),
             });
-            // SAFETY: The cell is live.
-            let unit = unsafe { CppCell::from_raw(unit.as_ptr().cast()) };
-            page.client.request_translation(&runs, &unit);
+            let unit = CellRoot::new(unit);
+            page.client
+                .request_translation(TranslationUnit { runs }, move |runs| did_translate(&unit.cell(), runs));
         }
 
         let is_settled = |document: &CppDocument| translation::is_settled(cx, document.cell());
@@ -158,16 +134,14 @@ impl PageState {
     }
 }
 
-pub(super) unsafe extern "C" fn did_translate(unit: &LentUnit, runs: Option<&Span<'_, LentRun<'_>>>) {
-    // SAFETY: The unit is a live cell.
-    let vm = unsafe { vm_of_cell(core::ptr::from_ref(unit).cast()) };
+fn did_translate(unit: &PendingUnit, runs: Option<Vec<Run>>) {
+    let vm = Vm::of_this_thread();
     let translation = &unit.page.translation;
     if unit.generation != translation.generation.get() {
         return;
     }
     translation.units_in_flight.set(translation.units_in_flight.get() - 1);
     if let Some(document) = unit.document.get() {
-        let runs = runs.map(|runs| runs.as_slice().iter().map(LentRun::to_run).collect());
         translation::did_translate(on_main_thread(vm), document.cell(), unit.unit_id, runs);
     }
     PageState::translate_next_units(unit.page, vm);

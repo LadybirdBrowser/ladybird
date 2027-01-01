@@ -10,17 +10,19 @@ use ak::{Span, Utf16String};
 use libaudio_rust::playback_group_id::PlaybackGroupId;
 use libgfx_rust::IntSize;
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libipc_rust::cpp_connection::RawAttachment;
-use libipc_rust::wire::{EncodedMessage, EndpointMessage};
+use libipc_rust::cpp_connection::{RawAttachment, RawMessage};
+use libipc_rust::wire::{AsyncMessage, Decode, EncodedMessage, EndpointMessage};
 use libjs_rust::api::{EmbedderCell, Root, Trace, Value, Vm};
 use liburl_rust::{RustUrl, Url};
 use libweb_rust::dom::fullscreen::FullscreenRequestType;
 use libweb_rust::editing::spelling::SpellingError;
+use libweb_rust::editing::writing_suggestions::Suggestion;
 use libweb_rust::html::session_history_entry::SessionHistoryEntry;
+use libweb_rust::translation::Run;
 use libwebcommon_rust::html::cross_process_id::CrossProcessId;
 
-use super::text_services::{self, LentRequest, LentSuggestion};
-use super::translation::{self, LentRun, LentUnit};
+use super::text_services::TextReplacement;
+use super::translation::TranslationUnit;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::dom::document::CppDocument;
@@ -35,6 +37,7 @@ use crate::ipc_types::web_content_client::messages::*;
 use crate::permissions::permissions::PermissionName;
 use crate::permissions_api::permission_status::PermissionState;
 use crate::permissions_api::permissions::{DeviceIsNamed, PendingDecision, did_answer_permission_request};
+use crate::pointer_lock::PointerLockResponse;
 use crate::webdriver::json::{ErrorSlot, JsonBuilder, JsonCloneSteps, Session, json_clone_steps};
 
 /// Gamepad::ReceivedDualRumbleEffect.
@@ -69,6 +72,15 @@ unsafe extern "C" {
         page_client: *mut c_void,
         message: Span<'_, u8>,
         attachments: Span<'_, RawAttachment>,
+    );
+    fn web_page_client_request_from_browser(
+        page_client: *mut c_void,
+        request: Span<'_, u8>,
+        attachments: Span<'_, RawAttachment>,
+        response_message_id: i32,
+        context: *mut c_void,
+        on_reply: unsafe extern "C" fn(*mut c_void, *const RawMessage<'_>),
+        destroy_context: unsafe extern "C" fn(*mut c_void),
     );
     fn web_page_client_device_pixels_per_css_pixel(page_client: *mut c_void) -> f64;
     fn web_page_client_audio_playback_group(page_client: *mut c_void) -> u64;
@@ -147,34 +159,33 @@ unsafe extern "C" {
         request: *mut c_void,
         on_answer: unsafe extern "C" fn(&EmbedderCell<PendingDecision>, PermissionState),
     );
-    fn web_page_client_request_spell_check(
-        page_client: *mut c_void,
-        text: usize,
-        request: *mut c_void,
-        on_answer: unsafe extern "C" fn(&LentRequest, Span<'_, SpellingError>),
-    );
-    fn web_page_client_request_writing_suggestion(
-        page_client: *mut c_void,
-        text: usize,
-        caret_offset: u32,
-        request: *mut c_void,
-        on_answer: OnSuggestion,
-    );
-    fn web_page_client_request_text_replacement(
-        page_client: *mut c_void,
-        text: usize,
-        request: *mut c_void,
-        on_answer: OnSuggestion,
-    );
-    fn web_page_client_request_translation(
-        page_client: *mut c_void,
-        runs: Span<'_, LentRun<'_>>,
-        unit: *mut c_void,
-        on_answer: unsafe extern "C" fn(&LentUnit, Option<&Span<'_, LentRun<'_>>>),
-    );
 }
 
-type OnSuggestion = unsafe extern "C" fn(&LentRequest, Option<&LentSuggestion<'_>>);
+type OnReply<Response> = Option<Box<dyn FnOnce(Option<Response>)>>;
+
+/// # Safety
+///
+/// `context` must be a live `OnReply<Response>` that nothing else refers to, and `reply` what
+/// `IPC::RawMessage::hand_to_rust()` hands over, or null.
+unsafe extern "C" fn run_on_reply<Response: EndpointMessage + Decode>(
+    context: *mut c_void,
+    reply: *const RawMessage<'_>,
+) {
+    // SAFETY: Guaranteed by the caller. The message is read once, so it is handed over once.
+    let (on_reply, response) = unsafe {
+        let response = (!reply.is_null()).then(|| reply.read().into_response()).flatten();
+        ((*context.cast::<OnReply<Response>>()).take(), response)
+    };
+    on_reply.expect("a request gets one reply")(response);
+}
+
+/// # Safety
+///
+/// `context` must be an `OnReply<Response>` in a Box that the caller gives up.
+unsafe extern "C" fn destroy_on_reply<Response>(context: *mut c_void) {
+    // SAFETY: Guaranteed by the caller.
+    drop(unsafe { Box::from_raw(context.cast::<OnReply<Response>>()) });
+}
 
 #[derive(Clone, Trace)]
 pub(crate) struct CppPageClient(CppCell);
@@ -207,6 +218,33 @@ impl CppPageClient {
         // SAFETY: The page client is live, and takes the attachments over. The rest is lent for the call.
         unsafe {
             web_page_client_post_to_browser(self.0.as_ptr(), Span::new(&bytes), Span::new(&attachments));
+        }
+    }
+
+    /// Sends the request, and calls back with the response, or with None once the page or the Browser is gone. The
+    /// callback is dropped without a call if the client is not that of a page of a tab.
+    fn request_from_browser<Request>(
+        &self,
+        request: Request,
+        on_reply: impl FnOnce(Option<Request::Response>) + 'static,
+    ) where
+        Request: AsyncMessage<Endpoint = web_content_client::Endpoint>,
+    {
+        let context: Box<OnReply<Request::Response>> = Box::new(Some(Box::new(on_reply)));
+        let (bytes, attachments) = request.encode_message().expect("the requests of a page encode");
+        let attachments: Vec<_> = attachments.into_iter().map(RawAttachment::from_attachment).collect();
+        // SAFETY: The page client is live, and takes over the attachments and the context, which is of the type that
+        //         both functions expect. The rest is lent for the call.
+        unsafe {
+            web_page_client_request_from_browser(
+                self.0.as_ptr(),
+                Span::new(&bytes),
+                Span::new(&attachments),
+                <Request::Response as EndpointMessage>::MESSAGE_ID,
+                Box::into_raw(context).cast(),
+                run_on_reply::<Request::Response>,
+                destroy_on_reply::<Request::Response>,
+            );
         }
     }
 
@@ -579,53 +617,59 @@ impl CppPageClient {
         }
     }
 
-    pub(super) fn request_spell_check(&self, text: &Utf16String, request: &CppCell) {
-        // SAFETY: See above.
-        unsafe {
-            web_page_client_request_spell_check(
-                self.0.as_ptr(),
-                text.raw_identity(),
-                request.as_ptr(),
-                text_services::did_check_spelling,
-            );
-        }
+    pub(super) fn request_spell_check(&self, text: &Utf16String, on_reply: impl FnOnce(Vec<SpellingError>) + 'static) {
+        let (page_id, text) = (self.id(), text.into());
+        self.request_from_browser(DidRequestSpellCheck { page_id, text }, |reply| {
+            on_reply(reply.map(|reply| reply.errors).unwrap_or_default());
+        });
     }
 
-    pub(super) fn request_writing_suggestion(&self, text: &Utf16String, caret_offset: u32, request: &CppCell) {
-        // SAFETY: See above.
-        unsafe {
-            web_page_client_request_writing_suggestion(
-                self.0.as_ptr(),
-                text.raw_identity(),
-                caret_offset,
-                request.as_ptr(),
-                text_services::did_suggest_writing,
-            );
-        }
+    pub(super) fn request_writing_suggestion(
+        &self,
+        text: &Utf16String,
+        caret_offset: u32,
+        on_reply: impl FnOnce(Option<Suggestion>) + 'static,
+    ) {
+        let request = DidRequestWritingSuggestion {
+            page_id: self.id(),
+            text: text.into(),
+            caret_offset,
+        };
+        self.request_from_browser(request, |reply| on_reply(reply.and_then(|reply| reply.suggestion)));
     }
 
-    pub(super) fn request_text_replacement(&self, text: &Utf16String, request: &CppCell) {
-        // SAFETY: See above.
-        unsafe {
-            web_page_client_request_text_replacement(
-                self.0.as_ptr(),
-                text.raw_identity(),
-                request.as_ptr(),
-                text_services::did_find_text_replacement,
-            );
-        }
+    pub(super) fn request_text_replacement(
+        &self,
+        text: &Utf16String,
+        on_reply: impl FnOnce(Option<TextReplacement>) + 'static,
+    ) {
+        let (page_id, text) = (self.id(), text.into());
+        self.request_from_browser(DidRequestTextReplacement { page_id, text }, |reply| {
+            on_reply(reply.and_then(|reply| reply.replacement));
+        });
     }
 
-    pub(super) fn request_translation(&self, runs: &[LentRun<'_>], unit: &CppCell) {
-        // SAFETY: See above.
-        unsafe {
-            web_page_client_request_translation(
-                self.0.as_ptr(),
-                Span::new(runs),
-                unit.as_ptr(),
-                translation::did_translate,
-            );
-        }
+    pub(super) fn request_translation(&self, unit: TranslationUnit, on_reply: impl FnOnce(Option<Vec<Run>>) + 'static) {
+        let page_id = self.id();
+        self.request_from_browser(DidRequestTranslation { page_id, unit }, |reply| {
+            on_reply(reply.and_then(|reply| reply.runs));
+        });
+    }
+
+    pub(crate) fn request_pointer_lock(
+        &self,
+        document: &CppDocument,
+        has_transient_activation: bool,
+        on_reply: impl FnOnce(PointerLockResponse) + 'static,
+    ) {
+        let request = DidRequestPointerLock {
+            page_id: self.id(),
+            document_id: document.cross_process_id(),
+            has_transient_activation,
+        };
+        self.request_from_browser(request, |reply| {
+            on_reply(reply.map_or(PointerLockResponse::Denied, |reply| reply.response));
+        });
     }
 
     pub(super) fn request_page_translation_for_testing(&self, target_language: &Utf16String) {

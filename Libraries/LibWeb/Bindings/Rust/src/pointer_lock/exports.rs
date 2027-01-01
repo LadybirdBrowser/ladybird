@@ -11,10 +11,7 @@ use core::ffi::c_void;
 
 use libjs_rust::api::Vm;
 
-use super::{
-    handle_lock_request_response, lose_pointer_lock, pointer_lock_state, pointer_lock_target, release_pointer_lock,
-    removing_steps,
-};
+use super::{lose_pointer_lock, pointer_lock_state, pointer_lock_target, release_pointer_lock, removing_steps};
 
 /// https://w3c.github.io/pointerlock/#dfn-pointer-lock-target
 #[unsafe(no_mangle)]
@@ -26,12 +23,6 @@ pub extern "C" fn web_rust_pointer_lock_target(page_id: u64) -> *mut c_void {
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_pointer_lock_release(page_id: u64) {
     release_pointer_lock(Vm::of_this_thread(), page_id);
-}
-
-/// The chrome granted or denied the page's lock request.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_pointer_lock_handle_response(page_id: u64, response: u8) {
-    handle_lock_request_response(Vm::of_this_thread(), page_id, response);
 }
 
 /// The chrome took the page's pointer lock away.
