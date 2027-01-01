@@ -572,9 +572,12 @@ public:
     // Whether a scroll-state() query asked about a container of the document, see Rust/src/css/scroll_state.rs.
     bool has_scroll_state_query_containers() const { return m_document_core.extra_flags & RustFFI::DOCUMENT_EXTRA_HAS_SCROLL_STATE_QUERY_CONTAINERS; }
 
-    [[nodiscard]] Layout::NodeArena& layout_node_arena();
-    [[nodiscard]] Layout::NodeArena* layout_node_arena_if_created() { return m_layout_node_arena; }
-    [[nodiscard]] Layout::NodeArena const* layout_node_arena_if_created() const { return m_layout_node_arena; }
+    // The render state of the document, whose layout arena the first of these has the document use from now on.
+    [[nodiscard]] Layout::RenderDocument& layout_node_arena();
+    [[nodiscard]] Layout::RenderDocument const* layout_node_arena_if_created() const { return m_layout_node_arena; }
+
+    // The size that the content of the document asks for, see rust_dom_document_size_of_content().
+    [[nodiscard]] Optional<CSSPixelSize> size_of_content() const;
 
     // https://html.spec.whatwg.org/multipage/dom.html#is-initial-about:blank
     bool is_initial_about_blank() const { return has_loading_flag(RustFFI::DocumentLoadingFlag::IsInitialAboutBlank); }
@@ -932,7 +935,7 @@ private:
 
     GC::Ref<DOM::EventTarget> m_relevant_global_event_target;
 
-    RefPtr<Layout::NodeArena> m_layout_node_arena;
+    RefPtr<Layout::RenderDocument> m_layout_node_arena;
     mutable OwnPtr<RenderingStats> m_rendering_stats;
 
     GC::Ptr<Node> m_inspected_node;

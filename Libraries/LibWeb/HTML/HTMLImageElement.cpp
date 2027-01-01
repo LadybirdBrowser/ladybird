@@ -10,7 +10,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWebCommon/HTML/CORSSettingAttribute.h>
 

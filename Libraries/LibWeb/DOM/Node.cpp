@@ -68,7 +68,6 @@
 #include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/IntersectionObserver/IntersectionObserver.h>
 #include <LibWeb/InvalidateDisplayList.h>
-#include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/Layout/TreeBuilderRustFFI.h>
 #include <LibWeb/Namespace.h>
@@ -405,7 +404,7 @@ bool Node::may_have_layout_box() const
     if (has_layout_box())
         return true;
     auto const* arena = document().layout_node_arena_if_created();
-    return arena && arena->render_document().waits_for_frame() && (is<Element>(*this) || is<Text>(*this));
+    return arena && arena->waits_for_frame() && (is<Element>(*this) || is<Text>(*this));
 }
 
 // https://dom.spec.whatwg.org/#concept-node-remove

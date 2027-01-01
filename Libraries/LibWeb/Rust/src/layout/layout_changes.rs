@@ -184,8 +184,6 @@ pub(crate) enum LayoutChange {
     ReleaseNodeStyleRecordPinForHost {
         node: NodeSlotId,
     },
-    /// How the host learns what boxes a DOM node has, or none.
-    SetBoxPresenceHost(Option<super::layout_node_arena::BoxPresenceHost>),
     /// The document's layout passes, and its layout tree builds where asked, are traced from now on.
     BeginLayoutTrace {
         tree_builds: bool,
@@ -246,7 +244,6 @@ impl LayoutChange {
             | Self::SetNodeNeedsCompositorAnimationFrame { .. }
             | Self::PinNodeStyleRecordForHost { .. }
             | Self::ReleaseNodeStyleRecordPinForHost { .. }
-            | Self::SetBoxPresenceHost(_)
             | Self::BeginLayoutTrace { .. }
             | Self::NameLayoutTraceOwners(_)
             | Self::CounterStyles { .. } => RowWrite::Rows,
@@ -410,7 +407,6 @@ impl LayoutChange {
             }
             Self::PinNodeStyleRecordForHost { node, record } => arena.pin_node_style_record_for_host(node, record),
             Self::ReleaseNodeStyleRecordPinForHost { node } => arena.release_node_style_record_pin_for_host(node),
-            Self::SetBoxPresenceHost(host) => arena.set_box_presence_host(host),
             Self::BeginLayoutTrace { tree_builds } => arena.layout_trace.begin(tree_builds),
             Self::NameLayoutTraceOwners(names) => arena.name_layout_trace_owners(names),
             Self::CounterStyles { tree_scope, scope } => arena.publish_counter_styles(tree_scope, scope),

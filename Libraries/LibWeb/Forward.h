@@ -509,7 +509,7 @@ struct BegunRead;
 namespace Web::Layout {
 
 class ForcedReadScope;
-class NodeArena;
+class RenderDocument;
 
 using BegunRead = RustFFI::BegunRead;
 

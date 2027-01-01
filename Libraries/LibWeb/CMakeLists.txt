@@ -164,7 +164,6 @@ set(SOURCES
     Internals/Internals.cpp
     Internals/WebUI.cpp
     IntersectionObserver/IntersectionObserver.cpp
-    Layout/NodeArena.cpp
     Layout/RenderDocument.cpp
     Layout/UpdateLayout.cpp
     Loader/FileRequest.cpp

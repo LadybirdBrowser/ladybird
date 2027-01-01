@@ -15,7 +15,7 @@
 namespace Web::Layout {
 
 // A document's render state as the host holds it: the DocumentHost that names the state. The state owns the document's
-// style engine and layout arena, so the style engine bridge and the layout node arena both keep it alive, and it goes
+// style engine and layout arena, so the style engine bridge and the document both keep it alive, and it goes
 // when the last of them does.
 class WEB_API RenderDocument : public RefCounted<RenderDocument> {
     AK_MAKE_NONCOPYABLE(RenderDocument);
