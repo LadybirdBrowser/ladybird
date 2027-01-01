@@ -427,10 +427,22 @@ impl DisplayListDataSpan {
     }
 }
 
+/// An sRGB color whose components can be outside of the range from 0 to 1, as they are for a color outside of its gamut.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Immutable, IntoBytes, TryFromBytes)]
+#[repr(C)]
+pub struct UnclampedColor {
+    pub red: f32,
+    pub green: f32,
+    pub blue: f32,
+    pub alpha: f32,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct DisplayListGradientColorStops {
     pub colors: DisplayListDataSpan,
+    /// Each color as an [`UnclampedColor`], where some of them are outside of the sRGB gamut. Otherwise empty.
+    pub unclamped_colors: DisplayListDataSpan,
     pub positions: DisplayListDataSpan,
     pub repeating: bool,
 }

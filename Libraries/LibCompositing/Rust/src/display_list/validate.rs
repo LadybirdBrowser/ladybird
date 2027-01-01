@@ -116,6 +116,10 @@ fn validate_color_stops(
     if colors != positions {
         return Err("Display list gradient has a different number of colors and positions");
     }
+    let unclamped_colors = payload.array_length::<UnclampedColor>(color_stops.unclamped_colors)?;
+    if unclamped_colors != 0 && unclamped_colors != colors {
+        return Err("Display list gradient has a different number of colors and unclamped colors");
+    }
     if must_have_stops && colors == 0 {
         return Err("Display list gradient has no color stops");
     }

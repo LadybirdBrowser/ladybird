@@ -6,7 +6,7 @@
 
 use crate::display_list::commands::{
     Blend, ClipMode, DisplayListGlyph, DisplayListGradientSpreadMethod, FontResourceId, FontSmoothing,
-    ImageFrameResourceId, OptionalFloatRect, Repeat, ReplayClip, ReplayLayer, VideoSinkHandle,
+    ImageFrameResourceId, OptionalFloatRect, Repeat, ReplayClip, ReplayLayer, UnclampedColor, VideoSinkHandle,
 };
 use crate::display_list::replay::{ImageSource, Paint, PaintRaster, PaintSource, ReplayPainter, Shape, UseImage};
 use ak::Span;
@@ -65,6 +65,8 @@ pub struct Gradient<'a> {
     pub end_angle: f32,
     pub transform: AffineTransform,
     pub colors: Span<'a, Color>,
+    /// The colors to paint in place of `colors`, unless there are none.
+    pub unclamped_colors: Span<'a, UnclampedColor>,
     pub positions: Span<'a, f32>,
     pub spread_method: DisplayListGradientSpreadMethod,
     pub interpolation_method: GradientInterpolationMethod,

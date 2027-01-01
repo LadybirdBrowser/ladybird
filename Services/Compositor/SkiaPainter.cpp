@@ -610,11 +610,16 @@ static SkGradient::Interpolation to_skia_interpolation(Gfx::GradientInterpolatio
     return interpolation;
 }
 
-static Vector<SkColor4f> to_skia_gradient_colors(ReadonlySpan<Color> color_stop_colors)
+static Vector<SkColor4f> to_skia_gradient_colors(RustFFI::Gradient const& gradient)
 {
     Vector<SkColor4f> colors;
-    colors.ensure_capacity(color_stop_colors.size());
-    for (auto color : color_stop_colors)
+    colors.ensure_capacity(gradient.colors.size());
+    if (!gradient.unclamped_colors.is_empty()) {
+        for (auto const& color : gradient.unclamped_colors)
+            colors.unchecked_append({ color.red, color.green, color.blue, color.alpha });
+        return colors;
+    }
+    for (auto color : gradient.colors)
         colors.unchecked_append(to_skia_color4f(color));
     return colors;
 }
@@ -635,7 +640,7 @@ static SkTileMode to_skia_tile_mode(DisplayListGradientSpreadMethod spread_metho
 
 static sk_sp<SkShader> gradient_shader(RustFFI::Gradient const& gradient, sk_sp<SkColorSpace> color_space)
 {
-    auto colors = to_skia_gradient_colors(gradient.colors);
+    auto colors = to_skia_gradient_colors(gradient);
     auto interpolation = gradient.interpolates_with_method ? to_skia_interpolation(gradient.interpolation_method) : SkGradient::Interpolation {};
     SkGradient skia_gradient { SkGradient::Colors { { colors.data(), colors.size() }, { gradient.positions.data(), gradient.positions.size() }, to_skia_tile_mode(gradient.spread_method), move(color_space) }, interpolation };
     auto matrix = to_skia_matrix(gradient.transform);

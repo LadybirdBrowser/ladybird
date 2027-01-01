@@ -189,6 +189,7 @@ impl RecordField for DisplayListGradientColorStops {
     fn record_field_value(&self) -> RecordFieldValue<'_> {
         let Self {
             colors: _,
+            unclamped_colors: _,
             positions: _,
             repeating: _,
         } = self;

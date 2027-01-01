@@ -17,7 +17,7 @@ use crate::display_list::commands::{
     ImageFrameResourceId, InlineClipKind, LayerColorFilter, OptionalFloatRect, PaintCaret, PaintConicGradient,
     PaintInnerBoxShadow, PaintLinearGradient, PaintOuterBoxShadow, PaintPathBoxShadow, PaintRadialGradient,
     PaintScrollBar, PaintTextShadow, PaintVectorImage, PathGradient, PathPaint, PathPaintStyle, Repeat, ReplayClip,
-    ReplayLayer, SpatialNodeIndex, StrokePath, TextShadowLayer, VideoSinkHandle,
+    ReplayLayer, SpatialNodeIndex, StrokePath, TextShadowLayer, UnclampedColor, VideoSinkHandle,
 };
 use crate::display_list::depth_sorted_plan::{
     DepthSortedReplayPlan, DepthSortedReplayStep, build_depth_sorted_replay_plan,
@@ -1455,6 +1455,7 @@ fn path_gradient<'t>(kind: GradientKind, gradient: &PathGradient, payload: &'t [
         end_radius: gradient.end_radius,
         transform: gradient.transform,
         colors: span_of_validated_values(payload, gradient.color_stops.colors),
+        unclamped_colors: span_of_validated_values(payload, gradient.color_stops.unclamped_colors),
         positions: span_of_validated_values(payload, gradient.color_stops.positions),
         spread_method: gradient.spread_method,
         converts_linear_rgb_to_srgb: matches!(gradient.color_space, InterpolationColorSpace::LinearRGB),
@@ -1518,6 +1519,7 @@ fn paint_path<'t, Painter: ReplayPainter + ?Sized>(
 pub(crate) trait ValueOfAnyBits {}
 impl ValueOfAnyBits for f32 {}
 impl ValueOfAnyBits for Color {}
+impl ValueOfAnyBits for UnclampedColor {}
 impl ValueOfAnyBits for DisplayListGlyph {}
 impl ValueOfAnyBits for TextShadowLayer {}
 
@@ -1535,6 +1537,7 @@ fn css_gradient(
 ) -> Gradient<'_> {
     Gradient {
         colors: span_of_validated_values(payload, color_stops.colors),
+        unclamped_colors: span_of_validated_values(payload, color_stops.unclamped_colors),
         positions: span_of_validated_values(payload, color_stops.positions),
         // NB: A gradient that does not repeat extends its first and last colors past its gradient line. Repeating it
         //     instead puts its first color where the edges of the box sample just past the end of the line.
