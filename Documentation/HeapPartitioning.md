@@ -32,6 +32,7 @@ new partitions without renumbering existing ones.
 | 11 | Callable | Function pointers and callable storage |
 | 12 | Bytecode | Interpreter instructions |
 | 13 | ThirdParty | Allocations of third-party libraries that accept an allocator |
+| 14 | Bitmap | Pixels of bitmaps |
 
 ## Allocating arrays
 

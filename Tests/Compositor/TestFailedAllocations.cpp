@@ -26,7 +26,7 @@ public:
         m_blocks.ensure_capacity(1024);
         for (size_t size = 1 * GiB; size >= 1 * MiB; size /= 2) {
             while (m_blocks.size() < m_blocks.capacity()) {
-                auto* block = kmalloc(HeapPartition::Buffer, size);
+                auto* block = kmalloc(HeapPartition::Bitmap, size);
                 if (!block)
                     break;
                 m_blocks.unchecked_append(block);
@@ -64,6 +64,15 @@ TEST_CASE(bitmap_without_memory_is_an_out_of_memory_error)
     }
 
     EXPECT(!Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, size_without_memory).is_error());
+}
+
+TEST_CASE(other_buffers_still_have_memory_once_bitmaps_have_none)
+{
+    if (!ak_kmalloc_uses_ladybird_allocator())
+        return;
+
+    ExhaustedBitmapMemory exhausted_memory;
+    EXPECT(!ByteBuffer::create_uninitialized(64 * MiB).is_error());
 }
 
 TEST_CASE(surface_without_memory_is_an_error)

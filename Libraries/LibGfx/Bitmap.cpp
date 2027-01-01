@@ -229,9 +229,9 @@ ErrorOr<BackingStore> Bitmap::allocate_backing_store(BitmapFormat format, IntSiz
 
     void* data;
     if (initialize_backing_store == InitializeBackingStore::Yes)
-        data = kcalloc(HeapPartition::Buffer, 1, data_size_in_bytes);
+        data = kcalloc(HeapPartition::Bitmap, 1, data_size_in_bytes);
     else
-        data = kmalloc(HeapPartition::Buffer, data_size_in_bytes);
+        data = kmalloc(HeapPartition::Bitmap, data_size_in_bytes);
     if (data == nullptr)
         return Error::from_errno(ENOMEM);
     return BackingStore { data, pitch, data_size_in_bytes };

@@ -23,9 +23,10 @@ pub enum Domain {
     Callable = 11,
     Bytecode = 12,
     ThirdParty = 13,
+    Bitmap = 14,
 }
 
-pub const PARTITIONS: usize = Domain::ThirdParty as usize + 1;
+pub const PARTITIONS: usize = Domain::Bitmap as usize + 1;
 
 impl Domain {
     pub const ALL: [Self; PARTITIONS] = [
@@ -43,6 +44,7 @@ impl Domain {
         Self::Callable,
         Self::Bytecode,
         Self::ThirdParty,
+        Self::Bitmap,
     ];
 
     /// A Layout cannot prove that storage is free of pointers. Keep both
@@ -77,6 +79,7 @@ impl TryFrom<u8> for Domain {
             11 => Self::Callable,
             12 => Self::Bytecode,
             13 => Self::ThirdParty,
+            14 => Self::Bitmap,
             _ => return Err(()),
         })
     }
