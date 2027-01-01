@@ -262,6 +262,7 @@ pub extern "C" fn web_rust_shut_down_agent() {
     crate::html::broadcast_channel::forget_broadcast_channels_of_agent();
     crate::html::event_source::forget_event_sources_of_agent();
     crate::html::window::forget_windows_of_agent();
+    crate::canvas_2d::context_loss::forget_contexts_of_agent();
     crate::web_gl::context_loss::forget_contexts_of_agent();
     crate::web_sockets::web_socket::forget_web_sockets_of_agent();
     crate::service_worker::shut_down_service_workers_of_agent();

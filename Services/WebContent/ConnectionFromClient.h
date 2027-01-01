@@ -415,7 +415,11 @@ private:
 
     RefPtr<TestConnection> m_test_connection;
     RefPtr<Web::Compositor::CompositorConnection> m_compositor_connection;
+<<<<<<< HEAD
     bool m_compositor_connection_replaced_another { false };
+=======
+    i32 m_compositor_connection_id { 0 };
+>>>>>>> f75e9c44b (LibWeb: Tell every 2D canvas that it was lost with the Compositor)
     bool m_gave_up_waiting_for_first_compositor_connection { false };
     NonnullOwnPtr<PageHost> m_page_host;
     OwnPtr<DevToolsDebugger> m_devtools_debugger;

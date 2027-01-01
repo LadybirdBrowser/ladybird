@@ -1,0 +1,41 @@
+First loss
+  Shown element
+    before: 255,0,0,255
+    contextlost: isContextLost() true, fillStyle #000000, 0,0,0,0, after a draw 0,0,0,0
+    contextrestored: isContextLost() false, fillStyle #ff0000, 0,0,0,0, after a draw 255,0,0,255
+  Detached element
+    before: 255,0,0,255
+    contextlost: isContextLost() true, fillStyle #000000, 0,0,0,0, after a draw 0,0,0,0
+    contextrestored: isContextLost() false, fillStyle #ff0000, 0,0,0,0, after a draw 255,0,0,255
+  OffscreenCanvas
+    before: 255,0,0,255
+    contextlost: isContextLost() true, fillStyle #000000, 0,0,0,0, after a draw 0,0,0,0
+    contextrestored: isContextLost() false, fillStyle #ff0000, 0,0,0,0, after a draw 255,0,0,255
+  OffscreenCanvas in a worker
+    before: 255,0,0,255
+    contextlost: isContextLost() true, fillStyle #000000, 0,0,0,0, after a draw 0,0,0,0
+    contextrestored: isContextLost() false, fillStyle #ff0000, 0,0,0,0, after a draw 255,0,0,255
+  Element that prevents the restore
+    contextlost
+    isContextLost() true, after a draw 0,0,0,0
+Second loss
+  Shown element
+    before: 255,0,0,255
+    contextlost: isContextLost() true, fillStyle #000000, 0,0,0,0, after a draw 0,0,0,0
+    contextrestored: isContextLost() false, fillStyle #ff0000, 0,0,0,0, after a draw 255,0,0,255
+  Detached element
+    before: 255,0,0,255
+    contextlost: isContextLost() true, fillStyle #000000, 0,0,0,0, after a draw 0,0,0,0
+    contextrestored: isContextLost() false, fillStyle #ff0000, 0,0,0,0, after a draw 255,0,0,255
+  OffscreenCanvas
+    before: 255,0,0,255
+    contextlost: isContextLost() true, fillStyle #000000, 0,0,0,0, after a draw 0,0,0,0
+    contextrestored: isContextLost() false, fillStyle #ff0000, 0,0,0,0, after a draw 255,0,0,255
+  OffscreenCanvas in a worker
+    before: 255,0,0,255
+    contextlost: isContextLost() true, fillStyle #000000, 0,0,0,0, after a draw 0,0,0,0
+    contextrestored: isContextLost() false, fillStyle #ff0000, 0,0,0,0, after a draw 255,0,0,255
+  Element that prevents the restore
+    contextlost
+    isContextLost() true, after a draw 0,0,0,0
+Drawn with a translation from before the restore: 0,0,0,0,0,0,0,255

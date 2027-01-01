@@ -102,7 +102,7 @@ public:
     void run_webdriver_user_prompt_handling(IPC::Reply<Web::WebDriver::Response> reply);
     void set_window_position(Web::DevicePixelPoint);
     void set_window_size(Web::DevicePixelSize);
-    void compositor_process_reconnected(bool replaced_another_connection);
+    void compositor_process_reconnected();
     void compositor_process_lost();
 
     void toggle_media_play_state();

@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<canvas id="shown" width="2" height="2"></canvas>
+<canvas id="prevented" width="2" height="2"></canvas>
+<script>
+    function pixelOf(context) {
+        return context.getImageData(0, 0, 1, 1).data.join(",");
+    }
+
+    function drawRed(context) {
+        context.fillStyle = "red";
+        context.fillRect(0, 0, 2, 2);
+        return pixelOf(context);
+    }
+
+    function nextLossAndRestore(context) {
+        const { canvas } = context;
+        const lines = [`before: ${drawRed(context)}`];
+        const describe = event => {
+            const facts = [`isContextLost() ${context.isContextLost()}`, `fillStyle ${context.fillStyle}`, pixelOf(context)];
+            lines.push(`${event.type}: ${facts.join(", ")}, after a draw ${drawRed(context)}`);
+        };
+        canvas.addEventListener("contextlost", describe, { once: true });
+        return new Promise(resolve => {
+            canvas.addEventListener("contextrestored", event => {
+                describe(event);
+                resolve(lines.join("\n    "));
+            }, { once: true });
+        });
+    }
+
+    function runWorker() {
+        const context = new OffscreenCanvas(2, 2).getContext("2d");
+        onmessage = () => {
+            nextLossAndRestore(context).then(postMessage);
+            postMessage("ready");
+        };
+    }
+
+    promiseTest(async () => {
+        const workerSource = [pixelOf, drawRed, nextLossAndRestore, runWorker].join("\n") + "\nrunWorker();";
+        const worker = new Worker(URL.createObjectURL(new Blob([workerSource])));
+        const nextMessage = () => new Promise(resolve => {
+            worker.addEventListener("message", event => resolve(event.data), { once: true });
+        });
+
+        const contextOfPrevented = prevented.getContext("2d");
+        drawRed(contextOfPrevented);
+        const eventsOfPrevented = [];
+        prevented.addEventListener("contextlost", event => {
+            eventsOfPrevented.push(event.type);
+            event.preventDefault();
+        });
+        prevented.addEventListener("contextrestored", event => eventsOfPrevented.push(event.type));
+
+        const neverDrawn = new OffscreenCanvas(2, 2);
+        neverDrawn.getContext("2d");
+        neverDrawn.addEventListener("contextlost", () => println("FAIL: A canvas that was never drawn was lost"));
+
+        const contexts = {
+            "Shown element": shown.getContext("2d"),
+            "Detached element": document.createElement("canvas").getContext("2d"),
+            OffscreenCanvas: new OffscreenCanvas(2, 2).getContext("2d"),
+        };
+
+        for (const round of ["First", "Second"]) {
+            println(`${round} loss`);
+            const reports = Object.entries(contexts).map(([name, context]) => [name, nextLossAndRestore(context)]);
+            const ready = nextMessage();
+            worker.postMessage("expect a loss");
+            await ready;
+            reports.push(["OffscreenCanvas in a worker", nextMessage()]);
+
+            internals.disconnectCompositor();
+            for (const [name, report] of reports)
+                println(`  ${name}\n    ${await report}`);
+            println(`  Element that prevents the restore\n    ${eventsOfPrevented.join(", ")}`);
+            println(`    isContextLost() ${contextOfPrevented.isContextLost()}, after a draw ${drawRed(contextOfPrevented)}`);
+        }
+        worker.terminate();
+
+        const moved = new OffscreenCanvas(2, 1);
+        const contextOfMoved = moved.getContext("2d");
+        contextOfMoved.fillRect(0, 0, 2, 1);
+        moved.addEventListener("contextlost", () => contextOfMoved.translate(1, 0));
+        const restored = new Promise(resolve => moved.addEventListener("contextrestored", resolve));
+        internals.disconnectCompositor();
+        await restored;
+        contextOfMoved.fillRect(0, 0, 1, 1);
+        println(`Drawn with a translation from before the restore: ${contextOfMoved.getImageData(0, 0, 2, 1).data.join(",")}`);
+    });
+</script>
