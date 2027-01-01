@@ -435,16 +435,17 @@ impl RuleCollector {
             Some(&context),
             true,
         )
-        .authored_root_declarations()
+        .authored_declarations
+        .iter()
         .map(|declaration| AppliedDeclaration {
-            name: Utf16String::from_utf16(declaration.name),
-            value: Utf16String::from_utf16(declaration.value),
+            name: Utf16String::from_utf16(&declaration.name),
+            value: Utf16String::from_utf16(&declaration.value),
             important: declaration.important,
             is_custom_property: declaration.is_custom_property,
             inherits: if declaration.is_custom_property {
-                self.custom_property_inherits(declaration.name)
+                self.custom_property_inherits(&declaration.name)
             } else {
-                property_id_from_name(declaration.name)
+                property_id_from_name(&declaration.name)
                     .is_some_and(|property| property != property_id::CUSTOM && property_is_inherited(property))
             },
             is_name_valid: declaration.is_name_valid,

@@ -132,11 +132,6 @@ void dump_style_sheets(DOM::Document const& document)
     web_css_dump_style_sheets(document);
 }
 
-void dump_css_errors()
-{
-    CSS::Parser::ValueParserFFI::rust_css_dump_parse_errors();
-}
-
 void dump_computed_styles(DOM::Document const& document)
 {
     web_css_dump_computed_styles(document);
