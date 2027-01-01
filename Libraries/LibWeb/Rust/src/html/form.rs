@@ -34,19 +34,14 @@ use crate::dom::element::as_element;
 use crate::dom::element_core::FORM_CONSTRUCTING_ENTRY_LIST;
 use crate::dom::element_core::FORM_FIRING_SUBMISSION_EVENTS;
 use crate::dom::element_core::FORM_LOCKED_FOR_RESET;
-use crate::dom::element_core::INPUT_TYPE_STATE_DATE;
 use crate::dom::element_core::INPUT_TYPE_STATE_EMAIL;
 use crate::dom::element_core::INPUT_TYPE_STATE_IMAGE_BUTTON;
-use crate::dom::element_core::INPUT_TYPE_STATE_LOCAL_DATE_AND_TIME;
-use crate::dom::element_core::INPUT_TYPE_STATE_MONTH;
 use crate::dom::element_core::INPUT_TYPE_STATE_NUMBER;
 use crate::dom::element_core::INPUT_TYPE_STATE_PASSWORD;
 use crate::dom::element_core::INPUT_TYPE_STATE_SEARCH;
 use crate::dom::element_core::INPUT_TYPE_STATE_TELEPHONE;
 use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
-use crate::dom::element_core::INPUT_TYPE_STATE_TIME;
 use crate::dom::element_core::INPUT_TYPE_STATE_URL;
-use crate::dom::element_core::INPUT_TYPE_STATE_WEEK;
 use crate::dom::element_kind_facts::HTML_ELEMENT_CATEGORIES;
 use crate::dom::element_kind_facts::HTML_ELEMENT_IS_SUBMITTABLE;
 use crate::dom::element_objects::PayloadClass;
@@ -381,6 +376,8 @@ fn number_of_fields_blocking_implicit_submission(form: NodeRef) -> usize {
 /// Whether an input element whose type attribute is in the state `type_state` is a field that blocks implicit
 /// submission of its form owner.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#field-that-blocks-implicit-submission
+// INTEROP: The specification has the Date, Month, Week, Time, and Local Date and Time states block implicit submission
+//          too. They don't in other engines.
 pub(crate) fn blocks_implicit_submission(type_state: u8) -> bool {
     matches!(
         type_state,
@@ -390,11 +387,6 @@ pub(crate) fn blocks_implicit_submission(type_state: u8) -> bool {
             | INPUT_TYPE_STATE_URL
             | INPUT_TYPE_STATE_EMAIL
             | INPUT_TYPE_STATE_PASSWORD
-            | INPUT_TYPE_STATE_DATE
-            | INPUT_TYPE_STATE_MONTH
-            | INPUT_TYPE_STATE_WEEK
-            | INPUT_TYPE_STATE_TIME
-            | INPUT_TYPE_STATE_LOCAL_DATE_AND_TIME
             | INPUT_TYPE_STATE_NUMBER
     )
 }

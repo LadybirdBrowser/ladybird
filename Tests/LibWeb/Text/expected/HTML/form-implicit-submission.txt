@@ -25,4 +25,5 @@ noButton: handledEvent=true
 noDefaultButton: submit
 noDefaultButton: handledEvent=true
 excessiveBlockingElements1: handledEvent=false
-excessiveBlockingElements2: handledEvent=false
+excessiveBlockingElements2: submit
+excessiveBlockingElements2: handledEvent=true
