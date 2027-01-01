@@ -53,6 +53,31 @@ pub(crate) struct IDBGetAllOptions {
     pub(crate) query: StoredValue,
 }
 
+/// The Arrays that the keyPath getter of an object store handle or an index handle returned, one for each realm.
+#[derive(Default, Trace)]
+pub(crate) struct KeyPathArrays(GcRefCell<Vec<(Gc<Realm>, StoredValue)>>);
+
+impl KeyPathArrays {
+    pub(crate) fn value_of<'w>(&self, cx: &mut BrandedCallContext<'w>, key_path: &KeyPath) -> world::Value<'w> {
+        let realm = cx.realm();
+        let cached_array = self
+            .0
+            .borrow()
+            .iter()
+            .find(|(array_realm, _)| *array_realm == realm)
+            .map(|(_, array)| *array);
+        if let Some(array) = cached_array {
+            return array.load(cx);
+        }
+
+        let value = convert_a_key_path_to_a_value(cx, key_path);
+        if value.is_object() {
+            self.0.borrow_mut(cx.vm()).push((realm, StoredValue::from(value)));
+        }
+        value.to_world_value(cx)
+    }
+}
+
 // https://w3c.github.io/IndexedDB/#object-store-interface
 // https://w3c.github.io/IndexedDB/#object-store-handle-construct
 #[derive(Trace)]
@@ -68,8 +93,7 @@ pub(crate) struct IDBObjectStore {
     // An object store handle has an index set
     indexes: GcRefCell<Vec<(Utf16String, IndexRef)>>,
 
-    // NB: The keyPath getter returns the same Array every time it is inspected in the same realm.
-    key_path_arrays: GcRefCell<Vec<(Gc<Realm>, StoredValue)>>,
+    key_path_arrays: KeyPathArrays,
 
     // NB: Each call to index() on the same IDBObjectStore instance with the same name returns the same IDBIndex
     //     instance. These are keyed by index so that they survive renames.
@@ -86,7 +110,7 @@ impl IDBObjectStore {
             name: RefCell::new(store.name()),
             // An object store handle has an index set, which is initialized to the set of indexes that reference the associated object store when the object store handle is created.
             indexes: GcRefCell::new(store.index_set(defer)),
-            key_path_arrays: GcRefCell::new(Vec::new()),
+            key_path_arrays: KeyPathArrays::default(),
             index_handles: GcRefCell::new(Vec::new()),
         })
     }
@@ -231,24 +255,7 @@ impl IDBObjectStore {
         // NOTE: The returned value is not the same instance that was used when the object store was created. However, if
         //       this attribute returns an object (specifically an Array), it returns the same object instance every time
         //       it is inspected. Changing the properties of the object has no effect on the object store.
-        let realm = cx.realm();
-        let cached_array = self
-            .key_path_arrays
-            .borrow()
-            .iter()
-            .find(|(array_realm, _)| *array_realm == realm)
-            .map(|(_, array)| *array);
-        if let Some(array) = cached_array {
-            return Ok(array.load(cx));
-        }
-
-        let value = convert_a_key_path_to_a_value(cx, key_path);
-        if value.is_object() {
-            self.key_path_arrays
-                .borrow_mut(cx.vm())
-                .push((realm, StoredValue::from(value)));
-        }
-        Ok(value.to_world_value(cx))
+        Ok(self.key_path_arrays.value_of(cx, key_path))
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-indexnames
