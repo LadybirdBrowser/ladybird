@@ -88,3 +88,24 @@ describe("objects of every kind", () => {
         expect(log).toEqual(["isExtensible", "ownKeys", "getOwnPropertyDescriptor a"]);
     });
 });
+
+test("frozen and sealed checks include indices and the writable array length", () => {
+    const array = [1, , 3];
+    Object.preventExtensions(array);
+    expect(Object.isSealed(array)).toBeFalse();
+    expect(Object.isFrozen(array)).toBeFalse();
+    Object.defineProperty(array, 0, { writable: false, configurable: false });
+    expect(Object.isSealed(array)).toBeFalse();
+    Object.defineProperty(array, 2, { writable: false, configurable: false });
+    expect(Object.isSealed(array)).toBeTrue();
+    expect(Object.isFrozen(array)).toBeFalse();
+    Object.defineProperty(array, "length", { writable: false });
+    expect(Object.isFrozen(array)).toBeTrue();
+    const empty = Object.preventExtensions(Array(10));
+    expect(Object.isSealed(empty)).toBeTrue();
+    expect(Object.isFrozen(empty)).toBeFalse();
+    const object = Object.preventExtensions({ 0: 1 });
+    expect(Object.isSealed(object)).toBeFalse();
+    delete object[0];
+    expect(Object.isFrozen(object)).toBeTrue();
+});

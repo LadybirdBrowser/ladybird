@@ -129,6 +129,10 @@ impl Object {
                     self.default_array_prototype_chain_intact()
                         && self.indexed_dictionary().all_have_default_attributes()
                 }
+                IndexedStorageKind::Sealed
+                | IndexedStorageKind::Frozen
+                | IndexedStorageKind::HoleySealed
+                | IndexedStorageKind::HoleyFrozen => false,
             }
     }
 
@@ -319,6 +323,11 @@ impl Array {
         })
     }
 
+    pub(super) fn make_length_read_only(&self) {
+        self.class_bits
+            .set(self.class_bits.get() | array_flags::LENGTH_NOT_WRITABLE);
+    }
+
     pub fn set_is_proxy_target(&self, is_proxy_target: bool) {
         let flags = self.class_bits.get();
         self.class_bits.set(if is_proxy_target {
@@ -411,8 +420,7 @@ impl Array {
         // a. Set succeeded to ! OrdinaryDefineOwnProperty(A, "length", PropertyDescriptor { [[Writable]]: false }).
         // b. Assert: succeeded is true.
         if !new_writable {
-            self.class_bits
-                .set(self.class_bits.get() | array_flags::LENGTH_NOT_WRITABLE);
+            self.make_length_read_only();
         }
 
         // NOTE: Continuation of step #17
@@ -444,9 +452,9 @@ impl Array {
             };
             return Ok(Some(PropertyDescriptor {
                 value: Some(result.value),
-                writable: Some(true),
+                writable: Some(result.attributes.is_writable()),
                 enumerable: Some(true),
-                configurable: Some(true),
+                configurable: Some(result.attributes.is_configurable()),
                 ..Default::default()
             }));
         }
@@ -528,11 +536,10 @@ impl Array {
             // h. Let succeeded be ! OrdinaryDefineOwnProperty(A, P, Desc).
             let mut succeeded = true;
             let attributes = property_descriptor.attributes();
-            // OPTIMIZATION: Fast path for arrays with non-Dictionary indexed storage, given a value with default
-            //               attributes.
+            // OPTIMIZATION: Both existing and incoming indices have default attributes.
             if let Some(value) = property_descriptor.value
                 && attributes == DEFAULT_ATTRIBUTES
-                && array.indexed_storage_kind() != IndexedStorageKind::Dictionary
+                && array.indexed_storage_kind().has_default_attributes()
             {
                 if !array.extensible() {
                     let existing_descriptor = array.internal_get_own_property(vm, property_key)?;

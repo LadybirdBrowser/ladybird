@@ -184,6 +184,51 @@ pub enum IntegrityLevel {
     Frozen,
 }
 
+impl IntegrityLevel {
+    /// Accessor properties have the writable bit clear (see attributes_for()).
+    pub(super) fn allows(self, attributes: PropertyAttributes) -> bool {
+        !attributes.is_configurable() && (self == Self::Sealed || !attributes.is_writable())
+    }
+
+    pub(super) fn apply_to(self, attributes: &mut PropertyAttributes) {
+        attributes.set_configurable(false);
+        if self == Self::Frozen {
+            attributes.set_writable(false);
+        }
+    }
+}
+
+impl IndexedStorageKind {
+    pub(crate) fn is_packed(self) -> bool {
+        matches!(self, Self::Packed | Self::Sealed | Self::Frozen)
+    }
+
+    fn has_dense_storage(self) -> bool {
+        !matches!(self, Self::None | Self::Dictionary)
+    }
+
+    pub(crate) fn has_default_attributes(self) -> bool {
+        matches!(self, Self::None | Self::Packed | Self::Holey)
+    }
+
+    fn with_holes(self) -> Self {
+        match self {
+            Self::None | Self::Packed => Self::Holey,
+            Self::Sealed => Self::HoleySealed,
+            Self::Frozen => Self::HoleyFrozen,
+            _ => self,
+        }
+    }
+
+    fn dense_attributes(self) -> PropertyAttributes {
+        match self {
+            Self::Sealed | Self::HoleySealed => PropertyAttributes::new(Attribute::ENUMERABLE | Attribute::WRITABLE),
+            Self::Frozen | Self::HoleyFrozen => PropertyAttributes::new(Attribute::ENUMERABLE),
+            _ => DEFAULT_ATTRIBUTES,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShouldThrowExceptions {
     No,
@@ -449,22 +494,16 @@ unsafe impl Trace for Object {
 
         match self.indexed_storage_kind() {
             IndexedStorageKind::None => {}
-            IndexedStorageKind::Packed => self.visit_indexed_elements(self.indexed_packed_element_count(), visitor),
-            IndexedStorageKind::Holey => self.visit_indexed_elements(
-                self.indexed_array_like_size().min(self.indexed_elements_capacity()),
-                visitor,
-            ),
             IndexedStorageKind::Dictionary => visitor.visit(self.indexed_dictionary()),
-        }
-        let indexed_elements = self.indexed_elements.get();
-        if matches!(
-            self.indexed_storage_kind(),
-            IndexedStorageKind::Packed | IndexedStorageKind::Holey
-        ) && !indexed_elements.is_null()
-        {
-            // SAFETY: Packed and holey indexed storage is storage value_storage::allocate() returned.
-            let storage = unsafe { value_storage::cell(indexed_elements) };
-            visitor.visit_interior_pointer(&self.indexed_elements, storage);
+            _ => {
+                self.visit_indexed_elements(self.indexed_packed_element_count(), visitor);
+                let indexed_elements = self.indexed_elements.get();
+                if !indexed_elements.is_null() {
+                    // SAFETY: Dense indexed storage is storage value_storage::allocate() returned.
+                    let storage = unsafe { value_storage::cell(indexed_elements) };
+                    visitor.visit_interior_pointer(&self.indexed_elements, storage);
+                }
+            }
         }
     }
 
@@ -1631,8 +1670,7 @@ impl Object {
     /// What this object's storage says `self.[[GetOwnProperty]](property_key)` gives, for the objects whose storage
     /// decides that and whose [[GetOwnProperty]] has no side effects.
     pub fn known_own_property(&self, property_key: &PropertyKey) -> KnownOwnProperty {
-        // NB: Only dictionary storage holds indexed properties that are not configurable.
-        if self.has_unimplemented_properties() || self.indexed_storage_kind() == IndexedStorageKind::Dictionary {
+        if self.has_unimplemented_properties() || !self.indexed_storage_kind().has_default_attributes() {
             return KnownOwnProperty::Unknown;
         }
         // NB: Arrays are the objects with a magical length.
@@ -1750,24 +1788,48 @@ impl Object {
         Ok(true)
     }
 
-    /// The shape determines all attributes needed for SetIntegrityLevel on ordinary objects.
-    /// In particular, accessor properties have their writable bit clear (see attributes_for()).
+    /// Update named and indexed attributes in bulk when preventing extensions and defining
+    /// the properties cannot run code. An array has a separate length to make read-only.
     fn set_integrity_level_by_shape(&self, vm: &Vm, level: IntegrityLevel) -> bool {
         let shape = self.shape();
         let methods = self.methods();
+        let is_array = core::ptr::eq(methods, &raw const ARRAY_OBJECT_METHODS);
         if shape.is_dictionary()
             || shape.is_prototype_shape()
             || self.has_static_placeholders()
-            || !self.own_property_keys_are_those_of_its_shape()
-            || !methods.internal_prevent_extensions.is_none()
-            || !methods.internal_define_own_property.is_none()
+            || (!is_array
+                && (!self.has_ordinary_own_properties()
+                    || methods.internal_prevent_extensions.is_some()
+                    || methods.internal_define_own_property.is_some()))
         {
             return false;
         }
 
         self.shape.set(shape.integrity_level_transition(vm, level));
         self.set_non_extensible(vm);
+        if self.indexed_storage_kind() != IndexedStorageKind::None {
+            self.set_indexed_integrity_level(level);
+        }
+        if is_array && level == IntegrityLevel::Frozen {
+            cast_ref::<_, Array>(self).make_length_read_only();
+        }
         true
+    }
+
+    fn set_indexed_integrity_level(&self, level: IntegrityLevel) {
+        use IndexedStorageKind as Kind;
+        let kind = self.indexed_storage_kind();
+        match kind {
+            Kind::None | Kind::Frozen | Kind::HoleyFrozen => return,
+            Kind::Dictionary => return self.indexed_dictionary().set_integrity_level(level),
+            Kind::Packed | Kind::Holey | Kind::Sealed | Kind::HoleySealed => {}
+        }
+        let packed = match level {
+            IntegrityLevel::Sealed => Kind::Sealed,
+            IntegrityLevel::Frozen => Kind::Frozen,
+        };
+        self.indexed_storage_kind
+            .set(if kind.is_packed() { packed } else { packed.with_holes() });
     }
 
     // 7.3.17 TestIntegrityLevel ( O, level ), https://tc39.es/ecma262/#sec-testintegritylevel
@@ -1794,29 +1856,12 @@ impl Object {
             let property_key = PropertyKey::from_value(vm, key).must();
 
             // a. Let currentDesc be ? O.[[GetOwnProperty]](k).
-            let current_descriptor = self.internal_get_own_property(vm, &property_key)?;
-
-            // b. If currentDesc is not undefined, then
-            let Some(current_descriptor) = current_descriptor else {
-                continue;
-            };
-            // i. If currentDesc.[[Configurable]] is true, return false.
-            if current_descriptor
-                .configurable
-                .expect("a property descriptor of an own property is complete")
+            // b. A complete accessor descriptor has no [[Writable]] field.
+            //    The same test applies to its attributes as in storage.
+            if let Some(current) = self.internal_get_own_property(vm, &property_key)?
+                && !level.allows(current.attributes())
             {
                 return Ok(false);
-            }
-
-            // ii. If level is frozen and IsDataDescriptor(currentDesc) is true, then
-            if level == IntegrityLevel::Frozen && current_descriptor.is_data_descriptor() {
-                // 1. If currentDesc.[[Writable]] is true, return false.
-                if current_descriptor
-                    .writable
-                    .expect("a data descriptor of an own property is complete")
-                {
-                    return Ok(false);
-                }
             }
         }
 
@@ -1824,36 +1869,34 @@ impl Object {
         Ok(true)
     }
 
-    /// TestIntegrityLevel(O, level) of an object whose [[IsExtensible]] is the ordinary one, if it is extensible or
-    /// its own properties are those of its shape, or `None`.
+    /// TestIntegrityLevel without running code where extensibility and the attributes
+    /// in storage determine the result. Arrays have an additional non-configurable length.
     pub fn test_integrity_level_without_running_code(&self, level: IntegrityLevel) -> Option<bool> {
-        // NB: The elements of a non-extensible object are no properties of its shape. They are cheaper to test for
-        //     than its internal methods.
-        if !self.extensible() && self.indexed_storage_kind() != IndexedStorageKind::None {
-            return None;
-        }
         if self.ordinary_extensibility()? {
             return Some(false);
         }
-        if !self.own_property_keys_are_those_of_its_shape() || self.has_static_placeholders() {
+        if !self.enumerable_own_properties_are_in_storage() || self.has_static_placeholders() {
             return None;
+        }
+        if level == IntegrityLevel::Frozen && self.has_magical_length_property() && self.has_writable_array_length() {
+            return Some(false);
+        }
+        if self.indexed_array_like_size() != 0 && !self.indices_have_integrity_level(level) {
+            return Some(false);
         }
         let shape = self.shape();
         if shape.property_count() == 0 || shape.has_integrity_level(level) {
             return Some(true);
         }
-        let mut result = true;
-        shape.for_each_property_in_insertion_order(|property_key, metadata| {
-            if !property_key.is_private()
-                && (metadata.attributes.is_configurable()
-                    || (level == IntegrityLevel::Frozen && metadata.attributes.is_writable()))
-            {
-                result = false;
-                return ControlFlow::Break(());
-            }
-            ControlFlow::Continue(())
-        });
-        Some(result)
+        Some(shape.all_properties(|key, metadata| key.is_private() || level.allows(metadata.attributes)))
+    }
+
+    fn indices_have_integrity_level(&self, level: IntegrityLevel) -> bool {
+        let kind = self.indexed_storage_kind();
+        if kind == IndexedStorageKind::Dictionary {
+            return self.indexed_dictionary().has_integrity_level(level);
+        }
+        level.allows(kind.dense_attributes()) || self.indexed_real_size() == 0
     }
 
     // 7.3.24 EnumerableOwnPropertyNames ( O, kind ), https://tc39.es/ecma262/#sec-enumerableownpropertynames
@@ -2115,7 +2158,7 @@ impl Object {
         if core::ptr::eq(self, from) {
             return true;
         }
-        if from.indexed_storage_kind() == IndexedStorageKind::Packed
+        if from.indexed_storage_kind().is_packed()
             && matches!(
                 self.indexed_storage_kind(),
                 IndexedStorageKind::None | IndexedStorageKind::Packed
@@ -5222,10 +5265,7 @@ impl Object {
     }
 
     fn indexed_elements_capacity(&self) -> u32 {
-        if !matches!(
-            self.indexed_storage_kind(),
-            IndexedStorageKind::Packed | IndexedStorageKind::Holey
-        ) {
+        if !self.indexed_storage_kind().has_dense_storage() {
             return 0;
         }
         let elements = self.indexed_elements.get();
@@ -5236,6 +5276,7 @@ impl Object {
         unsafe { value_storage::capacity(elements) }
     }
 
+    #[inline(always)]
     fn indexed_element(&self, index: u32) -> Value {
         assert!(index < self.indexed_elements_capacity());
         // SAFETY: The index is within the elements buffer.
@@ -5355,6 +5396,7 @@ impl Object {
     }
 
     fn transition_to_dictionary(&self, index: u32) {
+        debug_assert!(self.indexed_storage_kind() != IndexedStorageKind::Dictionary);
         DeferGc::scope(self.vm(), |_| {
             let size = self.indexed_real_size() + usize::from(!self.indexed_has(index));
             let dictionary = IndexedDictionary::create(self.vm(), size);
@@ -5460,14 +5502,14 @@ impl Object {
         }
         match self.indexed_storage_kind() {
             IndexedStorageKind::None => None,
-            IndexedStorageKind::Packed | IndexedStorageKind::Holey => {
+            IndexedStorageKind::Dictionary => self.indexed_dictionary().get(index),
+            kind => {
                 if index >= self.indexed_elements_capacity() {
                     return None;
                 }
                 let value = self.indexed_element(index);
-                (!value.is_empty()).then_some(ValueAndAttributes::new(value, DEFAULT_ATTRIBUTES))
+                (!value.is_empty()).then_some(ValueAndAttributes::new(value, kind.dense_attributes()))
             }
-            IndexedStorageKind::Dictionary => self.indexed_dictionary().get(index),
         }
     }
 
@@ -5520,9 +5562,9 @@ impl Object {
             return;
         }
 
-        // Non-default attributes require a dictionary, and functions have nowhere else to keep their elements.
+        // A single sealed element can become read-only independently of its neighbors.
         let needs_storage = index >= self.indexed_elements_capacity();
-        if attributes != DEFAULT_ATTRIBUTES
+        if attributes != kind.dense_attributes()
             || self.is_ecmascript_function_object()
             || (needs_storage && self.should_grow_as_dictionary(index))
         {
@@ -5542,7 +5584,7 @@ impl Object {
         // Filling the last slot of Array(n) can make it packed. Appending cannot fill an existing
         // hole, and counting the elements on every append would make growing a holey array quadratic.
         if value.is_empty() || index > length {
-            self.indexed_storage_kind.set(IndexedStorageKind::Holey);
+            self.indexed_storage_kind.set(kind.with_holes());
         } else if kind == IndexedStorageKind::None
             || (kind == IndexedStorageKind::Holey
                 && end == length
@@ -5560,8 +5602,10 @@ impl Object {
     pub fn indexed_has(&self, index: u32) -> bool {
         match self.indexed_storage_kind() {
             IndexedStorageKind::None => false,
-            IndexedStorageKind::Packed => index < self.indexed_packed_element_count(),
-            IndexedStorageKind::Holey => {
+            IndexedStorageKind::Packed | IndexedStorageKind::Sealed | IndexedStorageKind::Frozen => {
+                index < self.indexed_packed_element_count()
+            }
+            IndexedStorageKind::Holey | IndexedStorageKind::HoleySealed | IndexedStorageKind::HoleyFrozen => {
                 index < self.indexed_packed_element_count() && !self.indexed_element(index).is_empty()
             }
             IndexedStorageKind::Dictionary => self.indexed_dictionary().has_index(index),
@@ -5571,34 +5615,42 @@ impl Object {
     pub fn indexed_delete(&self, index: u32) {
         match self.indexed_storage_kind() {
             IndexedStorageKind::None => {}
-            IndexedStorageKind::Packed | IndexedStorageKind::Holey => {
+            IndexedStorageKind::Dictionary => self.indexed_dictionary().remove(index),
+            kind => {
                 assert!(index < self.indexed_array_like_size());
                 if index < self.indexed_elements_capacity() {
                     self.set_indexed_element(index, Value::EMPTY);
-                    self.indexed_storage_kind.set(IndexedStorageKind::Holey);
+                    self.indexed_storage_kind.set(kind.with_holes());
                 }
             }
-            IndexedStorageKind::Dictionary => self.indexed_dictionary().remove(index),
         }
     }
 
     pub fn set_indexed_array_like_size(&self, new_size: usize) -> bool {
         let old_size = self.indexed_array_like_size();
         let new_size = u32::try_from(new_size).expect("an array-like size fits in u32");
+        let kind = self.indexed_storage_kind();
         if new_size > old_size {
-            if self.indexed_storage_kind() == IndexedStorageKind::None {
+            if kind == IndexedStorageKind::None {
                 assert!(!self.is_ecmascript_function_object());
                 self.make_room_for_indexed_storage();
             }
-            if self.indexed_storage_kind() != IndexedStorageKind::Dictionary {
-                self.indexed_storage_kind.set(IndexedStorageKind::Holey);
-            }
+            self.indexed_storage_kind.set(kind.with_holes());
             self.set_indexed_array_like_size_field(new_size);
         } else if new_size < old_size {
-            if self.indexed_storage_kind() == IndexedStorageKind::Dictionary {
+            if kind == IndexedStorageKind::Dictionary {
                 let length = self.indexed_dictionary().truncate(old_size, new_size);
                 self.set_indexed_array_like_size_field(length);
                 return length == new_size;
+            }
+            // Sealed arrays with writable length can shrink only past trailing holes.
+            if !kind.has_default_attributes()
+                && let Some(last) = (new_size..self.indexed_packed_element_count())
+                    .rev()
+                    .find(|&index| !self.indexed_element(index).is_empty())
+            {
+                self.set_indexed_array_like_size_field(last + 1);
+                return false;
             }
             self.truncate_indexed_elements(new_size);
         }
@@ -5684,8 +5736,9 @@ impl Object {
                 let tail = &values[(start as usize).min(values.len())..];
                 let slice = &tail[..(count as usize).min(tail.len())];
                 self.copy_indexed_property_elements(slice);
-                if !slice.is_empty() {
-                    self.indexed_storage_kind.set(source.indexed_storage_kind());
+                // Copy the holes even when the source has sealed or frozen elements.
+                if !slice.is_empty() && !source.indexed_storage_kind().is_packed() {
+                    self.indexed_storage_kind.set(IndexedStorageKind::Holey);
                 }
             });
         }
@@ -5747,8 +5800,10 @@ impl Object {
             copy(ak::slice_from_raw_parts_mut(start, count as usize));
             value_storage::remember_range(start, count as usize);
         }
-        if self.indexed_storage_kind() != IndexedStorageKind::Holey {
-            self.indexed_storage_kind.set(kind);
+        if !kind.is_packed() || self.indexed_storage_kind() == IndexedStorageKind::Holey {
+            self.indexed_storage_kind.set(IndexedStorageKind::Holey);
+        } else {
+            self.indexed_storage_kind.set(IndexedStorageKind::Packed);
         }
         self.set_indexed_array_like_size_field(new_size);
     }
@@ -5800,7 +5855,7 @@ impl Object {
         }
         self.truncate_indexed_elements(new_size);
 
-        ValueAndAttributes::new(first, DEFAULT_ATTRIBUTES)
+        ValueAndAttributes::new(first, self.indexed_storage_kind().dense_attributes())
     }
 
     pub fn indexed_take_last(&self) -> ValueAndAttributes {
@@ -5819,8 +5874,11 @@ impl Object {
     pub fn indexed_real_size(&self) -> usize {
         match self.indexed_storage_kind() {
             IndexedStorageKind::None => 0,
-            IndexedStorageKind::Packed => self.indexed_packed_element_count() as usize,
-            IndexedStorageKind::Holey => (0..self.indexed_packed_element_count())
+            IndexedStorageKind::Packed | IndexedStorageKind::Sealed | IndexedStorageKind::Frozen => {
+                self.indexed_packed_element_count() as usize
+            }
+            IndexedStorageKind::Holey | IndexedStorageKind::HoleySealed | IndexedStorageKind::HoleyFrozen => (0..self
+                .indexed_packed_element_count())
                 .filter(|index| !self.indexed_element(*index).is_empty())
                 .count(),
             IndexedStorageKind::Dictionary => self.indexed_dictionary().size(),
@@ -5832,8 +5890,12 @@ impl Object {
     pub(crate) fn enumerable_indexed_property_count(&self) -> usize {
         match self.indexed_storage_kind() {
             IndexedStorageKind::None => 0,
-            IndexedStorageKind::Packed => self.indexed_packed_element_count() as usize,
-            IndexedStorageKind::Holey => self.indexed_real_size(),
+            IndexedStorageKind::Packed | IndexedStorageKind::Sealed | IndexedStorageKind::Frozen => {
+                self.indexed_packed_element_count() as usize
+            }
+            IndexedStorageKind::Holey | IndexedStorageKind::HoleySealed | IndexedStorageKind::HoleyFrozen => {
+                self.indexed_real_size()
+            }
             IndexedStorageKind::Dictionary => self.enumerable_dictionary_index_count(),
         }
     }
@@ -5850,13 +5912,13 @@ impl Object {
     }
 
     /// If there are as many enumerable indices as the array-like size, each index is exactly
-    /// its slot in the output, even for the dictionaries of sealed and frozen arrays.
+    /// its slot in the output, even for dictionaries.
     pub(crate) fn copy_dense_indexed_values(&self, values: &mut [Value]) -> bool {
         if values.len() != self.indexed_array_like_size() as usize {
             return false;
         }
         match self.indexed_storage_kind() {
-            IndexedStorageKind::Packed => {
+            IndexedStorageKind::Packed | IndexedStorageKind::Sealed | IndexedStorageKind::Frozen => {
                 // SAFETY: Only the new storage is written to and the copy cannot run code.
                 unsafe { self.with_dense_elements(|source| values.copy_from_slice(source)) };
             }
@@ -5881,10 +5943,11 @@ impl Object {
             return;
         }
 
+        let attributes = self.indexed_storage_kind().dense_attributes();
         for index in 0..self.indexed_packed_element_count() {
             let value = self.indexed_element(index);
             if !value.is_empty() {
-                visit(index, ValueAndAttributes::new(value, DEFAULT_ATTRIBUTES));
+                visit(index, ValueAndAttributes::new(value, attributes));
             }
         }
     }
@@ -5892,8 +5955,11 @@ impl Object {
     pub fn indexed_indices(&self) -> Vec<u32> {
         match self.indexed_storage_kind() {
             IndexedStorageKind::None => Vec::new(),
-            IndexedStorageKind::Packed => (0..self.indexed_packed_element_count()).collect(),
-            IndexedStorageKind::Holey => (0..self.indexed_packed_element_count())
+            IndexedStorageKind::Packed | IndexedStorageKind::Sealed | IndexedStorageKind::Frozen => {
+                (0..self.indexed_packed_element_count()).collect()
+            }
+            IndexedStorageKind::Holey | IndexedStorageKind::HoleySealed | IndexedStorageKind::HoleyFrozen => (0..self
+                .indexed_packed_element_count())
                 .filter(|index| !self.indexed_element(*index).is_empty())
                 .collect(),
             IndexedStorageKind::Dictionary => {
@@ -6032,7 +6098,7 @@ impl Object {
 
     /// The number of elements in the span of packed storage, which only packed storage has.
     pub fn indexed_packed_elements_span_size(&self) -> u32 {
-        assert!(self.indexed_storage_kind() == IndexedStorageKind::Packed);
+        assert!(self.indexed_storage_kind().is_packed());
         self.indexed_packed_element_count()
     }
 
