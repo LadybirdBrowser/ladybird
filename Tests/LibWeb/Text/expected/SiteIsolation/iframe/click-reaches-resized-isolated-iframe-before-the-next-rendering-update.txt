@@ -1,0 +1,1 @@
+click reached the isolated iframe in a 300x200 viewport
