@@ -2350,6 +2350,7 @@ dependencies = [
 name = "libsnapshot_rust"
 version = "0.1.0"
 dependencies = [
+ "ak",
  "flate2",
  "ladybird_test_links",
  "libcrypto_rust",
