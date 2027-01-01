@@ -1099,11 +1099,7 @@ protected:
     void did_not_activate_history_traversal_load();
     void notify_load_finish();
     void notify_session_history_changed();
-    enum class SessionHistoryDumpMode {
-        IfDebuggingEnabled,
-        Always,
-    };
-    void dump_session_history(StringView reason, SessionHistoryDumpMode = SessionHistoryDumpMode::IfDebuggingEnabled) const;
+    void dump_session_history(StringView reason) const;
     void recover_current_session_history_entry_with_history_operation();
     void reconstruct_current_session_history_entry_with_history_operation(StringView reason);
     NonnullRefPtr<Core::Promise<Empty>> reset_state_for_testing();

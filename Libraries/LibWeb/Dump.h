@@ -8,20 +8,14 @@
 #pragma once
 
 #include <AK/Forward.h>
-#include <AK/StringBuilder.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/WebView/DOMNodeProperties.h>
 
 namespace Web {
 
-WEB_API void dump_tree(HTML::LocalNavigable&);
-void dump_tree(StringBuilder&, DOM::Node const&);
-WEB_API void dump_tree(DOM::Node const&);
-// The layout tree of the node as it is, or none where it has no layout node. An interactive dump is in color.
-WEB_API Optional<Utf16String> dump_layout_tree(DOM::Node const&, bool interactive = false);
-WEB_API void dump_style_sheets(DOM::Document const&);
-WEB_API void dump_computed_styles(DOM::Document const&);
+// The layout tree of the node as it is, or none where it has no layout node.
+WEB_API Optional<Utf16String> dump_layout_tree(DOM::Node const&);
 
 // What DevTools asks about the element or its pseudo-element, whose style and layout this brings up to date: null for
 // one without what is asked.

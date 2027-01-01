@@ -24,15 +24,4 @@ void Storage::for_each_item(Function<void(Utf16String const& key, Utf16String co
     });
 }
 
-void Storage::dump()
-{
-    Vector<String> lines;
-    for_each_item([&](auto const& key, auto const& value) {
-        lines.append(MUST(String::formatted("[{}] \"{}\": \"{}\"", lines.size(), key, value)));
-    });
-    dbgln("Storage ({} key(s))", lines.size());
-    for (auto const& line : lines)
-        dbgln("{}", line);
-}
-
 }

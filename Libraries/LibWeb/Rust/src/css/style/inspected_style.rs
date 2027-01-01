@@ -12,7 +12,6 @@ use super::computed_style_read::computed_style_value;
 use super::pipeline::Record;
 use super::reaction_application::FfiStyleUpdateMode;
 use super::style_update::update_style_for_element;
-use crate::animations::bindings_api::pseudo_element_name;
 use crate::css::css_pixels::CssPixels;
 use crate::css::property_metadata::{
     FIRST_LONGHAND_PROPERTY_ID, LAST_LONGHAND_PROPERTY_ID, property_id, property_name,
@@ -22,11 +21,9 @@ use crate::css::serialize::serialize_style_value_to_utf16;
 use crate::css::style_value::StyleValueData;
 use crate::dom::abstract_element::AbstractElement;
 use crate::dom::bindings::{main_thread_and_node, may_run_script_and_node};
-use crate::dom::cssom_view::{document_element, forced_read, host_of, layout_node};
+use crate::dom::cssom_view::{forced_read, host_of, layout_node};
 use crate::dom::document::{UpdateLayoutReason, update_layout};
 use crate::dom::node::NodeCell;
-use crate::dom::pseudo_element::synthetic_pseudo_elements;
-use crate::dom::render_state_testing::debug_description;
 use crate::layout::node_facts::kind_is_box;
 use crate::layout::script_entries::{box_model, content_size};
 use crate::painting::paint_read::GeometryRead;
@@ -181,37 +178,4 @@ pub fn inspected_layout(
         .map(|property| computed_longhand(style, property))
         .into(),
     }))
-}
-
-/// Logs the computed style of every element of the document, and of its pseudo-elements, in tree order.
-pub fn dump_computed_styles(cx: impl OnMainThread, document: &NodeCell) {
-    let (mut main_thread, document) = may_run_script_and_node(cx, document);
-    let Some(root) = document_element(document) else {
-        return;
-    };
-    for element in root.inclusive_descendants().filter(|node| node.is_element()) {
-        update_style_for_element(
-            &mut main_thread,
-            AbstractElement::of_element(element),
-            FfiStyleUpdateMode::Normal,
-        );
-        let description = String::from_utf16_lossy(&debug_description(&main_thread, element));
-        for pseudo_element in std::iter::once(None).chain(synthetic_pseudo_elements(element).map(Some)) {
-            let target = AbstractElement {
-                element,
-                pseudo_element,
-            };
-            let Some(properties) = computed_properties(&main_thread, target) else {
-                continue;
-            };
-            match pseudo_element {
-                None => ak::dbgln!("+ Element {description}"),
-                Some(kind) => ak::dbgln!("+ PseudoElement {description}::{}", pseudo_element_name(kind)),
-            }
-            for (name, value) in properties {
-                ak::dbgln!("|  {name} = {value}");
-            }
-            ak::dbgln!("---");
-        }
-    }
 }

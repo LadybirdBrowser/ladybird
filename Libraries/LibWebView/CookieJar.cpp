@@ -603,33 +603,6 @@ bool CookieJar::delete_cookie(CookieStorageKey const& key)
     return true;
 }
 
-void CookieJar::dump_cookies()
-{
-    StringBuilder builder;
-
-    m_transient_storage.for_each_cookie([&](auto const& cookie) {
-        static constexpr auto key_color = "\033[34;1m"sv;
-        static constexpr auto attribute_color = "\033[33m"sv;
-        static constexpr auto no_color = "\033[0m"sv;
-
-        builder.appendff("{}{}{} - ", key_color, cookie.name, no_color);
-        builder.appendff("{}{}{} - ", key_color, cookie.domain, no_color);
-        builder.appendff("{}{}{}\n", key_color, cookie.path, no_color);
-
-        builder.appendff("\t{}Value{} = {}\n", attribute_color, no_color, cookie.value);
-        builder.appendff("\t{}CreationTime{} = {}\n", attribute_color, no_color, cookie.creation_time_to_string());
-        builder.appendff("\t{}LastAccessTime{} = {}\n", attribute_color, no_color, cookie.last_access_time_to_string());
-        builder.appendff("\t{}ExpiryTime{} = {}\n", attribute_color, no_color, cookie.expiry_time_to_string());
-        builder.appendff("\t{}Secure{} = {:s}\n", attribute_color, no_color, cookie.secure);
-        builder.appendff("\t{}HttpOnly{} = {:s}\n", attribute_color, no_color, cookie.http_only);
-        builder.appendff("\t{}HostOnly{} = {:s}\n", attribute_color, no_color, cookie.host_only);
-        builder.appendff("\t{}Persistent{} = {:s}\n", attribute_color, no_color, cookie.persistent);
-        builder.appendff("\t{}SameSite{} = {:s}\n", attribute_color, no_color, HTTP::Cookie::same_site_to_string(cookie.same_site));
-    });
-
-    dbgln("{} cookies stored\n{}", m_transient_storage.size(), builder.string_view());
-}
-
 Vector<HTTP::Cookie::Cookie> CookieJar::get_all_cookies()
 {
     // NB: Purging first tells of the cookies that expired since the last purge, as a jar in memory has no purge timer.

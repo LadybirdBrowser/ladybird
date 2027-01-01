@@ -7,11 +7,9 @@
  */
 
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
-#include <LibWeb/HTML/HTMLTemplateElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWebCommon/Bindings/CSS.h>
@@ -53,12 +51,6 @@ bool show_validation_message(HTMLElement& element)
     auto position = navigable->to_page_position(CSSPixelPoint { rect.left(), rect.bottom() });
     document.page().client().page_did_show_validation_message(navigable->local_root()->id(), position, move(message));
     return true;
-}
-
-// https://html.spec.whatwg.org/multipage/scripting.html#template-contents
-GC::Ref<DOM::DocumentFragment> template_contents(HTMLTemplateElement const& template_element)
-{
-    return static_cast<DOM::DocumentFragment&>(*DOM::RustFFI::rust_html_template_contents(&template_element));
 }
 
 }

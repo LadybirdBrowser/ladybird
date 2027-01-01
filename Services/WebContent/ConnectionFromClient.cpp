@@ -1476,56 +1476,6 @@ void ConnectionFromClient::debug_request(Web::PageId page_id, ByteString request
     if (!page.has_value())
         return;
 
-    if (request == "dump-session-history") {
-        if (page->page().has_local_traversable())
-            Web::dump_tree(*page->page().local_traversable());
-        return;
-    }
-
-    if (request == "dump-display-list") {
-        if (auto doc = page->page().local_top_level_document()) {
-            auto display_list_dump = doc->dump_display_list({ .owners = true, .text = true, .fonts = true, .record_ids = true, .chunks = true, .jsonl = argument == "jsonl" });
-            dbgln("{}", display_list_dump.to_utf8());
-        }
-        return;
-    }
-
-    if (request == "dump-dom-tree") {
-        if (auto doc = page->page().local_top_level_document())
-            Web::dump_tree(*doc);
-        return;
-    }
-
-    if (request == "dump-layout-tree") {
-        if (auto doc = page->page().local_top_level_document()) {
-            page->page().local_traversable()->update_layout_of_hosted_inclusive_descendant_documents(Web::DOM::UpdateLayoutReason::Debugging);
-            if (auto dump = Web::dump_layout_tree(*doc, true); dump.has_value())
-                dbgln("{}", *dump);
-        }
-        return;
-    }
-
-    if (request == "dump-stacking-context-tree") {
-        if (auto doc = page->page().local_top_level_document()) {
-            Web::Layout::ForcedReadScope read { *doc };
-            if (doc->has_committed_viewport_box())
-                dbgln("{}", Web::Painting::dump_stacking_context_tree(read, *doc));
-        }
-        return;
-    }
-
-    if (request == "dump-style-sheets") {
-        if (auto doc = page->page().local_top_level_document())
-            Web::dump_style_sheets(*doc);
-        return;
-    }
-
-    if (request == "dump-all-resolved-styles") {
-        if (auto doc = page->page().local_top_level_document())
-            Web::dump_computed_styles(*doc);
-        return;
-    }
-
     if (request == "report-leaked-documents") {
         // NOTE: We use deferred_invoke here so that as little as possible on the stack becomes a root.
         Core::deferred_invoke([] {
@@ -1564,26 +1514,6 @@ void ConnectionFromClient::debug_request(Web::PageId page_id, ByteString request
 
     if (request == "clear-user-style") {
         page->page().set_user_style({});
-        return;
-    }
-
-    if (request == "dump-local-storage") {
-        if (auto document = page->page().local_top_level_document()) {
-            if (auto storage = document->window()->local_storage())
-                storage->dump();
-            else
-                dbgln("Failed to retrieve local storage");
-        }
-        return;
-    }
-
-    if (request == "dump-session-storage") {
-        if (auto document = page->page().local_top_level_document()) {
-            if (auto storage = document->window()->session_storage())
-                storage->dump();
-            else
-                dbgln("Failed to retrieve session storage");
-        }
         return;
     }
 }

@@ -102,7 +102,7 @@ pub fn update_layout(cx: impl OnMainThread, node: &NodeCell) {
 /// The dump of the layout tree of `node` as it is, or none where it has no layout node.
 pub fn dump_layout_tree(cx: impl OnMainThread, node: &NodeCell) -> Option<ak::Utf16String> {
     let (mut main_thread, node) = crate::dom::bindings::main_thread_and_node(cx, node);
-    layout_tree_dump(&mut main_thread, node, false)
+    layout_tree_dump(&mut main_thread, node)
 }
 
 /// The used value of 'overflow-x' of the viewport of `document`, once its layout is up to date.

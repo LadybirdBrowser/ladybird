@@ -138,14 +138,6 @@ TEST_CASE(browser_actions_on_a_page_whose_document_was_unloaded)
     send_each_to_unloaded_page("TestMessagesToUnloadedPageActions"sv, messages);
 }
 
-TEST_CASE(debug_requests_to_a_page_whose_document_was_unloaded)
-{
-    Vector<Message> messages;
-    for (auto request : { "dump-session-history"sv, "dump-display-list"sv, "dump-dom-tree"sv, "dump-layout-tree"sv, "dump-stacking-context-tree"sv, "dump-style-sheets"sv, "dump-all-resolved-styles"sv, "dump-local-storage"sv, "dump-session-storage"sv })
-        messages.append(without_reply(request, [request](auto& view) { view.debug_request(request); }));
-    send_each_to_unloaded_page("TestMessagesToUnloadedPageDebugRequests"sv, messages);
-}
-
 TEST_CASE(devtools_requests_to_a_page_whose_document_was_unloaded)
 {
     Array messages {
