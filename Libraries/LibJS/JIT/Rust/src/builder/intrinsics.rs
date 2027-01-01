@@ -2021,6 +2021,20 @@ impl<'a> GraphBuilder<'a, '_> {
         self.build_object_conversion(dst, callee, arguments.first().copied(), shape)
     }
 
+    /// Both Object() and Object.create(null) can use the literal allocator.
+    fn allocate_empty_object(&mut self, shape: CellId) -> NodeId {
+        self.embed(shape);
+        self.emit(
+            Op::AllocateObject {
+                shape,
+                property_count: 0,
+                reserve: 0,
+            },
+            &[],
+            Some(Repr::Tagged),
+        )
+    }
+
     /// Object.prototype.valueOf and Object both return ToObject of a non-nullish value. Only Object
     /// makes an empty object for null or undefined, and only inline it for a known shape of its realm.
     fn build_object_conversion(
@@ -2033,16 +2047,8 @@ impl<'a> GraphBuilder<'a, '_> {
         // 20.1.1.1 Object ( [ value ] ), https://tc39.es/ecma262/#sec-object-value
         let make_empty = |builder: &mut Self| {
             let shape = shape.expect("checked that we know the new object shape");
-            builder.embed(shape.shape);
-            builder.emit(
-                Op::AllocateObject {
-                    shape: shape.shape,
-                    property_count: shape.property_count,
-                    reserve: shape.property_count,
-                },
-                &[],
-                Some(Repr::Tagged),
-            )
+            debug_assert_eq!(shape.property_count, 0);
+            builder.allocate_empty_object(shape.shape)
         };
         let Some(argument) = argument else {
             let object = make_empty(self);
@@ -2573,6 +2579,27 @@ impl<'a> GraphBuilder<'a, '_> {
                 }
             }
             HelperCallee::Known => {}
+        }
+        // A null prototype needs no transition or prototype bookkeeping.
+        // The helper call checks above ensure we have the builtin of this realm.
+        if intrinsic == Intrinsic::ObjectCreate
+            && let Some(shape) = self.function.executable.null_prototype_shape
+            && let [prototype, rest @ ..] = arguments
+        {
+            let prototype = self.read(*prototype)?;
+            let empty = match rest {
+                [] => true,
+                [properties] => {
+                    let properties = self.read(*properties)?;
+                    self.graph.constant_value(properties) == Some(value::UNDEFINED)
+                }
+                _ => false,
+            };
+            if empty && self.graph.constant_value(prototype) == Some(value::NULL) {
+                let object = self.allocate_empty_object(shape);
+                self.write(*dst, object)?;
+                return Ok(Some(Flow::Continue));
+            }
         }
         if intrinsic == Intrinsic::ObjectAssign
             && let [target, _, ..] = arguments

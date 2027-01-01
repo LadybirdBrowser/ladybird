@@ -79,3 +79,34 @@ if (createAndRead() !== 2 || createWithoutPrototype() !== null) throw new Error(
 // CHECK-PASS: frame initialization
 // CHECK-NOT: CallIntrinsic ObjectCreate
 // CHECK: CallNative
+
+// A constant null prototype needs no transition.
+function withNullPrototype() {
+    return Object.create(null);
+}
+function withUndefinedProperties() {
+    return Object.create(null, undefined);
+}
+jit.prepare(withNullPrototype);
+jit.prepare(withUndefinedProperties);
+for (let i = 0; i < 10; ++i) {
+    withNullPrototype();
+    withUndefinedProperties();
+}
+jit.compile(withNullPrototype);
+jit.compile(withUndefinedProperties);
+const first = withNullPrototype();
+first.extra = 1;
+if (first === withNullPrototype() || Object.getPrototypeOf(first) !== null || "extra" in withNullPrototype())
+    throw new Error("expected a fresh object with a null prototype");
+if (Object.getPrototypeOf(withUndefinedProperties()) !== null) throw new Error("wrong prototype");
+
+// CHECK-FUNCTION: withNullPrototype
+// CHECK-PASS: frame initialization
+// CHECK: AllocateObject
+// CHECK-NOT: CallIntrinsic ObjectCreate
+
+// CHECK-FUNCTION: withUndefinedProperties
+// CHECK-PASS: frame initialization
+// CHECK: AllocateObject
+// CHECK-NOT: CallIntrinsic ObjectCreate

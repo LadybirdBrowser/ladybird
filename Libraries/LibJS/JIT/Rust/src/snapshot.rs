@@ -144,6 +144,8 @@ pub struct ExecutableSnapshot {
     /// Whether the snapshotted function has a legacy `arguments` property.
     /// Other closures of its executable need not have the same eligibility.
     pub supports_legacy_arguments: bool,
+    /// The shape of an empty object with a null prototype in this realm.
+    pub null_prototype_shape: Option<CellId>,
     /// The shape `NewObject` gives an object without a cached shape: an
     /// empty shape with `%Object.prototype%` of the executable's realm.
     pub new_object_shape: Option<ShapeSnapshot>,
