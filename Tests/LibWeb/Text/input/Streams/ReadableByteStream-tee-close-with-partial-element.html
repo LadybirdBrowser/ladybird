@@ -1,0 +1,180 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    const turn = () => new Promise(resolve => setTimeout(resolve));
+
+    async function report(name, promise) {
+        try {
+            const result = await promise;
+            let value = "";
+            if (typeof result === "string") value = ` with "${result}"`;
+            else if (result) value = ` done=${result.done} value=[${result.value ?? ""}]`;
+            println(`  ${name}: resolved${value}`);
+        } catch (error) {
+            println(`  ${name}: rejected with ${error.name}`);
+        }
+    }
+
+    function manualStream() {
+        let controller;
+        const stream = new ReadableStream({
+            type: "bytes",
+            start(c) {
+                controller = c;
+            },
+        });
+        return { stream, controller };
+    }
+
+    async function respondWithOneByte(controller) {
+        await turn();
+        controller.byobRequest.view[0] = 1;
+        controller.byobRequest.respond(1);
+        await turn();
+    }
+
+    async function close(controller) {
+        controller.close();
+        controller.byobRequest?.respond(0);
+        await turn();
+    }
+
+    const tests = {
+        "Blob, every element size": async () => {
+            for (const type of [Uint8Array, Uint16Array, Uint32Array, Float64Array, DataView]) {
+                const [branch] = new Blob(["abcde"]).stream().tee();
+                const reader = branch.getReader({ mode: "byob" });
+                println(`  ${type.name}`);
+                for (let i = 0; i < 3; ++i) {
+                    const view = new type(new ArrayBuffer(8));
+                    await report(
+                        "read",
+                        reader.read(view).then(({ done, value }) => ({ done, value: value.byteLength }))
+                    );
+                }
+                await report("closed", reader.closed);
+            }
+        },
+        Response: async () => {
+            const [branch1, branch2] = new Response("abcde").body.tee();
+            const reader = branch1.getReader({ mode: "byob" });
+            await report("read", reader.read(new Uint32Array(2)));
+            await report("read", reader.read(new Uint32Array(1)));
+            await report("other branch", new Response(branch2).text());
+        },
+        "second branch": async () => {
+            const [branch1, branch2] = new Blob(["a"]).stream().tee();
+            const reader = branch2.getReader({ mode: "byob" });
+            await report("read", reader.read(new Uint16Array(1)));
+            await report("closed", reader.closed);
+            await report("other branch", branch1.getReader().read());
+        },
+        "source closes after a branch let go of its reader": async () => {
+            const { stream, controller } = manualStream();
+            const [branch1, branch2] = stream.tee();
+            const reader1 = branch1.getReader({ mode: "byob" });
+            const read1 = reader1.read(new Uint16Array(1));
+            await respondWithOneByte(controller);
+            reader1.releaseLock();
+            const reader2 = branch2.getReader();
+            await report("released read", read1);
+            await report("other branch", reader2.read());
+            const read2 = reader2.read();
+            await turn();
+            await close(controller);
+            await report("other branch", read2);
+            await report("errored branch", branch1.getReader().closed);
+        },
+        "source closes during a default read": async () => {
+            let controller;
+            let reader1;
+            let pulls = 0;
+            const stream = new ReadableStream({
+                type: "bytes",
+                start(c) {
+                    controller = c;
+                },
+                pull() {
+                    if (++pulls > 1) return;
+                    controller.byobRequest.view[0] = 1;
+                    controller.byobRequest.respond(1);
+                    // This runs once the branch has the byte, and before the branch pulls again.
+                    queueMicrotask(() => reader1.releaseLock());
+                },
+            });
+            const [branch1, branch2] = stream.tee();
+            await turn();
+            reader1 = branch1.getReader({ mode: "byob" });
+            const read1 = reader1.read(new Uint16Array(1));
+            await report("released read", read1);
+            await turn();
+            const reader2 = branch2.getReader();
+            await report("other branch", reader2.read());
+            const read2 = reader2.read();
+            await turn();
+            println(`  pulls: ${pulls}, BYOB request: ${controller.byobRequest}`);
+            controller.close();
+            await report("other branch", read2);
+            await report("errored branch", branch1.getReader().closed);
+        },
+        "other branch has a pending read": async () => {
+            const { stream, controller } = manualStream();
+            const [branch1, branch2] = stream.tee();
+            const read1 = branch1.getReader({ mode: "byob" }).read(new Uint16Array(1));
+            await respondWithOneByte(controller);
+            const reader2 = branch2.getReader({ mode: "byob" });
+            await report("other branch", reader2.read(new Uint8Array(1)));
+            const read2 = reader2.read(new Uint8Array(1));
+            await close(controller);
+            await report("read", read1);
+            await report("other branch", read2);
+            await report("other branch closed", reader2.closed);
+        },
+        "both branches have part of an element": async () => {
+            const { stream, controller } = manualStream();
+            const [read1, read2] = stream.tee().map(b => b.getReader({ mode: "byob" }).read(new Uint16Array(1)));
+            await respondWithOneByte(controller);
+            await close(controller);
+            await report("read", read1);
+            await report("other branch", read2);
+        },
+        "other branch is canceled": async () => {
+            const { stream, controller } = manualStream();
+            const [branch1, branch2] = stream.tee();
+            const canceled = branch2.cancel();
+            const read = branch1.getReader({ mode: "byob" }).read(new Uint16Array(1));
+            await respondWithOneByte(controller);
+            await close(controller);
+            await report("read", read);
+            await report("cancel", canceled);
+        },
+        "tee of a branch": async () => {
+            const [branch] = new Blob(["a"]).stream().tee();
+            const [inner, other] = branch.tee();
+            await report("read", inner.getReader({ mode: "byob" }).read(new Uint16Array(1)));
+            await report("other branch", other.getReader().read());
+        },
+        "close() without a tee": async () => {
+            const { stream, controller } = manualStream();
+            const reader = stream.getReader({ mode: "byob" });
+            const read = reader.read(new Uint16Array(1));
+            await respondWithOneByte(controller);
+            let thrown;
+            try {
+                controller.close();
+            } catch (error) {
+                thrown = error;
+            }
+            await report("read", read);
+            await reader.closed.catch(error => println(`  close() threw the stored error: ${error === thrown}`));
+        },
+    };
+
+    asyncTest(async done => {
+        for (const [name, test] of Object.entries(tests)) {
+            println(name);
+            await test();
+        }
+        done();
+    });
+</script>
