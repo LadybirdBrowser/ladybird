@@ -1327,7 +1327,7 @@ void BrowserWindow::initialize_tab_view(Tab* tab)
         report_window_to_hub();
     });
 
-    QObject::connect(&tab->view(), &WebContentView::urls_dropped, this, [this](auto& dropped_urls) {
+    QObject::connect(&tab->view(), &WebContentView::urls_dropped, this, [this, tab](auto& dropped_urls) {
         Vector<URL::URL> urls;
         for (auto const& dropped_url : dropped_urls) {
             if (auto url = ak_url_from_qurl(dropped_url); url.has_value())
@@ -1336,14 +1336,14 @@ void BrowserWindow::initialize_tab_view(Tab* tab)
         if (urls.is_empty())
             return;
 
-        m_current_tab->view().load_from_user_input(urls[0]);
+        tab->view().load_from_user_input(urls[0]);
 
         for (size_t i = 1; i < urls.size(); ++i) {
             auto const& url = urls[i];
             if (WebView::is_url_handled_internally(url))
                 new_tab_from_url(url, Web::HTML::ActivateTab::No, TabLocation::end());
             else
-                m_current_tab->view().open_url_in_new_tab(url, Web::HTML::ActivateTab::No);
+                tab->view().open_url_in_new_tab(url, Web::HTML::ActivateTab::No);
         }
     });
 
