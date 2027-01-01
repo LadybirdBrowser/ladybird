@@ -227,6 +227,9 @@ LocalNavigable::LocalNavigable(
     // NB: Rust reads a LocalNavigable as the LocalNavigablePrefix it starts with.
     static_assert(offsetof(LocalNavigable, m_local_core) == offsetof(DOM::RustFFI::LocalNavigablePrefix, core));
 
+    m_local_core.needs_repaint = true;
+    m_local_core.needs_to_record_display_list = true;
+
     all_local_navigables().set(*this);
 
     if (!m_is_svg_page && page->has_compositor_host()) {
@@ -882,8 +885,7 @@ void LocalNavigable::set_root_container_state(ReplicatedContainerState state)
 
     // The container's used color scheme decides whether the canvas is opaque.
     if (used_color_scheme_changed && active_document()) {
-        set_needs_to_record_display_list();
-        active_document()->set_needs_repaint(Badge<HTML::LocalNavigable> {}, InvalidateDisplayList::No);
+        CSS::StyleEngineFFI::rust_css_request_document_repaint(active_document().ptr(), CSS::StyleEngineFFI::DisplayListInvalidation::PaintCommands);
     }
 }
 
@@ -1970,12 +1972,12 @@ void LocalNavigable::take_held_viewport_size()
         set_viewport_size(*size);
 }
 
-void LocalNavigable::set_viewport_size(CSSPixelSize size, InvalidateDisplayList invalidate_display_list)
+void LocalNavigable::set_viewport_size(CSSPixelSize size, CSS::StyleEngineFFI::DisplayListInvalidation invalidate_display_list)
 {
     // NB: A size set now is newer than any held one.
     m_held_viewport_size.clear();
 
-    if (viewport_size() == size && invalidate_display_list == InvalidateDisplayList::No)
+    if (viewport_size() == size && invalidate_display_list == CSS::StyleEngineFFI::DisplayListInvalidation::No)
         return;
 
     if (auto document = active_document())
@@ -1999,7 +2001,7 @@ void LocalNavigable::set_viewport_size(CSSPixelSize size, InvalidateDisplayList 
     }
 
     if (auto document = active_document()) {
-        document->set_needs_repaint(Badge<HTML::LocalNavigable> {}, invalidate_display_list);
+        CSS::StyleEngineFFI::rust_css_request_document_repaint(document.ptr(), invalidate_display_list);
 
         DOM::RustFFI::rust_html_images_did_set_viewport_rect(document.ptr());
 
@@ -2024,14 +2026,10 @@ void LocalNavigable::set_viewport_intersection(CSSPixelRect intersection)
 
     // Intersection observations only run when the document renders, so ask for one.
     if (auto document = active_document()) {
-        document->set_needs_repaint(Badge<HTML::LocalNavigable> {}, InvalidateDisplayList::No);
+        CSS::StyleEngineFFI::rust_css_request_document_repaint(document.ptr(), CSS::StyleEngineFFI::DisplayListInvalidation::No);
         HTML::main_thread_event_loop().schedule();
     }
 }
-
-struct NavigableScrollingHooks {
-    static Badge<LocalNavigable> badge() { return LocalNavigable::scrolling_hooks_badge(); }
-};
 
 // Laid out as NavigableFacts in Bindings/Rust/src/html/navigable_scrolling/mod.rs.
 struct FfiNavigableFacts {
@@ -2055,7 +2053,7 @@ void web_navigable_scrolling_run_scrolls_for_rendering_update(GC::ForeignCell&, 
 
 // Called by Bindings/Rust/src/html/navigable_scrolling.
 void web_navigable_scrolling_facts(LocalNavigable&, FfiNavigableFacts*);
-void web_navigable_scrolling_request_frame(LocalNavigable&, DOM::Document* document_needing_repaint, bool wants_frame, bool marks_document_box);
+void web_navigable_scrolling_request_frame(LocalNavigable&);
 GC::ForeignCell* web_navigable_scrolling_of_document(DOM::Document&);
 void web_navigable_scrolling_update_hover(LocalNavigable&);
 }
@@ -2073,14 +2071,9 @@ void web_navigable_scrolling_facts(LocalNavigable& navigable, FfiNavigableFacts*
     *facts = scroll_facts(navigable);
 }
 
-void web_navigable_scrolling_request_frame(LocalNavigable& navigable, DOM::Document* document_needing_repaint, bool wants_frame, bool marks_document_box)
+void web_navigable_scrolling_request_frame(LocalNavigable& navigable)
 {
-    if (document_needing_repaint && marks_document_box)
-        DOM::RustFFI::rust_dom_set_needs_repaint(document_needing_repaint);
-    else if (document_needing_repaint)
-        document_needing_repaint->set_needs_repaint(NavigableScrollingHooks::badge(), InvalidateDisplayList::No);
-    if (wants_frame)
-        navigable.page().client().request_frame();
+    navigable.page().client().request_frame();
 }
 
 GC::ForeignCell* web_navigable_scrolling_of_document(DOM::Document& document)
@@ -2363,7 +2356,7 @@ void LocalNavigable::set_should_show_caret_hit_test_debug_overlay(bool value)
 
     if (auto document = active_document()) {
         if (value)
-            document->set_needs_repaint(Badge<HTML::LocalNavigable> {}, InvalidateDisplayList::PaintCommands);
+            CSS::StyleEngineFFI::rust_css_request_document_repaint(document.ptr(), CSS::StyleEngineFFI::DisplayListInvalidation::PaintCommands);
         else
             document->set_caret_hit_test_debug_rect({});
     }
@@ -2416,7 +2409,7 @@ bool LocalNavigable::commit_frame(PaintConfig paint_config)
         return false;
 
     auto const& compositor_display_list_paint_config = presenter().compositor_display_list_paint_config();
-    auto should_record_display_list = m_needs_to_record_display_list
+    auto should_record_display_list = m_local_core.needs_to_record_display_list
         || !compositor_display_list_paint_config.has_value()
         || !(compositor_display_list_paint_config.value() == paint_config);
     auto sealed = seal_presentation(read, *document, paint_config, should_record_display_list);
@@ -2429,7 +2422,7 @@ bool LocalNavigable::commit_frame(PaintConfig paint_config)
     auto encoded_scroll_requests = sealed.encoded_scroll_requests;
     auto recording = document->commit_display_list_recording(read, paint_config, take_presentation(move(sealed)));
     // What asks for another recording once this one has started asks for the next one.
-    m_needs_to_record_display_list = false;
+    m_local_core.needs_to_record_display_list = false;
     m_recording_in_flight = make<RecordingInFlight>(*document, move(recording), sends_visual_context_tree, move(encoded_scroll_requests));
     main_thread_event_loop().did_commit_frame(*this, CommittedFrameRecords::Yes);
     return true;
@@ -2629,10 +2622,9 @@ void LocalNavigable::finish_recording_in_flight(RecordingInFlight& in_flight, La
     event_handler().note_frame_landed(frame_placement);
 }
 
-void LocalNavigable::record_rendering_invalidation()
+void LocalNavigable::set_needs_repaint()
 {
-    if (auto document = active_document())
-        set_rendering_pending(*document, RenderingPendingReason::NeedsRenderingUpdate, 1);
+    DOM::RustFFI::rust_html_local_navigable_set_needs_repaint(this);
 }
 
 void LocalNavigable::paint_next_frame()
@@ -2640,7 +2632,7 @@ void LocalNavigable::paint_next_frame()
     if (has_been_destroyed())
         return;
     if (!has_compositor_context()) {
-        m_needs_repaint = false;
+        m_local_core.needs_repaint = false;
         return;
     }
 
@@ -2652,7 +2644,7 @@ void LocalNavigable::paint_next_frame()
             return;
     }
 
-    m_needs_repaint = false;
+    m_local_core.needs_repaint = false;
     (void)commit_frame(paint_config);
 }
 

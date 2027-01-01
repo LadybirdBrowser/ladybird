@@ -1593,58 +1593,11 @@ void Document::node_navigable_did_change(GC::Ptr<HTML::Navigable> previous_navig
     }
 }
 
-void Document::set_needs_repaint(InvalidateDisplayList should_invalidate_display_list)
-{
-    set_needs_to_record_display_list(should_invalidate_display_list);
-    request_frame_for_pending_repaint();
-}
-
 RenderingStats& Document::ensure_rendering_stats() const
 {
     if (!m_rendering_stats)
         m_rendering_stats = make<RenderingStats>();
     return *m_rendering_stats;
-}
-
-void Document::request_frame_for_pending_repaint()
-{
-    auto navigable = this->navigable();
-    if (!navigable) {
-        // NB: SVG image documents only have a navigable while being rendered. A resource that finishes
-        //     loading between renders must still invalidate the image's cached rendering and notify its clients.
-        if (page().client().is_svg_page_client()) {
-            RustFFI::web_dom_document_request_rendering_update(this);
-        }
-        return;
-    }
-
-    navigable->set_needs_repaint();
-
-    // A local root's frames come from its page, whether it is the traversable or another process hosts its parent.
-    if (navigable->is_local_root()) {
-        RustFFI::web_dom_document_request_rendering_update(this);
-        return;
-    }
-
-    if (auto container = navigable->container())
-        container->document().request_frame_for_pending_repaint();
-}
-
-void Document::schedule_full_accumulated_visual_context_rebuild(Layout::RustFFI::VisualContextUpdateScope scope)
-{
-    if (auto* host = render_host_if_created())
-        Layout::RustFFI::render_state_visual_context_request_full_rebuild(host, scope);
-    set_needs_repaint(InvalidateDisplayList::No);
-}
-
-void Document::set_needs_to_record_display_list(InvalidateDisplayList invalidate)
-{
-    if (invalidate == InvalidateDisplayList::No)
-        return;
-    if (auto* host = render_host_if_created(); host && invalidate == InvalidateDisplayList::PaintCommandsAndHitTestList)
-        Layout::RustFFI::document_host_forget_hit_test_items(host);
-    if (auto navigable = this->navigable())
-        navigable->set_needs_to_record_display_list();
 }
 
 bool Document::record_display_list(Layout::BegunRead const& read, HTML::PaintConfig config, Painting::PaintCommandCacheMode cache_mode)
@@ -1709,7 +1662,7 @@ void Document::set_caret_hit_test_debug_rect(Optional<CSSPixelRect> rect)
         return;
 
     m_caret_hit_test_debug_rect = rect;
-    set_needs_repaint(InvalidateDisplayList::PaintCommands);
+    CSS::StyleEngineFFI::rust_css_request_document_repaint(this, CSS::StyleEngineFFI::DisplayListInvalidation::PaintCommands);
     RustFFI::web_dom_document_request_rendering_update(this);
 }
 
@@ -1749,7 +1702,7 @@ Utf16String Document::dump_display_list(Painting::DisplayListDumpOptions const& 
         return "No paintable"_utf16;
 
     if (Layout::RustFFI::render_state_has_visual_context_tree(render_host(), read))
-        schedule_full_accumulated_visual_context_rebuild(Layout::RustFFI::VisualContextUpdateScope::FreshTree);
+        CSS::StyleEngineFFI::rust_css_rebuild_visual_contexts(this);
 
     HTML::PaintConfig config { .records_whole_document = true, .notes_record_origins = options.owners || options.text || options.jsonl };
     if (!record_display_list(read, config, Painting::PaintCommandCacheMode::ReadOnly))

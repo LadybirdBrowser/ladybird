@@ -23,14 +23,14 @@ use super::document::{
     is_fully_active, update_layout_for_viewport_scroll_offset_of, update_layout_that_sizes_viewport_of,
 };
 use super::event_target::{EventTargetCell, EventTargetMember, EventTargetRef};
-use super::hooks;
 use super::node::NodeCell;
 use super::node_ref::NodeRef;
 use super::trace::WrappableMember;
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels, FfiCssPixelPoint};
+use crate::dom::document::request_frame_for_pending_repaint;
 use crate::painting::ffi::{render_state_has_visual_context_tree, update_visual_viewport_transform};
 use crate::painting::host::FfiVisualContextTreeInputs;
-use crate::painting::paint_changes::render_state_visual_context_request_full_rebuild;
+use crate::painting::paint_changes::visual_context_request_full_rebuild;
 use crate::painting::visual_context::dirty::VisualContextUpdateScope;
 use crate::stage::MayRunScript;
 use crate::stage::{MainThread, OnMainThread};
@@ -265,10 +265,10 @@ impl DocumentVisualViewport {
                 let inputs = visual_context_tree_inputs(self.document, device_pixels_per_css_pixel, false);
                 update_visual_viewport_transform(host, read, inputs);
             } else {
-                render_state_visual_context_request_full_rebuild(host, VisualContextUpdateScope::FreshTree);
+                visual_context_request_full_rebuild(host, VisualContextUpdateScope::FreshTree);
             }
         }
-        hooks::request_frame_for_pending_repaint(&mut self.main_thread, self.document);
+        request_frame_for_pending_repaint(self.document);
     }
 
     fn append_pending_scroll_event(&mut self, event_type: PendingScrollEventType) {

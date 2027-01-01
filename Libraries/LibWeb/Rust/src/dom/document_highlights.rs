@@ -44,6 +44,7 @@ use super::range::{
 use super::strings::{units_equal, units_slice};
 use super::trace::{InterfaceObjectMember, InterfaceObjectRef};
 use super::tree_version::{character_data_version, dom_tree_version};
+use crate::dom::document::request_frame_for_pending_repaint;
 use crate::layout::tree_update_marks::{FfiBoxMarks, render_state_mark_node_box};
 use crate::painting::paint_changes::{
     clear_custom_highlights, clear_search_text, clear_spelling_errors, custom_highlight_row_generation,
@@ -218,9 +219,9 @@ fn take_flag(document: NodeRef, flag: u16) -> bool {
 
 /// Marks the elements and boxes `stale_flags` name as stale, which the next style update and the next read of the paint
 /// state find again: a highlight may change beside a frame in flight, which holds the boxes.
-fn invalidate(main_thread: &mut MainThread<'_>, document: NodeRef, stale_flags: u16) {
+fn invalidate(_: &mut MainThread<'_>, document: NodeRef, stale_flags: u16) {
     set_flag(document, stale_flags, true);
-    hooks::request_frame_for_pending_repaint(main_thread, document);
+    request_frame_for_pending_repaint(document);
 }
 
 /// Notes that the selection of `document` changed.

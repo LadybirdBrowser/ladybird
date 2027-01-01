@@ -1212,6 +1212,27 @@ pub(crate) fn request_rendering_update(document: NodeRef) {
     unsafe { web_dom_document_request_rendering_update(document) };
 }
 
+/// Asks for a frame that shows what changed in the painting of `document`. Runs no script, and leaves the tree as it is.
+pub(crate) fn request_frame_for_pending_repaint(document: NodeRef) {
+    let Some(navigable) = node_navigable(document) else {
+        // NB: SVG image documents only have a navigable while being rendered. A resource that finishes
+        //     loading between renders must still invalidate the image's cached rendering and notify its clients.
+        if document.document_core().is_decoded_svg() {
+            request_rendering_update(document);
+        }
+        return;
+    };
+
+    navigable.set_needs_repaint();
+
+    // A local root's frames come from its page, whether it is the traversable or another process hosts its parent.
+    if navigable.local_parent().is_none() {
+        request_rendering_update(document);
+    } else if let Some(container) = navigable.container() {
+        request_frame_for_pending_repaint(container.document());
+    }
+}
+
 /// https://html.spec.whatwg.org/multipage/parsing.html#ready-for-post-load-tasks
 pub(crate) fn set_ready_for_post_load_tasks(document: NodeRef, ready: bool) {
     let core = document.document_core();

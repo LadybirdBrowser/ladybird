@@ -24,7 +24,7 @@ use liburl_rust::origin::Origin;
 use crate::css::css_pixels::CssPixelPoint;
 use crate::css::state_invalidation::invalidate_after_pseudo_class_state_change;
 use crate::css::style::input_types::StateFact;
-use crate::css::style::reaction_application::{DisplayListInvalidation, set_needs_to_record_display_list};
+use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
 use crate::dom::bindings;
 use crate::dom::cssom_view::{
     scroll_to_the_beginning_of_the_document, snap_align_positions, update_layout_for_scroll_into_view,
@@ -34,7 +34,6 @@ use crate::dom::document::{UpdateLayoutReason, is_fully_active, update_layout};
 use crate::dom::element::as_element;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::find_in_page::FoundRange;
-use crate::dom::hooks;
 use crate::dom::id_map::get_an_element_by_id;
 use crate::dom::layout_invalidation::set_needs_repaint;
 use crate::dom::node::NodeCell;
@@ -172,8 +171,7 @@ fn set_target_element(main_thread: &mut MainThread<'_>, document: NodeRef, eleme
 
     invalidate_after_pseudo_class_state_change(main_thread, StateFact::Target, old_target_element, element);
     document.document_core().set_target_element(element);
-    set_needs_to_record_display_list(main_thread, document, DisplayListInvalidation::PaintCommands);
-    hooks::request_frame_for_pending_repaint(main_thread, document);
+    request_document_repaint(main_thread, document, DisplayListInvalidation::PaintCommands);
 }
 
 fn update_text_fragment_indication_visibility(_: &mut MainThread<'_>, document: NodeRef, visible: bool) {

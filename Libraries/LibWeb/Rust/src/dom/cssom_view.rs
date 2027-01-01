@@ -37,6 +37,7 @@ use crate::dom::abstract_element::AbstractElement;
 use crate::dom::bindings::OnMainThreadByContract;
 use crate::dom::box_description::FfiAsyncScrollNodeStableId;
 use crate::dom::dispatch::{self, EVENT_INIT_BUBBLES};
+use crate::dom::document::request_frame_for_pending_repaint;
 use crate::dom::document::{
     UpdateLayoutReason, box_whose_committed_rect_answers_read, box_whose_committed_size_answers_read, is_active,
     is_running_update_layout, lay_out_skipped_contents_for_read, layout_is_up_to_date, update_layout,
@@ -48,7 +49,6 @@ use crate::dom::element_visibility::{
 };
 use crate::dom::entry_node::{EntryNode, LentNode};
 use crate::dom::event_target::{EventTargetCell, EventTargetMember, EventTargetRef};
-use crate::dom::hooks::request_frame_for_pending_repaint;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
@@ -2126,7 +2126,7 @@ pub fn store_viewport_scroll_offset(
         PendingScrollEventType::Scroll,
     );
 
-    request_frame_for_pending_repaint(&mut main_thread, document);
+    request_frame_for_pending_repaint(document);
     images_did_set_viewport_rect(&mut main_thread, document);
     // Schedule the HTML event loop to ensure that a `resize` event gets fired.
     // SAFETY: The call is made on the main thread.

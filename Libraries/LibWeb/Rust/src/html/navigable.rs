@@ -55,6 +55,7 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DocumentLifecycleFlag, DocumentLoadingFlag, DocumentMember, NodeMember};
 use crate::dom::node_ref::{NodeRef, NullableNodeRef, RawNodeRef, RawNullableNodeRef};
 use crate::dom::prefix::OpaqueCxx;
+use crate::dom::rendering_pending::{RenderingPendingReason, set_rendering_pending};
 use crate::dom::trace::WrappableMember;
 use crate::layout::used_values::FfiCssPixelRect;
 use crate::stage::MayRunScript;
@@ -490,6 +491,12 @@ pub struct LocalNavigableCore {
     /// Where the viewport is scrolled to, and its size.
     #[gc(untraced)]
     viewport_rect: Cell<FfiCssPixelRect>,
+    /// Whether the next frame has to show something else than the last one did.
+    #[gc(untraced)]
+    needs_repaint: Cell<bool>,
+    /// Whether the next frame records the display list of the active document again.
+    #[gc(untraced)]
+    needs_to_record_display_list: Cell<bool>,
 }
 
 /// The start of every HTML::LocalNavigable.
@@ -861,7 +868,7 @@ impl LocalNavigableRef {
     }
 
     /// The parent of the navigable, if this process hosts the document of that too.
-    pub(super) fn local_parent(self) -> Option<Self> {
+    pub(crate) fn local_parent(self) -> Option<Self> {
         self.parent()?.as_local()
     }
 
@@ -879,6 +886,17 @@ impl LocalNavigableRef {
             .active_document
             .get()
             .map(|document| unsafe { NodeRef::from_pointer(document) })
+    }
+
+    pub(crate) fn set_needs_repaint(self) {
+        self.local_core().needs_repaint.set(true);
+        if let Some(document) = self.active_document() {
+            set_rendering_pending(document, RenderingPendingReason::NeedsRenderingUpdate, 1);
+        }
+    }
+
+    pub(crate) fn set_needs_to_record_display_list(self) {
+        self.local_core().needs_to_record_display_list.set(true);
     }
 
     /// Where the viewport is scrolled to, and its size.
@@ -2253,4 +2271,9 @@ pub unsafe extern "C" fn rust_html_navigable_is_in_a_destroyed_subtree(navigable
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_local_navigable_save_persisted_state(navigable: RawLocalNavigableRef) {
     navigable.save_persisted_state();
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_local_navigable_set_needs_repaint(navigable: RawLocalNavigableRef) {
+    navigable.set_needs_repaint();
 }

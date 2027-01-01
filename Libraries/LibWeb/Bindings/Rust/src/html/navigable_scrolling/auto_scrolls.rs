@@ -345,9 +345,9 @@ impl NavigableScrolling {
         if horizontal.is_none() && vertical.is_none() {
             return false;
         }
+        dom_bindings::set_needs_repaint(on_main_thread(), document);
         // SAFETY: The document is live.
         let document = unsafe { CppCell::from_raw(core::ptr::from_ref(document).cast_mut().cast()) };
-        self.request_middle_button_scroll_indicator_repaint(&document);
         *self.middle_button_scroll.borrow_mut(self.vm()) = Some(MiddleButtonScroll {
             document,
             horizontal,
@@ -362,16 +362,11 @@ impl NavigableScrolling {
         true
     }
 
-    fn request_middle_button_scroll_indicator_repaint(&self, document: &CppCell) {
-        // SAFETY: The navigable and the document are live.
-        unsafe { super::web_navigable_scrolling_request_frame(self.navigable(), document.as_ptr(), false, true) };
-    }
-
     pub(super) fn stop_middle_button_scroll(&self) {
         let Some(middle_button_scroll) = self.middle_button_scroll.borrow_mut(self.vm()).take() else {
             return;
         };
-        self.request_middle_button_scroll_indicator_repaint(&middle_button_scroll.document);
+        dom_bindings::set_needs_repaint(on_main_thread(), node(&middle_button_scroll.document));
         let holds = core::mem::take(&mut self.state.borrow_mut().middle_button_scroll_gesture_holds);
         drop(holds);
     }

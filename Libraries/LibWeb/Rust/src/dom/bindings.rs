@@ -5363,6 +5363,17 @@ pub fn document_has_browsing_context(cx: impl OnMainThread, document: &NodeCell)
     node(cx, document).document_core().has_browsing_context()
 }
 
+/// Has `this` paint again, and asks for a frame that shows it.
+pub fn set_needs_repaint(cx: impl OnMainThread, this: &NodeCell) {
+    let (mut main_thread, node) = main_thread_and_node(cx, this);
+    crate::dom::layout_invalidation::set_needs_repaint(&mut main_thread, node);
+}
+
+/// Asks for a frame that shows what changed in the painting of `document`.
+pub fn request_frame_for_pending_repaint(cx: impl OnMainThread, document: &NodeCell) {
+    crate::dom::document::request_frame_for_pending_repaint(node(cx, document));
+}
+
 /// https://html.spec.whatwg.org/multipage/interaction.html#has-focus-steps
 pub fn document_has_focus(cx: impl OnMainThread, document: &NodeCell) -> bool {
     crate::html::focus::has_focus(node(cx, document))

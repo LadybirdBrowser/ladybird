@@ -617,7 +617,7 @@ DOM::RustFFI::EventResult EventHandler::key_input_step(DOM::Node* node, DOM::Rus
         if (!DOM::RustFFI::rust_html_has_text_fragment_ranges(&document))
             return DOM::RustFFI::EventResult::Accepted;
         DOM::RustFFI::rust_html_dismiss_text_fragment_indication(&document);
-        document.set_needs_repaint(Badge<EventHandler> {});
+        CSS::StyleEngineFFI::rust_css_request_document_repaint(&document, CSS::StyleEngineFFI::DisplayListInvalidation::PaintCommandsAndHitTestList);
         return DOM::RustFFI::EventResult::Handled;
     }
     VERIFY_NOT_REACHED();

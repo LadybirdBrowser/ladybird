@@ -35,10 +35,12 @@ use crate::animations::element_animations::AnimationOwnerSlot;
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::custom_property_registration::update_custom_property_registry;
 use crate::css::selector::PseudoElementType;
+use crate::css::style::sheet_input::host_if_made;
 use crate::css::style_compute::AnimationWorkingSet;
 use crate::dom::abstract_element::AbstractElement;
 use crate::dom::character_data::white_space_collapse_changed;
 use crate::dom::cssom_view::document_element;
+use crate::dom::document::request_frame_for_pending_repaint;
 use crate::dom::element::{Element, as_element, swap_in_custom_highlight_style};
 use crate::dom::element_steps::run_class_computed_properties_change_steps;
 use crate::dom::element_style::{
@@ -47,14 +49,17 @@ use crate::dom::element_style::{
     clear_computed_style_below_display_none, compose_style_pseudo_element_records, display_none_state,
     note_subtree_style_moved, refresh_computed_style, set_needs_layout_tree_rebuild, swap_in_style_record,
 };
-use crate::dom::hooks::request_frame_for_pending_repaint;
+use crate::dom::entry_node::EntryNode;
 use crate::dom::layout_invalidation::{LayoutTreeUpdateReason, UPDATE_LAYOUT_DEBUG, may_have_layout_box};
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING;
-use crate::dom::node_ref::{NodeRef, RawNodeRef};
+use crate::dom::node_ref::NodeRef;
 use crate::dom::slots::is_slot;
+use crate::html::navigable_container::node_navigable;
 use crate::layout::layout_changes::render_state_relayout_element_after_style_change;
 use crate::layout::node_style::{apply_animated_style_to_box, box_of, schedule_accumulated_visual_context_update};
+use crate::painting::paint_changes::visual_context_request_full_rebuild;
+use crate::painting::visual_context::dirty::VisualContextUpdateScope;
 use crate::render_state::{BegunRead, DocumentHost, RenderWait};
 use crate::stage::MainThread;
 use crate::stage::MayRunScript;
@@ -123,12 +128,7 @@ pub(super) struct StyleReactionCounts {
     pub(super) invalidation: u32,
 }
 
-unsafe extern "C" {
-    // None of these runs script, or updates style or layout.
-    fn web_css_set_needs_to_record_display_list(document: RawNodeRef, invalidate: DisplayListInvalidation);
-}
-
-/// Matches the host's `InvalidateDisplayList`.
+/// The display lists that a change leaves out of date.
 #[derive(Clone, Copy)]
 #[repr(u8)]
 pub enum DisplayListInvalidation {
@@ -143,8 +143,19 @@ pub(crate) fn set_needs_to_record_display_list(
     document: NodeRef,
     invalidate: DisplayListInvalidation,
 ) {
-    // SAFETY: The document is live.
-    unsafe { web_css_set_needs_to_record_display_list(document, invalidate) };
+    match invalidate {
+        DisplayListInvalidation::No => return,
+        DisplayListInvalidation::PaintCommands => {}
+        DisplayListInvalidation::PaintCommandsAndHitTestList => {
+            if let Some(host) = host_if_made(document) {
+                // What can be hit changed, so the items of the frame that the document adopted answer for nothing.
+                host.host_tables().adopted_hit_test_items.set(None);
+            }
+        }
+    }
+    if let Some(navigable) = node_navigable(document) {
+        navigable.set_needs_to_record_display_list();
+    }
 }
 
 /// Has a frame show `document` painted again from the display lists it has once those that `invalidate` names are
@@ -155,7 +166,23 @@ pub(crate) fn request_document_repaint(
     invalidate: DisplayListInvalidation,
 ) {
     set_needs_to_record_display_list(main_thread, document, invalidate);
-    request_frame_for_pending_repaint(main_thread, document);
+    request_frame_for_pending_repaint(document);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_css_request_document_repaint(document: EntryNode<'_>, invalidate: DisplayListInvalidation) {
+    let (mut main_thread, document) = document.enter();
+    request_document_repaint(&mut main_thread, document, invalidate);
+}
+
+/// Has the next frame build the visual contexts of `document` anew, and asks for that frame.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_css_rebuild_visual_contexts(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter();
+    if let Some(host) = host_if_made(document) {
+        visual_context_request_full_rebuild(host, VisualContextUpdateScope::FreshTree);
+    }
+    request_document_repaint(&mut main_thread, document, DisplayListInvalidation::No);
 }
 
 fn apply_element_style_invalidation_after_style_change(

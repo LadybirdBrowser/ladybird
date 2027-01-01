@@ -1479,12 +1479,6 @@ pub extern "C" fn document_host_adopt_hit_test_items(
     false
 }
 
-/// Has the document of `host` forget the hit-test items of the frame it adopted, as something that can be hit changed.
-#[unsafe(no_mangle)]
-pub extern "C" fn document_host_forget_hit_test_items(host: &crate::render_state::DocumentHost) {
-    host.host_tables().adopted_hit_test_items.set(None);
-}
-
 /// Whether the frame `document` adopted last still places what can be hit as the document's rows do.
 ///
 /// # Safety

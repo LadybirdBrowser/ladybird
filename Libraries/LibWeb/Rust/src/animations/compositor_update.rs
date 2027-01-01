@@ -74,7 +74,7 @@ use crate::painting::host::{
     TARGETED_TRANSFORM_PROPERTY_SCALE, TARGETED_TRANSFORM_PROPERTY_TRANSFORM, TARGETED_TRANSFORM_PROPERTY_TRANSLATE,
 };
 use crate::painting::paint_changes::{
-    render_state_note_visual_context_style_change, render_state_visual_context_request_full_rebuild,
+    render_state_note_visual_context_style_change, visual_context_request_full_rebuild,
 };
 use crate::painting::paint_read::{GeometryRead as _, PaintRead};
 use crate::painting::paintable_geometry::committed_svg_additional_element_transform;
@@ -1408,7 +1408,7 @@ pub(crate) fn update_compositor_animations(main_thread: &mut MayRunScript<'_>, d
         // SAFETY: The document is live, and the borrow ends here.
         let animations = unsafe { &mut *animations_of(document) };
         if std::mem::take(&mut animations.force_visual_context_tree_rebuild_on_next_update_for_testing) {
-            render_state_visual_context_request_full_rebuild(document_host, VisualContextUpdateScope::FreshTree);
+            visual_context_request_full_rebuild(document_host, VisualContextUpdateScope::FreshTree);
             request_document_repaint(main_thread, document, DisplayListInvalidation::No);
         }
         // A descriptor must target the tree it is published with. The selection pass above can force

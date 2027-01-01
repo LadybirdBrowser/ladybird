@@ -39,6 +39,7 @@ use libcompositing_rust::scrolling::{ScrollAnimationKind, ScrollRequest};
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, GcWeak, MarkedVec, Trace, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::bindings::OnMainThreadByContract;
+use libweb_rust::dom::bindings::request_frame_for_pending_repaint;
 use libweb_rust::dom::box_description::FfiAsyncScrollNodeStableId as StableId;
 use libweb_rust::dom::cssom_view::{self, ScrollBox, ScrollBoxLookup, ScrollLayoutUpdate};
 use libweb_rust::dom::node::NodeCell;
@@ -207,14 +208,7 @@ pub(crate) struct UserScrollInput {
 
 unsafe extern "C" {
     fn web_navigable_scrolling_facts(navigable: *mut c_void, facts: &mut NavigableFacts);
-    /// Asks for a frame of the navigable, and for a repaint of the document if it is not null, which marks the box of
-    /// the document for one with `marks_document_box`.
-    fn web_navigable_scrolling_request_frame(
-        navigable: *mut c_void,
-        document_needing_repaint: *mut c_void,
-        wants_frame: bool,
-        marks_document_box: bool,
-    );
+    fn web_navigable_scrolling_request_frame(navigable: *mut c_void);
     /// The cell of the scrolls of the navigable of `document`, which this makes if it has none, or null if the
     /// document has no navigable.
     fn web_navigable_scrolling_of_document(document: *mut c_void) -> *mut c_void;
@@ -272,8 +266,9 @@ pub(crate) fn wait_for_async_scroll_operation(
 /// Has `document` painted again, with a frame that shows it, if it has a navigable.
 pub(crate) fn request_repaint(document: &CppDocument) {
     if let Some(navigable) = document.navigable() {
-        // SAFETY: The navigable and the document are live.
-        unsafe { web_navigable_scrolling_request_frame(navigable.as_ptr(), document.as_ptr(), true, true) };
+        libweb_rust::dom::bindings::set_needs_repaint(on_main_thread(), document.cell());
+        // SAFETY: The navigable is live.
+        unsafe { web_navigable_scrolling_request_frame(navigable.as_ptr()) };
     }
 }
 
@@ -571,20 +566,12 @@ impl Drop for CallIn<'_> {
                 )
             }
         };
-        let document_needing_repaint = repaints_active_document
-            .then(|| scrolling.active_document())
-            .flatten()
-            .map_or(core::ptr::null_mut(), |document| document.ptr());
-        if wants_frame || !document_needing_repaint.is_null() {
-            // SAFETY: The navigable is live, and so is its active document.
-            unsafe {
-                web_navigable_scrolling_request_frame(
-                    scrolling.navigable(),
-                    document_needing_repaint,
-                    wants_frame,
-                    false,
-                );
-            }
+        if repaints_active_document && let Some(document) = scrolling.active_document() {
+            request_frame_for_pending_repaint(on_main_thread(), document.node());
+        }
+        if wants_frame {
+            // SAFETY: The navigable is live.
+            unsafe { web_navigable_scrolling_request_frame(scrolling.navigable()) };
         }
         scrolling.publish_work();
     }
@@ -868,15 +855,10 @@ impl NavigableScrolling {
             return;
         }
         drop(state);
-        let document = document_needing_repaint.map_or(core::ptr::null_mut(), Document::ptr);
-        // SAFETY: The navigable is live, and so is the document.
-        unsafe {
-            web_navigable_scrolling_request_frame(
-                self.navigable(),
-                document,
-                document_needing_repaint.is_none(),
-                false,
-            );
+        match document_needing_repaint {
+            Some(document) => request_frame_for_pending_repaint(on_main_thread(), document.node()),
+            // SAFETY: The navigable is live.
+            None => unsafe { web_navigable_scrolling_request_frame(self.navigable()) },
         }
     }
 

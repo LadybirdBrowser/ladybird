@@ -51,7 +51,6 @@
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Infra/SerializedURL.h>
-#include <LibWeb/InvalidateDisplayList.h>
 #include <LibWeb/MediaClient/RemotePlaybackManager.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/PointerLock/PointerLock.h>
@@ -640,8 +639,8 @@ Web::CompositorContextId PageClient::allocate_compositor_context_id(Web::PagePre
 void PageClient::set_viewport(Web::DevicePixelSize const& size, double device_pixel_ratio)
 {
     auto invalidate = m_device_pixel_ratio != device_pixel_ratio
-        ? Web::InvalidateDisplayList::PaintCommandsAndHitTestList
-        : Web::InvalidateDisplayList::No;
+        ? Web::CSS::StyleEngineFFI::DisplayListInvalidation::PaintCommandsAndHitTestList
+        : Web::CSS::StyleEngineFFI::DisplayListInvalidation::No;
 
     m_viewport_size = size;
     m_device_pixel_ratio = device_pixel_ratio;
@@ -652,12 +651,12 @@ void PageClient::set_viewport(Web::DevicePixelSize const& size, double device_pi
     // A viewport can arrive after the tab's document moved to another process, which leaves this page's traversable
     // remote. The page takes the viewport again once it displays the tab anew.
     if (page().has_local_traversable()) {
-        if (invalidate == Web::InvalidateDisplayList::No)
+        if (invalidate == Web::CSS::StyleEngineFFI::DisplayListInvalidation::No)
             page().local_traversable()->set_viewport_size_for_next_frame(page().device_to_css_size(size));
         else
             page().local_traversable()->set_viewport_size(page().device_to_css_size(size), invalidate);
     }
-    if (invalidate == Web::InvalidateDisplayList::PaintCommandsAndHitTestList)
+    if (invalidate == Web::CSS::StyleEngineFFI::DisplayListInvalidation::PaintCommandsAndHitTestList)
         device_pixels_per_css_pixel_did_change();
     hurry_outstanding_rendering_opportunity();
 }
@@ -670,7 +669,7 @@ void PageClient::device_pixels_per_css_pixel_did_change()
     auto changes = Web::DOM::StyleEnvironmentChange::DevicePixelRatio | Web::DOM::StyleEnvironmentChange::MediaFeatures;
     for (auto const& navigable : page().hosted_navigables()) {
         if (!navigable->is_local_root())
-            navigable->set_viewport_size(navigable->viewport_rect().size(), Web::InvalidateDisplayList::PaintCommandsAndHitTestList);
+            navigable->set_viewport_size(navigable->viewport_rect().size(), Web::CSS::StyleEngineFFI::DisplayListInvalidation::PaintCommandsAndHitTestList);
         if (auto document = navigable->active_document())
             document->record_style_environment_change(changes);
     }
@@ -686,13 +685,13 @@ void PageClient::set_hosted_root_viewport(Web::HTML::CrossProcessId navigable_id
 
     // The tab's device pixel ratio, which a page displaying none of the tab itself learns here.
     auto invalidate = m_device_pixel_ratio != device_pixel_ratio
-        ? Web::InvalidateDisplayList::PaintCommandsAndHitTestList
-        : Web::InvalidateDisplayList::No;
+        ? Web::CSS::StyleEngineFFI::DisplayListInvalidation::PaintCommandsAndHitTestList
+        : Web::CSS::StyleEngineFFI::DisplayListInvalidation::No;
     m_device_pixel_ratio = device_pixel_ratio;
 
     navigable->set_viewport_size(page().device_to_css_size(size), invalidate);
     navigable->set_viewport_intersection(page().device_to_css_rect(viewport_intersection));
-    if (invalidate == Web::InvalidateDisplayList::PaintCommandsAndHitTestList)
+    if (invalidate == Web::CSS::StyleEngineFFI::DisplayListInvalidation::PaintCommandsAndHitTestList)
         device_pixels_per_css_pixel_did_change();
     hurry_outstanding_rendering_opportunity();
 }
@@ -739,7 +738,7 @@ void PageClient::set_zoom_level(double zoom_level)
         m_pending_browser_zoom.clear();
     // A local root another page's document embeds is sized by that page again at the new zoom level.
     if (page().has_local_traversable())
-        page().local_traversable()->set_viewport_size(page().device_to_css_size(m_viewport_size), Web::InvalidateDisplayList::PaintCommandsAndHitTestList);
+        page().local_traversable()->set_viewport_size(page().device_to_css_size(m_viewport_size), Web::CSS::StyleEngineFFI::DisplayListInvalidation::PaintCommandsAndHitTestList);
     if (zoom_level_changed) {
         for (auto const& navigable : page().hosted_navigables())
             navigable->event_handler().did_change_browser_zoom(previous_device_pixels_per_css_pixel);

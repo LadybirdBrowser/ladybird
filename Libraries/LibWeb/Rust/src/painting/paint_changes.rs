@@ -631,8 +631,7 @@ pub(crate) fn render_state_note_visual_context_style_change(
     host.paint_preparation().visual_contexts_need_update.set(true);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_visual_context_request_full_rebuild(
+pub(crate) fn visual_context_request_full_rebuild(
     host: &DocumentHost,
     scope: crate::painting::visual_context::dirty::VisualContextUpdateScope,
 ) {

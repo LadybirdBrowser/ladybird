@@ -20,7 +20,7 @@ use crate::html::hyperlink::{href_or_xlink_href_value, svg_href_after_change};
 use crate::html::image::CORS_SETTING_NO_CORS;
 use crate::html::image_hooks::ImageElementFetchEnd;
 use crate::html::image_provider::{fetch_image, shared_resource_request_for_url};
-use crate::painting::paint_changes::render_state_visual_context_request_full_rebuild;
+use crate::painting::paint_changes::visual_context_request_full_rebuild;
 use crate::painting::visual_context::dirty::VisualContextUpdateScope;
 use crate::stage::MainThread;
 use crate::stage::MayRunScript;
@@ -83,7 +83,7 @@ pub(crate) fn fetch_ended(main_thread: &mut MainThread<'_>, fe_image: NodeRef, f
     let document = fe_image.document();
     note_svg_paint_resources_changed(main_thread, document);
     if let Some(host) = host_if_made(document) {
-        render_state_visual_context_request_full_rebuild(host, VisualContextUpdateScope::EveryBox);
+        visual_context_request_full_rebuild(host, VisualContextUpdateScope::EveryBox);
     }
     request_document_repaint(main_thread, document, DisplayListInvalidation::PaintCommands);
 }

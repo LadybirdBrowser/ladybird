@@ -62,14 +62,6 @@ void StyleEngineFFI::web_css_for_each_user_style_source(DOM::Node const* documen
         callback(context, FfiUserStyleSource::SelectorToHide, Utf16String::from_utf8(selector).into_raw());
 }
 
-void StyleEngineFFI::web_css_set_needs_to_record_display_list(DOM::Node* document, DisplayListInvalidation invalidate)
-{
-    static_assert(to_underlying(DisplayListInvalidation::No) == to_underlying(InvalidateDisplayList::No));
-    static_assert(to_underlying(DisplayListInvalidation::PaintCommands) == to_underlying(InvalidateDisplayList::PaintCommands));
-    static_assert(to_underlying(DisplayListInvalidation::PaintCommandsAndHitTestList) == to_underlying(InvalidateDisplayList::PaintCommandsAndHitTestList));
-    as<DOM::Document>(*document).set_needs_to_record_display_list(static_cast<InvalidateDisplayList>(invalidate));
-}
-
 void StyleEngineFFI::web_css_prepare_to_disconnect(DOM::Node const* node)
 {
     HTML::main_thread_event_loop().prepare_to_disconnect(const_cast<DOM::Node&>(*node));
