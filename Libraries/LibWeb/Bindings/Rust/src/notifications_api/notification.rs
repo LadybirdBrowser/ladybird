@@ -343,7 +343,6 @@ impl Notification {
             icon_fetch: GcRefCell::new(None),
             fetch_timeout: GcRefCell::new(None),
         });
-        this_notification.event_target.set_owner(this_notification);
 
         // 5. Run these steps in parallel:
         // AD-HOC: The steps run from a task on the relevant global instead of in parallel: Showing crosses to the UI

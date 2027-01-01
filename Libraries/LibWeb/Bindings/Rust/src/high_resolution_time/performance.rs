@@ -62,14 +62,12 @@ impl Wrappable for Performance {
 
 impl Performance {
     pub(crate) fn create(vm: &Vm, realm: Gc<Realm>) -> Ref<Self> {
-        let performance = allocate(vm, |_| Self {
+        allocate(vm, |_| Self {
             event_target: CppEventTarget::new(),
             realm,
             timing: RecordedCell::new(None),
             navigation: RecordedCell::new(None),
-        });
-        performance.event_target.set_owner(performance);
-        performance
+        })
     }
 
     pub(crate) fn event_target(&self) -> &CppEventTarget {

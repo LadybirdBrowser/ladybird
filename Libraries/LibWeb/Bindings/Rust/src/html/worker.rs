@@ -133,7 +133,6 @@ impl Worker {
             outside_port,
             agent: GcRefCell::new(None),
         });
-        worker.event_target.set_owner(worker);
 
         // 6. Set outsidePort's message event target to this.
         outside_port.set_message_event_target(worker.event_target.clone());

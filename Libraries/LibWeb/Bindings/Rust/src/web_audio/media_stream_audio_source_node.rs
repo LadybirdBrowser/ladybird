@@ -111,7 +111,6 @@ impl MediaStreamAudioSourceNode {
             sink: Cell::new(None),
         });
         node.node.set_this(AnyAudioNode::MediaStreamAudioSourceNode(node));
-        node.node.event_target().set_owner(node);
 
         // https://webaudio.github.io/web-audio-api/#MediaStreamAudioSourceNode
         node.node.initialize_audio_node_options(

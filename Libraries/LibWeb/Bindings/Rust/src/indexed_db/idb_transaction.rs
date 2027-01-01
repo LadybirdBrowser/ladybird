@@ -149,7 +149,6 @@ impl IDBTransaction {
             remote_client: Cell::new(connection.remote_client()),
             remote_id: Cell::new(0),
         });
-        transaction.event_target.set_owner(transaction);
         connection.add_transaction(vm, transaction);
 
         if mode != IDBTransactionMode::Versionchange {

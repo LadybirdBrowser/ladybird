@@ -150,7 +150,7 @@ impl EventListenerListChanged for AbortSignal {
 
 impl AbortSignal {
     pub(crate) fn create(vm: &Vm) -> Ref<Self> {
-        let signal = allocate(vm, |_| Self {
+        allocate(vm, |_| Self {
             event_target: CppEventTarget::new(),
             abort_reason: RecordedCell::new(StoredValue::UNDEFINED),
             abort_algorithms: GcRefCell::default(),
@@ -162,9 +162,7 @@ impl AbortSignal {
             kept_dependent_signals: GcRefCell::default(),
             kept_by_source_signals: Cell::new(false),
             dependent: Cell::new(false),
-        });
-        signal.event_target.set_owner(signal);
-        signal
+        })
     }
 
     pub(crate) fn aborted(&self) -> bool {

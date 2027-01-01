@@ -58,7 +58,6 @@ impl AudioDestinationNode {
             node: AudioNode::new(defer_gc, context, channel_count),
         });
         node.node.set_this(AnyAudioNode::AudioDestinationNode(node));
-        node.node.event_target().set_owner(node);
 
         // Default options for channel count and interpretation
         // https://webaudio.github.io/web-audio-api/#AudioDestinationNode

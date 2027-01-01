@@ -62,7 +62,6 @@ impl ConstantSourceNode {
             ),
         });
         node.node.set_this(AnyAudioNode::ConstantSourceNode(node));
-        node.node.event_target().set_owner(node);
         node.offset.set_owner(AnyAudioNode::ConstantSourceNode(node));
         node.node.queue_render_node_creation(create_constant_source_render_node(
             node.node.node_id(),

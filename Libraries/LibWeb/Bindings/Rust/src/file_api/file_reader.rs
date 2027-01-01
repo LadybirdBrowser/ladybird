@@ -236,9 +236,7 @@ impl FileReader {
 
     // https://w3c.github.io/FileAPI/#filereaderConstrctr
     pub(crate) fn construct(cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<Self>> {
-        let reader = allocate(cx.vm(), |_| Self::new(cx.realm()));
-        reader.event_target.set_owner(reader);
-        Ok(reader)
+        Ok(allocate(cx.vm(), |_| Self::new(cx.realm())))
     }
 
     // https://w3c.github.io/FileAPI/#dom-filereader-readystate

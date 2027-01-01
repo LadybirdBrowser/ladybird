@@ -59,15 +59,13 @@ impl Wrappable for PictureInPictureWindow {
 impl PictureInPictureWindow {
     pub(super) fn create(vm: &Vm, video: DomNode, size: IntSize, traversable: CppNavigable) -> Ref<Self> {
         // When instantiated, an instance of PictureInPictureWindow has its state set to opened.
-        let object = allocate(vm, |_| PictureInPictureWindow {
+        allocate(vm, |_| PictureInPictureWindow {
             event_target: CppEventTarget::new(),
             video,
             traversable,
             size: Cell::new(size),
             state: Cell::new(State::Opened),
-        });
-        object.event_target.set_owner(object);
-        object
+        })
     }
 
     pub(super) fn video(&self) -> DomNode {

@@ -100,7 +100,6 @@ impl PermissionStatus {
             state: Cell::new(PermissionState::Prompt),
             query: permission_desc,
         });
-        status.event_target.set_owner(status);
         status.event_target.set_event_listener_list_changed_steps::<Self>();
 
         register_status(vm, status);

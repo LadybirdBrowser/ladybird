@@ -319,6 +319,10 @@ pub(crate) fn allocate<T: Interface>(vm: &Vm, build: impl FnOnce(&DeferGc<'_>) -
             vm.heap().did_allocate_external_memory(size);
         }
     }
+    if let Some(event_target) = object.cpp_parent() {
+        // SAFETY: The object keeps the EventTarget that it owns alive.
+        unsafe { CppEventTarget::from_raw(event_target.as_ptr()) }.set_owner(object);
+    }
     object
 }
 

@@ -152,7 +152,6 @@ impl BroadcastChannel {
                 realm.global_object(),
             )),
         });
-        channel.event_target.set_owner(channel);
         channel.event_target.set_event_listener_list_changed_steps::<Self>();
         BROADCAST_CHANNELS.with_borrow_mut(|channels| channels.add(vm, channel));
         Ok(channel)

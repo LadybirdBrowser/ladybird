@@ -836,7 +836,6 @@ impl MediaDevices {
             audio_device_list_listener: Cell::new(0),
             camera_list_listener: Cell::new(0),
         });
-        media_devices.event_target.set_owner(media_devices);
 
         let cell = cell_into_abi(media_devices);
         // SAFETY: The MediaDevices is live, and removes the listeners when it is finalized.

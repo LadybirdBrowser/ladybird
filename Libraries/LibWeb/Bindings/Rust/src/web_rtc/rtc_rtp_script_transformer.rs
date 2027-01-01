@@ -137,7 +137,6 @@ impl RTCRtpScriptTransformer {
             last_received_frame_counter: Cell::new(0),
             last_enqueued_frame_counter: Cell::new(0),
         });
-        transformer.event_target.set_owner(transformer);
 
         // 3. Let writeAlgorithm be an action that runs writeEncodedData with this as
         //    parameter and frame as input, given frame.

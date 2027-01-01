@@ -446,7 +446,6 @@ impl RTCPeerConnection {
             held_signaling_state: Cell::new(None),
             states_of_unknown_transceivers: RefCell::default(),
         });
-        connection.event_target.set_owner(connection);
         agent::register_peer_connection(pc_id, connection);
         Ok(connection)
     }

@@ -105,7 +105,6 @@ impl FontFaceSet {
             ready_promise_is_resolved: Cell::new(false),
         });
         object.this.set(Some(object));
-        object.event_target.set_owner(object);
         object.ready_promise.set(Some(StoredPromise::create(vm, realm)));
         object
     }

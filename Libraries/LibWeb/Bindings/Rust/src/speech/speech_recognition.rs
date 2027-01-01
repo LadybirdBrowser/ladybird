@@ -60,7 +60,7 @@ impl Wrappable for SpeechRecognition {
 impl SpeechRecognition {
     pub(crate) fn construct(cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<Self>> {
         let grammars = allocate(cx.vm(), SpeechGrammarList::new);
-        let recognition = allocate(cx.vm(), |_| Self {
+        Ok(allocate(cx.vm(), |_| Self {
             event_target: CppEventTarget::new(),
             state: Cell::new(State::Idle),
             grammars: RecordedCell::new(grammars),
@@ -68,9 +68,7 @@ impl SpeechRecognition {
             continuous: Cell::new(false),
             interim_results: Cell::new(false),
             max_alternatives: Cell::new(1),
-        });
-        recognition.event_target.set_owner(recognition);
-        Ok(recognition)
+        }))
     }
 
     // https://wicg.github.io/speech-api/#dom-speechrecognition-grammars

@@ -336,10 +336,6 @@ impl MediaSource {
         }
     }
 
-    pub(crate) fn event_target(&self) -> &CppEventTarget {
-        &self.event_target
-    }
-
     pub(crate) fn set_this(&self, this: AnyMediaSource) {
         self.this.set(Some(this));
     }
@@ -355,7 +351,6 @@ impl MediaSource {
     // https://w3c.github.io/media-source/#dom-mediasource-constructor
     pub(crate) fn construct(cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<Self>> {
         let media_source = allocate(cx.vm(), |_| Self::new(cx.vm(), cx.realm()));
-        media_source.event_target.set_owner(media_source);
         media_source.set_this(AnyMediaSource::MediaSource(media_source));
         Ok(media_source)
     }

@@ -39,15 +39,13 @@ impl Wrappable for SpeechSynthesis {
 )]
 impl SpeechSynthesis {
     pub(crate) fn create(vm: &Vm) -> Ref<Self> {
-        let synthesis = allocate(vm, |_| Self {
+        allocate(vm, |_| Self {
             event_target: CppEventTarget::new(),
             pending: false,
             speaking: false,
             paused: false,
             voices: Vec::new(),
-        });
-        synthesis.event_target.set_owner(synthesis);
-        synthesis
+        })
     }
 
     // https://wicg.github.io/speech-api/#dom-speechsynthesis-pending

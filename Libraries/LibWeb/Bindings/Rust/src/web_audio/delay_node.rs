@@ -80,7 +80,6 @@ impl DelayNode {
             ),
         });
         node.node.set_this(AnyAudioNode::DelayNode(node));
-        node.node.event_target().set_owner(node);
         node.delay_time.set_owner(AnyAudioNode::DelayNode(node));
 
         // Default options for channel count and interpretation

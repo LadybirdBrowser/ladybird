@@ -344,7 +344,6 @@ pub(crate) fn get_the_service_worker_registration_object(
         active: RecordedCell::new(None),
         navigation_preload: RecordedCell::new(None),
     });
-    registration_object.event_target.set_owner(registration_object);
     REGISTRATION_OBJECTS.with_borrow_mut(|objects| objects.add(vm, registration_object));
 
     // 6. If registration's installing worker is not null, then set registrationObject's installing attribute to the

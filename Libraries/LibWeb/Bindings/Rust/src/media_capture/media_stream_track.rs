@@ -495,13 +495,10 @@ impl AnyMediaStreamTrack {
     /// Finishes a newly allocated track, whose parts refer back to it.
     pub(super) fn initialize(self) {
         self.this.set(Some(self));
-        match self {
-            Self::MediaStreamTrack(track) => {
-                self.event_target.set_owner(track);
-                self.event_target
-                    .set_event_listener_list_changed_steps::<MediaStreamTrack>();
-            }
-            Self::CanvasCaptureMediaStreamTrack(track) => self.event_target.set_owner(track),
+        if let Self::MediaStreamTrack(track) = self {
+            track
+                .event_target
+                .set_event_listener_list_changed_steps::<MediaStreamTrack>();
         }
         // SAFETY: The media and the track are live.
         unsafe { web_track_media_set_track(self.media.as_ptr(), self.as_abi()) };

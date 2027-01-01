@@ -66,7 +66,6 @@ impl StereoPannerNode {
             ),
         });
         node.node.set_this(AnyAudioNode::StereoPannerNode(node));
-        node.node.event_target().set_owner(node);
         node.pan.set_owner(AnyAudioNode::StereoPannerNode(node));
 
         // Default options for channel count and interpretation

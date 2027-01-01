@@ -696,7 +696,6 @@ impl XMLHttpRequest {
             async_send_start_time: Cell::new(None),
             timeout_timer: GcRefCell::new(None),
         });
-        xhr.target.event_target().set_owner(xhr);
         xhr.target
             .event_target()
             .set_event_listener_list_changed_steps::<Self>();

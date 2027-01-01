@@ -191,7 +191,6 @@ impl PannerNode {
             cone_outer_gain: Cell::new(options.cone_outer_gain),
         });
         node.node.set_this(AnyAudioNode::PannerNode(node));
-        node.node.event_target().set_owner(node);
         node.position_x.set_owner(AnyAudioNode::PannerNode(node));
         node.position_y.set_owner(AnyAudioNode::PannerNode(node));
         node.position_z.set_owner(AnyAudioNode::PannerNode(node));

@@ -130,7 +130,6 @@ impl OfflineAudioContext {
         });
         c.context
             .initialize(cx.vm(), AnyBaseAudioContext::OfflineAudioContext(c));
-        c.context.event_target().set_owner(c);
         c.context.listener.set(Some(AudioListener::create(
             cx.vm(),
             AnyBaseAudioContext::OfflineAudioContext(c),

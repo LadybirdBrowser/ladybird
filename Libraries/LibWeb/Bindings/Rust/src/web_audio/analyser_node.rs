@@ -95,7 +95,6 @@ impl AnalyserNode {
             frequency_data_cache_time: Cell::new(None),
         });
         node.node.set_this(AnyAudioNode::AnalyserNode(node));
-        node.node.event_target().set_owner(node);
         node.set_fft_size_without_validation(options.fft_size);
 
         // Default options for channel count and interpretation

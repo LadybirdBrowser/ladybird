@@ -464,7 +464,6 @@ impl SourceBuffer {
             video_tracks: VideoTrackList::create(vm, None),
             text_tracks: TextTrackList::create(vm, None),
         });
-        source_buffer.event_target.set_owner(source_buffer);
         source_buffer.this.set(Some(source_buffer));
         // The SourceBuffer clears the engine's callbacks, which refer to it, before it dies.
         let engine = SourceBufferEngine::create(media_source.media_element(), cell_into_abi(source_buffer));

@@ -79,7 +79,7 @@ struct CueEvent {
 
 impl TextTrackList {
     pub(crate) fn create(vm: &Vm, media_element: Option<CppCell>) -> Ref<TextTrackList> {
-        let list = allocate(vm, |_| TextTrackList {
+        allocate(vm, |_| TextTrackList {
             event_target: CppEventTarget::new(),
             text_tracks: GcRefCell::new(Vec::new()),
             media_element,
@@ -88,9 +88,7 @@ impl TextTrackList {
             blocked_on_parser: Cell::new(false),
             did_perform_automatic_track_selection: Cell::new(false),
             automatic_track_selection_task_queued: Cell::new(false),
-        });
-        list.event_target.set_owner(list);
-        list
+        })
     }
 
     fn media_element_ptr(&self) -> *mut c_void {

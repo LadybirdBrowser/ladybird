@@ -98,7 +98,6 @@ impl OscillatorNode {
             periodic_wave: RecordedCell::new(None),
         });
         node.node.set_this(AnyAudioNode::OscillatorNode(node));
-        node.node.event_target().set_owner(node);
         node.frequency.set_owner(AnyAudioNode::OscillatorNode(node));
         node.detune.set_owner(AnyAudioNode::OscillatorNode(node));
         if options.r#type == OscillatorType::Custom {

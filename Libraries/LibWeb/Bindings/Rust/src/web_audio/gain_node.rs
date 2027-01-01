@@ -64,7 +64,6 @@ impl GainNode {
             ),
         });
         node.node.set_this(AnyAudioNode::GainNode(node));
-        node.node.event_target().set_owner(node);
         node.gain.set_owner(AnyAudioNode::GainNode(node));
 
         // Default options for channel count and interpretation

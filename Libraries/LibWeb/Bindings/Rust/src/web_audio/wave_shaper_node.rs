@@ -70,7 +70,6 @@ impl WaveShaperNode {
             oversample: Cell::new(OverSampleType::None),
         });
         node.node.set_this(AnyAudioNode::WaveShaperNode(node));
-        node.node.event_target().set_owner(node);
 
         // https://webaudio.github.io/web-audio-api/#WaveShaperNode
         // FIXME: Set tail-time to yes when the oversample attribute is "2x" or "4x".

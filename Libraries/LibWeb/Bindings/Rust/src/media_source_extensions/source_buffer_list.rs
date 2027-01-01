@@ -39,13 +39,11 @@ impl Wrappable for SourceBufferList {
 impl SourceBufferList {
     /// A new, empty list of a MediaSource in the realm.
     pub(crate) fn create(vm: &Vm, realm: Gc<Realm>) -> Ref<Self> {
-        let list = allocate(vm, |_| Self {
+        allocate(vm, |_| Self {
             event_target: CppEventTarget::new(),
             realm,
             buffers: GcRefCell::new(Vec::new()),
-        });
-        list.event_target.set_owner(list);
-        list
+        })
     }
 
     pub(crate) fn event_target(&self) -> &CppEventTarget {

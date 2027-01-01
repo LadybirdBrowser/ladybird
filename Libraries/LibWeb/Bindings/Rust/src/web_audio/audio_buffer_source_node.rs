@@ -258,7 +258,6 @@ impl AudioBufferSourceNode {
             buffer_set: Cell::new(false),
         });
         node.node.set_this(AnyAudioNode::AudioBufferSourceNode(node));
-        node.node.event_target().set_owner(node);
         node.playback_rate.set_owner(AnyAudioNode::AudioBufferSourceNode(node));
         node.detune.set_owner(AnyAudioNode::AudioBufferSourceNode(node));
 

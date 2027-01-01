@@ -223,7 +223,6 @@ impl TextTrack {
             awaiting_stable_state: Cell::new(false),
         });
         track.this.set(Some(track));
-        track.event_target.set_owner(track);
         track
     }
 

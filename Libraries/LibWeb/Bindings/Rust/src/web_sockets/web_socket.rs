@@ -182,7 +182,6 @@ impl WebSocket {
             buffered_amount: Cell::new(0),
             has_disappeared: Cell::new(false),
         });
-        web_socket.event_target.set_owner(web_socket);
         web_socket.event_target.set_event_listener_list_changed_steps::<Self>();
         // SAFETY: The WebSocket is live, and C++ returns a live cell.
         let connection = unsafe { CppCell::from_raw(web_web_socket_create_connection(cell_into_abi(web_socket))) };

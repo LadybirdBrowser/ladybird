@@ -812,12 +812,10 @@ impl Wrappable for CookieStore {
 
 impl CookieStore {
     pub(crate) fn create(vm: &Vm, realm: Gc<Realm>) -> Ref<Self> {
-        let cookie_store = allocate(vm, |_| Self {
+        allocate(vm, |_| Self {
             event_target: CppEventTarget::new(),
             realm,
-        });
-        cookie_store.event_target.set_owner(cookie_store);
-        cookie_store
+        })
     }
 
     fn request_cookie_list(

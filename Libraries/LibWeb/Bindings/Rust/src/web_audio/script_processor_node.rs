@@ -111,10 +111,6 @@ impl ScriptProcessorNode {
         script_processor_node
             .node
             .set_this(AnyAudioNode::ScriptProcessorNode(script_processor_node));
-        script_processor_node
-            .node
-            .event_target()
-            .set_owner(script_processor_node);
         script_processor_node.buffer_size.set(buffer_size);
 
         // https://webaudio.github.io/web-audio-api/#dom-audionode-channelcountmode

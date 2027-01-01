@@ -122,7 +122,7 @@ impl CppEventTarget {
         unsafe { RustEventTargetCore::of(self.0.non_null()) }
     }
 
-    pub(crate) fn set_owner<T: Interface>(&self, owner: Ref<T>) {
+    pub(super) fn set_owner<T: Interface>(&self, owner: Ref<T>) {
         let steps: &'static EventTargetOwnerSteps = &OwnerStepsOf::<T>::STEPS;
         let owner = NonNull::new(cell_into_abi(owner)).expect("the owner has a cell");
         // SAFETY: The steps take the live cell of an object of T.

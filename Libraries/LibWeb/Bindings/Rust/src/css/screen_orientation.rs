@@ -59,12 +59,10 @@ impl Wrappable for ScreenOrientation {
 
 impl ScreenOrientation {
     pub(crate) fn create(vm: &Vm, realm: Gc<Realm>) -> Ref<Self> {
-        let object = allocate(vm, |_| ScreenOrientation {
+        allocate(vm, |_| ScreenOrientation {
             event_target: CppEventTarget::new(),
             realm,
-        });
-        object.event_target.set_owner(object);
-        object
+        })
     }
 
     // https://w3c.github.io/screen-orientation/#lock-method
