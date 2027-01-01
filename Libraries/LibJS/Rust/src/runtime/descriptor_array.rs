@@ -20,7 +20,7 @@ use crate::layout::cell::{CellHeaderTail, Gc};
 use crate::layout::member::NullableMember;
 use crate::layout::shape::MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY;
 use crate::runtime::object::IntegrityLevel;
-use crate::runtime::property_attributes::PropertyAttributes;
+use crate::runtime::property_attributes::{DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::static_properties::StaticPropertyTable;
 
@@ -363,6 +363,20 @@ impl DescriptorArray {
         Self::create(vm, |defer_gc| {
             self.entries.borrow().copy_prefix(vm, defer_gc, count, None)
         })
+    }
+
+    /// The same public keys, order and slots, with all properties made writable,
+    /// enumerable and configurable for the result of Object.getOwnPropertyDescriptors.
+    pub(super) fn copy_with_default_attributes(&self, vm: &Vm, count: u32) -> Option<Gc<Self>> {
+        let entries = self.entries.borrow();
+        if entries.static_count != 0 || entries.keys[..count as usize].iter().any(PropertyKey::is_private) {
+            return None;
+        }
+        Some(Self::create(vm, |defer_gc| {
+            let mut entries = entries.copy_prefix(vm, defer_gc, count, None);
+            entries.attributes.fill(DEFAULT_ATTRIBUTES);
+            entries
+        }))
     }
 
     /// Replacing a property repeatedly can keep arbitrarily many shapes and copies of their
