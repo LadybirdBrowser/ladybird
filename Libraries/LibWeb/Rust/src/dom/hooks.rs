@@ -23,7 +23,6 @@ use super::mutation_observers::MutationRecordFacts;
 use super::node_class::NodeClassId;
 use super::node_core::{DOCUMENT_HAS_EDITING_HISTORY, DOCUMENT_OPEN_HAS_HAD_KEYBOARD_SCROLL_STATE};
 use super::node_ref::NodeRef;
-use super::node_ref::NullableNodeRef;
 use super::node_ref::RawNodeRef;
 use super::node_ref::RawNullableNodeRef;
 use super::qualified_name::QualifiedNameImpl;
@@ -183,7 +182,6 @@ pub struct ElementStepHooks {
     pub show_validation_message: extern "C" fn(control: RawNodeRef) -> bool,
     pub plan_form_navigation:
         unsafe extern "C" fn(form: RawNodeRef, navigation: &FormNavigation, submitter: RawNodeRef) -> u64,
-    pub focus_step: unsafe extern "C" fn(node: RawNodeRef, step: FocusStep, result: &mut RawNullableNodeRef) -> bool,
     pub focus_action: extern "C" fn(node: RawNodeRef, action: FocusAction, value: u8),
     pub keyboard_scroll_editability_changed: extern "C" fn(document: RawNodeRef),
     pub remove_task: extern "C" fn(task_id: u64),
@@ -459,31 +457,6 @@ pub(crate) fn resolved_keyword(main_thread: &mut MainThread<'_>, element: NodeRe
     }
 }
 
-/// A step that C++ takes for the focus algorithms in Rust, see [`focus_step`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FocusStep {
-    /// Gives the currently focused area of the top-level traversable of the node, a document, or the area that would
-    /// be focused with system focus, or null.
-    CurrentlyFocusedAreaOfFocusRoot,
-    /// Answers whether the node, a document, has a browsing context and a node navigable, whose top-level traversable
-    /// the focus algorithms compare against, and gives the currently focused area of that top-level traversable.
-    CurrentlyFocusedAreaOfTopLevelTraversable,
-    /// Answers whether the page of the node has system focus.
-    PageHasSystemFocus,
-    /// Answers whether the node navigable of the node, a document, has system focus.
-    NavigableHasSystemFocus,
-    /// Answers whether the node, a document, is the active document of the focused navigable of its page.
-    IsActiveDocumentOfFocusedNavigable,
-    /// Makes the navigable of the node, a focused area, the focused navigable of its page: the content navigable of a
-    /// navigable container another process hosts, and the node navigable of the node otherwise.
-    SetFocusedNavigable,
-    /// Answers whether the node navigable of the node, a document, has a local root other than its top-level
-    /// traversable, and gives the currently focused area that the focused navigable of the page shows below that
-    /// local root.
-    FocusedAreaBelowLocalRoot,
-}
-
 /// A step that C++ takes for the focus algorithms in Rust that changes state or fires events, see [`focus_action`].
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -497,17 +470,6 @@ pub enum FocusAction {
     /// Asks the process that holds the container of the node navigable of the node, a document, to carry on sequential
     /// focus navigation from that container. The value is 1 to move forward, and 0 to move backward.
     RequestSequentialFocusNavigationInRemoteParent,
-}
-
-/// Runs `step` for `node`, and answers what the step answers and the node it gives, or none.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn focus_step(main_thread: &mut MainThread<'_>, node: NodeRef, step: FocusStep) -> (bool, Option<NodeRef>) {
-    let mut result = NullableNodeRef::from(None);
-    // SAFETY: The callback is called on the main thread with a live node.
-    let answer = unsafe { (hooks(main_thread).element_steps.focus_step)(node, step, &mut result) };
-    (answer, result.into())
 }
 
 /// Takes `action` for `node`, given `value`, as the action describes them.

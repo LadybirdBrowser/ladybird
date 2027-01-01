@@ -5347,8 +5347,7 @@ pub fn document_has_browsing_context(cx: impl OnMainThread, document: &NodeCell)
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#has-focus-steps
 pub fn document_has_focus(cx: impl OnMainThread, document: &NodeCell) -> bool {
-    let (mut main_thread, document) = main_thread_and_node(cx, document);
-    crate::html::focus::has_focus(&mut main_thread, document)
+    crate::html::focus::has_focus(node(cx, document))
 }
 
 /// Whether `element` is focused and is a descendant of `canvas`, a canvas element.

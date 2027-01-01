@@ -96,11 +96,6 @@ public:
 
     virtual bool delays_the_load_event_of_its_container() const = 0;
 
-    // https://html.spec.whatwg.org/multipage/interaction.html#currently-focused-area-of-a-top-level-traversable
-    virtual GC::Ptr<DOM::Node> currently_focused_area() = 0;
-    GC::Ptr<DOM::Node> currently_focused_area_shown_by_focused_navigable();
-    GC::Ptr<DOM::Node> focused_area_shown_by_focused_navigable_regardless_of_system_focus();
-
     WebIDL::ExceptionOr<void> navigate(NavigateParams);
 
     bool allowed_by_sandboxing_to_navigate(Navigable const& target, SourceSnapshotParams const&) const;

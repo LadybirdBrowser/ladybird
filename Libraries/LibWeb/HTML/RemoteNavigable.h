@@ -79,8 +79,6 @@ public:
 
     virtual bool delays_the_load_event_of_its_container() const override;
 
-    virtual GC::Ptr<DOM::Node> currently_focused_area() override;
-
 private:
     RemoteNavigable(GC::Ref<Page>, CrossProcessId, GC::Ptr<Navigable> parent, ReplicatedNavigableState);
 

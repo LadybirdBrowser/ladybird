@@ -252,6 +252,7 @@ public:
 
     // Brings the layout of the document with the focus up to date.
     InputMethodState input_method_state();
+    void update_focused_navigable(GC::Ptr<HTML::Navigable>);
     void focused_navigable_changed_in_another_page(HTML::CrossProcessId);
     void navigable_document_destroyed(Badge<DOM::Document>, HTML::LocalNavigable&);
 
@@ -590,8 +591,6 @@ private:
     explicit Page(GC::Ref<PageClient>);
     virtual void visit_edges(Visitor&) override;
     virtual void finalize() override;
-
-    void update_focused_navigable(GC::Ptr<HTML::Navigable>);
 
     template<typename Callback>
     void for_each_canvas_element(Callback&& callback);

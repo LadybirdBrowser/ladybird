@@ -101,33 +101,6 @@ bool Navigable::is_ancestor_of(Navigable const& other) const
     return DOM::RustFFI::rust_html_navigable_is_ancestor_of(const_cast<Navigable*>(this), const_cast<Navigable*>(&other));
 }
 
-// The currently focused area of the walk from this navigable down, as far as this page holds it. Other processes can
-// host the documents on the way to the tab's focused navigable. The walk then resumes at the nearest navigable above the
-// focused navigable that this page hosts, or ends at the nearest container this page holds.
-GC::Ptr<DOM::Node> Navigable::currently_focused_area_shown_by_focused_navigable()
-{
-    if (!page().client().has_focus())
-        return nullptr;
-    return focused_area_shown_by_focused_navigable_regardless_of_system_focus();
-}
-
-GC::Ptr<DOM::Node> Navigable::focused_area_shown_by_focused_navigable_regardless_of_system_focus()
-{
-    auto focused_navigable = page().focused_navigable();
-    if (!focused_navigable || (focused_navigable.ptr() != this && !is_ancestor_of(*focused_navigable)))
-        return nullptr;
-
-    for (auto navigable = focused_navigable; navigable; navigable = navigable->parent()) {
-        if (auto* local_navigable = as_if<LocalNavigable>(*navigable))
-            return local_navigable->focused_area_regardless_of_system_focus();
-        if (navigable.ptr() == this)
-            return nullptr;
-        if (auto container = navigable->container())
-            return container;
-    }
-    return nullptr;
-}
-
 void append_navigable(void* navigables, Navigable* navigable)
 {
     static_cast<Vector<GC::Root<Navigable>>*>(navigables)->append(*navigable);
@@ -400,11 +373,6 @@ void web_html_remote_navigable_active_document_origin(HTML::Navigable* navigable
 {
     if (auto origin = as<HTML::RemoteNavigable>(*navigable).active_document_origin(); origin.has_value())
         URL::RustIntegration::lend_origin_to_ffi(*origin, [&](auto const& ffi_origin) { receive(context, &ffi_origin); });
-}
-
-Node* web_html_navigable_currently_focused_area_shown_by_focused_navigable(HTML::Navigable* navigable)
-{
-    return navigable->currently_focused_area_shown_by_focused_navigable().ptr();
 }
 
 HTML::SandboxingFlagSet web_html_remote_navigable_active_document_sandboxing_flag_set(HTML::Navigable* navigable)
