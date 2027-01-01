@@ -57,24 +57,23 @@ if (extensibleProxy() !== true) throw new Error("a proxy of an extensible object
 // CHECK-COUNT-1: CallNative
 // CHECK-COUNT-0: CallSlowPath
 
-// A frozen array has elements, which the helper of Object.isFrozen declines for, and then the builtin is called
-// directly.
-const frozenArray = Object.freeze([1, 2, 3]);
+// A proxy requires the Object.isFrozen builtin because it can have traps.
+const frozenProxy = new Proxy(Object.freeze([1, 2, 3]), {});
 function frozen(object) {
     return Object.isFrozen(object);
 }
-function frozenArrayIsFrozen() {
-    return frozen(frozenArray);
+function frozenProxyIsFrozen() {
+    return frozen(frozenProxy);
 }
-jit.prepare(frozenArrayIsFrozen);
-for (let i = 0; i < 10; ++i) frozenArrayIsFrozen();
-jit.compile(frozenArrayIsFrozen);
-if (frozenArrayIsFrozen() !== true) throw new Error("a frozen array is not frozen");
-jit.discard(frozenArrayIsFrozen);
-jit.compile(frozenArrayIsFrozen);
-if (frozenArrayIsFrozen() !== true) throw new Error("a frozen array is not frozen");
+jit.prepare(frozenProxyIsFrozen);
+for (let i = 0; i < 10; ++i) frozenProxyIsFrozen();
+jit.compile(frozenProxyIsFrozen);
+if (frozenProxyIsFrozen() !== true) throw new Error("wrong result for a proxy of a frozen array");
+jit.discard(frozenProxyIsFrozen);
+jit.compile(frozenProxyIsFrozen);
+if (frozenProxyIsFrozen() !== true) throw new Error("wrong result for a proxy of a frozen array");
 
-// CHECK-FUNCTION: frozenArrayIsFrozen
+// CHECK-FUNCTION: frozenProxyIsFrozen
 // CHECK-PASS: frame initialization
 // CHECK: [[RESULT:v[0-9]+]] = CallIntrinsic ObjectIsFrozen
 // CHECK-NEXT: BranchTaggedEquals ([[RESULT]], #empty) -> [[COLD:b[0-9]+]], {{b[0-9]+}}
@@ -82,3 +81,31 @@ if (frozenArrayIsFrozen() !== true) throw new Error("a frozen array is not froze
 // CHECK: CallNative {{@e1:[0-9]+}} without inlined frames
 // CHECK-COUNT-1: CallNative
 // CHECK-COUNT-0: CallSlowPath
+
+// These calls change property attributes, extensibility and the guards for direct element stores.
+function changeIntegrity(array, source, target) {
+    Object.freeze(array);
+    Object.seal(source);
+    Object.preventExtensions(target);
+    return Object.isFrozen(array) && Object.isSealed(source) && !Object.isExtensible(target);
+}
+jit.prepare(changeIntegrity);
+for (let i = 0; i < 20; ++i) changeIntegrity([i, i + 1], { i }, { a: i });
+jit.compile(changeIntegrity);
+const array = [1, 2],
+    source = { a: 1 },
+    target = { b: 2 };
+if (
+    !changeIntegrity(array, source, target) ||
+    Reflect.set(array, 0, 9) ||
+    Reflect.deleteProperty(source, "a") ||
+    Reflect.set(target, "c", 3)
+)
+    throw new Error("attributes");
+
+// CHECK-FUNCTION: changeIntegrity
+// CHECK-PASS: frame initialization
+// CHECK: CallIntrinsic ObjectFreeze
+// CHECK: CallIntrinsic ObjectSeal
+// CHECK: CallIntrinsic ObjectPreventExtensions
+// CHECK-COUNT-0: CallNative

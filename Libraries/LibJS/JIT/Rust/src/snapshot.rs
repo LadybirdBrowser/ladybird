@@ -1224,6 +1224,14 @@ intrinsics! {
     ObjectIsExtensible;
     /// `Reflect.isExtensible`.
     ReflectIsExtensible;
+    /// `Object.freeze`.
+    // NB: Decline before any changes for objects that may run code. A successful call can
+    //     replace the shape, change indexed attributes and make an array's length read-only.
+    ObjectFreeze: helper(Value; [Value] => Value, reads(NAMED | ELEMENTS_AND_COUNTS), writes(NAMED | ELEMENTS_AND_COUNTS));
+    /// `Object.seal`.
+    ObjectSeal: like(ObjectFreeze);
+    /// `Object.preventExtensions`.
+    ObjectPreventExtensions: helper(Value; [Value] => Value, reads(SHAPES), writes(SHAPES));
     /// `Object.isFrozen`.
     // NB: The helpers read extensibility, named and indexed attributes and array length writability.
     ObjectIsFrozen: helper(Value; [Value] => Lookup, reads(NAMED | ELEMENTS_AND_COUNTS));

@@ -199,3 +199,48 @@ for (let i = 0; i < 1000; ++i) {
         declined.push("not frozen");
 }
 print("declined", declined);
+
+function readFreezeWrite(array) {
+    const value = array[0];
+    Object.freeze(array);
+    try {
+        array[0] = 15;
+    } catch {}
+    return value + array[0];
+}
+function sealAndTest(array) {
+    const extensible = Object.isExtensible(array);
+    Object.seal(array);
+    return extensible && !Object.isExtensible(array) && !Reflect.deleteProperty(array, 0);
+}
+function preventThenStore(object) {
+    Object.preventExtensions(object);
+    try {
+        object.extra = 124;
+    } catch {}
+    return Object.hasOwn(object, "extra");
+}
+let afterChanges = 0;
+for (let i = 0; i < 1500; ++i) {
+    afterChanges += readFreezeWrite([i, 2]);
+    afterChanges += sealAndTest([i, 2]);
+    afterChanges += preventThenStore({ x: i });
+}
+print("integrity changes", afterChanges);
+
+function change(object) {
+    return Object.freeze(Object.seal(Object.preventExtensions(object)));
+}
+
+let traps = 0;
+const handler = {
+    preventExtensions(target) {
+        ++traps;
+        return Reflect.preventExtensions(target);
+    },
+};
+for (let i = 0; i < 1000; ++i) {
+    const object = i % 4 === 0 ? new Proxy({ a: i }, handler) : i % 4 === 1 ? { a: i } : i % 4 === 2 ? i : undefined;
+    if (change(object) !== object || !Object.isFrozen(object)) throw new Error("integrity");
+}
+print("preventExtensions traps", traps);
