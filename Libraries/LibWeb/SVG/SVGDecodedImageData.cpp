@@ -372,7 +372,7 @@ void web_svg_image_continue_animations(SVGSVGElement& root)
 
 void web_svg_image_tear_down(SVGSVGElement& root)
 {
-    root.document().tear_down_layout_tree_for_svg_image_document();
+    Layout::RustFFI::rust_svg_image_document_tear_down_layout_tree(&root.document());
 }
 }
 

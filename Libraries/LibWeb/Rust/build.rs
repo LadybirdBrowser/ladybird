@@ -1307,6 +1307,15 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "NodeFlag".to_string(),
         "NodeKind".to_string(),
     ];
+    tree_builder_config.export.exclude.push("EntryNode".to_string());
+    tree_builder_config
+        .export
+        .rename
+        .insert("EntryNode".to_string(), "Web::DOM::Node const*".to_string());
+    tree_builder_config
+        .after_includes
+        .get_or_insert_with(String::new)
+        .push_str("\nnamespace Web::DOM { class Node; }");
     expose_css_pixel_types_as_web_types(&mut tree_builder_config);
     expose_compositing_types_as_cpp_types(&mut tree_builder_config);
     generate_ffi_header(

@@ -11,7 +11,6 @@
 
 namespace Web::Painting {
 
-enum class HitTestItemsAdoption : u8;
 struct DisplayListRecording;
 
 }

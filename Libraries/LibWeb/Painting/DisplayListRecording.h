@@ -12,20 +12,6 @@
 
 namespace Web::Painting {
 
-// Whether the hit-test items of the frame a recording made still stand for the document's boxes: not where the
-// recording landed after the host wrote the document's rows.
-enum class HitTestItemsStand {
-    No,
-    Yes,
-};
-
-// What a document did with the hit-test items of the frame a recording made as it took the recording in.
-enum class HitTestItemsAdoption : u8 {
-    Dropped,
-    Kept,
-    TookNew,
-};
-
 // A recording of a document's display list, started from the document as it was then: done in step with the host, or
 // in flight beside the event loop until the event loop takes it in. Rust keeps what it records.
 struct DisplayListRecording {

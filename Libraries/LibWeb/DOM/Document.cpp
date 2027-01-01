@@ -455,12 +455,6 @@ Optional<CSSPixelSize> Document::size_of_content() const
     return size;
 }
 
-void Document::set_needs_full_layout_tree_update()
-{
-    if (auto* host = render_host_if_created())
-        Layout::RustFFI::render_state_set_needs_full_layout_tree_update(host);
-}
-
 bool Document::is_running_update_layout() const
 {
     auto const* host = render_host_if_created();
@@ -469,11 +463,7 @@ bool Document::is_running_update_layout() const
 
 void Document::finalize()
 {
-    if (auto* host = render_host_if_created()) {
-        Layout::RustFFI::document_host_note_document_is_finalizing(host);
-        tear_down_layout_tree();
-        Layout::RustFFI::document_host_forget_document(host);
-    }
+    Layout::RustFFI::rust_dom_document_finalize_layout(this);
     Base::finalize();
     HTML::main_thread_event_loop().unregister_document({}, *this);
 }
@@ -657,36 +647,6 @@ Utf16String Document::title() const
     return Utf16String::adopt_raw(RustFFI::rust_html_document_title(this));
 }
 
-void Document::tear_down_layout_tree()
-{
-    // NB: A document that needed no render state yet never built a layout tree.
-    auto* host = render_host_if_created();
-    if (!host)
-        return;
-
-    Layout::ForcedReadScope read { *this };
-    Layout::RustFFI::render_state_tear_down_layout_tree(host, read);
-    m_hit_test_items_on_screen = {};
-    m_document_core.has_paint_state = false;
-    set_needs_full_layout_tree_update();
-}
-
-void Document::release_rendering_while_hidden()
-{
-    // NB: Nothing renders a hidden document, and the next layout makes everything again. Its style stays, as scripts ask
-    //     for that without a layout.
-    if (!hidden() || !is_fully_active() || !has_layout_root())
-        return;
-    Animations::RustFFI::animations_document_stop_compositor_animation_timers(this);
-    tear_down_layout_tree();
-    Layout::RustFFI::document_host_release_frames(render_host());
-}
-
-void Document::tear_down_layout_tree_for_svg_image_document()
-{
-    tear_down_layout_tree();
-}
-
 CSS::PreferredColorScheme Document::canvas_color_scheme(Layout::BegunRead const& read) const
 {
     return static_cast<CSS::PreferredColorScheme>(CSS::StyleEngineFFI::style_engine_canvas_color_scheme(this, &read, to_underlying(page().preferred_color_scheme())));
@@ -770,13 +730,6 @@ Optional<URL::URL> Document::encoding_parse_url(Utf16View url) const
     if (!RustFFI::rust_dom_document_encoding_parse_url(this, HTML::utf16_view_to_ffi(url), &result, URL::URL::set_from_rust_callback))
         return {};
     return result;
-}
-
-void Document::invalidate_layout_tree(InvalidateLayoutTreeReason reason)
-{
-    if (has_layout_root())
-        dbgln_if(UPDATE_LAYOUT_DEBUG, "DROP TREE {}", to_string(reason));
-    tear_down_layout_tree();
 }
 
 void Document::update_layout(UpdateLayoutReason reason)
@@ -1346,8 +1299,8 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
         });
         return;
 
-    case DidStopBeingActiveDocumentInNavigable:
-        did_stop_being_active_document_in_navigable();
+    case TellExtensionsDocumentStoppedBeingActive:
+        WebExtensions::document_stopped_being_active(*this);
         return;
 
     case RenderingPendingDocumentChanged:
@@ -1358,10 +1311,6 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
             return document_observer.document_visibility_state_observer();
         },
             visibility_state());
-        return;
-    case ResumeRendering:
-        set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
-        page().client().request_frame_for(*this);
         return;
     case TellFontsDocumentBecameHidden:
         CSS::web_css_font_computer_did_change_environment(font_computer());
@@ -1378,13 +1327,6 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
         notify_each_document_observer([&](auto const& document_observer) {
             return document_observer.document_became_inactive();
         });
-        return;
-    case TearDownRendering:
-        tear_down_layout_tree();
-        // AD-HOC: A destroyed document presents no frame again, so it lets go of the frames it presented and published,
-        //         which would otherwise keep its whole layout and paint state alive until it is collected.
-        if (auto* host = render_host_if_created())
-            Layout::RustFFI::document_host_release_frames(host);
         return;
     case RemoveTasks:
         HTML::main_thread_event_loop().task_queue().remove_tasks_matching([this](auto& task) {
@@ -1618,15 +1560,6 @@ bool Document::is_allowed_to_use_feature(PolicyControlledFeature feature) const
 
     // 4. Return false.
     return false;
-}
-
-void Document::did_stop_being_active_document_in_navigable()
-{
-    Animations::RustFFI::animations_document_stop_compositor_animation_timers(this);
-    tear_down_layout_tree();
-    WebExtensions::document_stopped_being_active(*this);
-
-    schedule_html_parser_end_check();
 }
 
 // https://html.spec.whatwg.org/multipage/scripting.html#appropriate-template-contents-owner-document
@@ -1969,8 +1902,8 @@ void Document::set_needs_to_record_display_list(InvalidateDisplayList invalidate
 {
     if (invalidate == InvalidateDisplayList::No)
         return;
-    if (invalidate == InvalidateDisplayList::PaintCommandsAndHitTestList)
-        m_hit_test_items_on_screen = {};
+    if (auto* host = render_host_if_created(); host && invalidate == InvalidateDisplayList::PaintCommandsAndHitTestList)
+        Layout::RustFFI::document_host_forget_hit_test_items(host);
     if (auto navigable = this->navigable())
         navigable->set_needs_to_record_display_list();
 }
@@ -2025,42 +1958,10 @@ Optional<Painting::DisplayListRecording> Document::start_recording(Layout::Begun
     return Painting::start_rust_display_list_recording(read, *this, visual_context_tree_structural_epoch, surface_clear_color, cache_mode, config, move(committed));
 }
 
-void Document::finish_display_list_recording(Layout::BegunRead const& read, Painting::DisplayListRecording const& recording, Painting::HitTestItemsStand hit_test_items_stand)
+void Document::finish_display_list_recording(Layout::BegunRead const& read, Painting::DisplayListRecording const& recording)
 {
     Painting::publish_rust_display_list_recording(read, *this);
-    adopt_published_recording(hit_test_items_stand, recording);
-}
-
-bool Document::hit_test_items_on_screen_are_as_adopted() const
-{
-    if (!m_hit_test_items_on_screen.has_value() || m_hit_test_items_on_screen->generation == 0)
-        return false;
-    return Layout::RustFFI::layout_hit_test_items_on_screen_generation(render_host()) == m_hit_test_items_on_screen->generation;
-}
-
-Painting::HitTestItemsAdoption Document::adopt_published_recording(Painting::HitTestItemsStand hit_test_items_stand, Painting::DisplayListRecording const& recording)
-{
-    if (hit_test_items_stand == Painting::HitTestItemsStand::No) {
-        m_hit_test_items_on_screen = {};
-        return Painting::HitTestItemsAdoption::Dropped;
-    }
-    if (hit_test_items_on_screen_are_as_adopted())
-        return Painting::HitTestItemsAdoption::Kept;
-    m_hit_test_items_on_screen = HitTestItemsOnScreen {
-        .generation = Layout::RustFFI::layout_hit_test_items_on_screen_generation(render_host()),
-        .visual_context_tree_structural_epoch = recording.visual_context_tree_structural_epoch,
-    };
-    return Painting::HitTestItemsAdoption::TookNew;
-}
-
-bool Document::hit_test_items_on_screen_are_current(Layout::BegunRead const& read)
-{
-    if (!has_committed_viewport_box())
-        return false;
-    DOM::RustFFI::rust_html_publish_image_map_areas_if_needed(this, render_host(), &read);
-    // Reading the epoch prepares the paint properties, which can change what the rows say can be hit.
-    auto structural_epoch = Layout::RustFFI::render_state_visual_context_tree_structural_epoch(render_host(), &read);
-    return hit_test_items_on_screen_are_as_adopted() && m_hit_test_items_on_screen->visual_context_tree_structural_epoch == structural_epoch;
+    Layout::RustFFI::document_host_adopt_hit_test_items(render_host(), true, recording.visual_context_tree_structural_epoch);
 }
 
 void Document::set_caret_hit_test_debug_rect(Optional<CSSPixelRect> rect)
@@ -2205,18 +2106,6 @@ Optional<Vector<URL::Origin>> Document::internal_ancestor_origin_objects_list() 
     if (!has_list)
         return {};
     return list;
-}
-
-Utf16View to_string(InvalidateLayoutTreeReason reason)
-{
-    switch (reason) {
-#define ENUMERATE_INVALIDATE_LAYOUT_TREE_REASON(e) \
-    case InvalidateLayoutTreeReason::e:            \
-        return #e##sv;
-        ENUMERATE_INVALIDATE_LAYOUT_TREE_REASONS(ENUMERATE_INVALIDATE_LAYOUT_TREE_REASON)
-#undef ENUMERATE_INVALIDATE_LAYOUT_TREE_REASON
-    }
-    VERIFY_NOT_REACHED();
 }
 
 }

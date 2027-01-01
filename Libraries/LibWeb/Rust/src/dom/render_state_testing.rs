@@ -72,6 +72,21 @@ fn of_rendered_document<R>(
     Some(ask(&mut main_thread, document, host, read))
 }
 
+/// Deliberately tears down every layout node of `document`, so that the builder's full-tree path makes the next ones.
+pub fn tear_down_layout_tree(cx: impl OnMainThread, document: &NodeCell) {
+    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    crate::layout::tear_down_layout_tree(&mut main_thread, document);
+}
+
+/// Has the next layout of `document` build its whole layout tree.
+pub fn request_full_layout_tree_update(cx: impl OnMainThread, document: &NodeCell) {
+    with_host(
+        cx,
+        document,
+        crate::layout::layout_changes::set_needs_full_layout_tree_update,
+    );
+}
+
 /// Brings the layout of the document of `node` up to date.
 pub fn update_layout(cx: impl OnMainThread, node: &NodeCell) {
     let (mut main_thread, node) = crate::dom::bindings::main_thread_and_node(cx, node);

@@ -558,8 +558,7 @@ pub(crate) fn relayout_users_of_font_lists(host: &DocumentHost, font_lists: Box<
     queue(host, LayoutChange::RelayoutUsersOfFontLists { font_lists });
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_set_needs_full_layout_tree_update(host: &DocumentHost) {
+pub(crate) fn set_needs_full_layout_tree_update(host: &DocumentHost) {
     queue(host, LayoutChange::SetNeedsFullLayoutTreeUpdate);
 }
 

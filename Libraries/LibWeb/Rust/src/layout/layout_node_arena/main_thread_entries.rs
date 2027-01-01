@@ -9,7 +9,13 @@
 //! a token nor call an entry that does.
 
 use super::*;
-use crate::layout::layout_changes::LayoutWrite;
+use crate::animations::compositor_timers::stop_compositor_animation_timers;
+use crate::css::style::sheet_input::host_if_made;
+use crate::dom::cssom_view::forced_read;
+use crate::dom::document::is_fully_active;
+use crate::dom::entry_node::EntryNode;
+use crate::dom::node_ref::NodeRef;
+use crate::layout::layout_changes::{LayoutWrite, set_needs_full_layout_tree_update};
 use crate::painting::paint_read::GeometryRead;
 use crate::render_state::DocumentHost;
 
@@ -131,36 +137,73 @@ unsafe fn write_and_pay(host: &DocumentHost, wait: impl crate::render_state::Ren
     written.was_attached
 }
 
-/// Tears down the layout tree of `host`'s document. A frame in flight lands first, and the host is paid the layout
-/// round it ran, whose build may have replaced boxes the host still holds. Then every row of the subtree the layout
-/// root heads is prepared for leaving the layout tree, and the subtree is freed.
-///
-/// # Safety
-///
-/// `host` must be the live document host of a document with a layout arena, on its document's thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_tear_down_layout_tree(
-    host: &DocumentHost,
-    read: &crate::render_state::BegunRead,
-) {
-    // A document whose render state no job made yet has no layout tree.
-    if !host.has_made_state() {
+/// Tears down the layout tree of `document`, if it has one. A frame in flight lands first, and the host is paid the
+/// layout round it ran, whose build may have replaced boxes the host still holds. Then every row of the subtree the
+/// layout root heads is prepared for leaving the layout tree, and the subtree is freed.
+pub(crate) fn tear_down_layout_tree(_: &mut MainThread<'_>, document: NodeRef) {
+    // NB: A document that needed no render state yet never built a layout tree.
+    let Some(host) = host_if_made(document) else {
         return;
-    }
-    crate::abort_on_panic(|| {
+    };
+    let read = host.begun_read_of_script_call(forced_read());
+    if host.has_made_state() {
         host.take_frame_in_with(read);
         if let Some(round) = host.take_flown_round() {
-            // SAFETY: Guaranteed by the caller.
+            // SAFETY: The caller shows that it is on the main thread.
             round.pay(&mut unsafe { main_thread(host) }, host, read);
         }
         let root = read_arena(host, read, (), |arena, ()| arena.layout_root());
         if render_state_node_is_live(host, read, root) {
-            // SAFETY: Guaranteed by the caller.
+            // SAFETY: The caller shows that it is on the main thread.
             unsafe {
                 write_and_pay(host, read, LayoutWrite::PrepareSubtreeForDetach { root });
                 write_and_pay(host, read, LayoutWrite::DropSubtree { root });
             }
         }
         host.ask(read, |state| state.arena_handle_mut().drop_layout_memos());
-    });
+    }
+    host.host_tables().adopted_hit_test_items.set(None);
+    document.document_core().has_paint_state.set(false);
+    set_needs_full_layout_tree_update(host);
+}
+
+/// Lets go of the layout tree of `document`, which is being finalized, and has its host forget it.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_finalize_layout(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter();
+    let Some(host) = host_if_made(document) else {
+        return;
+    };
+    host.host_tables().note_document_is_finalizing();
+    tear_down_layout_tree(&mut main_thread, document);
+    host.host_tables().forget_document();
+    assert!(!host.has_made_state() || crate::render_state::devtools::live_slot_count(host) == 0);
+}
+
+/// Tears down the layout tree of the document of an SVG image, which dies.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_svg_image_document_tear_down_layout_tree(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter();
+    tear_down_layout_tree(&mut main_thread, document);
+}
+
+/// Lets go of the layout tree of a hidden document, and of what it was painted with, until something needs them again.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_release_rendering_while_hidden(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter();
+    // NB: Nothing renders a hidden document, and the next layout makes everything again. Its style stays, as scripts ask
+    //     for that without a layout.
+    if !document.document_core().is_hidden() || !is_fully_active(document) || !document.cpp_flags().has_layout_box() {
+        return;
+    }
+    stop_compositor_animation_timers(document);
+    tear_down_layout_tree_and_release_frames(&mut main_thread, document);
+}
+
+/// Tears down the layout tree of `document`, and lets go of the frames it presented and published.
+pub(crate) fn tear_down_layout_tree_and_release_frames(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    tear_down_layout_tree(main_thread, document);
+    if let Some(host) = host_if_made(document) {
+        host.release_frames();
+    }
 }

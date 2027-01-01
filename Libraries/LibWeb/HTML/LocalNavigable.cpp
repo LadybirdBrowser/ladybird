@@ -2812,19 +2812,19 @@ void LocalNavigable::finish_recording_in_flight(RecordingInFlight& in_flight, La
     if (has_been_destroyed() || !has_compositor_context() || active_document().ptr() != document.ptr() || !document->has_committed_viewport_box())
         return;
     // A frame presented without a recording keeps the hit-test items on screen.
-    auto hit_test_items_adoption = Painting::HitTestItemsAdoption::Kept;
+    bool keeps_hit_test_items = true;
     if (landing != Layout::RustFFI::FfiRecordingLanding::PresentedUnrecorded) {
         // What the recording made stands as the compositor's frame. One that landed after the host wrote the document's
         // rows leaves no hit-test items standing, as the boxes it shows may be gone.
-        auto const hit_test_items_stand = landing == Layout::RustFFI::FfiRecordingLanding::LandedBehindRows ? Painting::HitTestItemsStand::No : Painting::HitTestItemsStand::Yes;
+        auto const hit_test_items_stand = landing != Layout::RustFFI::FfiRecordingLanding::LandedBehindRows;
         Layout::RustFFI::render_state_take_recording_trace(document.ptr(), document->render_host(), read);
-        hit_test_items_adoption = document->adopt_published_recording(hit_test_items_stand, *in_flight.recording);
+        keeps_hit_test_items = Layout::RustFFI::document_host_adopt_hit_test_items(document->render_host(), hit_test_items_stand, in_flight.recording->visual_context_tree_structural_epoch);
     }
     // A frame that kept its hit-test items, and sent no visual context tree, placed them as the frame before it did,
     // unless it sent other scroll offsets. The hover waits for a scroll of the user's to stop instead (see
     // schedule_hover_update_after_async_scroll).
     auto const frame_placement = [&] {
-        if (hit_test_items_adoption != Painting::HitTestItemsAdoption::Kept)
+        if (!keeps_hit_test_items)
             return Web::EventHandler::FramePlacement::Changed;
         if (in_flight.sends_visual_context_tree)
             return Web::EventHandler::FramePlacement::Changed;
