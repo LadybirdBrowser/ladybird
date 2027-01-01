@@ -98,6 +98,7 @@ pub const EXPOSED_GLOBAL_FUNCTIONS: &[(&str, RawNativeFunctionPointer)] = &[
     ("typesWithWrongEdgeStores", raw_native!(types_with_wrong_edge_stores)),
     ("flushCode", raw_native!(flush_code)),
     ("isCodeFlushed", raw_native!(is_code_flushed)),
+    ("scrubUnusedStack", raw_native!(scrub_unused_stack_function)),
     ("parkSourceTexts", raw_native!(park_source_texts)),
     (
         "collectGarbageOnEveryAllocation",
@@ -422,10 +423,17 @@ fn collect_garbage(vm: &Vm) -> ThrowCompletionOr<Value> {
     Ok(Value::UNDEFINED)
 }
 
-/// Zeroes the 8 KiB of stack below its caller, like GC::scrub_stack_for_testing() does for C++ tests.
+/// Zeroes the 64 KiB of stack below its caller, like GC::scrub_stack_for_testing() does for C++ tests.
 #[inline(never)]
 fn scrub_unused_stack() {
-    core::hint::black_box(&mut [0u8; 8 * 1024]);
+    core::hint::black_box(&mut [0u8; 64 * 1024]);
+}
+
+/// Keeps what earlier calls left on the stack out of the frames of later ones, which may not initialize all of theirs.
+#[allow(clippy::unnecessary_wraps, reason = "native functions return a completion")]
+fn scrub_unused_stack_function(_vm: &Vm) -> ThrowCompletionOr<Value> {
+    scrub_unused_stack();
+    Ok(Value::UNDEFINED)
 }
 
 /// Runs collections that flush the code of every function that nothing but the function holds, whatever its age:
