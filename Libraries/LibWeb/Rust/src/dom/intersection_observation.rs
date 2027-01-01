@@ -817,6 +817,8 @@ pub struct IntersectionObserverHooks {
     pub video_is_near_the_viewport: fn(document: &NodeCell, video: &NodeCell) -> Option<bool>,
     /// Whether an intersection observer observes the element.
     pub is_intersection_observation_target: fn(element: &NodeCell) -> bool,
+    /// Whether an intersection observer of the document has targets.
+    pub has_observation_targets: fn(document: &NodeCell) -> bool,
     /// Hands each observer of the document that has observation targets, and then each of its live targets, to the
     /// collector. Runs no script.
     pub collect_observers: fn(document: &NodeCell, collector: &mut IntersectionObserverCollector<'_, '_, '_>),

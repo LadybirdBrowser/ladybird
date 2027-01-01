@@ -297,7 +297,7 @@ fn install_publication(
         .expect("the engine holds the record an element installed");
     refresh_computed_style(main_thread, read, target, style);
     if target.pseudo_element.is_none() && element.class_id().is_a(NodeClassId::SVGElement) {
-        svg_element::note_paint_resource_description_may_have_changed(element);
+        svg_element::note_paint_resource_description_may_have_changed(main_thread, element);
         // NB: Text that follows the element takes its geometry and its own transform.
         if element.class_id().is_a(NodeClassId::SVGGeometryElement)
             && (invalidation.needs_relayout() || invalidation.updates_visual_contexts())

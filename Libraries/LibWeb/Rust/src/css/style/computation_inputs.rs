@@ -132,9 +132,7 @@ pub extern "C" fn style_engine_document_has_starting_style_rules(document: Entry
     has_starting_style_rules(document)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_document_has_size_dependent_starting_style(document: EntryNode<'_>) -> bool {
-    let (_, document) = document.enter();
+pub(crate) fn has_size_dependent_starting_style(document: NodeRef) -> bool {
     has_starting_style_rules(document)
         && host_of(document)
             .engine_memo()

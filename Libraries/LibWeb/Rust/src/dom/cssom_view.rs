@@ -2498,14 +2498,6 @@ pub fn take_scroll_containers_to_re_snap(cx: impl OnMainThread, document: &NodeC
     crate::painting::ffi::scroll_snap_containers(&main_thread, document, viewport.host())
 }
 
-/// Re-snaps the scroll containers of `document`, the active document of its navigable, that wait for it. Can lay the
-/// document out.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_re_snap_scroll_containers(document: EntryNode<'_>) {
-    let (_, document) = document.enter();
-    (super::scroll_hooks::hooks().re_snap_scroll_containers)(document.cell());
-}
-
 /// Schedules a re-snap of the scroll containers of `document` after its next layout update.
 pub fn schedule_scroll_container_resnap(cx: impl OnMainThread, document: &NodeCell) {
     let (_, document) = crate::dom::bindings::main_thread_and_node(cx, document);

@@ -995,7 +995,7 @@ pub(crate) fn apply_style_main_effects(
     }
 
     if effects.intersects(MainEffects::SVG_REFERENCES | MainEffects::HOST_BOX_FACTS) && is_svg_element(element) {
-        svg_element::note_paint_resource_description_may_have_changed(element);
+        svg_element::note_paint_resource_description_may_have_changed(main_thread, element);
         if effects.intersects(MainEffects::SVG_REFERENCES) {
             let style = abstract_element.held_style(main_thread);
             svg_element::update_boxes_clipped_by_enclosing_clip_path(

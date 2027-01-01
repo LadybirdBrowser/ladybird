@@ -526,6 +526,9 @@ pub(crate) const HOOKS: FontComputerHooks = FontComputerHooks {
             .did_end_flown_style_drain(main_thread(), document, &|table| font_computer.add_font_faces(table));
     },
     environment_generation: |document| font_computer_of(document).environment_generation(),
+    request_wanted_pending_faces: || {
+        libgfx_rust::font::request_wanted_pending_faces(super::font_face::resolve_pending_face) != 0
+    },
 };
 
 #[unsafe(no_mangle)]

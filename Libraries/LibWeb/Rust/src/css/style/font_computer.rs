@@ -46,6 +46,8 @@ pub struct FontComputerHooks {
     pub did_end_flown_style_drain: fn(document: &NodeCell),
     /// The generation of the font environment, which moves as what a font resolution would answer changes.
     pub environment_generation: fn(document: &NodeCell) -> u64,
+    /// Requests the loads that render passes wanted, once a pass has ended, and answers whether any face was requested.
+    pub request_wanted_pending_faces: fn() -> bool,
 }
 
 pub(crate) fn font_computer_hooks(_main_thread: &mut MainThread<'_>) -> &'static FontComputerHooks {

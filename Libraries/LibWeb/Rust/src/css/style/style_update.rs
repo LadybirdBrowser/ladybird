@@ -22,6 +22,7 @@ use super::engine_calls::{
     has_deferred_element_style_inputs, knows_engine_facts, record_deferred_validity_states,
     style_engine_has_recorded_input, unpublished_writes_may_affect_chain,
 };
+use super::font_computer::font_computer_hooks;
 use super::non_author_sheets::{non_author_sheets_are_recorded, record_non_author_sheets};
 use super::reaction_application::{
     self, FfiStyleUpdateMode, TargetedStyleAnswer, first_element_of_inheritance_chain, set_needs_to_record_display_list,
@@ -64,7 +65,7 @@ use crate::dom::slots::{
 };
 use crate::html::navigable_container::node_navigable;
 use crate::layout::render_state_refresh_line_and_letter_styles;
-use crate::painting::ffi::FfiFlightBlocker;
+use crate::painting::recording_slot::FlightLicense;
 use crate::render_state::BegunRead;
 use crate::stage::MainThread;
 use smallvec::SmallVec;
@@ -558,24 +559,25 @@ pub extern "C" fn rust_css_drain_flown_style_update(document: EntryNode<'_>, rea
     drain_flown_style_update(&mut main_thread, document, read);
 }
 
-/// Records what a style update of `document` records before it runs, and lets the update fly beside the event loop where
-/// `blocker` is none. The next style update takes its reactions in, once it has landed. Answers whether the update flies.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_let_style_update_fly(document: EntryNode<'_>, blocker: FfiFlightBlocker) -> bool {
-    let (mut main_thread, document) = document.enter();
-    let main_thread = &mut main_thread;
+/// Records what a style update of `document` records before it runs, and lets the update fly beside the event loop. The
+/// next style update takes its reactions in, once it has landed. Answers whether the update flies.
+pub(crate) fn let_style_update_fly(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    license: &FlightLicense,
+) -> bool {
     let (_, read) = begin_layout_read(document);
     update_styles_of_moved_highlights(main_thread, document);
-    let flies = let_style_update_fly(main_thread, document, read, blocker);
+    let flies = try_to_let_style_update_fly(main_thread, document, read, license);
     document.document_core().set_has_flown_style_update(flies);
     flies
 }
 
-fn let_style_update_fly(
+fn try_to_let_style_update_fly(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
     read: &BegunRead,
-    blocker: FfiFlightBlocker,
+    license: &FlightLicense,
 ) -> bool {
     let core = document.document_core();
     if !core.has_browsing_context() || core.created_for_appropriate_template_contents() {
@@ -596,7 +598,7 @@ fn let_style_update_fly(
     lay_out_container(main_thread, document);
     let style_computer = &host.engine_memo().style_computer;
     style_computer.begin_style_update();
-    let flies = seal_and_let_fly(main_thread, document, read, root, blocker);
+    let flies = seal_and_let_fly(main_thread, document, read, root, license);
     style_computer.end_style_update();
     flies
 }
@@ -606,7 +608,7 @@ fn seal_and_let_fly(
     document: NodeRef,
     read: &BegunRead,
     root: NodeRef,
-    blocker: FfiFlightBlocker,
+    license: &FlightLicense,
 ) -> bool {
     if !begin_inputs(main_thread, document, read) {
         return false;
@@ -619,7 +621,7 @@ fn seal_and_let_fly(
     }
     prepare_for_transaction(main_thread, document, read);
     let root = root.style_node_id().expect("the document element has arrived");
-    if !transaction::let_fly(main_thread, document, root, blocker) {
+    if !transaction::let_fly(main_thread, document, root, license) {
         return false;
     }
     note_style_update_flew_past_assigned_slot_changes(document);
@@ -681,11 +683,8 @@ pub(crate) fn update_style_for_element(
         DocumentLayoutStep::NoteStyleReadBetweenRenderingUpdates,
     );
     let has_style = update_style_for_read(main_thread, document, read, target, mode);
-    if layout_step(
-        main_thread,
-        document,
-        DocumentLayoutStep::RequestFontFacesWantedByStyleRead,
-    ) {
+    // A face that the read wanted may be there by now.
+    if (font_computer_hooks(main_thread).request_wanted_pending_faces)() {
         return update_style_for_read(main_thread, document, read, target, mode);
     }
     has_style

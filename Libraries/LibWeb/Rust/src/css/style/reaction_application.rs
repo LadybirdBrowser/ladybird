@@ -355,7 +355,7 @@ impl Application<'_> {
         let invalidation = StyleInvalidation::unpack(publication.invalidation.invalidation);
         if target.pseudo_element.is_none() {
             if element.class_id().is_a(NodeClassId::SVGElement) {
-                svg_element::note_paint_resource_description_may_have_changed(element);
+                svg_element::note_paint_resource_description_may_have_changed(main_thread, element);
             }
             apply_element_style_invalidation_after_style_change(main_thread, self.read, element, invalidation);
         }

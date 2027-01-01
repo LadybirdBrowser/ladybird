@@ -47,6 +47,7 @@ pub(crate) struct HostTables {
     pub(super) shown_styles: RefCell<HashMap<NodeSlotId, ShownStyle>>,
     /// Whether the document runs a layout update, which it does one at a time.
     pub(crate) update_layout_running: Cell<bool>,
+    pub(crate) flown_layout: crate::dom::flown_layout::FlownLayoutState,
     /// Whether the host gave the rows search text highlights that it has not cleared since.
     pub(crate) shows_search_text: Cell<bool>,
     /// Whether the host gave the rows spelling-error highlights that it has not cleared since.

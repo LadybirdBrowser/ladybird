@@ -22,18 +22,6 @@
 #include <LibWeb/HTML/EventLoop/TaskQueue.h>
 #include <LibWebCommon/HighResolutionTime/DOMHighResTimeStamp.h>
 
-namespace Web::Layout::RustFFI {
-
-enum class FfiFlightBlocker : uint8_t;
-
-}
-
-namespace Web::DOM {
-
-enum class StyleLeftNothingToLayOut : u8;
-
-}
-
 namespace Web::HTML {
 
 // Where the event loop follows the pointer at rest: between two tasks, or as a rendering update begins, which brings
@@ -86,6 +74,13 @@ struct MicrotaskCheckpointState {
     bool has_currently_running_task { false };
 };
 
+// Whether the style update that flew has just left nothing to lay out: no layout round flew then, and a build of the
+// layout tree that script asked for beside that style is the next layout update's.
+enum class StyleLeftNothingToLayOut : u8 {
+    No,
+    Yes,
+};
+
 class WEB_API EventLoop : public GC::Cell {
     GC_CELL(EventLoop, GC::Cell);
     GC_DECLARE_ALLOCATOR(EventLoop);
@@ -103,9 +98,9 @@ class WEB_API EventLoop : public GC::Cell {
     };
 
 public:
-    // Whether the style update of a document in a rendering update may fly beside the event loop, or what keeps it
-    // in step.
-    Layout::RustFFI::FfiFlightBlocker style_flight_blocker(DOM::Document&) const;
+    // Whether a rendering update of the document runs inside a nested event loop, and so finishes before the task that
+    // spins it goes on, or has its rendering captured in step by a view transition.
+    bool rendering_update_stays_in_step(DOM::Document const&) const;
 
     struct RenderingSchedulerCounters {
         u64 update_requests { 0 };
@@ -311,13 +306,13 @@ private:
     void finish_rendering_update(double update_start_time);
     void resume_rendering_update_in_flight();
     void finish_ended_rendering_update_in_flight();
-    bool finish_ended_rendering_update_as_its_layout_flew(DOM::StyleLeftNothingToLayOut);
+    bool finish_ended_rendering_update_as_its_layout_flew(StyleLeftNothingToLayOut);
     void run_reactions_that_waited_for_rendering_update();
     void process_input_events_that_waited_for_rendering_update();
     void note_script_ran_beside_rendering_update_in_flight();
     void take_in_style_written_beside_rendering_update(RenderingUpdateInFlight&);
     bool end_rendering_update_after_first_style_update();
-    bool finish_rendering_update_before_writes_beside_it(DOM::StyleLeftNothingToLayOut);
+    bool finish_rendering_update_before_writes_beside_it(StyleLeftNothingToLayOut);
     // Goes on with the rendering update in flight where it has landed, and presents the recordings that have landed.
     void take_finished_frames_in();
     void update_hovers_that_may_be_stale(HoverUpdatePoint);

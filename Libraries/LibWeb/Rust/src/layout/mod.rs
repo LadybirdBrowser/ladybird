@@ -139,8 +139,8 @@ use std::ffi::c_void;
 pub(crate) use style_values::StyleValues;
 pub(crate) use tree_builder::{code_point_category_facts, node_kind_for_element_box_kind, skips_contents};
 pub(crate) use update_layout::{
-    ClockRound, ClockRoundDeclined, FlownRound, SealedRound, awaits_layout_in_skipped_contents,
+    ClockRound, ClockRoundDeclined, FirstLayoutRoundFlight, FlownRound, SealedRound, awaits_layout_in_skipped_contents,
     committed_box_rect_holds, committed_box_size_holds, document_host_update_layout_is_running, document_of,
-    is_in_skipped_contents, run_layout_update, seal_clock_round,
+    is_in_skipped_contents, let_first_layout_round_fly, run_layout_update, seal_clock_round, take_flown_round_in,
 };
 pub(crate) use used_values::{BoxMetricCells, BoxMetricCellsMut, FfiCssPixelPoint, FfiCssPixelRect, FfiCssPixelSize};

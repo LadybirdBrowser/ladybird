@@ -112,13 +112,6 @@ pub(crate) fn resolve_pending_face(id: u64) -> Option<PendingFontState> {
     }
 }
 
-/// Requests the loads that render passes wanted, and answers whether any face was requested. Call this on the document
-/// thread once a pass has ended.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_css_request_wanted_pending_faces() -> bool {
-    libgfx_rust::font::request_wanted_pending_faces(resolve_pending_face) != 0
-}
-
 /// The @font-face rule that a face is connected to.
 #[derive(Trace)]
 pub(crate) struct CssConnection {

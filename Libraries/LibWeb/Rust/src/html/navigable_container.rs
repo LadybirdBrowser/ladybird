@@ -638,13 +638,21 @@ pub unsafe extern "C" fn rust_html_navigable_container_set_natural_size_of_conte
     natural_size: &FfiNaturalSize,
 ) {
     let (mut main_thread, container) = container.enter();
+    set_natural_size_of_content_document(&mut main_thread, container, natural_size);
+}
+
+pub(crate) fn set_natural_size_of_content_document(
+    main_thread: &mut MainThread<'_>,
+    container: NodeRef,
+    natural_size: &FfiNaturalSize,
+) {
     match container.class_id() {
         NodeClassId::HTMLEmbedElement => embed::set_natural_size_of_content_document(container, *natural_size),
         NodeClassId::HTMLObjectElement => object::set_natural_size_of_content_document(container, *natural_size),
         _ => return,
     }
-    record_replaced_content_input(&mut main_thread, container);
-    set_needs_layout_update(&mut main_thread, container, LayoutUpdateReason::EmbeddedDocumentResized);
+    record_replaced_content_input(main_thread, container);
+    set_needs_layout_update(main_thread, container, LayoutUpdateReason::EmbeddedDocumentResized);
 }
 
 pub(super) fn can_load_document_with_type(type_: &MimeType) -> bool {

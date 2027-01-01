@@ -544,8 +544,7 @@ pub(super) fn media_features_for_style_update(document: NodeRef) -> *const Media
 }
 
 /// The engine keeps every style record it holds until the outermost epoch of `host` ends.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_begin_style_record_view_epoch(host: &DocumentHost) {
+pub(crate) fn style_engine_begin_style_record_view_epoch(host: &DocumentHost) {
     let depth = &host.engine_memo().style_computer.style_record_view_epoch_depth;
     depth.set(depth.get() + 1);
     if depth.get() == 1 {
@@ -553,8 +552,7 @@ pub extern "C" fn style_engine_begin_style_record_view_epoch(host: &DocumentHost
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_end_style_record_view_epoch(host: &DocumentHost) {
+pub(crate) fn style_engine_end_style_record_view_epoch(host: &DocumentHost) {
     let depth = &host.engine_memo().style_computer.style_record_view_epoch_depth;
     assert!(depth.get() > 0);
     depth.set(depth.get() - 1);

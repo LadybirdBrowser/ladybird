@@ -114,13 +114,6 @@ enum class StyleEnvironmentChange : u8 {
 };
 AK_ENUM_BITWISE_OPERATORS(StyleEnvironmentChange);
 
-// Whether the style update that flew has just left nothing to lay out: no layout round flew then, and a build of the layout
-// tree that script asked for beside that style is the next layout update's.
-enum class StyleLeftNothingToLayOut : u8 {
-    No,
-    Yes,
-};
-
 #define ENUMERATE_INVALIDATE_LAYOUT_TREE_REASONS(X) \
     X(InternalsFullRebuildComparison)
 
@@ -294,69 +287,6 @@ public:
     }
     // Whether a style update flew whose reactions have not been drained yet.
     bool has_flown_style_update() const { return m_document_core.style_update_flags & RustFFI::DOCUMENT_STYLE_UPDATE_HAS_FLOWN; }
-    // Records what update_style() records before it runs the document's style update, and lets the update fly
-    // beside the event loop where `blocker` is none. The next update_style() takes its reactions in. Answers whether
-    // the update flies.
-    bool let_style_update_fly(Layout::RustFFI::FfiFlightBlocker blocker);
-    // Brings the style up to date, and lets the first round of the rendering update's layout fly beside the event loop
-    // where `blocker` is none and the layout is not up to date. The next layout update takes it in. Answers whether the
-    // round flies.
-    bool let_layout_fly(Layout::RustFFI::FfiFlightBlocker blocker);
-    enum class LayoutOfFlownStyle : u8 {
-        // The layout takes in what was written beside the style update.
-        TakesInWritesBeside,
-        Flies,
-        // The style that flew left nothing to lay out.
-        UpToDate,
-    };
-    // As let_layout_fly(), for a style update that has landed: the layout goes on from the style as it flew, and what was
-    // written beside it is the next style update's, where that can be kept apart. The layout then records the last
-    // remembered sizes ahead of those writes.
-    LayoutOfFlownStyle let_layout_of_flown_style_fly();
-    // Whether the layout that let_layout_fly() last let fly may ask for another round, which takes in what was written
-    // since it flew: it built boxes, or a container query may restyle what it laid out.
-    bool flown_layout_may_go_on() const { return m_flown_layout_may_go_on; }
-    // Whether the focus fixup rule may apply once that layout is taken in. Its style tells, which was read ahead of it: a
-    // read beside the layout waits for it.
-    bool focus_fixup_rule_may_apply_after_flown_layout() const { return m_focus_fixup_rule_may_apply_after_flown_layout; }
-    void hand_svg_root_natural_size_to_container(Layout::BegunRead const&);
-    enum class FlownLayout : u8 {
-        // The document is not laid out: another round goes on from this one.
-        GoesOn,
-        // The document is laid out without the web fonts that the layout requested. It lays out again, as one may be
-        // there at once.
-        RequestedFontFaces,
-        LaidOut,
-    };
-    // Takes in the layout round that flew, as the frame it flew in left the document, and answers how that left the
-    // document: no other round runs, so what was written since the round flew is the next layout update's.
-    FlownLayout take_flown_layout_in(StyleLeftNothingToLayOut = StyleLeftNothingToLayOut::No);
-    // While one lives, the writes the host queued before it wait behind those made meanwhile.
-    class [[nodiscard]] WritesSetAside {
-        AK_MAKE_NONCOPYABLE(WritesSetAside);
-        AK_MAKE_NONMOVABLE(WritesSetAside);
-
-    public:
-        explicit WritesSetAside(Document&);
-        ~WritesSetAside();
-
-    private:
-        GC::Ref<Document> m_document;
-    };
-    // While one lives, the document reads as the layout that flew left it: the writes made since wait behind those made
-    // meanwhile, and its layout is up to date as of the frame.
-    class [[nodiscard]] LayoutAsItFlew {
-        AK_MAKE_NONCOPYABLE(LayoutAsItFlew);
-        AK_MAKE_NONMOVABLE(LayoutAsItFlew);
-
-    public:
-        explicit LayoutAsItFlew(Document&);
-        ~LayoutAsItFlew();
-
-    private:
-        GC::Ref<Document> m_document;
-        WritesSetAside m_writes_set_aside;
-    };
     // Restyle the elements whose style computed from what `changes` names of the document's environment.
     void record_style_environment_change(StyleEnvironmentChange changes);
     void update_layout(UpdateLayoutReason);
@@ -555,12 +485,8 @@ public:
     bool has_completed_style_update() const { return m_document_core.style_update_flags & RustFFI::DOCUMENT_STYLE_UPDATE_HAS_COMPLETED; }
 
     void set_needs_registered_properties_cache_update() { set_extra_flag(RustFFI::DOCUMENT_EXTRA_NEEDS_REGISTERED_PROPERTIES_CACHE_UPDATE, true); }
-    [[nodiscard]] bool has_size_containers_needing_evaluation_after_layout(Layout::BegunRead const& read) const;
 
     void set_needs_full_layout_tree_update();
-
-    // Whether a scroll-state() query asked about a container of the document, see Rust/src/css/scroll_state.rs.
-    bool has_scroll_state_query_containers() const { return m_document_core.extra_flags & RustFFI::DOCUMENT_EXTRA_HAS_SCROLL_STATE_QUERY_CONTAINERS; }
 
     // The size that the content of the document asks for, see rust_dom_document_size_of_content().
     [[nodiscard]] Optional<CSSPixelSize> size_of_content() const;
@@ -686,21 +612,8 @@ public:
 
     // What the paint and hit testing properties of the document are prepared for.
     Layout::RustFFI::PaintPreparationFacts paint_preparation_facts();
-    void note_svg_paint_resources_changed();
-    void svg_resource_element_removed();
-    // Whether the DOM's SVG paint resources are as the frame being painted saw them: as they were when its layout flew,
-    // for a frame that flew.
-    bool svg_paint_resources_are_as_painted_frame_saw_them() const;
     void schedule_full_accumulated_visual_context_rebuild(Layout::RustFFI::VisualContextUpdateScope);
 
-    [[nodiscard]] bool may_have_scroll_snap_areas() const { return m_document_core.may_have_scroll_snap_areas; }
-
-    // Whether a layout may move a scroll offset: it clamps those of what is scrolled, and snaps scroll containers.
-    [[nodiscard]] bool layout_may_move_scroll_offsets() const;
-    // Whether anything written beside the style update in flight may have style to update.
-    [[nodiscard]] bool wrote_style_beside_flown_style_update() const;
-    // Whether a write queued behind the frame in flight may leave the document's layout out of date.
-    [[nodiscard]] bool has_queued_writes_that_may_stale_layout() const;
 
     // The page's wheel event listener state generation at the newest change to this document's blocking listeners.
     u64 wheel_event_listener_state_generation() const { return m_wheel_event_listener_state_generation; }
@@ -856,12 +769,6 @@ private:
     // Records the document's viewport for the host to publish, or, given `committed`, commits the recording.
     Optional<Painting::DisplayListRecording> start_recording(Layout::BegunRead const&, HTML::PaintConfig, Painting::PaintCommandCacheMode, Optional<Compositor::FlightPresentation>&& committed);
 
-    enum class FirstLayoutRound : u8 {
-        DoesNotFly,
-        Flies,
-    };
-    FirstLayoutRound let_first_layout_round_fly();
-
     void set_needs_repaint(InvalidateDisplayList = InvalidateDisplayList::PaintCommandsAndHitTestList);
 
     virtual void finalize() override final;
@@ -929,13 +836,7 @@ private:
 
     bool m_is_pdf_viewer { false };
 
-    bool m_reads_layout_as_it_flew { false };
-    bool m_flown_layout_may_go_on { false };
-    bool m_focus_fixup_rule_may_apply_after_flown_layout { false };
     bool m_force_dark_applied_to_visual_contexts { false };
-    u64 m_svg_paint_resource_changes { 0 };
-    u64 m_svg_paint_resource_changes_when_style_flew { 0 };
-    u64 m_svg_paint_resource_changes_when_layout_flew { 0 };
 
     // Document should not visit DocumentObserver to avoid leaks.
     // It's responsibility of object that requires DocumentObserver to keep it alive.
@@ -956,8 +857,6 @@ private:
 
     bool m_temporary_document_for_fragment_parsing { false };
 
-    // Whether a layout update requested web faces its layout wanted, which may have resolved at once.
-    bool m_requested_wanted_font_faces { false };
     u64 m_wheel_event_listener_state_generation { 0 };
 
     // The hit-test items of the frame the document adopted last: their generation as the frame landed, and the

@@ -607,7 +607,10 @@ fn update_custom_highlight_states(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_update_highlight_states_if_needed(document: EntryNode<'_>, read: &BegunRead) {
     let (mut main_thread, document) = document.enter();
-    let main_thread = &mut main_thread;
+    update_highlight_states_if_needed(&mut main_thread, document, read);
+}
+
+pub(crate) fn update_highlight_states_if_needed(main_thread: &mut MainThread<'_>, document: NodeRef, read: &BegunRead) {
     if !document.core().cpp_flags().is_rendered() {
         // NB: A document without its viewport's box paints nothing, and gets its highlights as it commits a layout.
         //     Only its custom highlights wait for it.
