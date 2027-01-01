@@ -388,7 +388,6 @@ unsafe extern "C" {
     ) -> bool;
     fn web_internals_simulate_drag_move(window: *mut c_void, x: f64, y: f64);
     fn web_internals_simulate_drop(window: *mut c_void, x: f64, y: f64);
-    fn web_internals_set_accessibility_focus_target(element: *mut c_void);
     fn web_internals_set_accessibility_interested(window: *mut c_void);
     fn web_internals_set_listen_for_dom_mutations(window: *mut c_void);
     fn web_internals_clear_storage_for_testing(window: *mut c_void, kind: usize);
@@ -478,8 +477,6 @@ unsafe extern "C" {
     fn web_internals_last_frame_keyboard_scroll_state_is_current(window: *mut c_void) -> bool;
     safe fn web_internals_release_held_frame();
     fn web_internals_rendering_update_holds_tasks_of(document: *mut c_void) -> bool;
-    fn web_internals_run_empty_animation_style_update_for_testing(window: *mut c_void) -> bool;
-    fn web_internals_request_reentrant_animation_style_flush_for_testing(window: *mut c_void, node: *mut c_void);
     fn web_internals_did_finish_test(window: *mut c_void, text: usize);
     fn web_internals_force_incompatible_visual_context_tree_rebuild(window: *mut c_void);
     fn web_internals_set_force_dark_enabled(window: *mut c_void, enabled: bool);
@@ -3062,11 +3059,10 @@ impl Internals {
 
     pub(crate) fn set_accessibility_focus_target(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         element: CppInterface,
     ) -> WebIdlResult<()> {
-        // SAFETY: The element is live.
-        unsafe { web_internals_set_accessibility_focus_target(element.cell().as_ptr()) };
+        dom_bindings::set_accessibility_focus_target(cx, node_of_wrapper(element).cell());
         Ok(())
     }
 
@@ -3810,10 +3806,12 @@ impl Internals {
 
     pub(crate) fn run_empty_animation_style_update_for_testing(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
     ) -> WebIdlResult<bool> {
-        // SAFETY: The window is live.
-        Ok(unsafe { web_internals_run_empty_animation_style_update_for_testing(self.window.as_ptr()) })
+        Ok(web_animations::run_empty_animation_style_update_for_testing(
+            cx,
+            self.window.associated_document().cell(),
+        ))
     }
 
     pub(crate) fn arm_compositor_animation_timers_for_testing(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
@@ -3844,16 +3842,10 @@ impl Internals {
 
     pub(crate) fn request_reentrant_animation_style_flush_for_testing(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         node: CppInterface,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window and the node are live.
-        unsafe {
-            web_internals_request_reentrant_animation_style_flush_for_testing(
-                self.window.as_ptr(),
-                node.cell().as_ptr(),
-            );
-        }
+        web_animations::request_reentrant_animation_style_flush_for_testing(cx, node_of_wrapper(node).cell());
         Ok(())
     }
 

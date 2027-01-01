@@ -43,7 +43,7 @@ pub(crate) fn focus_target(document: NodeRef) -> Option<NodeRef> {
 }
 
 /// Runs no script.
-fn set_focus_target(main_thread: &mut MainThread<'_>, document: NodeRef, target: Option<NodeRef>) {
+pub(crate) fn set_focus_target(main_thread: &mut MainThread<'_>, document: NodeRef, target: Option<NodeRef>) {
     let old_target = focus_target(document);
     if old_target == target {
         return;
@@ -64,12 +64,6 @@ fn set_focus_target(main_thread: &mut MainThread<'_>, document: NodeRef, target:
         document,
         DisplayListInvalidation::PaintCommandsAndHitTestList,
     );
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_accessibility_set_focus_target(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    set_focus_target(&mut main_thread, element.document(), Some(element));
 }
 
 /// The element that a press of `node` clicks, or null where the tree does not offer it. Runs no script.

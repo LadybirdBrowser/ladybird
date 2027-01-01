@@ -60,6 +60,9 @@ pub fn force_visual_context_tree_rebuild_on_next_compositor_animation_update_for
     animations.force_visual_context_tree_rebuild_on_next_update_for_testing = true;
 }
 
+pub use super::animated_style_updates::{
+    request_reentrant_animation_style_flush_for_testing, run_empty_animation_style_update_for_testing,
+};
 pub use super::commit_styles::{CommitStylesError, CommittedStyles, commit_computed_styles};
 pub use super::compositor_timers::{
     arm_compositor_animation_timers_for_testing, armed_compositor_animation_timers,
