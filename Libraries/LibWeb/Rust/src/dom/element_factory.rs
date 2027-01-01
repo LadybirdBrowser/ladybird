@@ -12,7 +12,7 @@
 use crate::dom::entry_node::EntryNode;
 use core::ptr::NonNull;
 
-use super::attributes::release_qualified_name;
+use super::attributes::{append_copies_of_attributes, release_qualified_name, synchronize_attribute};
 use super::element::CustomElementState;
 use super::element::set_custom_element_state;
 use super::element_core::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY;
@@ -33,17 +33,18 @@ use super::shadow_root::is_valid_custom_element_name;
 use super::strings::FlyStringField;
 use super::strings::units_contain_ascii;
 use crate::html::custom_element_reactions::enqueue_a_custom_element_upgrade_reaction;
-use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::custom_element_registry::RawCustomElementRegistry;
 use crate::html::custom_element_registry::hooks;
 use crate::html::custom_element_registry::look_up_a_custom_element_definition;
 use crate::html::custom_element_registry::look_up_a_custom_element_registry;
 use crate::html::custom_element_registry::set_custom_element_registry;
 use crate::html::custom_element_registry::set_is_value;
+use crate::html::custom_element_registry::{CustomElementRegistry, is_value};
 use crate::namespace;
 use crate::stage::MainThread;
 use crate::stage::MainThreadToken;
 use crate::stage::MayRunScript;
+use crate::stage::OnMainThread;
 
 /// The custom element registry to create an element with.
 #[derive(Clone, Copy)]
@@ -475,6 +476,35 @@ pub(crate) fn create_element_in_html_namespace(
             )
         },
     )
+}
+
+/// An element named `local_name` that is like `element` otherwise: it has the node document, namespace, namespace prefix,
+/// is value and attributes of `element`, but no children.
+pub fn element_like_with_local_name(
+    cx: impl OnMainThread,
+    element: &NodeCell,
+    local_name: &ak::Utf16FlyString,
+) -> NodeRef {
+    let (mut main_thread, element) = super::bindings::may_run_script_and_node(cx, element);
+    synchronize_attribute(&mut main_thread, element, || true);
+    let core = element.element_core().expect("only an element has attributes");
+    let name = core.qualified_name().parts();
+    let prefix = name.prefix().map(|prefix| prefix.to_fly_string());
+    let namespace = name.namespace().map(|namespace| namespace.to_fly_string());
+    let is = is_value(element);
+    let document = element.document();
+    let new_element = with_qualified_name(
+        &mut main_thread,
+        local_name,
+        prefix.as_ref(),
+        namespace.as_ref(),
+        |main_thread, name| {
+            let registry = ElementRegistry::of_document(document);
+            create_an_element(main_thread, document, name, is.as_ref(), false, registry)
+        },
+    );
+    append_copies_of_attributes(&mut main_thread, core, new_element, 0);
+    new_element
 }
 
 /// Creates an element given `document`, the local name, namespace and prefix of `name`, the is value whose raw word is

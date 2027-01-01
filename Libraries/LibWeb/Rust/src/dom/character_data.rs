@@ -40,7 +40,6 @@ use super::strings::units_end_in_ascii_whitespace;
 use super::tree_version::bump_character_data_version;
 use crate::css::style::dom_inputs;
 use crate::css::style::language_inputs::invalidate_style_after_text_change_under;
-use crate::dom::entry_node::EntryNode;
 use crate::editing::algorithms::is_text;
 use crate::editing::document_editing::EDITING_TASK_WRITING_SUGGESTION_SELECTION_CHECK;
 use crate::editing::history;
@@ -350,21 +349,6 @@ fn update_segmenters(main_thread: &MainThread<'_>, text: NodeRef) {
     if let Some(segmenter) = rarer.segmenters.word.get() {
         set_text_of_word_segmenter(main_thread, text, segmenter);
     }
-}
-
-/// https://dom.spec.whatwg.org/#dom-characterdata-data
-///
-/// # Safety
-///
-/// `data` must be the raw word of a live string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_set_data(node: EntryNode<'_>, data: usize) {
-    let (mut main_thread, node) = node.enter_to_run_script();
-    // SAFETY: Guaranteed by the caller.
-    let data = unsafe { BorrowedString::from_raw(data) };
-    // [The data] setter must replace data with node this, offset 0, count this's length, and data new value.
-    let length = length_of(&main_thread, node);
-    replace_data(&mut main_thread, node, 0, length, data.units(), Some(data));
 }
 
 /// Marks `element`, whose style started or stopped collapsing white space, and each white space text in it, which may

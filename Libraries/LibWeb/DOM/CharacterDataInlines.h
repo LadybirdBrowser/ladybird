@@ -10,7 +10,6 @@
 
 #include <AK/Utf16String.h>
 #include <LibWeb/DOM/RustFFI.h>
-#include <LibWeb/Export.h>
 
 namespace Web::DOM {
 
@@ -18,7 +17,5 @@ inline Utf16String const& data_of(CharacterData const& character_data)
 {
     return reinterpret_cast<RustFFI::CharacterDataPrefix const&>(character_data).core.data;
 }
-
-WEB_API void set_data(CharacterData&, Utf16String const&);
 
 }

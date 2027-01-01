@@ -15,8 +15,6 @@
 //! and, for deeper trees, in a list rooted by C++ (see rooted_nodes.rs). This keeps the order of the recursion
 //! without growing the call stack with the depth of the tree or the nesting of shadow trees.
 
-use crate::dom::entry_node::EntryNode;
-use crate::dom::entry_node::LentNode;
 use smallvec::SmallVec;
 use std::rc::Rc;
 
@@ -34,12 +32,9 @@ use super::node_class::NodeClassId;
 use super::node_core::{DOCUMENT_IS_HTML_DOCUMENT, DocumentLoadingFlag, NodeType};
 use super::node_objects;
 use super::node_ref::NodeRef;
-use super::node_ref::NullableNodeRef;
-use super::node_ref::RawNullableNodeRef;
 use super::pre_insert::PreInsertValidity;
 use super::pre_insert::pre_insert;
 use super::prefix::CUSTOM_ELEMENT_STATE_UNCUSTOMIZED;
-use super::rooted_nodes::RootedNodeListCore;
 use super::rooted_nodes::RootedNodes;
 use super::shadow_root::AttachShadowRootOptions;
 use super::shadow_root::attach_a_shadow_root;
@@ -52,7 +47,6 @@ use super::slots::SHADOW_ROOT_KEEP_CUSTOM_ELEMENT_REGISTRY_NULL;
 use super::slots::SHADOW_ROOT_SERIALIZABLE;
 use super::strings::units_contain_ascii;
 use crate::html::custom_element_registry::CustomElementRegistry;
-use crate::html::custom_element_registry::RawCustomElementRegistry;
 use crate::html::custom_element_registry::is_a_global_custom_element_registry;
 use crate::html::custom_element_registry::is_value;
 use crate::html::custom_element_registry::keep_custom_element_registry_null;
@@ -562,55 +556,5 @@ fn clone_children_and_shadow_roots(
         };
         child = parent.next_sibling();
         (frame, parent, parent_copy) = saved;
-    }
-}
-
-/// "Clone a node" given `node`, `document`, `subtree`, `parent`, and `fallback_registry`, for DOM::Node. `copies` is
-/// the core of an empty DOM::RootedNodeList that the caller makes for the call. Sets `copy` to the copy and answers
-/// PreInsertValidity::Valid where nothing throws. Answers which DOMException to throw where appending a copy throws,
-/// and leaves `copy` null where another step throws, whose exception `exception` then holds.
-/// https://dom.spec.whatwg.org/#concept-node-clone
-///
-/// # Safety
-///
-/// The nodes must be live, `fallback_registry` null or a live HTML::CustomElementRegistry, `exception` a slot that
-/// holds no exception and `copies` the core of a DOM::RootedNodeList that live for the call, and the call must be made
-/// on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_clone_a_node(
-    node: EntryNode<'_>,
-    document: &LentNode,
-    subtree: bool,
-    parent: RawNullableNodeRef,
-    exception: &mut HookException,
-    fallback_registry: RawCustomElementRegistry,
-    copies: &RootedNodeListCore,
-    copy: &mut NullableNodeRef,
-) -> PreInsertValidity {
-    let (mut main_thread, node) = node.enter_to_run_script();
-    let document = document.hold(&main_thread);
-    // SAFETY: The list lives for the call, and only this code uses it.
-    let mut copies = unsafe { RootedNodes::from_core(copies) };
-    // SAFETY: Guaranteed by the caller.
-    let fallback_registry = unsafe { fallback_registry.get() };
-    match clone_a_node(
-        &mut main_thread,
-        &mut Cloning {
-            exception,
-            fallback_registry,
-            document,
-        },
-        node,
-        subtree,
-        parent.into(),
-        fallback_registry.is_some(),
-        &mut copies,
-    ) {
-        Ok(node_copy) => {
-            *copy = Some(node_copy).into();
-            PreInsertValidity::Valid
-        }
-        Err(CloneError::Threw) => PreInsertValidity::Valid,
-        Err(CloneError::Append(validity)) => validity,
     }
 }

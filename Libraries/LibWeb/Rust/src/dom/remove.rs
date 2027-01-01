@@ -23,7 +23,6 @@ use super::list_item_renumbering;
 use super::mutation_observers::add_transient_registered_observers;
 use super::mutation_observers::may_add_transient_registered_observers;
 use super::mutation_observers::queue_a_tree_mutation_record;
-use super::node::NodeCell;
 use super::node_class::NodeClassId;
 use super::node_core::CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT;
 use super::node_ref::NodeRef;
@@ -775,13 +774,4 @@ fn enqueue_disconnected_callback_reaction(main_thread: &mut MainThread<'_>, node
 pub extern "C" fn rust_dom_remove(node: EntryNode<'_>, suppress_observers: bool) {
     let (mut main_thread, node) = node.enter_to_run_script();
     remove(&mut main_thread, node, suppress_observers);
-}
-
-/// Pre-removes `child` from `parent`, for DOM::Node, and answers false where that throws a "NotFoundError"
-/// DOMException.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_pre_remove(parent: EntryNode<'_>, child: &NodeCell) -> bool {
-    let (mut main_thread, parent) = parent.enter_to_run_script();
-    let child = NodeRef::from_cell(child, &main_thread);
-    pre_remove(&mut main_thread, child, parent)
 }

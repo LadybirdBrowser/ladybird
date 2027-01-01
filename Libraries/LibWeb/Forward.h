@@ -348,7 +348,6 @@ class WorkletGlobalScope;
 
 using NavigationType = Bindings::NavigationType;
 using PredefinedColorSpace = Bindings::PredefinedColorSpace;
-enum class RequireWellFormed;
 
 struct Agent;
 class ScriptAbortHandle;

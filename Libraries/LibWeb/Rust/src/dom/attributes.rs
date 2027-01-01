@@ -404,7 +404,7 @@ pub(super) fn copy_attributes(main_thread: &mut MayRunScript<'_>, node: NodeRef,
     // As in the fragment parser, no collection can have seen the new element yet. Share the
     // attributes, ID and classes until either element writes to them. Inline style can depend
     // on the source document, and an element with a NamedNodeMap cannot share its list.
-    let mut index = if adoption_is_unobserved(copy)
+    let index = if adoption_is_unobserved(copy)
         && source.data().inline_declarations().is_none()
         && let Some(steps) = SharedAttributeSteps::for_copy(source, copy)
         && let Some(list) = source.data().share()
@@ -422,6 +422,17 @@ pub(super) fn copy_attributes(main_thread: &mut MayRunScript<'_>, node: NodeRef,
     };
 
     // 5. For each attribute of node's attribute list:
+    append_copies_of_attributes(main_thread, source, copy, index);
+}
+
+/// Appends copies of the attributes of `source` from the one at `index` on to `copy`.
+#[inline(always)]
+pub(super) fn append_copies_of_attributes(
+    main_thread: &mut MayRunScript<'_>,
+    source: &ElementCore,
+    copy: NodeRef,
+    mut index: usize,
+) {
     // NB: Handling an attribute change can run script that changes node's attributes, so the list is read anew for
     //     each attribute.
     while let Some(attribute) = source.attributes().get(index) {
@@ -1272,21 +1283,6 @@ pub(crate) fn remove_an_attribute_by_name(
 
     // 3. Return attr.
     attribute.is_some()
-}
-
-/// "Remove an attribute by name", answering whether there was an attribute to remove.
-/// https://dom.spec.whatwg.org/#concept-element-attributes-remove-by-name
-///
-/// # Safety
-///
-/// The element must be live, `qualified_name` the raw word of a live string, and the call must be made on the main
-/// thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_remove_an_attribute_by_name(element: EntryNode<'_>, qualified_name: usize) -> bool {
-    let (mut main_thread, element) = element.enter_to_run_script();
-    // SAFETY: The string is live for the call.
-    let qualified_name = unsafe { BorrowedString::from_raw(qualified_name) };
-    remove_an_attribute_by_name(&mut main_thread, element, qualified_name)
 }
 
 /// "Remove an attribute by namespace and local name", answering whether there was an attribute to remove. The namespace

@@ -16,7 +16,6 @@
 //! Bindings/Rust/src/html/custom_element_registry.rs, and the steps of a registry that walk the elements of a tree.
 
 use crate::bindings_hooks::bindings_hooks;
-use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::cell::RefCell;
 use core::ffi::c_void;
@@ -610,20 +609,6 @@ pub(crate) fn initialize(
     }
 
     Ok(())
-}
-
-/// The is value of `element`, as the raw word of an interned string that the element lends, or 0 for null, for C++.
-/// https://dom.spec.whatwg.org/#concept-element-is-value
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_is_value(element: EntryNode<'_>) -> usize {
-    let (_, element) = element.enter();
-    fields(element).map_or(0, |fields| {
-        fields
-            .is_value
-            .borrow()
-            .as_ref()
-            .map_or(0, ak::Utf16FlyString::raw_identity)
-    })
 }
 
 /// Sets the custom element registry of `document` to `registry`, for C++.

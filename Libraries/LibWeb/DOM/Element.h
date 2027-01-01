@@ -89,8 +89,6 @@ public:
     void set_attribute_value(Utf16FlyString const& local_name, Utf16View value, Optional<Utf16FlyString> const& prefix = {}, Optional<Utf16FlyString> const& namespace_ = {});
     void set_attribute_value(Utf16FlyString const& local_name, Utf16String value, Optional<Utf16FlyString> const& prefix = {}, Optional<Utf16FlyString> const& namespace_ = {});
 
-    void remove_attribute(Utf16FlyString const& name);
-
     size_t attribute_list_size() const;
 
     using Attribute = ElementData::Attribute;
@@ -104,16 +102,7 @@ public:
 
     Optional<CSS::PseudoElement> associated_shadow_host_pseudo_element() const;
 
-    // NB: Empty if the steps threw.
-    Optional<Utf16String> inner_html() const;
-    // NB: False if the steps threw.
-
     void request_fullscreen_for_webdriver(GC::Ref<WebIDL::Promise>);
-
-    // NB: Empty if the steps threw.
-    Optional<Utf16String> outer_html() const;
-    // NB: False if the steps threw.
-    bool set_outer_html(Utf16String const& html);
 
     GC::Ptr<ShadowRoot> shadow_root() { return m_element_core.shadow_root; }
     GC::Ptr<ShadowRoot const> shadow_root() const { return m_element_core.shadow_root; }
@@ -125,9 +114,6 @@ public:
 
     // The name of the role of the element, a static string, if it has one.
     // https://w3c.github.io/core-aam/#roleMappingComputedRole
-
-    // https://dom.spec.whatwg.org/#concept-element-is-value
-    Optional<Utf16FlyString> is_value() const;
 
     enum class Directionality {
         Ltr,
