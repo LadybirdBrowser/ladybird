@@ -16,6 +16,7 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{call, checked_js_string_length_sum, require_object_coercible};
+use crate::runtime::accessor::Accessor;
 use crate::runtime::big_int_object::BigIntObject;
 use crate::runtime::boolean_object::BooleanObject;
 use crate::runtime::common_property_names::NAMES;
@@ -23,6 +24,7 @@ use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
+use crate::runtime::indexed_properties::ValueAndAttributes;
 use crate::runtime::intrinsics::PrimitiveWrapper;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::number_object::NumberObject;
@@ -30,6 +32,7 @@ use crate::runtime::object::{
     MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, WantedAccessorParts, define_object_class,
 };
 use crate::runtime::primitive_string::PrimitiveString;
+use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
@@ -160,6 +163,8 @@ pub(crate) static HAS_OWN_PROPERTY_FUNCTION: RawNativeFunctionPointer = raw_nati
 pub(crate) static PROPERTY_IS_ENUMERABLE_FUNCTION: RawNativeFunctionPointer =
     raw_native!(ObjectPrototype::property_is_enumerable);
 pub(crate) static IS_PROTOTYPE_OF_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectPrototype::is_prototype_of);
+pub(crate) static DEFINE_GETTER_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectPrototype::define_getter);
+pub(crate) static DEFINE_SETTER_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectPrototype::define_setter);
 pub(crate) static LOOKUP_GETTER_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectPrototype::lookup_getter);
 pub(crate) static LOOKUP_SETTER_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectPrototype::lookup_setter);
 pub(crate) static PROTO_SETTER: RawNativeFunctionPointer = raw_native!(ObjectPrototype::proto_setter);
@@ -189,8 +194,8 @@ impl ObjectPrototype {
                 method("propertyIsEnumerable", PROPERTY_IS_ENUMERABLE_FUNCTION, 1),
                 method("isPrototypeOf", IS_PROTOTYPE_OF_FUNCTION, 1),
                 // Annex B
-                method("__defineGetter__", raw_native!(ObjectPrototype::define_getter), 2),
-                method("__defineSetter__", raw_native!(ObjectPrototype::define_setter), 2),
+                method("__defineGetter__", DEFINE_GETTER_FUNCTION, 2),
+                method("__defineSetter__", DEFINE_SETTER_FUNCTION, 2),
                 method("__lookupGetter__", LOOKUP_GETTER_FUNCTION, 1),
                 method("__lookupSetter__", LOOKUP_SETTER_FUNCTION, 1),
                 accessor("__proto__", PROTO_GETTER, PROTO_SETTER),
@@ -426,61 +431,44 @@ impl ObjectPrototype {
 
     // 20.1.3.9.1 Object.prototype.__defineGetter__ ( P, getter ), https://tc39.es/ecma262/#sec-object.prototype.__defineGetter__
     fn define_getter(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let property = vm.argument(0);
-        let getter = vm.argument(1);
-
-        // 1. Let O be ? ToObject(this value).
-        let object = vm.this_value().to_object(vm)?;
-
-        // 2. If IsCallable(getter) is false, throw a TypeError exception.
-        if !getter.is_function() {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAFunction, &[&getter]);
-        }
-
-        // 3. Let desc be PropertyDescriptor { [[Get]]: getter, [[Enumerable]]: true, [[Configurable]]: true }.
-        let mut descriptor = PropertyDescriptor {
-            get: Some(Some(getter.as_function())),
-            enumerable: Some(true),
-            configurable: Some(true),
-            ..Default::default()
-        };
-
-        // 4. Let key be ? ToPropertyKey(P).
-        let key = property.to_property_key(vm)?;
-
-        // 5. Perform ? DefinePropertyOrThrow(O, key, desc).
-        object.define_property_or_throw(vm, &key, &mut descriptor)?;
-
-        // 6. Return undefined.
-        Ok(Value::UNDEFINED)
+        Self::define_accessor(vm, AccessorPart::Getter)
     }
 
     // 20.1.3.9.2 Object.prototype.__defineSetter__ ( P, setter ), https://tc39.es/ecma262/#sec-object.prototype.__defineSetter__
     fn define_setter(vm: &Vm) -> ThrowCompletionOr<Value> {
+        Self::define_accessor(vm, AccessorPart::Setter)
+    }
+
+    fn define_accessor(vm: &Vm, part: AccessorPart) -> ThrowCompletionOr<Value> {
         let property = vm.argument(0);
-        let setter = vm.argument(1);
+        let function = vm.argument(1);
 
         // 1. Let O be ? ToObject(this value).
         let object = vm.this_value().to_object(vm)?;
 
-        // 2. If IsCallable(setter) is false, throw a TypeError exception.
-        if !setter.is_function() {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAFunction, &[&setter]);
+        // 2. If IsCallable(getter or setter) is false, throw a TypeError exception.
+        if !function.is_function() {
+            return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAFunction, &[&function]);
         }
 
-        // 3. Let desc be PropertyDescriptor { [[Set]]: setter, [[Enumerable]]: true, [[Configurable]]: true }.
+        // 3. Let desc be an enumerable, configurable accessor with the requested field.
         let mut descriptor = PropertyDescriptor {
-            set: Some(Some(setter.as_function())),
             enumerable: Some(true),
             configurable: Some(true),
             ..Default::default()
         };
+        match part {
+            AccessorPart::Getter => descriptor.get = Some(Some(function.as_function())),
+            AccessorPart::Setter => descriptor.set = Some(Some(function.as_function())),
+        }
 
         // 4. Let key be ? ToPropertyKey(P).
         let key = property.to_property_key(vm)?;
 
         // 5. Perform ? DefinePropertyOrThrow(O, key, desc).
-        object.define_property_or_throw(vm, &key, &mut descriptor)?;
+        if !define_ordinary_accessor(vm, &object, &key, function.as_function(), part) {
+            object.define_property_or_throw(vm, &key, &mut descriptor)?;
+        }
 
         // 6. Return undefined.
         Ok(Value::UNDEFINED)
@@ -532,8 +520,55 @@ impl ObjectPrototype {
     }
 }
 
-/// A primitive wrapper only has own data properties. Where one shadows an inherited
-/// accessor the lookup is done, otherwise start with the wrapper's prototype.
+/// __defineGetter__ and __defineSetter__ always request a configurable, enumerable property.
+/// On ordinary objects we can install it directly if the property is new or configurable,
+/// preserving the other half of an existing accessor.
+pub(crate) fn define_ordinary_accessor(
+    vm: &Vm,
+    object: &Object,
+    key: &PropertyKey,
+    function: Gc<FunctionObject>,
+    part: AccessorPart,
+) -> bool {
+    if object.has_static_placeholders() || !object.has_ordinary_own_property_methods_for(key) {
+        return false;
+    }
+    let current = object.storage_get(vm, key);
+    let mut getter = None;
+    let mut setter = None;
+    if let Some(entry) = current {
+        if !entry.attributes.is_configurable() {
+            return false;
+        }
+        if entry.value.is_accessor() {
+            let accessor = entry.value.as_accessor();
+            if accessor.has_unmade_functions() {
+                return false;
+            }
+            getter = accessor.getter_if_made();
+            setter = accessor.setter_if_made();
+        }
+    } else if !object.extensible() {
+        return false;
+    }
+
+    match part {
+        AccessorPart::Getter => getter = Some(function),
+        AccessorPart::Setter => setter = Some(function),
+    }
+    let value = Value::from_accessor(Accessor::create(vm, getter, setter, None));
+    let entry = ValueAndAttributes::new(
+        value,
+        PropertyAttributes::new(Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
+    );
+    if current.is_some() {
+        object.storage_set(vm, key, entry);
+    } else {
+        object.storage_add(vm, key, entry);
+    }
+    true
+}
+
 fn lookup_start(vm: &Vm, receiver: Value, key: &PropertyKey) -> Option<Gc<Object>> {
     if receiver.is_object() {
         Some(receiver.as_object())

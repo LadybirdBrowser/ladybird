@@ -1193,6 +1193,14 @@ intrinsics! {
     ObjectPrototypePropertyIsEnumerable;
     /// `Object.prototype.isPrototypeOf`.
     ObjectPrototypeIsPrototypeOf;
+    /// `Object.prototype.__defineGetter__`.
+    // NB: Defining an accessor can change a slot or move indexed properties to a dictionary.
+    ObjectPrototypeDefineGetter: helper(
+        Value; [Value, Value] => Value,
+        reads(NAMED | ELEMENTS_AND_COUNTS), writes(NAMED | ELEMENTS_AND_COUNTS), facts(declines_for_whole_kinds)
+    );
+    /// `Object.prototype.__defineSetter__`.
+    ObjectPrototypeDefineSetter: like(ObjectPrototypeDefineGetter);
     /// `Object.prototype.__lookupGetter__`.
     // NB: The lookup reads slots along an ordinary prototype chain without invoking accessors.
     ObjectPrototypeLookupGetter: helper(
