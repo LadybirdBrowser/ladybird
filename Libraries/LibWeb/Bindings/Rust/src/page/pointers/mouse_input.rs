@@ -9,6 +9,7 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
+use ak::fly_string_raw;
 use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixels, FfiCssPixelPoint, FfiCssPixelRect};
 use libcompositing_rust::node_slot_id::NodeSlotId;
 use libjs_rust::api::Vm;
@@ -26,7 +27,7 @@ use super::mouse::{DispatchedPointerEvent, MousePointerEvent, PointerEventDispat
 use super::press::{PressEvent, notify};
 use super::slider_drag::PressIsConsumed;
 use super::{MIDDLE_BUTTON, MouseEventCoordinates, NO_BUTTON, PRIMARY_BUTTON, Pointers, SECONDARY_BUTTON};
-use super::{dispatch, dom_node, is_connected};
+use super::{dispatch, dom_node, is_connected, node_document};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::on_main_thread;
 use crate::html::navigable_scrolling::for_pointers as scrolls;
@@ -352,7 +353,7 @@ impl Pointers {
         }
         let pressed_on_chrome = target.resize_handle.is_some() || target.is_scrollbar || scrollbar_is_in_this_document;
 
-        press.released_into_context_menu.set(None);
+        press.press_to_release.set(None);
         let continues_press = button != PRIMARY_BUTTON && input.is_chorded() && press.target.get().is_some();
         let content = target.content(vm, document, input.position.into());
         if !ends_middle_button_scroll {
@@ -632,9 +633,7 @@ impl Pointers {
         if self.press.target.get().is_some() {
             let click_count = self.press.click_count.get();
             self.clear_press(0);
-            self.press
-                .released_into_context_menu
-                .set(Some((input.button, click_count)));
+            self.press.press_to_release.set(Some((input.button, click_count)));
         }
 
         if self.is_active_document(document) {
@@ -647,6 +646,27 @@ impl Pointers {
                 viewport_position: coordinates.viewport,
             };
         }
+    }
+
+    /// Has the element that captured the mouse hear that it lost the capture if that was released, as the next event of
+    /// the mouse can go to a nested navigable, which knows nothing of the capture. Returns whether the active document is
+    /// still the same.
+    fn lose_released_pointer_capture(&self, vm: &Vm, input: &MouseInput) -> bool {
+        let document = self.active_document.get();
+        if let Some(target) = self.mouse.capture_target.get()
+            && self.mouse.pending_capture_target.get().is_none()
+        {
+            self.mouse.modifiers.set(input.modifiers);
+            // NB: A listener can set the capture again, whose gotpointercapture comes as the next event is dispatched.
+            self.mouse.capture_target.set(None);
+            let target = if is_connected(vm, target) {
+                target
+            } else {
+                node_document(vm, target)
+            };
+            self.fire_pointer_capture_event(vm, &self.mouse, fly_string_raw!("lostpointercapture"), target);
+        }
+        self.active_document.get() == document
     }
 
     fn handle_mouse_move(
@@ -667,6 +687,9 @@ impl Pointers {
                 return self.handle_drag_and_drop(vm, context, DragInputType::Move, input, Vec::new());
             }
             return EventResult::Dropped;
+        }
+        if !self.lose_released_pointer_capture(vm, input) {
+            return EventResult::Accepted;
         }
         let Some(position) = self.position_in_document(vm, input) else {
             return EventResult::Dropped;
@@ -901,6 +924,9 @@ impl Pointers {
         input: &MouseInput,
         outcome: &mut PointerInputOutcome,
     ) -> EventResult {
+        if !self.lose_released_pointer_capture(vm, input) {
+            return EventResult::Accepted;
+        }
         let Some(position) = self.position_in_document(vm, input) else {
             return EventResult::Dropped;
         };
@@ -919,17 +945,32 @@ impl Pointers {
         if let Some((container, position)) = hit.and_then(|hit| hit.content(vm, document, input.position.into()))
             && !self.next_mouse_event_is_captured(vm, context.page_id)
         {
+            // NB: The release of a press that began in this document goes to the page under the mouse, though that never
+            //     heard of the press.
+            let press_to_release = match press.click_count.get() {
+                click_count if click_count > 0 => Some((button, click_count)),
+                _ => press
+                    .press_to_release
+                    .get()
+                    .filter(|&(pressed_button, _)| pressed_button == button)
+                    .inspect(|_| press.press_to_release.set(None)),
+            };
+            if press_to_release.is_some()
+                && let Some(child) = ContentPointers::of(container).local()
+            {
+                child.press.press_to_release.set(press_to_release);
+            }
             return Self::send_to_content(vm, context, container, position, input, outcome);
         }
 
         let click_count = press.click_count.get();
         if click_count <= 0 {
             // NB: A release that the context menu left to the page, as automated input does, still ends the press of the
-            //     pointer, though it clicks nothing.
-            if let Some((pressed_button, pressed_click_count)) = press.released_into_context_menu.get()
+            //     pointer, though it clicks nothing. So does one whose press began in the page around this one.
+            if let Some((pressed_button, pressed_click_count)) = press.press_to_release.get()
                 && pressed_button == button
             {
-                press.released_into_context_menu.set(None);
+                press.press_to_release.set(None);
                 if let Some(hit) = hit {
                     let target = hit.for_event_dispatch(vm);
                     if target.node.is_some() && target.slot.is_some() {

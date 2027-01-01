@@ -1,0 +1,15 @@
+Without capture:
+outer: pointerdown
+frame: pointerup
+With a capture that a move releases:
+outer: pointerdown
+outer: gotpointercapture
+outer: lostpointercapture
+frame: pointerup
+With a capture that is set again once it is lost:
+outer: pointerdown
+outer: gotpointercapture
+outer: lostpointercapture
+outer: gotpointercapture
+outer: pointerup
+outer: lostpointercapture
