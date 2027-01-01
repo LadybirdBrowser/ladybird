@@ -39,6 +39,7 @@ use ak::ZoneVec;
 
 use super::dominators::{Dominators, Loop};
 use super::edit;
+use super::facts::ElementCount;
 use crate::code::ExitKind;
 use crate::code::Repr;
 use crate::codegen::lowering_info::Clobbers;
@@ -366,6 +367,53 @@ fn loop_counter(graph: &Graph, dominators: &Dominators, header: BlockId, back_ed
     })
 }
 
+/// If both arms start by checking the same array bound, that check
+/// runs on every iteration which reaches this branch. For example, in
+/// `if (flag || value < a[i]) a[i] = value` the store checks the index
+/// even when the branch skips the load.
+fn shared_bounds(graph: &Graph, dominators: &Dominators, branch: BlockId, index: NodeId) -> Option<[BlockId; 2]> {
+    let Op::Branch { if_true, if_false, .. } = graph.control(branch).op else {
+        return None;
+    };
+    let first = |mut arm| {
+        // Skip a block splitting a critical edge.
+        if graph.block(arm).body.is_empty()
+            && let Op::Jump { target } = graph.control(arm).op
+        {
+            arm = target;
+        }
+        // An edge from outside this branch might bypass the loop test.
+        if arm == branch || !dominators.dominates(branch, arm) {
+            return None;
+        }
+        let check = graph.node(*graph.block(arm).body.first()?);
+        (check.op == Op::CheckBounds && check.inputs[0] == index).then(|| (arm, check.inputs[1]))
+    };
+    let (left, a) = first(if_true)?;
+    let (right, b) = first(if_false)?;
+    // The hoisted loads have not been merged yet. Recognize two loads
+    // of the same field or two unsigned minima of the same fields. This
+    // only decides whether to hoist. Guard each bound independently.
+    let field = |id| {
+        let load = graph.node(id);
+        let count = ElementCount::loaded_by(&load.op)?;
+        let object = object_at(graph, graph.unrefined(load.inputs[0]))?;
+        Some((graph.unrefined(object), count))
+    };
+    let same_field = |x, y| x == y || field(x).is_some_and(|key| field(y) == Some(key));
+    if !same_field(a, b) {
+        let (a, b) = (graph.node(a), graph.node(b));
+        if a.op != Op::Uint32Min
+            || b.op != Op::Uint32Min
+            || !same_field(a.inputs[0], b.inputs[0])
+            || !same_field(a.inputs[1], b.inputs[1])
+        {
+            return None;
+        }
+    }
+    (left != right).then_some([left, right])
+}
+
 /// In `for (let i = start; i < n; ++i) ... a[i] ...`, check once on entry
 /// that the start is non-negative and the array covers the loop limit.
 fn guard_loop_limit<'z>(
@@ -424,24 +472,34 @@ fn guard_loop_limit<'z>(
     };
     let mut counts = ZoneVec::new_in(block_of.zone());
     // Walk the dominator tree from the back edge up to the start of
-    // the body. This includes checks after a branch rejoins, but skips
-    // its arms, which might visit different parts of each array.
+    // the body. Each block on this path runs on every iteration.
     let mut current = back_edge;
     loop {
-        for &check in &graph.block(current).body {
+        let mut cover = |graph: &Graph, check| {
             let data = graph.node(check);
             if data.op != Op::CheckBounds || data.inputs[0] != index {
-                continue;
+                return false;
             }
             let count = data.inputs[1];
             if (post_test || count != limit) && (!available(limit) || !available(count)) {
-                continue;
+                return false;
             }
             // combine_bounds can give two checks the same count.
             if counts.last() != Some(&count) {
                 counts.push(count);
             }
             replacements.replace(check, index);
+            true
+        };
+        for &check in &graph.block(current).body {
+            cover(graph, check);
+        }
+        if let Some(arms) = shared_bounds(graph, dominators, current, index) {
+            for arm in arms {
+                if cover(graph, graph.block(arm).body[0]) {
+                    graph.blocks[arm.index()].body.remove(0);
+                }
+            }
         }
         graph.blocks[current.index()]
             .body
