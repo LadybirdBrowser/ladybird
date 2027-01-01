@@ -1,0 +1,3 @@
+automatic callback ran
+popup before injection: false
+popup after injection: true

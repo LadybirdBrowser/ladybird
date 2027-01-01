@@ -1,0 +1,4 @@
+decoded width: 10
+updates before injection: 0
+callbacks before injection: 0
+callbacks after injection: 1

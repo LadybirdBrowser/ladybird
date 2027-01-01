@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="frame-in-flight/frame-in-flight.js"></script>
+<script>
+    promiseTest(async () => {
+        const popup = window.open("about:blank", "_blank");
+        popup.internals.setManualRenderingOpportunities(true);
+        await twoFramesLanded();
+        internals.setManualRenderingOpportunities(true);
+
+        let popupRan = false;
+        const popupFrame = new Promise(resolve => {
+            popup.requestAnimationFrame(() => {
+                popupRan = true;
+                resolve();
+            });
+        });
+        popup.internals.injectRenderingOpportunity(popup.performance.now());
+
+        // Resume with the popup's task already queued, so no earlier timer can deliver the opener's frame.
+        internals.setManualRenderingOpportunities(false);
+        const automatic = nextFrame();
+        popup.internals.setManualRenderingOpportunities(false);
+        popup.internals.setManualRenderingOpportunities(true);
+        await automatic;
+        const beforeInjection = popupRan;
+        popup.internals.injectRenderingOpportunity(popup.performance.now());
+        await popupFrame;
+        popup.internals.setManualRenderingOpportunities(false);
+        popup.close();
+
+        println("automatic callback ran");
+        println(`popup before injection: ${beforeInjection}`);
+        println(`popup after injection: ${popupRan}`);
+    });
+</script>

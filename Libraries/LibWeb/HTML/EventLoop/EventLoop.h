@@ -153,7 +153,7 @@ public:
 
     void spin_until(GC::Ref<GC::Function<bool()>> goal_condition);
     void process();
-    void request_rendering_update();
+    void note_rendering_update_request(bool coalesced);
     enum class RenderingOpportunitySource {
         Compositor,
         LocalTimer,
@@ -162,6 +162,7 @@ public:
     };
     bool rendering_opportunity(HighResolutionTime::DOMHighResTimeStamp frame_time, RenderingOpportunitySource);
     void advance_last_render_opportunity_time(HighResolutionTime::DOMHighResTimeStamp frame_time);
+    bool remove_queued_rendering_task();
     bool rendering_task_queued_or_running() const { return m_rendering_task_queued || m_running_rendering_task; }
     double last_render_opportunity_time() const { return m_last_render_opportunity_time; }
     void queue_task_to_process_input_events();
@@ -350,7 +351,6 @@ private:
     bool m_input_events_task_queued { false };
     // Whether that task came while a rendering update was in flight, and runs again once the update is over.
     bool m_input_events_wait_for_rendering_update_in_flight { false };
-    bool m_rendering_update_requested { false };
     MonotonicTime m_rendering_task_queued_time { MonotonicTime::now_coarse() };
 
     RenderingSchedulerCounters m_rendering_scheduler_counters;

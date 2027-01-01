@@ -409,20 +409,18 @@ bool EventLoop::run_one_turn_of_the_processing_model()
     return has_runnable_tasks;
 }
 
-void EventLoop::request_rendering_update()
+void EventLoop::note_rendering_update_request(bool coalesced)
 {
     ++m_rendering_scheduler_counters.update_requests;
     if (m_running_rendering_task)
         ++m_rendering_scheduler_counters.update_requests_while_rendering;
 
-    if (m_rendering_update_requested || m_rendering_task_queued) {
+    if (coalesced) {
         ++m_rendering_scheduler_counters.coalesced_update_requests;
         note_rendering_trace_event(m_running_rendering_task ? "request while rendering, coalesced"sv : "request, coalesced"sv);
         return;
     }
     note_rendering_trace_event(m_running_rendering_task ? "request while rendering"sv : "request"sv);
-
-    m_rendering_update_requested = true;
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#event-loop-processing-model
@@ -442,8 +440,6 @@ bool EventLoop::rendering_opportunity(HighResolutionTime::DOMHighResTimeStamp fr
     //         so the PageClient can schedule it for the next opportunity instead of queueing a second rendering task.
     if (m_running_rendering_task)
         return false;
-
-    m_rendering_update_requested = false;
 
     if (m_rendering_task_queued)
         return true;
@@ -476,6 +472,17 @@ bool EventLoop::rendering_opportunity(HighResolutionTime::DOMHighResTimeStamp fr
     m_rendering_task_queued_time = MonotonicTime::now();
     queue_a_task(Task::Source::Rendering, this, nullptr, *m_rendering_task_function);
     ++m_rendering_scheduler_counters.opportunities_that_queued_a_task;
+    return true;
+}
+
+bool EventLoop::remove_queued_rendering_task()
+{
+    if (!m_rendering_task_queued)
+        return false;
+    m_task_queue->remove_tasks_matching([](auto const& task) {
+        return task.source() == Task::Source::Rendering;
+    });
+    m_rendering_task_queued = false;
     return true;
 }
 
@@ -1992,12 +1999,7 @@ EventLoop::PauseHandle EventLoop::pause(UpdateTheRendering should_update_the_ren
         && finish_rendering_update_in_flight() == LeavesWorkToNextUpdate::No)
         should_update_the_rendering = UpdateTheRendering::No;
     if (should_update_the_rendering == UpdateTheRendering::Yes && !m_running_rendering_task) {
-        if (m_rendering_task_queued) {
-            m_task_queue->remove_tasks_matching([](auto const& task) {
-                return task.source() == Task::Source::Rendering;
-            });
-            m_rendering_task_queued = false;
-        }
+        remove_queued_rendering_task();
         m_last_render_opportunity_time = max(m_last_render_opportunity_time, HighResolutionTime::unsafe_shared_current_time());
         TemporaryChange synchronous_rendering_update { m_running_synchronous_rendering_update, true };
         update_the_rendering();
