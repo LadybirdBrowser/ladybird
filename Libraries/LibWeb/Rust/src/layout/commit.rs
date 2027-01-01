@@ -944,9 +944,9 @@ impl<'tree> Commit<'_, 'tree> {
         if change.placement_changed || change.box_properties_changed {
             self.note_background_geometry_change(node, change.placement_changed);
         }
-        // NB: A box that position-visibility hides or shows again leaves or joins the paint tree while its row lives,
-        //     which the incremental update of the visual contexts does not follow.
-        if change.hidden_by_position_visibility_changed {
+        // NB: A box that position-visibility or collapsed columns hide or show again leaves or joins the paint tree while
+        //     its row lives, which the incremental update of the visual contexts does not follow.
+        if change.hidden_from_display_changed {
             self.arena_mut()
                 .paintable_rows_mut()
                 .request_full_visual_context_rebuild(

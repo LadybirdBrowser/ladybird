@@ -221,6 +221,7 @@ impl RenderState {
                 may_have_auto_content_visibility: arena.may_have_auto_content_visibility(),
                 may_skip_contents: arena.may_skip_contents(),
                 may_have_position_options: arena.may_have_position_options(),
+                may_have_default_scroll_shift_anchor: arena.has_default_scroll_shift_anchor(),
             },
             selector_attribute_value_text_requirements_version: engine
                 .selector_attribute_value_text_requirements_version(),
@@ -392,6 +393,8 @@ pub(crate) struct ArenaFacts {
     pub(crate) may_skip_contents: bool,
     /// Whether a box was laid out with position options, or has a last successful position option.
     pub(crate) may_have_position_options: bool,
+    /// Whether a box was ever laid out with a default anchor box.
+    pub(crate) may_have_default_scroll_shift_anchor: bool,
 }
 
 // Every write the host makes is moved through its queue and into the render state, so a variant that carries a large

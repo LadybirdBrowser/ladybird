@@ -2896,8 +2896,10 @@ bool LocalNavigable::paint_next_frame_if_needed(DOM::UpdateLayoutReason layout_r
     if (auto document = active_document()) {
         if (lay_out_first == LayOutFirst::Yes)
             document->update_layout(layout_reason);
-        if (layout_reason == DOM::UpdateLayoutReason::ProcessScreenshot)
+        if (layout_reason == DOM::UpdateLayoutReason::ProcessScreenshot) {
             DOM::RustFFI::rust_dom_determine_content_visibility_for_screenshot(document.ptr());
+            DOM::RustFFI::rust_dom_determine_anchor_visibility_for_screenshot(document.ptr());
+        }
         if (CSS::web_css_font_computer_should_defer_initial_paint(document->font_computer()))
             return false;
     }
@@ -2964,6 +2966,7 @@ void LocalNavigable::commit_screenshot_frame(ScreenshotFrame const& frame)
     if (auto document = active_document()) {
         document->update_layout(DOM::UpdateLayoutReason::ProcessScreenshot);
         DOM::RustFFI::rust_dom_determine_content_visibility_for_screenshot(document.ptr());
+        DOM::RustFFI::rust_dom_determine_anchor_visibility_for_screenshot(document.ptr());
         // NB: A rendering update during the wait has what is outside the viewport skip its contents again, which a
         //     screenshot of more than the viewport shows.
         auto viewport_rect = frame.coordinate_space == ScreenshotCoordinateSpace::Document
@@ -2972,6 +2975,7 @@ void LocalNavigable::commit_screenshot_frame(ScreenshotFrame const& frame)
         if (!viewport_rect.contains(Gfx::IntRect { frame.origin, frame.size })) {
             DOM::RustFFI::rust_dom_show_contents_of_auto_content_visibility(document.ptr());
             document->update_layout(DOM::UpdateLayoutReason::ProcessScreenshot);
+            DOM::RustFFI::rust_dom_determine_anchor_visibility_for_screenshot(document.ptr());
         }
     }
     page().prepare_canvas_contexts_for_compositing();

@@ -15,6 +15,7 @@ use crate::animations::rendering_update::{
 use crate::animations::timeline_host::update_stale_timelines;
 use crate::bindings_hooks::bindings_hooks;
 use crate::css::scroll_state::snapshot_post_layout_state;
+use crate::dom::anchor_visibility::determine_anchor_visibility;
 use crate::dom::cssom_view::run_the_scroll_steps;
 use crate::dom::document::{
     UpdateLayoutReason, begin_layout_read, is_active, is_fully_active, layout_is_up_to_date,
@@ -132,6 +133,9 @@ pub extern "C" fn rust_html_update_style_and_layout_for_rendering(
     // AD-HOC: Whether the update lays out again for contents that start to show, which it does once.
     let mut lays_out_shown_contents = true;
 
+    // AD-HOC: Whether the update lays out again for boxes that hide with their default anchor, which it does once.
+    let mut lays_out_boxes_hidden_with_their_anchor = true;
+
     // 2. While true:
     loop {
         // 1. Recalculate styles and update layout for doc.
@@ -178,6 +182,17 @@ pub extern "C" fn rust_html_update_style_and_layout_for_rendering(
         // NB: determine_content_visibility() takes steps 2 and 3.
         // 4. If hadInitialVisibleContentVisibilityDetermination is true, then continue.
         if determine_content_visibility(main_thread, document, read, &mut lays_out_shown_contents) {
+            continue;
+        }
+
+        // https://drafts.csswg.org/css-anchor-position-1/#position-visibility
+        // AD-HOC: Boxes that hide with a default anchor that is clipped or scrolled out of view are laid out again.
+        if determine_anchor_visibility(
+            main_thread,
+            document,
+            read,
+            &mut lays_out_boxes_hidden_with_their_anchor,
+        ) {
             continue;
         }
 

@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 484 tests
 
-472 Pass
-12 Fail
+475 Pass
+9 Fail
 Pass	Setup
 Pass	isolation (type: discrete) has testInterpolation function
 Pass	isolation uses discrete animation when animating between "auto" and "isolate" with linear easing
@@ -207,9 +207,9 @@ Pass	position-anchor uses discrete animation when animating between "auto" and "
 Pass	position-anchor uses discrete animation when animating between "auto" and "--anchor" with effect easing
 Pass	position-anchor uses discrete animation when animating between "auto" and "--anchor" with keyframe easing
 Pass	position-visibility (type: discrete) has testInterpolation function
-Fail	position-visibility uses discrete animation when animating between "always" and "anchor-valid" with linear easing
-Fail	position-visibility uses discrete animation when animating between "always" and "anchor-valid" with effect easing
-Fail	position-visibility uses discrete animation when animating between "always" and "anchor-valid" with keyframe easing
+Pass	position-visibility uses discrete animation when animating between "always" and "anchor-valid" with linear easing
+Pass	position-visibility uses discrete animation when animating between "always" and "anchor-valid" with effect easing
+Pass	position-visibility uses discrete animation when animating between "always" and "anchor-valid" with keyframe easing
 Pass	position-try-fallbacks (type: discrete) has testInterpolation function
 Pass	position-try-fallbacks uses discrete animation when animating between "none" and "flip-block" with linear easing
 Pass	position-try-fallbacks uses discrete animation when animating between "none" and "flip-block" with effect easing

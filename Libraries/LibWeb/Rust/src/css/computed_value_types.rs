@@ -1152,8 +1152,8 @@ pub struct AnchorValues {
     pub has_position_try_order: bool,
     pub position_try_order: u8,
     pub position_visibility_always: bool,
-    pub position_visibility_anchors_valid: bool,
-    pub position_visibility_anchors_visible: bool,
+    pub position_visibility_anchor_valid: bool,
+    pub position_visibility_anchor_visible: bool,
     pub position_visibility_no_overflow: bool,
 }
 

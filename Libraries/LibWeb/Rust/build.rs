@@ -748,6 +748,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         dom_config,
         &[
             manifest_dir.join("src/dom/anchor_name_map.rs"),
+            manifest_dir.join("src/dom/anchor_visibility.rs"),
             manifest_dir.join("src/dom/document.rs"),
             manifest_dir.join("src/dom/document_shadow_roots.rs"),
             manifest_dir.join("src/dom/flown_layout.rs"),

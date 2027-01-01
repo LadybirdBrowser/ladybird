@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html class=reftest-wait>
+<title>position-visibility: anchor with popovers</title>
+<link rel="author" title="David Shin" href="mailto:dshin@mozilla.com">
+<link rel="help" href="https://bugzilla.mozilla.org/show_bug.cgi?id=2060883">
+<link rel="match" href="../../../../expected/wpt-import/css/css-anchor-position/../reference/ref-filled-green-100px-square.xht">
+<style>
+#popover {
+  width: 100px;
+  height: 200px;
+  position: fixed;
+  position-area: bottom;
+  position-visibility: anchor-visible;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: red;
+}
+
+#outer {
+  width: 100px;
+  height: 100px;
+  overflow: hidden;
+  background: green;
+}
+
+#anchor {
+  appearance: none;
+  border: none;
+  padding: 0;
+  width: 100px;
+  height: 50px;
+  display: block;
+  background: red;
+}
+
+.filler {
+  width: 1px;
+  height: 200px;
+}
+</style>
+<p>Test passes if there is a filled green square and <strong>no red</strong>.</p>
+<div id=outer>
+  <button id=anchor popovertarget=popover></button>
+  <div class=filler></div>
+</div>
+<div id=popover popover></div>
+<script>
+function raf() {
+  return new Promise(resolve => requestAnimationFrame(resolve));
+}
+
+async function run() {
+  anchor.click();
+  outer.scrollTop = 150;
+  await raf();
+  await raf();
+  document.documentElement.classList.remove('reftest-wait');
+}
+run();
+</script>
+</html>

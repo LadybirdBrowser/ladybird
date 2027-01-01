@@ -1375,8 +1375,9 @@ bool EventLoop::finish_ended_rendering_update_as_its_layout_flew(StyleLeftNothin
             return false;
         }
         // NB: The layout that flew made the first boxes with content-visibility: auto, which skip their contents until
-        //     step 16 determines whether they are relevant to the user.
-        if (document.has_boxes_with_auto_content_visibility()) {
+        //     step 16 determines whether they are relevant to the user. Or it made the first boxes with a default anchor,
+        //     and step 16 determines whether they hide with it.
+        if (document.has_boxes_with_auto_content_visibility() || Layout::RustFFI::document_host_last_layout_had_default_anchors(document.render_host())) {
             m_rendering_update_in_flight->flown_layout_left_document_unlaid = true;
             return false;
         }

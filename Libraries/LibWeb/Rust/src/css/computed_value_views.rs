@@ -129,6 +129,10 @@ impl LengthPercentageRef<'_> {
         matches!(self.value, StyleValueData::Calculated(calculated) if calculated.rust_calculation.node().contains_anchor_function())
     }
 
+    pub(crate) fn references_default_anchor(self) -> bool {
+        crate::css::calc::style_value_references_default_anchor(self.value)
+    }
+
     /// The value in CSS pixels, without rounding it to the precision of CssPixels, for geometry that is scaled after
     /// it resolves, as SVG content in objectBoundingBox units is.
     pub(crate) fn to_px_without_rounding(self, reference: CssPixels) -> f64 {
@@ -399,6 +403,26 @@ impl ComputedSize {
             ComputedSizeKind::FitContent => self
                 .fit_content_available_space()
                 .map_or(CssPixels::default(), |available_space| available_space.to_px(reference)),
+        }
+    }
+
+    /// Whether the size holds an anchor function of the default anchor.
+    pub(crate) fn references_default_anchor(&self) -> bool {
+        if let Some((basis, calculation)) = self
+            .value
+            .style_value()
+            .and_then(crate::css::calc_size::calc_size_arguments)
+        {
+            return [basis, calculation]
+                .into_iter()
+                .any(crate::css::calc::style_value_references_default_anchor);
+        }
+        match self.kind {
+            ComputedSizeKind::Calculated => self.length_percentage().references_default_anchor(),
+            ComputedSizeKind::FitContent => self
+                .fit_content_available_space()
+                .is_some_and(LengthPercentageRef::references_default_anchor),
+            _ => false,
         }
     }
 

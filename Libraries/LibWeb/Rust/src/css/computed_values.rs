@@ -5979,8 +5979,8 @@ impl AnchorValues {
             has_position_try_order: false,
             position_try_order: 0,
             position_visibility_always: false,
-            position_visibility_anchors_valid: false,
-            position_visibility_anchors_visible: true,
+            position_visibility_anchor_valid: false,
+            position_visibility_anchor_visible: true,
             position_visibility_no_overflow: false,
         }
     }

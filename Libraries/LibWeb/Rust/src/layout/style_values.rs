@@ -61,6 +61,16 @@ impl InsetValue<'_> {
         }
     }
 
+    pub(crate) fn references_default_anchor(self) -> bool {
+        match self {
+            Self::FromStyle(value) => value
+                .length_percentage()
+                .is_some_and(|length_percentage| length_percentage.references_default_anchor()),
+            Self::BareAnchor(value) => crate::css::calc::style_value_references_default_anchor(value),
+            Self::Resolved(_) => false,
+        }
+    }
+
     /// The calculated style value carrying the anchor() function, for the
     /// abspos engine's anchor-aware resolution.
     pub(crate) fn anchor_bearing_calculated(self) -> *const c_void {

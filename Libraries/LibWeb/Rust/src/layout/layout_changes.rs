@@ -45,6 +45,8 @@ pub(crate) enum LayoutChange {
     },
     /// See [`LayoutNodeArena::mark_boxes_with_position_options_for_layout`].
     RelayoutBoxesWithPositionOptions,
+    /// Whether the default anchor box of each positioned box is clipped by intervening boxes.
+    SetDefaultAnchorsClipped(Box<[(NodeSlotId, bool)]>),
     /// The box takes `marks`.
     MarkBox {
         target: super::tree_update_marks::MarkedBox,
@@ -216,6 +218,7 @@ impl LayoutChange {
             | Self::SetNeedsFullLayoutTreeUpdate
             | Self::RelayoutUsersOfFontLists { .. }
             | Self::RelayoutBoxesWithPositionOptions
+            | Self::SetDefaultAnchorsClipped(_)
             | Self::MarkBox { .. }
             | Self::ApplyLayoutTreeUpdateMark { .. }
             | Self::RecordPartialRelayoutEscape
@@ -293,6 +296,11 @@ impl LayoutChange {
             Self::VerifyReusedLayouts => arena.verify_reused_layouts(),
             Self::RelayoutUsersOfFontLists { font_lists } => arena.relayout_users_of_font_lists(&font_lists),
             Self::RelayoutBoxesWithPositionOptions => arena.mark_boxes_with_position_options_for_layout(),
+            Self::SetDefaultAnchorsClipped(boxes) => {
+                for (positioned, is_clipped) in boxes {
+                    arena.set_default_anchor_is_clipped(positioned, is_clipped);
+                }
+            }
             Self::MarkBox { target, marks } => marks.apply(arena, target),
             Self::ApplyLayoutTreeUpdateMark { node, mark } => arena.apply_layout_tree_update_mark(node, mark),
             Self::RecordPartialRelayoutEscape => arena.record_partial_relayout_escape(),
@@ -649,6 +657,10 @@ pub(crate) fn discard_layout_of_skipped_contents(host: &DocumentHost) {
     if host.has_skipped_contents_laid_out().replace(false) {
         queue(host, LayoutChange::DiscardLayoutOfSkippedContents);
     }
+}
+
+pub(crate) fn set_default_anchors_clipped(host: &DocumentHost, boxes: Vec<(NodeSlotId, bool)>) {
+    queue(host, LayoutChange::SetDefaultAnchorsClipped(boxes.into_boxed_slice()));
 }
 
 pub(crate) fn set_elements_relevant_to_the_user(host: &DocumentHost, elements: Vec<(StyleNodeID, bool)>) {

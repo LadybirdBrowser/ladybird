@@ -45,6 +45,8 @@
   "alternate-reverse",
   "always",
   "anchor-center",
+  "anchor-valid",
+  "anchor-visible",
   "anchors-valid",
   "anchors-visible",
   "anonymous",

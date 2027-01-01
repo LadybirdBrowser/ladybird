@@ -2,16 +2,15 @@ Harness status: OK
 
 Found 39 tests
 
-33 Pass
-6 Fail
+39 Pass
 Pass	Can set 'position-visibility' to CSS-wide keywords: initial
 Pass	Can set 'position-visibility' to CSS-wide keywords: inherit
 Pass	Can set 'position-visibility' to CSS-wide keywords: unset
 Pass	Can set 'position-visibility' to CSS-wide keywords: revert
 Pass	Can set 'position-visibility' to var() references:  var(--A)
 Pass	Can set 'position-visibility' to the 'always' keyword: always
-Fail	Can set 'position-visibility' to the 'anchor-valid' keyword: anchor-valid
-Fail	Can set 'position-visibility' to the 'anchor-visible' keyword: anchor-visible
+Pass	Can set 'position-visibility' to the 'anchor-valid' keyword: anchor-valid
+Pass	Can set 'position-visibility' to the 'anchor-visible' keyword: anchor-visible
 Pass	Can set 'position-visibility' to the 'no-overflow' keyword: no-overflow
 Pass	Setting 'position-visibility' to a length: 0px throws TypeError
 Pass	Setting 'position-visibility' to a length: -3.14em throws TypeError
@@ -39,7 +38,7 @@ Pass	Setting 'position-visibility' to a number: calc(2 + 3) throws TypeError
 Pass	Setting 'position-visibility' to a transform: translate(50%, 50%) throws TypeError
 Pass	Setting 'position-visibility' to a transform: perspective(10em) throws TypeError
 Pass	Setting 'position-visibility' to a transform: translate3d(0px, 1px, 2px) translate(0px, 1px) rotate3d(1, 2, 3, 45deg) rotate(45deg) scale3d(1, 2, 3) scale(1, 2) skew(1deg, 1deg) skewX(1deg) skewY(45deg) perspective(1px) matrix3d(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16) matrix(1, 2, 3, 4, 5, 6) throws TypeError
-Fail	'position-visibility' does not support 'anchor-valid anchor-visible'
-Fail	'position-visibility' does not support 'anchor-valid no-overflow'
-Fail	'position-visibility' does not support 'anchor-visible no-overflow'
-Fail	'position-visibility' does not support 'anchor-valid anchor-visible no-overflow'
+Pass	'position-visibility' does not support 'anchor-valid anchor-visible'
+Pass	'position-visibility' does not support 'anchor-valid no-overflow'
+Pass	'position-visibility' does not support 'anchor-visible no-overflow'
+Pass	'position-visibility' does not support 'anchor-valid anchor-visible no-overflow'
