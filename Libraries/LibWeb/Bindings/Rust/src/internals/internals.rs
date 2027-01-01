@@ -95,6 +95,10 @@ use crate::page::media_context_menu::{
 use crate::page::media_elements::document_is_playing_audio;
 use crate::page::state::{PageState, PageStateRef};
 use crate::page::text_services::{TextService, editing_services};
+use crate::permissions::permissions::PermissionName;
+use crate::permissions_api::permission_status::PermissionState;
+use crate::permissions_api::permission_store::cached_origins_for_testing;
+use crate::permissions_api::permissions::{DeviceIsNamed, request_permission_to_use};
 use crate::service_worker::service_worker::ServiceWorker;
 use crate::streams::readable_stream::ReadableStream;
 use crate::web_assembly::is_object_of_webassembly;
@@ -537,8 +541,6 @@ unsafe extern "C" {
         has_cookie: &mut bool,
     ) -> bool;
     fn web_internals_set_environments_top_level_url(window: *mut c_void, url: usize);
-    fn web_internals_request_permission(exception: *mut HookException, window: *mut c_void, name: usize)
-    -> *mut c_void;
     fn web_internals_set_permission(window: *mut c_void, name: usize, state: usize) -> *mut c_void;
     fn web_internals_request_display_capture(
         exception: *mut HookException,
@@ -547,7 +549,6 @@ unsafe extern "C" {
         windows: bool,
     ) -> *mut c_void;
     fn web_internals_advance_permission_clock(window: *mut c_void, milliseconds: u64) -> *mut c_void;
-    fn web_internals_permission_cache_origins(strings: *mut c_void, append: unsafe extern "C" fn(*mut c_void, usize));
     fn web_internals_decoded_image_frame_size(image: *mut c_void) -> usize;
     fn web_internals_dispatch_user_activated_event(
         exception: *mut HookException,
@@ -4575,14 +4576,27 @@ impl Internals {
         cx: &mut BrandedCallContext<'w>,
         name: Utf16String,
     ) -> WebIdlResult<world::Promise<'w>> {
-        let mut exception = HookException::new();
-        // SAFETY: The window is live, the slot holds no exception, and the name is lent for the call.
-        let promise =
-            unsafe { web_internals_request_permission(&raw mut exception, self.window.as_ptr(), name.raw_identity()) };
-        if promise.is_null() {
-            return Err(hook_exception(cx.vm(), &mut exception));
-        }
-        Ok(cpp_promise(cx, promise))
+        let Some(name) = PermissionName::from_name(&name) else {
+            return Err(Exception::type_error("Unknown permission"));
+        };
+        let pending = PendingAnswer::new(cx);
+        let settings = self.window.relevant_settings_object();
+        request_permission_to_use(
+            cx.vm(),
+            name,
+            &settings,
+            DeviceIsNamed::No,
+            pending,
+            |vm, pending, state| {
+                let state = match state {
+                    PermissionState::Granted => "granted",
+                    PermissionState::Denied => "denied",
+                    PermissionState::Prompt => "prompt",
+                };
+                pending.resolve(vm, Utf16String::from_utf8(state));
+            },
+        );
+        Ok(pending.promise.load_as_operation_result(cx))
     }
 
     pub(crate) fn set_permission<'w>(
@@ -4625,10 +4639,7 @@ impl Internals {
     }
 
     pub(crate) fn permission_cache_origins(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Vec<Utf16String>> {
-        let mut strings: Vec<Utf16String> = Vec::new();
-        // SAFETY: The strings are lent for the call.
-        unsafe { web_internals_permission_cache_origins((&raw mut strings).cast(), append_string) };
-        Ok(strings)
+        Ok(cached_origins_for_testing())
     }
 
     pub(crate) fn decoded_image_frame_size(

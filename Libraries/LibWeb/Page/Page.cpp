@@ -2177,6 +2177,7 @@ void web_page_client_request_fullscreen(PageClient&, FullscreenClientRequest, HT
 void web_page_client_page_did_exit_picture_in_picture(PageClient&);
 void web_page_client_page_did_change_picture_in_picture_video_size(PageClient&, Gfx::IntSize const&);
 void web_page_client_request_geolocation(PageClient&, GeolocationClientRequest, u64 id, DOM::Document&);
+void web_page_client_request_permission(PageClient&, DOM::Document&, Permissions::PermissionName, bool names_device, GC::Cell& request, void (*on_answer)(GC::Cell*, Permissions::EffectiveState));
 void web_page_client_request_spell_check(PageClient&, FlatPtr text, GC::Cell& request, void (*on_answer)(GC::Cell*, ReadonlySpan<SpellingError>));
 void web_page_client_request_writing_suggestion(PageClient&, FlatPtr text, u32 caret_offset, GC::Cell& request, void (*on_answer)(GC::Cell*, SuggestionABI const*));
 void web_page_client_request_text_replacement(PageClient&, FlatPtr text, GC::Cell& request, void (*on_answer)(GC::Cell*, SuggestionABI const*));
@@ -2438,6 +2439,13 @@ void web_page_client_request_geolocation(PageClient& page_client, GeolocationCli
         return page_client.page_did_stop_geolocation_position_watch(id);
     }
     VERIFY_NOT_REACHED();
+}
+
+void web_page_client_request_permission(PageClient& page_client, DOM::Document& document, Permissions::PermissionName name, bool names_device, GC::Cell& request, void (*on_answer)(GC::Cell*, Permissions::EffectiveState))
+{
+    page_client.page_did_request_permission(document.id(), Utf16String::from_utf8(Permissions::to_string(name)), names_device, GC::create_function(page_client.heap(), GC::captures(GC::Ref { request }, on_answer), [](auto& request, auto& on_answer, Permissions::EffectiveState answer) {
+        on_answer(request.ptr(), answer);
+    }));
 }
 
 void web_page_client_request_spell_check(PageClient& page_client, FlatPtr text, GC::Cell& request, void (*on_answer)(GC::Cell*, ReadonlySpan<SpellingError>))

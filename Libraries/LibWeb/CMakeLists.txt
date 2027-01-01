@@ -196,7 +196,6 @@ set(SOURCES
     Painting/DocumentPaintState.cpp
     Painting/PaintingRustBridge.cpp
     PermissionsAPI/Permissions.cpp
-    PermissionsAPI/PermissionStore.cpp
     PointerLock/PointerLock.cpp
     Platform/EventLoopPlugin.cpp
     Platform/FontPlugin.cpp

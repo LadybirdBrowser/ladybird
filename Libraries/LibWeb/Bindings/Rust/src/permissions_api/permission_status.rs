@@ -29,6 +29,7 @@ use crate::permissions_api::permissions::{PermissionDescriptor, permission_query
 
 // https://w3c.github.io/permissions/#dom-permissionstate
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
 pub(crate) enum PermissionState {
     Granted,
     Denied,
