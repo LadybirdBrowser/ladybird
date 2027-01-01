@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<style>
+    #block::before {
+        content: "A" url(../../../Assets/pq16-ramp-64x36.png) url(../../../Assets/120.png);
+        display: block;
+        width: 200px;
+        height: 2000px;
+    }
+</style>
+<div id="block"></div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(done => {
+        new PerformanceObserver(list => {
+            // NB: The text and the smaller image can be painted before, with entries of their own.
+            const entry = list.getEntries().find(entry => entry.url.endsWith("120.png"));
+            if (!entry)
+                return;
+            println(`${entry.id}: ${entry.url.split("/").pop()}, size ${entry.size}`);
+            done();
+        }).observe({ type: "largest-contentful-paint", buffered: true });
+    });
+</script>

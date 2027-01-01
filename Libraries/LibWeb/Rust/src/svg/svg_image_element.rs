@@ -257,7 +257,7 @@ fn process_an_image_that_finished_loading(main_thread: &mut MainThread<'_>, imag
     let url = ak::Utf16String::from_utf8(href.serialize(ExcludeFragment::No));
     (image_hooks::hooks(main_thread).process_an_image_that_finished_loading)(
         image.cell(),
-        0,
+        crate::layout::paint_timing::BoxShowingImage::default(),
         url,
         state.image.image_data(),
     );

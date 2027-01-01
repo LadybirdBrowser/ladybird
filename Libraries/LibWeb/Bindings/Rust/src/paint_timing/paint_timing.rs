@@ -14,7 +14,7 @@ use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell,
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::decoded_image::DecodedImageDataRef;
 use libweb_rust::paint_timing::{
-    ImageElement, PaintedContent, paint_timing_frame, root_is, stop_noting_text_for_first_paint,
+    BoxShowingImage, ImageElement, PaintedContent, paint_timing_frame, root_is, stop_noting_text_for_first_paint,
     text_may_await_first_paint,
 };
 
@@ -48,8 +48,9 @@ pub(crate) struct ImageRequestInfo {
 pub(crate) struct PendingImageRecord {
     /// element, an Element
     pub(crate) element: CppCell,
-    /// NB: The kind of pseudo-element of the element whose box shows the image, or 0 for the box of the element itself.
-    pub(crate) generated_for: u8,
+    /// NB: Which box of the element shows the image.
+    #[gc(untraced = "holds no cells")]
+    pub(crate) shown_by: BoxShowingImage,
     /// request, an image request
     pub(crate) request: ImageRequestInfo,
     /// loadTime, a DOMHighResTimeStamp
@@ -60,7 +61,7 @@ impl PendingImageRecord {
     pub(crate) fn image_element(&self) -> ImageElement<'_> {
         ImageElement {
             element: element_node_cell(&self.element),
-            generated_for: self.generated_for,
+            shown_by: self.shown_by,
         }
     }
 }
@@ -148,7 +149,7 @@ fn window_tracking_painted_images_and_text(vm: &Vm, document: &CppDocument) -> O
 /// https://w3c.github.io/paint-timing/#process-an-image-that-finished-loading
 pub(crate) fn process_an_image_that_finished_loading(
     element: &NodeCell,
-    generated_for: u8,
+    shown_by: BoxShowingImage,
     url: Utf16String,
     image_data: Option<DecodedImageDataRef>,
 ) {
@@ -178,7 +179,7 @@ pub(crate) fn process_an_image_that_finished_loading(
         .borrow_mut(vm)
         .push(PendingImageRecord {
             element: CppCell::of_node(element),
-            generated_for,
+            shown_by,
             request: ImageRequestInfo { url, natural_size },
             load_time: now,
         });
