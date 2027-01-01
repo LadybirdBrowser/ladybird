@@ -1178,6 +1178,74 @@ impl ArrayBuffer {
         block.copy_to_block(&block, source_offset, destination_offset, count, ByteCopy::Move);
     }
 
+    pub(super) fn sort_elements(&self, offset: usize, element_type: ElementType, count: usize) {
+        use ElementType::*;
+        if count < 2 {
+            return;
+        }
+
+        // NB: CompareTypedArrayElements orders -0 before +0 and all NaNs last.
+        //     Treat the bits as signed integers, reversing the magnitude of
+        //     negative numbers and clearing the sign of negative NaNs.
+        fn sort_floats<T: num_traits::PrimInt + num_traits::Signed>(values: &mut [T], infinity: T) {
+            let magnitude_mask = T::max_value();
+            for bits in &mut *values {
+                if *bits < T::zero() {
+                    let magnitude = *bits & magnitude_mask;
+                    *bits = if magnitude > infinity {
+                        magnitude
+                    } else {
+                        *bits ^ magnitude_mask
+                    };
+                }
+            }
+            values.sort_unstable();
+            for bits in values {
+                if *bits < T::zero() {
+                    *bits = *bits ^ magnitude_mask;
+                }
+            }
+        }
+
+        let block = self.data_block.borrow();
+        let size = element_type.size();
+        // SAFETY: The range is checked and only this thread accesses it.
+        //         Sorting primitive values cannot re-enter the VM.
+        let bytes = unsafe { &mut *block.unshared_bytes(offset, size, count) };
+        match element_type {
+            // OPTIMIZATION: Once there are at least as many bytes as possible
+            //               values, count each value instead of comparing pairs.
+            Int8 | Uint8 | Uint8Clamped if bytes.len() > usize::from(u8::MAX) => {
+                let mut counts = [0usize; 256];
+                for &byte in bytes.iter() {
+                    counts[usize::from(byte)] += 1;
+                }
+                let first = if element_type == Int8 { i8::MIN as u8 } else { 0 };
+                let mut start = 0;
+                for rank in 0..=u8::MAX {
+                    let byte = first.wrapping_add(rank);
+                    let end = start + counts[usize::from(byte)];
+                    bytes[start..end].fill(byte);
+                    start = end;
+                }
+            }
+            Uint8 | Uint8Clamped => bytes.sort_unstable(),
+            Int8 => bytemuck::cast_slice_mut::<_, i8>(bytes).sort_unstable(),
+            Int16 => bytemuck::cast_slice_mut::<_, i16>(bytes).sort_unstable(),
+            Uint16 => bytemuck::cast_slice_mut::<_, u16>(bytes).sort_unstable(),
+            Int32 => bytemuck::cast_slice_mut::<_, i32>(bytes).sort_unstable(),
+            Uint32 => bytemuck::cast_slice_mut::<_, u32>(bytes).sort_unstable(),
+            BigInt64 => bytemuck::cast_slice_mut::<_, i64>(bytes).sort_unstable(),
+            BigUint64 => bytemuck::cast_slice_mut::<_, u64>(bytes).sort_unstable(),
+            Float16 => sort_floats(
+                bytemuck::cast_slice_mut(bytes),
+                f64_to_binary16_bits(f64::INFINITY) as i16,
+            ),
+            Float32 => sort_floats(bytemuck::cast_slice_mut(bytes), f32::INFINITY.to_bits() as i32),
+            Float64 => sort_floats(bytemuck::cast_slice_mut(bytes), f64::INFINITY.to_bits() as i64),
+        }
+    }
+
     pub(super) fn reverse_elements(&self, offset: usize, size: usize, count: usize) {
         if count < 2 {
             return;

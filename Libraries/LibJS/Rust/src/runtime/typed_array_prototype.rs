@@ -6,7 +6,6 @@
 
 use ak::Utf16String;
 
-use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -61,48 +60,42 @@ fn typed_array_from_this(vm: &Vm) -> ThrowCompletionOr<Gc<TypedArrayBase>> {
 /// for `length` elements and the target is either the source itself or a fresh array of its kind.
 fn sort_typed_array(
     vm: &Vm,
-    source: &TypedArrayBase,
-    target: &TypedArrayBase,
+    source: Gc<TypedArrayBase>,
+    target: Gc<TypedArrayBase>,
     length: usize,
     comparefn: Option<Gc<FunctionObject>>,
 ) -> ThrowCompletionOr<()> {
-    // All integer indices below length are own elements. Reading them cannot run script or
-    // shrink the buffer. Keep the snapshot rooted while the comparator runs.
-    let items = MarkedVec::with_capacity(vm, length);
-    let offset = source.byte_offset();
-    let stride = source.element_size();
-    for index in 0..length {
-        items.push(source.get_value_from_buffer(vm, offset + index * stride, Order::Unordered));
-    }
-    // NB: This is the order of CompareTypedArrayElements ( x, y, comparefn ),
-    //     https://tc39.es/ecma262/#sec-comparetypedarrayelements
-    let items = if let Some(comparefn) = comparefn {
-        sort_items_with_comparator(vm, items, comparefn)?
-    } else if source.content_type() == ContentType::Number {
-        // OPTIMIZATION: Without comparefn, CompareTypedArrayElements orders numbers like total_cmp() does: -0 comes
-        //               before +0, and NaN, which only ever is the positive one here, comes last. Numbers that compare
-        //               equal are the same, so the sort need not be stable.
-        items
-            .values_mut()
-            .sort_unstable_by(|x, y| x.as_f64().total_cmp(&y.as_f64()));
-        items
-    } else {
-        items
-            .values_mut()
-            .sort_by(|x, y| x.as_bigint().big_integer().cmp(y.as_bigint().big_integer()));
-        items
+    let Some(comparefn) = comparefn else {
+        // OPTIMIZATION: Sort in the result itself unless another agent could
+        //               observe the intermediate swaps. In that case write the
+        //               sorted values back to the shared view in index order.
+        let result = if target.viewed_array_buffer().is_shared_array_buffer() {
+            typed_array_create_same_type(vm, &target, length)?
+        } else {
+            target
+        };
+        if source != result {
+            copy_typed_array_values(&source, &result, 0..length, ElementOrder::Forward);
+        }
+        result
+            .viewed_array_buffer()
+            .sort_elements(result.byte_offset(), result.kind().element_type(), length);
+        if result != target {
+            copy_typed_array_values(&result, &target, 0..length, ElementOrder::Forward);
+        }
+        return Ok(());
     };
 
-    // The comparator may have detached or resized the buffer. Stores outside the new view
-    // have no effect. All the values came from this kind of typed array, so conversion cannot
-    // run script, and a shared buffer can only grow.
-    let record = make_typed_array_with_buffer_witness_record(target, Order::SeqCst);
-    if !is_typed_array_out_of_bounds(&record) {
-        let offset = target.byte_offset();
-        for index in 0..length.min(typed_array_length(&record)) {
-            let value = items.get(index).expect("the index is in bounds");
-            target.set_value_in_buffer(vm, offset + index * stride, value, Order::Unordered);
-        }
+    // NB: Snapshot the values before the comparator can mutate the source.
+    let items = source.element_list(vm, length);
+    let items = sort_items_with_comparator(vm, items, comparefn)?;
+
+    // NB: The comparator may have detached or shrunk the buffer.
+    let stride = source.element_size();
+    let offset = target.byte_offset();
+    let count = length.min(target.length_or_zero());
+    for (index, value) in items.values()[..count].iter().enumerate() {
+        target.set_value_in_buffer(vm, offset + index * stride, *value, Order::Unordered);
     }
     Ok(())
 }
@@ -1421,7 +1414,7 @@ impl TypedArrayPrototype {
 
         // 7. Let sortedList be ? SortIndexedProperties(obj, len, SortCompare, read-through-holes).
         // NB: The helper makes SortCompare, and also writes the sorted elements back to the original view.
-        sort_typed_array(vm, &typed_array, &typed_array, length, comparefn)?;
+        sort_typed_array(vm, typed_array, typed_array, length, comparefn)?;
 
         // 10. Return obj.
         Ok(Value::from_object(typed_array))
@@ -1583,7 +1576,7 @@ impl TypedArrayPrototype {
 
         // 8. Let sortedList be ? SortIndexedProperties(O, len, SortCompare, read-through-holes).
         // NB: The helper makes SortCompare, and also writes the sorted elements to the new view.
-        sort_typed_array(vm, &typed_array, &array, length, comparefn)?;
+        sort_typed_array(vm, typed_array, array, length, comparefn)?;
 
         // 11. Return A.
         Ok(Value::from_object(array))

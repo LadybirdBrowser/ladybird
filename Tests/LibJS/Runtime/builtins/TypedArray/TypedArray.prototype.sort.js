@@ -152,3 +152,18 @@ test("growing the buffer during comparison leaves the new elements alone", () =>
     });
     expect(Array.from(array)).toEqual([1n, 2n, 3n, 9n]);
 });
+
+test("sort a subview of signed and unsigned 64-bit integers", () => {
+    for (const Buffer of [ArrayBuffer, SharedArrayBuffer]) {
+        const all = new BigUint64Array(new Buffer(6 * BigUint64Array.BYTES_PER_ELEMENT));
+        const signBit = 1n << 63n;
+        all.set([17n, signBit, signBit - 1n, -1n, 0n, 23n]);
+        const signed = new BigInt64Array(all.buffer, 8, 4);
+        expect(Array.from(signed.toSorted())).toEqual([-signBit, -1n, 0n, signBit - 1n]);
+        expect(signed[0]).toBe(-signBit);
+        signed.sort();
+        expect(Array.from(all)).toEqual([17n, signBit, (1n << 64n) - 1n, 0n, signBit - 1n, 23n]);
+        all.subarray(1, 5).sort();
+        expect(Array.from(all)).toEqual([17n, 0n, signBit - 1n, signBit, (1n << 64n) - 1n, 23n]);
+    }
+});
