@@ -1,0 +1,53 @@
+<!doctype html>
+<html class="reftest-wait">
+    <link rel="match" href="../expected/canvases-are-shown-after-the-compositor-is-lost-ref.html" />
+    <style>
+        canvas {
+            display: block;
+            width: 100px;
+            height: 100px;
+        }
+    </style>
+    <canvas id="redrawn" width="1" height="1"></canvas>
+    <canvas id="placeholder" width="1" height="1"></canvas>
+    <canvas id="lost" width="1" height="1"></canvas>
+    <script>
+        const fill = (context, color) => {
+            context.fillStyle = color;
+            context.fillRect(0, 0, 1, 1);
+        };
+        const hasFrame = canvas => {
+            const probe = document.createElement("canvas").getContext("2d");
+            probe.drawImage(canvas, 0, 0);
+            return probe.getImageData(0, 0, 1, 1).data[3] === 255;
+        };
+        const animationFrame = () => new Promise(requestAnimationFrame);
+
+        window.addEventListener("load", async () => {
+            const workerSource = `
+                const fill = ${fill};
+                onmessage = event => fill(event.data.getContext("2d"), "green");
+            `;
+            const worker = new Worker(URL.createObjectURL(new Blob([workerSource])));
+            const offscreenCanvas = placeholder.transferControlToOffscreen();
+            worker.postMessage(offscreenCanvas, [offscreenCanvas]);
+            while (!hasFrame(placeholder)) await animationFrame();
+
+            fill(lost.getContext("2d"), "red");
+            lost.addEventListener("contextlost", event => event.preventDefault());
+            const context = redrawn.getContext("2d");
+            fill(context, "red");
+            const restored = new Promise(resolve => redrawn.addEventListener("contextrestored", resolve));
+            await animationFrame();
+            await animationFrame();
+
+            // The worker keeps its connection, so it has no reason to draw again.
+            internals.disconnectCompositor(false);
+            await restored;
+            fill(context, "green");
+            await animationFrame();
+            await animationFrame();
+            document.documentElement.classList.remove("reftest-wait");
+        });
+    </script>
+</html>

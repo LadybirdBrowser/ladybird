@@ -253,10 +253,10 @@ void CompositorHost::discard_canvas_2d_stream()
     web_canvas_2d_stream_discard(m_canvas_2d_stream);
 }
 
-void CompositorHost::commit_placeholder_canvas(Web::Compositor::PlaceholderCanvasLink link, Optional<Compositing::CanvasId> source_canvas_id, Gfx::IntSize size, bool origin_clean)
+void CompositorHost::commit_placeholder_canvas(PlaceholderCanvasToken token, Optional<Compositing::CanvasId> source_canvas_id, Gfx::IntSize size, bool origin_clean)
 {
     if (auto* connection = compositor_connection())
-        RustFFI::compositor_connection_commit_placeholder_canvas(connection, link.canvas_id.value(), link.secret, to_ffi(source_canvas_id), size, origin_clean);
+        RustFFI::compositor_connection_commit_placeholder_canvas(connection, token.high, token.low, to_ffi(source_canvas_id), size, origin_clean);
 }
 
 bool CompositorHost::rasterize_image(Layout::RustFFI::FfiImageRasterization const& image, NonnullRefPtr<Gfx::Bitmap> target) const

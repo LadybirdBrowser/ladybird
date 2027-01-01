@@ -10,106 +10,146 @@
 use super::CompositorCore;
 use crate::host::WebContentClientId;
 use crate::raster_host::SharedMemory;
-use crate::surfaces::painting_surface::PaintingSurface;
 use crate::surfaces::presentable_surface::PresentableSurfacePool;
 use crate::webgl::host::MappedMemory;
 use ak::time::MonotonicTime;
 use libcompositing_rust::display_list::commands::CanvasId;
 use libcompositing_rust::ipc_types::compositor_web_content_client::messages::PlaceholderCanvasCommitted;
-use libcompositing_rust::ipc_types::{Gfx_AlphaType, Web_Bindings_PredefinedColorSpace};
+use libcompositing_rust::ipc_types::{
+    Compositing_PlaceholderCanvasToken as Token, Gfx_AlphaType, Web_Bindings_PredefinedColorSpace,
+};
 use libcompositing_rust::scrolling::CompositorContextId;
 use libgfx_rust::{IntRect, IntSize};
 use std::collections::HashMap;
-use std::rc::Rc;
 
 struct PlaceholderCanvas {
     owner: WebContentClientId,
-    /// Who commits a frame proves with the secret that the owner handed it the canvas.
-    secret: u64,
+    canvas_id: CanvasId,
     presented_surfaces: PresentableSurfacePool,
     size: IntSize,
     is_origin_clean: bool,
 }
 
+/// What an OffscreenCanvas committed.
+#[derive(Clone, Copy)]
+pub(super) struct PlaceholderCanvasCommit {
+    pub client: WebContentClientId,
+    /// Empty where the OffscreenCanvas has no pixels.
+    pub source_canvas_id: Option<CanvasId>,
+    pub size: IntSize,
+    pub is_origin_clean: bool,
+}
+
 #[derive(Default)]
-pub struct PlaceholderCanvases(HashMap<CanvasId, PlaceholderCanvas>);
+pub struct PlaceholderCanvases {
+    placeholders: HashMap<Token, PlaceholderCanvas>,
+    /// What each OffscreenCanvas committed last, a frame only while its canvas exists. An OffscreenCanvas that does not
+    /// draw again has nobody to tell it of a placeholder that was allocated after its commit.
+    last_commits: HashMap<Token, PlaceholderCanvasCommit>,
+}
 
 impl PlaceholderCanvases {
     fn of_client(&self, client: WebContentClientId, canvas_id: CanvasId) -> Option<&PlaceholderCanvas> {
-        self.0.get(&canvas_id).filter(|placeholder| placeholder.owner == client)
+        self.placeholders
+            .values()
+            .find(|placeholder| placeholder.owner == client && placeholder.canvas_id == canvas_id)
+    }
+
+    pub(super) fn source_was_destroyed(&mut self, client: WebContentClientId, canvas_id: CanvasId) {
+        self.last_commits
+            .retain(|_, commit| commit.client != client || commit.source_canvas_id != Some(canvas_id));
     }
 }
 
 impl CompositorCore {
-    /// Answers the placeholder and its secret.
-    pub fn allocate_placeholder_canvas(&self, owner: WebContentClientId, size: IntSize) -> (CanvasId, u64) {
+    pub(super) fn allocate_placeholder_canvas(
+        &self,
+        owner: WebContentClientId,
+        token: Token,
+        size: IntSize,
+        is_origin_clean: bool,
+        now: MonotonicTime,
+    ) -> Result<CanvasId, &'static str> {
         let canvas_id = CanvasId(self.raster.canvas_surfaces().reserve_ids(1));
-        let mut secret = [0; size_of::<u64>()];
-        ak::fill_with_random(&mut secret);
-        let secret = u64::from_ne_bytes(secret);
-        let placeholder = PlaceholderCanvas {
-            owner,
-            secret,
-            presented_surfaces: PresentableSurfacePool::default(),
-            size,
-            is_origin_clean: true,
+        let last_commit = {
+            let mut placeholders = self.placeholder_canvases.borrow_mut();
+            if placeholders.placeholders.contains_key(&token) {
+                return Err("WebContent allocated a placeholder canvas that there is already");
+            }
+            let placeholder = PlaceholderCanvas {
+                owner,
+                canvas_id,
+                presented_surfaces: PresentableSurfacePool::default(),
+                size,
+                is_origin_clean,
+            };
+            placeholders.placeholders.insert(token, placeholder);
+            placeholders.last_commits.get(&token).copied()
         };
-        self.placeholder_canvases.borrow_mut().0.insert(canvas_id, placeholder);
-        (canvas_id, secret)
+        if let Some(commit) = last_commit {
+            self.show_commit_in_placeholder_canvas(token, commit, now);
+        }
+        Ok(canvas_id)
     }
 
-    pub fn release_placeholder_canvas(&self, client: WebContentClientId, canvas_id: CanvasId) {
-        let mut placeholders = self.placeholder_canvases.borrow_mut();
-        if placeholders.of_client(client, canvas_id).is_none() {
-            return;
-        }
-        placeholders.0.remove(&canvas_id);
+    pub(super) fn release_placeholder_canvas(&self, client: WebContentClientId, token: Token) {
+        let canvas_id = {
+            let mut placeholders = self.placeholder_canvases.borrow_mut();
+            let Some(placeholder) = placeholders.placeholders.get(&token).filter(|it| it.owner == client) else {
+                return;
+            };
+            let canvas_id = placeholder.canvas_id;
+            placeholders.placeholders.remove(&token);
+            placeholders.last_commits.remove(&token);
+            canvas_id
+        };
         self.raster.canvas_surfaces().remove(client, canvas_id);
         self.canvas_was_destroyed(client, canvas_id);
     }
 
     pub fn forget_placeholder_canvases_of_client(&self, client: WebContentClientId) {
+        let mut placeholders = self.placeholder_canvases.borrow_mut();
+        placeholders
+            .placeholders
+            .retain(|_, placeholder| placeholder.owner != client);
+        placeholders.last_commits.retain(|_, commit| commit.client != client);
+    }
+
+    pub(super) fn commit_placeholder_canvas(&self, token: Token, commit: PlaceholderCanvasCommit, now: MonotonicTime) {
         self.placeholder_canvases
             .borrow_mut()
-            .0
-            .retain(|_, placeholder| placeholder.owner != client);
+            .last_commits
+            .insert(token, commit);
+        self.show_commit_in_placeholder_canvas(token, commit, now);
     }
 
     /// Has the placeholder show a copy of the frame, or nothing where the OffscreenCanvas has no pixels.
-    pub fn commit_placeholder_canvas(
-        &self,
-        canvas_id: CanvasId,
-        secret: u64,
-        frame: Option<&Rc<PaintingSurface>>,
-        size: IntSize,
-        is_origin_clean: bool,
-        now: MonotonicTime,
-    ) {
+    fn show_commit_in_placeholder_canvas(&self, token: Token, commit: PlaceholderCanvasCommit, now: MonotonicTime) {
         let _entered = self.enter();
 
-        let (owner, owner_knows_of_it) = {
+        let (owner, canvas_id, owner_knows_of_it) = {
             let mut placeholders = self.placeholder_canvases.borrow_mut();
-            let Some(placeholder) = placeholders
-                .0
-                .get_mut(&canvas_id)
-                .filter(|placeholder| placeholder.secret == secret)
-            else {
+            let Some(placeholder) = placeholders.placeholders.get_mut(&token) else {
                 return;
             };
             let surfaces = self.raster.canvas_surfaces();
-            if let Some(frame) = frame {
-                let pool = &mut placeholder.presented_surfaces;
-                let Some(surface) = self.raster.copy_into_surface_of_pool(pool, frame) else {
+            if let Some(source_canvas_id) = commit.source_canvas_id {
+                let Some(frame) = self.raster.surface_shown_by_canvas(commit.client, source_canvas_id) else {
                     return;
                 };
-                surfaces.show(placeholder.owner, canvas_id, &surface);
+                let pool = &mut placeholder.presented_surfaces;
+                let Some(surface) = self.raster.copy_into_surface_of_pool(pool, &frame) else {
+                    return;
+                };
+                surfaces.show(placeholder.owner, placeholder.canvas_id, &surface);
             } else {
-                surfaces.remove(placeholder.owner, canvas_id);
+                surfaces.remove(placeholder.owner, placeholder.canvas_id);
             }
-            let owner_knows_of_it = placeholder.size == size && placeholder.is_origin_clean == is_origin_clean;
-            placeholder.size = size;
-            placeholder.is_origin_clean = is_origin_clean;
-            (placeholder.owner, owner_knows_of_it)
+            let owner_knows_of_it =
+                placeholder.size == commit.size && placeholder.is_origin_clean == commit.is_origin_clean;
+            placeholder.size = commit.size;
+            placeholder.is_origin_clean = commit.is_origin_clean;
+            (placeholder.owner, placeholder.canvas_id, owner_knows_of_it)
         };
 
         // The contexts that drew the placeholder last show its new pixels next.
@@ -133,9 +173,9 @@ impl CompositorCore {
 
         if !owner_knows_of_it {
             let message = PlaceholderCanvasCommitted {
-                canvas_id,
-                size,
-                origin_clean: is_origin_clean,
+                token,
+                size: commit.size,
+                origin_clean: commit.is_origin_clean,
             };
             self.host.post_to_web_content(owner, message);
         }

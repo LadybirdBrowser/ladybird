@@ -1,0 +1,5 @@
+The placeholder shows what the worker drew
+The placeholder shows it again after the page lost the compositor
+A canvas transferred without a compositor shows what the worker drew
+A canvas transferred without a compositor takes the size that the worker gave it
+The placeholders show what the worker drew after it lost the compositor too

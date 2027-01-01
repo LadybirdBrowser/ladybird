@@ -72,6 +72,9 @@ extern "C" {
 // Defined in Bindings/Rust/src/canvas_2d/context_loss.rs.
 void web_canvas_2d_lose_contexts_of_this_thread();
 void web_canvas_2d_restore_contexts_of_this_thread();
+// Defined in Bindings/Rust/src/html/html_canvas_element.rs.
+void web_html_lose_placeholder_canvases_of_this_thread();
+void web_html_restore_placeholder_canvases_of_this_thread();
 // Defined in Bindings/Rust/src/web_gl/exports.rs.
 void web_webgl_lose_contexts_of_this_thread();
 void web_webgl_restore_contexts_of_this_thread();
@@ -1738,12 +1741,14 @@ void Page::prepare_canvas_contexts_for_compositing()
 
 void Page::lose_canvases()
 {
+    web_html_lose_placeholder_canvases_of_this_thread();
     web_canvas_2d_lose_contexts_of_this_thread();
     web_webgl_lose_contexts_of_this_thread();
 }
 
 void Page::restore_lost_canvases()
 {
+    web_html_restore_placeholder_canvases_of_this_thread();
     web_canvas_2d_restore_contexts_of_this_thread();
     web_webgl_restore_contexts_of_this_thread();
 }

@@ -443,7 +443,12 @@ impl compositor_web_content_client::Handler for MessagesFromCompositor {
     }
 
     fn placeholder_canvas_committed(&mut self, message: PlaceholderCanvasCommitted) -> Result<(), Misbehavior> {
-        self.tell(|host| (host.placeholder_canvas_committed)(message.canvas_id.0, message.size, message.origin_clean));
+        let PlaceholderCanvasCommitted {
+            token,
+            size,
+            origin_clean,
+        } = message;
+        self.tell(|host| (host.placeholder_canvas_committed)(token.high, token.low, size, origin_clean));
         Ok(())
     }
 

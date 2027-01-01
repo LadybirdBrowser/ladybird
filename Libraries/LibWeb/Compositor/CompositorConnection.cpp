@@ -21,7 +21,7 @@
 #include <LibWeb/Page/Page.h>
 
 // Defined in Bindings/Rust/src/html/html_canvas_element.rs.
-extern "C" void web_html_placeholder_canvas_frame_committed(u64 canvas_id, Gfx::IntSize, bool origin_clean);
+extern "C" void web_html_placeholder_canvas_frame_committed(u64 token_high, u64 token_low, Gfx::IntSize, bool origin_clean);
 
 extern "C" {
 

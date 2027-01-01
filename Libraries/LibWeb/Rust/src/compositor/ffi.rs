@@ -13,7 +13,9 @@ use crate::painting::drawn_image::{EncodedImage, EncodedImageHandle};
 use ak::Span;
 use libcompositing_rust::display_list::commands::{CanvasId, CompositorContextId, ImageFrameResourceId};
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::*;
-use libcompositing_rust::ipc_types::{Compositing_ScreenshotRequestId, Compositing_WindowResizingInProgress};
+use libcompositing_rust::ipc_types::{
+    Compositing_PlaceholderCanvasToken, Compositing_ScreenshotRequestId, Compositing_WindowResizingInProgress,
+};
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{IntPoint, IntSize};
 use libipc_rust::cpp_connection::encode_for_cpp;
@@ -58,7 +60,7 @@ pub struct FfiCompositorConnectionHost {
     ///     message of the connection, where no code holds a token.
     pub paint_contexts_for_screenshot: extern "C" fn(context_ids: Span<'_, u64>),
     pub did_lose_webgl_context: extern "C" fn(canvas_id: u64),
-    pub placeholder_canvas_committed: extern "C" fn(canvas_id: u64, size: IntSize, origin_clean: bool),
+    pub placeholder_canvas_committed: extern "C" fn(token_high: u64, token_low: u64, size: IntSize, origin_clean: bool),
 }
 
 /// What C++ has an answer handed to, once at most. It is destroyed without one if the connection goes away first.
@@ -321,15 +323,17 @@ pub extern "C" fn compositor_connection_stop_canvas_capture(connection: &Composi
 #[unsafe(no_mangle)]
 pub extern "C" fn compositor_connection_commit_placeholder_canvas(
     connection: &CompositorConnection,
-    canvas_id: u64,
-    secret: u64,
+    token_high: u64,
+    token_low: u64,
     source_canvas_id: Option<&u64>,
     size: IntSize,
     origin_clean: bool,
 ) {
     connection.post(CommitPlaceholderCanvas {
-        canvas_id: CanvasId(canvas_id),
-        secret,
+        token: Compositing_PlaceholderCanvasToken {
+            high: token_high,
+            low: token_low,
+        },
         source_canvas_id: source_canvas_id.copied().map(CanvasId),
         size,
         origin_clean,

@@ -12,6 +12,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libcompositing_rust::css_pixels::CssPixels;
+use libcompositing_rust::ipc_types::Compositing_PlaceholderCanvasToken;
 use libgfx_rust::IntSize;
 
 use crate::compositor::connection::CompositorConnection;
@@ -96,7 +97,10 @@ pub enum CanvasContextMode {
 pub struct CanvasPresentation {
     /// Whether the context drew something since it was presented last.
     pub has_unpresented_content: Cell<bool>,
-    /// The id of the canvas that the OffscreenCanvas of a placeholder canvas element commits frames to.
+    /// What the OffscreenCanvas of a placeholder canvas element knows the element by.
+    pub placeholder_token: Cell<Option<Compositing_PlaceholderCanvasToken>>,
+    /// The id of the canvas that the OffscreenCanvas of a placeholder canvas element commits frames to. Empty while there
+    /// is no Compositor.
     pub placeholder_canvas_id: Cell<Option<u64>>,
     /// Whether the last frame that a placeholder canvas element heard of is not origin-clean.
     pub placeholder_frame_is_tainted: Cell<bool>,
