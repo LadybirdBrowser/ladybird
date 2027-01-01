@@ -26,7 +26,7 @@ use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execut
 use crate::bindings::promise::{deferred_invoke, get_promise_for_wait_for_all};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
-use crate::bindings::world::{self, StoredPromise};
+use crate::bindings::world::{self, PromiseSteps, StoredPromise};
 use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
 use crate::fetch::body::{ProcessBody, fully_read};
@@ -250,35 +250,7 @@ impl Cache {
                         options,
                         QueryKind::FirstMatch,
                     );
-                    match_all_promise.react_with_captures(
-                        vm,
-                        promise,
-                        // 4. Else if p resolves with an array, responses, then:
-                        Some(|cx, promise, value| {
-                            let vm = cx.vm();
-                            let responses = value.raw().as_object();
-
-                            // 1. If responses is an empty array, then:
-                            if responses.indexed_array_like_size() == 0 {
-                                // 1. Resolve promise with undefined.
-                                promise.resolve(vm, world::Value::UNDEFINED);
-                            }
-                            // 2. Else:
-                            else {
-                                // 1. Resolve promise with the first element of responses.
-                                let first_element = responses.get(vm, &PropertyKey::from(0u32))?;
-                                promise.resolve(vm, first_element);
-                            }
-
-                            Ok(world::Value::UNDEFINED)
-                        }),
-                        // 3. If p rejects with an exception, then:
-                        Some(|cx, promise, exception| {
-                            // 1. Reject promise with that exception.
-                            promise.reject(cx.vm(), exception);
-                            Ok(world::Value::UNDEFINED)
-                        }),
-                    );
+                    match_all_promise.react(vm, CacheMatchSettled { promise });
                 });
             },
         );
@@ -367,18 +339,7 @@ impl Cache {
         Self::add_all_steps(vm, cx.realm(), *this, add_all_promise, &requests);
 
         // 3. Return the result of reacting to responseArrayPromise with a fulfillment handler that returns undefined.
-        add_all_promise.react_with_captures(
-            vm,
-            promise,
-            Some(|cx, promise, _| {
-                promise.resolve(cx.vm(), world::Value::UNDEFINED);
-                Ok(world::Value::UNDEFINED)
-            }),
-            Some(|cx, promise, reason| {
-                promise.reject(cx.vm(), reason);
-                Ok(world::Value::UNDEFINED)
-            }),
-        );
+        add_all_promise.react(vm, CacheAddSettled { promise });
         Ok(())
     }
 
@@ -519,59 +480,7 @@ impl Cache {
 
         // 7. Return the result of reacting to p with a fulfillment handler that, when called with argument responses,
         //    performs the following substeps:
-        wait_for_responses_promise.react_with_captures(
-            vm,
-            add_all,
-            Some(|cx, add_all, _| {
-                let vm = cx.vm();
-                let realm = add_all.realm;
-
-                // 1. Let operations be an empty list.
-                let job = CACHE_JOB_CLASS.allocate(vm, |_| CacheJob {
-                    cache: add_all.cache,
-                    realm,
-                    promise: add_all.promise,
-                    operations: GcRefCell::new(Vec::new()),
-                });
-                {
-                    let request_list = add_all.request_list.borrow();
-                    let responses = add_all.responses.borrow();
-                    let mut operations = job.operations.borrow_mut(vm);
-
-                    // 2. Let index be zero.
-                    // 3. For each response in responses:
-                    for (request, response) in request_list.iter().zip(responses.iter()) {
-                        let Some(response) = response else {
-                            continue;
-                        };
-
-                        // 1. Let operation be a cache batch operation.
-                        operations.push(CacheBatchOperation {
-                            // 2. Set operation’s type to "put".
-                            r#type: CacheBatchOperationType::Put,
-                            // 3. Set operation’s request to requestList[index].
-                            request: *request,
-                            // 4. Set operation’s response to response.
-                            response: Some(response.clone()),
-                            options: CacheQueryOptions::default(),
-                        });
-
-                        // 5. Append operation to operations.
-                        // 6. Increment index by one.
-                    }
-                }
-
-                // 5. Let cacheJobPromise be a new promise.
-                // 6. Run the following substeps in parallel:
-                run_cache_job(vm, job, CacheJobResult::Undefined);
-
-                Ok(world::Value::UNDEFINED)
-            }),
-            Some(|cx, add_all, reason| {
-                add_all.promise.reject(cx.vm(), reason);
-                Ok(world::Value::UNDEFINED)
-            }),
-        );
+        wait_for_responses_promise.react(vm, ResponsesSettled { add_all });
     }
 
     // https://w3c.github.io/ServiceWorker/#cache-put
@@ -687,19 +596,7 @@ impl Cache {
         });
 
         // 19. Return the result of the fulfillment of bodyReadPromise:
-        body_read_promise.react_with_captures(
-            vm,
-            job,
-            Some(|cx, job, _| {
-                // 2. Return cacheJobPromise and run these steps in parallel:
-                run_cache_job(cx.vm(), job, CacheJobResult::Undefined);
-                Ok(world::Value::UNDEFINED)
-            }),
-            Some(|cx, job, reason| {
-                job.promise.reject(cx.vm(), reason);
-                Ok(world::Value::UNDEFINED)
-            }),
-        );
+        body_read_promise.react(vm, BodyReadSettled { job });
         Ok(())
     }
 
@@ -1296,4 +1193,143 @@ pub unsafe extern "C" fn web_rust_service_worker_cache_operation_finished_with_i
         //      task source, to perform the following steps:
         _ => resolve_cache_response_list(vm, realm, promise, &responses),
     });
+}
+
+/// When the promise of matchAll() settles in match(), https://w3c.github.io/ServiceWorker/#cache-match
+#[derive(Clone, Copy, Trace)]
+struct CacheMatchSettled {
+    promise: StoredPromise,
+}
+
+impl PromiseSteps for CacheMatchSettled {
+    // 4. Else if p resolves with an array, responses, then:
+    fn fulfilled<'p>(self, cx: &BrandedCallContext<'p>, value: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        let Self { promise } = self;
+        let vm = cx.vm();
+        let responses = value.raw().as_object();
+
+        // 1. If responses is an empty array, then:
+        if responses.indexed_array_like_size() == 0 {
+            // 1. Resolve promise with undefined.
+            promise.resolve(vm, world::Value::UNDEFINED);
+        }
+        // 2. Else:
+        else {
+            // 1. Resolve promise with the first element of responses.
+            let first_element = responses.get(vm, &PropertyKey::from(0u32))?;
+            promise.resolve(vm, first_element);
+        }
+
+        Ok(world::Value::UNDEFINED)
+    }
+
+    // 3. If p rejects with an exception, then:
+    fn rejected<'p>(self, cx: &BrandedCallContext<'p>, exception: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        let Self { promise } = self;
+        // 1. Reject promise with that exception.
+        promise.reject(cx.vm(), exception);
+        Ok(world::Value::UNDEFINED)
+    }
+}
+
+/// When the promise of addAll() settles in add(), https://w3c.github.io/ServiceWorker/#cache-add
+#[derive(Clone, Copy, Trace)]
+struct CacheAddSettled {
+    promise: StoredPromise,
+}
+
+impl PromiseSteps for CacheAddSettled {
+    fn fulfilled<'p>(self, cx: &BrandedCallContext<'p>, _: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        let Self { promise } = self;
+        promise.resolve(cx.vm(), world::Value::UNDEFINED);
+        Ok(world::Value::UNDEFINED)
+    }
+
+    fn rejected<'p>(self, cx: &BrandedCallContext<'p>, reason: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        let Self { promise } = self;
+        promise.reject(cx.vm(), reason);
+        Ok(world::Value::UNDEFINED)
+    }
+}
+
+/// When all response promises have settled in addAll(), https://w3c.github.io/ServiceWorker/#cache-addAll
+#[derive(Clone, Copy, Trace)]
+struct ResponsesSettled {
+    add_all: Gc<EmbedderCell<AddAll>>,
+}
+
+impl PromiseSteps for ResponsesSettled {
+    fn fulfilled<'p>(self, cx: &BrandedCallContext<'p>, _: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        let Self { add_all } = self;
+        let vm = cx.vm();
+        let realm = add_all.realm;
+
+        // 1. Let operations be an empty list.
+        let job = CACHE_JOB_CLASS.allocate(vm, |_| CacheJob {
+            cache: add_all.cache,
+            realm,
+            promise: add_all.promise,
+            operations: GcRefCell::new(Vec::new()),
+        });
+        {
+            let request_list = add_all.request_list.borrow();
+            let responses = add_all.responses.borrow();
+            let mut operations = job.operations.borrow_mut(vm);
+
+            // 2. Let index be zero.
+            // 3. For each response in responses:
+            for (request, response) in request_list.iter().zip(responses.iter()) {
+                let Some(response) = response else {
+                    continue;
+                };
+
+                // 1. Let operation be a cache batch operation.
+                operations.push(CacheBatchOperation {
+                    // 2. Set operation’s type to "put".
+                    r#type: CacheBatchOperationType::Put,
+                    // 3. Set operation’s request to requestList[index].
+                    request: *request,
+                    // 4. Set operation’s response to response.
+                    response: Some(response.clone()),
+                    options: CacheQueryOptions::default(),
+                });
+
+                // 5. Append operation to operations.
+                // 6. Increment index by one.
+            }
+        }
+
+        // 5. Let cacheJobPromise be a new promise.
+        // 6. Run the following substeps in parallel:
+        run_cache_job(vm, job, CacheJobResult::Undefined);
+
+        Ok(world::Value::UNDEFINED)
+    }
+
+    fn rejected<'p>(self, cx: &BrandedCallContext<'p>, reason: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        let Self { add_all } = self;
+        add_all.promise.reject(cx.vm(), reason);
+        Ok(world::Value::UNDEFINED)
+    }
+}
+
+/// When bodyReadPromise settles in put(), https://w3c.github.io/ServiceWorker/#cache-put
+#[derive(Clone, Copy, Trace)]
+struct BodyReadSettled {
+    job: CacheJobRef,
+}
+
+impl PromiseSteps for BodyReadSettled {
+    fn fulfilled<'p>(self, cx: &BrandedCallContext<'p>, _: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        let Self { job } = self;
+        // 2. Return cacheJobPromise and run these steps in parallel:
+        run_cache_job(cx.vm(), job, CacheJobResult::Undefined);
+        Ok(world::Value::UNDEFINED)
+    }
+
+    fn rejected<'p>(self, cx: &BrandedCallContext<'p>, reason: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        let Self { job } = self;
+        job.promise.reject(cx.vm(), reason);
+        Ok(world::Value::UNDEFINED)
+    }
 }

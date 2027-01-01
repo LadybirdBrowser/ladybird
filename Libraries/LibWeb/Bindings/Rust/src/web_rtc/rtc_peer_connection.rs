@@ -45,7 +45,9 @@ use crate::bindings::environment_settings_object::{
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::{TaskSource, queue_a_task};
-use crate::bindings::world::{BrandedCallContext, Promise, StoredPromise, StoredValue, ToWorldValue, Value};
+use crate::bindings::world::{
+    BrandedCallContext, Promise, PromiseSteps, StoredPromise, StoredValue, ToWorldValue, Value,
+};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::event::{AnyEvent, Event};
 use crate::media_capture::media_stream::MediaStream;
@@ -349,12 +351,31 @@ impl EmbedderValue for ChainedOperation {
     const CLASS: &'static EmbedderClass<Self> = &CHAINED_OPERATION_CLASS;
 }
 
-/// The offer or answer that setLocalDescription() creates if it is given none.
+/// Once the offer or answer is created that setLocalDescription() was not given,
+/// https://w3c.github.io/webrtc-pc/#dom-peerconnection-setlocaldescription
 #[derive(Clone, Copy, Trace)]
-struct GeneratedDescription {
+struct SetGeneratedLocalDescription {
     connection: Ref<RTCPeerConnection>,
     #[gc(untraced = "an enum holds no cells")]
     r#type: RTCSdpType,
+}
+
+impl PromiseSteps for SetGeneratedLocalDescription {
+    fn fulfilled<'p>(self, cx: &BrandedCallContext<'p>, description: Value<'p>) -> WebIdlResult<Value<'p>> {
+        let Self { connection, r#type } = self;
+        let vm = cx.vm();
+        // NB: Script can replace the sdp of the offer or answer before the steps read it, with a getter or a value that
+        //     throws, which then rejects the promise.
+        let sdp = description
+            .raw()
+            .as_object()
+            .get(vm, const { &PropertyKey::from_constant_string("sdp") })?
+            .to_utf16_string(vm)?;
+        if connection.is_closed() {
+            return Err(Exception::dom("InvalidStateError", "RTCPeerConnection is closed"));
+        }
+        Ok(connection.set_a_local_description(vm, r#type, &sdp).to_world_value(cx))
+    }
 }
 
 impl RTCPeerConnection {
@@ -578,43 +599,9 @@ impl RTCPeerConnection {
             operation,
         });
         // NB: The operation runs whether the one before it succeeded or not.
-        let promise = previous_operation.react_with_captures(
-            vm,
-            chained_operation,
-            Some(Self::perform_a_chained_operation),
-            Some(Self::perform_a_chained_operation),
-        );
+        let promise = previous_operation.react(vm, PerformChainedOperation { chained_operation });
         this.last_operation.set(Some(promise));
         promise
-    }
-
-    fn perform_a_chained_operation<'p>(
-        cx: &BrandedCallContext<'p>,
-        chained_operation: Gc<EmbedderCell<ChainedOperation>>,
-        _: Value<'p>,
-    ) -> WebIdlResult<Value<'p>> {
-        let vm = cx.vm();
-        let connection = &chained_operation.connection;
-        // NB: The connection may have been closed since the operation was chained.
-        let promise = if connection.is_closed() {
-            connection.a_promise_rejected_as_the_connection_is_closed(vm)
-        } else {
-            match &chained_operation.operation {
-                Operation::CreateOffer { ice_restart } => {
-                    connection.restart_ice.set(connection.restart_ice.get() || *ice_restart);
-                    connection.create_an_offer(vm)
-                }
-                Operation::CreateAnswer => connection.create_an_answer(vm),
-                Operation::SetLocalDescription(description) => {
-                    Self::perform_set_local_description(connection, vm, description)
-                }
-                Operation::SetRemoteDescription(description) => {
-                    connection.perform_set_remote_description(vm, description)
-                }
-                Operation::AddIceCandidate(candidate) => connection.perform_add_ice_candidate(vm, candidate),
-            }
-        };
-        Ok(promise.to_world_value(cx))
     }
 
     /// https://w3c.github.io/webrtc-pc/#dom-rtcpeerconnection-createoffer
@@ -735,36 +722,16 @@ impl RTCPeerConnection {
             } else {
                 this.create_an_answer(vm)
             };
-            let captures = GeneratedDescription {
-                connection: *this,
-                r#type,
-            };
-            return generated.react_with_captures(vm, captures, Some(Self::set_a_generated_local_description), None);
+            return generated.upon_fulfillment(
+                vm,
+                SetGeneratedLocalDescription {
+                    connection: *this,
+                    r#type,
+                },
+            );
         }
         // 4.6. Return the result of setting the local session description indicated by {type, sdp}.
         this.set_a_local_description(vm, r#type, sdp)
-    }
-
-    fn set_a_generated_local_description<'p>(
-        cx: &BrandedCallContext<'p>,
-        generated: GeneratedDescription,
-        description: Value<'p>,
-    ) -> WebIdlResult<Value<'p>> {
-        let vm = cx.vm();
-        // NB: Script can replace the sdp of the offer or answer before the steps read it, with a getter or a value that
-        //     throws, which then rejects the promise.
-        let sdp = description
-            .raw()
-            .as_object()
-            .get(vm, const { &PropertyKey::from_constant_string("sdp") })?
-            .to_utf16_string(vm)?;
-        let connection = generated.connection;
-        if connection.is_closed() {
-            return Err(Exception::dom("InvalidStateError", "RTCPeerConnection is closed"));
-        }
-        Ok(connection
-            .set_a_local_description(vm, generated.r#type, &sdp)
-            .to_world_value(cx))
     }
 
     // FIXME: https://w3c.github.io/webrtc-pc/#set-local-description
@@ -1541,5 +1508,43 @@ fn report_modifications_of_local_description(r#type: RTCSdpType, created: &Utf16
         if lines.len() > MAX_LINES_REPORTED {
             ak::dbgln!("  {sign} ... and {} more", lines.len() - MAX_LINES_REPORTED);
         }
+    }
+}
+
+/// Once the previous operation has ended, https://w3c.github.io/webrtc-pc/#dfn-chain
+#[derive(Clone, Copy, Trace)]
+struct PerformChainedOperation {
+    chained_operation: Gc<EmbedderCell<ChainedOperation>>,
+}
+
+impl PromiseSteps for PerformChainedOperation {
+    fn fulfilled<'p>(self, cx: &BrandedCallContext<'p>, _: Value<'p>) -> WebIdlResult<Value<'p>> {
+        let Self { chained_operation } = self;
+        let vm = cx.vm();
+        let connection = &chained_operation.connection;
+        // NB: The connection may have been closed since the operation was chained.
+        let promise = if connection.is_closed() {
+            connection.a_promise_rejected_as_the_connection_is_closed(vm)
+        } else {
+            match &chained_operation.operation {
+                Operation::CreateOffer { ice_restart } => {
+                    connection.restart_ice.set(connection.restart_ice.get() || *ice_restart);
+                    connection.create_an_offer(vm)
+                }
+                Operation::CreateAnswer => connection.create_an_answer(vm),
+                Operation::SetLocalDescription(description) => {
+                    RTCPeerConnection::perform_set_local_description(connection, vm, description)
+                }
+                Operation::SetRemoteDescription(description) => {
+                    connection.perform_set_remote_description(vm, description)
+                }
+                Operation::AddIceCandidate(candidate) => connection.perform_add_ice_candidate(vm, candidate),
+            }
+        };
+        Ok(promise.to_world_value(cx))
+    }
+
+    fn rejected<'p>(self, cx: &BrandedCallContext<'p>, reason: Value<'p>) -> WebIdlResult<Value<'p>> {
+        self.fulfilled(cx, reason)
     }
 }

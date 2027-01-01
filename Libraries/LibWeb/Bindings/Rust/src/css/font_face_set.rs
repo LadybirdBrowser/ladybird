@@ -34,7 +34,7 @@ use crate::bindings::promise::{TaskSource, get_promise_for_wait_for_all, queue_a
 use crate::bindings::setlike::with_context_of_set;
 use crate::bindings::setlike::{Setlike, WorldEntries};
 use crate::bindings::world::with_call_context;
-use crate::bindings::world::{self, BrandedCallContext, StoredPromise, on_main_thread};
+use crate::bindings::world::{self, BrandedCallContext, PromiseSteps, StoredPromise, StoredValue, on_main_thread};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::document::CppDocument;
 use crate::dom::event::EventInit;
@@ -546,17 +546,12 @@ impl FontFaceSet {
 
                 // 2. Resolve promise with the result of waiting for all of the [[FontStatusPromise]]s of each font face in
                 //    the font face list, in order.
-                StoredPromise::from(get_promise_for_wait_for_all(vm, realm, &promises.values())).react_with_captures(
+                StoredPromise::from(get_promise_for_wait_for_all(vm, realm, &promises.values())).react(
                     vm,
-                    (promise, font_face_list),
-                    Some(|cx, (promise, font_face_list), _| {
-                        promise.resolve(cx.vm(), Value::from_object(font_face_list.upcast::<Object>()));
-                        Ok(world::Value::UNDEFINED)
-                    }),
-                    Some(|cx, (promise, _), reason| {
-                        promise.reject(cx.vm(), reason);
-                        Ok(world::Value::UNDEFINED)
-                    }),
+                    FontFacesLoaded {
+                        promise,
+                        font_face_list: Value::from_object(font_face_list.upcast::<Object>()).into(),
+                    },
                 );
             });
         }
@@ -768,5 +763,29 @@ impl Setlike for FontFaceSet {
     fn set_entries_contain(&self, value: Value) -> bool {
         let font_face = implementation_of::<FontFace>(value.as_object());
         !font_face.is_hidden() && self.font_faces.borrow().contains(&font_face)
+    }
+}
+
+/// When the font faces of load() have loaded or failed to,
+/// https://drafts.csswg.org/css-font-loading/#dom-fontfaceset-load
+#[derive(Clone, Copy, Trace)]
+struct FontFacesLoaded {
+    promise: StoredPromise,
+    font_face_list: StoredValue,
+}
+
+impl PromiseSteps for FontFacesLoaded {
+    fn fulfilled<'p>(self, cx: &BrandedCallContext<'p>, _: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        let Self {
+            promise,
+            font_face_list,
+        } = self;
+        promise.resolve(cx.vm(), font_face_list);
+        Ok(world::Value::UNDEFINED)
+    }
+
+    fn rejected<'p>(self, cx: &BrandedCallContext<'p>, reason: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        self.promise.reject(cx.vm(), reason);
+        Ok(world::Value::UNDEFINED)
     }
 }

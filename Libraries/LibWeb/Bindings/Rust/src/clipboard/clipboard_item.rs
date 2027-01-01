@@ -17,7 +17,7 @@ use crate::bindings::conversions::{FrozenArray, WorldArrays};
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context, wrap};
 use crate::bindings::promise::{TaskSource, deferred_invoke, queue_a_global_task};
 use crate::bindings::world::with_call_context;
-use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
+use crate::bindings::world::{self, BrandedCallContext, PromiseSteps, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::clipboard::clipboard::{
     SystemClipboardItem, clipboard_item_data_blob, os_specific_well_known_format, string_to_code_points,
@@ -375,43 +375,13 @@ impl ClipboardItem {
                 let representation_data_promise = representation.data;
 
                 // 4. React to representationDataPromise:
-                representation_data_promise.react_with_captures(
+                representation_data_promise.react(
                     vm,
-                    (promise, self.this(), index),
-                    // 1. If representationDataPromise was fulfilled with value v, then:
-                    Some(|cx, (promise, item, index), value| {
-                        let vm = cx.vm();
-
-                        // 1. If v is a DOMString, then follow the below steps:
-                        if value.raw().is_string() {
-                            // 1. Let dataAsBytes be the result of UTF-8 encoding v.
-                            let data_as_bytes =
-                                String::from_utf16_lossy(&value.raw().as_string().utf16_string().to_utf16())
-                                    .into_bytes();
-
-                            // 2. Let blobData be a Blob created using dataAsBytes with its type set to mimeType, serialized.
-                            let mime_type_serialized = item.representations.borrow()[index].mime_type.clone();
-                            let blob_data = allocate(vm, |_| Blob::new(data_as_bytes, mime_type_serialized));
-
-                            // 3. Resolve p with blobData.
-                            resolve_with_blob(vm, promise.realm(), promise, blob_data);
-                        }
-                        // 2. If v is a Blob, then follow the below steps:
-                        if clipboard_item_data_blob(value.raw()).is_some() {
-                            // 1. Resolve p with v.
-                            promise.resolve(vm, value);
-                        }
-
-                        Ok(world::Value::UNDEFINED)
-                    }),
-                    // 2. If representationDataPromise was rejected, then:
-                    Some(|cx, (promise, item, index), _| {
-                        // 1. Reject p with "NotFoundError" DOMException in realm.
-                        let r#type = item.representations.borrow()[index].type_string();
-                        promise.reject_with_exception(cx.vm(), not_found_error(&r#type));
-
-                        Ok(world::Value::UNDEFINED)
-                    }),
+                    GetRepresentation {
+                        promise,
+                        item: self.this(),
+                        index,
+                    },
                 );
 
                 // 5. Return p.
@@ -552,4 +522,51 @@ fn get_type_in_parallel(vm: &Vm, steps: GetTypeInParallel) {
             });
         },
     );
+}
+
+/// When representationDataPromise settles in getType(), https://w3c.github.io/clipboard-apis/#dom-clipboarditem-gettype
+#[derive(Clone, Copy, Trace)]
+struct GetRepresentation {
+    promise: StoredPromise,
+    item: Ref<ClipboardItem>,
+    index: usize,
+}
+
+impl PromiseSteps for GetRepresentation {
+    // 1. If representationDataPromise was fulfilled with value v, then:
+    fn fulfilled<'p>(self, cx: &BrandedCallContext<'p>, value: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        let Self { promise, item, index } = self;
+        let vm = cx.vm();
+
+        // 1. If v is a DOMString, then follow the below steps:
+        if value.raw().is_string() {
+            // 1. Let dataAsBytes be the result of UTF-8 encoding v.
+            let data_as_bytes =
+                String::from_utf16_lossy(&value.raw().as_string().utf16_string().to_utf16()).into_bytes();
+
+            // 2. Let blobData be a Blob created using dataAsBytes with its type set to mimeType, serialized.
+            let mime_type_serialized = item.representations.borrow()[index].mime_type.clone();
+            let blob_data = allocate(vm, |_| Blob::new(data_as_bytes, mime_type_serialized));
+
+            // 3. Resolve p with blobData.
+            resolve_with_blob(vm, promise.realm(), promise, blob_data);
+        }
+        // 2. If v is a Blob, then follow the below steps:
+        if clipboard_item_data_blob(value.raw()).is_some() {
+            // 1. Resolve p with v.
+            promise.resolve(vm, value);
+        }
+
+        Ok(world::Value::UNDEFINED)
+    }
+
+    // 2. If representationDataPromise was rejected, then:
+    fn rejected<'p>(self, cx: &BrandedCallContext<'p>, _: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        let Self { promise, item, index } = self;
+        // 1. Reject p with "NotFoundError" DOMException in realm.
+        let r#type = item.representations.borrow()[index].type_string();
+        promise.reject_with_exception(cx.vm(), not_found_error(&r#type));
+
+        Ok(world::Value::UNDEFINED)
+    }
 }

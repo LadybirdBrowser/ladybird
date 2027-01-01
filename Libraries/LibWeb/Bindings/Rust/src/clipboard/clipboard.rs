@@ -27,7 +27,7 @@ use crate::bindings::interface::{
 use crate::bindings::promise::{TaskSource, deferred_invoke, queue_a_global_task, wait_for_all};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
-use crate::bindings::world::{self, StoredPromise};
+use crate::bindings::world::{self, PromiseSteps, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::clipboard::clipboard_item::{ClipboardItem, Representation};
 use crate::file_api::blob::{AnyBlob, Blob};
@@ -935,61 +935,13 @@ fn write_task(vm: &Vm, data: Gc<EmbedderCell<WriteData>>, item_index: usize) {
             let representation_data_promise = representation.data;
 
             // 2. React to representationDataPromise:
-            let reaction = representation_data_promise.react_with_captures(
+            let reaction = representation_data_promise.react(
                 vm,
-                (item_list, clipboard_item, index),
-                // 1. If representationDataPromise was fulfilled with value v, then:
-                Some(|cx, (item_list, clipboard_item, index), value| {
-                    let vm = cx.vm();
-
-                    // 1. If v is a DOMString, then follow the below steps:
-                    if value.raw().is_string() {
-                        // 1. Let dataAsBytes be the result of UTF-8 encoding v.
-                        let data_as_bytes =
-                            String::from_utf16_lossy(&value.raw().as_string().utf16_string().to_utf16()).into_bytes();
-
-                        // 2. Let blobData be a Blob created using dataAsBytes with its type set to representation’s MIME type.
-                        let mime_type = clipboard_item
-                            .representations(vm)
-                            .get(index)
-                            .expect("the representation exists")
-                            .mime_type;
-                        let blob_data = allocate(vm, |_| Blob::new(data_as_bytes, mime_type));
-
-                        // 3. Add blobData to itemList.
-                        item_list.blobs.borrow_mut(vm)[index] = Some(AnyBlob::Blob(blob_data));
-                    }
-                    // 2. If v is a Blob, then add v to itemList.
-                    else if value.raw().is_object()
-                        && let Some(blob) = clipboard_item_data_blob(value.raw())
-                    {
-                        item_list.blobs.borrow_mut(vm)[index] = Some(blob);
-                    }
-
-                    Ok(world::Value::UNDEFINED)
-                }),
-                // 2. If representationDataPromise was rejected, then:
-                Some(|cx, (item_list, _, _), reason| {
-                    let vm = cx.vm();
-                    let message = reason.raw().to_utf16_string_without_side_effects();
-                    with_temporary_execution_context(item_list.realm, || {
-                        // 1. Reject p with "NotAllowedError" DOMException in realm.
-                        item_list.promise.reject_with_exception(
-                            vm,
-                            Exception::dom(
-                                "NotAllowedError",
-                                &format!(
-                                    "Writing to the clipboard failed: {}",
-                                    String::from_utf16_lossy(&message.to_utf16())
-                                ),
-                            ),
-                        );
-                    });
-
-                    // 2. Abort these steps.
-                    // NB: The steps below only run once every reaction is fulfilled.
-                    Err(Exception::type_error("Writing to the clipboard failed"))
-                }),
+                AddRepresentationToItemList {
+                    item_list,
+                    clipboard_item,
+                    index,
+                },
             );
             reactions.push(reaction.raw());
         }
@@ -1055,4 +1007,74 @@ fn write_task(vm: &Vm, data: Gc<EmbedderCell<WriteData>>, item_index: usize) {
 
     // 5. Resolve p.
     promise.resolve(vm, world::Value::UNDEFINED);
+}
+
+/// When representationDataPromise settles in write(), https://w3c.github.io/clipboard-apis/#dom-clipboard-write
+#[derive(Clone, Copy, Trace)]
+struct AddRepresentationToItemList {
+    item_list: Gc<EmbedderCell<ItemList>>,
+    clipboard_item: Ref<ClipboardItem>,
+    index: usize,
+}
+
+impl PromiseSteps for AddRepresentationToItemList {
+    // 1. If representationDataPromise was fulfilled with value v, then:
+    fn fulfilled<'p>(self, cx: &BrandedCallContext<'p>, value: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        let Self {
+            item_list,
+            clipboard_item,
+            index,
+        } = self;
+        let vm = cx.vm();
+
+        // 1. If v is a DOMString, then follow the below steps:
+        if value.raw().is_string() {
+            // 1. Let dataAsBytes be the result of UTF-8 encoding v.
+            let data_as_bytes =
+                String::from_utf16_lossy(&value.raw().as_string().utf16_string().to_utf16()).into_bytes();
+
+            // 2. Let blobData be a Blob created using dataAsBytes with its type set to representation’s MIME type.
+            let mime_type = clipboard_item
+                .representations(vm)
+                .get(index)
+                .expect("the representation exists")
+                .mime_type;
+            let blob_data = allocate(vm, |_| Blob::new(data_as_bytes, mime_type));
+
+            // 3. Add blobData to itemList.
+            item_list.blobs.borrow_mut(vm)[index] = Some(AnyBlob::Blob(blob_data));
+        }
+        // 2. If v is a Blob, then add v to itemList.
+        else if value.raw().is_object()
+            && let Some(blob) = clipboard_item_data_blob(value.raw())
+        {
+            item_list.blobs.borrow_mut(vm)[index] = Some(blob);
+        }
+
+        Ok(world::Value::UNDEFINED)
+    }
+
+    // 2. If representationDataPromise was rejected, then:
+    fn rejected<'p>(self, cx: &BrandedCallContext<'p>, reason: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        let Self { item_list, .. } = self;
+        let vm = cx.vm();
+        let message = reason.raw().to_utf16_string_without_side_effects();
+        with_temporary_execution_context(item_list.realm, || {
+            // 1. Reject p with "NotAllowedError" DOMException in realm.
+            item_list.promise.reject_with_exception(
+                vm,
+                Exception::dom(
+                    "NotAllowedError",
+                    &format!(
+                        "Writing to the clipboard failed: {}",
+                        String::from_utf16_lossy(&message.to_utf16())
+                    ),
+                ),
+            );
+        });
+
+        // 2. Abort these steps.
+        // NB: The steps below only run once every reaction is fulfilled.
+        Err(Exception::type_error("Writing to the clipboard failed"))
+    }
 }

@@ -40,8 +40,7 @@ use core::marker::PhantomData;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{
-    self as raw, Array, Gc, MarkedVec, PropertyKey, ThrowCompletionOr, Trace, Visitor, Vm,
-    create_iterator_result_object,
+    self as raw, Array, Gc, MarkedVec, PropertyKey, ThrowCompletionOr, Trace, Vm, create_iterator_result_object,
 };
 use libweb_rust::dom::bindings::OnMainThreadByContract;
 use libweb_rust::dom::promise::PromiseRef;
@@ -50,8 +49,8 @@ use crate::bindings::conversions::{ByteString, CppInterface, ToJs, UsvString};
 use crate::bindings::dom_node::{DomNode, wrap_node};
 use crate::bindings::interface::{Interface, Ref, wrap};
 use crate::bindings::promise::{
-    self as raw_promise, WebIdlPromise, create_promise, mark_promise_as_handled, promise_from_abi, promise_object,
-    promise_realm, react_to_promise, reject_promise, reject_promise_with_exception, resolve_promise,
+    WebIdlPromise, create_promise, mark_promise_as_handled, promise_from_abi, promise_object, promise_realm,
+    react_to_promise, reject_promise, reject_promise_with_exception, resolve_promise,
 };
 use crate::bindings::realm_data::is_of_another_world;
 use crate::bindings::world_value::{
@@ -477,48 +476,6 @@ impl StoredPromise {
         self.react(vm, steps)
     }
 
-    /// Reacts to the promise as react() does, with steps that are given the captures.
-    pub(crate) fn react_with_captures<C: Trace + Copy + 'static>(
-        self,
-        vm: &Vm,
-        captures: C,
-        on_fulfilled: Option<ReactionSteps<C>>,
-        on_rejected: Option<ReactionSteps<C>>,
-    ) -> Self {
-        fn upon_fulfillment<C: Copy>(
-            cx: &BrandedCallContext<'_>,
-            reaction: Reaction<C>,
-            value: raw::Value,
-        ) -> WebIdlResult<raw::Value> {
-            let steps = reaction
-                .on_fulfilled
-                .expect("a reaction runs its steps upon fulfillment only if it has them");
-            cx.with_brand(|cx| Ok(steps(cx, reaction.captures, value.to_world_value(cx))?.value))
-        }
-        fn upon_rejection<C: Copy>(
-            cx: &BrandedCallContext<'_>,
-            reaction: Reaction<C>,
-            reason: raw::Value,
-        ) -> WebIdlResult<raw::Value> {
-            let steps = reaction
-                .on_rejected
-                .expect("a reaction runs its steps upon rejection only if it has them");
-            cx.with_brand(|cx| Ok(steps(cx, reaction.captures, reason.to_world_value(cx))?.value))
-        }
-        let reaction = Reaction {
-            captures,
-            on_fulfilled,
-            on_rejected,
-        };
-        Self(react_to_promise(
-            vm,
-            self.0,
-            reaction,
-            on_fulfilled.map(|_| upon_fulfillment::<C> as raw_promise::ReactionSteps<Reaction<C>>),
-            on_rejected.map(|_| upon_rejection::<C> as raw_promise::ReactionSteps<Reaction<C>>),
-        ))
-    }
-
     /// The promise as a WebIDL::Promise, for C++ to keep. C++ hands it back as one, which code stores again.
     pub(crate) fn as_ptr(self) -> *mut core::ffi::c_void {
         self.0.as_ptr().cast()
@@ -582,25 +539,6 @@ pub(crate) trait PromiseSteps: Trace + Copy + 'static {
     /// The steps to be run if the promise was rejected. Without them, the result is a promise rejected with the reason.
     fn rejected<'p>(self, cx: &BrandedCallContext<'p>, reason: Value<'p>) -> WebIdlResult<Value<'p>> {
         Ok(StoredPromise::create_rejected(cx.vm(), cx.realm(), reason).to_world_value(cx))
-    }
-}
-
-/// The steps that a reaction to a stored promise performs, given a context of the realm of the promise, what the
-/// reaction captures, and the value or the reason as script of that realm sees it.
-pub(crate) type ReactionSteps<C> = for<'p> fn(&BrandedCallContext<'p>, C, Value<'p>) -> WebIdlResult<Value<'p>>;
-
-/// What the reaction functions of StoredPromise::react() capture.
-#[derive(Clone, Copy)]
-struct Reaction<C> {
-    captures: C,
-    on_fulfilled: Option<ReactionSteps<C>>,
-    on_rejected: Option<ReactionSteps<C>>,
-}
-
-// SAFETY: The steps are plain functions, which hold no cells.
-unsafe impl<C: Trace> Trace for Reaction<C> {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        self.captures.trace(visitor);
     }
 }
 
