@@ -32,7 +32,6 @@ set(SOURCES
     DOM/DocumentObserver.cpp
     DOM/Element.cpp
     DOM/ElementFactory.cpp
-    DOM/ElementObjects.cpp
     DOM/Event.cpp
     DOM/EventTarget.cpp
     DOM/NamedNodeMap.cpp
@@ -367,7 +366,6 @@ generate_rust_ffi_headers(
         DOM/Comment.h
         DOM/DocumentFragment.h
         DOM/DocumentType.h
-        DOM/NodeClassHeadersGenerated.h
         DOM/NodeClassesGenerated.h
         DOM/ParentNode.h
         DOM/ProcessingInstruction.h

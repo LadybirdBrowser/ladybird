@@ -16,7 +16,6 @@
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentObserver.h>
-#include <LibWeb/DOM/XMLDocument.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/Window.h>
@@ -165,7 +164,7 @@ static bool start_decoding_svg_image(GC::Ref<Page> host_page, URL::URL const& ur
     auto page_client = shared_svg_page_client_for_page(host_page);
     auto& page = page_client->page();
 
-    auto document = DOM::Document::create<DOM::XMLDocument>(page, page_client->window(), url);
+    auto document = DOM::Document::create(DOM::NodeClassId::XMLDocument, page, page_client->window(), url);
     document->set_content_type("image/svg+xml"_utf16_fly_string);
     document->set_origin(URL::Origin::create_opaque());
 

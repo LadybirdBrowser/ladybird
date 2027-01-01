@@ -8,10 +8,8 @@
 //! the classes that descend from a class have the ids right after its own, so whether a node is of a class, or of a
 //! class that descends from it, is whether its class id is in the class's range.
 //!
-//! C++ writes a node's class id into the node's cell as it constructs the node, see GC::CellConstructionHook in
-//! DOM/Node.h, which also fails to compile for a class of nodes that DOM/NodeClasses.json does not list.
-//! DOM/NodeObjects.cpp fails to compile where the file lists a class under a class it does not derive from. Every
-//! event target keeps the id in its WrappablePrefix, and one that is no node has NodeClassId::NotANode.
+//! Every event target keeps the id in its WrappablePrefix, into which Rust writes it as it makes a node. One that is no
+//! node has NodeClassId::NotANode.
 
 use super::element_steps::CLASS_STEPS;
 use super::prefix::WrappablePrefix;
@@ -68,12 +66,6 @@ impl NodeClassId {
         CLASS_STEPS[self.index()]
     }
 
-    /// What C++ works out of the class for Rust, which defines its objects.
-    #[inline(always)]
-    pub fn facts(self) -> NodeClassFacts {
-        ladybird_dom_node_class_facts[self.index()]
-    }
-
     /// The class id of the event target whose cell starts at `cell`.
     ///
     /// # Safety
@@ -124,43 +116,6 @@ pub(super) const NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS: u16 = 1 << 8;
 /// Whether any of the class's attribute change steps can do work on a newly created element
 /// that has no parent yet.
 pub(super) const NODE_CLASS_HAS_PARENTLESS_ATTRIBUTE_CHANGE_STEPS: u16 = 1 << 9;
-
-/// What Rust needs to know of a class of nodes, whose objects it defines, which C++ works out from the class as it
-/// compiles, see DOM/NodeObjects.cpp. Rust lays out an object of the class as the object of its layout class, which
-/// node_objects.rs and element_objects.rs define. A class that adds members to its layout class, or overrides what C++
-/// runs as it traces, finalizes or measures a node, has a payload after that object: the members of the classes from
-/// the layout class down, which C++ constructs in place over the prefix Rust made (see DOM::RustMadePrefix), and the
-/// vtable pointers C++ writes as it does.
-#[derive(Clone, Copy)]
-#[repr(C)]
-pub struct NodeClassFacts {
-    /// The size of the C++ class, which for a node with a payload is that of the node.
-    pub cell_size: u32,
-    /// The NODE_OBJECT_* bits of the class.
-    pub flags: u32,
-}
-
-/// Whether a node of the class has a payload after the object of its layout class, which C++ constructs over the
-/// prefix Rust made, and destroys.
-pub const NODE_OBJECT_HAS_PAYLOAD: u32 = 1 << 0;
-/// Whether the payload holds cells, which only the visit_edges() of the class visits.
-pub const NODE_OBJECT_PAYLOAD_HAS_EDGES: u32 = 1 << 1;
-/// Whether the payload holds memory outside the heap, which only the external_memory_size() of the class measures.
-pub const NODE_OBJECT_PAYLOAD_HAS_EXTERNAL_MEMORY: u32 = 1 << 2;
-/// Whether the class finalizes its payload, in a finalize() of its own.
-pub const NODE_OBJECT_PAYLOAD_NEEDS_FINALIZE: u32 = 1 << 3;
-
-#[cfg(not(test))]
-unsafe extern "C" {
-    /// The facts of each class of nodes, by class id, which DOM/NodeObjects.cpp defines.
-    safe static ladybird_dom_node_class_facts: [NodeClassFacts; NODE_CLASS_ID_COUNT];
-}
-
-/// The unit tests make no objects of these classes.
-#[cfg(test)]
-#[allow(non_upper_case_globals, reason = "the table is named as in C++")]
-static ladybird_dom_node_class_facts: [NodeClassFacts; NODE_CLASS_ID_COUNT] =
-    [NodeClassFacts { cell_size: 0, flags: 0 }; NODE_CLASS_ID_COUNT];
 
 const _: () = assert!(size_of::<NodeClassId>() == 2 && align_of::<NodeClassId>() == 2);
 

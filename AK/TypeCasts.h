@@ -13,6 +13,11 @@
 
 namespace AK {
 
+// A class whose objects have the vtable of a base class names itself so. A dynamic_cast cannot find the class: only an
+// input type that knows the classes that derive from it, and so has a fast_is(), casts to it.
+template<typename T>
+concept ClassWithoutVtable = SameAs<typename RemoveCVReference<T>::ClassWithoutVtable, RemoveCVReference<T>>;
+
 template<typename OutputType, typename InputType>
 ALWAYS_INLINE bool is(InputType& input)
 {
@@ -20,6 +25,7 @@ ALWAYS_INLINE bool is(InputType& input)
     if constexpr (requires { input.template fast_is<RemoveCVReference<OutputType>>(); }) {
         return input.template fast_is<RemoveCVReference<OutputType>>();
     } else {
+        static_assert(!ClassWithoutVtable<OutputType>);
         return dynamic_cast<CopyConst<InputType, OutputType>*>(&input);
     }
 }
@@ -46,6 +52,7 @@ ALWAYS_INLINE CopyConst<InputType, OutputType>* as_if(InputType& input)
             return nullptr;
         return static_cast<CopyConst<InputType, OutputType>*>(&input);
     } else {
+        static_assert(!ClassWithoutVtable<OutputType>);
         return dynamic_cast<CopyConst<InputType, OutputType>*>(&input);
     }
 }

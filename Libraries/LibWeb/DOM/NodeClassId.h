@@ -18,9 +18,8 @@ namespace Web::DOM {
 //
 // A node keeps the id of the class it was constructed as in the header of its cell (see Bindings::Wrappable), where C++
 // and libweb_rust (see Rust/src/dom/node_class.rs) read it. libweb_rust writes it before C++ constructs the node, so
-// that it is valid throughout the construction. GC::CellConstructionHook in DOM/Node.h fails to compile for a class of
-// nodes the file does not list. DOM/NodeObjects.cpp fails to compile where the file lists
-// a class under another class than the one it derives from.
+// that it is valid throughout the construction. Of the classes the file lists, only Node, Document and Element are
+// written by hand. The others are shells that only name the type, which Rust/build.rs generates.
 // An event target that is no node has NodeClassId::NotANode.
 
 template<typename T>

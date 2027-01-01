@@ -177,8 +177,6 @@ public:
     Optional<Utf16FlyString> const& id() const { return m_element_core.data.id(); }
     Optional<Utf16FlyString> name() const;
 
-    virtual void initialize_element() { }
-
     // The state the element's class keeps in its core, which libweb_rust reads and writes, see
     // Rust/src/dom/element_core.rs.
     u8 class_state() const { return m_element_core.class_state; }
@@ -189,7 +187,6 @@ public:
     bool has_element_style_flag(u16 flag) const { return m_element_core.style_flags & flag; }
 
 protected:
-    explicit Element(VtableProbe);
     explicit Element(RustMadePrefix);
     GC_ALLOW_CELL_DESTRUCTOR virtual ~Element() override;
 
@@ -220,7 +217,7 @@ private:
     };
 
     friend struct RustAttributeHooks;
-    friend struct RustElementObjectHooks;
+    friend struct RustNodeObjectHooks;
     friend class RustDOMHooks;
 };
 

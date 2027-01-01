@@ -490,21 +490,9 @@ impl ElementPrefix {
     pub(super) fn new(parent_node: ParentNodePrefix, core: ElementCore) -> Self {
         Self {
             parent_node,
-            // NB: A null pointer, as DOM::Element's default member initializer makes it, which
-            //     holds_new_slots() checks against an element C++ constructs.
             animations: ElementAnimationsField::null(),
             core,
         }
-    }
-
-    /// Whether the slots of DOM::Element in the prefix hold what new() writes into them, for C++ to check that new()
-    /// makes an element as its constructor does.
-    ///
-    /// # Safety
-    ///
-    /// The prefix must be that of an element C++ constructed, which it does not change during the call.
-    pub(super) unsafe fn holds_new_slots(&self) -> bool {
-        self.animations.is_null()
     }
 
     /// The state that few elements have, or none where the element has no rare data.
@@ -557,8 +545,7 @@ impl ElementPrefix {
     /// Whether DOM::Node::finalize() has anything to do for the dead element: a node directory slot to free.
     /// NB: That is all it does. DOM::Node::finalize() frees the slot, and the classes it
     ///     derives from, DOM::EventTarget, Bindings::GCAllocatedWrappable, Bindings::Wrappable and JS::Cell, keep the
-    ///     empty GC::Cell::finalize(). A preserved wrapper is only visited, so it needs no finalize, and a class whose
-    ///     payload overrides finalize() says so with NODE_OBJECT_PAYLOAD_NEEDS_FINALIZE, which the caller tests.
+    ///     empty GC::Cell::finalize(). A preserved wrapper is only visited, so it needs no finalize.
     #[inline(always)]
     pub(super) fn needs_cxx_finalize(&self) -> bool {
         self.parent_node.node.node_directory_slot.get() != 0

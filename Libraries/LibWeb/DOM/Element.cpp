@@ -127,32 +127,6 @@ Element::RareData const* Element::element_rare_data() const
     return static_cast<RareData const*>(rare_data());
 }
 
-Element::Element(VtableProbe probe)
-    : ParentNode(probe)
-    , m_element_core {
-        .qualified_name = QualifiedName(probe),
-        .data = {},
-        .subtree_name_filter = 0,
-        .state_flags = 0,
-        .flags = 0,
-        .extra_flags = 0,
-        .class_state = 0,
-        .shadow_root = {},
-        .parent_child_index_generation = 0,
-        .child_index = 0,
-        .child_index_of_type = 0,
-        .assigned_slot = {},
-        .style_flags = 0,
-        .custom_element_state = to_underlying(CustomElementState::Undefined),
-        .html_element_state = RustFFI::HTML_ELEMENT_STATE_OF_NEW_ELEMENT,
-        .inline_style = {},
-        .lang_value = {},
-        .installed_style = {},
-        .animation_subtree_style_generation = 0,
-    }
-{
-}
-
 // NB: Leaves the core of the element as libweb_rust made it. The default member initializers give the other members the
 //     values libweb_rust gave them.
 Element::Element(RustMadePrefix prefix)

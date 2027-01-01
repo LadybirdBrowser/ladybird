@@ -82,10 +82,6 @@ protected:
 
 private:
     friend class GCAllocatedWrappable;
-    // NB: libweb_rust writes the id of a node's class before C++ constructs the node, see DOM::RustMadePrefix. Only
-    //     GC::CellConstructionHook in DOM/Node.h writes it, into the probes of element classes.
-    void set_node_class_id(DOM::NodeClassId id) { set_embedder_type_id(to_underlying(id)); }
-
     // NB: The weak reference to the wrapper of this object in the main world, which the Rust bindings own: they read
     //     and write it in place (Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs), and C++ only constructs and
     //     destroys it. Main-world preservation intentionally survives document navigation: an adopted node may still

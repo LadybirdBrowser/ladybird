@@ -623,7 +623,7 @@ impl NodeRef {
         if !self.class_id().is_a(NodeClassId::HTMLElement) {
             return None;
         }
-        // SAFETY: Every HTML element starts with an HTMLElementPrefix, which ElementObjects.cpp asserts.
+        // SAFETY: Every HTML element starts with an HTMLElementPrefix, see HTMLElementObject.
         Some(unsafe { prefix_of::<HTMLElementPrefix, _>(self.pinned_cell()) })
     }
 
