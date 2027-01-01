@@ -503,6 +503,7 @@ struct AudioBufferSourceRenderNode {
 
     // Playback position within the buffer contents, in buffer sample frames.
     playhead: f64,
+    entered_loop: bool,
     pending_step: Option<f64>,
     played_time: f64,
 }
@@ -525,9 +526,10 @@ impl AudioBufferSourceRenderNode {
         let samples = &self.buffer.as_ref().unwrap().channels[channel];
         let index = playhead_frames.floor() as i64;
         let fraction = (playhead_frames - index as f64) as f32;
+        let in_loop = self.r#loop && playhead_frames < loop_end_frame;
         let sample_at = |mut sample_index: i64| -> f32 {
             // When looping, interpolation across the loop end wraps around to the loop start.
-            if self.r#loop && sample_index >= loop_end_frame as i64 && loop_end_frame > loop_start_frame {
+            if in_loop && sample_index >= loop_end_frame as i64 && loop_end_frame > loop_start_frame {
                 sample_index -= (loop_end_frame - loop_start_frame) as i64;
             }
             if sample_index < 0 || sample_index >= samples.len() as i64 {
@@ -540,7 +542,7 @@ impl AudioBufferSourceRenderNode {
         }
 
         // Past the last frame there is nothing to interpolate toward, so the slope leading into it is continued instead.
-        if !self.r#loop && index == samples.len() as i64 - 1 {
+        if !in_loop && index == samples.len() as i64 - 1 {
             if index == 0 {
                 return sample_at(index);
             }
@@ -576,6 +578,7 @@ impl AudioBufferSourceRenderNode {
                 return;
             }
             let buffer_length = buffer.length() as f64;
+            let plays_backward = playhead_increment < 0.;
 
             // NB: Determine the effective loop region, in buffer sample frames.
             // https://webaudio.github.io/web-audio-api/#dom-audiobuffersourcenode-loopstart
@@ -599,7 +602,12 @@ impl AudioBufferSourceRenderNode {
                     step
                 } else {
                     // NB: Playback begins at the given offset, corrected for the source starting between two sample frames.
-                    self.playhead = cpp_min(self.offset * buffer_sample_rate, actual_loop_end);
+                    self.entered_loop = !plays_backward;
+                    self.playhead = if plays_backward {
+                        cpp_min(self.offset * buffer_sample_rate, buffer_length).max(actual_loop_start)
+                    } else {
+                        cpp_min(self.offset * buffer_sample_rate, actual_loop_end)
+                    };
                     let correction =
                         (frame_time - self.source.start_time.unwrap()) * computed_playback_rate * buffer_sample_rate;
                     if !correction.is_finite() {
@@ -618,12 +626,17 @@ impl AudioBufferSourceRenderNode {
                     continue;
                 }
                 // The step belongs to the preceding sample, but the loop boundaries belong to this one.
-                self.playhead = if looping {
+                let next_playhead = self.playhead + step;
+                self.entered_loop =
+                    looping && (self.entered_loop || playhead_increment > 0. || next_playhead < actual_loop_end);
+                self.playhead = if self.entered_loop {
                     advance_loop(self.playhead, step, actual_loop_start, actual_loop_end)
                 } else {
-                    self.playhead + step
+                    next_playhead
                 };
-                if !looping && (self.playhead >= buffer_length || (playhead_increment < 0. && self.playhead < 0.)) {
+                if !looping
+                    && ((plays_backward && self.playhead < 0.) || (!plays_backward && self.playhead >= buffer_length))
+                {
                     self.source.content_ended = true;
                     continue;
                 }
@@ -2013,6 +2026,7 @@ pub fn create_audio_buffer_source_render_node(
             offset: 0.,
             duration: None,
             playhead: 0.,
+            entered_loop: false,
             pending_step: None,
             played_time: 0.,
         },

@@ -3,7 +3,7 @@
 <script>
     promiseTest(async () => {
         const rate = 32768;
-        async function render(playbackRate, change, end = 128) {
+        async function render(playbackRate, change, end = 128, offset = playbackRate < 0 ? 127 : 0) {
             const context = new OfflineAudioContext(1, 256, rate);
             const buffer = context.createBuffer(1, 256, rate);
             buffer.getChannelData(0).forEach((_, i, samples) => samples[i] = i + 1);
@@ -11,7 +11,7 @@
                 buffer, playbackRate, loop: true, loopEnd: end / rate
             });
             source.connect(context.destination);
-            source.start(0, playbackRate < 0 ? 127 / rate : 0);
+            source.start(0, offset / rate);
             const suspended = context.suspend(128 / rate);
             const rendering = context.startRendering();
             await suspended;
@@ -27,5 +27,7 @@
             await render(speed, source => source.loopStart = 48 / rate);
         }
         await render(1, source => source.loopEnd = 100 / rate, 200);
+        await render(-1, source => source.loopEnd = 100 / rate, 256, 255);
+        await render(-1, source => source.playbackRate.value = 0, 100, 255);
     });
 </script>
