@@ -40,6 +40,7 @@ use crate::ir::Op;
 use crate::ir::PropertyTest;
 use crate::ir::TypedArrayElement;
 use crate::ir::value;
+use crate::snapshot::ArgumentShapeSnapshot;
 use crate::snapshot::Intrinsic;
 use crate::snapshot::keyed_feedback_bits::DIRECT_INDEXED_GETTER;
 use crate::snapshot::keyed_feedback_bits::HOLEY;
@@ -630,15 +631,42 @@ impl<'a> GraphBuilder<'a, '_> {
         }
     }
 
-    /// Probe an own property for hasOwnProperty or propertyIsEnumerable. Where the probe cannot tell, the
-    /// code exits, and once it did, takes the call's slow path there.
-    pub(super) fn build_own_property_test(
+    /// A shape can answer a named own property test. Otherwise probe
+    /// the cache, exiting where the probe cannot tell.
+    pub(super) fn build_property_test(
         &mut self,
+        call_feedback: u16,
         dst: Operand,
         object: Operand,
         key: Operand,
         test: PropertyTest,
     ) -> Result<Option<Flow>, CompileFailure> {
+        if test != PropertyTest::Any
+            && self.may_speculate(ExitKind::BadShape)
+            && self.may_speculate(ExitKind::NotObject)
+            && let Some(feedback) = self.call_feedback(call_feedback)
+            && let Some(ArgumentShapeSnapshot::OwnProperty {
+                shape,
+                key: name,
+                enumerable,
+            }) = self.snapshot.optional(feedback.argument_shape)
+        {
+            let key = self.read(key)?;
+            if self.graph.constant_value(key) == Some(name) {
+                let argument = self.read(object)?;
+                let object = self.check_object_with_shape(argument, shape);
+                let answer = if let Some(enumerable) = enumerable {
+                    test == PropertyTest::Own || enumerable
+                } else {
+                    // A miss must also rule out keys not in the shape.
+                    self.check_plain_named_object(object)?;
+                    false
+                };
+                let result = self.constant(if answer { value::TRUE } else { value::FALSE });
+                self.write(dst, result)?;
+                return Ok(Some(Flow::Continue));
+            }
+        }
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
         self.exit_instead_of_slow_path(&mut slow_paths);
         let has = self.probe_has_property(test, object, key)?;
@@ -684,18 +712,12 @@ impl<'a> GraphBuilder<'a, '_> {
             return Ok(None);
         }
         self.check_callee(callee, target)?;
-        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
-        self.exit_instead_of_slow_path(&mut slow_paths);
         let test = if intrinsic == Intrinsic::ObjectHasOwn {
             PropertyTest::Own
         } else {
             PropertyTest::Any
         };
-        let has = self.probe_has_property(test, object, key)?;
-        let has = self.branch_if_empty(&mut slow_paths, has);
-        let result = self.join_slow_paths(slow_paths, Some(has));
-        self.write(dst, result.expect("calls have a value"))?;
-        Ok(Some(Flow::Continue))
+        self.build_property_test(call_feedback, dst, object, key, test)
     }
 
     /// Builds `dst = lhs in rhs` as a probe of whether the object has the

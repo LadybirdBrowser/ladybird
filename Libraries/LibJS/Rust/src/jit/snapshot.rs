@@ -166,7 +166,8 @@ fn instructions<Op: BytecodeOp + 'static>(executable: &Executable) -> impl Itera
 /// The argument holding the property key for a literal definition or own property test.
 fn property_key_index(intrinsic: Intrinsic) -> Option<usize> {
     match intrinsic {
-        Intrinsic::ObjectDefineProperty | Intrinsic::ReflectDefineProperty => Some(1),
+        Intrinsic::ObjectDefineProperty | Intrinsic::ReflectDefineProperty | Intrinsic::ObjectHasOwn => Some(1),
+        Intrinsic::ObjectPrototypeHasOwnProperty | Intrinsic::ObjectPrototypePropertyIsEnumerable => Some(0),
         _ => None,
     }
 }
@@ -1719,12 +1720,13 @@ impl SnapshotBuilder<'_> {
         self.snapshot.end(list)
     }
 
-    /// Take only default data properties and transitions already made for
-    /// constant names passed to defineProperty.
+    /// For calls with a constant property name, snapshot own property test
+    /// results or existing transitions to default data properties.
     fn literal_properties(
         &mut self,
         executable: &Executable,
         realm: Gc<Realm>,
+        feedback: &ExecutableFeedback,
         calls: List<CallFeedbackSnapshot>,
     ) -> List<LiteralPropertySnapshot> {
         let list = self.snapshot.begin();
@@ -1741,6 +1743,24 @@ impl SnapshotBuilder<'_> {
             };
             let key = name.as_string().property_key(self.vm);
             if key.is_number() {
+                continue;
+            }
+            if !matches!(
+                intrinsic,
+                Intrinsic::ObjectDefineProperty | Intrinsic::ReflectDefineProperty
+            ) {
+                if row.flags & (call_feedback_flags::POLYMORPHIC | call_feedback_flags::NO_SINGLE_ARGUMENT_SHAPE) == 0
+                    && let Some(shape) = feedback.call_site(call.call_feedback).argument_shape()
+                    && !shape.is_dictionary()
+                {
+                    let result = ArgumentShapeSnapshot::OwnProperty {
+                        shape: self.cell(shape),
+                        key: name.0,
+                        enumerable: shape.lookup(&key).map(|property| property.attributes.is_enumerable()),
+                    };
+                    let snapshot = self.snapshot.add_optional(Some(result));
+                    self.snapshot[calls][slot].argument_shape = snapshot;
+                }
                 continue;
             }
             let intrinsics = realm.intrinsics();
@@ -1808,18 +1828,18 @@ impl SnapshotBuilder<'_> {
         // NB: Executables that never left the plain tier have no feedback arrays yet, and an inlined callee may be one.
         let feedback = executable.ensure_feedback();
         feedback.update_value_feedback();
-        let mut has_define_property = false;
+        let mut has_property_calls = false;
         let call = self.snapshot.begin();
         for call in feedback.call_sites() {
             let row = self.call_feedback(call, entry);
-            has_define_property |= row.target_intrinsic.and_then(property_key_index).is_some();
+            has_property_calls |= row.target_intrinsic.and_then(property_key_index).is_some();
             self.snapshot.push(row);
         }
         let call = self.snapshot.end(call);
         let mut literal_properties = List::empty();
         let mut descriptor_literals = List::empty();
-        if has_define_property {
-            literal_properties = self.literal_properties(&executable, realm, call);
+        if has_property_calls {
+            literal_properties = self.literal_properties(&executable, realm, feedback, call);
             if !self.snapshot[literal_properties].is_empty() {
                 descriptor_literals = self.descriptor_literals(&executable, realm);
             }

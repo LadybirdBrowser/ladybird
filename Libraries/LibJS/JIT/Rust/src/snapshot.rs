@@ -575,6 +575,13 @@ pub struct CallFeedbackSnapshot {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArgumentShapeSnapshot {
     OwnKeys(OwnKeysSnapshot),
+    /// A constant string key tested by a call. A missing property
+    /// has no enumerable bit.
+    OwnProperty {
+        shape: CellId,
+        key: u64,
+        enumerable: Option<bool>,
+    },
     /// The prototype has already been used with Object.create, so the
     /// transition to this empty shape needs no further bookkeeping.
     Create {

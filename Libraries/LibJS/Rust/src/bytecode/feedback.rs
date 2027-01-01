@@ -390,7 +390,7 @@ impl CallSite<'_> {
             .filter(|cell| cell.downcast::<Object>().is_some())
     }
 
-    /// The shape of an enumeration argument or the initial shape determined
+    /// The shape of a property test or enumeration argument, or the initial shape determined
     /// by the prototype argument to Object.create.
     /// Such a builtin never forwards its calls, so it can use the same
     /// weak slot in the call cache.

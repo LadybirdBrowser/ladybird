@@ -32,6 +32,7 @@ use crate::runtime::array_iterator::ArrayIterator;
 use crate::runtime::byte_length::ByteLength;
 use crate::runtime::map_iterator::MapIterator;
 use crate::runtime::object::PropertyKind;
+use crate::runtime::property_key::PropertyKey;
 use crate::runtime::set_iterator::SetIterator;
 use crate::runtime::string_iterator::StringIterator;
 use crate::runtime::typed_array::TypedArrayBase;
@@ -314,13 +315,23 @@ pub fn record_forwarded_call_from_native(
     });
 }
 
-/// Record the empty shape obtained for Object.create's prototype argument.
-pub fn record_object_create_shape(vm: &Vm, shape: Gc<Shape>) {
+/// Record a shape determined by an argument, e.g. the empty shape
+/// obtained for Object.create's prototype argument.
+pub fn record_argument_shape(vm: &Vm, shape: Gc<Shape>) {
     with_native_call_site(vm, |call| {
         if call.flags.get() & call_feedback_flags::NO_SINGLE_ARGUMENT_SHAPE == 0 {
             call.record_argument_shape(Some(shape));
         }
     });
+}
+
+/// Only constant string names on plain objects can use this feedback.
+/// In particular, keep the proxy slow path free of feedback lookups.
+#[inline]
+pub fn record_property_test_argument(vm: &Vm, object: Gc<Object>, key: &PropertyKey) {
+    if key.is_string() && core::ptr::eq(object.class(), Object::CLASS) && !object.shape().is_dictionary() {
+        record_argument_shape(vm, object.shape());
+    }
 }
 
 /// Record the shape when a builtin enumerates own properties of a plain

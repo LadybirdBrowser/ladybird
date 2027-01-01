@@ -171,13 +171,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
         self.masm.bind(plain);
         // NB: Indexed storage alone does not rule out exotic methods.
-        self.emit_load_class(prototype, object);
-        self.masm.branch64_imm(
-            Condition::NotEqual,
-            prototype,
-            self.runtime.layout.object_class as i64,
-            fail,
-        );
+        self.branch_on_block_class(object, self.runtime.layout.object_class, Condition::NotEqual, fail);
         self.emit_load_compressed_cell(
             prototype,
             &Address::new(object, self.runtime.offsets.object_shape as i32),

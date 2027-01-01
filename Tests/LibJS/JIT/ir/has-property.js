@@ -86,3 +86,43 @@ if (callEnumerable([1, , 2], 1) !== 17 || callEnumerable([1, , 2], 2) !== 42) th
 // CHECK-PASS: frame initialization
 // CHECK: ProbePropertyIsEnumerable
 // CHECK-COUNT-0: CallNative
+
+// A present named property is determined by the shape, even if it is
+// an accessor. A miss needs to rule out properties outside the shape.
+function hasField(o) {
+    return Object.hasOwn(o, "x");
+}
+
+function hasLength(o) {
+    return o.hasOwnProperty("length");
+}
+
+function enumerableField(o) {
+    return o.propertyIsEnumerable("x");
+}
+
+const withHiddenField = Object.defineProperty({}, "x", { get() {} });
+for (const test of [hasField, hasLength, enumerableField]) {
+    jit.prepare(test);
+    for (let i = 0; i < 10; ++i) test(withHiddenField);
+    jit.compile(test);
+}
+
+// CHECK-FUNCTION: hasField
+// CHECK-PASS: frame initialization
+// CHECK: CheckShape
+// CHECK: Return (#true)
+// CHECK-COUNT-0: ProbeHasOwnProperty
+
+// CHECK-FUNCTION: hasLength
+// CHECK-PASS: frame initialization
+// CHECK: CheckShape
+// CHECK: BranchPlainNamedObject
+// CHECK: Return (#false)
+// CHECK-COUNT-0: ProbeHasOwnProperty
+
+// CHECK-FUNCTION: enumerableField
+// CHECK-PASS: frame initialization
+// CHECK: CheckShape
+// CHECK: Return (#false)
+// CHECK-COUNT-0: ProbePropertyIsEnumerable

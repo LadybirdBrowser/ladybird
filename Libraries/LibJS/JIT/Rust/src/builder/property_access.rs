@@ -131,6 +131,35 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         self.emit_checked(Op::CheckObject, &[value], None)
     }
 
+    /// Check a single non-dictionary shape.
+    pub(super) fn check_object_with_shape(&mut self, value: NodeId, shape: CellId) -> NodeId {
+        let object = self.check_object(value);
+        self.check_shapes(
+            object,
+            &[ShapeCheck {
+                shape,
+                dictionary_generation: None,
+            }],
+        )
+    }
+
+    /// Check that the shape accounts for all the object's own keys.
+    /// Other classes may have additional keys, and adding an index
+    /// does not cause a shape transition.
+    pub(super) fn check_plain_named_object(&mut self, object: NodeId) -> Result<(), CompileFailure> {
+        let address = self.cell_address(object);
+        let mut slow_paths = self.start_slow_paths(None)?;
+        self.exit_with_instead_of_slow_path(&mut slow_paths, ExitKind::BadShape);
+        self.branch_to_slow_path(
+            &mut slow_paths,
+            BranchCondition::PlainNamedObject(None),
+            &[address],
+            true,
+        );
+        self.join_slow_paths(slow_paths, None);
+        Ok(())
+    }
+
     /// `object`, refined: known to have one of `shapes`, or the code exits.
     pub(super) fn check_shapes(&mut self, object: NodeId, shapes: &[ShapeCheck]) -> NodeId {
         if let Some(bits) = self.graph.constant_value(object)
