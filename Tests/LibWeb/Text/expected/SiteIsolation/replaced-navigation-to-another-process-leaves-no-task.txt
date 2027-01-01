@@ -1,0 +1,3 @@
+Waiting tasks before: 0
+The frame shows the last page
+Waiting tasks after: 0

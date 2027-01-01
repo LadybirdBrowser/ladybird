@@ -1183,8 +1183,9 @@ void Page::discard_provisional_navigable_of(HTML::RemoteNavigable& remote_naviga
         retire_page_compositor_context(navigable->take_compositor_context());
     }
     navigable->set_has_been_destroyed();
+    // NB: The document has no descendants, and a task that destroys it would never run, as it is not fully active now.
     if (auto document = navigable->active_document())
-        document->destroy_a_document_and_its_descendants();
+        document->destroy();
     navigable->remove_from_all_local_navigables();
 }
 
