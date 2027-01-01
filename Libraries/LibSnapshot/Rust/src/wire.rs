@@ -14,6 +14,7 @@
 use core::fmt::{self, Display, Formatter};
 
 use crate::Refusal;
+use crate::body::Reference;
 use crate::stream::{ByteReader, ByteWriter};
 
 /// The type of a value. It doesn't depend on what the value is in memory: a list may be a Vec or a VecDeque.
@@ -25,6 +26,8 @@ pub enum Wire {
     Double,
     Text,
     Bytes,
+    /// An object of the file, of any kind.
+    Reference,
     Optional(Box<Wire>),
     List(Box<Wire>),
     /// All of some fields, one after the other.
@@ -72,9 +75,25 @@ impl Wire {
     pub fn fewest_bytes(&self) -> usize {
         match self {
             Self::Double => size_of::<f64>(),
-            Self::Record(fields) => fields.iter().map(|field| field.wire.fewest_bytes()).sum(),
+            Self::Reference => 2,
+            Self::Record(fields) => fewest_bytes_of_fields(fields),
             _ => 1,
         }
+    }
+
+    /// How many types are within each other in it, apart from itself.
+    fn depth(&self) -> u32 {
+        match self {
+            Self::Optional(of) | Self::List(of) => 1 + of.depth(),
+            Self::Record(fields) | Self::Choice(fields) => {
+                fields.iter().map(|field| 1 + field.wire.depth()).max().unwrap_or(0)
+            }
+            _ => 0,
+        }
+    }
+
+    pub(crate) fn is_too_deep_to_read(&self) -> bool {
+        self.depth() > DEEPEST_WIRE
     }
 
     pub fn write(&self, output: &mut ByteWriter) {
@@ -89,6 +108,7 @@ impl Wire {
             Self::List(_) => 7,
             Self::Record(_) => 8,
             Self::Choice(_) => 9,
+            Self::Reference => 10,
         });
         match self {
             Self::Optional(of) | Self::List(of) => of.write(output),
@@ -120,6 +140,7 @@ impl Wire {
             },
             8 => Self::Record(read_fields_at_depth(input, depth + 1)?),
             9 => Self::Choice(read_fields_at_depth(input, depth + 1)?),
+            10 => Self::Reference,
             _ => return Err(Refusal::damaged("a type is unknown")),
         })
     }
@@ -132,6 +153,7 @@ impl Wire {
             Self::Double => input.double().map(drop),
             Self::Text => input.text_bytes().map(drop),
             Self::Bytes => input.length_and_bytes().map(drop),
+            Self::Reference => Reference::read(input).map(drop),
             Self::Optional(of) => match input.boolean()? {
                 true => of.skip(input),
                 false => Ok(()),
@@ -144,6 +166,10 @@ impl Wire {
             }
         }
     }
+}
+
+pub fn fewest_bytes_of_fields(fields: &[Field]) -> usize {
+    fields.iter().map(|field| field.wire.fewest_bytes()).sum()
 }
 
 pub fn write_fields(fields: &[Field], output: &mut ByteWriter) {
@@ -197,6 +223,7 @@ impl Display for Wire {
             Self::Double => return formatter.write_str("double"),
             Self::Text => return formatter.write_str("text"),
             Self::Bytes => return formatter.write_str("bytes"),
+            Self::Reference => return formatter.write_str("reference"),
             Self::Optional(of) => return write!(formatter, "optional {of}"),
             Self::List(of) => return write!(formatter, "list of {of}"),
             Self::Record(fields) => (fields, ", "),

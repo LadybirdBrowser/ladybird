@@ -76,7 +76,7 @@ pub(crate) enum TextBytes<'a> {
 
 /// What is left to read of a part of a file. A file may be damaged, so nothing is allocated for a length in it before
 /// that many bytes are known to be there.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct ByteReader<'a> {
     rest: &'a [u8],
 }
