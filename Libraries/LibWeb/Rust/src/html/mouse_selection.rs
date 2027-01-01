@@ -2011,7 +2011,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
     }
 }
 
-/// The identity of `node`, as DOM::NodeIdentity::of() gives it.
+/// The identity of `node`, which the document has without a StyleNodeID.
 fn node_identity_of(main_thread: &MainThread<'_>, node: NodeRef) -> FfiNodeIdentity {
     if node.class_id().is_a(NodeClassId::Document) {
         return FfiNodeIdentity {

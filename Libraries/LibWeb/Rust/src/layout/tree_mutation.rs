@@ -14,10 +14,6 @@ use crate::painting::paint_read::GeometryRead;
 use crate::stage::MainThread;
 use std::cell::RefCell;
 
-mod host_calls;
-
-pub(crate) use host_calls::destroy_shell;
-
 /// What the host calls a change to the layout tree makes go to: the host work the change owes, which its entry pays once
 /// the change is over (see [`OwedHostWork::resolve`]). Nothing that changes the layout tree calls the host itself.
 #[derive(Clone, Copy)]
@@ -300,12 +296,6 @@ impl LayoutNodeArena {
         self.remove_child(old_parent, child);
         self.insert_child(new_parent, child, before);
     }
-}
-
-#[cfg(test)]
-mod ffi_test_stubs {
-    #[unsafe(no_mangle)]
-    extern "C" fn ladybird_layout_node_shell_destroy(_shell: *mut std::ffi::c_void) {}
 }
 
 #[cfg(test)]

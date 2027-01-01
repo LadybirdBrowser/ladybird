@@ -57,8 +57,6 @@ memory_owners! {
     // What the layout stage keeps of one pass for the next: the results of runs and of in-flow blocks, the intrinsic
     // sizes it measured, and the inline content it prepared.
     Memos => "memos",
-    // The table of the layout nodes the host made for rows.
-    LayoutNodeTable => "layoutNodeTable",
 }
 
 /// A layout memory report under way, and then its result.
@@ -70,8 +68,6 @@ pub(crate) struct LayoutMemoryReport {
     pub(crate) slots: usize,
     /// The slots that hold a live row.
     pub(crate) live_rows: usize,
-    /// The rows the host made a layout node for.
-    pub(crate) layout_nodes: usize,
 }
 
 impl LayoutMemoryReport {
@@ -155,15 +151,11 @@ pub(crate) fn layout_memory_report(
     host: &crate::render_state::DocumentHost,
     wait: impl crate::render_state::RenderWait,
 ) -> LayoutMemoryReport {
-    let mut report = host.ask(wait, |state| {
+    host.ask(wait, |state| {
         let mut report = LayoutMemoryReport::default();
         let handle = state.arena_handle_mut();
         handle.arena().report_memory(&mut report);
         handle.layout_scratch().report_memory(&mut report);
         report
-    });
-    let shells = host.host_tables().shells.borrow();
-    report.layout_nodes = shells.len();
-    report.add(LayoutMemoryOwner::LayoutNodeTable, crate::heap_size::map_bytes(&shells));
-    report
+    })
 }

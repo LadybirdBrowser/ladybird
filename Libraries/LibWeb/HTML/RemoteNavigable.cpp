@@ -16,7 +16,6 @@
 #include <LibWeb/HTML/Scripting/FetchClient.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowProxy.h>
-#include <LibWeb/Layout/Node.h>
 #include <LibWeb/Page/Page.h>
 
 namespace Web::HTML {

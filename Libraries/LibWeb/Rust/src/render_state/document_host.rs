@@ -935,17 +935,6 @@ impl DocumentHost {
         (!self.waits_for_frame.get()).then_some(NoFrameInFlight(()))
     }
 
-    /// The layout node C++ made for the row `id`, which the host reads without asking where it knows the row live: a
-    /// row frees only in a job or a frame, whose freed rows the host destroys the layout nodes of once it has them back,
-    /// and C++ makes a layout node only for a row the arena stamped. A queued identity write may free the row when
-    /// the next read applies it, so it must be applied before handing out the layout node.
-    pub(crate) fn held_shell(&self, id: crate::layout::node_data::NodeSlotId) -> Option<*mut std::ffi::c_void> {
-        if self.in_job.get() || self.waits_for_frame.get() || self.changes.moves().rows == RowWrite::Identities {
-            return None;
-        }
-        self.host_tables.shells.borrow().get(&id).map(|shell| shell.as_ptr())
-    }
-
     /// The facts of the render state as the host's last job or frame left it, where no job runs and no write the host
     /// queued since may have moved what `holds` says they read.
     fn facts_where(&self, holds: impl FnOnce(Moves) -> bool) -> Option<StateFacts> {
@@ -2098,17 +2087,7 @@ impl DocumentHost {
         if self.streamed.get() {
             self.ask(ForcedRead::of_teardown(), |_| ());
         }
-        let DocumentHost {
-            document,
-            seed,
-            host_tables,
-            ..
-        } = *self;
-        assert_eq!(
-            host_tables.shells.borrow().len(),
-            0,
-            "document host destroyed with layout nodes"
-        );
+        let DocumentHost { document, seed, .. } = *self;
         // A state no job made has nothing to drop, and the writes still queued for it go with the host.
         if seed.into_inner().is_none() {
             post_to_render_side(move || owner::retire(document));

@@ -59,10 +59,6 @@ impl LayoutStyleRef {
         Self::of(crate::css::computed_value_views::StyleRecordGroups::of(groups))
     }
 
-    pub(crate) fn as_ptr(self) -> *const crate::css::computed_value_views::StyleRecordGroups {
-        self.0.as_ptr().cast_const()
-    }
-
     /// The style's computed values.
     ///
     /// # Safety
@@ -117,7 +113,7 @@ impl FfiNodeIdentity {
     }
 }
 
-/// The kinds of nodes that are not boxes, one bit per kind, which C++ reads: Unset, BreakNode, GeneratedTextNode,
+/// The kinds of nodes that are not boxes, one bit per kind: Unset, BreakNode, GeneratedTextNode,
 /// InlineNode, Node, TextNode and WordBreakOpportunityNode.
 pub const NON_BOX_NODE_KINDS: u64 =
     (1u64 << 0) | (1u64 << 4) | (1u64 << 8) | (1u64 << 10) | (1u64 << 15) | (1u64 << 35) | (1u64 << 40);
@@ -296,17 +292,6 @@ pub(crate) enum AncestorFact {
 pub enum CompositorAnimationFrameKind {
     Opacity = 1 << 0,
     BackgroundColor = 1 << 1,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[repr(u8)]
-#[cfg_attr(not(test), expect(dead_code, reason = "C++ constructs the variants"))]
-pub enum FfiNodeLink {
-    Parent,
-    FirstChild,
-    LastChild,
-    PreviousSibling,
-    NextSibling,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

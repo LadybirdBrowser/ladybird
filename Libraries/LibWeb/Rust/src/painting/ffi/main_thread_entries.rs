@@ -1657,7 +1657,7 @@ pub(crate) fn all_point_hits(
     })
 }
 
-/// The identity of `node`, as DOM::NodeIdentity::of() gives it: the document, or the StyleNodeID of a shadow root, an
+/// The identity of `node`: the document, or the StyleNodeID of a shadow root, an
 /// element or a text node.
 fn node_identity_of(
     main_thread: &crate::stage::MainThread<'_>,

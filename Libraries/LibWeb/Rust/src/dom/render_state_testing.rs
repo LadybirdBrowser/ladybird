@@ -578,8 +578,6 @@ pub struct LayoutMemory {
     pub slots: usize,
     /// The slots that hold a live row.
     pub live_rows: usize,
-    /// The rows the host made a layout node for.
-    pub layout_nodes: usize,
 }
 
 /// What the layout of `document` holds on the heap, by owner.
@@ -593,7 +591,6 @@ pub fn layout_memory(cx: impl OnMainThread, document: &NodeCell) -> LayoutMemory
             .collect(),
         slots: report.slots,
         live_rows: report.live_rows,
-        layout_nodes: report.layout_nodes,
     }
 }
 

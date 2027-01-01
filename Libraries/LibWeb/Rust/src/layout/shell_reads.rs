@@ -4,23 +4,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! What the host asks about the rows of its document's layout: what a layout node asks about its own row (its flags,
-//! links and style), the row a node is bound to, and the shape and paint facts of a row. The host answers from the rows
-//! the document's render state published, which it asks for again only after the host wrote them, so none of these
-//! reaches the arena. What a row is and the row a node is bound to are read through [`RowIdentities`], which the host
-//! reads again only after a write that changed them: installing a style, which a style update does for every element
-//! it restyles, does not.
-//!
-//! The entries that find the layout node of an element, a document or a row take the read the host began, and the
-//! reads of a node found so spend that read (see [`NodeRead`]).
+//! What the host asks about the rows of its document's layout: the flags and the style of a row, and its shape and paint
+//! facts. The host answers from the rows the document's render state published, which it asks for again only after the
+//! host wrote them, so none of these reaches the arena.
 
-use super::node_data::{FfiNodeLink, LayoutStyleRef, NodeKind, NodeSlotId};
-use super::row_reads::{RowIdentities, RowSnapshot};
-use crate::css::style::tree::StyleNodeID;
+use super::node_data::{LayoutStyleRef, NodeSlotId};
+use super::row_reads::RowSnapshot;
 use crate::painting::paint_read::{PaintRead, PaintSource};
-use crate::render_state::{BegunRead, DocumentHost, RenderWait};
+use crate::render_state::{DocumentHost, RenderWait};
 use libcompositing_rust::css_pixels::CssPixelPoint;
-use std::ffi::c_void;
 use std::rc::Rc;
 
 crate::render_state::held_node_entries!();
@@ -52,45 +44,8 @@ fn styles(host: &DocumentHost, id: NodeSlotId, wait: impl RenderWait) -> crate::
     host.row_styles_of(id, wait)
 }
 
-/// What each row of `host`'s document is, and the row each node is bound to, as of every write the host made, spending
-/// `wait`.
-fn identities(host: &DocumentHost, wait: impl RenderWait) -> RowIdentities {
-    host.row_identities(wait)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_flags(host: &DocumentHost, id: NodeSlotId) -> u32 {
+pub(crate) fn layout_row_flags(host: &DocumentHost, id: NodeSlotId) -> u32 {
     rows(host, node_read()).flags(id)
-}
-
-/// The row's flags that say what node it stands for (see [`super::node_data::NodeFlag::IDENTITY`]); every other flag
-/// reads as unset.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_identity_flags(host: &DocumentHost, id: NodeSlotId) -> u32 {
-    identities(host, node_read()).identity_flags(id)
-}
-
-/// The layout node of the row `id` links to, made if nothing has asked for it yet, or null.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_link_shell(host: &DocumentHost, id: NodeSlotId, link: FfiNodeLink) -> *mut c_void {
-    let linked = rows(host, node_read()).link(id, link);
-    shell_of(host, node_read(), (!linked.is_invalid()).then_some(linked))
-}
-
-/// What kind of box the row holds.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_kind(host: &DocumentHost, id: NodeSlotId) -> NodeKind {
-    identities(host, node_read())
-        .shell_facts(id)
-        .map_or(NodeKind::Unset, |facts| facts.kind)
-}
-
-/// The style node of the row, or 0 for a row that is gone or carries none.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_style_node(host: &DocumentHost, id: NodeSlotId) -> u32 {
-    identities(host, node_read())
-        .style_node(id)
-        .map_or(0, crate::css::style::tree::StyleNodeID::raw)
 }
 
 pub(crate) fn layout_row_style(host: &DocumentHost, id: NodeSlotId) -> Option<LayoutStyleRef> {
@@ -101,54 +56,12 @@ pub(crate) fn row_is_fragmented_inline(host: &DocumentHost, id: NodeSlotId) -> b
     rows(host, node_read()).is_fragmented_inline(id)
 }
 
-/// Answers `read` from the rows of `host`'s document through the paint side's reads, for a layout node the host holds.
+/// Answers `read` from the rows of `host`'s document through the paint side's reads.
 fn read_rows<R>(host: &DocumentHost, read: impl FnOnce(&PaintSource<'_>) -> R) -> R {
     host.read_rows(node_read(), false, read)
 }
 
-/// The layout node of the live row `id`, made if nothing has asked for it yet, or null for none, spending `wait`.
-fn shell_of(host: &DocumentHost, wait: impl RenderWait, id: Option<NodeSlotId>) -> *mut c_void {
-    let Some(id) = id else {
-        return std::ptr::null_mut();
-    };
-    bound_shell(host, wait, |_| Some(id))
-}
-
-/// The layout node of the live row `bound` finds among what each row is and the row each node is bound to, made if
-/// nothing has asked for it yet, or null for none, spending `wait`: the identities are read once for both.
-fn bound_shell(
-    host: &DocumentHost,
-    wait: impl RenderWait,
-    bound: impl FnOnce(&RowIdentities) -> Option<NodeSlotId>,
-) -> *mut c_void {
-    let facts = {
-        let identities = identities(host, wait);
-        bound(&identities).and_then(|id| identities.shell_facts(id))
-    };
-    let Some(facts) = facts else {
-        return std::ptr::null_mut();
-    };
-    // The factory reads the rows again, through the shared host.
-    host.host_tables().shell_of(facts)
-}
-
-/// The layout node of the row the element or text node with `style_node` is bound to, made if nothing has asked for it
-/// yet, or null if the node has no row.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_bound_shell(host: &DocumentHost, read: &BegunRead, style_node: u32) -> *mut c_void {
-    let Some(style_node) = StyleNodeID::from_raw(style_node) else {
-        return std::ptr::null_mut();
-    };
-    bound_shell(host, read, |identities| identities.bound_row(style_node))
-}
-
-/// The layout node of the viewport row the document is bound to, made if nothing has asked for it yet, or null.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_bound_viewport_shell(host: &DocumentHost, read: &BegunRead) -> *mut c_void {
-    bound_shell(host, read, RowIdentities::bound_viewport_row)
-}
-
-/// The row of the box whose content box the row is laid out against, or the invalid slot. It makes no layout node.
+/// The row of the box whose content box the row is laid out against, or the invalid slot.
 pub(crate) fn layout_row_containing_block_if_live(host: &DocumentHost, id: NodeSlotId) -> NodeSlotId {
     read_rows(host, |rows| rows.node_containing_block_if_live(id)).unwrap_or(NodeSlotId::INVALID)
 }
