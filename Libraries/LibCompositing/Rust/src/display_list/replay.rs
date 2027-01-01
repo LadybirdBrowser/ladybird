@@ -22,6 +22,7 @@ use crate::display_list::commands::{
 use crate::display_list::depth_sorted_plan::{
     DepthSortedReplayPlan, DepthSortedReplayStep, build_depth_sorted_replay_plan,
 };
+use crate::display_list::device_pixels::rounded_device_position;
 use crate::display_list::effect_geometry::{
     EffectGeometry, Extent, compute_effect_geometry, filter_read_reach_in_device_pixels,
     nearest_effects_at_or_above_where,
@@ -626,6 +627,24 @@ pub(crate) fn caret_is_visible_at_time(caret: &PaintCaret, time_ns: i64) -> bool
     (elapsed_ns / CARET_BLINK_INTERVAL_NS) % 2 == 0
 }
 
+/// The rect of a scrollbar's thumb, which is at `thumb_rect` where nothing is scrolled, at a scroll offset in device
+/// pixels. The thumb moves by `scroll_size` for each of those.
+pub fn thumb_rect_at_scroll_offset(
+    mut thumb_rect: IntRect,
+    scroll_offset: f32,
+    scroll_size: f64,
+    vertical: bool,
+) -> IntRect {
+    // NB: The recorded rect is rounded too, so a thumb comes to the same place whichever end of its track is offset 0.
+    let thumb_shift = rounded_device_position(f64::from(scroll_offset) * scroll_size) as i32;
+    if vertical {
+        thumb_rect.y = thumb_rect.y.saturating_add(thumb_shift);
+    } else {
+        thumb_rect.x = thumb_rect.x.saturating_add(thumb_shift);
+    }
+    thumb_rect
+}
+
 /// A scroll offset outside the scroll range moves the thumb past an end of its track, where it is cut short instead.
 pub fn thumb_rect_kept_inside_track(mut thumb_rect: IntRect, track_rect: IntRect, vertical: bool) -> IntRect {
     if vertical {
@@ -668,15 +687,14 @@ pub(crate) fn scrollbar_presented_by_frame(
             opacity: scrollbar.opacity,
         };
     }
-    let scroll_offset_in_device_pixels = device_offset_for_index(scroll_offsets, command.scroll_node_index);
-    let mut thumb_rect = command.thumb_rect;
-    if command.vertical {
-        let thumb_shift = (-f64::from(scroll_offset_in_device_pixels.y) * command.scroll_size) as i32;
-        thumb_rect.y = thumb_rect.y.saturating_add(thumb_shift);
+    let content_offset = device_offset_for_index(scroll_offsets, command.scroll_node_index);
+    let scroll_offset = if command.vertical {
+        -content_offset.y
     } else {
-        let thumb_shift = (-f64::from(scroll_offset_in_device_pixels.x) * command.scroll_size) as i32;
-        thumb_rect.x = thumb_rect.x.saturating_add(thumb_shift);
-    }
+        -content_offset.x
+    };
+    let thumb_rect =
+        thumb_rect_at_scroll_offset(command.thumb_rect, scroll_offset, command.scroll_size, command.vertical);
     PresentedScrollbar {
         gutter_rect: command.gutter_rect.to_float(),
         thumb_rect: thumb_rect_kept_inside_track(thumb_rect, command.track_rect, command.vertical).to_float(),

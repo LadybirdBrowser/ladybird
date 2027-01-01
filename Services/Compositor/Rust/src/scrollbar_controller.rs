@@ -6,7 +6,9 @@
 
 use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::animation_timing::time_value::{max, min};
-use libcompositing_rust::display_list::replay::{ScrollbarShownByFrame, thumb_rect_kept_inside_track};
+use libcompositing_rust::display_list::replay::{
+    ScrollbarShownByFrame, thumb_rect_at_scroll_offset, thumb_rect_kept_inside_track,
+};
 use libcompositing_rust::scrolling::overlay_fade::OverlayFade;
 use libcompositing_rust::scrolling::{
     AsyncScrollNodeStableID, AsyncScrollTree, AsyncScrollbar, ClipBehavior, CompositorContextId,
@@ -123,18 +125,17 @@ fn scrollbar_scroll_size(scrollbar: &AsyncScrollbar, expanded: bool) -> f64 {
 }
 
 fn translated_thumb_rect(scrollbar: &AsyncScrollbar, scroll_offset: FloatPoint, expanded: bool) -> IntRect {
-    let orientation = orientation_for_scrollbar(scrollbar);
-    let mut thumb_rect = if expanded {
+    let thumb_rect = if expanded {
         scrollbar.expanded_thumb_rect
     } else {
         scrollbar.thumb_rect
     };
-    thumb_rect.translate_primary_offset_for_orientation(
-        orientation,
-        (scroll_offset.primary_offset_for_orientation(orientation) as f64 * scrollbar_scroll_size(scrollbar, expanded))
-            as i32,
-    );
-    thumb_rect
+    thumb_rect_at_scroll_offset(
+        thumb_rect,
+        scroll_offset.primary_offset_for_orientation(orientation_for_scrollbar(scrollbar)),
+        scrollbar_scroll_size(scrollbar, expanded),
+        scrollbar.vertical,
+    )
 }
 
 impl ScrollbarController {
