@@ -51,6 +51,7 @@ struct Transform {
     drain_requested: bool,
     next_input_is_discontinuous: bool,
     pending_coded_frame_timestamps: VecDeque<Duration>,
+    discard_intervals: AudioDiscardIntervals,
 }
 
 impl Transform {
@@ -64,6 +65,7 @@ impl Transform {
             drain_requested: false,
             next_input_is_discontinuous: false,
             pending_coded_frame_timestamps: VecDeque::new(),
+            discard_intervals: AudioDiscardIntervals::default(),
         }
     }
 }
@@ -284,8 +286,6 @@ pub struct WindowsMediaFoundationAudioDecoder {
     output_samples: Vec<f32>,
     output_sample_specification: SampleSpecification,
     output_frames_written: usize,
-
-    discard_intervals: AudioDiscardIntervals,
 }
 
 // SAFETY: The transforms are in the process's multithreaded apartment, and are only called through &mut self.
@@ -372,7 +372,6 @@ impl WindowsMediaFoundationAudioDecoder {
             output_samples: Vec::new(),
             output_sample_specification: SampleSpecification::default(),
             output_frames_written: 0,
-            discard_intervals: AudioDiscardIntervals::default(),
         }
     }
 
@@ -381,7 +380,10 @@ impl WindowsMediaFoundationAudioDecoder {
         let configuration_changed = new_configuration.is_some_and(|new_configuration| {
             !new_configuration.is_empty() && *new_configuration != *self.codec_configuration
         });
-        if self.transform.is_some() && !configuration_changed {
+        if let Some(transform) = &self.transform
+            && !configuration_changed
+            && !transform.discard_intervals.needs_flush_before(coded_frame)
+        {
             return Ok(());
         }
 
@@ -547,6 +549,9 @@ impl WindowsMediaFoundationAudioDecoder {
             .wrapping_sub(self.output_frames_written);
         let mut frame_count = available_frame_count.min(AudioBlock::max_frame_count(channel_count));
         frame_count = self
+            .transform
+            .as_ref()
+            .unwrap()
             .discard_intervals
             .frames_until_next_boundary(timestamp, sample_rate, frame_count);
         block.initialize_at_media_time(sample_specification, timestamp, frame_count);
@@ -611,7 +616,7 @@ impl AudioDecoder for WindowsMediaFoundationAudioDecoder {
         transform
             .pending_coded_frame_timestamps
             .push_back(coded_frame.presentation_timestamp());
-        self.discard_intervals.add_intervals_for_frame(coded_frame);
+        transform.discard_intervals.register_frame(coded_frame);
         Ok(())
     }
 
@@ -635,7 +640,7 @@ impl AudioDecoder for WindowsMediaFoundationAudioDecoder {
                         .unwrap();
             if has_unwritten_output {
                 self.write_output_into_block(block);
-                if self.discard_intervals.should_discard(block) {
+                if self.transform.as_mut().unwrap().discard_intervals.should_discard(block) {
                     continue;
                 }
                 return Ok(());
@@ -691,6 +696,7 @@ impl AudioDecoder for WindowsMediaFoundationAudioDecoder {
             transform.drain_requested = false;
             transform.next_input_is_discontinuous = true;
             transform.pending_coded_frame_timestamps.clear();
+            transform.discard_intervals.clear();
         }
 
         self.end_of_stream_signaled = false;
@@ -698,7 +704,6 @@ impl AudioDecoder for WindowsMediaFoundationAudioDecoder {
         self.output_frames_written = 0;
         self.output_timeline_start = None;
         self.frames_output_on_timeline = 0;
-        self.discard_intervals.clear();
     }
 
     fn name(&self) -> String {

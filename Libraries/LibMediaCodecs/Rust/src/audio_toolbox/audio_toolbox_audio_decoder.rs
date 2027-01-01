@@ -27,6 +27,7 @@ struct Converter {
     frames_per_packet: Option<u32>,
     // Frames the converter has taken input for but not output yet, such as those that SBR delays.
     withheld_frame_count: i64,
+    discard_intervals: AudioDiscardIntervals,
     packet_description: AudioStreamPacketDescription,
 }
 
@@ -376,7 +377,6 @@ pub struct AudioToolboxAudioDecoder {
     // The converter's output carries no timestamps, so they are counted from the packet that started the timeline.
     output_timeline_start: Duration,
     frames_output_on_timeline: i64,
-    discard_intervals: AudioDiscardIntervals,
 }
 
 // SAFETY: An AudioConverter is not bound to the thread that created it, and the decoder only calls it through &mut self.
@@ -440,7 +440,6 @@ impl AudioToolboxAudioDecoder {
             end_of_stream_signaled: false,
             output_timeline_start: Duration::zero(),
             frames_output_on_timeline: 0,
-            discard_intervals: AudioDiscardIntervals::default(),
         }
     }
 
@@ -474,6 +473,7 @@ impl AudioToolboxAudioDecoder {
             output_sample_specification: SampleSpecification::default(),
             frames_per_packet: None,
             withheld_frame_count: 0,
+            discard_intervals: AudioDiscardIntervals::default(),
             packet_description: AudioStreamPacketDescription::default(),
         });
 
@@ -559,7 +559,10 @@ impl AudioToolboxAudioDecoder {
         let configuration_changed = new_configuration.is_some_and(|new_configuration| {
             !new_configuration.is_empty() && *new_configuration != *self.codec_configuration
         });
-        if self.converter.is_some() && !configuration_changed {
+        if let Some(converter) = &self.converter
+            && !configuration_changed
+            && !converter.discard_intervals.needs_flush_before(coded_frame)
+        {
             return Ok(());
         }
 
@@ -596,7 +599,7 @@ impl AudioToolboxAudioDecoder {
         let timestamp = self.output_timeline_start
             + Duration::from_time_units(self.frames_output_on_timeline, 1, sample_specification.sample_rate());
         let mut frame_capacity = AudioBlock::max_frame_count(usize::from(channel_count));
-        frame_capacity = self.discard_intervals.frames_until_next_boundary(
+        frame_capacity = converter.discard_intervals.frames_until_next_boundary(
             timestamp,
             sample_specification.sample_rate(),
             frame_capacity,
@@ -692,7 +695,12 @@ impl AudioDecoder for AudioToolboxAudioDecoder {
         self.pending_packet_timestamp = coded_frame.presentation_timestamp();
         self.has_pending_packet = true;
         self.converter_awaits_input = false;
-        self.discard_intervals.add_intervals_for_frame(coded_frame);
+        self.replacement_converter
+            .as_mut()
+            .or(self.converter.as_mut())
+            .unwrap()
+            .discard_intervals
+            .register_frame(coded_frame);
 
         if self.replacement_converter.is_none() {
             self.start_output_timeline_at_pending_packet();
@@ -713,7 +721,7 @@ impl AudioDecoder for AudioToolboxAudioDecoder {
 
             self.convert_into_block(block)?;
             if !block.is_empty() {
-                if self.discard_intervals.should_discard(block) {
+                if self.converter.as_mut().unwrap().discard_intervals.should_discard(block) {
                     continue;
                 }
                 return Ok(());
@@ -746,13 +754,13 @@ impl AudioDecoder for AudioToolboxAudioDecoder {
             // SAFETY: The Converter owns the converter, which only its Drop disposes of.
             unsafe { AudioConverterReset(converter.converter) };
             converter.withheld_frame_count = 0;
+            converter.discard_intervals.clear();
         }
 
         self.has_pending_packet = false;
         self.converter_awaits_input = true;
         self.end_of_stream_signaled = false;
         self.frames_output_on_timeline = 0;
-        self.discard_intervals.clear();
     }
 
     fn name(&self) -> String {
