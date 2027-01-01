@@ -1558,6 +1558,23 @@ TEST_CASE(test_avif_animated)
     EXPECT(decoder->frame(2).is_error());
 }
 
+TEST_CASE(test_avif_damaged_second_frame)
+{
+    auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("loop_forever.avif"sv)));
+    auto data = TRY_OR_FAIL(ByteBuffer::copy(file->bytes()));
+    // The colors of the second frame are the 506 bytes from offset 2461 on.
+    data.bytes().slice(2461, 506).fill(0xff);
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(data));
+
+    EXPECT_EQ(decoder->frame_count(), 2u);
+    for (size_t i = 0; i < 2; ++i) {
+        auto first_frame = TRY_OR_FAIL(decoder->frame(0));
+        EXPECT_EQ(first_frame.image->get_pixel(64, 64), Gfx::Color(1, 0, 0));
+        EXPECT(decoder->frame(1).is_error());
+        EXPECT(decoder->frame(1).is_error());
+    }
+}
+
 TEST_CASE(test_avif_loop_count)
 {
     struct Case {
