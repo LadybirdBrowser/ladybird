@@ -18,6 +18,7 @@ use libjs_rust::api::{
     Object, Promise, PromiseCapability, PromiseState, PropertyKey, Realm, RejectionOperation, ThrowCompletionOr, Trace,
     Value, Visitor, Vm, call, safe_promise_resolve,
 };
+pub(crate) use libweb_rust::dom::bindings::TaskSource;
 use libweb_rust::dom::bindings::UniqueTaskSource;
 
 use crate::bindings::dom_node::DomNode;
@@ -39,9 +40,9 @@ pub(crate) type WebIdlPromise = Gc<PromiseCapability>;
 unsafe extern "C" {
     fn web_bindings_deferred_invoke(cell: *mut c_void, steps: unsafe extern "C" fn(*mut c_void));
 
-    /// Queues a task on the task source, an HTML::Task::Source, that calls the steps with the cell, as
+    /// Queues a task on the task source that calls the steps with the cell, as
     /// HTML::queue_a_task() queues one without a document. The cell lives until then.
-    fn web_bindings_queue_a_task(task_source: u8, cell: *mut c_void, steps: unsafe extern "C" fn(*mut c_void));
+    fn web_bindings_queue_a_task(task_source: TaskSource, cell: *mut c_void, steps: unsafe extern "C" fn(*mut c_void));
 
     /// Queues a global task on the task source, an HTML::Task::Source, with the global object of the settings object,
     /// that calls the steps with the cell, as HTML::queue_global_task() queues one. The cell lives until then. Returns
@@ -60,43 +61,6 @@ unsafe extern "C" {
 
     /// The HTML::TaskID of the task that the event loop of the agent of the settings object's realm is running.
     fn web_bindings_currently_running_task(settings_object: *mut c_void) -> u64;
-}
-
-/// The task sources of HTML::Task::Source that the bindings queue tasks on.
-#[derive(Clone, Copy)]
-#[repr(u8)]
-pub(crate) enum TaskSource {
-    Unspecified = 0,
-    DOMManipulation = 1,
-    UserInteraction = 2,
-    Networking = 3,
-    IdleTask = 5,
-    PostedMessage = 6,
-    TimerTask = 8,
-    JavaScriptEngine = 9,
-    Geolocation = 10,
-    BitmapTask = 11,
-    NavigationAndTraversal = 12,
-    FileReading = 13,
-    IntersectionObserver = 14,
-    PerformanceTimeline = 15,
-    CanvasBlobSerializationTask = 16,
-    Clipboard = 17,
-    Permissions = 18,
-    FontLoading = 19,
-    RemoteEvent = 20,
-    DatabaseAccess = 22,
-    WebSocket = 23,
-    MediaCapabilities = 24,
-    Gamepad = 25,
-    WebGL = 26,
-    Crypto = 27,
-    Storage = 29,
-}
-
-// SAFETY: A task source holds no cells.
-unsafe impl Trace for TaskSource {
-    fn trace(&self, _: &mut Visitor) {}
 }
 
 /// The priority of a task, HTML::Task::Priority.
@@ -944,7 +908,7 @@ pub(crate) unsafe fn queue_a_task_with_cell(
     steps: unsafe extern "C" fn(*mut c_void),
 ) {
     // SAFETY: Guaranteed by the caller.
-    unsafe { web_bindings_queue_a_task(task_source as u8, cell, steps) };
+    unsafe { web_bindings_queue_a_task(task_source, cell, steps) };
 }
 
 /// Queues a global task on the task source, given the global object, that performs the steps with the captures,

@@ -271,7 +271,7 @@ pub use crate::html::dialog::DialogException;
 use crate::html::document_activation;
 pub use crate::html::document_followers::{DocumentFollower, DocumentStateChange};
 use crate::html::document_lifecycle::run_the_printing_steps;
-pub use crate::html::event_loop::task::{TaskRetention, UniqueTaskSource};
+pub use crate::html::event_loop::task::{TaskRetention, TaskSource, UniqueTaskSource};
 use crate::html::file_input;
 pub use crate::html::file_input::FileListOps;
 use crate::html::focus as html_focus;
