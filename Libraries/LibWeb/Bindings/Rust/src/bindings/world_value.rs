@@ -26,6 +26,7 @@ use crate::bindings::conversions::{window_proxy_from_object, window_proxy_to_js}
 use crate::bindings::interface::with_temporary_execution_context;
 use crate::bindings::promise::{WebIdlPromise, create_promise, promise_object, reject_promise};
 use crate::bindings::realm_data::{is_of_another_world, realm_data, weak_map_in};
+use crate::bindings::world::with_call_context;
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::html::structured_serialize::transfer_record::TransferRecord;
 use crate::html::structured_serialize::{structured_deserialize_with_transfer, structured_serialize_with_transfer};
@@ -62,7 +63,9 @@ pub(in crate::bindings) fn same_platform_object_in_realm(
     realm: Gc<Realm>,
     object: Gc<Object>,
 ) -> Option<Gc<Object>> {
-    CallContext::new(vm, realm).with_brand(|cx| same_platform_object_in_realm_of_call(cx.call_context(), object))
+    with_call_context(vm, realm, |cx| {
+        same_platform_object_in_realm_of_call(cx.call_context(), object)
+    })
 }
 
 /// The value that an object stored, as script of the realm of the call may see it: the value itself if it is no object
@@ -87,15 +90,16 @@ pub(crate) fn value_for_world_of_call(cx: &CallContext, value: Value) -> Value {
     if let Some(clone) = clones.weak_map_get(value.as_cell()) {
         return clone;
     }
-    let clone = cx
-        .with_brand(|cx| structured_serialize_with_transfer(cx, value, &[] as &[Gc<Object>]))
-        .map_or(Value::NULL, |serialized| {
-            let deserialized = cx.with_brand(|cx| {
-                structured_deserialize_with_transfer(cx, serialized).map_or(Value::NULL, |record| record.deserialized)
-            });
-            TransferRecord::discard(serialized);
-            deserialized
+    let serialized = with_call_context(vm, object.shape().realm(), |cx| {
+        structured_serialize_with_transfer(cx, value, &[] as &[Gc<Object>])
+    });
+    let clone = serialized.map_or(Value::NULL, |serialized| {
+        let deserialized = cx.with_brand(|cx| {
+            structured_deserialize_with_transfer(cx, serialized).map_or(Value::NULL, |record| record.deserialized)
         });
+        TransferRecord::discard(serialized);
+        deserialized
+    });
     // NB: Serializing the value runs the getters of its objects, which may have read the same value through here.
     if let Some(clone) = clones.weak_map_get(value.as_cell()) {
         return clone;

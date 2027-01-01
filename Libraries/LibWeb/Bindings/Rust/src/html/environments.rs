@@ -266,21 +266,6 @@ pub(crate) fn run_in_realm<R>(vm: &Vm, realm: Gc<Realm>, steps: impl FnOnce() ->
     result
 }
 
-/// Runs the steps, which use an object of the realm, with the realm as the current realm if it's isolated from the
-/// realm that's current.
-///
-/// NB: Most of what the engine throws before a function of the object runs is created in the current realm. So native
-///     code that uses an object which may be of another world has to make the realm of the object the current one first.
-pub(crate) fn run_in_realm_if_isolated<R>(vm: &Vm, realm: Gc<Realm>, steps: impl FnOnce() -> R) -> R {
-    if vm
-        .current_realm()
-        .is_some_and(|current| !realm.is_isolated_from(current))
-    {
-        return steps();
-    }
-    run_in_realm(vm, realm, steps)
-}
-
 /// https://html.spec.whatwg.org/multipage/webappapis.html#topmost-script-having-execution-context
 fn topmost_script_having_execution_context(vm: &Vm) -> Option<NonNull<ExecutionContext>> {
     // Here, the topmost script-having execution context is the topmost entry of the JavaScript execution context stack

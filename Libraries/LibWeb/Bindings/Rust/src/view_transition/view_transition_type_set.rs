@@ -86,7 +86,7 @@ impl WritableSetlike for ViewTransitionTypeSet {
         }
         self.types.borrow_mut().push(r#type);
         self.set_entries
-            .for_each_live(cx.vm(), |set| set.set_add(cx.vm(), value));
+            .for_each_live(cx.vm(), |_, set| set.set_add(cx.vm(), value));
         self.document.publish_active_view_transition_types(cx.vm());
     }
 
@@ -96,7 +96,7 @@ impl WritableSetlike for ViewTransitionTypeSet {
             return false;
         };
         self.types.borrow_mut().remove(position);
-        self.set_entries.for_each_live(cx.vm(), |set| {
+        self.set_entries.for_each_live(cx.vm(), |_, set| {
             set.set_remove(cx.vm(), value);
         });
         self.document.publish_active_view_transition_types(cx.vm());
@@ -105,7 +105,7 @@ impl WritableSetlike for ViewTransitionTypeSet {
 
     fn set_clear(&self, cx: &BrandedCallContext<'_>) {
         self.types.borrow_mut().clear();
-        self.set_entries.for_each_live(cx.vm(), |set| set.set_clear(cx.vm()));
+        self.set_entries.for_each_live(cx.vm(), |_, set| set.set_clear(cx.vm()));
         self.document.publish_active_view_transition_types(cx.vm());
     }
 }

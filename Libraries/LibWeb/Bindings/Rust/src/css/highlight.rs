@@ -15,7 +15,6 @@ use libjs_rust::api::{EmbedderCell, Gc, GcRefCell, GcWeak, MarkedVec, Set, Trace
 use super::highlight_registry::HighlightRegistry;
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, Wrapped, allocate};
-use crate::bindings::setlike::with_context_of_set;
 use crate::bindings::setlike::{Setlike, WorldEntries, WritableSetlike};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::abstract_range::AnyAbstractRange;
@@ -185,11 +184,8 @@ impl WritableSetlike for Highlight {
         if !self.add_range(cx, range) {
             return;
         }
-        self.set_entries.for_each_live(cx.vm(), |set| {
-            set.set_add(
-                cx.vm(),
-                with_context_of_set(cx, set, |cx| Value::from_object(range.wrap(cx))),
-            );
+        self.set_entries.for_each_live(cx.vm(), |cx, set| {
+            set.set_add(cx.vm(), Value::from_object(range.wrap(cx)));
         });
         self.invalidate_registries(cx.vm());
     }
@@ -202,11 +198,8 @@ impl WritableSetlike for Highlight {
         self.ranges
             .borrow_mut(cx.vm())
             .retain(|existing| existing.as_ptr() != range.as_ptr());
-        self.set_entries.for_each_live(cx.vm(), |set| {
-            set.set_remove(
-                cx.vm(),
-                with_context_of_set(cx, set, |cx| Value::from_object(range.wrap(cx))),
-            );
+        self.set_entries.for_each_live(cx.vm(), |cx, set| {
+            set.set_remove(cx.vm(), Value::from_object(range.wrap(cx)));
         });
         self.invalidate_registries(cx.vm());
         true
@@ -216,7 +209,7 @@ impl WritableSetlike for Highlight {
         let had_ranges = self.has_ranges();
         self.range_addresses.borrow_mut().clear();
         self.ranges.borrow_mut(cx.vm()).clear();
-        self.set_entries.for_each_live(cx.vm(), |set| {
+        self.set_entries.for_each_live(cx.vm(), |_, set| {
             set.set_clear(cx.vm());
         });
         if had_ranges {

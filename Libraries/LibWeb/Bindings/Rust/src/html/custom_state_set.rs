@@ -72,7 +72,7 @@ impl WritableSetlike for CustomStateSet {
     fn set_add(&self, cx: &BrandedCallContext<'_>, value: Value) {
         if custom_states::add_custom_state(cx, self.element.cell(), state_of_value(value)) {
             self.set_entries
-                .for_each_live(cx.vm(), |set| set.set_add(cx.vm(), value));
+                .for_each_live(cx.vm(), |_, set| set.set_add(cx.vm(), value));
         }
         self.invalidate_style();
     }
@@ -80,7 +80,7 @@ impl WritableSetlike for CustomStateSet {
     fn set_remove(&self, cx: &BrandedCallContext<'_>, value: Value) -> bool {
         let removed = custom_states::remove_custom_state(cx, self.element.cell(), &state_of_value(value));
         if removed {
-            self.set_entries.for_each_live(cx.vm(), |set| {
+            self.set_entries.for_each_live(cx.vm(), |_, set| {
                 set.set_remove(cx.vm(), value);
             });
         }
@@ -90,7 +90,7 @@ impl WritableSetlike for CustomStateSet {
 
     fn set_clear(&self, cx: &BrandedCallContext<'_>) {
         custom_states::clear_custom_states(cx, self.element.cell());
-        self.set_entries.for_each_live(cx.vm(), |set| set.set_clear(cx.vm()));
+        self.set_entries.for_each_live(cx.vm(), |_, set| set.set_clear(cx.vm()));
         self.invalidate_style();
     }
 }

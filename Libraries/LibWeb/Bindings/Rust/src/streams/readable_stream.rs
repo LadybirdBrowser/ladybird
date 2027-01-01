@@ -22,10 +22,10 @@ use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execut
 use crate::bindings::promise::exception_value;
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
 use crate::bindings::world::with_call_context;
+use crate::bindings::world::run_in_world_of_realm;
 use crate::bindings::world::{self, BrandedCallContext, PromiseSteps, StoredPromise, StoredValue};
 use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
-use crate::html::environments::run_in_realm_if_isolated;
 use crate::streams::algorithms::{CancelAlgorithm, PullAlgorithm, SizeAlgorithm, StartAlgorithm};
 use crate::streams::cross_realm_transform::{
     create_entangled_ports, deserialize_message_port, serialize_message_port, set_up_cross_realm_transform_readable,
@@ -1100,7 +1100,7 @@ pub(crate) fn readable_stream_from_iterable_pull_algorithm(
     let vm = cx.vm();
 
     // 1. Let nextResult be IteratorNext(iteratorRecord).
-    let next_result = run_in_realm_if_isolated(vm, cx.realm(), || iterator_next(vm, &iterator_record, None));
+    let next_result = run_in_world_of_realm(vm, cx.realm(), || iterator_next(vm, &iterator_record, None));
 
     // 2. If nextResult is an abrupt completion, return a promise rejected with nextResult.[[Value]].
     let next_result = match next_result {
@@ -1127,7 +1127,7 @@ pub(crate) fn readable_stream_from_iterable_cancel_algorithm(
     let iterator = iterator_record.iterator();
 
     // 2. Let returnMethod be GetMethod(iterator, "return").
-    let return_method = run_in_realm_if_isolated(vm, cx.realm(), || {
+    let return_method = run_in_world_of_realm(vm, cx.realm(), || {
         Value::from_object(iterator).get_method(vm, &NAMES.return_)
     });
 
@@ -1143,7 +1143,7 @@ pub(crate) fn readable_stream_from_iterable_cancel_algorithm(
     };
 
     // 5. Let returnResult be Call(returnMethod.[[Value]], iterator, « reason »).
-    let return_result = run_in_realm_if_isolated(vm, cx.realm(), || {
+    let return_result = run_in_world_of_realm(vm, cx.realm(), || {
         call(
             vm,
             Value::from_object(return_method),
