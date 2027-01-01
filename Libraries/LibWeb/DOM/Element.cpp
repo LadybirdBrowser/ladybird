@@ -367,11 +367,6 @@ bool RustFFI::web_dom_element_is_subject_to_content_security_policies(Node* elem
     return !element->document().relevant_settings_object().policy_container()->csp_list.policies().is_empty();
 }
 
-void RustFFI::web_dom_document_did_change_timeline_declarations(Node* document)
-{
-    as<Document>(*document).did_change_timeline_declarations();
-}
-
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-outerhtml
 Optional<Utf16String> Element::outer_html() const
 {

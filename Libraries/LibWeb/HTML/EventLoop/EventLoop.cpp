@@ -1520,7 +1520,7 @@ static void update_style_and_layout_for_rendering(DOM::Document& document, u64 u
     // AD-HOC: This was step 7.14.1 at the time the CSS web-animations spec was written, but it has since been
     //         moved, see https://github.com/w3c/csswg-drafts/issues/12120
 
-    Animations::RustFFI::animations_document_update_stale_timelines(&document, document.timeline_declarations_generation());
+    Animations::RustFFI::animations_document_update_stale_timelines(&document);
 }
 
 // Steps 17 to 23 of updating the rendering, once step 16 has laid out every doc of docs.
