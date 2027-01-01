@@ -12,7 +12,6 @@
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/Streams/Algorithms.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/Bindings/ReadableStream.h>
 
 namespace Web::Streams {
@@ -72,8 +71,8 @@ public:
     bool close_requested() const;
 
     // ReadableByteStreamControllerEnqueue on the stream's controller, a ReadableByteStreamController, with a chunk of
-    // the bytes.
-    WebIDL::ExceptionOr<void> enqueue_bytes(ReadonlyBytes);
+    // the bytes, which must not throw.
+    void enqueue_bytes(ReadonlyBytes);
 
     // The byte length of https://streams.spec.whatwg.org/#readablestream-current-byob-request-view, if the stream,
     // which is set up with byte reading support, has one.
@@ -88,17 +87,20 @@ public:
     // https://streams.spec.whatwg.org/#readablestream-close
     void close();
 
-    // https://streams.spec.whatwg.org/#readablestream-error, with the wrapper of the DOMException in the stream's realm.
-    void error(GC::Ref<WebIDL::DOMException>);
+    // https://streams.spec.whatwg.org/#readablestream-error, with a new "AbortError" DOMException in the stream's
+    // realm.
+    void error_with_abort_error(Utf16String message);
 
     // https://streams.spec.whatwg.org/#readablestream-error, with a new TypeError in the stream's realm.
     void error_with_type_error(Utf16String message);
 
     // https://streams.spec.whatwg.org/#readablestream-tee
-    WebIDL::ExceptionOr<ReadableStreamPair> tee();
+    // NB: The stream must not be locked.
+    ReadableStreamPair tee();
 
     // https://streams.spec.whatwg.org/#readablestream-get-a-reader
-    WebIDL::ExceptionOr<GC::Ref<ReadableStreamDefaultReader>> get_a_reader();
+    // NB: Returns null where this throws a TypeError, as the stream is locked.
+    GC::Ptr<ReadableStreamDefaultReader> get_a_reader();
 };
 
 }

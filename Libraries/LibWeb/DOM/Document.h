@@ -49,7 +49,6 @@
 #include <LibWeb/Painting/Forward.h>
 #include <LibWeb/StyleEngineRustFFI.h>
 #include <LibWeb/ValueParserRustFFI.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/Bindings/Document.h>
 #include <LibWebCommon/Bindings/NavigationType.h>
 #include <LibWebCommon/CSS/PreferredColorScheme.h>
@@ -62,6 +61,7 @@
 #include <LibWebCommon/HTML/SandboxingFlagSet.h>
 #include <LibWebCommon/HTML/UserNavigationInvolvement.h>
 #include <LibWebCommon/HTML/VisibilityState.h>
+#include <LibWebCommon/HighResolutionTime/DOMHighResTimeStamp.h>
 #include <LibWebCommon/PermissionsPolicy/PermissionsPolicy.h>
 
 namespace Web {

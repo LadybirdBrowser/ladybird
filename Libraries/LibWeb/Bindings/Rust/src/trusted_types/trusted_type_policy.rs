@@ -9,7 +9,7 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, MarkedVec, Object, PropertyKey, Realm, Trace, Utf16View, Value, Vm, utf16_formatted};
-use libweb_rust::dom::hooks::{HookException, PendingException};
+use libweb_rust::dom::hooks::HookException;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::qualified_name::QualifiedNameImpl;
 
@@ -18,8 +18,8 @@ use crate::bindings::callback::{CallbackFunction, TypedCallbackFunction};
 use crate::bindings::conversions::FromJs;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::dom_node::DomNode;
+use crate::bindings::dom_node::hook_exception_of_thrown_value;
 use crate::bindings::interface::{Ref, Wrappable, create_dictionary_object, wrap};
-use crate::bindings::pending_exception::set_pending_exception;
 use crate::bindings::realm_data::running_script_is_of_other_world;
 use crate::bindings::services::web_bindings_a_require_trusted_types_for_directive_was_made;
 use crate::bindings::world::with_call_context;
@@ -982,10 +982,7 @@ pub(crate) fn trusted_types_compliant_attribute_value(
         &TrustedTypeOrString::String(value),
     )
     .map_err(|exception| match exception {
-        Exception::Thrown(throw) => {
-            set_pending_exception(throw.value());
-            HookException::Pending(PendingException::of_bindings())
-        }
+        Exception::Thrown(throw) => hook_exception_of_thrown_value(throw.value()),
         Exception::TypeError(message) => HookException::TypeError(message),
         _ => unreachable!("the Trusted Types algorithms throw only TypeErrors"),
     })

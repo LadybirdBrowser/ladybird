@@ -13,6 +13,7 @@
 #include <LibGC/WeakHashMap.h>
 #include <LibGC/WeakHashSet.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/Page/Page.h>

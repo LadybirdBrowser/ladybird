@@ -23,6 +23,7 @@
 #include <LibCamera/Forward.h>
 #include <LibCompositing/Types.h>
 #include <LibCore/Forward.h>
+#include <LibGC/Function.h>
 #include <LibGC/Root.h>
 #include <LibGC/Weak.h>
 #include <LibGfx/Bitmap.h>

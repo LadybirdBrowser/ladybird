@@ -50,7 +50,7 @@ TEST_CASE(content_blocking_policy_isolated_between_pages)
 #ifdef AK_OS_MACOS
 static bool is_installed(Web::DOM::Document& document, Utf16FlyString const& family)
 {
-    auto element = MUST(Web::DOM::create_element(document, "span"_utf16_fly_string, Web::Namespace::HTML));
+    auto element = Web::DOM::create_element(document, "span"_utf16_fly_string, Web::Namespace::HTML);
     document.body()->append_child(*element);
     element->set_attribute_value(Web::HTML::AttributeNames::style, Utf16String::formatted("font-family: '{}'", family));
     auto installed = family_of_first_font(*element) == family;
@@ -63,8 +63,8 @@ TEST_CASE(generic_font_families_follow_the_content_language)
     Core::EventLoop event_loop;
     auto document = create_document();
     auto parent = GC::Ref { *document->body() };
-    auto child = MUST(Web::DOM::create_element(*document, "span"_utf16_fly_string, Web::Namespace::HTML));
-    auto grandchild = MUST(Web::DOM::create_element(*document, "span"_utf16_fly_string, Web::Namespace::HTML));
+    auto child = Web::DOM::create_element(*document, "span"_utf16_fly_string, Web::Namespace::HTML);
+    auto grandchild = Web::DOM::create_element(*document, "span"_utf16_fly_string, Web::Namespace::HTML);
     parent->append_child(*child);
     child->append_child(*grandchild);
     auto check = [&](Utf16View language, Utf16FlyString const& expected) {
@@ -91,7 +91,7 @@ TEST_CASE(generic_fonts_follow_font_feature_values_changes)
 {
     Core::EventLoop event_loop;
     auto document = create_document();
-    auto target = MUST(Web::DOM::create_element(*document, "span"_utf16_fly_string, Web::Namespace::HTML));
+    auto target = Web::DOM::create_element(*document, "span"_utf16_fly_string, Web::Namespace::HTML);
     target->set_text_content("1A"_utf16);
     document->body()->append_child(*target);
     // NB: The annotation forms of the characters, which put them into circles and parentheses, are wider.
@@ -105,7 +105,7 @@ TEST_CASE(generic_fonts_follow_font_feature_values_changes)
         target->set_attribute_value(Web::HTML::AttributeNames::lang, language);
         target->set_attribute_value(Web::HTML::AttributeNames::style, Utf16String::formatted("display: inline-block; font-variant-alternates: annotation(foo); font-family: {}", generic));
         auto plain_width = width();
-        auto style = MUST(Web::DOM::create_element(*document, "style"_utf16_fly_string, Web::Namespace::HTML));
+        auto style = Web::DOM::create_element(*document, "style"_utf16_fly_string, Web::Namespace::HTML);
         style->set_text_content(Utf16String::formatted("@font-feature-values '{}' {{ @annotation {{ foo: 1; }} }}", family));
         document->body()->append_child(*style);
         EXPECT(width() > plain_width);

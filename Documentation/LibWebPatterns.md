@@ -18,64 +18,27 @@ implements additions to `Window` from the HTML spec. Use best judgement in those
 
 ## Error Handling
 
-The following error types are commonly used in LibWeb, each having a different purpose:
+The following error types are used in LibWeb, each having a different purpose:
 
 ### `AK::ErrorOr<T>`
 
 This error type is generally only used to propagate OOM errors from AK and other general libraries.
 It should not be used to propagate any other kinds of errors, even though this is supported and used
-in other parts of the system. For LibWeb, use any of the error types below.
+in other parts of the system. For LibWeb, use the error type below.
 
-This should be propagated as far as possible before being turned into a JS error object (via the
-`TRY_OR_THROW_OOM` macro). This avoids a situation where almost everything returns a generic
-`WebIDL::ExceptionOr<T>`.
+### `WebIdlResult<T>`
 
-### `Web::WebIDL::ExceptionOr<T>`
+This is the error type of everything that can throw an exception to script: a Rust `Result` whose
+error is an `Exception` of the bindings in `LibWeb/Bindings/Rust/src`. An `Exception` is one of:
 
-This is the most common and at the same time most broad error type in LibWeb. Internally it stores a
-variant of supported errors:
+-   A `TypeError` or a `RangeError` with a message, from
+    [the simple exceptions of WebIDL](https://webidl.spec.whatwg.org/#dfn-simple-exception)
+-   A [`DOMException`](https://webidl.spec.whatwg.org/#idl-DOMException) with a name and a message
+-   A value that script threw
 
--   `SimpleException`
--   `GC::Ref<DOMException>`
--   `JS::Completion` (from `JS::ThrowCompletionOr<T>`, assumed to be of `Type::Throw`)
-
-Use this error type for anything that needs to interact with the JS bindings, which will generally
-know how to turn any of the internally supported errors into JS objects.
-
-### `Web::WebIDL::SimpleException`
-
-This is a thin wrapper around various built-in errors from ECMAScript:
-
--   `EvalError`
--   `RangeError`
--   `ReferenceError`
--   `TypeError`
--   `URIError`
-
-Instead of constructing one of these directly, create a `SimpleException` with the appropriate type
-and message instead whenever required by a web spec. These will be converted into actual JS objects
-in the bindings layer.
-
-> **Note** Relevant WebIDL documentation: https://webidl.spec.whatwg.org/#dfn-simple-exception
-
-### `Web::WebIDL::DOMException`
-
-This is an error type from the WebIDL spec specifically for web AOs where none of the JS built-in
-error types are sufficient. Like `SimpleException`, use when indicated by a web spec.
-
-> **Note** Relevant WebIDL documentation: https://webidl.spec.whatwg.org/#idl-DOMException
-
-### `JS::ThrowCompletionOr<T>`
-
-This is an error type from LibJS, which uses "completions" to propagate errors and other types of AO
-results. Don't use this in LibWeb unless absolutely necessary, e.g. when overriding a `JS::Object`
-virtual method that returns this type.
-
-At the call site, these should be wrapped in a `ExceptionOr<T>` as soon as possible for further
-propagation.
-
-> **Note** Relevant ECMAScript documentation:
-> https://tc39.es/ecma262/#sec-completion-record-specification-type
+Use the one that the spec says. The bindings create the JS object when they throw it. C++ does not
+throw exceptions to script: an algorithm in C++ that can fail says so in its return value, and the
+bindings that call it throw the exception.
 
 ## Comments
 
@@ -86,7 +49,7 @@ must have:
 
     ```cpp
     // https://fetch.spec.whatwg.org/#concept-fetch
-    WebIDL::ExceptionOr<GC::Ref<Infrastructure::FetchController>> fetch(JS::Realm& realm, Infrastructure::Request& request, Infrastructure::FetchAlgorithms const& algorithms, UseParallelQueue use_parallel_queue)
+    GC::Ref<Infrastructure::FetchController> fetch(JS::Realm& realm, Infrastructure::Request& request, Infrastructure::FetchAlgorithms const& algorithms, UseParallelQueue use_parallel_queue)
     {
         // ...
     }

@@ -12,7 +12,6 @@
 #include <LibGC/Ptr.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 
 namespace Web::Bindings {
 
@@ -51,10 +50,9 @@ WEB_API void reject_promise(Promise const&, Utf16String);
 // NB: Resolves the promise with the wrapper, in the realm of the promise, of an object of an interface implemented in
 //     Rust.
 WEB_API void resolve_promise(Promise const&, Bindings::InterfaceName, Bindings::RustInterfaceCell&);
-// NB: Rejects the promise with the wrapper of the DOMException, or with a new error of the simple exception's type,
-//     in the realm of the promise.
-WEB_API void reject_promise(Promise const&, GC::Ref<DOMException>);
-WEB_API void reject_promise(Promise const&, SimpleException);
+// NB: Rejects the promise with a new TypeError or "AbortError" DOMException in the realm of the promise.
+WEB_API void reject_promise_with_type_error(Promise const&, Utf16String message);
+WEB_API void reject_promise_with_abort_error(Promise const&, Utf16String message);
 // NB: The steps take neither the value nor the reason, and return nothing, so the promise this returns is fulfilled
 //     with undefined.
 WEB_API GC::Ref<Promise> react_to_promise(Promise const&, GC::Ref<GC::Function<void()>> on_fulfilled_steps, GC::Ref<GC::Function<void()>> on_rejected_steps);
@@ -68,13 +66,6 @@ requires(IsBaseOf<Bindings::RustInterfaceCell, T> && requires { T::s_interface_n
 void resolve_promise(Promise const& promise, GC::Ref<T> object)
 {
     resolve_promise(promise, T::s_interface_name, *object);
-}
-
-template<typename E>
-requires(IsBaseOf<DOMException, E>)
-void reject_promise(Promise const& promise, GC::Ref<E> exception)
-{
-    reject_promise(promise, GC::Ref<DOMException> { exception });
 }
 
 }

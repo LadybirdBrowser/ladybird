@@ -14,6 +14,7 @@
 //! allocate or change the tree; code that calls one that can holds its nodes as `NodeRef`s and reads every link it
 //! needs again after it returns.
 
+use core::any::Any;
 use core::cell::UnsafeCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -56,30 +57,8 @@ pub enum HookException {
     NotSupportedError(&'static str),
     /// A TypeError with the message.
     TypeError(ak::Utf16String),
-    /// A value that JavaScript code threw.
-    Pending(PendingException),
-}
-
-/// Stands for the pending exception of the bindings, which keep the value that JavaScript code threw. They discard it
-/// where nothing takes it.
-pub struct PendingException(());
-
-impl PendingException {
-    /// The exception that is pending, which there must be.
-    pub fn of_bindings() -> Self {
-        Self(())
-    }
-
-    /// Leaves it to the caller to take the value from the bindings.
-    pub fn into_taken(self) {
-        core::mem::forget(self);
-    }
-}
-
-impl Drop for PendingException {
-    fn drop(&mut self) {
-        (bindings_hooks().security.discard_pending_exception)();
-    }
+    /// A value that JavaScript code threw, which the bindings box, as only they know its type.
+    Thrown(Box<dyn Any>),
 }
 
 /// The callbacks, as DOM/Node.cpp registers them. A callback is a safe function where the types of its parameters carry

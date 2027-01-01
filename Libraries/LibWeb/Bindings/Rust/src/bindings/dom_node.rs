@@ -16,8 +16,8 @@ use core::ptr::NonNull;
 use ak::{Utf16FlyString, Utf16String};
 use libgc_api::visitor::EdgeStores;
 use libjs_rust::api::{
-    ErrorKind, ErrorType, Gc, JS_HOST_OBJECT_WRAPPABLE_OFFSET, NodeClassIds, Object, Realm, Throw, ThrowCompletionOr,
-    Trace, Value, Visitor, Vm, wrappable_of,
+    ErrorKind, ErrorType, Gc, JS_HOST_OBJECT_WRAPPABLE_OFFSET, NodeClassIds, Object, Realm, Root, Throw,
+    ThrowCompletionOr, Trace, Value, Visitor, Vm, wrappable_of,
 };
 use libweb_rust::dom::bindings::{
     self as dom_bindings, CollectionFilter, HookException, KeptObject, NodeOrString, NodeOrStringKind,
@@ -34,8 +34,7 @@ use crate::bindings::global_object::realm_window_associated_document;
 use crate::bindings::interface::{
     ConstructedCppObject, Interface, Ref, SecurityCheckType, cell_from_abi, cell_into_abi, perform_a_security_check,
 };
-use crate::bindings::pending_exception::take_pending_exception;
-use crate::bindings::world::BrandedCallContext;
+use crate::bindings::world::{BrandedCallContext, StoredValue};
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::bindings::{Exception, WebIdlResult};
 
@@ -495,6 +494,15 @@ pub(crate) fn validate_and_extract_exception(error: u8) -> Exception {
     Exception::dom(name, message)
 }
 
+/// A value that JavaScript code threw, as the DOM algorithms carry it up to the bindings. The heap does not trace the
+/// box that it is in, hence the root.
+type ThrownValue = Root<'static, StoredValue>;
+
+/// The exception of a DOM algorithm for a value that JavaScript code threw.
+pub(crate) fn hook_exception_of_thrown_value(value: Value) -> HookException {
+    HookException::Thrown(Box::new(ThrownValue::new(Vm::of_this_thread(), value.into())))
+}
+
 /// The exception that a step of a DOM algorithm threw, as the exception to throw in the current realm.
 #[cold]
 #[inline(never)]
@@ -503,9 +511,11 @@ pub(crate) fn hook_exception(exception: HookException) -> Exception {
         HookException::None => unreachable!("a step threw"),
         HookException::NotSupportedError(message) => Exception::dom("NotSupportedError", message),
         HookException::TypeError(message) => Exception::TypeError(message),
-        HookException::Pending(pending) => {
-            pending.into_taken();
-            Exception::Thrown(Throw::new(take_pending_exception()))
+        HookException::Thrown(value) => {
+            let value = value
+                .downcast::<ThrownValue>()
+                .expect("hook_exception_of_thrown_value() boxed it");
+            Exception::Thrown(Throw::new(value.get().raw()))
         }
     }
 }

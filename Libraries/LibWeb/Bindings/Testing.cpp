@@ -32,7 +32,7 @@ HTML::EnvironmentSettingsObject* web_bindings_callback_context_of_event_listener
 void web_bindings_define_global_for_testing(HTML::EnvironmentSettingsObject&, FlatPtr name, Wrappable*);
 void web_bindings_define_rust_interface_global_for_testing(HTML::EnvironmentSettingsObject&, FlatPtr name, u16 interface_name, RustInterfaceCell*);
 void web_bindings_define_rtc_encoded_audio_frame_global_for_testing(HTML::EnvironmentSettingsObject&, FlatPtr name, ReadonlyBytes payload, u32 ssrc, u8 payload_type, u32 rtp_timestamp, u16 sequence_number);
-bool web_bindings_structured_serialize_with_transfer_for_testing(HTML::EnvironmentSettingsObject&, FlatPtr value_source, FlatPtr transfer_source, HTML::SerializedTransferRecord** out_record);
+HTML::SerializedTransferRecord* web_bindings_structured_serialize_with_transfer_for_testing(HTML::EnvironmentSettingsObject&, FlatPtr value_source, FlatPtr transfer_source);
 bool web_bindings_structured_serialize_for_testing(HTML::EnvironmentSettingsObject&, FlatPtr value_source, bool record_is_for_storage, u8 allow_shared_array_buffers, void* record, ScriptResultForTestingABI* thrown);
 bool web_bindings_structured_serialize_rejects_empty_value_for_testing(HTML::EnvironmentSettingsObject&);
 void web_bindings_structured_deserialize_for_testing(HTML::EnvironmentSettingsObject&, HTML::IPCSerializationRecord const*, ReadonlyBytes const* storage_bytes, FlatPtr name, ScriptResultForTestingABI*);
@@ -109,21 +109,20 @@ void define_rtc_encoded_audio_frame_global_for_testing(HTML::EnvironmentSettings
     web_bindings_define_rtc_encoded_audio_frame_global_for_testing(settings_object, name.raw_identity(), payload, ssrc, payload_type, rtp_timestamp, sequence_number);
 }
 
-WebIDL::ExceptionOr<HTML::SerializedTransferRecord> structured_serialize_with_transfer_for_testing(HTML::EnvironmentSettingsObject& settings_object, Utf16String const& value_source, Utf16String const& transfer_source)
+ErrorOr<HTML::SerializedTransferRecord> structured_serialize_with_transfer_for_testing(HTML::EnvironmentSettingsObject& settings_object, Utf16String const& value_source, Utf16String const& transfer_source)
 {
-    // NB: Rust creates the record, and hands it over with the result.
-    HTML::SerializedTransferRecord* record = nullptr;
-    if (!web_bindings_structured_serialize_with_transfer_for_testing(settings_object, value_source.raw_identity(), transfer_source.raw_identity(), &record))
-        return WebIDL::PendingJavaScriptException {};
-    auto owned_record = adopt_own(*record);
-    return move(*owned_record);
+    // NB: Rust creates the record, and hands it over.
+    auto record = adopt_own_if_nonnull(web_bindings_structured_serialize_with_transfer_for_testing(settings_object, value_source.raw_identity(), transfer_source.raw_identity()));
+    if (!record)
+        return Error::from_string_literal("StructuredSerializeWithTransfer threw");
+    return move(*record);
 }
 
-WebIDL::ExceptionOr<size_t> structured_deserialize_with_transfer_for_testing(HTML::EnvironmentSettingsObject& settings_object, HTML::SerializedTransferRecord& record, Utf16FlyString const& name)
+ErrorOr<size_t> structured_deserialize_with_transfer_for_testing(HTML::EnvironmentSettingsObject& settings_object, HTML::SerializedTransferRecord& record, Utf16FlyString const& name)
 {
     size_t count = 0;
     if (!web_bindings_structured_deserialize_with_transfer_for_testing(settings_object, &record, name.raw_identity(), &count))
-        return WebIDL::PendingJavaScriptException {};
+        return Error::from_string_literal("StructuredDeserializeWithTransfer threw");
     return count;
 }
 

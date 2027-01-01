@@ -35,7 +35,6 @@ use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::Ref;
 use crate::bindings::interface::{InterfaceCell, cell_into_abi, wrap};
-use crate::bindings::pending_exception::{completed_normally, discard_pending_exception};
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
 use crate::bindings::world::with_call_context;
 use crate::bindings::wrapper;
@@ -148,27 +147,25 @@ pub extern "C" fn web_rust_message_port_pending_outgoing_message_count(port: &In
 
 /// The transfer steps of the MessagePort of a new channel to a worker, which C++ runs outside
 /// StructuredSerializeWithTransfer, into a data holder that holds no type, whose carrier it hands over. The data holder
-/// goes through the browser process, and the token in `out_parked_end_token` is for settling what became of it.
+/// goes through the browser process, and the token in `out_parked_end_token` is for settling what became of it. The
+/// port must not be detached.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_message_port_transfer_steps(
     settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     port: &InterfaceCell,
     may_leave_process: bool,
-    out_data_holder: &mut *mut c_void,
     out_parked_end_token: &mut u64,
-) -> bool {
+) -> *mut c_void {
     let vm = settings.vm();
     let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
     let port = port.object::<MessagePort>();
     with_call_context(vm, realm, |cx| {
         let data_holder = TransferDataHolder::new();
         let result = MessagePort::transfer_steps(&port, cx, &mut TransferDataWriter::new(&data_holder, realm, None));
-        if result.is_ok() {
-            let mut payload = data_holder.finish();
-            *out_parked_end_token = payload.park_channel_end(may_leave_process);
-            *out_data_holder = payload.into_cpp();
-        }
-        completed_normally(cx, result)
+        assert!(result.is_ok(), "the port of a new channel can be transferred");
+        let mut payload = data_holder.finish();
+        *out_parked_end_token = payload.park_channel_end(may_leave_process);
+        payload.into_cpp()
     })
 }
 
@@ -253,7 +250,6 @@ pub extern "C" fn web_rust_create_agent_vm() {
             inline_behavior_is_blocked,
             trusted_type_compliant_script_text,
             trusted_types_compliant_attribute_value: ScriptHook::new(trusted_types_compliant_attribute_value),
-            discard_pending_exception,
         },
         windows: window::HOOKS,
     });

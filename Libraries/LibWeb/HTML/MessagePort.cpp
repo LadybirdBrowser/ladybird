@@ -17,7 +17,7 @@ void web_rust_message_port_entangle(void* port, void* remote_port);
 void web_rust_message_port_set_message_event_target(void* port, DOM::EventTarget*);
 void web_rust_message_port_enable(void* port);
 size_t web_rust_message_port_pending_outgoing_message_count(void* port);
-bool web_rust_message_port_transfer_steps(EnvironmentSettingsObject&, void* port, bool may_leave_process, TransferDataEncoder** out_data_holder, u64* out_parked_end_token);
+TransferDataEncoder* web_rust_message_port_transfer_steps(EnvironmentSettingsObject&, void* port, bool may_leave_process, u64* out_parked_end_token);
 void web_rust_message_port_give_up_on_parked_end(u64 token);
 void* web_rust_message_port_transfer_receiving_steps(EnvironmentSettingsObject&, TransferDataEncoder*);
 }
@@ -47,15 +47,11 @@ void MessagePort::enable()
     web_rust_message_port_enable(this);
 }
 
-WebIDL::ExceptionOr<MessagePort::TransferredToWorker> MessagePort::transfer_to_worker(EnvironmentSettingsObject& settings_object, WorkerMayBeInOtherProcess worker_may_be_in_other_process)
+MessagePort::TransferredToWorker MessagePort::transfer_to_worker(EnvironmentSettingsObject& settings_object, WorkerMayBeInOtherProcess worker_may_be_in_other_process)
 {
-    TransferDataEncoder* data_holder = nullptr;
     u64 parked_end_token = 0;
-    if (!web_rust_message_port_transfer_steps(settings_object, this, worker_may_be_in_other_process == WorkerMayBeInOtherProcess::Yes, &data_holder, &parked_end_token))
-        return WebIDL::PendingJavaScriptException {};
-    TransferredToWorker result { move(*data_holder), parked_end_token };
-    delete data_holder;
-    return result;
+    auto data_holder = adopt_own(*web_rust_message_port_transfer_steps(settings_object, this, worker_may_be_in_other_process == WorkerMayBeInOtherProcess::Yes, &parked_end_token));
+    return { move(*data_holder), parked_end_token };
 }
 
 void MessagePort::give_up_on_parked_end(u64 parked_end_token)

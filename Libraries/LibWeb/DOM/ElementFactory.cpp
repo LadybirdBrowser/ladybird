@@ -16,7 +16,7 @@ namespace Web::DOM {
 
 // https://dom.spec.whatwg.org/#concept-create-element
 // NB: libweb_rust creates the element, see Rust/src/dom/element_factory.rs.
-WebIDL::ExceptionOr<GC::Ref<Element>> create_element(Document& document, Utf16FlyString local_name, Optional<Utf16FlyString> namespace_, Optional<Utf16FlyString> prefix, Optional<Utf16FlyString> is_value, bool synchronous_custom_elements_flag, Variant<GC::Ptr<HTML::CustomElementRegistry>, Default> registry)
+GC::Ref<Element> create_element(Document& document, Utf16FlyString local_name, Optional<Utf16FlyString> namespace_, Optional<Utf16FlyString> prefix, Optional<Utf16FlyString> is_value, bool synchronous_custom_elements_flag, Variant<GC::Ptr<HTML::CustomElementRegistry>, Default> registry)
 {
     auto qualified_name = QualifiedName { move(local_name), move(prefix), move(namespace_) };
     auto const* registry_or_null = registry.get_pointer<GC::Ptr<HTML::CustomElementRegistry>>();

@@ -115,7 +115,7 @@ struct BodyStreamHarness {
         {
             Web::HTML::TemporaryExecutionContext execution_context { *settings, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
             if (!reader)
-                reader = MUST(stream->get_a_reader());
+                reader = stream->get_a_reader();
             reader->read_a_chunk(*request);
         }
         if (!request->settled()) {
@@ -614,7 +614,7 @@ TEST_CASE(cancelling_an_incremental_read_from_outside_any_script_closes_the_stre
         auto channel = FetchByteChannel::create({ .low = 16, .high = 64 }, adopt_ref(*new IgnoringProducerSink));
         auto body = Web::Fetch::Fetching::create_body_from_channel(Web::Streams::ReadableStream::create(settings), nullptr, *channel);
         stream = body->stream();
-        reader = MUST(stream->get_a_reader());
+        reader = stream->get_a_reader();
     }
 
     Web::Fetch::Infrastructure::cancel_incremental_read(*reader);
