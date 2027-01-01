@@ -2401,6 +2401,25 @@ fn seeking_to_zero_keeps_the_aac_priming_packet() {
 }
 
 #[test]
+fn truncated_roll_group_headers_are_rejected_before_reading_the_next_box() {
+    let mut bytes = read_test_file("aac-priming.m4a");
+    let movie = bytes.windows(4).position(|name| name == b"moov").unwrap() - 4;
+    for name in [b"sbgp", b"sgpd"] {
+        let group = bytes.windows(4).position(|tag| tag == name).unwrap();
+        for (version, size) in [(0, 16), (1, 16), (1, 20)] {
+            patch_u32(&mut bytes, group - 4, size);
+            bytes[group + 4] = version;
+            let mut cursor = ReadonlyBytesCursor::new(&bytes[movie..]);
+            let mut streamer = Streamer::new(&mut cursor);
+            let header = Reader::read_box_header(&mut streamer).unwrap();
+            let error = Reader::parse_movie_box(&mut streamer, &header).err().unwrap();
+            assert_eq!(error.category(), DecoderErrorCategory::Corrupted);
+            assert!(movie + streamer.position() <= group - 4 + size as usize);
+        }
+    }
+}
+
+#[test]
 fn audio_roll_distance_moves_the_decode_start_before_the_fast_seek_target() {
     let mut bytes = read_test_file("aac-priming.m4a");
     let sgpd = bytes.windows(4).position(|name| name == b"sgpd").unwrap();
