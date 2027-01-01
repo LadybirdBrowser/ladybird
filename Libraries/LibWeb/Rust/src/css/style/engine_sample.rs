@@ -17,7 +17,7 @@ use crate::css::color_resolution::{ColorResolutionInput, Rgba, to_color};
 use crate::css::computed_longhand_table::FONT_METRICS_DEPEND_ON_VIEWPORT_METRICS;
 use crate::css::computed_value_types::{FontValues, MiscInteractionValues, RetainedWillChangePropertyList};
 use crate::css::computed_value_views::ComputedValuesView;
-use crate::css::computed_values::{GroupShares, patch_group_payload};
+use crate::css::computed_values::{GroupShares, StyleGroups, patch_group_payload};
 use crate::css::css_pixels::CssPixels;
 use crate::css::media_features::FfiViewportSize;
 use crate::css::property_metadata::property_id as prop;
@@ -504,6 +504,15 @@ fn post_compute_adjusts(property: u16, facts: u32) -> bool {
     }
 }
 
+// Only the host can publish a change of anchor names to the tree scope.
+fn keeps_anchor_names(old: Option<&StyleGroups>, new: &StyleGroups) -> bool {
+    let names = ComputedValuesView::of(new).anchor().anchor_names.raws();
+    match old {
+        Some(old) => ComputedValuesView::of(old).anchor().anchor_names.raws() == names,
+        None => names.is_empty(),
+    }
+}
+
 /// The overlay a sample writes, which the host's working set would hold.
 impl super::StyleEngine {
     /// Samples the animations of the element `node` names over `record`, the record the host installed
@@ -687,10 +696,10 @@ impl super::StyleEngine {
         // What the sample changes beyond its box is the host's to show: the visual contexts above all, which the
         // compositor has from the host's frames.
         // SAFETY: The rebuild wrote a live payload of each group.
-        let groups = &unsafe {
-            crate::css::computed_values::StyleGroups::retained_sharing(&payloads, rebuilt.bits, &[Some(&base.payloads)])
-        };
-        if !self.animation_sample_stays_in_its_box(node, view, overlay, groups, bounds) {
+        let groups = &unsafe { StyleGroups::retained_sharing(&payloads, rebuilt.bits, &[Some(&base.payloads)]) };
+        if !keeps_anchor_names(Some(view.payloads), groups)
+            || !self.animation_sample_stays_in_its_box(node, view, overlay, groups, bounds)
+        {
             release_rebuilt_overlay_payloads(&payloads, rebuilt.groups);
             return Err(NeedsHost);
         }
@@ -808,6 +817,26 @@ impl super::StyleEngine {
         Some(target)
     }
 
+    fn clock_element_record(
+        &self,
+        node: StyleNodeID,
+        record: &super::publication::DemandedEngineRecord,
+    ) -> Result<super::computed::FinalStyleRecordID, NeedsHost> {
+        let element = super::computed::FinalStyleRecordID::from_raw(record.style_record).ok_or(NeedsHost)?;
+        let old = self.held_record(node).map(|record| &record.payloads);
+        let new = self.style_record_payloads(record.style_record).ok_or(NeedsHost)?;
+        // A container query can change which tree declares the same name.
+        if !keeps_anchor_names(old, new)
+            || (crate::dom::anchor_name_map::holds_anchor_names(ComputedValuesView::of(new).anchor())
+                && (self.element_tree_scope(node) != TreeScopeID::DOCUMENT
+                    || self.shadow_root_of(node).is_some()
+                    || self.assigned_slot_of(node).is_some()))
+        {
+            return Err(NeedsHost);
+        }
+        Ok(element)
+    }
+
     /// What `node` computes to against the boxes as the last layout committed them, which the engine derives for this
     /// read alone, as it does for a read of the element's style: what the element published and the record the host
     /// installed stay as they were. `boxed` says whether the element has a box now, which an element hidden without
@@ -826,7 +855,7 @@ impl super::StyleEngine {
             return Err(NeedsHost);
         }
         let record = self.derive_for_clock(node);
-        let restyled = super::computed::FinalStyleRecordID::from_raw(record.style_record).ok_or(NeedsHost)?;
+        let restyled = self.clock_element_record(node, &record)?;
         // The box a clock frame built shows the records it was built from, whatever the host's say.
         let built = self.tick_shown.get(node).map(|shown| shown.boxes) == Some(ShownBoxes::Built);
         if built {
@@ -974,7 +1003,7 @@ impl super::StyleEngine {
         while let Some(node) = child {
             child = self.projection.next_element_sibling(node);
             let record = self.derive_for_clock(node);
-            let element = super::computed::FinalStyleRecordID::from_raw(record.style_record).ok_or(NeedsHost)?;
+            let element = self.clock_element_record(node, &record)?;
             moved |= self.show_built_boxes(node, ShownBoxes::BuiltBelow, element, &record, transitions)?;
         }
         Ok(moved)

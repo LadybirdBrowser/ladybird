@@ -623,8 +623,8 @@ impl MainEffects {
     pub(crate) const VISIBILITY_FLIP: Self = Self(1 << 3);
     /// The element's custom-property environment moves.
     pub(crate) const CUSTOM_PROPERTIES: Self = Self(1 << 4);
-    /// The element registers or unregisters anchor names.
-    pub(crate) const ANCHOR_NAMES: Self = Self(1 << 5);
+    /// A restyle kept the record, so no swap will check where its anchor properties were declared.
+    pub(crate) const RECHECK_ANCHOR_SCOPES: Self = Self(1 << 5);
     /// The root element's font metrics may move.
     pub(crate) const ROOT_FONT_METRICS: Self = Self(1 << 6);
     /// Children waiting for the element to leave display:none may be revealed.

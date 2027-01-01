@@ -162,10 +162,6 @@ pub(super) fn record_effects(record: StyleRecordView<'_>) -> MainEffects {
             record.dependency_flags & computed::HOLDS_IMAGE_VALUES != 0,
         )
         .with(
-            MainEffects::ANCHOR_NAMES,
-            crate::dom::anchor_name_map::holds_anchor_names(values.anchor()),
-        )
-        .with(
             MainEffects::SVG_REFERENCES,
             crate::painting::style_queries::references_svg_resource(values.mask()),
         )

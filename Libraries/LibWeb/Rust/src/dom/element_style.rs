@@ -353,11 +353,18 @@ fn replace_held_style(
 
 fn replace_held_style_of_element(
     main_thread: &mut MainThread<'_>,
+    read: &BegunRead,
     element: NodeRef,
     record: Option<Arc<Record>>,
 ) -> Option<Arc<Record>> {
     let core = element.element_core().expect("only an element holds a style");
-    replace_held_style(main_thread, core.installed_style(), record)
+    let has_anchors = |style: &Record| anchor_name_map::holds_anchor_names(style.computed_values().anchor());
+    let registers_anchors = record.as_deref().is_some_and(has_anchors);
+    let old = replace_held_style(main_thread, core.installed_style(), record);
+    if registers_anchors || old.as_deref().is_some_and(has_anchors) {
+        anchor_name_map::update(main_thread, Some(read), element);
+    }
+    old
 }
 
 fn identity_of(record: Option<&Arc<Record>>) -> u64 {
@@ -779,8 +786,7 @@ pub(crate) fn note_subtree_style_moved(element: NodeRef) {
     set_subtree_style_generation(element, generation);
 }
 
-/// Swaps in the style record the render side installed for the element, or for one of its synthetic pseudo-elements, in
-/// its box too. The side effects of the move are left to [`apply_style_main_effects`].
+/// The box and its element or synthetic pseudo-element take the record the render side installed.
 pub(crate) fn swap_in_style_record(
     main_thread: &mut MayRunScript<'_>,
     read: &BegunRead,
@@ -815,7 +821,7 @@ pub(crate) fn swap_in_style_record(
     }
     note_style_moved_for_animations(element);
     assert!(record.is_some());
-    drop(replace_held_style_of_element(main_thread, element, record));
+    drop(replace_held_style_of_element(main_thread, read, element, record));
     // A new style can change the states and the text formatting the accessibility tree reports for the element.
     if element.document().document_core().accessibility_interested() {
         document_accessibility::invalidate_after_style_change(main_thread, element);
@@ -933,7 +939,7 @@ pub(crate) fn apply_style_main_effects(
         install_custom_property_environments_of_records(main_thread, read, element, old_style.is_some());
     }
 
-    if effects.intersects(MainEffects::ANCHOR_NAMES) {
+    if effects.intersects(MainEffects::RECHECK_ANCHOR_SCOPES) {
         anchor_name_map::update(main_thread, Some(read), element);
     }
 
@@ -1173,14 +1179,10 @@ pub(crate) fn clear_computed_style_below_display_none(
         return;
     }
 
-    if element.is_connected() {
-        anchor_name_map::unregister_names_of(element);
-    }
-
     // The layout tree is torn down after the style update. Keep its style alive until then without
     // retaining the record as the descendant's current computed style.
     keep_style_of_box(main_thread, read, AbstractElement::of_element(element));
-    let held_before = replace_held_style_of_element(main_thread, element, None);
+    let held_before = replace_held_style_of_element(main_thread, read, element, None);
     let document = element.document();
     if !is_svg_element(element) && may_name_svg_resource(held_before.as_ref()) {
         let host = sheet_input::host_of(document);
@@ -1257,7 +1259,7 @@ fn replace_installed_style(
         return;
     }
     let document = element.document();
-    let held_before = replace_held_style_of_element(main_thread, element, style.clone());
+    let held_before = replace_held_style_of_element(main_thread, read, element, style.clone());
     // Every new style, an animation's included, can change the states and the text formatting the accessibility tree
     // reports for the element.
     if document.document_core().accessibility_interested() {

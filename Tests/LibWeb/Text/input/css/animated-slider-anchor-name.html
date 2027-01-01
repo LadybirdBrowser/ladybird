@@ -1,0 +1,41 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    #slider {
+        appearance: none;
+        width: 200px;
+    }
+    #slider::slider-fill {
+        position: static;
+        inline-size: 40px !important;
+        anchor-name: --a;
+    }
+    #slider::slider-thumb {
+        appearance: none;
+        position: absolute;
+        width: anchor-size(--b width, 1px);
+        background: red;
+    }
+</style>
+<input type="range" id="slider" />
+<script>
+    test(() => {
+        const slider = document.getElementById("slider");
+        function read() {
+            const name = getComputedStyle(slider, "::slider-fill").anchorName;
+            const width = getComputedStyle(slider, "::slider-thumb").width;
+            println(`${name} ${width}`);
+        }
+        read();
+        const animation = slider.animate([{ anchorName: "--a" }, { anchorName: "--b" }], {
+            pseudoElement: "::slider-fill",
+            duration: 1000,
+            fill: "both",
+        });
+        animation.pause();
+        animation.currentTime = 750;
+        read();
+        animation.cancel();
+        read();
+    });
+</script>

@@ -1,0 +1,61 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    #host::part(anchor) {
+        anchor-name: --old;
+    }
+    #host.changed::part(anchor) {
+        anchor-name: --new;
+    }
+    #host.cleared::part(anchor) {
+        anchor-name: none;
+    }
+    @container (width > 100px) {
+        #host::part(sized) {
+            anchor-name: --old;
+        }
+    }
+</style>
+<div id="host" style="display: none"></div>
+<div id="oldTarget" style="position: absolute; width: anchor-size(--old width, 1px)"></div>
+<div id="newTarget" style="position: absolute; width: anchor-size(--new width, 1px)"></div>
+<script>
+    test(() => {
+        const root = host.attachShadow({ mode: "open" });
+        root.innerHTML = '<div part="anchor" style="width:40px"></div>';
+        const part = root.firstChild;
+        const read = label => println(`${label} ${oldTarget.offsetWidth} ${newTarget.offsetWidth}`);
+        println(getComputedStyle(part).anchorName);
+        host.className = "changed";
+        host.style.display = "block";
+        read("renamed");
+        host.style.display = "none";
+        println(getComputedStyle(part).anchorName);
+        host.className = "cleared";
+        host.style.display = "block";
+        read("cleared");
+
+        root.innerHTML = `<div style="width:60px;anchor-name:--old"></div>
+            <div style="position:absolute;width:anchor-size(--old width,1px)"></div>
+            <div style="position:absolute;width:anchor-size(--new width,1px)"></div>
+            <style>@keyframes rename { from { anchor-name: --old } to { anchor-name: --new } }</style>`;
+        const [anchor, before, after] = root.children;
+        function sample() {
+            println(`${before.offsetWidth} ${after.offsetWidth} ${oldTarget.offsetWidth} ${newTarget.offsetWidth}`);
+        }
+        sample();
+        anchor.style.animation = "rename 1s linear -0.75s paused";
+        sample();
+        anchor.style.animation = "none";
+        sample();
+
+        host.style.containerType = "inline-size";
+        root.innerHTML = `<style>div { anchor-name: --old; width: 70px }</style><div part="sized"></div>`;
+        const animation = host.animate({ width: ["100px", "200px"] }, 1000);
+        animation.pause();
+        for (const time of [0, 500, 0]) {
+            animation.currentTime = time;
+            read("container");
+        }
+    });
+</script>

@@ -1,0 +1,33 @@
+<!doctype html>
+<script src="../include.js"></script>
+<div id="parentA" style="display: none">
+    <div id="anchorA" style="width: 40px; anchor-name: --a"></div>
+</div>
+<div id="parentC" style="display: none">
+    <div id="anchorC" style="width: 60px; anchor-name: --c"></div>
+</div>
+<div id="oldA" style="position: absolute; width: anchor-size(--a width, 1px)"></div>
+<div id="newB" style="position: absolute; width: anchor-size(--b width, 1px)"></div>
+<div id="oldC" style="position: absolute; width: anchor-size(--c width, 1px)"></div>
+<div id="sampleD" style="position: absolute; width: anchor-size(--d width, 1px)"></div>
+<div id="newE" style="position: absolute; width: anchor-size(--e width, 1px)"></div>
+<script>
+    test(() => {
+        const before = getComputedStyle(anchorA).anchorName;
+        anchorA.style.anchorName = "--b";
+        parentA.style.display = "block";
+        println(`revealed ${before} ${oldA.offsetWidth} ${newB.offsetWidth}`);
+
+        const animation = anchorC.animate([{ anchorName: "--c" }, { anchorName: "--d" }], {
+            duration: 1000,
+            fill: "both",
+        });
+        animation.pause();
+        animation.currentTime = 750;
+        const sampled = getComputedStyle(anchorC).anchorName;
+        anchorC.style.setProperty("anchor-name", "--e", "important");
+        parentC.style.display = "block";
+        const revealed = getComputedStyle(anchorC).anchorName;
+        println(`animated ${sampled} ${revealed} ${oldC.offsetWidth} ${sampleD.offsetWidth} ${newE.offsetWidth}`);
+    });
+</script>

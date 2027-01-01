@@ -113,12 +113,6 @@ pub(crate) fn unregister(host: &DocumentHost, node: StyleNodeID) {
     }
 }
 
-pub(super) fn unregister_names_of(element: NodeRef) {
-    if let (Some(host), Some(node)) = (host_if_made(element.document()), element.style_node_id()) {
-        unregister(host, node);
-    }
-}
-
 fn registration(values: &AnchorValues, element: NodeRef, root: impl Fn(u16) -> NodeRef) -> Registration {
     let mut names: SmallVec<[RetainedUtf16FlyString; 1]> = values.anchor_names.as_slice().iter().cloned().collect();
     let scope_host = if names.is_empty() {
