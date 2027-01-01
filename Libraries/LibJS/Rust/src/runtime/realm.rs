@@ -175,8 +175,6 @@ realm_intrinsic_accessors! {
         array_iterator_prototype: Object,
     }
     offsets {
-        iterator_result_object_value_offset,
-        iterator_result_object_done_offset,
         normal_function_prototype_constructor_offset,
         generator_function_length_offset,
         generator_function_name_offset,
