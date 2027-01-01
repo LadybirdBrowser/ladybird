@@ -186,6 +186,10 @@ impl Window {
         unsafe { Gc::from_non_null(WindowCore::of(NonNull::new_unchecked(window)).state().cast()) }
     }
 
+    pub(crate) fn cpp_window(&self) -> &CppWindow {
+        &self.window
+    }
+
     pub(crate) fn current_event(&self, world: WrapperWorld) -> Option<AnyEvent> {
         if world.is_main_world() {
             return self.current_event.get();

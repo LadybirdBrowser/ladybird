@@ -2339,7 +2339,6 @@ name = "libscreencapture_rust"
 version = "0.1.0"
 dependencies = [
  "ak",
- "cbindgen",
  "ladybird_build_support",
  "libcore_rust",
  "libipc_rust",

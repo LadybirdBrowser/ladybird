@@ -164,7 +164,6 @@ set(SOURCES
     MediaCapture/MediaDevices.cpp
     MediaCapture/MediaStream.cpp
     MediaCapture/MediaStreamTrack.cpp
-    MediaCapture/ScreenCaptureStream.cpp
     MediaCapture/TrackMedia.cpp
     MediaCapture/VideoPictureSource.cpp
     MediaCapture/VideoTrackEncoder.cpp
@@ -327,7 +326,6 @@ generate_rust_ffi_headers(
         HTMLTokenizerRustFFI.h
         Fetch/RustFFI.h
         MediaClient/RustFFI.h
-        MediaCapture/ScreenCaptureRustFFI.h
         RustFFI.h
         WebAudio/RustFFI.h
         ValueParserRustFFI.h
