@@ -1,0 +1,50 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! Writes what scripts left behind in a realm to a file, and loads it into a new realm of another process, where scripts
+//! go on with it. This is for pages that are saved to disk while they are live.
+//!
+//! The file has the state that the specification gives each object, and none of what this engine keeps for speed: an
+//! object is its [[Prototype]], whether it is [[Extensible]], and its own properties in their order. So there are no
+//! shapes, no compiled code and no addresses in it. LibSnapshot has the walk over all that is reachable, and the records
+//! that a file consists of. Most types say with `#[derive(Snapshot)]` what becomes of their fields, and a few do it
+//! themselves.
+//!
+//! - `kinds` has all types of cells that a file can have. A page with a cell of another type is not saved.
+//! - `writer` and `loader` have what there is once in a file, and what the cells that others need first are made from.
+//! - `fields` is about values, property keys and references between cells.
+//! - `object` has the state of an object, and `primitives` strings, symbols and BigInts.
+//! - `builtins` is about the objects that every realm has, and `builtin_changes` about what scripts changed about them,
+//!   which is all that the file has of them.
+//!
+//! Changes elsewhere in LibJS can need something here:
+//!
+//! - A page with cells of a new class is not saved before the class has a line in `kinds!`.
+//! - What constructors put in the flags or the class bits of an object has to be in `object::marks_of_class`. A page with
+//!   such an object is not saved before that.
+//! - What a built-in object keeps besides its properties has to be in `builtin_changes::Slots`. Nothing tells when it is
+//!   missing there, and the page loses it.
+
+mod builtin_changes;
+mod builtins;
+mod fields;
+pub mod kinds;
+mod loader;
+pub mod object;
+mod primitives;
+mod writer;
+
+pub use libsnapshot_rust::Refusal;
+pub use loader::{RealmLoader, load_realm};
+pub use writer::{RealmWriter, write_realm};
+
+/// Takes a file for damaged unless `is_as_written` holds.
+pub(crate) fn expect(is_as_written: bool, otherwise: &str) -> Result<(), Refusal> {
+    match is_as_written {
+        true => Ok(()),
+        false => Err(Refusal::damaged(otherwise)),
+    }
+}

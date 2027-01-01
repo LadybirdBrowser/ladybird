@@ -1,0 +1,200 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! Loads the state of a realm that `writer` wrote into a new realm.
+//!
+//! First every cell of the file is made, so that there is something to refer to, and then each gets its state. No script
+//! runs and nothing is collected until all of it is done.
+
+use core::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::vec::IntoIter;
+
+use ak::Utf16FlyString;
+use foldhash::fast::RandomState;
+use libsnapshot_rust::stream::ByteReader;
+use libsnapshot_rust::{AnyCell, Kind, Loader, Refusal};
+
+use super::expect;
+use super::kinds::{find_kind, kinds_with_heads, place_among_heads};
+use crate::gc::class::Class;
+use crate::gc::defer_gc::{DeferGc, Deferred};
+use crate::interpreter::vm::Vm;
+use crate::layout::cell::{CellHeader, Gc};
+use crate::layout::object::Object;
+use crate::layout::realm::Realm;
+use crate::layout::shape::Shape;
+
+type CellsToHandOut<'a> = Deferred<'a, IntoIter<Gc<CellHeader>>>;
+type ObjectsOfObjects<'a> = Deferred<'a, HashMap<Gc<Object>, Option<Gc<Object>>, RandomState>>;
+/// By the class, and whether the objects have a [[ParameterMap]].
+type RootShapes<'a> = Deferred<'a, HashMap<(*const Class, bool), Gc<Shape>, RandomState>>;
+
+/// What the kinds of this library need besides the loader of LibSnapshot.
+pub struct RealmLoader<'a> {
+    pub vm: &'a Vm,
+    pub defer_gc: &'a DeferGc<'a>,
+    pub realm: Gc<Realm>,
+    names: Vec<Utf16FlyString>,
+    /// The cells of each kind with a head, which Kind::make() hands out one after the other.
+    cells_with_heads: Vec<RefCell<CellsToHandOut<'a>>>,
+    /// The prototypes of the objects that start out with another one.
+    prototypes: RefCell<ObjectsOfObjects<'a>>,
+    objects_with_dictionaries: RefCell<Deferred<'a, HashSet<Gc<Object>, RandomState>>>,
+    root_shapes: RefCell<RootShapes<'a>>,
+}
+
+impl<'a> RealmLoader<'a> {
+    pub fn of(loader: &Loader<'a>) -> &'a Self {
+        // SAFETY: load_realm() gives one to the loader, which outlives it.
+        unsafe { &*loader.vm.cast() }
+    }
+
+    pub fn name(&self, number: u32) -> Result<Utf16FlyString, Refusal> {
+        let name = self.names.get(number as usize).cloned();
+        name.ok_or_else(|| Refusal::damaged("a name is out of bounds"))
+    }
+
+    fn new(
+        vm: &'a Vm,
+        defer_gc: &'a DeferGc<'a>,
+        realm: Gc<Realm>,
+        file: &mut ByteReader<'a>,
+    ) -> Result<Self, Refusal> {
+        let names = (0..file.count()?).map(|_| Ok(Utf16FlyString::from_utf16_string(&file.text()?)));
+        let names = names.collect::<Result<Vec<_>, Refusal>>()?;
+        let mut context = Self {
+            vm,
+            defer_gc,
+            realm,
+            names,
+            cells_with_heads: Vec::new(),
+            prototypes: RefCell::new(defer_gc.cover(HashMap::default())),
+            objects_with_dictionaries: RefCell::new(defer_gc.cover(HashSet::default())),
+            root_shapes: RefCell::new(defer_gc.cover(HashMap::default())),
+        };
+        let mut heads = ByteReader::new(file.length_and_bytes()?);
+        for kind in kinds_with_heads() {
+            let count = heads.unsigned()?;
+            let mut cells = defer_gc.cover(Vec::new());
+            for _ in 0..count {
+                // NB: Each head has at least a byte, so this ends with the file.
+                cells.push((kind.make)(&context, &mut heads)?);
+            }
+            let cells = RefCell::new(defer_gc.cover(cells.into_inner().into_iter()));
+            context.cells_with_heads.push(cells);
+        }
+        expect(heads.is_at_end(), "more bytes follow the heads")?;
+        Ok(context)
+    }
+
+    /// The shape that the objects of a class start with. Caches and compiled code go by the shape alone, so objects that
+    /// don't look up properties like ordinary ones get shapes that no other class has (see the root shapes in Intrinsics).
+    pub fn root_shape(&self, class: &'static Class, has_parameter_map: bool) -> Gc<Shape> {
+        let methods = class.object_methods.expect("an object class has internal methods");
+        if !has_parameter_map && !methods.have_exotic_property_access() {
+            return self.realm.empty_object_shape();
+        }
+        let mut root_shapes = self.root_shapes.borrow_mut();
+        *root_shapes.entry((class, has_parameter_map)).or_insert_with(|| {
+            let shape = Shape::create(self.vm, self.realm);
+            if has_parameter_map {
+                shape.set_has_parameter_map();
+            }
+            shape
+        })
+    }
+
+    /// Makes the shape of an object without properties a dictionary, and sees to it that it is one in the end.
+    pub fn give_dictionary(&self, object: Gc<Object>) {
+        self.objects_with_dictionaries.borrow_mut().insert(object);
+        self.restore_dictionary(object);
+    }
+
+    /// Getting a prototype or becoming one leaves an object whose dictionary is small with an ordinary shape.
+    fn restore_dictionary(&self, object: Gc<Object>) {
+        let shape = object.shape();
+        if !shape.is_dictionary() && self.objects_with_dictionaries.borrow().contains(&object) {
+            object.unsafe_set_shape(shape.create_dictionary_transition(self.vm));
+        }
+    }
+
+    /// Gives the object its prototype when every object has its properties.
+    pub fn set_prototype_in_the_end(&self, object: Gc<Object>, prototype: Option<Gc<Object>>) {
+        if object.prototype() != prototype {
+            self.prototypes.borrow_mut().insert(object, prototype);
+        }
+    }
+
+    /// Changing an object takes time for everything that inherits from it. So each object gets its prototype before it
+    /// becomes the prototype of others.
+    fn set_prototypes(&self) -> Result<(), Refusal> {
+        let prototypes = self.prototypes.borrow();
+        let prototype_of = |object| prototypes.get(&object).copied().unwrap_or_else(|| object.prototype());
+        let mut has_prototype = self.defer_gc.cover(HashMap::<Gc<Object>, bool, RandomState>::default());
+        let mut chain = self.defer_gc.cover(Vec::new());
+        for &object in prototypes.keys() {
+            let mut next = Some(object);
+            while let Some(object) = next {
+                match has_prototype.get(&object).copied() {
+                    Some(true) => break,
+                    Some(false) => return Err(Refusal::damaged("an object inherits from itself")),
+                    None => has_prototype.insert(object, false),
+                };
+                chain.push(object);
+                next = prototype_of(object);
+            }
+            while let Some(object) = chain.pop() {
+                let prototype = prototype_of(object);
+                if let Some(prototype) = prototype {
+                    prototype.convert_to_prototype_if_needed(self.vm);
+                    self.restore_dictionary(prototype);
+                }
+                object.set_prototype(self.vm, prototype);
+                self.restore_dictionary(object);
+                has_prototype.insert(object, true);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Kind::make() for a kind with heads.
+pub fn next_cell(loader: &mut Loader<'_>, kind: &'static Kind) -> Result<AnyCell, Refusal> {
+    let place = place_among_heads(kind).expect("the kind has heads");
+    let cell = RealmLoader::of(loader).cells_with_heads[place].borrow_mut().next();
+    let cell = cell.ok_or_else(|| Refusal::damaged("a cell has no head"))?;
+    Ok(cell.as_non_null().cast())
+}
+
+/// Loads the state in `file` into `realm`, a new one that no script ran in. The file has to be one that this build wrote.
+/// A damaged one is refused, or loads as another state that has no wrong cells in it but can still end the process when
+/// a script comes to what is wrong about it.
+///
+/// # Safety
+///
+/// If this refuses, the realm may have part of the state, in cells that are not complete. The process has to end then,
+/// without running a script or allocating a cell.
+pub unsafe fn load_realm(vm: &Vm, realm: Gc<Realm>, file: &[u8]) -> Result<(), Refusal> {
+    let defer_gc = DeferGc::new(vm);
+    let result = load_file(vm, &defer_gc, realm, file);
+    if result.is_err() {
+        defer_gc.end_without_collecting();
+    }
+    result
+}
+
+fn load_file<'a>(vm: &'a Vm, defer_gc: &'a DeferGc<'a>, realm: Gc<Realm>, file: &'a [u8]) -> Result<(), Refusal> {
+    let mut file = ByteReader::new(file);
+    let context = RealmLoader::new(vm, defer_gc, realm, &mut file)?;
+    let records = file.length_and_bytes()?;
+    expect(file.is_at_end(), "more bytes follow the state of the realm")?;
+    let loader = Loader::new(defer_gc, core::ptr::from_ref(&context).cast(), records, &find_kind)?;
+    // SAFETY: The context is what the kinds take it for, no script runs, and nothing is collected if this refuses.
+    unsafe { loader.load() }?;
+    context.set_prototypes()?;
+    Ok(())
+}

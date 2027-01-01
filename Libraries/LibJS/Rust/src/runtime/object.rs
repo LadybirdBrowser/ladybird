@@ -399,6 +399,21 @@ pub struct ObjectMethods {
     pub index_of_object: Option<IndexOfObject>,
 }
 
+impl ObjectMethods {
+    /// Whether an object may have other properties than those of its shape and its elements, or let others see or change
+    /// them in another way than an ordinary object.
+    pub fn have_exotic_property_access(&self) -> bool {
+        self.internal_get_prototype_of.is_some()
+            || self.internal_get_own_property.is_some()
+            || self.internal_define_own_property.is_some()
+            || self.internal_has_property.is_some()
+            || self.internal_get.is_some()
+            || self.internal_set.is_some()
+            || self.internal_delete.is_some()
+            || self.internal_own_property_keys.is_some()
+    }
+}
+
 /// [[GetPrototypeOf]].
 pub type InternalGetPrototypeOf = fn(&Object, &Vm) -> ThrowCompletionOr<Option<Gc<Object>>>;
 
@@ -917,7 +932,7 @@ impl NewElements {
 }
 
 #[inline(always)]
-fn set_up_named_storage<T: GcCell + Extends<Object>>(cell: Gc<T>) -> Gc<T> {
+pub(crate) fn set_up_named_storage<T: GcCell + Extends<Object>>(cell: Gc<T>) -> Gc<T> {
     let object = cell.upcast::<Object>();
     debug_assert!(object.named_properties.get().is_null());
     object.named_properties.set(object.inline_named_storage_pointer());
@@ -4303,11 +4318,9 @@ impl Object {
         value_and_attributes: ValueAndAttributes,
     ) -> Option<u32> {
         debug_assert!(!self.storage_has(property_key));
-        let ValueAndAttributes { value, attributes, .. } = value_and_attributes;
-        let attributes = attributes_for(value, attributes);
-
         if property_key.is_number() {
-            self.indexed_put(property_key.as_number(), value, attributes);
+            let ValueAndAttributes { value, attributes, .. } = value_and_attributes;
+            self.indexed_put(property_key.as_number(), value, attributes_for(value, attributes));
             return None;
         }
 
@@ -4318,7 +4331,19 @@ impl Object {
             self.reify_lazy_function_properties(vm);
             self.shape.set(self.shape().create_dictionary_transition(vm));
         }
+        Some(self.add_property_to_shape_of_any_size(vm, property_key, value_and_attributes))
+    }
 
+    /// storage_add() for a name or a symbol, without a limit to the size of shapes that are no dictionaries.
+    #[inline(always)]
+    pub(crate) fn add_property_to_shape_of_any_size(
+        &self,
+        vm: &Vm,
+        property_key: &PropertyKey,
+        value_and_attributes: ValueAndAttributes,
+    ) -> u32 {
+        let ValueAndAttributes { value, attributes, .. } = value_and_attributes;
+        let attributes = attributes_for(value, attributes);
         let shape = self.shape();
         if shape.is_dictionary() {
             self.dictionary_shape_to_change_in_place(vm)
@@ -4331,7 +4356,7 @@ impl Object {
         self.ensure_named_storage_capacity(count);
         let new_offset = count - 1;
         self.initialize_direct(new_offset, value);
-        Some(new_offset)
+        new_offset
     }
 
     pub fn storage_delete(&self, vm: &Vm, property_key: &PropertyKey) {
