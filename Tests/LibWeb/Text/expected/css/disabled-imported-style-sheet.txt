@@ -1,0 +1,7 @@
+Enabled: color rgb(0, 128, 0), opacity 0.5, width 50px, margin 7px
+Imported sheet disabled: color rgb(0, 0, 0), opacity 1, width 10px, margin 1px
+The sheet that it imports is disabled: false
+Imported sheet enabled: color rgb(0, 128, 0), opacity 0.5, width 50px, margin 7px
+Nested sheet disabled: color rgb(0, 128, 0), opacity 1, width 50px, margin 7px
+Imported sheet disabled, nested sheet enabled: color rgb(0, 0, 0), opacity 1, width 10px, margin 1px
+Both enabled: color rgb(0, 128, 0), opacity 0.5, width 50px, margin 7px
