@@ -110,6 +110,7 @@ use crate::html::navigable::{
     CppBrowsingContext, CppNavigable, SameDocumentNavigationKind, marked_navigables,
     perform_url_and_history_update_steps,
 };
+use crate::html::navigation::navigation_of_node;
 use crate::html::navigation_params::CppNavigationParams;
 use crate::html::navigator::maximum_touch_points;
 use crate::html::policy_container::CppPolicyContainer;
@@ -153,13 +154,11 @@ unsafe extern "C" {
         original_host: *const FfiUrlHost,
     ) -> bool;
     fn web_bindings_document_page(document: *mut c_void) -> *mut c_void;
-    fn web_bindings_document_set_print_when_loaded(document: *mut c_void);
     fn web_html_document_allow_focus(document: *mut c_void) -> bool;
     fn web_bindings_document_is_allowed_to_use_feature(document: *mut c_void, feature: u8) -> bool;
     fn web_bindings_document_is_fully_active_descendant_of_a_top_level_traversable_with_user_attention(
         document: *mut c_void,
     ) -> bool;
-    fn web_bindings_document_has_been_destroyed(document: *mut c_void) -> bool;
     fn web_bindings_document_policy_container(document: *mut c_void) -> *mut c_void;
     /// A new Document whose relevant global object is `window`.
     fn web_dom_document_create_in_window(window: *mut c_void, is_html_document: bool) -> *mut c_void;
@@ -368,8 +367,8 @@ impl CppDocument {
 
     /// https://html.spec.whatwg.org/multipage/document-lifecycle.html#destroy-a-document
     pub(crate) fn has_been_destroyed(&self) -> bool {
-        // SAFETY: The Document is live.
-        unsafe { web_bindings_document_has_been_destroyed(self.0.as_ptr()) }
+        // SAFETY: A Document is only used on the main thread.
+        dom_bindings::document_has_been_destroyed(unsafe { OnMainThreadByContract::new() }, self.cell())
     }
 
     pub(crate) fn page(&self) -> CppPage {
@@ -495,8 +494,12 @@ impl CppDocument {
 
     /// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#print-when-loaded
     pub(crate) fn set_print_when_loaded(&self) {
-        // SAFETY: The Document is live.
-        unsafe { web_bindings_document_set_print_when_loaded(self.0.as_ptr()) };
+        dom_bindings::document_set_loading_flag(
+            on_main_thread(Vm::of_this_thread()),
+            self.cell(),
+            DocumentLoadingFlag::PrintWhenLoaded,
+            true,
+        );
     }
 
     /// https://html.spec.whatwg.org/multipage/interaction.html#allow-focus-steps
@@ -1117,10 +1120,6 @@ unsafe extern "C" {
     fn web_dom_document_font_computer(document: *mut c_void) -> *mut c_void;
     fn web_dom_document_default_view(document: *mut c_void) -> *mut c_void;
     fn web_dom_document_entry_document() -> *mut c_void;
-    fn web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated(
-        document: *mut c_void,
-    );
-    fn web_dom_document_set_was_initial_about_blank_opened(document: *mut c_void);
     fn web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(document: *mut c_void);
 }
 
@@ -1818,16 +1817,9 @@ fn document_open_steps(document: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
 
     // 9. For each shadow-including inclusive descendant node of document, erase all event listeners and handlers
     //    given node.
-    dom_bindings::erase_all_event_listeners_and_handlers_of_shadow_including_inclusive_descendants(cx, document.cell());
-
     // 10. If document is the associated Document of document's relevant global object, then erase all event
     //     listeners and handlers given document's relevant global object.
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    unsafe {
-        web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated(
-            document_pointer,
-        );
-    }
+    dom_bindings::erase_all_event_listeners_and_handlers_for_document_open(cx, document.cell());
 
     // 11. If document has an active parser, then abort that parser.
     // SAFETY: The stack keeps the parser.
@@ -1873,8 +1865,7 @@ fn document_open_steps(document: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
     // AD-HOC: Record that this document was an initial about:blank before document.open() cleared the flag, so the
     //         Navigation API can keep entries and events disabled.
     if dom_bindings::document_is_initial_about_blank(cx, document.cell()) {
-        // SAFETY: The node is a live document, and the bindings run on the main thread.
-        unsafe { web_dom_document_set_was_initial_about_blank_opened(document_pointer) };
+        navigation_of_node(cx.vm(), document.cell()).set_was_initial_about_blank_opened();
     }
 
     // 14. Set document's is initial about:blank to false.

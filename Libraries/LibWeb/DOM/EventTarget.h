@@ -46,8 +46,6 @@ public:
 
     bool dispatch_event(Event&);
 
-    void erase_all_event_listeners_and_handlers();
-
     bool has_event_listener(Utf16FlyString const& type) const;
     // Whether the target has a listener of the type whose removed is false and whose passive is not true.
     Vector<Utf16FlyString> event_types_of_event_listeners() const;

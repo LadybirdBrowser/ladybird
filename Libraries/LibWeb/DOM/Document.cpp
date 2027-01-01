@@ -508,13 +508,6 @@ void Document::update_highlight_states_if_needed(Layout::BegunRead const& read)
     RustFFI::rust_dom_update_highlight_states_if_needed(this, &read);
 }
 
-// NB: The document open steps run these steps of LibWeb, see Bindings/Rust/src/dom/document.rs.
-void Document::erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated()
-{
-    if (auto* window = as_if<HTML::Window>(*relevant_global_event_target()); window && &window->associated_document() == this)
-        window->erase_all_event_listeners_and_handlers();
-}
-
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-document-defaultview
 GC::Ptr<HTML::WindowProxy> Document::default_view()
 {
@@ -1851,8 +1844,6 @@ namespace Web::DOM {
 // of Document run, see Bindings/Rust/src/dom/document.rs.
 extern "C" {
 Document* web_dom_document_entry_document();
-void web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated(Document*);
-void web_dom_document_set_was_initial_about_blank_opened(Document*);
 void web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(Document*);
 }
 
@@ -1863,16 +1854,6 @@ Document* web_dom_document_entry_document()
     auto* entry_window = as_if<HTML::Window>(HTML::entry_settings_object().global_object_impl());
     VERIFY(entry_window);
     return &entry_window->associated_document();
-}
-
-void web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated(Document* document)
-{
-    document->erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated();
-}
-
-void web_dom_document_set_was_initial_about_blank_opened(Document* document)
-{
-    HTML::relevant_window(*document).navigation()->set_was_initial_about_blank_opened();
 }
 
 void web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(Document* document)

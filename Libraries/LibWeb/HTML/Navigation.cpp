@@ -30,10 +30,7 @@ void web_rust_navigation_for_each_entry(void* navigation, void* context, void (*
 bool web_rust_navigation_has_entries_and_events_disabled(void* navigation);
 void web_rust_navigation_clear_ongoing_navigation(void* navigation);
 bool web_rust_navigation_suppress_normal_scroll_restoration_during_ongoing_navigation(void* navigation);
-void web_rust_navigation_set_focus_changed_during_ongoing_navigation(void* navigation, bool);
-void web_rust_navigation_set_was_initial_about_blank_opened(void* navigation);
 bool web_rust_navigation_fire_a_traverse_navigate_event(void* navigation, SessionHistoryEntry* destination_she, u8 user_involvement);
-bool web_rust_navigation_fire_a_download_request_navigate_event(void* navigation, URL::FFI::RustUrl const* destination_url, u8 user_involvement, DOM::Element* source_element, FlatPtr filename);
 void web_rust_navigation_initialize_the_navigation_api_entries_for_reconstructed_session_history(void* navigation, ReadonlySpan<SessionHistoryEntry*> new_shes, SessionHistoryEntry* initial_she);
 void web_rust_navigation_traversal_rejected(void* navigation, NavigationAPIMethodTracker* api_method_tracker);
 void web_rust_navigation_traversal_completed(void* navigation, NavigationAPIMethodTracker* api_method_tracker, u8 result);
@@ -83,25 +80,9 @@ bool Navigation::suppress_normal_scroll_restoration_during_ongoing_navigation() 
     return web_rust_navigation_suppress_normal_scroll_restoration_during_ongoing_navigation(to_abi(this));
 }
 
-void Navigation::set_focus_changed_during_ongoing_navigation(bool value)
-{
-    web_rust_navigation_set_focus_changed_during_ongoing_navigation(to_abi(this), value);
-}
-
-void Navigation::set_was_initial_about_blank_opened()
-{
-    web_rust_navigation_set_was_initial_about_blank_opened(to_abi(this));
-}
-
 bool Navigation::fire_a_traverse_navigate_event(SessionHistoryEntry& destination_she, UserNavigationInvolvement user_involvement)
 {
     return web_rust_navigation_fire_a_traverse_navigate_event(to_abi(this), &destination_she, to_underlying(user_involvement));
-}
-
-bool Navigation::fire_a_download_request_navigate_event(URL::URL const& destination_url, UserNavigationInvolvement user_involvement, GC::Ptr<DOM::Element> source_element, Utf16String const& filename)
-{
-    auto rust_url = destination_url.to_rust();
-    return web_rust_navigation_fire_a_download_request_navigate_event(to_abi(this), &rust_url, to_underlying(user_involvement), source_element.ptr(), filename.raw_identity());
 }
 
 static Vector<SessionHistoryEntry*> raw_entries(Vector<NonnullRefPtr<SessionHistoryEntry>> const& entries)

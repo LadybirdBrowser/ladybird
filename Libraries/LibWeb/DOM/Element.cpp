@@ -403,14 +403,6 @@ void web_dom_document_blob_url_entry_origin(Node* document, void const* rust_url
         URL::RustIntegration::lend_origin_to_ffi(*origin, [&](auto const& ffi_origin) { receive(context, &ffi_origin); });
 }
 
-bool web_html_fire_a_download_request_navigate_event(Node* source_element, void const* rust_url, UserNavigationInvolvement user_involvement, size_t filename)
-{
-    URL::URL destination_url;
-    destination_url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(rust_url));
-    auto& element = as<Element>(*source_element);
-    return element.document().window()->navigation()->fire_a_download_request_navigate_event(destination_url, static_cast<HTML::UserNavigationInvolvement>(user_involvement), element, Utf16String::from_raw(filename));
-}
-
 void web_dom_document_request_hyperlink_download(Node* node, void const* rust_url, size_t raw_proposed_filename, size_t referrer_policy)
 {
     auto& document = as<Document>(*node);

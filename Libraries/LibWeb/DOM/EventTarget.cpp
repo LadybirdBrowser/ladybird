@@ -74,13 +74,6 @@ size_t EventTarget::external_memory_size() const
     return JS::saturating_add_external_memory_size(Base::external_memory_size(), RustFFI::rust_dom_event_target_data_external_memory_size(m_data.ptr()));
 }
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#erase-all-event-listeners-and-handlers
-void EventTarget::erase_all_event_listeners_and_handlers()
-{
-    // NB: libweb_rust runs the steps, see Rust/src/dom/event_handlers.rs.
-    RustFFI::rust_dom_erase_all_event_listeners_and_handlers(this);
-}
-
 bool EventTarget::dispatch_event(Event& event)
 {
     return web_dom_event_target_dispatch_event(this, &event);

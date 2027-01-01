@@ -488,9 +488,6 @@ pub enum FocusStep {
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FocusAction {
-    /// Sets the focus changed during ongoing navigation flag of the navigation API of the relevant global object of
-    /// the node to the value, 0 or 1.
-    SetFocusChangedDuringOngoingNavigation,
     /// Asks the process that hosts the content navigable of the node, a navigable container, to run the focusing
     /// steps for it. The value is the FocusTrigger of the focus.
     RequestFocusingStepsForRemoteNavigable,
