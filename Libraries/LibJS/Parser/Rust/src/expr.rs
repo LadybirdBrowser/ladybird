@@ -1543,7 +1543,9 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
             if !simple {
                 self.open_function_body_scope(state);
             }
-            (self.parse_assign(no_in, false), true)
+            let expression = self.parse_assign(no_in, false);
+            self.note_result_use(expression, result_use::RETURN);
+            (expression, true)
         };
         let end = self.prev_end;
         let moved_state = core::mem::replace(state, self.empty_function_state());

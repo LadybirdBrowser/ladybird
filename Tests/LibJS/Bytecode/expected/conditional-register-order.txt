@@ -34,9 +34,9 @@ block0:
   [  a3] End value:reg5
 
 
-foo$d4132c10 conditional-register-order.js:2:5
-  Registers: 6
-  Blocks:    4
+foo$83e6ecff conditional-register-order.js:2:5
+  Registers: 5
+  Blocks:    3
   Constants:
     [0] = Int32(1)
     [1] = Int32(2)
@@ -46,38 +46,30 @@ block0:
   [   1] JumpFalse condition:arg0, target:block2
 
 block1:
-  [   7] Mov dst:reg5, src:Int32(1)
-  [   a] Jump target:block3
+  [   7] Return value:Int32(1)
 
 block2:
-  [   f] Mov dst:reg5, src:Int32(2)
-
-block3:
-  [  12] Return value:reg5
+  [   9] Return value:Int32(2)
 
 
-choose$c627584e conditional-register-order.js:7:5
-  Registers: 6
-  Blocks:    4
+choose$b6ac1581 conditional-register-order.js:7:5
+  Registers: 5
+  Blocks:    3
 
 block0:
   [   0] Enter
   [   1] JumpFalse condition:arg0, target:block2
 
 block1:
-  [   7] Mov dst:reg5, src:arg1
-  [   a] Jump target:block3
+  [   7] Return value:arg1
 
 block2:
-  [   f] Mov dst:reg5, src:arg2
-
-block3:
-  [  12] Return value:reg5
+  [   9] Return value:arg2
 
 
-nested$af87fc38 conditional-register-order.js:10:16
-  Registers: 6
-  Blocks:    7
+nested$f7686819 conditional-register-order.js:10:16
+  Registers: 5
+  Blocks:    5
   Constants:
     [0] = Int32(1)
     [1] = Int32(2)
@@ -85,26 +77,19 @@ nested$af87fc38 conditional-register-order.js:10:16
 
 block0:
   [   0] Enter
-  [   1] JumpFalse condition:arg0, target:block5
+  [   1] JumpFalse condition:arg0, target:block4
 
 block1:
   [   7] JumpFalse condition:arg1, target:block3
 
 block2:
-  [   d] Mov dst:reg5, src:Int32(1)
-  [  10] Jump target:block4
+  [   d] Return value:Int32(1)
 
 block3:
-  [  15] Mov dst:reg5, src:Int32(2)
+  [   f] Return value:Int32(2)
 
 block4:
-  [  18] Jump target:block6
-
-block5:
-  [  1d] Mov dst:reg5, src:Int32(3)
-
-block6:
-  [  20] Return value:reg5
+  [  11] Return value:Int32(3)
 
 
 cleanup$04934c66 conditional-register-order.js:13:9

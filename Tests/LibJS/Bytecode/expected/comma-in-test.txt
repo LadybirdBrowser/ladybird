@@ -15,9 +15,9 @@ block0:
   [  16] End value:reg5
 
 
-commaInTest$72089ff4 comma-in-test.js:2:11
+commaInTest$a33e596b comma-in-test.js:2:11
   Registers: 6
-  Blocks:    8
+  Blocks:    7
   Constants:
     [0] = Int32(1)
     [1] = Int32(2)
@@ -42,11 +42,7 @@ block4:
   [  32] JumpLessThan arith_feedback:5, lhs:arg1, rhs:arg2, true_target:block5, false_target:block6
 
 block5:
-  [  3f] Mov dst:reg5, src:Int32(2)
-  [  42] Jump target:block7
+  [  3f] Return value:Int32(2)
 
 block6:
-  [  47] Mov dst:reg5, src:Int32(3)
-
-block7:
-  [  4a] Return value:reg5
+  [  41] Return value:Int32(3)

@@ -452,6 +452,7 @@ pub mod result_use {
     pub const STATEMENT: u32 = 2;
     pub const TEST: u32 = 3;
     pub const IF_TEST: u32 = 4;
+    pub const RETURN: u32 = 5;
     pub const SHIFT: u32 = 8;
 }
 

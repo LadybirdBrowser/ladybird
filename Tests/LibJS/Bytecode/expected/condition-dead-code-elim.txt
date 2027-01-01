@@ -33,7 +33,7 @@ block0:
   [  aa] End value:reg5
 
 
-ternary_true$6dbb5299 condition-dead-code-elim.js:9:5
+ternary_true$9892df3a condition-dead-code-elim.js:9:19
   Registers: 6
   Blocks:    1
   Constants:
@@ -41,11 +41,10 @@ ternary_true$6dbb5299 condition-dead-code-elim.js:9:5
 
 block0:
   [   0] Enter
-  [   1] Mov dst:reg5, src:Int32(1)
-  [   4] Return value:reg5
+  [   1] Return value:Int32(1)
 
 
-ternary_truthy$ae00ad6c condition-dead-code-elim.js:12:5
+ternary_truthy$c6203fcc condition-dead-code-elim.js:12:16
   Registers: 6
   Blocks:    1
   Constants:
@@ -53,11 +52,10 @@ ternary_truthy$ae00ad6c condition-dead-code-elim.js:12:5
 
 block0:
   [   0] Enter
-  [   1] Mov dst:reg5, src:Int32(1)
-  [   4] Return value:reg5
+  [   1] Return value:Int32(1)
 
 
-ternary_false$31ab0bcc condition-dead-code-elim.js:15:5
+ternary_false$41264e99 condition-dead-code-elim.js:15:5
   Registers: 6
   Blocks:    1
   Constants:
@@ -65,11 +63,10 @@ ternary_false$31ab0bcc condition-dead-code-elim.js:15:5
 
 block0:
   [   0] Enter
-  [   1] Mov dst:reg5, src:Int32(1)
-  [   4] Return value:reg5
+  [   1] Return value:Int32(1)
 
 
-ternary_falsey$e498f830 condition-dead-code-elim.js:18:5
+ternary_falsey$75763385 condition-dead-code-elim.js:18:5
   Registers: 6
   Blocks:    1
   Constants:
@@ -77,8 +74,7 @@ ternary_falsey$e498f830 condition-dead-code-elim.js:18:5
 
 block0:
   [   0] Enter
-  [   1] Mov dst:reg5, src:Int32(1)
-  [   4] Return value:reg5
+  [   1] Return value:Int32(1)
 
 
 while_falsey$86d89894 condition-dead-code-elim.js:22:17

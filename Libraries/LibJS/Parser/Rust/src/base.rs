@@ -1185,6 +1185,8 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
                 }
             }
             _ if is_test => {}
+            // In return a && (b ? c : d), the logical expression still needs its result register.
+            _ if result_use == result_use::RETURN && self.ast.tag[row] != tag::CONDITIONAL => {}
             LOGICAL_AND | LOGICAL_OR | NULLISH => {
                 self.note_result_use_of_logical(row, result_use);
                 self.note_result_use(self.ast.b[row], result_use);
