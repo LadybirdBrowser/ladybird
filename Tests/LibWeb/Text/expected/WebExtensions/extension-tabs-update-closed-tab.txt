@@ -1,0 +1,2 @@
+before the tab closes: pending
+once the tab closed: rejected: Invalid tab ID: N
