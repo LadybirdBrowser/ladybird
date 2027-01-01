@@ -4,11 +4,13 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The proxies that the listeners of proxy.onRequest answer with.
+//! The proxies that the listeners of proxy.onRequest answer with, and those that proxy.settings sets.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/proxy/onRequest
 
-use libhttp_rust::proxy::{Proxy, ProxyType};
-use serde_json::{Map, Value};
+use libhttp_rust::proxy::{Proxy, ProxyConfiguration, ProxyType};
+use serde_json::{Map, Value, json};
+
+use super::parse_url;
 
 /// The most proxies of an answer that a request tries.
 const MAX_PROXIES: usize = 16;
@@ -250,5 +252,189 @@ pub fn parse_answer(answer: &Value) -> Result<ProxyAnswer, String> {
     Ok(ProxyAnswer {
         proxies,
         fallback: Fallback::DefaultProxy,
+    })
+}
+
+/// The value of proxy.settings while no extension sets it.
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/proxy/settings
+pub fn default_settings() -> Value {
+    json!({
+        "proxyType": "system",
+        "autoConfigUrl": "",
+        "autoLogin": false,
+        "proxyDNS": true,
+        "httpProxyAll": false,
+        "socksVersion": 5,
+        "passthrough": "",
+        "http": "",
+        "ssl": "",
+        "socks": "",
+    })
+}
+
+/// The host and the port of a proxy, as "host" or "host:port", if they are valid. The host is as URLs serialize it.
+fn parse_host_and_port(string: &str, default_port: u16) -> Option<(String, u16)> {
+    let url = parse_url(&format!("http://{string}/"))?;
+    if url.as_str().contains('@') || url.serialize_path() != "/" || url.query().is_some() || url.fragment().is_some() {
+        return None;
+    }
+    let host = url.serialized_host()?.to_owned();
+    // NB: The URL leaves out port 80, which is not the default port of every proxy.
+    let port = match string.rsplit_once(':') {
+        Some((host, port)) if !host.contains(':') || host.ends_with(']') => port.parse().ok()?,
+        _ => default_port,
+    };
+    (!host.is_empty() && port != 0).then_some((host, port))
+}
+
+const PROXY_KEYS: [(&str, u16); 3] = [("http", 80), ("ssl", 443), ("socks", 1080)];
+
+/// The longest list of hosts that go without a proxy.
+const MAX_PASSTHROUGH_LENGTH: usize = 2 * 1024;
+
+fn passthrough_entries(passthrough: &str) -> impl Iterator<Item = &str> {
+    passthrough
+        .split([',', ' ', '\t', '\r', '\n'])
+        .filter(|entry| !entry.is_empty())
+}
+
+/// Checks the value that an extension gives proxy.settings, and gives the one to keep, which has each property.
+pub fn parse_settings(value: &Value) -> Result<Value, String> {
+    let Value::Object(given) = value else {
+        return Err("The value is not an object".to_owned());
+    };
+    let mut settings = default_settings();
+    let invalid = |key: &str, value: &Value| format!("{} is not a valid value for {key}.", shown(Some(value)));
+    let given = |key: &str| given.get(key).filter(|value| !value.is_null());
+
+    if let Some(proxy_type) = given("proxyType") {
+        match proxy_type.as_str() {
+            Some("none" | "system" | "manual") => settings["proxyType"] = proxy_type.clone(),
+            // FIXME: Support proxy auto-configuration files.
+            Some(name @ ("autoDetect" | "autoConfig")) => {
+                return Err(format!("The browser does not support the proxyType {name}."));
+            }
+            _ => return Err(invalid("proxyType", proxy_type)),
+        }
+    }
+    if let Some(version) = given("socksVersion") {
+        if !matches!(version.as_u64(), Some(4 | 5)) {
+            return Err(invalid("socksVersion", version));
+        }
+        settings["socksVersion"] = version.clone();
+        // NB: The proxy looks up the hosts by default, unless it is of a version that may not be able to.
+        settings["proxyDNS"] = json!(version.as_u64() == Some(5));
+    }
+    for key in ["autoLogin", "proxyDNS", "httpProxyAll"] {
+        if let Some(value) = given(key) {
+            if !value.is_boolean() {
+                return Err(invalid(key, value));
+            }
+            settings[key] = value.clone();
+        }
+    }
+    if given("respectBeConservative").is_some_and(|value| *value != Value::Bool(true)) {
+        return Err("respectBeConservative can be set by privileged extensions only.".to_owned());
+    }
+    if let Some(url) = given("autoConfigUrl") {
+        match url.as_str() {
+            Some(string) if string.is_empty() || (string.len() <= MAX_STRING_LENGTH && parse_url(string).is_some()) => {
+                settings["autoConfigUrl"] = url.clone();
+            }
+            _ => return Err(invalid("autoConfigUrl", url)),
+        }
+    }
+    for (key, default_port) in PROXY_KEYS {
+        let Some(value) = given(key) else { continue };
+        let string = value.as_str().ok_or_else(|| invalid(key, value))?;
+        // INTEROP: A whole URL is taken for its host and port, as in other browsers.
+        let host_and_port = match string.split_once("://") {
+            Some((_, rest)) => rest.split(['/', '?', '#']).next().unwrap_or_default(),
+            None => string,
+        };
+        if string.len() > MAX_STRING_LENGTH
+            || (!string.is_empty() && parse_host_and_port(host_and_port, default_port).is_none())
+        {
+            return Err(invalid(key, value));
+        }
+        settings[key] = json!(host_and_port);
+    }
+    if settings["httpProxyAll"] == Value::Bool(true) {
+        settings["ssl"] = settings["http"].clone();
+    }
+    if let Some(passthrough) = given("passthrough") {
+        let entries = passthrough
+            .as_str()
+            .filter(|passthrough| passthrough.len() <= MAX_PASSTHROUGH_LENGTH)
+            .ok_or_else(|| invalid("passthrough", passthrough))?;
+        // FIXME: Support entries with a port.
+        for entry in passthrough_entries(entries) {
+            // NB: An IPv6 address has colons of its own, and brackets around it if a port follows.
+            let has_port = match entry.rsplit_once(']') {
+                Some((_, rest)) => rest.starts_with(':'),
+                None => entry
+                    .split_once(':')
+                    .is_some_and(|(_, port)| !port.is_empty() && !port.contains(':')),
+            };
+            if has_port {
+                return Err(format!(
+                    "The browser does not support the port of {entry} in passthrough."
+                ));
+            }
+        }
+        settings["passthrough"] = passthrough.clone();
+    }
+    Ok(settings)
+}
+
+/// The proxy configuration that the settings, which parse_settings() gave, stand for, or none for that of the browser.
+pub fn configuration_of(settings: &Value) -> Option<ProxyConfiguration> {
+    match settings["proxyType"].as_str() {
+        Some("none") => return Some(ProxyConfiguration::default()),
+        Some("manual") => {}
+        _ => return None,
+    }
+    let socks_type = match (
+        settings["socksVersion"].as_u64(),
+        settings["proxyDNS"] == Value::Bool(true),
+    ) {
+        (Some(4), false) => ProxyType::Socks4,
+        (Some(4), true) => ProxyType::Socks4a,
+        (_, false) => ProxyType::Socks5,
+        (_, true) => ProxyType::Socks5Hostname,
+    };
+    let [http, ssl, socks] = PROXY_KEYS.map(|(key, default_port)| {
+        let (host, port) = parse_host_and_port(settings[key].as_str()?, default_port)?;
+        Some(Proxy {
+            kind: if key == "socks" { socks_type } else { ProxyType::Http },
+            host: host.trim_matches(['[', ']']).as_bytes().to_vec(),
+            port,
+            userinfo: Vec::new(),
+        })
+    });
+    // INTEROP: As in other browsers, ".example.com" and "*.example.com" leave out the domain itself, and "*" alone names
+    //          no host.
+    let no_proxy = passthrough_entries(settings["passthrough"].as_str().unwrap_or_default())
+        .map(|entry| entry.strip_prefix('*').unwrap_or(entry))
+        .filter(|entry| !entry.is_empty())
+        .map(|entry| {
+            let entry = entry.replace(['[', ']'], "").to_ascii_lowercase();
+            if entry.starts_with('.') {
+                format!("*{entry}").into_bytes()
+            } else {
+                entry.into_bytes()
+            }
+        })
+        .collect();
+    // NB: The port that a proxy without one has depends on its setting, and this is the HTTP proxy for both.
+    let ssl = if settings["httpProxyAll"] == Value::Bool(true) {
+        http.clone()
+    } else {
+        ssl
+    };
+    Some(ProxyConfiguration {
+        http_proxy: http.or_else(|| socks.clone()),
+        https_proxy: ssl.or(socks),
+        no_proxy,
     })
 }

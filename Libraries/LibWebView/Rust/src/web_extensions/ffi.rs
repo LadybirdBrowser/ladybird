@@ -259,7 +259,7 @@ pub extern "C" fn web_extensions_registry_new_tab_page(registry: &ExtensionRegis
     abort_on_panic(|| FfiBytes::from_slice(registry.new_tab_page().unwrap_or_default().as_bytes()))
 }
 
-fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut FfiExtension {
+fn ffi_extension_of(registry: &mut ExtensionRegistry, extension: Extension) -> *mut FfiExtension {
     let background_page_url_path = extension.background_page_url_path();
     let base_url = extension.base_url();
     let sidebar_icon_url_path =
@@ -333,6 +333,7 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
         uninstall_url: None,
     };
     permissions_did_change(registry, &mut extension);
+    registry.restore_browser_settings(&extension.extension);
     Box::into_raw(Box::new(extension))
 }
 
@@ -2385,6 +2386,42 @@ pub extern "C" fn web_extensions_network_prediction_enabled() -> bool {
     abort_on_panic(browser_settings::network_prediction_enabled)
 }
 
+/// Calls `on_proxy` with the proxy for http URLs and the one for https URLs, and `on_excluded_host` with each entry that
+/// goes without one, of the configuration that an extension set. Returns false if none did, see
+/// browser_settings::proxy_configuration().
+///
+/// # Safety
+/// The callbacks must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_proxy_configuration(
+    ctx: *mut c_void,
+    on_proxy: unsafe extern "C" fn(ctx: *mut c_void, is_for_https: bool, proxy: &FfiProxyInfo),
+    on_excluded_host: OnString,
+) -> bool {
+    abort_on_panic(|| {
+        let Some(configuration) = browser_settings::proxy_configuration() else {
+            return false;
+        };
+        for (is_for_https, proxy) in [(false, &configuration.http_proxy), (true, &configuration.https_proxy)] {
+            if let Some(proxy) = proxy {
+                // SAFETY: The caller passes a callback for `ctx`.
+                unsafe { on_proxy(ctx, is_for_https, &ffi_proxy_info(proxy, None, None)) };
+            }
+        }
+        for entry in &configuration.no_proxy {
+            report(ctx, on_excluded_host, &String::from_utf8_lossy(entry));
+        }
+        true
+    })
+}
+
+/// Keeps the values that the loaded extensions gave settings of the browser for their next start. Returns false if they
+/// could not be written.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_registry_keep_browser_settings(registry: &mut ExtensionRegistry) -> bool {
+    abort_on_panic(|| registry.keep_browser_settings().is_ok())
+}
+
 /// The settings of the browser that the privacy and browserSettings APIs tell, see browser_settings::UserSettings.
 #[repr(C)]
 pub struct FfiUserSettings {
@@ -2461,6 +2498,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
             permissions: &extension.extension.manifest.permissions,
             optional_permissions: &extension.extension.manifest.optional_permissions,
             granted_optional_permissions: &extension.extension.granted_optional_permissions,
+            is_private_browsing_allowed: extension.extension.private_browsing_allowed,
             system_languages: &system_languages,
             uninstall_url: Some(&mut extension.uninstall_url),
             native_messaging_directories: &native_messaging_directories,
@@ -3291,7 +3329,7 @@ pub enum FfiProxyType {
     Socks5Hostname,
 }
 
-/// A proxy that a listener of proxy.onRequest answered with.
+/// A proxy that an extension chose.
 #[repr(C)]
 pub struct FfiProxyInfo {
     pub proxy_type: FfiProxyType,

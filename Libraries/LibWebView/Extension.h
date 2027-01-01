@@ -42,6 +42,12 @@ struct WindowModel;
 
 }
 
+namespace HTTP {
+
+class ProxyConfiguration;
+
+}
+
 namespace Requests {
 
 struct ProxyChoice;
@@ -639,6 +645,8 @@ public:
     Vector<String> proxy_url_patterns() const;
     // What the JSON answer of a proxy.onRequest listener chooses, or why it is not valid.
     static Vector<Requests::ProxyChoice> parse_proxy_answers(StringView json, Function<void(String)> on_error);
+    // The proxies that an extension set through proxy.settings, if the browser is not to use its own.
+    static Optional<HTTP::ProxyConfiguration> proxy_configuration_set_by_extension();
     // Whether webRequest.filterResponseData() of the extension may filter the response to the request to the URL, of the
     // type and the document.
     bool may_filter_response(URL::URL const&, StringView resource_type, Optional<URL::URL> const& document_url) const;

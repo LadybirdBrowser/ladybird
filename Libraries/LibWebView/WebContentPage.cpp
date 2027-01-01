@@ -2037,7 +2037,7 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     if (namespace_name == "alarms"sv)
         extension->schedule_alarms();
     // NB: The extensions hear of a change of a setting before the call that made it resolves.
-    if (namespace_name.starts_with_bytes("privacy."sv))
+    if (namespace_name.starts_with_bytes("privacy."sv) || namespace_name == "proxy"sv)
         Application::the().extension_settings_may_have_changed();
     switch (answer.kind) {
     case ExtensionAPIAnswer::Kind::Result:

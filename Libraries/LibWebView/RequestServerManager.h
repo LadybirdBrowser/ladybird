@@ -164,6 +164,7 @@ public:
     void dns_settings_changed();
     // Tells each RequestServer whether to ask the Hub about requests that extensions may see.
     void web_request_interception_changed();
+    void proxy_configuration_changed();
 
     NonnullRefPtr<Core::Promise<Requests::CacheSizes>> estimate_cache_size_accessed_since(UnixDateTime since);
     NonnullRefPtr<Core::Promise<Empty>> clear_cache(UnixDateTime since, BrowsingDataScope);

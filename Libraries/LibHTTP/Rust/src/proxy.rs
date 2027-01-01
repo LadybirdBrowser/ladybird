@@ -70,7 +70,7 @@ impl Proxy {
 pub struct ProxyConfiguration {
     pub http_proxy: Option<Proxy>,
     pub https_proxy: Option<Proxy>,
-    /// Lowercase entries, each "*", a name, an address or a CIDR range.
+    /// Lowercase entries, each "*", "<local>", a name, an address or a CIDR range.
     pub no_proxy: Vec<Vec<u8>>,
 }
 
@@ -155,7 +155,8 @@ impl ProxyConfiguration {
     }
 
     // Matches the host the way libcurl matches NO_PROXY: "*" excludes every host, an address or CIDR range excludes the
-    // addresses in it, and a name excludes itself and every name below it.
+    // addresses in it, and a name excludes itself and every name below it. Extensions also use "<local>", which excludes
+    // the names without a dot, and "*.example.com", which excludes the names below that one.
     fn is_excluded(&self, host: &str) -> bool {
         let host = host
             .strip_prefix('[')
@@ -191,13 +192,18 @@ impl ProxyConfiguration {
                 continue;
             }
 
-            let name = entry.strip_prefix('.').unwrap_or(entry);
+            if entry == "<local>" && !host.contains('.') {
+                return true;
+            }
+
+            let subdomains_of = entry.strip_prefix("*.");
+            let name = subdomains_of.or_else(|| entry.strip_prefix('.')).unwrap_or(entry);
             let name = name.strip_suffix('.').unwrap_or(name);
             if name.is_empty() {
                 continue;
             }
 
-            if host.eq_ignore_ascii_case(name) {
+            if subdomains_of.is_none() && host.eq_ignore_ascii_case(name) {
                 return true;
             }
             let (host, name) = (host.as_bytes(), name.as_bytes());
