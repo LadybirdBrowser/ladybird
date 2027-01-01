@@ -89,11 +89,18 @@ TEST_CASE(routing_identity)
 
 #if !defined(AK_OS_MACOS)
 static constexpr auto pid_file_name = "Ladybird.pid"sv;
+static constexpr auto socket_file_name = "Ladybird.socket"sv;
 
 static void write_file(LexicalPath const& path, StringView contents)
 {
     auto file = MUST(Core::File::open(path.string(), Core::File::OpenMode::Write));
     MUST(file->write_until_depleted(contents));
+}
+
+static ByteString read_file(LexicalPath const& path)
+{
+    auto file = MUST(Core::File::open(path.string(), Core::File::OpenMode::Read));
+    return ByteString::copy(MUST(file->read_until_eof()));
 }
 
 static void expect_browser_starts(WebView::BrowserProcess& browser_process, LexicalPath const& runtime)
@@ -149,6 +156,70 @@ TEST_CASE(startup_leaves_the_profile_to_a_browser_with_another_executable)
 }
 #    endif
 
+TEST_CASE(quitting_removes_the_files_of_the_browser)
+{
+    Test::TemporaryDirectory runtime { "TestProfile"sv };
+    Core::EventLoop loop;
+    {
+        WebView::BrowserProcess browser_process;
+        expect_browser_starts(browser_process, runtime.path());
+        EXPECT_EQ(read_file(runtime.path().append(pid_file_name)), ByteString::number(Core::System::getpid()));
+        EXPECT(FileSystem::exists(runtime.path().append(socket_file_name).string()));
+    }
+    EXPECT(!FileSystem::exists(runtime.path().append(pid_file_name).string()));
+    EXPECT(!FileSystem::exists(runtime.path().append(socket_file_name).string()));
+}
+
+TEST_CASE(quitting_without_a_socket_file)
+{
+    Test::TemporaryDirectory runtime { "TestProfile"sv };
+    Core::EventLoop loop;
+    {
+        WebView::BrowserProcess browser_process;
+        expect_browser_starts(browser_process, runtime.path());
+        TRY_OR_FAIL(FileSystem::remove(runtime.path().append(socket_file_name).string(), FileSystem::RecursionMode::Disallowed));
+    }
+    EXPECT(!FileSystem::exists(runtime.path().append(pid_file_name).string()));
+}
+
+TEST_CASE(quitting_leaves_the_files_of_another_browser)
+{
+    Test::TemporaryDirectory runtime { "TestProfile"sv };
+    auto pid_path = runtime.path().append(pid_file_name);
+    auto socket_path = runtime.path().append(socket_file_name);
+    auto other_browser_pid = ByteString::number(Core::System::getpid() + 1);
+
+    Core::EventLoop loop;
+    {
+        WebView::BrowserProcess browser_process;
+        expect_browser_starts(browser_process, runtime.path());
+        for (auto const& path : { pid_path, socket_path })
+            TRY_OR_FAIL(FileSystem::remove(path.string(), FileSystem::RecursionMode::Disallowed));
+        write_file(pid_path, other_browser_pid);
+        write_file(socket_path, "other"sv);
+    }
+    EXPECT_EQ(read_file(pid_path), other_browser_pid);
+    EXPECT_EQ(read_file(socket_path), "other"sv);
+}
+
+TEST_CASE(quitting_during_another_launch_leaves_every_file)
+{
+    Test::TemporaryDirectory runtime { "TestProfile"sv };
+    Core::EventLoop loop;
+    {
+        OwnPtr<Core::File> startup_lock;
+        WebView::BrowserProcess browser_process;
+        expect_browser_starts(browser_process, runtime.path());
+        startup_lock = TRY_OR_FAIL(Core::File::open(runtime.path().append("startup.lock"sv).string(), Core::File::OpenMode::ReadWrite));
+        EXPECT(TRY_OR_FAIL(startup_lock->try_lock_until_closed()));
+    }
+    EXPECT_EQ(read_file(runtime.path().append(pid_file_name)), ByteString::number(Core::System::getpid()));
+    EXPECT(FileSystem::exists(runtime.path().append(socket_file_name).string()));
+
+    WebView::BrowserProcess browser_process;
+    expect_browser_starts(browser_process, runtime.path());
+}
+
 static constexpr auto closing_browser_runtime_variable = "TEST_PROFILE_CLOSING_BROWSER_RUNTIME"sv;
 
 static bool wait_for_file_with_content(ByteString const& path)
@@ -177,19 +248,24 @@ TEST_CASE(closing_browser_process)
         TRY_OR_FAIL(Core::System::sleep_ms(2000));
     }
     // It drops its connections a while before its process is gone.
+    write_file(LexicalPath { *runtime }.append("closing-browser-let-go"sv), "1"sv);
     TRY_OR_FAIL(Core::System::sleep_ms(500));
     auto end_file = TRY_OR_FAIL(Core::File::open(LexicalPath::join(*runtime, "closing-browser-ends"sv).string(), Core::File::OpenMode::Write));
     end_file->close();
+}
+
+static ErrorOr<Core::Process> spawn_closing_browser(LexicalPath const& runtime)
+{
+    TRY(Core::Environment::set(closing_browser_runtime_variable, runtime.string(), Core::Environment::Overwrite::Yes));
+    ScopeGuard unset_variable = [] { MUST(Core::Environment::unset(closing_browser_runtime_variable)); };
+    return Core::Process::spawn(TRY(Core::System::current_executable_path()), Array { "--suite"sv, "TestProfile"sv, "closing_browser_process"sv });
 }
 
 TEST_CASE(startup_waits_for_a_closing_browser)
 {
     Test::TemporaryDirectory runtime { "TestProfile"sv };
     auto runtime_path = runtime.path().string();
-
-    TRY_OR_FAIL(Core::Environment::set(closing_browser_runtime_variable, runtime_path, Core::Environment::Overwrite::Yes));
-    auto closing_browser = TRY_OR_FAIL(Core::Process::spawn(TRY_OR_FAIL(Core::System::current_executable_path()), Array { "--suite"sv, "TestProfile"sv, "closing_browser_process"sv }));
-    TRY_OR_FAIL(Core::Environment::unset(closing_browser_runtime_variable));
+    auto closing_browser = TRY_OR_FAIL(spawn_closing_browser(runtime.path()));
 
     EXPECT(wait_for_file_with_content(runtime.path().append("Ladybird.pid"sv).string()));
     auto start_file = TRY_OR_FAIL(Core::File::open(runtime.path().append("other-browser-starts"sv).string(), Core::File::OpenMode::Write));
@@ -200,6 +276,28 @@ TEST_CASE(startup_waits_for_a_closing_browser)
     WebView::BrowserProcess browser_process;
     auto disposition = TRY_OR_FAIL(browser_process.connect({}, WebView::NewWindow::No, runtime_path, "test-profile"sv, {}, {}));
     EXPECT_EQ(disposition, WebView::BrowserProcess::ProcessDisposition::ContinueMainProcess);
+    EXPECT(FileSystem::exists(runtime.path().append("closing-browser-ends"sv).string()));
+    EXPECT_EQ(TRY_OR_FAIL(closing_browser.wait_for_termination()), 0);
+}
+
+TEST_CASE(startup_waits_for_a_closing_browser_that_left_its_files)
+{
+    Test::TemporaryDirectory runtime { "TestProfile"sv };
+    auto closing_browser = TRY_OR_FAIL(spawn_closing_browser(runtime.path()));
+    EXPECT(wait_for_file_with_content(runtime.path().append(pid_file_name).string()));
+
+    Core::EventLoop loop;
+    {
+        auto startup_lock = TRY_OR_FAIL(Core::File::open(runtime.path().append("startup.lock"sv).string(), Core::File::OpenMode::ReadWrite));
+        while (!TRY_OR_FAIL(startup_lock->try_lock_until_closed()))
+            TRY_OR_FAIL(Core::System::sleep_ms(10));
+        write_file(runtime.path().append("other-browser-starts"sv), "1"sv);
+        EXPECT(wait_for_file_with_content(runtime.path().append("closing-browser-let-go"sv).string()));
+        EXPECT(FileSystem::exists(runtime.path().append(pid_file_name).string()));
+    }
+
+    WebView::BrowserProcess browser_process;
+    expect_browser_starts(browser_process, runtime.path());
     EXPECT(FileSystem::exists(runtime.path().append("closing-browser-ends"sv).string()));
     EXPECT_EQ(TRY_OR_FAIL(closing_browser.wait_for_termination()), 0);
 }
