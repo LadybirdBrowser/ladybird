@@ -53,6 +53,7 @@ use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::slots;
 use crate::dom::strings::BorrowedString;
 use crate::html::event_loop::task::{TaskSource, queue_an_element_task};
+use crate::html::focus::FocusChange;
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::html_element::set_attribute_value;
 use crate::html::key_input::{MOD_CTRL, MOD_SHIFT, MOD_SUPER, editing_host_focus_changed};
@@ -311,11 +312,11 @@ pub(crate) fn clone_selected_option_into_select_button(main_thread: &mut MayRunS
     });
 }
 
-pub(crate) fn focus_change_steps(main_thread: &mut MayRunScript<'_>, select: NodeRef, has_focus: bool) {
-    if has_focus {
+pub(crate) fn focus_change_steps(main_thread: &mut MayRunScript<'_>, select: NodeRef, change: FocusChange) {
+    if change == FocusChange::Received {
         hooks::select_step(main_thread, select, SelectStep::ForgetTypeAhead);
     }
-    editing_host_focus_changed(main_thread, select, has_focus);
+    editing_host_focus_changed(main_thread, select, change);
 }
 
 /// Has the button of `select` show its chevron icon, or hide it where the appearance of `select` is now none.
