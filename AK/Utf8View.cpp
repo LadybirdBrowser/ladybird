@@ -100,24 +100,6 @@ size_t Utf8View::calculate_length() const
     return length;
 }
 
-bool Utf8View::starts_with(Utf8View const& start) const
-{
-    if (start.is_empty())
-        return true;
-    if (is_empty())
-        return false;
-    if (start.length() > length())
-        return false;
-    if (begin_ptr() == start.begin_ptr())
-        return true;
-
-    for (auto k = begin(), l = start.begin(); l != start.end(); ++k, ++l) {
-        if (*k != *l)
-            return false;
-    }
-    return true;
-}
-
 bool Utf8View::contains(u32 needle) const
 {
     if (needle <= 0x7f) {

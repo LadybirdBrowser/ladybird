@@ -44,7 +44,6 @@ public:
     bool is_child_of(LexicalPath const& possible_parent) const;
 
     [[nodiscard]] LexicalPath append(StringView) const;
-    [[nodiscard]] LexicalPath prepend(StringView) const;
     [[nodiscard]] LexicalPath parent() const;
 
     [[nodiscard]] static ByteString canonicalized_path(ByteString);

@@ -109,7 +109,6 @@ public:
     Utf8View unicode_substring_view(size_t code_point_offset) const { return unicode_substring_view(code_point_offset, length() - code_point_offset); }
 
     bool is_empty() const { return m_string.is_empty(); }
-    bool starts_with(Utf8View const&) const;
     bool contains(u32) const;
 
     Utf8View trim(Utf8View const& characters, TrimMode mode = TrimMode::Both) const;

@@ -224,7 +224,7 @@ TEST_CASE(raw_ownership_transfer)
         EXPECT_EQ(adopted_string, "this is a long fly string"sv);
         EXPECT_EQ(AK::atomic_load(&header->reference_count, AK::memory_order_relaxed), 1u);
 
-        Utf16FlyString::ref_raw(raw);
+        EXPECT_EQ(Utf16FlyString::from_raw(raw).into_raw(), raw);
         EXPECT_EQ(AK::atomic_load(&header->reference_count, AK::memory_order_relaxed), 2u);
         Utf16FlyString::unref_raw(raw);
         EXPECT_EQ(AK::atomic_load(&header->reference_count, AK::memory_order_relaxed), 1u);

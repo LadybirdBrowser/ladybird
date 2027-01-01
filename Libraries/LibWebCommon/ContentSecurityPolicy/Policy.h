@@ -18,10 +18,6 @@
 
 namespace Web::ContentSecurityPolicy {
 
-#define ENUMERATE_DISPOSITION_TYPES                  \
-    __ENUMERATE_DISPOSITION_TYPE(Enforce, "enforce") \
-    __ENUMERATE_DISPOSITION_TYPE(Report, "report")
-
 // https://w3c.github.io/webappsec-csp/#content-security-policy-object
 // A policy defines allowed and restricted behaviors, and may be applied to a Document, WorkerGlobalScope,
 // or WorkletGlobalScope.

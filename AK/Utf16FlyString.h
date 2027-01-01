@@ -81,14 +81,6 @@ public:
         return Utf16FlyString { Detail::Utf16StringBase::adopt_raw(Badge<Utf16FlyString> {}, raw) };
     }
 
-    static void ref_raw(FlatPtr raw)
-    {
-        auto string = adopt_raw(raw);
-        if (string.m_data.has_long_storage())
-            string.m_data.data({})->ref();
-        (void)move(string).into_raw();
-    }
-
     static void unref_raw(FlatPtr raw)
     {
         // Adopt the bridge's reference and let it drop.

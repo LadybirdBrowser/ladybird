@@ -170,11 +170,6 @@ LexicalPath LexicalPath::append(StringView value) const
     return join(m_string, value);
 }
 
-LexicalPath LexicalPath::prepend(StringView value) const
-{
-    return join(value, m_string);
-}
-
 LexicalPath LexicalPath::parent() const
 {
     return append(".."sv);

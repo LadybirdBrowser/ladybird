@@ -44,27 +44,6 @@ RWLock::~RWLock()
     }
 }
 
-bool RWLock::try_lock_read()
-{
-    int result = pthread_rwlock_tryrdlock(to_impl(m_storage));
-    if (result == 0)
-        return true;
-    if (result == EBUSY)
-        return false;
-    warnln("pthread_rwlock_trywrlock failed with: {}", Error::from_errno(result));
-    VERIFY_NOT_REACHED();
-}
-
-bool RWLock::try_lock_write()
-{
-    int result = pthread_rwlock_trywrlock(to_impl(m_storage));
-    if (result == 0)
-        return true;
-    if (result == EBUSY)
-        return false;
-    warnln("pthread_rwlock_trywrlock failed with: {}", Error::from_errno(result));
-    VERIFY_NOT_REACHED();
-}
 void RWLock::lock_read()
 {
     int result = pthread_rwlock_rdlock(to_impl(m_storage));

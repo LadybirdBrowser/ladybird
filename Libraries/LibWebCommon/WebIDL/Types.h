@@ -38,14 +38,6 @@ using Long = Infra::Signed32BitInteger;
 // The unsigned long type corresponds to 32-bit unsigned integers.
 using UnsignedLong = Infra::Unsigned32BitInteger;
 
-// https://webidl.spec.whatwg.org/#idl-long-long
-// The long long type corresponds to 64-bit signed integers.
-using LongLong = Infra::Signed64BitInteger;
-
-// https://webidl.spec.whatwg.org/#idl-unsigned-long-long
-// The unsigned long long type corresponds to 64-bit unsigned integers.
-using UnsignedLongLong = Infra::Unsigned64BitInteger;
-
 // https://webidl.spec.whatwg.org/#idl-double
 // The double type is a floating point numeric type that corresponds to the set of finite
 // double-precision 64-bit IEEE 754 floating point numbers. [IEEE-754]
