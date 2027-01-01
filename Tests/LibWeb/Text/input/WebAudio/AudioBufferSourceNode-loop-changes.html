@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const rate = 32768;
+        async function render(playbackRate, change, end = 128) {
+            const context = new OfflineAudioContext(1, 256, rate);
+            const buffer = context.createBuffer(1, 256, rate);
+            buffer.getChannelData(0).forEach((_, i, samples) => samples[i] = i + 1);
+            const source = new AudioBufferSourceNode(context, {
+                buffer, playbackRate, loop: true, loopEnd: end / rate
+            });
+            source.connect(context.destination);
+            source.start(0, playbackRate < 0 ? 127 / rate : 0);
+            const suspended = context.suspend(128 / rate);
+            const rendering = context.startRendering();
+            await suspended;
+            change(source);
+            await context.resume();
+            const samples = (await rendering).getChannelData(0);
+            println(samples.slice(127, 130).join(" "));
+        }
+
+        for (const speed of [1, 2, -1]) {
+            await render(speed, source => source.loop = false);
+            await render(speed, source => source.loopEnd = 200 / rate);
+            await render(speed, source => source.loopStart = 48 / rate);
+        }
+        await render(1, source => source.loopEnd = 100 / rate, 200);
+    });
+</script>

@@ -521,8 +521,21 @@ struct AudioBufferSourceRenderNode {
 
     // Playback position within the buffer contents, in buffer sample frames.
     playhead: f64,
-    playhead_valid: bool,
+    pending_step: Option<f64>,
     played_time: f64,
+}
+
+fn advance_loop(position: f64, step: f64, start: f64, end: f64) -> f64 {
+    let next = position + step;
+    if next < end && (next >= start || step >= 0.) {
+        return next;
+    }
+
+    // A large step can lose the playhead's entire offset within the loop if we add it before taking the remainder.
+    let length = end - start;
+    let phase = ((position - start) % length + step % length).rem_euclid(length);
+    let wrapped = start + phase;
+    if wrapped < end { wrapped } else { start }
 }
 
 impl AudioBufferSourceRenderNode {
@@ -576,6 +589,10 @@ impl AudioBufferSourceRenderNode {
             let buffer = self.buffer.as_ref().unwrap();
             let buffer_sample_rate = f64::from(buffer.sample_rate);
             let playhead_increment = computed_playback_rate * buffer_sample_rate / context.sample_rate;
+            if !playhead_increment.is_finite() {
+                self.source.update_ended_state(context);
+                return;
+            }
             let buffer_length = buffer.length() as f64;
 
             // NB: Determine the effective loop region, in buffer sample frames.
@@ -583,26 +600,31 @@ impl AudioBufferSourceRenderNode {
             let mut actual_loop_start = 0.;
             let mut actual_loop_end = buffer_length;
             if self.r#loop && self.loop_start >= 0. && self.loop_end > 0. && self.loop_start < self.loop_end {
-                actual_loop_start = cpp_min(self.loop_start * buffer_sample_rate, buffer_length);
-                actual_loop_end = cpp_min(self.loop_end * buffer_sample_rate, buffer_length);
+                let start = self.loop_start * buffer_sample_rate;
+                let end = cpp_min(self.loop_end * buffer_sample_rate, buffer_length);
+                if start < end {
+                    actual_loop_start = start;
+                    actual_loop_end = end;
+                }
             }
+            let looping = self.r#loop && actual_loop_end > actual_loop_start;
             for frame in 0..context.quantum_size {
                 let frame_time = context.frame_time(frame);
                 if !self.source.is_active_at(frame_time) {
                     continue;
                 }
-                if !self.playhead_valid {
+                let step = if let Some(step) = self.pending_step {
+                    step
+                } else {
                     // NB: Playback begins at the given offset, corrected for the source starting between two sample frames.
-                    self.playhead = self.offset * buffer_sample_rate;
-                    if self.r#loop {
-                        self.playhead = cpp_min(self.playhead, actual_loop_end);
-                    } else {
-                        self.playhead = cpp_min(self.playhead, buffer_length);
-                    }
-                    self.playhead +=
+                    self.playhead = cpp_min(self.offset * buffer_sample_rate, actual_loop_end);
+                    let correction =
                         (frame_time - self.source.start_time.unwrap()) * computed_playback_rate * buffer_sample_rate;
-                    self.playhead_valid = true;
-                }
+                    if !correction.is_finite() {
+                        break;
+                    }
+                    correction
+                };
 
                 // NB: A half-frame tolerance prevents rounding error in played_time from extending playback by one frame.
                 let frame_consumption = computed_playback_rate.abs() / context.sample_rate;
@@ -613,17 +635,13 @@ impl AudioBufferSourceRenderNode {
                     self.source.content_ended = true;
                     continue;
                 }
-                if self.r#loop {
-                    let loop_duration = actual_loop_end - actual_loop_start;
-                    if loop_duration > 0. {
-                        while self.playhead >= actual_loop_end {
-                            self.playhead -= loop_duration;
-                        }
-                        while self.playhead < actual_loop_start && playhead_increment < 0. {
-                            self.playhead += loop_duration;
-                        }
-                    }
-                } else if self.playhead >= buffer_length || (playhead_increment < 0. && self.playhead < 0.) {
+                // The step belongs to the preceding sample, but the loop boundaries belong to this one.
+                self.playhead = if looping {
+                    advance_loop(self.playhead, step, actual_loop_start, actual_loop_end)
+                } else {
+                    self.playhead + step
+                };
+                if !looping && (self.playhead >= buffer_length || (playhead_increment < 0. && self.playhead < 0.)) {
                     self.source.content_ended = true;
                     continue;
                 }
@@ -631,7 +649,7 @@ impl AudioBufferSourceRenderNode {
                     source_output.channel_mut(channel_index)[frame] =
                         self.sample_buffer(channel_index, self.playhead, actual_loop_start, actual_loop_end);
                 }
-                self.playhead += playhead_increment;
+                self.pending_step = Some(playhead_increment);
                 self.played_time += computed_playback_rate.abs() / context.sample_rate;
             }
             self.source.update_ended_state(context);
@@ -1939,7 +1957,7 @@ pub fn create_audio_buffer_source_render_node(
             offset: 0.,
             duration: None,
             playhead: 0.,
-            playhead_valid: false,
+            pending_step: None,
             played_time: 0.,
         },
     )
