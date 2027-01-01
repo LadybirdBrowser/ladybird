@@ -36,7 +36,6 @@
 #include <LibWeb/HighResolutionTime/Performance.h>
 #include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/Page/PageState.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
@@ -159,56 +158,6 @@ bool expose_experimental_interface(EnvironmentSettingsObject const& settings, St
     auto origin = settings.creation_url().origin();
     auto top_level_origin = settings.top_level_origin().value_or(origin);
     return current_loader_config()->config.exposes_experimental_interface(top_level_origin, origin, name);
-}
-
-}
-
-namespace Web::HTML {
-
-// What the timers of a Window, in Bindings/Rust/src/html/timers.rs, read of its associated Document.
-enum TimerDocumentState : u8 {
-    TimerDocumentDestroyed = 1 << 0,
-    TimerDocumentLoaded = 1 << 1,
-    TimerDocumentHidden = 1 << 2,
-    TimerDocumentThrottled = 1 << 3,
-};
-
-extern "C" u8 web_html_window_timer_document_state(Window&, double* wake_up_grid_origin);
-
-// Writes the origin of the grid of the wake-ups that a hidden document holds its timers back to, when it does.
-u8 web_html_window_timer_document_state(Window& window, double* wake_up_grid_origin)
-{
-    auto& document = window.associated_document();
-    u8 state = 0;
-    if (document.has_been_destroyed())
-        state |= TimerDocumentDestroyed;
-    if (document.readiness() == DocumentReadyState::Complete)
-        state |= TimerDocumentLoaded;
-
-    // NB: A document takes its visibility state from its navigable when that activates it; until then — while it's
-    //     still being populated, e.g. — the state is the default, hidden. So only a fully active document counts as
-    //     hidden here.
-    if (!document.is_fully_active() || !document.hidden())
-        return state;
-    state |= TimerDocumentHidden;
-
-    // NB: A document playing audio is doing what the user asked of it, as a music player is, so it keeps its timers,
-    //     as it does in other browsers. The background page of an extension keeps its timers as well: it is never
-    //     shown, and the extension does its work there, which pages and the popup of the extension may be waiting for.
-    if (web_html_document_is_playing_audio(document) || document.page().extension_view_type() == WebExtensions::ExtensionViewType::BackgroundPage)
-        return state;
-    state |= TimerDocumentThrottled;
-
-    // NB: The grid is aligned to the time origin of the page's local root document, the same grid for every frame of
-    //     the page, so all of their timers run in one wake-up rather than each frame's in its own.
-    *wake_up_grid_origin = [&] {
-        if (auto navigable = document.navigable()) {
-            if (auto root_document = navigable->local_root()->active_document())
-                return relevant_settings_object(*root_document).time_origin();
-        }
-        return relevant_settings_object(document).time_origin();
-    }();
-    return state;
 }
 
 }

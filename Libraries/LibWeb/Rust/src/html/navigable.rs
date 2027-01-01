@@ -879,7 +879,7 @@ impl LocalNavigableRef {
     }
 
     /// The outermost navigable around this one whose document this process hosts.
-    pub(super) fn local_root(self) -> Self {
+    pub fn local_root(self) -> Self {
         core::iter::successors(Some(self), |navigable| navigable.local_parent())
             .last()
             .unwrap_or(self)

@@ -2043,6 +2043,7 @@ void web_page_client_request_extension_change_for_testing(HTML::Window& window, 
 PageClient* web_page_client(Page&);
 bool web_page_pdf_viewer_supported(Page const&);
 bool web_page_is_webdriver_active(Page const&);
+bool web_page_is_background_page_of_extension(Page const&);
 void web_page_window_position(Page const&, Gfx::IntPoint&);
 void web_page_window_size(Page const&, Gfx::IntSize&);
 void web_page_prepare_canvas_contexts_for_compositing(Page&);
@@ -2131,6 +2132,11 @@ PageClient* web_page_client(Page& page)
 bool web_page_pdf_viewer_supported(Page const& page)
 {
     return page.pdf_viewer_supported();
+}
+
+bool web_page_is_background_page_of_extension(Page const& page)
+{
+    return page.extension_view_type() == WebExtensions::ExtensionViewType::BackgroundPage;
 }
 
 bool web_page_is_webdriver_active(Page const& page)

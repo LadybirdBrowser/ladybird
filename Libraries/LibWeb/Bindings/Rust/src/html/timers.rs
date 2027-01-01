@@ -17,6 +17,8 @@ use libgc_api::visitor::EdgeStores;
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Object, Realm, Trace, Utf16View, Value, Visitor, Vm,
 };
+use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::node_core::DocumentReadyState;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::callback::CallbackFunction;
@@ -27,7 +29,7 @@ use crate::bindings::environment_settings_object::{
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::promise::{OnceSteps, WaitingSteps, pending_steps, run_pending_steps};
 use crate::bindings::realm_data::realm_data;
-use crate::bindings::world::StoredValue;
+use crate::bindings::world::{StoredValue, on_main_thread};
 use crate::content_security_policy::blocking_algorithms::{
     policies_block_string_compilation, world_allows_compilation,
 };
@@ -41,7 +43,10 @@ use crate::html::microtask_queue::{active_script, timer_nesting_level_of_current
 use crate::html::running_scripts::run_a_classic_script;
 use crate::html::script_fetch_options::ScriptFetchOptions;
 use crate::html::scripts::{create_a_classic_script, javascript_state_of};
+use crate::html::visibility_state::VisibilityState;
+use crate::html::window_environment_settings_object::time_origin;
 use crate::html::window_or_worker_global_scope::TimerHandler;
+use crate::page::media_elements::document_is_playing_audio;
 use crate::platform::timer::CppTimer;
 use crate::trusted_types::trusted_type_policy::{
     SCRIPT_SINK_GROUP, TrustedType, TrustedTypeName, TrustedTypeOrString, get_trusted_type_compliant_string,
@@ -56,30 +61,41 @@ unsafe extern "C" {
         cell: *mut c_void,
         steps: unsafe extern "C" fn(*mut c_void),
     );
-
-    /// What the timers of the Window read of its associated Document, a set of the TIMER_DOCUMENT_* bits. Writes the
-    /// origin of the grid of the wake-ups that a hidden document holds its timers back to, when it does.
-    fn web_html_window_timer_document_state(window: *mut c_void, wake_up_grid_origin: *mut f64) -> u8;
 }
-
-// NB: The bits of HTML::TimerDocumentState.
-const TIMER_DOCUMENT_DESTROYED: u8 = 1 << 0;
-const TIMER_DOCUMENT_LOADED: u8 = 1 << 1;
-const TIMER_DOCUMENT_HIDDEN: u8 = 1 << 2;
-const TIMER_DOCUMENT_THROTTLED: u8 = 1 << 3;
 
 /// What the timers of the Window read of its associated Document.
 fn document_state_of(window: &CppWindow) -> DocumentState {
-    let mut wake_up_grid_origin = 0.0;
-    // SAFETY: The Window is live, and the grid origin outlives the call.
-    let state = unsafe { web_html_window_timer_document_state(window.as_ptr(), &raw mut wake_up_grid_origin) };
-    DocumentState {
-        destroyed: state & TIMER_DOCUMENT_DESTROYED != 0,
-        loaded: state & TIMER_DOCUMENT_LOADED != 0,
-        hidden: state & TIMER_DOCUMENT_HIDDEN != 0,
-        throttled: state & TIMER_DOCUMENT_THROTTLED != 0,
-        wake_up_grid_origin,
+    let vm = Vm::of_this_thread();
+    let document = window.associated_document();
+    let mut state = DocumentState {
+        destroyed: document.has_been_destroyed(),
+        loaded: dom_bindings::document_ready_state(on_main_thread(vm), document.cell()) == DocumentReadyState::Complete,
+        ..DocumentState::default()
+    };
+
+    // NB: A document takes its visibility state from its navigable when that activates it. Until then, for example while
+    //     it is still being populated, the state is the default, hidden. So only a fully active document counts as
+    //     hidden here.
+    if !document.is_fully_active() || document.visibility_state() != VisibilityState::Hidden {
+        return state;
     }
+    state.hidden = true;
+
+    // NB: A document playing audio is doing what the user asked of it, as a music player is, so it keeps its timers,
+    //     as it does in other browsers. The background page of an extension keeps its timers as well: it is never
+    //     shown, and the extension does its work there, which pages and the popup of the extension may be waiting for.
+    if document_is_playing_audio(vm, &document) || document.page().is_background_page_of_extension() {
+        return state;
+    }
+    state.throttled = true;
+
+    // NB: The grid is aligned to the time origin of the page's local root document, the same grid for every frame of
+    //     the page, so all of their timers run in one wake-up rather than each frame's in its own.
+    let root_window = document
+        .navigable()
+        .and_then(|navigable| navigable.local_root().active_window());
+    state.wake_up_grid_origin = time_origin(root_window.as_ref().unwrap_or(window));
+    state
 }
 
 /// The unsafe shared current time, https://w3c.github.io/hr-time/#dfn-unsafe-shared-current-time, in milliseconds.
