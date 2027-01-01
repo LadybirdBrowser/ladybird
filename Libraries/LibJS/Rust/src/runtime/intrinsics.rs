@@ -248,6 +248,9 @@ define_intrinsics! {
 
     data_property_descriptor_shape: NullableMember<Shape>,
     accessor_property_descriptor_shape: NullableMember<Shape>,
+    promise_with_resolvers_shape: NullableMember<Shape>,
+    promise_fulfilled_result_shape: NullableMember<Shape>,
+    promise_rejected_result_shape: NullableMember<Shape>,
 
     iterator_result_object_shape: NullableMember<Shape>,
 
@@ -1632,11 +1635,19 @@ impl Intrinsics {
     }
 
     pub(super) fn data_property_descriptor_shape(&self, vm: &Vm) -> Gc<Shape> {
-        self.property_descriptor_shape(vm, &self.data_property_descriptor_shape, &NAMES.value, &NAMES.writable)
+        self.ordinary_object_shape(
+            vm,
+            &self.data_property_descriptor_shape,
+            &[&NAMES.value, &NAMES.writable, &NAMES.enumerable, &NAMES.configurable],
+        )
     }
 
     pub(super) fn accessor_property_descriptor_shape(&self, vm: &Vm) -> Gc<Shape> {
-        self.property_descriptor_shape(vm, &self.accessor_property_descriptor_shape, &NAMES.get, &NAMES.set)
+        self.ordinary_object_shape(
+            vm,
+            &self.accessor_property_descriptor_shape,
+            &[&NAMES.get, &NAMES.set, &NAMES.enumerable, &NAMES.configurable],
+        )
     }
 
     pub(super) fn data_property_descriptor_shape_if_made(&self) -> Option<Gc<Shape>> {
@@ -1647,23 +1658,31 @@ impl Intrinsics {
         self.accessor_property_descriptor_shape.get()
     }
 
-    /// The shape the four CreateDataProperty calls in FromPropertyDescriptor reach for a complete descriptor.
-    fn property_descriptor_shape(
-        &self,
-        vm: &Vm,
-        slot: &NullableMember<Shape>,
-        first: &PropertyKey,
-        second: &PropertyKey,
-    ) -> Gc<Shape> {
+    pub(super) fn promise_with_resolvers_shape(&self, vm: &Vm) -> Gc<Shape> {
+        self.ordinary_object_shape(
+            vm,
+            &self.promise_with_resolvers_shape,
+            &[&NAMES.promise, &NAMES.resolve, &NAMES.reject],
+        )
+    }
+
+    pub(super) fn promise_fulfilled_result_shape(&self, vm: &Vm) -> Gc<Shape> {
+        self.ordinary_object_shape(vm, &self.promise_fulfilled_result_shape, &[&NAMES.status, &NAMES.value])
+    }
+
+    pub(super) fn promise_rejected_result_shape(&self, vm: &Vm) -> Gc<Shape> {
+        self.ordinary_object_shape(vm, &self.promise_rejected_result_shape, &[&NAMES.status, &NAMES.reason])
+    }
+
+    /// The shape reached by creating the given data properties on a fresh ordinary object, in order.
+    fn ordinary_object_shape(&self, vm: &Vm, slot: &NullableMember<Shape>, names: &[&PropertyKey]) -> Gc<Shape> {
         if let Some(shape) = slot.get() {
             return shape;
         }
-        let shape = self
-            .new_object_shape()
-            .create_put_transition(vm, first, DEFAULT_ATTRIBUTES)
-            .create_put_transition(vm, second, DEFAULT_ATTRIBUTES)
-            .create_put_transition(vm, &NAMES.enumerable, DEFAULT_ATTRIBUTES)
-            .create_put_transition(vm, &NAMES.configurable, DEFAULT_ATTRIBUTES);
+        let mut shape = self.new_object_shape();
+        for name in names {
+            shape = shape.create_put_transition(vm, name, DEFAULT_ATTRIBUTES);
+        }
         slot.set(Some(shape));
         shape
     }

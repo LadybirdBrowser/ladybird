@@ -6,7 +6,6 @@
 
 use core::cell::Cell;
 
-use ak::Utf16FlyString;
 use libgc_api::Trace;
 
 use crate::gc::class::{Class, Finalize, GcCell, cast_ref, define_cell};
@@ -28,8 +27,8 @@ use crate::runtime::native_function::{
     NATIVE_FUNCTION_METHODS, NATIVE_FUNCTION_VIRTUAL_METHODS, NativeFunction, NativeFunctionMethods,
 };
 use crate::runtime::object::ObjectMethods;
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::promise_capability::PromiseCapability;
+use crate::runtime::promise_reaction::PromiseReactionType;
 use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::realm::Realm;
 
@@ -304,53 +303,7 @@ fn promise_all_settled_resolve_element(
     function: &PromiseResolvingElementFunction,
     vm: &Vm,
 ) -> ThrowCompletionOr<Value> {
-    let realm = vm.current_realm().expect("there is a current realm");
-
-    // The paired allSettled callbacks share this result slot as their already-called state.
-    if !function.values().get(function.index()).is_undefined() {
-        return Ok(Value::UNDEFINED);
-    }
-
-    // 9. Let obj be OrdinaryObjectCreate(%Object.prototype%).
-    let object = Object::create(vm, realm, Some(realm.intrinsics().object_prototype(vm)));
-
-    // 10. Perform ! CreateDataPropertyOrThrow(obj, "status", "fulfilled").
-    object
-        .create_data_property_or_throw(
-            vm,
-            &NAMES.status,
-            Value::from_string(PrimitiveString::create_from_fly_string(
-                vm,
-                &Utf16FlyString::from_utf8("fulfilled"),
-            )),
-        )
-        .must();
-
-    // 11. Perform ! CreateDataPropertyOrThrow(obj, "value", x).
-    object
-        .create_data_property_or_throw(vm, &NAMES.value, vm.argument(0))
-        .must();
-
-    // 12. Set values[index] to obj.
-    function.values().set(vm, function.index(), Value::from_object(object));
-
-    // 13. Set remainingElementsCount.[[Value]] to remainingElementsCount.[[Value]] - 1.
-    // 14. If remainingElementsCount.[[Value]] is 0, then
-    if function.remaining_elements().decrement() == 0 {
-        // a. Let valuesArray be CreateArrayFromList(values).
-        let values_array = function.values().create_array(vm, realm);
-
-        // b. Return ? Call(promiseCapability.[[Resolve]], undefined, « valuesArray »).
-        return call_function_object(
-            vm,
-            function.capability().resolve(),
-            Value::UNDEFINED,
-            &[Value::from_object(values_array)],
-        );
-    }
-
-    // 15. Return undefined.
-    Ok(Value::UNDEFINED)
+    promise_all_settled_element(function, vm, PromiseReactionType::Fulfill)
 }
 
 // 27.2.4.2.3 Promise.allSettled Reject Element Functions, https://tc39.es/ecma262/#sec-promise.allsettled-reject-element-functions
@@ -360,32 +313,38 @@ define_promise_resolving_element_function!(
 );
 
 fn promise_all_settled_reject_element(function: &PromiseResolvingElementFunction, vm: &Vm) -> ThrowCompletionOr<Value> {
+    promise_all_settled_element(function, vm, PromiseReactionType::Reject)
+}
+
+fn promise_all_settled_element(
+    function: &PromiseResolvingElementFunction,
+    vm: &Vm,
+    reaction_type: PromiseReactionType,
+) -> ThrowCompletionOr<Value> {
     let realm = vm.current_realm().expect("there is a current realm");
 
-    // The paired allSettled callbacks share this result slot as their already-called state.
+    // NB: The paired callbacks share this result slot as their already-called state.
     if !function.values().get(function.index()).is_undefined() {
         return Ok(Value::UNDEFINED);
     }
 
     // 9. Let obj be OrdinaryObjectCreate(%Object.prototype%).
-    let object = Object::create(vm, realm, Some(realm.intrinsics().object_prototype(vm)));
-
-    // 10. Perform ! CreateDataPropertyOrThrow(obj, "status", "rejected").
-    object
-        .create_data_property_or_throw(
-            vm,
-            &NAMES.status,
-            Value::from_string(PrimitiveString::create_from_fly_string(
-                vm,
-                &Utf16FlyString::from_utf8("rejected"),
-            )),
-        )
-        .must();
-
-    // 11. Perform ! CreateDataPropertyOrThrow(obj, "reason", x).
-    object
-        .create_data_property_or_throw(vm, &NAMES.reason, vm.argument(0))
-        .must();
+    let (shape, status) = match reaction_type {
+        // 10. Perform ! CreateDataPropertyOrThrow(obj, "status", "fulfilled").
+        // 11. Perform ! CreateDataPropertyOrThrow(obj, "value", x).
+        PromiseReactionType::Fulfill => (
+            realm.intrinsics().promise_fulfilled_result_shape(vm),
+            vm.cached_strings().fulfilled,
+        ),
+        // 10. Perform ! CreateDataPropertyOrThrow(obj, "status", "rejected").
+        // 11. Perform ! CreateDataPropertyOrThrow(obj, "reason", x).
+        PromiseReactionType::Reject => (
+            realm.intrinsics().promise_rejected_result_shape(vm),
+            vm.cached_strings().rejected,
+        ),
+    };
+    let object = Object::create_with_premade_shape(vm, shape);
+    object.initialize_direct_values(&[Value::from_string(status), vm.argument(0)]);
 
     // 12. Set values[index] to obj.
     function.values().set(vm, function.index(), Value::from_object(object));
