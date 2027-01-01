@@ -112,16 +112,6 @@ public:
 
     void remove(bool suppress_observers = false);
 
-    enum DocumentPosition : u16 {
-        DOCUMENT_POSITION_EQUAL = 0,
-        DOCUMENT_POSITION_DISCONNECTED = 1,
-        DOCUMENT_POSITION_PRECEDING = 2,
-        DOCUMENT_POSITION_FOLLOWING = 4,
-        DOCUMENT_POSITION_CONTAINS = 8,
-        DOCUMENT_POSITION_CONTAINED_BY = 16,
-        DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC = 32,
-    };
-
     Utf16String node_name() const;
 
     WebIDL::ExceptionOr<void> set_text_content(Optional<Utf16String> const&);
@@ -208,7 +198,6 @@ public:
     TraversalDecision for_each_shadow_including_descendant(Callback);
 
     // https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_name
-
 
 protected:
     explicit Node(RustMadePrefix);

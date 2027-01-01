@@ -92,7 +92,6 @@ public:
     // The element's attributes in order, borrowed until they next change.
     ReadonlySpan<Attribute> attribute_list() const;
 
-    void for_each_attribute(Function<void(QualifiedName, Utf16String)>) const;
     void synchronize_all_attributes() const;
 
     void request_fullscreen_for_webdriver(GC::Ref<WebIDL::Promise>);

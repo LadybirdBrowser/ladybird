@@ -17,9 +17,6 @@ namespace Web::HTML {
 // Bindings/Rust/src/html/custom_element_registry.rs.
 class WEB_API CustomElementRegistry final : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(CustomElementRegistry, custom_element_registry)
-
-public:
-    [[nodiscard]] static GC::Ref<CustomElementRegistry> create_global(DOM::Document&);
 };
 
 }

@@ -14,7 +14,6 @@
 //! Rust/src/html/custom_element_registry.rs.
 
 use core::cell::{Cell, RefCell};
-use core::ffi::c_void;
 use libweb_rust::dom::bindings::ScriptHook;
 
 use ak::{Utf16FlyString, Utf16String};
@@ -26,9 +25,9 @@ use libjs_rust::api::{
 
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::{CppInterface, sequence_from_js, to_dom_string};
-use crate::bindings::cpp_cell::{CppCell, vm_of_cell};
+use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_from_abi, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate, cell_from_abi};
 use crate::bindings::realm_data::{is_of_another_world, wrapper_world_of};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
@@ -826,18 +825,4 @@ fn definition_observes_attribute(
         .observed_attributes
         .iter()
         .any(|observed| observed.raw_identity() == attribute_name.raw())
-}
-
-/// A new global custom element registry of the Document.
-///
-/// # Safety
-///
-/// `document` must be a live Document.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_custom_element_registry_create_global(document: *mut c_void) -> *mut c_void {
-    // SAFETY: The caller passes a live Document.
-    let vm = unsafe { vm_of_cell(document) };
-    // SAFETY: The caller passes a live Document.
-    let document = unsafe { CppDocument::from_raw(document) };
-    cell_into_abi(CustomElementRegistry::create(vm, Some(document), false))
 }

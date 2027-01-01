@@ -162,14 +162,18 @@ use crate::stage::script_calls;
 crate::stage::main_thread_ffi_entries!(without_host);
 
 /// https://html.spec.whatwg.org/multipage/parsing.html#parser-scripting-mode
-/// NB: Laid out as C++'s ParserScriptingMode.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[allow(dead_code, reason = "C++ passes them")]
 pub enum ParserScriptingMode {
+    /// Scripts are processed when inserted, respecting async and defer attributes and blocking the parser when
+    /// encountering a classic script.
     Normal,
+    /// Scripts are disabled, and the noscript element can represent fallback content.
     Disabled,
+    /// Scripts are enabled, however they are marked as already started, essentially preventing them from executing.
+    /// This is the default mode of the HTML fragment parsing algorithm.
     Inert,
+    /// Scripts are executed as soon as they are inserted into the document as part of a the HTML fragment parsing
+    /// algorithm, ignoring async and defer attributes. This mode is used by createContextualFragment().
     Fragment,
 }
 
@@ -2651,34 +2655,6 @@ pub(crate) fn parse_html_fragment_without_adopting(
     fragment
 }
 
-/// https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
-///
-/// # Safety
-///
-/// `target` must be live, `input` must name as many live code units as its length says, and the call must be made on
-/// the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_parse_html_fragment(
-    target: EntryNode<'_>,
-    input: RustFfiHtmlUtf16View,
-    allow_declarative_shadow_roots: bool,
-    scripting_mode: ParserScriptingMode,
-    allow_fast_path: bool,
-) -> NonNull<NodeCell> {
-    let (mut main_thread, target) = target.enter_to_run_script();
-    let fragment = parse_html_fragment(
-        &mut main_thread,
-        target,
-        // SAFETY: Guaranteed by the caller.
-        unsafe { utf16_view_from_ffi(input) },
-        allow_declarative_shadow_roots,
-        scripting_mode,
-        allow_fast_path,
-        None,
-    );
-    NonNull::from(fragment.cell())
-}
-
 /// Steps 3 to 6 of the createContextualFragment() method steps, given `node`: the element that is the context of the
 /// fragment.
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-range-createcontextualfragment
@@ -2712,12 +2688,4 @@ pub(crate) fn context_element_of_contextual_fragment(main_thread: &mut MayRunScr
 pub extern "C" fn rust_html_parser_run(parser: &HtmlParser) {
     // SAFETY: C++ calls this on the main thread, while no code holds a read handle to the DOM.
     parser.run(&mut unsafe { may_run_script() }, false);
-}
-
-/// Records the input the parser was created with as the source of its document, and runs the parser on it, then the
-/// post-parse action unless the parser paused.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_run_and_record_source(parser: &HtmlParser) {
-    // SAFETY: C++ calls this on the main thread, while no code holds a read handle to the DOM.
-    parser.run_and_record_source(&mut unsafe { may_run_script() });
 }

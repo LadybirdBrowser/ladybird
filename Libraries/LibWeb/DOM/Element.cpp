@@ -47,7 +47,6 @@
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/HTML/Navigation.h>
-#include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/Window.h>
@@ -234,16 +233,6 @@ bool RustFFI::web_dom_element_is_subject_to_content_security_policies(Node* elem
 void Element::request_fullscreen_for_webdriver(GC::Ref<WebIDL::Promise> promise)
 {
     web_page_request_fullscreen_for_webdriver(*this, *promise);
-}
-
-void Element::for_each_attribute(Function<void(QualifiedName, Utf16String)> callback) const
-{
-    synchronize_all_attributes();
-    for (size_t index = 0; index < m_element_core.data.size(); ++index) {
-        auto name = m_element_core.data.at(index).name;
-        auto value = m_element_core.data.at(index).value;
-        callback(move(name), move(value));
-    }
 }
 
 size_t Element::attribute_list_size() const

@@ -610,18 +610,3 @@ pub(crate) fn initialize(
 
     Ok(())
 }
-
-/// Sets the custom element registry of `document` to `registry`, for C++.
-///
-/// # Safety
-///
-/// `document` must be a live document, `registry` null or live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_set_custom_element_registry_of_document(
-    document: &NodeCell,
-    registry: RawCustomElementRegistry,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let ((_, document), registry) = unsafe { (main_thread_and_node(document), registry.get()) };
-    set_custom_element_registry_of_document(document, registry);
-}
