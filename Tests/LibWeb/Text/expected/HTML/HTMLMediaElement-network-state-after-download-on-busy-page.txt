@@ -1,0 +1,2 @@
+networkState at the end of the resource: 1
+networkState later: 1

@@ -1,0 +1,42 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // While other tasks keep the page busy, the end of a media resource arrives before the element has processed the last
+    // of its data. The element has nothing left to load then. The server answers the range request of the element with a
+    // partial response, whose end the element knows as soon as it has the last byte.
+    promiseTest(async () => {
+        const file = await fetch("../../../Assets/red-with-second-in-gray-64x36.webm");
+        const url = await httpTestServer().createEcho("GET", "/busy-page.webm", {
+            status: 200,
+            headers: { "Content-Type": "video/webm", "Access-Control-Allow-Origin": "*" },
+            body: new Uint8Array(await file.arrayBuffer()).toBase64(),
+            body_encoding: "base64",
+        });
+
+        const video = document.createElement("video");
+        video.preload = "auto";
+        const nextEvent = type => new Promise(resolve => video.addEventListener(type, resolve, { once: true }));
+        const suspended = nextEvent("suspend");
+
+        // Many pages that are busy at once can keep the processes that load the resource from running, so this ends.
+        const endOfBusyTime = performance.now() + 2000;
+        let isBusy = true;
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = () => {
+            const start = performance.now();
+            while (performance.now() - start < 30);
+            if (isBusy && performance.now() < endOfBusyTime) port2.postMessage(null);
+        };
+        for (let task = 0; task < 4; ++task) port2.postMessage(null);
+
+        video.src = url;
+        await suspended;
+        println(`networkState at the end of the resource: ${video.networkState}`);
+        isBusy = false;
+
+        // The event comes in a task of the element, after all that it has queued for the resource.
+        video.volume = 0.5;
+        await nextEvent("volumechange");
+        println(`networkState later: ${video.networkState}`);
+    });
+</script>
