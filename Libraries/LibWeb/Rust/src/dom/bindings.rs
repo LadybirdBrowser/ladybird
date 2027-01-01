@@ -6649,6 +6649,12 @@ pub fn media_buffered_ranges(cx: impl OnMainThread, this: &NodeCell) -> Vec<(f64
     crate::html::media::buffered_ranges(&mut main_thread, element)
 }
 
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-played
+pub fn media_played_ranges(cx: impl OnMainThread, this: &NodeCell) -> Vec<(f64, f64)> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    crate::html::media::played_ranges(&mut main_thread, element)
+}
+
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-seekable
 pub fn media_seekable_range(cx: impl OnMainThread, this: &NodeCell) -> Option<(f64, f64)> {
     let (mut main_thread, element) = main_thread_and_node(cx, this);

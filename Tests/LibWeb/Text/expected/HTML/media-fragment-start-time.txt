@@ -1,0 +1,8 @@
+No fragment: starts at 0, played 0 ranges
+#t=1: starts at 1, played 0 ranges
+#t=npt:00:00:02,3: starts at 2, played 0 ranges
+#t=x: starts at 0, played 0 ranges
+Played 1 range from 1
+It ends at the current time: true
+After a seek: 1 range from 1
+After load(): 0 ranges
