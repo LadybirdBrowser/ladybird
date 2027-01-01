@@ -91,7 +91,7 @@ use crate::runtime::property_descriptor::DescriptorFieldCache;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::reference::Reference;
 use crate::runtime::regexp_prototype::RegexCache;
-use crate::runtime::shape::{ConstructShapeCache, PrototypeTransitionCache};
+use crate::runtime::shape::{ConstructShapeCache, PrototypeTransitionCache, ShapeKey};
 use crate::runtime::source_text_module::SourceTextModule;
 use crate::runtime::static_properties::StaticPropertyTable;
 use crate::runtime::symbol::{self, GlobalSymbolRegistry, Symbol, enumerate_well_known_symbols};
@@ -705,6 +705,7 @@ pub struct Vm {
     keyed_property_lookup_cache: KeyedPropertyLookupCache,
     prototype_transition_cache: Box<PrototypeTransitionCache>,
     descriptor_field_cache: DescriptorFieldCache,
+    from_entries_shapes: [Cell<Option<ShapeKey>>; 8],
     construct_shape_cache: Box<ConstructShapeCache>,
     /// The writable own data properties that stores change and the properties they add, by shape and name.
     keyed_property_store_cache: KeyedPropertyLookupCache,
@@ -904,6 +905,7 @@ impl Vm {
             keyed_property_lookup_cache: KeyedPropertyLookupCache::new(),
             prototype_transition_cache: Box::new(PrototypeTransitionCache::new()),
             descriptor_field_cache: DescriptorFieldCache::default(),
+            from_entries_shapes: Default::default(),
             construct_shape_cache: Box::new(ConstructShapeCache::new()),
             keyed_property_store_cache: KeyedPropertyLookupCache::new(),
             host_ensure_can_add_private_element: Cell::new(default_host_ensure_can_add_private_element),
@@ -2126,6 +2128,9 @@ impl Vm {
         self.keyed_property_lookup_cache.remove_dead_entries(sweep);
         self.prototype_transition_cache.remove_dead_entries(sweep);
         self.descriptor_field_cache.clear();
+        for entry in &self.from_entries_shapes {
+            entry.set(None);
+        }
         self.construct_shape_cache.remove_dead_entries(sweep);
         self.json_stringify_cache.remove_dead_entries();
         self.keyed_property_store_cache.remove_dead_entries(sweep);
@@ -2175,6 +2180,14 @@ impl Vm {
 
     pub(crate) fn descriptor_field_cache(&self) -> &DescriptorFieldCache {
         &self.descriptor_field_cache
+    }
+
+    /// A hint for Object.fromEntries, keyed by the first name and the number
+    /// of entries. The caller checks all keys before using the shape.
+    #[inline]
+    pub(crate) fn cached_from_entries_shape(&self, first: &PropertyKey, count: u32) -> &Cell<Option<ShapeKey>> {
+        let hash = (first.raw_bits() as u64 ^ u64::from(count)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        &self.from_entries_shapes[(hash >> 61) as usize]
     }
 
     pub fn construct_shape_cache(&self) -> &ConstructShapeCache {

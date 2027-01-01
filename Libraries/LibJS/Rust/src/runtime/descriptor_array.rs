@@ -418,6 +418,12 @@ impl DescriptorArray {
         (offset < count).then(|| entries.metadata(offset))
     }
 
+    /// The table can extend beyond the end of the shape that uses it.
+    #[inline]
+    pub(super) fn with_keys_in_slot_order<R>(&self, count: u32, callback: impl FnOnce(&[PropertyKey]) -> R) -> R {
+        callback(&self.entries.borrow().keys()[..count as usize])
+    }
+
     pub fn property_at_enum_index(&self, index: u32) -> (PropertyKey, PropertyMetadata) {
         let entries = self.entries.borrow();
         debug_assert!(entries.order.is_none());

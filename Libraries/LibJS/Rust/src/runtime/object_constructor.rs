@@ -36,6 +36,7 @@ use crate::runtime::property_descriptor::{DescriptorObjects, from_property_descr
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
+use crate::runtime::shape::ShapeKey;
 use crate::runtime::static_properties::{length, method, prototype, static_property_table, string};
 use crate::runtime::typed_array::{TypedArrayBase, typed_array_get_element};
 use crate::runtime::value::same_value;
@@ -861,7 +862,7 @@ fn try_from_entries(vm: &Vm, realm: Gc<Realm>, iterable: Value) -> Option<Gc<Obj
     if !array.indexed_storage_kind().is_packed() {
         return None;
     }
-    DeferGc::scope(vm, |_| {
+    DeferGc::scope(vm, |defer_gc| {
         // SAFETY: Collection is deferred. Reading packed pairs and checking
         // primitive keys cannot call out or change the input.
         let entries = unsafe { array.dense_indexed_values() };
@@ -873,6 +874,13 @@ fn try_from_entries(vm: &Vm, realm: Gc<Realm>, iterable: Value) -> Option<Gc<Obj
             return None;
         }
         let key = PropertyKey::from_value_without_coercion(vm, key)?;
+        let cache = vm.cached_from_entries_shape(&key, count);
+        if let Some(cached) = cache.get()
+            && let Some(result) = from_cached_entries(vm, realm, defer_gc, cached, &key, first, entries)
+        {
+            return Some(result);
+        }
+
         let reserve = count.min(u32::from(MAX_PLAIN_OBJECT_INLINE_CAPACITY));
         let result = Object::create_with_premade_shape_and_reserve(vm, realm.new_object_shape(), reserve);
         result.define_direct_property(vm, &key, first, DEFAULT_ATTRIBUTES);
@@ -880,6 +888,11 @@ fn try_from_entries(vm: &Vm, realm: Gc<Realm>, iterable: Value) -> Option<Gc<Obj
             let (key, value) = packed_entry(entry)?;
             let key = PropertyKey::from_value_without_coercion(vm, key)?;
             result.define_direct_property(vm, &key, value, DEFAULT_ATTRIBUTES);
+        }
+        // Exactly one named property per entry implies distinct names,
+        // with no array indices and no reordering of the slots.
+        if result.shape().property_count() == count {
+            cache.set(Some(ShapeKey::of(result.shape())));
         }
         Some(result)
     })
@@ -891,6 +904,53 @@ fn packed_entry(entry: Value) -> Option<(Value, Value)> {
         return None;
     }
     entry.as_object().packed_entry()
+}
+
+/// A repeated sequence of names can go straight into the result slots.
+/// Dictionary results share only the descriptors, and only until modified.
+fn from_cached_entries(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    defer_gc: &DeferGc<'_>,
+    cached: ShapeKey,
+    first_key: &PropertyKey,
+    first_value: Value,
+    entries: &[Value],
+) -> Option<Gc<Object>> {
+    let shape = cached.shape;
+    if shape.realm() != realm
+        || shape.property_count() as usize != entries.len()
+        || shape.dictionary_generation() != cached.dictionary_generation
+    {
+        return None;
+    }
+    shape
+        .descriptors
+        .get()?
+        .with_keys_in_slot_order(shape.property_count(), |keys| {
+            if *first_key != keys[0] {
+                return None;
+            }
+            let result = if shape.is_dictionary() {
+                realm
+                    .new_object_shape()
+                    .create_dictionary_transition_with_properties_of(vm, &shape)
+            } else {
+                shape
+            };
+            Object::create_with_named_values(vm, defer_gc, result, |index| {
+                if index == 0 {
+                    return Some(first_value);
+                }
+                let (key, value) = packed_entry(entries[index])?;
+                let matches = if key.is_string() {
+                    key.as_string().matches_property_name(vm, &keys[index])
+                } else {
+                    key.is_symbol() && keys[index] == PropertyKey::from_symbol(key.as_symbol())
+                };
+                matches.then_some(value)
+            })
+        })
 }
 
 /// A string has one enumerable property for each UTF-16 code unit,
