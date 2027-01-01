@@ -94,7 +94,7 @@ fn style_sheet_identifier(main_thread: &mut MainThread<'_>, sheet: &NativeStyleS
         // NB: DevTools itself made the sheet, which has no source to show.
         return None;
     } else {
-        ak::dbgln!("Style sheet has no owner rule or owner node; skipping");
+        // NB: Script constructed the sheet, which no element or URL names.
         return None;
     };
 
