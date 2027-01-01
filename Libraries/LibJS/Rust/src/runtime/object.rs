@@ -1767,7 +1767,7 @@ impl Object {
 
     /// Update named and indexed attributes in bulk when preventing extensions and defining
     /// the properties cannot run code. An array has a separate length to make read-only.
-    fn set_integrity_level_by_shape(&self, vm: &Vm, level: IntegrityLevel) -> bool {
+    pub(crate) fn set_integrity_level_by_shape(&self, vm: &Vm, level: IntegrityLevel) -> bool {
         let shape = self.shape();
         let methods = self.methods();
         let is_array = core::ptr::eq(methods, &raw const ARRAY_OBJECT_METHODS);
@@ -4728,6 +4728,20 @@ impl Object {
 
     pub fn extensible(&self) -> bool {
         self.has_flag(object_flag::IS_EXTENSIBLE)
+    }
+
+    /// Avoid the native frame where preventing extensions has the ordinary behavior and
+    /// does not reify lazy function properties or invalidate a prototype chain.
+    #[cfg(feature = "jit")]
+    pub(crate) fn try_prevent_extensions(&self, vm: &Vm) -> bool {
+        if self.methods().internal_prevent_extensions.is_some()
+            || self.is_ecmascript_function_object()
+            || self.shape().is_prototype_shape()
+        {
+            return false;
+        }
+        self.set_non_extensible(vm);
+        true
     }
 
     pub fn set_non_extensible(&self, vm: &Vm) {

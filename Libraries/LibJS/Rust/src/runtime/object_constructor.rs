@@ -45,6 +45,10 @@ pub(crate) static GET_PROTOTYPE_OF_FUNCTION: RawNativeFunctionPointer =
     raw_native!(ObjectConstructor::get_prototype_of);
 pub(crate) static CREATE_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::object_create);
 pub(crate) static IS_EXTENSIBLE_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::is_extensible);
+pub(crate) static FREEZE_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::freeze);
+pub(crate) static SEAL_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::seal);
+pub(crate) static PREVENT_EXTENSIONS_FUNCTION: RawNativeFunctionPointer =
+    raw_native!(ObjectConstructor::prevent_extensions);
 pub(crate) static IS_FROZEN_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::is_frozen);
 pub(crate) static IS_SEALED_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::is_sealed);
 pub(crate) static ASSIGN_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::assign);
@@ -80,14 +84,10 @@ impl ObjectConstructor {
                 method("isExtensible", IS_EXTENSIBLE_FUNCTION, 1),
                 method("isFrozen", IS_FROZEN_FUNCTION, 1),
                 method("isSealed", IS_SEALED_FUNCTION, 1),
-                method(
-                    "preventExtensions",
-                    raw_native!(ObjectConstructor::prevent_extensions),
-                    1
-                ),
-                method("freeze", raw_native!(ObjectConstructor::freeze), 1),
+                method("preventExtensions", PREVENT_EXTENSIONS_FUNCTION, 1),
+                method("freeze", FREEZE_FUNCTION, 1),
                 method("fromEntries", raw_native!(ObjectConstructor::from_entries), 1),
-                method("seal", raw_native!(ObjectConstructor::seal), 1),
+                method("seal", SEAL_FUNCTION, 1),
                 method("keys", KEYS_FUNCTION, 1),
                 method("values", VALUES_FUNCTION, 1),
                 method("entries", ENTRIES_FUNCTION, 1),

@@ -371,6 +371,9 @@ jit_intrinsics! {
         ErrorIsError: native(error_constructor::IS_ERROR_FUNCTION) helper(error_is_error);
         ObjectIsExtensible: native(object_constructor::IS_EXTENSIBLE_FUNCTION);
         ReflectIsExtensible: native(reflect_object::IS_EXTENSIBLE_FUNCTION);
+        ObjectFreeze: native(object_constructor::FREEZE_FUNCTION) helper(object_freeze);
+        ObjectSeal: native(object_constructor::SEAL_FUNCTION) helper(object_seal);
+        ObjectPreventExtensions: native(object_constructor::PREVENT_EXTENSIONS_FUNCTION) helper(object_prevent_extensions);
         ObjectIsFrozen: native(object_constructor::IS_FROZEN_FUNCTION) helper(object_is_frozen);
         ObjectIsSealed: native(object_constructor::IS_SEALED_FUNCTION) helper(object_is_sealed);
         StringFromCharCode: builtin(StringFromCharCode);
@@ -895,6 +898,34 @@ fn reflect_get_of_object(vm: &Vm, target: Gc<Object>, key: Value) -> u64 {
 #[jit_abi]
 extern "C" fn error_is_error(_vm: &Vm, _receiver: u64, argument: u64) -> LookupResult {
     LookupResult(Value::from_bool(is_error(Value::from_bits(argument))).0)
+}
+
+/// Keep the argument, including primitives, when the integrity change can run without user code.
+#[jit_abi]
+extern "C" fn object_freeze(vm: &Vm, _receiver: u64, value: u64) -> ValueResult {
+    set_integrity_level(vm, value, IntegrityLevel::Frozen)
+}
+
+#[jit_abi]
+extern "C" fn object_seal(vm: &Vm, _receiver: u64, value: u64) -> ValueResult {
+    set_integrity_level(vm, value, IntegrityLevel::Sealed)
+}
+
+fn set_integrity_level(vm: &Vm, value: u64, level: IntegrityLevel) -> ValueResult {
+    let argument = Value::from_bits(value);
+    if argument.is_object() && !argument.as_object().set_integrity_level_by_shape(vm, level) {
+        return ValueResult::DECLINED;
+    }
+    ValueResult(value)
+}
+
+#[jit_abi]
+extern "C" fn object_prevent_extensions(vm: &Vm, _receiver: u64, value: u64) -> ValueResult {
+    let argument = Value::from_bits(value);
+    if argument.is_object() && !argument.as_object().try_prevent_extensions(vm) {
+        return ValueResult::DECLINED;
+    }
+    ValueResult(value)
 }
 
 /// `Object.isFrozen(value)`, or the empty value where testing the object may run code.
