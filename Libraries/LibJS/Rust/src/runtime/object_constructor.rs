@@ -874,6 +874,12 @@ fn try_from_entries(vm: &Vm, realm: Gc<Realm>, iterable: Value) -> Option<Gc<Obj
             return None;
         }
         let key = PropertyKey::from_value_without_coercion(vm, key)?;
+        if key.is_number()
+            && key.as_number() == 0
+            && let Some(result) = from_consecutive_entries(vm, realm, entries, first)
+        {
+            return Some(result);
+        }
         let cache = vm.cached_from_entries_shape(&key, count);
         if let Some(cached) = cache.get()
             && let Some(result) = from_cached_entries(vm, realm, defer_gc, cached, &key, first, entries)
@@ -904,6 +910,50 @@ fn packed_entry(entry: Value) -> Option<(Value, Value)> {
         return None;
     }
     entry.as_object().packed_entry()
+}
+
+/// The first key is zero. If each following key is the next array
+/// index, we can build the indexed storage in one pass.
+fn from_consecutive_entries(vm: &Vm, realm: Gc<Realm>, entries: &[Value], first: Value) -> Option<Gc<Object>> {
+    // Check the stride before allocating storage for a potentially sparse result.
+    let second = if entries.len() > 1 {
+        Some(consecutive_entry(vm, entries[1], 1)?)
+    } else {
+        None
+    };
+    let result = Object::create_with_premade_shape_for_indexed_elements(vm, realm.new_object_shape());
+    result.set_indexed_property_elements_to_undefined(entries.len() as u32);
+    // SAFETY: Collection is deferred, the result is still private, and
+    // neither packed_entry nor primitive key conversion can call out.
+    unsafe {
+        result.change_indexed_dense_elements(|values| {
+            values[0] = first;
+            if let Some(second) = second {
+                values[1] = second;
+                for index in 2..values.len() {
+                    values[index] = consecutive_entry(vm, entries[index], index as u32)?;
+                }
+            }
+            Some(result)
+        })
+    }
+}
+
+#[inline]
+fn consecutive_entry(vm: &Vm, entry: Value, index: u32) -> Option<Value> {
+    let (key, value) = packed_entry(entry)?;
+    if key == Value::from_i32(index as i32)
+        || (key.is_string()
+            && vm
+                .numeric_string_cache()
+                .get(index as usize)
+                .and_then(|slot| slot.get())
+                == Some(key.as_string()))
+    {
+        return Some(value);
+    }
+    let key = PropertyKey::from_value_without_coercion(vm, key)?;
+    (key.is_number() && key.as_number() == index).then_some(value)
 }
 
 /// A repeated sequence of names can go straight into the result slots.
