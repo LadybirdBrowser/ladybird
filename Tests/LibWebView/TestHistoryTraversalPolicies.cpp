@@ -265,7 +265,13 @@ private:
         return MUST(String::formatted(R"~~~((async () => {{
             const frame = index => document.querySelectorAll("iframe")[index].contentWindow;
             const navigated = (index, steps) => new Promise(resolve => {{
-                document.querySelectorAll("iframe")[index].addEventListener("load", resolve, {{ once: true }});
+                const iframe = document.querySelectorAll("iframe")[index];
+                const previousDocument = iframe.contentDocument;
+                // The load event for the previous document may still be queued.
+                iframe.addEventListener("load", () => {{
+                    if (iframe.contentDocument !== previousDocument)
+                        resolve();
+                }});
                 steps();
             }});
             {};
