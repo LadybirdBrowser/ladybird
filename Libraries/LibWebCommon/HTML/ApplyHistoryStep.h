@@ -59,6 +59,8 @@ enum class StopHostingAfterUnload : bool {
 struct HistoryObjectLengthAndIndex {
     u64 script_history_length;
     u64 script_history_index;
+
+    bool operator==(HistoryObjectLengthAndIndex const&) const = default;
 };
 
 }

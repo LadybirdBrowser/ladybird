@@ -31,7 +31,8 @@ URL::URL display_url_for_session_history_entry(Web::HTML::SessionHistoryEntryDes
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#getting-all-used-history-steps
-static Vector<i32> get_all_used_history_steps(Vector<NonnullRefPtr<CanonicalSessionHistoryEntry>> const& traversable_session_history_entries)
+// NB: The nested histories of entry_to_leave_nested_histories_out_of are left out, if it is given.
+static Vector<i32> get_all_used_history_steps(Vector<NonnullRefPtr<CanonicalSessionHistoryEntry>> const& traversable_session_history_entries, CanonicalSessionHistoryEntry const* entry_to_leave_nested_histories_out_of = nullptr)
 {
     // 1. Assert: this is running within traversable's session history traversal queue.
 
@@ -49,6 +50,9 @@ static Vector<i32> get_all_used_history_steps(Vector<NonnullRefPtr<CanonicalSess
         for (auto const& entry : *entry_list) {
             // 1. Append entry's step to steps.
             steps.set(entry->step);
+
+            if (entry.ptr() == entry_to_leave_nested_histories_out_of)
+                continue;
 
             // 2. For each nestedHistory of entry's document state's nested histories, append
             //    nestedHistory's entries list to entryLists.
@@ -689,6 +693,19 @@ Web::HTML::HistoryObjectLengthAndIndex TraversableSessionHistory::get_the_histor
     return Web::HTML::HistoryObjectLengthAndIndex {
         .script_history_length = script_history_length,
         .script_history_index = *script_history_index,
+    };
+}
+
+Web::HTML::HistoryObjectLengthAndIndex TraversableSessionHistory::get_the_history_object_length_and_index(i32 step, CanonicalSessionHistoryEntry const& target_entry, Web::HTML::HistoryEntryUpdates const& target_entry_updates) const
+{
+    auto const& replacement_document_state = target_entry_updates.replacement_document_state;
+    if (!replacement_document_state.has_value() || replacement_document_state->id == target_entry.document_state->id)
+        return get_the_history_object_length_and_index(step);
+
+    auto steps = get_all_used_history_steps(m_entries, &target_entry);
+    return Web::HTML::HistoryObjectLengthAndIndex {
+        .script_history_length = steps.size(),
+        .script_history_index = index_of_used_step(steps, step),
     };
 }
 

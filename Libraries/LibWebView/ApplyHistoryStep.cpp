@@ -354,7 +354,7 @@ void ApplyHistoryStep::process_changing_navigable_continuations()
 
         // 7. Let (scriptHistoryLength, scriptHistoryIndex) be the result of getting the history object length and
         //    index given traversable and targetStep.
-        auto history_object_length_and_index = m_session_history.get_the_history_object_length_and_index(m_target_step);
+        auto history_object_length_and_index = m_session_history.get_the_history_object_length_and_index(m_target_step, *changing_navigable_continuation.target_entry, changing_navigable_continuation.history_entry_updates);
 
         // 8. Append navigable to navigablesThatMustWaitBeforeHandlingSyncNavigation.
         m_navigables_that_must_wait_before_handling_sync_navigation.set(changing_navigable_continuation.id);
@@ -431,6 +431,13 @@ void ApplyHistoryStep::update_nonchanging_navigables()
     // 17. Let (scriptHistoryLength, scriptHistoryIndex) be the result of getting the history object length and index
     //     given traversable and targetStep.
     auto history_object_length_and_index = m_session_history.get_the_history_object_length_and_index(m_target_step);
+
+    // AD-HOC: A navigable that has switched needs an update too if the history has changed since.
+    for (auto const& changing_navigable : m_changing_navigables) {
+        auto const& continuation = changing_navigable->continuation;
+        if (continuation.has_value() && continuation->history_object_length_and_index != history_object_length_and_index)
+            m_nonchanging_navigables_that_still_need_updates.append(changing_navigable->id);
+    }
 
     // 18. For each navigable of nonchangingNavigablesThatStillNeedUpdates, queue a global task on the navigation and
     //     traversal task source given navigable's active window to run the steps:
