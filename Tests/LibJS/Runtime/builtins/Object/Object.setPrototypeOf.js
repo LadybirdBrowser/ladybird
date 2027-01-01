@@ -48,3 +48,21 @@ describe("errors", () => {
         }).toThrowWithMessage(TypeError, "Object's [[SetPrototypeOf]] method returned false");
     });
 });
+
+test("a fresh object cannot be its own prototype", () => {
+    const object = {};
+    expect(() => Object.setPrototypeOf(object, object)).toThrow(TypeError);
+    expect(Object.getPrototypeOf(object)).toBe(Object.prototype);
+});
+
+test("cycles are still rejected after changes to an ancestor's shape and prototype", () => {
+    const root = {};
+    const parent = Object.create(root);
+    const child = Object.create(parent);
+    for (let i = 0; i < 256; ++i) root["p" + i] = i;
+    delete root.p0;
+    Object.setPrototypeOf(root, null);
+    expect(() => Object.setPrototypeOf(root, child)).toThrow(TypeError);
+    expect(Object.getPrototypeOf(root)).toBeNull();
+    expect(child.p255).toBe(255);
+});

@@ -364,6 +364,8 @@ jit_intrinsics! {
         ObjectPrototypeHasOwnProperty: native(object_prototype::HAS_OWN_PROPERTY_FUNCTION);
         ObjectPrototypeIsPrototypeOf: native(object_prototype::IS_PROTOTYPE_OF_FUNCTION);
         ObjectPrototypeProtoGetter: native(object_prototype::PROTO_GETTER) helper(proto_getter);
+        ObjectPrototypeProtoSetter: native(object_prototype::PROTO_SETTER) helper(proto_setter);
+        ObjectSetPrototypeOf: native(object_constructor::SET_PROTOTYPE_OF_FUNCTION) helper(object_set_prototype_of);
         ObjectPrototypeToLocaleString: native(object_prototype::TO_LOCALE_STRING_FUNCTION) helper(object_prototype_to_locale_string);
         ObjectPrototypeToString: native(object_prototype::TO_STRING_FUNCTION) helper(object_prototype_to_string);
         ObjectHasOwn: native(object_constructor::HAS_OWN_FUNCTION);
@@ -663,6 +665,42 @@ extern "C" fn get_prototype_of(_vm: &Vm, _receiver: u64, value: u64) -> LookupRe
         return LookupResult::DECLINED;
     }
     LookupResult(value.as_object().prototype().map_or(Value::NULL, Value::from_object).0)
+}
+
+/// OrdinarySetPrototypeOf never runs code and only changes the object on success.
+/// Leave exotic receivers and errors to the builtin.
+fn try_set_prototype(vm: &Vm, receiver: Value, prototype: Value) -> bool {
+    if !receiver.is_object() {
+        return !receiver.is_nullish();
+    }
+    let object = receiver.as_object();
+    object.has_ordinary_set_prototype_of()
+        && object
+            .ordinary_set_prototype_of(vm, prototype.is_object().then(|| prototype.as_object()))
+            .must()
+}
+
+#[jit_abi]
+extern "C" fn object_set_prototype_of(vm: &Vm, _receiver: u64, value: u64, prototype: u64) -> ValueResult {
+    let prototype = Value::from_bits(prototype);
+    if (prototype.is_object() || prototype.is_null()) && try_set_prototype(vm, Value::from_bits(value), prototype) {
+        ValueResult(value)
+    } else {
+        ValueResult::DECLINED
+    }
+}
+
+#[jit_abi]
+extern "C" fn proto_setter(vm: &Vm, receiver: u64, prototype: u64) -> ValueResult {
+    let receiver = Value::from_bits(receiver);
+    let prototype = Value::from_bits(prototype);
+    // NB: Unlike Object.setPrototypeOf, the setter ignores invalid prototypes.
+    if receiver.is_nullish()
+        || ((prototype.is_object() || prototype.is_null()) && !try_set_prototype(vm, receiver, prototype))
+    {
+        return ValueResult::DECLINED;
+    }
+    ValueResult(Value::UNDEFINED.0)
 }
 
 /// `Object.create(prototype, properties)` where `properties` is absent or undefined, or the empty value. The object is

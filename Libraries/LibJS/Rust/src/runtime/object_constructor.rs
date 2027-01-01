@@ -43,6 +43,8 @@ pub(crate) static ENTRIES_FUNCTION: RawNativeFunctionPointer = raw_native!(Objec
 pub(crate) static HAS_OWN_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::has_own);
 pub(crate) static GET_PROTOTYPE_OF_FUNCTION: RawNativeFunctionPointer =
     raw_native!(ObjectConstructor::get_prototype_of);
+pub(crate) static SET_PROTOTYPE_OF_FUNCTION: RawNativeFunctionPointer =
+    raw_native!(ObjectConstructor::set_prototype_of);
 pub(crate) static CREATE_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::object_create);
 pub(crate) static IS_EXTENSIBLE_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::is_extensible);
 pub(crate) static FREEZE_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::freeze);
@@ -80,7 +82,7 @@ impl ObjectConstructor {
                 method("getOwnPropertySymbols", GET_OWN_PROPERTY_SYMBOLS_FUNCTION, 1),
                 method("getPrototypeOf", GET_PROTOTYPE_OF_FUNCTION, 1),
                 method("groupBy", raw_native!(ObjectConstructor::group_by), 2),
-                method("setPrototypeOf", raw_native!(ObjectConstructor::set_prototype_of), 2),
+                method("setPrototypeOf", SET_PROTOTYPE_OF_FUNCTION, 2),
                 method("isExtensible", IS_EXTENSIBLE_FUNCTION, 1),
                 method("isFrozen", IS_FROZEN_FUNCTION, 1),
                 method("isSealed", IS_SEALED_FUNCTION, 1),
