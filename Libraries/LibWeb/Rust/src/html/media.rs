@@ -268,6 +268,9 @@ pub(crate) struct MediaElementState {
     played_ranges: RefCell<Vec<(f64, f64)>>,
     /// The position that playback last jumped to, unless it is still jumping.
     played_range_start: Cell<Option<f64>>,
+    /// Runs out once the fetch of the media resource received no data for the media element stall timeout.
+    /// https://html.spec.whatwg.org/multipage/media.html#stall-timeout
+    pub(super) stall_timer: OnceCell<NodeTimer>,
 }
 
 /// The playback of the MediaStream that a media element plays, which the Rust bindings implement.
@@ -375,6 +378,8 @@ pub const MEDIA_CURRENT_RESOURCE_SELECTION_IS_EXPLICIT: u32 = 1 << 14;
 pub const MEDIA_STREAM_HAS_BEEN_ACTIVE: u32 = 1 << 15;
 /// Whether the audio track that the playback manager prefers has been enabled for the current media resource.
 pub const MEDIA_HAS_ENABLED_PREFERRED_AUDIO_TRACK: u32 = 1 << 17;
+/// https://html.spec.whatwg.org/multipage/media.html#is-currently-stalled
+pub const MEDIA_IS_CURRENTLY_STALLED: u32 = 1 << 16;
 /// Whether the video track that the playback manager prefers has been selected for the current media resource.
 pub const MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK: u32 = 1 << 18;
 /// Whether the element plays a MediaStream.
@@ -416,6 +421,7 @@ const _: () = {
         MEDIA_WAITING_FOR_AN_IMPLEMENTATION_DEFINED_EVENT,
         MEDIA_CURRENT_RESOURCE_SELECTION_IS_EXPLICIT,
         MEDIA_STREAM_HAS_BEEN_ACTIVE,
+        MEDIA_IS_CURRENTLY_STALLED,
         MEDIA_HAS_ENABLED_PREFERRED_AUDIO_TRACK,
         MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK,
         MEDIA_PLAYS_MEDIA_STREAM,
@@ -609,6 +615,20 @@ impl MediaCore {
         self.ready_state.get() <= HAVE_CURRENT_DATA
     }
 
+    /// https://html.spec.whatwg.org/multipage/semantics-other.html#selector-buffering
+    pub(crate) fn matches_buffering(&self) -> bool {
+        // The :buffering pseudo-class must match all media elements whose paused attribute is false, networkState
+        // attribute is NETWORK_LOADING, and ready state is HAVE_CURRENT_DATA or less.
+        !self.paused() && self.network_state.get() == NETWORK_LOADING && self.ready_state.get() <= HAVE_CURRENT_DATA
+    }
+
+    /// https://html.spec.whatwg.org/multipage/semantics-other.html#selector-stalled
+    pub(crate) fn matches_stalled(&self) -> bool {
+        // The :stalled pseudo-class must match all media elements that match the :buffering pseudo-class and whose is
+        // currently stalled is true.
+        self.matches_buffering() && self.has(MEDIA_IS_CURRENTLY_STALLED)
+    }
+
     /// https://html.spec.whatwg.org/multipage/media.html#potentially-playing
     #[inline(always)]
     pub(crate) fn potentially_playing(&self) -> bool {
@@ -785,8 +805,28 @@ fn queue_time_update_event(main_thread: &mut MainThread<'_>, element: NodeRef) {
     );
 }
 
+/// Runs `change`, which can change whether `element` matches :buffering and :stalled.
+fn change_loading_state(element: NodeRef, change: impl FnOnce(&MediaCore)) {
+    let core = media_core(&element);
+    let was_buffering = core.matches_buffering();
+    let was_stalled = core.matches_stalled();
+    change(core);
+    if core.matches_buffering() != was_buffering {
+        record_element_state_changed(element, StateFact::Buffering, !was_buffering);
+    }
+    if core.matches_stalled() != was_stalled {
+        record_element_state_changed(element, StateFact::Stalled, !was_stalled);
+    }
+}
+
+pub(super) fn set_is_currently_stalled(element: NodeRef, is_currently_stalled: bool) {
+    change_loading_state(element, |core| {
+        core.set(MEDIA_IS_CURRENTLY_STALLED, is_currently_stalled);
+    });
+}
+
 pub(crate) fn set_network_state(main_thread: &mut MainThread<'_>, element: NodeRef, network_state: u8) {
-    media_core(&element).network_state.set(network_state);
+    change_loading_state(element, |core| core.network_state.set(network_state));
     update_pending_activity(main_thread, element);
 }
 
@@ -1142,7 +1182,7 @@ pub(crate) fn set_paused(main_thread: &mut MainThread<'_>, element: NodeRef, pau
         return;
     }
 
-    core.set(MEDIA_PAUSED, paused);
+    change_loading_state(element, |core| core.set(MEDIA_PAUSED, paused));
     (ops().media_session_changed)(element.cell());
     request_rendering_update_for_video_frame_callbacks(main_thread, element);
 
@@ -1396,13 +1436,9 @@ pub(crate) fn set_ready_state(main_thread: &mut MainThread<'_>, element: NodeRef
     }
 
     let was_potentially_playing = core.potentially_playing();
-    let was_buffering = core.blocked();
     let old_ready_state = core.ready_state.get();
-    core.ready_state.set(ready_state);
+    change_loading_state(element, |core| core.ready_state.set(ready_state));
     (ops().media_session_changed)(element.cell());
-    if core.blocked() != was_buffering {
-        record_element_state_changed(element, StateFact::Buffering, core.blocked());
-    }
     request_rendering_update_for_video_frame_callbacks(main_thread, element);
 
     // https://html.spec.whatwg.org/multipage/media.html#text-track-cue-active-flag
@@ -2136,7 +2172,8 @@ fn load_element(main_thread: &mut MainThread<'_>, element: NodeRef) -> MediaExce
     // https://w3c.github.io/media-playback-quality/#concepts
     // NB: The total and dropped video frame counts are "reset to 0 when the media element load algorithm is invoked".
 
-    // FIXME: 1. Set this element's is currently stalled to false.
+    // 1. Set this element's is currently stalled to false.
+    set_is_currently_stalled(element, false);
 
     // 2. Abort any already-running instance of the resource selection algorithm for this element.
     //    NOTE: All deferred subroutines of the resource selection algorithm will be queued under the media element

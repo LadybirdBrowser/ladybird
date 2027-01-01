@@ -1,4 +1,4 @@
-video:buffering: true
+video:buffering: false
 video:muted: false
 video:paused: true
 video:playing: false

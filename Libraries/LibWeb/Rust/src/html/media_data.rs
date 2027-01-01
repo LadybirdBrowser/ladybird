@@ -51,7 +51,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::node_ref::RawNodeRef;
 use crate::dom::strings::equals_ignoring_ascii_case;
 use crate::dom::trace::InterfaceObjectRef;
-use crate::dom::weak_node::WeakNode;
+use crate::dom::weak_node::{NodeTimer, Repeats, WeakNode};
 use crate::html::event_loop::task::TaskRetention;
 use crate::html::event_loop::task::queue_a_media_element_task;
 use crate::html::html_video_element::VideoFrameCallbackMetadata;
@@ -96,11 +96,11 @@ use crate::html::media::play_element;
 use crate::html::media::playback_manager;
 use crate::html::media::playback_manager_state;
 use crate::html::media::process_next_candidate;
-use crate::html::media::queue_firing_an_event;
 use crate::html::media::reject_pending_play_promises;
 use crate::html::media::seek_element_accurately;
 use crate::html::media::set_delaying_the_load_event;
 use crate::html::media::set_duration;
+use crate::html::media::set_is_currently_stalled;
 use crate::html::media::set_network_state;
 use crate::html::media::set_official_playback_position;
 use crate::html::media::set_ready_state;
@@ -411,8 +411,18 @@ pub(crate) fn update_download_suspension(main_thread: &mut MainThread<'_>, eleme
     let suspended_fetch_data = Rc::downgrade(&fetch_data);
     drop(fetch_data);
 
-    // NB: When the download resumes, processing the next media data sets the networkState back to NETWORK_LOADING.
     if !should_suspend {
+        restart_stall_timer(element);
+        queue_a_media_element_task(
+            main_thread,
+            element,
+            TaskRetention::KeptUntilRunnable,
+            move |main_thread, element| {
+                if is_current_remote_fetch(&element, &suspended_fetch_data) {
+                    set_network_state_of_resumed_fetch(main_thread, element);
+                }
+            },
+        );
         // NB: Data beyond the current playback position may no longer be enough.
         update_ready_state(main_thread, element);
         return;
@@ -683,6 +693,67 @@ fn run_remote_mode_resource_fetch_steps(
         .expect("the element fetches its media resource")
         .fetch_controller
         .replace(Some(fetch_controller));
+    set_network_state_of_resumed_fetch(main_thread, element);
+    restart_stall_timer(element);
+}
+
+/// Sets the networkState back to NETWORK_LOADING where a fetch goes on after the download was suspended, or after the
+/// fetch before it ended.
+fn set_network_state_of_resumed_fetch(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    if media_core(&element).network_state.get() == NETWORK_IDLE && is_fetching_media_data(&element) {
+        set_network_state(main_thread, element, NETWORK_LOADING);
+    }
+}
+
+/// Whether a fetch of the media resource of `element` goes on, without its download being suspended.
+fn is_fetching_media_data(element: &NodeRef) -> bool {
+    remote_fetch_data(element)
+        .is_some_and(|fetch_data| fetch_data.fetch_controller().is_some() && !fetch_data.download_is_suspended.get())
+}
+
+/// Measures the media element stall timeout of `element` from now on.
+/// https://html.spec.whatwg.org/multipage/media.html#stall-timeout
+fn restart_stall_timer(element: NodeRef) {
+    // The media element stall timeout is an implementation-defined length of time, which should be about three seconds.
+    const STALL_TIMEOUT_MS: i64 = 3000;
+    media_core(&element)
+        .state
+        .ensure()
+        .stall_timer
+        .get_or_init(|| NodeTimer::new(element, STALL_TIMEOUT_MS, Repeats::No, stall_timeout_elapsed))
+        .timer
+        .restart();
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#stall-timeout
+fn stall_timeout_elapsed(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // NB: No data is expected of a fetch that has ended or stopped, or of a suspended download.
+    let is_obtaining_media_data = |element: &NodeRef| {
+        media_core(element).network_state.get() == NETWORK_LOADING && is_fetching_media_data(element)
+    };
+    if !is_obtaining_media_data(&element) {
+        return;
+    }
+
+    // When a media element that is actively attempting to obtain media data has failed to receive any data for a
+    // duration equal to the media element stall timeout, the user agent must queue a media element task given the
+    // media element to:
+    queue_a_media_element_task(
+        main_thread,
+        element,
+        TaskRetention::DroppedWithDocument,
+        move |main_thread, element| {
+            if !is_obtaining_media_data(&element) {
+                return;
+            }
+
+            // 1. Set the element's is currently stalled to true.
+            set_is_currently_stalled(element, true);
+
+            // 2. Fire an event named stalled at the element.
+            fire_media_event(main_thread, element, ak::fly_string_raw!("stalled"));
+        },
+    );
 }
 
 /// The steps of updateMedia, with the bytes of the media data that arrived in the fetch from `first_byte` on.
@@ -725,6 +796,7 @@ pub(crate) fn update_media(
     fetch_data
         .offset
         .set(fetch_data.offset.get() + media_bytes.len() as u64);
+    restart_stall_timer(element);
 
     queue_a_media_element_task(
         main_thread,
@@ -1312,6 +1384,8 @@ fn process_media_data(main_thread: &mut MainThread<'_>, element: NodeRef, fetchi
         // -> Once the entire media resource has been fetched (but potentially before any of it has been decoded)
         MediaFetchingStatus::Complete => {
             // Fire an event named progress at the media element.
+            // NB: Like for every other progress event, the element is no longer stalled.
+            set_is_currently_stalled(element, false);
             fire_media_event(main_thread, element, ak::fly_string_raw!("progress"));
 
             // AD-HOC: Don't reset network state to idle if a new load started. The remote fetch data is installed in
@@ -1355,9 +1429,21 @@ fn process_media_data(main_thread: &mut MainThread<'_>, element: NodeRef, fetchi
             if last < 0 || now - MonotonicTime::from_nanoseconds(last) > Duration::from_milliseconds(350) {
                 if !download_is_suspended(&element) {
                     media_core(&element).last_progress_event_time_ns.set(now.nanoseconds());
-                    // FIXME: 1. Set the element's is currently stalled to false.
-                    // 2. Fire an event named progress at the element.
-                    queue_firing_an_event(main_thread, element, ak::fly_string_raw!("progress"));
+                    // NB: The stall timeout can elapse before this runs. The task below would then hide that stall, so the
+                    //     timeout starts over.
+                    restart_stall_timer(element);
+                    queue_a_media_element_task(
+                        main_thread,
+                        element,
+                        TaskRetention::DroppedWithDocument,
+                        |main_thread, element| {
+                            // 1. Set the element's is currently stalled to false.
+                            set_is_currently_stalled(element, false);
+
+                            // 2. Fire an event named progress at the element.
+                            fire_media_event(main_thread, element, ak::fly_string_raw!("progress"));
+                        },
+                    );
                 }
 
                 update_ready_state(main_thread, element);

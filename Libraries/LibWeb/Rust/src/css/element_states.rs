@@ -280,14 +280,14 @@ fn matches_media_state(element: NodeRef, fact: StateFact) -> bool {
     }
     let media = media_core(&element);
     match fact {
-        StateFact::Buffering => media.blocked(),
+        StateFact::Buffering => media.matches_buffering(),
         StateFact::Muted => media.has(MEDIA_MUTED),
         StateFact::Paused => media.paused(),
         // :playing tracks the paused attribute alone: it flips synchronously on play() and load(), and does not require
         // a playable media resource.
         StateFact::Playing => !media.paused(),
         StateFact::Seeking => media.has(MEDIA_SEEKING),
-        // FIXME: Implement stall timeout. https://html.spec.whatwg.org/multipage/media.html#stall-timeout
+        StateFact::Stalled => media.matches_stalled(),
         _ => false,
     }
 }
