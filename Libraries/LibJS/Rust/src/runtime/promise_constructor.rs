@@ -23,7 +23,9 @@ use crate::runtime::completion::{Must, Throw, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
-use crate::runtime::iterator::{IteratorHint, IteratorRecord, get_iterator, iterator_close, iterator_step_value};
+use crate::runtime::iterator::{
+    IteratorHint, IteratorRecordImpl, get_iterator_impl, iterator_close, iterator_step_value,
+};
 use crate::runtime::job_callback::JobCallback;
 use crate::runtime::native_function::{NativeClosure, NativeFunction, define_constructor, raw_native};
 use crate::runtime::promise::{Promise, PromiseState, promise_resolve};
@@ -270,7 +272,7 @@ fn invoke_promise_all_then(
 
 fn perform_promise_common(
     vm: &Vm,
-    iterator_record: Gc<IteratorRecord>,
+    iterator_record: &IteratorRecordImpl,
     constructor: Value,
     result_capability: Gc<PromiseCapability>,
     promise_resolve: Value,
@@ -297,7 +299,7 @@ fn perform_promise_common(
     // 4. Repeat,
     loop {
         // a. Let next be ? IteratorStepValue(iteratorRecord).
-        let next = iterator_step_value(vm, &iterator_record)?;
+        let next = iterator_step_value(vm, iterator_record)?;
 
         // b. If next is DONE, then
         let Some(next) = next else {
@@ -356,7 +358,7 @@ fn resolve_with_values(
 // 27.2.4.1.2 PerformPromiseAll ( iteratorRecord, constructor, resultCapability, promiseResolve ), https://tc39.es/ecma262/#sec-performpromiseall
 fn perform_promise_all(
     vm: &Vm,
-    iterator_record: Gc<IteratorRecord>,
+    iterator_record: &IteratorRecordImpl,
     constructor: Value,
     result_capability: Gc<PromiseCapability>,
     promise_resolve: Value,
@@ -391,7 +393,7 @@ fn perform_promise_all(
 // 27.2.4.2.1 PerformPromiseAllSettled ( iteratorRecord, constructor, resultCapability, promiseResolve ), https://tc39.es/ecma262/#sec-performpromiseallsettled
 fn perform_promise_all_settled(
     vm: &Vm,
-    iterator_record: Gc<IteratorRecord>,
+    iterator_record: &IteratorRecordImpl,
     constructor: Value,
     result_capability: Gc<PromiseCapability>,
     promise_resolve: Value,
@@ -458,7 +460,7 @@ fn perform_promise_all_settled(
 // 27.2.4.3.1 PerformPromiseAny ( iteratorRecord, constructor, resultCapability, promiseResolve ), https://tc39.es/ecma262/#sec-performpromiseany
 fn perform_promise_any(
     vm: &Vm,
-    iterator_record: Gc<IteratorRecord>,
+    iterator_record: &IteratorRecordImpl,
     constructor: Value,
     result_capability: Gc<PromiseCapability>,
     promise_resolve: Value,
@@ -527,7 +529,7 @@ fn perform_promise_any(
 // 27.2.4.5.1 PerformPromiseRace ( iteratorRecord, constructor, resultCapability, promiseResolve ), https://tc39.es/ecma262/#sec-performpromiserace
 fn perform_promise_race(
     vm: &Vm,
-    iterator_record: Gc<IteratorRecord>,
+    iterator_record: &IteratorRecordImpl,
     constructor: Value,
     result_capability: Gc<PromiseCapability>,
     promise_resolve: Value,
@@ -539,7 +541,7 @@ fn perform_promise_race(
     loop {
         // a. Let next be ? IteratorStepValue(iteratorRecord).
         // b. If next is DONE, then
-        let Some(next) = iterator_step_value(vm, &iterator_record)? else {
+        let Some(next) = iterator_step_value(vm, iterator_record)? else {
             // i. Return resultCapability.[[Promise]].
             return Ok(Value::from_object(result_capability.promise()));
         };
@@ -561,7 +563,7 @@ fn perform_promise_race(
 
 /// The perform_promise_* function a combinator runs on the iterator of its argument.
 type PerformPromiseCombinator =
-    fn(&Vm, Gc<IteratorRecord>, Value, Gc<PromiseCapability>, Value) -> ThrowCompletionOr<Value>;
+    fn(&Vm, &IteratorRecordImpl, Value, Gc<PromiseCapability>, Value) -> ThrowCompletionOr<Value>;
 
 /// Steps 1 to 9 of Promise.all, Promise.allSettled, Promise.any and Promise.race, which only differ in the operation
 /// they perform.
@@ -581,11 +583,11 @@ fn promise_combinator(vm: &Vm, perform: PerformPromiseCombinator) -> ThrowComple
     let iterator_record = try_or_reject!(
         vm,
         promise_capability,
-        get_iterator(vm, vm.argument(0), IteratorHint::Sync)
+        get_iterator_impl(vm, vm.argument(0), IteratorHint::Sync)
     );
 
     // 7. Let result be Completion(PerformPromiseAll(iteratorRecord, C, promiseCapability, promiseResolve)).
-    let mut result = perform(vm, iterator_record, constructor, promise_capability, promise_resolve);
+    let mut result = perform(vm, &iterator_record, constructor, promise_capability, promise_resolve);
 
     // 8. If result is an abrupt completion, then
     if let Err(throw) = result {

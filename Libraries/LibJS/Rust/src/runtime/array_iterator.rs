@@ -76,7 +76,7 @@ pub(crate) fn builtin_array_iterator_after_steps(
     let iterator = ArrayIterator::create(vm, realm, items, PropertyKind::Value);
     iterator.index.set(steps);
     let next_method = Value::from_object(realm_watchpoints::array_iterator_builtin_next(realm));
-    IteratorRecordImpl::new(Some(iterator.upcast()), next_method, false)
+    IteratorRecordImpl::new(iterator.upcast(), next_method, false)
 }
 
 /// CloseArrayIteratorAndThrow ( arrayLike, steps, error ), for builtin files.

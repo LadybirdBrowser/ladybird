@@ -21,7 +21,7 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::intl::abstract_operations::create_array_of_parts;
 use crate::runtime::intl::intl_object::{IntlObject, ResolutionOptionDescriptor};
-use crate::runtime::iterator::{IteratorHint, get_iterator, iterator_close, iterator_step_value};
+use crate::runtime::iterator::{IteratorHint, get_iterator_impl, iterator_close, iterator_step_value};
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
 use crate::runtime::realm::Realm;
 use crate::unicode::intl::{self as unicode, ListFormatPartition, ListFormatType, Style};
@@ -180,7 +180,7 @@ pub fn string_list_from_iterable(vm: &Vm, iterable: Value) -> ThrowCompletionOr<
     }
 
     // 2. Let iteratorRecord be ? GetIterator(iterable, sync).
-    let iterator_record = get_iterator(vm, iterable, IteratorHint::Sync)?;
+    let iterator_record = get_iterator_impl(vm, iterable, IteratorHint::Sync)?;
 
     // 3. Let list be a new empty List.
     let mut list: Vec<Utf16String> = Vec::new();

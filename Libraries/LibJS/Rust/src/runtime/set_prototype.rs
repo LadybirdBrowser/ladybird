@@ -20,7 +20,7 @@ use crate::runtime::completion::{Completion, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
-use crate::runtime::iterator::{get_iterator_from_method, iterator_close, iterator_step_value};
+use crate::runtime::iterator::{get_iterator_from_method_impl, iterator_close, iterator_step_value};
 use crate::runtime::keyed_collections::canonicalize_keyed_collection_key;
 use crate::runtime::native_function::{RawNativeFunction, raw_native};
 use crate::runtime::object::{
@@ -240,7 +240,7 @@ impl SetPrototype {
         else {
             // a. Let keysIter be ? GetIteratorFromMethod(otherRec.[[SetObject]], otherRec.[[Keys]]).
             let keys_iterator =
-                get_iterator_from_method(vm, Value::from_object(other_record.set_object), other_record.keys)?;
+                get_iterator_from_method_impl(vm, Value::from_object(other_record.set_object), other_record.keys)?;
 
             // b. Let next be NOT-STARTED.
             // c. Repeat, while next is not DONE,
@@ -379,7 +379,7 @@ impl SetPrototype {
         else {
             // a. Let keysIter be ? GetIteratorFromMethod(otherRec.[[SetObject]], otherRec.[[Keys]]).
             let keys_iterator =
-                get_iterator_from_method(vm, Value::from_object(other_record.set_object), other_record.keys)?;
+                get_iterator_from_method_impl(vm, Value::from_object(other_record.set_object), other_record.keys)?;
 
             // b. Let next be NOT-STARTED.
             // c. Repeat, while next is not DONE,
@@ -448,7 +448,7 @@ impl SetPrototype {
         else {
             // a. Let keysIter be ? GetIteratorFromMethod(otherRec.[[SetObject]], otherRec.[[Keys]]).
             let keys_iterator =
-                get_iterator_from_method(vm, Value::from_object(other_record.set_object), other_record.keys)?;
+                get_iterator_from_method_impl(vm, Value::from_object(other_record.set_object), other_record.keys)?;
 
             // b. Let next be NOT-STARTED.
             // c. Repeat, while next is not DONE,
@@ -526,7 +526,7 @@ impl SetPrototype {
 
         // 5. Let keysIter be ? GetIteratorFromMethod(otherRec.[[SetObject]], otherRec.[[Keys]]).
         let keys_iterator =
-            get_iterator_from_method(vm, Value::from_object(other_record.set_object), other_record.keys)?;
+            get_iterator_from_method_impl(vm, Value::from_object(other_record.set_object), other_record.keys)?;
 
         // 6. Let next be NOT-STARTED.
         // 7. Repeat, while next is not DONE,
@@ -573,7 +573,7 @@ impl SetPrototype {
 
         // 4. Let keysIter be ? GetIteratorFromMethod(otherRec.[[SetObject]], otherRec.[[Keys]]).
         let keys_iterator =
-            get_iterator_from_method(vm, Value::from_object(other_record.set_object), other_record.keys)?;
+            get_iterator_from_method_impl(vm, Value::from_object(other_record.set_object), other_record.keys)?;
 
         // 5. Let resultSetData be a copy of O.[[SetData]].
         let result = set.copy(vm);
@@ -624,7 +624,7 @@ impl SetPrototype {
 
         // 4. Let keysIter be ? GetIteratorFromMethod(otherRec.[[SetObject]], otherRec.[[Keys]]).
         let keys_iterator =
-            get_iterator_from_method(vm, Value::from_object(other_record.set_object), other_record.keys)?;
+            get_iterator_from_method_impl(vm, Value::from_object(other_record.set_object), other_record.keys)?;
 
         // 5. Let resultSetData be a copy of O.[[SetData]].
         let result = set.copy(vm);

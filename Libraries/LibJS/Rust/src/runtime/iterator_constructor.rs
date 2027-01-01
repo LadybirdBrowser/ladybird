@@ -27,9 +27,9 @@ use crate::runtime::function_object::FunctionObject;
 use crate::runtime::generator_object::IterationResult as HelperIterationResult;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::iterator::{
-    Iterator, IteratorHint, IteratorRecord, PrimitiveHandling, get_iterator, get_iterator_direct,
-    get_iterator_flattenable, iterator_close, iterator_close_all, iterator_step, iterator_step_value,
-    try_or_close_iterators,
+    Iterator, IteratorHint, IteratorRecord, IteratorRecordImpl, PrimitiveHandling, get_iterator_direct,
+    get_iterator_flattenable, get_iterator_impl, iterator_close, iterator_close_all, iterator_step,
+    iterator_step_value, try_or_close_iterators,
 };
 use crate::runtime::iterator_helper::{IteratorHelper, IteratorHelperClosure};
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
@@ -185,7 +185,7 @@ impl IteratorConstructor {
         let zip_iterator = ZipIterator::create(vm, realm, mode);
 
         // 10. Let inputIter be ? GetIterator(iterables, SYNC).
-        let input_iterator = get_iterator(vm, iterables, IteratorHint::Sync)?;
+        let input_iterator = get_iterator_impl(vm, iterables, IteratorHint::Sync)?;
 
         // 11. Let next be NOT-STARTED.
         // 12. Repeat, while next is not DONE,
@@ -244,7 +244,7 @@ impl IteratorConstructor {
                     let padding_iterator = try_or_close_iterators!(
                         vm,
                         &zip_iterator.open_iterators(vm),
-                        get_iterator(vm, Value::from_object(padding_option), IteratorHint::Sync)
+                        get_iterator_impl(vm, Value::from_object(padding_option), IteratorHint::Sync)
                     );
 
                     // iii. Let usingIterator be true.
@@ -496,7 +496,8 @@ impl ConcatIterator {
             let iterator_record = get_iterator_direct(vm, iter.as_object())?;
 
             // iv. Let innerAlive be true.
-            self.inner_iterator.set(Some(iterator_record));
+            self.inner_iterator
+                .set(Some(IteratorRecord::create(vm, iterator_record)));
 
             // v. Repeat, while innerAlive is true,
             return self.inner_next(vm, iterator);
@@ -756,7 +757,8 @@ impl ZipIterator {
         self.finish_results.set(Some(finish_results));
     }
 
-    fn append_iterator(&self, vm: &Vm, iterator: Gc<IteratorRecord>) {
+    fn append_iterator(&self, vm: &Vm, iterator: IteratorRecordImpl) {
+        let iterator = IteratorRecord::create(vm, iterator);
         self.iterators.borrow_mut(vm).push(Some(iterator));
         self.open_iterator_count.set(self.open_iterator_count.get() + 1);
     }

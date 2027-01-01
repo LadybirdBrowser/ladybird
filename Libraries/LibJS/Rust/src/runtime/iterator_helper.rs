@@ -16,7 +16,7 @@ use crate::layout::value::Value;
 use crate::runtime::completion::{Completion, ThrowCompletionOr};
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::generator_object::{GeneratorBrand, GeneratorObject, IterationResult};
-use crate::runtime::iterator::{IteratorRecord, iterator_close, iterator_close_all};
+use crate::runtime::iterator::{IteratorRecordImpl, iterator_close, iterator_close_all};
 use crate::runtime::iterator_constructor::{ConcatIterator, ZipIterator};
 use crate::runtime::iterator_prototype::{self, FlatMapIterator, WindowsIterator};
 use crate::runtime::realm::Realm;
@@ -24,38 +24,38 @@ use crate::runtime::realm::Realm;
 /// The abstract closure an iterator helper runs, and the one it runs for an abrupt completion, with what they capture.
 /// The closures are functions of the files whose built-ins create them, and the state that changes as the helper runs
 /// lives in cells they capture.
-#[derive(Clone, Copy, Trace)]
+#[derive(Trace)]
 pub enum IteratorHelperClosure {
     Chunks {
-        iterated: Gc<IteratorRecord>,
+        iterated: IteratorRecordImpl,
         chunk_size: u32,
     },
     Concat {
         iterables: Gc<ConcatIterator>,
     },
     Drop {
-        iterated: Gc<IteratorRecord>,
+        iterated: IteratorRecordImpl,
         integer_limit: f64,
     },
     Filter {
-        iterated: Gc<IteratorRecord>,
+        iterated: IteratorRecordImpl,
         predicate: Gc<FunctionObject>,
     },
     FlatMap {
-        iterated: Gc<IteratorRecord>,
+        iterated: IteratorRecordImpl,
         flat_map_iterator: Gc<FlatMapIterator>,
         mapper: Gc<FunctionObject>,
     },
     Map {
-        iterated: Gc<IteratorRecord>,
+        iterated: IteratorRecordImpl,
         mapper: Gc<FunctionObject>,
     },
     Take {
-        iterated: Gc<IteratorRecord>,
+        iterated: IteratorRecordImpl,
         integer_limit: f64,
     },
     Windows {
-        iterated: Gc<IteratorRecord>,
+        iterated: IteratorRecordImpl,
         windows_iterator: Gc<WindowsIterator>,
         window_size: u32,
         allow_partial: bool,
@@ -66,33 +66,33 @@ pub enum IteratorHelperClosure {
 }
 
 impl IteratorHelperClosure {
-    fn call(self, vm: &Vm, iterator: &IteratorHelper) -> ThrowCompletionOr<IterationResult> {
+    fn call(&self, vm: &Vm, iterator: &IteratorHelper) -> ThrowCompletionOr<IterationResult> {
         match self {
-            Self::Chunks { iterated, chunk_size } => iterator_prototype::chunks_closure(vm, iterated, chunk_size),
+            Self::Chunks { iterated, chunk_size } => iterator_prototype::chunks_closure(vm, iterated, *chunk_size),
             Self::Concat { iterables } => iterables.next(vm, iterator),
             Self::Drop {
                 iterated,
                 integer_limit,
-            } => iterator_prototype::drop_closure(vm, iterator, iterated, integer_limit),
+            } => iterator_prototype::drop_closure(vm, iterator, iterated, *integer_limit),
             Self::Filter { iterated, predicate } => {
-                iterator_prototype::filter_closure(vm, iterator, iterated, predicate)
+                iterator_prototype::filter_closure(vm, iterator, iterated, *predicate)
             }
             Self::FlatMap {
                 iterated,
                 flat_map_iterator,
                 mapper,
-            } => flat_map_iterator.next(vm, iterated, iterator, mapper),
-            Self::Map { iterated, mapper } => iterator_prototype::map_closure(vm, iterator, iterated, mapper),
+            } => flat_map_iterator.next(vm, iterated, iterator, *mapper),
+            Self::Map { iterated, mapper } => iterator_prototype::map_closure(vm, iterator, iterated, *mapper),
             Self::Take {
                 iterated,
                 integer_limit,
-            } => iterator_prototype::take_closure(vm, iterator, iterated, integer_limit),
+            } => iterator_prototype::take_closure(vm, iterator, iterated, *integer_limit),
             Self::Windows {
                 iterated,
                 windows_iterator,
                 window_size,
                 allow_partial,
-            } => windows_iterator.next(vm, iterated, window_size, allow_partial),
+            } => windows_iterator.next(vm, iterated, *window_size, *allow_partial),
             Self::Zip { zip_iterator } => zip_iterator.next(vm),
         }
     }
@@ -132,7 +132,7 @@ impl IteratorHelper {
 
     /// OPTIMIZATION: The closure already holds [[UnderlyingIterators]]. Only zip can have more than one.
     pub(super) fn close_underlying_iterators(&self, vm: &Vm, completion: Completion) -> ThrowCompletionOr<Value> {
-        match self.closure {
+        match &self.closure {
             IteratorHelperClosure::Concat { .. } => completion,
             IteratorHelperClosure::Zip { zip_iterator } => {
                 iterator_close_all(vm, &zip_iterator.open_iterators(vm), completion)
@@ -143,7 +143,7 @@ impl IteratorHelper {
             | IteratorHelperClosure::FlatMap { iterated, .. }
             | IteratorHelperClosure::Map { iterated, .. }
             | IteratorHelperClosure::Take { iterated, .. }
-            | IteratorHelperClosure::Windows { iterated, .. } => iterator_close(vm, &iterated, completion),
+            | IteratorHelperClosure::Windows { iterated, .. } => iterator_close(vm, iterated, completion),
         }
         .into_throw_completion_or()
     }
@@ -158,7 +158,7 @@ impl IteratorHelper {
 
     pub(super) fn execute(&self, vm: &Vm, completion: Completion) -> ThrowCompletionOr<IterationResult> {
         if completion.is_abrupt() {
-            let abrupt_result = match self.closure {
+            let abrupt_result = match &self.closure {
                 IteratorHelperClosure::Chunks { iterated, .. } | IteratorHelperClosure::Windows { iterated, .. }
                     if iterated.done() =>
                 {

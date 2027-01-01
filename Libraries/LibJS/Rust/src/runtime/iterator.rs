@@ -18,7 +18,6 @@ use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::function_object::FunctionObject;
-use crate::layout::member::RecordedCell;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{call, call_function_object};
@@ -45,14 +44,12 @@ use crate::utf16::utf16_formatted;
 
 pub use libjs_abi::IteratorHint;
 
-/// The fields of an Iterator Record. They are cells, so that the records slow paths keep in locals and the ones
-/// IteratorRecord cells hold go through the same operations.
-#[repr(C)]
+/// An Iterator Record. Only [[Done]] changes after the next method has been captured.
 #[derive(Trace)]
 pub struct IteratorRecordImpl {
-    done: Cell<bool>,                           // [[Done]]
-    iterator: RecordedCell<Option<Gc<Object>>>, // [[Iterator]]
-    next_method: RecordedCell<Value>,           // [[NextMethod]]
+    iterator: Gc<Object>, // [[Iterator]]
+    next_method: Value,   // [[NextMethod]]
+    done: Cell<bool>,     // [[Done]]
 }
 
 /// An iterator whose captured next method we can call without entering a native function or
@@ -67,11 +64,11 @@ enum BuiltinIterator {
 }
 
 impl IteratorRecordImpl {
-    pub fn new(iterator: Option<Gc<Object>>, next_method: Value, done: bool) -> Self {
+    pub fn new(iterator: Gc<Object>, next_method: Value, done: bool) -> Self {
         Self {
             done: Cell::new(done),
-            iterator: RecordedCell::new(iterator),
-            next_method: RecordedCell::new(next_method),
+            iterator,
+            next_method,
         }
     }
 
@@ -84,11 +81,11 @@ impl IteratorRecordImpl {
     }
 
     pub fn iterator(&self) -> Gc<Object> {
-        self.iterator.get().expect("the iterator record has an iterator")
+        self.iterator
     }
 
     pub fn next_method(&self) -> Value {
-        self.next_method.get()
+        self.next_method
     }
 
     fn builtin_iterator(&self, vm: &Vm) -> Option<BuiltinIterator> {
@@ -133,20 +130,11 @@ impl Deref for IteratorRecord {
 }
 
 impl IteratorRecord {
-    pub fn create(vm: &Vm, iterator: Option<Gc<Object>>, next_method: Value, done: bool) -> Gc<IteratorRecord> {
+    pub fn create(vm: &Vm, record: IteratorRecordImpl) -> Gc<IteratorRecord> {
         vm.heap().allocate(|_| IteratorRecord {
             header: CellHeader::for_class(Self::CLASS),
-            record: IteratorRecordImpl::new(iterator, next_method, done),
+            record,
         })
-    }
-
-    fn create_from_impl(vm: &Vm, iterator_record: &IteratorRecordImpl) -> Gc<IteratorRecord> {
-        Self::create(
-            vm,
-            iterator_record.iterator.get(),
-            iterator_record.next_method(),
-            iterator_record.done(),
-        )
     }
 }
 
@@ -154,13 +142,13 @@ impl IteratorRecord {
 #[derive(Trace)]
 pub struct Iterator {
     base: Object,
-    iterated: RecordedCell<Gc<IteratorRecord>>, // [[Iterated]]
+    iterated: IteratorRecordImpl, // [[Iterated]]
 }
 
 define_cell!(Iterator, Object, extends: [Object]);
 
 impl Iterator {
-    pub fn create(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>, iterated: Gc<IteratorRecord>) -> Gc<Iterator> {
+    pub fn create(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>, iterated: IteratorRecordImpl) -> Gc<Iterator> {
         allocate_object(vm, |_| Iterator {
             base: Object::new_with_prototype(
                 vm,
@@ -169,12 +157,12 @@ impl Iterator {
                 Some(prototype),
                 MayInterfereWithIndexedPropertyAccess::No,
             ),
-            iterated: RecordedCell::new(iterated),
+            iterated,
         })
     }
 
-    pub fn iterated(&self) -> Gc<IteratorRecord> {
-        self.iterated.get()
+    pub fn iterated(&self) -> &IteratorRecordImpl {
+        &self.iterated
     }
 }
 
@@ -221,7 +209,7 @@ macro_rules! try_or_close_iterators {
 pub(crate) use try_or_close_iterators;
 
 // 7.4.2 GetIteratorDirect ( obj ), https://tc39.es/ecma262/#sec-getiteratordirect
-pub fn get_iterator_direct(vm: &Vm, object: Gc<Object>) -> ThrowCompletionOr<Gc<IteratorRecord>> {
+pub fn get_iterator_direct(vm: &Vm, object: Gc<Object>) -> ThrowCompletionOr<IteratorRecordImpl> {
     // 1. Let nextMethod be ? Get(obj, "next").
     let next_method = object.get_with_cache(
         vm,
@@ -231,7 +219,7 @@ pub fn get_iterator_direct(vm: &Vm, object: Gc<Object>) -> ThrowCompletionOr<Gc<
 
     // 2. Let iteratorRecord be Record { [[Iterator]]: obj, [[NextMethod]]: nextMethod, [[Done]]: false }.
     // 3. Return iteratorRecord.
-    Ok(IteratorRecord::create(vm, Some(object), next_method, false))
+    Ok(IteratorRecordImpl::new(object, next_method, false))
 }
 
 // 7.4.3 GetIteratorFromMethod ( obj, method ), https://tc39.es/ecma262/#sec-getiteratorfrommethod
@@ -256,19 +244,10 @@ pub fn get_iterator_from_method_impl(
     )?;
 
     // 4. Let iteratorRecord be the Iterator Record { [[Iterator]]: iterator, [[NextMethod]]: nextMethod, [[Done]]: false }.
-    let iterator_record = IteratorRecordImpl::new(Some(iterator.as_object()), next_method, false);
+    let iterator_record = IteratorRecordImpl::new(iterator.as_object(), next_method, false);
 
     // 5. Return iteratorRecord.
     Ok(iterator_record)
-}
-
-pub fn get_iterator_from_method(
-    vm: &Vm,
-    object: Value,
-    method: Gc<FunctionObject>,
-) -> ThrowCompletionOr<Gc<IteratorRecord>> {
-    let iterator_record_impl = get_iterator_from_method_impl(vm, object, method)?;
-    Ok(IteratorRecord::create_from_impl(vm, &iterator_record_impl))
 }
 
 // 7.4.4 GetIterator ( obj, kind ), https://tc39.es/ecma262/#sec-getiterator
@@ -311,10 +290,13 @@ pub fn get_iterator_impl_with_cache(
             };
 
             // iii. Let syncIteratorRecord be ? GetIteratorFromMethod(obj, syncMethod).
-            let sync_iterator_record = get_iterator_from_method(vm, object, sync_method)?;
+            let sync_iterator_record = get_iterator_from_method_impl(vm, object, sync_method)?;
 
             // iv. Return CreateAsyncFromSyncIterator(syncIteratorRecord).
-            return Ok(create_async_from_sync_iterator(vm, sync_iterator_record));
+            return Ok(create_async_from_sync_iterator(
+                vm,
+                IteratorRecord::create(vm, sync_iterator_record),
+            ));
         }
     }
     // 2. Else,
@@ -355,8 +337,7 @@ pub fn get_sync_iterator_method(
 }
 
 pub fn get_iterator(vm: &Vm, object: Value, kind: IteratorHint) -> ThrowCompletionOr<Gc<IteratorRecord>> {
-    let iterator_record_impl = get_iterator_impl(vm, object, kind)?;
-    Ok(IteratorRecord::create_from_impl(vm, &iterator_record_impl))
+    Ok(IteratorRecord::create(vm, get_iterator_impl(vm, object, kind)?))
 }
 
 // 7.4.5 GetIteratorFlattenable ( obj, primitiveHandling ), https://tc39.es/ecma262/#sec-getiteratorflattenable
@@ -364,7 +345,7 @@ pub fn get_iterator_flattenable(
     vm: &Vm,
     object: Value,
     primitive_handling: PrimitiveHandling,
-) -> ThrowCompletionOr<Gc<IteratorRecord>> {
+) -> ThrowCompletionOr<IteratorRecordImpl> {
     // 1. If obj is not an Object, then
     if !object.is_object() {
         // a. If primitiveHandling is reject-primitives, throw a TypeError exception.
@@ -763,7 +744,7 @@ fn get_array_values(
             let iterator = ArrayIterator::create(vm, realm, Value::from_object(array), PropertyKind::Value);
             iterator.index.set(index);
             // NB: IteratorClose does not use the next method.
-            let iterator_record = IteratorRecordImpl::new(Some(iterator.upcast()), Value::UNDEFINED, false);
+            let iterator_record = IteratorRecordImpl::new(iterator.upcast(), Value::UNDEFINED, false);
             return iterator_close(vm, &iterator_record, completion);
         }
     }
