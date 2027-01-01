@@ -35,7 +35,7 @@ fn create_audio_frame(
     data: &[u8],
 ) -> CodedFrame {
     let timestamp = Duration::from_time_units(frame_index as i64 * frames_per_packet, 1, sample_rate);
-    let duration = Duration::from_time_units(frames_per_packet, 1, sample_rate);
+    let duration = Duration::from_time_units((frame_index as i64 + 1) * frames_per_packet, 1, sample_rate) - timestamp;
     CodedFrame::new(
         codec_id,
         timestamp,
@@ -258,4 +258,42 @@ fn the_ffmpeg_audio_converter_converts_blocks_to_its_output_specification() {
             .set_output_sample_specification(SampleSpecification::default())
             .is_err()
     );
+}
+
+#[test]
+fn resampling_contiguous_packets_preserves_contiguous_output() {
+    use libmediadecoders_rust::ffmpeg::ffmpeg_audio_decoder::FFmpegAudioDecoder;
+
+    load_bundled_ffmpeg().unwrap();
+    let mut decoder = FFmpegAudioDecoder::try_create(
+        CodecID::S16LE,
+        &SampleSpecification::new(44100, ChannelMap::mono()),
+        &[],
+    )
+    .unwrap();
+    let mut converter = FFmpegAudioConverter::try_create().unwrap();
+    converter
+        .set_output_sample_specification(SampleSpecification::new(48000, ChannelMap::mono()))
+        .unwrap();
+    let mut input = Box::<AudioBlock>::default();
+    let mut output = Box::<AudioBlock>::default();
+    let mut next_frame = 0;
+    let mut read_output = |converter: &mut FFmpegAudioConverter| loop {
+        if let Err(error) = converter.retrieve_block(&mut output) {
+            return error.category();
+        }
+        assert_eq!(output.first_frame_index(), next_frame);
+        next_frame = output.end_frame_index();
+    };
+
+    for i in 0..147 {
+        let packet = create_audio_frame(CodecID::S16LE, i, 1024, 44100, &[0; 2048]);
+        decoder.receive_coded_data(&packet).unwrap();
+        decoder.write_next_block(&mut input).unwrap();
+        converter.push_block(&input).unwrap();
+        assert_eq!(read_output(&mut converter), DecoderErrorCategory::NeedsMoreInput);
+    }
+    converter.signal_end_of_stream();
+    assert_eq!(read_output(&mut converter), DecoderErrorCategory::EndOfStream);
+    assert_eq!(next_frame, 160 * 1024);
 }

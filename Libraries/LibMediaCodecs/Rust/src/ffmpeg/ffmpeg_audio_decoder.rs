@@ -306,7 +306,7 @@ impl FFmpegAudioDecoder {
         self.frame_sample_specification = SampleSpecification::new(sample_rate as u32, channel_map);
         self.frame_timestamp = self.frame_end_timestamp;
         if frame.presentation_timestamp != FFMPEG_NO_TIMESTAMP {
-            self.frame_timestamp = Duration::from_microseconds(frame.presentation_timestamp);
+            self.frame_timestamp = Duration::from_nanoseconds(frame.presentation_timestamp);
         }
         self.frame_end_timestamp =
             self.frame_timestamp + Duration::from_time_units(i64::from(frame.frame_count), 1, sample_rate as u32);
@@ -435,9 +435,15 @@ impl AudioDecoder for FFmpegAudioDecoder {
         }
         let packet = FFmpegPacket {
             data: ak::Span::new(coded_data),
-            presentation_timestamp: coded_frame.presentation_timestamp().to_microseconds(),
+            presentation_timestamp: coded_frame
+                .presentation_timestamp()
+                .to_nanoseconds()
+                .max(FFMPEG_NO_TIMESTAMP + 1),
             has_decode_timestamp: true,
-            decode_timestamp: coded_frame.decode_timestamp().to_microseconds(),
+            decode_timestamp: coded_frame
+                .decode_timestamp()
+                .to_nanoseconds()
+                .max(FFMPEG_NO_TIMESTAMP + 1),
             new_extradata: ak::Span::new(new_codec_configuration),
         };
 
