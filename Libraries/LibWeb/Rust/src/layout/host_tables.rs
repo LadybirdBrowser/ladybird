@@ -33,6 +33,8 @@ pub(crate) struct ShellFacts {
 pub(crate) struct HostTables {
     /// The document of the host, once it made its layout arena.
     pub(super) document: Cell<Option<NodeRef>>,
+    /// Whether the document is being finalized, as its nodes may be, so that they hear of their boxes no longer.
+    document_is_finalizing: Cell<bool>,
     /// What preparing the paint and hit testing properties asks of the document, and tells it.
     pub(crate) paint_preparation_host: Cell<Option<FfiPaintPreparationHostCallbacks>>,
     /// The document, once a trace of its layout began, for naming the boxes the trace mentions.
@@ -84,7 +86,18 @@ pub extern "C" fn document_host_set_document(host: &crate::render_state::Documen
     host.host_tables().document.set(Some(document));
 }
 
+/// Notes that the document of `host` is being finalized, before it lets go of its boxes.
+#[unsafe(no_mangle)]
+pub extern "C" fn document_host_note_document_is_finalizing(host: &crate::render_state::DocumentHost) {
+    host.host_tables().document_is_finalizing.set(true);
+}
+
 impl HostTables {
+    /// The document, whose nodes hear of their boxes, unless it is being finalized.
+    pub(super) fn document_told_of_boxes(&self) -> Option<NodeRef> {
+        self.document.get().filter(|_| !self.document_is_finalizing.get())
+    }
+
     /// Notes that the box in `slot` is a scroll snap container, for the next re-snap to snap.
     pub(crate) fn register_scroll_snap_container(&self, slot: NodeSlotId) {
         let mut scroll_snap_containers = self.scroll_snap_containers.borrow_mut();

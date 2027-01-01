@@ -8,7 +8,6 @@
 //! The embed element, https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-embed-element
 
 use crate::css::style::replaced_content::record_replaced_content_input;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::layout_invalidation::{LayoutTreeUpdateReason, set_needs_layout_tree_update};
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
@@ -135,7 +134,7 @@ fn src_attribute(main_thread: &MainThread<'_>, embed: NodeRef) -> Option<ak::Utf
 //       active.
 //     - post_connection_steps() and removing_steps(): It's inserted into a document, or removed from one.
 //     - attribute_change_steps(): Its src or type attribute is set, changed, or removed.
-//     - rust_html_embed_element_rendering_changed(): It starts or stops being rendered.
+//     - rendering_changed(): It starts or stops being rendered.
 //     - ancestor_object_started_showing_fallback_content(): An ancestor object element starts showing its fallback
 //       content.
 
@@ -314,7 +313,7 @@ fn is_potentially_active(main_thread: &mut MainThread<'_>, embed: NodeRef) -> bo
 
     // - The element is being rendered, or was being rendered the last time the event loop reached step 1.
     // NB: This is checked ahead of the ancestor conditions, so that the rendering state that
-    //     rust_html_embed_element_rendering_changed() compares against is current, even when an ancestor keeps the
+    //     rendering_changed() compares against is current, even when an ancestor keeps the
     //     element from being potentially active.
     update_layout(main_thread, embed.document(), UpdateLayoutReason::HTMLEmbedElement);
     let is_rendered = embed.cpp_flags().has_layout_box();
@@ -548,13 +547,11 @@ pub(crate) fn image_fetch_ended(
     fire_an_event(main_thread, embed, LOAD, 0);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_embed_element_rendering_changed(embed: EntryNode<'_>) {
-    let (mut main_thread, embed) = embed.enter();
-    if !has_attribute(as_element(&main_thread, embed), ak::fly_string_raw!("src")) || !embed.is_connected() {
+pub(crate) fn rendering_changed(main_thread: &mut MainThread<'_>, embed: NodeRef) {
+    if !has_attribute(as_element(main_thread, embed), ak::fly_string_raw!("src")) || !embed.is_connected() {
         return;
     }
-    queue_an_element_task(&mut main_thread, embed, TaskSource::Embed, |main_thread, embed| {
+    queue_an_element_task(main_thread, embed, TaskSource::Embed, |main_thread, embed| {
         if embed.cpp_flags().has_layout_box() != embed_core(&embed).was_rendered.get() {
             queue_setup_steps(main_thread, embed);
         }

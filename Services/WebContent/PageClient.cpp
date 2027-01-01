@@ -52,7 +52,6 @@
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/InvalidateDisplayList.h>
-#include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/MediaClient/RemotePlaybackManager.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/PointerLock/PointerLock.h>
@@ -999,8 +998,7 @@ void PageClient::report_preferred_size_if_changed()
         return;
 
     document->update_layout(Web::DOM::UpdateLayoutReason::ExtensionPopupPreferredSize);
-    auto const* arena = document->layout_node_arena_if_created();
-    auto size_of_content = arena ? arena->size_of_content() : Optional<Web::CSSPixelSize> {};
+    auto size_of_content = document->size_of_content();
     if (!size_of_content.has_value())
         return;
 

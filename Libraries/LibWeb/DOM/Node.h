@@ -240,16 +240,11 @@ public:
     GC::Ptr<Element const> parent_element() const;
 
     // Whether the last layout tree build gave this node a box, and whether layout committed geometry for it. Code
-    // that only needs to know whether there is a box should ask these instead of reaching for the box. The layout
-    // node arena writes both as it changes the boxes they describe, so asking reads the node, not the arena.
+    // that only needs to know whether there is a box should ask these instead of reaching for the box. libweb_rust
+    // writes both after it changed the boxes they describe, so asking reads the node, not the layout arena.
     [[nodiscard]] bool has_layout_box() const { return m_core.cpp_flags.has_layout_box; }
     [[nodiscard]] bool may_have_layout_box() const;
     [[nodiscard]] bool is_rendered() const { return m_core.cpp_flags.has_committed_box; }
-    void set_box_presence(Badge<Layout::NodeArena>, bool has_layout_box, bool has_committed_box)
-    {
-        m_core.cpp_flags.has_layout_box = has_layout_box;
-        m_core.cpp_flags.has_committed_box = has_committed_box;
-    }
     void set_needs_layout_update(RustFFI::LayoutUpdateReason);
 
     // Does what a removal does to the layout nodes of this subtree that stay until the parent's layout is rebuilt,

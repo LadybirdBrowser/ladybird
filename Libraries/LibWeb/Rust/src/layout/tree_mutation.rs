@@ -111,7 +111,7 @@ enum DueHostCall {
 #[must_use = "what a change owes the host is paid once the change is over"]
 #[derive(Default)]
 pub(crate) struct HostWorkDue {
-    box_presence: crate::layout::layout_node_arena::DueBoxPresence,
+    box_presence: Vec<crate::layout::layout_node_arena::BoxPresence>,
     calls: Vec<DueHostCall>,
 }
 
@@ -128,6 +128,12 @@ impl HostWorkDue {
             .collect()
     }
 
+    /// What the host is to hear of the boxes of nodes.
+    #[cfg(test)]
+    pub(crate) fn box_presence(&self) -> &[crate::layout::layout_node_arena::BoxPresence] {
+        &self.box_presence
+    }
+
     /// Whether the host is owed nothing.
     pub(crate) fn is_empty(&self) -> bool {
         self.box_presence.is_empty() && self.calls.is_empty()
@@ -141,7 +147,7 @@ impl HostWorkDue {
             .partition(|call| matches!(call, DueHostCall::ShellStyleChanged { .. }));
         self.calls = rest;
         Self {
-            box_presence: Default::default(),
+            box_presence: Vec::new(),
             calls: changes,
         }
     }
@@ -175,7 +181,7 @@ impl HostWorkDue {
 
     /// Makes the host calls owed.
     pub(crate) fn pay(self, main_thread: &mut MainThread<'_>) {
-        self.box_presence.tell(main_thread);
+        crate::layout::layout_node_arena::tell_nodes_of_boxes(main_thread, self.box_presence);
         for call in self.calls {
             match call {
                 DueHostCall::RowDetached { row, kind } => {

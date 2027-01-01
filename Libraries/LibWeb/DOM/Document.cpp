@@ -112,7 +112,6 @@
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
-#include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/Layout/TreeBuilderRustFFI.h>
 #include <LibWeb/Namespace.h>
@@ -436,18 +435,24 @@ void Document::create_style_computer()
     CSS::prepare_user_agent_rules(*this);
 }
 
-Layout::NodeArena& Document::layout_node_arena()
+Layout::RenderDocument& Document::layout_node_arena()
 {
     // Created on first layout node so documents that never build a layout tree (e.g. temporary
     // fragment-parsing documents) skip the Rust arena round-trip entirely.
     if (!m_layout_node_arena) {
-        m_layout_node_arena = make_ref_counted<Layout::NodeArena>(style_computer().style_engine().render_document());
-        m_layout_node_arena->set_document({}, this);
+        m_layout_node_arena = style_computer().style_engine().render_document();
         Layout::RustFFI::document_host_set_document(m_layout_node_arena->host(), this);
         Layout::RustFFI::document_host_set_paint_preparation_host(m_layout_node_arena->host(), paint_preparation_host_callbacks());
-        m_layout_node_arena->start_reporting_box_presence({});
     }
     return *m_layout_node_arena;
+}
+
+Optional<CSSPixelSize> Document::size_of_content() const
+{
+    CSSPixelSize size;
+    if (!Layout::RustFFI::rust_dom_document_size_of_content(this, &size))
+        return {};
+    return size;
 }
 
 void Document::set_needs_full_layout_tree_update()
@@ -464,12 +469,11 @@ bool Document::is_running_update_layout() const
 void Document::finalize()
 {
     if (m_layout_node_arena)
-        m_layout_node_arena->stop_reporting_box_presence({});
+        Layout::RustFFI::document_host_note_document_is_finalizing(m_layout_node_arena->host());
     tear_down_layout_tree();
     if (m_layout_node_arena) {
         Layout::RustFFI::document_host_clear_callbacks(m_layout_node_arena->host());
         VERIFY(Layout::RustFFI::render_state_live_slot_count(m_layout_node_arena->host()) == 0);
-        m_layout_node_arena->set_document({}, nullptr);
     }
     Base::finalize();
     HTML::main_thread_event_loop().unregister_document({}, *this);
@@ -501,9 +505,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_style_computer);
 
     visitor.visit(m_font_computer);
-
-    if (m_layout_node_arena)
-        m_layout_node_arena->visit_edges(visitor);
 
     visitor.visit(m_devtools_console);
 }

@@ -38,7 +38,6 @@ use crate::painting::paint_read::{GeometryRead, PaintRead, PaintRow};
 use crate::painting::record::change_ticks::RowPaintChange;
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
-use std::ffi::c_void;
 use std::hash::Hash;
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
@@ -769,59 +768,39 @@ impl InvalidatedAncestor {
     };
 }
 
-/// The callback records box presence for the document (identity 0), embed elements and
-/// hosts without a DOM node table. It must not reenter the arena.
-#[derive(Clone, Copy)]
-pub(crate) struct BoxPresenceHost(*mut c_void, unsafe extern "C" fn(*mut c_void, u32, u8));
-
-// SAFETY: The arena calls the host only outside a job of its render state, which queues what the host is to hear and
-// pays it on the host's thread once it is over (see [`LayoutNodeArena::queue_box_presence`]).
-unsafe impl Send for BoxPresenceHost {}
-
-// SAFETY: The arena only carries the host's context and callback, to hand them out with what the host is due to hear.
-// Only [`DueBoxPresence::tell`], on the host's thread, calls the callback, so a shared arena reaches nothing of the host.
-unsafe impl Sync for BoxPresenceHost {}
-
-/// What the host is to hear of the boxes the nodes a change changed have: each node's identity, 0 for the document,
-/// and what boxes it has, as the change left them.
-#[derive(Default)]
-pub(crate) struct DueBoxPresence {
-    host: Option<BoxPresenceHost>,
-    nodes: Vec<(u32, u8)>,
+/// What boxes a node has, as a change left them.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct BoxPresence {
+    /// The identity of the node, or none for the document.
+    pub(crate) style_node: Option<StyleNodeID>,
+    /// Whether a row is bound to the node.
+    pub(crate) has_layout_box: bool,
+    /// Whether the bound row has a committed box.
+    pub(crate) has_committed_box: bool,
 }
 
-impl DueBoxPresence {
-    pub(crate) fn is_empty(&self) -> bool {
-        self.nodes.is_empty()
-    }
-
-    /// Tells the host, if it listens.
-    pub(crate) fn tell(self, main_thread: &MainThread) {
-        let Some(BoxPresenceHost(context, callback)) = self.host else {
-            return;
+/// Tells the nodes of the document which of them have boxes now.
+pub(super) fn tell_nodes_of_boxes(main_thread: &mut MainThread<'_>, nodes: Vec<BoxPresence>) {
+    let Some(host) = main_thread.host() else {
+        return;
+    };
+    let Some(document) = host.host_tables().document_told_of_boxes() else {
+        return;
+    };
+    for boxes in nodes {
+        let node = match boxes.style_node {
+            Some(style_node) => host.engine_memo().style_nodes.node(style_node),
+            None => Some(document),
         };
-        for (style_node, bits) in self.nodes {
-            // The document has no style identity. An embed element needs its rendering
-            // change steps, which the callback runs. For the rest the callback would just look
-            // up the node in this same table and set these two flags.
-            if let Some(host) = main_thread.host()
-                && let Some(id) = StyleNodeID::from_raw(style_node)
-            {
-                let Some(node) = host.engine_memo().style_nodes.node(id) else {
-                    continue;
-                };
-                if node.class_id() != NodeClassId::HTMLEmbedElement {
-                    node.cpp_flags().set_box_presence(
-                        bits & BOX_PRESENCE_HAS_LAYOUT_BOX != 0,
-                        bits & BOX_PRESENCE_HAS_COMMITTED_BOX != 0,
-                    );
-                    continue;
-                }
-            }
-
-            // SAFETY: Registration and unregistration keep the host context live, and the host does not reenter the
-            // arena.
-            unsafe { callback(context, style_node, bits) };
+        let Some(node) = node else {
+            continue;
+        };
+        let flags = node.cpp_flags();
+        let had_layout_box = flags.has_layout_box();
+        flags.set_box_presence(boxes.has_layout_box, boxes.has_committed_box);
+        // NB: The documents of the unit tests have no embed elements.
+        if !cfg!(test) && had_layout_box != boxes.has_layout_box && node.class_id() == NodeClassId::HTMLEmbedElement {
+            crate::html::embed::rendering_changed(main_thread, node);
         }
     }
 }
@@ -835,11 +814,6 @@ struct ArenaStyleEngine(crate::css::style::StyleEngineHandle);
 // mutable borrow of the engine takes the arena exclusively (see [`LayoutNodeArena::with_style_store`] and
 // [`LayoutNodeArena::with_style_engine`]). What the handle asks of every borrow of the engine still holds.
 unsafe impl Sync for ArenaStyleEngine {}
-
-/// A row is bound to the node.
-pub const BOX_PRESENCE_HAS_LAYOUT_BOX: u8 = 1 << 0;
-/// The bound row has a committed box.
-pub const BOX_PRESENCE_HAS_COMMITTED_BOX: u8 = 1 << 1;
 
 /// Whether `a` and `b` hold equal payloads in the inherited groups, which are all an anonymous box inherits.
 fn style_payloads_equal_in_inherited_groups(a: Option<LayoutStyleRef>, b: Option<LayoutStyleRef>) -> bool {
@@ -1544,7 +1518,6 @@ pub(crate) struct LayoutNodeArena {
     /// The style engine the document registered, which owns the records rows are built from;
     /// null when it registered none, as in a layout test.
     style_engine: ArenaStyleEngine,
-    box_presence_host: Option<BoxPresenceHost>,
     /// The nodes whose boxes a running tree build or layout write changed, which the host hears of
     /// once it is over, or `None` while none runs.
     queued_box_presence: Option<Vec<BoundNode>>,
@@ -1828,7 +1801,6 @@ impl LayoutNodeArena {
             viewport_scroll_offset: CssPixelPoint::default(),
             document_style_node: (None),
             style_engine: ArenaStyleEngine(crate::css::style::StyleEngineHandle::null()),
-            box_presence_host: None,
             queued_box_presence: None,
             suppresses_viewport_scrolling: false,
             force_dark_enabled: false,
@@ -5686,42 +5658,36 @@ impl LayoutNodeArena {
         self.set_node_flag(slot, NodeFlag::InsetsUseAnchorFunctions, insets_use_anchor_functions);
     }
 
-    pub(crate) fn set_box_presence_host(&mut self, host: Option<BoxPresenceHost>) {
-        self.box_presence_host = host;
-    }
-
-    /// What boxes the node bound to `row` has. An invalid row means the node has none.
-    fn box_presence_bits(&self, row: NodeSlotId) -> u8 {
-        if row.is_invalid() {
-            return 0;
-        }
-        let mut bits = BOX_PRESENCE_HAS_LAYOUT_BOX;
-        if self.paintable_rows().paintable_row_is_populated(row) {
-            bits |= BOX_PRESENCE_HAS_COMMITTED_BOX;
-        }
-        bits
-    }
-
     /// Queues what the host is to hear of the boxes `node` has now, once the change under way is over. No row list may
     /// be borrowed here. A pseudo-element's boxes stay unmirrored, since nothing on the DOM side reads them as a bit.
     fn notify_box_presence(&mut self, node: BoundNode) {
-        if self.box_presence_host.is_none() {
-            return;
+        if let Some(queued) = self.box_presence_queue() {
+            queued.push(node);
         }
-        self.queued_box_presence
-            .as_mut()
-            .expect("boxes change only in a change that queues what the host hears of them")
-            .push(node);
     }
 
-    /// The identity of `node`, 0 for the document, and what boxes it has, for a node whose boxes the host mirrors.
-    fn box_presence_of(&self, node: BoundNode) -> Option<(u32, u8)> {
+    /// Where the change under way notes the nodes whose boxes it changes. The unit tests change boxes outside a change.
+    fn box_presence_queue(&mut self) -> Option<&mut Vec<BoundNode>> {
+        assert!(
+            self.queued_box_presence.is_some() || cfg!(test),
+            "boxes change only in a change that queues what the host hears of them"
+        );
+        self.queued_box_presence.as_mut()
+    }
+
+    /// What boxes `node` has, if the host mirrors them.
+    fn box_presence_of(&self, node: BoundNode) -> Option<BoxPresence> {
         let (style_node, row) = match node {
-            BoundNode::Identity(style_node) => (style_node.raw(), self.bound_row(style_node)),
-            BoundNode::Document => (0, self.bound_viewport_row()),
+            BoundNode::Identity(style_node) => (Some(style_node), self.bound_row(style_node)),
+            BoundNode::Document => (None, self.bound_viewport_row()),
             BoundNode::PseudoElement(..) => return None,
         };
-        Some((style_node, self.box_presence_bits(row)))
+        let has_layout_box = !row.is_invalid();
+        Some(BoxPresence {
+            style_node,
+            has_layout_box,
+            has_committed_box: has_layout_box && self.paintable_rows().paintable_row_is_populated(row),
+        })
     }
 
     /// Holds back what the host hears of the boxes nodes gain and lose until the tree build or
@@ -5733,19 +5699,12 @@ impl LayoutNodeArena {
 
     /// What the host is to hear of the boxes the nodes the finished change changed have now. A node it unbound and
     /// bound again is told once per change, each time with its final state.
-    pub(crate) fn take_queued_box_presence(&mut self) -> DueBoxPresence {
+    pub(crate) fn take_queued_box_presence(&mut self) -> Vec<BoxPresence> {
         let queued = self.queued_box_presence.take().expect("a change queued box presence");
-        let Some(host) = self.box_presence_host else {
-            return DueBoxPresence::default();
-        };
-        let nodes = queued
+        queued
             .into_iter()
             .filter_map(|node| self.box_presence_of(node))
-            .collect();
-        DueBoxPresence {
-            host: Some(host),
-            nodes,
-        }
+            .collect()
     }
 
     /// Tells the host what boxes the node `row` can be bound to has now, after `row` gained or lost
@@ -8379,27 +8338,6 @@ pub(crate) fn prepare_subtree_for_detach(host_calls: HostCalls<'_>, arena: &mut 
     }
 }
 
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread. The host must stay registered only while
-/// its context is live, and must not reenter the arena from the callback.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_set_box_presence_host(
-    host: &DocumentHost,
-    context: *mut c_void,
-    callback: unsafe extern "C" fn(*mut c_void, u32, u8),
-) {
-    queue(
-        host,
-        LayoutChange::SetBoxPresenceHost(Some(BoxPresenceHost(context, callback))),
-    );
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_clear_box_presence_host(host: &DocumentHost) {
-    queue(host, LayoutChange::SetBoxPresenceHost(None));
-}
-
 /// Forgets every callback the document registered with its host, as the document is finalized.
 #[unsafe(no_mangle)]
 pub extern "C" fn document_host_clear_callbacks(host: &DocumentHost) {
@@ -8633,7 +8571,6 @@ mod tests {
     use crate::layout::node_data::{NodeConstructionFacts, NodeFlag, NodeKind, NodeSlotId};
     use crate::layout::{CssPixels, fragment_tree};
     use crate::painting::paint_read::{GeometryRead, PaintRead};
-    use std::ffi::c_void;
 
     fn test_construction_facts() -> NodeConstructionFacts {
         test_construction_facts_with_kind(NodeKind::Box)
@@ -8795,50 +8732,41 @@ mod tests {
     }
 
     #[test]
-    fn the_box_presence_host_hears_each_change_to_a_nodes_boxes() {
-        use super::{BOX_PRESENCE_HAS_COMMITTED_BOX, BOX_PRESENCE_HAS_LAYOUT_BOX};
+    fn each_change_to_a_nodes_boxes_is_owed_to_the_host() {
         use crate::css::style::tree::StyleNodeID;
-        unsafe extern "C" fn record(context: *mut c_void, style_node: u32, bits: u8) {
-            // SAFETY: The test registers a live Vec as the context, and reads it only after unregistering.
-            unsafe { &mut *context.cast::<Vec<(u32, u8)>>() }.push((style_node, bits));
-        }
-        let mut reports: Vec<(u32, u8)> = Vec::new();
+        let mut reports = Vec::new();
         let mut arena = LayoutNodeArena::new();
-        arena.set_box_presence_host(Some(super::BoxPresenceHost(
-            std::ptr::from_mut(&mut reports).cast::<c_void>(),
-            record,
-        )));
         let element = StyleNodeID::element(3);
         let row = arena.allocate(NodeConstructionFacts {
             style_node: element.raw(),
             ..test_construction_facts()
         });
-        fn in_a_change(arena: &mut LayoutNodeArena, change: impl FnOnce(&mut LayoutNodeArena)) {
+        let mut in_a_change = |change: &dyn Fn(&mut LayoutNodeArena)| {
             arena.queue_box_presence();
-            change(arena);
-            arena
-                .take_queued_box_presence()
-                .tell(&crate::stage::MainThread::for_test());
-        }
-        in_a_change(&mut arena, |arena| arena.bind_row(row));
-        in_a_change(&mut arena, |arena| arena.populate_paintable_row(row));
-        in_a_change(&mut arena, |arena| arena.clear_committed_box(row));
-        in_a_change(&mut arena, |arena| {
+            change(&mut arena);
+            reports.extend(arena.take_queued_box_presence());
+        };
+        in_a_change(&|arena| arena.bind_row(row));
+        in_a_change(&|arena| arena.populate_paintable_row(row));
+        in_a_change(&|arena| arena.clear_committed_box(row));
+        in_a_change(&|arena| {
             arena
                 .free_subtree(row)
                 .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
         });
-        arena.set_box_presence_host(None);
 
-        let both = BOX_PRESENCE_HAS_LAYOUT_BOX | BOX_PRESENCE_HAS_COMMITTED_BOX;
-        let element = element.raw();
+        let boxes = |has_layout_box, has_committed_box| super::BoxPresence {
+            style_node: Some(element),
+            has_layout_box,
+            has_committed_box,
+        };
         assert_eq!(
             reports,
             [
-                (element, BOX_PRESENCE_HAS_LAYOUT_BOX),
-                (element, both),
-                (element, BOX_PRESENCE_HAS_LAYOUT_BOX),
-                (element, 0),
+                boxes(true, false),
+                boxes(true, true),
+                boxes(true, false),
+                boxes(false, false),
             ]
         );
     }
@@ -8847,11 +8775,6 @@ mod tests {
     fn a_change_that_forgets_a_style_node_owes_the_host_its_box_presence() {
         use crate::css::style::tree::StyleNodeID;
         use crate::layout::layout_changes::LayoutChange;
-        unsafe extern "C" fn record(context: *mut c_void, style_node: u32, bits: u8) {
-            // SAFETY: The test registers a live Vec as the context, and reads it only after unregistering.
-            unsafe { &mut *context.cast::<Vec<(u32, u8)>>() }.push((style_node, bits));
-        }
-        let mut reports: Vec<(u32, u8)> = Vec::new();
         let mut arena = LayoutNodeArena::new();
         let element = StyleNodeID::element(3);
         let row = arena.allocate(NodeConstructionFacts {
@@ -8859,17 +8782,14 @@ mod tests {
             ..test_construction_facts()
         });
         arena.bind_row(row);
-        arena.set_box_presence_host(Some(super::BoxPresenceHost(
-            std::ptr::from_mut(&mut reports).cast::<c_void>(),
-            record,
-        )));
 
         let owed = LayoutChange::ForgetStyleNodes(smallvec::smallvec![element]).apply_owing(&mut arena);
-        assert!(reports.is_empty(), "the change tells the host nothing while it applies");
-        assert!(!owed.is_empty());
-        owed.pay(&mut crate::stage::MainThread::for_test());
-        arena.set_box_presence_host(None);
-        assert_eq!(reports, [(element.raw(), 0)]);
+        let no_boxes = super::BoxPresence {
+            style_node: Some(element),
+            has_layout_box: false,
+            has_committed_box: false,
+        };
+        assert_eq!(owed.box_presence(), [no_boxes]);
 
         arena
             .free_subtree(row)

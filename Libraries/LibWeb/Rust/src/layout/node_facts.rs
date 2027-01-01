@@ -6,7 +6,10 @@
 
 use super::formatting_context::{PixelFraction, ReplacedIntrinsicSize};
 use super::*;
+use crate::css::style::scope_sheets::layout_node_arena_host;
 use crate::css::style::{NaturalSize, ReplacedContentInput};
+use crate::dom::cssom_view::{document_element, forced_read, layout_node};
+use crate::dom::entry_node::EntryNode;
 use crate::painting::paint_read::{GeometryRead as _, PaintRead, PaintRow as _};
 
 #[inline]
@@ -2350,27 +2353,28 @@ fn is_in_viewport_fixed_box(rows: &impl PaintRead, id: NodeSlotId, root: NodeSlo
     false
 }
 
-/// Writes the size that the document's content asks for to `size` and returns true, or returns false if no layout
-/// measured it or the document element, whose style node is `document_element`, has no committed box. The width is the
-/// inline size the last full layout measured.
+/// Writes the size that the content of `document` asks for to `size` and returns true, for a page that is as big as its
+/// content, as the popup of an extension is. Returns false if no layout measured it or the document element has no
+/// committed box. The content is as wide as its max-content width at the last full layout, or as its positioned boxes
+/// reach at that width, and as tall as it is at the width the page has. The layout of the document has to be up to date.
 #[unsafe(no_mangle)]
-pub extern "C" fn render_state_size_of_content(
-    host: &crate::render_state::DocumentHost,
-    read: &crate::render_state::BegunRead,
-    document_element: u32,
+pub extern "C" fn rust_dom_document_size_of_content(
+    document: EntryNode<'_>,
     size: &mut crate::layout::FfiCssPixelSize,
 ) -> bool {
-    let Some(width) = super::shell_reads::read_arena(host, read, (), |arena, ()| arena.content_inline_size()) else {
-        return false;
-    };
-    let identities = host.row_identities(read);
-    let Some(root) = crate::css::style::tree::StyleNodeID::from_raw(document_element)
-        .and_then(|style_node| identities.bound_row(style_node))
-        .filter(|&row| identities.shell_facts(row).is_some())
+    let (main_thread, document) = document.enter();
+    let (Some(host), Some(document_element)) = (layout_node_arena_host(document, false), document_element(document))
     else {
         return false;
     };
-    let height = host.read_rows(read, true, |rows| {
+    let Some(width) = super::shell_reads::read_arena(host, forced_read(), (), |arena, ()| arena.content_inline_size())
+    else {
+        return false;
+    };
+    let Some(root) = layout_node(&main_thread, host, document_element) else {
+        return false;
+    };
+    let height = host.read_rows(forced_read(), true, |rows| {
         if !rows.paintable_row_is_populated(root) {
             return None;
         }
