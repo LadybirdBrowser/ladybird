@@ -100,9 +100,9 @@ void ConnectionFromClient::connect_to_compositor(ReplacesLostConnection replaces
     //     connection, which would be lost as well while the browser has yet to notice that the Compositor is gone.
     if (replaces_lost_connection == ReplacesLostConnection::No && !take_up_compositor_connection(channel.value().first))
         return;
-    m_compositor_generation = {};
+    auto previous_compositor_generation = exchange(m_compositor_generation, {});
     auto request = ++m_last_compositor_connection_request;
-    async_request_compositor_connection(channel.value().second, agent_requests().track([this, request, replaces_lost_connection, end = move(channel.value().first)](IPC::ReplyOr<u64> compositor_generation) {
+    async_request_compositor_connection(channel.value().second, agent_requests().track([this, request, previous_compositor_generation, replaces_lost_connection, end = move(channel.value().first)](IPC::ReplyOr<u64> compositor_generation) {
         if (request != m_last_compositor_connection_request)
             return;
         if (compositor_generation.is_error()) {
@@ -110,6 +110,9 @@ void ConnectionFromClient::connect_to_compositor(ReplacesLostConnection replaces
             return;
         }
         m_compositor_generation = compositor_generation.value();
+        // NB: A connection that was lost before its answer came may have been to the same Compositor.
+        if (previous_compositor_generation.has_value() && m_compositor_generation != previous_compositor_generation)
+            m_compositor_connection_losses.forget();
         if (replaces_lost_connection == ReplacesLostConnection::Yes && take_up_compositor_connection(end))
             m_page_host->compositor_process_reconnected();
     }));
