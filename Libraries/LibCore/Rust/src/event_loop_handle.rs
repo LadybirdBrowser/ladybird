@@ -192,6 +192,10 @@ impl<T: 'static> LoopBoundWeak<T> {
     }
 }
 
+// The longest delay that a timer posts an event with. The loop keeps an event until it comes, even if the timer is gone
+// by then, so a timer with a later deadline posts another event each time one comes.
+const LONGEST_EVENT_DELAY: Duration = Duration::from_seconds(60);
+
 struct TimerState {
     active: bool,
     interval: Duration,
@@ -310,7 +314,8 @@ impl TimerShared {
         if state.pending_event_time.is_some_and(|time| time <= state.deadline) {
             return;
         }
-        state.pending_event_time = Some(state.deadline);
+        let delay = delay.min(LONGEST_EVENT_DELAY);
+        state.pending_event_time = Some(MonotonicTime::now() + delay);
         state.last_event = state.last_event.wrapping_add(1);
         let event = state.last_event;
         let weak_shared = Arc::downgrade(shared);
