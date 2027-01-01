@@ -30,7 +30,6 @@ use crate::bindings::interface::{
     Ref, Wrappable, allocate, implementation_of, with_temporary_execution_context_and_callbacks,
 };
 use crate::bindings::promise::{TaskSource, get_promise_for_wait_for_all, queue_a_task};
-use crate::bindings::setlike::with_context_of_set;
 use crate::bindings::setlike::{Setlike, WorldEntries};
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, on_main_thread};
@@ -207,10 +206,8 @@ impl FontFaceSet {
 
         self.font_faces.borrow_mut(vm).push(font);
         if !font.is_hidden() {
-            with_call_context(vm, self.realm, |cx| {
-                self.set_entries.for_each_live(vm, |set| {
-                    set.set_add(vm, with_context_of_set(cx, set, |cx| font.wrapper(cx)));
-                });
+            self.set_entries.for_each_live(vm, |cx, set| {
+                set.set_add(vm, font.wrapper(cx));
             });
         }
         font.did_join_set(vm, self.this());
@@ -325,17 +322,13 @@ impl FontFaceSet {
                 .any(|(ordered, entry)| ordered != entry);
         if order_changed {
             *self.font_faces.borrow_mut(vm) = ordered_font_faces.to_vec();
-            with_call_context(vm, self.realm, |cx| {
-                self.set_entries.for_each_live(vm, |set| {
-                    set.set_clear(vm);
-                    with_context_of_set(cx, set, |cx| {
-                        for font_face in ordered_font_faces.values().iter() {
-                            if !font_face.is_hidden() {
-                                set.set_add(vm, font_face.wrapper(cx));
-                            }
-                        }
-                    });
-                });
+            self.set_entries.for_each_live(vm, |cx, set| {
+                set.set_clear(vm);
+                for font_face in ordered_font_faces.values().iter() {
+                    if !font_face.is_hidden() {
+                        set.set_add(vm, font_face.wrapper(cx));
+                    }
+                }
             });
         }
         // Layer precedence affects rendering. FontFaceSet iteration keeps its document order.
@@ -394,10 +387,8 @@ impl FontFaceSet {
 
     fn did_remove_from_set_entries(&self, vm: &Vm, font: Ref<FontFace>) {
         if !font.is_hidden() {
-            with_call_context(vm, self.realm, |cx| {
-                self.set_entries.for_each_live(vm, |set| {
-                    set.set_remove(vm, with_context_of_set(cx, set, |cx| font.wrapper(cx)));
-                });
+            self.set_entries.for_each_live(vm, |cx, set| {
+                set.set_remove(vm, font.wrapper(cx));
             });
         }
         font.did_leave_set(vm, self.this());

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    removeTestErrorHandler();
+    const errors = [];
+    addEventListener("error", event => {
+        errors.push(event.error);
+        event.preventDefault();
+    });
+    class Other extends HTMLButtonElement {
+        constructor() {
+            super();
+            return document.createElement("button");
+        }
+    }
+    customElements.define("x-other", Other, { extends: "button" });
+</script>
+<button is="x-other"></button>
+<script>
+    test(() => {
+        println(`errors: ${errors.length}`);
+        println(`TypeError of this realm: ${errors[0] instanceof TypeError}`);
+        println(`upgraded: ${document.querySelector("button").matches(":defined")}`);
+    });
+</script>

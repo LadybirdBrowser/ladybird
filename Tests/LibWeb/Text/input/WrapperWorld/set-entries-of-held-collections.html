@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const inWorld = source => internals.evaluateInWorld("extension", source);
+        const range = new Range();
+        const face = new FontFace("Example", "local(Example)");
+        window.highlight = new Highlight();
+        CSS.highlights.set("example", highlight);
+
+        // While script of the extension holds an iterator, its own collection follows the changes that the page makes.
+        inWorld(`
+            globalThis.fonts = document.fonts.values();
+            globalThis.ranges = CSS.highlights.get("example").values();
+        `);
+        document.fonts.add(face);
+        highlight.add(range);
+        println(`font: ${inWorld("globalThis.font = fonts.next().value; font instanceof FontFace")}`);
+        println(`range: ${inWorld("globalThis.range = ranges.next().value; range instanceof Range")}`);
+        println(`objects of the page: ${inWorld("font") === face}, ${inWorld("range") === range}`);
+
+        inWorld(`
+            globalThis.fonts = document.fonts.values();
+            globalThis.ranges = CSS.highlights.get("example").values();
+        `);
+        document.fonts.delete(face);
+        highlight.delete(range);
+        println(`no fonts left: ${inWorld("fonts.next().done")}`);
+        println(`no ranges left: ${inWorld("ranges.next().done")}`);
+    });
+</script>

@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // An error of a property setter of a legacy platform object is of the realm of the code that used it.
+    test(() => {
+        const errorInExtension = internals.evaluateInWorld("extension", `(object, steps) => {
+            try {
+                steps(object);
+            } catch (error) {
+                return error.name + " of the extension: " + (error instanceof DOMException || error instanceof TypeError);
+            }
+            return "no error";
+        }`);
+        const inExtension = source => internals.evaluateInWorld("extension", source);
+        println(`invalid name: ${errorInExtension(document.body.dataset, inExtension(`object => { object["a-b"] = ""; }`))}`);
+        println(`value that does not convert: ${errorInExtension(document.body.dataset, inExtension(`object => { object.a = Symbol(); }`))}`);
+        println(`item of another type: ${errorInExtension(document.createElement("select").options, inExtension(`object => { object[0] = {}; }`))}`);
+    });
+</script>

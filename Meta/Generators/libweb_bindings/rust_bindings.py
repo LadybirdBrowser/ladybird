@@ -1275,6 +1275,7 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
         is_host_instance_of, raw_native, raw_native_returning_result, HostAddress, HostMember, HostMemberKind,
         HostReceiver, NodeClassIds,
     };
+    use crate::bindings::world::with_call_context;
     use crate::bindings::world_boundary::web_native;
     use crate::bindings::host_member::{host_adapter, host_member};
     use libweb_rust::dom::direct_getters::node_class_id_range;
@@ -2072,7 +2073,7 @@ def write_rust_namespace(out: TextIO, context: GenerationContext, interface: Int
             )
         )
     if "WithInitializer" in interface.extended_attributes:
-        out.write("        CallContext::new(vm, realm).with_brand(|cx| Implementation::initialize(cx, object));\n")
+        out.write("        with_call_context(vm, realm, |cx| Implementation::initialize(cx, object));\n")
     out.write("    }\n}\n")
 
 
@@ -2233,29 +2234,30 @@ def write_rust_item_value(
     getter = indexed_property_getter.operation
     return_type = getter.operation.return_type
     what = f"the indexed property getter of {interface.name}"
-    conversion = rust_to_js_value(return_type.without_nullable(), "value", "&cx", context, what)
+    conversion = rust_to_js_value(return_type.without_nullable(), "value", "cx", context, what)
     if return_type.nullable:
-        value_steps = f"""let Ok(Some(value)) = cx.with_brand(|cx| Implementation::{getter.method}(&implementation, cx, index)) else {{
-            return None;
-        }};"""
+        value_steps = f"""let Ok(Some(value)) = Implementation::{getter.method}(&implementation, cx, index) else {{
+                return None;
+            }};"""
     else:
         # NB: A getter that does not return a nullable type has no value for an index that is not a supported one.
-        value_steps = f"""let Ok(length) = cx.with_brand(|cx| Implementation::{indexed_property_getter.length_method}(&implementation, cx)) else {{
-            return None;
-        }};
-        if index >= length {{
-            return None;
-        }}
-        let Ok(value) = cx.with_brand(|cx| Implementation::{getter.method}(&implementation, cx, index)) else {{
-            return None;
-        }};"""
+        value_steps = f"""let Ok(length) = Implementation::{indexed_property_getter.length_method}(&implementation, cx) else {{
+                return None;
+            }};
+            if index >= length {{
+                return None;
+            }}
+            let Ok(value) = Implementation::{getter.method}(&implementation, cx, index) else {{
+                return None;
+            }};"""
     out.write(
         f"""
     pub(crate) fn {item_value_entry_point(interface)}(vm: &Vm, wrapper: Gc<Object>, index: u32) -> Option<Value> {{
         let implementation = {legacy_property_receiver(interface, context)};
-        let cx = CallContext::new(vm, wrapper.shape().realm());
-        {value_steps}
-        Some({conversion}.expect("converting an object to a JS value does not throw"))
+        with_call_context(vm, wrapper.shape().realm(), |cx| {{
+            {value_steps}
+            Some({conversion}.expect("converting an object to a JS value does not throw"))
+        }})
     }}
 """
     )
@@ -2285,7 +2287,7 @@ def write_rust_indexed_property_setter(
         keeps_cells_alive=True,
     )
     calls = [
-        f"cx.with_brand(|cx| Implementation::{method}(&implementation, cx, index, value))"
+        f"with_call_context(vm, cx.realm(), |cx| Implementation::{method}(&implementation, cx, index, value))"
         for method in ("set_value_of_new_indexed_property", "set_value_of_existing_indexed_property")
     ]
     if setter.has_ce_reactions:
@@ -2324,7 +2326,7 @@ def write_rust_named_properties(
     if getter.operation.name:
         return_type = return_type.without_nullable()
         getter_result = "Ok(Some(value))"
-    conversion = rust_to_js_value(return_type, "value", "&cx", context, what)
+    conversion = rust_to_js_value(return_type, "value", "cx", context, what)
     out.write(
         f"""
     pub(crate) fn {named_item_value_entry_point(interface)}(
@@ -2334,12 +2336,12 @@ def write_rust_named_properties(
     ) -> Option<Value> {{
         let name = Utf16String::from(name);
         let implementation = {legacy_property_receiver(interface, context)};
-        let cx = CallContext::new(vm, wrapper.shape().realm());
-        let {getter_result} = cx.with_brand(|cx| Implementation::{getter.method}(&implementation, cx, name)) else {{
-            return None;
-        }};
-        let value = {conversion}.expect("converting a named property value to a JS value does not throw");
-        Some(value)
+        with_call_context(vm, wrapper.shape().realm(), |cx| {{
+            let {getter_result} = Implementation::{getter.method}(&implementation, cx, name) else {{
+                return None;
+            }};
+            Some({conversion}.expect("converting a named property value to a JS value does not throw"))
+        }})
     }}
 
     pub(crate) fn {supported_property_names_entry_point(interface)}(
@@ -2348,10 +2350,11 @@ def write_rust_named_properties(
         names: &mut Vec<Utf16FlyString>,
     ) {{
         let implementation = {legacy_property_receiver(interface, context)};
-        let cx = CallContext::new(vm, wrapper.shape().realm());
-        for name in cx.with_brand(|cx| Implementation::supported_property_names(&implementation, cx)) {{
-            names.push(Utf16FlyString::from_utf16_string(&name));
-        }}
+        with_call_context(vm, wrapper.shape().realm(), |cx| {{
+            for name in Implementation::supported_property_names(&implementation, cx) {{
+                names.push(Utf16FlyString::from_utf16_string(&name));
+            }}
+        }});
     }}
 
     pub(crate) fn {is_supported_property_name_entry_point(interface)}(
@@ -2361,8 +2364,9 @@ def write_rust_named_properties(
     ) -> bool {{
         let name = Utf16String::from(name);
         let implementation = {legacy_property_receiver(interface, context)};
-        let cx = CallContext::new(vm, wrapper.shape().realm());
-        cx.with_brand(|cx| Implementation::is_supported_property_name(&implementation, cx, &name))
+        with_call_context(vm, wrapper.shape().realm(), |cx| {{
+            Implementation::is_supported_property_name(&implementation, cx, &name)
+        }})
     }}
 """
     )
@@ -2381,7 +2385,7 @@ def write_rust_named_properties(
         )
         for hook, entry_point in named_property_setter_hooks_and_entry_points(interface, setter):
             method = setter.method if setter.operation.name else hook
-            call = f"cx.with_brand(|cx| Implementation::{method}(&implementation, cx, name, idl_value))"
+            call = f"with_call_context(vm, cx.realm(), |cx| Implementation::{method}(&implementation, cx, name, idl_value))"
             if "CEReactions" in setter.operation.extended_attributes:
                 call = with_ce_reactions(call)
             out.write(
@@ -2404,7 +2408,7 @@ def write_rust_named_properties(
             )
     if named_properties.deleter is not None:
         deleter = named_properties.deleter
-        call = f"cx.with_brand(|cx| Implementation::{deleter.method}(&implementation, cx, name))"
+        call = f"with_call_context(vm, cx.realm(), |cx| Implementation::{deleter.method}(&implementation, cx, name))"
         if "CEReactions" in deleter.operation.extended_attributes:
             call = with_ce_reactions(call)
         out.write(
@@ -3637,13 +3641,13 @@ def write_rust_wrap_for_cpp(out: TextIO, context: GenerationContext, usage: Defi
     interface_name: u16,
     cell: *mut core::ffi::c_void,
 ) -> *mut core::ffi::c_void {{
-    use crate::bindings::CallContext;
     #[allow(unused_imports)]
     use crate::bindings::interface::{{cell_from_abi, cell_if_abi, realm_argument, wrap}};
+    use crate::bindings::world::with_call_context;
 
     // SAFETY: The caller passes a live realm.
     let (vm, realm) = unsafe {{ realm_argument(realm) }};
-    let wrapper = CallContext::new(vm, realm).with_brand(|cx| match interface_name {{
+    let wrapper = with_call_context(vm, realm, |cx| match interface_name {{
 {arms}        _ => unreachable!("LibWeb's C++ code names no other interface that is implemented in Rust"),
     }});
     wrapper.as_ptr().cast()

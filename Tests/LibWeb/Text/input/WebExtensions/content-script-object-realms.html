@@ -102,8 +102,13 @@
                     results.push(this);
                 }
             }
-            for (const callback of [trappedFunction, revocableFunction.proxy]) {
-                const get = Promise.prototype.then.bind(RecordedPromise.resolve({}), callback);
+            const getters = [trappedFunction, revocableFunction.proxy].map(callback =>
+                Promise.prototype.then.bind(RecordedPromise.resolve({}), callback)
+            );
+            const { promise, resolve } = Promise.withResolvers();
+            results.push(promise);
+            getters.push(resolve.bind(null, { then: revocableFunction.proxy }));
+            for (const get of getters) {
                 const detail = Object.defineProperty({}, "x", { enumerable: true, get });
                 dispatchEvent(new CustomEvent("with-callback", { detail }));
             }
