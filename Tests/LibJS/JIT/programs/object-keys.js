@@ -39,3 +39,26 @@ const proxy = new Proxy(item(4), {
 });
 check(proxy, "1,2,1,3");
 print(calls);
+
+function lists(object) {
+    return [
+        Object.keys(object),
+        Object.getOwnPropertyNames(object),
+        Object.getOwnPropertySymbols(object),
+        Reflect.ownKeys(object),
+    ];
+}
+for (let i = 0; i < 500; ++i) {
+    const [keys, names, symbols, all] = lists(item(i));
+    if (keys.join() !== "a" || names.join() !== "a,hidden") throw new Error("wrong string keys");
+    if (symbols.length !== 1 || symbols[0] !== symbol || all[2] !== symbol) throw new Error("wrong symbol keys");
+    if (all[0] !== "a" || all[1] !== "hidden") throw new Error("wrong key order");
+    keys[0] = "changed";
+    names.reverse();
+    symbols.pop();
+    all.length = 0;
+}
+const indexed = item(1);
+indexed[2] = 4;
+print(lists(indexed)[0].join());
+print(lists(proxy)[3][2] === symbol);

@@ -577,6 +577,8 @@ pub struct CallFeedbackSnapshot {
 pub struct OwnKeysSnapshot {
     pub shape: CellId,
     pub count: i32,
+    /// The tagged string and symbol values in enumeration order, if small and already cached.
+    pub keys: List<u64>,
 }
 
 /// A constructor whose construct JIT code can inline: a base constructor
