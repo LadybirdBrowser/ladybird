@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const otherHost = uniqueLocalhostHostname("media");
+
+        async function messageFor(status, hostname) {
+            const url = new URL(
+                await server.createEcho("GET", `/echo/media-error-message-${crypto.randomUUID()}`, {
+                    status,
+                    headers: { "Content-Type": "text/plain" },
+                    body: "This is not media data",
+                })
+            );
+            if (hostname) url.hostname = hostname;
+            const audio = new Audio();
+            audio.src = url;
+            await new Promise(resolve => audio.addEventListener("error", resolve));
+            return audio.error.message;
+        }
+
+        const messages = [];
+        for (const status of [200, 403, 404]) messages.push(await messageFor(status, otherHost));
+        println(`Messages for resources of another origin depend on the status: ${new Set(messages).size > 1}`);
+        println(`Message for a resource of this origin is empty: ${(await messageFor(403)) === ""}`);
+    });
+</script>

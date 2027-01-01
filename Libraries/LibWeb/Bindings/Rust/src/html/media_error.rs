@@ -19,6 +19,8 @@ use crate::bindings::world::BrandedCallContext;
 pub(crate) struct MediaError {
     pub(crate) code: u16,
     pub(crate) message: Utf16String,
+    /// What the statistics of the element show, also where script may not read it.
+    details: Utf16String,
 }
 
 impl Wrappable for MediaError {}
@@ -35,15 +37,24 @@ impl MediaError {
     }
 }
 
-pub(super) fn create_media_error(code: u8, message: &Utf16String) -> InterfaceObjectRef {
+pub(super) fn create_media_error(code: u8, message: &Utf16String, script_may_read_message: bool) -> InterfaceObjectRef {
     let code = code.into();
-    let message = message.clone();
-    interface_object_ref(allocate(Vm::of_this_thread(), |_| MediaError { code, message }))
+    let details = message.clone();
+    let message = if script_may_read_message {
+        message.clone()
+    } else {
+        Utf16String::default()
+    };
+    interface_object_ref(allocate(Vm::of_this_thread(), |_| MediaError {
+        code,
+        message,
+        details,
+    }))
 }
 
 pub(super) fn media_error_message(media_error: InterfaceObjectRef) -> Utf16String {
     interface_cell(&media_error)
         .implementation::<MediaError>()
-        .message
+        .details
         .clone()
 }

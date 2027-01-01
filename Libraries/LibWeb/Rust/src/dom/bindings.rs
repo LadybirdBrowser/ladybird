@@ -6585,6 +6585,7 @@ pub enum MediaFlag {
     /// https://html.spec.whatwg.org/multipage/media.html#show-poster-flag
     ShowPoster,
     ShowsStatistics,
+    HasCorsCrossOriginResponse,
 }
 
 impl MediaFlag {
@@ -6600,6 +6601,7 @@ impl MediaFlag {
             MediaFlag::PlaysMediaStream => crate::html::media::MEDIA_PLAYS_MEDIA_STREAM,
             MediaFlag::ShowPoster => crate::html::media::MEDIA_SHOW_POSTER,
             MediaFlag::ShowsStatistics => crate::html::media::MEDIA_SHOWS_STATISTICS,
+            MediaFlag::HasCorsCrossOriginResponse => crate::html::media::MEDIA_HAS_CORS_CROSS_ORIGIN_RESPONSE,
         }
     }
 }

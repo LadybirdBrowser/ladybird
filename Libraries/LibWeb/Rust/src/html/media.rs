@@ -400,6 +400,8 @@ pub const MEDIA_MUTED_STATE_IS_SET: u32 = 1 << 23;
 pub const MEDIA_SHOWS_STATISTICS: u32 = 1 << 24;
 /// Whether the page of the element holds a screen wake lock for it.
 pub const MEDIA_HOLDS_SCREEN_WAKE_LOCK: u32 = 1 << 25;
+/// Whether a response for the media resource was CORS-cross-origin, even if it supplied no media data.
+pub const MEDIA_HAS_CORS_CROSS_ORIGIN_RESPONSE: u32 = 1 << 26;
 
 /// The flags of a media element as it is created.
 pub const MEDIA_INITIAL_FLAGS: u32 = MEDIA_SHOW_POSTER | MEDIA_PAUSED | MEDIA_CAN_AUTOPLAY;
@@ -431,6 +433,7 @@ const _: () = {
         MEDIA_SOURCE_SELECTION_IS_WAITING,
         MEDIA_MUTED_STATE_IS_SET,
         MEDIA_SHOWS_STATISTICS,
+        MEDIA_HAS_CORS_CROSS_ORIGIN_RESPONSE,
     ];
     let mut seen = 0;
     let mut index = 0;
@@ -2321,6 +2324,7 @@ pub(super) fn forget_media_resource_specific_tracks(main_thread: &mut MayRunScri
     }
     release_active_video_sink(main_thread, element);
     media_core(&element).set(MEDIA_DATA_IS_CORS_CROSS_ORIGIN, false);
+    media_core(&element).set(MEDIA_HAS_CORS_CROSS_ORIGIN_RESPONSE, false);
     (ops().remove_all_audio_and_video_tracks.get(main_thread))(element.cell());
     update_audio_play_state(main_thread, element);
     if let Some(media_stream_playback) = media_stream_playback(&element) {
