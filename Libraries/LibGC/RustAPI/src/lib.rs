@@ -12,6 +12,7 @@
 //!   the visitor take them, and the compressed pointer encoding of [`member`].
 //! - [`WeakImpl`], weak references to cells, and [`ForeignCellRoot`], roots of cells by their address.
 //! - [`DefersCollections`], the guards that keep the heap from collecting.
+//! - [`walk`], the cells, the roots and the edges of a heap, for code that looks for cells it knows nothing of.
 //! - [`cell`], the header, type info, allocation and destruction of cells whose types Rust defines.
 //! - [`capi`], the raw declarations, for what the rest does not cover.
 
@@ -24,6 +25,7 @@ pub mod layout;
 pub mod member;
 pub mod root;
 pub mod visitor;
+pub mod walk;
 pub mod weak;
 
 /// Makes it an error for this thread to reach the heap, for one that runs beside the thread of a heap.

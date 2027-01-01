@@ -41,6 +41,10 @@ typedef void (*GCCallback)(void* context);
 // root_visitor only accepts cells and values, not possible values, and the callback must not allocate.
 typedef void (*GCGatherRootsCallback)(void* context, GCVisitor* root_visitor);
 
+typedef void (*GCCellCallback)(void* context, GCCell*);
+// The description of the root, which is lent for the call, says what it is for a person to read.
+typedef void (*GCRootCallback)(void* context, GCCell*, char const* description, size_t description_length);
+
 enum {
     GC_CELL_KIND_OTHER = 0,
     GC_CELL_KIND_OBJECT = 1,
@@ -129,6 +133,10 @@ GC_API void gc_heap_collect_garbage(GCHeap*, int collection_type, bool print_rep
 // Collects garbage without scanning the stack, so only the roots the heap knows of keep cells alive, and cells may move.
 // The caller must hold no cell that it did not root.
 GC_API void gc_heap_collect_garbage_without_scanning_the_stack(GCHeap*);
+// See Heap::for_each_cell(), for_each_explicit_root() and for_each_edge_of().
+GC_API void gc_heap_for_each_cell(GCHeap*, GCCellCallback, void* context);
+GC_API void gc_heap_for_each_explicit_root(GCHeap*, GCRootCallback, void* context);
+GC_API void gc_cell_for_each_edge(GCCell*, GCCellCallback, void* context);
 // Whether LIBGC_MOVE_EVERYTHING is set, see Heap::moves_everything().
 GC_API bool gc_heap_moves_everything(void);
 // See Heap::set_moves_everything_for_testing().

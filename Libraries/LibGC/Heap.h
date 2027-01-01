@@ -199,6 +199,17 @@ public:
     // visit. Finishes any pending sweep first.
     AK::JsonObject census();
 
+    // Walks for code that looks for cells it knows nothing of. They leave out what the last collection found dead, also
+    // if that has yet to be swept. A walk gathers its cells before it first calls back, and nothing is collected until
+    // it is over, so the callback may allocate. It must not release the storage of a cell, see
+    // try_resize_large_storage_cell().
+    void for_each_cell(AK::Function<void(Cell&)> const&);
+    // Each cell that a Root, a container of roots or a member in another heap keeps alive, without those that only the
+    // embedder, the stack or the registers do.
+    void for_each_explicit_root(AK::Function<void(Cell&, StringView description)> const&);
+    // Each cell that the cell visits, as often as it visits it.
+    static void for_each_edge_of(Cell&, AK::Function<void(Cell&)> const&);
+
     void register_sweep_callback(AK::Function<void()>);
     // The callback runs before every collection that a timer starts, and may allocate.
     void register_before_timer_collection_callback(AK::Function<void()>);
@@ -366,6 +377,8 @@ private:
     NEVER_INLINE AK::JsonObject build_graph(ReadonlySpan<FlatPtr> callee_saved_registers);
     NEVER_INLINE Vector<RetainingPath> build_retaining_paths(ReadonlySpan<FlatPtr> callee_saved_registers, AK::Function<bool(Cell&)> const& is_target, size_t max_paths);
 
+    void gather_incoming_cross_heap_members(HashMap<Cell*, HeapRoot>&);
+    void gather_explicit_roots(HashMap<Cell*, HeapRoot>&);
     void gather_roots(ConservativeScanOrigin const&, HashMap<Cell*, HeapRoot>&, Vector<StackFrameInfo>* out_stack_frames = nullptr, IncludeIncomingCrossHeapMembers = IncludeIncomingCrossHeapMembers::Yes);
     bool should_move_cells(CollectionType, bool scan_stack) const;
     void begin_evacuation();

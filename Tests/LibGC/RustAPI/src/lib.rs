@@ -28,7 +28,7 @@ use libgc_api::capi::{self, CellTypeInfo, GCVisitor};
 use libgc_api::cell::{self, Allocator, RustCell};
 use libgc_api::layout::{CELL_IDENTITY_HASH_STATE_OFFSET, CELL_KIND_OFFSET, CELL_STATE_OFFSET, check_layout};
 use libgc_api::member::{compress, decompress, store_member};
-use libgc_api::{MemberSlot, Trace, Visitor, WeakImpl};
+use libgc_api::{MemberSlot, Trace, Visitor, WeakImpl, walk};
 
 /// A field that holds a test cell or null.
 #[repr(transparent)]
@@ -410,5 +410,112 @@ pub extern "C" fn libgc_api_test_moved_cells_have_their_external_memory_measured
         capi::gc_heap_destroy(heap);
         assert_eq!(destroyed.get() as usize, COUNT);
         allocator.destroy();
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn libgc_api_test_walks_leave_out_dead_cells_and_collect_nothing() {
+    check_layout();
+    let destroyed = Box::new(Cell::new(0));
+    // SAFETY: Only this thread uses the heap, and it is destroyed before the allocators. What is used of it after a
+    //         collection is reachable from the root, but for the address of a dead cell, which is only compared.
+    unsafe {
+        let heap = capi::gc_heap_create(gather_no_roots, core::ptr::null_mut(), false);
+        let allocator = Allocator::new(&TYPE_INFO, TestCell::NAME, core::ptr::from_ref(&TYPE_INFO).cast());
+        let word_type = core::ptr::from_ref(&WORD_TYPE_INFO).cast();
+        let word_allocator = Allocator::new(&WORD_TYPE_INFO, WordCell::NAME, word_type);
+        capi::gc_allocator_set_traced_on_owner_thread_only(word_allocator.as_raw());
+        let new_cell = || {
+            cell::allocate_with(heap, &allocator, |_| TestCell {
+                header: CellHeader::new(),
+                next: TestMember(Cell::new(0)),
+                destroyed: &raw const *destroyed,
+            })
+        };
+        let cells_of_heap = || {
+            let mut cells = Vec::new();
+            walk::for_each_cell(&*heap, |cell| cells.push(cell));
+            cells.sort();
+            cells
+        };
+        let edges_of = |cell: NonNull<c_void>| {
+            let mut edges = Vec::new();
+            walk::for_each_edge_of(cell, |edge| edges.push(edge));
+            edges
+        };
+
+        let word_holder = cell::allocate_with(heap, &word_allocator, |_| WordCell {
+            header: CellHeader::new(),
+            word: Cell::new(0),
+        });
+        let word_holder_root = capi::gc_root_create(word_holder.as_ptr().cast());
+        let rooted = new_cell();
+        let root = capi::gc_root_create(rooted.as_ptr().cast());
+        let dead = new_cell();
+        let reached = new_cell();
+        rooted.as_ref().next.set(reached);
+        word_holder.as_ref().word.set(reached.as_ptr().expose_provenance());
+        let mut live = vec![word_holder.cast::<c_void>(), rooted.cast(), reached.cast()];
+        live.sort();
+
+        let mut roots_to_release = [dead, reached]
+            .map(|cell| capi::gc_root_create(cell.as_ptr().cast()))
+            .to_vec();
+        walk::for_each_explicit_root(&*heap, |_, description| {
+            for root in roots_to_release.drain(..) {
+                capi::gc_root_destroy(root);
+            }
+            assert!(description.starts_with("Root "), "{description}");
+        });
+
+        let mut roots = Vec::new();
+        walk::for_each_explicit_root(&*heap, |cell, description| {
+            assert!(description.starts_with("Root "), "{description}");
+            roots.push(cell);
+        });
+        roots.sort();
+        let mut rooted_cells = vec![word_holder.cast::<c_void>(), rooted.cast()];
+        rooted_cells.sort();
+        assert_eq!(roots, rooted_cells);
+        assert_eq!(edges_of(rooted.cast()), [reached.cast()]);
+        assert_eq!(edges_of(word_holder.cast()), [reached.cast()]);
+        assert_eq!(edges_of(reached.cast()), []);
+
+        // The deferral keeps the sweep of the collection from finishing, as it would in code that looks at a heap more
+        // than once.
+        capi::gc_heap_collect_garbage_without_scanning_the_stack(&*heap);
+        capi::gc_heap_defer_gc(&*heap);
+        assert_eq!(destroyed.get(), 0);
+        assert_eq!(cells_of_heap(), live);
+        word_holder.as_ref().word.set(dead.as_ptr().expose_provenance());
+        assert_eq!(edges_of(word_holder.cast()), []);
+        word_holder.as_ref().word.set(0);
+        live.push(new_cell().cast());
+        live.sort();
+        assert_eq!(cells_of_heap(), live);
+        capi::gc_heap_undefer_gc(&*heap);
+        capi::gc_heap_collect_garbage_without_scanning_the_stack(&*heap);
+        capi::gc_heap_collect_garbage_without_scanning_the_stack(&*heap);
+        assert_eq!(destroyed.get(), 2);
+
+        let garbage = new_cell();
+        let before = cells_of_heap();
+        assert!(before.contains(&garbage.cast()));
+        let mut visited = Vec::new();
+        capi::gc_heap_set_should_collect_on_every_allocation(&*heap, true);
+        walk::for_each_cell(&*heap, |cell| {
+            new_cell();
+            assert_eq!(destroyed.get(), 2);
+            visited.push(cell);
+        });
+        capi::gc_heap_set_should_collect_on_every_allocation(&*heap, false);
+        visited.sort();
+        assert_eq!(visited, before);
+
+        capi::gc_root_destroy(root);
+        capi::gc_root_destroy(word_holder_root);
+        capi::gc_heap_destroy(heap);
+        allocator.destroy();
+        word_allocator.destroy();
     }
 }
