@@ -119,6 +119,7 @@ pub(crate) mod named_properties;
 pub mod navigable;
 pub mod navigable_container;
 pub mod navigation_hooks;
+pub mod navigation_rate_limit;
 pub mod object;
 pub(crate) mod offset_parent;
 pub(crate) mod option;

@@ -39,7 +39,6 @@ use crate::webidl::callback_type::add_native_event_listener;
 
 unsafe extern "C" {
     fn web_html_history_document_window(document: *mut c_void) -> *mut c_void;
-    fn web_html_history_navigation_or_history_update_is_blocked(document: *mut c_void) -> bool;
     fn web_html_history_traverse_the_history_by_delta(document: *mut c_void, delta: i32);
     #[expect(improper_ctypes, reason = "C++ reads the entry through its own declaration")]
     fn web_html_history_report_scroll_restoration_mode_update(document: *mut c_void, entry: *const SessionHistoryEntry);
@@ -130,8 +129,12 @@ impl History {
     }
 
     fn navigation_or_history_update_is_blocked(&self) -> bool {
-        // SAFETY: The Document is live.
-        unsafe { web_html_history_navigation_or_history_update_is_blocked(self.document.as_ptr()) }
+        self.document.navigable().is_some_and(|navigable| {
+            !navigable
+                .as_local_navigable_ref()
+                .navigation_rate_limit()
+                .allows_update()
+        })
     }
 
     // https://html.spec.whatwg.org/multipage/history.html#dom-history-length

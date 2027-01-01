@@ -58,7 +58,7 @@ void TestConnection::reset_state_for_testing(Web::PageId page_id)
         as<Web::HTML::LocalTraversableNavigable>(*page->page().local_traversable()).reset_session_history_for_testing();
         // The navigable outlives the document too, and with it the navigations and history updates the previous test
         // made, so a test that made many of them would leave the next test in this view blocked from making its own.
-        page->page().local_traversable()->reset_navigation_or_history_update_rate_limit_for_testing();
+        page->page().local_traversable()->reset_navigation_rate_limit_for_testing();
         // A test that sets a preferred color scheme may never put it back, and the override outlives the document.
         page->page().set_preferred_color_scheme_override_for_testing({});
         // So may a test that changes how long images wait before they are decoded smaller, which is process-wide.

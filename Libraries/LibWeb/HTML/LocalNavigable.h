@@ -205,14 +205,7 @@ public:
     virtual void set_has_been_destroyed() override;
     void remove_from_all_local_navigables();
 
-    // https://html.spec.whatwg.org/multipage/document-sequences.html#allowed-to-perform-a-navigation-or-history-update
-    enum class NavigationOrHistoryUpdatePermission : u8 {
-        Allowed,
-        Blocked,
-    };
-    NavigationOrHistoryUpdatePermission allowed_to_perform_a_navigation_or_history_update();
-    void exhaust_navigation_or_history_update_rate_limit_for_testing();
-    void reset_navigation_or_history_update_rate_limit_for_testing();
+    void reset_navigation_rate_limit_for_testing() { m_local_core.navigation_rate_limit = {}; }
 
     CSSPixelPoint to_page_position(CSSPixelPoint);
     CSSPixelRect to_page_rect(CSSPixelRect);
@@ -408,9 +401,6 @@ private:
 
     NavigationObserver::NavigationObserversList m_navigation_observers;
 
-    MonotonicTime m_navigation_or_history_update_rate_limit_window_start { MonotonicTime::now_coarse() };
-    u32 m_navigation_or_history_updates_in_rate_limit_window { 0 };
-    bool m_navigation_or_history_update_rate_limit_held_for_testing { false };
     GC::Ptr<WindowProxy> m_window_proxy_after_unload;
     GC::Ptr<RemoteNavigable> m_provisional_for;
 

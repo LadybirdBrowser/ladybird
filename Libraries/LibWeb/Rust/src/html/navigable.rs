@@ -40,6 +40,7 @@ use super::iframe::stop_lazy_loading;
 use super::lazy_loading_element::will_lazy_load_element;
 use super::navigable_container::{about_blank, node_navigable, url_matches_about_blank, url_matches_about_srcdoc};
 use super::navigation_hooks;
+use super::navigation_rate_limit::NavigationRateLimit;
 use super::session_history_entry::{SessionHistoryEntry, SessionHistoryEntryField};
 use super::web_view_hints::WebViewHints;
 use super::window_hooks;
@@ -500,6 +501,8 @@ pub struct LocalNavigableCore {
     needs_to_record_display_list: Cell<bool>,
     #[gc(untraced)]
     keyboard_scroll: KeyboardScrollField,
+    #[gc(untraced)]
+    navigation_rate_limit: NavigationRateLimit,
 }
 
 /// The start of every HTML::LocalNavigable.
@@ -889,6 +892,10 @@ impl LocalNavigableRef {
             .active_document
             .get()
             .map(|document| unsafe { NodeRef::from_pointer(document) })
+    }
+
+    pub fn navigation_rate_limit(&self) -> &NavigationRateLimit {
+        &self.local_core().navigation_rate_limit
     }
 
     pub(super) fn keyboard_scroll(&self) -> &KeyboardScrollField {

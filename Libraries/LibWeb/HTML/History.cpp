@@ -26,7 +26,6 @@ void web_rust_history_set_length(void* history, u64);
 
 // Called by Bindings/Rust/src/html/history.rs.
 Window* web_html_history_document_window(DOM::Document*);
-bool web_html_history_navigation_or_history_update_is_blocked(DOM::Document*);
 void web_html_history_traverse_the_history_by_delta(DOM::Document*, i32 delta);
 void web_html_history_report_scroll_restoration_mode_update(DOM::Document*, SessionHistoryEntry*);
 }
@@ -59,12 +58,6 @@ void History::set_length(u64 length)
 Window* web_html_history_document_window(DOM::Document* document)
 {
     return document->window().ptr();
-}
-
-bool web_html_history_navigation_or_history_update_is_blocked(DOM::Document* document)
-{
-    auto navigable = document->navigable();
-    return navigable && navigable->allowed_to_perform_a_navigation_or_history_update() == LocalNavigable::NavigationOrHistoryUpdatePermission::Blocked;
 }
 
 void web_html_history_traverse_the_history_by_delta(DOM::Document* document, i32 delta)
