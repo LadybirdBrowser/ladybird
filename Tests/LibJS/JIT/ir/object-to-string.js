@@ -33,3 +33,17 @@ if (viaMethod(2) !== 30) throw new Error("wrong length");
 // CHECK-PASS: frame initialization
 // CHECK: CallIntrinsic ObjectPrototypeToString
 // CHECK-NOT: CallNative
+
+function viaLocaleString(object) {
+    return object.toLocaleString();
+}
+jit.prepare(viaLocaleString);
+viaLocaleString(object);
+jit.compile(viaLocaleString);
+if (viaLocaleString(object) !== "[object Object]") throw new Error("wrong conversion");
+if (viaLocaleString({ toString: () => 42 }) !== 42) throw new Error("missed override");
+
+// CHECK-FUNCTION: viaLocaleString
+// CHECK-PASS: frame initialization
+// CHECK: CallIntrinsic ObjectPrototypeToLocaleString
+// CHECK-NOT: CallNative

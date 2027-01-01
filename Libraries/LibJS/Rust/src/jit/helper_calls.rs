@@ -364,6 +364,7 @@ jit_intrinsics! {
         ObjectPrototypeHasOwnProperty: native(object_prototype::HAS_OWN_PROPERTY_FUNCTION);
         ObjectPrototypeIsPrototypeOf: native(object_prototype::IS_PROTOTYPE_OF_FUNCTION);
         ObjectPrototypeProtoGetter: native(object_prototype::PROTO_GETTER) helper(proto_getter);
+        ObjectPrototypeToLocaleString: native(object_prototype::TO_LOCALE_STRING_FUNCTION) helper(object_prototype_to_locale_string);
         ObjectPrototypeToString: native(object_prototype::TO_STRING_FUNCTION) helper(object_prototype_to_string);
         ObjectHasOwn: native(object_constructor::HAS_OWN_FUNCTION);
         ReflectHas: native(reflect_object::HAS_FUNCTION);
@@ -807,6 +808,16 @@ extern "C" fn proto_getter(vm: &Vm, receiver: u64) -> LookupResult {
     get_prototype_of(vm, Value::UNDEFINED.0, receiver)
 }
 
+/// Object.prototype.toLocaleString on an object with a known default conversion.
+#[jit_abi]
+extern "C" fn object_prototype_to_locale_string(vm: &Vm, receiver: u64) -> LookupResult {
+    let receiver = Value::from_bits(receiver);
+    if !receiver.is_object() {
+        return LookupResult::DECLINED;
+    }
+    LookupResult(crate::runtime::special_property_cache::object_to_locale_string(vm, &receiver.as_object()).0)
+}
+
 /// Object.prototype.toString of a value where it is known without running code or making a cell (the builtin's own
 /// shortcut), or the empty value.
 #[jit_abi]
@@ -820,11 +831,7 @@ extern "C" fn object_prototype_to_string(vm: &Vm, receiver: u64) -> LookupResult
         }
         return LookupResult(primitive_object_prototype_to_string(vm, receiver));
     }
-    LookupResult(
-        ObjectPrototype::object_to_string_without_running_code(receiver.as_object())
-            .map_or(Value::EMPTY, Value::from_string)
-            .0,
-    )
+    LookupResult(crate::runtime::special_property_cache::object_to_string(vm, &receiver.as_object()).0)
 }
 
 /// `object_prototype_to_string()` of a primitive.

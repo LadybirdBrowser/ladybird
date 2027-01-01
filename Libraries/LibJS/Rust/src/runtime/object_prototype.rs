@@ -4,9 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use ak::Utf16String;
 use libgc_api::Trace;
 
+use crate::bytecode::executable::StaticPropertyLookupCacheSite;
 use crate::gc::class::{GcCell, define_cell};
 use crate::gc::class_id::ClassId;
 use crate::interpreter::vm::Vm;
@@ -14,7 +14,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
-use crate::runtime::abstract_operations::{checked_js_string_length_sum, require_object_coercible};
+use crate::runtime::abstract_operations::{call, checked_js_string_length_sum, require_object_coercible};
 use crate::runtime::boolean_object::BooleanObject;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
@@ -80,6 +80,22 @@ fn object_to_string_with_tag(vm: &Vm, tag: Utf16View<'_>) -> Gc<PrimitiveString>
         vm,
         concatenate(&[Utf16View::Ascii(b"[object "), tag, Utf16View::Ascii(b"]")]),
     )
+}
+
+fn string_with_custom_tag(vm: &Vm, tag: Gc<PrimitiveString>) -> ThrowCompletionOr<Gc<PrimitiveString>> {
+    let cached = vm.remembered_object_string(Value::from_string(tag));
+    if !cached.is_empty() {
+        return Ok(cached.as_string());
+    }
+    checked_js_string_length_sum(
+        vm,
+        tag.length_in_utf16_code_units(),
+        "[object ]".len(),
+        ErrorType::StringSizeMustNotOverflow,
+    )?;
+    let string = object_to_string_with_tag(vm, Utf16View::of_string(&tag.utf16_string()));
+    vm.remember_object_string(tag, string);
+    Ok(string)
 }
 
 /// Whether Get(prototype, @@toStringTag) gives undefined without running code, for `prototype`, the String, Number or
@@ -251,7 +267,21 @@ impl ObjectPrototype {
         let this_value = vm.this_value();
 
         // 2. Return ? Invoke(O, "toString").
-        this_value.invoke(vm, &NAMES.toString, &[])
+        let function = if this_value.is_object() {
+            let object = this_value.as_object();
+            let result = special_property_cache::object_to_locale_string(vm, &object);
+            if !result.is_empty() {
+                return Ok(result);
+            }
+            special_property_cache::get(vm, &object, SpecialPropertyKey::ToString)?
+        } else {
+            this_value.get_with_cache(
+                vm,
+                &NAMES.toString,
+                vm.static_property_lookup_cache(StaticPropertyLookupCacheSite::ObjectPrototypeToLocaleStringToString),
+            )?
+        };
+        call(vm, function, this_value, &[])
     }
 
     // 20.1.3.6 Object.prototype.toString ( ), https://tc39.es/ecma262/#sec-object.prototype.tostring
@@ -280,8 +310,12 @@ impl ObjectPrototype {
         let object = this_value.to_object(vm).must();
 
         // OPTIMIZATION: The special property cache of the shape of O may know what the steps below give.
-        if let Some(string) = special_property_cache::object_to_string(&object) {
-            return Ok(Value::from_string(string));
+        let result = special_property_cache::object_to_string(vm, &object);
+        if !result.is_empty() {
+            return Ok(result);
+        }
+        if let Some(tag) = special_property_cache::own_string_tag(&object) {
+            return Ok(Value::from_string(string_with_custom_tag(vm, tag)?));
         }
 
         // 4. Let isArray be ? IsArray(O).
@@ -293,34 +327,15 @@ impl ObjectPrototype {
         // 15. Let tag be ? Get(O, @@toStringTag).
         let to_string_tag = special_property_cache::get(vm, &object, SpecialPropertyKey::ToStringTag)?;
 
-        // Optimization: Instead of creating another PrimitiveString from builtin_tag, we separate tag and to_string_tag and add an additional branch to step 16.
-        let custom_tag: Utf16String;
-
         // 16. If Type(tag) is not String, set tag to builtinTag.
-        let tag = if !to_string_tag.is_string() {
-            Utf16View::Ascii(builtin_tag.as_bytes())
-        } else {
-            checked_js_string_length_sum(
-                vm,
-                to_string_tag.as_string().length_in_utf16_code_units(),
-                "[object ]".len(),
-                ErrorType::StringSizeMustNotOverflow,
-            )?;
-            custom_tag = to_string_tag.as_string().utf16_string();
-            Utf16View::of_string(&custom_tag)
-        };
-
         // 17. Return the string-concatenation of "[object ", tag, and "]".
-        let string = object_to_string_with_tag(vm, tag);
+        let string = if !to_string_tag.is_string() {
+            object_to_string_with_tag(vm, Utf16View::Ascii(builtin_tag.as_bytes()))
+        } else {
+            string_with_custom_tag(vm, to_string_tag.as_string())?
+        };
         special_property_cache::note_object_to_string(&object, to_string_tag, string);
         Ok(Value::from_string(string))
-    }
-
-    /// OPTIMIZATION: What %Object.prototype.toString% gives for `object`, if the special property cache of its shape
-    ///               knows.
-    #[inline]
-    pub fn object_to_string_without_running_code(object: Gc<Object>) -> Option<Gc<PrimitiveString>> {
-        special_property_cache::object_to_string(&object)
     }
 
     /// OPTIMIZATION: What %Object.prototype.toString% gives for `this_value`, a primitive, if that is known without

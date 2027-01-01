@@ -503,6 +503,7 @@ macro_rules! define_static_property_lookup_cache_sites {
 define_static_property_lookup_cache_sites! {
     ObjectOrdinaryToPrimitiveToString,
     ObjectOrdinaryToPrimitiveValueOf,
+    ObjectPrototypeToLocaleStringToString,
     LengthOfArrayLike,
     SpeciesConstructorConstructor,
     SpeciesConstructorSpecies,

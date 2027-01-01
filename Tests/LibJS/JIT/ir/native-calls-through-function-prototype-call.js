@@ -3,10 +3,10 @@
 // A call through Function.prototype.call that forwarded every call to one native function calls that function
 // directly, with the arguments call passes it, behind checks of the callee and of its `this` value.
 
-// NB: Object.prototype.toString has a runtime helper, which calls through call use instead; toLocaleString has
-//     none, and the helper of trim takes no undefined `this` value.
+// NB: Array.prototype.toLocaleString has no runtime helper, so the call goes through CallNative. The helper of
+//     trim takes no undefined `this` value.
 const toString = Object.prototype.toString;
-const toLocaleString = Object.prototype.toLocaleString;
+const toLocaleString = Array.prototype.toLocaleString;
 const trim = String.prototype.trim;
 const push = Array.prototype.push;
 
@@ -24,8 +24,8 @@ try {
     threw = e instanceof TypeError;
 }
 if (!threw) throw new Error("no TypeError for null");
-const tagged = { [Symbol.toStringTag]: "Tagged" };
-if (toType(tagged) !== "[object Tagged]") throw new Error("wrong type of a tagged object");
+const arrayLike = { 0: "Element", length: 1 };
+if (toType(arrayLike) !== "Element") throw new Error("wrong string of an array-like object");
 
 // Calls without arguments pass undefined as the `this` value.
 function typeOfNothing() {
@@ -66,7 +66,7 @@ function countArrays(objects) {
     }
     return count;
 }
-const objects = [[], {}, [], 1];
+const objects = [[], [1], [], arrayLike];
 jit.prepare(countArrays);
 jit.prepare(typeOf);
 for (let i = 0; i < 10; ++i) countArrays(objects);

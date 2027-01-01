@@ -1203,6 +1203,8 @@ intrinsics! {
     //     strings, numbers and booleans whose prototypes have no
     //     @@toStringTag along their chains, and declines for the rest.
     ObjectPrototypeToString: helper(Value; [] => Lookup, reads(NAMED));
+    /// `Object.prototype.toLocaleString` with a known builtin `toString` and result.
+    ObjectPrototypeToLocaleString: like(ObjectPrototypeToString);
     /// `Object.hasOwn`.
     ObjectHasOwn;
     /// `Reflect.has`.
@@ -3229,6 +3231,8 @@ pub struct RuntimeLayout {
     /// of a concatenation at `key_concatenation_cache_lhs` and
     /// `key_concatenation_cache_rhs` and the string that it made at
     /// `key_concatenation_cache_string`, as values (0 in an empty entry).
+    /// Entries for Object.prototype.toString have the empty value as
+    /// their left operand, so no concatenation of strings matches them.
     /// The concatenation of the string values `l` and `r` is at index
     /// `((l >> 4) ^ ((r >> 4) * 33)) & key_concatenation_cache_mask` if it is
     /// there.
