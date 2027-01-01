@@ -738,7 +738,6 @@ impl CodeDump<'_> {
                 (runtime.jit_exit, "libjs_jit_exit"),
                 (runtime.finish_direct_call, "libjs_jit_finish_direct_call"),
                 (runtime.finish_async_call, "libjs_jit_finish_async_call"),
-                (runtime.to_boolean, "asm_helper_to_boolean"),
                 (runtime.strictly_equals, "asm_helper_strictly_equals"),
                 (runtime.heap_region_base, "js_heap_region_base"),
                 (
@@ -2216,9 +2215,6 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                     InputValue::Constant(bits) => self.masm.compare64_imm_set(condition, output, lhs, bits as i64),
                 }
             }
-            Op::ToBoolean => {
-                self.masm.call_absolute(self.runtime.to_boolean);
-            }
             Op::PrimitiveToString | Op::CallIntrinsic { .. } | Op::ToObject | Op::ArrayCreate => {
                 let function = match node.op {
                     Op::PrimitiveToString => self.runtime.primitive_to_string,
@@ -2343,11 +2339,6 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 if_true,
                 if_false,
             } => self.emit_branch(node_id, *condition, *if_true, *if_false),
-            Op::BranchTruthy {
-                if_true,
-                if_false,
-                fallback,
-            } => self.emit_branch_truthy(node_id, *if_true, *if_false, *fallback),
             Op::BranchOnPc { pc, if_true, if_false } => {
                 let input = self.input(node_id, 0);
                 let label = self.label(*if_true);
@@ -3299,6 +3290,13 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         let when = |condition: Condition| if invert { condition.invert() } else { condition };
         let scratch = self.pinned.scratch;
         match condition {
+            BranchCondition::Truthy => {
+                let low_bits = self.masm.new_label();
+                self.emit_truthiness(input, low_bits, self.label(if_true), self.label(if_false));
+                self.masm.bind(low_bits);
+                self.masm
+                    .branch_test32(when(Condition::NonZero), input, u32::MAX, target);
+            }
             BranchCondition::Bool => self.masm.branch_test64(when(Condition::NonZero), input, 1, target),
             BranchCondition::Int32(comparison) => {
                 let condition = when(speculation::int32_condition(comparison));
@@ -3522,17 +3520,6 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         if !invert {
             self.jump_to(if_false);
         }
-    }
-
-    fn emit_branch_truthy(&mut self, node: NodeId, if_true: BlockId, if_false: BlockId, fallback: BlockId) {
-        let input = self.input(node, 0);
-        let (true_label, false_label, fallback_label) =
-            (self.label(if_true), self.label(if_false), self.label(fallback));
-        let low_bits = self.masm.new_label();
-        self.emit_truthiness(input, low_bits, true_label, false_label, fallback_label);
-        self.masm.bind(low_bits);
-        self.masm.branch_test32(Condition::NonZero, input, u32::MAX, true_label);
-        self.jump_to(if_false);
     }
 
     // Generic nodes.

@@ -111,6 +111,7 @@ struct ConditionText(BranchCondition);
 impl fmt::Display for ConditionText {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let name = match self.0 {
+            BranchCondition::Truthy => "Truthy",
             BranchCondition::Bool => "Bool",
             BranchCondition::Nullish => "Nullish",
             BranchCondition::Undefined => "Undefined",
@@ -509,20 +510,6 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
         } => {
             inputs.after(f, format_args!("Branch{}", ConditionText(*condition)))?;
             write!(f, " -> {}, {}", BlockName(*if_true), BlockName(*if_false))
-        }
-        Op::BranchTruthy {
-            if_true,
-            if_false,
-            fallback,
-        } => {
-            inputs.after(f, format_args!("BranchTruthy"))?;
-            write!(
-                f,
-                " -> {}, {}, fallback {}",
-                BlockName(*if_true),
-                BlockName(*if_false),
-                BlockName(*fallback)
-            )
         }
         Op::BranchOnPc { pc, if_true, if_false } => {
             inputs.after(f, format_args!("BranchOnPc @{pc}"))?;

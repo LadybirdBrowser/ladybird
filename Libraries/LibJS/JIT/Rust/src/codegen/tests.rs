@@ -393,18 +393,6 @@ extern "C" fn create_arguments(vm: *mut u64, _frame: *mut u64, mapped: u32) -> u
     fake_arguments_object(mapped != 0)
 }
 
-/// A fake `asm_helper_to_boolean`, for values that are no strings, symbols
-/// or bigints: doubles by their value, and other values truthy unless they
-/// are undefined, null or empty.
-#[jit_abi]
-extern "C" fn to_boolean(value: u64) -> u64 {
-    const NAN_BASE_TAG: u64 = 0x7FF8;
-    if (value >> 48) & NAN_BASE_TAG != NAN_BASE_TAG {
-        return u64::from(value << 1 != 0);
-    }
-    u64::from(![value::UNDEFINED, value::NULL, value::EMPTY, value::CANONICAL_NAN].contains(&value))
-}
-
 /// Fake strings are ordered by their addresses.
 #[jit_abi]
 extern "C" fn string_order(lhs: u64, rhs: u64) -> i32 {
@@ -630,7 +618,6 @@ fn runtime() -> RuntimeInfo {
         slow_paths: slow_paths.leak(),
         jit_call: jit_call as *const () as u64,
         jit_exit: jit_exit as *const () as u64,
-        to_boolean: to_boolean as *const () as u64,
         strictly_equals: strictly_equals as *const () as u64,
         string_order: string_order as *const () as u64,
         create_arguments: create_arguments as *const () as u64,
@@ -642,6 +629,7 @@ fn runtime() -> RuntimeInfo {
         offsets: offsets(),
         layout: RuntimeLayout {
             object_flag_is_htmldda: HTMLDDA_FLAG,
+            big_int_is_zero: 11,
             primitive_string_length: 16,
             ..RuntimeLayout::default()
         },
@@ -1398,7 +1386,7 @@ mod execution {
     }
 
     #[test]
-    fn truthiness_branches_use_the_fast_paths_and_the_helper() {
+    fn truthiness_branches_test_all_tags_inline() {
         let program = assemble(|label| {
             vec![
                 Instruction::JumpFalse {
@@ -1417,6 +1405,10 @@ mod execution {
         let string_tag = 0xFFFA_u64 << 48;
         let empty_string = [0, 0, 0, 0u64];
         let string = [0, 0, 3, 0u64];
+        let big_int_tag = value::tagged(value::BIGINT_TAG);
+        let nonzero = [0u8; 12];
+        let mut zero = nonzero;
+        zero[11] = 1;
         for (argument, expected) in [
             (value::TRUE, 10),
             (value::FALSE, 0),
@@ -1434,6 +1426,9 @@ mod execution {
             (object_tag | htmldda_object.as_ptr() as u64, 0),
             (string_tag | string.as_ptr() as u64, 10),
             (string_tag | empty_string.as_ptr() as u64, 0),
+            (value::tagged(value::SYMBOL_TAG) | 0x1000, 10),
+            (big_int_tag | nonzero.as_ptr() as u64, 10),
+            (big_int_tag | zero.as_ptr() as u64, 0),
         ] {
             let (result, _) = run(&program, &[argument]);
             assert_eq!(result, returned(value::int32(expected)), "{argument:#x}");
@@ -1740,7 +1735,9 @@ mod execution {
         match (bits >> 48) as u16 {
             value::BOOLEAN_TAG => bits & 1 != 0,
             value::INT32_TAG => bits as u32 != 0,
-            _ => to_boolean(bits) != 0,
+            value::UNDEFINED_TAG | value::NULL_TAG => false,
+            _ if value::is_double(bits) => bits << 1 != 0 && bits != value::CANONICAL_NAN,
+            _ => bits != value::EMPTY,
         }
     }
 

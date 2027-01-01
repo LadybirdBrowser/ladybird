@@ -14,8 +14,6 @@ jit.compile(check);
 // CHECK-COUNT-0: CallNative
 // CHECK: BranchBool
 // CHECK: cold
-// CHECK-NEXT: Jump
-// CHECK: cold
 // CHECK-NEXT: CallSlowPath Call
 
 function truthiness(value) {

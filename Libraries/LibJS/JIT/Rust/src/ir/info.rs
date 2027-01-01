@@ -355,7 +355,6 @@ impl Op<'_> {
                 ..P::PURE
             }),
             Op::IsCallable => OpInfo::pure(I::TAGGED).never_empty(),
-            Op::ToBoolean => OpInfo::pure(I::TAGGED).with_properties(P::CALL),
             Op::PrimitiveToString => OpInfo::pure(I::TAGGED).with_properties(P::ALLOCATING_CALL),
             Op::CallIntrinsic { intrinsic } => OpInfo::helper_call(*intrinsic),
             // NB: The helper asks whether @@species is unchanged. The first
@@ -616,7 +615,7 @@ impl Op<'_> {
             }
             Op::Jump { .. } | Op::Unreachable => OpInfo::control(I::NONE),
             Op::Branch { condition, .. } => OpInfo::control(I::Exactly(condition.input_reprs())),
-            Op::BranchTruthy { .. } | Op::Return => OpInfo::control(I::TAGGED),
+            Op::Return => OpInfo::control(I::TAGGED),
             Op::BranchOnPc { .. } | Op::Int32Switch { .. } => OpInfo::control(I::INT32),
             Op::ShapeSwitch { .. } => OpInfo::control(I::OBJECT)
                 .with_properties(P::reading(Locations::SHAPES))
@@ -885,7 +884,8 @@ impl BranchCondition {
     pub fn input_reprs(self) -> &'static [Repr] {
         match self {
             BranchCondition::Bool => &[Repr::Bool],
-            BranchCondition::Nullish
+            BranchCondition::Truthy
+            | BranchCondition::Nullish
             | BranchCondition::Undefined
             | BranchCondition::Object
             | BranchCondition::NonNegativeInt32

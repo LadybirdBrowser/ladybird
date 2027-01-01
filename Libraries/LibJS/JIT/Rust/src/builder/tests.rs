@@ -287,23 +287,12 @@ fn if_else_merges_with_phis() {
           [[V1]] = LoadSlot a0
           Jump [[B1]]
         [[B1]] (pc 0) <- [[B0]]:
-          BranchTruthy ([[V2]]) -> [[B2]], [[B3]], fallback [[B4]]
-        [[B2]] <- [[B1]]:
-          Jump [[B7]]
-        [[B3]] <- [[B1]]:
-          Jump [[B8]]
-        [[B4]] <- [[B1]]:
-          [[V6]]:bool = ToBoolean ([[V2]])
-          BranchBool ([[V6]]) -> [[B5]], [[B6]]
-        [[B5]] <- [[B4]]:
-          Jump [[B7]]
-        [[B6]] <- [[B4]]:
-          Jump [[B8]]
-        [[B7]] (pc 9) <- [[B2]], [[B5]]:
-          Jump [[B9]]
-        [[B8]] (pc 17) <- [[B3]], [[B6]]:
-          Jump [[B9]]
-        [[B9]] (pc 20) <- [[B7]], [[B8]]:
+          BranchTruthy ([[V2]]) -> [[B2]], [[B3]]
+        [[B2]] (pc 9) <- [[B1]]:
+          Jump [[B4]]
+        [[B3]] (pc 17) <- [[B1]]:
+          Jump [[B4]]
+        [[B4]] (pc 20) <- [[B2]], [[B3]]:
           [[V14]] = Phi (#0, #10)
           [[V15]] = CallSlowPath Exp @20 ([[V14]], [[V1]]) [[[FS0]]]
           [[V16]] = EmptyToUndefined ([[V15]])
@@ -542,24 +531,17 @@ fn truthiness_values_and_tag_branches() {
           [[V1]] = LoadSlot a0
           Jump [[B1]]
         [[B1]] (pc 0) <- [[B0]]:
-          BranchTruthy ([[V1]]) -> [[B2]], [[B3]], fallback [[B4]]
+          BranchTruthy ([[V1]]) -> [[B2]], [[B3]]
         [[B2]] <- [[B1]]:
-          Jump [[B7]]
+          Jump [[B4]]
         [[B3]] <- [[B1]]:
-          Jump [[B7]]
-        [[B4]] <- [[B1]]:
-          [[V3]]:bool = ToBoolean ([[V1]])
-          BranchBool ([[V3]]) -> [[B5]], [[B6]]
-        [[B5]] <- [[B4]]:
-          Jump [[B7]]
-        [[B6]] <- [[B4]]:
-          Jump [[B7]]
-        [[B7]] <- [[B2]], [[B3]], [[B5]], [[B6]]:
-          [[V11]] = Phi (#false, #true, #false, #true)
-          BranchNullish ([[V11]]) -> [[B11]], [[B10]]
-        [[B10]] (pc 15) <- [[B7]]:
+          Jump [[B4]]
+        [[B4]] <- [[B2]], [[B3]]:
+          [[V11]] = Phi (#false, #true)
+          BranchNullish ([[V11]]) -> [[B6]], [[B5]]
+        [[B5]] (pc 15) <- [[B4]]:
           Return ([[V1]])
-        [[B11]] (pc 13) <- [[B7]]:
+        [[B6]] (pc 13) <- [[B4]]:
           Return ([[V11]])
         ",
     );
@@ -591,8 +573,8 @@ fn branch_on_not_only_builds_a_phi_if_the_boolean_stays_live() {
 }
 
 #[test]
-fn truthiness_fallback_calls_stay_in_loops() {
-    // `do { } while (a0)`, whose truthiness fallback calls the runtime.
+fn truthiness_tests_in_loops_need_no_fallback() {
+    // `do { } while (a0)`.
     let program = assemble(|label| {
         vec![
             Instruction::Mov { dst: l(0), src: c(0) },
@@ -606,7 +588,7 @@ fn truthiness_fallback_calls_stay_in_loops() {
     let text = dump(&optimized_graph(&snapshot_for(&program, test_layout())), &test_layout());
     let header = text.find(" loop:").expect("the loop has a header");
     assert!(
-        text.find("ToBoolean").is_some_and(|position| position > header),
+        text.find("BranchTruthy").is_some_and(|position| position > header),
         "{text}"
     );
 }
@@ -2423,7 +2405,7 @@ pub(crate) mod inlining {
 
     #[test]
     fn callees_keep_their_reserved_registers_across_merges() {
-        // function f(v) { if (v) {} return this; }
+        // function f(v) { if (v) v ** v; return this; }
         let callee = assemble(|label| {
             vec![
                 Instruction::Enter,
@@ -2431,7 +2413,7 @@ pub(crate) mod inlining {
                     condition: a(0),
                     target: label(3),
                 },
-                Instruction::Jump { target: label(3) },
+                exp(r(5), a(0), a(0)),
                 Instruction::Return { value: r(2) },
             ]
         });
@@ -2440,7 +2422,7 @@ pub(crate) mod inlining {
         // the merge without being reloaded.
         let dump = dump_inlined(&caller, &callee, function(true, true));
         assert!(dump.contains("v3 = LoadSlot r2\n"), "{dump}");
-        assert!(dump.contains("v20 = EmptyToUndefined (v3)\n"), "{dump}");
+        assert!(dump.contains(" = EmptyToUndefined (v3)\n"), "{dump}");
         assert_eq!(dump.matches("LoadSlot r2").count(), 1, "{dump}");
     }
 

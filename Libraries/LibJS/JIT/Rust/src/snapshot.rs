@@ -2084,8 +2084,6 @@ pub struct RuntimeInfo {
     /// environment) creates, for JIT code that cannot allocate it itself
     /// (see `LexicalEnvironmentTemplateSnapshot`), or 0.
     pub create_lexical_environment: u64,
-    /// `u64 asm_helper_to_boolean(u64 encoded_value)`, returning 0 or 1.
-    pub to_boolean: u64,
     /// `u64 asm_helper_strictly_equals(u64 encoded_lhs, u64 encoded_rhs)`, returning 0 or 1.
     pub strictly_equals: u64,
     /// `i32 libjs_jit_string_order(PrimitiveString*, PrimitiveString*)`, returning -1, 0 or 1.
@@ -3288,6 +3286,8 @@ pub struct RuntimeLayout {
     /// primitive_storage_cage_offset_mask) + byte_index`, for 32-bit indices,
     /// which `GC::PrimitiveStorage::cage_guard_size` keeps within reach.
     pub primitive_storage_cage_offset_mask: u64,
+    /// `BigInt::is_zero` (bool).
+    pub big_int_is_zero: u32,
     /// `PrimitiveString::length_in_utf16_code_units` (u32).
     pub primitive_string_length: u32,
     /// `PrimitiveString::utf16_string`: the word of the string's storage,

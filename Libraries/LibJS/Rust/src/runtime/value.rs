@@ -394,7 +394,7 @@ impl Value {
             nan_box::UNDEFINED_TAG | nan_box::NULL_TAG => false,
             nan_box::INT32_TAG => self.as_i32() != 0,
             nan_box::STRING_TAG => !self.as_string().is_empty(),
-            nan_box::BIGINT_TAG => !num_traits::Zero::is_zero(self.as_bigint().big_integer()),
+            nan_box::BIGINT_TAG => !self.as_bigint().is_zero,
             nan_box::OBJECT_TAG => {
                 // B.3.6.1 Changes to ToBoolean, https://tc39.es/ecma262/#sec-IsHTMLDDA-internal-slot-to-boolean
                 // 3. If argument is an Object and argument has an [[IsHTMLDDA]] internal slot, return false.
