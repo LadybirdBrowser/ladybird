@@ -1401,11 +1401,7 @@ impl CustomPropertyStore {
                     name_raw,
                     CustomPropertyEntry {
                         name: unsafe { Utf16FlyString::from_raw_borrowed(name_raw) },
-                        value: unsafe {
-                            RetainedStyleValueData::from_retained_pointer(
-                                crate::css::style_value::retain_style_value(value.cast()).cast(),
-                            )
-                        },
+                        value: unsafe { RetainedStyleValueData::retaining(value.cast()) },
                         important,
                         declared: None,
                     },

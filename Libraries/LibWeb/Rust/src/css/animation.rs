@@ -6,8 +6,6 @@
 
 //! CSS animation value interpolation.
 
-#![allow(clippy::arc_with_non_send_sync)]
-
 use crate::css::style_value::{
     BackgroundSizePayload, BorderImageSlicePayload, BorderRadiusPayload, BorderRadiusRectPayload, CalculatedPayload,
     ColorFunctionPayload, FunctionPayload, GridTrackSizeListPayload, OpenTypeTaggedPayload, PositionPayload,
@@ -909,15 +907,6 @@ fn angle_to_degrees(value: f64, unit: u8) -> Option<f64> {
     Some(value * ratio)
 }
 
-/// Another reference to `value`.
-///
-/// # Safety
-/// `value` must live in a shared style value allocation.
-unsafe fn retain_shared_value(value: &StyleValueData) -> RetainedStyleValueData {
-    // SAFETY: The caller guarantees a shared allocation, which the new reference keeps alive.
-    unsafe { RetainedStyleValueData::from_retained_pointer(crate::css::style_value::retain_style_value(value)) }
-}
-
 /// The nearer of the two values, or nothing where the animation does not allow discrete steps.
 fn discrete_value(
     context: Option<&FfiAnimationContext>,
@@ -929,7 +918,7 @@ fn discrete_value(
         return None;
     }
     let value = if delta < 0.5 { from } else { to };
-    Some(unsafe { retain_shared_value(value) })
+    Some(unsafe { RetainedStyleValueData::retaining(value) })
 }
 
 fn interpolate_visibility(from: &StyleValueData, to: &StyleValueData, delta: f64) -> Option<RetainedStyleValueData> {
@@ -7115,7 +7104,7 @@ pub(crate) fn interpolate_value(
         // The property is not animatable. It is not processed when listed in an animation keyframe, and is not affected by transitions.
         // NB: Such values are normally filtered before evaluation. Preserve the C++ scalar API's
         //     existing endpoint behavior if one reaches this lower-level operation.
-        return Some(unsafe { retain_shared_value(to) });
+        return Some(unsafe { RetainedStyleValueData::retaining(to) });
     }
     interpolate_by_animation_type(context, property_id, from, to, delta)
         .or_else(|| discrete_value(context, from, to, delta))

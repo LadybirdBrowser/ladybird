@@ -43,10 +43,10 @@ use crate::css::serialize::{TextSink, serialize_style_value};
 use crate::css::style_compute::{
     LENGTH_UNIT_CANONICAL_PX_RATIOS, LENGTH_UNIT_NAMES, value_is_computationally_independent,
 };
-use crate::css::style_value::style_value_create_grid_track_size_list;
 use crate::css::style_value::{
-    CalculatedPayload, RetainedNumericRangeByType, RetainedNumericRangeList, RetainedStyleValueDataList, StyleValueBox,
-    StyleValueData, TransformationPayload, unresolved_style_value_from_source,
+    CalculatedPayload, GridTrackEntryKind, GridTrackSizeListPayload, RetainedGridTrackEntry,
+    RetainedGridTrackEntryList, RetainedNumericRangeByType, RetainedNumericRangeList, RetainedStyleValueDataList,
+    StyleValueBox, StyleValueData, TransformationPayload, unresolved_style_value_from_source,
 };
 pub use crate::css::style_value::{ReifiedUnresolvedSegment, RetainedStyleValueData as RetainedStyleValue};
 use crate::css::style_value_arc::StyleValueArc;
@@ -469,31 +469,20 @@ impl RetainedStyleValue {
 
     /// A grid track size list of the track sizes.
     pub fn grid_track_size_list(track_sizes: Vec<RetainedStyleValue>) -> RetainedStyleValue {
-        let pointers: Vec<_> = track_sizes.into_iter().map(|size| size.into_raw().cast()).collect();
-        // SAFETY: This hands over strong references to the track sizes, and takes over the one that the call returns.
-        unsafe {
-            RetainedStyleValue::from_retained_pointer(style_value_create_grid_track_size_list(
-                pointers.as_ptr(),
-                pointers.len(),
-            ))
-        }
-    }
-
-    /// Takes over one strong reference, which C++ hands over.
-    ///
-    /// # Safety
-    ///
-    /// `pointer` must be a non-null strong reference to a style value.
-    pub unsafe fn from_raw(pointer: *const core::ffi::c_void) -> Self {
-        // SAFETY: The caller hands over a strong reference.
-        unsafe { Self::from_retained_pointer(pointer.cast()) }
-    }
-
-    /// Gives up the strong reference, which the caller hands over to C++.
-    pub fn into_raw(self) -> *const core::ffi::c_void {
-        let pointer = self.pointer();
-        core::mem::forget(self);
-        pointer.cast()
+        let entries = track_sizes
+            .into_iter()
+            .map(|size_value| RetainedGridTrackEntry {
+                size_value,
+                ..RetainedGridTrackEntry::empty(GridTrackEntryKind::Size)
+            })
+            .collect();
+        RetainedStyleValue::from_owned(StyleValueData::GridTrackSizeList(StyleValueBox::new(
+            GridTrackSizeListPayload {
+                is_subgrid: false,
+                preserve_line_name_sets: false,
+                entries: RetainedGridTrackEntryList::from_vec(entries),
+            },
+        )))
     }
 }
 
@@ -601,14 +590,10 @@ pub fn reification_of(value: &RetainedStyleValue) -> Reification {
             };
         }
         StyleValueData::OpacityValue { value } => return Reification::Value(value.clone()),
-        StyleValueData::GridTrackSizeList(_) => {
+        StyleValueData::GridTrackSizeList(list) => {
             // NB: A track list that is just one track size, as for `grid-auto-columns: 10px`, is that track size.
-            let track_size = crate::css::style_value::style_value_grid_track_size_list_single_size(value.data());
-            if !track_size.is_null() {
-                // SAFETY: The value holds the track size alive, and this takes its own strong reference.
-                return Reification::Value(unsafe {
-                    RetainedStyleValue::from_raw(crate::css::style_value::retain_style_value(track_size).cast())
-                });
+            if let Some(track_size) = crate::css::style_value::single_size_of_grid_track_size_list(list) {
+                return Reification::Value(track_size.clone());
             }
         }
         StyleValueData::TextIndent {

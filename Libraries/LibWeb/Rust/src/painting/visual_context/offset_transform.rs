@@ -72,9 +72,7 @@ fn containing_block_inset_shape(arena: &impl PaintRead, node: NodeSlotId) -> Bas
             .filter(|value| matches!(value, StyleValueData::BorderRadius { .. }));
         match value {
             // SAFETY: The containing block's style keeps the value alive while it gains one.
-            Some(value) => unsafe {
-                RetainedStyleValueData::from_retained_pointer(crate::css::style_value::retain_style_value(value))
-            },
+            Some(value) => unsafe { RetainedStyleValueData::retaining(value) },
             None => RetainedStyleValueData::from_owned(StyleValueData::BorderRadius(StyleValueBox::new(
                 BorderRadiusPayload {
                     is_elliptical: false,

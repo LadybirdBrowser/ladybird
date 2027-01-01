@@ -1063,9 +1063,7 @@ pub(crate) fn svg_paint_resource_requests(arena: &mut LayoutNodeArena) -> Option
                 // SAFETY: The row's style holds the value live; the request holds a reference of its
                 // own, as the host may restyle the row while it resolves.
                 unsafe {
-                    crate::css::style_value::RetainedStyleValueData::from_retained_optional_pointer(
-                        crate::css::style_value::retain_style_value(operation.url_value.pointer.cast()),
-                    )
+                    crate::css::style_value::RetainedStyleValueData::retaining(operation.url_value.pointer.cast())
                 }
             })
             .collect();

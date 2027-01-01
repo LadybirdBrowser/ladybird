@@ -43,7 +43,7 @@ use crate::css::animation::FfiCompositeOperation;
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
 use crate::css::style::animations::AppliedAnimationDefinition;
 use crate::css::style::engine_calls::EngineWrite;
-use crate::css::style_value::{RetainedStyleValueData, StyleValueData, retain_style_value};
+use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use crate::css::transition::{
     FfiExistingTransition, FfiLaneTransition, FfiTransitionAction, FfiTransitionActionKind, HostTransitionsSeen,
 };
@@ -115,19 +115,9 @@ unsafe fn keyframe_property(property_id: u16, custom_name: usize) -> KeyframePro
 
 /// # Safety
 /// `value` must be null or a live style value.
-unsafe fn retained_optional_value(value: *const c_void) -> RetainedStyleValueData {
-    if value.is_null() {
-        return RetainedStyleValueData::none();
-    }
-    // SAFETY: Guaranteed by the caller.
-    unsafe { retained_value(value) }
-}
-
-/// # Safety
-/// `value` must be a live style value.
 unsafe fn retained_value(value: *const c_void) -> RetainedStyleValueData {
     // SAFETY: Guaranteed by the caller.
-    unsafe { RetainedStyleValueData::from_retained_pointer(retain_style_value(value.cast::<StyleValueData>())) }
+    unsafe { RetainedStyleValueData::retaining(value.cast()) }
 }
 
 /// Has the next animated style update sample `effect`, which changed.
@@ -211,7 +201,7 @@ unsafe fn apply_css_animation_properties(
             px,
             percentage,
             // SAFETY: Guaranteed by the caller.
-            calculated: unsafe { retained_optional_value(calculated) },
+            calculated: unsafe { retained_value(calculated) },
         },
     };
     let start = if has_flag(CssAnimationFlag::ScriptSetRangeStart) {
@@ -399,7 +389,7 @@ pub(crate) unsafe fn retained_view_inset(inset: &crate::css::style_compute::FfiV
         px,
         percentage,
         // SAFETY: Guaranteed by the caller.
-        calculated: unsafe { retained_optional_value(calculated) },
+        calculated: unsafe { retained_value(calculated) },
     };
     ViewTimelineInset {
         start: edge(
