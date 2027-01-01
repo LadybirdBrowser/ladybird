@@ -35,9 +35,8 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::iterator::{
     IteratorHint, IteratorRecord, IteratorRecordImpl, get_iterator_from_method_impl, get_iterator_impl_with_cache,
     get_iterator_values, get_sync_iterator_method, iterator_close_with_cache, iterator_step, iterator_step_value,
+    try_append_collection,
 };
-use crate::runtime::map::Map;
-use crate::runtime::map_iterator::map_iteration_is_unobservable;
 use crate::runtime::object::{IndexedStorageKind, IntegrityLevel, NewElements, PropertyKind};
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
@@ -45,8 +44,6 @@ use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::regexp_object::{RegExpFlags, RegExpObject};
-use crate::runtime::set::Set;
-use crate::runtime::set_iterator::set_iteration_is_unobservable;
 use crate::runtime::string_iterator::StringIterator;
 use crate::utf16::{Utf16Display, Utf16View};
 
@@ -174,17 +171,13 @@ pub fn array_append(
             }
             return SlowPathControl::continue_at(pc + op::ArrayAppend::LENGTH);
         }
-        let source = rhs.is_object().then(|| rhs.as_object());
-        let rhs_set = source.and_then(|object| object.downcast::<Set>());
-        let rhs_map = source.and_then(|object| object.downcast::<Map>());
-        let mut iterator_record = None;
-
-        if let Some(source) = source
+        if rhs.is_object()
             && matches!(
                 lhs_array.indexed_storage_kind(),
                 IndexedStorageKind::None | IndexedStorageKind::Packed
             )
         {
+            let source = rhs.as_object();
             let iterator_method = asm_try!(
                 vm,
                 pc,
@@ -209,30 +202,11 @@ pub fn array_append(
                 return SlowPathControl::continue_at(pc + op::ArrayAppend::LENGTH);
             }
 
-            // OPTIMIZATION: Iterating a Set or Map with its original iteration functions cannot be observed, and no
-            //               user code runs while we append, so the collection storage can be read directly.
-            if let Some(rhs_set) = rhs_set
-                && set_iteration_is_unobservable(vm, current_realm(vm), iterator_method)
-                && rhs_set.set_size() <= (u32::MAX - lhs_size) as usize
-            {
-                rhs_set.for_each_value(|value| lhs_array.indexed_append(value, DEFAULT_ATTRIBUTES));
-                return SlowPathControl::continue_at(pc + op::ArrayAppend::LENGTH);
-            }
-            if let Some(rhs_map) = rhs_map
-                && map_iteration_is_unobservable(vm, current_realm(vm), iterator_method)
-                && rhs_map.map_size() <= (u32::MAX - lhs_size) as usize
-            {
-                // NB: Creating the entry arrays can trigger garbage collection, which does not modify maps.
-                let realm = current_realm(vm);
-                rhs_map.for_each_entry(|key, value| {
-                    let entry = Array::create_from(vm, realm, &[key, value]);
-                    lhs_array.indexed_append(Value::from_object(entry), DEFAULT_ATTRIBUTES);
-                });
-                return SlowPathControl::continue_at(pc + op::ArrayAppend::LENGTH);
-            }
-
             // OPTIMIZATION: Making a builtin array iterator cannot be observed, so take its steps without one.
             if makes_builtin_array_iterator(vm, realm, &source, iterator_method) {
+                if lhs_size == 0 && ArrayIterator::try_fill_array(vm, &lhs_array, &source, 0, PropertyKind::Value) {
+                    return SlowPathControl::continue_at(pc + op::ArrayAppend::LENGTH);
+                }
                 let mut index = 0.0;
                 while let Some((element, next_index)) = asm_try!(vm, pc, fast_array_mode_step(vm, &source, index)) {
                     lhs_array.indexed_append(element, DEFAULT_ATTRIBUTES);
@@ -241,21 +215,11 @@ pub fn array_append(
                 return SlowPathControl::continue_at(pc + op::ArrayAppend::LENGTH);
             }
 
-            iterator_record = Some(asm_try!(
-                vm,
-                pc,
-                get_iterator_from_method_impl(vm, rhs, iterator_method)
-            ));
-        }
-
-        if let Some(iterator_record) = iterator_record {
-            loop {
-                let iterator_value = asm_try!(vm, pc, iterator_step_value(vm, &iterator_record));
-                let Some(iterator_value) = iterator_value else {
-                    break;
-                };
-                lhs_array.indexed_append(iterator_value, DEFAULT_ATTRIBUTES);
+            if try_append_collection(vm, realm, &lhs_array, source, iterator_method) {
+                return SlowPathControl::continue_at(pc + op::ArrayAppend::LENGTH);
             }
+            let iterator_record = asm_try!(vm, pc, get_iterator_from_method_impl(vm, rhs, iterator_method));
+            asm_try!(vm, pc, iterator_record.append_to_array(vm, &lhs_array));
             return SlowPathControl::continue_at(pc + op::ArrayAppend::LENGTH);
         }
 
@@ -569,7 +533,6 @@ pub fn iterator_step_slow_path(
 
 pub fn iterator_to_array(vm: &Vm, pc: u32, values: &mut op::IteratorToArrayValues) -> SlowPathControl {
     let array = Array::create(vm, current_realm(vm), 0, None).must();
-    let mut index: u64 = 0;
 
     // NB: The elements of a pattern before its rest element can run out the iterator, which then has nothing left.
     if values.iterator_done_property.as_bool() {
@@ -587,31 +550,18 @@ pub fn iterator_to_array(vm: &Vm, pc: u32, values: &mut op::IteratorToArrayValue
             );
         } else {
             let iterated_array = values.iterator_next_method.as_object();
-            // OPTIMIZATION: Reading packed elements cannot be observed, so copy them all at once.
-            if iterated_array.is_simple_packed_array() {
-                let length = iterated_array.indexed_array_like_size();
-                let start = (iterated_index as u32).min(length);
-                array.set_dense_slice(&iterated_array, start, length - start);
-            } else {
+            if !ArrayIterator::try_fill_array(vm, &array, &iterated_array, iterated_index as u64, PropertyKind::Value) {
                 while let Some((element, next_index)) =
                     asm_try!(vm, pc, fast_array_mode_step(vm, &iterated_array, iterated_index))
                 {
-                    array
-                        .create_data_property_or_throw(vm, &PropertyKey::from_number(index), element)
-                        .must();
-                    index += 1;
+                    array.indexed_append(element, DEFAULT_ATTRIBUTES);
                     iterated_index = next_index.as_f64();
                 }
             }
         }
     } else {
         let iterator_record = iterator_record_from_registers(values.iterator_object, values.iterator_next_method);
-        while let Some(value) = asm_try!(vm, pc, iterator_step_value(vm, &iterator_record)) {
-            array
-                .create_data_property_or_throw(vm, &PropertyKey::from_number(index), value)
-                .must();
-            index += 1;
-        }
+        asm_try!(vm, pc, iterator_record.append_to_array(vm, &array));
     }
     values.dst = Value::from_object(array);
     SlowPathControl::continue_at(pc + op::IteratorToArray::LENGTH)

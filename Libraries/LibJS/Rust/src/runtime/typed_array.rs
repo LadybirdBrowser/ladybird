@@ -721,16 +721,18 @@ impl TypedArrayBase {
         let items = MarkedVec::with_capacity(vm, length);
         items.resize(length, Value::UNDEFINED);
         DeferGc::scope(vm, |defer_gc| {
-            self.copy_elements_to_values(vm, defer_gc, &mut items.values_mut());
+            self.copy_elements_to_values(vm, defer_gc, 0, &mut items.values_mut());
         });
         items
     }
 
-    /// Read all the current elements of a view into new storage. Nothing can resize the buffer between
-    /// checking its bounds in length_or_zero() and finishing these reads.
-    pub(crate) fn copy_elements_to_values(&self, vm: &Vm, defer_gc: &DeferGc<'_>, values: &mut [Value]) {
+    /// Read an already validated range of a view into new storage. Nothing can resize
+    /// the buffer between checking its bounds and finishing these reads.
+    pub(crate) fn copy_elements_to_values(&self, vm: &Vm, defer_gc: &DeferGc<'_>, start: usize, values: &mut [Value]) {
+        let element_type = self.kind().element_type();
+        let offset = self.byte_offset() + start * element_type.size();
         self.viewed_array_buffer()
-            .read_elements(vm, defer_gc, self.byte_offset(), self.kind().element_type(), values);
+            .read_elements(vm, defer_gc, offset, element_type, values);
     }
 
     // 10.4.5.8 [[OwnPropertyKeys]] ( ), https://tc39.es/ecma262/#sec-integer-indexed-exotic-objects-ownpropertykeys

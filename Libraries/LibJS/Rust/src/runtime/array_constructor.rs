@@ -15,7 +15,7 @@ use crate::runtime::abstract_operations::{
 };
 use crate::runtime::array::Array;
 use crate::runtime::array_iterator::{
-    builtin_array_iterator_after_steps, iterated_array_like_element, iterated_array_like_length,
+    ArrayIterator, builtin_array_iterator_after_steps, iterated_array_like_element, iterated_array_like_length,
     makes_builtin_array_iterator, packed_array_iteration_is_unobservable,
 };
 use crate::runtime::common_property_names::NAMES;
@@ -25,19 +25,15 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::iterator::{
-    get_iterator_from_method_impl, iterator_close, iterator_step_value, try_or_close_iterator,
+    get_iterator_from_method_impl, iterator_close, iterator_step_value, try_append_collection, try_or_close_iterator,
 };
-use crate::runtime::map::Map;
-use crate::runtime::map_iterator::map_iteration_is_unobservable;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
-use crate::runtime::object::ShouldThrowExceptions;
+use crate::runtime::object::{PropertyKind, ShouldThrowExceptions};
 use crate::runtime::property_attributes::DEFAULT_ATTRIBUTES;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::regexp_constructor::is_raw_native_function_running;
-use crate::runtime::set::Set;
-use crate::runtime::set_iterator::set_iteration_is_unobservable;
 use crate::runtime::static_properties::{getter, intrinsic, length, method, prototype, static_property_table, string};
 use crate::runtime::string_iterator::StringIterator;
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
@@ -45,53 +41,6 @@ use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
 pub(crate) static IS_ARRAY_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayConstructor::is_array);
 /// %Array.of%, whose calls on the Array constructor JIT code makes as array literals.
 pub(crate) static OF_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayConstructor::of);
-
-// OPTIMIZATION: Without a mapper, unobservable collection iteration can copy storage directly.
-fn array_from_array_set_or_map(
-    vm: &Vm,
-    realm: Gc<Realm>,
-    items: Gc<Object>,
-    using_iterator: Gc<FunctionObject>,
-) -> Option<Gc<Array>> {
-    if let Some(source) = items.downcast::<Array>() {
-        if !packed_array_iteration_is_unobservable(vm, realm, &source, using_iterator) {
-            return None;
-        }
-
-        let count = source.indexed_array_like_size();
-        return Some(Array::create_from_dense_range(vm, realm, &source, 0, count));
-    }
-    if let Some(set) = items.downcast::<Set>() {
-        if !set_iteration_is_unobservable(vm, realm, using_iterator) || set.set_size() >= u32::MAX as usize {
-            return None;
-        }
-
-        let array = Array::create(vm, realm, 0, None).must();
-        array.set_indexed_property_elements_to_undefined(set.set_size() as u32);
-        let mut index = 0;
-        set.for_each_value(|value| {
-            array.set_packed_indexed_element(index, value);
-            index += 1;
-        });
-        return Some(array);
-    }
-    if let Some(map) = items.downcast::<Map>() {
-        if !map_iteration_is_unobservable(vm, realm, using_iterator) || map.map_size() >= u32::MAX as usize {
-            return None;
-        }
-
-        let array = Array::create(vm, realm, 0, None).must();
-        array.set_indexed_property_elements_to_undefined(map.map_size() as u32);
-        let mut index = 0;
-        map.for_each_entry(|key, value| {
-            let entry = Array::create_from(vm, realm, &[key, value]);
-            array.set_packed_indexed_element(index, Value::from_object(entry));
-            index += 1;
-        });
-        return Some(array);
-    }
-    None
-}
 
 define_constructor!(ArrayConstructor, Array);
 
@@ -230,9 +179,16 @@ impl ArrayConstructor {
             if constructor_is_intrinsic_array
                 && mapfn.is_none()
                 && items.is_object()
-                && let Some(array) = array_from_array_set_or_map(vm, realm, items.as_object(), using_iterator)
+                && let Some(source) = items.as_object().downcast::<Array>()
+                && packed_array_iteration_is_unobservable(vm, realm, &source, using_iterator)
             {
-                return Ok(Value::from_object(array));
+                return Ok(Value::from_object(Array::create_from_dense_range(
+                    vm,
+                    realm,
+                    &source,
+                    0,
+                    source.indexed_array_like_size(),
+                )));
             }
 
             // a. If IsConstructor(C) is true, then
@@ -280,6 +236,9 @@ impl ArrayConstructor {
                     return Ok(Value::from_object(array));
                 }
 
+                if ArrayIterator::try_fill_array(vm, &array, &array_like, 0, PropertyKind::Value) {
+                    return Ok(Value::from_object(array));
+                }
                 while k < u64::from(u32::MAX) {
                     if k >= iterated_array_like_length(vm, &array_like)? {
                         // NB: The array has the k elements that were appended to it, so its length is k.
@@ -293,7 +252,18 @@ impl ArrayConstructor {
                 // NB: The steps below take over.
                 builtin_array_iterator_after_steps(vm, realm, items, k)
             } else {
-                get_iterator_from_method_impl(vm, items, using_iterator)?
+                if constructor_is_intrinsic_array
+                    && mapfn.is_none()
+                    && items.is_object()
+                    && try_append_collection(vm, realm, &array, items.as_object(), using_iterator)
+                {
+                    return Ok(Value::from_object(array));
+                }
+                let iterator = get_iterator_from_method_impl(vm, items, using_iterator)?;
+                if constructor_is_intrinsic_array && mapfn.is_none() && iterator.try_append_to_array(vm, &array) {
+                    return Ok(Value::from_object(array));
+                }
+                iterator
             };
 
             // e. Repeat,

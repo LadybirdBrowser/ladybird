@@ -739,21 +739,10 @@ impl IteratorPrototype {
         let iterated = get_iterator_direct(vm, object)?;
 
         // 4. Let items be a new empty List.
-        let items = MarkedVec::new(vm);
-
-        // 5. Repeat,
-        loop {
-            // a. Let value be ? IteratorStepValue(iterated).
-            let value = iterator_step_value(vm, &iterated)?;
-
-            // b. If value is DONE, return CreateArrayFromList(items).
-            let Some(value) = value else {
-                return Ok(Value::from_object(Array::create_from_list(vm, realm, &items)));
-            };
-
-            // c. Append value to items.
-            items.push(value);
-        }
+        // OPTIMIZATION: Build the result in place. No code can observe it before the iteration finishes.
+        let array = Array::create(vm, realm, 0, None).must();
+        iterated.append_to_array(vm, &array)?;
+        Ok(Value::from_object(array))
     }
 
     // 27.1.3.3.16 Iterator.prototype.windows ( windowSize [ , undersized ] ), https://tc39.es/ecma262/#sec-iterator.prototype.windows

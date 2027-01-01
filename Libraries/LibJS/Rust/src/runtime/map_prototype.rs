@@ -91,7 +91,7 @@ impl MapPrototype {
         function
     }
 
-    fn of_realm(vm: &Vm, realm: Gc<Realm>) -> Gc<MapPrototype> {
+    pub(super) fn of_realm(vm: &Vm, realm: Gc<Realm>) -> Gc<MapPrototype> {
         realm
             .intrinsics()
             .map_prototype(vm)

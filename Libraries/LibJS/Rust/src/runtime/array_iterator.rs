@@ -9,6 +9,7 @@ use core::cell::Cell;
 use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, define_cell};
+use crate::gc::defer_gc::DeferGc;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::member::RecordedCell;
@@ -21,13 +22,14 @@ use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Throw, ThrowCompletionOr};
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::iterator::{IteratorRecordImpl, iterator_close};
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, PropertyKind};
+use crate::runtime::object::{IndexedStorageKind, MayInterfereWithIndexedPropertyAccess, NewElements, PropertyKind};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::regexp_constructor::is_raw_native_function_running;
 use crate::runtime::typed_array::{typed_array_of_object, typed_array_record_if_valid};
 use crate::runtime::typed_array_prototype;
+use crate::runtime::value_storage;
 
 pub(crate) fn uses_builtin_array_iterator(vm: &Vm, realm: Gc<Realm>, method: Gc<FunctionObject>) -> bool {
     method == realm.intrinsics().array_prototype_values_function(vm)
@@ -140,6 +142,77 @@ impl ArrayIterator {
         })
     }
 
+    pub(super) fn try_collect_remaining(&self, vm: &Vm, array: &Object) -> bool {
+        let source = self.array.get();
+        if source.is_undefined() {
+            return true;
+        }
+        if !Self::try_fill_array(vm, array, &source.as_object(), self.index.get(), self.iteration_kind) {
+            return false;
+        }
+        self.array.set(Value::UNDEFINED);
+        true
+    }
+
+    /// Fill an empty array when neither reading the length nor getting elements can run user code.
+    #[inline]
+    pub(crate) fn try_fill_array(vm: &Vm, array: &Object, source: &Object, index: u64, kind: PropertyKind) -> bool {
+        if kind == PropertyKind::Value && source.is_simple_packed_array() {
+            let length = source.indexed_array_like_size();
+            let start = index.min(u64::from(length)) as u32;
+            array.set_dense_slice(source, start, length - start);
+            return true;
+        }
+
+        let length = if source.is_typed_array() {
+            let view = typed_array_of_object(source);
+            // NB: Another agent can grow a length-tracking view between steps.
+            if view.array_length().is_auto() && view.viewed_array_buffer().is_shared_array_buffer() {
+                return false;
+            }
+            let Some(length) = view.length_if_in_bounds(Order::SeqCst) else {
+                return false;
+            };
+            length
+        } else if source.is_simple_dense_array() && !source.has_unallocated_holes() {
+            source.indexed_array_like_size() as usize
+        } else {
+            return false;
+        };
+
+        let start = index.min(length as u64) as usize;
+        let count = length - start;
+        if count > value_storage::MAX_CAPACITY as usize {
+            return false;
+        }
+        DeferGc::scope(vm, |defer_gc| {
+            let elements = NewElements::dense_with(vm, defer_gc, count, |slots| {
+                if kind == PropertyKind::Key {
+                    for (slot, index) in slots.iter_mut().zip(start..length) {
+                        *slot = Value::from_f64(index as f64);
+                    }
+                } else if source.is_typed_array() {
+                    typed_array_of_object(source).copy_elements_to_values(vm, defer_gc, start, slots);
+                } else {
+                    for (slot, index) in slots.iter_mut().zip(start..length) {
+                        *slot = source
+                            .indexed_get(index as u32)
+                            .map_or(Value::UNDEFINED, |entry| entry.value);
+                    }
+                }
+                if kind == PropertyKind::KeyAndValue {
+                    let realm = vm.current_realm().expect("an iterator steps in a realm");
+                    for (slot, index) in slots.iter_mut().zip(start..length) {
+                        *slot = Value::from_object(Array::create_pair(vm, realm, Value::from_f64(index as f64), *slot));
+                    }
+                }
+                IndexedStorageKind::Packed
+            });
+            array.replace_indexed_elements(elements);
+        });
+        true
+    }
+
     /// The value of the next step of %ArrayIteratorPrototype%.next ( ), or None where the iterator is done.
     pub fn step(&self, vm: &Vm) -> ThrowCompletionOr<Option<Value>> {
         // 1. Let O be the this value.
@@ -205,7 +278,7 @@ impl ArrayIterator {
 
                 // ii. Let result be CreateArrayFromList(« indexNumber, elementValue »).
                 let realm = vm.current_realm().expect("an iterator steps in a realm");
-                Value::from_object(Array::create_from(vm, realm, &[index_number, element_value]))
+                Value::from_object(Array::create_pair(vm, realm, index_number, element_value))
             }
         };
 

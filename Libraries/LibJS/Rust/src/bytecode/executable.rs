@@ -535,8 +535,6 @@ define_static_property_lookup_cache_sites! {
     StringPrototypeReplaceAllReplacer,
     StringPrototypeSearchSearcher,
     StringPrototypeSplitSplitter,
-    MapIterationIsUnobservableNextMethod,
-    SetIterationIsUnobservableNextMethod,
     RegExpIncrementLastIndexGetLastIndex,
     RegExpIncrementLastIndexSetLastIndex,
     RegExpBuiltinExecGetLastIndex,

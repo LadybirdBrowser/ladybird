@@ -226,9 +226,9 @@ impl<V: StoredValue> Storage<V> {
     pub(super) fn live_entries_from(
         &self,
         insertion_id: u64,
-    ) -> (usize, impl Iterator<Item = (Value, V)> + Clone + '_) {
+    ) -> impl ExactSizeIterator<Item = (Value, V)> + Clone + '_ {
         let start = self.index_of_first_entry_not_inserted_before(insertion_id);
-        let entries = self.entries[start..]
+        let mut entries = self.entries[start..]
             .iter()
             .filter(|entry| !entry.is_removed())
             .map(|entry| (entry.key, entry.value));
@@ -239,7 +239,7 @@ impl<V: StoredValue> Storage<V> {
         } else {
             entries.clone().count()
         };
-        (count, entries)
+        (0..count).map(move |_| entries.next().expect("one live entry per remaining item"))
     }
 
     pub(crate) fn len(&self) -> usize {

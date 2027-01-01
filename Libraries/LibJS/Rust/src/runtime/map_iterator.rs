@@ -6,8 +6,6 @@
 
 use libgc_api::Trace;
 
-use crate::bytecode::executable::StaticPropertyLookupCacheSite;
-use crate::bytecode::property_access::get_own_property_without_side_effects;
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
@@ -16,42 +14,11 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::array::Array;
 use crate::runtime::common_property_names::NAMES;
-use crate::runtime::function_object::FunctionObject;
 use crate::runtime::map::{Map, Position};
-use crate::runtime::map_prototype::MapPrototype;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, PropertyKind};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints::{inherits_without_own_properties, maps_are_iterated_with_builtin_iterators};
-
-/// Returns true if iterating a Map with iterator_method cannot be observed: iterator_method is this realm's original
-/// Map.prototype.entries, and %MapIteratorPrototype%.next is still the original data property. Walking the Map's
-/// storage in insertion order then produces the same entries as the iterator protocol.
-pub fn map_iteration_is_unobservable(vm: &Vm, realm: Gc<Realm>, iterator_method: Gc<FunctionObject>) -> bool {
-    let map_prototype = realm
-        .intrinsics()
-        .map_prototype(vm)
-        .downcast::<MapPrototype>()
-        .expect("%Map.prototype% is a MapPrototype");
-    if iterator_method != map_prototype.entries_function(vm) {
-        return false;
-    }
-
-    // NB: Inspect the intrinsic prototype's own property without invoking it. An accessor or a replacement method
-    //     is observable, so it makes the caller take the generic path.
-    let next_method = get_own_property_without_side_effects(
-        vm,
-        &realm.intrinsics().map_iterator_prototype(),
-        &NAMES.next,
-        vm.static_property_lookup_cache(StaticPropertyLookupCacheSite::MapIterationIsUnobservableNextMethod),
-    );
-    next_method.is_function() && {
-        let next_function = next_method.as_function();
-        next_function.as_native_function().is_some()
-            && next_function.realm() == Some(realm)
-            && next_function.is_map_prototype_next_builtin()
-    }
-}
 
 #[repr(C)]
 #[derive(Trace)]
@@ -90,12 +57,15 @@ impl MapIterator {
             return collect(map, PropertyKind::KeyAndValue, 0);
         }
         let iterator = Self::get_iterator_without_running_code(vm, realm, Value::from_object(object))?;
-        let result = collect(
-            iterator.map.get()?,
-            iterator.iteration_kind,
-            iterator.position.next_insertion_id(),
-        )?;
-        iterator.map.set(None);
+        iterator.try_consume_remaining(collect)
+    }
+
+    pub(super) fn try_consume_remaining<R>(
+        &self,
+        collect: impl FnOnce(Gc<Map>, PropertyKind, u64) -> Option<R>,
+    ) -> Option<R> {
+        let result = collect(self.map.get()?, self.iteration_kind, self.position.next_insertion_id())?;
+        self.map.set(None);
         Some(result)
     }
 

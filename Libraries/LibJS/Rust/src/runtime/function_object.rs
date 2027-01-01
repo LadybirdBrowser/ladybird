@@ -81,14 +81,6 @@ impl FunctionObject {
         self.builtin() == Some(Builtin::ArrayIteratorPrototypeNext)
     }
 
-    pub fn is_map_prototype_next_builtin(&self) -> bool {
-        self.builtin() == Some(Builtin::MapIteratorPrototypeNext)
-    }
-
-    pub fn is_set_prototype_next_builtin(&self) -> bool {
-        self.builtin() == Some(Builtin::SetIteratorPrototypeNext)
-    }
-
     // [[Realm]]
     pub fn realm(&self) -> Option<Gc<Realm>> {
         self.function_realm()

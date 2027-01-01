@@ -6,8 +6,6 @@
 
 use libgc_api::Trace;
 
-use crate::bytecode::executable::StaticPropertyLookupCacheSite;
-use crate::bytecode::property_access::get_own_property_without_side_effects;
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
@@ -16,41 +14,12 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::array::Array;
 use crate::runtime::common_property_names::NAMES;
-use crate::runtime::function_object::FunctionObject;
 use crate::runtime::map::Position;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, PropertyKind};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints::{inherits_without_own_properties, sets_are_iterated_with_builtin_iterators};
 use crate::runtime::set::Set;
-use crate::runtime::set_prototype::SetPrototype;
-
-/// Returns true if iterating a Set with iterator_method cannot be observed: iterator_method is this realm's original
-/// Set.prototype.values, and %SetIteratorPrototype%.next is still the original data property. Walking the Set's
-/// storage in insertion order then produces the same values as the iterator protocol.
-pub fn set_iteration_is_unobservable(vm: &Vm, realm: Gc<Realm>, iterator_method: Gc<FunctionObject>) -> bool {
-    let set_prototype = realm
-        .intrinsics()
-        .set_prototype(vm)
-        .downcast::<SetPrototype>()
-        .expect("%Set.prototype% is a SetPrototype");
-    if iterator_method != set_prototype.values_function(vm) {
-        return false;
-    }
-
-    // NB: Inspect the intrinsic prototype's own property without invoking it. An accessor or a replacement method
-    //     is observable, so it makes the caller take the generic path.
-    let next_method = get_own_property_without_side_effects(
-        vm,
-        &realm.intrinsics().set_iterator_prototype(),
-        &NAMES.next,
-        vm.static_property_lookup_cache(StaticPropertyLookupCacheSite::SetIterationIsUnobservableNextMethod),
-    );
-    next_method.is_function() && {
-        let next_function = next_method.as_function();
-        next_function.as_native_function().is_some() && next_function.is_set_prototype_next_builtin()
-    }
-}
 
 #[repr(C)]
 #[derive(Trace)]
@@ -89,12 +58,15 @@ impl SetIterator {
             return collect(set, PropertyKind::Value, 0);
         }
         let iterator = Self::get_iterator_without_running_code(vm, realm, Value::from_object(object))?;
-        let result = collect(
-            iterator.set.get()?,
-            iterator.iteration_kind,
-            iterator.position.next_insertion_id(),
-        )?;
-        iterator.set.set(None);
+        iterator.try_consume_remaining(collect)
+    }
+
+    pub(super) fn try_consume_remaining<R>(
+        &self,
+        collect: impl FnOnce(Gc<Set>, PropertyKind, u64) -> Option<R>,
+    ) -> Option<R> {
+        let result = collect(self.set.get()?, self.iteration_kind, self.position.next_insertion_id())?;
+        self.set.set(None);
         Some(result)
     }
 

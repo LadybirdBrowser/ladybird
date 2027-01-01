@@ -14,6 +14,7 @@ use libjs_abi::Builtin;
 
 use crate::bytecode::executable::{PropertyLookupCache, StaticPropertyLookupCacheSite};
 use crate::gc::class::{GcCell, define_cell};
+use crate::gc::defer_gc::DeferGc;
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
@@ -30,16 +31,22 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::generator_object::{GeneratorBrand, GeneratorObject};
 use crate::runtime::iterator_helper::IteratorHelper;
+use crate::runtime::map::Map;
 use crate::runtime::map_iterator::MapIterator;
+use crate::runtime::map_prototype::MapPrototype;
 use crate::runtime::native_function::NativeFunction;
 use crate::runtime::object::{
     MayInterfereWithIndexedPropertyAccess, PropertyKind, ShouldThrowExceptions, allocate_object,
 };
+use crate::runtime::property_attributes::DEFAULT_ATTRIBUTES;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
+use crate::runtime::set::Set;
 use crate::runtime::set_iterator::SetIterator;
+use crate::runtime::set_prototype::SetPrototype;
 use crate::runtime::string_iterator::StringIterator;
+use crate::runtime::value_storage;
 use crate::utf16::utf16_formatted;
 
 pub use libjs_abi::IteratorHint;
@@ -109,6 +116,104 @@ impl IteratorRecordImpl {
             _ => None,
         }
     }
+
+    /// Collect into an array that has not escaped. Creating its elements cannot run user code.
+    pub(crate) fn append_to_array(&self, vm: &Vm, array: &Object) -> ThrowCompletionOr<()> {
+        if !self.try_append_to_array(vm, array) {
+            while let Some(value) = iterator_step_value(vm, self)? {
+                array.indexed_append(value, DEFAULT_ATTRIBUTES);
+            }
+        }
+        Ok(())
+    }
+
+    /// Use the captured next method. An iterator's @@iterator may have been overridden, and
+    /// Iterator.prototype.toArray does not even look it up.
+    pub(crate) fn try_append_to_array(&self, vm: &Vm, array: &Object) -> bool {
+        let empty = array.indexed_array_like_size() == 0;
+        let consumed = match self.builtin_iterator(vm) {
+            Some(BuiltinIterator::Array(iterator)) if empty => iterator.try_collect_remaining(vm, array),
+            Some(BuiltinIterator::String(iterator)) if empty => {
+                let string = iterator.string.get();
+                StringIterator::fill_array(vm, array, string, iterator.position.get() as usize);
+                iterator.position.set(string.length_in_utf16_code_units() as u32);
+                true
+            }
+            Some(BuiltinIterator::Map(iterator)) => iterator
+                .try_consume_remaining(|map, kind, start| append_map(vm, array, map, kind, start))
+                .is_some(),
+            Some(BuiltinIterator::Set(iterator)) => iterator
+                .try_consume_remaining(|set, kind, start| append_set(vm, array, set, kind, start))
+                .is_some(),
+            _ => false,
+        };
+        if consumed {
+            self.set_done(true);
+        }
+        consumed
+    }
+}
+
+/// Avoid allocating an iterator for a collection with its original iteration methods.
+pub(crate) fn try_append_collection(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    array: &Object,
+    source: Gc<Object>,
+    method: Gc<FunctionObject>,
+) -> bool {
+    if let Some(set) = source.downcast::<Set>()
+        && method == SetPrototype::of_realm(vm, realm).values_function(vm)
+        && realm_watchpoints::sets_are_iterated_with_builtin_iterators(vm, realm)
+    {
+        return append_set(vm, array, set, PropertyKind::Value, 0).is_some();
+    }
+    if let Some(map) = source.downcast::<Map>()
+        && method == MapPrototype::of_realm(vm, realm).entries_function(vm)
+        && realm_watchpoints::maps_are_iterated_with_builtin_iterators(vm, realm)
+    {
+        return append_map(vm, array, map, PropertyKind::KeyAndValue, 0).is_some();
+    }
+    false
+}
+
+fn append_map(vm: &Vm, array: &Object, map: Gc<Map>, kind: PropertyKind, start: u64) -> Option<()> {
+    DeferGc::scope(vm, |defer_gc| {
+        let storage = map.borrow_storage(defer_gc);
+        append_entries(vm, array, kind, storage.live_entries_from(start))
+    })
+}
+
+fn append_set(vm: &Vm, array: &Object, set: Gc<Set>, kind: PropertyKind, start: u64) -> Option<()> {
+    DeferGc::scope(vm, |defer_gc| {
+        let storage = set.borrow_storage(defer_gc);
+        let entries = storage.live_entries_from(start).map(|(key, _)| (key, key));
+        append_entries(vm, array, kind, entries)
+    })
+}
+
+/// The entries and the destination stay live while collection is deferred.
+fn append_entries(
+    vm: &Vm,
+    array: &Object,
+    kind: PropertyKind,
+    entries: impl ExactSizeIterator<Item = (Value, Value)>,
+) -> Option<()> {
+    let start = array.indexed_array_like_size();
+    if entries.len() > value_storage::MAX_CAPACITY.saturating_sub(start) as usize {
+        return None;
+    }
+    let realm = vm.current_realm().expect("an iterator steps in a realm");
+    array.splice_indexed_elements(
+        start,
+        0,
+        entries.map(|(key, value)| match kind {
+            PropertyKind::Key => key,
+            PropertyKind::Value => value,
+            PropertyKind::KeyAndValue => Value::from_object(Array::create_pair(vm, realm, key, value)),
+        }),
+    );
+    Some(())
 }
 
 // 7.4.1 Iterator Records, https://tc39.es/ecma262/#sec-iterator-records
