@@ -31,9 +31,4 @@ QualifiedName::QualifiedName(Utf16FlyString const& local_name, Optional<Utf16Fly
 {
 }
 
-Utf16FlyString const& QualifiedName::ascii_uppercased_as_string() const
-{
-    return m_impl->ascii_uppercased_as_string.ensure([&] { return m_impl->as_string.to_ascii_uppercase(); });
-}
-
 }

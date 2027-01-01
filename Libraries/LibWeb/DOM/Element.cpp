@@ -285,15 +285,6 @@ Optional<Utf16FlyString> Element::name() const
     return Utf16FlyString::from_utf16(name->utf16_view());
 }
 
-// https://dom.spec.whatwg.org/#element-html-uppercased-qualified-name
-Utf16FlyString const& Element::html_uppercased_qualified_name() const
-{
-    // This is allowed by the spec: "User agents could optimize qualified name and HTML-uppercased qualified name by storing them in internal slots."
-    if (namespace_uri() != Namespace::HTML || document().document_type() != Document::Type::HTML)
-        return qualified_name();
-    return m_element_core.qualified_name.ascii_uppercased_as_string();
-}
-
 // NB: A plain HTML element can run the rest of its removing steps in Rust, see Rust/src/dom/steps.rs.
 void RustFFI::web_dom_element_run_pointer_lock_removing_steps(Node* element)
 {

@@ -17,17 +17,4 @@ PreferredColorScheme preferred_color_scheme_from_string(Utf16View value)
     return PreferredColorScheme::Auto;
 }
 
-Utf16FlyString preferred_color_scheme_to_utf16_fly_string(PreferredColorScheme value)
-{
-    switch (value) {
-    case PreferredColorScheme::Light:
-        return "light"_utf16_fly_string;
-    case PreferredColorScheme::Dark:
-        return "dark"_utf16_fly_string;
-    case PreferredColorScheme::Auto:
-        return "auto"_utf16_fly_string;
-    }
-    VERIFY_NOT_REACHED();
-}
-
 }

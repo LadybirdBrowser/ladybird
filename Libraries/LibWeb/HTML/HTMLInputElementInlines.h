@@ -24,37 +24,6 @@ namespace Web::HTML {
 // NB: libweb_rust keeps the state of an input element in the payload of the element and in the class state of its core,
 //     and runs its algorithms, see Rust/src/html/html_input_element.rs.
 
-// https://html.spec.whatwg.org/multipage/input.html#attr-input-type
-enum class InputTypeState : u8 {
-    Hidden = DOM::RustFFI::INPUT_TYPE_STATE_HIDDEN,
-    Text = DOM::RustFFI::INPUT_TYPE_STATE_TEXT,
-    Search = DOM::RustFFI::INPUT_TYPE_STATE_SEARCH,
-    Telephone = DOM::RustFFI::INPUT_TYPE_STATE_TELEPHONE,
-    URL = DOM::RustFFI::INPUT_TYPE_STATE_URL,
-    Email = DOM::RustFFI::INPUT_TYPE_STATE_EMAIL,
-    Password = DOM::RustFFI::INPUT_TYPE_STATE_PASSWORD,
-    Date = DOM::RustFFI::INPUT_TYPE_STATE_DATE,
-    Month = DOM::RustFFI::INPUT_TYPE_STATE_MONTH,
-    Week = DOM::RustFFI::INPUT_TYPE_STATE_WEEK,
-    Time = DOM::RustFFI::INPUT_TYPE_STATE_TIME,
-    LocalDateAndTime = DOM::RustFFI::INPUT_TYPE_STATE_LOCAL_DATE_AND_TIME,
-    Number = DOM::RustFFI::INPUT_TYPE_STATE_NUMBER,
-    Range = DOM::RustFFI::INPUT_TYPE_STATE_RANGE,
-    Color = DOM::RustFFI::INPUT_TYPE_STATE_COLOR,
-    Checkbox = DOM::RustFFI::INPUT_TYPE_STATE_CHECKBOX,
-    RadioButton = DOM::RustFFI::INPUT_TYPE_STATE_RADIO_BUTTON,
-    FileUpload = DOM::RustFFI::INPUT_TYPE_STATE_FILE_UPLOAD,
-    SubmitButton = DOM::RustFFI::INPUT_TYPE_STATE_SUBMIT_BUTTON,
-    ImageButton = DOM::RustFFI::INPUT_TYPE_STATE_IMAGE_BUTTON,
-    ResetButton = DOM::RustFFI::INPUT_TYPE_STATE_RESET_BUTTON,
-    Button = DOM::RustFFI::INPUT_TYPE_STATE_BUTTON,
-};
-
-inline InputTypeState input_type_state(HTMLInputElement const& input)
-{
-    return static_cast<InputTypeState>(input.class_state());
-}
-
 enum class MultipleHandling {
     Replace,
     Append,
