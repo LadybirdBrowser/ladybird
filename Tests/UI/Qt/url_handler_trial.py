@@ -35,6 +35,14 @@ def output(*args):
     return subprocess.run(args, capture_output=True, check=True, timeout=30).stdout
 
 
+def audits_success(report):
+    # The columns are the machine, the target, the subcategory, its GUID, and then the setting in words.
+    for row in csv.reader(report.splitlines()):
+        if len(row) >= 5 and row[3].startswith("{"):
+            return "success" in row[4].casefold()
+    raise ValueError("No audit setting")
+
+
 def enable_audit():
     if sys.platform != "win32":
         raise OSError("Windows required")
@@ -43,8 +51,7 @@ def enable_audit():
     disabled = []
     for name in ("Process Creation", "Process Termination"):
         data = output("auditpol", "/get", "/subcategory:" + name, "/r")
-        row = next(row for row in csv.reader(data.decode("oem").splitlines()) if len(row) == 7 and row[-1].isdigit())
-        if not int(row[-1]) & 1:
+        if not audits_success(data.decode("oem")):
             disabled.append(name)
     existed = False
     previous = None
@@ -142,6 +149,22 @@ def parse_events(xml):
             ):
                 item["module"] = module
         yield (provider, system.findtext("{*}EventRecordID")), item
+
+
+def report_error(error):
+    # Never print command lines, event data or local paths.
+    frame = error.__traceback__
+    while frame.tb_next:
+        frame = frame.tb_next
+    print(f"Trial error: {type(error).__name__}, line {frame.tb_lineno}, code {getattr(error, 'returncode', None)}")
+
+
+def try_to_collect(events, since):
+    # The launches still count without the events.
+    try:
+        collect(events, since)
+    except Exception as error:  # noqa: BLE001
+        report_error(error)
 
 
 def collect(events, since):
@@ -297,7 +320,10 @@ def main():
     rows, events = [], {}
     last = time.monotonic()
     try:
-        enable_audit()
+        try:
+            enable_audit()
+        except Exception as error:  # noqa: BLE001 - The launches still count without the events.
+            report_error(error)
         start = last = time.monotonic()
         for half, load in enumerate(("idle", "busy"), 1):
             deadline = start + half * 750
@@ -309,7 +335,7 @@ def main():
                 for mode, order in arms():
                     if time.monotonic() - last >= 60:
                         now = time.monotonic()
-                        collect(events, last)
+                        try_to_collect(events, last)
                         last = now
                     remaining = deadline - time.monotonic()
                     if remaining < 1:
@@ -324,17 +350,13 @@ def main():
         restore()
         if rows:
             time.sleep(3)
-            collect(events, last)
+            try_to_collect(events, last)
             report(rows, events.values())
 
 
 if __name__ == "__main__":
     try:
         restore() if "--restore" in sys.argv else main()
-    except Exception as error:  # noqa: BLE001 - Never print command lines, event data or local paths.
-        frame = error.__traceback__
-        assert frame is not None
-        while frame.tb_next:
-            frame = frame.tb_next
-        print(f"Trial error: {type(error).__name__}, line {frame.tb_lineno}, code {getattr(error, 'returncode', None)}")
+    except Exception as error:  # noqa: BLE001
+        report_error(error)
         sys.exit(1)
