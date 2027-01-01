@@ -17,6 +17,9 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::rc::Rc;
 
+use ak::time::Duration;
+use libcore_rust::core_event_loop::CoreEventLoop;
+use libcore_rust::event_loop_handle::Timer;
 use libgc_api::ForeignCellRoot;
 use libhttp_rust::cache::CacheMode;
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
@@ -193,8 +196,6 @@ unsafe extern "C" {
     );
     fn web_html_request_remote_document_abort(document: RawNodeRef, navigable: RawNavigableRef);
     pub(crate) fn web_html_run_function(function: NonNull<c_void>);
-    fn web_html_start_destruction_timeout() -> NonNull<c_void>;
-    fn web_html_stop_destruction_timeout(timer: NonNull<c_void>);
 }
 
 pub(super) fn run(_: &mut MainThread<'_>, document: NodeRef, operation: Operation) {
@@ -696,12 +697,14 @@ pub extern "C" fn rust_html_destroy_a_document(document: EntryNode<'_>) {
 // NB: The garbage collector does not trace these, so they must root the cells they capture.
 type AfterAllDestruction = Box<dyn FnOnce(&mut MainThread<'_>)>;
 
+const DESTRUCTION_TIMEOUT_MS: i64 = 15000;
+
 struct Destruction {
     document: ForeignCellRoot,
     /// The size of childNavigables, less numberDestroyed.
     remaining_child_navigables: Cell<usize>,
     after_all_destruction: Cell<Option<AfterAllDestruction>>,
-    timeout: ForeignCellRoot,
+    timeout: Timer,
 }
 
 impl Destruction {
@@ -713,8 +716,7 @@ impl Destruction {
         if remaining > 0 {
             return;
         }
-        // SAFETY: The root keeps the timer alive.
-        unsafe { web_html_stop_destruction_timeout(self.timeout.cell()) };
+        self.timeout.stop();
 
         // 6. Queue a global task on the navigation and traversal task source given document's relevant global object to
         //    perform the following steps:
@@ -788,9 +790,13 @@ fn destroy_a_document_and_its_descendants(
         document: root_node(document),
         remaining_child_navigables: Cell::new(child_navigables.len()),
         after_all_destruction: Cell::new(after_all_destruction),
-        // SAFETY: C++ returns a live timer, which is dropped before the heap is destroyed.
-        timeout: unsafe { ForeignCellRoot::new(web_html_start_destruction_timeout()) },
+        timeout: Timer::create_single_shot(
+            CoreEventLoop::current(),
+            Duration::from_milliseconds(DESTRUCTION_TIMEOUT_MS),
+            || ak::dbgln!("FIXME: Document unload/destruction timed out"),
+        ),
     });
+    destruction.timeout.start();
 
     // 4. For each childNavigable of childNavigables, queue a global task on the navigation and traversal task source
     //    given childNavigable's active window to perform the following steps:

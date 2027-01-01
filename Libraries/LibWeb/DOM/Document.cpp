@@ -118,7 +118,6 @@
 #include <LibWeb/Painting/PaintableTypes.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
-#include <LibWeb/Platform/Timer.h>
 #include <LibWeb/ResourceTiming/PerformanceResourceTiming.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWeb/SVG/TagNames.h>
@@ -2119,21 +2118,6 @@ void web_html_request_remote_document_abort(Node* document, HTML::Navigable* nav
 void web_html_run_function(void* function)
 {
     static_cast<GC::Function<void()>*>(function)->function()();
-}
-
-void* web_html_start_destruction_timeout()
-{
-    static constexpr int TIMEOUT_MS = 15000;
-    auto timer = Platform::Timer::create_single_shot(GC::Heap::the(), AK::Duration::from_milliseconds(TIMEOUT_MS), GC::create_function(GC::Heap::the(), [] {
-        dbgln("FIXME: Document unload/destruction timed out");
-    }));
-    timer->start();
-    return timer.ptr();
-}
-
-void web_html_stop_destruction_timeout(void* timer)
-{
-    static_cast<Platform::Timer*>(timer)->stop();
 }
 
 }
