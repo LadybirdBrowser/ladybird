@@ -3216,13 +3216,11 @@ pub fn slot_element_assign(cx: impl OnMainThread, this: &NodeCell, nodes: &[&Nod
 pub fn template_element_content(cx: impl OnMainThread, this: &NodeCell) -> NodeRef {
     let template = node(cx, this);
     // 1. Assert: this's template contents is not a ShadowRoot node.
-    let contents = template::template_contents(template);
-    assert!(
-        !contents.is_shadow_root(),
-        "the template contents of a template element in a tree is no shadow root"
-    );
+    // AD-HOC: It is one if the constructor of a customized built-in template element handed out an element that the
+    //         parser then turned into a declarative shadow root. Return that shadow root, rather than asserting.
+
     // 2. Return this's template contents.
-    contents
+    template::template_contents(template)
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#dom-title-text
