@@ -420,15 +420,8 @@ CacheStorageResult ServiceWorkerCacheStorage::perform_name_operation(ServiceWork
         //      1. If cacheName matches key, then:
         //         1. Resolve promise with a new Cache object that represents value.
         //         2. Abort these steps.
-        auto represented_by_client = [&](CacheId cache_id) {
-            auto& clients = m_caches.get(cache_id).value()->clients_with_cache_objects;
-            if (auto client_with_objects = clients.find_if([&](auto const& candidate) { return candidate.client == client; }); client_with_objects != clients.end())
-                ++client_with_objects->count;
-            else
-                clients.append({ client, 1 });
-        };
         if (auto cache_id = name_to_cache_map.get(request.cache_name); cache_id.has_value()) {
-            represented_by_client(*cache_id);
+            add_cache_object(client, *cache_id);
             return CacheStorageOpenedCache { *cache_id };
         }
 
@@ -460,7 +453,7 @@ CacheStorageResult ServiceWorkerCacheStorage::perform_name_operation(ServiceWork
         m_caches.set(cache_id, make<Cache>(partition, RequestResponseList {}, now, true, Vector<ClientWithCacheObjects> {}, true));
         name_to_cache_map.set(request.cache_name, cache_id);
         caches_of(partition).charged_size += charged_size_of_name(request.cache_name);
-        represented_by_client(cache_id);
+        add_cache_object(client, cache_id);
 
         // 2.4. Resolve promise with a new Cache object that represents cache.
         return CacheStorageOpenedCache { cache_id };
@@ -481,10 +474,7 @@ CacheStorageResult ServiceWorkerCacheStorage::perform_name_operation(ServiceWork
             cache.is_in_name_to_cache_map = false;
             caches_of(partition).charged_size -= charged_size_of_name(request.cache_name);
             remove_stored_cache_name(*cache_id);
-            if (cache.clients_with_cache_objects.is_empty()) {
-                remove_stored_request_response_list(*cache_id);
-                forget_cache(*cache_id);
-            }
+            let_go_of_cache_if_nothing_represents_it(*cache_id);
             return true;
         }
         return false;
@@ -806,25 +796,34 @@ void ServiceWorkerCacheStorage::client_released_cache_objects(Web::HTML::Environ
         if (--clients[*index].count > 0)
             continue;
         clients.remove(*index);
-        if (!(*cache)->is_in_name_to_cache_map && clients.is_empty()) {
-            remove_stored_request_response_list(cache_id);
-            forget_cache(cache_id);
-        }
+        let_go_of_cache_if_nothing_represents_it(cache_id);
     }
+}
+
+void ServiceWorkerCacheStorage::add_cache_object(Web::HTML::EnvironmentId const& client, CacheId cache_id)
+{
+    auto& clients = m_caches.get(cache_id).value()->clients_with_cache_objects;
+    if (auto client_with_objects = clients.find_if([&](auto const& candidate) { return candidate.client == client; }); client_with_objects != clients.end())
+        ++client_with_objects->count;
+    else
+        clients.append({ client, 1 });
+}
+
+void ServiceWorkerCacheStorage::let_go_of_cache_if_nothing_represents_it(CacheId cache_id)
+{
+    auto const& cache = *m_caches.get(cache_id).value();
+    if (cache.is_in_name_to_cache_map || !cache.clients_with_cache_objects.is_empty())
+        return;
+    remove_stored_request_response_list(cache_id);
+    forget_cache(cache_id);
 }
 
 void ServiceWorkerCacheStorage::client_was_discarded(Web::HTML::EnvironmentId const& client)
 {
-    Vector<CacheId> unrepresented_caches;
-    for (auto& [cache_id, cache] : m_caches) {
+    for (auto& [cache_id, cache] : m_caches)
         cache->clients_with_cache_objects.remove_all_matching([&](auto const& candidate) { return candidate.client == client; });
-        if (!cache->is_in_name_to_cache_map && cache->clients_with_cache_objects.is_empty())
-            unrepresented_caches.append(cache_id);
-    }
-    for (auto cache_id : unrepresented_caches) {
-        remove_stored_request_response_list(cache_id);
-        forget_cache(cache_id);
-    }
+    for (auto cache_id : m_caches.keys())
+        let_go_of_cache_if_nothing_represents_it(cache_id);
 }
 
 void ServiceWorkerCacheStorage::remove_caches_of_storage_key(Web::StorageAPI::StorageKey const& storage_key)

@@ -133,6 +133,8 @@ private:
     void take_up_stored_caches(Function<bool(ServiceWorkerPartition const&)> const& is_wanted);
     void remove_stored_cache_name(Web::ServiceWorker::CacheId);
     void remove_cache(Web::ServiceWorker::CacheId);
+    void add_cache_object(Web::HTML::EnvironmentId const& client, Web::ServiceWorker::CacheId);
+    void let_go_of_cache_if_nothing_represents_it(Web::ServiceWorker::CacheId);
     void remove_stored_request_response_list(Web::ServiceWorker::CacheId);
 
     Vector<NonnullOwnPtr<PartitionCaches>> m_name_to_cache_maps;
