@@ -3081,6 +3081,7 @@ pub struct RuntimeLayout {
     pub indexed_elements_capacity: i32,
     /// `IndexedStorageKind::None`, `IndexedStorageKind::Packed` and
     /// `IndexedStorageKind::Holey`.
+    pub indexed_storage_kind_dictionary: u8,
     pub indexed_storage_kind_none: u8,
     pub indexed_storage_kind_packed: u8,
     pub indexed_storage_kind_holey: u8,

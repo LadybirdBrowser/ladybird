@@ -439,7 +439,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         //     known to be no int32 names none.
         let key_tag = self.graph.known_tag(self.graph.node(node).inputs[1]);
         if key_tag.is_none_or(|tag| tag == value::INT32_TAG) {
-            self.emit_has_element(node, key, &registers, probe, done);
+            self.emit_has_element(node, key, &registers, test != PropertyTest::Any, probe, done);
         }
         self.emit_load_compressed_cell(
             registers.shape,
@@ -489,12 +489,19 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.bind_probe_failure(output, value::EMPTY, failure, done);
     }
 
-    /// For an int32 `key` that is not negative and the index of an element
-    /// that the packed or holey storage of the object in the object register
-    /// has (no hole), ends the probe `node` with true. Branches to
-    /// `probe` for other int32 keys, and continues for other keys. Clobbers
-    /// the shape register and the scratch register.
-    fn emit_has_element(&mut self, node: NodeId, key: Gpr, registers: &CacheRegisters, probe: Label, done: Label) {
+    /// Test a nonnegative int32 key against dense storage, where all present
+    /// entries are enumerable. Missing elements and holes answer an own
+    /// property test, but require a prototype lookup for `in`. Continue for
+    /// non-integer keys, clobbering the shape and scratch registers.
+    fn emit_has_element(
+        &mut self,
+        node: NodeId,
+        key: Gpr,
+        registers: &CacheRegisters,
+        own: bool,
+        probe: Label,
+        done: Label,
+    ) {
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
         let (address, elements) = (registers.object, registers.shape);
@@ -511,38 +518,39 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             scratch,
             &Address::new(address, layout.object_indexed_storage_kind as i32),
         );
-        let checked_kind = self.masm.new_label();
+        let absent = if own { self.masm.new_label() } else { probe };
         self.masm.branch32_imm(
             Condition::Equal,
             scratch,
-            i32::from(layout.indexed_storage_kind_packed),
-            checked_kind,
-        );
-        self.masm.branch32_imm(
-            Condition::NotEqual,
-            scratch,
-            i32::from(layout.indexed_storage_kind_holey),
+            i32::from(layout.indexed_storage_kind_dictionary),
             probe,
         );
-        self.masm.bind(checked_kind);
+        self.masm.branch32_imm(
+            Condition::Equal,
+            scratch,
+            i32::from(layout.indexed_storage_kind_none),
+            absent,
+        );
         self.masm.load32(
             scratch,
             &Address::new(address, layout.object_indexed_array_like_size as i32),
         );
-        self.masm.branch32(Condition::AboveOrEqual, key, scratch, probe);
+        self.masm.branch32(Condition::AboveOrEqual, key, scratch, absent);
         self.masm
             .load64(elements, &Address::new(address, layout.object_indexed_elements as i32));
-        self.masm.branch_test64(Condition::Zero, elements, u64::MAX, probe);
+        self.masm.branch_test64(Condition::Zero, elements, u64::MAX, absent);
         self.masm
             .load32(scratch, &Address::new(elements, layout.indexed_elements_capacity));
-        self.masm.branch32(Condition::AboveOrEqual, key, scratch, probe);
+        self.masm.branch32(Condition::AboveOrEqual, key, scratch, absent);
         let element = self.masm.address_with_index32(elements, key, scratch, Scale::Eight, 0);
         self.masm.load64(scratch, &element);
-        // NB: Holes of holey storage are empty values, which the runtime
-        //     looks up in the prototype chain.
         self.masm
-            .branch64_imm(Condition::Equal, scratch, value::EMPTY as i64, probe);
+            .branch64_imm(Condition::Equal, scratch, value::EMPTY as i64, absent);
         self.emit_probe_answer(node, true, done);
+        if own {
+            self.masm.bind(absent);
+            self.emit_probe_answer(node, false, done);
+        }
         self.masm.bind(not_index);
     }
 
