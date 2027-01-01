@@ -1078,6 +1078,7 @@ static struct RustDOMHooksRegistration {
     RustDOMHooksRegistration()
     {
         RustFFI::rust_dom_register_hooks(&s_rust_dom_hooks);
+        register_rust_node_object_hooks();
     }
 } s_rust_dom_hooks_registration;
 
