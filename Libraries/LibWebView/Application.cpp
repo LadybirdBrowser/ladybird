@@ -4185,11 +4185,14 @@ static void load_page_for_info_and_exit(Core::EventLoop& event_loop, HeadlessWeb
                 event_loop.quit(1);
             });
     };
-    // NB: A page that was ended for its memory use is not loaded again, so its load never finishes.
-    view.on_web_content_crashed = [&event_loop](auto crash_reason) {
-        if (crash_reason != ViewImplementation::WebContentCrashReason::ExceededMemoryLimit)
+    // NB: The load of a page that isn't loaded again never finishes.
+    view.on_web_content_crashed = [&view, &event_loop](auto crash_reason) {
+        if (view.is_recovering_from_crash())
             return;
-        warnln("Unable to get page info: the page was ended for its memory use");
+        if (crash_reason == ViewImplementation::WebContentCrashReason::ExceededMemoryLimit)
+            warnln("Unable to get page info: the page was ended for its memory use");
+        else
+            warnln("Unable to get page info: the page keeps crashing");
         event_loop.quit(1);
     };
 
@@ -4228,6 +4231,8 @@ ErrorOr<int> Application::execute()
             if (m_browser_options.urls.size() != 1)
                 return Error::from_string_literal("Headless mode currently only supports exactly one URL");
 
+            view->report_only_own_crashes();
+
             switch (*m_browser_options.headless_mode) {
             case HeadlessMode::Screenshot:
                 screenshot_timer = load_page_for_screenshot_and_exit(*m_event_loop, *view, m_browser_options.urls.first(), m_browser_options.screenshot_delay);
@@ -4239,6 +4244,15 @@ ErrorOr<int> Application::execute()
                 load_page_for_info_and_exit(*m_event_loop, *view, m_browser_options.urls.first(), WebView::PageInfoType::Text);
                 break;
             case HeadlessMode::Manual:
+                view->on_web_content_crashed = [view = view.ptr()](auto crash_reason) {
+                    if (view->is_recovering_from_crash())
+                        return;
+                    if (crash_reason == ViewImplementation::WebContentCrashReason::ExceededMemoryLimit)
+                        warnln("The page was ended for its memory use, and isn't loaded again");
+                    else
+                        warnln("The page keeps crashing, and isn't loaded again");
+                };
+                [[fallthrough]];
             case HeadlessMode::Terminal:
                 load_page_and_exit_on_close(*m_event_loop, *view, m_browser_options.urls.first());
                 break;

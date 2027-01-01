@@ -181,12 +181,6 @@ ViewImplementation::ViewImplementation(IsPrivate is_private)
 
     m_page_translation = make<PageTranslation>(*this);
 
-    m_repeated_crash_timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(1000), [this] {
-        // Reset the "crashing a lot" counter after 1 second in case we just
-        // happen to be visiting crashy websites a lot.
-        this->m_crash_count = 0;
-    });
-
     m_tab_indicators.on_visibility_change = [this](TabIndicator indicator, bool visible) {
         if (indicator == TabIndicator::PlayingAudio)
             m_playing_audio_indicator_transitions.append(visible);
@@ -1433,7 +1427,7 @@ void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation
         on_before_browser_initiated_navigation();
 
     clear_deferred_first_load();
-    if (!ensure_page_for_discarded_tab()) {
+    if (!ensure_page_to_load_in()) {
         if (auto* webdriver_bidi = WebDriverBiDi::the())
             webdriver_bidi->navigation_failed(traversable(), { .id = navigation.navigation_id, .status = WebDriverBiDi::NavigationStatusType::Canceled, .url = navigation.url });
         return;
@@ -1678,7 +1672,8 @@ void ViewImplementation::reload(BypassCache bypass_cache, Optional<Web::HTML::Cr
     }
 
     if (m_crash_state.has_value() && m_crash_state->navigation_to_retry.has_value()) {
-        retry_navigation(m_crash_state->navigation_to_retry.release_value(), Web::Bindings::NavigationHistoryBehavior::Auto);
+        // The crash screen offers this again if there's no process to load it in.
+        retry_navigation(NavigationToRetry { *m_crash_state->navigation_to_retry }, Web::Bindings::NavigationHistoryBehavior::Auto);
         return;
     }
 
@@ -5274,7 +5269,7 @@ void ViewImplementation::run_webdriver_content_command(u64 command_id, Web::WebD
 {
     // Discarding the document leaves the top-level traversable open. The browser can answer
     // these commands without waking the tab or consulting its closed page.
-    if (m_document_discarded) {
+    if (m_document_discarded || has_lost_stand_in_page()) {
         if (name == "ensure_top_level_browsing_context_is_open"sv)
             return Application::the().complete_webdriver_content_command(command_id, JsonValue {});
         if (name == "get_current_url"sv)
@@ -5908,7 +5903,7 @@ void ViewImplementation::run_webdriver_user_prompt_handling(Function<void(Web::W
 {
     // Neither a crashed nor a discarded document can have a user prompt. In the latter case the
     // page is already closed and the navigation itself will create its replacement.
-    if (m_crash_state.has_value() || m_document_discarded) {
+    if (m_crash_state.has_value() || m_document_discarded || has_lost_stand_in_page()) {
         on_complete(JsonValue {});
         return;
     }
@@ -5942,7 +5937,7 @@ void ViewImplementation::load_for_webdriver_navigation(URL::URL const& url)
 {
     auto navigation = traversable().prepare_navigation(url);
     clear_deferred_first_load();
-    if (!ensure_page_for_discarded_tab())
+    if (!ensure_page_to_load_in())
         return;
     prepare_for_navigation_after_crash(navigation, WebContentPage::UserAgent {}, ShowPendingURL::No);
     traversable().begin_navigation(move(navigation), WebContentPage::UserAgent {});
@@ -6432,8 +6427,6 @@ void ViewImplementation::handle_web_content_process_crash(WebContentCrashReason 
     if (auto* webdriver_bidi = WebDriverBiDi::the())
         webdriver_bidi->top_level_traversable_did_crash(traversable());
 
-    auto crashed_during_recovery = m_webdriver_navigation_observation.has_value()
-        && m_webdriver_navigation_observation->completion_source == WebDriverNavigationCompletionSource::CrashRecovery;
     m_webdriver_navigation_observation.clear();
     auto pending_navigation_completion_requests = move(m_pending_webdriver_navigation_completion_requests);
     for (auto& request : pending_navigation_completion_requests) {
@@ -6464,12 +6457,11 @@ void ViewImplementation::handle_web_content_process_crash(WebContentCrashReason 
     constexpr size_t max_reasonable_crash_count = 5U;
     auto crashed_repeatedly = false;
     if (recovery_mode == RecoveryMode::Restore) {
-        // Only count crashes from the replacement page towards the loop limit. Separate, explicitly triggered
-        // crashes may happen close together without indicating that automatic restoration is crash-looping.
-        if (!crashed_during_recovery)
+        // Only count crashes since the last explicit navigation towards the loop limit. Explicitly triggered crashes may
+        // happen close together without indicating that automatic restoration is crash-looping.
+        if (!pending_crash_commands.is_empty())
             m_crash_count = 0;
         crashed_repeatedly = ++m_crash_count >= max_reasonable_crash_count;
-        m_repeated_crash_timer->restart();
     }
 
     // On a system shutdown, a tab's process can exit before the browser does, and a quitting browser needs no new one.
@@ -6494,13 +6486,16 @@ void ViewImplementation::handle_web_content_process_crash(WebContentCrashReason 
     // A repeatedly crashing headless page is left dormant so the next WebDriver test or explicit navigation can
     // proceed without feeding an automatic restore loop. So is a page that was ended for its memory use, because
     // the restored page would grow to the limit again.
-    auto restores_page = !crashed_repeatedly && crash_reason != WebContentCrashReason::ExceededMemoryLimit;
+    auto restores_page = page().is_open() && !crashed_repeatedly && crash_reason != WebContentCrashReason::ExceededMemoryLimit;
     if (recovery_mode == RecoveryMode::Restore && restores_page) {
         recover_current_session_history_entry_with_history_operation();
     } else if (recovery_mode == RecoveryMode::ShowOverlay) {
         traversable().abandon_history_operations();
-        crash_state.exceeded_memory_limit = crash_reason == WebContentCrashReason::ExceededMemoryLimit;
-        set_crash_state(move(crash_state));
+        // The crash screen keeps what it offers to reload if only the page standing in for the lost document was lost.
+        if (!m_crash_state.has_value() || m_crash_state->recovery_started || !has_lost_stand_in_page()) {
+            crash_state.exceeded_memory_limit = crash_reason == WebContentCrashReason::ExceededMemoryLimit;
+            set_crash_state(move(crash_state));
+        }
     } else {
         traversable().abandon_history_operations();
     }
@@ -6518,7 +6513,20 @@ bool ViewImplementation::respawn_web_content_process_after_crash()
     // Don't keep a stale backup bitmap around.
     m_backing_stores->clear_backup();
 
-    return create_page_for_lost_document();
+    // A process that ends before it hosts a document would be likely to end again, and again. So the tab gets its next
+    // process only once it has something to load.
+    return has_lost_stand_in_page() || create_page_for_lost_document();
+}
+
+bool ViewImplementation::has_lost_stand_in_page() const
+{
+    return traversable().has_page_standing_in_for_lost_document() && !page().is_open();
+}
+
+bool ViewImplementation::is_recovering_from_crash() const
+{
+    return m_webdriver_navigation_observation.has_value()
+        && m_webdriver_navigation_observation->completion_source == WebDriverNavigationCompletionSource::CrashRecovery;
 }
 
 // A new process stands in for the lost document until the traversal activates one.
@@ -6548,17 +6556,36 @@ void ViewImplementation::retry_navigation(NavigationToRetry retry, Web::Bindings
     load(move(retry.descriptor), move(retry.initiator), retry.show_pending_url);
 }
 
-bool ViewImplementation::ensure_page_for_discarded_tab()
+bool ViewImplementation::ensure_page_to_load_in()
 {
     end_extension_discard();
+    m_crash_count = 0;
+    return ensure_open_page();
+}
+
+bool ViewImplementation::ensure_open_page()
+{
     // A history traversal can have nowhere to go. Reuse the stand-in until a
     // document actually becomes active, so selecting the tab can still load it.
-    return !m_document_discarded || page().is_open() || create_page_for_lost_document();
+    return !has_lost_stand_in_page() || create_page_for_lost_document();
+}
+
+// Unlike a navigation that the user or a tool asks for, this doesn't make up for earlier crashes.
+bool ViewImplementation::prepare_for_navigation_by_another_page(Web::HTML::PreparedNavigationDescriptor const& navigation, WebContentPage::NavigationInitiator const& initiator)
+{
+    // As in load(), such a navigation only fails, and the view stays as it is.
+    if (!WebContentPage::may_navigate_to(initiator, navigation.url) || Web::HTML::is_url_too_long_to_navigate_to(navigation.url))
+        return true;
+    if (!ensure_open_page())
+        return false;
+    if (navigation.url.scheme() != "javascript"sv)
+        prepare_for_navigation_after_crash(navigation, initiator, ShowPendingURL::No);
+    return true;
 }
 
 bool ViewImplementation::prepare_for_navigation()
 {
-    if (!ensure_page_for_discarded_tab())
+    if (!ensure_page_to_load_in())
         return false;
     if (m_crash_state.has_value()) {
         m_crash_state->navigation_to_retry.clear();

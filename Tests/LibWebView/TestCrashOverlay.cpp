@@ -6,6 +6,8 @@
 
 #include "HeadlessTest.h"
 #include "PageServer.h"
+#include <AK/AllOf.h>
+#include <AK/Array.h>
 #include <AK/LexicalPath.h>
 #include <AK/Random.h>
 #include <AK/String.h>
@@ -42,8 +44,25 @@ public:
     virtual void create_platform_options(WebView::BrowserOptions& browser_options, WebView::RequestServerOptions&, WebView::WebContentOptions& web_content_options) override
     {
         browser_options.headless_mode.clear();
+        browser_options.allow_popups = WebView::AllowPopups::Yes;
         browser_options.disable_sql_database = WebView::DisableSQLDatabase::Yes;
         web_content_options.is_test_mode = WebView::IsTestMode::Yes;
+    }
+};
+
+class PageInfoApplication : public Test::HeadlessApplication {
+    WEB_VIEW_APPLICATION(PageInfoApplication)
+
+public:
+    explicit PageInfoApplication(Optional<ByteString> ladybird_binary_path)
+        : Test::HeadlessApplication(move(ladybird_binary_path))
+    {
+    }
+
+    virtual void create_platform_options(WebView::BrowserOptions& browser_options, WebView::RequestServerOptions& request_server_options, WebView::WebContentOptions& web_content_options) override
+    {
+        Test::HeadlessApplication::create_platform_options(browser_options, request_server_options, web_content_options);
+        browser_options.headless_mode = WebView::HeadlessMode::Text;
     }
 };
 
@@ -551,4 +570,275 @@ TEST_CASE(a_load_cut_short_by_a_crash_is_displayed_only_while_no_page_can_draw)
     view->reload();
     loop.spin_until([&] { return pending_requests == 2; });
     EXPECT_EQ(view->displayed_url(), pending);
+}
+
+// Counts the page processes that start, and can end each of them right after its start.
+class PageProcessLaunches {
+public:
+    PageProcessLaunches()
+    {
+        WebView::Application::process_manager().on_process_added = [this](WebView::Process& process) {
+            if (process.type() != WebView::ProcessType::WebContent)
+                return;
+            ++m_count;
+            // The process manager watches for the exit of a process only once this returns.
+            if (m_ends_each)
+                Core::deferred_invoke([pid = process.pid()] { MUST(Core::System::kill(pid, SIGKILL)); });
+        };
+    }
+
+    ~PageProcessLaunches()
+    {
+        WebView::Application::process_manager().on_process_added = [](auto&) { };
+    }
+
+    void set_ends_each(bool ends_each) { m_ends_each = ends_each; }
+    unsigned count() const { return m_count; }
+
+    bool stay_at(unsigned count) const
+    {
+        return !Test::spin_until([&] { return m_count != count; }, AK::Duration::from_seconds(1));
+    }
+
+private:
+    unsigned m_count { 0 };
+    bool m_ends_each { false };
+};
+
+TEST_CASE(a_crashed_tab_whose_next_process_ends_at_once_waits_for_a_reload)
+{
+    Test::HeadlessTestEnvironment environment { "PageProcessEndsAtOnce"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+    unsigned held_requests = 0;
+    Test::PageServer server { [&](StringView path) {
+        return Test::PageResponse { .body = path, .hold = path == "/held"sv && ++held_requests == 1 };
+    } };
+    auto page = server.url("127.0.0.1"sv, "/page"sv);
+    auto held = server.url("127.0.0.1"sv, "/held"sv);
+    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    auto& loop = Core::EventLoop::current();
+    Optional<URL::URL> loaded;
+    view->on_load_finish = [&](auto const& url) { loaded = url; };
+    loop.spin_until([&] { return loaded.has_value(); });
+    view->load_from_browser_ui(page);
+    loop.spin_until([&] { return loaded == page; });
+
+    PageProcessLaunches launches;
+    launches.set_ends_each(true);
+    auto crash_page = [&] { MUST(Core::System::kill(view->web_content_pid(), SIGKILL)); };
+    auto lost_every_page = [&] { return view->crash_overlay_active() && !view->page().is_open(); };
+
+    crash_page();
+    loop.spin_until([&] { return launches.count() >= 1 && lost_every_page(); });
+    if (!launches.stay_at(1)) {
+        FAIL("The tab started another process");
+        return;
+    }
+    EXPECT_EQ(view->crash_overlay_failed_url(), page.serialize());
+
+    view->set_current_tab_of_window(false);
+    view->set_system_visibility_state(Web::HTML::VisibilityState::Hidden);
+    view->set_system_visibility_state(Web::HTML::VisibilityState::Visible);
+    view->set_current_tab_of_window(true);
+    EXPECT(launches.stay_at(1));
+
+    view->reload();
+    loop.spin_until([&] { return launches.count() > 1 && lost_every_page(); });
+    auto count_after_reload = launches.count();
+    EXPECT(launches.stay_at(count_after_reload));
+    EXPECT_EQ(view->crash_overlay_failed_url(), page.serialize());
+
+    launches.set_ends_each(false);
+    loaded.clear();
+    view->reload();
+    loop.spin_until([&] { return loaded == page && !view->crash_overlay_active(); });
+    EXPECT(view->page().is_open());
+
+    // The crash cuts a load short. Reload starts that load again, although two processes were lost since.
+    view->load_from_browser_ui(held);
+    loop.spin_until([&] { return held_requests == 1; });
+    launches.set_ends_each(true);
+    crash_page();
+    loop.spin_until([&] { return lost_every_page(); });
+    EXPECT_EQ(view->crash_overlay_failed_url(), held.serialize());
+    launches.set_ends_each(false);
+    view->reload();
+    loop.spin_until([&] { return loaded == held && !view->crash_overlay_active(); });
+}
+
+TEST_CASE(another_page_navigates_a_tab_whose_processes_all_ended)
+{
+    Test::HeadlessTestEnvironment environment { "NavigationByAnotherPage"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+    Test::PageServer server { [](StringView path) { return Test::PageResponse { .body = path }; } };
+    auto opener_url = server.url("127.0.0.1"sv, "/opener"sv);
+    auto popup_url = server.url("localhost"sv, "/popup"sv);
+    auto next_url = server.url("localhost"sv, "/next"sv);
+    auto opener = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    auto& loop = Core::EventLoop::current();
+    Optional<URL::URL> loaded;
+    opener->on_load_finish = [&](auto const& url) { loaded = url; };
+    loop.spin_until([&] { return loaded.has_value(); });
+    opener->load_from_browser_ui(opener_url);
+    loop.spin_until([&] { return loaded == opener_url; });
+
+    OwnPtr<WebView::HeadlessWebView> popup;
+    Optional<URL::URL> loaded_in_popup;
+    opener->on_new_web_view = [&](auto, auto, WebView::CanonicalTraversable& traversable) {
+        popup = WebView::HeadlessWebView::create_child(*opener, traversable);
+        popup->on_load_finish = [&](auto const& url) { loaded_in_popup = url; };
+        return popup->handle();
+    };
+    opener->run_javascript(MUST(String::formatted("globalThis.popup = window.open('{}')", popup_url)));
+    loop.spin_until([&] { return loaded_in_popup == popup_url; });
+    VERIFY(&popup->page().client() != &opener->page().client());
+
+    PageProcessLaunches launches;
+    launches.set_ends_each(true);
+    MUST(Core::System::kill(popup->web_content_pid(), SIGKILL));
+    loop.spin_until([&] { return popup->crash_overlay_active() && !popup->page().is_open(); });
+
+    auto navigate_popup = MUST(String::formatted("popup.location = '{}'", next_url));
+    auto count = launches.count();
+    opener->run_javascript(navigate_popup);
+    loop.spin_until([&] { return launches.count() > count && !popup->page().is_open(); });
+    EXPECT(launches.stay_at(launches.count()));
+
+    launches.set_ends_each(false);
+    opener->run_javascript(navigate_popup);
+    loop.spin_until([&] { return loaded_in_popup == next_url && !popup->crash_overlay_active(); });
+
+    // The process that replaces the lost one is still there when the navigation begins.
+    MUST(Core::System::kill(popup->web_content_pid(), SIGKILL));
+    loop.spin_until([&] { return popup->crash_overlay_active(); });
+    EXPECT(popup->page().is_open());
+    opener->run_javascript(MUST(String::formatted("popup.location = '{}'", popup_url)));
+    loop.spin_until([&] { return loaded_in_popup == popup_url && !popup->crash_overlay_active(); });
+}
+
+TEST_CASE(tabs_whose_processes_all_end_at_once_start_a_bounded_number)
+{
+    Test::HeadlessTestEnvironment environment { "EveryPageProcessEndsAtOnce"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+    auto url = URL::Parser::basic_parse("data:text/html,page"sv).release_value();
+
+    PageProcessLaunches launches;
+    launches.set_ends_each(true);
+    constexpr size_t tab_count = 4;
+    Vector<NonnullOwnPtr<WebView::HeadlessWebView>> views;
+    for (size_t i = 0; i < tab_count; ++i) {
+        views.append(WebView::HeadlessWebView::create(theme, { 800, 600 }));
+        views.last()->load_from_browser_ui(url);
+    }
+
+    Core::EventLoop::current().spin_until([&] {
+        return all_of(views, [](auto const& view) { return view->crash_overlay_active() && !view->page().is_open(); });
+    });
+    auto count = launches.count();
+    EXPECT(launches.stay_at(count));
+    EXPECT(count <= 3 * tab_count);
+}
+
+TEST_CASE(a_headless_view_whose_processes_end_at_once_can_load_again)
+{
+    Test::HeadlessTestEnvironment environment { "HeadlessViewWithoutPage"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto view = Test::create_view();
+    auto& loop = Core::EventLoop::current();
+
+    PageProcessLaunches launches;
+    launches.set_ends_each(true);
+    MUST(Core::System::kill(view->web_content_pid(), SIGKILL));
+    loop.spin_until([&] { return view->has_lost_stand_in_page(); });
+    EXPECT(launches.stay_at(1));
+    view->debug_request("dump-site-isolation-process-tree"sv);
+
+    Optional<Web::WebDriver::Response> response;
+    view->run_webdriver_user_prompt_handling([&](auto result) { response = move(result); });
+    EXPECT(response.has_value() && !response->is_error());
+
+    launches.set_ends_each(false);
+    auto url = URL::Parser::basic_parse("data:text/html,page"sv).release_value();
+    Optional<URL::URL> loaded;
+    view->on_load_finish = [&](auto const& finished_url) { loaded = finished_url; };
+    view->load_from_browser_ui(url);
+    loop.spin_until([&] { return loaded == url; });
+}
+
+TEST_CASE(a_headless_page_that_crashes_after_every_load_stops_loading)
+{
+    Test::HeadlessTestEnvironment environment { "HeadlessPageCrashesAfterLoad"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<PageInfoApplication>(Array { "about:blank"sv }));
+    unsigned requests = 0;
+    Test::PageServer server { [&](StringView) {
+        ++requests;
+        return Test::PageResponse { .body = "page"sv };
+    } };
+    auto url = server.url("127.0.0.1"sv, "/page"sv);
+    auto view = Test::create_view();
+    unsigned loads = 0;
+    bool crashes = true;
+    view->on_load_finish = [&](auto const& finished_url) {
+        if (finished_url != url)
+            return;
+        ++loads;
+        if (crashes)
+            Core::deferred_invoke([&] { MUST(Core::System::kill(view->web_content_pid(), SIGKILL)); });
+    };
+
+    view->load_from_browser_ui(url);
+    Core::EventLoop::current().spin_until([&] { return loads == 5; });
+    EXPECT(!Test::spin_until([&] { return requests > 5; }, AK::Duration::from_seconds(3)));
+
+    crashes = false;
+    view->load_from_browser_ui(url);
+    Core::EventLoop::current().spin_until([&] { return loads == 6; });
+}
+
+TEST_CASE(headless_page_info_ends_when_no_page_process_stays)
+{
+    Test::HeadlessTestEnvironment environment { "HeadlessPageInfo"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<PageInfoApplication>(Array { "data:text/html,page"sv }));
+    PageProcessLaunches launches;
+    launches.set_ends_each(true);
+    EXPECT_EQ(TRY_OR_FAIL(app->execute()), 1);
+}
+
+TEST_CASE(headless_page_info_survives_the_crash_of_a_window_that_the_page_opened)
+{
+    Test::HeadlessTestEnvironment environment { "HeadlessPageInfoWindow"sv };
+    Test::PageServer server { [](StringView path) -> Test::PageResponse {
+        if (path == "/page"sv) {
+            return { .body = "<!DOCTYPE html><img src='/held'>"
+                             "<script>window.open(`http://localhost:${location.port}/window`, '_blank', 'noopener')</script>"sv };
+        }
+        return { .body = "window"sv, .hold = path == "/held"sv };
+    } };
+    auto url = server.url("127.0.0.1"sv, "/page"sv).serialize().to_byte_string();
+    auto app = TRY_OR_FAIL(environment.create_application<PageInfoApplication>(Array { "--allow-popups"sv, url.view() }));
+
+    Optional<u64> id_of_killed_view;
+    auto timer = Core::Timer::create_repeating(AK::Duration::from_milliseconds(10), [&] {
+        if (id_of_killed_view.has_value()) {
+            if (!WebView::ViewImplementation::find_view_by_id(*id_of_killed_view).has_value())
+                server.send_held_responses();
+            return;
+        }
+        WebView::ViewImplementation::for_each_view([&](auto& view) {
+            if (view.is_loading() || view.traversable().active_document().creation_url().serialize_path() != "/window"sv)
+                return IterationDecision::Continue;
+            id_of_killed_view = view.view_id();
+            MUST(Core::System::kill(view.web_content_pid(), SIGKILL));
+            return IterationDecision::Break;
+        });
+    });
+    timer->start();
+    EXPECT_EQ(TRY_OR_FAIL(app->execute()), 0);
+    EXPECT(id_of_killed_view.has_value());
 }
