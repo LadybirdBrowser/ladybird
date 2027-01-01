@@ -1399,7 +1399,7 @@ fn declared_vorbis_duration_preserves_the_previous_window() {
         frames.read_frames(&mut streamer, &long).unwrap()[0].duration(),
         declared
     );
-    assert_eq!(buffered.buffered_duration(&mut streamer, &long).unwrap(), declared);
+    assert_eq!(buffered.buffered_block_end(&mut streamer, &long).unwrap(), declared);
 
     let laced = frames.read_frames(&mut streamer, &short).unwrap();
     let first_duration = Duration::from_time_units(576, 1, 44100);
@@ -1408,8 +1408,8 @@ fn declared_vorbis_duration_preserves_the_previous_window() {
     assert_eq!(laced[1].presentation_timestamp(), declared + first_duration);
     assert_eq!(laced[1].duration(), second_duration);
     assert_eq!(
-        buffered.buffered_duration(&mut streamer, &short).unwrap(),
-        first_duration + second_duration
+        buffered.buffered_block_end(&mut streamer, &short).unwrap(),
+        declared + first_duration + second_duration
     );
 }
 
@@ -1430,7 +1430,9 @@ fn buffered_vorbis_duration_uses_the_previous_window_across_scans() {
     // A short window after a long one contributes (2048 + 256) / 4 samples.
     data[third.data_position()] = 0;
     let stream = IncrementallyPopulatedStream::create_from_data(&data);
-    let expected = third.timestamp().unwrap() + Duration::from_time_units(576, 1, 44100);
+    let short = Duration::from_time_units(128, 1, 44100);
+    let transition = Duration::from_time_units(576, 1, 44100);
+    let expected = short + transition + transition;
     for incremental in [false, true] {
         let mut reader = reader_from_stream(&stream).unwrap();
         let mut cursor = stream.create_cursor();
@@ -2267,6 +2269,31 @@ fn append_simple_block_of_track(data: &mut Vec<u8>, track_number: u8, timestamp:
     ];
     block.extend_from_slice(frame);
     append_ebml_binary(data, SIMPLE_BLOCK_ID, &block);
+}
+
+#[test]
+fn buffered_audio_uses_the_corrected_block_timestamp() {
+    for timestamp in [2, 3] {
+        let track = TestTrack {
+            number: 1,
+            track_type: 2,
+            codec_id: "A_OPUS",
+            default_duration: None,
+        };
+        let data = make_matroska_with_tracks(&[track], &|data| {
+            let packet = [0xe0, 0xff, 0xfe]; // 2.5 ms of Opus
+            append_simple_block_of_track(data, 1, 0, &packet);
+            append_simple_block_of_track(data, 1, timestamp, &packet);
+        });
+        let stream = IncrementallyPopulatedStream::create_from_data(&data);
+        let mut reader = reader_from_stream(&stream).unwrap();
+        let mut cursor = stream.create_cursor();
+        for end in [data.len() - 1, data.len()] {
+            let scans = reader.buffered_time_ranges_by_track(&mut *cursor, &[ByteRange { start: 0, end }]);
+            let expected = if end == data.len() { 5000 } else { 2500 };
+            assert_eq!(scans[0].time_ranges[0].end, Duration::from_microseconds(expected));
+        }
+    }
 }
 
 #[test]

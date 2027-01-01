@@ -76,10 +76,28 @@ impl BlockFrameReader {
         self.needs_codec_configuration = true;
     }
 
-    pub fn read_frames(&mut self, streamer: &mut Streamer<'_>, block: &Block) -> DecoderErrorOr<Vec<CodedFrame>> {
-        let mut timestamp = block
+    fn block_timestamp(&self, block: &Block) -> DecoderErrorOr<Duration> {
+        let timestamp = block
             .timestamp()
             .ok_or_else(|| DecoderError::corrupted("Block belongs to an unknown track"))?;
+        if let Some(expected) = self.next_audio_timestamp {
+            // A muxer can round either way, but a whole tick cannot be a rounding error.
+            if timestamp > expected - self.timestamp_precision && timestamp < expected + self.timestamp_precision {
+                return Ok(expected);
+            }
+        }
+        Ok(timestamp)
+    }
+
+    fn note_block_end(&mut self, start: Duration, end: Duration) {
+        if self.entry.track_type() == TrackType::Audio {
+            self.next_audio_timestamp = (end > start).then_some(end);
+        }
+    }
+
+    pub fn read_frames(&mut self, streamer: &mut Streamer<'_>, block: &Block) -> DecoderErrorOr<Vec<CodedFrame>> {
+        let start = self.block_timestamp(block)?;
+        let mut timestamp = start;
         let mut flags = if block.only_keyframes() {
             FrameFlags::Keyframe
         } else {
@@ -111,12 +129,6 @@ impl BlockFrameReader {
         } else {
             self.default_duration
         };
-        if let Some(expected) = self.next_audio_timestamp {
-            // A muxer can round either way, but a whole tick cannot be a rounding error.
-            if timestamp > expected - self.timestamp_precision && timestamp < expected + self.timestamp_precision {
-                timestamp = expected;
-            }
-        }
         let mut frames = Vec::with_capacity(sizes.len());
         for &size in sizes {
             let data = streamer.read_raw_octets(size)?;
@@ -156,20 +168,22 @@ impl BlockFrameReader {
         }
         self.packet_duration_parser = parser;
         self.needs_codec_configuration = false;
-        if self.entry.track_type() == TrackType::Audio {
-            self.next_audio_timestamp = frames
-                .last()
-                .filter(|frame| !frame.duration().is_zero())
-                .map(|_| timestamp);
-        }
+        self.note_block_end(start, timestamp);
         Ok(frames)
     }
 
-    pub(super) fn needs_packet_history(&self) -> bool {
-        self.packet_duration_parser.needs_packet_history()
+    pub(super) fn buffered_block_end(
+        &mut self,
+        streamer: &mut Streamer<'_>,
+        block: &Block,
+    ) -> DecoderErrorOr<Duration> {
+        let start = self.block_timestamp(block)?;
+        let end = start + self.buffered_duration(streamer, block)?;
+        self.note_block_end(start, end);
+        Ok(end)
     }
 
-    pub(super) fn buffered_duration(&mut self, streamer: &mut Streamer<'_>, block: &Block) -> DecoderErrorOr<Duration> {
+    fn buffered_duration(&mut self, streamer: &mut Streamer<'_>, block: &Block) -> DecoderErrorOr<Duration> {
         if block.lacing() == Lacing::None {
             if let Some(duration) = block.duration().or(self.default_duration) {
                 if self.packet_duration_parser.needs_packet_history() {
@@ -202,6 +216,9 @@ impl BlockFrameReader {
                     .checked_add(size)
                     .ok_or_else(|| DecoderError::corrupted("Lace exceeds block"))?,
             )?;
+        }
+        if self.entry.track_type() == TrackType::Audio {
+            return Ok(duration);
         }
         Ok(block.duration().unwrap_or(duration))
     }
