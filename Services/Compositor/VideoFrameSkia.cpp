@@ -549,7 +549,7 @@ static ErrorOr<NonnullRefPtr<Gfx::Bitmap>> read_back_video_surface_through_gpu(V
     if (!image)
         return Error::from_string_literal("Could not make an image of the video frame's surface");
     auto size = size_of(frame);
-    auto surface = Gfx::PaintingSurface::create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, skia_backend_context);
+    auto surface = TRY(Gfx::PaintingSurface::try_create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, skia_backend_context));
     auto rect = SkRect::MakeIWH(size.width(), size.height());
     SkPaint paint;
     paint.setBlendMode(SkBlendMode::kSrc);
