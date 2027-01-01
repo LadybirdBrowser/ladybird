@@ -19,11 +19,12 @@ use crate::html::key_input::container_document;
 use crate::stage::MainThread;
 use liburl_rust::url::HostKind;
 
-// https://html.spec.whatwg.org/multipage/parsing.html#concept-encoding-confidence
+/// https://html.spec.whatwg.org/multipage/parsing.html#concept-encoding-confidence
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EncodingConfidence {
     Tentative,
     Certain,
+    Irrelevant,
 }
 
 /// An encoding the sniffing algorithm returns, by its name in the Encoding Standard, with its confidence.

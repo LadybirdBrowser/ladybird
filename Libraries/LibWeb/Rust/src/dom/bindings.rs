@@ -2472,7 +2472,7 @@ pub fn document_create_parser_with_open_input_stream(cx: impl OnMainThread, this
     DocumentParser(parser::create_parser_with_open_input_stream(
         &mut main_thread,
         document,
-        parser::EncodingConfidence::Irrelevant,
+        crate::encoding_sniffing::EncodingConfidence::Irrelevant,
     ))
 }
 
