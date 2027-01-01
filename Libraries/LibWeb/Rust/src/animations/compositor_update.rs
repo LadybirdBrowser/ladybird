@@ -34,7 +34,7 @@ use crate::css::property_metadata::property_id;
 use crate::css::selector::{PseudoElementType, pseudo_element_from_ffi};
 use crate::css::style::computed_style_read::computed_style_value_without_animations;
 use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
-use crate::css::style::scope_sheets::layout_node_arena_host;
+use crate::css::style::sheet_input::host_of;
 use crate::css::style::style_computer::style_environment_version_for_sharing;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use crate::css::transform_functions::multiply_transform_functions;
@@ -1393,7 +1393,7 @@ fn candidates_of(
 /// Updates which of the associated animations of `document` the compositor runs, replaces or throttles, and publishes
 /// the ones it runs with the visual context tree.
 pub(crate) fn update_compositor_animations(main_thread: &mut MainThread<'_>, document: NodeRef, read: &BegunRead) {
-    let document_host = layout_node_arena_host(document, true).expect("a document makes its host where it has none");
+    let document_host = host_of(document);
     let outcome = loop {
         let outcome = with_rooted_nodes(main_thread, |main_thread, nodes| {
             let observations = CompositorObservations::collect(main_thread, nodes, document);

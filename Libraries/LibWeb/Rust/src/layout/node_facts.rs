@@ -6,7 +6,7 @@
 
 use super::formatting_context::{PixelFraction, ReplacedIntrinsicSize};
 use super::*;
-use crate::css::style::scope_sheets::layout_node_arena_host;
+use crate::css::style::sheet_input::host_if_made;
 use crate::css::style::{NaturalSize, ReplacedContentInput};
 use crate::dom::cssom_view::{document_element, forced_read, layout_node};
 use crate::dom::entry_node::EntryNode;
@@ -2363,8 +2363,7 @@ pub extern "C" fn rust_dom_document_size_of_content(
     size: &mut crate::layout::FfiCssPixelSize,
 ) -> bool {
     let (main_thread, document) = document.enter();
-    let (Some(host), Some(document_element)) = (layout_node_arena_host(document, false), document_element(document))
-    else {
+    let (Some(host), Some(document_element)) = (host_if_made(document), document_element(document)) else {
         return false;
     };
     let Some(width) = super::host_reads::read_arena(host, forced_read(), (), |arena, ()| arena.content_inline_size())

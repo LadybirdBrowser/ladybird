@@ -258,14 +258,3 @@ impl BoxRead<'_> {
         false
     }
 }
-
-#[cfg(test)]
-mod ffi_test_stubs {
-    #[unsafe(no_mangle)]
-    extern "C" fn web_dom_document_layout_state(
-        _document: crate::dom::node_ref::RawNodeRef,
-        _state: &mut crate::dom::document::DocumentLayoutState,
-    ) {
-        unreachable!("the tests lay out no target of an animation")
-    }
-}

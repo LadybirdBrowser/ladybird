@@ -382,11 +382,7 @@ fn prepare_removal_of_connected_node_or_list_content(
 //     style engine retires their StyleNodeIDs, so anything the removal does to them has to happen before. The detach
 //     pins the style record of each box the rebuild still reads and frees the boxes of synthetic pseudo-elements.
 fn detach_layout_nodes(document: NodeRef, nodes: &[NodeRef]) {
-    let Some(host) = document
-        .document_core()
-        .style_engine_host()
-        .filter(|host| host.host_tables().has_layout_arena())
-    else {
+    let Some(host) = document.document_core().style_engine_host() else {
         return;
     };
     // NB: The nodes' boxes, their pseudo-elements' and their top layer placements, are found by the nodes'

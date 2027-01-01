@@ -3386,10 +3386,5 @@ pub(crate) fn publish_is_in_focused_text_control(
     let (Some(style_node), Some(host)) = (read.core().style_node_id(), read.document_core().style_engine_host()) else {
         return;
     };
-    // A node that is not in the focused text control is published as such only once a layout tree exists, before which
-    // nothing has published that it is.
-    if !is_in_focused_text_control && !host.host_tables().has_layout_arena() {
-        return;
-    }
     crate::layout::layout_changes::set_identity_in_focused_text_control(host, style_node, is_in_focused_text_control);
 }

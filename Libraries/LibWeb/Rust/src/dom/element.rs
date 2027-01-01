@@ -38,8 +38,8 @@ use super::element_core::ELEMENT_STYLE_IS_INTERSECTION_OBSERVER_ROOT;
 use super::element_core::ElementCore;
 use super::element_core::ElementRareCore;
 use super::element_style::{
-    clear_styles, host_with_layout_arena, invalidate_style_after_children_changed,
-    play_or_cancel_animations_after_display_property_change, record_partial_relayout_escape,
+    clear_styles, invalidate_style_after_children_changed, play_or_cancel_animations_after_display_property_change,
+    record_partial_relayout_escape,
 };
 use super::fullscreen;
 use super::hooks;
@@ -99,11 +99,12 @@ use crate::css::style::index::StyleAtomID;
 use crate::css::style::non_author_sheets::require_namespace_sheet;
 use crate::css::style::pipeline::Record;
 use crate::css::style::random_bases::ParkedBaseValues;
-use crate::css::style::scope_sheets::layout_node_arena_host;
 use crate::css::style::scope_sheets::note_counter_style_scope_to_settle;
+use crate::css::style::sheet_input;
 use crate::css::style::sheet_input::flush_deferred_style_change_event;
 use crate::css::style::style_computer::record_published_style_to_recompute;
 use crate::css::style::tree::StyleNodeID;
+use crate::dom::cssom_view::host_of;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::InlineType;
 use crate::dom::weak_node::WeakNode;
@@ -479,7 +480,7 @@ pub(super) fn run_attribute_change_steps(
     .contains(&local_name)
     {
         table::publish_spans(main_thread, element);
-        if let Some(host) = host_with_layout_arena(main_thread, element)
+        if let Some(host) = host_of(main_thread, element)
             && let Some(node) = cssom_view::layout_node(main_thread, host, element)
         {
             layout_changes::render_state_restamp_table_spans(host, node);
@@ -950,9 +951,7 @@ fn publish_implicit_anchor_element(element: NodeRef) {
     let anchor = implicit_anchor_element(element)
         .filter(|anchor| anchor.document() == element.document())
         .and_then(NodeRef::style_node_id);
-    if let Some(host) = layout_node_arena_host(element.document(), true) {
-        layout_changes::set_implicit_anchor_element(host, style_node, anchor);
-    }
+    layout_changes::set_implicit_anchor_element(sheet_input::host_of(element.document()), style_node, anchor);
 }
 
 /// Has what is keyed by the style node of `element` follow it from `old_style_node` to the one it has.
@@ -1004,7 +1003,7 @@ pub(crate) fn style_node_changed(
     if !element_scroll_offset(element).is_zero() {
         publish_element_scroll_offset(main_thread, element);
     }
-    pseudo_element::publish_scroll_offsets(main_thread, element);
+    pseudo_element::publish_scroll_offsets(element);
     let highlight_flags = document.document_core().highlight_flags();
     if highlight_flags.get() & DOCUMENT_HIGHLIGHT_HAS_CUSTOM_HIGHLIGHTS != 0 {
         highlight_flags.set(highlight_flags.get() | DOCUMENT_HIGHLIGHT_CUSTOM_STYLE_NEEDS_UPDATE);

@@ -15,10 +15,10 @@ use crate::css::css_enums::writing_mode;
 use crate::css::css_pixels::CssPixelPoint;
 use crate::css::css_pixels::CssPixels;
 use crate::css::state_invalidation::invalidate_after_validity_change;
+use crate::css::style::sheet_input::host_if_made;
 use crate::dom::bindings;
 use crate::dom::bindings::OnMainThread;
 use crate::dom::cssom_view::MouseEventGeometry;
-use crate::dom::cssom_view::document_and_host;
 use crate::dom::cssom_view::forced_read;
 use crate::dom::cssom_view::layout_node;
 use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, EVENT_INIT_COMPOSED, INPUT, fire_an_event, fire_input_event};
@@ -268,7 +268,7 @@ fn slider_fraction_at_position(
 ) -> Option<f64> {
     update_layout_if_needed_for_node(main_thread, track, UpdateLayoutReason::HTMLElementOffsetLeft);
     let geometry = MouseEventGeometry::of_document(main_thread, track.document());
-    let host = document_and_host(main_thread, track.document())?;
+    let host = host_if_made(track.document())?;
     let track = layout_node(main_thread, host, track)?;
     let thumb = layout_node(main_thread, host, thumb);
     let offset = geometry.offset_in_box(track, viewport_position)?;

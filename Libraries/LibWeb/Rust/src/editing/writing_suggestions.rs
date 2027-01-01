@@ -261,10 +261,6 @@ fn publish_showing(
     };
     // A text node without a style node identity has no box to show a suggestion in, so it publishes that none shows.
     let text = text.and_then(|text| text.read(main_thread).core().style_node_id());
-    // Nothing is published before a layout tree exists, so there's nothing to withdraw.
-    if text.is_none() && !host.host_tables().has_layout_arena() {
-        return;
-    }
     layout_changes::set_writing_suggestion(host, text, offset, &remainder.to_utf16());
 }
 

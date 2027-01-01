@@ -242,13 +242,13 @@ Document::LayoutAsItFlew::LayoutAsItFlew(Document& document)
     : m_document(document)
     , m_writes_set_aside(document)
 {
-    VERIFY(!m_document->m_reads_layout_as_it_flew);
-    m_document->m_reads_layout_as_it_flew = true;
+    VERIFY(!m_document->m_document_core.reads_layout_as_it_flew);
+    m_document->m_document_core.reads_layout_as_it_flew = true;
 }
 
 Document::LayoutAsItFlew::~LayoutAsItFlew()
 {
-    m_document->m_reads_layout_as_it_flew = false;
+    m_document->m_document_core.reads_layout_as_it_flew = false;
 }
 
 // An <embed> or <object> showing this document is sized from its <svg> document element, whose natural size only this

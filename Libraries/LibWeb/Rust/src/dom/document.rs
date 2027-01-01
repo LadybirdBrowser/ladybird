@@ -93,8 +93,7 @@ use crate::css::style::engine_calls::may_have_styles_decided_by_size_containers;
 use crate::css::style::engine_calls::pending_layout_may_change_styles;
 use crate::css::style::input_types::StateFact;
 use crate::css::style::presentational_hints::republish_presentational_hints;
-use crate::css::style::scope_sheets::layout_node_arena_host;
-use crate::css::style::sheet_input::host_of;
+use crate::css::style::sheet_input::{host_if_made, host_of};
 use crate::css::style::style_computer::style_engine_begin_style_record_view_epoch;
 use crate::css::style::style_computer::style_engine_end_style_record_view_epoch;
 use crate::css::style::style_update::can_keep_style_for_geometry_read;
@@ -157,7 +156,6 @@ unsafe extern "C" {
         url: &RustUrl,
     ) -> RawNullableNodeRef;
     fn web_dom_document_is_temporary_for_fragment_parsing(document: NonNull<NodeCell>) -> bool;
-    fn web_dom_document_layout_state(document: RawNodeRef, state: &mut DocumentLayoutState);
     fn web_dom_document_layout_step(document: RawNodeRef, step: DocumentLayoutStep) -> bool;
     fn web_dom_document_node_navigable_changed(
         document: RawNodeRef,
@@ -1594,15 +1592,6 @@ impl UpdateLayoutReason {
     }
 }
 
-/// The state of a document that decides, before its host is asked, whether its layout is up to date.
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct DocumentLayoutState {
-    /// Whether the document reads its layout as a frame in flight left it.
-    pub reads_layout_as_it_flew: bool,
-    pub has_layout_node_arena: bool,
-}
-
 /// A step of bringing the style or layout of a document up to date.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1619,13 +1608,6 @@ pub enum DocumentLayoutStep {
     FlushPendingDomMutations,
 }
 
-fn layout_state(document: NodeRef) -> DocumentLayoutState {
-    let mut state = DocumentLayoutState::default();
-    // SAFETY: The document is live.
-    unsafe { web_dom_document_layout_state(document, &mut state) };
-    state
-}
-
 /// Can allocate. Runs no script.
 pub(crate) fn layout_step(_: &mut MainThread<'_>, document: NodeRef, step: DocumentLayoutStep) -> bool {
     // SAFETY: The document is live, and the call is made on the main thread.
@@ -1638,6 +1620,11 @@ pub(crate) fn begin_layout_read(document: NodeRef) -> (&'static DocumentHost, &'
     (host, host.begun_read_of_script_call(forced_read()))
 }
 
+/// Whether something needed the render state of `document` already.
+fn has_render_state(document: NodeRef) -> bool {
+    host_if_made(document).is_some_and(DocumentHost::has_made_state)
+}
+
 /// Whether `document` is the active document of its navigable.
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#active-document
 pub(crate) fn is_active(document: NodeRef) -> bool {
@@ -1645,17 +1632,14 @@ pub(crate) fn is_active(document: NodeRef) -> bool {
 }
 
 pub(crate) fn layout_is_up_to_date(document: NodeRef) -> bool {
-    layout_is_up_to_date_in(document, &layout_state(document))
-}
-
-fn layout_is_up_to_date_in(document: NodeRef, state: &DocumentLayoutState) -> bool {
-    if !is_active(document) || state.reads_layout_as_it_flew {
+    if !is_active(document) || document.document_core().reads_layout_as_it_flew.get() {
         return true;
     }
     // Style that flew is pending until a read of the document drains it: a read of a document it embeds asks here, and
-    // lays the document out to drain it. Without an arena there is no layout root either, so there is a tree to build.
+    // lays the document out to drain it. Without render state there is no layout root either, so there is a tree to
+    // build.
     if document.document_core().has_flown_style_update()
-        || !state.has_layout_node_arena
+        || !has_render_state(document)
         || has_pending_top_layer_changes(document)
     {
         return false;
@@ -1670,8 +1654,8 @@ pub enum KnownLayoutStaleness {
     NoneKnown,
     /// A style update computed off the main thread isn't applied yet.
     FlownStyleUpdate,
-    /// The document has no layout node arena, so no layout tree either.
-    NoLayoutNodeArena,
+    /// Nothing needed the render state of the document yet, so it has no layout tree either.
+    NoRenderState,
     /// A frame is still being rendered off the main thread, or a layout round rendered with it isn't taken in yet.
     FrameInFlight,
     /// The render state's layout is out of date.
@@ -1683,15 +1667,14 @@ pub enum KnownLayoutStaleness {
 }
 
 pub(crate) fn known_layout_staleness(document: NodeRef) -> KnownLayoutStaleness {
-    let state = layout_state(document);
-    if !is_active(document) || state.reads_layout_as_it_flew {
+    if !is_active(document) || document.document_core().reads_layout_as_it_flew.get() {
         return KnownLayoutStaleness::NoneKnown;
     }
     if document.document_core().has_flown_style_update() {
         return KnownLayoutStaleness::FlownStyleUpdate;
     }
-    if !state.has_layout_node_arena {
-        return KnownLayoutStaleness::NoLayoutNodeArena;
+    if !has_render_state(document) {
+        return KnownLayoutStaleness::NoRenderState;
     }
     let staleness = known_layout_staleness_of_host(host_of(document));
     // NB: Joining or leaving the top layer rebuilds the element's box. The layout tree gets its marks after
@@ -1709,7 +1692,7 @@ pub(crate) fn layout_is_known_stale(document: NodeRef) -> bool {
 
 /// Whether a layout update of `document` is running.
 pub(crate) fn is_running_update_layout(document: NodeRef) -> bool {
-    layout_node_arena_host(document, false).is_some_and(|host| document_host_update_layout_is_running(host))
+    host_if_made(document).is_some_and(|host| document_host_update_layout_is_running(host))
 }
 
 /// Each thing that can stand between what script wrote and the committed layout, or that makes it unsafe for a geometry
@@ -1722,8 +1705,6 @@ enum GeometryReadConcern {
     FirstStyleUpdate,
     /// A style update computed off the main thread isn't applied yet.
     FlownStyleUpdate,
-    /// The document has no layout node arena, so no layout tree either.
-    NoLayoutNodeArena,
     /// A frame is still being rendered off the main thread, or a layout round rendered with it isn't taken in yet.
     FrameInFlight,
     /// The document reads its layout as a frame in flight left it.
@@ -1785,7 +1766,6 @@ impl GeometryReadConcern {
         match self {
             Self::FirstStyleUpdate
             | Self::FlownStyleUpdate
-            | Self::NoLayoutNodeArena
             | Self::FrameInFlight
             | Self::SizeContainerEvaluation
             | Self::TopLayerMembershipChange
@@ -1859,20 +1839,17 @@ fn pending_work_concerns(main_thread: &mut MainThread<'_>, document: NodeRef) ->
     use GeometryReadConcern as Concern;
     let core = document.document_core();
     let (host, read) = begin_layout_read(document);
-    let state = layout_state(document);
     let mut concerns = GeometryReadConcerns::default();
     concerns.note(!core.has_completed_style_update(), Concern::FirstStyleUpdate);
-    concerns.note(state.reads_layout_as_it_flew, Concern::ReadsLayoutAsItFlew);
+    concerns.note(core.reads_layout_as_it_flew.get(), Concern::ReadsLayoutAsItFlew);
     // OPTIMIZATION: Once layout is stale, only the cases the host knows about need distinct concerns.
     //               All other reasons the render state could give us count as layout work.
     if core.has_flown_style_update() {
         concerns.note(true, Concern::FlownStyleUpdate);
-    } else if !layout_is_up_to_date_in(document, &state) {
+    } else if !layout_is_up_to_date(document) {
         concerns.note(
             true,
-            if !state.has_layout_node_arena {
-                Concern::NoLayoutNodeArena
-            } else if host.layout_waits_for_no_frame().is_none() {
+            if host.layout_waits_for_no_frame().is_none() {
                 Concern::FrameInFlight
             } else {
                 Concern::LayoutWork
@@ -2016,7 +1993,7 @@ enum LayoutForGeometryRead {
 
 /// Has the layout of `document` find the position options that fit where a scroll put their anchors.
 fn relayout_position_options_after_scroll(document: NodeRef) {
-    if let Some(host) = layout_node_arena_host(document, false) {
+    if let Some(host) = host_if_made(document) {
         layout_changes::relayout_position_options_after_scroll(host);
     }
 }
@@ -2127,7 +2104,7 @@ fn committed_box_of_element(
             //     caller asks for checks that it is still the box of the element.
             if let Some(elements) = elements_box_is_laid_out_in(main_thread, element)
                 && !pending_tree_build_may_reconcile_stale_list_above(main_thread, document, &elements.inherited_from)
-                && let Some(host) = layout_node_arena_host(document, false)
+                && let Some(host) = host_if_made(document)
                 && let Some(slot) = layout_node(main_thread, host, element)
                 && render_state_has_paintable_row(host, slot)
             {
@@ -2275,7 +2252,7 @@ pub(crate) fn lay_out_skipped_contents_for_read(
     nodes: impl IntoIterator<Item = NodeRef>,
     reason: UpdateLayoutReason,
 ) {
-    let Some(host) = layout_node_arena_host(document, false) else {
+    let Some(host) = host_if_made(document) else {
         return;
     };
     if host.known_arena_facts().is_some_and(|facts| !facts.may_skip_contents) {
@@ -2313,7 +2290,7 @@ pub(crate) fn lay_out_skipped_contents_for_read(
 /// https://drafts.csswg.org/css-contain-2/#skips-its-contents
 /// Has the next layout of `document` discard what scripts had laid out in skipped contents, which must not show.
 fn discard_layout_of_skipped_contents(document: NodeRef) {
-    if let Some(host) = layout_node_arena_host(document, false) {
+    if let Some(host) = host_if_made(document) {
         crate::layout::layout_changes::discard_layout_of_skipped_contents(host);
     }
 }
@@ -2350,7 +2327,7 @@ fn update_layout_sampling(
     //     writes made since are set aside behind the ones made meanwhile. A style update now would submit the style
     //     inputs recorded since ahead of the writes they go with, such as an inline style's declarations, and settle
     //     the elements over what those writes replace. What was written since is the next layout update's.
-    if layout_state(document).reads_layout_as_it_flew {
+    if document.document_core().reads_layout_as_it_flew.get() {
         return;
     }
 
@@ -2417,7 +2394,7 @@ fn update_style_and_layout_once(
     // reading layout that the script made stale.
     begin_style_stabilization_epoch(document);
 
-    let host = layout_node_arena_host(document, true).expect("the document makes its layout arena");
+    let host = host_of(document);
 
     // Keep shared style records alive across both style and layout, so temporary views
     // during layout tree construction and layout do not need individual record pins.

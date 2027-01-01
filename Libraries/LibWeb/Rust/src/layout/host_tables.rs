@@ -111,11 +111,6 @@ impl HostTables {
         self.document.set(Some(document));
     }
 
-    /// Whether the document made its layout arena.
-    pub(crate) fn has_layout_arena(&self) -> bool {
-        self.document.get().is_some()
-    }
-
     /// Gives `slot` the image of generated content it owns. A row is given one once, while it is
     /// built.
     pub(crate) fn set_owned_image_provider(&self, slot: NodeSlotId, image: Box<GeneratedImage>) {

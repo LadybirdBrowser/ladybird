@@ -24,7 +24,7 @@ use super::node_core::NodeMember;
 use super::node_ref::NodeRef;
 use super::queries::is_before;
 use crate::css::computed_value_views::ComputedValuesView;
-use crate::css::style::scope_sheets::layout_node_arena_host;
+use crate::css::style::sheet_input::host_if_made;
 use crate::layout::layout_changes::set_anchor_name_elements;
 use crate::stage::MainThread;
 
@@ -128,9 +128,8 @@ fn publish(element: NodeRef, tree_root: NodeRef, name: &ak::Utf16FlyString) {
 
     let names = anchor_names_of(&element, &tree_root).borrow();
     let elements = names.get(name);
-    // NB: Nothing was published to a document without an arena, so there is nothing to withdraw. A name to publish
-    //     creates it: a document that registers a name is one that lays out.
-    let Some(host) = layout_node_arena_host(element.document(), elements.is_some()) else {
+    // NB: The names come from the style of elements, so nothing was published to a document without render state.
+    let Some(host) = host_if_made(element.document()) else {
         return;
     };
     let style_nodes = elements

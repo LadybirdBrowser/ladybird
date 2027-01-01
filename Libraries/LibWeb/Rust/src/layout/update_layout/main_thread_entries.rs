@@ -65,7 +65,7 @@ pub unsafe extern "C" fn render_state_let_first_layout_round_fly(
 /// document laid out as of the frame. Answers whether it did; what the host wrote since the frame flew stays the next
 /// layout update's either way.
 ///
-/// The document of `host` has a layout arena, and no layout update is running.
+/// No layout update of the document of `host` is running.
 #[unsafe(no_mangle)]
 pub extern "C" fn render_state_take_flown_layout_in(host: EntryHost<'_>, read: &BegunRead) -> bool {
     let (mut main_thread, host) = host.enter();

@@ -11,10 +11,10 @@
 use crate::css::element_states::is_being_activated;
 use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::css::state_invalidation::record_disabled_state;
-use crate::css::style::scope_sheets::layout_node_arena_host;
 use crate::dom::layout_invalidation::set_needs_repaint_and_hit_test;
 use ak::Utf16StringUnits;
 
+use crate::css::style::sheet_input::host_if_made;
 use crate::dom::element::Element;
 use crate::dom::element::as_element;
 use crate::dom::element_core::BUTTON_TYPE_STATE_AUTO;
@@ -339,7 +339,7 @@ pub(crate) fn queue_form_control_paint_facts(main_thread: &MainThread<'_>, input
     let Some(style_node) = input.style_node_id() else {
         return;
     };
-    let Some(host) = layout_node_arena_host(input.document(), false) else {
+    let Some(host) = host_if_made(input.document()) else {
         return;
     };
     let facts = FfiFormControlPaintFacts {

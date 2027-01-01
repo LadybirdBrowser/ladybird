@@ -16,7 +16,7 @@ use libgfx_rust::IntSize;
 
 use crate::compositor::connection::CompositorConnection;
 use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
-use crate::css::style::scope_sheets::layout_node_arena_host;
+use crate::css::style::sheet_input::host_if_made;
 use crate::dom::element_visibility::is_being_rendered;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks;
@@ -199,7 +199,7 @@ pub(crate) fn queue_paint_facts(main_thread: &MainThread<'_>, canvas: NodeRef) {
     let Some(style_node) = canvas.style_node_id() else {
         return;
     };
-    let Some(host) = layout_node_arena_host(canvas.document(), false) else {
+    let Some(host) = host_if_made(canvas.document()) else {
         return;
     };
     match (node_object_hooks::hooks().shown_canvas)(canvas.cell()) {
@@ -270,7 +270,7 @@ pub(crate) fn content_changed(main_thread: &mut MainThread<'_>, canvas: NodeRef)
     // NB: Don't request a display list recording here: the new content reaches the compositor through the canvas
     //     surface registry when the canvas is presented.
     let document = canvas.document();
-    if canvas.style_node_id().is_some() && layout_node_arena_host(document, false).is_some() {
+    if canvas.style_node_id().is_some() && host_if_made(document).is_some() {
         request_document_repaint(main_thread, document, DisplayListInvalidation::No);
     }
 }

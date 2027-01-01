@@ -23,6 +23,7 @@ use crate::css::css_enums::scroll_snap_strictness;
 use crate::css::scroll_state::forget_snapped_areas;
 use crate::css::style::bridge::{FfiAnimationInvalidation, host_record_identity};
 use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
+use crate::css::style::sheet_input::host_if_made;
 use crate::css::style::style_invalidation::StyleInvalidation;
 use crate::dom::abstract_element::AbstractElement;
 use crate::dom::cssom_view::document_element;
@@ -105,14 +106,6 @@ impl NodesOfBox {
     }
 }
 
-/// The host of the layout of `document`, if it has one.
-fn layout_host(document: &NodeRef) -> Option<&DocumentHost> {
-    document
-        .document_core()
-        .style_engine_host()
-        .filter(|host| host.host_tables().has_layout_arena())
-}
-
 /// The box of `target`, if it has one.
 pub(crate) fn box_of(host: &DocumentHost, read: &BegunRead, target: AbstractElement) -> Option<RowFacts> {
     let (element, synthetic_pseudo_element) = match target.pseudo_element {
@@ -163,7 +156,7 @@ impl<'a> StyledBox<'a> {
     }
 
     fn of(document: &'a NodeRef, read: &BegunRead, target: AbstractElement) -> Option<Self> {
-        let host = layout_host(document)?;
+        let host = host_if_made(*document)?;
         Some(Self::of_row(host, box_of(host, read, target)?))
     }
 
@@ -573,7 +566,7 @@ pub(crate) fn repaint_box_after_animated_style_change(
     damage: StyleInvalidation,
 ) {
     let document = target.element.document();
-    if let Some(host) = layout_host(&document)
+    if let Some(host) = host_if_made(document)
         && let Some(facts) = box_of(host, read, target)
     {
         repaint_box_after_style_change(main_thread, host, facts.id, damage);
@@ -583,7 +576,7 @@ pub(crate) fn repaint_box_after_animated_style_change(
 /// Repaints the box of `element` and everything below it. Answers whether `element` has a box that paints.
 pub(crate) fn repaint_box_subtree(main_thread: &mut MainThread<'_>, read: &BegunRead, element: NodeRef) -> bool {
     let document = element.document();
-    let Some(host) = layout_host(&document) else {
+    let Some(host) = host_if_made(document) else {
         return false;
     };
     let Some(row) = box_of(host, read, AbstractElement::of_element(element))
@@ -610,7 +603,7 @@ pub(crate) fn schedule_accumulated_visual_context_update(
     changes_structure: bool,
 ) {
     let document = target.element.document();
-    let Some(host) = layout_host(&document) else {
+    let Some(host) = host_if_made(document) else {
         return;
     };
     let element = target.element;

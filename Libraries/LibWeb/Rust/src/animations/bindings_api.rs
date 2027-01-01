@@ -32,7 +32,7 @@ use crate::css::animation::FfiCompositeOperation;
 pub use crate::css::animation::IterationCompositeOperation;
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
 use crate::css::style::effect_descriptions::easing_from_computed_timing_function;
-use crate::css::style::scope_sheets::layout_node_arena_host;
+use crate::css::style::sheet_input::host_of;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData, retain_style_value};
 use crate::dom::bindings::main_thread_and_node;
 use crate::dom::cssom_view::forced_read;
@@ -46,10 +46,7 @@ use libgc_api::Visitor;
 /// Updates the compositor animations of the document as a frame of it does.
 pub fn update_compositor_animations(cx: impl OnMainThread, document: &NodeCell) {
     let (mut main_thread, document) = main_thread_and_node(cx, document);
-    let Some(host) = layout_node_arena_host(document, true) else {
-        return;
-    };
-    let read = host.begun_read_of_script_call(forced_read());
+    let read = host_of(document).begun_read_of_script_call(forced_read());
     super::compositor_update::update_compositor_animations(&mut main_thread, document, read);
 }
 

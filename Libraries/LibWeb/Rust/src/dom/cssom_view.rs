@@ -20,7 +20,7 @@ use libgc_api::Trace;
 use crate::css::css_enums::{line_style, overflow, scroll_snap_strictness};
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixelSize, CssPixels, FfiCssPixelPoint};
 use crate::css::display::FfiDisplay;
-use crate::css::style::scope_sheets::layout_node_arena_host;
+use crate::css::style::sheet_input;
 use core::ffi::c_void;
 use core::ops::ControlFlow;
 use core::ptr::NonNull;
@@ -31,6 +31,7 @@ use libcompositing_rust::scrolling::{SnapDestination, SnappedAreas};
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::style::computed_style_read::has_inclusive_ancestor_hidden_by_display_none;
 use crate::css::style::reaction_application::FfiStyleUpdateMode;
+use crate::css::style::sheet_input::host_if_made;
 use crate::css::style::style_update::{update_style, update_style_for_element};
 use crate::dom::abstract_element::AbstractElement;
 use crate::dom::bindings::OnMainThreadByContract;
@@ -2007,24 +2008,7 @@ pub(super) fn publish_element_scroll_offset(main_thread: &MainThread<'_>, elemen
         return;
     };
     let offset = element_scroll_offset(element);
-    if let Some(host) = scroll_offset_host(main_thread, element, offset) {
-        set_element_scroll_offset(host, style_node_id, offset);
-    }
-}
-
-/// The host to publish `offset` to, which `element` or a pseudo-element of it has scrolled to, or none if nothing needs
-/// it.
-pub(super) fn scroll_offset_host<'a>(
-    main_thread: &'a MainThread<'_>,
-    element: NodeRef,
-    offset: CssPixelPoint,
-) -> Option<&'a DocumentHost> {
-    match host_of(main_thread, element) {
-        Some(host) if host.host_tables().has_layout_arena() => Some(host),
-        // Nothing has scrolled anything before a layout tree exists, so there is no offset to forget.
-        _ if offset.is_zero() => None,
-        _ => layout_node_arena_host(element.document(), true),
-    }
+    set_element_scroll_offset(sheet_input::host_of(element.document()), style_node_id, offset);
 }
 
 /// Has the navigable of `document` store the scroll offset that layout settled on for the box in `slot`.
@@ -2348,12 +2332,6 @@ pub struct ScrollBoxFacts {
     pub is_viewport: bool,
 }
 
-pub(crate) fn document_and_host(main_thread: &MainThread<'_>, document: NodeRef) -> Option<&'static DocumentHost> {
-    let host = host_of(main_thread, document).filter(|host| host.host_tables().has_layout_arena())?;
-    // SAFETY: The host lives as long as the document, which the caller holds for the call.
-    Some(unsafe { &*core::ptr::from_ref(host) })
-}
-
 /// The element a scroll node of `document` stands for, or generates its pseudo-element, if it is in the document.
 fn element_of_scroll_node(main_thread: &mut MainThread<'_>, document: NodeRef, node_id: i64) -> Option<NodeRef> {
     crate::dom::node_directory::node_from_unique_id(main_thread, node_id)
@@ -2481,7 +2459,7 @@ pub fn store_pseudo_element_scroll_offset_of(
     let Some(element) = element_of_scroll_node(&mut main_thread, document, id.node_id) else {
         return false;
     };
-    if !super::pseudo_element::store_scroll_offset(&main_thread, element, id.pseudo_element_type, offset) {
+    if !super::pseudo_element::store_scroll_offset(element, id.pseudo_element_type, offset) {
         return false;
     }
     note_element_scrolled(cx, document.cell(), element);
@@ -2547,7 +2525,7 @@ impl<'a> ScrollBox<'a> {
     ) -> Option<Self> {
         use crate::layout::node_data::GENERATED_FOR_LAST_SYNTHETIC;
         let (mut main_thread, document_ref) = crate::dom::bindings::main_thread_and_node(cx, document);
-        let host = document_and_host(&main_thread, document_ref)?;
+        let host = host_if_made(document_ref)?;
         let slot = if id.kind == AsyncScrollNodeKind::Viewport {
             if id.node_id != crate::dom::node_directory::unique_id(&mut main_thread, document_ref) {
                 return None;
@@ -2587,7 +2565,7 @@ impl<'a> ScrollBox<'a> {
 
     fn main_thread_document_and_host(self) -> (MainThread<'static>, NodeRef, &'static DocumentHost) {
         let (main_thread, document) = crate::dom::bindings::main_thread_and_node(self.cx, self.document);
-        let host = document_and_host(&main_thread, document).expect("a document with a box has a layout");
+        let host = host_if_made(document).expect("a document with a box has a layout");
         (main_thread, document, host)
     }
 
@@ -2745,7 +2723,7 @@ impl<'a> ScrollBox<'a> {
     /// The box of the layout node of `node`, a node of `document` or `document` itself, whose box is the viewport.
     pub fn of_node(cx: OnMainThreadByContract, document: &'a NodeCell, node: &NodeCell) -> Option<Self> {
         let (main_thread, document_ref) = crate::dom::bindings::main_thread_and_node(cx, document);
-        let host = document_and_host(&main_thread, document_ref)?;
+        let host = host_if_made(document_ref)?;
         let node = NodeRef::from_cell(node, &main_thread);
         let slot = if node == document_ref {
             host.row_identities(forced_read()).bound_viewport_row()?
@@ -2893,7 +2871,7 @@ pub struct MouseEventGeometry<'a> {
 impl<'a> MouseEventGeometry<'a> {
     /// The geometry of `document`, as of the layout it has.
     pub(crate) fn of_document(main_thread: &'a MainThread<'a>, document: NodeRef) -> Self {
-        let host = document_and_host(main_thread, document);
+        let host = host_if_made(document);
         // NB: Making a viewport mapping brings the document's visual context tree up to date, which can compact it and
         //     move a box's visual context to other nodes, so the visual contexts of the boxes are read after it.
         let viewport_mapping = host.map_or_else(ResolvedViewportMapping::unmapped, |host| {
@@ -2931,7 +2909,7 @@ impl<'a> MouseEventGeometry<'a> {
     ) -> Option<PositionInEventTarget> {
         let host = self.host?;
         let target = NodeRef::from_cell(target, self.main_thread);
-        if !document_and_host(self.main_thread, target.document()).is_some_and(|other| core::ptr::eq(other, host)) {
+        if !host_if_made(target.document()).is_some_and(|other| core::ptr::eq(other, host)) {
             return None;
         }
         let slot = if target.is_document() {

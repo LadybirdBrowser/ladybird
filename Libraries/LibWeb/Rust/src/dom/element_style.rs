@@ -57,7 +57,6 @@ use crate::css::style::environment_changes::note_element_whose_style_may_read_vi
 use crate::css::style::input_types::{STYLE_REACTION_PUBLISHED_STYLE, STYLE_REACTION_RECOMPUTE_STYLE};
 use crate::css::style::pipeline::Record;
 use crate::css::style::reaction_application::Application;
-use crate::css::style::scope_sheets::layout_node_arena_host;
 use crate::css::style::sheet_input;
 use crate::css::style::style_computer::{
     self, engine_custom_property_declarations_over, engine_custom_property_environment, environment_engine_hands_down,
@@ -370,13 +369,8 @@ fn may_name_svg_resource(record: Option<&Arc<Record>>) -> bool {
     record.is_some_and(|record| style_references::may_name_svg_resource(record.computed_values().mask()))
 }
 
-pub(super) fn host_with_layout_arena<'a>(main_thread: &'a MainThread<'_>, node: NodeRef) -> Option<&'a DocumentHost> {
-    host_of(main_thread, node).filter(|host| host.host_tables().has_layout_arena())
-}
-
 fn has_layout_node(main_thread: &MainThread<'_>, element: NodeRef, read: &BegunRead) -> bool {
-    host_with_layout_arena(main_thread, element)
-        .is_some_and(|host| box_of(host, read, AbstractElement::of_element(element)).is_some())
+    host_of(main_thread, element).is_some_and(|host| box_of(host, read, AbstractElement::of_element(element)).is_some())
 }
 
 fn queue_style_change(main_thread: &MainThread<'_>, element: NodeRef, change: StyleChange) {
@@ -389,9 +383,9 @@ pub(super) fn record_partial_relayout_escape(main_thread: &MainThread<'_>, eleme
     if UPDATE_LAYOUT_DEBUG {
         ak::dbgln!("Pending updates escape partial relayout boundaries ({reason})");
     }
-    // A document without an arena has no layout root either, and the full pass that builds one clears the bit before any
+    // A document without a host has no layout root either, and the full pass that builds one clears the bit before any
     // boundary can be registered.
-    if let Some(host) = host_with_layout_arena(main_thread, element) {
+    if let Some(host) = host_of(main_thread, element) {
         render_state_record_partial_relayout_escape(host);
     }
 }
@@ -430,7 +424,7 @@ pub(crate) fn set_needs_layout_tree_rebuild(
 }
 
 fn may_reuse_layout_node_for_child_list_insertion(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
-    host_with_layout_arena(main_thread, element)
+    host_of(main_thread, element)
         .zip(element.style_node_id())
         .is_some_and(|(host, style_node)| {
             render_state_layout_tree_update_reuse_reasons(host, style_node.raw())
@@ -447,7 +441,7 @@ fn apply_display_contents_style_to_text_boxes(
     if invalidation.damages_nothing() {
         return;
     }
-    if let Some(host) = host_with_layout_arena(main_thread, element) {
+    if let Some(host) = host_of(main_thread, element) {
         render_state_reinherit_display_contents_text(host, element.style_node_id().map_or(0, StyleNodeID::raw));
     }
 }
@@ -525,7 +519,7 @@ fn repaint_highlights(main_thread: &mut MainThread<'_>, read: &BegunRead, elemen
 }
 
 fn push_highlight_pseudo_styles(main_thread: &MainThread<'_>, element: NodeRef) {
-    let Some(host) = host_with_layout_arena(main_thread, element) else {
+    let Some(host) = host_of(main_thread, element) else {
         return;
     };
     let style_record = |pseudo_element: PseudoElementType| {
@@ -1080,7 +1074,7 @@ fn publish_style_references(
     element: NodeRef,
     old_style: Option<&Arc<Record>>,
 ) {
-    let host = layout_node_arena_host(element.document(), true).expect("a document makes its layout node arena");
+    let host = sheet_input::host_of(element.document());
     if style_references::publish_style_references(main_thread, host, element, old_style.map(|style| &**style)) {
         set_needs_layout_tree_rebuild(
             main_thread,
@@ -1223,7 +1217,7 @@ pub(crate) fn clear_computed_style_below_display_none(
     let held_before = replace_held_style_of_element(main_thread, element, None);
     let document = element.document();
     if !is_svg_element(element) && may_name_svg_resource(held_before.as_ref()) {
-        let host = layout_node_arena_host(document, true).expect("a document makes its layout node arena");
+        let host = sheet_input::host_of(document);
         style_references::publish_style_references(main_thread, host, element, held_before.as_deref());
     }
 
@@ -1415,8 +1409,7 @@ fn republish_clip_path_references_if_needed(
     if !may_name_svg_resource(old_style) && !may_name_svg_resource(new_style) {
         return;
     }
-    let host =
-        layout_node_arena_host(originating_element.document(), true).expect("a document makes its layout node arena");
+    let host = sheet_input::host_of(originating_element.document());
     let [before, after] = [BEFORE, AFTER].map(|pseudo_element| {
         AbstractElement::of_pseudo_element(originating_element, pseudo_element).held_style(main_thread)
     });

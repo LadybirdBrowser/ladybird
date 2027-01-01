@@ -288,7 +288,7 @@ bool EventHandler::update_hover_where_the_pointer_rests(HTML::HoverUpdatePoint h
     case DOM::KnownLayoutStaleness::TopLayerChangePending:
     case DOM::KnownLayoutStaleness::FlownStyleUpdate:
     case DOM::KnownLayoutStaleness::FrameInFlight:
-    case DOM::KnownLayoutStaleness::NoLayoutNodeArena:
+    case DOM::KnownLayoutStaleness::NoRenderState:
         return true;
     }
     Layout::ForcedReadScope read { *document };

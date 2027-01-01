@@ -23,7 +23,7 @@ use crate::css::resolved_value::{has_committed_box, node_style};
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::css::style::input_types::StateFact;
 use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
-use crate::css::style::scope_sheets::layout_node_arena_host;
+use crate::css::style::sheet_input::host_if_made;
 use crate::dom::cssom_view::{host_of, layout_node};
 use crate::dom::document::layout_is_up_to_date;
 use crate::dom::hooks::MediaStep;
@@ -417,7 +417,7 @@ pub(crate) fn queue_video_paint_facts(main_thread: &mut MainThread<'_>, video: N
             VideoRepresentation::PosterFrame => VideoPaintFacts::PosterFrame(poster_frame_paint_facts(source)),
             VideoRepresentation::TransparentBlack => VideoPaintFacts::TransparentBlack,
         };
-    if let Some(host) = layout_node_arena_host(video.document(), false) {
+    if let Some(host) = host_if_made(video.document()) {
         set_video_paint_facts(host, style_node, facts);
     }
 }

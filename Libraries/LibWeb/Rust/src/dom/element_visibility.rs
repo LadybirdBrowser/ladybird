@@ -15,7 +15,7 @@ use crate::css::style::bridge::ElementBoxKind;
 use crate::css::style::computed_style_read::update_style_stopping_at_display_none;
 use crate::css::style::element_facts::box_kind_for_layout;
 use crate::css::style::pipeline::Record;
-use crate::css::style::scope_sheets::layout_node_arena_host;
+use crate::css::style::sheet_input::host_if_made;
 use crate::css::style::style_update::container_query_style_awaits_layout;
 use crate::dom::abstract_element::AbstractElement;
 use crate::dom::bindings::{OnMainThread, main_thread_and_node};
@@ -450,7 +450,7 @@ fn update_relevance_to_the_user(
     nodes: impl IntoIterator<Item = NodeRef>,
     with_selected: bool,
 ) {
-    let Some(host) = layout_node_arena_host(document, false) else {
+    let Some(host) = host_if_made(document) else {
         return;
     };
     if host

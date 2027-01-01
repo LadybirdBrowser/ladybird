@@ -116,24 +116,28 @@ pub enum RecordInEngine {
     Yes,
 }
 
+/// The host of the render state of `document`, if something needed one yet.
+pub(crate) fn host_if_made(document: NodeRef) -> Option<&'static DocumentHost> {
+    // SAFETY: The host lives as long as its document, which the caller holds.
+    document
+        .document_core()
+        .render_host()
+        .map(|host| unsafe { &*std::ptr::from_ref(host) })
+}
+
 /// The host of the render state of `document`, which this makes where the document has none yet.
 pub(crate) fn host_of(document: NodeRef) -> &'static DocumentHost {
-    let core = document.document_core();
-    let host = core.render_host().unwrap_or_else(|| {
-        make_host_of(document);
-        core.render_host().expect("the document has a host now")
-    });
-    // SAFETY: The host lives as long as its document, which the caller holds.
-    unsafe { &*std::ptr::from_ref(host) }
+    host_if_made(document).unwrap_or_else(|| make_host_of(document))
 }
 
 #[cold]
-fn make_host_of(document: NodeRef) {
+fn make_host_of(document: NodeRef) -> &'static DocumentHost {
     let host = Box::new(DocumentHost::new());
     host.host_tables().set_document(document);
     document.document_core().set_render_host(host);
     // SAFETY: The document is live.
     unsafe { web_css_prepare_user_agent_rules(document.cell()) };
+    host_if_made(document).expect("the document has a host now")
 }
 
 /// Makes the host of the render state of `document`, which has none yet, for C++.

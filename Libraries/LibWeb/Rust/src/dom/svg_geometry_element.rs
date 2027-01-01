@@ -17,7 +17,7 @@ use crate::css::style::bridge::{ElementRecordDemand, declared_only_record};
 use crate::css::style::engine_calls::answer_element_record_demand;
 use crate::css::style::pipeline::Record;
 use crate::css::style::reaction_application::FfiStyleUpdateMode;
-use crate::css::style::scope_sheets::layout_node_arena_host;
+use crate::css::style::sheet_input::host_of;
 use crate::css::style::style_update::{update_style, update_style_for_element};
 use crate::dom::abstract_element::AbstractElement;
 use crate::dom::bindings::main_thread_and_node;
@@ -56,7 +56,7 @@ fn style_of(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Arc<Re
     if let Some(node) = element.style_node_id()
         && !document.document_core().created_for_appropriate_template_contents()
     {
-        let host = layout_node_arena_host(document, true)?;
+        let host = host_of(document);
         let read = host.begun_read_of_script_call(forced_read());
         return answer_element_record_demand(host, read, node, ElementRecordDemand::ElementRead);
     }
@@ -64,7 +64,7 @@ fn style_of(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Arc<Re
     // NB: The engine of the window's document owns that document from its first style update, which may not have run.
     let style_document = document_with_api_base_url(document);
     update_style(main_thread, style_document);
-    let host = layout_node_arena_host(style_document, true)?;
+    let host = host_of(style_document);
     let read = host.begun_read_of_script_call(forced_read());
     declared_only_record(main_thread, host, read, style_document.style_node_id()?, element)
 }

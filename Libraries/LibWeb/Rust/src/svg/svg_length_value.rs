@@ -24,7 +24,7 @@ use crate::css::serialize::{SerializationMode, TextSink, serialize_style_value};
 use crate::css::style::StyleRecordView;
 use crate::css::style::arrivals::has_associated_animations;
 use crate::css::style::reaction_application::FfiStyleUpdateMode;
-use crate::css::style::scope_sheets::layout_node_arena_host;
+use crate::css::style::sheet_input;
 use crate::css::style::style_computer::compute_style_for_animation_commit;
 use crate::css::style::style_update;
 pub use crate::css::style_compute::length_unit_is_container_relative;
@@ -323,7 +323,7 @@ pub fn animated_length(cx: impl OnMainThread, element: &NodeCell, name: &Utf16Fl
         return Some(serialized(&animated_value.value));
     }
 
-    let host = layout_node_arena_host(document, true)?;
+    let host = sheet_input::host_of(document);
     let read = host.begun_read_of_script_call(forced_read());
     let sample = compute_style_for_animation_commit(&mut main_thread, host, read, target, &smil_effects);
     sample.animated_value(property).map(serialized)

@@ -183,7 +183,6 @@ fn apply_element_style_invalidation_after_style_change(
             .map_or(0, host_record_identity);
         host.render_state_installed(style_node, style_record)
     });
-    let has_layout_arena = host.host_tables().has_layout_arena();
     // NB: A read of the style of an element below one that is not displayed installs it with no box to move, and leaves
     //     layout as it was for what reads it next.
     if !installed_by_render_state
@@ -191,11 +190,11 @@ fn apply_element_style_invalidation_after_style_change(
             .element_to_inherit_style_from(main_thread)
             .and_then(|parent| parent.installed_style(main_thread))
             .is_some_and(is_in_display_none_subtree)
-        && !(has_layout_arena && box_of(host, read, abstract_element).is_some())
+        && box_of(host, read, abstract_element).is_none()
     {
         return;
     }
-    if has_layout_arena && invalidation.needs_relayout() && !installed_by_render_state {
+    if invalidation.needs_relayout() && !installed_by_render_state {
         if UPDATE_LAYOUT_DEBUG {
             ak::dbgln!("NEED LAYOUT StyleChange");
         }
@@ -495,9 +494,7 @@ impl Application<'_> {
         // The render side noted the boxes whose visual contexts the moves change, which the document updates ahead of
         // its next paint.
         let document_damage = StyleInvalidation::unpack(installation.document_damage);
-        if self.host.host_tables().has_layout_arena()
-            && (document_damage.updates_visual_contexts() || document_damage.needs_stacking_context_tree_rebuild())
-        {
+        if document_damage.updates_visual_contexts() || document_damage.needs_stacking_context_tree_rebuild() {
             self.host.paint_preparation().visual_contexts_need_update.set(true);
         }
     }
