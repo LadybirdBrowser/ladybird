@@ -12,5 +12,6 @@ pub mod rows;
 pub mod serialize;
 pub mod token_stream;
 
-#[cfg(any(test, feature = "standalone"))]
-pub mod standalone;
+#[cfg(test)]
+#[path = "../../../../../../AK/Rust/strings_without_ak.rs"]
+mod strings_without_ak;

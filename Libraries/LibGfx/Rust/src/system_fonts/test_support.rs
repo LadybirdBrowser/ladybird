@@ -12,10 +12,9 @@ use super::{NO_RAW_FILE, into_raw_file};
 use crate::font_data::FontData;
 use crate::font_database::FontDatabase;
 use crate::typeface::Typeface;
-use ak::{Span, Utf16String, Utf16StringDataHeader};
-use std::collections::HashMap;
+use ak::{Span, Utf16String};
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
 /// The canonical path of the directory with the fonts of the tests.
@@ -209,54 +208,4 @@ extern "C" fn ladybird_gfx_process_typeface_destroyed(_typeface_id: u64) {}
 #[unsafe(no_mangle)]
 extern "C" fn ladybird_gfx_process_keep_recent_font(font: *const c_void) -> *const c_void {
     font
-}
-
-// NB: A string is never freed here, and the table has one for each text, so that two fly strings are the same word if
-//     they are the same text.
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_utf16_fly_string_unref(_raw: usize) {}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_utf16_string_unref(_raw: usize) {}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_utf16_string_create_uninitialized(length: usize, has_latin1_storage: bool) -> usize {
-    let unit_size = if has_latin1_storage { 1 } else { size_of::<u16>() };
-    let bytes = size_of::<Utf16StringDataHeader>() + length * unit_size;
-    let storage = Box::leak(vec![0_u64; bytes.div_ceil(size_of::<u64>())].into_boxed_slice());
-    let header = storage.as_mut_ptr().cast::<Utf16StringDataHeader>();
-    unsafe {
-        header.write(Utf16StringDataHeader {
-            reference_count: AtomicU32::new(1),
-            length_in_code_units: length.try_into().unwrap(),
-            hash: AtomicU32::new(0),
-            flags: AtomicU32::new(if has_latin1_storage { 0 } else { ak::HAS_UTF16_STORAGE }),
-        });
-    }
-    header.addr()
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn ladybird_utf16_fly_string_from_latin1(data: *const u8, length: usize) -> usize {
-    let bytes = unsafe { ak::slice_from_raw_parts(data, length) };
-    let units: Vec<_> = bytes.iter().copied().map(u16::from).collect();
-    unsafe { ladybird_utf16_fly_string_from_utf16(units.as_ptr(), units.len()) }
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn ladybird_utf16_fly_string_from_utf16_string(raw: usize) -> usize {
-    let units = unsafe { Utf16String::from_raw_borrowed(raw) }.to_utf16().into_owned();
-    unsafe { ladybird_utf16_fly_string_from_utf16(units.as_ptr(), units.len()) }
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn ladybird_utf16_fly_string_from_utf16(data: *const u16, length: usize) -> usize {
-    static FLY_STRINGS: LazyLock<Mutex<HashMap<Vec<u16>, usize>>> = LazyLock::new(Mutex::default);
-    let units = unsafe { ak::slice_from_raw_parts(data, length) };
-    let new_string = || Utf16String::from_utf16(units).into_raw();
-    *FLY_STRINGS
-        .lock()
-        .unwrap()
-        .entry(units.to_vec())
-        .or_insert_with(new_string)
 }

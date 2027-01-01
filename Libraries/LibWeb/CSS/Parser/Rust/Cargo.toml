@@ -23,7 +23,6 @@ smallvec = { version = "1.16.7", features = ["const_generics", "union"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 
 [dev-dependencies]
-libweb_css_syntax = { path = "../../Syntax/Rust", features = ["standalone"] }
 libweb_test_allocations = { path = "../../../../../Tests/LibWeb/AllocationCount" }
 ladybird_test_links = { path = "../../../../../Meta/RustTestLinks", features = ["harfbuzz"] }
 

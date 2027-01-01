@@ -15,6 +15,9 @@ mod rust_panic;
 
 #[cfg(test)]
 mod ffi_test_stubs;
+#[cfg(test)]
+#[path = "../../../../AK/Rust/strings_without_ak.rs"]
+mod strings_without_ak;
 
 pub mod fetch;
 pub mod high_resolution_time;

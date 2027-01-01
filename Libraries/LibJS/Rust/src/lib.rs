@@ -173,6 +173,9 @@ pub mod utilities;
 mod work_zone;
 
 #[cfg(test)]
+#[path = "../../../../AK/Rust/strings_without_ak.rs"]
+mod strings_without_ak;
+#[cfg(test)]
 mod test_host;
 
 pub(crate) use libjs_parser::u32_from_usize;
