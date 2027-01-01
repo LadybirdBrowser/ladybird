@@ -1,0 +1,13 @@
+replace state: removed
+replaced: 0.25
+replaced, two frames later: 0.25
+new keyframes: 0.25
+new keyframes, two frames later: 0.25
+new duration: 0.25
+new duration, two frames later: 0.25
+new time: 0.25
+new time, two frames later: 0.25
+persisted below the other one: 0.25
+persisted below the other one, two frames later: 0.25
+removed and changed, without the other one: 1
+persisted without the other one: 0.75

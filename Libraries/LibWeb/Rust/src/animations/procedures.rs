@@ -1988,6 +1988,9 @@ impl Procedures<'_> {
                         effect: effect.clone(),
                     }
                 });
+                if associated {
+                    self.invalidate_effect();
+                }
             }
             let timeline = self.animation.borrow().timeline().cloned();
             if let Some(timeline) = timeline {
