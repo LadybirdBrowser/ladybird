@@ -259,25 +259,28 @@ impl ObjectConstructor {
         OwnPropertyList::Entries.create_array(vm, vm.argument(0))
     }
 
-    // 20.1.2.6 Object.freeze ( O ), https://tc39.es/ecma262/#sec-object.freeze
-    fn freeze(vm: &Vm) -> ThrowCompletionOr<Value> {
+    /// Object.freeze, Object.seal and Object.preventExtensions have the same
+    /// handling of primitives, failed changes and the result.
+    fn change_integrity(
+        vm: &Vm,
+        error: ErrorType,
+        apply: impl FnOnce(Gc<Object>) -> ThrowCompletionOr<bool>,
+    ) -> ThrowCompletionOr<Value> {
         let argument = vm.argument(0);
-
-        // 1. If O is not an Object, return O.
-        if !argument.is_object() {
-            return Ok(argument);
-        }
-
-        // 2. Let status be ? SetIntegrityLevel(O, frozen).
-        let status = argument.as_object().set_integrity_level(vm, IntegrityLevel::Frozen)?;
-
-        // 3. If status is false, throw a TypeError exception.
-        if !status {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::ObjectFreezeFailed, &[]);
+        // 1-3. Apply the operation to objects and throw a TypeError on false.
+        if argument.is_object() && !apply(argument.as_object())? {
+            return vm.throw_completion(ErrorKind::TypeError, error, &[]);
         }
 
         // 4. Return O.
         Ok(argument)
+    }
+
+    // 20.1.2.6 Object.freeze ( O ), https://tc39.es/ecma262/#sec-object.freeze
+    fn freeze(vm: &Vm) -> ThrowCompletionOr<Value> {
+        Self::change_integrity(vm, ErrorType::ObjectFreezeFailed, |object| {
+            object.set_integrity_level(vm, IntegrityLevel::Frozen)
+        })
     }
 
     // 20.1.2.7 Object.fromEntries ( iterable ), https://tc39.es/ecma262/#sec-object.fromentries
@@ -441,34 +444,23 @@ impl ObjectConstructor {
         Ok(Value::from_bool(argument.as_object().is_extensible(vm)?))
     }
 
+    fn test_integrity_level(vm: &Vm, level: IntegrityLevel) -> ThrowCompletionOr<Value> {
+        let argument = vm.argument(0);
+        // 1. If O is not an Object, return true.
+        // 2. Return ? TestIntegrityLevel(O, level).
+        Ok(Value::from_bool(
+            !argument.is_object() || argument.as_object().test_integrity_level(vm, level)?,
+        ))
+    }
+
     // 20.1.2.17 Object.isFrozen ( O ), https://tc39.es/ecma262/#sec-object.isfrozen
     fn is_frozen(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let argument = vm.argument(0);
-
-        // 1. If O is not an Object, return true.
-        if !argument.is_object() {
-            return Ok(Value::TRUE);
-        }
-
-        // 2. Return ? TestIntegrityLevel(O, frozen).
-        Ok(Value::from_bool(
-            argument.as_object().test_integrity_level(vm, IntegrityLevel::Frozen)?,
-        ))
+        Self::test_integrity_level(vm, IntegrityLevel::Frozen)
     }
 
     // 20.1.2.18 Object.isSealed ( O ), https://tc39.es/ecma262/#sec-object.issealed
     fn is_sealed(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let argument = vm.argument(0);
-
-        // 1. If O is not an Object, return true.
-        if !argument.is_object() {
-            return Ok(Value::TRUE);
-        }
-
-        // 2. Return ? TestIntegrityLevel(O, sealed).
-        Ok(Value::from_bool(
-            argument.as_object().test_integrity_level(vm, IntegrityLevel::Sealed)?,
-        ))
+        Self::test_integrity_level(vm, IntegrityLevel::Sealed)
     }
 
     // 20.1.2.19 Object.keys ( O ), https://tc39.es/ecma262/#sec-object.keys
@@ -478,49 +470,16 @@ impl ObjectConstructor {
 
     // 20.1.2.20 Object.preventExtensions ( O ), https://tc39.es/ecma262/#sec-object.preventextensions
     fn prevent_extensions(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let argument = vm.argument(0);
-
-        // 1. If O is not an Object, return O.
-        if !argument.is_object() {
-            return Ok(argument);
-        }
-
-        // 2. Let status be ? O.[[PreventExtensions]]().
-        let status = argument.as_object().internal_prevent_extensions(vm)?;
-
-        // 3. If status is false, throw a TypeError exception.
-        if !status {
-            // FIXME: Improve/contextualize error message
-            return vm.throw_completion(
-                ErrorKind::TypeError,
-                ErrorType::ObjectPreventExtensionsReturnedFalse,
-                &[],
-            );
-        }
-
-        // 4. Return O.
-        Ok(argument)
+        Self::change_integrity(vm, ErrorType::ObjectPreventExtensionsReturnedFalse, |object| {
+            object.internal_prevent_extensions(vm)
+        })
     }
 
     // 20.1.2.22 Object.seal ( O ), https://tc39.es/ecma262/#sec-object.seal
     fn seal(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let argument = vm.argument(0);
-
-        // 1. If O is not an Object, return O.
-        if !argument.is_object() {
-            return Ok(argument);
-        }
-
-        // 2. Let status be ? SetIntegrityLevel(O, sealed).
-        let status = argument.as_object().set_integrity_level(vm, IntegrityLevel::Sealed)?;
-
-        // 3. If status is false, throw a TypeError exception.
-        if !status {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::ObjectSealFailed, &[]);
-        }
-
-        // 4. Return O.
-        Ok(argument)
+        Self::change_integrity(vm, ErrorType::ObjectSealFailed, |object| {
+            object.set_integrity_level(vm, IntegrityLevel::Sealed)
+        })
     }
 
     // 20.1.2.23 Object.setPrototypeOf ( O, proto ), https://tc39.es/ecma262/#sec-object.setprototypeof

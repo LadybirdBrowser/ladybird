@@ -177,3 +177,40 @@ test("objects with accessors, non-enumerable and already frozen properties", () 
     }).toThrow(TypeError);
     expect(Object.getOwnPropertyDescriptor(empty, "length").writable).toBeFalse();
 });
+
+test("integrity levels preserve accessors, symbols and private fields", () => {
+    const symbol = Symbol();
+    class C {
+        #field = 1;
+        setField(value) {
+            this.#field = value;
+            return this.#field;
+        }
+    }
+    let reads = 0;
+    for (let i = 0; i < 50; ++i) {
+        const c = new C();
+        c[symbol] = i;
+        Object.defineProperty(c, "foo", {
+            get() {
+                ++reads;
+                return 0;
+            },
+            configurable: true,
+        });
+        const getter = Object.getOwnPropertyDescriptor(c, "foo").get;
+        Object.seal(c);
+        expect(Object.isSealed(c)).toBeTrue();
+        expect(Object.isFrozen(c)).toBeFalse();
+        c[symbol] = i + 1;
+        Object.freeze(c);
+        expect(Object.isFrozen(c)).toBeTrue();
+        expect(Object.isSealed(c)).toBeTrue();
+        expect(Object.getOwnPropertyDescriptor(c, "foo").get).toBe(getter);
+        expect(Object.getOwnPropertyDescriptor(c, "foo").configurable).toBeFalse();
+        expect(c[symbol]).toBe(i + 1);
+        expect(Reflect.set(c, symbol, -1)).toBeFalse();
+        expect(c.setField(i)).toBe(i);
+    }
+    expect(reads).toBe(0);
+});
