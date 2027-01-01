@@ -8,10 +8,16 @@
 //! and writes the arena alone: what it owes the host, such as the scroll offsets it clamped, comes back in its answer.
 
 use crate::css::css_pixels::CssPixelPoint;
+use crate::css::style::reaction_application::{
+    DisplayListInvalidation, request_document_repaint, set_needs_to_record_display_list,
+};
 use crate::dom::cssom_view::report_clamped_scroll_offset;
+use crate::dom::node::NodeCell;
+use crate::dom::node_ref::NodeRef;
+use crate::dom::visual_viewport::visual_context_tree_inputs;
 use crate::layout::LayoutNodeArena;
 use crate::layout::node_data::NodeSlotId;
-use crate::painting::host::{FfiPaintPreparationHostCallbacks, FfiVisualContextTreeInputs, RootBackgroundSource};
+use crate::painting::host::{FfiVisualContextTreeInputs, RootBackgroundSource};
 use crate::painting::paint_read::PaintRead;
 use crate::painting::svg_paint_resources::{
     PublishedSvgFilter, PublishedSvgPaintServer, SvgPaintResourceKind, SvgPaintResourceResolution,
@@ -395,6 +401,34 @@ pub(crate) struct PaintPreparationNotes {
     pub(crate) visual_context_tree_needs_compositor_update: Cell<bool>,
 }
 
+/// What the paint and hit testing properties of a document are prepared for that only its page knows.
+#[derive(Default)]
+#[repr(C)]
+pub struct PaintPreparationFacts {
+    pub device_pixels_per_css_pixel: f64,
+    pub device_viewport_size: IntSize,
+    pub force_dark: bool,
+}
+
+impl PaintPreparationFacts {
+    fn visual_context_tree_inputs(&self, document: NodeRef) -> FfiVisualContextTreeInputs {
+        visual_context_tree_inputs(document, self.device_pixels_per_css_pixel, self.force_dark)
+    }
+}
+
+unsafe extern "C" {
+    fn web_dom_document_paint_preparation_facts(document: &NodeCell, facts: &mut PaintPreparationFacts);
+    /// Whether the SVG paint resources of the document are those that the layout being painted saw.
+    fn web_dom_document_svg_paint_resources_are_as_painted_frame_saw_them(document: &NodeCell) -> bool;
+}
+
+fn paint_preparation_facts(_: &MainThread<'_>, document: NodeRef) -> PaintPreparationFacts {
+    let mut facts = PaintPreparationFacts::default();
+    // SAFETY: The document is live.
+    unsafe { web_dom_document_paint_preparation_facts(document.cell(), &mut facts) };
+    facts
+}
+
 /// The document's viewport row, where its box is committed.
 fn committed_viewport(arena: &LayoutNodeArena) -> Option<NodeSlotId> {
     let viewport = arena.bound_viewport_row();
@@ -410,30 +444,30 @@ pub(crate) fn prepare_paint_properties(main_thread: &mut MainThread, host: &Docu
     if host.paint_preparation_is_current() && !notes.visual_contexts_need_update.get() {
         return;
     }
-    let Some(callbacks) = host.host_tables().paint_preparation_host.get() else {
+    let Some(document) = host.host_tables().document() else {
         return;
     };
     // What the passes prepare stays current until something is written to the render state, from here on as well.
     host.note_paint_preparation_is_current();
 
-    settle_scrollable_overflow_and_root_background(main_thread, host, read, &callbacks);
+    settle_scrollable_overflow_and_root_background(main_thread, document, host, read);
 
     // Whether force dark applies can change with no box's visual context changing: when the page background turns
     // dark, e.g.
-    let viewport = callbacks.viewport(main_thread);
+    let facts = paint_preparation_facts(main_thread, document);
     let force_dark_changed = run(read, host, PassEffect::KeepsPaintPreparation, |arena| {
         arena
             .paint_state()
             .visual_context
             .last_tree_inputs
-            .is_some_and(|last| last.force_dark != viewport.visual_context_tree_inputs.force_dark)
+            .is_some_and(|last| last.force_dark != facts.force_dark)
     });
     if force_dark_changed {
         notes.visual_contexts_need_update.set(true);
     }
 
     if notes.visual_contexts_need_update.replace(false) {
-        update_visual_contexts(main_thread, host, read, &callbacks);
+        update_visual_contexts(main_thread, document, host, read);
     }
 
     // Scroll nodes are (re)created by the visual context tree build above, so scroll offsets and the snapshot must be
@@ -442,8 +476,8 @@ pub(crate) fn prepare_paint_properties(main_thread: &mut MainThread, host: &Docu
         committed_viewport(arena)?;
         Some(refresh_scroll_state(
             arena,
-            viewport.visual_context_tree_inputs.device_pixels_per_css_pixel,
-            viewport.device_viewport_size,
+            facts.device_pixels_per_css_pixel,
+            facts.device_viewport_size,
         ))
     });
     let Some((device_offsets, outcome)) = refreshed else {
@@ -456,30 +490,34 @@ pub(crate) fn prepare_paint_properties(main_thread: &mut MainThread, host: &Docu
         notes.visual_context_tree_needs_compositor_update.set(true);
     }
     if outcome.requires_display_list_recording {
-        callbacks.require_display_list_recording(main_thread, true);
+        request_document_repaint(
+            main_thread,
+            document,
+            DisplayListInvalidation::PaintCommandsAndHitTestList,
+        );
     }
 }
 
 /// Settles the scrollable overflow and root background of `host`'s document where they are left to settle, and stores
 /// the scroll offsets the new overflow moved out of range: the first step of preparing the paint and hit testing
 /// properties, which a layout update that finds the layout up to date takes as well.
-pub(crate) fn prepare_for_rendering_if_pending(main_thread: &MainThread, host: &DocumentHost, read: &BegunRead) {
-    if let Some(callbacks) = host.host_tables().paint_preparation_host.get() {
-        settle_scrollable_overflow_and_root_background(main_thread, host, read, &callbacks);
+pub(crate) fn prepare_for_rendering_if_pending(main_thread: &mut MainThread, host: &DocumentHost, read: &BegunRead) {
+    if let Some(document) = host.host_tables().document() {
+        settle_scrollable_overflow_and_root_background(main_thread, document, host, read);
     }
 }
 
 fn settle_scrollable_overflow_and_root_background(
-    main_thread: &MainThread,
+    main_thread: &mut MainThread,
+    document: NodeRef,
     host: &DocumentHost,
     read: &BegunRead,
-    callbacks: &FfiPaintPreparationHostCallbacks,
 ) {
     let Some(pending) = pending_preparation(read, host) else {
         return;
     };
     let notes = host.paint_preparation();
-    let inputs = callbacks.viewport(main_thread).visual_context_tree_inputs;
+    let inputs = paint_preparation_facts(main_thread, document).visual_context_tree_inputs(document);
     let visual_contexts_need_update = notes.visual_contexts_need_update.get();
     let prepared = run(read, host, PassEffect::RewritesRows, move |arena| {
         pending.prepare(arena, (!visual_contexts_need_update).then_some(&inputs))
@@ -494,22 +532,21 @@ fn settle_scrollable_overflow_and_root_background(
         notes.visual_context_tree_needs_compositor_update.set(true);
     }
     if prepared.outcome.requires_display_list_recording {
-        callbacks.require_display_list_recording(main_thread, true);
+        request_document_repaint(
+            main_thread,
+            document,
+            DisplayListInvalidation::PaintCommandsAndHitTestList,
+        );
     }
 }
 
 /// Brings the visual context tree of `host`'s document up to date, with the SVG paint resources it is built from, where
 /// the document's viewport box is committed.
-fn update_visual_contexts(
-    main_thread: &mut MainThread,
-    host: &DocumentHost,
-    read: &BegunRead,
-    callbacks: &FfiPaintPreparationHostCallbacks,
-) {
-    let Some(svg_paint_resources_changed) = sync_svg_paint_resources(main_thread, host, read, callbacks) else {
+fn update_visual_contexts(main_thread: &mut MainThread, document: NodeRef, host: &DocumentHost, read: &BegunRead) {
+    let Some(svg_paint_resources_changed) = sync_svg_paint_resources(main_thread, document, host, read) else {
         return;
     };
-    let inputs = callbacks.viewport(main_thread).visual_context_tree_inputs;
+    let inputs = paint_preparation_facts(main_thread, document).visual_context_tree_inputs(document);
     let started = painting_timing_enabled().then(std::time::Instant::now);
     let outcome = run(read, host, PassEffect::RewritesRows, |arena| {
         committed_viewport(arena).map(|viewport| {
@@ -541,7 +578,11 @@ fn update_visual_contexts(
     }
     let notes = host.paint_preparation();
     if outcome.requires_display_list_recording || svg_paint_resources_changed {
-        callbacks.require_display_list_recording(main_thread, false);
+        set_needs_to_record_display_list(
+            main_thread,
+            document,
+            DisplayListInvalidation::PaintCommandsAndHitTestList,
+        );
     }
     if outcome.values_may_have_changed {
         notes.visual_context_tree_needs_compositor_update.set(true);
@@ -560,9 +601,9 @@ fn painting_timing_enabled() -> bool {
 /// published resource changed, or nothing where the document's viewport box is not committed.
 fn sync_svg_paint_resources(
     main_thread: &mut MainThread,
+    document: NodeRef,
     host: &DocumentHost,
     read: &BegunRead,
-    callbacks: &FfiPaintPreparationHostCallbacks,
 ) -> Option<bool> {
     let requests = run(read, host, PassEffect::KeepsPaintPreparation, |arena| {
         committed_viewport(arena)?;
@@ -574,12 +615,12 @@ fn sync_svg_paint_resources(
     // A frame whose layout flew beside the event loop is painted as its style and layout saw the DOM, while the URLs
     // resolve in the DOM as it is now. So once script has changed an SVG paint resource since, the frame keeps the
     // resources resolved for it before.
-    let resolution_context = callbacks
-        .svg_paint_resources_document(main_thread)
-        .map(|document| (document, host.fresh_rows(read)));
+    // SAFETY: The document is live.
+    let snapshot = unsafe { web_dom_document_svg_paint_resources_are_as_painted_frame_saw_them(document.cell()) }
+        .then(|| host.fresh_rows(read));
     let mut not_yet = false;
     let mut resolve = |main_thread: &mut MainThread, rows: &crate::painting::paint_read::PaintSource<'_>, request| {
-        let Some((document, snapshot)) = &resolution_context else {
+        let Some(snapshot) = &snapshot else {
             not_yet = true;
             return None;
         };
@@ -588,7 +629,7 @@ fn sync_svg_paint_resources(
                 let mut published = PublishedSvgPaintServer::None;
                 let resolution = crate::svg::paint_servers::resolve_paint_server(
                     main_thread,
-                    *document,
+                    document,
                     snapshot,
                     rows,
                     slot,
@@ -607,7 +648,7 @@ fn sync_svg_paint_resources(
                     let mut candidate = PublishedSvgFilter::default();
                     match crate::svg::filter::resolve_filter_reference(
                         main_thread,
-                        *document,
+                        document,
                         rows,
                         slot,
                         url.data(),

@@ -100,20 +100,6 @@ pub(crate) fn render_state_has_paintable_row(host: &DocumentHost, slot: NodeSlot
     })
 }
 
-/// Has the document of `host` tell paint preparation what it asks of the document through `callbacks`.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread. The callbacks must remain valid until the document
-/// clears them, and answer synchronously.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn document_host_set_paint_preparation_host(
-    host: &DocumentHost,
-    callbacks: crate::painting::host::FfiPaintPreparationHostCallbacks,
-) {
-    host.host_tables().paint_preparation_host.set(Some(callbacks));
-}
-
 /// Notes that the visual context tree of `host`'s document changed in a way the compositor has not been sent.
 #[unsafe(no_mangle)]
 pub extern "C" fn document_host_note_visual_context_tree_needs_compositor_update(host: &DocumentHost) {

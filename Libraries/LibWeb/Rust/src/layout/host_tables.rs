@@ -18,7 +18,6 @@ use crate::css::style::fast_hash::{FastMap as HashMap, FastSet as HashSet};
 use crate::dom::entry_node::EntryNode;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::weak_node::WeakNode;
-use crate::painting::host::FfiPaintPreparationHostCallbacks;
 use std::cell::Cell;
 use std::cell::RefCell;
 
@@ -35,8 +34,6 @@ pub(crate) struct HostTables {
     pub(super) document: Cell<Option<NodeRef>>,
     /// Whether the document is being finalized, as its nodes may be, so that they hear of their boxes no longer.
     document_is_finalizing: Cell<bool>,
-    /// What preparing the paint and hit testing properties asks of the document, and tells it.
-    pub(crate) paint_preparation_host: Cell<Option<FfiPaintPreparationHostCallbacks>>,
     /// The document, once a trace of its layout began, for naming the boxes the trace mentions.
     pub(super) layout_traced_document: RefCell<Option<WeakNode>>,
     /// The image of generated content each row whose image comes from its style owns, made for the
@@ -106,6 +103,11 @@ impl HostTables {
         }
     }
 
+    /// The document of the host, once it made its layout arena and until it is finalized.
+    pub(crate) fn document(&self) -> Option<NodeRef> {
+        self.document.get()
+    }
+
     /// Whether the document made its layout arena.
     pub(crate) fn has_layout_arena(&self) -> bool {
         self.document.get().is_some()
@@ -113,7 +115,6 @@ impl HostTables {
 
     pub(super) fn clear_callbacks(&self) {
         self.document.set(None);
-        self.paint_preparation_host.set(None);
     }
 
     /// Gives `slot` the image of generated content it owns. A row is given one once, while it is

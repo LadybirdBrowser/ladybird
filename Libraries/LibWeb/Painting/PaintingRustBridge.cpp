@@ -108,17 +108,6 @@ VERIFY_SHARED_FFI_TYPE(Optional<Gfx::AffineTransform>);
 VERIFY_SHARED_FFI_TYPE(Optional<u32>);
 #undef VERIFY_SHARED_FFI_TYPE
 
-Compositing::RustFFI::FfiVisualContextTreeInputs visual_context_tree_inputs(DOM::Document& document)
-{
-    Compositing::RustFFI::FfiVisualContextTreeInputs inputs {};
-    inputs.device_pixels_per_css_pixel = document.page().client().device_pixels_per_css_pixel();
-    auto offset = document.visual_viewport_offset().to_type<double>();
-    inputs.visual_viewport_offset_x = offset.x();
-    inputs.visual_viewport_offset_y = offset.y();
-    inputs.visual_viewport_scale = document.visual_viewport_scale();
-    return inputs;
-}
-
 static Layout::RustFFI::DocumentHost* document_host(DOM::Document const& document)
 {
     return const_cast<DOM::Document&>(document).layout_node_arena().host();
