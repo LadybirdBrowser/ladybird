@@ -1,0 +1,11 @@
+Harness status: OK
+
+Found 6 tests
+
+6 Pass
+Pass	Generated Blob URLs are unique
+Pass	Blob URL starts with "blob:"
+Pass	Blob URL starts with "blob:" for Files
+Pass	Origin of Blob URL matches our origin
+Pass	Blob URL parses correctly
+Pass	Origin of Blob URL matches our origin for Files

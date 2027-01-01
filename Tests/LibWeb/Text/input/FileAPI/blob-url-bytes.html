@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const threshold = 64 * 1024;
+        const workerURL = URL.createObjectURL(
+            new Blob(["onmessage = async e => postMessage((await (await fetch(e.data)).arrayBuffer()).byteLength)"], {
+                type: "text/javascript",
+            })
+        );
+        const worker = new Worker(workerURL);
+        for (const size of [0, threshold - 1, threshold, threshold + 1]) {
+            const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="7" height="9"/>';
+            const contents = size ? svg.padEnd(size) : "";
+            const blob = new Blob([contents], { type: "image/svg+xml" });
+            const url = URL.createObjectURL(blob);
+            const response = await fetch(url);
+            const text = await response.text();
+            const length = await new Promise((resolve, reject) => {
+                worker.onmessage = event => resolve(event.data);
+                worker.onerror = reject;
+                worker.postMessage(url);
+            });
+            println(`${size}: fetch ${text === contents}, worker ${length}, type ${response.headers.get("Content-Type")}`);
+
+            const image = new Image();
+            image.src = url;
+            await image.decode().then(
+                () => println(`image ${image.naturalWidth}x${image.naturalHeight}`),
+                error => println(`image ${error.name}`)
+            );
+            if (size) {
+                const range = await fetch(url, { headers: { Range: "bytes=1-3" } });
+                println(`range ${range.status} ${await range.text()}`);
+                const script = "onconnect = e => e.ports[0].postMessage('connected')";
+                const scriptURL = URL.createObjectURL(new Blob([script.padStart(size)], { type: "text/javascript" }));
+                const shared = new SharedWorker(scriptURL);
+                URL.revokeObjectURL(scriptURL);
+                println(await new Promise((resolve, reject) => {
+                    shared.port.onmessage = event => resolve(event.data);
+                    shared.onerror = reject;
+                }));
+                shared.port.close();
+            }
+
+            const request = new Request(url);
+            URL.revokeObjectURL(url);
+            const retained = await fetch(request);
+            println(`retained request: ${(await retained.text()) === contents}`);
+            await fetch(url).then(
+                () => println("revoked URL: fetched"),
+                error => println(`revoked URL: ${error.name}`)
+            );
+        }
+        worker.terminate();
+        URL.revokeObjectURL(workerURL);
+    });
+</script>
