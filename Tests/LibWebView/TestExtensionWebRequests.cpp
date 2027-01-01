@@ -85,7 +85,7 @@ struct DocumentToCommit {
     {
         auto& registry = WebView::Application::extension_registry();
         WebView::WebContentPage::for_each_extension_document(*extension, [&](WebView::WebContentPage&, Web::HTML::CrossProcessId document_id) { registry.record_blocking_web_request_listeners(*extension, document_id); });
-        registry.prime_web_request_listeners(*extension);
+        registry.prime_web_request_listeners(*extension, WebView::ExtensionRegistry::OnlyThoseOfProxies::No);
         extension->retain_documents({});
         VERIFY(extension->web_request_holds_at_start("onBeforeRequest"sv, URL::Parser::basic_parse("https://ladybird.org/"sv).release_value(), "script"sv, WebView::IsPrivate::No));
     }

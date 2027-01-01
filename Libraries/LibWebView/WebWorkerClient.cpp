@@ -323,7 +323,7 @@ void WebWorkerClient::did_request_extension_resource(URL::URL url, ByteString me
         return;
     // NB: A worker has no document that the Hub knows, so it is told of as one of no document, as RequestServer tells of
     //     its other requests.
-    ExtensionWebRequest web_request { .id = 0, .url = url, .method = move(method), .resource_type = move(web_request_type), .document_url = {}, .request_headers = {}, .status_code = {}, .response_headers = {}, .from_cache = false, .tab_id = {}, .redirect_url = {}, .error = {}, .frame_id = 0, .parent_frame_id = -1, .is_of_background_page = false };
+    ExtensionWebRequest web_request { .id = 0, .url = url, .method = move(method), .resource_type = move(web_request_type), .document_url = {}, .request_headers = {}, .status_code = {}, .response_headers = {}, .from_cache = false, .tab_id = {}, .redirect_url = {}, .error = {}, .frame_id = 0, .parent_frame_id = -1, .background_page_extension_uuid = {} };
     web_request.is_private = is_private() == IsPrivate::Yes;
     ExtensionWebRequests::will_load_extension_resource(move(web_request), m_resource_requester_id, [client = NonnullRefPtr { *this }, extension = extension.release_nonnull(), path = url.serialize_path(), access, requester, reply = move(reply)](bool may_load) mutable {
         if (!client->is_open() || !may_load)

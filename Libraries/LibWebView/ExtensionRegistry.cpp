@@ -535,9 +535,10 @@ void ExtensionRegistry::did_deliver_install_event(Extension const& extension)
         warnln("Could not note that the extension {} was told that it was installed", extension.id());
 }
 
-void ExtensionRegistry::prime_web_request_listeners(Extension& extension)
+void ExtensionRegistry::prime_web_request_listeners(Extension& extension, OnlyThoseOfProxies only_those_of_proxies)
 {
-    FFI::web_extensions_registry_prime_web_request_listeners(m_registry, extension.ffi_extension({}));
+    auto which = only_those_of_proxies == OnlyThoseOfProxies::Yes ? FFI::PrimedListeners::OfProxies : FFI::PrimedListeners::All;
+    FFI::web_extensions_registry_prime_web_request_listeners(m_registry, extension.ffi_extension({}), which);
 }
 
 void ExtensionRegistry::record_blocking_web_request_listeners(Extension const& extension, Web::HTML::CrossProcessId background_document)

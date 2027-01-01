@@ -37,6 +37,11 @@ pub const EVENTS: [&str; 9] = [
     "onErrorOccurred",
 ];
 
+/// The event of the proxy API, whose listeners are kept with those of webRequest, as they see the same requests, and the
+/// requests wait for them in the same way. Each of them blocks.
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/proxy/onRequest
+pub const PROXY_EVENT: &str = "onProxyRequest";
+
 /// The events whose listeners may block the request, and the events whose listeners may see the headers of the
 /// request, or of the response.
 const BLOCKING_EVENTS: [&str; 4] = [
@@ -45,7 +50,7 @@ const BLOCKING_EVENTS: [&str; 4] = [
     "onHeadersReceived",
     "onAuthRequired",
 ];
-const REQUEST_HEADERS_EVENTS: [&str; 2] = ["onBeforeSendHeaders", "onSendHeaders"];
+const REQUEST_HEADERS_EVENTS: [&str; 3] = ["onBeforeSendHeaders", "onSendHeaders", PROXY_EVENT];
 const RESPONSE_HEADERS_EVENTS: [&str; 5] = [
     "onHeadersReceived",
     "onAuthRequired",
@@ -279,6 +284,9 @@ pub struct WebRequestListeners {
     host_permissions: MatchPatternSet,
     /// The patterns of `host_permissions`, as the manifest gave them.
     host_permission_patterns: Vec<String>,
+    /// Whether the extension has the webRequest permission, and the proxy permission.
+    may_observe: bool,
+    may_proxy: bool,
     may_block: bool,
     /// Whether the listeners of onAuthRequired may block, which webRequestAuthProvider also allows, as in other browsers.
     may_provide_auth: bool,
@@ -288,8 +296,17 @@ pub struct WebRequestListeners {
     uuid: String,
     own_origin: String,
     listeners: BTreeMap<DocumentKey, BTreeMap<u64, Listener>>,
-    /// The blocking listeners of the background page in the last session, until it added its own again.
+    /// The blocking listeners that the background page had when it last ran, until it added its own again.
     primed: Vec<Listener>,
+}
+
+/// The recorded listeners that hold requests while the background page starts.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrimedListeners {
+    All,
+    /// Those that choose proxies, without which a request could go out directly.
+    OfProxies,
 }
 
 /// The type of a request as RESOURCE_TYPES names it.
@@ -310,14 +327,17 @@ fn origin_of(url: &Url) -> Option<String> {
 }
 
 impl WebRequestListeners {
-    /// The listeners of the extension with the manifest, the flavor and the UUID, if it has the webRequest permission.
+    /// The listeners of the extension with the manifest, the flavor and the UUID, if it has the webRequest or the proxy
+    /// permission.
     pub fn new(manifest: &Manifest, flavor: ExtensionFlavor, uuid: &str) -> Option<Self> {
-        if !manifest.permissions.has("webRequest") {
+        if !manifest.permissions.has("webRequest") && !manifest.permissions.has("proxy") {
             return None;
         }
         let mut listeners = Self {
             host_permissions: MatchPatternSet::default(),
             host_permission_patterns: Vec::new(),
+            may_observe: false,
+            may_proxy: false,
             may_block: false,
             may_provide_auth: false,
             may_filter_responses: false,
@@ -339,13 +359,19 @@ impl WebRequestListeners {
         };
         self.host_permissions = host_permissions;
         self.host_permission_patterns = permissions.hosts.clone();
+        self.may_observe = permissions.has("webRequest");
+        self.may_proxy = permissions.has("proxy");
         self.may_block = permissions.has("webRequestBlocking");
         self.may_provide_auth = permissions.has("webRequestBlocking") || permissions.has("webRequestAuthProvider");
-        self.may_filter_responses = permissions.has("webRequestBlocking")
+        self.may_filter_responses = self.may_observe
+            && permissions.has("webRequestBlocking")
             && (manifest.manifest_version < 3 || permissions.has("webRequestFilterResponse"));
         // NB: A listener keeps no more than it would get if it were added now: one that may no longer block only sees
         //     the requests, and one of the last session that may no longer block holds none.
         let mut listeners = std::mem::take(&mut self.listeners);
+        for listeners in listeners.values_mut() {
+            listeners.retain(|_, listener| self.may_listen_to(&listener.event));
+        }
         for listener in listeners.values_mut().flat_map(BTreeMap::values_mut) {
             listener.blocking &= self.may_block_event(&listener.event);
         }
@@ -355,17 +381,33 @@ impl WebRequestListeners {
             .into_iter()
             .filter(|listener| self.may_block_event(&listener.event))
             .collect();
-        permissions.has("webRequest")
+        self.may_observe || self.may_proxy
+    }
+
+    /// Whether the permissions of the extension allow listeners of the event.
+    fn may_listen_to(&self, event: &str) -> bool {
+        if event == PROXY_EVENT {
+            self.may_proxy
+        } else {
+            self.may_observe
+        }
     }
 
     /// Whether the listeners of the event may block requests, and so be waited for.
     pub fn may_block_event(&self, event: &str) -> bool {
-        self.may_block || (event == "onAuthRequired" && self.may_provide_auth)
+        if event == PROXY_EVENT {
+            return self.may_proxy;
+        }
+        self.may_observe && (self.may_block || (event == "onAuthRequired" && self.may_provide_auth))
     }
 
     /// Runs webRequest.addListener() or webRequest.removeListener() for the document, with its arguments.
     pub fn handle(&mut self, document: DocumentKey, function: &str, arguments: &[Value]) -> Result<(), String> {
+        if !self.may_observe {
+            return Err("The extension does not have the webRequest permission".to_owned());
+        }
         match (function, arguments) {
+            ("addListener", [event, ..]) if event == PROXY_EVENT => Err("The event is not supported".to_owned()),
             ("addListener", [event, id, filter, extra_info_spec]) => {
                 self.add_listener(document, event, id, filter, extra_info_spec)
             }
@@ -378,6 +420,26 @@ impl WebRequestListeners {
             }
             ("addListener" | "removeListener", _) => Err("Wrong number of arguments".to_owned()),
             _ => Err(format!("webRequest.{function}() is not supported")),
+        }
+    }
+
+    /// Runs proxy.addListener() or proxy.removeListener() for the document, with its arguments.
+    pub fn handle_proxy(&mut self, document: DocumentKey, function: &str, arguments: &[Value]) -> Result<(), String> {
+        if !self.may_proxy {
+            return Err("The extension does not have the proxy permission".to_owned());
+        }
+        match (function, arguments) {
+            ("addListener", [id, filter, extra_info_spec]) => {
+                self.add_listener(document, &json!(PROXY_EVENT), id, filter, extra_info_spec)
+            }
+            ("removeListener", [id]) => {
+                let id = id.as_u64().ok_or("The listener ID is not valid")?;
+                if let Some(listeners) = self.listeners.get_mut(&document) {
+                    listeners.remove(&id);
+                }
+                Ok(())
+            }
+            _ => Err(format!("proxy.{function}() is not supported")),
         }
     }
 
@@ -402,7 +464,7 @@ impl WebRequestListeners {
     fn parse_listener(&self, event: &Value, filter: &Value, extra_info_spec: &Value) -> Result<Listener, String> {
         let event = event
             .as_str()
-            .filter(|event| EVENTS.contains(event))
+            .filter(|event| EVENTS.contains(event) || *event == PROXY_EVENT)
             .ok_or("The event is not supported")?;
         let Value::Object(filter) = filter else {
             return Err("The filter is not an object".to_owned());
@@ -487,7 +549,7 @@ impl WebRequestListeners {
         if blocking && async_blocking {
             return Err("The blocking and asyncBlocking options exclude each other".to_owned());
         }
-        blocking |= async_blocking;
+        blocking |= async_blocking || event == PROXY_EVENT;
         if blocking && !self.may_block_event(event) {
             return Err("Blocking listeners need the webRequestBlocking permission".to_owned());
         }
@@ -594,7 +656,7 @@ impl WebRequestListeners {
     /// Holds the requests that the blocking listeners of the JSON of blocking_listeners_of() match, until
     /// clear_primed(), as other browsers do at start until the background page has added its listeners again. What
     /// is not valid, or no longer allowed, is left out.
-    pub fn prime(&mut self, recorded: &str) {
+    pub fn prime(&mut self, recorded: &str, which: PrimedListeners) {
         if recorded.len() > MAX_BLOCKING_LISTENERS_LENGTH {
             return;
         }
@@ -604,7 +666,9 @@ impl WebRequestListeners {
         let blocking = json!(["blocking"]);
         // NB: The body of a request that the listener holds is read as it starts, before the listener is added again.
         let blocking_with_request_body = json!(["blocking", "requestBody"]);
-        self.primed = recorded
+        let is_included = |listener: &Listener| which == PrimedListeners::All || listener.event == PROXY_EVENT;
+        self.primed.retain(|listener| !is_included(listener));
+        let primed: Vec<Listener> = recorded
             .iter()
             .take(MAX_RECORDED_LISTENERS)
             .filter_map(|entry| {
@@ -616,9 +680,10 @@ impl WebRequestListeners {
                 let listener = self
                     .parse_listener(entry.get("event")?, entry.get("filter")?, options)
                     .ok()?;
-                listener.blocking.then_some(listener)
+                (listener.blocking && is_included(&listener)).then_some(listener)
             })
             .collect();
+        self.primed.extend(primed);
     }
 
     /// Whether the extension may see the requests for the URL: those that its host permissions grant, and those for its
@@ -654,6 +719,7 @@ impl WebRequestListeners {
             && parse_url(url).is_some_and(|url| {
                 self.host_permissions.grants_host_of(&url)
                     && self.may_see_request(
+                        "onBeforeRequest",
                         &url,
                         document_url.and_then(parse_url).as_ref(),
                         normalized_resource_type(resource_type),
@@ -661,9 +727,17 @@ impl WebRequestListeners {
             })
     }
 
-    /// Stops holding requests for the listeners of the last session. Returns whether it held any.
+    /// Stops holding requests for the recorded listeners. Returns whether it held any.
     pub fn clear_primed(&mut self) -> bool {
         !std::mem::take(&mut self.primed).is_empty()
+    }
+
+    /// Stops holding requests for the recorded listeners but those that choose proxies, as the background page failed to
+    /// start. Returns whether it held any.
+    pub fn clear_primed_except_proxies(&mut self) -> bool {
+        let had_any = !self.primed.is_empty();
+        self.primed.retain(|listener| listener.event == PROXY_EVENT);
+        had_any
     }
 
     /// Whether a blocking listener of the last session matches the event of the request, which then waits.
@@ -688,6 +762,11 @@ impl WebRequestListeners {
                     .incognito
                     .is_none_or(|listener_incognito| listener_incognito == incognito)
         })
+    }
+
+    /// Whether a listener of the last session that chooses proxies still holds requests.
+    pub fn awaits_proxies(&self) -> bool {
+        self.primed.iter().any(|listener| listener.event == PROXY_EVENT)
     }
 
     /// Forgets the listeners of each document that is not one of the documents, which are those of the extension that
@@ -717,10 +796,17 @@ impl WebRequestListeners {
     /// NB: A listener sees a request only if its patterns match the URL and the host permissions grant its host, so
     ///     either list covers them, and the patterns of the listeners name fewer URLs unless one matches every web URL.
     pub fn observed_url_patterns(&self) -> Vec<String> {
-        let listeners = || self.all_listeners();
-        if listeners().next().is_none() {
-            return Vec::new();
-        }
+        self.url_patterns_of(|listener| listener.event != PROXY_EVENT)
+    }
+
+    /// The match patterns of the URLs whose proxies a listener of a page of the extension, or one of the last session
+    /// that holds requests, chooses, or of more URLs.
+    pub fn proxy_url_patterns(&self) -> Vec<String> {
+        self.url_patterns_of(|listener| listener.event == PROXY_EVENT)
+    }
+
+    fn url_patterns_of(&self, is_included: impl Fn(&Listener) -> bool) -> Vec<String> {
+        let listeners = || self.all_listeners().filter(|listener| is_included(listener));
         if listeners().any(|listener| listener.urls.matches_all_web_urls()) {
             return self
                 .host_permission_patterns
@@ -739,26 +825,18 @@ impl WebRequestListeners {
     /// The match patterns of the URLs of the requests whose body a listener of a page of the extension, or one of the
     /// last session that holds requests, reads, or of more URLs, as observed_url_patterns().
     pub fn request_body_url_patterns(&self) -> Vec<String> {
-        let listeners = || self.all_listeners().filter(|listener| listener.with_request_body);
-        if listeners().any(|listener| listener.urls.matches_all_web_urls()) {
-            return self
-                .host_permission_patterns
-                .iter()
-                .map(|pattern| MatchPattern::with_every_path(pattern))
-                .collect();
-        }
-        let mut patterns: Vec<String> = listeners()
-            .flat_map(|listener| listener.url_patterns.iter().cloned())
-            .collect();
-        patterns.sort();
-        patterns.dedup();
-        patterns
+        self.url_patterns_of(|listener| listener.with_request_body)
     }
 
     /// Whether the extension may see the request to the URL, of the document, of the type as RESOURCE_TYPES names it.
-    fn may_see_request(&self, url: &Url, document_url: Option<&Url>, resource_type: &str) -> bool {
+    fn may_see_request(&self, event: &str, url: &Url, document_url: Option<&Url>, resource_type: &str) -> bool {
         if !self.may_see_requests_for(url) {
             return false;
+        }
+        // INTEROP: An extension chooses the proxies of every request that its host permissions grant, whichever document
+        //          makes it, as in other browsers. A request would otherwise go around the proxy.
+        if event == PROXY_EVENT {
+            return true;
         }
         let Some(document_url) = document_url else {
             return true;
@@ -786,7 +864,12 @@ impl WebRequestListeners {
         };
         let document_url = document_url.and_then(parse_url);
         self.may_block_event(event)
-            && self.may_see_request(&url, document_url.as_ref(), normalized_resource_type(resource_type))
+            && self.may_see_request(
+                event,
+                &url,
+                document_url.as_ref(),
+                normalized_resource_type(resource_type),
+            )
     }
 
     /// Whether the event of the request goes to any listener.
@@ -803,7 +886,7 @@ impl WebRequestListeners {
         };
         let document_url = document_url.and_then(parse_url);
         let resource_type = normalized_resource_type(resource_type);
-        self.may_see_request(&url, document_url.as_ref(), resource_type)
+        self.may_see_request(event, &url, document_url.as_ref(), resource_type)
             && self
                 .listeners
                 .values()
@@ -819,7 +902,7 @@ impl WebRequestListeners {
         let document_url = request.document_url.and_then(parse_url);
         // NB: RequestServer passes on the type that the process of the page names.
         let resource_type = normalized_resource_type(request.resource_type);
-        if !self.may_see_request(&url, document_url.as_ref(), resource_type) {
+        if !self.may_see_request(event, &url, document_url.as_ref(), resource_type) {
             return Vec::new();
         }
         let initiator = document_url.as_ref().and_then(origin_of);
@@ -873,7 +956,12 @@ impl WebRequestListeners {
         }
         if matches!(
             event,
-            "onHeadersReceived" | "onResponseStarted" | "onBeforeRedirect" | "onCompleted" | "onErrorOccurred"
+            "onHeadersReceived"
+                | "onResponseStarted"
+                | "onBeforeRedirect"
+                | "onCompleted"
+                | "onErrorOccurred"
+                | PROXY_EVENT
         ) {
             details.insert("fromCache".to_owned(), json!(request.from_cache));
         }
@@ -935,6 +1023,33 @@ impl WebRequestListeners {
         };
         let mut recipients = Vec::new();
         for (document, listeners) in &self.listeners {
+            // NB: The last of the listeners that answer decides, so those of a document get the event together, with the
+            //     IDs of those that see the headers.
+            if event == PROXY_EVENT {
+                let matching = || {
+                    listeners
+                        .iter()
+                        .filter(|(_, listener)| listener.matches(event, &url, resource_type, place))
+                };
+                let ids: Vec<u64> = matching().map(|(id, _)| *id).collect();
+                let ids_with_headers: Vec<u64> = matching()
+                    .filter(|(_, listener)| listener.with_headers)
+                    .map(|(id, _)| *id)
+                    .collect();
+                if !ids.is_empty() {
+                    let details = if ids_with_headers.is_empty() {
+                        &details_without_headers
+                    } else {
+                        &details_with_headers
+                    };
+                    recipients.push(Recipient {
+                        document: *document,
+                        blocking: true,
+                        arguments_json: json!([ids, details, ids_with_headers]).to_string(),
+                    });
+                }
+                continue;
+            }
             for (blocking, with_headers, with_request_body) in [
                 (true, true, false),
                 (true, false, true),
@@ -1720,7 +1835,7 @@ mod tests {
             listeners.handle(DOCUMENT, "addListener", &arguments).unwrap();
         }
         let recorded = listeners.blocking_listeners_of(DOCUMENT);
-        listeners.prime(&recorded);
+        listeners.prime(&recorded, PrimedListeners::All);
         manifest.permissions.api.retain(|name| name != "webRequestBlocking");
         assert!(listeners.permissions_did_change(&manifest));
         assert!(!listeners.may_block_event("onBeforeRequest"));
@@ -2036,7 +2151,7 @@ mod tests {
 
         let mut started = listeners(&["webRequest", "webRequestBlocking", "https://*.a.org/*"]);
         assert!(!started.has_listeners("onBeforeRequest"));
-        started.prime(&recorded);
+        started.prime(&recorded, PrimedListeners::All);
         assert!(started.has_listeners("onBeforeRequest"));
         assert_eq!(started.observed_url_patterns(), vec!["https://*/*".to_owned()]);
         assert!(started.holds_at_start("onBeforeRequest", "https://x.a.org/s.js", "script", false));
@@ -2059,7 +2174,7 @@ mod tests {
             r#"[{"event":"onBeforeRequest","filter":{"urls":["https://*/*"],"types":["script"]}},{"event":"onBeforeRequest","filter":{"urls":["https://*.a.org/form"]},"requestBody":true}]"#
         );
         assert!(started.request_body_url_patterns().is_empty());
-        started.prime(&recorded_with_body);
+        started.prime(&recorded_with_body, PrimedListeners::All);
         assert_eq!(started.request_body_url_patterns(), ["https://*.a.org/form"]);
         assert!(started.clear_primed());
         assert!(started.request_body_url_patterns().is_empty());
@@ -2067,9 +2182,12 @@ mod tests {
 
         // NB: Without webRequestBlocking now, nothing of the last session holds requests, nor does what is not valid.
         let mut without_blocking = listeners(&["webRequest", "https://*.a.org/*"]);
-        without_blocking.prime(&recorded);
+        without_blocking.prime(&recorded, PrimedListeners::All);
         assert!(!without_blocking.clear_primed());
-        started.prime(r#"[{"event":"onNothing","filter":{"urls":["<all_urls>"]}},7]"#);
+        started.prime(
+            r#"[{"event":"onNothing","filter":{"urls":["<all_urls>"]}},7]"#,
+            PrimedListeners::All,
+        );
         assert!(!started.clear_primed());
 
         // NB: Too many listeners are kept as one filter of all URLs per event.
@@ -2108,7 +2226,7 @@ mod tests {
             r#"[{"event":"onBeforeRequest","filter":{"urls":["https://*.a.org/p"],"incognito":true}},{"event":"onBeforeRequest","filter":{"urls":["https://*.a.org/n"],"incognito":false}}]"#
         );
         let mut started = listeners(&["webRequest", "webRequestBlocking", "https://*.a.org/*"]);
-        started.prime(&recorded);
+        started.prime(&recorded, PrimedListeners::All);
         assert!(started.holds_at_start("onBeforeRequest", "https://x.a.org/p", "script", true));
         assert!(!started.holds_at_start("onBeforeRequest", "https://x.a.org/p", "script", false));
         assert!(started.holds_at_start("onBeforeRequest", "https://x.a.org/n", "script", false));
@@ -2126,7 +2244,7 @@ mod tests {
         .unwrap();
         let recorded = last_session.blocking_listeners_of(DOCUMENT);
         let mut started = listeners(&["webRequest", "webRequestBlocking"]);
-        started.prime(&recorded);
+        started.prime(&recorded, PrimedListeners::All);
         assert!(started.holds_at_start("onBeforeRequest", &own_file, "script", false));
         assert!(!started.holds_at_start(
             "onBeforeRequest",
@@ -2152,7 +2270,7 @@ mod tests {
             format!(r#"[{{"event":"onBeforeRequest","filter":{{"urls":["<all_urls>","moz-extension://{UUID}/*"]}}}}]"#)
         );
         let mut started = listeners(&["webRequest", "webRequestBlocking"]);
-        started.prime(&recorded);
+        started.prime(&recorded, PrimedListeners::All);
         assert!(started.holds_at_start("onBeforeRequest", &own_file, "script", false));
     }
 

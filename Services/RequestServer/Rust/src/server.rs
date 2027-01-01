@@ -32,7 +32,7 @@ use tokio::sync::{oneshot, watch};
 use crate::aia::clear_aia_state;
 use crate::alternative_services::AlternativeServiceCache;
 use crate::certificate_exceptions::add_certificate_exception;
-use crate::client::{Client, PendingWebSocket, post};
+use crate::client::{Client, PendingWebSocket, WebSocketProxyChoice, post};
 use crate::curl::Multi;
 use crate::curl_sys::CURL;
 use crate::debug::{REQUESTSERVER_DEBUG, REQUESTSERVER_WIRE_DEBUG};
@@ -193,6 +193,8 @@ pub struct Server {
     observed_urls: RefCell<Option<MatchPatternSet>>,
     /// The URLs of the requests whose body goes along with the start of the request, if any.
     request_body_urls: RefCell<Option<MatchPatternSet>>,
+    /// The URLs that proxy.onRequest listeners of extensions may choose the proxies for, if any.
+    proxied_urls: RefCell<Option<ProxiedUrls>>,
     next_web_request_id: Cell<u64>,
     /// The requests whose response bodies the UI process filters, by filter ID.
     response_body_filters: RefCell<HashMap<u64, Weak<RefCell<Request>>>>,
@@ -213,6 +215,29 @@ pub struct Server {
     /// the last of them is gone.
     default_resolver: RefCell<Weak<Resolver>>,
     private_resolver: RefCell<Weak<Resolver>>,
+}
+
+/// The URLs that proxy.onRequest listeners of extensions may choose the proxies for.
+enum ProxiedUrls {
+    Matching(MatchPatternSet),
+    /// What the UI process sent cannot be told apart, so each request asks, as none may go around its proxy.
+    All,
+}
+
+pub fn to_proxy(proxy: HTTP_Proxy) -> Proxy {
+    Proxy {
+        kind: match proxy.kind {
+            HTTP_ProxyType::HTTP => ProxyType::Http,
+            HTTP_ProxyType::HTTPS => ProxyType::Https,
+            HTTP_ProxyType::SOCKS4 => ProxyType::Socks4,
+            HTTP_ProxyType::SOCKS4A => ProxyType::Socks4a,
+            HTTP_ProxyType::SOCKS5 => ProxyType::Socks5,
+            HTTP_ProxyType::SOCKS5Hostname => ProxyType::Socks5Hostname,
+        },
+        host: proxy.host.0,
+        port: proxy.port,
+        userinfo: proxy.userinfo.0,
+    }
 }
 
 fn proxy_is_given_by_name(proxy: &Proxy) -> bool {
@@ -436,6 +461,27 @@ impl Server {
             .borrow()
             .as_ref()
             .is_some_and(|patterns| patterns.matches(url))
+    }
+
+    /// Whether an extension may choose the proxies of a request for the URL.
+    pub fn extensions_may_choose_proxy_for(&self, url: &Url) -> bool {
+        match &*self.proxied_urls.borrow() {
+            None => false,
+            Some(ProxiedUrls::All) => true,
+            Some(ProxiedUrls::Matching(patterns)) => patterns.matches(url),
+        }
+    }
+
+    /// Whether an extension may choose the proxies of a request to the host, which then nothing else may look up.
+    pub fn extensions_may_choose_proxy_for_host(&self, host: &str) -> bool {
+        match &*self.proxied_urls.borrow() {
+            None => false,
+            Some(ProxiedUrls::All) => true,
+            Some(ProxiedUrls::Matching(patterns)) => ["http", "https", "ws", "wss"].iter().any(|scheme| {
+                liburl_rust::basic_parse(&format!("{scheme}://{host}/"), BasicParseOptions::new())
+                    .is_none_or(|url| patterns.grants_host_on_any_port(&url))
+            }),
+        }
     }
 
     /// The IDs start at 1, as 0 names no decision.
@@ -738,19 +784,6 @@ impl request_server_control::Handler for Rc<Server> {
     }
 
     fn set_proxy_configuration(&mut self, message: control::SetProxyConfiguration) -> Result<(), Misbehavior> {
-        let to_proxy = |proxy: HTTP_Proxy| Proxy {
-            kind: match proxy.kind {
-                HTTP_ProxyType::HTTP => ProxyType::Http,
-                HTTP_ProxyType::HTTPS => ProxyType::Https,
-                HTTP_ProxyType::SOCKS4 => ProxyType::Socks4,
-                HTTP_ProxyType::SOCKS4A => ProxyType::Socks4a,
-                HTTP_ProxyType::SOCKS5 => ProxyType::Socks5,
-                HTTP_ProxyType::SOCKS5Hostname => ProxyType::Socks5Hostname,
-            },
-            host: proxy.host.0,
-            port: proxy.port,
-            userinfo: proxy.userinfo.0,
-        };
         let configuration = message.proxy_configuration;
         *self.proxy_configuration.borrow_mut() = ProxyConfiguration {
             http_proxy: configuration.http_proxy.map(to_proxy),
@@ -878,6 +911,14 @@ impl request_server_control::Handler for Rc<Server> {
         *self.request_body_urls.borrow_mut() = (!patterns.is_empty())
             .then(|| MatchPatternSet::parse(patterns).ok())
             .flatten();
+        let proxied = &message.proxy_url_patterns;
+        *self.proxied_urls.borrow_mut() = (!proxied.is_empty()).then(|| {
+            let patterns: Result<Vec<&str>, _> = proxied.iter().map(|pattern| pattern.as_str()).collect();
+            patterns
+                .ok()
+                .and_then(|patterns| MatchPatternSet::parse(patterns).ok())
+                .map_or(ProxiedUrls::All, ProxiedUrls::Matching)
+        });
         Ok(control::SetWebRequestInterceptionResponse)
     }
 
@@ -1102,6 +1143,7 @@ impl request_server::Handler for ClientHandler {
                 address_selection_hint: request.address_selection_hint,
                 notify_on_cache_miss: request.notify_on_cache_miss,
                 originating_page_id: Some(request.originating_page_id),
+                proxy_choice_context: None,
                 web_request: (!request.web_request_type.0.is_empty()).then_some(WebRequestHints {
                     resource_type: request.web_request_type.0,
                     document_url: request.web_request_document_url,
@@ -1337,7 +1379,8 @@ impl request_server::Handler for ClientHandler {
             let is_proxied = !server.proxy_configuration.borrow().is_empty() && !options.cache_only;
             let host = String::from_utf8(request.host.0)
                 .ok()
-                .filter(|host| !is_proxied && !host.is_empty() && host.len() <= 253);
+                .filter(|host| !is_proxied && !host.is_empty() && host.len() <= 253)
+                .filter(|host| options.cache_only || !server.extensions_may_choose_proxy_for_host(host));
             // NB: The canonical name is the one that the aliases of the host lead to, or the host itself.
             let (addresses, canonical_name) = match host {
                 Some(host) => match resolver.lookup(&host, options).await {
@@ -1619,6 +1662,7 @@ impl request_server::Handler for ClientHandler {
             originating_page_id: connect.originating_page_id,
             cookie_context,
             web_request,
+            proxy_choice: WebSocketProxyChoice::default(),
         };
 
         client
@@ -1733,6 +1777,7 @@ impl Server {
         if client.site_binding != RequestServer_SiteBinding::Unrestricted
             || self.process_top_level_site.borrow().is_some()
             || !self.proxy_configuration.borrow().is_empty()
+            || self.proxied_urls.borrow().is_some()
             || host.is_empty()
             || host.len() > 63
             || host.starts_with(b"-")
@@ -1761,8 +1806,11 @@ impl Server {
         let server = self.clone();
         tokio::task::spawn_local(async move {
             server.wait_for_newest_system_certificates().await;
-            let can_probe =
-                || server.proxy_configuration.borrow().is_empty() && settings == *server.dns_settings.borrow();
+            let can_probe = || {
+                server.proxy_configuration.borrow().is_empty()
+                    && server.proxied_urls.borrow().is_none()
+                    && settings == *server.dns_settings.borrow()
+            };
             let answer = if can_probe() {
                 Resolver::probe_host(&server, &settings, &host, options).await
             } else {
@@ -2188,6 +2236,7 @@ pub async fn run(control: Transport, options: Options) {
         request_body_urls: RefCell::new(None),
         next_web_request_id: Cell::new(0),
         response_body_filters: RefCell::default(),
+        proxied_urls: RefCell::default(),
         proxy_configuration: RefCell::default(),
         proxy_resolve_entries: RefCell::default(),
         system_resolver: RefCell::default(),

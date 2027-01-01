@@ -132,7 +132,7 @@ void ExtensionBackgroundPage::start()
     auto view = BackgroundPageView::create();
     if (view.is_error()) {
         warnln("Unable to start the background page of the extension {}: {}", m_extension.id(), view.error());
-        stop_holding_requests();
+        stop_holding_requests(StartFailed::Yes);
         did_stop_for_good(MUST(String::formatted("The background page could not start: {}", view.error())));
         return;
     }
@@ -152,6 +152,7 @@ void ExtensionBackgroundPage::start()
     m_load_failed_because = {};
     m_started_document_id = {};
     m_start_has_ended = false;
+    m_start_has_failed = false;
     m_holds_messages = true;
     ++m_start_serial;
     // NB: A watch for requests that waited before the view existed is kept, as it follows the view it now has.
@@ -229,7 +230,8 @@ void ExtensionBackgroundPage::start_did_end()
         m_started_document_id = document_id;
         Application::extension_registry().record_blocking_web_request_listeners(m_extension, *document_id);
     }
-    stop_holding_requests();
+    // NB: The listeners of a page that left its extension are gone.
+    stop_holding_requests(m_started_document_id.has_value() ? StartFailed::No : StartFailed::Yes);
 }
 
 bool ExtensionBackgroundPage::is_in(CanonicalTraversable const& traversable) const
@@ -283,15 +285,16 @@ void ExtensionBackgroundPage::watch_responsiveness_of_start()
                 watch_responsiveness_of_start();
             return;
         }
-        warnln("The background page of the extension {} does not respond, so the requests that wait for it go on", m_extension.id());
-        stop_holding_requests(); });
+        warnln("The background page of the extension {} does not respond, so requests no longer wait for it", m_extension.id());
+        stop_holding_requests(StartFailed::Yes); });
 }
 
-void ExtensionBackgroundPage::stop_holding_requests()
+void ExtensionBackgroundPage::stop_holding_requests(StartFailed start_failed)
 {
+    m_start_has_failed = start_failed == StartFailed::Yes;
     m_start_responsiveness_watch = nullptr;
     m_check_count_when_requests_began_to_wait = {};
-    if (m_extension.clear_primed_web_request_listeners()) {
+    if (m_extension.clear_primed_web_request_listeners(m_start_has_failed ? Extension::KeepThoseOfProxies::Yes : Extension::KeepThoseOfProxies::No)) {
         ExtensionWebRequests::listeners_may_have_changed();
         ExtensionWebRequests::hold_may_have_ended();
     }
@@ -370,6 +373,17 @@ void ExtensionBackgroundPage::fire_installed_once()
     Application::extension_registry().did_deliver_install_event(m_extension);
 }
 
+// NB: The listeners of the page go away with its document, as when its process crashes, and the requests that they choose
+//     proxies for may not go out directly until the page added them again.
+void ExtensionBackgroundPage::documents_may_have_gone_away()
+{
+    if (!m_started_document_id.has_value() || active_document_id() == m_started_document_id)
+        return;
+    m_started_document_id = {};
+    m_start_has_ended = false;
+    Application::extension_registry().prime_web_request_listeners(m_extension, ExtensionRegistry::OnlyThoseOfProxies::Yes);
+}
+
 void ExtensionBackgroundPage::did_crash()
 {
     m_view = nullptr;
@@ -381,7 +395,7 @@ void ExtensionBackgroundPage::did_crash()
         m_restarts_in_total = 0;
     if (m_restarts_after_crashes >= max_restarts_after_crashes || m_restarts_in_total >= max_restarts_in_total) {
         warnln("The background page of the extension {} crashed too often, and is not started again", m_extension.id());
-        stop_holding_requests();
+        stop_holding_requests(StartFailed::Yes);
         did_stop_for_good("The background page crashed too often"_string);
         return;
     }

@@ -163,7 +163,8 @@ public:
     // Loads the extension in the directory, which must be an absolute path, and starts its background page.
     ErrorOr<NonnullRefPtr<Extension>, String> load_extension(StringView directory);
     // Stops the extension with the ID: its popups and the tabs that show its pages close, without a prompt to unload,
-    // its ports, messages and listeners go away, and requests that wait for it go on as if it had none. A tab that is
+    // its ports, messages and listeners go away, and requests that wait for it go on as if it had none, except that
+    // those that wait for the proxy it chooses fail. A tab that is
     // still on its way to a page of the extension stays, and the load of that page fails, as for any page of an
     // extension that is not loaded. Its pages in frames of other pages stay, as do its content scripts in their
     // documents, but none of them can use its API any more. Its UUID and the storage it keeps stay.

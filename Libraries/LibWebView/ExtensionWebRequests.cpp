@@ -35,6 +35,9 @@ namespace WebView::ExtensionWebRequests {
 
 using Decision = Requests::WebRequestDecision;
 
+// The name of the event of proxy.onRequest among those of webRequest, as web_request.rs has it.
+static constexpr auto proxy_event = "onProxyRequest"sv;
+
 // A document whose blocking listeners got an event, with its page and its extension.
 struct AwaitedDocument {
     RefPtr<WebContentPage> page;
@@ -88,6 +91,9 @@ struct PendingEvent {
     Decision decision;
     Optional<ExtensionWebRequest> original_request;
     Optional<Vector<HTTP::Header>> rule_headers;
+    // Whether a proxy.onRequest listener went away without an answer. Nobody knows then whether the request may go out
+    // directly, so it fails.
+    bool has_lost_proxy_listener { false };
 
     void refresh_rule_headers(Extension const* unloading = nullptr)
     {
@@ -95,9 +101,53 @@ struct PendingEvent {
             rule_headers = Extension::evaluate_request_rules(event_name, *original_request, unloading).headers;
     }
 
+    // NB: The request may have to go through a proxy that the extension chose, or was about to choose.
+    void will_lose_proxy_listeners_of(Extension const& extension)
+    {
+        auto is_of_extension = [&](auto const& entry) { return entry.extension.ptr() == &extension; };
+        if (event_name != proxy_event)
+            return;
+        if (!any_of(answers, is_of_extension) && !any_of(awaited_documents, [&](auto const& entry) { return is_of_extension(entry.value); }))
+            return;
+        has_lost_proxy_listener = true;
+        decide_from_answers();
+    }
+
+    // INTEROP: As in other browsers, the listeners choose one after the other, and what the earlier ones chose takes the
+    //          place of the proxy configuration for the later ones.
+    static Requests::ProxyChoice proxy_choice_after(Requests::ProxyChoice const& earlier, Requests::ProxyChoice choice)
+    {
+        if (choice.ends_with_direct_connection)
+            return choice;
+        if (choice.proxies.is_empty())
+            return earlier;
+        if (!earlier.proxies.is_empty()) {
+            choice.proxies.extend(earlier.proxies);
+            choice.ends_with_direct_connection = earlier.ends_with_direct_connection;
+            choice.falls_back_to_direct_connection = earlier.falls_back_to_direct_connection;
+        } else if (choice.falls_back_to_direct_connection) {
+            choice.ends_with_direct_connection = earlier.ends_with_direct_connection;
+        }
+        return choice;
+    }
+
     void decide_from_answers()
     {
         decision = {};
+        decision.cancel = has_lost_proxy_listener;
+        // NB: Pages also close once the extensions are gone, as the browser exits.
+        if (!Application::is_initialized() || !Application::has_extension_registry())
+            return;
+        // NB: The extension that was loaded last has the last word on the proxies, whichever answered first.
+        for (auto const& extension : Application::extension_registry().extensions()) {
+            for (auto const& answer : answers) {
+                if (answer.extension.ptr() != extension.ptr() || !answer.decision.proxy_choice.has_value())
+                    continue;
+                decision.proxy_choice = decision.proxy_choice.has_value()
+                    ? proxy_choice_after(*decision.proxy_choice, *answer.decision.proxy_choice)
+                    : *answer.decision.proxy_choice;
+            }
+        }
         for (auto const& answer : answers) {
             decision.cancel |= answer.decision.cancel;
             // NB: When listeners of several extensions redirect the request, or replace its headers, the one that
@@ -216,17 +266,21 @@ static bool listened_events_may_have_changed(IsPrivate is_private)
         for (auto event_name : { "onBeforeRedirect"sv, "onCompleted"sv, "onErrorOccurred"sv })
             listened_events.finished |= extension->has_web_request_listeners(event_name);
         listened_events.request_body_url_patterns.extend(extension->web_request_body_url_patterns());
+        listened_events.proxy_url_patterns.extend(extension->proxy_url_patterns());
     }
-    // NB: Too many patterns are sent as one of all URLs, which copies more bodies to the Hub, never fewer.
-    quick_sort(listened_events.request_body_url_patterns);
-    Vector<String> patterns;
-    for (auto& pattern : listened_events.request_body_url_patterns) {
-        if (patterns.is_empty() || patterns.last() != pattern)
-            patterns.append(move(pattern));
+    // NB: Too many patterns are sent as one of all URLs, which copies more bodies to the Hub, and asks about more
+    //     proxies, never fewer.
+    for (auto* patterns : { &listened_events.request_body_url_patterns, &listened_events.proxy_url_patterns }) {
+        quick_sort(*patterns);
+        Vector<String> unique_patterns;
+        for (auto& pattern : *patterns) {
+            if (unique_patterns.is_empty() || unique_patterns.last() != pattern)
+                unique_patterns.append(move(pattern));
+        }
+        if (unique_patterns.size() > max_request_body_url_patterns)
+            unique_patterns = { "<all_urls>"_string };
+        *patterns = move(unique_patterns);
     }
-    if (patterns.size() > max_request_body_url_patterns)
-        patterns = { "<all_urls>"_string };
-    listened_events.request_body_url_patterns = move(patterns);
     // NB: The Hub names a request, and the requests that follow its redirects, as RequestServer asks about their start.
     //     So RequestServer asks about the start of each request for the listeners of any event.
     listened_events.before_request |= listened_events.before_send_headers || listened_events.headers_received || listened_events.finished;
@@ -236,8 +290,23 @@ static bool listened_events_may_have_changed(IsPrivate is_private)
     return true;
 }
 
+static size_t s_listened_events_keepers = 0;
+
+KeepListenedEvents::KeepListenedEvents()
+{
+    ++s_listened_events_keepers;
+}
+
+KeepListenedEvents::~KeepListenedEvents()
+{
+    if (--s_listened_events_keepers == 0)
+        listeners_may_have_changed();
+}
+
 void listeners_may_have_changed()
 {
+    if (s_listened_events_keepers > 0)
+        return;
     s_extensions_keep_state_of_documents = any_of(Application::extension_registry().extensions(), [](auto const& extension) {
         return extension->keeps_state_of_documents();
     });
@@ -299,11 +368,11 @@ RequestFrame frame_of_document(WebContentPage const& page, Web::HTML::CrossProce
     return request_frame;
 }
 
-bool is_request_of_background_page(int client_id, Optional<u64> page_id)
+Optional<String> extension_uuid_of_background_page_request(int client_id, Optional<u64> page_id)
 {
     if (!page_id.has_value())
-        return false;
-    bool is_of_background_page = false;
+        return {};
+    Optional<String> extension_uuid;
     WebContentClient::for_each_client([&](WebContentClient& client) {
         if (!client.request_server_site_bindings().has_client(client_id))
             return IterationDecision::Continue;
@@ -312,13 +381,13 @@ bool is_request_of_background_page(int client_id, Optional<u64> page_id)
             return IterationDecision::Break;
         for (auto const& extension : Application::extension_registry().extensions()) {
             if (auto* background_page = extension->background_page(); background_page && background_page->is_in(page->traversable())) {
-                is_of_background_page = true;
+                extension_uuid = extension->uuid();
                 break;
             }
         }
         return IterationDecision::Break;
     });
-    return is_of_background_page;
+    return extension_uuid;
 }
 
 // The extension whose pages or workers the process of the RequestServer client runs, as the Hub placed them.
@@ -589,7 +658,7 @@ static void decide(u64 token)
     auto& pending = **pending_event;
     // NB: A cancel overrides the rest.
     if (pending.decision.cancel)
-        pending.decision = Decision { .cancel = true, .redirect_url = {}, .response_body = {}, .response_content_type = {}, .headers = {}, .extension_request_id = 0, .response_body_filter_id = {}, .supplied_username = {}, .supplied_password = {} };
+        pending.decision = Decision { .cancel = true, .redirect_url = {}, .response_body = {}, .response_content_type = {}, .headers = {}, .extension_request_id = 0, .response_body_filter_id = {}, .supplied_username = {}, .supplied_password = {}, .proxy_choice = {} };
     // NB: RequestServer learns of the filter whatever the decision, so that it ends the filter of a request that does
     //     not get a response, which frees the filters of the extensions.
     pending.decision.response_body_filter_id = pending.response_body_filter_id;
@@ -669,6 +738,27 @@ static RequestingDocument state_of_document(Web::HTML::CrossProcessId document_i
     return state;
 }
 
+// Whether the request goes on at start without the extension that it would wait for, as a background page may need the
+// request to start.
+static bool may_pass_at_start_of(Extension const& extension, StringView event_name, ExtensionWebRequest const& request)
+{
+    bool is_of_extension_page = request.document_url.has_value() && URL::is_extension_scheme(request.document_url->scheme());
+    if (!is_of_extension_page && !request.background_page_extension_uuid.has_value())
+        return false;
+    if (event_name != proxy_event)
+        return true;
+    // NB: Only the extension that chooses the proxies may need its own request for that. When two extensions that do so
+    //     start at once, only the one that was loaded last waits for the other, so that they do not wait for each other.
+    auto uuid = request.background_page_extension_uuid.has_value() ? *request.background_page_extension_uuid : request.document_url->serialized_host();
+    for (auto const& candidate : Application::extension_registry().extensions()) {
+        if (candidate->uuid() == uuid)
+            return candidate.ptr() == &extension || candidate->awaits_proxy_listeners();
+        if (candidate.ptr() == &extension)
+            return false;
+    }
+    return false;
+}
+
 // A document sends the preloads of its Link headers before it is active, and the Hub can learn of its other requests from
 // RequestServer before the page's process says that it is. A listener that then injects a script into the tab of the
 // request, or sends a message there, would reach the document that is about to go away.
@@ -743,22 +833,24 @@ static void dispatch(StringView event_name, ExtensionWebRequest const& request, 
     }
 
     // NB: As other browsers do, the request waits at start until the background page of each extension that had a
-    //     blocking listener for it in its last session added its listeners again, or failed to. The requests of the
-    //     pages of extensions, and of the frames in background pages, do not wait, as the background page may need
-    //     them to start.
-    bool is_of_extension_page = request.document_url.has_value() && URL::is_extension_scheme(request.document_url->scheme());
+    //     blocking listener for it in its last session added its listeners again, or failed to.
     auto is_private = request.is_private ? IsPrivate::Yes : IsPrivate::No;
-    if (!is_of_extension_page && !request.is_of_background_page) {
-        for (auto const& extension : Application::extension_registry().extensions()) {
-            if (must_wait_for_start_of(*extension, event_name, request)) {
-                held_dispatches().append({ event_name, request, web_request_id, move(on_decided), requester });
-                if (auto* background_page = extension->background_page())
-                    background_page->request_waits_for_start();
-                for (auto& callback : exchange(on_request_held_for_testing(), {}))
-                    callback();
-                return;
-            }
+    for (auto const& extension : Application::extension_registry().extensions()) {
+        if (!must_wait_for_start_of(*extension, event_name, request) || may_pass_at_start_of(*extension, event_name, request))
+            continue;
+        auto* background_page = extension->background_page();
+        if (event_name == proxy_event && background_page && background_page->start_has_failed()) {
+            Decision decision;
+            decision.cancel = true;
+            on_decided(move(decision));
+            return;
         }
+        held_dispatches().append({ event_name, request, web_request_id, move(on_decided), requester });
+        if (background_page)
+            background_page->request_waits_for_start();
+        for (auto& callback : exchange(on_request_held_for_testing(), {}))
+            callback();
+        return;
     }
 
     ExtensionBlockingResponse rules;
@@ -1002,13 +1094,8 @@ static RequestChains& request_chains()
     return *chains;
 }
 
-void will_start_request(RefPtr<BrowsingSession> const& session, int client_id, DecisionID web_request_id, u64 web_request_chain_id, ExtensionWebRequest request, Requests::RequestControlClient::DecideWebRequest decide_request)
+static void name_request_of_chain(ExtensionWebRequest& request, int client_id, u64 web_request_chain_id)
 {
-    if (!session || !observed_events(session->is_private()).before_request) {
-        decide_request({});
-        return;
-    }
-    request.is_private = session->is_private() == IsPrivate::Yes;
     // NB: A request that follows a redirect has the name of the request that redirected. The random ID comes from the
     //     process that makes the request, so it only names the requests of that process. The Hub makes the requests of
     //     navigations itself, also when a redirect moves the navigation to another process.
@@ -1026,6 +1113,16 @@ void will_start_request(RefPtr<BrowsingSession> const& session, int client_id, D
             chains.chains.enqueue(chain);
         }
     }
+}
+
+void will_start_request(RefPtr<BrowsingSession> const& session, int client_id, DecisionID web_request_id, u64 web_request_chain_id, ExtensionWebRequest request, Requests::RequestControlClient::DecideWebRequest decide_request)
+{
+    if (!session || !observed_events(session->is_private()).before_request) {
+        decide_request({});
+        return;
+    }
+    request.is_private = session->is_private() == IsPrivate::Yes;
+    name_request_of_chain(request, client_id, web_request_chain_id);
     dispatch_for_request_server("onBeforeRequest"sv, web_request_id, move(request), move(decide_request));
 }
 
@@ -1079,6 +1176,38 @@ void will_send_headers(RefPtr<BrowsingSession> const& session, DecisionID web_re
             request.request_headers = *decision.headers;
         notify("onSendHeaders"sv, request);
         decide_request(decision);
+    });
+}
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/proxy/onRequest
+void choose_proxy(RefPtr<BrowsingSession> const& session, int client_id, DecisionID web_request_id, u64 web_request_chain_id, ExtensionWebRequest request, Requests::RequestControlClient::DecideWebRequest decide_request)
+{
+    if (!session) {
+        Decision decision;
+        decision.cancel = true;
+        decide_request(decision);
+        return;
+    }
+    if (observed_events(session->is_private()).proxy_url_patterns.is_empty()) {
+        decide_request({});
+        return;
+    }
+    request.is_private = session->is_private() == IsPrivate::Yes;
+    if (request.id == 0)
+        name_request_of_chain(request, client_id, web_request_chain_id);
+    dispatch_for_request_server(proxy_event, web_request_id, move(request), move(decide_request));
+}
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/proxy/onError
+static void fire_proxy_error(Extension const& extension, String const& message)
+{
+    JsonObject error;
+    error.set("message"sv, message);
+    JsonArray arguments;
+    arguments.must_append(move(error));
+    auto arguments_json = arguments.serialized();
+    WebContentPage::for_each_extension_document(extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
+        page.async_deliver_extension_event(document_id, {}, 0, "proxy.onError"_string, arguments_json);
     });
 }
 
@@ -1201,25 +1330,43 @@ static void stop_awaiting(Function<bool(Web::HTML::CrossProcessId, AwaitedDocume
 {
     Vector<u64> decided_tokens;
     for (auto& [token, pending] : pending_events()) {
+        if (unloaded_extension)
+            pending->will_lose_proxy_listeners_of(*unloaded_extension);
         pending->awaited_documents.remove_all_matching([&](auto document_id, auto const& awaited) {
             if (!went_away(document_id, awaited))
                 return false;
             retire_deliveries(document_id, awaited);
+            if (pending->event_name == proxy_event) {
+                pending->has_lost_proxy_listener = true;
+                pending->decide_from_answers();
+            }
             return true;
         });
         if (unloaded_extension)
             pending->refresh_rule_headers(unloaded_extension);
         if (unloaded_extension && pending->answers.remove_all_matching([&](auto const& answer) { return answer.extension.ptr() == unloaded_extension; }))
             pending->decide_from_answers();
-        if (pending->awaited_documents.is_empty())
+        if (pending->decision.cancel || pending->awaited_documents.is_empty())
             decided_tokens.append(token);
     }
     for (auto token : decided_tokens)
         decide(token);
 }
 
+static void background_pages_may_have_gone_away()
+{
+    // NB: Pages also close once the application is gone, as the browser exits.
+    if (!Application::is_initialized() || !Application::has_extension_registry())
+        return;
+    for (auto const& extension : Application::extension_registry().extensions()) {
+        if (auto* background_page = extension->background_page())
+            background_page->documents_may_have_gone_away();
+    }
+}
+
 void documents_may_have_gone_away()
 {
+    background_pages_may_have_gone_away();
     // NB: A document whose listener got an event may have removed its listeners since, so the event still waits for it.
     if (!s_extensions_keep_state_of_documents && pending_events().is_empty() && response_filter_peers().is_empty() && held_dispatches().is_empty())
         return;
@@ -1233,6 +1380,7 @@ void documents_may_have_gone_away()
         return;
     Core::deferred_invoke([] {
         s_is_scheduled = false;
+        background_pages_may_have_gone_away();
         for (auto const& extension : Application::extension_registry().extensions()) {
             Vector<Web::HTML::CrossProcessId> documents;
             // NB: A document adds its listeners as its scripts run, which they may before the Hub commits it.
@@ -1258,6 +1406,25 @@ void extension_did_unload(Extension const& extension)
 {
     drop_response_filters([&](auto const& peer) { return peer.extension.ptr() == &extension; });
     stop_awaiting([&](auto, auto const& awaited) { return awaited.extension.ptr() == &extension; }, &extension);
+
+    // NB: A request that is held has no proxy from the extension yet, and fails as one that asked it does.
+    auto would_ask_extension = [&](ExtensionWebRequest const& request) {
+        return must_wait_for_start_of(extension, proxy_event, request)
+            || (extension.may_run_in(request.is_private ? IsPrivate::Yes : IsPrivate::No) && extension.has_web_request_recipients(proxy_event, request));
+    };
+    Vector<HeldDispatch> lost;
+    for (size_t i = 0; i < held_dispatches().size();) {
+        auto const& held = held_dispatches()[i];
+        if (held.event_name == proxy_event && would_ask_extension(held.request))
+            lost.append(held_dispatches().take(i));
+        else
+            ++i;
+    }
+    for (auto& held : lost) {
+        Decision decision;
+        decision.cancel = true;
+        held.on_decided(move(decision));
+    }
 }
 
 void extension_permissions_did_change(Extension const& extension)
@@ -1267,6 +1434,7 @@ void extension_permissions_did_change(Extension const& extension)
         pending->refresh_rule_headers();
         if (extension.web_request_may_block(pending->event_name, pending->url, pending->resource_type, pending->document_url))
             continue;
+        pending->will_lose_proxy_listeners_of(extension);
         pending->awaited_documents.remove_all_matching([&](auto document_id, auto const& awaited) {
             if (awaited.extension.ptr() != &extension)
                 return false;
@@ -1275,7 +1443,7 @@ void extension_permissions_did_change(Extension const& extension)
         });
         if (pending->answers.remove_all_matching([&](auto const& answer) { return answer.extension.ptr() == &extension; }))
             pending->decide_from_answers();
-        if (pending->awaited_documents.is_empty())
+        if (pending->decision.cancel || pending->awaited_documents.is_empty())
             decided_tokens.append(token);
     }
     for (auto token : decided_tokens)
@@ -1305,7 +1473,7 @@ static void attach_response_filter(WebContentPage& page, Web::HTML::CrossProcess
     PendingEvent* event = nullptr;
     RefPtr<Extension> extension;
     for (auto& [token, pending] : pending_events()) {
-        if (pending->request_id != request_id || pending->web_request_id.id == 0)
+        if (pending->request_id != request_id || pending->web_request_id.id == 0 || pending->event_name == proxy_event)
             continue;
         auto awaited = pending->awaited_documents.get(document_id);
         if (!awaited.has_value() || awaited->page != &page || awaited->unanswered_tokens.is_empty())
@@ -1383,12 +1551,32 @@ bool did_reply_to_event(WebContentPage& page, Web::HTML::CrossProcessId document
     if (unanswered_tokens.is_empty())
         pending.awaited_documents.remove(awaited);
 
-    if (has_response && response_json.has_value() && response_json->bytes().size() <= max_blocking_response_length) {
+    if (pending.event_name == proxy_event) {
+        if (!has_response) {
+            pending.has_lost_proxy_listener = true;
+            pending.decide_from_answers();
+        }
+        // INTEROP: As in other browsers, a request uses the proxy configuration if the answer is not valid.
+        if (has_response && response_json.has_value()) {
+            Function<void(String)> on_error = [&](String error) { fire_proxy_error(*extension, error); };
+            Vector<Requests::ProxyChoice> choices;
+            if (response_json->bytes().size() > max_blocking_response_length)
+                on_error("ProxyInfoData: The answer is too long"_string);
+            else
+                choices = Extension::parse_proxy_answers(*response_json, move(on_error));
+            for (auto& choice : choices) {
+                Decision decision;
+                decision.proxy_choice = move(choice);
+                pending.answers.append({ extension, move(decision) });
+            }
+            pending.decide_from_answers();
+        }
+    } else if (has_response && response_json.has_value() && response_json->bytes().size() <= max_blocking_response_length) {
         auto response = extension->parse_blocking_response(*response_json, pending.event_name, pending.url, pending.resource_type, pending.document_url);
         // NB: The document whose listener gave a data: URL that the Hub passes over is told why, and the request goes on.
         for (auto& refusal : response.refused_data_redirects)
             page.async_deliver_extension_event(document_id, {}, 0, "webRequest.dataRedirectRefused"_string, move(refusal));
-        pending.answers.append({ extension, Decision { .cancel = response.cancel, .redirect_url = move(response.redirect_url), .response_body = move(response.response_body), .response_content_type = move(response.response_content_type), .headers = move(response.headers), .extension_request_id = 0, .response_body_filter_id = {}, .supplied_username = move(response.username), .supplied_password = move(response.password).value_or({}) } });
+        pending.answers.append({ extension, Decision { .cancel = response.cancel, .redirect_url = move(response.redirect_url), .response_body = move(response.response_body), .response_content_type = move(response.response_content_type), .headers = move(response.headers), .extension_request_id = 0, .response_body_filter_id = {}, .supplied_username = move(response.username), .supplied_password = move(response.password).value_or({}), .proxy_choice = {} } });
         pending.decide_from_answers();
     }
     if (pending.decision.cancel || pending.awaited_documents.is_empty())

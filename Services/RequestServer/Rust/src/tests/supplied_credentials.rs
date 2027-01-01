@@ -52,6 +52,7 @@ async fn fetch_with_credentials(service: &mut TestService, url: &str, fetch: Fet
         finished: false,
         request_body_url_patterns: Vec::new(),
         observed_url_patterns: Vec::new(),
+        proxy_url_patterns: Vec::new(),
     });
     let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
     client.post(request_server::messages::StartRequest {
@@ -227,6 +228,7 @@ async fn fetch_with_stored_and_supplied_credentials(
         finished: false,
         request_body_url_patterns: Vec::new(),
         observed_url_patterns: Vec::new(),
+        proxy_url_patterns: Vec::new(),
     });
     let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
     client.post(request_server::messages::StartRequest {
@@ -388,6 +390,7 @@ fn rejected_stored_credentials_are_reported_when_a_listener_drops_the_response()
                 finished: false,
                 request_body_url_patterns: Vec::new(),
                 observed_url_patterns: Vec::new(),
+                proxy_url_patterns: Vec::new(),
             });
             let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
             client.post(request_server::messages::StartRequest {

@@ -793,7 +793,7 @@ ErrorOr<NonnullRefPtr<Requests::RequestControlClient>> launch_request_server_pro
     auto observed_events = ExtensionWebRequests::observed_events(is_private);
     // NB: This is the first answer that the process gives. One that ends before it has to fail to launch, as it would
     //     otherwise be replaced over and over.
-    auto response = send_sync_to_helper<Messages::RequestServerControl::SetWebRequestInterception>(*client, observed_events.before_request, observed_events.before_send_headers, observed_events.headers_received, observed_events.finished, observed_events.request_body_url_patterns, observed_events.observed_url_patterns);
+    auto response = send_sync_to_helper<Messages::RequestServerControl::SetWebRequestInterception>(*client, observed_events.before_request, observed_events.before_send_headers, observed_events.headers_received, observed_events.finished, observed_events.request_body_url_patterns, observed_events.observed_url_patterns, observed_events.proxy_url_patterns);
     if (!response)
         return Error::from_string_literal("The RequestServer ended as it was launched");
     client->async_set_proxy_configuration(request_server_options.proxy_configuration);

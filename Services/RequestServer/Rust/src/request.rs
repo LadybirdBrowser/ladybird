@@ -8,6 +8,7 @@
 
 use core::ffi::{c_char, c_int, c_long, c_void};
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::net::IpAddr;
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
@@ -27,7 +28,7 @@ use libhttp_rust::header::{Header, isomorphic_decode};
 use libhttp_rust::header_list::{HeaderList, HeaderListView};
 use libhttp_rust::hsts;
 use libhttp_rust::http::normalize_header_value;
-use libhttp_rust::proxy::Proxy;
+use libhttp_rust::proxy::{Proxy, is_loopback};
 use libhttp_rust::status::reason_phrase_for_code;
 use libipc_rust::Reply;
 use libipc_rust::wire::{ByteString, Decoder, Encoder, Utf8String};
@@ -55,7 +56,7 @@ use crate::ipc_types::{
 };
 use crate::pipe::{self, PipeEnd, Received, UnwatchedPipeEnd};
 use crate::response_body_filter::{self, FilterFailure, ResponseBodyFilter};
-use crate::server::{Server, Transfer};
+use crate::server::{Server, Transfer, to_proxy};
 use crate::tls;
 use crate::wire_log::{self, LifecycleEvent, WireStats};
 
@@ -423,6 +424,10 @@ pub struct Request {
     web_request_finish_reported: bool,
     web_request_ip: ByteString,
     web_request_send_headers_state: WebRequestState,
+    /// Whether the UI process decided which proxies the proxy.onRequest listeners of extensions choose.
+    proxy_choice_state: WebRequestState,
+    /// The ways to connect that are left to try, the current one first, if a listener chose them.
+    proxy_candidates: Option<VecDeque<ProxyCandidate>>,
     web_request_headers_state: WebRequestHeadersState,
     // NB: A webRequest listener changes what goes out on the wire and what the client sees, never what RequestServer
     //     decides from: the request keeps the client's headers and RequestServer's own Cookie header, and the response
@@ -488,6 +493,7 @@ pub struct Request {
 
     /// The client and page that the performance monitor attributes the request's bytes to.
     performance_origin: Option<(i32, u64)>,
+    proxy_choice_context: Option<(Option<u64>, Option<WebRequestHints>)>,
     performance_generation: u64,
     sampled_download_bytes: u64,
     sampled_upload_bytes: u64,
@@ -597,6 +603,9 @@ pub struct FetchParameters {
     pub notify_on_cache_miss: bool,
     /// The page that the performance monitor attributes the request's bytes to, if any.
     pub originating_page_id: Option<u64>,
+    /// The page and the hints of the request that a background revalidation is for. Only proxy.onRequest listeners learn of
+    /// them, so that both requests go through the same proxy.
+    pub proxy_choice_context: Option<(Option<u64>, Option<WebRequestHints>)>,
     /// What the webRequest listeners of extensions see of the request, if they may see it.
     pub web_request: Option<WebRequestHints>,
     pub authentication_entry_id: Option<u64>,
@@ -609,6 +618,7 @@ enum WebRequestRedirect {
     Data { content_type: Vec<u8>, body: Vec<u8> },
 }
 
+use crate::ipc_types::Requests_ProxyChoice;
 pub use crate::ipc_types::Requests_WebRequestDecision as WebRequestDecision;
 
 /// The longest user name and password that the UI process may supply.
@@ -683,6 +693,7 @@ fn cookie_header_value(headers: &HeaderList) -> Vec<u8> {
 }
 
 /// What a client tells of a request that the webRequest listeners of extensions may see.
+#[derive(Clone)]
 pub struct WebRequestHints {
     /// The type of the request, as the webRequest API names it.
     pub resource_type: Vec<u8>,
@@ -693,6 +704,82 @@ pub struct WebRequestHints {
     pub chain_id: u64,
     /// Whether a 401 response may be answered with credentials, by the rules of Fetch, as the client says.
     pub allows_http_authentication: bool,
+}
+
+/// A way to connect that a proxy.onRequest listener of an extension chose: through a proxy, or directly.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct ProxyCandidate {
+    pub proxy: Option<Proxy>,
+    /// The Proxy-Authorization header. It is a secret: never logged.
+    pub authorization_header: Option<Vec<u8>>,
+    /// Whether the connection serves this request alone.
+    // FIXME: Share the connections of the requests with the same header and connectionIsolationKey. libcurl compares
+    //        neither as it picks a connection.
+    pub is_isolated: bool,
+}
+
+impl ProxyCandidate {
+    /// Sets the options that go with the proxy.
+    pub fn apply_to(&self, easy: &Easy) {
+        if !self.is_isolated {
+            return;
+        }
+        for option in [CURLOPT_FRESH_CONNECT, CURLOPT_FORBID_REUSE] {
+            let result = easy.set_long(option, 1);
+            assert_eq!(result, CURLE_OK, "libcurl knows the option");
+        }
+        self.apply_authorization_to(easy);
+    }
+
+    /// Sets the header that the proxy gets. A WebSocket needs no more, as libcurl never shares its connection, and closes
+    /// one that it may not reuse once the opening handshake ends.
+    pub fn apply_authorization_to(&self, easy: &Easy) {
+        if let Some(header) = &self.authorization_header {
+            let mut headers = StringList::new();
+            headers.append([b"Proxy-Authorization: ", header.as_slice()].concat());
+            easy.set_list(CURLOPT_PROXYHEADER, headers);
+        }
+    }
+}
+
+/// The ways to connect to the URL that the listeners chose, in order, or nothing if the proxy configuration decides.
+pub fn proxy_candidates(
+    server: &Server,
+    url: &Url,
+    choice: Option<Requests_ProxyChoice>,
+) -> Option<VecDeque<ProxyCandidate>> {
+    // INTEROP: As in other browsers, an extension cannot send requests for the user's own computer to a proxy, which
+    //          would take the host to mean itself.
+    let choice = choice?;
+    if url.serialized_host().is_none_or(is_loopback) {
+        return None;
+    }
+    let mut candidates: VecDeque<_> = choice
+        .proxies
+        .into_iter()
+        .map(|chosen| ProxyCandidate {
+            proxy: Some(to_proxy(chosen.proxy)),
+            is_isolated: chosen.authorization_header.is_some() || chosen.connection_isolation_key.is_some(),
+            authorization_header: chosen.authorization_header.map(|header| header.0),
+        })
+        .collect();
+    if choice.ends_with_direct_connection {
+        candidates.push_back(ProxyCandidate::default());
+        return Some(candidates);
+    }
+    let default_proxy = server
+        .proxy_configuration
+        .borrow()
+        .proxy_for(url.scheme(), url.serialized_host())
+        .cloned();
+    // NB: A request whose proxies cannot be reached fails, rather than connect directly, unless the listener said so.
+    if candidates.is_empty() || default_proxy.is_some() || choice.falls_back_to_direct_connection {
+        candidates.push_back(ProxyCandidate {
+            proxy: default_proxy,
+            ..ProxyCandidate::default()
+        });
+    }
+    Some(candidates)
 }
 
 /// Whether the UI process decided what the webRequest listeners of extensions make of a request.
@@ -1086,6 +1173,8 @@ impl Request {
                 web_request_finish_reported: false,
                 web_request_ip: ByteString::default(),
                 web_request_send_headers_state: WebRequestState::NotAsked,
+                proxy_choice_state: WebRequestState::NotAsked,
+                proxy_candidates: None,
                 web_request_headers_state: WebRequestHeadersState::NotAsked,
                 web_request_sent_headers: None,
                 web_request_client_headers: None,
@@ -1125,6 +1214,7 @@ impl Request {
                 export: None,
                 import: None,
                 performance_origin: parameters.originating_page_id.map(|page_id| (client.id, page_id)),
+                proxy_choice_context: parameters.proxy_choice_context,
                 performance_generation: server.network_usage.generation(),
                 sampled_download_bytes: 0,
                 sampled_upload_bytes: 0,
@@ -1221,6 +1311,7 @@ impl Request {
             address_selection_hint: None,
             notify_on_cache_miss: false,
             originating_page_id: None,
+            proxy_choice_context: None,
             web_request: None,
             authentication_entry_id: None,
         };
@@ -1565,6 +1656,7 @@ impl Request {
             address_selection_hint: None,
             notify_on_cache_miss: false,
             originating_page_id: None,
+            proxy_choice_context: None,
             web_request: None,
             authentication_entry_id: None,
         };
@@ -2175,6 +2267,26 @@ impl Request {
             return;
         }
 
+        // NB: A proxy that took the connection works, and only what it says of the site is left to fail, which the site
+        //     itself can bring about. So the next proxy, which may be none, is only for one that cannot be reached. A
+        //     reused connection has no connect time, but its transfer gets as far as the request. One that timed out as
+        //     it waited for its turn has no connection at all.
+        let is_proxy_failure = matches!(result_code, CURLE_COULDNT_CONNECT | CURLE_OPERATION_TIMEDOUT)
+            && self.easy.as_ref().is_some_and(|easy| {
+                easy.offset_info(CURLINFO_CONNECT_TIME_T) == Some(0)
+                    && easy.offset_info(CURLINFO_PRETRANSFER_TIME_T) == Some(0)
+                    && easy.offset_info(CURLINFO_CONN_ID).is_some_and(|id| id >= 0)
+            });
+        if is_proxy_failure && self.try_next_proxy() {
+            if let Some(aia_collector) = &self.aia_collector {
+                aia_collector.clear_rejection();
+            }
+            self.free_curl_structs();
+            self.reset_for_retry();
+            self.transition_to_state(State::DnsLookup);
+            return;
+        }
+
         if self.should_retry_after_fetching_aia_intermediate(result_code) {
             self.curl_result_code = Some(result_code);
             self.transition_to_state(State::Complete);
@@ -2363,6 +2475,8 @@ impl Request {
                 .as_ref()
                 .is_some_and(|aia_collector| !aia_collector.pending_urls.borrow().is_empty())
             && self.aia_fetch_count < MAX_AIA_FETCHES_PER_REQUEST
+            // NB: The fetch would not go through the proxy that an extension chose for this request.
+            && self.proxy_candidate().is_none_or(|candidate| candidate.proxy.is_none())
     }
 
     fn start_aia_fetch_and_retry(&mut self) {
@@ -2646,6 +2760,12 @@ impl Request {
                 address_selection_hint: None,
                 notify_on_cache_miss: false,
                 originating_page_id: None,
+                proxy_choice_context: Some((
+                    self.performance_origin.map(|(_, page_id)| page_id),
+                    self.web_request
+                        .clone()
+                        .map(|hints| WebRequestHints { chain_id: 0, ..hints }),
+                )),
                 web_request: None,
                 authentication_entry_id: self.authentication_entry_id,
             },
@@ -3002,6 +3122,109 @@ impl Request {
         true
     }
 
+    /// Asks the UI process which proxies the proxy.onRequest listeners of extensions choose for the request, once, before
+    /// anything about it leaves the computer. Returns whether the request waits for the answer, or is over.
+    fn waits_for_proxy_choice(&mut self) -> bool {
+        // NB: The listeners choose for each request, so there is nothing to connect to ahead of one to the host.
+        if self.kind == RequestType::Connect {
+            let may_be_proxied = self
+                .url
+                .serialized_host()
+                .is_some_and(|host| self.server.extensions_may_choose_proxy_for_host(host));
+            if may_be_proxied {
+                self.transition_to_state(State::Complete);
+            }
+            return may_be_proxied;
+        }
+        if self.proxy_choice_state != WebRequestState::NotAsked
+            || !self.server.extensions_may_choose_proxy_for(&self.url)
+        {
+            return false;
+        }
+        let web_request_id = self.server.allocate_web_request_id();
+        let this = self.this.clone();
+        let (page_id, hints) = match &self.proxy_choice_context {
+            Some((page_id, hints)) => (*page_id, hints.as_ref()),
+            None => (
+                self.performance_origin.map(|(_, page_id)| page_id),
+                self.web_request.as_ref(),
+            ),
+        };
+        let is_sent = self
+            .server
+            .control
+            .call_local(
+                request_server_control_client::messages::WebRequestChooseProxy {
+                    client_id: self.client.id,
+                    page_id,
+                    web_request_id,
+                    web_request_chain_id: hints.map_or(0, |hints| hints.chain_id),
+                    extension_request_id: self.web_request_extension_id,
+                    url: self.wire_url.clone(),
+                    method: ByteString(self.method.clone()),
+                    // NB: Requests of the browser itself go through the proxies too, as in other browsers.
+                    resource_type: ByteString(
+                        hints.map_or_else(|| b"other".to_vec(), |hints| hints.resource_type.clone()),
+                    ),
+                    document_url: hints.and_then(|hints| hints.document_url.clone()),
+                    document_namespace_id: hints
+                        .and_then(|hints| hints.document_id)
+                        .map(|(namespace_id, _)| namespace_id),
+                    document_local_id: hints.and_then(|hints| hints.document_id).map(|(_, local_id)| local_id),
+                    request_headers: to_wire_headers(&self.request_headers),
+                },
+                move |response| {
+                    let Some(request) = this.upgrade() else { return };
+                    request
+                        .borrow_mut()
+                        .notify_proxy_chosen(web_request_id, response.ok().map(|reply| reply.decision));
+                },
+            )
+            .is_ok();
+        if !is_sent {
+            self.fail_with(Requests_NetworkError::UnableToResolveProxy);
+            return true;
+        }
+        self.proxy_choice_state = WebRequestState::Waiting(web_request_id);
+        self.transition_to_state(State::WaitForWebRequest);
+        true
+    }
+
+    fn notify_proxy_chosen(&mut self, web_request_id: u64, decision: Option<WebRequestDecision>) {
+        if self.proxy_choice_state != WebRequestState::Waiting(web_request_id) || self.state != State::WaitForWebRequest
+        {
+            return;
+        }
+        self.proxy_choice_state = WebRequestState::Decided;
+        // NB: Without an answer, nobody knows whether the request may go out directly.
+        let Some(decision) = decision else {
+            return self.fail_with(Requests_NetworkError::UnableToResolveProxy);
+        };
+        self.note_extension_request_id(decision.extension_request_id);
+        if decision.cancel {
+            // NB: The extension that chooses the proxy went away. The UI process reports the request itself.
+            self.web_request_finish_reported = true;
+            return self.fail_with(Requests_NetworkError::UnableToResolveProxy);
+        }
+        self.proxy_candidates = proxy_candidates(&self.server, &self.url, decision.proxy_choice);
+        self.transition_to_state(State::DnsLookup);
+    }
+
+    fn proxy_candidate(&self) -> Option<&ProxyCandidate> {
+        self.proxy_candidates.as_ref()?.front()
+    }
+
+    /// Moves on to the next way to connect that a listener chose. Returns false if there is none.
+    fn try_next_proxy(&mut self) -> bool {
+        let Some(candidates) = self.proxy_candidates.as_mut().filter(|candidates| candidates.len() > 1) else {
+            return false;
+        };
+        candidates.pop_front();
+        self.resolved_proxy = None;
+        self.resolved_addresses = None;
+        true
+    }
+
     /// The UI process names the request when it first sees it, which it does once a listener of any event can.
     fn note_extension_request_id(&mut self, extension_request_id: u64) {
         if self.web_request_extension_id == 0 {
@@ -3261,7 +3484,8 @@ impl Request {
     pub fn report_web_request_stopped(&mut self, follows_redirect: bool) {
         let was_seen = self.web_request_state != WebRequestState::NotAsked
             || self.web_request_send_headers_state != WebRequestState::NotAsked
-            || !matches!(self.web_request_headers_state, WebRequestHeadersState::NotAsked);
+            || !matches!(self.web_request_headers_state, WebRequestHeadersState::NotAsked)
+            || matches!(self.proxy_choice_state, WebRequestState::Waiting(_));
         if was_seen && !self.is_complete() {
             let is_redirect = matches!(self.status_code, Some(301 | 302 | 303 | 307 | 308));
             self.report_web_request_finish(None, !(follows_redirect && is_redirect));
@@ -3275,6 +3499,9 @@ impl Request {
 
     /// The ID of the decision of the webRequest listeners of extensions that the request waits for, or 0.
     fn awaited_web_request_id(&self) -> u64 {
+        if let WebRequestState::Waiting(id) = self.proxy_choice_state {
+            return id;
+        }
         match (
             self.web_request_state,
             self.web_request_send_headers_state,
@@ -3478,12 +3705,19 @@ impl Request {
             return self.fail_with(Requests_NetworkError::UnableToResolveHost);
         }
 
-        self.proxy = self
-            .server
-            .proxy_configuration
-            .borrow()
-            .proxy_for(self.url.scheme(), self.url.serialized_host())
-            .cloned();
+        if self.waits_for_proxy_choice() {
+            return;
+        }
+
+        self.proxy = match self.proxy_candidate() {
+            Some(candidate) => candidate.proxy.clone(),
+            None => self
+                .server
+                .proxy_configuration
+                .borrow()
+                .proxy_for(self.url.scheme(), self.url.serialized_host())
+                .cloned(),
+        };
 
         // The proxy configuration can change while a lookup is pending, so resolve again for a different proxy.
         if self.resolved_proxy.as_ref() != Some(&self.proxy) {
@@ -3500,6 +3734,9 @@ impl Request {
                 }
                 if let Err(error) = result {
                     ak::warnln!("Request::handle_dns_lookup_state: Proxy lookup failed: {error}");
+                    if request.try_next_proxy() {
+                        return request.transition_to_state(State::DnsLookup);
+                    }
                     return request.fail_with(Requests_NetworkError::UnableToResolveProxy);
                 }
                 request.resolved_proxy = Some(proxy);
@@ -3737,6 +3974,9 @@ impl Request {
         self.set_string_option(CURLOPT_REDIR_PROTOCOLS_STR, b"http,https");
         self.set_long_option(CURLOPT_CONNECTTIMEOUT, CONNECT_TIMEOUT_IN_SECONDS);
         self.set_string_option(CURLOPT_PROXY, &self.proxy_url());
+        if let (Some(candidate), Some(easy)) = (self.proxy_candidate(), &self.easy) {
+            candidate.apply_to(easy);
+        }
     }
 
     /// Sets the options that decide which connections the easy handle can use. Returns false if the request failed over
@@ -3859,7 +4099,16 @@ impl Request {
             // NB: By default, libcurl lets a request reuse any multiplexing connection to its host, including an
             //     HTTP/3 connection to an alternative service. A request that is retrying because such a connection
             //     failed must not pick the next one up.
-            self.set_long_option(CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_2TLS);
+            // NB: libcurl lets other requests join an HTTP/2 connection while it is in use, also an isolated one.
+            let is_isolated = self.proxy_candidate().is_some_and(|candidate| candidate.is_isolated);
+            self.set_long_option(
+                CURLOPT_HTTP_VERSION,
+                if is_isolated {
+                    CURL_HTTP_VERSION_1_1
+                } else {
+                    CURL_HTTP_VERSION_2TLS
+                },
+            );
         }
 
         // Exclude proxy CONNECT responses from origin headers.

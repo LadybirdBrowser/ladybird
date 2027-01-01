@@ -2,12 +2,32 @@
 #include <LibHTTP/Cookie/ParsedCookie.h>
 #include <LibHTTP/Header.h>
 #include <LibHTTP/HSTS/ParsedHSTSPolicy.h>
+#include <LibHTTP/Proxy.h>
 #include <LibRequests/CertificateError.h>
 #include <LibRequests/NetworkError.h>
 #include <LibRequests/NetworkUsage.h>
 #include <LibRequests/RequestTimingInfo.h>
 #include <LibURL/URL.h>
 #include <RequestServer/IsPrivate.h>
+
+// A proxy that a proxy.onRequest listener of an extension chose for a request.
+struct Requests::ChosenProxy {
+    HTTP::Proxy proxy;
+    // The Proxy-Authorization header for an HTTP or HTTPS proxy. It is a secret: never log it.
+    Optional<ByteString> authorization_header;
+    // Requests with different keys share no connection to the proxy.
+    Optional<ByteString> connection_isolation_key;
+}
+
+// What the proxy.onRequest listeners of extensions chose for a request.
+struct Requests::ProxyChoice {
+    // The proxies to try in order.
+    Vector<Requests::ChosenProxy> proxies;
+    // What follows the proxies: a direct connection, or the proxy that the proxy configuration names, if any.
+    bool ends_with_direct_connection;
+    // Whether a direct connection follows if the proxy configuration names no proxy.
+    bool falls_back_to_direct_connection;
+}
 
 // What the webRequest listeners of extensions decided for a request.
 [RustDerive=Default]
@@ -27,6 +47,8 @@ struct Requests::WebRequestDecision {
     // pages.
     Optional<ByteString> supplied_username;
     ByteString supplied_password;
+    // Answers web_request_choose_proxy(). Without it, the request uses the proxy configuration.
+    Optional<Requests::ProxyChoice> proxy_choice;
 }
 
 endpoint RequestServerControlClient
@@ -52,6 +74,10 @@ endpoint RequestServerControlClient
     // A request that the webRequest listeners of extensions may see is about to go out with the headers.
     // extension_request_id: what the UI process named the request with, or 0 if it did not yet.
     web_request_will_send_headers(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, Vector<HTTP::Header> request_headers) => async (Requests::WebRequestDecision decision)
+    // A request is about to connect, and proxy.onRequest listeners of extensions may choose its proxies. Nothing about
+    // it has left the computer yet, not even a lookup of its host. The arguments are those of
+    // web_request_will_send_headers(), with the web_request_chain_id of web_request_will_start().
+    web_request_choose_proxy(int client_id, Optional<u64> page_id, u64 web_request_id, u64 web_request_chain_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, Vector<HTTP::Header> request_headers) => async (Requests::WebRequestDecision decision)
     // The headers of the response to a request that the webRequest listeners of extensions may see arrived.
     // extension_request_id: what the UI process named the request with, or 0.
     // from_cache: whether the response is one that the HTTP cache stored, also one that a 304 response freshened.

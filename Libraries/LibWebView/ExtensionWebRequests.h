@@ -45,6 +45,8 @@ struct ObservedEvents {
     // The match patterns of the URLs of the requests whose body an onBeforeRequest listener reads, or of more URLs.
     Vector<String> request_body_url_patterns;
     Vector<String> observed_url_patterns;
+    // The match patterns of the URLs whose proxies a proxy.onRequest listener chooses, or of more URLs.
+    Vector<String> proxy_url_patterns;
 
     bool operator==(ObservedEvents const&) const = default;
 };
@@ -53,6 +55,16 @@ WEBVIEW_API ReadonlySpan<String> urls_that_extensions_observe(IsPrivate);
 // A page of an extension may have added or removed a webRequest listener, or registered or unregistered content scripts
 // with contentScripts, or gone away.
 void listeners_may_have_changed();
+// While one exists, RequestServer keeps asking for the listeners it knows of, so that no request goes out directly between
+// the unload of an extension that chooses proxies and its next load.
+class KeepListenedEvents {
+    AK_MAKE_NONCOPYABLE(KeepListenedEvents);
+    AK_MAKE_NONMOVABLE(KeepListenedEvents);
+
+public:
+    KeepListenedEvents();
+    ~KeepListenedEvents();
+};
 // An extension may have stopped holding requests for the blocking listeners of its last session, or unloaded, or a
 // document that events wait for may have become active, or been abandoned, so the events that waited go on.
 void hold_may_have_ended();
@@ -84,8 +96,8 @@ RequestFrame frame_of_request(int client_id, Optional<u64> page_id, Optional<u64
 // The frame of the tab that the document of the page is in.
 RequestFrame frame_of_document(WebContentPage const&, Web::HTML::CrossProcessId document_id);
 
-// Whether the request of the RequestServer client is of a document in the background page of an extension.
-bool is_request_of_background_page(int client_id, Optional<u64> page_id);
+// The UUID of the extension whose background page has the document that the RequestServer client made the request for.
+Optional<String> extension_uuid_of_background_page_request(int client_id, Optional<u64> page_id);
 Optional<u64> child_id_of_client(int client_id);
 // The extension whose pages or workers the process of the RequestServer client runs, if any.
 WEBVIEW_API RefPtr<Extension> extension_of_client(int client_id);
@@ -104,6 +116,10 @@ void will_start_request(RefPtr<BrowsingSession> const&, int client_id, DecisionI
 // The request, with the ID that the Hub gave it if it saw it before, is about to go out with its headers, and waits for
 // the decision.
 void will_send_headers(RefPtr<BrowsingSession> const&, DecisionID, ExtensionWebRequest, Requests::RequestControlClient::DecideWebRequest);
+
+// The request, with the ID that the Hub gave it if it saw it before, is about to connect, and waits for the proxies that
+// the proxy.onRequest listeners choose.
+void choose_proxy(RefPtr<BrowsingSession> const&, int client_id, DecisionID, u64 web_request_chain_id, ExtensionWebRequest, Requests::RequestControlClient::DecideWebRequest);
 
 // The headers of the response to the request, with the ID that the Hub gave it if it saw it before, arrived, and the
 // response waits for the decision. takes_supplied_credentials: whether RequestServer sends the request again with

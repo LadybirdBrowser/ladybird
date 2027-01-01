@@ -13,6 +13,7 @@
 #include <LibCore/MimeData.h>
 #include <LibCore/Timer.h>
 #include <LibHTTP/Cookie/Cookie.h>
+#include <LibRequests/RequestControlClient.h>
 #include <LibThreading/ThreadPool.h>
 #include <LibURL/Parser.h>
 #include <LibURL/Site.h>
@@ -1106,9 +1107,17 @@ bool Extension::web_request_holds_at_start(StringView event_name, URL::URL const
     return m_extension && FFI::web_extensions_extension_web_request_holds_at_start(m_extension, bytes_of(event_name), bytes_of(serialized_url.bytes_as_string_view()), bytes_of(resource_type), is_private == IsPrivate::Yes);
 }
 
-bool Extension::clear_primed_web_request_listeners()
+bool Extension::awaits_proxy_listeners() const
 {
-    return m_extension && FFI::web_extensions_extension_clear_primed_web_request_listeners(m_extension);
+    // NB: The listeners of an extension that failed to start stay, but it no longer needs its requests to start.
+    if (m_background_page && m_background_page->start_has_failed())
+        return false;
+    return m_extension && FFI::web_extensions_extension_awaits_proxy_listeners(m_extension);
+}
+
+bool Extension::clear_primed_web_request_listeners(KeepThoseOfProxies keep_those_of_proxies)
+{
+    return m_extension && FFI::web_extensions_extension_clear_primed_web_request_listeners(m_extension, keep_those_of_proxies == KeepThoseOfProxies::Yes);
 }
 
 Vector<String> Extension::web_request_url_patterns() const
@@ -1129,6 +1138,62 @@ Vector<String> Extension::web_request_body_url_patterns() const
     auto on_pattern = [](void* patterns, FFI::FfiBytes pattern) { static_cast<Vector<String>*>(patterns)->append(string_of(pattern)); };
     FFI::web_extensions_extension_web_request_body_url_patterns(m_extension, &patterns, on_pattern);
     return patterns;
+}
+
+Vector<String> Extension::proxy_url_patterns() const
+{
+    Vector<String> patterns;
+    if (!m_extension)
+        return patterns;
+    auto on_pattern = [](void* patterns, FFI::FfiBytes pattern) { static_cast<Vector<String>*>(patterns)->append(string_of(pattern)); };
+    FFI::web_extensions_extension_proxy_url_patterns(m_extension, &patterns, on_pattern);
+    return patterns;
+}
+
+Vector<Requests::ProxyChoice> Extension::parse_proxy_answers(StringView json, Function<void(String)> on_error)
+{
+    struct Context {
+        Function<void(String)> on_error;
+        Requests::ProxyChoice choice {};
+        Vector<Requests::ProxyChoice> choices {};
+    } context { move(on_error) };
+    FFI::web_extensions_parse_proxy_answers(
+        bytes_of(json), &context,
+        [](void* context, FFI::FfiProxyInfo const* info) {
+            auto type = [&] {
+                switch (info->proxy_type) {
+                case FFI::FfiProxyType::Http:
+                    return HTTP::Proxy::Type::HTTP;
+                case FFI::FfiProxyType::Https:
+                    return HTTP::Proxy::Type::HTTPS;
+                case FFI::FfiProxyType::Socks4:
+                    return HTTP::Proxy::Type::SOCKS4;
+                case FFI::FfiProxyType::Socks4a:
+                    return HTTP::Proxy::Type::SOCKS4A;
+                case FFI::FfiProxyType::Socks5:
+                    return HTTP::Proxy::Type::SOCKS5;
+                case FFI::FfiProxyType::Socks5Hostname:
+                    return HTTP::Proxy::Type::SOCKS5Hostname;
+                }
+                VERIFY_NOT_REACHED();
+            }();
+            Requests::ChosenProxy proxy;
+            proxy.proxy = { type, string_view_of(info->host), info->port, string_view_of(info->userinfo) };
+            if (info->has_authorization_header)
+                proxy.authorization_header = ByteString { string_view_of(info->authorization_header) };
+            if (info->has_connection_isolation_key)
+                proxy.connection_isolation_key = ByteString { string_view_of(info->connection_isolation_key) };
+            static_cast<Context*>(context)->choice.proxies.append(move(proxy));
+        },
+        [](void* context, FFI::FfiProxyFallback fallback) {
+            auto& answers = *static_cast<Context*>(context);
+            auto choice = exchange(answers.choice, {});
+            choice.ends_with_direct_connection = fallback == FFI::FfiProxyFallback::Direct;
+            choice.falls_back_to_direct_connection = fallback == FFI::FfiProxyFallback::DefaultProxyOrDirect;
+            answers.choices.append(move(choice));
+        },
+        [](void* context, FFI::FfiBytes error) { static_cast<Context*>(context)->on_error(string_of(error)); });
+    return move(context.choices);
 }
 
 bool Extension::keeps_state_of_documents() const

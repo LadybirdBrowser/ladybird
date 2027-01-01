@@ -47,6 +47,7 @@
     const JSONParse = JSON.parse;
     const JSONStringify = JSON.stringify;
     const MapConstructor = Map;
+    const MapPrototypeClear = Map.prototype.clear;
     const MapPrototypeDelete = Map.prototype.delete;
     const MapPrototypeForEach = Map.prototype.forEach;
     const MapPrototypeGet = Map.prototype.get;
@@ -450,8 +451,17 @@
     // the event with the IDs of the listeners that see it, which are found in listenersById. argumentsOf() checks the
     // filter and the options that addListener() takes, and gives the arguments of the request to the Hub for the ID.
     let nextHubListenerId = 1;
+    const forgetHubListeners = [];
     function makeHubEvent(namespaceName, eventName, listenersById, argumentsOf, forgetId = null) {
         const ids = new MapConstructor();
+        call(ArrayPrototypePush, forgetHubListeners, lostNamespaceName => {
+            if (lostNamespaceName !== namespaceName) return;
+            call(MapPrototypeForEach, ids, id => {
+                call(MapPrototypeDelete, listenersById, id);
+                if (forgetId !== null) forgetId(id);
+            });
+            call(MapPrototypeClear, ids);
+        });
         return {
             addListener(listener, filter, options) {
                 if (typeof listener !== "function") throw new TypeErrorConstructor("The listener must be a function");
@@ -528,8 +538,8 @@
         "extraHeaders",
     ];
 
-    function checkWebRequestListener(eventName, filter, extraInfoSpec) {
-        const method = `webRequest.${eventName}.addListener`;
+    function checkWebRequestListener(eventName, filter, extraInfoSpec, knownOptions = webRequestOptions) {
+        const method = `${eventName}.addListener`;
         const fail = (message, parameter = "filter") => {
             throw new TypeErrorConstructor(`Type error for parameter ${parameter} (${message}) for ${method}.`);
         };
@@ -583,7 +593,7 @@
             for (let i = 0; i < extraInfoSpec.length; ++i) {
                 const option = extraInfoSpec[i];
                 if (typeof option !== "string") invalid(i, expected("string", option), "extraInfoSpec");
-                if (!call(ArrayPrototypeIncludes, webRequestOptions, option))
+                if (!call(ArrayPrototypeIncludes, knownOptions, option))
                     invalid(i, `Invalid enumeration value ${JSONStringify(option)}`, "extraInfoSpec");
                 call(ArrayPrototypePush, options, option);
             }
@@ -598,7 +608,7 @@
             eventName,
             webRequestListeners,
             (filter, extraInfoSpec) => {
-                const checked = checkWebRequestListener(eventName, filter, extraInfoSpec);
+                const checked = checkWebRequestListener(`webRequest.${eventName}`, filter, extraInfoSpec);
                 const options = checked.options;
                 // NB: The Hub decides by the permission itself. This throws the error of other browsers at once.
                 const isAsyncBlocking =
@@ -646,6 +656,69 @@
     const webRequestEvents = {};
     for (let i = 0; i < webRequestEventNames.length; ++i)
         webRequestEvents[webRequestEventNames[i]] = makeWebRequestEvent(webRequestEventNames[i]);
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/proxy
+    // The Hub keeps the listeners of proxy.onRequest with those of webRequest, and the request waits for the answer.
+    const proxyListeners = new MapConstructor();
+    const onProxyRequest = makeHubEvent("proxy", "onRequest", proxyListeners, (filter, extraInfoSpec) => {
+        const checked = checkWebRequestListener("proxy.onRequest", filter, extraInfoSpec, ["requestHeaders"]);
+        return id => [id, checked.filter, checked.options];
+    });
+    const onProxyError = makeEvent();
+    // Far more than the proxies that a request tries take, and less than what the Hub reads.
+    const maxProxyAnswerLength = 1024 * 1024;
+
+    // Answers with the list of what the listeners that have an answer gave. A listener that fails has none, and
+    // proxy.onError tells of it, as in other browsers.
+    function dispatchProxyRequest(token, ids, details, idsWithHeaders) {
+        const answers = new MapConstructor();
+        // NB: This is one more than the listeners that are to answer until each was called.
+        let pending = 1;
+        const settle = () => {
+            if (--pending > 0) return;
+            let list = "";
+            for (let i = 0; i < ids.length; ++i) {
+                const answer = call(MapPrototypeGet, answers, i);
+                if (answer !== undefined) list += (list === "" ? "" : ",") + answer;
+            }
+            // NB: The request fails without a response, as the Hub then takes the page for gone.
+            reply(token, true, true, list === "" ? null : `[${list}]`, null);
+        };
+        const fail = error => {
+            report(error);
+            dispatchEvent(onProxyError, [{ message: errorMessage(error) }]);
+        };
+        for (let i = 0; i < ids.length; ++i) {
+            const listener = call(MapPrototypeGet, proxyListeners, ids[i]);
+            if (listener === undefined) continue;
+            ++pending;
+            const request = detailsForListener(details, i, ids);
+            if (!call(ArrayPrototypeIncludes, idsWithHeaders, ids[i])) delete request.requestHeaders;
+            // NB: The promise calls the listener, so that one that throws rejects.
+            const promise = new PromiseConstructor(resolve => resolve(call(listener, undefined, request)));
+            call(
+                PromisePrototypeThen,
+                promise,
+                answer => {
+                    try {
+                        // NB: The answer comes from the page, whose getters can throw.
+                        const json = answer === undefined ? undefined : serialize(answer, true);
+                        if (json !== undefined && json.length > maxProxyAnswerLength)
+                            throw new ErrorConstructor("The answer is too long");
+                        if (json !== undefined) call(MapPrototypeSet, answers, i, json);
+                    } catch (exception) {
+                        fail(exception);
+                    }
+                    settle();
+                },
+                error => {
+                    fail(error);
+                    settle();
+                }
+            );
+        }
+        settle();
+    }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation
     // The Hub keeps the URL filters of each listener, and sends the event of a navigation with the IDs of the listeners
@@ -1582,6 +1655,15 @@
         if (text === "webRequest.dataRedirectRefused") {
             const refusal = JSONParse(json);
             reportRefusedDataRedirect(refusal[0], refusal[1], refusal[2]);
+            return;
+        }
+        if (text === "webRequest.onProxyRequest") {
+            const idsAndDetails = JSONParse(json);
+            dispatchProxyRequest(id, idsAndDetails[0], idsAndDetails[1], idsAndDetails[2]);
+            return;
+        }
+        if (text === "proxy.onError") {
+            dispatchJSONEvent(onProxyError, json);
             return;
         }
         if (call(StringPrototypeStartsWith, text, "webRequest.")) {
@@ -4791,6 +4873,9 @@
                 updateSessionRules: updateRules("updateSessionRules"),
             };
         }
+        // NB: Only an extension with the proxy permission has the proxy API.
+        // FIXME: Implement proxy.settings.
+        if (bootstrap.proxy === true) api.proxy = { onRequest: onProxyRequest, onError: onProxyError.event };
         // NB: Only an extension with the webRequest permission has the webRequest API.
         if (bootstrap.webRequest === true) {
             const webRequest = {
@@ -5570,6 +5655,11 @@
         const hadIdlePermission = hasPermission("idle");
         const keys = ObjectKeys(newBootstrap);
         for (let i = 0; i < keys.length; ++i) bootstrap[keys[i]] = newBootstrap[keys[i]];
+        // NB: The Hub drops the listeners that need a permission with it, so the page can add them once it is back.
+        for (let i = 0; i < forgetHubListeners.length; ++i) {
+            if (!hasPermission("webRequest")) forgetHubListeners[i]("webRequest");
+            if (!hasPermission("proxy")) forgetHubListeners[i]("proxy");
+        }
         // The Hub stops monitoring while the permission is absent, but the page keeps its listeners.
         if (!hadIdlePermission && hasPermission("idle"))
             call(MapPrototypeGet, hubEvents, "idle.onStateChanged").restoreSubscription();

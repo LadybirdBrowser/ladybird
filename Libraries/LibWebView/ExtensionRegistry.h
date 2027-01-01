@@ -179,7 +179,11 @@ public:
     void did_deliver_install_event(Extension const&);
     // Holds the requests that the blocking webRequest listeners of the extension's background page in its last session
     // match, as other browsers do at start, until Extension::clear_primed_web_request_listeners().
-    void prime_web_request_listeners(Extension&);
+    enum class OnlyThoseOfProxies : u8 {
+        No,
+        Yes,
+    };
+    void prime_web_request_listeners(Extension&, OnlyThoseOfProxies);
     // Keeps the blocking webRequest listeners of the document, the background page of the extension, for its next start.
     void record_blocking_web_request_listeners(Extension const&, Web::HTML::CrossProcessId background_document);
     // Loads the extension with the ID, which was unloaded, again from where it last loaded, so that what changed in its
