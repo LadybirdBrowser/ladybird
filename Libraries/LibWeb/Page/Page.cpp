@@ -1383,22 +1383,21 @@ HTML::HistoryExecutor& Page::history_executor()
     return *m_history_executor;
 }
 
-void Page::did_receive_network_activity(Fetch::Engine::Event::TransportActivity const& network_activity)
+void Page::did_receive_network_activity(u64 devtools_request_id, Fetch::Engine::Event::TransportActivity const& network_activity)
 {
-    auto request_id = network_activity.request_id.value();
     network_activity.activity.visit(
         [&](Fetch::Engine::Event::TransportActivity::RequestStarted const& started) {
             auto referrer_policy = MUST(String::from_utf8(ReferrerPolicy::to_string(started.referrer_policy)));
-            client().page_did_start_network_request(request_id, started.url, started.method, started.headers, started.body.bytes(), started.initiator_type, referrer_policy, started.is_navigation_request, started.priority);
+            client().page_did_start_network_request(devtools_request_id, started.url, started.method, started.headers, started.body.bytes(), started.initiator_type, referrer_policy, started.is_navigation_request, started.priority);
         },
         [&](Fetch::Engine::Event::TransportActivity::ResponseHeaders const& headers) {
-            client().page_did_receive_network_response_headers(request_id, headers.status_code, headers.reason_phrase, headers.headers, headers.cache_state);
+            client().page_did_receive_network_response_headers(devtools_request_id, headers.status_code, headers.reason_phrase, headers.headers, headers.cache_state);
         },
         [&](Fetch::Engine::Event::TransportActivity::ResponseBodyBytes const& body_bytes) {
-            client().page_did_receive_network_response_body(request_id, body_bytes.bytes.bytes());
+            client().page_did_receive_network_response_body(devtools_request_id, body_bytes.bytes.bytes());
         },
         [&](Fetch::Engine::Event::TransportActivity::RequestFinished const& finished) {
-            client().page_did_finish_network_request(request_id, finished.total_size, finished.timing_info, finished.network_error);
+            client().page_did_finish_network_request(devtools_request_id, finished.total_size, finished.timing_info, finished.network_error);
         });
 }
 

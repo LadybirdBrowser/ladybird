@@ -397,7 +397,7 @@ public:
     DevicePixelSize window_size() const { return m_window_size; }
     void set_window_size(DevicePixelSize size) { m_window_size = size; }
 
-    void did_receive_network_activity(Fetch::Engine::Event::TransportActivity const&);
+    void did_receive_network_activity(u64 devtools_request_id, Fetch::Engine::Event::TransportActivity const&);
 
     void did_request_alert(HTML::CrossProcessId document_id, Utf16String const& message);
 

@@ -63,7 +63,7 @@ static GC::Ptr<GC::Function<void(Fetch::Engine::Event::TransportActivity::Activi
     return GC::create_function(GC::Heap::the(), GC::captures(GC::Weak<Page> { navigable.page() }, *devtools_request_id), [](auto& page, auto& devtools_request_id, Fetch::Engine::Event::TransportActivity::Activity activity) {
         if (!page)
             return;
-        page->did_receive_network_activity({ .request_id = Fetch::Engine::RequestId { devtools_request_id }, .activity = move(activity) });
+        page->did_receive_network_activity(devtools_request_id, { .request_id = {}, .activity = move(activity) });
     });
 }
 

@@ -3186,12 +3186,14 @@ static GC::Ref<Web::DOM::Document> create_document_of_page(Web::Page& page)
     return *traversable->active_document();
 }
 
-// One of each network activity, of the RequestServer request with the id.
-static Vector<TransportActivity> each_network_activity(u64 request_id)
+// One of each network activity. Requests of several RequestServers can have the same request ID.
+static Vector<TransportActivity> each_network_activity(u64 transport_id)
 {
+    Web::Fetch::Engine::RequestId const request_id { 1 };
     Vector<TransportActivity> activities;
     activities.append({
-        .request_id = Web::Fetch::Engine::RequestId { request_id },
+        .request_id = request_id,
+        .transport_id = Web::Fetch::Engine::TransportId { transport_id },
         .activity = TransportActivity::RequestStarted {
             .url = URL::Parser::basic_parse("https://example.com/upload"sv).release_value(),
             .method = "POST",
@@ -3204,7 +3206,8 @@ static Vector<TransportActivity> each_network_activity(u64 request_id)
         },
     });
     activities.append({
-        .request_id = Web::Fetch::Engine::RequestId { request_id },
+        .request_id = request_id,
+        .transport_id = Web::Fetch::Engine::TransportId { transport_id },
         .activity = TransportActivity::ResponseHeaders {
             .status_code = 200,
             .reason_phrase = "OK"_string,
@@ -3213,11 +3216,13 @@ static Vector<TransportActivity> each_network_activity(u64 request_id)
         },
     });
     activities.append({
-        .request_id = Web::Fetch::Engine::RequestId { request_id },
+        .request_id = request_id,
+        .transport_id = Web::Fetch::Engine::TransportId { transport_id },
         .activity = TransportActivity::ResponseBodyBytes { Core::ImmutableBytes::adopt(MUST(ByteBuffer::copy("world"sv.bytes()))) },
     });
     activities.append({
-        .request_id = Web::Fetch::Engine::RequestId { request_id },
+        .request_id = request_id,
+        .transport_id = Web::Fetch::Engine::TransportId { transport_id },
         .activity = TransportActivity::RequestFinished {
             .total_size = 5,
             .timing_info = { .encoded_body_size = 5 },

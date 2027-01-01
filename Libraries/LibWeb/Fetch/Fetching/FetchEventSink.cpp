@@ -177,7 +177,8 @@ void FetchEventSink::handle_event(Engine::EngineEvent event)
             drain_request_body_stream(controller);
         },
         [&](Engine::Event::TransportActivity const& activity) {
-            controller->page()->did_receive_network_activity(activity);
+            // NB: Each connection to a RequestServer counts the IDs of its requests from 0.
+            controller->page()->did_receive_network_activity(activity.transport_id.value(), activity);
         },
         [&](Engine::Event::FetchNetworkActivity const& activity) {
             if (!activity.cors_preflight_id.has_value())
