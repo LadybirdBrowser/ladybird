@@ -1740,13 +1740,14 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         data: InputData,
         deletion_range: Option<TargetRange>,
     ) -> BeforeInputEventDescription {
-        let mut target_range = self.target_range_for_input_event(document, input_type);
-        if let Some(deletion_range) = deletion_range {
-            target_range = TargetRange::none();
-            if !state.focused_area().is_some_and(is_text_entry_control) {
-                target_range = deletion_range;
-            }
-        }
+        // https://w3c.github.io/input-events/#dfn-target-ranges
+        // If the editing host is a contenteditable node, the target ranges MUST represent the content that the event will
+        // modify if it is not canceled. [..] Otherwise, the target ranges MUST be empty.
+        let target_range = if state.focused_area().is_some_and(is_text_entry_control) {
+            TargetRange::none()
+        } else {
+            deletion_range.unwrap_or_else(|| self.target_range_for_input_event(document, input_type))
+        };
 
         let data = if data.has_code_point && is_unicode_control(data.code_point) {
             InputData::none()
