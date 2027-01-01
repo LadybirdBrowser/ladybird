@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const createPage = (name, script) =>
+            server.createEcho("GET", `/navigation-intercepted-reload-state-${name}-${uniqueID()}`, {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                body: `<!DOCTYPE html><script>${script}<\/script>`,
+            });
+        const nextPage = await createPage(
+            "next",
+            `
+            addEventListener("message", () => history.back());
+            parent.postMessage("the next page", "*");
+            `
+        );
+        const page = await createPage(
+            "page",
+            `
+            const tellState = () => parent.postMessage(String(navigation.currentEntry.getState()), "*");
+            navigation.onnavigate = event => {
+                if (event.navigationType === "reload")
+                    event.intercept();
+            };
+            addEventListener("message", async event => {
+                if (event.data !== "reload") {
+                    location.href = event.data;
+                    return;
+                }
+                await navigation.reload({ state: "reloaded" }).finished;
+                tellState();
+            });
+            addEventListener("load", () => setTimeout(tellState));
+            `
+        );
+
+        const frame = document.createElement("iframe");
+        const nextMessage = () =>
+            new Promise(resolve => {
+                addEventListener("message", function listener(event) {
+                    if (event.source !== frame.contentWindow) return;
+                    removeEventListener("message", listener);
+                    resolve(event.data);
+                });
+            });
+        const answerTo = message => {
+            const answer = nextMessage();
+            frame.contentWindow.postMessage(message, "*");
+            return answer;
+        };
+
+        const firstMessage = nextMessage();
+        frame.src = page;
+        document.body.append(frame);
+        println(`State before the reload: ${await firstMessage}`);
+        println(`State after the intercepted reload: ${await answerTo("reload")}`);
+        println(`Went to ${await answerTo(nextPage)}`);
+        println(`State after going back: ${await answerTo("back")}`);
+    });
+</script>

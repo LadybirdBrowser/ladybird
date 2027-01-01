@@ -1,0 +1,4 @@
+State before the reload: undefined
+State after the intercepted reload: reloaded
+Went to the next page
+State after going back: reloaded
