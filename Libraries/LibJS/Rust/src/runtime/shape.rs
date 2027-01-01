@@ -205,6 +205,7 @@ pub struct CopyMove {
 /// source to objects with different prototypes.
 #[derive(Default)]
 struct SetCreatesPropertiesCache {
+    dictionary_generation: u32,
     first: Option<GcWeak<WatchpointSet>>,
     #[expect(
         clippy::box_collection,
@@ -752,7 +753,7 @@ impl Shape {
         Gc::from_ref(self)
     }
 
-    /// A dictionary can change the entire array in place, so it must have its own copy.
+    /// A dictionary uses the entire descriptor array, including any separate enumeration order.
     fn set_dictionary_properties(&self, descriptors: Gc<DescriptorArray>) {
         assert!(!self.is_dictionary());
         self.descriptors.set(Some(descriptors));
@@ -837,6 +838,9 @@ impl Shape {
 
     /// A copy can keep all slots and attributes if no keys are private and all attributes are the defaults.
     pub(crate) fn has_only_default_properties(&self) -> bool {
+        if self.has_default_string_properties_in_order() {
+            return true;
+        }
         let mut all_default = true;
         self.for_each_property_in_insertion_order(|key, metadata| {
             if key.is_private() || metadata.attributes != DEFAULT_ATTRIBUTES {
@@ -893,11 +897,19 @@ impl Shape {
         self.create_dictionary_transition_with_properties_of(vm, self)
     }
 
-    /// Keep this shape's realm and prototype and give the new shape a private copy of the source's properties.
+    /// Keep this shape's realm and prototype. When copying a dictionary, the two distinct
+    /// shapes can share their descriptors until one of them changes a property.
     pub(crate) fn create_dictionary_transition_with_properties_of(&self, vm: &Vm, source: &Shape) -> Gc<Shape> {
         self.mark_unstable(vm);
         let new_shape = Self::create(vm, self.realm());
-        new_shape.set_dictionary_properties(source.copy_descriptors(vm));
+        let descriptors = if source.is_dictionary() {
+            let descriptors = source.descriptors.get().expect("a dictionary has descriptors");
+            descriptors.share_between_dictionaries();
+            descriptors
+        } else {
+            source.copy_descriptors(vm)
+        };
+        new_shape.set_dictionary_properties(descriptors);
         new_shape.flags.set(
             new_shape.flags.get()
                 | (self.flags.get() & shape_flag::INHERITED)
@@ -1174,17 +1186,24 @@ impl Shape {
         }
     }
 
+    fn writable_descriptors(&self, vm: &Vm) -> Gc<DescriptorArray> {
+        if let Some(descriptors) = self.descriptors.get()
+            && !descriptors.is_shared_by_dictionaries()
+        {
+            return descriptors;
+        }
+        let descriptors = self.copy_descriptors(vm);
+        self.descriptors.set(Some(descriptors));
+        descriptors
+    }
+
     pub fn add_property_without_transition(&self, vm: &Vm, property_key: &PropertyKey, attributes: PropertyAttributes) {
         debug_assert!(!property_key.is_number());
         self.invalidate_prototype_if_needed_for_change_without_transition(vm);
         self.note_property(property_key, attributes);
         // NB: Apart from dictionaries only the premade shapes of intrinsics get properties this way,
         //     before any object has them, so nothing can have cached them.
-        let descriptors = self.descriptors.get().unwrap_or_else(|| {
-            let descriptors = DescriptorArray::create(vm, |_| PropertyTable::default());
-            self.descriptors.set(Some(descriptors));
-            descriptors
-        });
+        let descriptors = self.writable_descriptors(vm);
         let count = self.property_count();
         debug_assert_eq!(descriptors.size(), count);
         debug_assert!(self.is_dictionary() || !descriptors.has_only_static_properties());
@@ -1204,9 +1223,7 @@ impl Shape {
         self.invalidate_prototype_if_needed_for_change_without_transition(vm);
         assert!(self.is_dictionary());
         self.note_property(property_key, attributes);
-        self.descriptors
-            .get()
-            .expect("a dictionary has descriptors")
+        self.writable_descriptors(vm)
             .set_attributes(vm, property_key, attributes);
         self.increment_dictionary_generation();
     }
@@ -1214,10 +1231,7 @@ impl Shape {
     pub fn remove_property_without_transition(&self, vm: &Vm, offset: u32) {
         self.invalidate_prototype_if_needed_for_change_without_transition(vm);
         assert!(self.is_dictionary());
-        self.descriptors
-            .get()
-            .expect("a dictionary has descriptors")
-            .swap_remove(vm, offset);
+        self.writable_descriptors(vm).swap_remove(vm, offset);
         self.flags.set(self.flags.get() | shape_flag::NEEDS_PROPERTY_FILTER);
         self.property_count.set(self.property_count() - 1);
         self.increment_dictionary_generation();
@@ -1433,13 +1447,23 @@ impl Shape {
     pub fn set_of_properties_was_found_to_create_them(&self, validity: Gc<WatchpointSet>) -> bool {
         self.rare_data().is_some_and(|rare_data| {
             let cache = &rare_data.set_creates_properties;
-            cache.first.as_ref().and_then(GcWeak::get) == Some(validity) || cache.contains_other(validity)
+            cache.dictionary_generation == self.dictionary_generation()
+                && (cache.first.as_ref().and_then(GcWeak::get) == Some(validity) || cache.contains_other(validity))
         })
     }
 
     pub fn note_set_of_properties_creates_them(&self, vm: &Vm, validity: Gc<WatchpointSet>) {
-        assert!(!self.is_dictionary());
-        self.with_rare_data(vm, |rare_data| rare_data.set_creates_properties.insert(vm, validity));
+        self.with_rare_data(vm, |rare_data| {
+            let cache = &mut rare_data.set_creates_properties;
+            let dictionary_generation = self.dictionary_generation();
+            if cache.dictionary_generation != dictionary_generation {
+                *cache = SetCreatesPropertiesCache {
+                    dictionary_generation,
+                    ..Default::default()
+                };
+            }
+            cache.insert(vm, validity);
+        });
     }
 
     /// The key and the metadata of the property that objects of this shape, which is not a dictionary, got as their

@@ -2021,12 +2021,12 @@ impl Object {
     pub fn set_of_properties_of_creates_them(&self, vm: &Vm, from: &Object) -> bool {
         let from_shape = from.shape();
         // OPTIMIZATION: The shape of `from` remembers which destination prototype chains allow creating
-        //               its properties. A dictionary shape changes in place, so it keeps nothing.
+        //               its properties, for as long as it keeps the same dictionary generation.
         let validity = self
             .shape()
             .prototype()
             .and_then(|prototype| prototype.shape().prototype_chain_validity())
-            .filter(|validity| validity.is_valid() && !from_shape.is_dictionary());
+            .filter(|validity| validity.is_valid());
         if validity.is_some_and(|validity| from_shape.set_of_properties_was_found_to_create_them(validity)) {
             return true;
         }

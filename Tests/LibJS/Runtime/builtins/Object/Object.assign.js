@@ -963,3 +963,55 @@ test("indexed assignment respects prototype setters, non-writable length and par
     expect(reads).toBe(1);
     expect(dest).toEqual([1, 3]);
 });
+
+test("a new dictionary key can conflict with an inherited setter", () => {
+    const source = {};
+    for (let i = 0; i < 256; ++i) source["name" + i] = i;
+    let written;
+    const prototype = {
+        set late(value) {
+            written = value;
+        },
+    };
+    const copy = () => Object.assign(Object.create(prototype), source);
+    expect(copy().name200).toBe(200);
+    source.late = 42;
+    const target = copy();
+    expect(written).toBe(42);
+    expect(Object.hasOwn(target, "late")).toBeFalse();
+    delete source.late;
+    expect(copy().name200).toBe(200);
+    Object.defineProperty(prototype, "name200", { value: 0 });
+    expect(() => copy()).toThrow(TypeError);
+});
+
+test("dictionary copies are independent after adding, reconfiguring and deleting properties", () => {
+    const source = {};
+    for (let i = 0; i < 256; ++i) source["name" + i] = i;
+    const sym = Symbol("also copied");
+    source[sym] = { value: 42 };
+    delete source.name31;
+    const keys = Reflect.ownKeys(source);
+    const copy = Object.assign({}, source);
+    const spread = { ...copy };
+    const last = Object.assign({}, copy);
+    source.newKey = 1;
+    Object.defineProperty(copy, "name93", { enumerable: false });
+    delete spread.name115;
+    expect(Reflect.ownKeys(last)).toEqual(keys);
+    expect(last[sym]).toBe(source[sym]);
+    expect(Object.keys(last)).toContain("name93");
+    expect(Object.keys(copy)).not.toContain("name93");
+    expect(copy.name115).toBe(115);
+    expect(last.name115).toBe(115);
+    expect(spread.name115).toBeUndefined();
+    expect(copy.newKey).toBeUndefined();
+    expect(last.newKey).toBeUndefined();
+    expect(source.name93).toBe(93);
+    expect(source.name115).toBe(115);
+    expect(Object.keys(source)).toContain("name93");
+    Object.freeze(last);
+    expect(Object.isFrozen(last)).toBeTrue();
+    copy.name115 = 13;
+    expect(last.name115).toBe(115);
+});
