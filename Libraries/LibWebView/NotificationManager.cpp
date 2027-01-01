@@ -77,6 +77,7 @@ void NotificationManager::show(WebContentPage& page, u64 page_notification_id, W
         .traversable = page.traversable().make_weak_ptr<CanonicalTraversable>(),
         .tag = data.tag,
         .is_private = page.view().session().is_private(),
+        .session_id = page.view().session().id(),
     };
 
     // Same origin and same tag take the place of the earlier notification (the spec's oldNotification): Its page
@@ -85,7 +86,7 @@ void NotificationManager::show(WebContentPage& page, u64 page_notification_id, W
     if (!data.tag.is_empty()) {
         for (size_t index = 0; index < m_records.size(); ++index) {
             auto const& existing = m_records[index];
-            if (existing.tag == data.tag && existing.is_private == record.is_private && existing.origin.is_same_origin(origin)) {
+            if (existing.tag == data.tag && existing.session_id == record.session_id && existing.origin.is_same_origin(origin)) {
                 replaces = existing.id;
                 report_closed(existing, false);
                 m_records.remove(index);
@@ -97,12 +98,12 @@ void NotificationManager::show(WebContentPage& page, u64 page_notification_id, W
     // An origin shows a bounded number of notifications at a time; the oldest makes room for a new one.
     size_t live_for_origin = 0;
     for (auto const& existing : m_records) {
-        if (existing.is_private == record.is_private && existing.origin.is_same_origin(origin))
+        if (existing.session_id == record.session_id && existing.origin.is_same_origin(origin))
             ++live_for_origin;
     }
     while (live_for_origin >= max_live_notifications_per_origin) {
         for (size_t index = 0; index < m_records.size(); ++index) {
-            if (m_records[index].is_private == record.is_private && m_records[index].origin.is_same_origin(origin)) {
+            if (m_records[index].session_id == record.session_id && m_records[index].origin.is_same_origin(origin)) {
                 close_record_from_browser(index);
                 --live_for_origin;
                 break;

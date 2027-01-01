@@ -114,7 +114,7 @@ TEST_CASE(an_extension_key_alone_does_not_make_a_page_host)
     VERIFY(renderer.client->prepare_to_host(document, WebView::WebContentClient::ProcessUse::New));
 
     EXPECT(renderer.client->hosted_extension() == extension);
-    EXPECT(!WebView::WebContentClient::process_hosting_extension({ IsolationKey::Extension { extension->uuid() } }, WebView::IsPrivate::No));
+    EXPECT(!WebView::WebContentClient::process_hosting_extension({ IsolationKey::Extension { extension->uuid() } }, WebView::Application::default_session()));
 }
 
 TEST_CASE(tab_sharing_skips_about_blank_and_counts_error_pages)

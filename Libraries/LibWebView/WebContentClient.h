@@ -205,7 +205,7 @@ public:
     RefPtr<Extension> hosted_extension() const;
     RefPtr<Extension> extension_of_hosted_sandboxed_documents() const;
     // The process of the browsing session that hosts the extension pages with the key, if there is one.
-    static RefPtr<WebContentClient> process_hosting_extension(IsolationKey const&, IsPrivate);
+    static RefPtr<WebContentClient> process_hosting_extension(IsolationKey const&, BrowsingSession const&);
     // Returns nullptr if the document's tab can share none of the processes of the browsing session.
     static RefPtr<WebContentClient> process_to_share_tabs_with(CanonicalDocument const&, BrowsingSession const&);
     bool can_reuse_for_first_document_of_tab(CanonicalDocument const&) const;

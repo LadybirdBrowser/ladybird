@@ -582,13 +582,13 @@ ErrorOr<NonnullRefPtr<WebContentPage>> CanonicalTraversable::obtain_page_to_host
         return display_page.release_nonnull();
 
     auto current_entry = m_session_history.entry_descriptor(m_session_history.current_entry());
-    auto page = TRY(obtain_page_for_navigable(*this, move(host), move(current_entry), view->is_private()));
+    auto page = TRY(obtain_page_for_navigable(*this, move(host), move(current_entry), view->session()));
     give_stand_in_its_opener(page);
     view->prepare_page_for_tab(page);
     return page;
 }
 
-ErrorOr<NonnullRefPtr<WebContentPage>> CanonicalTraversable::obtain_page_for_navigable(CanonicalNavigable& navigable, RefPtr<WebContentClient> host, Web::HTML::SessionHistoryEntryDescriptor current_entry, IsPrivate is_private)
+ErrorOr<NonnullRefPtr<WebContentPage>> CanonicalTraversable::obtain_page_for_navigable(CanonicalNavigable& navigable, RefPtr<WebContentClient> host, Web::HTML::SessionHistoryEntryDescriptor current_entry, BrowsingSession& session)
 {
     RefPtr<WebContentPage> page;
     if (host) {
@@ -601,7 +601,7 @@ ErrorOr<NonnullRefPtr<WebContentPage>> CanonicalTraversable::obtain_page_for_nav
         host->async_create_embedded_page(page_id, remote_navigable_graph(), navigable.id(), move(current_entry), system_visibility_state());
         page = host->register_embedded_page(page_id, *this);
     } else {
-        page = TRY(Application::the().open_page_for_navigable_in_new_process(navigable, move(current_entry), is_private));
+        page = TRY(Application::the().open_page_for_navigable_in_new_process(navigable, move(current_entry), session));
     }
 
     represent_group_in(page->client());

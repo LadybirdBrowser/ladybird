@@ -107,7 +107,7 @@ static void take_browser_system_theme(View const& view, Core::AnonymousBuffer co
 }
 
 View::View(InitialState initial_state)
-    : ViewImplementation(initial_state.is_private)
+    : ViewImplementation(initial_state.is_private, move(initial_state.session))
     , m_system_theme(move(initial_state.system_theme))
     , m_screen_rects(move(initial_state.screen_rects))
     , m_websites_prefer_dark(initial_state.websites_prefer_dark)
@@ -142,6 +142,7 @@ View::InitialState View::initial_state_for_related_view() const
 {
     return {
         .is_private = is_private(),
+        .session = session(),
         .device_pixel_ratio = device_pixel_ratio(),
         .maximum_frames_per_second = maximum_frames_per_second(),
         .display_id = display_id(),
