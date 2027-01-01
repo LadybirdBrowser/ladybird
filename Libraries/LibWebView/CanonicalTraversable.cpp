@@ -1738,6 +1738,9 @@ void CanonicalTraversable::send_displayed_document_unload_task(HistoryOperation&
         endpoint->history_requests().track([weak_this = make_weak_ptr<CanonicalTraversable>(), endpoint, operation_id = operation.operation_id, navigable_id = changing_navigable.id](IPC::ReplyOr<Messages::WebContentServer::UnloadDisplayedDocumentAndApplyChangingNavigableContinuationResponse> reply) {
             if (!weak_this)
                 return;
+            // NB: The connection can be lost just before the loss of its page is handled. The tab goes on to the document then.
+            if (navigable_id == weak_this->id() && reply.is_error() && endpoint->is_open() && !endpoint->client().is_open())
+                return;
             if (reply.is_error() || !endpoint->is_open())
                 return weak_this->changing_navigable_job_did_not_reply(operation_id, navigable_id);
             weak_this->did_receive_changing_navigable_continuation_applied(*endpoint, operation_id, navigable_id, reply.value().take_activated_navigable_state(), reply.value().take_previous_entry_persisted_state());
