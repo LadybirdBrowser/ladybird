@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const headers = { "Content-Type": "text/html" };
+        const account = await server.createEcho("GET", "/entry-url/account", {
+            status: 200,
+            headers,
+            body: `<!DOCTYPE html><script>parent.postMessage(origin, "*");<\/script>`,
+        });
+        const upload = await server.createEcho("GET", "/entry-url/uploads/page", {
+            status: 200,
+            headers: { ...headers, "Content-Security-Policy": "sandbox allow-scripts" },
+            body: `<!DOCTYPE html><script>
+                addEventListener("load", () => {
+                    const upload = location.href;
+                    history.replaceState(null, "", ${JSON.stringify(account)});
+                    location.reload();
+                    history.replaceState(null, "", upload);
+                });
+            <\/script>`,
+        });
+
+        const directory = new URL(".", account).href;
+        const relativeToDirectory = url => url.replace(directory, "");
+
+        const frame = document.createElement("iframe");
+        const reloaded = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        frame.src = upload;
+        document.body.append(frame);
+        println(`Reloaded with another origin: ${(await reloaded) !== "null"}`);
+        await internals.flushSessionHistoryTraversalQueue();
+
+        const frameWindow = frame.contentWindow;
+        println(`Entry URL: ${relativeToDirectory(frameWindow.navigation.currentEntry.url)}`);
+
+        frameWindow.history.pushState(null, "", "?pushed");
+        await internals.flushSessionHistoryTraversalQueue();
+        const wentBack = new Promise(resolve => frameWindow.addEventListener("popstate", resolve, { once: true }));
+        history.back();
+        await wentBack;
+        println(`URL after going back: ${relativeToDirectory(frameWindow.location.href)}`);
+        println(`Script URL after going back: ${relativeToDirectory(new URL("script.js", frameWindow.document.baseURI).href)}`);
+        frame.remove();
+    });
+</script>

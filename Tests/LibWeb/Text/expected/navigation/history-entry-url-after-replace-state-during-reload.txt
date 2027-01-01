@@ -1,0 +1,4 @@
+Reloaded with another origin: true
+Entry URL: account
+URL after going back: account
+Script URL after going back: script.js
