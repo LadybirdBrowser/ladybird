@@ -544,41 +544,54 @@ fn static_payload_type_encoding(payload_type: u8) -> Option<&'static str> {
 }
 
 /// webrtc-rs requires an rtpmap line for every listed payload type, including static ones.
-fn add_rtpmap_lines_for_static_payload_types(sdp: &str) -> String {
+fn normalize_rtp_payload_types(sdp: &str) -> String {
     let line_ending = if sdp.contains("\r\n") { "\r\n" } else { "\n" };
     let mut result = String::with_capacity(sdp.len());
     let mut section: Vec<&str> = Vec::new();
 
     let flush = |section: &mut Vec<&str>, result: &mut String| {
-        for line in section.iter() {
-            result.push_str(line);
-        }
         let Some(media) = section.first().and_then(|line| line.trim_end().strip_prefix("m=")) else {
-            section.clear();
+            result.extend(section.drain(..));
             return;
         };
         // NB: webrtc-rs splits on any whitespace, so this does too.
         let fields: Vec<&str> = media.split_whitespace().collect();
         if fields.len() < 4 || !fields[2].contains("RTP") {
-            section.clear();
+            result.extend(section.drain(..));
             return;
         }
-        let mapped: std::collections::HashSet<&str> = section
+        let mapped: std::collections::HashSet<u8> = section
             .iter()
             .filter_map(|line| line.trim_end().strip_prefix("a=rtpmap:"))
-            .filter_map(|rest| rest.split_whitespace().next())
+            .filter_map(|rest| rest.split_whitespace().next()?.parse().ok())
             .collect();
+        let mut formats = Vec::new();
+        let mut mappings = String::new();
+        for &format in &fields[3..] {
+            if let Ok(payload_type) = format.parse::<u8>()
+                && !mapped.contains(&payload_type)
+            {
+                let Some(encoding) = static_payload_type_encoding(payload_type) else {
+                    continue;
+                };
+                mappings.push_str(&format!("a=rtpmap:{format} {encoding}{line_ending}"));
+            }
+            formats.push(format);
+        }
+        if !formats.is_empty() && formats.len() != fields.len() - 3 {
+            result.push_str(&format!(
+                "m={} {}{line_ending}",
+                fields[..3].join(" "),
+                formats.join(" ")
+            ));
+            result.extend(section.iter().skip(1).copied());
+        } else {
+            result.extend(section.iter().copied());
+        }
         if !result.ends_with('\n') {
             result.push_str(line_ending);
         }
-        for payload_type in &fields[3..] {
-            if mapped.contains(payload_type) {
-                continue;
-            }
-            if let Some(encoding) = payload_type.parse().ok().and_then(static_payload_type_encoding) {
-                result.push_str(&format!("a=rtpmap:{payload_type} {encoding}{line_ending}"));
-            }
-        }
+        result.push_str(&mappings);
         section.clear();
     };
 
@@ -1634,7 +1647,7 @@ async fn apply_description(
     let sdp = if is_local {
         sdp
     } else {
-        add_rtpmap_lines_for_static_payload_types(&remove_unusable_candidates(&sdp))
+        normalize_rtp_payload_types(&remove_unusable_candidates(&sdp))
     };
     let extracted_candidates = if !is_local {
         extract_candidate_lines(&sdp)
@@ -2184,7 +2197,7 @@ mod tests {
                         m=audio 9 UDP/TLS/RTP/SAVPF 111 9 13 0\r\na=rtpmap:111 opus/48000/2\r\na=rtpmap:0 PCMU/8000\r\n\
                         a=rtpmap:9 G722/8000\r\na=rtpmap:13 CN/8000\r\n\
                         m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=sctp-port:5000\r\n";
-        assert_eq!(super::add_rtpmap_lines_for_static_payload_types(sdp), expected);
+        assert_eq!(super::normalize_rtp_payload_types(sdp), expected);
     }
 
     #[test]
@@ -2192,13 +2205,20 @@ mod tests {
         let sdp = "v=0\r\nm=audio  9 UDP/TLS/RTP/SAVPF 111\t13\r\na=rtpmap:111 opus/48000/2\r\n";
         let expected =
             "v=0\r\nm=audio  9 UDP/TLS/RTP/SAVPF 111\t13\r\na=rtpmap:111 opus/48000/2\r\na=rtpmap:13 CN/8000\r\n";
-        assert_eq!(super::add_rtpmap_lines_for_static_payload_types(sdp), expected);
+        assert_eq!(super::normalize_rtp_payload_types(sdp), expected);
+    }
+
+    #[test]
+    fn payload_types_are_mapped_by_their_numbers() {
+        let sdp = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 0111 101\r\na=sendrecv\r\na=rtpmap:111 opus/48000/2\r\n";
+        let expected = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 0111\r\na=sendrecv\r\na=rtpmap:111 opus/48000/2\r\n";
+        assert_eq!(super::prepare_remote_sdp(sdp), expected);
     }
 
     #[test]
     fn an_sdp_with_every_rtpmap_line_is_unchanged() {
         let sdp = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111 101\r\na=rtpmap:111 opus/48000/2\r\na=rtpmap:101 telephone-event/8000\r\n";
-        assert_eq!(super::add_rtpmap_lines_for_static_payload_types(sdp), sdp);
+        assert_eq!(super::normalize_rtp_payload_types(sdp), sdp);
     }
 
     use super::*;
