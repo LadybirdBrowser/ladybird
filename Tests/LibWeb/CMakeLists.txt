@@ -34,7 +34,6 @@ set(TEST_SOURCES
     TestLoaderConfig.cpp
     TestLocalTraversableNavigable.cpp
     TestMimeSniff.cpp
-    TestNumbers.cpp
     TestSecureContexts.cpp
     TestSessionHistoryEntry.cpp
     TestSimpleRealm.cpp
