@@ -747,23 +747,15 @@ void PageClient::set_zoom_level(double zoom_level)
 
 void PageClient::request_frame()
 {
-    Web::HTML::main_thread_event_loop().request_rendering_update();
-
-    if (m_rendering_opportunity_granted)
-        return;
-
-    if (m_rendering_update_requested) {
-        request_rendering_opportunity_if_needed();
-        return;
-    }
-
-    m_rendering_update_requested = true;
+    Web::HTML::main_thread_event_loop().note_rendering_update_request(m_rendering_request != RenderingRequest::None);
+    if (m_rendering_request == RenderingRequest::None)
+        m_rendering_request = RenderingRequest::Pending;
     request_rendering_opportunity_if_needed();
 }
 
 void PageClient::request_rendering_opportunity_if_needed()
 {
-    if (!m_rendering_update_requested)
+    if (m_rendering_request != RenderingRequest::Pending)
         return;
     if (m_manual_rendering_opportunities)
         return;
@@ -874,7 +866,7 @@ void PageClient::frame_timer_fired()
         return;
     }
 
-    if (purpose == FrameTimerPurpose::LocalFallback && m_rendering_update_requested) {
+    if (purpose == FrameTimerPurpose::LocalFallback && m_rendering_request == RenderingRequest::Pending) {
         auto frames_come_at_any_time = is_headless() && Web::HTML::Window::in_test_mode() && !m_frame_rate_capped;
         auto cadence = frames_come_at_any_time ? 0.0 : 1000.0 / m_maximum_frames_per_second;
         grant_rendering_opportunity(now, Web::HTML::EventLoop::RenderingOpportunitySource::LocalTimer, cadence, false);
@@ -917,8 +909,7 @@ bool PageClient::rendered_display_tick_already(double frame_time, double display
 
 void PageClient::grant_rendering_opportunity(double frame_time, Web::HTML::EventLoop::RenderingOpportunitySource source, Optional<double> cadence, bool is_display_tick)
 {
-    m_rendering_update_requested = false;
-    m_rendering_opportunity_granted = true;
+    m_rendering_request = RenderingRequest::Granted;
     m_granted_rendering_opportunity_time = frame_time;
     m_granted_rendering_opportunity_source = source;
     m_granted_rendering_opportunity_cadence = cadence;
@@ -930,22 +921,19 @@ void PageClient::grant_rendering_opportunity(double frame_time, Web::HTML::Event
 
 void PageClient::deliver_granted_rendering_opportunity()
 {
-    VERIFY(m_rendering_opportunity_granted);
-    VERIFY(m_granted_rendering_opportunity_time.has_value());
-    if (!Web::HTML::main_thread_event_loop().rendering_opportunity(*m_granted_rendering_opportunity_time, m_granted_rendering_opportunity_source)) {
-        m_rendering_opportunity_granted = false;
-        m_granted_rendering_opportunity_time.clear();
-        m_granted_rendering_opportunity_cadence.clear();
-        m_rendering_update_requested = true;
-    }
+    VERIFY(m_rendering_request == RenderingRequest::Granted);
+    if (!Web::HTML::main_thread_event_loop().rendering_opportunity(m_granted_rendering_opportunity_time, m_granted_rendering_opportunity_source))
+        m_rendering_request = RenderingRequest::Pending;
 }
 
 void PageClient::will_begin_rendering_update()
 {
     // AD-HOC: WebContent learns of one opportunity at a time, so a queued update renders at the latest opportunity on
     //         the cadence of the granted one.
-    if (m_rendering_opportunity_granted) {
-        auto rendered_opportunity = *m_granted_rendering_opportunity_time;
+    m_rendering_opportunity_for_current_update = m_rendering_request == RenderingRequest::Granted;
+    if (m_rendering_opportunity_for_current_update) {
+        m_rendering_request = RenderingRequest::None;
+        auto rendered_opportunity = m_granted_rendering_opportunity_time;
         if (m_granted_rendering_opportunity_cadence.has_value()) {
             auto now = Web::HighResolutionTime::unsafe_shared_current_time();
             auto cadence = *m_granted_rendering_opportunity_cadence;
@@ -960,10 +948,6 @@ void PageClient::will_begin_rendering_update()
         else
             m_last_rendered_display_tick.clear();
     }
-    m_rendering_opportunity_for_current_update = m_rendering_opportunity_granted;
-    m_rendering_opportunity_granted = false;
-    m_granted_rendering_opportunity_time.clear();
-    m_granted_rendering_opportunity_cadence.clear();
 }
 
 // The popup of an extension is as big as its content, which the browser keeps within its limits: as wide as the
@@ -1029,7 +1013,7 @@ void PageClient::report_first_paints()
 
 bool PageClient::has_rendering_opportunity() const
 {
-    return m_rendering_opportunity_granted || m_rendering_opportunity_for_current_update;
+    return m_rendering_request == RenderingRequest::Granted || m_rendering_opportunity_for_current_update;
 }
 
 void PageClient::did_finish_rendering_update()
@@ -1037,7 +1021,7 @@ void PageClient::did_finish_rendering_update()
     m_rendering_opportunity_for_current_update = false;
     report_preferred_size_if_changed();
     report_first_paints();
-    if (m_rendering_opportunity_granted) {
+    if (m_rendering_request == RenderingRequest::Granted) {
         deliver_granted_rendering_opportunity();
         return;
     }
@@ -1050,25 +1034,36 @@ void PageClient::set_manual_rendering_opportunities(bool enabled)
         return;
 
     m_manual_rendering_opportunities = enabled;
-    if (enabled) {
-        m_frame_timer->stop();
-        m_frame_timer_purpose = FrameTimerPurpose::Inactive;
-        m_compositor_rendering_opportunity_outstanding = false;
-        if (m_rendering_opportunity_granted)
-            m_rendering_update_requested = true;
-        m_rendering_opportunity_granted = false;
-        m_granted_rendering_opportunity_time.clear();
-        m_granted_rendering_opportunity_cadence.clear();
+    if (!enabled) {
+        request_rendering_opportunity_if_needed();
         return;
     }
 
-    request_rendering_opportunity_if_needed();
+    m_frame_timer->stop();
+    m_frame_timer_purpose = FrameTimerPurpose::Inactive;
+    m_compositor_rendering_opportunity_outstanding = false;
+    if (m_rendering_request != RenderingRequest::Granted)
+        return;
+
+    m_rendering_request = RenderingRequest::Pending;
+    bool another_page_has_grant = false;
+    m_owner.for_each_page([&](PageClient& page) {
+        if (page.m_rendering_request == RenderingRequest::Granted)
+            another_page_has_grant = true;
+    });
+    if (another_page_has_grant || !Web::HTML::main_thread_event_loop().remove_queued_rendering_task())
+        return;
+
+    // Pages that requested a frame while the task was queued rely on its completion to schedule their opportunities.
+    m_owner.for_each_page([](PageClient& page) {
+        page.request_rendering_opportunity_if_needed();
+    });
 }
 
 void PageClient::inject_rendering_opportunity(double frame_time, Optional<double> cadence, bool is_display_tick)
 {
     VERIFY(m_manual_rendering_opportunities);
-    if (!m_rendering_update_requested || m_rendering_opportunity_granted)
+    if (m_rendering_request != RenderingRequest::Pending)
         return;
 
     if (is_display_tick && cadence.has_value() && rendered_display_tick_already(frame_time, *cadence))

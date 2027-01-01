@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="frame-in-flight/frame-in-flight.js"></script>
+<script>
+    async function checkRequests(popup) {
+        const callbacks = [];
+        requestAnimationFrame(() => callbacks.push("before trace"));
+
+        internals.beginRenderingTrace();
+        requestAnimationFrame(() => callbacks.push("after trace"));
+        popup.requestAnimationFrame(() => callbacks.push("popup"));
+        const requests = internals.takeRenderingTrace();
+
+        internals.injectRenderingOpportunity(performance.now());
+        popup.internals.injectRenderingOpportunity(popup.performance.now());
+        internals.setManualRenderingOpportunities(false);
+        internals.setManualRenderingOpportunities(true);
+        internals.beginRenderingTrace();
+        popup.requestAnimationFrame(() => callbacks.push("still granted"));
+        const granted = internals.takeRenderingTrace();
+        await nextTask();
+        const afterPopup = callbacks.join(", ");
+        internals.injectRenderingOpportunity(performance.now());
+        await nextTask();
+
+        println(requests.trim());
+        println(`with popup grant: ${granted.trim()}`);
+        println(`after popup opportunity: ${afterPopup}`);
+        println(`callbacks: ${callbacks.join(", ")}`);
+    }
+
+    promiseTest(async () => {
+        const popup = window.open("about:blank", "_blank");
+        await twoFramesLanded();
+        internals.setManualRenderingOpportunities(true);
+        await withRenderingRequestsDrained(popup, () => checkRequests(popup));
+        internals.setManualRenderingOpportunities(false);
+        popup.close();
+    });
+</script>

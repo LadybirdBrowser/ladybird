@@ -40,6 +40,28 @@ function nextFrame() {
     return new Promise(resolve => requestAnimationFrame(() => resolve()));
 }
 
+// An idle scheduler can still have a grant awaiting its rendering task. Wait for each update to start before
+// probing again, and run the test in the same turn as the first injection that finds no request.
+async function withRenderingRequestsDrained(target, run) {
+    target.internals.setManualRenderingOpportunities(true);
+    try {
+        for (;;) {
+            while (internals.frameSchedulerState() !== "idle") await nextTask();
+            if (target.document.hidden) throw new Error("A hidden page can't take a rendering opportunity");
+            internals.beginRenderingTrace();
+            target.internals.injectRenderingOpportunity(target.performance.now());
+            if (!internals.takeRenderingTrace().includes("opportunity")) return await run();
+
+            do {
+                internals.beginRenderingTrace();
+                await nextTask();
+            } while (!internals.takeRenderingTrace().split("\n").includes("update"));
+        }
+    } finally {
+        target.internals.setManualRenderingOpportunities(false);
+    }
+}
+
 async function twoFrames() {
     await nextFrame();
     await nextFrame();

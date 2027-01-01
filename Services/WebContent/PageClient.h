@@ -178,6 +178,12 @@ private:
     virtual void visit_edges(GC::Cell::Visitor&) override;
     virtual void finalize() override;
 
+    enum class RenderingRequest {
+        None,
+        Pending,
+        Granted,
+    };
+
     enum class FrameTimerPurpose {
         Inactive,
         LocalFallback,
@@ -493,16 +499,15 @@ private:
     Optional<double> m_last_scheduled_frame_dispatch_time;
     double m_last_rendering_opportunity_frame_interval { 1000.0 / 60.0 };
     double m_compositor_watchdog_deadline { 0 };
-    bool m_rendering_update_requested { false };
+    RenderingRequest m_rendering_request { RenderingRequest::None };
     bool m_compositor_rendering_opportunity_outstanding { false };
-    bool m_rendering_opportunity_granted { false };
     bool m_rendering_opportunity_for_current_update { false };
     bool m_manual_rendering_opportunities { false };
     Optional<Gfx::IntSize> m_last_reported_preferred_size;
     Optional<Gfx::Color> m_last_reported_background_color;
     bool m_has_reported_first_paint { false };
     bool m_has_reported_first_contentful_paint { false };
-    Optional<double> m_granted_rendering_opportunity_time;
+    double m_granted_rendering_opportunity_time { 0 };
     // Cadence in milliseconds. Zero means uncapped. An absent value means the cadence is unknown.
     Optional<double> m_granted_rendering_opportunity_cadence;
     bool m_granted_rendering_opportunity_is_display_tick { false };
