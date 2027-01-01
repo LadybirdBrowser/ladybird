@@ -13,7 +13,6 @@ use libjs_rust::api::{ArrayBuffer, Gc, MarkedVec, Object, PropertyKey, ThrowComp
 use super::authenticator_assertion_response::AuthenticatorAssertionResponse;
 use super::authenticator_attestation_response::AuthenticatorAttestationResponse;
 use super::authenticator_response::array_buffer_from_bytes;
-use super::ceremony::is_user_verifying_platform_authenticator_available;
 use crate::bindings::conversions::{BufferSource, ToJs, record_to_js, sequence_to_js};
 use crate::bindings::environment_settings_object::current_settings_object;
 use crate::bindings::global_object::window_from_global_object;
@@ -471,7 +470,7 @@ impl PublicKeyCredential {
         // user-verifying platform authenticators. If any are discovered, the promise is resolved with the value of
         // true. Otherwise, the promise is resolved with the value of false.
         let is_available = window_from_global_object(current_settings_object(cx.vm()).global_object())
-            .is_some_and(|window| is_user_verifying_platform_authenticator_available(&window));
+            .is_some_and(|window| window.page_client().has_user_verifying_platform_authenticator());
         Ok(StoredPromise::create_resolved(cx.vm(), cx.realm(), is_available).load(cx))
     }
 
@@ -485,7 +484,7 @@ impl PublicKeyCredential {
         // NB: The built-in authenticator verifies the user and keeps discoverable credentials, so it is a passkey
         //     platform authenticator when it is a user-verifying platform authenticator.
         let has_platform_authenticator = window_from_global_object(current_settings_object(cx.vm()).global_object())
-            .is_some_and(|window| is_user_verifying_platform_authenticator_available(&window));
+            .is_some_and(|window| window.page_client().has_user_verifying_platform_authenticator());
         let capabilities = vec![
             ("conditionalCreate", false),
             ("conditionalGet", true),

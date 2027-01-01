@@ -194,7 +194,6 @@ set(SOURCES
     UIEvents/MouseEvent.cpp
     ViewTransition/ViewTransition.cpp
     WebLocks/AbstractOperations.cpp
-    WebAuthentication/Ceremony.cpp
     WebAudio/AudioWorkletGlobalScope.cpp
     WebAudio/AudioServerConnection.cpp
     WebAudio/MediaStreamAudioSourceNode.cpp

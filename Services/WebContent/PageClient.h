@@ -354,10 +354,6 @@ private:
     virtual void page_did_request_show_notification(u64 notification_id, Web::HTML::CrossProcessId document_id, Web::NotificationsAPI::NotificationData const&, RefPtr<Gfx::Bitmap const> icon, GC::Ref<GC::Function<void(bool)>>) override;
     virtual String page_did_make_request_for_testing(StringView action, ReadonlySpan<String> arguments) override;
     virtual void page_did_request_extension_change_for_testing(String const& action, String const& argument, GC::Ref<GC::Function<void(String)>> on_answer) override;
-    virtual u64 page_did_request_make_credential(Web::HTML::CrossProcessId document_id, Web::WebAuthentication::MakeCredentialRequest const&, MakeCredentialCallback) override;
-    virtual u64 page_did_request_get_assertion(Web::HTML::CrossProcessId document_id, Web::WebAuthentication::GetAssertionRequest const&, GetAssertionCallback) override;
-    virtual void page_did_cancel_web_authentication_requests_of_document(Web::HTML::CrossProcessId) override;
-    virtual void page_did_cancel_web_authentication_request(u64 request_id) override;
     virtual void page_did_focus_web_authentication_field(Web::HTML::CrossProcessId document_id) override;
     virtual bool page_did_request_is_user_verifying_platform_authenticator_available() override;
     virtual void page_did_finish_test(Utf16String const& text) override;
@@ -417,7 +413,7 @@ private:
     void setup_palette();
     ConnectionFromClient& client() const;
     virtual void post_to_browser(IPC::MessageBuffer&) override;
-    virtual void request_from_browser(IPC::MessageBuffer&, i32 response_message_id, Function<void(IPC::ReplyOr<IPC::FfiRawMessage>)>) override;
+    virtual void request_from_browser(IPC::MessageBuffer&, i32 response_message_id, IPC::ReplyScope*, Function<void(IPC::ReplyOr<IPC::FfiRawMessage>)>) override;
     void send_dom_mutation(Web::DOM::Node const& target, WebView::Mutation mutation);
     Optional<u64> prepare_text_fragment_generation(GC::Ptr<Web::DOM::Range>);
 
@@ -438,16 +434,6 @@ private:
     IPC::ReplyScope m_geolocation_request;
     IPC::ReplyScope m_picker_request;
     IPC::ReplyScope m_select_dropdown_request;
-    struct WebAuthenticationRequest {
-        AK_ALLOC_WITH_KMALLOC;
-        u64 id { 0 };
-        Web::HTML::CrossProcessId document_id;
-        IPC::ReplyScope scope;
-    };
-    u64 m_next_web_authentication_request_id { 0 };
-    Vector<NonnullOwnPtr<WebAuthenticationRequest>> m_web_authentication_requests;
-    template<typename Result>
-    IPC::ReplyCallback<Result> track_web_authentication_request(u64 request_id, Web::HTML::CrossProcessId, GC::Ref<GC::Function<void(Result const&)>>);
     Web::PageId m_id { 0 };
     bool m_has_pending_input_method_state_update { false };
     u64 m_next_text_fragment_generation_id { 1 };

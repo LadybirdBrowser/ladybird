@@ -27,6 +27,7 @@ use crate::bindings::promise::OnceSteps;
 use crate::dom::document::CppDocument;
 use crate::media_session::active_media_session::ActiveMediaSession;
 use crate::picture_in_picture::picture_in_picture_controller::PictureInPictureController;
+use crate::web_authentication::ceremony::PendingCeremony;
 use crate::webdriver::input_commands::WebDriverInput;
 
 unsafe extern "C" {
@@ -55,6 +56,8 @@ pub(crate) struct PageState {
     pub(crate) picture_in_picture: PictureInPictureController,
     pub(super) text_services: TextServices,
     pub(super) translation: Translation,
+    /// The ceremonies that the documents of the page wait for.
+    pub(crate) web_authentication_ceremonies: GcRefCell<Vec<Gc<EmbedderCell<PendingCeremony>>>>,
     pub(crate) webdriver_input: WebDriverInput,
 }
 
@@ -117,6 +120,7 @@ pub extern "C" fn web_page_state_create(
         picture_in_picture: PictureInPictureController::default(),
         text_services: TextServices::default(),
         translation: Translation::default(),
+        web_authentication_ceremonies: GcRefCell::default(),
         webdriver_input: WebDriverInput::default(),
     });
     state.active_media_session.set_page(page.vm(), state);

@@ -122,7 +122,7 @@ impl CredentialsContainer {
         //              with a "NotAllowedError" DOMException.
 
         // 13. Let sameOriginWithAncestors be true if settings is same-origin with its ancestors, and false otherwise.
-        let same_origin_with_ancestors = is_same_origin_with_its_ancestors(&document);
+        let same_origin_with_ancestors = is_same_origin_with_its_ancestors(cx.vm(), &document);
 
         // 14. For each interface in options' relevant credential interface objects:
         //     1. Let permission be the interface's [[type]] Get Permissions Policy.
@@ -218,7 +218,7 @@ impl CredentialsContainer {
 
         // 7. Let sameOriginWithAncestors be true if the current settings object is same-origin with its ancestors,
         //    and false otherwise.
-        let same_origin_with_ancestors = is_same_origin_with_its_ancestors(&document);
+        let same_origin_with_ancestors = is_same_origin_with_its_ancestors(cx.vm(), &document);
 
         // 8. Let interfaces be the set of options' relevant credential interface objects.
         // 9. Return a promise rejected with a "NotSupportedError" DOMException if any of the following statements

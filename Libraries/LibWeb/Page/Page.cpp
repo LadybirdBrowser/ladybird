@@ -22,6 +22,7 @@
 #include <LibIPC/Encoder.h>
 #include <LibIPC/RawAttachment.h>
 #include <LibIPC/RawMessage.h>
+#include <LibIPC/ReplyScope.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -2099,7 +2100,10 @@ void web_page_hosted_navigables(Page const&, void* navigables, void (*on_navigab
 u64 web_page_client_id(PageClient const&);
 void web_page_client_allocate_cross_process_id(PageClient&, HTML::CrossProcessId&);
 void web_page_client_post_to_browser(PageClient&, ReadonlyBytes message, ReadonlySpan<IPC::RawAttachment>);
-void web_page_client_request_from_browser(PageClient&, ReadonlyBytes request, ReadonlySpan<IPC::RawAttachment>, i32 response_message_id, void* context, void (*on_reply)(void* context, IPC::FfiRawMessage const*), void (*destroy_context)(void*));
+void web_page_client_request_from_browser(PageClient&, ReadonlyBytes request, ReadonlySpan<IPC::RawAttachment>, i32 response_message_id, IPC::ReplyScope*, void* context, void (*on_reply)(void* context, IPC::FfiRawMessage const*), void (*destroy_context)(void*));
+IPC::ReplyScope* web_page_client_create_request_scope();
+void web_page_client_delete_request_scope(IPC::ReplyScope*);
+bool web_page_client_has_user_verifying_platform_authenticator(PageClient&);
 double web_page_client_device_pixels_per_css_pixel(PageClient const&);
 u64 web_page_client_audio_playback_group(PageClient&);
 double web_page_client_maximum_frames_per_second(PageClient const&);
@@ -2231,12 +2235,27 @@ void web_page_client_post_to_browser(PageClient& page_client, ReadonlyBytes mess
     page_client.post_to_browser(buffer);
 }
 
-void web_page_client_request_from_browser(PageClient& page_client, ReadonlyBytes request, ReadonlySpan<IPC::RawAttachment> attachments, i32 response_message_id, void* context, void (*on_reply)(void* context, IPC::FfiRawMessage const*), void (*destroy_context)(void*))
+void web_page_client_request_from_browser(PageClient& page_client, ReadonlyBytes request, ReadonlySpan<IPC::RawAttachment> attachments, i32 response_message_id, IPC::ReplyScope* scope, void* context, void (*on_reply)(void* context, IPC::FfiRawMessage const*), void (*destroy_context)(void*))
 {
     auto buffer = IPC::adopt_encoded_message(request, attachments);
-    page_client.request_from_browser(buffer, response_message_id, [context = Core::ForeignCallbackContext { context, destroy_context }, on_reply](IPC::ReplyOr<IPC::FfiRawMessage> reply) {
+    page_client.request_from_browser(buffer, response_message_id, scope, [context = Core::ForeignCallbackContext { context, destroy_context }, on_reply](IPC::ReplyOr<IPC::FfiRawMessage> reply) {
         on_reply(context.context(), reply.is_error() ? nullptr : &reply.value());
     });
+}
+
+IPC::ReplyScope* web_page_client_create_request_scope()
+{
+    return new IPC::ReplyScope;
+}
+
+void web_page_client_delete_request_scope(IPC::ReplyScope* scope)
+{
+    delete scope;
+}
+
+bool web_page_client_has_user_verifying_platform_authenticator(PageClient& page_client)
+{
+    return page_client.page_did_request_is_user_verifying_platform_authenticator_available();
 }
 
 double web_page_client_device_pixels_per_css_pixel(PageClient const& page_client)
