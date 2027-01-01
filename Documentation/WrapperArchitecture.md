@@ -352,21 +352,16 @@ In each case, keep the value as a `StoredValue` or a `StoredPromise`, and
 
 ## Window and Location cross-origin descriptors
 
-A Location keeps one cross-origin property descriptor map for all of its
-wrappers, as the host data slot of each wrapper holds the Location itself. A
-Window wrapper keeps a map of its own in a companion cell in its host data slot.
-Both are created on the first cross-origin property access and reached through
-`cross_origin_property_descriptor_map()` in the Rust bindings. Cached descriptor
-values and accessors are traced through the holder of the map, but they are not
-roots, so a wrapper/realm cycle can still be collected when nothing outside the
-cycle reaches it. This removes the need for world serials or detach-time pruning
-of the maps.
+The functions of a cached cross-origin property descriptor are of the realm that
+was current when script first read the property. So that realm keeps them, in a
+weak map keyed by the Location, the Window, or the navigable of a Window hosted
+by another process, see `cross_origin_property_descriptor_map()` in the Rust
+bindings. The object does not keep the realm alive, and the realm does not keep
+the object alive.
 
-The key of a cached descriptor holds the current realm where the specification
-has the current settings object, which the realms of all worlds share. A
-descriptor cached for one world cannot alias another world's descriptor because
-the worlds have different realms. The map holds the realm weakly, and its
-functions live only while something else keeps the realm alive.
+The specification has the current settings object in the key, which the realms of
+all worlds share. A descriptor cached for one world cannot alias another world's
+descriptor because the worlds have different realms.
 
 ## Accepted risks
 
@@ -390,11 +385,6 @@ functions live only while something else keeps the realm alive.
 - The clones of stored values and the mirrors of stored promises that script of
   another world reads are per realm, not per world. A getter reads them in the
   realm of its receiver, which is the same for one object in one world.
-- Cross-origin descriptor cache keys use raw environment-settings-object
-  addresses. This is accepted because the key is only used inside a descriptor
-  map owned by one live wrapper, and entries are not reused after the wrapper
-  dies. The raw addresses are identity tokens for same-lifetime cache lookup,
-  not owning references.
 
 ## Future implementation representation
 

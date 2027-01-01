@@ -17,7 +17,7 @@ use libjs_rust::api::{
 
 use crate::bindings::interface::implementation_of;
 use crate::bindings::platform_object::{ordinary_define_own_property_and_preserve_wrapper_if_needed, wrapper_and_vm};
-use crate::bindings::wrapper::web_bindings_preserve_identity_of_platform_object;
+use crate::bindings::wrapper::{web_bindings_preserve_identity_of_platform_object, wrapped_cell};
 use crate::html::cross_origin::{
     CrossOriginObject, cross_origin_get, cross_origin_get_own_property_helper, cross_origin_own_property_keys,
     cross_origin_property_fallback, cross_origin_security_error, cross_origin_set,
@@ -125,7 +125,8 @@ fn location_get_own_property(
     }
 
     // 2. Let property be CrossOriginGetOwnPropertyHelper(this, P).
-    let property = cross_origin_get_own_property_helper(vm, wrapper, CrossOriginObject::Location, property_key);
+    let location = wrapped_cell(wrapper).expect("a wrapper of a Location wraps it");
+    let property = cross_origin_get_own_property_helper(vm, location, CrossOriginObject::Location, property_key);
 
     // 3. If property is not undefined, then return property.
     if property.is_some() {

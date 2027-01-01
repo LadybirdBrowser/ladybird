@@ -116,6 +116,9 @@ pub(crate) struct RealmData {
     /// stored promise, if the realm is of a world that read such a promise of another world, see
     /// crate::bindings::world_value.
     pub(crate) world_promise_mirrors: RecordedCell<Option<Gc<WeakMap>>>,
+    /// The entries of [[CrossOriginPropertyDescriptorMap]] internal slots that script of the realm made, keyed by the
+    /// object with the slot, see crate::html::cross_origin.
+    pub(crate) cross_origin_property_descriptor_maps: RecordedCell<Option<Gc<WeakMap>>>,
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-global-import-map
     #[gc(untraced)]
     pub(crate) import_map: RefCell<ImportMap>,

@@ -7,99 +7,43 @@
 
 //! The cross-origin abstract operations of Window and Location objects,
 //! https://html.spec.whatwg.org/multipage/nav-history-apis.html#cross-origin-objects, which the security check of the
-//! bindings and the internal methods of Location and WindowProxy objects run. LibWeb's C++ code keeps the Window objects,
-//! and the maps of the [[CrossOriginPropertyDescriptorMap]] internal slot, whose entries this module makes and reads.
+//! bindings and the internal methods of Location and WindowProxy objects run.
 
-use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    Gc, Object, PropertyDescriptor, PropertyKey, RawNativeFunction, Throw, ThrowCompletionOr, Utf16View, Value, Vm,
-    call, host_data_of, set_host_data, utf16_formatted,
+    CellHeader, FunctionObject, Gc, Must, Object, PropertyDescriptor, PropertyKey, RawNativeFunction, Throw,
+    ThrowCompletionOr, Utf16View, Value, Vm, call, utf16_formatted,
 };
 
 use crate::bindings::Exception;
-use crate::bindings::conversions::window_proxy_from_object;
 use crate::bindings::dom_event_target::WindowOrRemoteWindow;
-use crate::bindings::environment_settings_object::{current_settings_object, relevant_settings_object};
+use crate::bindings::environment_settings_object::current_settings_object;
 #[cfg(web_idl_bindings)]
 use crate::bindings::generated;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{SecurityCheckType, implementation_if_wrapper};
+use crate::bindings::realm_data::{realm_data, weak_map_in};
 use crate::html::location::Location;
-use crate::html::window_proxy::window_proxy_core;
 
-unsafe extern "C" {
-    /// A new, empty HTML::CrossOriginPropertyDescriptorMap.
-    fn web_html_create_cross_origin_property_descriptor_map() -> NonNull<c_void>;
-
-    /// The entry of the map whose key is crossOriginKey, made of the current realm, the relevant settings object (null
-    /// for a Window hosted by another process) and the index of the property of the entry of CrossOriginProperties(O),
-    /// as its two values, if it contains one.
-    fn web_html_cross_origin_property_descriptor_map_get(
-        map: *mut c_void,
-        current_realm: *mut c_void,
-        relevant_settings_object: *mut c_void,
-        property: u8,
-        first: &mut u64,
-        second: &mut u64,
-    ) -> bool;
-
-    /// Creates an entry in the map with key crossOriginKey, made as for the above, and the two values.
-    fn web_html_cross_origin_property_descriptor_map_set(
-        map: *mut c_void,
-        current_realm: *mut c_void,
-        relevant_settings_object: *mut c_void,
-        property: u8,
-        first: u64,
-        second: u64,
-    );
-}
-
-/// The value of the [[CrossOriginPropertyDescriptorMap]] internal slot of O, a HTML::CrossOriginPropertyDescriptorMap,
-/// with O's relevant settings object, which is part of the key of each entry.
+/// The [[CrossOriginPropertyDescriptorMap]] of O for the current settings object: an object of the current realm that
+/// no script sees, whose own properties are the crossOriginDescs of O, each under its P.
 ///
-/// A Location holds the map for all of its wrappers, and a Window object holds its own in its host data. For a Window
-/// hosted by another process, O is the WindowProxy object, whose HTML::WindowProxy holds the map. The relevant settings
-/// object of that Window lives in the process hosting it, and is the same for every entry, so it is null.
-fn cross_origin_property_descriptor_map(platform_object: Gc<Object>) -> (*mut c_void, *mut c_void) {
-    if let Some(window_proxy) = window_proxy_from_object(platform_object) {
-        let window_proxy = window_proxy_core(&window_proxy);
-        assert!(
-            window_proxy.remote_navigable().is_some(),
-            "only the WindowProxy of a Window hosted by another process is O"
-        );
-        let map = window_proxy
-            .remote_cross_origin_property_descriptor_map()
-            .unwrap_or_else(|| {
-                // SAFETY: C++ returns a live map, which the WindowProxy keeps alive once it holds it.
-                unsafe {
-                    let map = web_html_create_cross_origin_property_descriptor_map();
-                    window_proxy.set_remote_cross_origin_property_descriptor_map(map);
-                    map
-                }
-            });
-        return (map.as_ptr(), core::ptr::null_mut());
+/// AD-HOC: The functions of a crossOriginDesc are of the current realm, which they keep alive. So that realm holds
+///         them, weakly keyed by O, and O does not keep alive the document of every script that ever read a
+///         cross-origin property of it. The realms of all wrapper worlds share the current settings object, and each
+///         has its own.
+fn cross_origin_property_descriptor_map(vm: &Vm, object: Gc<CellHeader>) -> Gc<Object> {
+    let current_realm = vm.current_realm().expect("there is a current realm");
+    let data = realm_data(vm, current_realm);
+    let maps = weak_map_in(vm, current_realm, &data.cross_origin_property_descriptor_maps);
+    if let Some(map) = maps.weak_map_get(object) {
+        return map.as_object();
     }
-    let location = implementation_if_wrapper::<Location>(platform_object);
-    let existing_map = match &location {
-        Some(location) => location.cross_origin_property_descriptor_map.get(),
-        None => host_data_of(&platform_object),
-    };
-    let map = existing_map.unwrap_or_else(|| {
-        // SAFETY: C++ returns a live map, which the Location or the object keeps alive once it holds it.
-        let map = unsafe { web_html_create_cross_origin_property_descriptor_map() };
-        match &location {
-            // SAFETY: The map is a live cell.
-            Some(location) => unsafe { location.cross_origin_property_descriptor_map.set(Some(map)) },
-            // SAFETY: The map is a live cell, and nothing else lives in the host data of a Window object.
-            None => unsafe { set_host_data(&platform_object, Some(map)) },
-        }
-        map
-    });
-    // NB: The relevant settings object of O, as the key identifies it, is the settings object of its realm.
-    (map.as_ptr(), relevant_settings_object(platform_object).as_ptr())
+    let map = Object::create(vm, current_realm, None);
+    maps.weak_map_set(vm, object, Value::from_object(map));
+    map
 }
 
 /// Whether O is a Location or a Window object, which is all that the cross-origin abstract operations need to know of
@@ -270,7 +214,7 @@ fn create_cross_origin_function(
     object: CrossOriginObject,
     entry: &CrossOriginProperty,
     kind: SecurityCheckType,
-) -> Gc<RawNativeFunction> {
+) -> Gc<FunctionObject> {
     // NB: The generated bindings implement the functions, which a build of the crate on its own leaves out.
     #[cfg(web_idl_bindings)]
     let behaviour = match object {
@@ -298,11 +242,7 @@ fn create_cross_origin_function(
         prefix,
         None,
     )
-}
-
-/// A function or undefined, as the value of a descriptor in the [[CrossOriginPropertyDescriptorMap]].
-fn optional_function_value(function: Option<Gc<RawNativeFunction>>) -> Value {
-    function.map_or(Value::UNDEFINED, Value::from_object)
+    .upcast()
 }
 
 // 7.2.3.2 CrossOriginPropertyFallback ( P ), https://html.spec.whatwg.org/multipage/browsers.html#crossoriginpropertyfallback-(-p-)
@@ -346,15 +286,15 @@ pub(crate) fn cross_origin_security_error(vm: &Vm, message: &str, property_key: 
 }
 
 // 7.2.3.4 CrossOriginGetOwnPropertyHelper ( O, P ), https://html.spec.whatwg.org/multipage/nav-history-apis.html#crossorigingetownpropertyhelper-(-o,-p-)
+/// `cell` is the Location or the Window, or the navigable of a Window hosted by another process.
 pub(crate) fn cross_origin_get_own_property_helper(
     vm: &Vm,
-    platform_object: Gc<Object>,
+    cell: Gc<CellHeader>,
     object: CrossOriginObject,
     property_key: &PropertyKey,
 ) -> Option<PropertyDescriptor> {
     // 1. Let crossOriginKey be a tuple consisting of the current settings object, O's relevant settings object, and P.
-    // NB: C++ makes the key from the index of the entry of CrossOriginProperties(O) whose property is P, as only such
-    //     a P has an entry in the map.
+    // NB: The map below is the one for the current settings object, and O has only one relevant settings object.
 
     // NB: SameValue(e.[[Property]], P) can never be true at step 2.1 if P is not a string due to the different type, so
     //     we can return early.
@@ -363,41 +303,33 @@ pub(crate) fn cross_origin_get_own_property_helper(
     }
     let property_key_string = Utf16View::of_fly_string(property_key.as_string());
 
+    // OPTIMIZATION: This is step 2.1.1. Only the properties of CrossOriginProperties(O) have an entry in the map, so it
+    //               can be asked before the list is walked.
+    let map = cross_origin_property_descriptor_map(vm, cell);
+    if let Some(descriptor) = map.ordinary_get_own_property(vm, property_key).must() {
+        // NB: The offset is that in the map, where no cache of an access to O may look.
+        return Some(PropertyDescriptor {
+            property_offset: None,
+            ..descriptor
+        });
+    }
+
     // 2. For each e of CrossOriginProperties(O):
-    for (index, entry) in cross_origin_properties(object).iter().enumerate() {
+    for entry in cross_origin_properties(object) {
         if property_key_string != Utf16View::Ascii(entry.property.as_bytes()) {
             continue;
         }
-        let index = index as u8;
-        let (map, relevant_settings_object) = cross_origin_property_descriptor_map(platform_object);
-        let current_realm = vm.current_realm().expect("there is a current realm").as_ptr().cast();
 
         // 1. If the value of the [[CrossOriginPropertyDescriptorMap]] internal slot of O contains an entry whose key
         //    equals crossOriginKey, then return that entry's value.
-        let (mut first, mut second) = (0, 0);
-        // SAFETY: The map, the realm and the settings object are null or live, and the two values are what the map
-        //         holds.
-        if unsafe {
-            web_html_cross_origin_property_descriptor_map_get(
-                map,
-                current_realm,
-                relevant_settings_object,
-                index,
-                &mut first,
-                &mut second,
-            )
-        } {
-            // SAFETY: The map holds the values of a descriptor that this function made, which it keeps alive.
-            let (first, second) = unsafe { (Value::from_raw(first), Value::from_raw(second)) };
-            return Some(cross_origin_descriptor(entry, first, second));
-        }
+        // NB: It does not, see above.
 
         // 2. Let originalDesc be OrdinaryGetOwnProperty(O, P).
         // NB: originalDesc might have been replaced by page script, for example via [Replaceable], so the functions
         //     below run the steps of the IDL member directly instead of reading originalDesc.
 
         // 3. Let crossOriginDesc be undefined.
-        let (first, second);
+        let mut cross_origin_descriptor;
 
         // 4. If e.[[NeedsGet]] and e.[[NeedsSet]] are absent, then:
         if entry.needs_get.is_none() && entry.needs_set.is_none() {
@@ -408,8 +340,13 @@ pub(crate) fn cross_origin_get_own_property_helper(
 
             // 3. Set crossOriginDesc to PropertyDescriptor { [[Value]]: value, [[Enumerable]]: false, [[Writable]]:
             //    false, [[Configurable]]: true }.
-            first = Value::from_object(value);
-            second = Value::UNDEFINED;
+            cross_origin_descriptor = PropertyDescriptor {
+                value: Some(Value::from_object(value)),
+                writable: Some(false),
+                enumerable: Some(false),
+                configurable: Some(true),
+                ..Default::default()
+            };
         }
         // 5. Otherwise:
         else {
@@ -427,53 +364,27 @@ pub(crate) fn cross_origin_get_own_property_helper(
 
             // 5. Set crossOriginDesc to PropertyDescriptor { [[Get]]: crossOriginGet, [[Set]]: crossOriginSet,
             //    [[Enumerable]]: false, [[Configurable]]: true }.
-            first = optional_function_value(cross_origin_get);
-            second = optional_function_value(cross_origin_set);
+            cross_origin_descriptor = PropertyDescriptor {
+                get: Some(cross_origin_get),
+                set: Some(cross_origin_set),
+                enumerable: Some(false),
+                configurable: Some(true),
+                ..Default::default()
+            };
         }
 
         // 6. Create an entry in the value of the [[CrossOriginPropertyDescriptorMap]] internal slot of O with key
         //    crossOriginKey and value crossOriginDesc.
-        // SAFETY: The map, the realm and the settings object are null or live. Creating the functions ran no script, so
-        //         the map is still that of O.
-        unsafe {
-            web_html_cross_origin_property_descriptor_map_set(
-                map,
-                current_realm,
-                relevant_settings_object,
-                index,
-                first.to_raw(),
-                second.to_raw(),
-            );
-        }
+        map.internal_define_own_property(vm, property_key, &mut cross_origin_descriptor, None)
+            .must();
+        cross_origin_descriptor.property_offset = None;
 
         // 7. Return crossOriginDesc.
-        return Some(cross_origin_descriptor(entry, first, second));
+        return Some(cross_origin_descriptor);
     }
 
     // 3. Return undefined.
     None
-}
-
-/// The descriptor of an entry of CrossOriginProperties(O) whose values the [[CrossOriginPropertyDescriptorMap]] holds:
-/// the [[Value]] of a method, or the [[Get]] and [[Set]] of an attribute.
-fn cross_origin_descriptor(entry: &CrossOriginProperty, first: Value, second: Value) -> PropertyDescriptor {
-    let optional_function = |value: Value| value.is_object().then(|| value.as_function());
-    if entry.needs_get.is_none() && entry.needs_set.is_none() {
-        return PropertyDescriptor {
-            value: Some(first),
-            writable: Some(false),
-            enumerable: Some(false),
-            configurable: Some(true),
-            ..Default::default()
-        };
-    }
-    PropertyDescriptor {
-        get: Some(optional_function(first)),
-        set: Some(optional_function(second)),
-        enumerable: Some(false),
-        configurable: Some(true),
-        ..Default::default()
-    }
 }
 
 // 7.2.3.5 CrossOriginGet ( O, P, Receiver ), https://html.spec.whatwg.org/multipage/browsers.html#crossoriginget-(-o,-p,-receiver-)

@@ -12,8 +12,8 @@
 use std::rc::Rc;
 
 use libjs_rust::api::{
-    ForeignCellSlot, Gc, JS_HOST_CLASS_NOT_CACHEABLE_ACROSS_REALMS, JS_HOST_CLASS_NOT_CACHEABLE_FOR_PROPERTY_ABSENCE,
-    JSHostObjectHooks, Object, Realm, RecordedCell, Trace, Vm, utf16_formatted,
+    Gc, JS_HOST_CLASS_NOT_CACHEABLE_ACROSS_REALMS, JS_HOST_CLASS_NOT_CACHEABLE_FOR_PROPERTY_ABSENCE, JSHostObjectHooks,
+    Object, Realm, RecordedCell, Trace, Vm, utf16_formatted,
 };
 use liburl_rust::url::{ExcludeFragment, UrlInput, UrlPart};
 use liburl_rust::{State, Url, basic_parse_with_state_override};
@@ -50,9 +50,6 @@ pub(crate) struct Location {
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-location-empty-domstringlist
     empty_dom_string_list: RecordedCell<Option<Ref<DOMStringList>>>,
-
-    /// [[CrossOriginPropertyDescriptorMap]], an HTML::CrossOriginPropertyDescriptorMap that its first use creates.
-    pub(crate) cross_origin_property_descriptor_map: ForeignCellSlot,
 }
 
 impl Wrappable for Location {
@@ -75,7 +72,6 @@ impl Location {
         allocate(vm, |_| Self {
             relevant_global_object,
             empty_dom_string_list: RecordedCell::new(None),
-            cross_origin_property_descriptor_map: ForeignCellSlot::empty(),
         })
     }
 

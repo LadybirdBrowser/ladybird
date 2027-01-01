@@ -43,11 +43,6 @@ impl WindowProxyMember {
     }
 }
 
-/// Laid out as C++'s GC::Member<HTML::CrossOriginPropertyDescriptorMap>.
-#[derive(Trace)]
-#[repr(transparent)]
-pub struct CrossOriginPropertyDescriptorMapMember(WrappableMember);
-
 struct OtherWorldWindowProxy {
     wrapper_world: WeakImpl,
     window_proxy: WeakImpl,
@@ -80,9 +75,6 @@ pub struct WindowProxyCore {
     remote_navigable: RemoteNavigableMember,
     /// For the WindowProxy of another world, that of the main world, which keeps it.
     main_world_window_proxy: WindowProxyMember,
-    /// The [[CrossOriginPropertyDescriptorMap]] of the exotic object while its [[Window]] is of another process, which
-    /// has no Window object here to hold it.
-    remote_cross_origin_property_descriptor_map: CrossOriginPropertyDescriptorMapMember,
     /// For the WindowProxy of the main world, those of the other worlds. One may be collected and created again once
     /// script of its world holds it no longer.
     #[gc(untraced)]
@@ -137,7 +129,7 @@ impl WindowProxyCore {
             .map(|navigable| unsafe { NavigableRef::from_cell(navigable) })
     }
 
-    /// Sets the [[Window]], and forgets what the core holds for the previous one.
+    /// Sets the [[Window]].
     ///
     /// # Safety
     ///
@@ -146,7 +138,6 @@ impl WindowProxyCore {
     pub unsafe fn set_window(&self, window: Option<NonNull<c_void>>, remote_navigable: Option<NonNull<c_void>>) {
         set_member(&self.window.0, window);
         set_member(&self.remote_navigable.0, remote_navigable);
-        self.remote_cross_origin_property_descriptor_map.0.clear();
     }
 
     pub fn main_world_window_proxy(&self) -> Option<NonNull<c_void>> {
@@ -158,17 +149,6 @@ impl WindowProxyCore {
     /// `window_proxy` must be a live HTML::WindowProxy of the main world.
     pub unsafe fn set_main_world_window_proxy(&self, window_proxy: NonNull<c_void>) {
         self.main_world_window_proxy.0.set(window_proxy);
-    }
-
-    pub fn remote_cross_origin_property_descriptor_map(&self) -> Option<NonNull<c_void>> {
-        self.remote_cross_origin_property_descriptor_map.0.get()
-    }
-
-    /// # Safety
-    ///
-    /// `map` must be a live HTML::CrossOriginPropertyDescriptorMap.
-    pub unsafe fn set_remote_cross_origin_property_descriptor_map(&self, map: NonNull<c_void>) {
-        self.remote_cross_origin_property_descriptor_map.0.set(map);
     }
 
     /// The WindowProxy of the wrapper world, which is not the main one, if it is alive.
