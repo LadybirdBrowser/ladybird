@@ -796,6 +796,7 @@ async fn dispatch(state: &Arc<State>, Incoming { message, reply_to }: Incoming) 
                 Err(error) => (String::new(), String::new(), Some(error.into())),
             };
             Reply::new(reply_to).send(Server::CreateOfferResponse {
+                transceivers: transceiver_states(state, req.pc_id).await,
                 sdp_type: sdp_type.into(),
                 sdp: sdp.into(),
                 error,
@@ -815,6 +816,7 @@ async fn dispatch(state: &Arc<State>, Incoming { message, reply_to }: Incoming) 
                 Err(error) => (String::new(), String::new(), Some(error.into())),
             };
             Reply::new(reply_to).send(Server::CreateAnswerResponse {
+                transceivers: transceiver_states(state, req.pc_id).await,
                 sdp_type: sdp_type.into(),
                 sdp: sdp.into(),
                 error,

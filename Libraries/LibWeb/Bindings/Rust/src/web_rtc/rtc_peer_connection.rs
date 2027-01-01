@@ -784,7 +784,11 @@ impl RTCPeerConnection {
         let request = messages::SetLocalDescription {
             pc_id: self.pc_id,
             sdp_type: Utf8String::from(r#type.as_str()),
-            sdp: utf8_string_for_helper(sdp),
+            sdp: if is_modified {
+                utf8_string_for_helper(sdp)
+            } else {
+                Utf8String::from("")
+            },
             is_modified,
         };
         let sdp = sdp.clone();

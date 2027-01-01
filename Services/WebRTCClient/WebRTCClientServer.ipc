@@ -29,8 +29,8 @@ endpoint WebRTCClientServer
     get_stats(u64 pc_id) => async (String reports, String error)
     get_sender_ssrc(u64 sender_id) => (u32 ssrc)
 
-    create_offer(u64 pc_id, bool ice_restart) => async (String sdp_type, String sdp, Optional<String> error)
-    create_answer(u64 pc_id) => async (String sdp_type, String sdp, Optional<String> error)
+    create_offer(u64 pc_id, bool ice_restart) => async (String sdp_type, String sdp, Optional<String> error, Vector<WebRTCClient::TransceiverState> transceivers)
+    create_answer(u64 pc_id) => async (String sdp_type, String sdp, Optional<String> error, Vector<WebRTCClient::TransceiverState> transceivers)
 
     // An offer or answer without SDP stands for the one that was created last, as does one that the page modified,
     // whose SDP only has to be well-formed.

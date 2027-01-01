@@ -356,27 +356,89 @@ impl RTCPeerConnection {
 
     pub(super) fn on_offer_created(&self, vm: &Vm, promise: StoredPromise, answer: Option<CreateOfferResponse>) {
         let offer = successful_answer(answer, |offer| offer.error.as_ref());
-        let offer = offer.map(|offer| (offer.sdp_type, offer.sdp));
+        let offer = offer.map(|offer| (offer.sdp_type, offer.sdp, offer.transceivers));
         self.settle_with_created_description(vm, promise, offer, &self.last_created_offer);
     }
 
     pub(super) fn on_answer_created(&self, vm: &Vm, promise: StoredPromise, answer: Option<CreateAnswerResponse>) {
         let answer = successful_answer(answer, |answer| answer.error.as_ref());
-        let answer = answer.map(|answer| (answer.sdp_type, answer.sdp));
+        let answer = answer.map(|answer| (answer.sdp_type, answer.sdp, answer.transceivers));
         self.settle_with_created_description(vm, promise, answer, &self.last_created_answer);
+    }
+
+    // https://www.rfc-editor.org/rfc/rfc9429#section-5.2.1
+    fn with_sender_streams(&self, sdp: &Utf8String, states: &[TransceiverState]) -> Utf16String {
+        let text = String::from_utf8_lossy(sdp.as_bytes());
+        let lines: Vec<_> = text.lines().collect();
+        let mut result = String::with_capacity(text.len());
+        for section in lines.chunk_by(|_, next| !next.starts_with("m=")) {
+            let sender = section
+                .iter()
+                .find_map(|line| line.strip_prefix("a=mid:"))
+                .and_then(|mid| {
+                    states
+                        .iter()
+                        .find(|state| state.mid.as_ref().is_some_and(|id| id.as_bytes() == mid.as_bytes()))
+                })
+                .and_then(|state| self.find_transceiver(|t| t.transceiver_id() == state.transceiver_id))
+                .map(|t| t.sender_value());
+            let Some(sender) = sender else {
+                for line in section {
+                    result.push_str(line);
+                    result.push_str("\r\n");
+                }
+                continue;
+            };
+            let mut ids = sender.stream_ids();
+            if ids.is_empty() {
+                ids.push("-".into());
+            }
+            // AD-HOC: JSEP omits appdata, but the RTP backend uses it to identify the track.
+            let track_id = section
+                .iter()
+                .find_map(|line| line.strip_prefix("a=msid:")?.split_ascii_whitespace().nth(1));
+            for &line in section {
+                if line.starts_with("a=msid:") {
+                    continue;
+                }
+                if let Some((ssrc, attribute)) = line.strip_prefix("a=ssrc:").and_then(|value| value.split_once(' ')) {
+                    if let Some(track_id) = track_id
+                        && attribute.starts_with("msid:")
+                    {
+                        result.push_str(&format!("a=ssrc:{ssrc} msid:{} {track_id}\r\n", ids[0]));
+                        continue;
+                    }
+                    if attribute.starts_with("mslabel:") {
+                        result.push_str(&format!("a=ssrc:{ssrc} mslabel:{}\r\n", ids[0]));
+                        continue;
+                    }
+                }
+                result.push_str(line);
+                result.push_str("\r\n");
+            }
+            if let Some(track_id) = track_id
+                && !section.contains(&"a=recvonly")
+                && !section.contains(&"a=inactive")
+            {
+                for id in ids {
+                    result.push_str(&format!("a=msid:{id} {track_id}\r\n"));
+                }
+            }
+        }
+        Utf16String::from_utf8(&result)
     }
 
     fn settle_with_created_description(
         &self,
         vm: &Vm,
         promise: StoredPromise,
-        type_and_sdp: Result<(Utf8String, Utf8String), Exception>,
+        type_and_sdp: Result<(Utf8String, Utf8String, Vec<TransceiverState>), Exception>,
         last_created: &RefCell<Utf16String>,
     ) {
         with_temporary_execution_context(self.realm(), || match type_and_sdp {
             Err(exception) => promise.reject_with_exception(vm, exception),
-            Ok((r#type, sdp)) => {
-                let sdp = utf16_string_from_helper(&sdp);
+            Ok((r#type, sdp, states)) => {
+                let sdp = self.with_sender_streams(&sdp, &states);
                 last_created.replace(sdp.clone());
                 resolve_promise_with_session_description_init(vm, promise, parse_sdp_type(r#type.as_bytes()), &sdp);
             }
