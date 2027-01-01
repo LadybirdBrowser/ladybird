@@ -605,6 +605,8 @@ public:
     FileDownloader& file_downloader() { return m_file_downloader; }
 
     void apply_view_options(Badge<ViewImplementation>, WebContentPage&);
+    PageOptions page_options() const;
+    void send_page_options(WebContentPage&);
 
     ErrorOr<void> toggle_devtools_enabled();
     ErrorOr<void> launch_devtools_client();
@@ -729,6 +731,7 @@ private:
     ErrorOr<bool> load_content_blocker_lists();
     ErrorOr<void> install_content_blocker_rules_in_ui_process(IPC::File const* compiled_rules_file, u64 compiled_rules_size);
     void send_content_blockers(WebContentClient&);
+    void update_page_options();
     void apply_content_blocker_settings();
     void rebuild_content_blocker_list_paths();
     ByteString content_blocker_list_path(StringView identifier) const;

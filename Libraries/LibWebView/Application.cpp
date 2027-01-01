@@ -4590,6 +4590,14 @@ NonnullRefPtr<Core::Promise<Application::BrowsingDataSizes>> Application::estima
     return promise;
 }
 
+static void clear_http_memory_caches()
+{
+    WebContentClient::for_each_client([](WebContentClient& client) {
+        client.async_clear_http_memory_cache(false, [](IPC::ReplyOr<void>) { });
+        return IterationDecision::Continue;
+    });
+}
+
 NonnullRefPtr<Core::Promise<Empty>> Application::clear_browsing_data(ClearBrowsingDataOptions const& options)
 {
     RefPtr<Core::Promise<Empty>> cache_clear;
@@ -4725,35 +4733,26 @@ void Application::set_user_agent_string(String user_agent)
 {
     m_user_agent_string = move(user_agent);
     update_ui_process_loader_config();
-
-    // Workers take no debug requests; the worker process manager hands the new value to every live worker.
     WorkerAgentManager::the().update_user_agent(m_user_agent_string);
-
-    ViewImplementation::for_each_view([&](ViewImplementation& view) {
-        view.debug_request_to_every_page("spoof-user-agent"sv, m_user_agent_string.to_byte_string());
-        view.debug_request_to_every_page("clear-cache"sv); // Clear the cache to ensure requests are re-done with the new value.
-        return IterationDecision::Continue;
-    });
+    update_page_options();
+    clear_http_memory_caches();
 }
 
 void Application::set_navigator_compatibility_mode(Web::NavigatorCompatibilityMode mode)
 {
     m_navigator_compatibility_mode = mode;
-
-    // Workers take no debug requests; the worker process manager hands the new value to every live worker.
     WorkerAgentManager::the().update_navigator_compatibility_mode(m_navigator_compatibility_mode);
-
-    ViewImplementation::for_each_view([&](ViewImplementation& view) {
-        view.debug_request_to_every_page("navigator-compatibility-mode"sv, navigator_compatibility_mode_to_string(m_navigator_compatibility_mode));
-        view.debug_request_to_every_page("clear-cache"sv); // Clear the cache to ensure requests are re-done with the new value.
-        return IterationDecision::Continue;
-    });
+    update_page_options();
+    clear_http_memory_caches();
 }
 
-static void send_debug_switch_to_every_view(StringView request, bool on)
+void Application::update_page_options()
 {
-    ViewImplementation::for_each_view([&](ViewImplementation& view) {
-        view.debug_request_to_every_page(request, on ? "on"sv : "off"sv);
+    WebContentClient::for_each_client([&](WebContentClient& client) {
+        client.for_each_page([&](WebContentPage& page) {
+            send_page_options(page);
+            return IterationDecision::Continue;
+        });
         return IterationDecision::Continue;
     });
 }
@@ -4761,25 +4760,25 @@ static void send_debug_switch_to_every_view(StringView request, bool on)
 void Application::set_scripting_enabled(bool enabled)
 {
     m_scripting_enabled = enabled;
-    send_debug_switch_to_every_view("scripting"sv, enabled);
+    update_page_options();
 }
 
 void Application::set_blocks_pop_ups(bool blocks)
 {
     m_blocks_pop_ups = blocks;
-    send_debug_switch_to_every_view("block-pop-ups"sv, blocks);
+    update_page_options();
 }
 
 void Application::set_shows_line_box_borders(bool shows)
 {
     m_shows_line_box_borders = shows;
-    send_debug_switch_to_every_view("set-line-box-borders"sv, shows);
+    update_page_options();
 }
 
 void Application::set_shows_caret_hit_test_debug_overlay(bool shows)
 {
     m_shows_caret_hit_test_debug_overlay = shows;
-    send_debug_switch_to_every_view("set-caret-hit-test-debug-overlay"sv, shows);
+    update_page_options();
 }
 
 void Application::set_shows_compositor_layers(bool shows)
@@ -4800,13 +4799,24 @@ void Application::dump_cookies() const
 void Application::apply_view_options(Badge<ViewImplementation>, WebContentPage& page)
 {
     apply_content_blocking_policy(page);
+    send_page_options(page);
+}
 
-    page.async_debug_request("set-line-box-borders"sv, m_shows_line_box_borders ? "on"sv : "off"sv);
-    page.async_debug_request("set-caret-hit-test-debug-overlay"sv, m_shows_caret_hit_test_debug_overlay ? "on"sv : "off"sv);
-    page.async_debug_request("scripting"sv, m_scripting_enabled ? "on"sv : "off"sv);
-    page.async_debug_request("block-pop-ups"sv, m_blocks_pop_ups ? "on"sv : "off"sv);
-    page.async_debug_request("spoof-user-agent"sv, m_user_agent_string);
-    page.async_debug_request("navigator-compatibility-mode"sv, navigator_compatibility_mode_to_string(m_navigator_compatibility_mode));
+PageOptions Application::page_options() const
+{
+    return {
+        .user_agent = m_user_agent_string,
+        .navigator_compatibility_mode = m_navigator_compatibility_mode,
+        .scripting_enabled = m_scripting_enabled,
+        .blocks_pop_ups = m_blocks_pop_ups,
+        .shows_line_box_borders = m_shows_line_box_borders,
+        .shows_caret_hit_test_debug_overlay = m_shows_caret_hit_test_debug_overlay,
+    };
+}
+
+void Application::send_page_options(WebContentPage& page)
+{
+    page.async_set_page_options(page_options());
 }
 
 bool Application::sites_can_ask_for_location() const
