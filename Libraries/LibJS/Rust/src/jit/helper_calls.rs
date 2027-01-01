@@ -54,7 +54,6 @@ use crate::runtime::function_object::FunctionObject;
 use crate::runtime::function_prototype::FunctionPrototype;
 use crate::runtime::function_prototype::source_text_of_function;
 use crate::runtime::global_object::GlobalObject;
-use crate::runtime::iterator::create_iterator_result_of_step;
 use crate::runtime::keyed_collections::canonicalize_keyed_collection_key;
 use crate::runtime::map::Map;
 use crate::runtime::map_constructor::MapConstructor;
@@ -522,14 +521,12 @@ jit_intrinsics! {
         DataViewPrototypeSetFloat16: helper(data_view_set_float16);
         DataViewPrototypeSetBigInt64: helper(data_view_set_big_int64);
         DataViewPrototypeSetBigUint64: helper(data_view_set_big_uint64);
-        MapIteratorPrototypeNext: builtin(MapIteratorPrototypeNext) helper(map_iterator_next);
-        SetIteratorPrototypeNext: builtin(SetIteratorPrototypeNext) helper(set_iterator_next);
-        StringIteratorPrototypeNext: builtin(StringIteratorPrototypeNext) helper(string_iterator_next);
         RegExpStringIteratorPrototypeNext: native(regexp_string_iterator_prototype::NEXT_FUNCTION)
             helper(regexp_string_iterator_next);
-        MapIteratorStep: helper(map_iterator_step);
-        SetIteratorStep: helper(set_iterator_step);
-        StringIteratorStep: helper(string_iterator_step);
+        ArrayIteratorStep: builtin(ArrayIteratorPrototypeNext) helper(array_iterator_step);
+        MapIteratorStep: builtin(MapIteratorPrototypeNext) helper(map_iterator_step);
+        SetIteratorStep: builtin(SetIteratorPrototypeNext) helper(set_iterator_step);
+        StringIteratorStep: builtin(StringIteratorPrototypeNext) helper(string_iterator_step);
         StringIteratorFirst: helper(string_iterator_first);
         GetStringIterator: native(string_prototype::SYMBOL_ITERATOR_FUNCTION) helper(get_string_iterator);
         GetMapIterator: helper(get_map_iterator);
@@ -2365,35 +2362,19 @@ extern "C" fn typed_array_values(vm: &Vm, typed_array: u64) -> ValueResult {
     ValueResult(typed_array_iterator(vm, typed_array, PropertyKind::Value))
 }
 
-/// `map_iterator.next()`, or the empty value if the `this` value is no Map iterator.
+/// The value of the next step of an Array iterator if the step cannot call any JavaScript.
 #[jit_abi]
-extern "C" fn map_iterator_next(vm: &Vm, iterator: u64) -> ValueResult {
-    let Some(iterator) = this_object::<MapIterator>(iterator) else {
-        return ValueResult::DECLINED;
-    };
-    ValueResult(create_iterator_result_of_step(vm, iterator.step(vm)).0)
-}
-
-/// `set_iterator.next()`, or the empty value if the `this` value is no Set iterator.
-#[jit_abi]
-extern "C" fn set_iterator_next(vm: &Vm, iterator: u64) -> ValueResult {
-    let Some(iterator) = this_object::<SetIterator>(iterator) else {
-        return ValueResult::DECLINED;
-    };
-    ValueResult(create_iterator_result_of_step(vm, iterator.step(vm)).0)
-}
-
-/// `string_iterator.next()`, or the empty value if the `this` value is no String iterator.
-#[jit_abi]
-extern "C" fn string_iterator_next(vm: &Vm, iterator: u64) -> ValueResult {
-    let Some(iterator) = this_object::<StringIterator>(iterator) else {
-        return ValueResult::DECLINED;
-    };
-    ValueResult(create_iterator_result_of_step(vm, iterator.step(vm)).0)
+extern "C" fn array_iterator_step(vm: &Vm, iterator: u64) -> ValueResult {
+    ValueResult(
+        this_object::<ArrayIterator>(iterator)
+            .and_then(|iterator| iterator.try_step(vm))
+            .unwrap_or(Value::EMPTY)
+            .0,
+    )
 }
 
 /// The value of the next step of a Map iterator, whose builtin next method the runtime does not call to take it (see
-/// `iterator_step_impl()`), or the empty value if the `this` value is no Map iterator, having done nothing, or if the
+/// `iterator_step_value()`), or the empty value if the `this` value is no Map iterator, having done nothing, or if the
 /// iterator has no entry left, having made it done, which next() does too: the slow path then takes the step, or
 /// finishes the iteration.
 #[jit_abi]

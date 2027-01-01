@@ -48,6 +48,15 @@ use ak::ZoneVec;
 use libjs_abi::helper_call::NO_COLLECTION;
 use libjs_abi::number::MAX_SAFE_INTEGER;
 
+impl Intrinsic {
+    pub(super) fn is_iterator_step(self) -> bool {
+        matches!(
+            self,
+            Self::ArrayIteratorStep | Self::MapIteratorStep | Self::SetIteratorStep | Self::StringIteratorStep
+        )
+    }
+}
+
 /// How the code knows that a call it builds through a runtime helper calls the builtin (see `build_helper_call()`).
 #[derive(Debug, Clone, Copy)]
 pub(super) enum HelperCallee {
@@ -2442,11 +2451,9 @@ impl<'a> GraphBuilder<'a, '_> {
         if native_call.map(|native| native.realm) != Some(realm) {
             return Ok(None);
         }
-        if matches!(
-            intrinsic,
-            Intrinsic::GetStringIterator | Intrinsic::StringIteratorPrototypeNext
-        ) && matches!(callee_check, HelperCallee::Feedback)
-            && let Some(flow) = self.try_build_string_step(instruction, intrinsic)?
+        if (intrinsic == Intrinsic::GetStringIterator || intrinsic.is_iterator_step())
+            && matches!(callee_check, HelperCallee::Feedback)
+            && let Some(flow) = self.try_build_iterator_step(instruction, intrinsic)?
         {
             return Ok(Some(flow));
         }
@@ -2753,6 +2760,22 @@ impl<'a> GraphBuilder<'a, '_> {
                 }
             }
         };
+        // NB: The helper only returns the value. On exhaustion it declines
+        //     and the slow path produces the final { value: undefined, done: true }.
+        let result = if intrinsic.is_iterator_step() {
+            let shape = self
+                .function
+                .executable
+                .iterator_result_shape
+                .expect("every realm has an iterator result shape");
+            let object = self.allocate_object(shape, 2);
+            let done = self.constant(value::FALSE);
+            self.initialize_named(object, 0, result);
+            self.initialize_named(object, 1, done);
+            object
+        } else {
+            result
+        };
         self.finish(slow_paths, result, *dst).map(Some)
     }
 
@@ -2852,7 +2875,7 @@ impl<'a> GraphBuilder<'a, '_> {
 
     /// Fold either a fresh string iterator and its first step or the value of
     /// an existing iterator's next step. The intermediate results must be dead.
-    fn try_build_string_step(
+    fn try_build_iterator_step(
         &mut self,
         instruction: &Instruction,
         intrinsic: Intrinsic,
@@ -2920,13 +2943,7 @@ impl<'a> GraphBuilder<'a, '_> {
         } else {
             // An incompatible receiver or an exhausted iterator returns the
             // empty value without advancing, so we can exit at next.
-            let value = self.emit(
-                Op::CallIntrinsic {
-                    intrinsic: Intrinsic::StringIteratorStep,
-                },
-                &[receiver],
-                Some(Repr::Tagged),
-            );
+            let value = self.emit(Op::CallIntrinsic { intrinsic }, &[receiver], Some(Repr::Tagged));
             let value = self.exit_if_empty(value, ExitKind::SlowPath);
             self.write(dst, value)?;
             Flow::Continue
