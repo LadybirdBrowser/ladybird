@@ -6,7 +6,6 @@
 
 //! CSS animation value interpolation.
 
-// Animation values use the same thread-confined shared graph as the rest of the style core.
 #![allow(clippy::arc_with_non_send_sync)]
 
 use crate::css::style_value::{

@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-// Parsed values use the thread-confined shared graph owned by the C++ style objects.
-
 use super::calc_parser::CalcParserContext;
 use super::component_value::{ComponentKind, ComponentValue, trim_whitespace};
 use super::token_stream::TokenStream;

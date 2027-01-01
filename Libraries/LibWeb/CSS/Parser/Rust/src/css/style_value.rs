@@ -878,7 +878,7 @@ macro_rules! retained_list {
 }
 pub use retained_list;
 
-/// A Rust-owned array of C++ PropertyID values (`enum class PropertyID : u16`, opaque to Rust).
+/// An array of property IDs.
 #[repr(C)]
 pub struct RetainedPropertyIdList {
     pointer: *mut u16,
@@ -1091,7 +1091,7 @@ pub struct RetainedRequestUrlModifierList {
 
 retained_list!(RetainedRequestUrlModifierList, RetainedRequestUrlModifier);
 
-/// A Rust-owned array of bytes, used for lists of C++ u8 enum values.
+/// An array of bytes, used for lists of enum codes.
 #[repr(C)]
 pub struct RetainedByteList {
     pointer: *mut u8,
@@ -1391,7 +1391,6 @@ retained_list!(RetainedLinearEasingStopList, RetainedLinearEasingStop);
 /// The kind of one grid track list entry.
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-// The C++ constructor supplies every variant through the FFI input.
 pub enum GridTrackEntryKind {
     LineNames,
     Size,
@@ -1502,8 +1501,7 @@ pub struct RetainedShapePointList {
 
 retained_list!(RetainedShapePointList, RetainedShapePoint);
 
-/// An accepted numeric range for one value type (the C++ `enum class ValueType : u8`, opaque
-/// to Rust).
+/// An accepted numeric range for one value type.
 #[repr(C)]
 #[derive(Clone, PartialEq)]
 pub struct RetainedNumericRangeByType {
@@ -1561,8 +1559,7 @@ impl RetainedNumericRangeList {
 unsafe impl Send for RetainedStyleValueDataList where RetainedStyleValueData: Send {}
 unsafe impl Sync for RetainedStyleValueDataList where RetainedStyleValueData: Sync {}
 /// The shared leading fields of every color variant payload: the optional color type and the
-/// color syntax. Placing this first in each color payload lets C++ read it without knowing
-/// which color variant it has.
+/// color syntax.
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq)]
 pub struct ColorBase {
@@ -1707,8 +1704,7 @@ impl Default for ShapeCommands {
     }
 }
 
-/// The box a [`StyleValueData`] variant too large to sit beside the tag keeps its payload in, laid
-/// out as one pointer C++ reads the payload through.
+/// The box a [`StyleValueData`] variant too large to sit beside the tag keeps its payload in.
 #[repr(C)]
 pub struct StyleValueBox<T> {
     pointer: std::ptr::NonNull<T>,
@@ -1825,8 +1821,8 @@ pub enum StyleValueData {
     UnicodeRange { min_code_point: u32, max_code_point: u32 },
     /// A CSS `<opacity-value>`: a number, percentage or calculated style value.
     OpacityValue { value: RetainedStyleValueData },
-    /// One edge of a CSS `<position>`: an optional edge keyword (the C++ `enum class
-    /// PositionEdge : u8`, opaque to Rust) and an optional offset style value (null when absent).
+    /// One edge of a CSS `<position>`: an optional edge keyword and an optional offset style value
+    /// (null when absent).
     Edge {
         has_edge: bool,
         edge: u8,
@@ -1838,7 +1834,7 @@ pub enum StyleValueData {
     EmptyOptional,
     /// grid-auto-flow.
     GridAutoFlow { row: bool, dense: bool },
-    /// text-underline-position. Both fields are C++ `enum class ... : u8` values, opaque to Rust.
+    /// text-underline-position.
     TextUnderlinePosition { horizontal: u8, vertical: u8 },
     /// contrast-color() with its retained color style value.
     ContrastColor {
@@ -1865,10 +1861,8 @@ pub enum StyleValueData {
     /// An unrecognized CSS function, kept as its name and argument value.
     Function(StyleValueBox<FunctionPayload>),
     /// An OpenType tag with its value, from font-feature-settings or font-variation-settings.
-    /// The mode is the C++ OpenTypeTaggedStyleValue::Mode, opaque to Rust.
     OpenTypeTagged(StyleValueBox<OpenTypeTaggedPayload>),
-    /// font-style: a keyword (the C++ `enum class FontStyleKeyword : u8`, opaque to Rust) and
-    /// an optional oblique angle style value (null when absent).
+    /// font-style: a keyword and an optional oblique angle style value (null when absent).
     FontStyle {
         font_style: u8,
         angle_value: RetainedStyleValueData,
@@ -1879,39 +1873,34 @@ pub enum StyleValueData {
         each_line: bool,
         length_percentage: RetainedStyleValueData,
     },
-    /// overflow-clip-margin: an optional visual box (the C++ `enum class BackgroundBox : u8`,
-    /// opaque to Rust) and an offset style value.
+    /// overflow-clip-margin: an optional visual box and an offset style value.
     OverflowClipMargin {
         has_visual_box: bool,
         visual_box: u8,
         offset: RetainedStyleValueData,
     },
-    /// sibling-count() or sibling-index(). Both fields are C++ `enum class ... : u8` values,
-    /// opaque to Rust.
+    /// sibling-count() or sibling-index().
     TreeCountingFunction { function: u8, computed_type: u8 },
     /// background-size with its two retained size style values.
     BackgroundSize(StyleValueBox<BackgroundSizePayload>),
-    /// A background repeat-style. Both fields are the C++ `enum class Repetition : u8`, opaque
-    /// to Rust.
+    /// A background repeat-style.
     RepeatStyle { repeat_x: u8, repeat_y: u8 },
     /// border-image-slice: four retained offset data allocations and the fill keyword.
     BorderImageSlice(StyleValueBox<BorderImageSlicePayload>),
-    /// anchor-size(): an optional anchor name, an optional size keyword (the C++ `enum class
-    /// AnchorSize : u8`, opaque to Rust) and an optional retained fallback value.
+    /// anchor-size(): an optional anchor name, an optional size keyword and an optional retained
+    /// fallback value.
     AnchorSize(StyleValueBox<AnchorSizePayload>),
     /// anchor(): an optional anchor name, the retained side style value and an optional
     /// retained fallback value.
     Anchor(StyleValueBox<AnchorPayload>),
     /// A CSS `<position>` with its two retained edge style values.
     Position(StyleValueBox<PositionPayload>),
-    /// A shadow. The type and placement are C++ enums, opaque to Rust; the color, blur radius
-    /// and spread distance are optional retained style values (null when absent).
+    /// A shadow. The color, blur radius and spread distance are optional retained style values (null when absent).
     Shadow(StyleValueBox<ShadowPayload>),
     /// content with its retained content list and optional alt-text list (null when absent).
     Content(StyleValueBox<ContentPayload>),
-    /// A @counter-style system descriptor: a plain system keyword (kind 0, the C++ `enum class
-    /// CounterStyleSystem : u8`, opaque to Rust), fixed with an optional retained first symbol
-    /// (kind 1), or extends with a retained counter style name (kind 2).
+    /// A @counter-style system descriptor: a plain system keyword (kind 0), fixed with an optional
+    /// retained first symbol (kind 1), or extends with a retained counter style name (kind 2).
     CounterStyleSystem(StyleValueBox<CounterStyleSystemPayload>),
     /// A counter style reference: either a retained counter style name, or a symbols() function
     /// with its type (a `css_enums::symbols_type` value) and retained symbol strings.
@@ -1924,30 +1913,27 @@ pub enum StyleValueData {
     /// one or more retained colors, each with an optional retained percentage. The two lists
     /// have the same length, and an omitted percentage is a null entry.
     ColorMix(StyleValueBox<ColorMixPayload>),
-    /// The shared data of every color style value: an optional color type and the color syntax
-    /// (both C++ enums on ColorStyleValue, opaque to Rust).
-    /// linear-gradient(): a direction (either a retained angle value or a side-or-corner
-    /// keyword), the retained color stops, the gradient type, the repeating flag, an optional
-    /// retained interpolation method and the color syntax. Enums are C++ types, opaque to Rust.
-    LinearGradient(StyleValueBox<LinearGradientPayload>),
-    /// conic-gradient(): an optional retained from-angle, the retained position, the retained
-    /// color stops, the repeating flag, an optional retained interpolation method and the color
-    /// syntax (a C++ enum, opaque to Rust).
-    ConicGradient(StyleValueBox<ConicGradientPayload>),
-    /// radial-gradient(): the ending shape (a C++ enum, opaque to Rust), the retained size and
-    /// position values, the retained color stops, the repeating flag, an optional retained
+    /// The shared data of every color style value: an optional color type and the color syntax.
+    /// linear-gradient(): a direction (either a retained angle value or a side-or-corner keyword),
+    /// the retained color stops, the gradient type, the repeating flag, an optional retained
     /// interpolation method and the color syntax.
+    LinearGradient(StyleValueBox<LinearGradientPayload>),
+    /// conic-gradient(): an optional retained from-angle, the retained position, the retained color
+    /// stops, the repeating flag, an optional retained interpolation method and the color syntax.
+    ConicGradient(StyleValueBox<ConicGradientPayload>),
+    /// radial-gradient(): the ending shape, the retained size and position values, the retained
+    /// color stops, the repeating flag, an optional retained interpolation method and the color
+    /// syntax.
     RadialGradient(StyleValueBox<RadialGradientPayload>),
     /// image() with its retained color, an image of that color and any size.
     ColorImage { color: RetainedStyleValueData },
-    /// A url() image. The resource context is snapshotted into computed images so a later C++
-    /// wrapper can remain a lazy consumer adapter. Loading state stays on the C++ side.
+    /// A url() image. Computed images hold a snapshot of the resource context.
     Image(StyleValueBox<ImagePayload>),
     /// image-set() with its retained options.
     ImageSet(StyleValueBox<ImageSetPayload>),
     /// An easing function: linear() with its retained stops (kind 0), cubic-bezier() with four
     /// retained control values (kind 1), or steps() with a retained interval count and a step
-    /// position (kind 2, the C++ `enum class StepPosition : u8`, opaque to Rust).
+    /// position (kind 2).
     Easing(StyleValueBox<EasingPayload>),
     /// A cursor with its retained image value and optional retained hotspot coordinates (both
     /// null or both non-null).
@@ -1970,18 +1956,16 @@ pub enum StyleValueData {
     /// random-value-sharing: an optional retained fixed value (null when absent), the auto flag,
     /// an optional name and the element-shared flag.
     RandomValueSharing(StyleValueBox<RandomValueSharingPayload>),
-    /// scrollbar-gutter. The value is the C++ `enum class ScrollbarGutter : u8`, opaque to Rust.
+    /// scrollbar-gutter.
     ScrollbarGutter { value: u8 },
-    /// A color interpolation method: either a rectangular color space, or a polar color space
-    /// with a hue interpolation method. All fields are C++ `enum class ... : u8` values, opaque
-    /// to Rust.
+    /// A color interpolation method: either a rectangular color space, or a polar color space with
+    /// a hue interpolation method.
     ColorInterpolationMethod {
         is_polar: bool,
         color_space: u8,
         hue_interpolation_method: u8,
     },
-    /// A list of style values. The separator and collapsible flag come from the C++
-    /// StyleValueList enums, opaque to Rust.
+    /// A list of style values.
     ValueList {
         separator: u8,
         collapsible: bool,
@@ -1989,29 +1973,24 @@ pub enum StyleValueData {
     },
     /// A tuple of optional style values (null entries represent absent optionals).
     Tuple { values: RetainedStyleValueDataList },
-    /// A display value: the raw bytes of the C++ Display value type (a tag plus a union of
-    /// packed u8 enums), opaque to Rust.
+    /// A display value, packed.
     Display { raw: u32 },
     /// color-scheme with its retained scheme names and the only keyword flag.
     ColorScheme(StyleValueBox<ColorSchemePayload>),
     /// An unresolved value with retained source text and components, flags for substitution functions,
     /// attr taint, and an optional parsed value cached for an attr()-tainted registered custom property.
     Unresolved(UnresolvedBox),
-    /// A CSS url() or src() with its retained URL string, type (the C++ URL::Type, opaque to
-    /// Rust) and request URL modifiers.
+    /// A CSS url() or src() with its retained URL string, type and request URL modifiers.
     Url(StyleValueBox<UrlPayload>),
-    /// A @font-face source: either local() with a retained family name value, or a URL (encoded
-    /// as in [`StyleValueData::Url`]) with an optional format string and a list of font
-    /// technologies (C++ `enum class FontTech : u8`, opaque to Rust).
+    /// A @font-face source: either local() with a retained family name value, or a URL (encoded as
+    /// in [`StyleValueData::Url`]) with an optional format string and a list of font technologies.
     FontSource(StyleValueBox<FontSourcePayload>),
-    /// A radial gradient size: one or two components, each either a RadialExtent keyword (the
-    /// C++ `enum class RadialExtent : u8`, opaque to Rust) or a retained style value.
+    /// A radial gradient size: one or two components, each either a RadialExtent keyword or a
+    /// retained style value.
     RadialSize(StyleValueBox<RadialSizePayload>),
-    /// A transform function with its argument values. The property (PropertyID : u16) and
-    /// function are C++ enums, opaque to Rust.
+    /// A transform function with its argument values.
     Transformation(StyleValueBox<TransformationPayload>),
-    /// A shorthand property value: the shorthand id, its longhand ids (both C++
-    /// `enum class PropertyID : u16`, opaque to Rust) and their values.
+    /// A shorthand property value: the shorthand id, its longhand ids and their values.
     Shorthand(StyleValueBox<ShorthandPayload>),
     /// A CSS `<custom-ident>`.
     CustomIdent { custom_ident: CssString },
@@ -2021,7 +2000,6 @@ pub enum StyleValueData {
     BorderRadius(StyleValueBox<BorderRadiusPayload>),
     /// A filter function. Kinds: blur (0, value = radius), drop-shadow (1, value = shadow),
     /// hue-rotate (2, value = angle), color (3, value = amount, with the color operation).
-    /// The kind and the color operation are C++ enum values, opaque to Rust.
     Filter {
         kind: u8,
         color_operation: u8,
@@ -2652,8 +2630,7 @@ impl UnresolvedPayload {
     }
 }
 
-/// The box of an unresolved value's payload and text, laid out as one pointer C++ reads the
-/// payload through.
+/// The box of an unresolved value's payload and text.
 #[repr(C)]
 pub struct UnresolvedBox {
     pointer: std::ptr::NonNull<UnresolvedPayload>,
@@ -2931,7 +2908,7 @@ pub struct RayPayload {
     pub position: RetainedStyleValueData,
 }
 
-// The kinds of a filter style value, which are C++ enum values.
+// The kinds of a filter style value.
 pub const FILTER_KIND_BLUR: u8 = 0;
 pub const FILTER_KIND_DROP_SHADOW: u8 = 1;
 pub const FILTER_KIND_HUE_ROTATE: u8 = 2;

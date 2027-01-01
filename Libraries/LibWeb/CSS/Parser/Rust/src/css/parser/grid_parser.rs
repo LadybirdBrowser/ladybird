@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-// Parsed values use the thread-confined shared graph owned by the C++ style objects.
-
 use crate::css::style_value::{
     FunctionPayload, GridTemplateAreaPayload, GridTrackPlacementPayload, GridTrackSizeListPayload, ShorthandPayload,
     StyleValueBox,

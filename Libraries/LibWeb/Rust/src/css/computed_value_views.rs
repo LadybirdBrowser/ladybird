@@ -44,8 +44,7 @@ pub(crate) fn resolve_calc_to_px(calculated: *const c_void, percentage_basis: Cs
 }
 
 /// A borrowed computed `<length-percentage>`: a retained length, percentage
-/// or calculated style value read in place, the Rust twin of the C++
-/// `LengthPercentage::view` API.
+/// or calculated style value read in place.
 #[derive(Clone, Copy)]
 pub(crate) struct LengthPercentageRef<'a> {
     value: &'a StyleValueData,

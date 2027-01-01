@@ -567,7 +567,7 @@ pub fn reification_of(value: &RetainedStyleValue) -> Reification {
         StyleValueData::Easing(easing) => {
             // NB: Preserve authored step keywords until computation canonicalizes them to steps().
             if easing.is_keyword {
-                // NB: This is the C++ enumerator StepPosition::Start.
+                // NB: This is StepPosition::Start.
                 const STEP_POSITION_START: u8 = 4;
                 let keyword = if easing.step_position == STEP_POSITION_START {
                     "step-start"
@@ -1008,7 +1008,7 @@ pub fn keyword_style_value(
 pub fn style_value_list(values: Vec<RetainedStyleValue>, comma: bool) -> RetainedStyleValue {
     RetainedStyleValue::from_arc(StyleValueArc::new(StyleValueData::ValueList {
         values: RetainedStyleValueDataList::from_retained_values(values),
-        // NB: These are the C++ enumerators StyleValueList::Separator::Space and Comma.
+        // NB: The separator is 0 for a space and 1 for a comma.
         separator: u8::from(comma),
         collapsible: false,
     }))

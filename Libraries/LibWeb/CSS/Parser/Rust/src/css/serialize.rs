@@ -6,9 +6,9 @@
 
 //! CSS style value serialization.
 //!
-//! Serializes Rust-owned [`StyleValueData`] into text without crossing the FFI per component.
-//! The output stays ASCII until the first non-ASCII code unit forces UTF-16 storage, matching
-//! AK::Utf16String's ASCII-or-UTF16 representation, then moves a native string owner to C++.
+//! Serializes [`StyleValueData`] into text.
+//! The output stays ASCII until the first non-ASCII code unit forces UTF-16 storage, like
+//! AK::Utf16String.
 
 use crate::css::style_value::{
     AnchorPayload, AnchorSizePayload, BackgroundSizePayload, BorderImageSlicePayload, BorderRadiusPayload,
@@ -99,7 +99,7 @@ fn serialize_url_text(sink: &mut TextSink, string: &RetainedString) {
 
 /// Port of AK::FormatBuilder::put_f64_with_precision for `appendff("{:.6}", value)`: base 10,
 /// no zero padding, default display mode, precision 6. The digit-production loop is replicated
-/// exactly, quirks included, so Rust and C++ serialize identical text for every double.
+/// exactly, quirks included, so that it makes the same text as AK for every double.
 fn format_double_with_precision_6(sink: &mut TextSink, value: f64, sign_always: bool) {
     format_double_with_precision(sink, value, 6, sign_always);
 }
@@ -201,7 +201,7 @@ pub fn serialize_a_number(sink: &mut TextSink, value: f64, mode: SerializationMo
         sink.push_ascii("0");
         return;
     }
-    // FIXME: Prevent scientific notation for large values. (Matches the C++ FIXME.)
+    // FIXME: Prevent scientific notation for large values.
     // INTEROP: Other engines serialize six significant digits, so a number past 1 keeps fewer fraction digits.
     let integer_digits = [1.0, 1e1, 1e2, 1e3, 1e4, 1e5]
         .iter()
@@ -318,7 +318,7 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
         }
         StyleValueData::Length { value, unit } => {
             // FIXME: Manually skip this for px so we avoid rounding errors in
-            //        absolute_length_to_px. (Matches the C++ FIXME.)
+            //        absolute_length_to_px.
             if mode.is_resolved()
                 && *unit != px_length_unit()
                 && let Some(px) = absolute_length_to_px(*value, *unit)
@@ -414,8 +414,6 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
             let mut vertical_sink = TextSink::new();
             serialize_style_value(&mut vertical_sink, vertical, mode);
             sink.push_sink(&horizontal_sink);
-            // NOTE: The C++ serializer compares the values, not their serializations; value
-            //       equality is content equality for style value data, so this matches.
             if horizontal != vertical {
                 sink.push_ascii(" ");
                 sink.push_sink(&vertical_sink);
@@ -799,7 +797,6 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
             } = &**border_image_slice_payload;
             let (top, right, bottom, left) = (top.data(), right.data(), bottom.data(), left.data());
             serialize_style_value(sink, top, mode);
-            // NOTE: The C++ serializer compares values, which is content equality here.
             if !(top == right && top == bottom && top == left) {
                 sink.push_ascii(" ");
                 serialize_style_value(sink, right, mode);
@@ -1028,7 +1025,6 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
         StyleValueData::LightDark(light_dark_payload) => {
             let LightDarkPayload { light, dark, .. } = &**light_dark_payload;
             // FIXME: We don't have enough information to determine the computed value here.
-            //        (Matches the C++ FIXME.)
             sink.push_ascii("light-dark(");
             serialize_style_value(sink, light.data(), mode);
             sink.push_ascii(", ");
@@ -1743,7 +1739,7 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
                 tech,
             } = &**font_source_payload;
             use crate::css::css_enums::font_tech;
-            // NOTE: The C++ serializer ignores the mode, forcing Normal for local names.
+            // NOTE: Local names ignore the mode.
             if *is_local {
                 sink.push_ascii("local(");
                 serialize_style_value(sink, local_name.data(), SerializationMode::Normal);
@@ -2506,8 +2502,8 @@ fn serialize_color_function_form(
         Converted::Original(value) => serialize_style_value(sink, value, mode),
     };
 
-    // An omitted alpha is treated as 1 and not serialized. Like the C++ serializer, the
-    // number checks see through the conversion to plain number values.
+    // An omitted alpha is treated as 1 and not serialized. The number checks
+    // see through the conversion to plain number values.
     fn alpha_number(converted: &Converted) -> Option<f64> {
         match converted {
             Converted::Number(number) => Some(*number),
@@ -2854,7 +2850,7 @@ pub(crate) fn serialize_shorthand(
             }
             sink.push_sink(&value_sink);
         }
-        // NOTE: Like the C++ serializer, this checks the whole builder, not just this
+        // NOTE: This checks the whole builder, not just this
         //       shorthand's own output.
         if sink.is_empty() {
             serialize_style_value(sink, first_value, mode);
