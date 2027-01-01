@@ -182,7 +182,8 @@ pub(crate) enum Dimension {
     Percentage(f64),
 }
 
-/// The largest length in CSS pixels that a dimension value can be, as CSSPixels::max_dimension_value has it.
+/// The largest length in CSS pixels that a dimension value can be.
+// NB: The largest value that a dimension can have.
 const MAX_DIMENSION_VALUE: f64 = 17895700.0;
 
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-dimension-values

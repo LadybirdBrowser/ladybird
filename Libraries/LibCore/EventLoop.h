@@ -132,7 +132,6 @@ public:
 
     bool is_alive() const;
     operator bool() const;
-    EventLoop* operator*() const;
     EventLoop* operator->() const;
 
 private:

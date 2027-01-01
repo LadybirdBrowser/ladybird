@@ -21,18 +21,9 @@ constexpr inline auto HTTP_TAB_OR_SPACE = "\t "sv;
 // HTTP whitespace is U+000A LF, U+000D CR, or an HTTP tab or space.
 constexpr inline auto HTTP_WHITESPACE = "\n\r\t "sv;
 
-// https://fetch.spec.whatwg.org/#http-newline-byte
-// An HTTP newline byte is 0x0A (LF) or 0x0D (CR).
-constexpr inline Array HTTP_NEWLINE_BYTES { 0x0Au, 0x0Du };
-
 // https://fetch.spec.whatwg.org/#http-tab-or-space-byte
 // An HTTP tab or space byte is 0x09 (HT) or 0x20 (SP).
 constexpr inline Array HTTP_TAB_OR_SPACE_BYTES { 0x09u, 0x20u };
-
-constexpr bool is_http_newline(u32 code_point)
-{
-    return code_point == 0x0Au || code_point == 0x0Du;
-}
 
 constexpr bool is_http_tab_or_space(u32 code_point)
 {

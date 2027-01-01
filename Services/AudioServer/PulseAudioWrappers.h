@@ -107,8 +107,6 @@ enum class PulseAudioStreamState {
 
 class PulseAudioStream : public AtomicRefCounted<PulseAudioStream> {
 public:
-    static constexpr bool start_corked = true;
-
     ~PulseAudioStream();
 
     PulseAudioStreamState get_connection_state();

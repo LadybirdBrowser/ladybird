@@ -6674,22 +6674,6 @@ Optional<String> ViewImplementation::crash_report_website() const
     return CrashReportReview::website_from_url(m_crash_state->failed_url);
 }
 
-bool ViewImplementation::force_dark_enabled() const
-{
-    return Application::settings().force_dark_for_host(current_host_for_settings(), m_is_private);
-}
-
-bool ViewImplementation::can_set_force_dark() const
-{
-    return !current_host_for_settings().is_empty();
-}
-
-void ViewImplementation::set_force_dark_enabled(bool enabled)
-{
-    if (can_set_force_dark())
-        Application::settings().set_force_dark_for_host(current_host_for_settings(), enabled, m_is_private);
-}
-
 String ViewImplementation::current_host_for_settings() const
 {
     return host_for_settings(url());

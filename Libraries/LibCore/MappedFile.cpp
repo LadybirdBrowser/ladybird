@@ -22,11 +22,6 @@ ErrorOr<NonnullOwnPtr<MappedFile>> MappedFile::map(StringView path, Mode mode)
     return map_from_fd_and_close(fd, path, mode);
 }
 
-ErrorOr<NonnullOwnPtr<MappedFile>> MappedFile::map_from_file(NonnullOwnPtr<Core::File> stream, StringView path)
-{
-    return map_from_fd_and_close(stream->leak_fd(), path);
-}
-
 ErrorOr<NonnullOwnPtr<MappedFile>> MappedFile::map_from_handle(Handle handle, StringView path, Mode mode)
 {
     return map_from_fd_and_close(handle.release(), path, mode);

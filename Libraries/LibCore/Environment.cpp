@@ -51,37 +51,6 @@ Entry Entry::from_string(StringView input)
     };
 }
 
-EntryIterator EntryIterator::begin()
-{
-    return EntryIterator(0);
-}
-
-EntryIterator EntryIterator::end()
-{
-    auto environment = raw_environ();
-
-    size_t env_count = 0;
-    for (size_t i = 0; environment[i]; ++i)
-        ++env_count;
-    return EntryIterator(env_count);
-}
-
-EntryIterator entries()
-{
-    return EntryIterator::begin();
-}
-
-size_t size()
-{
-    auto environment = raw_environ();
-
-    size_t environ_size = 0;
-    while (environment[environ_size])
-        ++environ_size;
-
-    return environ_size;
-}
-
 bool has(StringView name)
 {
     return get(name).has_value();
@@ -147,50 +116,6 @@ ErrorOr<void> unset(StringView name)
 #endif
     if (rc < 0)
         return Error::from_errno(errno);
-    return {};
-}
-
-ErrorOr<void> put(StringView env)
-{
-#if defined(AK_OS_SERENITY)
-    auto rc = ::serenity_putenv(env.characters_without_null_termination(), env.length());
-#elif defined(AK_OS_WINDOWS)
-    ByteString str = env;
-    auto rc = ::putenv(str.characters());
-#else
-    // Leak somewhat unavoidable here due to the putenv API.
-    auto leaked_new_env = strndup(env.characters_without_null_termination(), env.length());
-    auto rc = ::putenv(leaked_new_env);
-#endif
-    if (rc < 0)
-        return Error::from_errno(errno);
-    return {};
-}
-
-ErrorOr<void> clear()
-{
-#if (defined(__FreeBSD__) && __FreeBSD__ < 14)
-    environ = nullptr;
-#elif defined(AK_OS_BSD_GENERIC) && !defined(AK_OS_FREEBSD)
-    auto environment = raw_environ();
-    for (size_t environ_size = 0; environment[environ_size]; ++environ_size) {
-        environment[environ_size] = NULL;
-    }
-#elif defined(AK_OS_WINDOWS)
-    // environ = 0 doesn't work on Windows
-    while (auto str = environ[0]) {
-        auto eq = strchr(str, '=');
-        VERIFY(eq);
-        size_t name_len = eq - str;
-        auto result = unset({ str, name_len });
-        if (result.is_error())
-            return result;
-    }
-#else
-    auto rc = ::clearenv();
-    if (rc < 0)
-        return Error::from_errno(errno);
-#endif
     return {};
 }
 

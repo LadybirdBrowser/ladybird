@@ -77,9 +77,4 @@ ReadonlyBytes Resource::data() const
         [](DirectoryTag) -> ReadonlyBytes { VERIFY_NOT_REACHED(); });
 }
 
-FixedMemoryStream Resource::stream() const
-{
-    return FixedMemoryStream(data());
-}
-
 }

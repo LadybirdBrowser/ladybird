@@ -23,8 +23,6 @@ class CORE_API UDPServer : public EventReceiver {
 public:
     virtual ~UDPServer() override;
 
-    bool is_bound() const { return m_bound; }
-
     bool bind(IPv4Address const& address, u16 port);
     ErrorOr<ByteBuffer> receive(size_t size, sockaddr_in& from);
     ErrorOr<ByteBuffer> receive(size_t size);

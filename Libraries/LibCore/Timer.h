@@ -30,8 +30,6 @@ public:
     void restart(AK::Duration interval);
     void stop();
 
-    void set_active(bool);
-
     bool is_active() const { return m_active; }
     AK::Duration interval() const { return m_interval; }
     void set_interval(AK::Duration interval)
@@ -42,7 +40,6 @@ public:
         m_interval_dirty = true;
     }
 
-    bool is_single_shot() const { return m_single_shot; }
     void set_single_shot(bool single_shot) { m_single_shot = single_shot; }
 
     Function<void()> on_timeout;

@@ -31,8 +31,6 @@ public:
     i64 elapsed_milliseconds() const;
     AK::Duration elapsed_time() const;
 
-    MonotonicTime const& origin_time() const { return m_origin_time; }
-
 private:
     MonotonicTime m_origin_time;
     TimerType m_timer_type { TimerType::Coarse };

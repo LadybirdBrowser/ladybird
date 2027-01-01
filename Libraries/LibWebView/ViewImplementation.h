@@ -512,10 +512,6 @@ public:
 
     String current_host_for_settings() const;
 
-    bool force_dark_enabled() const;
-    bool can_set_force_dark() const;
-    void set_force_dark_enabled(bool);
-
     void preferred_color_scheme_changed();
     bool websites_prefer_dark();
     // Sends the interface theme to the pages showing the browser's own pages, which follow it.

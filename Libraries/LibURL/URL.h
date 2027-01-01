@@ -206,7 +206,6 @@ private:
 };
 
 void set_file_scheme_urls_have_tuple_origins();
-bool file_scheme_urls_have_tuple_origins();
 
 Optional<URL> create_with_url_or_path(ByteString const&);
 Optional<URL> create_with_file_scheme(ByteString const& path, ByteString const& fragment = {}, ByteString const& hostname = {});

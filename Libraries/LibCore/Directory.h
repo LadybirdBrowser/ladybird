@@ -55,10 +55,6 @@ public:
     static ErrorOr<void> for_each_entry(StringView path, DirIterator::Flags, ForEachEntryCallback);
     ErrorOr<void> for_each_entry(DirIterator::Flags, ForEachEntryCallback);
 
-#ifndef AK_OS_WINDOWS
-    ErrorOr<void> chown(uid_t, gid_t);
-#endif
-
 #if !defined(AK_OS_WINDOWS)
     static ErrorOr<bool> is_valid_directory(int fd);
 #endif
