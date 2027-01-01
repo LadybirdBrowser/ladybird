@@ -208,6 +208,17 @@ void ServiceWorkerRegistry::handle_service_worker_client_unload(Web::HTML::Envir
     try_activate(*registration);
 }
 
+ServiceWorkerRegistry::ControlledClient* ServiceWorkerRegistry::controlled_client(Web::HTML::EnvironmentId const& id)
+{
+    auto client = m_controlled_clients.find_if([&](ControlledClient const& client) { return client.id == id; });
+    return client != m_controlled_clients.end() ? &*client : nullptr;
+}
+
+ServiceWorkerRegistry::ControlledClient const* ServiceWorkerRegistry::controlled_client(Web::HTML::EnvironmentId const& id) const
+{
+    return const_cast<ServiceWorkerRegistry&>(*this).controlled_client(id);
+}
+
 // https://w3c.github.io/ServiceWorker/#dfn-use
 bool ServiceWorkerRegistry::is_using(ControlledClient const& client, Registration const& registration) const
 {
@@ -565,8 +576,7 @@ Optional<ServiceWorkerControllerMatch> ServiceWorkerRegistry::match_reserved_cli
     //         scope of the registration that matched the URL before it, and the client would otherwise keep using
     //         that registration.
     auto has_active_worker = registration && registration->active_worker.has_value();
-    auto used_registration = m_controlled_clients.find_if([&](ControlledClient const& client) { return client.id == reserved_client; });
-    if (used_registration != m_controlled_clients.end() && (!has_active_worker || !is_using(*used_registration, *registration)))
+    if (auto const* client = controlled_client(reserved_client); client && (!has_active_worker || !is_using(*client, *registration)))
         handle_service_worker_client_unload(reserved_client);
 
     // 9.7. If registration is null or registration's active worker is null, return null.
@@ -577,8 +587,7 @@ Optional<ServiceWorkerControllerMatch> ServiceWorkerRegistry::match_reserved_cli
     // 9.8. If request's destination is not "report", set reservedClient's active service worker to registration's
     //      active worker.
     // NB: Nothing fetches with the "report" destination.
-    auto existing_client = m_controlled_clients.find_if([&](ControlledClient const& client) { return client.id == reserved_client; });
-    if (existing_client != m_controlled_clients.end()) {
+    if (auto* existing_client = controlled_client(reserved_client)) {
         existing_client->active_service_worker = active_worker.id;
     } else {
         m_controlled_clients.append(ControlledClient {
@@ -637,8 +646,8 @@ void ServiceWorkerRegistry::finish_clients_gets_waiting_for(Web::HTML::Environme
 Optional<ServiceWorkerDescriptor> ServiceWorkerRegistry::client_inherits_active_service_worker(Web::HTML::EnvironmentId const& client_id, Web::HTML::EnvironmentId const& creator_id)
 {
     for (auto* registry : live_registries()) {
-        auto creator = registry->m_controlled_clients.find_if([&](ControlledClient const& client) { return client.id == creator_id; });
-        if (creator == registry->m_controlled_clients.end())
+        auto const* creator = registry->controlled_client(creator_id);
+        if (!creator)
             continue;
         auto active_service_worker = creator->active_service_worker;
         registry->m_controlled_clients.remove_all_matching([&](ControlledClient const& client) { return client.id == client_id; });
@@ -663,8 +672,7 @@ void ServiceWorkerRegistry::client_has_no_active_service_worker(Web::HTML::Envir
 Optional<ServiceWorkerDescriptor> ServiceWorkerRegistry::active_service_worker_of_client(Web::HTML::EnvironmentId const& client_id)
 {
     for (auto* registry : live_registries()) {
-        auto client = registry->m_controlled_clients.find_if([&](ControlledClient const& client) { return client.id == client_id; });
-        if (client != registry->m_controlled_clients.end())
+        if (auto const* client = registry->controlled_client(client_id))
             return registry->descriptor_of(client->active_service_worker);
     }
     return {};
@@ -1802,7 +1810,7 @@ void ServiceWorkerRegistry::service_worker_did_run(Web::HTML::WorkerAgentId agen
         if (exchange(worker->activate_event_waits_for_run, false))
             dispatch_lifecycle_event(*worker, ServiceWorkerLifecycleEvent::Activate);
         for (auto& waiting_message : exchange(worker->messages_waiting_for_run, {}))
-            worker->process->async_dispatch_service_worker_message_event(move(waiting_message.source), waiting_message.origin, move(waiting_message.message), lifecycle_event_deadline().to_milliseconds());
+            send_message_to_running_worker(*worker, move(waiting_message));
         stop_workers_of_partitions_without_clients();
         return;
     }
@@ -1829,7 +1837,7 @@ void ServiceWorkerRegistry::service_worker_did_run(Web::HTML::WorkerAgentId agen
     auto messages_waiting_for_run = exchange(worker->messages_waiting_for_run, {});
     if (!should_skip_event("message"sv, worker->set_of_event_types_to_handle)) {
         for (auto& waiting_message : messages_waiting_for_run)
-            worker->process->async_dispatch_service_worker_message_event(move(waiting_message.source), waiting_message.origin, move(waiting_message.message), lifecycle_event_deadline().to_milliseconds());
+            send_message_to_running_worker(*worker, move(waiting_message));
     }
 
     // 17. Else, invoke Install algorithm with job, worker, and registration as its arguments.
@@ -2160,6 +2168,11 @@ void ServiceWorkerRegistry::service_worker_did_call_skip_waiting(Web::HTML::Work
     reply();
 }
 
+void ServiceWorkerRegistry::send_message_to_running_worker(ServiceWorkerRecord& worker, MessageWaitingForRun message)
+{
+    worker.process->async_dispatch_service_worker_message_event(move(message.source), message.origin, move(message.message), lifecycle_event_deadline().to_milliseconds());
+}
+
 void ServiceWorkerRegistry::service_worker_did_change_pending_events(Web::HTML::WorkerAgentId agent_id, bool has_pending_events)
 {
     auto* worker = service_worker_of_agent(agent_id);
@@ -2264,7 +2277,7 @@ void ServiceWorkerRegistry::dispatch_message_event(Partition const& sender_parti
 
     //    2. Queue a task on the DOM manipulation task source to run the following steps:
     // NB: The worker's process queues the task, and ends the event at its deadline.
-    service_worker.process->async_dispatch_service_worker_message_event(move(source), origin, move(message), lifecycle_event_deadline().to_milliseconds());
+    send_message_to_running_worker(service_worker, { move(source), origin, move(message) });
 }
 
 // https://w3c.github.io/ServiceWorker/#client-postmessage-options
@@ -2613,8 +2626,8 @@ void ServiceWorkerRegistry::cache_storage_operation(ServiceWorkerClientEnvironme
 
 bool ServiceWorkerRegistry::is_active_service_worker_of_hosted_client(ServiceWorkerClientConnection const& requester, Web::HTML::EnvironmentId const& client_id, ServiceWorkerId worker_id) const
 {
-    auto client = m_controlled_clients.find_if([&](ControlledClient const& client) { return client.id == client_id; });
-    if (client == m_controlled_clients.end() || client->active_service_worker != worker_id)
+    auto const* client = controlled_client(client_id);
+    if (!client || client->active_service_worker != worker_id)
         return false;
     bool requester_hosts_client = false;
     for_each_hosted_client([&](HostedClient const& hosted_client) {
@@ -2720,8 +2733,8 @@ void ServiceWorkerRegistry::service_worker_did_request_claim(Web::HTML::WorkerAg
             return IterationDecision::Continue;
 
         // 6. If client's active service worker is not the service worker, then:
-        auto controlled_client = m_controlled_clients.find_if([&](ControlledClient const& controlled_client) { return controlled_client.id == client.settings.id(); });
-        if (controlled_client == m_controlled_clients.end() || controlled_client->active_service_worker != worker_id)
+        auto const* client_with_service_worker = controlled_client(client.settings.id());
+        if (!client_with_service_worker || client_with_service_worker->active_service_worker != worker_id)
             clients_to_claim.append(client.settings.id());
         return IterationDecision::Continue;
     });
