@@ -1918,10 +1918,9 @@ void CanonicalNavigable::did_commit_navigation(CanonicalSessionHistoryEntry& ent
             traversable.stop_hosting_in_page(*this, *previous_host);
         // The Picture-in-Picture window of the displaced document, or of a document it embedded, closes with it.
         PictureInPictureManager::the().active_documents_did_change();
-        // Whether a process may capture audio depends on the documents it hosts.
         for (auto const& page : { previous_host, document->host() }) {
             if (page && page->is_open())
-                page->client().update_capture_permissions();
+                page->did_change_hosted_documents();
         }
     }
 

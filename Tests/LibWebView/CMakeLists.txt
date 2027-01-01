@@ -255,6 +255,7 @@ if (NOT WIN32)
         TestRequestServerClientSessions.cpp
         TestRequestServerDiskCaches.cpp
         TestRequestServerRelaunchFailure.cpp
+        TestScreenWakeLock.cpp
         TestServiceWorkerRegistry.cpp
         TestShadowTreeTooltipsAndLinks.cpp
         TestSharedWorkerHost.cpp

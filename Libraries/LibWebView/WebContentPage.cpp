@@ -805,6 +805,7 @@ void WebContentPage::close(WebContentProcessLost process_lost)
         GamepadManager::the().page_closed(*this);
     }
     set_audibility(Audio::Audibility::Inaudible);
+    did_change_screen_wake_lock_state(Web::ScreenWakeLockState::Released);
     m_web_ui = nullptr;
     if (!m_history_requests.is_empty())
         Core::deferred_invoke([page = NonnullRefPtr { *this }] { page->m_history_requests.cancel_all(); });
@@ -3308,10 +3309,22 @@ void WebContentPage::did_change_media_session_state(Optional<Web::MediaSession::
     Application::the().media_session_coordinator().update({ view->view_id(), m_id, view->is_private() == IsPrivate::Yes }, move(state), view->title().to_utf8());
 }
 
+void WebContentPage::did_change_hosted_documents()
+{
+    client().update_capture_permissions();
+    if (m_screen_wake_lock_state == Web::ScreenWakeLockState::Acquired) {
+        if (auto* view = view_if_exists())
+            view->update_screen_wake_lock_state({});
+    }
+}
+
 void WebContentPage::did_change_screen_wake_lock_state(Web::ScreenWakeLockState wake_lock_state)
 {
-    if (displays_tab())
-        view().did_change_screen_wake_lock_state({}, wake_lock_state);
+    if (m_screen_wake_lock_state == wake_lock_state)
+        return;
+    m_screen_wake_lock_state = wake_lock_state;
+    if (auto* view = view_if_exists())
+        view->update_screen_wake_lock_state({});
 }
 
 void WebContentPage::did_start_using_gamepads()
