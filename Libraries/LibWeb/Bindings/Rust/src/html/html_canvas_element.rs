@@ -40,7 +40,7 @@ use crate::bindings::promise::{deferred_invoke, pending_steps, run_pending_steps
 use crate::bindings::world::{self, BrandedCallContext, on_main_thread};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::canvas_2d::canvas::Canvas;
-use crate::canvas_2d::exports::{create_on_screen_context, notify_backing_storage_lost};
+use crate::canvas_2d::exports::create_on_screen_context;
 use crate::compositor_connection::SharedBuffer;
 use crate::file_api::blob::Blob;
 use crate::html::canvas_bitmap::{CanvasBitmap, ReadIn, bitmap_size_for_dimensions, read_in_for_serialization};
@@ -568,13 +568,6 @@ pub extern "C" fn web_html_placeholder_canvas_frame_committed(canvas_id: u64, si
     let canvas = unsafe { cell.cast().as_ref() };
     presentation(canvas).placeholder_frame_is_tainted.set(!origin_clean);
     dom_bindings::placeholder_canvas_frame_committed(main_thread(), canvas, size);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_canvas_element_notify_backing_storage_lost(canvas: &NodeCell) {
-    if let Some(context) = context_2d(&element_from(canvas)) {
-        notify_backing_storage_lost(context);
-    }
 }
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#attr-canvas-width

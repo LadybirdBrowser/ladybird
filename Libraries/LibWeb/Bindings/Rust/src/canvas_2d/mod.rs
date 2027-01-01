@@ -17,6 +17,8 @@ pub(crate) mod compositor_memory;
 #[cfg(not(test))]
 pub(crate) mod context;
 #[cfg(not(test))]
+pub(crate) mod context_loss;
+#[cfg(not(test))]
 pub(crate) mod drawing_state;
 #[cfg(not(test))]
 pub(crate) mod exports;

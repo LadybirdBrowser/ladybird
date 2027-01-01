@@ -69,6 +69,9 @@
 
 extern "C" {
 
+// Defined in Bindings/Rust/src/canvas_2d/context_loss.rs.
+void web_canvas_2d_lose_contexts_of_this_thread();
+void web_canvas_2d_restore_contexts_of_this_thread();
 // Defined in Bindings/Rust/src/web_gl/exports.rs.
 void web_webgl_lose_contexts_of_this_thread();
 void web_webgl_restore_contexts_of_this_thread();
@@ -1733,22 +1736,16 @@ void Page::prepare_canvas_contexts_for_compositing()
         offscreen_canvas->commit_to_placeholder();
 }
 
-void Page::restore_lost_webgl_contexts()
+void Page::lose_canvases()
 {
-    web_webgl_restore_contexts_of_this_thread();
-}
-
-void Page::notify_all_canvas_elements_of_lost_backing_storage()
-{
-    restore_lost_webgl_contexts();
-    for_each_canvas_element([](auto& canvas_element) {
-        HTML::notify_canvas_backing_storage_lost(canvas_element);
-    });
-}
-
-void Page::notify_all_webgl_contexts_lost()
-{
+    web_canvas_2d_lose_contexts_of_this_thread();
     web_webgl_lose_contexts_of_this_thread();
+}
+
+void Page::restore_lost_canvases()
+{
+    web_canvas_2d_restore_contexts_of_this_thread();
+    web_webgl_restore_contexts_of_this_thread();
 }
 
 void Page::record_context_menu_request(Badge<EventHandler>, ContextMenuRequest request)

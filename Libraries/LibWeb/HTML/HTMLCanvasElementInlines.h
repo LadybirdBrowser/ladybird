@@ -22,7 +22,6 @@ void web_html_canvas_element_prepare_for_compositing(Web::DOM::Node*);
 void web_html_canvas_element_present(Web::DOM::Node*);
 bool web_html_canvas_element_flush_webgl_commands(Web::DOM::Node*);
 void web_html_canvas_element_ensure_backing_storage(Web::DOM::Node*);
-void web_html_canvas_element_notify_backing_storage_lost(Web::DOM::Node*);
 }
 
 namespace Web::HTML {
@@ -76,11 +75,6 @@ inline bool flush_canvas_webgl_commands(HTMLCanvasElement& canvas)
 inline void ensure_canvas_backing_storage(HTMLCanvasElement& canvas)
 {
     web_html_canvas_element_ensure_backing_storage(&canvas);
-}
-
-inline void notify_canvas_backing_storage_lost(HTMLCanvasElement& canvas)
-{
-    web_html_canvas_element_notify_backing_storage_lost(&canvas);
 }
 
 }

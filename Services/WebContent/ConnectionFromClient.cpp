@@ -630,9 +630,15 @@ void ConnectionFromClient::connect_to_web_ui(Web::PageId page_id, IPC::ChannelEn
 
 void ConnectionFromClient::connect_to_compositor_process(i32 connection_id, IPC::ChannelEnd<CompositorWebContentClientEndpoint> end, IPC::ChannelEnd<RenderClockClientEndpoint> render_clock_end, u64 last_keyboard_dispatch_id)
 {
-    m_compositor_connection_replaced_another = !m_compositor_connection.is_null();
-    if (m_compositor_connection)
+    if (m_compositor_connection) {
         m_compositor_connection->stop_telling_client();
+        // NB: This process may have yet to notice that it lost the connection.
+        m_page_host->compositor_process_lost();
+        // Drop canvas commands recorded for the previous Compositor process: the new process allocates canvas ids from
+        // scratch, so flushing stale segments could target the wrong canvas.
+        if (auto* compositor_host = m_page_host->compositor_host())
+            compositor_host->discard_canvas_2d_stream();
+    }
     // A nested event loop can leave keys in an older Hub batch. The new connection cannot
     // answer those keys, and its pointer events must still follow them.
     m_last_key_before_compositor_connection = max(m_last_key_before_compositor_connection, last_keyboard_dispatch_id);
@@ -673,7 +679,7 @@ void ConnectionFromClient::request_video_presentation_channel()
 
 void ConnectionFromClient::compositor_process_reconnected()
 {
-    m_page_host->compositor_process_reconnected(m_compositor_connection_replaced_another);
+    m_page_host->compositor_process_reconnected();
 }
 
 void ConnectionFromClient::connect_to_request_server(IPC::ChannelEnd<RequestClientEndpoint> end, int client_id, Optional<Utf16String> top_level_site)

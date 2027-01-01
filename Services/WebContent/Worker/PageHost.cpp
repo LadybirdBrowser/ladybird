@@ -246,12 +246,12 @@ void PageHost::ensure_compositor_host()
 
 void PageHost::compositor_process_lost()
 {
-    page().notify_all_webgl_contexts_lost();
+    page().lose_canvases();
 }
 
 void PageHost::compositor_process_reconnected()
 {
-    page().notify_all_canvas_elements_of_lost_backing_storage();
+    page().restore_lost_canvases();
 }
 
 void PageHost::did_set_execution_ready_flag(Optional<URL::URL> creation_url)

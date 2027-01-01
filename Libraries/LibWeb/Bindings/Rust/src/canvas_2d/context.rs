@@ -197,6 +197,10 @@ pub(crate) struct ContextState {
     path_transform: Cell<AffineTransform>,
     #[gc(untraced)]
     backing_storage: RefCell<Option<BackingStorage>>,
+    /// Whether the Compositor is gone that held the backing storage. No other takes its place before the context is
+    /// restored.
+    #[gc(untraced)]
+    backing_storage_is_lost: Cell<bool>,
     #[gc(untraced)]
     backing_storage_memory: CompositorMemory,
     /// OPTIMIZATION: A readback requires a synchronous IPC to the Compositor, so its pixels are reused while no
@@ -250,6 +254,7 @@ impl ContextState {
             path: RefCell::new(empty_path()),
             path_transform: Cell::new(AffineTransform::identity()),
             backing_storage: RefCell::new(None),
+            backing_storage_is_lost: Cell::new(false),
             backing_storage_memory: CompositorMemory::default(),
             cached_readback: RefCell::new(None),
             color_cache: RefCell::new(Vec::new()),
@@ -371,7 +376,29 @@ impl ContextState {
     }
 
     pub(crate) fn has_backing_storage(&self) -> bool {
-        self.backing_storage.borrow().is_some()
+        !self.backing_storage_is_lost.get() && self.backing_storage.borrow().is_some()
+    }
+
+    /// Answers whether the page has yet to be told of the loss.
+    pub(super) fn lose_backing_storage(&self) -> bool {
+        // NB: A command that the recorder fails to send is one way to find out, so it may be in use.
+        let has_backing_storage = self
+            .backing_storage
+            .try_borrow()
+            .map_or(true, |backing_storage| backing_storage.is_some());
+        if !has_backing_storage || self.backing_storage_is_lost.replace(true) {
+            return false;
+        }
+        !self.context_lost.get()
+    }
+
+    /// Fails while there is no Compositor.
+    pub(super) fn restore_backing_storage(&self) -> bool {
+        self.backing_storage_is_lost.set(false);
+        self.ensure_backing_storage();
+        let is_restored = self.size.get().is_empty() || self.has_backing_storage();
+        self.backing_storage_is_lost.set(!is_restored);
+        is_restored
     }
 
     fn ensure_remote_canvas_context(&self) -> bool {
@@ -398,9 +425,22 @@ impl ContextState {
         true
     }
 
+    /// Tells a new recorder of the drawing states that the context took on without one.
+    pub(super) fn record_drawing_states(&self) {
+        let states = self.states.borrow();
+        self.record_if_ready(|recorder| {
+            for (index, state) in states.iter().enumerate() {
+                if index > 0 {
+                    recorder.save();
+                }
+                recorder.set_transform(state.transform);
+            }
+        });
+    }
+
     pub(crate) fn ensure_backing_storage(&self) {
         let size = self.size.get();
-        if self.has_backing_storage() || size.width <= 0 || size.height <= 0 {
+        if self.backing_storage_is_lost.get() || self.has_backing_storage() || size.width <= 0 || size.height <= 0 {
             return;
         }
         if !self.ensure_remote_canvas_context() {
@@ -499,10 +539,6 @@ impl ContextState {
         pixels
     }
 
-    pub(crate) fn drop_cached_readback(&self) {
-        self.cached_readback.replace(None);
-    }
-
     pub(crate) fn set_size(&self, size: IntSize) {
         if self.size.get() == size {
             return;
@@ -512,12 +548,18 @@ impl ContextState {
     }
 
     pub(crate) fn prepare_for_compositing(&self) {
+        if self.backing_storage_is_lost.get() {
+            return;
+        }
         if let Some(backing_storage) = self.backing_storage.borrow().as_ref() {
             backing_storage.recorder.present();
         }
     }
 
     pub(crate) fn canvas_id(&self) -> Option<CanvasId> {
+        if self.backing_storage_is_lost.get() {
+            return None;
+        }
         self.backing_storage
             .borrow()
             .as_ref()
