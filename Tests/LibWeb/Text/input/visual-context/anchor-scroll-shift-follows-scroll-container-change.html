@@ -37,7 +37,10 @@
                 name: "container scrolled",
                 mutate: () => { container.scrollTop = 50; },
                 check: equal => equal(target.getBoundingClientRect().top, -30, "anchored box top"),
-                expect: ``,
+                expect: `
+                    update DIRTY-PATH
+                      div#target anchor shift UPDATED
+                `,
             },
             {
                 name: "scroll container removed",

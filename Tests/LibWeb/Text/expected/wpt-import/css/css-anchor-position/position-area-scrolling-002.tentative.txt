@@ -1,0 +1,11 @@
+Harness status: OK
+
+Found 6 tests
+
+6 Pass
+Pass	Initial scroll position
+Pass	Scroll to 40,60
+Pass	Reattach at 40,60
+Pass	Redisplay at 40,60
+Pass	Scroll to 0,0 and relayout
+Pass	Redisplay at 0,0

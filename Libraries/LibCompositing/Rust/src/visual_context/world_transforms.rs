@@ -54,10 +54,11 @@ pub struct WorldTransforms {
 
 /// The translation by `offset` of a scroll, sticky or anchor scroll shift node whose translations snap, on whole device
 /// pixels. A sticky offset carries the fraction of the box's own position, which replay rounds the box by already, so
-/// for a sticky box recorded at `sticky_box_origin` where the box lands is rounded, not the offset, or a box at a half
-/// pixel would round twice.
-pub fn translation_on_whole_device_pixels(offset: FloatPoint, sticky_box_origin: Option<FloatPoint>) -> FloatPoint {
-    match sticky_box_origin {
+/// for a sticky box recorded at `origin` where the box lands is rounded, not the offset, or a box at a half pixel would
+/// round twice. An anchor scroll shift starts out at its remembered offset, so that its scroll rounds as the scroll node
+/// it reads does.
+pub fn translation_on_whole_device_pixels(offset: FloatPoint, origin: Option<FloatPoint>) -> FloatPoint {
+    match origin {
         Some(origin) => FloatPoint {
             x: (origin.x + offset.x).round() - origin.x.round(),
             y: (origin.y + offset.y).round() - origin.y.round(),
@@ -148,11 +149,15 @@ fn entry_of_spatial_node(
     if let LocalTransformKind::Translation(offset) = local.kind
         && translations_snap_to_device_pixels
     {
-        let sticky_box_origin = match &tree.spatial_nodes[node.0 as usize].data {
+        let origin = match &tree.spatial_nodes[node.0 as usize].data {
             SpatialData::Sticky(sticky) => Some(sticky.border_box_origin),
+            SpatialData::AnchorScrollShift(shift) => Some(FloatPoint {
+                x: -shift.remembered_offset.x,
+                y: -shift.remembered_offset.y,
+            }),
             _ => None,
         };
-        let snapped_offset = translation_on_whole_device_pixels(offset, sticky_box_origin);
+        let snapped_offset = translation_on_whole_device_pixels(offset, origin);
         local.matrix = translation_matrix(snapped_offset.x, snapped_offset.y, 0.0);
     }
     let to_root = match (is_visual_viewport_node, root_parent_matrix) {

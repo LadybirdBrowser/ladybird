@@ -1,0 +1,12 @@
+Harness status: OK
+
+Found 7 tests
+
+7 Pass
+Pass	Initial scroll position
+Pass	Scroll to 40,60
+Pass	Scroll to 100,200
+Pass	Scroll to 0,0
+Pass	Redisplay at 0,0
+Pass	Scroll to 200,100
+Pass	Scroll to 200,200

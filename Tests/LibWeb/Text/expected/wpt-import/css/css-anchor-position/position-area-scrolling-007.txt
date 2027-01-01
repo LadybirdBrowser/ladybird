@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	initial position
+Pass	Scroll down to 0,150
+Pass	Scroll right to 50,150
+Pass	Scroll up to 50,0

@@ -668,12 +668,7 @@ impl<'tree> Commit<'_, 'tree> {
             (None, link.change_from(None))
         };
         if let Some(shift) = link.placement.default_scroll_shift() {
-            self.arena_mut().set_default_scroll_shift(
-                node,
-                shift.anchor,
-                shift.compensates_for_horizontal_scroll,
-                shift.compensates_for_vertical_scroll,
-            );
+            self.arena_mut().set_default_scroll_shift(node, shift);
         }
         if !keeps_committed_subtree {
             self.arena_mut().forget_committed_out_of_flow_facts(node);
