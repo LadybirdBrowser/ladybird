@@ -1882,10 +1882,16 @@ impl Shape {
     /// the callback must not allocate or call anything that takes the VM; callers that need to copy the keys out first.
     pub fn for_each_property_in_insertion_order(
         &self,
-        callback: impl FnMut(&PropertyKey, PropertyMetadata) -> ControlFlow<()>,
+        mut callback: impl FnMut(&PropertyKey, PropertyMetadata) -> ControlFlow<()>,
     ) {
-        if let Some(descriptors) = self.descriptors.get() {
-            descriptors.for_each_in_insertion_order(callback, self.property_count());
-        }
+        self.all_properties(|key, metadata| callback(key, metadata).is_continue());
+    }
+
+    /// Check the properties in insertion order, stopping at the first mismatch.
+    /// The same borrowing rules apply as for for_each_property_in_insertion_order().
+    pub(super) fn all_properties(&self, predicate: impl FnMut(&PropertyKey, PropertyMetadata) -> bool) -> bool {
+        self.descriptors
+            .get()
+            .is_none_or(|table| table.all_in_insertion_order(self.property_count(), predicate))
     }
 }

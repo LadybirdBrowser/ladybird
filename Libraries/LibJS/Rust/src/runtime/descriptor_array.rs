@@ -421,19 +421,27 @@ impl DescriptorArray {
         self.entries.borrow_mut(vm).swap_remove(vm, offset);
     }
 
-    pub fn for_each_in_insertion_order(
+    pub(super) fn all_in_insertion_order(
         &self,
-        mut callback: impl FnMut(&PropertyKey, PropertyMetadata) -> ControlFlow<()>,
         count: u32,
-    ) {
+        mut predicate: impl FnMut(&PropertyKey, PropertyMetadata) -> bool,
+    ) -> bool {
         let entries = self.entries.borrow();
         if let Some(table) = entries.static_properties()
-            && table.for_each(Vm::of_cell(self), &mut callback).is_break()
+            && table
+                .for_each(Vm::of_cell(self), |key, metadata| {
+                    if predicate(key, metadata) {
+                        ControlFlow::Continue(())
+                    } else {
+                        ControlFlow::Break(())
+                    }
+                })
+                .is_break()
         {
-            return;
+            return false;
         }
         let mut visit = |index| {
-            callback(
+            predicate(
                 &entries.keys[index as usize],
                 entries.metadata(entries.static_count + index),
             )
@@ -441,17 +449,18 @@ impl DescriptorArray {
         if let Some(order) = &entries.order {
             debug_assert_eq!(count, entries.len());
             for &index in &order.offsets {
-                if index != DELETED && visit(index).is_break() {
-                    break;
+                if index != DELETED && !visit(index) {
+                    return false;
                 }
             }
         } else {
             for index in 0..count - entries.static_count {
-                if visit(index).is_break() {
-                    break;
+                if !visit(index) {
+                    return false;
                 }
             }
         }
+        true
     }
 }
 

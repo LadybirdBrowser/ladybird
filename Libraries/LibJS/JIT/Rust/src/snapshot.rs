@@ -1160,8 +1160,8 @@ intrinsics! {
     //     with the shapes it makes, on the shape of the source.
     ObjectAssign: helper(
         Value; [Value, Values] => Value,
-        reads(NAMED | ELEMENT_COUNTS),
-        writes(NAMED),
+        reads(NAMED | ELEMENTS_AND_COUNTS),
+        writes(NAMED | ELEMENTS_AND_COUNTS),
         facts(declines_for_whole_kinds),
     );
     /// `Object.getOwnPropertyNames`.
