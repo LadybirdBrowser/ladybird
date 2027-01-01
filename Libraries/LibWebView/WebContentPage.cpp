@@ -570,15 +570,6 @@ void WebContentPage::begin_top_level_load(URL::URL const& url)
     }
 }
 
-void WebContentPage::request_close()
-{
-    // The frontend may destroy the view immediately after this for pages that cannot prompt during beforeunload.
-    // Keep owning the WebContent close until the page reports that its top-level traversable has been closed.
-    m_detached_close_pending = true;
-    client().did_change_activity();
-    async_request_close();
-}
-
 void WebContentPage::discard()
 {
     async_discard_embedded_page();
@@ -3870,7 +3861,7 @@ void WebContentPage::begin_navigation_unload_check(CanonicalNavigable& target_na
             return;
         }
     }
-    target_navigable.top_level_traversable().check_if_unloading_is_canceled(target_navigable, move(on_complete), navigation_id);
+    (void)target_navigable.top_level_traversable().check_if_unloading_is_canceled(target_navigable, move(on_complete), navigation_id);
 }
 
 Optional<WebContentPage::SourceOfNavigation> WebContentPage::source_of_navigation(CanonicalNavigable const& navigable, WebContentPage& page, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client)
@@ -5457,10 +5448,15 @@ Messages::WebContentTestClient::DidRequestTabAudibilityTransitionsForTestingResp
     return view.has_value() ? view->playing_audio_indicator_transitions() : Vector<bool> {};
 }
 
-void WebContentPage::did_request_close_tab_for_testing()
+void WebContentPage::did_request_close_tab_for_testing(bool prompt_to_unload)
 {
-    if (displays_tab())
-        view().close_tab_for_testing();
+    auto view = traversable().view();
+    if (!view.has_value())
+        return;
+    if (prompt_to_unload)
+        view->request_close();
+    else if (displays_tab())
+        view->close_tab_for_testing();
 }
 
 void WebContentPage::did_request_crash_of_remote_frame_processes_for_testing()

@@ -315,7 +315,7 @@ TEST_CASE(before_unload_in_remote_frame)
     approved.clear();
     auto& child = *view->traversable().children().first();
     auto child_id = child.id();
-    view->traversable().check_if_unloading_is_canceled(child, [&](auto result) {
+    (void)view->traversable().check_if_unloading_is_canceled(child, [&](auto result) {
         VERIFY(result == Web::HTML::CheckIfUnloadingIsCanceledResult::CanceledByNavigate);
         view->run_javascript(R"(
             document.querySelector("iframe").onload = () => document.title = "reloaded";

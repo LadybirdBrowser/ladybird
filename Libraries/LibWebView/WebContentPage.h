@@ -285,7 +285,6 @@ public:
     void begin_top_level_load(URL::URL const&);
     void begin_navigation_unload_check(CanonicalNavigable&, Utf16String const& navigation_id);
 
-    void request_close();
     void discard();
 
     Web::CompositorContextId compositor_context_id();
@@ -555,7 +554,7 @@ private:
     void retire_picture_in_picture_window_for_testing();
     Messages::WebContentTestClient::DidRequestTabAudibilityTransitionsForTestingResponse did_request_tab_audibility_transitions_for_testing();
     virtual void did_request_crash_of_remote_frame_processes_for_testing() override;
-    virtual void did_request_close_tab_for_testing() override;
+    virtual void did_request_close_tab_for_testing(bool prompt_to_unload) override;
     virtual void did_request_stop_loading_for_testing() override;
     virtual void did_request_reload_for_testing(bool bypass_cache) override;
     virtual void did_request_traverse_history_by_delta_for_testing(i32 delta) override;

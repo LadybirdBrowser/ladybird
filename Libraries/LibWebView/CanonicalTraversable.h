@@ -108,7 +108,7 @@ public:
     bool is_waiting_for_beforeunload(WebContentPage const&, Web::HTML::CrossProcessId check_id) const;
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#checking-if-unloading-is-canceled
-    void check_if_unloading_is_canceled(CanonicalNavigable&, Function<void(Web::HTML::CheckIfUnloadingIsCanceledResult)> on_complete, Optional<Utf16String> navigation_id = {});
+    Optional<Web::HTML::CrossProcessId> check_if_unloading_is_canceled(CanonicalNavigable&, Function<void(Web::HTML::CheckIfUnloadingIsCanceledResult)> on_complete, Optional<Utf16String> navigation_id = {});
     // Whether a document of the tab is checking if unloading is canceled, for a navigation, a history step or a close.
     bool is_checking_if_unloading_is_canceled() const { return !m_pending_beforeunload_checks.is_empty(); }
     using DialogReply = Variant<IPC::Reply<>, IPC::Reply<bool>, IPC::Reply<Optional<Utf16String>>>;
@@ -116,6 +116,7 @@ public:
     bool has_open_dialog() const { return m_dialog.has_value(); }
     void open_dialog(WebContentPage&, Web::PendingDialog, Utf16String const&, DialogReply, Optional<Web::HTML::CrossProcessId> check_id = {});
     void close_dialog(Web::PendingDialog, bool accepted = false, Optional<Utf16String> const& response = {}, Optional<Web::HTML::CrossProcessId> check_id = {});
+    void close_top_level_traversable(bool prompt_to_unload);
     void definitely_close_top_level_traversable(bool prompt_to_unload);
     Vector<Web::HTML::CrossProcessId> active_document_ids() const;
     void request_close_preflight(Function<void(bool)>);
@@ -351,6 +352,8 @@ private:
         bool is_for_close() const { return close_preflight || (!navigation_id.has_value() && !target_entry); }
     };
     HashMap<Web::HTML::CrossProcessId, PendingBeforeunloadCheck> m_pending_beforeunload_checks;
+    Optional<Web::HTML::CrossProcessId> m_close_check_id;
+    bool is_close_under_way() const;
     Optional<Web::HTML::CrossProcessId> check_if_unloading_is_canceled(Vector<Web::HTML::CrossProcessId>, PendingBeforeunloadCheck, ApplyHistoryStep const* traversal = nullptr);
     bool answer_beforeunload_prompt(Web::HTML::CrossProcessId, bool accepted);
     void did_receive_beforeunload_check_result(Web::HTML::CrossProcessId check_id, size_t next_group, Web::HTML::CheckIfUnloadingIsCanceledResult, Web::HTML::UnloadPromptShown);

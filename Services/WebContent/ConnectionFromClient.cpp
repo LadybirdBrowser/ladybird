@@ -3505,25 +3505,12 @@ void ConnectionFromClient::did_worker_agent_die(Web::HTML::WorkerAgentOwnerToken
     Web::HTML::WorkerAgentParent::did_worker_agent_die(owner_token);
 }
 
-// https://html.spec.whatwg.org/multipage/speculative-loading.html#nav-traversal-ui:close-a-top-level-traversable
-void ConnectionFromClient::request_close(Web::PageId page_id)
-{
-    // Browser user agents should offer users the ability to arbitrarily close any top-level traversable in their top-level traversable set.
-    // For example, by clicking a "close tab" button.
-    if (auto page = this->page(page_id); page.has_value()) {
-        // NB: A close queued before a process switch can arrive after this page has stopped hosting the traversable.
-        if (auto* traversable = as_if<Web::HTML::LocalTraversableNavigable>(page->page().top_level_traversable().ptr()))
-            traversable->close_top_level_traversable();
-        else
-            discard_embedded_page(page_id);
-    }
-}
-
-void ConnectionFromClient::request_close_without_prompting(Web::PageId page_id)
+void ConnectionFromClient::traversable_close_requested(Web::PageId page_id)
 {
     if (auto page = this->page(page_id); page.has_value()) {
+        // NB: The page can have stopped hosting the traversable before it hears of this.
         if (auto* traversable = as_if<Web::HTML::LocalTraversableNavigable>(page->page().top_level_traversable().ptr()))
-            traversable->close_top_level_traversable(Web::HTML::LocalTraversableNavigable::PromptToUnload::No);
+            traversable->set_closing(true);
     }
 }
 
@@ -3532,17 +3519,6 @@ void ConnectionFromClient::traversable_close_canceled(Web::PageId page_id)
     if (auto page = this->page(page_id); page.has_value()) {
         if (auto* traversable = as_if<Web::HTML::LocalTraversableNavigable>(page->page().top_level_traversable().ptr()))
             traversable->did_cancel_close();
-    }
-}
-
-void ConnectionFromClient::force_close(Web::PageId page_id)
-{
-    if (auto page = this->page(page_id); page.has_value()) {
-        // NB: A close queued before a process switch can arrive after this page has stopped hosting the traversable.
-        if (auto* traversable = as_if<Web::HTML::LocalTraversableNavigable>(page->page().top_level_traversable().ptr()))
-            traversable->close_top_level_traversable(Web::HTML::LocalTraversableNavigable::PromptToUnload::No);
-        else
-            discard_embedded_page(page_id);
     }
 }
 

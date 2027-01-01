@@ -2215,8 +2215,12 @@ impl Internals {
         Ok(())
     }
 
-    pub(crate) fn close_tab_through_ui_process(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        request(cx, "close-tab", []);
+    pub(crate) fn close_tab_through_ui_process(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        prompt_to_unload: bool,
+    ) -> WebIdlResult<()> {
+        request(cx, "close-tab", [text(prompt_to_unload)]);
         Ok(())
     }
 

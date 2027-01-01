@@ -1,0 +1,60 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A tab is told to close between the unload of its page and the activation of its next one, in another process.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const firstHost = uniqueLocalhostHostname("next-page-takes-over-first");
+        const nextHost = uniqueLocalhostHostname("next-page-takes-over-next");
+        const pageURL = async (name, host, script) => {
+            const url = new URL(
+                await server.createEcho("GET", `/tab-closed-as-its-next-page-takes-over-${name}`, {
+                    status: 200,
+                    headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                    body: `<!DOCTYPE html><script>
+                        const busy = milliseconds => {
+                            const end = performance.now() + milliseconds;
+                            while (performance.now() < end);
+                        };
+                        ${script}
+                        opener.postMessage("${name}", "*");
+                    <\/script>`,
+                })
+            );
+            url.hostname = host;
+            return url;
+        };
+        const nextURL = await pageURL("next-page", nextHost, "");
+
+        // The tab goes on to its next page while a window in the process of the first one keeps that process busy.
+        const besideNextURL = await pageURL("beside-next-page", nextHost, `onmessage = () => busy(700);`);
+        const besideFirstURL = await pageURL(
+            "beside-first-page",
+            firstHost,
+            `const internalsOfTab = opener.internals;
+            onmessage = () => {
+                internalsOfTab.closeTabThroughUIProcess(true);
+                busy(1200);
+            };`
+        );
+        const firstURL = await pageURL(
+            "first-page",
+            firstHost,
+            `const besideNextPage = open("${besideNextURL}");
+            const besideThisPage = open("${besideFirstURL}");
+            let openedWindows = 0;
+            onmessage = () => {
+                if (++openedWindows === 2) location = "${nextURL}";
+            };
+            onpagehide = () => {
+                besideNextPage.postMessage("next page has to wait", "*");
+                besideThisPage.postMessage("first page is unloaded", "*");
+                busy(200);
+            };`
+        );
+        // NB: The windows in the process of the first page take the tab for closed as soon as that page is gone.
+        const tab = window.open(firstURL.href);
+        while (!tab.closed) await timeout(10);
+        println("The tab closed with its next page");
+    });
+</script>

@@ -3274,7 +3274,7 @@ bool CanonicalTraversable::finish_a_running_history_operation()
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#checking-if-unloading-is-canceled
-void CanonicalTraversable::check_if_unloading_is_canceled(CanonicalNavigable& root, Function<void(Web::HTML::CheckIfUnloadingIsCanceledResult)> on_complete, Optional<Utf16String> navigation_id)
+Optional<Web::HTML::CrossProcessId> CanonicalTraversable::check_if_unloading_is_canceled(CanonicalNavigable& root, Function<void(Web::HTML::CheckIfUnloadingIsCanceledResult)> on_complete, Optional<Utf16String> navigation_id)
 {
     Vector<Web::HTML::CrossProcessId> inclusive_descendants;
     root.for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
@@ -3285,7 +3285,7 @@ void CanonicalTraversable::check_if_unloading_is_canceled(CanonicalNavigable& ro
     PendingBeforeunloadCheck check;
     check.navigation_id = move(navigation_id);
     check.on_complete = move(on_complete);
-    (void)check_if_unloading_is_canceled(move(inclusive_descendants), move(check));
+    return check_if_unloading_is_canceled(move(inclusive_descendants), move(check));
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#checking-if-unloading-is-canceled
@@ -3370,20 +3370,50 @@ Optional<Web::HTML::CrossProcessId> CanonicalTraversable::check_if_unloading_is_
     return check_id;
 }
 
+bool CanonicalTraversable::is_close_under_way() const
+{
+    auto is_checking_if_unloading_is_canceled = m_close_check_id.has_value() && m_pending_beforeunload_checks.contains(*m_close_check_id);
+    return is_checking_if_unloading_is_canceled || any_of(m_history_operations, [](auto const& entry) { return entry.value->is_close(); });
+}
+
+// https://html.spec.whatwg.org/multipage/document-sequences.html#close-a-top-level-traversable
+// NB: The browser runs these steps itself, as the page that displays the tab can make way for one of another process
+//     before it would hear of a request to run them.
+void CanonicalTraversable::close_top_level_traversable(bool prompt_to_unload)
+{
+    // 1. If traversable's is closing is true, then return.
+    // AD-HOC: A forced close must be able to supersede an in-progress prompted close.
+    if (prompt_to_unload && is_close_under_way())
+        return;
+
+    // AD-HOC: The is closing flag makes window.closed true, and keeps a script from closing the traversable as well.
+    if (auto page = display_page())
+        page->async_traversable_close_requested();
+
+    // 2. Definitely close traversable.
+    definitely_close_top_level_traversable(prompt_to_unload);
+}
+
 // https://html.spec.whatwg.org/multipage/document-sequences.html#definitely-close-a-top-level-traversable
 void CanonicalTraversable::definitely_close_top_level_traversable(bool prompt_to_unload)
 {
+    // NB: A script can ask to close the traversable before its page hears that the user is closing it.
+    if (prompt_to_unload && is_close_under_way())
+        return;
+
     // 1. Let toUnload be traversable's active document's inclusive descendant navigables.
     // 2. If the result of checking if unloading is canceled for toUnload is not "continue", then return.
-    auto after_check = [this, requesting_page = display_page()](Web::HTML::CheckIfUnloadingIsCanceledResult result) {
-        if (!requesting_page || !requesting_page->is_open())
+    auto after_check = [this](Web::HTML::CheckIfUnloadingIsCanceledResult result) {
+        // NB: The page that was asked can have made way for one of another process meanwhile.
+        auto page = display_page();
+        if (!page || !page->is_open())
             return;
 
         // A forced close may have superseded the prompted close while the check was pending.
         if (any_of(m_history_operations, [](auto const& entry) { return entry.value->is_close(); }))
             return;
         if (result != Web::HTML::CheckIfUnloadingIsCanceledResult::Continue) {
-            requesting_page->async_traversable_close_canceled();
+            page->async_traversable_close_canceled();
             return;
         }
 
@@ -3392,7 +3422,7 @@ void CanonicalTraversable::definitely_close_top_level_traversable(bool prompt_to
         enqueue_history_operation(make<HistoryOperation>(operation_id, HistoryOperation::TraversableClose {}, next_sequence_number()));
     };
     if (prompt_to_unload)
-        check_if_unloading_is_canceled(*this, move(after_check));
+        m_close_check_id = check_if_unloading_is_canceled(*this, move(after_check));
     else
         after_check(Web::HTML::CheckIfUnloadingIsCanceledResult::Continue);
 }
@@ -3413,7 +3443,7 @@ void CanonicalTraversable::request_close_preflight(Function<void(bool)> on_compl
     // 1. Let toUnload be traversable's active document's inclusive descendant navigables.
     // 2. If the result of checking if unloading is canceled for toUnload is not "continue", then return.
     if (!has_open_dialog()) {
-        check_if_unloading_is_canceled(*this, [on_complete = move(on_complete)](auto result) {
+        (void)check_if_unloading_is_canceled(*this, [on_complete = move(on_complete)](auto result) {
             on_complete(result == Web::HTML::CheckIfUnloadingIsCanceledResult::Continue);
         });
         return;
