@@ -12,8 +12,8 @@ use std::collections::VecDeque;
 use core::cell::Cell;
 
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, NativeFunction, PropertyKey, RecordedCell,
-    Trace, Value, Vm,
+    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, NativeClosure, NativeFunction, PropertyKey,
+    RecordedCell, ThrowCompletionOr, Trace, Value, Vm,
 };
 
 use crate::bindings::interface::{Ref, with_temporary_execution_context_and_callbacks};
@@ -588,17 +588,12 @@ pub(crate) fn readable_stream_pipe_to(
         }
 
         // 3. Add abortAlgorithm to signal.
-        let abort_algorithm = NativeFunction::create(
+        let abort_algorithm = NativeFunction::create_closure(
             vm,
-            (this, signal),
-            |vm: &Vm, (this, signal): &(PipeToRef, Ref<AbortSignal>)| {
-                PipeTo::abort_algorithm(*this, vm, signal);
-                Ok(Value::UNDEFINED)
-            },
+            AbortPipe { this, signal },
             0,
             const { &PropertyKey::from_constant_string("") },
             Some(cx.realm()),
-            None,
             None,
         );
         let signal_id = AbortSignal::add_abort_algorithm(signal, vm, AbortAlgorithm::Rust(abort_algorithm))
@@ -615,4 +610,18 @@ pub(crate) fn readable_stream_pipe_to(
 
     // 16. Return promise.
     promise
+}
+
+/// The abortAlgorithm of https://streams.spec.whatwg.org/#readable-stream-pipe-to
+#[derive(Trace)]
+struct AbortPipe {
+    this: PipeToRef,
+    signal: Ref<AbortSignal>,
+}
+
+impl NativeClosure for AbortPipe {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        PipeTo::abort_algorithm(self.this, vm, &self.signal);
+        Ok(Value::UNDEFINED)
+    }
 }

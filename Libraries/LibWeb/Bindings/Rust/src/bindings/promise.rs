@@ -14,9 +14,9 @@ use libjs_rust::api::ref_cell_for_trace;
 use std::rc::Rc;
 
 use libjs_rust::api::{
-    Array, CellRoot, DeferGc, EmbedderCell, EmbedderClass, EmbedderValue, Gc, Must, NativeFunction, Object, Promise,
-    PromiseCapability, PromiseState, PropertyKey, Realm, RejectionOperation, Trace, Value, Visitor, Vm, call,
-    safe_promise_resolve,
+    Array, CellRoot, DeferGc, EmbedderCell, EmbedderClass, EmbedderValue, Gc, Must, NativeClosure, NativeFunction,
+    Object, Promise, PromiseCapability, PromiseState, PropertyKey, Realm, RejectionOperation, ThrowCompletionOr, Trace,
+    Value, Visitor, Vm, call, safe_promise_resolve,
 };
 use libweb_rust::dom::bindings::UniqueTaskSource;
 
@@ -274,18 +274,63 @@ pub(crate) fn reject_promise_with_exception(vm: &Vm, promise: WebIdlPromise, exc
 /// The steps that a reaction to a promise performs given what the reaction captures and the value or the reason.
 pub(crate) type ReactionSteps<C> = fn(&BrandedCallContext<'_>, C, Value) -> WebIdlResult<Value>;
 
-/// What a native function that runs steps given by a plain function captures: the state that the steps are given, and
-/// the steps, which the native function's behaviour itself cannot capture.
-#[derive(Clone)]
-pub(crate) struct NativeSteps<C, S> {
-    pub(crate) captures: C,
-    pub(crate) steps: S,
+/// The onFulfilledSteps of https://webidl.spec.whatwg.org/#dfn-perform-steps-once-promise-is-settled
+#[derive(Trace)]
+struct ReactionUponFulfillment<C: Trace> {
+    realm: Gc<Realm>,
+    captures: C,
+    #[gc(untraced)]
+    steps: Option<ReactionSteps<C>>,
 }
 
-// SAFETY: The steps are a plain function, which holds no cells.
-unsafe impl<C: Trace, S> Trace for NativeSteps<C, S> {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        self.captures.trace(visitor);
+impl<C: Trace + Copy + 'static> NativeClosure for ReactionUponFulfillment<C> {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        let cx = CallContext::new(vm, self.realm);
+
+        // 1. Let value be the result of converting V to an IDL value of type T.
+        let value = vm.argument(0);
+
+        // 2. If there is a set of steps to be run if the promise was fulfilled, then let result be the result of
+        //    performing them, given value if T is not undefined. Otherwise, let result be value.
+        let result = match self.steps {
+            Some(steps) => cx
+                .with_brand(|cx| steps(cx, self.captures, value))
+                .map_err(|exception| cx.with_brand(|cx| exception.throw(cx)))?,
+            None => value,
+        };
+
+        // 3. Return result, converted to an ECMAScript value.
+        Ok(result)
+    }
+}
+
+/// The onRejectedSteps of https://webidl.spec.whatwg.org/#dfn-perform-steps-once-promise-is-settled
+#[derive(Trace)]
+struct ReactionUponRejection<C: Trace> {
+    realm: Gc<Realm>,
+    captures: C,
+    #[gc(untraced)]
+    steps: Option<ReactionSteps<C>>,
+}
+
+impl<C: Trace + Copy + 'static> NativeClosure for ReactionUponRejection<C> {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        let cx = CallContext::new(vm, self.realm);
+
+        // 1. Let reason be the result of converting R to an IDL value of type any.
+        let reason = vm.argument(0);
+
+        // 2. If there is a set of steps to be run if the promise was rejected, then let result be the result of
+        //    performing them, given reason. Otherwise, let result be a promise rejected with reason.
+        let result = match self.steps {
+            Some(steps) => cx
+                .with_brand(|cx| steps(cx, self.captures, reason))
+                .map_err(|exception| cx.with_brand(|cx| exception.throw(cx)))?,
+            None => Value::from_object(create_rejected_promise(vm, self.realm, reason).promise()),
+        };
+
+        // 3. Return result, converted to an ECMAScript value.
+        Ok(result)
     }
 }
 
@@ -302,76 +347,24 @@ pub(crate) fn react_to_promise<C: Trace + Copy + 'static>(
     let name = const { PropertyKey::from_constant_string("") };
 
     // 1. Let onFulfilledSteps be the following steps given argument V:
-    let on_fulfilled_steps = |vm: &Vm, function: &NativeSteps<(C, Gc<Realm>), Option<ReactionSteps<C>>>| {
-        let (captures, realm) = function.captures;
-        let cx = CallContext::new(vm, realm);
-
-        // 1. Let value be the result of converting V to an IDL value of type T.
-        let value = vm.argument(0);
-
-        // 2. If there is a set of steps to be run if the promise was fulfilled, then let result be the result of
-        //    performing them, given value if T is not undefined. Otherwise, let result be value.
-        let result = match function.steps {
-            Some(steps) => cx
-                .with_brand(|cx| steps(cx, captures, value))
-                .map_err(|exception| cx.with_brand(|cx| exception.throw(cx)))?,
-            None => value,
-        };
-
-        // 3. Return result, converted to an ECMAScript value.
-        Ok(result)
+    let on_fulfilled_steps = ReactionUponFulfillment {
+        realm,
+        captures,
+        steps: on_fulfilled,
     };
 
     // 2. Let onFulfilled be CreateBuiltinFunction(onFulfilledSteps, 1, "", « »):
-    let on_fulfilled_function = NativeFunction::create(
-        vm,
-        NativeSteps {
-            captures: (captures, realm),
-            steps: on_fulfilled,
-        },
-        on_fulfilled_steps,
-        1,
-        &name,
-        Some(realm),
-        None,
-        None,
-    );
+    let on_fulfilled_function = NativeFunction::create_closure(vm, on_fulfilled_steps, 1, &name, Some(realm), None);
 
     // 3. Let onRejectedSteps be the following steps given argument R:
-    let on_rejected_steps = |vm: &Vm, function: &NativeSteps<(C, Gc<Realm>), Option<ReactionSteps<C>>>| {
-        let (captures, realm) = function.captures;
-        let cx = CallContext::new(vm, realm);
-
-        // 1. Let reason be the result of converting R to an IDL value of type any.
-        let reason = vm.argument(0);
-
-        // 2. If there is a set of steps to be run if the promise was rejected, then let result be the result of
-        //    performing them, given reason. Otherwise, let result be a promise rejected with reason.
-        let result = match function.steps {
-            Some(steps) => cx
-                .with_brand(|cx| steps(cx, captures, reason))
-                .map_err(|exception| cx.with_brand(|cx| exception.throw(cx)))?,
-            None => Value::from_object(create_rejected_promise(vm, realm, reason).promise()),
-        };
-
-        // 3. Return result, converted to an ECMAScript value.
-        Ok(result)
+    let on_rejected_steps = ReactionUponRejection {
+        realm,
+        captures,
+        steps: on_rejected,
     };
 
     // 4. Let onRejected be CreateBuiltinFunction(onRejectedSteps, 1, "", « »):
-    let on_rejected_function = NativeFunction::create(
-        vm,
-        NativeSteps {
-            captures: (captures, realm),
-            steps: on_rejected,
-        },
-        on_rejected_steps,
-        1,
-        &name,
-        Some(realm),
-        None,
-        None,
-    );
+    let on_rejected_function = NativeFunction::create_closure(vm, on_rejected_steps, 1, &name, Some(realm), None);
 
     // 5. Let constructor be promise.[[Promise]].[[Realm]].[[Intrinsics]].[[%Promise%]].
     // 6. Let newCapability be ? NewPromiseCapability(constructor).
@@ -583,25 +576,9 @@ fn wait_for_all_with_steps(
     });
 
     // 3. Let rejectionHandlerSteps be the following steps given arg:
-    let rejection_handler_steps = |vm: &Vm, state: &Gc<EmbedderCell<WaitForAll>>| {
-        // 1. If rejected is true, abort these steps.
-        if state.rejected.get() {
-            return Ok(Value::UNDEFINED);
-        }
-
-        // 2. Set rejected to true.
-        state.rejected.set(true);
-
-        // 3. Perform failureSteps given arg.
-        // NB: A promise waited for can be of another world than the realm, whose script gets the reason as its own
-        //     world sees it.
-        state.failure_steps(vm, value_for_world_of_realm(vm, state.realm, vm.argument(0)));
-        Ok(Value::UNDEFINED)
-    };
-
     // 4. Let rejectionHandler be CreateBuiltinFunction(rejectionHandlerSteps, 1, "", « »):
     let rejection_handler =
-        NativeFunction::create(vm, state, rejection_handler_steps, 1, &name, Some(realm), None, None);
+        NativeFunction::create_closure(vm, WaitForAllRejected { state }, 1, &name, Some(realm), None);
 
     // 6. If total is 0, then:
     if total == 0 {
@@ -619,37 +596,13 @@ fn wait_for_all_with_steps(
         let promise_index = u32::try_from(index).expect("a list of promises fits an array");
 
         // 2. Let fulfillmentHandler be the following steps given arg:
-        let fulfillment_handler_steps = |vm: &Vm, captures: &(Gc<EmbedderCell<WaitForAll>>, u32)| {
-            let (state, promise_index) = *captures;
-
-            // 1. Set result[promiseIndex] to arg.
-            // NB: As the reason of failureSteps, the value is as script of the world of the realm sees it.
-            if let WaitForAllSteps::SettlePromise { result, .. } = &state.steps {
-                let value = value_for_world_of_realm(vm, state.realm, vm.argument(0));
-                result
-                    .create_data_property(vm, &PropertyKey::from(promise_index), value, None, None)
-                    .must();
-            }
-
-            // 2. Set fullfilledCount to fullfilledCount + 1.
-            state.fulfilled_count.set(state.fulfilled_count.get() + 1);
-
-            // 3. If fullfilledCount equals total, then perform successSteps given result.
-            if state.fulfilled_count.get() == state.total {
-                state.success_steps(vm);
-            }
-            Ok(Value::UNDEFINED)
-        };
-
         // 3. Let fulfillmentHandler be CreateBuiltinFunction(fulfillmentHandler, 1, "", « »):
-        let fulfillment_handler = NativeFunction::create(
+        let fulfillment_handler = NativeFunction::create_closure(
             vm,
-            (state, promise_index),
-            fulfillment_handler_steps,
+            WaitForAllFulfilled { state, promise_index },
             1,
             &name,
             Some(realm),
-            None,
             None,
         );
 
@@ -665,20 +618,86 @@ fn wait_for_all_with_steps(
     }
 }
 
+/// The rejectionHandlerSteps of https://webidl.spec.whatwg.org/#wait-for-all
+#[derive(Trace)]
+struct WaitForAllRejected {
+    state: Gc<EmbedderCell<WaitForAll>>,
+}
+
+impl NativeClosure for WaitForAllRejected {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        let state = self.state;
+
+        // 1. If rejected is true, abort these steps.
+        if state.rejected.get() {
+            return Ok(Value::UNDEFINED);
+        }
+
+        // 2. Set rejected to true.
+        state.rejected.set(true);
+
+        // 3. Perform failureSteps given arg.
+        // NB: A promise waited for can be of another world than the realm, whose script gets the reason as its own
+        //     world sees it.
+        state.failure_steps(vm, value_for_world_of_realm(vm, state.realm, vm.argument(0)));
+        Ok(Value::UNDEFINED)
+    }
+}
+
+/// The fulfillmentHandler steps of https://webidl.spec.whatwg.org/#wait-for-all
+#[derive(Trace)]
+struct WaitForAllFulfilled {
+    state: Gc<EmbedderCell<WaitForAll>>,
+    promise_index: u32,
+}
+
+impl NativeClosure for WaitForAllFulfilled {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        let Self { state, promise_index } = *self;
+
+        // 1. Set result[promiseIndex] to arg.
+        // NB: As the reason of failureSteps, the value is as script of the world of the realm sees it.
+        if let WaitForAllSteps::SettlePromise { result, .. } = &state.steps {
+            let value = value_for_world_of_realm(vm, state.realm, vm.argument(0));
+            result
+                .create_data_property(vm, &PropertyKey::from(promise_index), value, None, None)
+                .must();
+        }
+
+        // 2. Set fullfilledCount to fullfilledCount + 1.
+        state.fulfilled_count.set(state.fulfilled_count.get() + 1);
+
+        // 3. If fullfilledCount equals total, then perform successSteps given result.
+        if state.fulfilled_count.get() == state.total {
+            state.success_steps(vm);
+        }
+        Ok(Value::UNDEFINED)
+    }
+}
+
+#[derive(Trace)]
+struct Microtask<C: Trace> {
+    captures: C,
+    #[gc(untraced)]
+    steps: fn(&Vm, C),
+}
+
+impl<C: Trace + Copy + 'static> NativeClosure for Microtask<C> {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        (self.steps)(vm, self.captures);
+        Ok(Value::UNDEFINED)
+    }
+}
+
 /// Queues a microtask that performs the steps with the captures,
 /// https://html.spec.whatwg.org/multipage/webappapis.html#queue-a-microtask
 pub(crate) fn queue_a_microtask<C: Trace + Copy + 'static>(vm: &Vm, realm: Gc<Realm>, captures: C, steps: fn(&Vm, C)) {
-    let function = NativeFunction::create(
+    let function = NativeFunction::create_closure(
         vm,
-        NativeSteps { captures, steps },
-        |vm: &Vm, function: &NativeSteps<C, fn(&Vm, C)>| {
-            (function.steps)(vm, function.captures);
-            Ok(Value::UNDEFINED)
-        },
+        Microtask { captures, steps },
         0,
         const { &PropertyKey::from_constant_string("") },
         Some(realm),
-        None,
         None,
     );
     queue_a_microtask_to_call(vm, realm, function.upcast::<Object>());

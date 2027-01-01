@@ -28,6 +28,7 @@ use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue, on_main_thread};
 use crate::dom::document::CppDocument;
+use crate::dom::event::AnyEvent;
 use crate::html::navigable::{SameDocumentNavigationKind, perform_url_and_history_update_steps};
 use crate::html::navigation::{
     NavigationHistoryBehavior, UserNavigationInvolvement, can_have_its_url_rewritten, navigation_of_window,
@@ -35,7 +36,7 @@ use crate::html::navigation::{
 };
 use crate::html::navigation_type::NavigationType;
 use crate::html::scripts::about_blank;
-use crate::webidl::callback_type::add_native_event_listener;
+use crate::webidl::callback_type::{NativeEventListener, add_native_event_listener};
 
 unsafe extern "C" {
     fn web_html_history_document_window(document: *mut c_void) -> *mut c_void;
@@ -455,28 +456,37 @@ pub extern "C" fn web_html_listen_for_go_back(document: &LentCppCell<cpp_class::
         vm,
         button.cell(),
         ak::fly_string!("click"),
-        document,
-        |_, document, _| {
-            let is_active_document = |active: CppDocument| active.as_ptr() == document.as_ptr();
-            let Some(navigable) = document
-                .navigable()
-                .filter(|navigable| navigable.active_document().is_some_and(is_active_document))
-            else {
-                return;
-            };
-            if document.history().index() > 0 {
-                // SAFETY: The Document is live.
-                unsafe { web_html_history_traverse_the_history_by_delta(document.as_ptr(), -1) };
-                return;
-            }
-            let params = NavigateParams {
-                history_handling: NavigationHistoryBehavior::Replace,
-                user_involvement: UserNavigationInvolvement::Activation,
-                ..Default::default()
-            };
-            navigable
-                .navigate(&about_blank(), document, &params)
-                .unwrap_or_else(|_| panic!("a document may navigate its own navigable"));
-        },
+        GoBackFromErrorPage { document },
     );
+}
+
+#[derive(Trace)]
+struct GoBackFromErrorPage {
+    document: CppDocument,
+}
+
+impl NativeEventListener for GoBackFromErrorPage {
+    fn handle_event(&self, _: &Vm, _: AnyEvent) {
+        let document = &self.document;
+        let is_active_document = |active: CppDocument| active.as_ptr() == document.as_ptr();
+        let Some(navigable) = document
+            .navigable()
+            .filter(|navigable| navigable.active_document().is_some_and(is_active_document))
+        else {
+            return;
+        };
+        if document.history().index() > 0 {
+            // SAFETY: The Document is live.
+            unsafe { web_html_history_traverse_the_history_by_delta(document.as_ptr(), -1) };
+            return;
+        }
+        let params = NavigateParams {
+            history_handling: NavigationHistoryBehavior::Replace,
+            user_involvement: UserNavigationInvolvement::Activation,
+            ..Default::default()
+        };
+        navigable
+            .navigate(&about_blank(), document, &params)
+            .unwrap_or_else(|_| panic!("a document may navigate its own navigable"));
+    }
 }

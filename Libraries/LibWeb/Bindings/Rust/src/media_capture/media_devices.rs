@@ -14,8 +14,8 @@ use std::collections::HashMap;
 use ak::Utf16String;
 use libcrypto_rust::{ShaHashKind, hmac_sign};
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, GcWeak, MarkedVec, NativeFunction, PropertyKey, Trace,
-    Value, Vm,
+    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, GcWeak, MarkedVec, NativeClosure, NativeFunction,
+    PropertyKey, ThrowCompletionOr, Trace, Value, Vm,
 };
 use libweb_rust::crypto::crypto::generate_random_uuid;
 
@@ -802,6 +802,20 @@ fn take_list<'vm, T: Trace + Clone + 'static>(vm: &'vm Vm, list: &GcRefCell<Vec<
     taken
 }
 
+/// Goes on with the requests that waited for the document to be visible or in focus.
+#[derive(Trace)]
+struct ExposeDeviceInformation {
+    devices: Ref<MediaDevices>,
+}
+
+impl NativeClosure for ExposeDeviceInformation {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        MediaDevices::process_pending_enumerate_devices_requests(self.devices, vm);
+        MediaDevices::process_pending_get_user_media_requests(self.devices, vm);
+        Ok(Value::UNDEFINED)
+    }
+}
+
 impl MediaDevices {
     pub(crate) fn create(vm: &Vm, window: CppWindow) -> Ref<Self> {
         let media_devices = allocate(vm, |_| Self {
@@ -842,18 +856,12 @@ impl MediaDevices {
     }
 
     fn listen_for_request_state_changes(this: Ref<Self>, vm: &Vm) {
-        let function = NativeFunction::create(
+        let function = NativeFunction::create_closure(
             vm,
-            this,
-            |vm, this: &Ref<Self>| {
-                Self::process_pending_enumerate_devices_requests(*this, vm);
-                Self::process_pending_get_user_media_requests(*this, vm);
-                Ok(Value::UNDEFINED)
-            },
+            ExposeDeviceInformation { devices: this },
             0,
             const { &PropertyKey::from_constant_string("") },
             Some(this.window.realm()),
-            None,
             None,
         );
         let listener = CallbackInterface::create(vm, function.upcast(), &this.settings_object());

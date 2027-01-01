@@ -11,14 +11,14 @@ use core::cell::Cell;
 
 use libjs_rust::api::{
     Array, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, HostObject, JSHostClass, Must,
-    NativeFunction, Object, Promise, PropertyKey, Realm, RecordedCell, Throw, ThrowCompletionOr, Trace, Value, Vm,
-    call, create_iterator_result_object, host_data_of, is_host_instance_of,
+    NativeClosure, NativeFunction, Object, Promise, PropertyKey, Realm, RecordedCell, Throw, ThrowCompletionOr, Trace,
+    Value, Vm, call, create_iterator_result_object, host_data_of, is_host_instance_of,
 };
 
 use crate::bindings::CallContext;
 use crate::bindings::interface::{Interface, SecurityCheckType, perform_a_security_check};
 use crate::bindings::intrinsics::ensure_iterator_prototype_object;
-use crate::bindings::promise::{NativeSteps, WebIdlPromise, create_promise};
+use crate::bindings::promise::{WebIdlPromise, create_promise};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
 
@@ -194,26 +194,13 @@ fn default_async_iterator_of<T: DefaultAsyncIteratorClasses>(object: Gc<Object>)
     unsafe { T::ASYNC_ITERATOR_CELL_CLASS.downcast(host_data) }
 }
 
-/// The steps of a built-in function that the iterator creates, given its captures.
-type BuiltinSteps<C> = fn(&Vm, C) -> ThrowCompletionOr<Value>;
-
-fn native_function<C: Trace + Copy + 'static>(
-    vm: &Vm,
-    realm: Gc<Realm>,
-    captures: C,
-    behaviour: BuiltinSteps<C>,
-) -> Value {
-    let function = NativeFunction::create(
+fn native_function(vm: &Vm, realm: Gc<Realm>, steps: impl NativeClosure) -> Value {
+    let function = NativeFunction::create_closure(
         vm,
-        NativeSteps {
-            captures,
-            steps: behaviour,
-        },
-        |vm: &Vm, function: &NativeSteps<C, BuiltinSteps<C>>| (function.steps)(vm, function.captures),
+        steps,
         0,
         const { &PropertyKey::from_constant_string("") },
         Some(realm),
-        None,
         None,
     );
     Value::from_object(function.upcast::<Object>())
@@ -221,11 +208,10 @@ fn native_function<C: Trace + Copy + 'static>(
 
 /// Runs the steps after the ongoing promise of the iterator settles, or now if it has none, and makes their promise
 /// the ongoing promise, steps 9 to 11 of the "next" and "return" methods.
-fn chain_onto_ongoing_promise<T: DefaultAsyncIteratorClasses, C: Trace + Copy + 'static>(
+fn chain_onto_ongoing_promise<T: DefaultAsyncIteratorClasses>(
     vm: &Vm,
     iterator: IteratorCell<T>,
-    captures: C,
-    steps: BuiltinSteps<C>,
+    steps: impl NativeClosure,
 ) {
     let realm = iterator.realm;
 
@@ -236,7 +222,7 @@ fn chain_onto_ongoing_promise<T: DefaultAsyncIteratorClasses, C: Trace + Copy + 
         let after_ongoing_promise_capability = create_promise(vm, realm);
 
         // 2. Let onSettled be CreateBuiltinFunction(steps, « »).
-        let on_settled = native_function(vm, realm, captures, steps);
+        let on_settled = native_function(vm, realm, steps);
 
         // 3. Perform PerformPromiseThen(ongoingPromise, onSettled, onSettled, afterOngoingPromiseCapability).
         ongoing_promise.perform_then(vm, on_settled, on_settled, Some(after_ongoing_promise_capability));
@@ -249,7 +235,7 @@ fn chain_onto_ongoing_promise<T: DefaultAsyncIteratorClasses, C: Trace + Copy + 
     // 11. Otherwise:
     else {
         // 1. Set object’s ongoing promise to the result of running steps.
-        let result = steps(vm, captures).must();
+        let result = steps.call(vm).must();
         iterator.ongoing_promise.set(Some(promise_of(result.as_object())));
     }
 }
@@ -277,7 +263,30 @@ pub(crate) fn async_iterator_next<T: DefaultAsyncIteratorClasses>(vm: &Vm) -> Th
     };
 
     // 8. Let nextSteps be the following steps:
-    fn next_steps<T: DefaultAsyncIteratorClasses>(vm: &Vm, iterator: IteratorCell<T>) -> ThrowCompletionOr<Value> {
+    let next_steps = NextAfterOngoing { iterator };
+
+    // 9. Let ongoingPromise be object’s ongoing promise.
+    // 10. If ongoingPromise is not null, then:
+    // 11. Otherwise:
+    chain_onto_ongoing_promise(vm, iterator, next_steps);
+
+    // 12. Return object’s ongoing promise.
+    let ongoing_promise = iterator
+        .ongoing_promise
+        .get()
+        .expect("the iterator has an ongoing promise");
+    Ok(Value::from_object(ongoing_promise.upcast::<Object>()))
+}
+
+/// The nextSteps of the "next" method.
+#[derive(Trace)]
+struct NextAfterOngoing<T: DefaultAsyncIteratorClasses> {
+    iterator: IteratorCell<T>,
+}
+
+impl<T: DefaultAsyncIteratorClasses> NativeClosure for NextAfterOngoing<T> {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        let iterator = self.iterator;
         let realm = iterator.realm;
 
         // 1. Let nextPromiseCapability be ! NewPromiseCapability(%Promise%).
@@ -308,85 +317,12 @@ pub(crate) fn async_iterator_next<T: DefaultAsyncIteratorClasses>(vm: &Vm) -> Th
             .raw();
 
         // 5. Let fulfillSteps be the following steps, given next:
-        fn fulfill_steps<T: DefaultAsyncIteratorClasses>(
-            vm: &Vm,
-            iterator: IteratorCell<T>,
-        ) -> ThrowCompletionOr<Value> {
-            let next = vm.argument(0);
-
-            // 1. Set object’s ongoing promise to null.
-            iterator.ongoing_promise.set(None);
-
-            // 2. If next is end of iteration, then:
-            if next == END_OF_ITERATION {
-                // 1. Set object’s is finished to true.
-                iterator.is_finished.set(true);
-
-                // 2. Return CreateIteratorResultObject(undefined, true).
-                return Ok(Value::from_object(create_iterator_result_object(
-                    vm,
-                    iterator.realm,
-                    Value::UNDEFINED,
-                    true,
-                )));
-            }
-
-            // 3. Otherwise, if interface has a pair asynchronously iterable declaration:
-            if T::HAS_PAIR_DECLARATION {
-                // 1. Assert: next is a value pair.
-                // 2. Return the iterator result for next and kind.
-                // NB: The steps of the interface hand over the pair as the result of pair_iteration_result().
-                let pair = next.as_object();
-                let key = pair.get(vm, &PropertyKey::from(0u32)).must();
-                let value = pair.get(vm, &PropertyKey::from(1u32)).must();
-                let result = match iterator.kind {
-                    AsyncIterationKind::Key => key,
-                    AsyncIterationKind::Value => value,
-                    AsyncIterationKind::KeyValue => {
-                        Value::from_object(Array::create_from(vm, iterator.realm, &[key, value]).upcast::<Object>())
-                    }
-                };
-                return Ok(Value::from_object(create_iterator_result_object(
-                    vm,
-                    iterator.realm,
-                    result,
-                    false,
-                )));
-            }
-
-            // 4. Otherwise:
-            //    1. Assert: interface has a value asynchronously iterable declaration.
-            //    2. Assert: next is a value of the type that appears in the declaration.
-            //    3. Let value be next, converted to a JavaScript value.
-            //    4. Return CreateIteratorResultObject(value, false).
-            Ok(Value::from_object(create_iterator_result_object(
-                vm,
-                iterator.realm,
-                next,
-                false,
-            )))
-        }
-
         // 6. Let onFulfilled be CreateBuiltinFunction(fulfillSteps, « »).
-        let on_fulfilled = native_function(vm, realm, iterator, fulfill_steps::<T>);
+        let on_fulfilled = native_function(vm, realm, NextIterationResult { iterator });
 
         // 7. Let rejectSteps be the following steps, given reason:
-        fn reject_steps<T: DefaultAsyncIteratorClasses>(
-            vm: &Vm,
-            iterator: IteratorCell<T>,
-        ) -> ThrowCompletionOr<Value> {
-            // 1. Set object’s ongoing promise to null.
-            iterator.ongoing_promise.set(None);
-
-            // 2. Set object’s is finished to true.
-            iterator.is_finished.set(true);
-
-            // 3. Throw reason.
-            Err(Throw::new(vm.argument(0)))
-        }
-
         // 8. Let onRejected be CreateBuiltinFunction(rejectSteps, « »).
-        let on_rejected = native_function(vm, realm, iterator, reject_steps::<T>);
+        let on_rejected = native_function(vm, realm, RejectIterationResult { iterator });
 
         // 9. Perform PerformPromiseThen(nextPromise, onFulfilled, onRejected, nextPromiseCapability).
         promise_of(next_promise.promise()).perform_then(vm, on_fulfilled, on_rejected, Some(next_promise_capability));
@@ -394,18 +330,92 @@ pub(crate) fn async_iterator_next<T: DefaultAsyncIteratorClasses>(vm: &Vm) -> Th
         // 10. Return nextPromiseCapability.[[Promise]].
         Ok(Value::from_object(next_promise_capability.promise()))
     }
+}
 
-    // 9. Let ongoingPromise be object’s ongoing promise.
-    // 10. If ongoingPromise is not null, then:
-    // 11. Otherwise:
-    chain_onto_ongoing_promise(vm, iterator, iterator, next_steps::<T>);
+/// The fulfillSteps of the nextSteps of the "next" method, given next.
+#[derive(Trace)]
+struct NextIterationResult<T: DefaultAsyncIteratorClasses> {
+    iterator: IteratorCell<T>,
+}
 
-    // 12. Return object’s ongoing promise.
-    let ongoing_promise = iterator
-        .ongoing_promise
-        .get()
-        .expect("the iterator has an ongoing promise");
-    Ok(Value::from_object(ongoing_promise.upcast::<Object>()))
+impl<T: DefaultAsyncIteratorClasses> NativeClosure for NextIterationResult<T> {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        let iterator = self.iterator;
+        let next = vm.argument(0);
+
+        // 1. Set object’s ongoing promise to null.
+        iterator.ongoing_promise.set(None);
+
+        // 2. If next is end of iteration, then:
+        if next == END_OF_ITERATION {
+            // 1. Set object’s is finished to true.
+            iterator.is_finished.set(true);
+
+            // 2. Return CreateIteratorResultObject(undefined, true).
+            return Ok(Value::from_object(create_iterator_result_object(
+                vm,
+                iterator.realm,
+                Value::UNDEFINED,
+                true,
+            )));
+        }
+
+        // 3. Otherwise, if interface has a pair asynchronously iterable declaration:
+        if T::HAS_PAIR_DECLARATION {
+            // 1. Assert: next is a value pair.
+            // 2. Return the iterator result for next and kind.
+            // NB: The steps of the interface hand over the pair as the result of pair_iteration_result().
+            let pair = next.as_object();
+            let key = pair.get(vm, &PropertyKey::from(0u32)).must();
+            let value = pair.get(vm, &PropertyKey::from(1u32)).must();
+            let result = match iterator.kind {
+                AsyncIterationKind::Key => key,
+                AsyncIterationKind::Value => value,
+                AsyncIterationKind::KeyValue => {
+                    Value::from_object(Array::create_from(vm, iterator.realm, &[key, value]).upcast::<Object>())
+                }
+            };
+            return Ok(Value::from_object(create_iterator_result_object(
+                vm,
+                iterator.realm,
+                result,
+                false,
+            )));
+        }
+
+        // 4. Otherwise:
+        //    1. Assert: interface has a value asynchronously iterable declaration.
+        //    2. Assert: next is a value of the type that appears in the declaration.
+        //    3. Let value be next, converted to a JavaScript value.
+        //    4. Return CreateIteratorResultObject(value, false).
+        Ok(Value::from_object(create_iterator_result_object(
+            vm,
+            iterator.realm,
+            next,
+            false,
+        )))
+    }
+}
+
+/// The rejectSteps of the nextSteps of the "next" method, given reason.
+#[derive(Trace)]
+struct RejectIterationResult<T: DefaultAsyncIteratorClasses> {
+    iterator: IteratorCell<T>,
+}
+
+impl<T: DefaultAsyncIteratorClasses> NativeClosure for RejectIterationResult<T> {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        let iterator = self.iterator;
+
+        // 1. Set object’s ongoing promise to null.
+        iterator.ongoing_promise.set(None);
+
+        // 2. Set object’s is finished to true.
+        iterator.is_finished.set(true);
+
+        // 3. Throw reason.
+        Err(Throw::new(vm.argument(0)))
+    }
 }
 
 /// The "return" method of the asynchronous iterator prototype object of an interface whose IDL marks it
@@ -429,10 +439,40 @@ pub(crate) fn async_iterator_return<T: DefaultAsyncIteratorClasses>(vm: &Vm) -> 
     let realm = iterator.realm;
 
     // 8. Let returnSteps be the following steps:
-    fn return_steps<T: DefaultAsyncIteratorClasses>(
-        vm: &Vm,
-        (iterator, value): (IteratorCell<T>, Value),
-    ) -> ThrowCompletionOr<Value> {
+    let return_steps = ReturnAfterOngoing { iterator, value };
+
+    // 9. Let ongoingPromise be object’s ongoing promise.
+    // 10. If ongoingPromise is not null, then:
+    // 11. Otherwise:
+    chain_onto_ongoing_promise(vm, iterator, return_steps);
+
+    // 12. Let fulfillSteps be the following steps:
+    let fulfill_steps = ReturnIterationResult { realm, value };
+
+    // 13. Let onFulfilled be CreateBuiltinFunction(fulfillSteps, « »).
+    let on_fulfilled = native_function(vm, realm, fulfill_steps);
+
+    // 14. Perform PerformPromiseThen(object’s ongoing promise, onFulfilled, undefined, returnPromiseCapability).
+    let ongoing_promise = iterator
+        .ongoing_promise
+        .get()
+        .expect("the iterator has an ongoing promise");
+    ongoing_promise.perform_then(vm, on_fulfilled, Value::UNDEFINED, Some(return_promise_capability));
+
+    // 15. Return returnPromiseCapability.[[Promise]].
+    Ok(Value::from_object(return_promise_capability.promise()))
+}
+
+/// The returnSteps of the "return" method.
+#[derive(Trace)]
+struct ReturnAfterOngoing<T: DefaultAsyncIteratorClasses> {
+    iterator: IteratorCell<T>,
+    value: Value,
+}
+
+impl<T: DefaultAsyncIteratorClasses> NativeClosure for ReturnAfterOngoing<T> {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        let Self { iterator, value } = *self;
         let realm = iterator.realm;
 
         // 1. Let returnPromiseCapability be ! NewPromiseCapability(%Promise%).
@@ -466,30 +506,22 @@ pub(crate) fn async_iterator_return<T: DefaultAsyncIteratorClasses>(vm: &Vm) -> 
             .raw();
         Ok(Value::from_object(promise.promise()))
     }
+}
 
-    // 9. Let ongoingPromise be object’s ongoing promise.
-    // 10. If ongoingPromise is not null, then:
-    // 11. Otherwise:
-    chain_onto_ongoing_promise(vm, iterator, (iterator, value), return_steps::<T>);
+/// The fulfillSteps of the "return" method.
+#[derive(Trace)]
+struct ReturnIterationResult {
+    realm: Gc<Realm>,
+    value: Value,
+}
 
-    // 12. Let fulfillSteps be the following steps:
-    fn fulfill_steps(vm: &Vm, (realm, value): (Gc<Realm>, Value)) -> ThrowCompletionOr<Value> {
+impl NativeClosure for ReturnIterationResult {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        let Self { realm, value } = *self;
+
         // 1. Return CreateIteratorResultObject(value, true).
         Ok(Value::from_object(create_iterator_result_object(
             vm, realm, value, true,
         )))
     }
-
-    // 13. Let onFulfilled be CreateBuiltinFunction(fulfillSteps, « »).
-    let on_fulfilled = native_function(vm, realm, (realm, value), fulfill_steps);
-
-    // 14. Perform PerformPromiseThen(object’s ongoing promise, onFulfilled, undefined, returnPromiseCapability).
-    let ongoing_promise = iterator
-        .ongoing_promise
-        .get()
-        .expect("the iterator has an ongoing promise");
-    ongoing_promise.perform_then(vm, on_fulfilled, Value::UNDEFINED, Some(return_promise_capability));
-
-    // 15. Return returnPromiseCapability.[[Promise]].
-    Ok(Value::from_object(return_promise_capability.promise()))
 }
