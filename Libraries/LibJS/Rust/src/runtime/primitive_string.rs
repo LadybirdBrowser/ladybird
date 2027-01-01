@@ -965,6 +965,11 @@ impl PrimitiveString {
     }
 
     pub fn property_key(&self, vm: &Vm) -> PropertyKey {
+        if let Some(string) = self.resolved_utf16_string()
+            && let Some(key) = PropertyKey::from_short_name(string)
+        {
+            return key;
+        }
         PropertyKey::from(self.fly_string(vm))
     }
 

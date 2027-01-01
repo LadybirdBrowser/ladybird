@@ -158,3 +158,13 @@ test("boxed string indices cannot be replaced by ordinary properties", () => {
     string["01"] = "ordinary";
     expect(string["01"]).toBe("ordinary");
 });
+
+test("short property names and index strings stay distinct", () => {
+    const object = { "": 1, 1: 2, "01": 3, "1a": 4, a1: 5, "-0": 6, 0: 7, "a\0": 8 };
+    for (const [i, name] of ["", "1", "01", "1a", "a1", "-0", "0", "a\0"].entries()) {
+        const key = ("prefix" + name).slice(6);
+        expect(Object.getOwnPropertyDescriptor(object, key).value).toBe(i + 1);
+    }
+    expect(Object.getOwnPropertyDescriptor(object, 1).value).toBe(2);
+    expect(Object.getOwnPropertyDescriptor(object, -0).value).toBe(7);
+});
