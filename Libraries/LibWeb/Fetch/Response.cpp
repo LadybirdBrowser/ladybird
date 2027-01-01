@@ -110,6 +110,7 @@ static NonnullRefPtr<InfrastructureResponse> materialize(FfiResponse const& from
     response->set_redirect_taint(static_cast<Infrastructure::RedirectTaint>(from.redirect_taint));
     if (from.has_padding)
         response->set_padding(from.padding);
+    response->set_url_list_is_from_request(from.url_list_is_from_request);
 
     // NB: The other fields of a response of the C++ engine have no counterpart in the response of Rust: the body info,
     //     the navigation timing allow values list, the method, the response time and the network transport. Only the
@@ -158,6 +159,7 @@ static void lend(InfrastructureResponse const& from, FfiResponse const* internal
         .redirect_taint = static_cast<FFI::RedirectTaint>(from.redirect_taint()),
         .has_padding = from.padding().has_value(),
         .padding = from.padding().value_or(0),
+        .url_list_is_from_request = from.url_list_is_from_request(),
         .has_network_error_message = network_error_message.has_value(),
         .network_error_message = network_error_message.has_value() ? network_error_message->bytes() : ReadonlyBytes {},
         .internal_response = internal_response,

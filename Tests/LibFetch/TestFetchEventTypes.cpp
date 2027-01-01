@@ -117,3 +117,17 @@ TEST_CASE(a_response_survives_its_description)
     EXPECT(described->unsafe_response()->timing_allow_passed());
     EXPECT(described->unsafe_response()->redirect_taint() == Web::Fetch::Infrastructure::RedirectTaint::SameSite);
 }
+
+TEST_CASE(a_made_up_opaque_response_has_no_url_in_its_description)
+{
+    auto url = URL::Parser::basic_parse("https://example.com/request"sv).release_value();
+
+    for (bool url_list_is_from_request : { false, true }) {
+        auto internal_response = Response::create();
+        internal_response->set_url_list({ url });
+        internal_response->set_url_list_is_from_request(url_list_is_from_request);
+        auto response = Web::Fetch::Infrastructure::OpaqueFilteredResponse::create(internal_response);
+        EXPECT_EQ(ServiceWorker::describe_response(response).url_list.is_empty(), url_list_is_from_request);
+        EXPECT_EQ(ServiceWorker::describe_response(response->clone()).url_list.is_empty(), url_list_is_from_request);
+    }
+}

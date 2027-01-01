@@ -320,8 +320,8 @@ use crate::html::legend;
 use crate::html::marquee;
 pub use crate::html::media::{HAVE_ENOUGH_DATA, HAVE_NOTHING, MediaException, MediaProviderKind, MediaStreamPlayback};
 pub use crate::html::media_data::{
-    MEDIA_ERR_SRC_NOT_SUPPORTED, MediaElementOps, MediaSourceFailureSteps, MediaTrackLists, RemoteFetchData,
-    TimeMarchesOnReason,
+    MEDIA_ERR_SRC_NOT_SUPPORTED, MediaElementOps, MediaResourceOrigin, MediaSourceFailureSteps, MediaTrackLists,
+    RemoteFetchData, TimeMarchesOnReason,
 };
 use crate::html::media_presentation;
 use crate::html::named_properties;
@@ -7034,6 +7034,13 @@ pub fn media_is_current_fetch_generation(
 pub fn media_resource_fetch_failed(cx: impl OnMainThread, this: &NodeCell, message: ak::Utf16String) {
     let (mut main_thread, element) = main_thread_and_node(cx, this);
     crate::html::media_data::media_data_cannot_be_used(&mut main_thread, element, message);
+}
+
+/// Fetches the media resource of `this`, a media element, from `first_byte` on again, from where a redirect led an
+/// earlier request.
+pub fn fetch_media_again_after_redirect(cx: impl OnMainThread, this: &NodeCell, first_byte: u64) {
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
+    crate::html::media_data::fetch_again_after_redirect(&mut main_thread, element, first_byte);
 }
 
 /// Queues the steps for where the fetch of the media resource of `this`, a media element, was interrupted.

@@ -129,6 +129,9 @@ public:
     [[nodiscard]] virtual Optional<u32> padding() const { return m_padding; }
     virtual void set_padding(Optional<u32> padding) { m_padding = padding; }
 
+    [[nodiscard]] virtual bool url_list_is_from_request() const { return m_url_list_is_from_request; }
+    virtual void set_url_list_is_from_request(bool url_list_is_from_request) { m_url_list_is_from_request = url_list_is_from_request; }
+
     [[nodiscard]] bool is_aborted_network_error() const;
     [[nodiscard]] bool is_network_error() const;
 
@@ -229,6 +232,9 @@ private:
     //         one, which is drawn once and goes with the response and its clones, as in other engines.
     Optional<u32> m_padding;
 
+    // AD-HOC: Whether main fetch set the URL list to that of the request, because the response had no URL of its own.
+    bool m_url_list_is_from_request { false };
+
     Optional<String> m_network_error_message;
     Optional<NetworkTransport> m_network_transport;
 
@@ -289,6 +295,8 @@ public:
     virtual void set_redirect_taint(RedirectTaint redirect_taint) override { m_internal_response->set_redirect_taint(redirect_taint); }
     [[nodiscard]] virtual Optional<u32> padding() const override { return m_internal_response->padding(); }
     virtual void set_padding(Optional<u32> padding) override { m_internal_response->set_padding(padding); }
+    [[nodiscard]] virtual bool url_list_is_from_request() const override { return m_internal_response->url_list_is_from_request(); }
+    virtual void set_url_list_is_from_request(bool url_list_is_from_request) override { m_internal_response->set_url_list_is_from_request(url_list_is_from_request); }
     [[nodiscard]] virtual Optional<NetworkTransport> const& network_transport() const override { return m_internal_response->network_transport(); }
     virtual void set_network_transport(NetworkTransport network_transport) override { m_internal_response->set_network_transport(move(network_transport)); }
     virtual void release_request_transfer_lease() const override { m_internal_response->release_request_transfer_lease(); }
