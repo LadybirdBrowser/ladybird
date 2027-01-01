@@ -86,10 +86,9 @@ fn try_clone_uncustomized_element(
 ) -> Option<NodeRef> {
     let element = node.element_prefix()?;
     // The is value, any scoped registry, the keep-registry-null flag and the nonce live in rare data.
-    // SAFETY: The element is live, and C++ does not change it during these reads.
     if element.core.custom_element_state() != CUSTOM_ELEMENT_STATE_UNCUSTOMIZED
         || element.core.has_inline_style()
-        || unsafe { element.has_rare_data() }
+        || element.has_rare_data()
     {
         return None;
     }

@@ -14,30 +14,27 @@
 //! rest. So does every SVG element, whose state is an SvgElementState. The C++ classes of elements are shells, see
 //! node_objects.rs.
 //!
-//! The members C++ keeps in the opaque slots of an element's prefixes, its rare data among them, start out empty, and
-//! C++ only reaches into them for an element that has needed them. Rust compares the slots with what they start out as,
-//! and only then calls into C++: to visit the cells they hold, to measure the memory they hold, to finalize them, and to
-//! destroy them. Rust destroys what the element's core holds itself. An element that C++ has nothing to visit for may
-//! be traced on any thread, see traced_on_owner_thread().
+//! Most elements may be traced on any thread, see traced_on_owner_thread().
 
 use core::ffi::{c_char, c_void};
 use core::ptr::NonNull;
 
+use libgc_api::Trace;
 use libgc_api::capi::CellTypeInfo;
 use libgc_api::cell::{self, Allocator, RustCell};
 use libgc_api::visitor::EdgeStores;
-use libgc_api::{Trace, Visitor};
 
 use super::attributes;
 use super::element_core::ElementCore;
 use super::element_steps;
 use super::element_steps::CreationStep;
-use super::node::NodeCell;
+use super::event_target::WRAPPABLE_MAIN_WORLD_WRAPPER_IS_PRESERVED;
 use super::node_class::NodeClassId;
 use super::node_class::RUST_OWNED_ELEMENT_CLASS_INDICES;
 use super::node_class::RUST_OWNED_ELEMENT_CLASSES;
 use super::node_core::NodePointer;
 use super::node_core::NodeType;
+use super::node_directory::free_slot;
 use super::node_objects::ParserAllocations;
 use super::node_objects::allocate;
 use super::node_objects::node_objects;
@@ -83,31 +80,11 @@ unsafe trait ElementLayoutObject: RustCell {
         // SAFETY: The object starts with its ElementPrefix.
         unsafe { &*core::ptr::from_ref(self).cast::<ElementPrefix>() }
     }
-
-    #[inline(always)]
-    fn node(&self) -> &NodeCell {
-        // SAFETY: The object starts with its NodePrefix, so it is a node.
-        unsafe { &*core::ptr::from_ref(self).cast::<NodeCell>() }
-    }
 }
 
-/// Implements what every object type has alike: its Trace, which traces its fields and then has C++ visit the slots
-/// that hold cells, its RustCell and its Drop.
+/// Implements what every object type has alike: its RustCell and its Drop.
 macro_rules! element_object {
-    ($object:ident, $name:literal, $field:ident) => {
-        // SAFETY: Traces every field, and has C++ visit the members of the opaque slots where they hold cells.
-        unsafe impl Trace for $object {
-            #[inline(always)]
-            fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-                self.$field.trace(visitor);
-                trace_cxx_members(self, visitor);
-            }
-
-            fn edge_stores() -> EdgeStores {
-                EdgeStores::of_field(|object: &Self| &object.$field)
-            }
-        }
-
+    ($object:ident, $name:literal) => {
         // SAFETY: The object is #[repr(C)], starts with the header of its cell, which its WrappablePrefix lays out, and
         //         is the size and alignment of the C++ class, which fits a cell.
         unsafe impl RustCell for $object {
@@ -115,6 +92,7 @@ macro_rules! element_object {
         }
 
         impl Drop for $object {
+            #[inline]
             fn drop(&mut self) {
                 // SAFETY: LibGC destroys the object once, on the main thread, and nothing reads it after this.
                 unsafe { destroy(self) }
@@ -125,60 +103,50 @@ macro_rules! element_object {
 
 /// A whole element of a class whose layout class is DOM::Element.
 /// https://dom.spec.whatwg.org/#interface-element
+#[derive(Trace)]
 #[repr(C)]
 pub struct ElementObject {
     element: ElementPrefix,
 }
 
-element_object!(ElementObject, "Element", element);
+element_object!(ElementObject, "Element");
 
 // SAFETY: The object starts with its ElementPrefix.
 unsafe impl ElementLayoutObject for ElementObject {}
 
 /// A whole element of a class whose layout class is HTML::HTMLElement.
 /// https://html.spec.whatwg.org/multipage/dom.html#htmlelement
+#[derive(Trace)]
 #[repr(C)]
 pub struct HTMLElementObject {
     html_element: HTMLElementPrefix,
 }
 
-element_object!(HTMLElementObject, "HTMLElement", html_element);
+element_object!(HTMLElementObject, "HTMLElement");
 
 // SAFETY: The object starts with its ElementPrefix.
 unsafe impl ElementLayoutObject for HTMLElementObject {}
 
 /// A whole element of a class whose layout class is MathML::MathMLElement.
 /// https://w3c.github.io/mathml-core/#dom-mathmlelement
+#[derive(Trace)]
 #[repr(C)]
 pub struct MathMLElementObject {
     mathml_element: MathMLElementPrefix,
 }
 
-element_object!(MathMLElementObject, "MathMLElement", mathml_element);
+element_object!(MathMLElementObject, "MathMLElement");
 
 // SAFETY: The object starts with its ElementPrefix.
 unsafe impl ElementLayoutObject for MathMLElementObject {}
 
 /// A whole element of a class whose layout class is SVG::SVGElement, whose C++ class is a shell over DOM::Element.
 /// https://svgwg.org/svg2-draft/types.html#InterfaceSVGElement
+#[derive(Trace)]
 #[repr(C)]
 pub(crate) struct SVGElementObject {
     element: ElementPrefix,
     state: SvgElementState,
-}
-
-// SAFETY: Traces every field, and has C++ visit the members of the opaque slots where they hold cells.
-unsafe impl Trace for SVGElementObject {
-    #[inline(always)]
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        self.element.trace(visitor);
-        self.state.trace(visitor);
-        trace_cxx_members(self, visitor);
-    }
-
-    fn edge_stores() -> EdgeStores {
-        EdgeStores::of_parts([ElementPrefix::edge_stores(), SvgElementState::edge_stores()])
-    }
 }
 
 // SAFETY: The object is #[repr(C)], and starts with the header of its cell, which its WrappablePrefix lays out.
@@ -187,6 +155,7 @@ unsafe impl RustCell for SVGElementObject {
 }
 
 impl Drop for SVGElementObject {
+    #[inline]
     fn drop(&mut self) {
         // SAFETY: LibGC destroys the object once, on the main thread, and nothing reads it after this.
         unsafe { destroy(self) }
@@ -228,24 +197,11 @@ pub(crate) trait RustPayload: Trace + Sized + 'static {
 pub const HTML_ELEMENT_PAYLOAD_OFFSET: usize = size_of::<HTMLElementPrefix>();
 
 /// A whole element of a class of HTML elements whose payload is `P`, which Rust defines.
+#[derive(Trace)]
 #[repr(C)]
 pub(crate) struct HTMLElementObjectWithPayload<P: RustPayload> {
     html_element: HTMLElementPrefix,
     payload: P,
-}
-
-// SAFETY: Traces every field, and has C++ visit the members of the opaque slots where they hold cells.
-unsafe impl<P: RustPayload> Trace for HTMLElementObjectWithPayload<P> {
-    #[inline(always)]
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        self.html_element.trace(visitor);
-        self.payload.trace(visitor);
-        trace_cxx_members(self, visitor);
-    }
-
-    fn edge_stores() -> EdgeStores {
-        EdgeStores::of_parts([HTMLElementPrefix::edge_stores(), P::edge_stores()])
-    }
 }
 
 // SAFETY: The object is #[repr(C)], starts with the header of its cell, which its WrappablePrefix lays out, and its
@@ -255,6 +211,7 @@ unsafe impl<P: RustPayload> RustCell for HTMLElementObjectWithPayload<P> {
 }
 
 impl<P: RustPayload> Drop for HTMLElementObjectWithPayload<P> {
+    #[inline]
     fn drop(&mut self) {
         self.payload.release();
         // SAFETY: LibGC destroys the object once, on the main thread, and nothing reads it after this.
@@ -313,51 +270,25 @@ fn allocate_with_payload<P: RustPayload>(
     })
 }
 
-/// Has C++ visit the cells the members in the opaque slots of `object` hold, if they hold any.
-#[inline(always)]
-fn trace_cxx_members<'c, T: ElementLayoutObject>(object: &'c T, visitor: &mut Visitor<'c>) {
-    // SAFETY: LibGC traces live elements, which C++ does not change meanwhile.
-    if !unsafe { object.element().has_cxx_edges() } {
-        return;
-    }
-    let Some(raw) = visitor.as_raw() else {
-        return;
-    };
-    // SAFETY: LibGC traces an element whose slots hold cells on the main thread only, see traced_on_owner_thread(),
-    //         with a visitor that outlives the call.
-    unsafe { (node_objects().hooks.visit_slot_edges)(object.node(), raw.as_ptr()) }
-}
-
-/// Destroys `object`: releases what its core holds, and has C++ run its destructor where a member in its opaque slots
-/// holds anything to release.
+/// Releases what `object` holds that its fields do not release as it drops them: what its core holds, its animations
+/// and the reference to the GC::WeakImpl of its wrapper.
 ///
 /// # Safety
 ///
-/// LibGC must be destroying the object, on the main thread, and nothing may read it after this.
+/// LibGC must be destroying the object, on the main thread, and nothing may read it after this but its Drop.
 #[inline(always)]
 unsafe fn destroy<T: ElementLayoutObject>(object: &T) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
     let element = object.element();
-    // SAFETY: Guaranteed by the caller. The destructor of DOM::Element takes the core as release() leaves it.
+    // SAFETY: Guaranteed by the caller.
     unsafe {
-        element.core.release(&mut main_thread);
+        element.core.release(&mut main_thread());
         drop(element.animations.take());
-        let objects = node_objects();
-        // OPTIMIZATION: The collector clears the weak reference to a dead wrapper, but the element still holds a
-        //               reference to the cleared GC::WeakImpl. Releasing it here, as the destructor of the GC::Weak
-        //               would, leaves the member holding the null impl, so an element that only ever had a wrapper
-        //               needs no C++ destructor. Where the destructor still runs, the null impl makes the release in it
-        //               do nothing.
         element
             .parent_node
             .node
             .event_target
             .wrappable
-            .release_main_world_wrapper(objects.null_weak_impl);
-        if element.needs_cxx_destroy() {
-            (objects.hooks.destroy)(object.node());
-        }
+            .release_main_world_wrapper(node_objects().null_weak_impl);
     }
 }
 
@@ -372,20 +303,28 @@ unsafe fn element_at<'a>(cell: *const c_void) -> &'a ElementPrefix {
     unsafe { &*cell.cast::<ElementPrefix>() }
 }
 
-/// Whether LibGC must trace the element at `cell` on the thread that owns its heap: where C++ has cells to visit or
-/// memory to measure in its opaque slots, or the declarations of its style attribute to measure, which only that thread
-/// may do, or animations, whose lists that thread changes. Any thread may trace the rest, as tracing them only reads
-/// Rust's fields.
+/// Whether LibGC must trace the element at `cell` on the thread that owns its heap: where it has a preserved wrapper,
+/// event target data, rare data, animations, or declarations of its style attribute to measure, which only that thread
+/// may read. Any thread may trace the rest.
 ///
 /// # Safety
 ///
 /// Only LibGC calls it, with a live element of a class whose objects Rust defines, while no thread changes it.
 unsafe extern "C" fn traced_on_owner_thread(cell: *const c_void) -> bool {
     // SAFETY: Guaranteed by the caller.
-    unsafe {
-        let element = element_at(cell);
-        element.has_cxx_edges() || element.has_animations() || element.has_cxx_external_memory()
-    }
+    let element = unsafe { element_at(cell) };
+    let event_target = &element.parent_node.node.event_target;
+    // SAFETY: Guaranteed by the caller.
+    let preserves_wrapper = unsafe {
+        event_target
+            .wrappable
+            .has_preservation_flag(WRAPPABLE_MAIN_WORLD_WRAPPER_IS_PRESERVED)
+    };
+    preserves_wrapper
+        || !event_target.data.is_null()
+        || element.has_rare_data()
+        || element.has_animations()
+        || element.core.data().inline_declarations().is_some()
 }
 
 /// # Safety
@@ -394,13 +333,11 @@ unsafe extern "C" fn traced_on_owner_thread(cell: *const c_void) -> bool {
 unsafe extern "C" fn finalize(cell: *mut c_void) {
     // SAFETY: Guaranteed by the caller.
     unsafe {
-        let element = element_at(cell);
-        if element.needs_cxx_finalize() {
-            (node_objects().hooks.finalize)(&*cell.cast::<NodeCell>());
-        }
+        let node = NodeRef::from_cell_unchecked(NonNull::new_unchecked(cell).cast());
+        free_slot(&mut main_thread(), node);
         // NB: Lets go of the animations as the GC finalizes the element, so that an animation that only the lists held
         //     is no longer alive to the host before anything else runs.
-        if let Some(mut animations) = element.animations.take() {
+        if let Some(mut animations) = element_at(cell).animations.take() {
             animations.forget_element_as_target_of_disassociated(NonNull::new_unchecked(cell));
         }
     }
@@ -422,9 +359,7 @@ unsafe extern "C" fn finalize_with_finalizer(cell: *mut c_void) {
     }
 }
 
-/// The size of the memory outside the heap that the element at `cell` holds: that of its attributes, which Rust
-/// measures, unless C++ holds memory in its opaque slots, or the element has declarations in its style attribute,
-/// which C++ measures with the rest.
+/// The size of the memory outside the heap that the element at `cell` holds.
 ///
 /// # Safety
 ///
@@ -432,13 +367,9 @@ unsafe extern "C" fn finalize_with_finalizer(cell: *mut c_void) {
 /// for which traced_on_owner_thread() holds, and while no thread changes it.
 unsafe extern "C" fn external_memory_size(cell: *const c_void) -> usize {
     // SAFETY: Guaranteed by the caller.
-    unsafe {
-        let element = element_at(cell);
-        if element.has_cxx_external_memory() {
-            return (node_objects().hooks.external_memory_size)(&*cell.cast::<NodeCell>());
-        }
-        element.core.data().external_memory_size()
-    }
+    let element = unsafe { element_at(cell) };
+    let node_size = element.parent_node.node.external_memory_size();
+    node_size.saturating_add(element.core.data().external_memory_size())
 }
 
 /// The name of the class of the element at `cell`.
@@ -455,8 +386,7 @@ unsafe extern "C" fn class_name(cell: *const c_void, length: *mut usize) -> *con
     name.as_ptr().cast()
 }
 
-/// The type info of the objects of `T`: LibGC traces them with T's Trace, which has C++ visit the opaque slots
-/// where they hold cells, finalizes and measures them, and destroys them by dropping them in place.
+/// The type info of the objects of `T`, which LibGC traces with T's Trace, and destroys by dropping them in place.
 const fn type_info_of<T: ElementLayoutObject>() -> CellTypeInfo {
     CellTypeInfo {
         finalize: Some(finalize),

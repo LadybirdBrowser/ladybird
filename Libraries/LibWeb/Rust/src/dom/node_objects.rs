@@ -9,18 +9,16 @@
 //! element_objects.rs. C++ has a class for each, as a shell that only names the type, through which C++ code reaches
 //! the node. It never makes one, and its destructor never runs.
 //!
-//! What C++ still owns of such a node is what the prefixes keep in opaque slots (see prefix.rs). Rust writes them as the
-//! constructors of the C++ classes would: the vtable pointer, which is that of DOM::Element for every element and that
-//! of DOM::Node for every other node, the cell header, and the null wrapper, data and rare data. LibGC dispatches
-//! through the type info Rust gives each class, whose functions trace, finalize, measure and destroy the fields Rust
-//! defines, and have C++ do the same for the members in the slots through the hooks.
+//! What C++ still owns of such a node is what the prefixes keep in opaque slots (see prefix.rs): the vtable pointer,
+//! which is that of DOM::Element for every element and that of DOM::Node for every other node, and the cell header.
+//! Rust writes them as the constructors of the C++ classes would. LibGC dispatches through the type info Rust gives
+//! each class, whose functions trace, finalize, measure and destroy the node.
 //!
 //! Only a document has more: after the prefix Rust makes comes a payload, which C++ constructs in place (see
 //! DOM::RustMadePrefix), visits, finalizes and destroys.
 //!
 //! The objects are allocated with the size and alignment of their structs, in blocks of their own for each
-//! class. All but elements are traced on the main thread only, as C++ cells are, since what C++ visits of them is not
-//! all their own.
+//! class. All but elements are traced on the main thread only, which changes their rare data and event target data.
 
 use core::cell::UnsafeCell;
 use core::ffi::c_void;
@@ -28,7 +26,6 @@ use core::ptr::NonNull;
 
 use libgc_api::capi::{self, CellTypeInfo, GCVisitor};
 use libgc_api::cell::{self, Allocator, RustCell};
-use libgc_api::visitor::EdgeStores;
 use libgc_api::{Trace, Visitor};
 use liburl_rust::{RustUrl, Url};
 
@@ -37,7 +34,7 @@ use super::attr::attr_value;
 use super::attributes;
 use super::element_objects::{self, ElementClasses};
 use super::entry_node::EntryEventTarget;
-use super::event_target::{EventTargetMember, EventTargetRef};
+use super::event_target::{EventTargetDataField, EventTargetMember, EventTargetRef};
 use super::node::NodeCell;
 use super::node::compress;
 use super::node_class::NodeClassId;
@@ -51,6 +48,7 @@ use super::node_core::NodePointer;
 use super::node_core::NodeType;
 use super::node_core::ProcessingInstructionCore;
 use super::node_core::TreeVersions;
+use super::node_directory::free_slot;
 use super::node_ref::NodeRef;
 use super::prefix::CharacterDataPrefix;
 use super::prefix::CxxWords;
@@ -66,13 +64,13 @@ use super::shadow_root;
 use super::slots::ShadowRootCore;
 use super::trace::configure_write_barriers;
 use crate::html::event_loop::documents::register_document;
+use crate::layout;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
 /// What C++ registers for the nodes, whose objects Rust defines: the vtable pointers it would write into them, and the
-/// callbacks through which it visits, finalizes, measures and destroys what it keeps in the opaque slots of a node's
-/// prefixes and in the payload of a document.
+/// callbacks through which it visits, finalizes and destroys the payload of a document.
 #[repr(C)]
 pub struct NodeObjectHooks {
     /// The vtable pointer of every node that is neither an element nor a document.
@@ -81,20 +79,13 @@ pub struct NodeObjectHooks {
     pub element_vtable: *const c_void,
     /// The size of a document, with its payload.
     pub document_size: usize,
-    /// Visits the cells the members in the opaque slots of `node` hold. Runs on the main thread, while the collector
-    /// marks or gathers a graph of the heap.
-    pub visit_slot_edges: unsafe extern "C" fn(node: &NodeCell, visitor: *mut GCVisitor),
-    /// Visits the cells that `document` holds in its payload and in the opaque slots of its prefixes. Runs on the main
-    /// thread, while the collector marks or gathers a graph of the heap.
-    pub visit_edges: unsafe extern "C" fn(document: &NodeCell, visitor: *mut GCVisitor),
-    /// Runs the finalize() of `node`, which the collector found dead: that of DOM::Node, which finalizes the members in
-    /// the opaque slots, or that of DOM::Document.
-    pub finalize: unsafe extern "C" fn(node: &NodeCell),
-    /// The size of the memory outside the heap that `node` holds, as C++ measures it.
-    pub external_memory_size: unsafe extern "C" fn(node: &NodeCell) -> usize,
-    /// Destroys the members in the opaque slots of `node`, and the payload of a document, once Rust has released what
-    /// the cores of its prefix hold. The collector found the node dead and finalized it, and is about to free its cell.
-    pub destroy: unsafe extern "C" fn(node: &NodeCell),
+    /// Visits the cells that `document` holds in its payload. Runs on the main thread, while the collector marks or
+    /// gathers a graph of the heap.
+    pub visit_document_edges: unsafe extern "C" fn(document: &NodeCell, visitor: *mut GCVisitor),
+    /// Has C++ forget `document`, which the collector found dead.
+    pub finalize_document: unsafe extern "C" fn(document: &NodeCell),
+    /// Destroys the payload of `document`, which the collector is about to free.
+    pub destroy_document: unsafe extern "C" fn(document: &NodeCell),
 }
 
 /// The hooks C++ registers, and an allocator for each class, which live for the rest of the process.
@@ -201,7 +192,7 @@ unsafe fn document_allocator(document_size: usize) -> Allocator {
     let type_info: &'static CellTypeInfo = Box::leak(Box::new(CellTypeInfo {
         cell_size: document_size as u32,
         external_memory_size: Some(external_memory_size),
-        ..cell::type_info_of::<DocumentObject>(Some(finalize))
+        ..cell::type_info_of::<DocumentObject>(Some(finalize_document))
     }));
     // SAFETY: The type info lives for the rest of the process, as the heaps the allocator allocates from may, and its
     //         address is unique to documents.
@@ -220,7 +211,7 @@ pub struct DocumentObject {
     document: DocumentPrefix,
 }
 
-// SAFETY: Traces every field, and has C++ visit the members of the payload and of the opaque slots.
+// SAFETY: Traces every field, and has C++ visit the members of the payload.
 unsafe impl Trace for DocumentObject {
     #[inline(always)]
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
@@ -229,7 +220,7 @@ unsafe impl Trace for DocumentObject {
             return;
         };
         // SAFETY: LibGC traces live nodes on the main thread, with a visitor that outlives the call.
-        unsafe { (node_objects().hooks.visit_edges)(self.node(), raw.as_ptr()) }
+        unsafe { (node_objects().hooks.visit_document_edges)(self.node(), raw.as_ptr()) }
     }
 }
 
@@ -253,11 +244,14 @@ impl DocumentObject {
 
 impl Drop for DocumentObject {
     fn drop(&mut self) {
+        let node = &mut self.document.parent_node.node;
+        // NB: The destructor of DOM::EventTarget, which the one of a document runs, would free the data too.
+        node.event_target.data = EventTargetDataField::default();
         // SAFETY: LibGC destroys the object once, on the main thread, and nothing reads it after this. The destructor
         //         of DOM::Document takes the core as release() leaves it.
         unsafe {
             self.document.core.release(&mut main_thread());
-            (node_objects().hooks.destroy)(self.node());
+            (node_objects().hooks.destroy_document)(self.node());
         }
     }
 }
@@ -271,16 +265,9 @@ impl Drop for DocumentObject {
 unsafe trait NodeObject: RustCell {
     /// The type info of the class, which the allocator of the class allocates with.
     const TYPE_INFO: &'static CellTypeInfo;
-
-    #[inline(always)]
-    fn node(&self) -> &NodeCell {
-        // SAFETY: The object starts with its NodePrefix, so it is a node.
-        unsafe { &*core::ptr::from_ref(self).cast::<NodeCell>() }
-    }
 }
 
-/// The type info of the objects of `T`: LibGC traces them with T's Trace, which includes the members in the opaque
-/// slots, has C++ finalize and measure them, and destroys them by dropping them in place.
+/// The type info of the objects of `T`, which LibGC traces with T's Trace, and destroys by dropping them in place.
 const fn type_info_of<T: NodeObject>() -> CellTypeInfo {
     CellTypeInfo {
         external_memory_size: Some(external_memory_size),
@@ -310,70 +297,54 @@ const fn character_data_type_info_of<T: NodeObject>() -> CellTypeInfo {
     }
 }
 
-/// Finalizes a node of a class whose objects Rust defines whole, which runs DOM::Node::finalize() where it has anything
-/// to do.
+/// Finalizes a node: frees its slot in the node directory, if it has one.
 ///
 /// # Safety
 ///
-/// Only LibGC calls it, with a dead node of a class whose objects Rust defines whole.
+/// Only LibGC calls it, with a dead node of a class whose objects Rust defines, on the main thread.
 unsafe extern "C" fn finalize_node_object(cell: *mut c_void) {
-    // OPTIMIZATION: DOM::Node::finalize() only frees the node's node directory slot, so a node without one needs no
-    //               call.
-    // SAFETY: Guaranteed by the caller. Every such node starts with a NodePrefix.
+    // SAFETY: Guaranteed by the caller. The node stays intact until the collector destroys it.
     unsafe {
-        if prefix_of::<NodePrefix, _>(cell.cast_const()).node_directory_slot.get() != 0 {
-            (node_objects().hooks.finalize)(&*cell.cast::<NodeCell>());
-        }
+        let node = NodeRef::from_cell_unchecked(NonNull::new_unchecked(cell).cast());
+        free_slot(&mut main_thread(), node);
     }
 }
 
-/// Visits the cells the members in the opaque slots of `node` hold, which T's Trace calls after tracing its fields.
-#[inline(always)]
-fn visit_slot_edges(node: &NodeCell, visitor: &mut Visitor<'_>) {
-    let Some(raw) = visitor.as_raw() else {
-        return;
-    };
-    // SAFETY: LibGC traces live nodes on the main thread, with a visitor that outlives the call.
-    unsafe { (node_objects().hooks.visit_slot_edges)(node, raw.as_ptr()) }
-}
-
 /// # Safety
 ///
-/// Only LibGC calls it, with a dead node of a class whose objects Rust defines.
-unsafe extern "C" fn finalize(cell: *mut c_void) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { (node_objects().hooks.finalize)(&*cell.cast::<NodeCell>()) }
+/// Only LibGC calls it, with a dead document, on the main thread.
+unsafe extern "C" fn finalize_document(cell: *mut c_void) {
+    // SAFETY: Guaranteed by the caller. The document stays intact until the collector destroys it.
+    unsafe {
+        let document = NodeRef::from_cell_unchecked(NonNull::new_unchecked(cell).cast());
+        layout::forget_finalized_document(&mut main_thread(), document);
+        finalize_node_object(cell);
+        (node_objects().hooks.finalize_document)(document.cell());
+    }
 }
 
 /// # Safety
 ///
 /// Only LibGC calls it, with a live node of a class whose objects Rust defines.
 unsafe extern "C" fn external_memory_size(cell: *const c_void) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { (node_objects().hooks.external_memory_size)(&*cell.cast::<NodeCell>()) }
+    // SAFETY: Guaranteed by the caller. Every node starts with a NodePrefix.
+    unsafe { prefix_of::<NodePrefix, _>(cell) }.external_memory_size()
 }
 
-/// Destroys the members in the opaque slots of `object`, as its Drop does before it drops its own fields.
+/// Releases the reference that `object` holds to the GC::WeakImpl of its wrapper, as its Drop does before it drops its
+/// fields.
 ///
 /// # Safety
 ///
 /// LibGC must be destroying the object, which nothing reads after this but its Drop.
 #[inline(always)]
-unsafe fn destroy_slots<T: NodeObject>(object: &T) {
-    let objects = node_objects();
+unsafe fn release_wrapper<T: NodeObject>(object: &T) {
     // SAFETY: Guaranteed by the caller. The object starts with its NodePrefix.
     unsafe {
-        let node = prefix_of::<NodePrefix, _>(core::ptr::from_ref(object));
-        // OPTIMIZATION: Releasing the reference to the GC::WeakImpl of the node's wrapper here, as the destructor of
-        //               the GC::Weak would, leaves the member holding the null impl, whose destructor does nothing. The
-        //               C++ destructor runs only where another member in the slots holds something to release, see
-        //               NodePrefix::needs_cxx_destroy().
-        node.event_target
+        prefix_of::<NodePrefix, _>(core::ptr::from_ref(object))
+            .event_target
             .wrappable
-            .release_main_world_wrapper(objects.null_weak_impl);
-        if node.needs_cxx_destroy() {
-            (objects.hooks.destroy)(object.node());
-        }
+            .release_main_world_wrapper(node_objects().null_weak_impl);
     }
 }
 
@@ -402,23 +373,9 @@ pub(super) fn allocate<T: RustCell>(
     unsafe { NodeRef::from_cell_unchecked(object.cast()) }
 }
 
-/// Implements what every object type has alike: its Trace, which traces its fields and then has C++ visit the slots,
-/// and its RustCell.
+/// Implements the RustCell of an object type.
 macro_rules! node_object {
-    ($object:ident, $name:literal, $($field:ident),+) => {
-        // SAFETY: Traces every field, and has C++ visit the members of the opaque slots.
-        unsafe impl Trace for $object {
-            #[inline(always)]
-            fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-                $(self.$field.trace(visitor);)+
-                visit_slot_edges(self.node(), visitor);
-            }
-
-            fn edge_stores() -> EdgeStores {
-                EdgeStores::of_parts([$(EdgeStores::of_field(|object: &Self| &object.$field)),+])
-            }
-        }
-
+    ($object:ident, $name:literal) => {
         // SAFETY: The object is #[repr(C)], starts with the header of its cell, which its WrappablePrefix lays out, and
         //         is the size and alignment of the C++ class, which fits a cell.
         unsafe impl RustCell for $object {
@@ -429,12 +386,13 @@ macro_rules! node_object {
 
 /// A whole DOM::Text.
 /// https://dom.spec.whatwg.org/#interface-text
+#[derive(Trace)]
 #[repr(C)]
 pub struct TextObject {
     text: TextPrefix,
 }
 
-node_object!(TextObject, "Text", text);
+node_object!(TextObject, "Text");
 
 static TEXT_TYPE_INFO: CellTypeInfo = character_data_type_info_of::<TextObject>();
 
@@ -447,7 +405,7 @@ impl Drop for TextObject {
     fn drop(&mut self) {
         // SAFETY: LibGC destroys the object once, and nothing reads it after this.
         unsafe {
-            destroy_slots(self);
+            release_wrapper(self);
             drop(self.text.character_data.core.take_data());
         }
     }
@@ -455,12 +413,13 @@ impl Drop for TextObject {
 
 /// A whole DOM::CDATASection, which is a Text node with a class of its own.
 /// https://dom.spec.whatwg.org/#interface-cdatasection
+#[derive(Trace)]
 #[repr(C)]
 pub struct CDATASectionObject {
     text: TextPrefix,
 }
 
-node_object!(CDATASectionObject, "CDATASection", text);
+node_object!(CDATASectionObject, "CDATASection");
 
 static CDATA_SECTION_TYPE_INFO: CellTypeInfo = character_data_type_info_of::<CDATASectionObject>();
 
@@ -473,7 +432,7 @@ impl Drop for CDATASectionObject {
     fn drop(&mut self) {
         // SAFETY: LibGC destroys the object once, and nothing reads it after this.
         unsafe {
-            destroy_slots(self);
+            release_wrapper(self);
             drop(self.text.character_data.core.take_data());
         }
     }
@@ -481,12 +440,13 @@ impl Drop for CDATASectionObject {
 
 /// A whole DOM::Comment.
 /// https://dom.spec.whatwg.org/#interface-comment
+#[derive(Trace)]
 #[repr(C)]
 pub struct CommentObject {
     character_data: CharacterDataPrefix,
 }
 
-node_object!(CommentObject, "Comment", character_data);
+node_object!(CommentObject, "Comment");
 
 static COMMENT_TYPE_INFO: CellTypeInfo = character_data_type_info_of::<CommentObject>();
 
@@ -499,7 +459,7 @@ impl Drop for CommentObject {
     fn drop(&mut self) {
         // SAFETY: LibGC destroys the object once, and nothing reads it after this.
         unsafe {
-            destroy_slots(self);
+            release_wrapper(self);
             drop(self.character_data.core.take_data());
         }
     }
@@ -507,18 +467,14 @@ impl Drop for CommentObject {
 
 /// A whole DOM::ProcessingInstruction.
 /// https://dom.spec.whatwg.org/#interface-processinginstruction
+#[derive(Trace)]
 #[repr(C)]
 pub struct ProcessingInstructionObject {
     character_data: CharacterDataPrefix,
     pub(super) core: ProcessingInstructionCore,
 }
 
-node_object!(
-    ProcessingInstructionObject,
-    "ProcessingInstruction",
-    character_data,
-    core
-);
+node_object!(ProcessingInstructionObject, "ProcessingInstruction");
 
 static PROCESSING_INSTRUCTION_TYPE_INFO: CellTypeInfo = character_data_type_info_of::<ProcessingInstructionObject>();
 
@@ -531,7 +487,7 @@ impl Drop for ProcessingInstructionObject {
     fn drop(&mut self) {
         // SAFETY: LibGC destroys the object once, and nothing reads it after this.
         unsafe {
-            destroy_slots(self);
+            release_wrapper(self);
             drop(self.character_data.core.take_data());
             self.core.release();
         }
@@ -540,13 +496,14 @@ impl Drop for ProcessingInstructionObject {
 
 /// A whole DOM::DocumentType.
 /// https://dom.spec.whatwg.org/#interface-documenttype
+#[derive(Trace)]
 #[repr(C)]
 pub struct DocumentTypeObject {
     node: NodePrefix,
     pub(super) core: DocumentTypeCore,
 }
 
-node_object!(DocumentTypeObject, "DocumentType", node, core);
+node_object!(DocumentTypeObject, "DocumentType");
 
 static DOCUMENT_TYPE_TYPE_INFO: CellTypeInfo = type_info_of::<DocumentTypeObject>();
 
@@ -559,7 +516,7 @@ impl Drop for DocumentTypeObject {
     fn drop(&mut self) {
         // SAFETY: LibGC destroys the object once, and nothing reads it after this.
         unsafe {
-            destroy_slots(self);
+            release_wrapper(self);
             self.core.release();
         }
     }
@@ -567,13 +524,14 @@ impl Drop for DocumentTypeObject {
 
 /// A whole DOM::Attr.
 /// https://dom.spec.whatwg.org/#interface-attr
+#[derive(Trace)]
 #[repr(C)]
 pub struct AttrObject {
     node: NodePrefix,
     pub(super) core: AttrCore,
 }
 
-node_object!(AttrObject, "Attr", node, core);
+node_object!(AttrObject, "Attr");
 
 static ATTR_TYPE_INFO: CellTypeInfo = type_info_of::<AttrObject>();
 
@@ -586,7 +544,7 @@ impl Drop for AttrObject {
     fn drop(&mut self) {
         // SAFETY: LibGC destroys the object once, on the main thread, and nothing reads it after this.
         unsafe {
-            destroy_slots(self);
+            release_wrapper(self);
             self.core.release(&mut main_thread());
         }
     }
@@ -594,12 +552,13 @@ impl Drop for AttrObject {
 
 /// A whole DOM::DocumentFragment.
 /// https://dom.spec.whatwg.org/#interface-documentfragment
+#[derive(Trace)]
 #[repr(C)]
 pub struct DocumentFragmentObject {
     document_fragment: DocumentFragmentPrefix,
 }
 
-node_object!(DocumentFragmentObject, "DocumentFragment", document_fragment);
+node_object!(DocumentFragmentObject, "DocumentFragment");
 
 static DOCUMENT_FRAGMENT_TYPE_INFO: CellTypeInfo = type_info_of::<DocumentFragmentObject>();
 
@@ -612,18 +571,19 @@ impl Drop for DocumentFragmentObject {
     fn drop(&mut self) {
         // SAFETY: LibGC destroys the object once, and nothing reads it after this. The fields Rust defines of a fragment
         //         hold nothing to release.
-        unsafe { destroy_slots(self) }
+        unsafe { release_wrapper(self) }
     }
 }
 
 /// A whole DOM::ShadowRoot.
 /// https://dom.spec.whatwg.org/#interface-shadowroot
+#[derive(Trace)]
 #[repr(C)]
 pub struct ShadowRootObject {
     shadow_root: ShadowRootPrefix,
 }
 
-node_object!(ShadowRootObject, "ShadowRoot", shadow_root);
+node_object!(ShadowRootObject, "ShadowRoot");
 
 static SHADOW_ROOT_TYPE_INFO: CellTypeInfo = CellTypeInfo {
     finalize: Some(finalize_shadow_root),
@@ -651,7 +611,7 @@ impl Drop for ShadowRootObject {
     fn drop(&mut self) {
         // SAFETY: LibGC destroys the object once, on the main thread, and nothing reads it after this.
         unsafe {
-            destroy_slots(self);
+            release_wrapper(self);
             self.shadow_root.core.release(&mut main_thread());
         }
     }

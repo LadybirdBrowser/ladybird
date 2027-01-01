@@ -123,7 +123,6 @@ pub struct DomHooks {
         end_node: RawNodeRef,
         end_offset: u32,
     ) -> NonNull<RangeCell>,
-    pub ensure_rare_data: extern "C" fn(node: RawNodeRef),
     pub mutation_side_effects: unsafe extern "C" fn(
         target: RawNodeRef,
         facts: &MutationRecordFacts,
@@ -747,14 +746,6 @@ pub(crate) fn create_range(
     end_offset: u32,
 ) -> NonNull<RangeCell> {
     (hooks(main_thread).create_range)(start_node, start_offset, end_node, end_offset)
-}
-
-/// Has C++ allocate the rare data of `node`, which holds its registered observer list.
-///
-/// Allocates outside the heap. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn ensure_rare_data(main_thread: &mut MainThread<'_>, node: NodeRef) {
-    (hooks(main_thread).ensure_rare_data)(node);
 }
 
 /// Tells what hears of every mutation in the document of `target` but its mutation observers, an assistive

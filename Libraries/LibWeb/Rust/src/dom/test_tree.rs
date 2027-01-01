@@ -38,6 +38,7 @@ use super::prefix::ParentNodePrefix;
 use super::prefix::ShadowRootPrefix;
 use super::prefix::TextPrefix;
 use super::qualified_name::QualifiedNameField;
+use super::rare_extras::ensure_text_extras;
 use super::slots::ShadowRootCore;
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style::tree::TreeScopeID;
@@ -179,25 +180,10 @@ pub(crate) fn set_assigned_slot(slottable: Node<'_>, slot: Node<'_>) {
         slottable.node_type(),
         NodeType::TEXT_NODE | NodeType::CDATA_SECTION_NODE
     ));
-    // SAFETY: Every Text node of a test tree starts with a TextPrefix.
-    let cell = unsafe { &*(slottable.cell() as *const NodeCell as *const TestCell) };
-    let rare_data = &unsafe { &cell.text }.character_data.node.rare_data;
-    if rare_data.is_null() {
-        // NB: Zeros, as an empty Node::RareData holds them in the fields Rust reads. The test tree keeps it for the rest
-        //     of the process.
-        let words = Box::leak(Box::new([0u64; RARE_DATA_WORDS]));
-        rare_data.set_for_test(words.as_mut_ptr().cast());
-    }
-    rare_data
-        .extras_field()
-        .expect("the Text node has rare data")
-        .ensure_text_extras_for_test()
+    ensure_text_extras(&mut MainThread::for_test(), NodeRef::from(slottable))
         .core
         .set_assigned_slot_for_test(Some(pointer_of(slot)));
 }
-
-/// The size of the rare data of a node of a test tree, in words: enough to hold the fields Rust reads.
-const RARE_DATA_WORDS: usize = 16;
 
 /// Sets the host of a DocumentFragment node.
 pub(crate) fn set_host(fragment: Node<'_>, host: Node<'_>) {

@@ -267,19 +267,12 @@ unsafe impl Trace for EventHandlerMaps {
 
 /// The event handler maps of `target`, if it ever had an event handler.
 fn event_handler_maps(target: &EventTargetRef) -> Option<&EventHandlerMaps> {
-    // SAFETY: The target is alive for as long as the reference is held, and keeps its data until it dies.
-    unsafe { target.prefix().data.data() }?
-        .event_handlers
-        .get()
-        .map(Box::as_ref)
+    target.prefix().data.get()?.event_handlers.get().map(Box::as_ref)
 }
 
 /// The event handler maps of `target`, which this makes on first use.
 fn ensure_event_handler_maps(target: &EventTargetRef) -> &EventHandlerMaps {
-    // SAFETY: See event_handler_maps().
-    unsafe { target.prefix().data.ensure() }
-        .event_handlers
-        .get_or_init(Box::default)
+    target.prefix().data.ensure().event_handlers.get_or_init(Box::default)
 }
 
 /// The current value of an event handler, as getting it finds it.

@@ -18,7 +18,6 @@
 #include <LibGC/Heap.h>
 #include <LibGC/HeapRegion.h>
 #include <LibGC/RootVector.h>
-#include <LibJS/Runtime/ExternalMemory.h>
 #include <LibWeb/DOM/CharacterData.h>
 #include <LibWeb/DOM/CharacterDataInlines.h>
 #include <LibWeb/DOM/Document.h>
@@ -118,86 +117,12 @@ Node::Node(RustMadePrefix prefix)
     static_assert(sizeof(CSS::TreeScopeID) == 4 && alignof(CSS::TreeScopeID) == 4);
 }
 
-// NB: libweb_rust skips this for a node whose object it defines whole, and that has neither event target data nor rare
-//     data, once it has released the weak reference to the node's wrapper itself (see NodePrefix::needs_cxx_destroy()
-//     in Rust/src/dom/prefix.rs). A member added to Node, or to a class it derives from, with anything to release must
-//     be added to that check.
 Node::~Node() = default;
-
-Node::RareData::~RareData()
-{
-    RustFFI::rust_dom_registered_observer_list_destroy(&registered_observer_list);
-    RustFFI::rust_dom_rare_extras_destroy(&rust_extras);
-}
-
-// NB: libweb_rust traces the registered observer list and the extras it keeps for the node, see
-//     Rust/src/dom/mutation_observers.rs.
-void Node::RareData::visit_edges(Cell::Visitor& visitor)
-{
-    visitor.visit(child_nodes);
-    visitor.visit(children);
-}
-
-size_t Node::RareData::external_memory_size() const
-{
-    return static_cast<size_t>(registered_observer_list.capacity) * sizeof(RustFFI::RegisteredObserver);
-}
-
-OwnPtr<Node::RareData> Node::create_rare_data() const
-{
-    // NB: libweb_rust reads these fields directly from the node's rare data.
-    static_assert(offsetof(RareData, registered_observer_list) == RustFFI::RARE_DATA_REGISTERED_OBSERVER_LIST_OFFSET);
-    static_assert(offsetof(RareData, rust_extras) == RustFFI::RARE_DATA_EXTRAS_OFFSET);
-    static_assert(offsetof(RareData, child_nodes) == RustFFI::RARE_DATA_CHILD_NODES_OFFSET);
-    static_assert(offsetof(RareData, children) == RustFFI::RARE_DATA_CHILDREN_OFFSET);
-    return make<RareData>();
-}
-
-Node::RareData& Node::ensure_rare_data() const
-{
-    if (!m_rare_data) {
-        // NB: From here on, the node dirties itself whenever it is traced, see RareDataField in libweb_rust.
-        GC::remember(&m_rare_data);
-        m_rare_data = create_rare_data();
-    }
-    return *m_rare_data;
-}
-
-// NB: libweb_rust skips this for a node without a node directory slot (see Rust/src/dom/node_objects.rs and
-//     Rust/src/dom/prefix.rs). Anything added here must be added to those checks.
-void Node::finalize()
-{
-    Base::finalize();
-    if (m_node_directory_slot)
-        RustFFI::rust_dom_free_node_directory_slot(this);
-}
 
 UniqueNodeID Node::unique_id() const
 {
     // NB: libweb_rust keeps the node directory, see Rust/src/dom/node_directory.rs.
     return RustFFI::rust_dom_node_unique_id(this);
-}
-
-void Node::visit_edges(Cell::Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    if (m_rare_data)
-        m_rare_data->visit_edges(visitor);
-}
-
-void Node::visit_cxx_slot_edges(Cell::Visitor& visitor)
-{
-    visit_preserved_wrapper_edges(visitor);
-    if (m_rare_data)
-        m_rare_data->visit_edges(visitor);
-}
-
-size_t Node::external_memory_size() const
-{
-    auto size = Base::external_memory_size();
-    if (m_rare_data)
-        size = JS::saturating_add_external_memory_size(size, m_rare_data->external_memory_size());
-    return size;
 }
 
 extern "C" {
@@ -625,11 +550,6 @@ public:
             page.client().page_did_change_accessibility_tree();
     }
 
-    static void ensure_rare_data(Node* node)
-    {
-        (void)node->ensure_rare_data();
-    }
-
     static WebView::Mutation::Type mutation_for_devtools(Node& target, RustFFI::MutationRecordFacts const& facts, ReadonlySpan<GC::Ref<Node>> added_nodes, ReadonlySpan<GC::Ref<Node>> removed_nodes)
     {
         switch (facts.record_type) {
@@ -922,7 +842,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .update_primary_selection = [](Node* document) { as<Document>(*document).page().update_primary_selection(); },
     .request_frame_for_pending_repaint = [](Node* document) { as<Document>(*document).request_frame_for_pending_repaint(); },
     .create_range = RustDOMHooks::create_range,
-    .ensure_rare_data = RustDOMHooks::ensure_rare_data,
     .mutation_side_effects = RustDOMHooks::mutation_side_effects,
     .trusted_types_compliant_attribute_value = RustAttributeHooks::trusted_types_compliant_attribute_value,
     .drop_hook_exception = [](RustFFI::HookException* exception) { WebIDL::discard_exception(take_hook_exception(*exception)); },

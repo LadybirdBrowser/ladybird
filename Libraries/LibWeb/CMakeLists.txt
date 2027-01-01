@@ -24,7 +24,6 @@ set(SOURCES
     DOM/AbortController.cpp
     DOM/AbstractRange.cpp
     DOM/AccessibilityTree.cpp
-    DOM/ElementData.cpp
     DOM/Document.cpp
     DOM/DocumentBindingsExports.cpp
     DOM/DocumentLoading.cpp

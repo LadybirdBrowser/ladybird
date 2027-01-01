@@ -6,6 +6,7 @@
 
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
+#include <LibWeb/HTML/EventLoop/EventLoop.h>
 
 namespace Web::DOM {
 
@@ -13,35 +14,22 @@ namespace Web::DOM {
 static_assert(NodeClassTraits<Document>::parent == NodeClassTraits<Document::Base>::id);
 static_assert(NodeClassTraits<Element>::parent == NodeClassTraits<Element::Base>::id);
 
-// What C++ does for the nodes, whose objects libweb_rust defines (see Rust/src/dom/node_objects.rs), with the members
-// it keeps in the opaque slots of their prefixes, and in the payload of a document.
+// What C++ does for the nodes, whose objects libweb_rust defines (see Rust/src/dom/node_objects.rs): it says what their
+// vtable pointers are, and visits, forgets and destroys the payload of a document.
 struct RustNodeObjectHooks {
-    static void visit_slot_edges(Node const* node, GCVisitor* visitor)
+    static void visit_document_edges(Node const* document, GCVisitor* visitor)
     {
-        const_cast<Node&>(*node).visit_cxx_slot_edges(*reinterpret_cast<GC::Cell::Visitor*>(visitor));
+        const_cast<Document&>(static_cast<Document const&>(*document)).visit_edges(*reinterpret_cast<GC::Cell::Visitor*>(visitor));
     }
 
-    static void visit_edges(Node const* node, GCVisitor* visitor)
+    static void finalize_document(Node const* document)
     {
-        const_cast<Node&>(*node).visit_edges(*reinterpret_cast<GC::Cell::Visitor*>(visitor));
+        HTML::main_thread_event_loop().unregister_document(const_cast<Document&>(static_cast<Document const&>(*document)));
     }
 
-    static void finalize(Node const* node)
+    static void destroy_document(Node const* document)
     {
-        const_cast<Node&>(*node).finalize();
-    }
-
-    static size_t external_memory_size(Node const* node)
-    {
-        return node->external_memory_size();
-    }
-
-    // NB: libweb_rust releases what the cores of the node's prefixes hold first, and leaves each of them as the
-    //     destructors of their classes take it to be.
-    static_assert(IsTriviallyDestructible<RustFFI::NodeCore> && IsTriviallyDestructible<RustFFI::EventTargetCore> && IsTriviallyDestructible<NodeClassId>);
-    static void destroy(Node const* node)
-    {
-        const_cast<Node&>(*node).~Node();
+        const_cast<Node&>(*document).~Node();
     }
 
     // The vtable pointer that C++ writes at the start of an object of T. The object it is read from holds nothing that
@@ -62,11 +50,9 @@ struct RustNodeObjectHooks {
             .node_vtable = vtable_pointer_of<Node>(),
             .element_vtable = vtable_pointer_of<Element>(),
             .document_size = sizeof(Document),
-            .visit_slot_edges = visit_slot_edges,
-            .visit_edges = visit_edges,
-            .finalize = finalize,
-            .external_memory_size = external_memory_size,
-            .destroy = destroy,
+            .visit_document_edges = visit_document_edges,
+            .finalize_document = finalize_document,
+            .destroy_document = destroy_document,
         };
     }
 };

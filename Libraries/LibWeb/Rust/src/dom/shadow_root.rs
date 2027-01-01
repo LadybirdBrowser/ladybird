@@ -227,8 +227,7 @@ pub(crate) fn attach_a_shadow_root(
 
     // 3. If element’s local name is a valid custom element name, or element’s is value is non-null:
     // OPTIMIZATION: The is value is kept in the element's rare data, so an element without rare data has no is value.
-    // SAFETY: The element is live, and C++ does not change it during the call.
-    let may_have_is_value = unsafe { element_prefix(&element).has_rare_data() };
+    let may_have_is_value = element_prefix(&element).has_rare_data();
     let is = may_have_is_value.then(|| is_value(element)).flatten();
     if is.is_some() || is_valid_custom_element_name(name.local_name()) {
         // 1. Let definition be the result of looking up a custom element definition given element’s custom element

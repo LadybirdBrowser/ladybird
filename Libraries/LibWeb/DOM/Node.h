@@ -267,37 +267,7 @@ public:
     }
 
 protected:
-    struct RareData {
-        AK_ALLOC_WITH_KMALLOC;
-
-        virtual ~RareData();
-        virtual void visit_edges(Cell::Visitor&);
-        virtual size_t external_memory_size() const;
-
-        // https://dom.spec.whatwg.org/#registered-observer-list
-        // NB: libweb_rust owns and traces the list, at RustFFI::RARE_DATA_REGISTERED_OBSERVER_LIST_OFFSET, see
-        //     Rust/src/dom/mutation_observers.rs.
-        RustFFI::RegisteredObserverList registered_observer_list {};
-
-        // The state Rust keeps for the node, such as the collections it keeps and its form owner.
-        // NB: libweb_rust owns and traces the extras, at RustFFI::RARE_DATA_EXTRAS_OFFSET, see
-        //     Rust/src/dom/rare_extras.rs.
-        RustFFI::RareExtrasField rust_extras {};
-
-        GC::Member<Bindings::RustInterfaceCell> child_nodes;
-        GC::Member<Bindings::RustInterfaceCell> children;
-    };
-
     explicit Node(RustMadePrefix);
-
-    virtual OwnPtr<RareData> create_rare_data() const;
-    RareData& ensure_rare_data() const;
-    RareData* rare_data() { return m_rare_data; }
-    RareData const* rare_data() const { return m_rare_data; }
-
-    virtual void visit_edges(Cell::Visitor&) override;
-    virtual void finalize() override;
-    virtual size_t external_memory_size() const override;
 
     // The tree state of the node, whose layout libweb_rust defines (see Rust/src/dom/node_core.rs), which reads it in
     // place.
@@ -316,11 +286,8 @@ private:
     friend class RustDOMHooks;
     friend struct RustNodeObjectHooks;
 
-    // Visits the cells the members in the opaque slots of the node's prefixes hold (see Rust/src/dom/prefix.rs), for
-    // libweb_rust, which traces the rest of the nodes whose objects it defines.
-    void visit_cxx_slot_edges(Cell::Visitor&);
-
-    mutable OwnPtr<RareData> m_rare_data;
+    // The state that few nodes have, or null, which only libweb_rust reads and writes, see Rust/src/dom/rare_data.rs.
+    void* m_rare_data { nullptr };
 };
 
 WEB_API Utf16String document_type_public_id(DocumentType const&);

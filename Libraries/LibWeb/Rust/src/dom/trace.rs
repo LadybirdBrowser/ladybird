@@ -7,7 +7,7 @@
 //! Tracing the fields of DOM objects that Rust defines: every field of the prefixes and cores derives libgc_api's
 //! Trace, so that a field that can hold a cell has to be traced, or say what keeps its cell alive, to compile. Rust
 //! traces the nodes itself, see node_objects.rs and element_objects.rs, and the visit_edges() of every other DOM object
-//! with a core hands the core to the functions here. C++ visits what the opaque OpaqueCxx slots of the prefixes hold.
+//! with a core hands the core to the functions here.
 //!
 //! Tracing runs on the threads of the collector while the main thread is stopped, so it only reads.
 //!
@@ -139,6 +139,7 @@ impl WrappableMember {
 }
 
 /// Laid out as C++'s GC::Member<GC::ForeignCell>.
+#[derive(Default)]
 #[repr(transparent)]
 pub struct ForeignCellMember(core::cell::Cell<u32>);
 
@@ -220,9 +221,8 @@ impl From<InterfaceObjectRef> for InterfaceObjectMember {
     }
 }
 
-/// Traces the fields Rust defines of the event target `cell` that is no node: those of its EventTargetPrefix. Every
-/// node is an object Rust defines, whose trace traces its prefixes before it calls into the C++ visit_edges() that calls
-/// this, see element_objects.rs and node_objects.rs.
+/// Traces the fields Rust defines of the event target `cell` that is no node: those of its EventTargetPrefix. The
+/// visit_edges() of a document, which Rust calls once it traced the prefixes itself, gets here too.
 ///
 /// # Safety
 ///

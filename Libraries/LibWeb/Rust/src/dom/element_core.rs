@@ -456,7 +456,7 @@ const _: () = assert!(size_of::<ClassNamesField>() == 8 && align_of::<ClassNames
 /// destroys, in the list that holds it.
 /// https://dom.spec.whatwg.org/#concept-attribute
 ///
-/// NB: This mirrors the C++ layout, which ElementData.cpp asserts.
+/// NB: This mirrors the C++ layout, which ElementData.h asserts.
 #[repr(C)]
 pub struct Attribute {
     name: QualifiedNameField,
@@ -487,7 +487,7 @@ const _: () = assert!(offset_of!(Attribute, value) == 8);
 ///               attribute. An element that never had an attribute has none of them, and so has no field for them,
 ///               and elements with the same attributes can share all of it, see SharedElementData.
 ///
-/// NB: ElementData.cpp asserts the same layout.
+/// NB: ElementData.h asserts the same layout.
 #[repr(C)]
 struct ElementDataHeader {
     size: UnsafeCell<u32>,
@@ -861,11 +861,8 @@ impl ElementDataField {
         }
     }
 
-    /// The size of the memory outside the heap that the list holds, as DOM::Element::external_memory_size() measures
-    /// it: the list's allocation, and the storage of each attribute's value.
-    ///
-    /// NB: C++ measures the declarations of a style attribute, on the main thread, see
-    ///     ElementPrefix::has_cxx_external_memory(), so this never measures a list that has them.
+    /// The size of the memory outside the heap that the list holds: the list's allocation, the declarations of the
+    /// style attribute, which only the main thread may read, and the storage of each attribute's value.
     pub(super) fn external_memory_size(&self) -> usize {
         if self.header().is_null() {
             return 0;
@@ -873,6 +870,11 @@ impl ElementDataField {
         let allocation_size = if self.has_prefix() { ELEMENT_DATA_PREFIX_SIZE } else { 0 }
             + size_of::<ElementDataHeader>()
             + self.capacity() * size_of::<Attribute>();
+        // SAFETY: The list owns the declarations, which nothing changes while the collector traces.
+        let declarations_size = self.inline_declarations().map_or(0, |declarations| {
+            unsafe { declarations.as_ref() }.external_memory_size()
+        });
+        let allocation_size = allocation_size.saturating_add(declarations_size);
         let size = self.as_slice().iter().fold(allocation_size, |size, attribute| {
             size.saturating_add(attribute.value.external_memory_size())
         });
@@ -1269,21 +1271,6 @@ impl SharedElementData {
     }
 }
 
-/// Drops the attributes of an element's attribute list and frees it, for DOM::ElementData as the element is
-/// destroyed.
-///
-/// # Safety
-///
-/// `list` must be the attribute list of an element that is being destroyed, and the call must be made on the main
-/// thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_element_data_destroy(list: &ElementDataField) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Nothing borrows the attributes of an element that is being destroyed.
-    unsafe { list.destroy(&mut main_thread) }
-}
-
 const _: () = assert!(size_of::<ElementDataField>() == 8 && align_of::<ElementDataField>() == 8);
 
 // The flags of an element's core, a bit each in its flags byte, which C++ sets where the state they stand for changes.
@@ -1555,13 +1542,9 @@ impl InstalledStyleField {
     }
 }
 
-/// Where Element::RareData keeps its ElementRareCore, in bytes from its start, right after Node::RareData, which
-/// Element.cpp asserts.
-pub const RARE_DATA_ELEMENT_CORE_OFFSET: usize = 40;
-
-/// The state that few elements have, which C++ embeds in Element::RareData and visits.
-#[repr(C)]
-pub struct ElementRareCore {
+/// The state that few elements have, which their rare data holds.
+#[derive(Default, Trace)]
+pub(super) struct ElementRareCore {
     /// https://dom.spec.whatwg.org/#dom-element-classlist
     pub(super) class_list: InterfaceCellMember,
     /// https://drafts.css-houdini.org/css-typed-om-1/#dom-elementcssinlinestyle-attributestylemap
@@ -1623,14 +1606,11 @@ impl ElementCore {
     }
 
     /// Releases what the core of an element that is being destroyed holds: its name, its ID, its classes, the
-    /// declarations of its style attribute, its attributes, its cached language and its installed style. It leaves each
-    /// field as its C++ destructor takes an empty one to be, so that the destructor of DOM::Element can still run over
-    /// the core.
+    /// declarations of its style attribute, its attributes, its cached language and its installed style.
     ///
     /// # Safety
     ///
-    /// The element must be being destroyed, and nothing but the destructor of DOM::Element may read the core after
-    /// this.
+    /// The element must be being destroyed, and nothing may read the core after this.
     #[inline(always)]
     pub(super) unsafe fn release(&self, main_thread: &mut MainThread<'_>) {
         // SAFETY: Guaranteed by the caller.

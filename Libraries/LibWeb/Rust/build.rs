@@ -512,7 +512,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "DocumentLifecycleQuery".to_string(),
         "DocumentLoadingFlag".to_string(),
         "ElementCore".to_string(),
-        "ElementRareCore".to_string(),
         "EventTargetCore".to_string(),
         "WrappablePrefix".to_string(),
         "EventTargetPrefix".to_string(),
@@ -639,7 +638,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("EventTargetDataField", "void*"),
         // NB: Only Rust reads the field.
         ("EventTargetOwnerStepsField", "void const*"),
-        // NB: C++ keeps the field as an OwnPtr of its Node::RareData, which only it names.
+        // NB: Only Rust reads the field.
         ("RareDataField", "void*"),
         // NB: C++ only checks whether the field is null.
         ("EndStateField", "void const*"),

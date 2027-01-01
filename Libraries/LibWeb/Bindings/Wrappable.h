@@ -107,19 +107,6 @@ protected:
         : Wrappable(tag)
     {
     }
-
-    virtual void visit_edges(GC::Cell::Visitor&) override;
-
-    // Visits the wrappers the object preserves.
-    void visit_preserved_wrapper_edges(GC::Cell::Visitor&);
-
-private:
-    // NB: The flag of the embedder flags of the cell that says that the wrapper in the main world is preserved, which
-    //     the Rust bindings set (Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs), and which this reads to visit
-    //     the wrapper. DOM::EventTarget also keeps a flag there.
-    static constexpr u8 main_world_wrapper_is_preserved_flag = 1 << 0;
-
-    bool main_world_wrapper_is_preserved() const { return embedder_flags() & main_world_wrapper_is_preserved_flag; }
 };
 
 static_assert(sizeof(GCAllocatedWrappable) == sizeof(Wrappable));

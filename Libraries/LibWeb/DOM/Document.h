@@ -669,7 +669,7 @@ private:
 
     void set_needs_repaint(InvalidateDisplayList = InvalidateDisplayList::PaintCommandsAndHitTestList);
 
-    virtual void finalize() override final;
+    friend struct RustNodeObjectHooks;
 
     template<typename GetNotifier, typename... Args>
     void notify_each_document_observer(GetNotifier&& get_notifier, Args&&... args)

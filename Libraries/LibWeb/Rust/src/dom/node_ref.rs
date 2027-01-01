@@ -43,7 +43,6 @@ use super::element_objects::HTMLElementObjectWithPayload;
 use super::element_objects::RustPayload;
 use super::element_objects::SVGElementObject;
 use super::event_target::EventTargetRef;
-use super::mutation_observers::RareDataField;
 use super::node::Node;
 use super::node::NodeCell;
 use super::node::compress;
@@ -71,6 +70,7 @@ use super::prefix::HTMLElementPrefix;
 use super::prefix::NodePrefix;
 use super::prefix::ShadowRootPrefix;
 use super::prefix::prefix_of;
+use super::rare_data::RareDataField;
 use super::rare_extras::ensure_text_extras;
 use super::rare_extras::text_extras;
 use super::slots::SHADOW_ROOT_IS_USER_AGENT_INTERNAL;
@@ -225,7 +225,7 @@ impl NodeRef {
         &unsafe { prefix_of::<NodePrefix, _>(self.pinned_cell()) }.associated_animation_count_in_subtree
     }
 
-    /// The node's rare data field, which C++ writes as it allocates the rare data.
+    /// The node's rare data field.
     #[inline(always)]
     pub(crate) fn rare_data(&self) -> &RareDataField {
         // SAFETY: Every node starts with a NodePrefix, which Node.h asserts, and the node is alive for as long as the

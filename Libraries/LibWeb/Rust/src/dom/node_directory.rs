@@ -110,11 +110,12 @@ pub(crate) fn unique_id(main_thread: &mut MainThread<'_>, node: NodeRef) -> i64 
     unique_id_of_slot(directory, index)
 }
 
-/// Frees the slot of `node`, if it has one.
+/// Frees the slot of `node`, which LibGC is finalizing, if it has one.
 ///
-/// NB: The node keeps the index of the slot, so that the finalizer of a subclass that runs after DOM::Node's still reads
-///     the unique ID the node had.
-fn free_slot(main_thread: &mut MainThread<'_>, node: NodeRef) {
+/// NB: The node keeps the index of the slot, so that a finalizer that runs after this still reads the unique ID the
+///     node had.
+#[inline]
+pub(super) fn free_slot(main_thread: &mut MainThread<'_>, node: NodeRef) {
     let index = node.node_directory_slot().get();
     if index == 0 {
         return;
@@ -177,15 +178,4 @@ pub(crate) fn node_from_unique_id(main_thread: &mut MainThread<'_>, unique_id: i
     let cell = live_node_slot(main_thread, unique_id)?;
     // SAFETY: The directory names only live nodes: a node leaves it as LibGC finalizes the node.
     Some(unsafe { NodeRef::from_cell(cell.as_ref(), main_thread) })
-}
-
-/// Frees the slot of `node` in the directory, if it has one, as LibGC finalizes the node, for DOM::Node.
-///
-/// # Safety
-///
-/// `node` must be a node that is being finalized, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_free_node_directory_slot(node: EntryNode<'_>) {
-    let (mut main_thread, node) = node.enter();
-    free_slot(&mut main_thread, node);
 }
