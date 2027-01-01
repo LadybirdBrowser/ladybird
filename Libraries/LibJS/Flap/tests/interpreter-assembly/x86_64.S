@@ -4539,7 +4539,7 @@ asm_handler_PutByValue:
     test esi, 16
     jnz .Lasm_PutByValue.ssa_block_1
     movzx edx, BYTE PTR [rcx + 14]
-    cmp rdx, 1
+    cmp rdx, 0
     jne .Lasm_PutByValue.ssa_switch_10_after_preferred
     mov edx, DWORD PTR [rcx + 16]
     cmp rax, rdx
@@ -5190,7 +5190,7 @@ asm_handler_GetByValue:
     test esi, 16
     jnz .Lasm_GetByValue.ssa_block_1
     movzx ecx, BYTE PTR [rdx + 14]
-    cmp rcx, 1
+    cmp rcx, 0
     jne .Lasm_GetByValue.ssa_switch_19_after_preferred
     mov ecx, DWORD PTR [rdx + 16]
     cmp rax, rcx
@@ -6203,7 +6203,7 @@ asm_handler_ObjectPropertyIteratorNext:
 .Lasm_ObjectPropertyIteratorNext.ssa_block_4:
     cmp rdi, 2
     jne .Lasm_ObjectPropertyIteratorNext.ssa_block_6
-    cmp BYTE PTR [rsi + 14], 1
+    cmp BYTE PTR [rsi + 14], 0
     jnz .Lasm_ObjectPropertyIteratorNext.ssa_block_1
     mov ecx, DWORD PTR [rsi + 16]
     cmp DWORD PTR [rax + 16], ecx
@@ -6341,7 +6341,7 @@ asm_handler_IteratorNextUnpack:
     jmp [r12 + rax * 8]
 .Lasm_IteratorNextUnpack.ssa_block_7:
     movzx esi, BYTE PTR [rcx + 14]
-    cmp rsi, 1
+    cmp rsi, 0
     je .Lasm_IteratorNextUnpack.ssa_block_13
     cmp rsi, 2
     jne .Lasm_IteratorNextUnpack.ssa_block_1
@@ -6448,7 +6448,7 @@ asm_handler_In:
     cmp rax, rdx
     jae .Lasm_In.ssa_block_1
     movzx edx, BYTE PTR [rcx + 14]
-    cmp rdx, 1
+    cmp rdx, 0
     je .Lasm_In.ssa_block_7
     cmp rdx, 2
     jne .Lasm_In.ssa_block_1
@@ -6531,7 +6531,7 @@ asm_handler_CreateDataPropertyOrThrow:
     jz .Lasm_CreateDataPropertyOrThrow.ssa_block_1
     cmp BYTE PTR [rcx + 15], 0
     jnz .Lasm_CreateDataPropertyOrThrow.ssa_block_1
-    cmp BYTE PTR [rcx + 14], 1
+    cmp BYTE PTR [rcx + 14], 0
     jnz .Lasm_CreateDataPropertyOrThrow.ssa_block_1
     cmp esi, eax
     jne .Lasm_CreateDataPropertyOrThrow.ssa_block_1

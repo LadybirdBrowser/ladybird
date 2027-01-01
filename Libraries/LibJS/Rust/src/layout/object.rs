@@ -35,9 +35,10 @@ pub mod object_flag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum IndexedStorageKind {
+    // The JIT tests these together with the object flags that follow the storage kind.
+    Packed = 0,
     None,
-    Packed,
-    Holey,
+    Holey = 2,
     Dictionary,
     /// Packed and holey data properties with uniform non-default attributes. All are
     /// enumerable and non-configurable. Only the sealed kinds are writable. Keeping
