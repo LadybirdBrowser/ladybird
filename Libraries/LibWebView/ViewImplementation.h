@@ -1162,6 +1162,8 @@ protected:
     struct CrashState;
     void discard_input_for_web_content_process_crash();
     CrashState crash_state_for_web_content_process_crash() const;
+    void did_lose_web_content_process(WebContentCrashReason, CrashState);
+    void handle_lost_web_content_process();
     void handle_web_content_process_crash(WebContentCrashReason, CrashState);
     void did_save_crash_report(ByteString report_name);
     [[nodiscard]] bool respawn_web_content_process_after_crash();
@@ -1238,6 +1240,12 @@ protected:
         bool exceeded_memory_limit { false };
     };
     Optional<CrashState> m_crash_state;
+
+    struct LostWebContentProcess {
+        WebContentCrashReason reason;
+        CrashState crash_state;
+    };
+    Optional<LostWebContentProcess> m_lost_web_content_process;
 
     double m_zoom_level { 1.0 };
     // An extension can keep the document's zoom independent of other tabs on its host.

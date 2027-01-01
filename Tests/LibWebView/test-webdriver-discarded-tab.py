@@ -9,10 +9,12 @@ import http.server
 import importlib
 import os
 import queue
+import signal
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 from pathlib import Path
 
@@ -70,7 +72,7 @@ def check_discarded_tab(port, server):
         assert status == 200, response
         return payload["value"]
 
-    capabilities = {"ladybird:headless": False, "webSocketUrl": True}
+    capabilities = {"ladybird:headless": False, "ladybird:enableTestHooks": True, "webSocketUrl": True}
     session = command("POST", "/session", {"capabilities": {"alwaysMatch": capabilities}})
     root = "/session/" + session["sessionId"]
     url = f"http://127.0.0.1:{server.server_port}/target"
@@ -135,6 +137,19 @@ def check_discarded_tab(port, server):
     # Navigating within the restored document must not load it again.
     command("POST", root + "/url", {"url": url + "#next"})
     assert Handler.requests.empty()
+
+    def tab_state():
+        return command("GET", root + "/ladybird/session-history")["ui"]
+
+    # Nor is there a document after a crash.
+    os.kill(tab_state()["webContentProcessID"], signal.SIGKILL)
+    deadline = time.monotonic() + webdriver.EVENT_TIMEOUT_SECONDS
+    while not tab_state()["crashOverlayActive"]:
+        assert time.monotonic() < deadline, "The tab didn't show its crash screen"
+        time.sleep(0.05)
+    command("POST", root + "/url", {"url": url + "#after-crash"})
+    assert Handler.requests.get_nowait() == "/target"
+    assert command("GET", root + "/title") == "#after-crash"
     command("DELETE", root)
 
 
