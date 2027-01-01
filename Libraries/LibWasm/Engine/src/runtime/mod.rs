@@ -43,6 +43,7 @@ pub mod jit;
 pub mod marked_values;
 pub mod memory;
 pub mod ranges;
+pub mod restoring;
 #[cfg(wasm_interpreter)]
 mod stack_walk;
 #[cfg(wasm_suspendable_calls)]
@@ -243,8 +244,8 @@ pub enum HostOutcome {
     Suspend,
 }
 
-/// A function the embedder implements.
-pub trait HostFunction {
+/// A function the embedder implements. As each is an `Any`, the embedder can tell which of its functions one is.
+pub trait HostFunction: core::any::Any {
     /// Get the arguments, in the function type's order, and say what the call comes to.
     fn call(&self, store: &mut Store, arguments: &[Value]) -> Result<HostOutcome, Trap>;
 
@@ -280,7 +281,7 @@ pub trait HostFunction {
     }
 }
 
-impl<F: Fn(&mut Store, &[Value]) -> Result<MarkedValues, Trap>> HostFunction for F {
+impl<F: Fn(&mut Store, &[Value]) -> Result<MarkedValues, Trap> + 'static> HostFunction for F {
     fn call(&self, store: &mut Store, arguments: &[Value]) -> Result<HostOutcome, Trap> {
         self(store, arguments).map(HostOutcome::Return)
     }

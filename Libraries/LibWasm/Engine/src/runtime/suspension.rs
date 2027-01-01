@@ -695,7 +695,7 @@ mod tests {
     /// A host function that says what a call of it comes to, which a closure alone cannot.
     struct Host<F>(F);
 
-    impl<F: Fn(&mut Store, &[Value]) -> Result<HostOutcome, Trap>> HostFunction for Host<F> {
+    impl<F: Fn(&mut Store, &[Value]) -> Result<HostOutcome, Trap> + 'static> HostFunction for Host<F> {
         fn call(&self, store: &mut Store, arguments: &[Value]) -> Result<HostOutcome, Trap> {
             (self.0)(store, arguments)
         }
