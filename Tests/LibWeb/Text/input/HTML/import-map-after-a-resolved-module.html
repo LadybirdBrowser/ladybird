@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script type="importmap">
+    {
+        "imports": {
+            "app/": "./import-map-after-a-resolved-module/"
+        }
+    }
+</script>
+<script type="module">
+    // A later import map changes nothing about a specifier that was resolved before, whether its rule is for the
+    // specifier itself or for a prefix of it. Rules that could not have applied to that specifier are kept.
+    const resolved = specifier => new URL(import.meta.resolve(specifier)).pathname.split("/").slice(-2).join("/");
+
+    promiseTest(async () => {
+        println(`imported: ${(await import("app/first/module.js")).default}`);
+
+        const script = document.createElement("script");
+        script.type = "importmap";
+        script.textContent = JSON.stringify({
+            imports: {
+                "app/first/": "./import-map-after-a-resolved-module/second/",
+                "app/first/module": "./import-map-after-a-resolved-module/second/shorter.js",
+                "app/first/module.js/": "./import-map-after-a-resolved-module/second/",
+            },
+        });
+        document.head.append(script);
+
+        println(`imported again: ${(await import("app/first/module.js")).default}`);
+        println(`app/first/other.js: ${resolved("app/first/other.js")}`);
+        println(`app/first/module: ${resolved("app/first/module")}`);
+        println(`app/first/module.js/longer.js: ${resolved("app/first/module.js/longer.js")}`);
+    });
+</script>
