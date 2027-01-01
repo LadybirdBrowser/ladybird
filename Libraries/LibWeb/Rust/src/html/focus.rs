@@ -942,8 +942,33 @@ pub(crate) fn is_visible_for_focus(main_thread: &mut MayRunScript<'_>, element: 
     })
 }
 
+/// https://html.spec.whatwg.org/multipage/semantics-other.html#element-has-the-focus
+pub(crate) fn can_have_the_focus(element: NodeRef) -> bool {
+    // * it is not itself a navigable container; and
+    match element.class_id() {
+        NodeClassId::HTMLFrameElement | NodeClassId::HTMLIFrameElement => false,
+        NodeClassId::HTMLObjectElement | NodeClassId::HTMLEmbedElement => content_navigable(element).is_none(),
+        _ => true,
+    }
+}
+
+/// A focused object or embed can gain or lose its child navigable without a focus move. Publish the change while
+/// it has no child navigable, when the element and its shadow hosts can match :focus.
+pub(super) fn publish_container_focus(main_thread: &MainThread<'_>, container: NodeRef, focused: bool) {
+    record_focus_of_elements_that_have_the_focus(container, focused);
+    record_element_state_changed(
+        container,
+        StateFact::FocusVisible,
+        focused && should_indicate_focus(main_thread, container),
+    );
+}
+
 /// https://drafts.csswg.org/selectors/#indicate-focus
 pub(crate) fn should_indicate_focus(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
+    if !can_have_the_focus(element) {
+        return false;
+    }
+
     let document = element.document();
     let focus = document_focus(document);
 
@@ -2119,7 +2144,7 @@ impl FocusTransition<'_, '_> {
             return;
         };
         record_focus_of_elements_that_have_the_focus(source, focused);
-        if self.source_indicated_focus {
+        if self.source_indicated_focus && can_have_the_focus(source) {
             record_element_state_changed(source, StateFact::FocusVisible, focused);
         }
         record_focus_within_state(self.old_focus_within_chain.as_slice(), focused);

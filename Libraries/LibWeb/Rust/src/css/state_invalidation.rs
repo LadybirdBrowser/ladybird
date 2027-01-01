@@ -300,7 +300,7 @@ pub(crate) fn invalidate_shadow_host_focus_after_move(
     if old_root == new_root {
         return;
     }
-    let source = focused_area(subtree.document()).filter(|area| !area.class_id().is_a(NodeClassId::NavigableContainer));
+    let source = focused_area(subtree.document());
     if elements_that_have_the_focus(source).any(|element| subtree.is_inclusive_ancestor_of(element)) {
         invalidate_after_pseudo_class_state_change(main_thread, StateFact::Focus, old_root.host(), new_root.host());
     }

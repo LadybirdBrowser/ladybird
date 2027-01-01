@@ -25,7 +25,7 @@ use crate::dom::view_transition_tree::has_active_view_transition;
 use crate::html::body::{has_link_color_hints, has_link_colors};
 use crate::html::constraint_validation::{is_candidate_for_constraint_validation, satisfies_its_constraints};
 use crate::html::dialog;
-use crate::html::focus::{focused_area, should_indicate_focus};
+use crate::html::focus::{can_have_the_focus, focused_area, should_indicate_focus};
 use crate::html::form_controls::{
     is_actually_disabled, is_disabled_form_control, is_submit_button, push_form_control_paint_facts,
 };
@@ -402,21 +402,13 @@ fn has_the_focus(element: NodeRef, focused_area: Option<NodeRef>) -> bool {
     elements_that_have_the_focus(focused_area).any(|focused| focused == element)
 }
 
-/// The elements that have the focus, as :focus matches them, while `focused_area` is the focused area of their
-/// document: the focused area itself, and the shadow hosts whose shadow trees contain it, in that order.
+/// https://html.spec.whatwg.org/multipage/semantics-other.html#element-has-the-focus
 pub(crate) fn elements_that_have_the_focus(focused_area: Option<NodeRef>) -> impl Iterator<Item = NodeRef> {
-    let first = focused_area.filter(|area| area.is_element());
-    let hosts = focused_area
-        .filter(|area| !is(*area, NodeClassId::NavigableContainer))
-        .into_iter()
-        .flat_map(|area| {
-            core::iter::successors(Some(area), |&node| {
-                let root = node.root();
-                if root.is_shadow_root() { root.host() } else { None }
-            })
-            .skip(1)
-        });
-    first.into_iter().chain(hosts)
+    let first = focused_area.filter(|area| area.is_element() && can_have_the_focus(*area));
+    core::iter::successors(first, |&node| {
+        let root = node.root();
+        if root.is_shadow_root() { root.host() } else { None }
+    })
 }
 
 /// https://drafts.csswg.org/selectors-4/#useraction-pseudos

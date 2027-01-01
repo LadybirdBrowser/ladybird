@@ -38,5 +38,14 @@
         second.moveBefore(nested, null);
         last.moveBefore(nested, null);
         report("nested after", [...hosts, third]);
+
+        const object = document.createElement("object");
+        object.tabIndex = 0;
+        object.textContent = "Fallback";
+        first.append(object);
+        object.focus();
+        report("fallback before");
+        second.moveBefore(object, null);
+        report("fallback after");
     });
 </script>

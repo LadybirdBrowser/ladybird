@@ -35,7 +35,7 @@ use super::navigable::{
 use super::navigation_hooks;
 use super::presentational_hints::{attribute, attribute_in_no_namespace};
 use super::the_end::schedule_parser_end_check;
-use super::{embed, iframe, object};
+use super::{embed, focus, iframe, object};
 use crate::bindings_hooks::bindings_hooks;
 use crate::crypto::crypto::generate_random_uuid;
 use crate::css::css_enums::visibility;
@@ -159,6 +159,20 @@ pub(crate) struct NavigableContainerState {
     used_color_scheme_is_dark: Cell<bool>,
     reported_stats_displayed: Cell<Option<bool>>,
     reported_viewport: Cell<Option<ReportedContentNavigableViewport>>,
+}
+
+impl NavigableContainerState {
+    fn set_content_navigable(&self, main_thread: &MainThread<'_>, container: NodeRef, navigable: Option<NavigableRef>) {
+        let focus_changes = self.content_navigable.get().is_some() != navigable.is_some()
+            && focus::focused_area(container.document()) == Some(container);
+        if focus_changes && navigable.is_some() {
+            focus::publish_container_focus(main_thread, container, false);
+        }
+        self.content_navigable.set(navigable);
+        if focus_changes && navigable.is_none() {
+            focus::publish_container_focus(main_thread, container, true);
+        }
+    }
 }
 
 impl Default for NavigableContainerState {
@@ -362,7 +376,7 @@ pub(super) fn create_new_child_navigable(main_thread: &mut MayRunScript<'_>, ele
 
     // 9. Set element's content navigable to navigable.
     let state = ensure_state(main_thread, element);
-    state.content_navigable.set(Some(*navigable));
+    state.set_content_navigable(main_thread, element, Some(*navigable));
     forget_reports(element);
     navigable.set_container(Some(element));
     content_navigable_changed(main_thread, element);
@@ -421,7 +435,7 @@ pub(super) fn destroy_the_child_navigable(main_thread: &mut MayRunScript<'_>, co
 
     // 3. Set container's content navigable to null.
     if let Some(state) = state(container) {
-        state.content_navigable.set(None);
+        state.set_content_navigable(main_thread, container, None);
     }
     forget_reports(container);
     navigable.set_container(None);
@@ -875,9 +889,7 @@ pub extern "C" fn rust_html_navigable_container_set_content_navigable(
     navigable: RawNavigableRef,
 ) {
     let (mut main_thread, container) = container.enter();
-    ensure_state(&mut main_thread, container)
-        .content_navigable
-        .set(Some(navigable));
+    ensure_state(&mut main_thread, container).set_content_navigable(&main_thread, container, Some(navigable));
 }
 
 /// Forgets what `container` reported to the UI process about its content navigable, so that it reports it again.

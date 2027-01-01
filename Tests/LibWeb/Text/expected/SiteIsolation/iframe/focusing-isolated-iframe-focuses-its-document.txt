@@ -1,4 +1,5 @@
 iframe.focus(): iframe is the top document's active element: true
+iframe: focus=false visible=false
 iframe window: focus, hasFocus true
 top hasFocus: true
 iframe window: blur, hasFocus false
