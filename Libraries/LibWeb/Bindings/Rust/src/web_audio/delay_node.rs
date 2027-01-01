@@ -85,7 +85,6 @@ impl DelayNode {
 
         // Default options for channel count and interpretation
         // https://webaudio.github.io/web-audio-api/#DelayNode
-        // FIXME: Set tail-time to yes
         node.node
             .initialize_audio_node_options(cx, &options.parent, &AudioNodeDefaultOptions::default())?;
         node.node.queue_render_node_creation(create_delay_render_node(

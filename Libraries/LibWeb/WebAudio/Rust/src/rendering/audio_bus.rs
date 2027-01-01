@@ -91,6 +91,26 @@ impl AudioBus {
         }
     }
 
+    // https://webaudio.github.io/web-audio-api/#UpMix-sub
+    pub(super) fn upmix_channel(source: usize, destination: usize, channel: usize, speakers: bool) -> Option<usize> {
+        if speakers {
+            match (source, destination) {
+                (1, 2 | 4) => return (channel < 2).then_some(0),
+                (1, 6) => return (channel == CENTER).then_some(0),
+                (4, 6) => {
+                    return match channel {
+                        LEFT | RIGHT => Some(channel),
+                        SURROUND_LEFT => Some(2),
+                        SURROUND_RIGHT => Some(3),
+                        _ => None,
+                    };
+                }
+                _ => {}
+            }
+        }
+        (channel < source).then_some(channel)
+    }
+
     // https://webaudio.github.io/web-audio-api/#UpMix-sub and https://webaudio.github.io/web-audio-api/#down-mix
     fn sum_from_speakers(&mut self, source: &Self) {
         let source_channels = source.channel_count();
@@ -111,42 +131,12 @@ impl AudioBus {
             return;
         }
 
-        // NB: Up-mixing: mono/stereo/quad sources into stereo, quad or 5.1 destinations.
-        if source_channels == 1 && destination_channels == 2 {
-            // 1 -> 2: output.L = input, output.R = input
-            sum_channel(LEFT, 0, 1.);
-            sum_channel(RIGHT, 0, 1.);
-            return;
-        }
-        if source_channels == 1 && destination_channels == 4 {
-            // 1 -> 4: output.L = input, output.R = input, output.SL = 0, output.SR = 0
-            sum_channel(LEFT, 0, 1.);
-            sum_channel(RIGHT, 0, 1.);
-            return;
-        }
-        if source_channels == 1 && destination_channels == 6 {
-            // 1 -> 5.1: output.C = input, all other channels silent
-            sum_channel(CENTER, 0, 1.);
-            return;
-        }
-        if source_channels == 2 && destination_channels == 4 {
-            // 2 -> 4: output.L = input.L, output.R = input.R, surround channels silent
-            sum_channel(LEFT, LEFT, 1.);
-            sum_channel(RIGHT, RIGHT, 1.);
-            return;
-        }
-        if source_channels == 2 && destination_channels == 6 {
-            // 2 -> 5.1: output.L = input.L, output.R = input.R, all other channels silent
-            sum_channel(LEFT, LEFT, 1.);
-            sum_channel(RIGHT, RIGHT, 1.);
-            return;
-        }
-        if source_channels == 4 && destination_channels == 6 {
-            // 4 -> 5.1: output.L = input.L, output.R = input.R, output.SL = input.SL, output.SR = input.SR
-            sum_channel(LEFT, LEFT, 1.);
-            sum_channel(RIGHT, RIGHT, 1.);
-            sum_channel(SURROUND_LEFT, 2, 1.);
-            sum_channel(SURROUND_RIGHT, 3, 1.);
+        if source_channels < destination_channels {
+            for channel in 0..destination_channels {
+                if let Some(input) = Self::upmix_channel(source_channels, destination_channels, channel, true) {
+                    sum_channel(channel, input, 1.);
+                }
+            }
             return;
         }
 

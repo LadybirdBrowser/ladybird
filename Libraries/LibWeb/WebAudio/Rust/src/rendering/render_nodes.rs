@@ -683,48 +683,87 @@ struct DelayRenderNode {
     delay_values: Vec<f32>,
     max_delay_time: f64,
     history: Vec<Vec<f32>>,
+    block_channels: Vec<usize>,
     write_index: usize,
+    tail_frames: usize,
+}
+
+impl DelayRenderNode {
+    fn process_delay(&mut self, input: &AudioBus, output: &mut AudioBus, sample_rate: f64, speakers: bool) {
+        let frames = input.frame_count();
+        let max_delay = (self.max_delay_time * sample_rate).ceil() as usize;
+        // Store a whole quantum before reading it, including when the delay is shorter than a quantum.
+        let capacity = max_delay.next_multiple_of(frames) + frames;
+        if self.block_channels.is_empty() {
+            self.block_channels.resize(capacity / frames, 1);
+        }
+        self.block_channels[self.write_index / frames] = input.channel_count();
+        while self.history.len() < input.channel_count() {
+            self.history.push(vec![0.; capacity]);
+        }
+        self.tail_frames = self.tail_frames.saturating_sub(frames);
+        for channel in 0..input.channel_count() {
+            let samples = input.channel(channel);
+            self.history[channel][self.write_index..self.write_index + frames].copy_from_slice(samples);
+            if let Some(last) = samples.iter().rposition(|&sample| sample != 0.) {
+                self.tail_frames = self.tail_frames.max(max_delay.saturating_sub(frames - 1 - last));
+            }
+        }
+
+        // https://webaudio.github.io/web-audio-api/#channels-tail-time
+        // A fractional delay can draw on two different layouts even for a single output frame.
+        let read = |frame: usize| {
+            let delay = clamp(f64::from(self.delay_values[frame]), 0., self.max_delay_time) * sample_rate;
+            let newer = (self.write_index + frame + capacity - delay as usize) % capacity;
+            let older = (newer + capacity - 1) % capacity;
+            (newer, older, delay.fract() as f32)
+        };
+        let mut channels = 1;
+        for frame in 0..frames {
+            let (newer, older, fraction) = read(frame);
+            channels = channels.max(self.block_channels[newer / frames]);
+            if fraction != 0. {
+                channels = channels.max(self.block_channels[older / frames]);
+            }
+        }
+
+        output.set_channel_count(channels);
+        for frame in 0..frames {
+            let (newer, older, fraction) = read(frame);
+            for channel in 0..channels {
+                let sample = |index: usize| {
+                    let count = self.block_channels[index / frames];
+                    AudioBus::upmix_channel(count, channels, channel, speakers)
+                        .map_or(0., |source| self.history[source][index])
+                };
+                let value = sample(newer);
+                output.channel_mut(channel)[frame] = if fraction == 0. {
+                    value
+                } else {
+                    value + fraction * (sample(older) - value)
+                };
+            }
+        }
+        self.write_index = (self.write_index + frames) % capacity;
+    }
 }
 
 impl NodeProcessor for DelayRenderNode {
     unsafe fn process(&mut self, data: &RenderNodeData, graph: &RenderGraph, context: &RenderContext) {
         unsafe {
-            let input = BusRef(data.pull_input(graph, context, 0).cast_mut());
+            let input = data.pull_input(graph, context, 0);
             self.delay_time.compute(graph, context, &mut self.delay_values);
-            let history_length = (self.max_delay_time * context.sample_rate).ceil() as usize + 2;
-            if self.history.len() != input.channel_count()
-                || (!self.history.is_empty() && self.history[0].len() != history_length)
-            {
-                self.history.resize_with(input.channel_count(), Vec::new);
-                for channel_history in &mut self.history {
-                    channel_history.clear();
-                    channel_history.resize(history_length, 0.);
-                }
-                self.write_index = 0;
-            }
-            let delay_output = BusRef(data.output(0));
-            delay_output.set_channel_count(input.channel_count());
-            for frame in 0..context.quantum_size {
-                let delay_seconds = clamp(f64::from(self.delay_values[frame]), 0., self.max_delay_time);
-                let delay_frames = delay_seconds * context.sample_rate;
-                for channel_index in 0..input.channel_count() {
-                    let channel_history = &mut self.history[channel_index];
-                    channel_history[self.write_index] = input.channel(channel_index)[frame];
-
-                    // Read with linear interpolation to support fractional delays.
-                    let mut read_position = self.write_index as f64 - delay_frames;
-                    while read_position < 0. {
-                        read_position += history_length as f64;
-                    }
-                    let read_index = read_position as usize;
-                    let fraction = (read_position - read_index as f64) as f32;
-                    let sample_a = channel_history[read_index % history_length];
-                    let sample_b = channel_history[(read_index + 1) % history_length];
-                    delay_output.channel_mut(channel_index)[frame] = sample_a + fraction * (sample_b - sample_a);
-                }
-                self.write_index = (self.write_index + 1) % history_length;
-            }
+            self.process_delay(
+                &*input,
+                &mut *data.output(0),
+                context.sample_rate,
+                data.channel_interpretation.get() == ChannelInterpretation::Speakers,
+            );
         }
+    }
+
+    fn has_tail_remaining(&self) -> bool {
+        self.tail_frames > 0
     }
 }
 
@@ -1944,7 +1983,9 @@ pub fn create_delay_render_node(
             delay_values: vec![0.; quantum_size],
             max_delay_time,
             history: Vec::new(),
+            block_channels: Vec::new(),
             write_index: 0,
+            tail_frames: 0,
         },
     )
 }

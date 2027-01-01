@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const rate = 32768;
+        async function mixedLayout(channelInterpretation) {
+            const context = new OfflineAudioContext(2, 384, rate);
+            const buffer = context.createBuffer(2, 384, rate);
+            buffer.getChannelData(0).set([0.25, 1, 1], 127);
+            buffer.getChannelData(1).set([0.75, 1, 1], 127);
+            const source = new AudioBufferSourceNode(context, { buffer });
+            const delay = new DelayNode(context, {
+                channelCountMode: "explicit", channelCount: 2, channelInterpretation, delayTime: 0.5 / rate
+            });
+            source.connect(delay).connect(context.destination);
+            source.start();
+            const suspended = context.suspend(128 / rate);
+            const rendering = context.startRendering();
+            await suspended;
+            delay.channelCount = 1;
+            await context.resume();
+            const output = await rendering;
+            println(channelInterpretation + " boundary " + output.getChannelData(1).slice(128, 130).join(" "));
+        }
+        for (const channelInterpretation of ["speakers", "discrete"]) {
+            await mixedLayout(channelInterpretation);
+            const context = new OfflineAudioContext(2, 768, rate);
+            const buffer = context.createBuffer(2, 64, rate);
+            buffer.getChannelData(0)[0] = 1;
+            buffer.getChannelData(1)[0] = 0.5;
+            const source = new AudioBufferSourceNode(context, { buffer });
+            const delay = new DelayNode(context, {
+                channelInterpretation, delayTime: 300.5 / rate, maxDelayTime: 300.5 / rate
+            });
+            const splitter = context.createChannelSplitter(2);
+            const merger = context.createChannelMerger(2);
+            source.connect(delay).connect(splitter);
+            splitter.connect(merger, 0, 0);
+            splitter.connect(merger, 1, 1);
+            merger.connect(context.destination);
+            source.start();
+            const output = await context.startRendering();
+            for (const channel of [0, 1]) {
+                const samples = output.getChannelData(channel);
+                println(channelInterpretation + " " + samples.slice(299, 303).join(" "));
+            }
+        }
+    });
+</script>

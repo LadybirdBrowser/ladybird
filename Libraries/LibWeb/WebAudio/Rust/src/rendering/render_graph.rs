@@ -359,8 +359,8 @@ mod tests {
         RenderAudioParam,
     };
     use crate::rendering::render_nodes::{
-        create_channel_merger_render_node, create_constant_source_render_node, create_destination_render_node,
-        create_gain_render_node,
+        create_channel_merger_render_node, create_constant_source_render_node, create_delay_render_node,
+        create_destination_render_node, create_gain_render_node,
     };
     use libweb_test_allocations::count_allocations;
     use std::sync::Arc;
@@ -423,6 +423,65 @@ mod tests {
         graph.render_quantum(&context);
         assert!(unsafe { &*graph.destination().unwrap().data().output(0) }.is_silent());
         assert!(graph.take_ended_nodes().is_empty());
+    }
+
+    #[test]
+    fn a_removed_delay_plays_its_tail_and_then_leaves_the_graph() {
+        let mut context = RenderContext {
+            sample_rate: 32768.,
+            quantum_size: 4,
+            quantum_start_frame: 0,
+            may_wait_for_control_thread: false,
+        };
+        let param = |value| {
+            Arc::new(RenderAudioParam::new(
+                Arc::new(AudioParamTimeline::new(value)),
+                0.,
+                1.,
+                AutomationRate::ARate,
+                4,
+            ))
+        };
+        let delay = 6. / context.sample_rate;
+        let mut graph = RenderGraph::default();
+        graph.set_destination(3);
+        graph.apply_control_messages(vec![
+            ControlMessage::AddNode(AddNode {
+                node: create_constant_source_render_node(1, 4, param(1.)),
+            }),
+            ControlMessage::AddNode(AddNode {
+                node: create_delay_render_node(2, 4, param(delay as f32), delay),
+            }),
+            ControlMessage::AddNode(AddNode {
+                node: create_destination_render_node(3, 4, 1),
+            }),
+            ControlMessage::NodeMessage(NodeMessage::StartSource(StartSource { node_id: 1, when: 0. })),
+        ]);
+        for source in [1, 2] {
+            graph.apply_control_messages(vec![ControlMessage::ReplaceConnections(ReplaceConnections {
+                source,
+                node_connections: vec![OutgoingNodeConnection {
+                    destination: source + 1,
+                    output_index: 0,
+                    input_index: 0,
+                }],
+                param_connections: Vec::new(),
+            })]);
+        }
+        graph.render_quantum(&context);
+        graph.apply_control_messages(vec![
+            ControlMessage::RemoveNode(RemoveNode { node_id: 1 }),
+            ControlMessage::RemoveNode(RemoveNode { node_id: 2 }),
+        ]);
+        for expected in [[0., 0., 1., 1.], [1., 1., 0., 0.]] {
+            context.quantum_start_frame += 4;
+            let (_, allocations) = count_allocations(|| graph.render_quantum(&context));
+            assert_eq!(allocations.everywhere, 0);
+            let output = unsafe { &*graph.destination().unwrap().data().output(0) };
+            assert_eq!(output.channel(0), &expected);
+            graph.apply_control_messages(Vec::new());
+        }
+        assert!(graph.node(2).is_none());
     }
 
     #[test]
