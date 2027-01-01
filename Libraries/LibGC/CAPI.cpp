@@ -288,6 +288,23 @@ void gc_heap_collect_garbage_without_scanning_the_stack(GCHeap* heap)
     as_heap(heap).collect_garbage_without_scanning_the_stack();
 }
 
+void gc_heap_for_each_cell(GCHeap* heap, GCCellCallback callback, void* context)
+{
+    as_heap(heap).for_each_cell([&](Cell& cell) { callback(context, as_gc_cell(&cell)); });
+}
+
+void gc_heap_for_each_explicit_root(GCHeap* heap, GCRootCallback callback, void* context)
+{
+    as_heap(heap).for_each_explicit_root([&](Cell& cell, StringView description) {
+        callback(context, as_gc_cell(&cell), description.characters_without_null_termination(), description.length());
+    });
+}
+
+void gc_cell_for_each_edge(GCCell* cell, GCCellCallback callback, void* context)
+{
+    Heap::for_each_edge_of(*from_gc_cell(cell), [&](Cell& edge) { callback(context, as_gc_cell(&edge)); });
+}
+
 bool gc_heap_moves_everything(void)
 {
     return Heap::moves_everything();

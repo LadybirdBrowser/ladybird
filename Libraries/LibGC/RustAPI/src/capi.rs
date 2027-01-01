@@ -8,6 +8,7 @@
 //! the collector does so through these declarations, and mostly through the safer types of the rest of this crate.
 
 use core::ffi::{c_char, c_int, c_void};
+use core::ptr::NonNull;
 
 /// Mirrors GCCellTypeInfo from Libraries/LibGC/CAPI.h, which LibGC dispatches every per-cell operation through.
 #[derive(Clone, Copy)]
@@ -117,6 +118,13 @@ pub struct GCPrimitiveStorageLayout {
 
 pub type GCCallback = unsafe extern "C" fn(context: *mut c_void);
 pub type GCGatherRootsCallback = unsafe extern "C" fn(context: *mut c_void, root_visitor: *mut GCVisitor);
+pub type GCCellCallback = unsafe extern "C" fn(context: *mut c_void, cell: NonNull<c_void>);
+pub type GCRootCallback = unsafe extern "C" fn(
+    context: *mut c_void,
+    cell: NonNull<c_void>,
+    description: *const c_char,
+    description_length: usize,
+);
 
 unsafe extern "C" {
     pub safe fn gc_get_layout(layout: &mut GCLayout, layout_size: usize);
@@ -134,6 +142,9 @@ unsafe extern "C" {
     pub safe fn gc_heap_collect_garbage(heap: &GCHeap, collection_type: i32, print_report: bool);
     // NB: A collection that does not scan the stack may collect or move the cells that only the stack holds.
     pub fn gc_heap_collect_garbage_without_scanning_the_stack(heap: &GCHeap);
+    pub fn gc_heap_for_each_cell(heap: &GCHeap, callback: GCCellCallback, context: *mut c_void);
+    pub fn gc_heap_for_each_explicit_root(heap: &GCHeap, callback: GCRootCallback, context: *mut c_void);
+    pub fn gc_cell_for_each_edge(cell: *mut c_void, callback: GCCellCallback, context: *mut c_void);
     pub safe fn gc_heap_moves_everything() -> bool;
     pub safe fn gc_heap_set_moves_everything_for_testing(heap: &GCHeap, moves_everything: bool);
     pub safe fn gc_heap_is_marking_for_full_collection(heap: &GCHeap) -> bool;

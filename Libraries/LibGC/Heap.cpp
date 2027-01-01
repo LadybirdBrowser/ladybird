@@ -35,6 +35,7 @@
 #include <LibGC/BlockDescriptor.h>
 #include <LibGC/CellAllocator.h>
 #include <LibGC/CompressedPointer.h>
+#include <LibGC/DeferGC.h>
 #include <LibGC/Heap.h>
 #include <LibGC/HeapAccess.h>
 #include <LibGC/HeapBlock.h>
@@ -2042,6 +2043,70 @@ AK::JsonObject Heap::census()
     return census;
 }
 
+static bool is_dead_cell_yet_to_be_swept(Cell const& cell)
+{
+    return HeapBlock::from_cell(&cell)->is_pending_sweep() && !cell.is_marked();
+}
+
+void Heap::for_each_cell(AK::Function<void(Cell&)> const& callback)
+{
+    VERIFY(is_on_owner_thread());
+    VERIFY(!m_collecting_garbage);
+    VERIFY(m_block_sweeps_in_progress == 0);
+
+    DeferGC defer_gc { *this };
+    give_back_local_free_lists();
+
+    Vector<Ref<Cell>> cells;
+    for (auto& allocator : m_all_cell_allocators) {
+        allocator.for_each_block([&](HeapBlock& block) {
+            for_each_allocated_cell(block, [&](Cell* cell) {
+                if (!is_dead_cell_yet_to_be_swept(*cell))
+                    cells.append(*cell);
+            });
+            return IterationDecision::Continue;
+        });
+    }
+    for (auto const& cell : cells)
+        callback(*cell);
+}
+
+class EdgeGatheringVisitor final : public Cell::Visitor {
+public:
+    Vector<Ref<Cell>> const& edges() const { return m_edges; }
+
+private:
+    virtual void visit_impl(Cell& cell) override
+    {
+        // NB: A word that only may refer to a cell can name a dead one.
+        if (!is_dead_cell_yet_to_be_swept(cell))
+            m_edges.append(cell);
+    }
+
+    virtual void visit_impl(ReadonlySpan<NanBoxedValue> values) override
+    {
+        for (auto const& value : values)
+            visit(value);
+    }
+
+    Vector<Ref<Cell>> m_edges;
+};
+
+void Heap::for_each_edge_of(Cell& cell, AK::Function<void(Cell&)> const& callback)
+{
+    auto& heap = cell.heap();
+    VERIFY(heap.is_on_owner_thread());
+    VERIFY(!heap.m_collecting_garbage);
+
+    DeferGC defer_gc { heap };
+    heap.give_back_local_free_lists();
+
+    EdgeGatheringVisitor visitor;
+    cell.type_info().visit_edges(&cell, &visitor);
+    for (auto const& edge : visitor.edges())
+        callback(*edge);
+}
+
 void Heap::enqueue_post_gc_task(AK::Function<void()> task)
 {
     m_post_gc_tasks.append(move(task));
@@ -2062,17 +2127,56 @@ void Heap::register_before_timer_collection_callback(AK::Function<void()> callba
     m_before_timer_collection_callbacks.append(move(callback));
 }
 
+void Heap::gather_incoming_cross_heap_members(HashMap<Cell*, HeapRoot>& roots)
+{
+    for (auto* member : m_incoming_cross_heap_members) {
+        if (auto* cell = member->cell_base())
+            roots.set(cell, HeapRoot { .type = HeapRoot::Type::CrossHeapMember });
+    }
+}
+
+void Heap::gather_explicit_roots(HashMap<Cell*, HeapRoot>& roots)
+{
+    for (auto& root : m_roots)
+        roots.set(root.cell(), HeapRoot { .type = HeapRoot::Type::Root, .location = &root.source_location() });
+
+    for (auto& vector : m_root_vectors)
+        vector.gather_roots(roots);
+
+    for (auto& hash_map : m_root_hash_maps)
+        hash_map.gather_roots(roots);
+}
+
+void Heap::for_each_explicit_root(AK::Function<void(Cell&, StringView description)> const& callback)
+{
+    VERIFY(is_on_owner_thread());
+    VERIFY(!m_collecting_garbage);
+
+    DeferGC defer_gc { *this };
+    HashMap<Cell*, HeapRoot> roots;
+    gather_incoming_cross_heap_members(roots);
+    gather_explicit_roots(roots);
+
+    // NB: The callback may destroy a Root, which owns the location that describes it.
+    struct DescribedRoot {
+        Ref<Cell> cell;
+        String description;
+    };
+    Vector<DescribedRoot> described_roots;
+    described_roots.ensure_capacity(roots.size());
+    for (auto const& [cell, root] : roots)
+        described_roots.unchecked_append({ *cell, describe_root(root) });
+    for (auto const& root : described_roots)
+        callback(*root.cell, root.description);
+}
+
 void Heap::gather_roots(ConservativeScanOrigin const& origin, HashMap<Cell*, HeapRoot>& roots, Vector<StackFrameInfo>* out_stack_frames, IncludeIncomingCrossHeapMembers include_incoming_cross_heap_members)
 {
     VERIFY(has_given_back_local_free_lists());
 
     // Cross-heap members targeting this heap act as roots for local collections (as the foreign holder is invisible to a local mark).
-    if (include_incoming_cross_heap_members == IncludeIncomingCrossHeapMembers::Yes) {
-        for (auto* member : m_incoming_cross_heap_members) {
-            if (auto* cell = member->cell_base())
-                roots.set(cell, HeapRoot { .type = HeapRoot::Type::CrossHeapMember });
-        }
-    }
+    if (include_incoming_cross_heap_members == IncludeIncomingCrossHeapMembers::Yes)
+        gather_incoming_cross_heap_members(roots);
 
     {
         ScopedPhaseTimer timer { g_recording_phase_timings, g_phase_timings.gather_embedder_roots_us };
@@ -2085,14 +2189,7 @@ void Heap::gather_roots(ConservativeScanOrigin const& origin, HashMap<Cell*, Hea
 
     {
         ScopedPhaseTimer timer { g_recording_phase_timings, g_phase_timings.gather_explicit_roots_us };
-        for (auto& root : m_roots)
-            roots.set(root.cell(), HeapRoot { .type = HeapRoot::Type::Root, .location = &root.source_location() });
-
-        for (auto& vector : m_root_vectors)
-            vector.gather_roots(roots);
-
-        for (auto& hash_map : m_root_hash_maps)
-            hash_map.gather_roots(roots);
+        gather_explicit_roots(roots);
     }
 
     if constexpr (HEAP_DEBUG) {
