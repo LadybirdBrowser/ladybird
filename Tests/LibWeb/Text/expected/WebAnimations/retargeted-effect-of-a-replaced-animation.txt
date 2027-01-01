@@ -1,0 +1,6 @@
+new target: removed, 1, listed: false
+new target, two frames later: removed, 1, listed: false
+new target, persisted: persisted, 0.5, listed: true
+new effect: removed, 1, listed: false
+new effect, two frames later: removed, 1, listed: false
+new effect, persisted: persisted, 0.75, listed: true
