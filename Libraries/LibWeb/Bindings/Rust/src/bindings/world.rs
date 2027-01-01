@@ -18,13 +18,15 @@
 //! Why this keeps the worlds apart:
 //! - A branded value cannot outlive the closure of its call: the result of `with_brand()` names no brand, and a field
 //!   of a struct that outlives the call cannot name a lifetime that only the closure knows. So nothing can keep a
-//!   value of one call and return it from another, except through `StoredValue` and `StoredPromise`.
+//!   value of one call and return it from another, except through `StoredValue`, `StoredPromise` and `StoredIterator`.
 //! - The brands of two calls never unify, as each is a fresh lifetime that the closure knows nothing about, and the
 //!   brand is invariant. So a value of one call cannot be passed where a value of another call is expected.
 //! - Values that outlive a call are kept as `StoredValue` and `StoredPromise`, which name no brand. Storing a value is
 //!   always allowed, and the only way back to a branded value is `load()`, which converts the value for the world of
 //!   the call that loads it: a wrapper of the same platform object in that world, a structured clone, or a promise
 //!   that mirrors the stored one.
+//! - An iterator that outlives a call is kept as a `StoredIterator`. Nothing converts one for another world, so using it
+//!   checks at run time that it is of the world of the call.
 //! - The generated bindings declare the members of an interface that takes and returns script values in terms of
 //!   these types, so a member that returns a stored value without loading it does not compile.
 //!
@@ -100,6 +102,11 @@ impl<'w> Value<'w> {
     pub(crate) fn as_object(self) -> Option<Object<'w>> {
         self.value.is_object().then(|| Object::new(self.value.as_object()))
     }
+
+    fn raw_values(values: &[Self]) -> &[raw::Value] {
+        // SAFETY: Value is a transparent wrapper of a raw value.
+        unsafe { ak::slice_from_raw_parts(values.as_ptr().cast::<raw::Value>(), values.len()) }
+    }
 }
 
 /// An object of the wrapper world of the call whose context has the brand `'w`.
@@ -129,6 +136,12 @@ impl<T> Object<'_, T> {
     /// The object without its brand, for code that does not take branded values yet.
     pub(crate) fn raw(self) -> Gc<T> {
         self.object
+    }
+}
+
+impl<'w> Object<'w> {
+    pub(crate) fn as_value(self) -> Value<'w> {
+        Value::new(raw::Value::from_object(self.object))
     }
 }
 
@@ -218,6 +231,76 @@ pub(crate) fn with_call_context<R>(
         return steps();
     }
     run_in_world_of_realm(vm, realm, steps)
+}
+
+impl<'w> BrandedCallContext<'w> {
+    /// https://tc39.es/ecma262/#sec-call
+    pub(crate) fn call(
+        &self,
+        function: Object<'w, raw::FunctionObject>,
+        this_value: Value<'w>,
+        arguments: &[Value<'w>],
+    ) -> ThrowCompletionOr<Value<'w>> {
+        let function = raw::Value::from_object(function.object.upcast::<raw::Object>());
+        self.run_script(|| raw::call(self.vm(), function, this_value.value, Value::raw_values(arguments)))
+            .map(Value::new)
+    }
+
+    /// https://tc39.es/ecma262/#sec-getmethod
+    pub(crate) fn get_method(
+        &self,
+        value: Value<'w>,
+        property_key: &PropertyKey,
+    ) -> ThrowCompletionOr<Option<Object<'w, raw::FunctionObject>>> {
+        let method = self.run_script(|| value.value.get_method(self.vm(), property_key))?;
+        Ok(method.map(Object::new))
+    }
+
+    /// https://tc39.es/ecma262/#sec-getiterator
+    pub(crate) fn get_iterator(&self, value: Value<'w>, kind: raw::IteratorHint) -> ThrowCompletionOr<StoredIterator> {
+        self.run_script(|| raw::get_iterator(self.vm(), value.value, kind))
+            .map(StoredIterator)
+    }
+
+    /// https://tc39.es/ecma262/#sec-iteratorcomplete
+    pub(crate) fn iterator_complete(&self, iterator_result: Object<'w>) -> ThrowCompletionOr<bool> {
+        self.run_script(|| raw::iterator_complete(self.vm(), iterator_result.object))
+    }
+
+    /// https://tc39.es/ecma262/#sec-iteratorvalue
+    pub(crate) fn iterator_value(&self, iterator_result: Object<'w>) -> ThrowCompletionOr<Value<'w>> {
+        self.run_script(|| raw::iterator_value(self.vm(), iterator_result.object))
+            .map(Value::new)
+    }
+
+    fn run_script<R>(&self, steps: impl FnOnce() -> R) -> R {
+        run_in_world_of_realm(self.vm(), self.realm(), steps)
+    }
+}
+
+/// https://tc39.es/ecma262/#sec-iterator-records
+#[derive(Clone, Copy, Trace)]
+pub(crate) struct StoredIterator(Gc<raw::IteratorRecord>);
+
+impl StoredIterator {
+    pub(crate) fn iterator<'w>(self, cx: &BrandedCallContext<'w>) -> Object<'w> {
+        self.verify_is_of_world_of(cx);
+        Object::new(self.0.iterator())
+    }
+
+    /// https://tc39.es/ecma262/#sec-iteratornext
+    pub(crate) fn next<'w>(self, cx: &BrandedCallContext<'w>) -> ThrowCompletionOr<Object<'w>> {
+        self.verify_is_of_world_of(cx);
+        cx.run_script(|| raw::iterator_next(cx.vm(), &self.0, None))
+            .map(Object::new)
+    }
+
+    fn verify_is_of_world_of(self, cx: &BrandedCallContext<'_>) {
+        assert!(
+            !is_of_another_world(cx.vm(), cx.realm(), self.0.iterator().shape().realm()),
+            "a stored iterator is of the world of the call"
+        );
+    }
 }
 
 impl<'w> BrandedCallContext<'w> {
