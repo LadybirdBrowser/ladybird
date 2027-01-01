@@ -557,15 +557,8 @@ RefPtr<WebContentPage> CanonicalTraversable::display_page() const
 
 void CanonicalTraversable::set_page_standing_in_for_lost_document(Badge<ViewImplementation>, NonnullRefPtr<WebContentPage> page)
 {
-    // NB: The page that displayed the tab is still open if the one that was to display its next document was lost.
-    auto previous_display_page = display_page();
-    auto previous_page_is_done = previous_display_page && previous_display_page != page && previous_display_page->is_open();
-    if (previous_page_is_done)
-        remove_child_navigables_of(*this, active_document());
     did_lose_active_document();
     m_page_standing_in_for_lost_document = move(page);
-    if (previous_page_is_done)
-        stop_hosting_in_page(*this, previous_display_page.release_nonnull());
     if (auto* bidi = WebDriverBiDi::the())
         bidi->push_session_state_for_client(m_page_standing_in_for_lost_document->client());
 }
@@ -1384,6 +1377,23 @@ RefPtr<WebContentPage> CanonicalTraversable::page_hosting_or_closed_display_page
     return &navigable == this ? display_page() : nullptr;
 }
 
+// The tab's document is unloaded before the page of the next one activates that, so the tab has neither if the process of
+// that page is lost in between. It goes on to the next document all the same, which then is the one that it lost.
+void CanonicalTraversable::activate_next_document_of_lost_page(WebContentPage& page)
+{
+    if (page.displays_tab())
+        return;
+    auto operation = find_value(m_history_operations, [&](auto const& entry) {
+        auto const* changing_navigable = entry.value->pending_changing_job(id());
+        if (!changing_navigable || !changing_navigable->continuation.has_value())
+            return false;
+        auto const& next_document = changing_navigable->target_entry->document_state->populated_document;
+        return next_document && next_document->host() == &page;
+    });
+    if (operation.has_value())
+        did_receive_changing_navigable_continuation_applied(page, operation->key, id(), Web::HTML::HostedNavigableState {}, {});
+}
+
 void CanonicalTraversable::did_lose_page(WebContentPage& page, WebContentProcessLost process_lost)
 {
     // NB: A dialog goes away with the page that opened it.
@@ -1756,7 +1766,7 @@ void CanonicalTraversable::deactivate_a_document_for_cross_document_navigation(H
 
     // NB: The page hosting displayedDocument unloads it, and another page activates targetEntry's document.
     if (auto displayed_document_host = page_hosting(changing_navigable.navigable()); displayed_document_host && displayed_document_host != endpoint)
-        changing_navigable.navigable().begin_handoff(operation.operation_id, endpoint, changing_navigable.target_entry->url);
+        changing_navigable.navigable().begin_handoff(operation.operation_id);
 
     // 3. Unload a document and its descendants given displayedDocument, targetEntry's document,
     //    afterPotentialUnloads, and firePageSwapBeforeUnload.

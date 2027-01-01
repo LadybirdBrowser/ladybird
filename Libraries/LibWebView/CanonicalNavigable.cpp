@@ -2148,7 +2148,7 @@ void CanonicalNavigable::did_finish_finalizing_navigation(Utf16String const& nav
     end_navigation(*navigation);
 }
 
-void CanonicalNavigable::begin_handoff(Web::HTML::CrossProcessId operation_id, NonnullRefPtr<WebContentPage> next_host, URL::URL next_document_url)
+void CanonicalNavigable::begin_handoff(Web::HTML::CrossProcessId operation_id)
 {
     // NB: Navigations still waiting on a handoff that is over wait on this one, behind no others.
     Vector<WaitingNavigation> waiting_navigations;
@@ -2156,20 +2156,7 @@ void CanonicalNavigable::begin_handoff(Web::HTML::CrossProcessId operation_id, N
         VERIFY(m_handoff->is_over);
         waiting_navigations = move(m_handoff->waiting_navigations);
     }
-    m_handoff = Handoff {
-        .operation_id = operation_id,
-        .next_host = move(next_host),
-        .next_document_url = move(next_document_url),
-        .is_over = false,
-        .waiting_navigations = move(waiting_navigations),
-    };
-}
-
-Optional<URL::URL> CanonicalNavigable::url_of_next_document_hosted_by(WebContentPage const& page) const
-{
-    if (!m_handoff.has_value() || m_handoff->is_over || m_handoff->next_host != &page)
-        return {};
-    return m_handoff->next_document_url;
+    m_handoff = Handoff { .operation_id = operation_id, .is_over = false, .waiting_navigations = move(waiting_navigations) };
 }
 
 // The history job handing the navigable over ended, just before the page it was handed to activates its document, if

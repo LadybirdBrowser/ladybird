@@ -1161,7 +1161,7 @@ protected:
 
     struct CrashState;
     void discard_input_for_web_content_process_crash();
-    CrashState crash_state_for_web_content_process_crash(Optional<URL::URL> url_of_next_document) const;
+    CrashState crash_state_for_web_content_process_crash() const;
     void handle_web_content_process_crash(WebContentCrashReason, CrashState);
     void did_save_crash_report(ByteString report_name);
     [[nodiscard]] bool respawn_web_content_process_after_crash();
