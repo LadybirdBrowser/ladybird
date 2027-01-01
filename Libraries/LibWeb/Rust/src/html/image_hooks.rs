@@ -23,6 +23,7 @@ use super::image_provider::SharedResourceRequestRef;
 use crate::bindings_hooks::bindings_hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
+use crate::layout::paint_timing::BoxShowingImage;
 use crate::stage::{MainThread, ScriptHook};
 
 pub use crate::css::style_value::StyleValueData;
@@ -262,11 +263,10 @@ pub struct ImageHooks {
     /// DocumentHost, or null where the image has nothing to show.
     pub render_vector_image: ScriptHook<fn(DecodedImageDataRef, &FfiVectorImageKey) -> *const c_void>,
     /// Has the document process the image request of the element whose current URL is `url` and whose image data is
-    /// `image_data`. The box of the kind of pseudo-element `generated_for` that the element generated shows the image, or
-    /// the box of the element itself where it is 0. Runs no script.
+    /// `image_data`, which the box `shown_by` of the element shows. Runs no script.
     /// https://w3c.github.io/paint-timing/#process-an-image-that-finished-loading
     pub process_an_image_that_finished_loading:
-        fn(element: &NodeCell, generated_for: u8, url: Utf16String, image_data: Option<DecodedImageDataRef>),
+        fn(element: &NodeCell, shown_by: BoxShowingImage, url: Utf16String, image_data: Option<DecodedImageDataRef>),
     /// Issues the fetch for the document. Runs no script, and leaves the tree as it is.
     pub issue_speculative_fetch: fn(document: &NodeCell, &SpeculativeFetch<'_>),
     /// Registers the element as a client of the image data, and remembers in `registered`, which holds the raw

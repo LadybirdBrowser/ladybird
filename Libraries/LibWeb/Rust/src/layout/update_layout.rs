@@ -364,7 +364,7 @@ fn attach_owed_image_resources(main_thread: &mut MainThread, host: &DocumentHost
                 row,
                 document,
                 image,
-                paint_timing_element_of_generated_image(host, owed, node, generator, generated_for),
+                paint_timing_element_of_generated_image(host, row, owed, node, generator, generated_for),
             )
         {
             document.document_core().owed_image_arrived.set(true);
@@ -388,6 +388,7 @@ fn attach_owed_image_resources(main_thread: &mut MainThread, host: &DocumentHost
 /// is from the content of an element or pseudo-element.
 fn paint_timing_element_of_generated_image(
     host: &DocumentHost,
+    row: NodeSlotId,
     owed: OwedImageResources,
     node: Option<NodeRef>,
     generator: Option<NodeRef>,
@@ -399,7 +400,8 @@ fn paint_timing_element_of_generated_image(
             generator,
             image: GeneratedImage::Content(_),
             ..
-        } => PaintTimingElement::of_box(None, host.engine_memo().style_nodes.node(generator), generated_for),
+        } => PaintTimingElement::of_box(None, host.engine_memo().style_nodes.node(generator), generated_for)
+            .map(|element| element.for_generated_content(row)),
         OwedImageResources::GeneratedImage { .. } => None,
     }
 }

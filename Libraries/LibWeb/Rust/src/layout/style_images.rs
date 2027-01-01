@@ -32,6 +32,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::weak_node::WeakNode;
 use crate::html::decoded_image::{DecodedImageDataRef, WeakDecodedImageData};
 use crate::html::image_hooks::{self, ImageClient, ImageUpdate};
+use crate::layout::paint_timing::BoxShowingImage;
 use crate::layout::replaced_sizing::{SizeWithAspectRatio, run_default_sizing_algorithm};
 use crate::layout::tree_update_marks::{FfiBoxMarks, render_state_mark_row_box};
 use crate::painting::host::{FfiLayerImageList, FfiNaturalSize};
@@ -125,8 +126,7 @@ impl StyleImage {
 /// The element that paint timing attributes the images of a box to.
 pub(crate) struct PaintTimingElement {
     element: WeakNode,
-    /// The kind of pseudo-element of the element that the box is of, or 0 for the box of the element itself.
-    generated_for: u8,
+    shown_by: BoxShowingImage,
 }
 
 impl PaintTimingElement {
@@ -135,12 +135,21 @@ impl PaintTimingElement {
     pub(super) fn of_box(node: Option<NodeRef>, generator: Option<NodeRef>, generated_for: u8) -> Option<Self> {
         let of = |element, generated_for| Self {
             element: WeakNode::new(element),
-            generated_for,
+            shown_by: BoxShowingImage {
+                generated_for,
+                generated_image_row: None,
+            },
         };
         match node.filter(|node| node.is_element()) {
             Some(element) => Some(of(element, 0)),
             None => generator.map(|generator| of(generator, generated_for)),
         }
+    }
+
+    /// The same element, for the image of its generated content that `row` shows.
+    pub(super) fn for_generated_content(mut self, row: NodeSlotId) -> Self {
+        self.shown_by.generated_image_row = Some(row);
+        self
     }
 
     /// Tells paint timing that the image of `url` that the box shows became completely available.
@@ -153,7 +162,7 @@ impl PaintTimingElement {
         if let Some(element) = self.element.get() {
             (image_hooks::hooks(main_thread).process_an_image_that_finished_loading)(
                 element.cell(),
-                self.generated_for,
+                self.shown_by,
                 ak::Utf16String::from_utf8(url),
                 image_data,
             );

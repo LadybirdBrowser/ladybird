@@ -545,7 +545,7 @@ pub(crate) fn poster_fetch_ended(
             let url = ak::Utf16String::from_utf8(url.serialize(ExcludeFragment::No));
             (image_hooks::hooks(main_thread).process_an_image_that_finished_loading)(
                 video.cell(),
-                0,
+                crate::layout::paint_timing::BoxShowingImage::default(),
                 url,
                 core.poster_frame.image_data(),
             );

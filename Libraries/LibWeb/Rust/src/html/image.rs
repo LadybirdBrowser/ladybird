@@ -549,7 +549,7 @@ impl Image<'_> {
     fn process_an_image_that_finished_loading(self, main_thread: &mut MainThread<'_>, request: &ImageRequest) {
         (image_hooks::hooks(main_thread).process_an_image_that_finished_loading)(
             self.img.cell(),
-            0,
+            crate::layout::paint_timing::BoxShowingImage::default(),
             request.current_url(),
             request.image_data(),
         );
