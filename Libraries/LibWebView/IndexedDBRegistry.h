@@ -37,7 +37,7 @@ public:
     Optional<u64> connect(BrowsingSession&, String const& storage_key, IndexedDBClientOwner&);
 
     // Returns false for a request that doesn't decode, which marks the process that sent it as misbehaving.
-    bool handle_request(IndexedDBClientOwner&, u64 client_id, ReadonlyBytes request);
+    bool handle_request(IndexedDBClientOwner&, u64 client_id, Web::IndexedDB::BackendRequest& request);
 
     // Answers what the developer tools ask of a client's databases. Returns none for a question that is for another
     // process's client, or doesn't decode.

@@ -21,7 +21,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
-use libipc_rust::wire::{Decode, Encode};
+use libipc_rust::wire::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder};
 
 use crate::indexed_db::Name;
 
@@ -164,13 +164,55 @@ pub struct DatabaseInfo {
     pub version: u64,
 }
 
+pub(super) fn copy_value(bytes: &[u8]) -> Result<Vec<u8>, Error> {
+    let size = bytes.len();
+    #[cfg(test)]
+    let size = if tests::FAIL_VALUE_COPY.get() { usize::MAX } else { size };
+    let mut copy = Vec::new();
+    copy.try_reserve_exact(size).map_err(|_| allocation_error())?;
+    copy.extend_from_slice(bytes);
+    Ok(copy)
+}
+
+fn allocation_error() -> Error {
+    Error::new(ErrorKind::Unknown, "Couldn't allocate the record value")
+}
+
+// On failure the decoder still has to validate the rest of the request, and the error waits its turn in the transaction.
+#[derive(Clone)]
+pub struct PutValue(Option<Vec<u8>>);
+
+impl From<Vec<u8>> for PutValue {
+    fn from(value: Vec<u8>) -> Self {
+        Self(Some(value))
+    }
+}
+
+impl Encode for PutValue {
+    fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
+        self.0
+            .as_ref()
+            .ok_or(EncodeError::InvalidValue("missing record value"))?
+            .encode(encoder)
+    }
+}
+
+impl Decode for PutValue {
+    const MIN_ENCODED_SIZE: usize = 4;
+
+    fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
+        let size = decoder.decode_size()?;
+        Ok(Self(copy_value(decoder.read_bytes(size)?).ok()))
+    }
+}
+
 /// An operation of a request, https://w3c.github.io/IndexedDB/#request-construct, that the backend performs when the
 /// request's transaction gets to it.
 #[derive(Clone, Encode, Decode)]
 pub enum Operation {
     Put {
         store: Name,
-        value: Vec<u8>,
+        value: PutValue,
         key: Option<Key>,
         index_keys: Vec<NamedIndexKeys>,
         no_overwrite: bool,
@@ -956,7 +998,12 @@ impl Backend {
                 {
                     queued = operation.put_memory();
                 }
-                let operation = self.check_memory(queued).map(|()| operation);
+                let operation = match operation {
+                    Operation::Put {
+                        value: PutValue(None), ..
+                    } => Err(allocation_error()),
+                    operation => self.check_memory(queued).map(|()| operation),
+                };
                 if let Some(entry) = self.transactions.get_mut(&(client, transaction)) {
                     if operation.is_err() {
                         queued = 0;
@@ -2001,7 +2048,7 @@ impl Backend {
         operation: &Operation,
     ) -> Result<(), Error> {
         if let Operation::Put { value, .. } = operation
-            && value.len() as u64 > LARGEST_STORABLE_VALUE
+            && value.0.as_ref().ok_or_else(allocation_error)?.len() as u64 > LARGEST_STORABLE_VALUE
         {
             return Err(Error::new(ErrorKind::Unknown, "The value is too large to store"));
         }
@@ -2051,7 +2098,13 @@ impl Backend {
                 let replaced = key
                     .as_ref()
                     .map_or(0, |key| store.bytes_of_record(&OrderedKey(Rc::new(key.clone()))));
-                (key_size + value.len() as u64 + ENTRY_OVERHEAD + index_bytes, replaced)
+                (
+                    key_size
+                        + value.0.as_ref().ok_or_else(allocation_error)?.len() as u64
+                        + ENTRY_OVERHEAD
+                        + index_bytes,
+                    replaced,
+                )
             }
             Operation::AddIndexKeys { entries, .. } => {
                 let added = entries
@@ -2191,7 +2244,7 @@ impl Backend {
                 require_write()?;
                 let store = database.store_mut(&store)?;
                 Ok(OperationResult::Key(store.store_a_record(
-                    Rc::new(value),
+                    Rc::new(value.0.ok_or_else(allocation_error)?),
                     key,
                     &index_keys,
                     no_overwrite,

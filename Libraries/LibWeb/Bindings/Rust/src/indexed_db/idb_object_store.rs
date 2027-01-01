@@ -572,7 +572,7 @@ impl IDBObjectStore {
                         with_call_context(vm, realm, |cx| index_keys_of(cx, store, clone, key_is_generated));
                     Ok(BackendOperation::Put {
                         store: name_from(&store.name()),
-                        value,
+                        value: value.into(),
                         key: key_value.as_ref().map(backend_key),
                         index_keys,
                         no_overwrite,

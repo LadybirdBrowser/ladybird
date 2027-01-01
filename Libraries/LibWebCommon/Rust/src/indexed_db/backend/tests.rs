@@ -173,7 +173,7 @@ impl Harness {
             transaction,
             Operation::Put {
                 store: name(store),
-                value: value(bytes),
+                value: value(bytes).into(),
                 key,
                 index_keys: Vec::new(),
                 no_overwrite: false,
@@ -506,7 +506,7 @@ fn a_unique_index_refuses_a_second_record_with_its_key() {
         .unwrap();
     let put = |key: f64, email: &str| Operation::Put {
         store: name("store"),
-        value: value(b"x"),
+        value: value(b"x").into(),
         key: Some(number(key)),
         index_keys: vec![NamedIndexKeys {
             index: name("email"),
@@ -565,7 +565,7 @@ fn cursors_walk_in_each_direction() {
                 upgrade,
                 Operation::Put {
                     store: name("store"),
-                    value: value(b"x"),
+                    value: value(b"x").into(),
                     key: Some(number(key)),
                     index_keys: vec![NamedIndexKeys {
                         index: name("letter"),
@@ -827,7 +827,7 @@ fn requests_and_events_survive_the_wire() {
         request: 9,
         operation: Operation::Put {
             store: name("store"),
-            value: value(b"payload"),
+            value: value(b"payload").into(),
             key: Some(array.clone()),
             index_keys: vec![NamedIndexKeys {
                 index: name("when"),
@@ -908,7 +908,7 @@ fn an_index_population_skips_records_that_changed_meanwhile() {
             upgrade,
             Operation::Put {
                 store: name("store"),
-                value: value(b"c"),
+                value: value(b"c").into(),
                 key: Some(number(2.0)),
                 index_keys: vec![NamedIndexKeys {
                     index: name("idx"),
@@ -1103,7 +1103,7 @@ fn a_generated_key_takes_the_placeholder_in_index_keys() {
             upgrade,
             Operation::Put {
                 store: name("store"),
-                value: value(b"x"),
+                value: value(b"x").into(),
                 key: None,
                 index_keys: vec![
                     NamedIndexKeys {
@@ -1382,7 +1382,7 @@ fn persistent_harness(rows: &Rc<core::cell::RefCell<Rows>>) -> Harness {
 fn put_with_email(store: &str, key: f64, email: &str) -> Operation {
     Operation::Put {
         store: name(store),
-        value: value(email.as_bytes()),
+        value: value(email.as_bytes()).into(),
         key: Some(number(key)),
         index_keys: vec![NamedIndexKeys {
             index: name("email"),
@@ -2839,7 +2839,7 @@ fn prevunique_reads_no_value_of_a_record_that_it_walks_past() {
     for key in 1..=3 {
         let put = Operation::Put {
             store: name("s"),
-            value: large(key),
+            value: large(key).into(),
             key: Some(number(f64::from(key))),
             index_keys: vec![NamedIndexKeys {
                 index: name("email"),
@@ -2907,7 +2907,7 @@ fn the_memory_limit_counts_indexes_across_commits() {
             let put = Operation::Put {
                 store: name("s"),
                 key: Some(number(key)),
-                value: vec![1],
+                value: vec![1].into(),
                 no_overwrite: false,
                 index_keys: indexes
                     .map(|index| NamedIndexKeys {
@@ -3130,7 +3130,7 @@ fn a_put_waiting_for_another_writer_counts_against_the_memory_limit() {
             operation: Operation::Put {
                 store: name("store"),
                 key: Some(number(1.0)),
-                value: vec![1; 80 * 1024],
+                value: vec![1; 80 * 1024].into(),
                 index_keys: Vec::new(),
                 no_overwrite: false,
             },
@@ -3145,4 +3145,92 @@ fn a_put_waiting_for_another_writer_counts_against_the_memory_limit() {
     );
     h.commit(client, 1);
     assert_eq!(h.get(client, 2, "store", number(1.0)), Some(vec![1; 80 * 1024]));
+}
+
+thread_local! {
+    pub(super) static FAIL_VALUE_COPY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[test]
+fn an_unallocatable_value_fails_in_request_order_without_changing_the_store() {
+    use libipc_rust::wire::{Decoder, Encoder};
+    let mut h = Harness::new();
+    let client = h.client();
+    let (connection, upgrade) = h.open(client, "db", Some(1));
+    let upgrade = upgrade.unwrap();
+    h.create_store(client, upgrade, "s", true);
+    h.operation(
+        client,
+        upgrade,
+        Operation::CreateIndex {
+            store: name("s"),
+            name: name("email"),
+            key_path: KeyPath::String(name("email")),
+            unique: true,
+            multi_entry: false,
+        },
+    )
+    .unwrap();
+    h.operation(client, upgrade, put_with_email("s", 1.0, "old")).unwrap();
+    h.commit(client, upgrade);
+    h.transaction(client, connection, 1, &["s"], Mode::ReadWrite);
+    h.transaction(client, connection, 2, &["s"], Mode::ReadWrite);
+    for (request, key) in [(11, Some(number(1.0))), (12, None)] {
+        let mut encoder = Encoder::new();
+        encoder
+            .encode(&Request::Operation {
+                transaction: 2,
+                request,
+                operation: Operation::Put {
+                    store: name("s"),
+                    value: vec![1; 128 * 1024].into(),
+                    no_overwrite: key.is_none(),
+                    key,
+                    index_keys: vec![NamedIndexKeys {
+                        index: name("email"),
+                        keys: IndexKeys::Keys(vec![string("new")]),
+                    }],
+                },
+            })
+            .unwrap();
+        let bytes = encoder.finish().0;
+        FAIL_VALUE_COPY.set(true);
+        assert!(
+            Decoder::new(&bytes[..bytes.len() - 1], Vec::new())
+                .decode::<Request>()
+                .is_err()
+        );
+        let decoded = Decoder::new(&bytes, Vec::new()).decode().unwrap();
+        FAIL_VALUE_COPY.set(false);
+        h.backend.handle(client, decoded);
+        assert!(h.events().is_empty());
+    }
+    let errors: Vec<_> = h
+        .commit(client, 1)
+        .into_iter()
+        .filter_map(|(_, event)| match event {
+            Event::OperationFailed {
+                transaction: 2,
+                request,
+                error,
+            } => Some((request, error.kind)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(errors, [(11, ErrorKind::Unknown), (12, ErrorKind::Unknown)]);
+    FAIL_VALUE_COPY.set(true);
+    let read = h.operation(
+        client,
+        2,
+        Operation::Get {
+            source: Source::ObjectStore(name("s")),
+            range: KeyRange::only(number(1.0)),
+        },
+    );
+    FAIL_VALUE_COPY.set(false);
+    assert_eq!(read.err().unwrap().kind, ErrorKind::Unknown);
+    assert_eq!(h.get(client, 2, "s", number(1.0)), Some(value(b"old")));
+    assert_eq!(get_by_email(&mut h, client, 2, "s", "old"), Some(1.0));
+    assert_eq!(get_by_email(&mut h, client, 2, "s", "new"), None);
+    assert_eq!(h.put(client, 2, "s", None, b"ok").unwrap().value_as_double(), 2.0);
 }

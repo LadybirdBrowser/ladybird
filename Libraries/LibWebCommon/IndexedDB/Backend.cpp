@@ -5,6 +5,8 @@
  */
 
 #include <LibCore/System.h>
+#include <LibIPC/Decoder.h>
+#include <LibIPC/Encoder.h>
 #include <LibWebCommon/IndexedDB/Backend.h>
 #include <LibWebCommon/RustFFI.h>
 
@@ -86,9 +88,15 @@ void Backend::disconnect_client(u64 client_id)
     FFI::rust_indexed_db_backend_disconnect_client(m_backend, client_id);
 }
 
-bool Backend::handle_request(u64 client_id, ReadonlyBytes request)
+BackendRequest::~BackendRequest()
 {
-    return FFI::rust_indexed_db_backend_handle(m_backend, client_id, request.data(), request.size());
+    if (m_decoded)
+        FFI::rust_indexed_db_destroy_request(m_decoded);
+}
+
+bool Backend::handle_request(u64 client_id, BackendRequest& request)
+{
+    return FFI::rust_indexed_db_backend_handle(m_backend, client_id, request.take_decoded());
 }
 
 Optional<ByteBuffer> Backend::inspect(u64 client_id, ReadonlyBytes inspection)
@@ -129,6 +137,24 @@ u64 Backend::usage(StringView storage_key)
 bool Backend::clear_storage_key(StringView storage_key)
 {
     return FFI::rust_indexed_db_backend_clear_storage_key(m_backend, reinterpret_cast<u8 const*>(storage_key.characters_without_null_termination()), storage_key.length());
+}
+
+}
+
+namespace IPC {
+
+template<>
+ErrorOr<void> encode(Encoder& encoder, Web::IndexedDB::BackendRequest const& request)
+{
+    return encoder.encode(request.bytes());
+}
+
+template<>
+ErrorOr<Web::IndexedDB::BackendRequest> decode(Decoder& decoder)
+{
+    auto size = TRY(decoder.decode_size());
+    auto bytes = TRY(decoder.stream().read_in_place<u8 const>(size));
+    return Web::IndexedDB::BackendRequest { Web::FFI::rust_indexed_db_decode_request(bytes.data(), bytes.size()) };
 }
 
 }

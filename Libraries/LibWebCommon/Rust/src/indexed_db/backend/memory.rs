@@ -122,6 +122,9 @@ impl Operation {
         else {
             return 0;
         };
+        let Some(value) = &value.0 else {
+            return 0;
+        };
         RECORD
             + key.as_ref().map_or_else(rc::<Key>, key_bytes)
             + rc::<Vec<u8>>()

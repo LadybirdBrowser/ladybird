@@ -11,16 +11,19 @@
 #include <AK/Noncopyable.h>
 #include <AK/Optional.h>
 #include <AK/Span.h>
+#include <AK/StdLibExtras.h>
 #include <AK/String.h>
 #include <AK/StringView.h>
 #include <AK/Time.h>
 #include <AK/Vector.h>
 #include <AK/kmalloc.h>
+#include <LibIPC/Forward.h>
 #include <LibWebCommon/Export.h>
 
 namespace Web::FFI {
 
 struct IndexedDbBackend;
+struct IndexedDbRequest;
 
 }
 
@@ -54,6 +57,36 @@ public:
     virtual bool delete_storage_key(StringView storage_key) = 0;
 };
 
+class WEBCOMMON_API BackendRequest {
+    AK_MAKE_NONCOPYABLE(BackendRequest);
+
+public:
+    BackendRequest(ReadonlyBytes bytes)
+        : m_bytes(bytes)
+    {
+    }
+
+    explicit BackendRequest(FFI::IndexedDbRequest* decoded)
+        : m_decoded(decoded)
+    {
+    }
+
+    BackendRequest(BackendRequest&& other)
+        : m_bytes(other.m_bytes)
+        , m_decoded(exchange(other.m_decoded, nullptr))
+    {
+    }
+
+    ~BackendRequest();
+
+    ReadonlyBytes bytes() const { return m_bytes; }
+    FFI::IndexedDbRequest* take_decoded() { return exchange(m_decoded, nullptr); }
+
+private:
+    ReadonlyBytes m_bytes;
+    FFI::IndexedDbRequest* m_decoded { nullptr };
+};
+
 class WEBCOMMON_API Backend {
     AK_MAKE_NONCOPYABLE(Backend);
     AK_MAKE_NONMOVABLE(Backend);
@@ -72,7 +105,7 @@ public:
     void disconnect_client(u64 client_id);
 
     // Returns false for bytes that don't decode as a request.
-    bool handle_request(u64 client_id, ReadonlyBytes request);
+    bool handle_request(u64 client_id, BackendRequest& request);
 
     // Answers what the developer tools ask of a client's databases, encoded; none for bytes that don't decode as a
     // question.
@@ -91,5 +124,15 @@ public:
 private:
     FFI::IndexedDbBackend* m_backend { nullptr };
 };
+
+}
+
+namespace IPC {
+
+template<>
+WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::IndexedDB::BackendRequest const&);
+
+template<>
+WEBCOMMON_API ErrorOr<Web::IndexedDB::BackendRequest> decode(Decoder&);
 
 }

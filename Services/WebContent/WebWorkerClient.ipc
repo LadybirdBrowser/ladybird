@@ -11,6 +11,7 @@
 #include <LibWebCommon/HTML/WorkerAgentForward.h>
 #include <LibWebCommon/HTML/WorkerAgentTypes.h>
 #include <LibWebCommon/HTML/SerializationRecords.h>
+#include <LibWebCommon/IndexedDB/Backend.h>
 #include <LibWebCommon/Permissions/Permissions.h>
 #include <LibWebCommon/ServiceWorker/CacheStorageTypes.h>
 #include <LibWebCommon/ServiceWorker/ServiceWorkerTypes.h>
@@ -44,7 +45,7 @@ endpoint WebWorkerClient {
     register_dedicated_worker(Web::HTML::WorkerAgentStartRequest request, IPC::ChannelEnd<WebWorkerClientEndpoint> end) =|
     did_terminate_dedicated_worker(Web::HTML::WorkerAgentOwnerToken owner_token) =|
     connect_to_indexed_db(Web::HTML::EnvironmentId environment_id) => (Optional<u64> client_id)
-    indexed_db_request(u64 client_id, ByteBuffer request) =|
+    indexed_db_request(u64 client_id, Web::IndexedDB::BackendRequest request) =|
     disconnect_from_indexed_db(u64 client_id) =|
     did_schedule_service_worker_job(Web::ServiceWorker::ServiceWorkerJobRequest request) => async (Web::ServiceWorker::ServiceWorkerJobResult result)
     did_request_service_worker_registration(Web::HTML::EnvironmentId environment_id, URL::URL client_url) => async (Vector<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot> registrations)

@@ -50,7 +50,7 @@ impl StoredValue {
 
     pub fn to_bytes(&self) -> Result<Vec<u8>, Error> {
         match self {
-            Self::InMemory(value) => Ok(value.as_ref().clone()),
+            Self::InMemory(value) => super::copy_value(value),
             Self::InProfile(value) => value.read(),
         }
     }

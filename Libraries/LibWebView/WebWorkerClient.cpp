@@ -653,9 +653,9 @@ Messages::WebWorkerClient::ConnectToIndexedDbResponse WebWorkerClient::connect_t
     return IndexedDBRegistry::the().connect(*session, storage_key->to_string(), *this);
 }
 
-void WebWorkerClient::indexed_db_request(u64 client_id, ByteBuffer request)
+void WebWorkerClient::indexed_db_request(u64 client_id, Web::IndexedDB::BackendRequest request)
 {
-    if (!IndexedDBRegistry::the().handle_request(*this, client_id, request.bytes()))
+    if (!IndexedDBRegistry::the().handle_request(*this, client_id, request))
         did_misbehave("indexed_db_request"sv, "the request is for another process's client, or doesn't decode"sv);
 }
 

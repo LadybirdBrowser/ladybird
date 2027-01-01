@@ -174,7 +174,8 @@ unsafe extern "C" fn sink_record(
 unsafe extern "C" fn sink_value(sink: *mut c_void, value: *const u8, value_length: usize) {
     // SAFETY: The sink is the one read_value() lent, and the bytes are lent for the call.
     unsafe {
-        *sink.cast::<Vec<u8>>() = ak::slice_from_raw_parts(value, value_length).to_vec();
+        *sink.cast::<Option<Vec<u8>>>() =
+            super::backend::copy_value(ak::slice_from_raw_parts(value, value_length)).ok();
     }
 }
 
@@ -202,7 +203,7 @@ impl Persistence for CallbackPersistence {
     }
 
     fn read_value(&mut self, storage_key: &str, database: &[u8], store: u64, key: &[u8]) -> Option<Vec<u8>> {
-        let mut value: Vec<u8> = Vec::new();
+        let mut value: Option<Vec<u8>> = None;
         // SAFETY: The context is the caller's, and the sink and every slice are live for the call.
         let was_read = unsafe {
             (self.0.read_value)(
@@ -218,7 +219,7 @@ impl Persistence for CallbackPersistence {
                 sink_value,
             )
         };
-        was_read.then_some(value)
+        was_read.then_some(value).flatten()
     }
 
     fn delete_storage_key(&mut self, storage_key: &str) -> bool {
@@ -324,26 +325,51 @@ pub unsafe extern "C" fn rust_indexed_db_backend_disconnect_client(backend: *mut
     });
 }
 
-/// Returns false if the request can't be decoded.
-///
+pub struct IndexedDbRequest(Request);
+
 /// # Safety
 ///
-/// `backend` must be live, and `bytes` must lend `length` bytes.
+/// `bytes` must lend `length` bytes for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_indexed_db_decode_request(bytes: *const u8, length: usize) -> *mut IndexedDbRequest {
+    abort_on_panic(|| {
+        // SAFETY: The IPC decoder lends the message until this call returns.
+        let bytes = unsafe { ak::slice_from_raw_parts(bytes, length) };
+        match Decoder::new(bytes, Vec::new()).decode::<Request>() {
+            Ok(request) => Box::into_raw(Box::new(IndexedDbRequest(request))),
+            Err(_) => core::ptr::null_mut(),
+        }
+    })
+}
+
+/// # Safety
+///
+/// `request` must be a non-null, unconsumed result of rust_indexed_db_decode_request().
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_indexed_db_destroy_request(request: *mut IndexedDbRequest) {
+    abort_on_panic(|| {
+        // SAFETY: The caller gives up the only reference to the request.
+        drop(unsafe { Box::from_raw(request) });
+    });
+}
+
+/// # Safety
+///
+/// `backend` must be live. The caller transfers ownership of a decoded request, or null on a decoding error.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_indexed_db_backend_handle(
     backend: *mut IndexedDbBackend,
     client: ClientId,
-    bytes: *const u8,
-    length: usize,
+    request: *mut IndexedDbRequest,
 ) -> bool {
     abort_on_panic(|| {
-        // SAFETY: The caller lends a live backend and `length` bytes.
-        let backend = unsafe { &mut *backend };
-        let bytes = unsafe { ak::slice_from_raw_parts(bytes, length) };
-        let Ok(request) = Decoder::new(bytes, Vec::new()).decode::<Request>() else {
+        if request.is_null() {
             return false;
-        };
-        backend.0.handle(client, request);
+        }
+        // SAFETY: The caller lends the backend and hands over the request exactly once.
+        let backend = unsafe { &mut *backend };
+        let request = unsafe { Box::from_raw(request) };
+        backend.0.handle(client, request.0);
         true
     })
 }
