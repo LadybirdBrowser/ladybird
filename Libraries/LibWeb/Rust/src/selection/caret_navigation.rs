@@ -306,13 +306,7 @@ impl<'m> Navigator<'_, 'm> {
 
     /// The row of the layout node of `node`, if it has one.
     fn layout_row(&self, node: NodeRef) -> Option<NodeSlotId> {
-        let identities = self.host.row_identities(self.read);
-        let row = if node.node_type() == NodeType::DOCUMENT_NODE {
-            identities.bound_viewport_row()
-        } else {
-            identities.bound_row(node.read(self.main_thread()).core().style_node_id()?)
-        };
-        row.filter(|&row| identities.shell_facts(row).is_some())
+        self.host.row_identities(self.read).row_of(node)
     }
 
     fn row_kind(&self, row: NodeSlotId) -> NodeKind {

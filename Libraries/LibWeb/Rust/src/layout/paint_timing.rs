@@ -87,7 +87,6 @@ fn text_is_invisible(
     };
     let Some(style) = snapshot
         .bound_row(style_node)
-        .filter(|&row| snapshot.shell_facts(row).is_some())
         .and_then(|row| rows.node_style_if_live(row))
     else {
         return true;

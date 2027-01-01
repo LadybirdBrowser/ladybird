@@ -17,6 +17,7 @@ use super::node_data::{CompositorAnimationFrameKind, LayoutStyleRef, NodeFlag, N
 use super::node_facts;
 use crate::cow_map::CowSet;
 use crate::css::style::tree::StyleNodeID;
+use crate::dom::node_ref::NodeRef;
 use crate::painting::image_map_areas::ImageMaps;
 use crate::painting::published_frame::PublishedRows;
 use crate::painting::visual_context::VisualContextTree;
@@ -165,6 +166,15 @@ impl RowSnapshot {
         self.live(self.bound.row(style_node))
     }
 
+    /// The live row `node` is bound to, which is the viewport's for a document.
+    pub(crate) fn row_of(&self, node: NodeRef) -> Option<NodeSlotId> {
+        if node.is_document() {
+            self.bound_viewport_row()
+        } else {
+            self.bound_row(node.style_node_id()?)
+        }
+    }
+
     /// The live row the pseudo-element of kind `generated_for` on `generator` is bound to.
     pub(crate) fn bound_pseudo_element_row(&self, generator: StyleNodeID, generated_for: u8) -> Option<NodeSlotId> {
         self.live(self.bound.pseudo_element_row(generator, generated_for))
@@ -269,6 +279,10 @@ impl RowIdentities {
 
     pub(crate) fn bound_row(&self, style_node: StyleNodeID) -> Option<NodeSlotId> {
         self.0.bound_row(style_node)
+    }
+
+    pub(crate) fn row_of(&self, node: NodeRef) -> Option<NodeSlotId> {
+        self.0.row_of(node)
     }
 
     pub(crate) fn bound_pseudo_element_row(&self, generator: StyleNodeID, generated_for: u8) -> Option<NodeSlotId> {

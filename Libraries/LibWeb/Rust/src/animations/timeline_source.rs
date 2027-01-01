@@ -159,9 +159,7 @@ pub(crate) fn row_of(
     if pseudo_element < GENERATED_FOR_LAST_SYNTHETIC {
         let style_node = element.style_node_id()?;
         let identities = host.row_identities(forced_read());
-        return identities
-            .bound_pseudo_element_row(style_node, pseudo_element + 1)
-            .filter(|&row| identities.shell_facts(row).is_some());
+        return identities.bound_pseudo_element_row(style_node, pseudo_element + 1);
     }
     layout_node(main_thread, host, referenced_element(element, pseudo_element)?)
 }
@@ -186,9 +184,7 @@ pub(crate) unsafe fn find_scroll_timeline_boxes(source: ScrollTimelineSource, is
     let host = document_and_host(&main_thread, document)?;
     let (scroller, scroller_style_node) = if propagates_to_viewport {
         let identities = host.row_identities(forced_read());
-        let row = identities
-            .bound_viewport_row()
-            .filter(|&row| identities.shell_facts(row).is_some())?;
+        let row = identities.bound_viewport_row()?;
         (row, 0)
     } else {
         let row = layout_node(&main_thread, host, element)?;

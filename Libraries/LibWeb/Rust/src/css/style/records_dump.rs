@@ -136,8 +136,7 @@ impl<'a> StyleRecordsDump<'a> {
         if let Some((identities, rows)) = self.layout {
             let row = node
                 .style_node_id()
-                .and_then(|style_node| identities.bound_row(style_node))
-                .filter(|&row| identities.shell_facts(row).is_some());
+                .and_then(|style_node| identities.bound_row(style_node));
             match row.map(|row| rows.style_record(row)) {
                 None => self.push(", no box"),
                 Some(0) => self.push(", box holds no record"),

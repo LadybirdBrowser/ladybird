@@ -349,10 +349,7 @@ impl<'a> StyledBox<'a> {
             // NB: The root element's style can be published before the layout tree gives the document a viewport to
             //     snap with, and is published again once building the layout tree binds this node's style record.
             let identities = host.row_identities(read);
-            let Some(viewport) = identities
-                .bound_viewport_row()
-                .filter(|&row| identities.shell_facts(row).is_some())
-            else {
+            let Some(viewport) = identities.bound_viewport_row() else {
                 return;
             };
             viewport

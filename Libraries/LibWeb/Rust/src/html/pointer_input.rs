@@ -128,7 +128,7 @@ fn event_dispatch_target(
     ) {
         let generator = rows.style_node(slot)?;
         node_of_row = NodeOfRow::StyleNode(generator);
-        if let Some(generator_row) = rows.bound_row(generator).filter(|&row| rows.shell_facts(row).is_some()) {
+        if let Some(generator_row) = rows.bound_row(generator) {
             slot = generator_row;
         }
     }

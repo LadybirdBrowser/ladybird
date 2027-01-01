@@ -27,7 +27,6 @@ use crate::dom::element_core::INPUT_TYPE_STATE_PASSWORD;
 use crate::dom::flat_tree::{BoundaryPlace, Document, FlatRange, FlatTree};
 use crate::dom::html_serialization::html_fragment_serialization;
 use crate::dom::node_class::NodeClassId;
-use crate::dom::node_core::NodeType;
 use crate::dom::node_objects::{create_document_fragment, create_text};
 use crate::dom::node_ref::NodeRef;
 use crate::dom::range::{
@@ -230,13 +229,7 @@ impl RangeTextSerializer<'_, '_> {
     /// not rendered, so it counts as none.
     /// https://drafts.csswg.org/css-contain-2/#skips-its-contents
     fn layout_row(&self, node: NodeRef) -> Option<NodeSlotId> {
-        let row = if node.node_type() == NodeType::DOCUMENT_NODE {
-            self.rows.bound_viewport_row()
-        } else {
-            self.rows.bound_row(node.read(self.main_thread).core().style_node_id()?)
-        };
-        row.filter(|&row| self.rows.shell_facts(row).is_some())
-            .filter(|&row| !self.is_in_skipped_contents(row))
+        self.rows.row_of(node).filter(|&row| !self.is_in_skipped_contents(row))
     }
 
     fn is_in_skipped_contents(&self, row: NodeSlotId) -> bool {
@@ -1375,12 +1368,9 @@ fn classify_cloned_text_for_interchange(
             continue;
         }
         let document = source.document();
-        let has_lines = read_layout_for_editing(main_thread, document, |main_thread, host, read| {
+        let has_lines = read_layout_for_editing(main_thread, document, |_, host, read| {
             let rows = host.fresh_rows(read);
-            let style_node = source.read(main_thread).core().style_node_id()?;
-            let row = rows
-                .bound_row(style_node)
-                .filter(|&row| rows.shell_facts(row).is_some())?;
+            let row = rows.row_of(source)?;
             Some(render_state_text_has_lines(host, row))
         })
         .flatten()
