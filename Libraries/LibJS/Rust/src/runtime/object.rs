@@ -1323,8 +1323,12 @@ impl Object {
     /// Whether [[HasProperty]], [[Get]], [[GetPrototypeOf]] and [[GetOwnProperty]] of this object are the ordinary ones
     /// for `property_key`, so that its storage tells whether it has the property and what reading it gives, as
     /// get_if_present_in_storage() tests before it reads the storage.
+    #[inline(always)]
     pub(crate) fn has_ordinary_lookups_for(&self, property_key: &PropertyKey) -> bool {
         let methods = self.methods();
+        if core::ptr::eq(methods, &raw const ORDINARY_OBJECT_METHODS) {
+            return !self.has_unimplemented_properties();
+        }
         methods.internal_has_property.is_none()
             && methods.internal_get.is_none()
             && self.has_ordinary_get_prototype_of()
