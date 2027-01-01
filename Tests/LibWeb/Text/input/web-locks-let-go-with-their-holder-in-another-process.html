@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<body></body>
+<script src="include.js"></script>
+<script src="../data/web-locks.js"></script>
+<script>
+    // Waits for the lock with the page, and resolves once the page has got it from a holder that goes away meanwhile.
+    async function takeOver(page, name, letHolderGoAway) {
+        println(`== ${name}`);
+        println(`Is available before: ${await page.run(isAvailable, name)}`);
+        const granted = page.run(hold, name);
+        println(`While waiting, ${await page.run(lockState)}`);
+        letHolderGoAway();
+        await granted;
+        println(`Afterwards, ${await page.run(lockState)}`);
+        await page.run(release, name);
+    }
+
+    promiseTest(async () => {
+        const thisPage = { run: (f, ...args) => f(...args) };
+        const otherTab = await openTabInAnotherProcess();
+        println(`The other tab is in another process: ${(await otherTab.run(processId)) !== processId()}`);
+
+        await otherTab.run(async () => {
+            window.embedded = await embedPage(location.hostname);
+            await embedded.run(hold, "held by a frame that is removed");
+        });
+        await takeOver(thisPage, "held by a frame that is removed", () => otherTab.run(() => embedded.frame.remove()));
+
+        await otherTab.run(async () => {
+            window.embedded = await embedPage(location.hostname);
+            await embedded.run(hold, "held by a frame that is navigated");
+        });
+        await takeOver(thisPage, "held by a frame that is navigated", () => otherTab.run(() => (embedded.frame.src = "blank.html")));
+
+        // Nothing can interrupt the search through the array-like object, which would take years.
+        const waysToBeStuck = {
+            script: "while (true) {}",
+            "a builtin": "Array.prototype.indexOf.call({ length: Number.MAX_SAFE_INTEGER }, 0);",
+        };
+        for (const [where, code] of Object.entries(waysToBeStuck)) {
+            const name = `held by a worker that is stuck in ${where}`;
+            await otherTab.run(
+                (name, code) =>
+                    new Promise(resolve => {
+                        const source = `
+                            navigator.locks.request("${name}", () => {
+                                postMessage("holds the lock");
+                                ${code}
+                            });`;
+                        window.worker = new Worker(URL.createObjectURL(new Blob([source], { type: "text/javascript" })));
+                        worker.onmessage = () => resolve();
+                    }),
+                name,
+                code
+            );
+            await takeOver(thisPage, name, () => otherTab.run(() => worker.terminate()));
+        }
+
+        await otherTab.run(hold, "held by a tab that is closed");
+        await takeOver(thisPage, "held by a tab that is closed", () => otherTab.run(() => internals.closeTabThroughUIProcess()));
+
+        // Frames of another site are in processes of their own, which can be lost without the tabs that embed them.
+        const hostname = `${crypto.randomUUID()}.localhost`;
+        const frame = await embedPage(hostname);
+        const tabWithFrame = await openTabInAnotherProcess();
+        const processOfOtherFrame = await tabWithFrame.run(async hostname => {
+            window.embedded = await embedPage(hostname);
+            await embedded.run(hold, "held by a process that crashes");
+            return embedded.run(processId);
+        }, hostname);
+        println(`The frames are in different processes: ${(await frame.run(processId)) !== processOfOtherFrame}`);
+        await takeOver(frame, "held by a process that crashes", () => tabWithFrame.run(() => internals.crashRemoteFrameProcesses()));
+        tabWithFrame.run(() => window.close());
+    });
+</script>

@@ -1,0 +1,4 @@
+The tab of the frame's origin is in another process: true
+The tab finds: stored by the frame
+Is available to the tab while the frame holds it: false
+Is available to the frame while the tab holds it: false

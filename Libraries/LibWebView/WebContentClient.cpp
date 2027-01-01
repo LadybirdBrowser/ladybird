@@ -1696,6 +1696,11 @@ void WebContentClient::register_dedicated_worker(Web::PageId page_id, Web::HTML:
         page->register_dedicated_worker(move(request), move(end));
 }
 
+void WebContentClient::did_terminate_dedicated_worker(Web::HTML::WorkerAgentOwnerToken owner_token)
+{
+    WorkerAgentManager::the().owner_did_terminate_dedicated_worker(*this, owner_token);
+}
+
 void WebContentClient::did_cancel_screenshot(Compositing::ScreenshotRequestId request_id)
 {
     Application::the().web_content_did_cancel_screenshot(*this, request_id);

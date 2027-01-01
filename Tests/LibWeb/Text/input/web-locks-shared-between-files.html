@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<body></body>
+<script src="include.js"></script>
+<script src="../data/web-locks.js"></script>
+<script>
+    // Every file: document has an opaque origin of its own, but all of them have the same storage, and so the same locks.
+    promiseTest(async () => {
+        println(`Protocol: ${location.protocol}`);
+        const frame = await embedPage(location.hostname);
+        const nameThatNoOtherTestUses = crypto.randomUUID();
+
+        await frame.run(hold, nameThatNoOtherTestUses);
+        println(`Is available while another file holds it: ${await isAvailable(nameThatNoOtherTestUses)}`);
+        await frame.run(release, nameThatNoOtherTestUses);
+        println(`Is available after the release: ${await isAvailable(nameThatNoOtherTestUses)}`);
+    });
+</script>

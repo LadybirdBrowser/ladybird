@@ -779,6 +779,7 @@ void WebContentPage::close(WebContentProcessLost process_lost)
     ExtensionWebRequests::page_did_close(*this);
     ExtensionWebNavigation::page_did_close(*this);
     Passkeys::page_did_close(*this);
+    end_web_locks();
     m_is_open = false;
     m_page_requests.cancel_all();
     // NB: The process can outlive the page, for the shared workers it runs, or for other pages.
@@ -5194,6 +5195,16 @@ void WebContentPage::did_post_broadcast_channel_message(Web::HTML::PostedBroadca
 {
     if (auto settings = hosted_environment(message.environment_id); settings.has_value())
         WorkerAgentManager::the().post_broadcast_channel_message(move(message), *settings, client(), client().is_private());
+}
+
+void WebContentPage::did_issue_web_lock_command(Web::WebLocks::LockCommand command)
+{
+    WebLockRegistry::the().handle_command(*this, &client().session(), hosted_environment(command.environment_id).ptr(), command);
+}
+
+void WebContentPage::send_web_lock_notice(Web::WebLocks::LockNotice notice)
+{
+    client().async_web_lock_notice(move(notice));
 }
 
 void WebContentPage::did_schedule_service_worker_job(Web::ServiceWorker::ServiceWorkerJobRequest request, IPC::Reply<Web::ServiceWorker::ServiceWorkerJobResult> reply)

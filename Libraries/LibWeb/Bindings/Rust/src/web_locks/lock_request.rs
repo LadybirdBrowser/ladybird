@@ -10,26 +10,22 @@ use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Trace, Vm};
 
 use crate::bindings::callback::PromiseCallbackFunction;
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::Ref;
 use crate::bindings::world::StoredPromise;
 use crate::dom::abort_signal::AbortSignal;
 use crate::web_locks::abstract_operations::queue_web_locks_task;
-use crate::web_locks::agent::{act_on_notices, agent_id, take_request};
+use crate::web_locks::agent::{self, LockRequestId};
 use crate::web_locks::lock_manager::LockMode;
-use crate::web_locks::lock_table::{self, AgentId, Entry, EntryId, LockManagerKey};
 
 // https://w3c.github.io/web-locks/#lock-request
-// NB: The lock table has the request's agent, clientId, manager, name and mode as well, under its id.
+// NB: The request's manager, in the browser process, has the request under its id and the id of its environment.
 #[derive(Trace)]
 pub(crate) struct LockRequest {
     #[gc(untraced)]
-    pub(crate) id: EntryId,
-    #[gc(untraced)]
-    pub(crate) agent: AgentId,
-    #[gc(untraced)]
-    pub(crate) client_id: Utf16String,
-    #[gc(untraced)]
-    pub(crate) manager_key: LockManagerKey,
+    pub(crate) id: LockRequestId,
+    /// The client, which also determines the manager.
+    pub(crate) environment: CppEnvironmentSettingsObject,
     /// The realm of the LockManager object that the request came from, which the objects for the request are made in.
     pub(crate) realm: Gc<Realm>,
     #[gc(untraced)]
@@ -51,17 +47,6 @@ impl EmbedderValue for LockRequest {
 pub(crate) type LockRequestRef = Gc<EmbedderCell<LockRequest>>;
 
 impl LockRequest {
-    /// The entry of the request in the lock table.
-    pub(crate) fn entry(&self) -> Entry {
-        Entry {
-            id: self.id,
-            agent: self.agent,
-            client_id: self.client_id.clone(),
-            name: self.name.clone(),
-            mode: self.mode,
-        }
-    }
-
     // https://w3c.github.io/web-locks/#abort-the-request
     pub(crate) fn abort_request(this: LockRequestRef, vm: &Vm) {
         // 1. Assert: these steps are running on the lock task queue.
@@ -72,11 +57,8 @@ impl LockRequest {
         // 5. Let queue be the result of getting the lock request queue from queueMap for name.
         // 6. Remove request from queue.
         // 7. Process the lock request queue queue.
-        // NB: A request that the table already granted keeps its objects, for its grant to see that it was aborted.
-        if lock_table::abort_request(&this.manager_key, &this.name, this.id, agent_id()) {
-            take_request(vm, this.id);
-        }
-        act_on_notices(vm);
+        // NB: The browser process does these steps.
+        agent::abort_request(vm, this);
     }
 
     // https://w3c.github.io/web-locks/#signal-to-abort-the-request

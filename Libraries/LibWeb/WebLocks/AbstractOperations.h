@@ -6,16 +6,12 @@
 
 #pragma once
 
-#include <AK/Types.h>
 #include <LibWeb/Export.h>
+#include <LibWebCommon/Forward.h>
 
 namespace Web::WebLocks {
 
-// The id under which the lock managers of this process know the agent of the current thread.
-WEB_API u64 lock_agent_id();
-
-// https://w3c.github.io/web-locks/#termination-of-locks
-// Any thread can do this for an agent, so that an agent that is stuck in script still lets go of its locks.
-WEB_API void terminate_remaining_locks_and_requests(u64 lock_agent_id);
+// Tells the agent of this thread what became of its operation, or of its lock.
+WEB_API void deliver_lock_notice(LockNotice);
 
 }

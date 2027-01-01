@@ -2049,6 +2049,11 @@ void PageClient::page_did_post_broadcast_channel_message(Web::HTML::PostedBroadc
     client().async_did_post_broadcast_channel_message(m_id, message);
 }
 
+void PageClient::page_did_issue_web_lock_command(Web::WebLocks::LockCommand const& command)
+{
+    client().async_did_issue_web_lock_command(m_id, command);
+}
+
 void PageClient::page_did_schedule_service_worker_job(Web::ServiceWorker::ServiceWorkerJobRequest const& request, Function<void(IPC::ReplyOr<Web::ServiceWorker::ServiceWorkerJobResult>)> on_reply)
 {
     client().async_did_schedule_service_worker_job(m_id, request, move(on_reply));
@@ -2742,6 +2747,11 @@ RefPtr<Web::HTML::DedicatedWorkerThreadLink> PageClient::start_dedicated_worker(
 void PageClient::close_worker_agent(Web::HTML::WorkerAgentId agent_id, Web::HTML::WorkerAgentOwnerToken owner_token)
 {
     client().async_close_worker_agent(m_id, agent_id, owner_token);
+}
+
+void PageClient::did_terminate_dedicated_worker(Web::HTML::WorkerAgentOwnerToken owner_token)
+{
+    client().async_did_terminate_dedicated_worker(owner_token);
 }
 
 void PageClient::page_did_mutate_dom(Web::DOM::Node const& target, WebView::Mutation::Type mutation)

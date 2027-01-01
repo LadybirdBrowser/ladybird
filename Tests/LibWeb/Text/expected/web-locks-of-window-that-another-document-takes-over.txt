@@ -1,0 +1,4 @@
+Available while the initial document is there: false
+The window was taken over: true
+Available after that: false
+Granted once the frame is removed

@@ -1,0 +1,26 @@
+The other tab is in another process: true
+== held by a frame that is removed
+Is available before: false
+While waiting, held: held by a frame that is removed (exclusive); pending: held by a frame that is removed (exclusive)
+Afterwards, held: held by a frame that is removed (exclusive); pending: none
+== held by a frame that is navigated
+Is available before: false
+While waiting, held: held by a frame that is navigated (exclusive); pending: held by a frame that is navigated (exclusive)
+Afterwards, held: held by a frame that is navigated (exclusive); pending: none
+== held by a worker that is stuck in script
+Is available before: false
+While waiting, held: held by a worker that is stuck in script (exclusive); pending: held by a worker that is stuck in script (exclusive)
+Afterwards, held: held by a worker that is stuck in script (exclusive); pending: none
+== held by a worker that is stuck in a builtin
+Is available before: false
+While waiting, held: held by a worker that is stuck in a builtin (exclusive); pending: held by a worker that is stuck in a builtin (exclusive)
+Afterwards, held: held by a worker that is stuck in a builtin (exclusive); pending: none
+== held by a tab that is closed
+Is available before: false
+While waiting, held: held by a tab that is closed (exclusive); pending: held by a tab that is closed (exclusive)
+Afterwards, held: held by a tab that is closed (exclusive); pending: none
+The frames are in different processes: true
+== held by a process that crashes
+Is available before: false
+While waiting, held: held by a process that crashes (exclusive); pending: held by a process that crashes (exclusive)
+Afterwards, held: held by a process that crashes (exclusive); pending: none

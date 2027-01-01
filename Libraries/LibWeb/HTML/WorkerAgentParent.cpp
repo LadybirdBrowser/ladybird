@@ -190,6 +190,7 @@ void WorkerAgentParent::terminate()
     if (auto dedicated_worker_thread_link = m_dedicated_worker_thread_link) {
         forget_agent();
         dedicated_worker_thread_link->terminate();
+        m_outside_settings->page().client().did_terminate_dedicated_worker(m_owner_token);
         return;
     }
 

@@ -1,0 +1,3 @@
+Protocol: file:
+Is available while another file holds it: false
+Is available after the release: true
