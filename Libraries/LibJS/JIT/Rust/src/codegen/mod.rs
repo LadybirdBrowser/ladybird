@@ -3043,6 +3043,20 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         );
     }
 
+    /// Test for a class that has an allocator of its own. Shared blocks
+    /// tag their class pointer and cannot match (see runtime_layout).
+    fn branch_on_block_class(&mut self, cell: Gpr, class: u64, condition: Condition, target: Label) {
+        let block = self.pinned.scratch;
+        let layout = self.runtime.layout;
+        self.masm.and64_imm(block, cell, layout.cell_block_mask);
+        self.masm.branch64_memory_imm(
+            condition,
+            &Address::new(block, layout.block_class_offset as i32),
+            class as i64,
+            target,
+        );
+    }
+
     /// `dst = the class of the cell at cell`, which the cell's block holds,
     /// or the cell keeps after itself if its block is one of an allocator
     /// that classes share.
@@ -3342,9 +3356,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                     self.masm
                         .branch32_memory_cell(Condition::NotEqual, &field, shape.compressed(), fail);
                 }
-                self.emit_load_class(scratch, input);
-                self.masm
-                    .branch64_imm(Condition::NotEqual, scratch, layout.object_class as i64, fail);
+                self.branch_on_block_class(input, layout.object_class, Condition::NotEqual, fail);
                 self.branch_on_object_flags(
                     Condition::NonZero,
                     input,
@@ -3362,10 +3374,12 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 }
             }
             BranchCondition::ProxyObject => {
-                self.emit_load_class(scratch, input);
-                let class = self.runtime.layout.proxy_object_class;
-                self.masm
-                    .branch64_imm(when(Condition::Equal), scratch, class as i64, target);
+                self.branch_on_block_class(
+                    input,
+                    self.runtime.layout.proxy_object_class,
+                    when(Condition::Equal),
+                    target,
+                );
             }
             BranchCondition::OrdinaryIsExtensible => {
                 let layout = self.runtime.layout;
@@ -3386,10 +3400,12 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 );
             }
             BranchCondition::DataView => {
-                self.emit_load_class(scratch, input);
-                let class = self.runtime.layout.data_view_class;
-                self.masm
-                    .branch64_imm(when(Condition::Equal), scratch, class as i64, target);
+                self.branch_on_block_class(
+                    input,
+                    self.runtime.layout.data_view_class,
+                    when(Condition::Equal),
+                    target,
+                );
             }
             BranchCondition::TypedArray => {
                 self.branch_on_object_flags(
