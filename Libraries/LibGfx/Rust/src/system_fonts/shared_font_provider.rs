@@ -242,7 +242,6 @@ mod tests {
     use crate::system_fonts::catalog::{FontCatalogBuilder, FontFileFormat};
     use crate::system_fonts::font_data::open_file;
     use crate::system_fonts::test_support::font_path;
-    use crate::system_fonts::to_utf8;
     use libipc_rust::wire;
 
     const GENERATION: u64 = 9;
@@ -276,12 +275,12 @@ mod tests {
         }
 
         fn match_local_font(&self, name: &Utf16FlyString) -> BrokeredFont {
-            self.find(format!("local {}", to_utf8(name)))
+            self.find(format!("local {}", name.to_utf8()))
         }
 
         fn match_font(&self, family: &Utf16FlyString, style: FfiFaceStyle) -> BrokeredFont {
             let FfiFaceStyle { weight, width, slope } = style;
-            self.find(format!("family {} {weight} {width} {slope}", to_utf8(family)))
+            self.find(format!("family {} {weight} {width} {slope}", family.to_utf8()))
         }
 
         fn match_font_for_code_point(&self, query: &FallbackQuery) -> BrokeredFont {
@@ -292,7 +291,7 @@ mod tests {
             self.questions
                 .lock()
                 .unwrap()
-                .push(format!("resolve {}", to_utf8(family)));
+                .push(format!("resolve {}", family.to_utf8()));
             None
         }
     }

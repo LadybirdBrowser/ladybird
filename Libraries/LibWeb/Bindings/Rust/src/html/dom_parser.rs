@@ -7,7 +7,7 @@
 
 //! DOMParser, https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#domparser
 
-use ak::{Utf16String, Utf16View};
+use ak::Utf16String;
 use libjs_rust::api::Trace;
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::document_loading::{XmlScriptingSupport, parse_xml_document};
@@ -114,7 +114,7 @@ impl DOMParser {
             // 1. Create an XML parser parser, associated with document, and with XML scripting support disabled.
             // 2. Parse compliantString using parser.
             // INTEROP: Lone surrogates in the string are replaced before the XML document is parsed.
-            let source = Utf16View::from(compliant_string.as_units()).to_utf8();
+            let source = compliant_string.to_utf8();
             let is_well_formed =
                 parse_xml_document(cx, document.cell(), &source, XmlScriptingSupport::Disabled).is_ok();
 

@@ -497,6 +497,12 @@ macro_rules! impl_utf16_string_owner {
                 }
             }
 
+            /// Returns UTF-8 text with one U+FFFD in place of each unpaired surrogate.
+            #[inline]
+            pub fn to_utf8(&self) -> String {
+                Utf16View::from(self.as_units()).to_utf8()
+            }
+
             /// Count each surrogate pair once and each unpaired surrogate once.
             #[inline]
             pub fn length_in_code_points(&self) -> usize {
@@ -1681,8 +1687,7 @@ impl PartialEq<&str> for Utf16String {
 
 impl std::fmt::Debug for Utf16String {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let string = Utf16View::from(self.as_units()).to_utf8();
-        std::fmt::Debug::fmt(&string, formatter)
+        std::fmt::Debug::fmt(&self.to_utf8(), formatter)
     }
 }
 

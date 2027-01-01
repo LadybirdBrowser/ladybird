@@ -8,7 +8,6 @@
 
 use super::font_data::visit_font_files;
 use super::matcher::{SystemFontMatch, loadable_file};
-use super::to_utf8;
 use crate::face::FfiFaceStyle;
 use crate::fontconfig::*;
 use ak::{FastHasher, Utf16FlyString};
@@ -324,7 +323,7 @@ fn match_installed_code_point(
 
 pub(super) fn match_family_style(family: &Utf16FlyString, style: FfiFaceStyle) -> Option<SystemFontMatch> {
     let file = matcher()
-        .match_font_for_family(&to_utf8(family), style)
+        .match_font_for_family(&family.to_utf8(), style)
         .and_then(|font| MatchedFile::of(&font));
     file?.load()
 }
@@ -352,7 +351,7 @@ pub(super) fn resolve_family(family: &Utf16FlyString, weight: u16, slope: u8) ->
         width: 5,
         slope,
     };
-    let font = matcher().match_font_for_family(&to_utf8(family), style)?;
+    let font = matcher().match_font_for_family(&family.to_utf8(), style)?;
     Some(Utf16FlyString::from_utf8(
         font.strings(FC_FAMILY).next()?.to_str().ok()?,
     ))

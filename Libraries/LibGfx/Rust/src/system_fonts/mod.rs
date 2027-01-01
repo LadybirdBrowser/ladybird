@@ -57,12 +57,6 @@ unsafe extern "C" {
     fn ladybird_gfx_process_install_font_database(database: *const c_void);
 }
 
-/// The UTF-8 that Fontconfig takes a name as.
-#[cfg(any(feature = "fontconfig", test))]
-fn to_utf8(name: &Utf16FlyString) -> String {
-    String::from_utf16_lossy(&name.to_utf16())
-}
-
 /// The code units of a family name, for comparisons in which ASCII letters match in either case.
 fn folded_units(name: &Utf16FlyString) -> impl Iterator<Item = u16> {
     let units = name.as_units();

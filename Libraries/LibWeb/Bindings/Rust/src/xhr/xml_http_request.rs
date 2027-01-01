@@ -1392,7 +1392,7 @@ impl XMLHttpRequest {
                 let stream = new_stream_with_byte_reading_support(vm, associated_realm);
                 let document = document_of_body(document);
                 let serialized = fragment_serializing_algorithm_steps(&document, cx, false, false).must();
-                let serialized = ak::Utf16View::from(serialized.as_units()).to_utf8();
+                let serialized = serialized.to_utf8();
                 let request_body = byte_sequence_as_body(stream, serialized.as_bytes());
                 this.request_body.replace(Some(request_body));
             }
