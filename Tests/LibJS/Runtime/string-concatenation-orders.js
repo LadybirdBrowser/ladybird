@@ -68,3 +68,31 @@ for (const [name, join] of Object.entries(orders)) {
         expect(join(list)).toBe(list.join(""));
     });
 }
+
+test("thousands of pieces in mixed storage widths", () => {
+    const narrowSlice = ["\u0100", "a\xff".repeat(600)].join("").slice(1);
+    for (const parts of [
+        ["ab"],
+        ["a\xff"],
+        ["a\u0100"],
+        [narrowSlice],
+        ["a", "\xff", "\u0100", "\ud800"],
+        ["\u0100", "\xff", "a", "\udc00"],
+    ]) {
+        const list = Array.from({ length: 4096 }, (_, i) => (i % 2 ? String(i) : parts[(i / 2) % parts.length]));
+        const expected = list.join("");
+        for (const join of Object.values(orders)) {
+            expect(join(list)).toBe(expected);
+        }
+    }
+});
+
+test("shared halves with a final piece", () => {
+    for (const unit of ["a", "\xff", "\u2192"]) {
+        let string = "a" + unit;
+        for (let i = 0; i < 14; ++i) string += string;
+        string += "a" + unit;
+        expect(string / 1).toBeNaN();
+        expect(string).toBe(("a" + unit).repeat(2 ** 14 + 1));
+    }
+});

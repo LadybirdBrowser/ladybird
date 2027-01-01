@@ -7,12 +7,10 @@
 use core::cell::{Cell, UnsafeCell};
 use core::hash::BuildHasher;
 use core::mem::ManuallyDrop;
-use core::ops::ControlFlow;
 
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 use libgc_api::Trace;
 use libgc_api::capi;
-use smallvec::SmallVec;
 
 use crate::gc::class::{Class, ExternalMemorySize, GcCell, cast_ref, class_of, define_cell, downcast_ref};
 use crate::gc::visitor::{EdgeStores, Visitor};
@@ -1605,67 +1603,17 @@ impl RopeString {
     }
 
     fn concatenate_pieces(&self) -> Utf16String {
-        // OPTIMIZATION: The length of the string is known, so ASCII pieces go straight to their places as we find them.
-        //               Only a string with other pieces has to see them all first, to choose its storage.
-        if let Some(mut writer) = Utf16String::write_ascii_in_reverse(self.base.length_in_utf16_code_units()) {
-            let walk = self.for_each_piece_in_reverse(|piece| {
-                let Utf16StringUnits::Ascii(units) = piece else {
-                    return ControlFlow::Break(());
-                };
-                writer.prepend(units);
-                ControlFlow::Continue(())
-            });
-            if walk.is_continue() {
-                return writer.finish();
-            }
-        }
-
-        let mut pieces = SmallVec::<[Utf16StringUnits<'_>; 16]>::new();
-        let _ = self.for_each_piece_in_reverse(|piece| {
-            pieces.push(piece);
-            ControlFlow::Continue(())
-        });
-        Utf16String::from_units_concatenation(pieces.iter().rev().copied())
-    }
-
-    /// Calls `visit` with the strings this rope is made of, from the last one to the first, until it breaks.
-    #[cfg_attr(
-        ladybird_gc_lints,
-        expect(
-            gc_container_on_stack,
-            reason = "nothing here allocates a cell, and this rope keeps its pieces alive"
+        Utf16String::from_rope(
+            Gc::from_ref(&self.base),
+            |string| string.length_in_utf16_code_units(),
+            |string| {
+                string
+                    .has_deferred_kind(DeferredKind::Rope)
+                    .then(|| string.as_rope_string().halves())
+            },
+            // SAFETY: The rope keeps its pieces alive until it resolves, and getting a view cannot collect garbage.
+            |piece| unsafe { piece.as_non_null().as_ref() }.utf16_string_view().as_units(),
         )
-    )]
-    fn for_each_piece_in_reverse<'a>(
-        &'a self,
-        mut visit: impl FnMut(Utf16StringUnits<'a>) -> ControlFlow<()>,
-    ) -> ControlFlow<()> {
-        // SAFETY: The rope keeps its pieces alive until it resolves, and getting a view of one of them cannot collect
-        //         garbage.
-        let units_of =
-            |piece: Gc<PrimitiveString>| unsafe { piece.as_non_null().as_ref() }.utf16_string_view().as_units();
-
-        // NB: Only a rope on the right side of another one leaves a left side to come back to. A chain of appends like
-        //     a + b + c has none.
-        let mut pending = SmallVec::<[Gc<PrimitiveString>; 8]>::new();
-        let mut current = Gc::from_ref(&self.base);
-        loop {
-            while current.has_deferred_kind(DeferredKind::Rope) {
-                let (lhs, rhs) = current.as_rope_string().halves();
-                if rhs.has_deferred_kind(DeferredKind::Rope) {
-                    pending.push(lhs);
-                    current = rhs;
-                } else {
-                    visit(units_of(rhs))?;
-                    current = lhs;
-                }
-            }
-            visit(units_of(current))?;
-            let Some(left) = pending.pop() else {
-                return ControlFlow::Continue(());
-            };
-            current = left;
-        }
     }
 }
 
