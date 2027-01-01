@@ -2,12 +2,11 @@ Harness status: OK
 
 Found 7 tests
 
-4 Pass
-3 Fail
+7 Pass
 Pass	.test 1
-Fail	.test 2
+Pass	.test 2
 Pass	.test 3
-Fail	.test 4
+Pass	.test 4
 Pass	.test 5
-Fail	.test 6
+Pass	.test 6
 Pass	.test 7

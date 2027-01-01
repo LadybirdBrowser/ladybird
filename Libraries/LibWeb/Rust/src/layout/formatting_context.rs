@@ -2876,6 +2876,10 @@ pub(crate) fn size_containment_content_block_size(facts: &NodeFacts<'_>) -> Opti
     if let Some(explicit_block_size) = facts.explicit_intrinsic_inner_height() {
         return Some(explicit_block_size);
     }
+    // NB: The rows that the display size of a list box asks for are no content of it.
+    if let Some(rows_height) = facts.list_box_rows_height() {
+        return Some(rows_height);
+    }
     Some(if facts.is_select_box() {
         // NB: A select with no options still shows its empty label, which is one line high.
         style.line_height()
