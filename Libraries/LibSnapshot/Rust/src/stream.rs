@@ -16,6 +16,14 @@ pub struct ByteWriter {
     pub bytes: Vec<u8>,
 }
 
+/// How many bytes the code units take in a file.
+pub fn size_of_text(text: Utf16StringUnits<'_>) -> usize {
+    match text {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => size_of_val(units),
+        Utf16StringUnits::Utf16(units) => size_of_val(units),
+    }
+}
+
 impl ByteWriter {
     #[inline]
     pub fn byte(&mut self, value: u8) {

@@ -20,6 +20,9 @@ use crate::Refusal;
 use crate::stream::{ByteReader, ByteWriter};
 use crate::wire::{Field, read_fields};
 
+/// The whole body is in memory when it is written and when it is read.
+pub(crate) const MAX_BODY_SIZE: usize = 1024 * 1024 * 1024;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Reference {
     pub kind: u32,

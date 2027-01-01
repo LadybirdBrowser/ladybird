@@ -100,6 +100,8 @@ simple_fields! {
     Utf16String => Text, |value, writer| writer.write_text(value.as_units()), |loader| loader.read_text();
     Utf16FlyString => Text, |value, writer| writer.write_text(value.as_units()),
         |loader| loader.read_text().map(|text| Self::from_utf16_string(&text));
+    String => Text, |value, writer| writer.write_text(Utf16String::from_utf8(value).as_units()),
+        |loader| loader.read_text().map(|text| text.to_utf8());
     SavedBytes => Bytes, |value, writer| writer.write_bytes(&value.0),
         |loader| loader.read_bytes().map(|bytes| Self(bytes.to_vec()));
 }

@@ -65,6 +65,8 @@ enum Answer {
     LeftOut,
     /// The file doesn't have it, and it refuses a page in which it is set.
     WaitedFor { name: String },
+    /// The file doesn't have it, and a new cell of the kind has its value already.
+    MadeWithCell,
 }
 
 struct FieldInfo {
@@ -102,9 +104,10 @@ fn type_info(input: &DeriveInput) -> syn::Result<TypeInfo> {
     let mut info = TypeInfo::default();
     for_each_item(&input.attrs, |item| match item {
         Item::Name(name) => Err(Error::new_spanned(name, "say `kind = \"...\"`")),
-        Item::Word(word, input) => match word.to_string().as_str() {
-            "kind" => set_once(&word, &mut info.kind, text(input)?),
-            "after" => set_once(&word, &mut info.after, value(input)?),
+        Item::Word(word, rest) => match word.to_string().as_str() {
+            "kind" if !rest.peek(Token![=]) => set_once(&word, &mut info.kind, input.ident.to_string()),
+            "kind" => set_once(&word, &mut info.kind, text(rest)?),
+            "after" => set_once(&word, &mut info.after, value(rest)?),
             _ => Err(Error::new_spanned(word, "this is not one of a type's answers")),
         },
     })?;
@@ -123,6 +126,7 @@ fn field_info(index: usize, field: &Field, own_name: Option<Answer>) -> syn::Res
             Item::Word(word, input) => match word.to_string().as_str() {
                 "init" => return set_once(&word, &mut initial, value(input)?),
                 "made_again" | "lost" => text(input).map(|_| Answer::LeftOut)?,
+                "made_with_cell" => text(input).map(|_| Answer::MadeWithCell)?,
                 "waits_for" => Answer::WaitedFor { name: text(input)? },
                 _ => return Err(Error::new_spanned(word, "this is not one of a field's answers")),
             },
@@ -136,12 +140,17 @@ fn field_info(index: usize, field: &Field, own_name: Option<Answer>) -> syn::Res
     let Some(answer) = answers.pop().or(own_name) else {
         return error(
             "say what becomes of this field when a page is saved: #[snapshot(\"name\")] writes it, \
-             #[snapshot(made_again = \"why\")] and #[snapshot(lost = \"what\")] leave it out, and \
+             #[snapshot(made_again = \"why\")], #[snapshot(made_with_cell = \"why\")] and \
+             #[snapshot(lost = \"what\")] leave it out, and \
              #[snapshot(waits_for = \"name\")] refuses a page in which it is set",
         );
     };
-    if matches!(answer, Answer::Written { .. }) && initial.is_some() {
-        return error("every file has the field, so `init` says nothing");
+    if initial.is_some() {
+        match answer {
+            Answer::Written { .. } => return error("every file has the field, so `init` says nothing"),
+            Answer::MadeWithCell => return error("the cell has the field, so `init` says nothing"),
+            Answer::LeftOut | Answer::WaitedFor { .. } => {}
+        }
     }
     let member = field.ident.clone().map(Member::Named);
     Ok(FieldInfo {
@@ -187,10 +196,22 @@ fn variant_info(variant: &Variant) -> syn::Result<VariantInfo> {
         }),
         None => (variant.fields.len() == 1).then_some(Answer::Written { name: None }),
     };
+    let fields = field_infos(variant.fields.iter().enumerate(), own_name)?;
+    refuse_made_with_cell(&fields)?;
     Ok(VariantInfo {
         name: name.unwrap_or_else(|| variant.ident.unraw().to_string()),
-        fields: field_infos(variant.fields.iter().enumerate(), own_name)?,
+        fields,
     })
+}
+
+fn refuse_made_with_cell(infos: &[FieldInfo]) -> syn::Result<()> {
+    match infos.iter().find(|field| matches!(field.answer, Answer::MadeWithCell)) {
+        Some(field) => Err(Error::new(
+            field.ty.span(),
+            "only the fields of a kind are made with the cell",
+        )),
+        None => Ok(()),
+    }
 }
 
 /// A part of a `#[snapshot(...)]`.
@@ -302,7 +323,7 @@ fn writes(infos: &[FieldInfo], place: impl Fn(&Member) -> TokenStream) -> Vec<To
                     }
                 })
             }
-            Answer::LeftOut => None,
+            Answer::LeftOut | Answer::MadeWithCell => None,
         }
     });
     writes.collect()
@@ -335,7 +356,10 @@ fn state_of_kind(input: &DeriveInput, kind: &str, after: Option<&Path>, fields: 
     let own = fields.iter().enumerate().skip(usize::from(has_start));
     let infos = field_infos(own, |_| None)?;
     let (descriptions, writes) = (descriptions(&infos), writes(&infos, |member| quote!(&self.#member)));
-    let reads = infos.iter().map(|field| {
+    let read = infos
+        .iter()
+        .filter(|field| !matches!(field.answer, Answer::MadeWithCell));
+    let reads = read.map(|field| {
         let (member, ty, value) = (&field.member, &field.ty, field.value());
         quote! {
             {
@@ -356,9 +380,9 @@ fn state_of_kind(input: &DeriveInput, kind: &str, after: Option<&Path>, fields: 
         }
     });
     let base_after = of_base(quote!(after_load(&self.base, loader)?));
-    let after = after.map(|after| quote!(#after(self, loader)?;));
+    let after = after.map(|after| quote!(::libsnapshot_rust::Outcome::into_result(#after(self, loader))?;));
     Ok(quote! {
-        // SAFETY: Gives every field but the header a value.
+        // SAFETY: Gives every field a value but the header and those that are made with the cell.
         #[allow(unused_variables)]
         unsafe impl #impl_generics ::libsnapshot_rust::Snapshot for #name #type_generics #where_clause {
             const KIND: &'static str = #kind;
@@ -419,6 +443,7 @@ fn values(infos: &[FieldInfo]) -> TokenStream {
 
 fn record(input: &DeriveInput, fields: &Fields) -> syn::Result<TokenStream> {
     let infos = field_infos(fields.iter().enumerate(), |_| None)?;
+    refuse_made_with_cell(&infos)?;
     let values = values(&infos);
     Ok(snapshot_field(
         input,

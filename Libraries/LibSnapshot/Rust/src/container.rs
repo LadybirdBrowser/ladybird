@@ -39,6 +39,8 @@ use std::ops::Range;
 use flate2::{Compress, Compression, Decompress, FlushCompress, FlushDecompress, Status};
 use libcrypto_rust::{SecretBytes, ShaHashKind, aes_gcm_cipher, fill_with_random, hkdf_derive_key};
 
+use crate::body::MAX_BODY_SIZE;
+
 const MAGIC: [u8; 6] = *b"LBPAGE";
 const VERSION: u16 = 1;
 const SALT_SIZE: usize = 32;
@@ -47,8 +49,6 @@ const TAG_SIZE: usize = 16;
 const CHUNK_SIZE: usize = 1024 * 1024;
 /// Bytes that can't be compressed grow by little more than an eighth, as fast deflate writes up to nine bits for each.
 const MAX_SEALED_CHUNK_SIZE: usize = CHUNK_SIZE + CHUNK_SIZE / 4;
-/// The whole body is in memory when it is written and when it is read.
-const MAX_BODY_SIZE: usize = 1024 * 1024 * 1024;
 
 pub const KEY_SIZE: usize = 32;
 
