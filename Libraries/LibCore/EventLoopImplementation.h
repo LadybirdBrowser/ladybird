@@ -10,6 +10,7 @@
 #include <AK/Error.h>
 #include <AK/Function.h>
 #include <AK/Optional.h>
+#include <AK/Vector.h>
 #include <LibCore/Export.h>
 #include <LibCore/Forward.h>
 
@@ -57,7 +58,8 @@ public:
         DontWaitForEvents,
     };
 
-    virtual int exec() = 0;
+    virtual int exec();
+    virtual void run_between_pumps(ESCAPING Function<void()>);
     virtual size_t pump(PumpMode) = 0;
     virtual void quit(int) = 0;
     virtual void wake() = 0;
@@ -73,6 +75,8 @@ protected:
     ThreadEventQueue& m_thread_event_queue;
 
 private:
+    Vector<Function<void()>> m_steps_between_pumps;
+    bool m_in_exec { false };
     Atomic<int> m_exit_code { 0 };
     Atomic<bool> m_exit_requested { false };
 };

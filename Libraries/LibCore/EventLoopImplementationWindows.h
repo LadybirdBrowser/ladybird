@@ -45,7 +45,6 @@ public:
     EventLoopImplementationWindows();
     virtual ~EventLoopImplementationWindows() override;
 
-    virtual int exec() override;
     virtual size_t pump(PumpMode) override;
     virtual void quit(int) override;
     virtual void wake() override;

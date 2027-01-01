@@ -83,6 +83,12 @@ int EventLoop::exec()
     return m_impl->exec();
 }
 
+void EventLoop::run_between_pumps(Function<void()> steps)
+{
+    VERIFY(current_event_loop() == this);
+    m_impl->run_between_pumps(move(steps));
+}
+
 void EventLoop::spin_until(Function<bool()> goal_condition)
 {
     VERIFY(current_event_loop() == this);

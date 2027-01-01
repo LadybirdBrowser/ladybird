@@ -181,16 +181,6 @@ EventLoopImplementationUnix::EventLoopImplementationUnix()
 
 EventLoopImplementationUnix::~EventLoopImplementationUnix() = default;
 
-int EventLoopImplementationUnix::exec()
-{
-    for (;;) {
-        if (auto exit_code = exit_code_if_requested(); exit_code.has_value())
-            return exit_code.release_value();
-        pump(PumpMode::WaitForEvents);
-    }
-    VERIFY_NOT_REACHED();
-}
-
 size_t EventLoopImplementationUnix::pump(PumpMode mode)
 {
     ScopedAutoreleasePool autorelease_pool;

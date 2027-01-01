@@ -73,6 +73,7 @@ public:
     virtual ~EventLoopImplementationQt() override;
 
     virtual int exec() override;
+    virtual void run_between_pumps(ESCAPING Function<void()>) override;
     virtual size_t pump(PumpMode) override;
     virtual void quit(int) override;
     virtual void wake() override;

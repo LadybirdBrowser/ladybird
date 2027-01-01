@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const collection = internals.gcAsync(true).then(() => println("collected"));
+        alert("Collect after this dialog closes");
+        println("alert returned");
+        await collection;
+    });
+</script>

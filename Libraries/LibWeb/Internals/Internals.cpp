@@ -16,7 +16,6 @@
 #include <LibCamera/ClientConnection.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/System.h>
-#include <LibCore/ThreadEventQueue.h>
 #include <LibCore/TimeZone.h>
 #include <LibCore/Timer.h>
 #include <LibFetch/Fetch/Fetching/NetworkBodyPump.h>
@@ -145,29 +144,22 @@ enum class MoveCells {
     Yes,
 };
 
-static void collect_garbage_from_the_outermost_event_loop_turn(MoveCells, GC::Root<WebIDL::Promise>);
-
 static void collect_garbage_from_the_outermost_event_loop_turn(MoveCells move_cells, GC::Root<WebIDL::Promise> promise)
 {
-    // Queue a LibCore event to run the collection, so that it runs outside the JS execution context. Nothing on the stack
-    // of the outermost event loop turn refers to a cell that is not rooted some other way, so the collection leaves the
-    // stack out. A word there that only looks like a cell pointer would otherwise keep that cell alive, and one in a
-    // frame of the event loop itself would keep it alive for every later collection too.
-    Core::deferred_invoke([move_cells, promise = move(promise)]() mutable {
-        // A nested event loop has script waiting further up the stack, so wait for it to finish.
-        if (Core::ThreadEventQueue::current().is_processing_nested()) {
-            collect_garbage_from_the_outermost_event_loop_turn(move_cells, move(promise));
-            return;
-        }
-        auto& settings_object = WebIDL::promise_relevant_settings_object(*promise);
-        HTML::TemporaryExecutionContext execution_context { settings_object };
-        auto& heap = settings_object.heap();
+    // Between pumps no script is on the stack, so words that only look like cell pointers need not keep cells alive.
+    Core::EventLoop::current().run_between_pumps([move_cells, promise = move(promise)]() mutable {
+        auto& heap = WebIDL::promise_relevant_settings_object(*promise).heap();
         if (move_cells == MoveCells::Yes)
             heap.set_moves_everything_for_testing(true);
         heap.collect_garbage_without_scanning_the_stack();
         if (move_cells == MoveCells::Yes)
             heap.set_moves_everything_for_testing(GC::Heap::moves_everything());
-        WebIDL::resolve_promise(*promise);
+
+        // The checkpoint can run script and spin a nested loop. Run it inside a regular event.
+        Core::deferred_invoke([promise = move(promise)] {
+            HTML::TemporaryExecutionContext execution_context { WebIDL::promise_relevant_settings_object(*promise) };
+            WebIDL::resolve_promise(*promise);
+        });
     });
 }
 
