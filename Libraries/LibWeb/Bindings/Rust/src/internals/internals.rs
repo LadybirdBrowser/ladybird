@@ -363,22 +363,9 @@ unsafe extern "C" {
     fn web_internals_find_in_page_next_match(window: *mut c_void);
     fn web_internals_find_in_page_end(window: *mut c_void);
     fn web_internals_is_dimmed_for_find_in_page(window: *mut c_void) -> bool;
-    fn web_internals_set_clipboard_file(
-        exception: *mut HookException,
-        window: *mut c_void,
-        name: usize,
-        mime_type: usize,
-        data: usize,
-    ) -> bool;
+    fn web_internals_set_clipboard_file(window: *mut c_void, name: usize, mime_type: usize, data: usize);
     fn web_internals_set_clipboard_text(window: *mut c_void, text: usize);
-    fn web_internals_simulate_drag_start(
-        exception: *mut HookException,
-        window: *mut c_void,
-        x: f64,
-        y: f64,
-        mime_type: usize,
-        contents: usize,
-    ) -> bool;
+    fn web_internals_simulate_drag_start(window: *mut c_void, x: f64, y: f64, mime_type: usize, contents: usize);
     fn web_internals_simulate_drag_move(window: *mut c_void, x: f64, y: f64);
     fn web_internals_simulate_drop(window: *mut c_void, x: f64, y: f64);
     fn web_internals_set_accessibility_interested(window: *mut c_void);
@@ -390,11 +377,7 @@ unsafe extern "C" {
     fn web_internals_set_disk_cache_enabled_for_navigations(window: *mut c_void, enabled: bool) -> bool;
     safe fn web_internals_disconnect_from_request_server();
     fn web_internals_simulate_request_server_connection_loss(window: *mut c_void);
-    fn web_internals_send_bad_ipc_message_for_testing(
-        exception: *mut HookException,
-        window: *mut c_void,
-        kind: usize,
-    ) -> bool;
+    fn web_internals_send_bad_ipc_message_for_testing(window: *mut c_void);
     fn web_internals_set_content_blockers(exception: *mut HookException, window: *mut c_void, patterns: usize) -> bool;
     fn web_internals_set_site_compatibility_data(
         exception: *mut HookException,
@@ -404,19 +387,8 @@ unsafe extern "C" {
     fn web_internals_set_content_blocking_enabled(window: *mut c_void, enabled: bool);
     fn web_internals_get_echo_server_port() -> u16;
     fn web_internals_get_https_echo_server_port() -> u16;
-    fn web_internals_set_hsts_policy(
-        exception: *mut HookException,
-        window: *mut c_void,
-        domain: usize,
-        max_age: u64,
-        include_sub_domains: bool,
-    ) -> bool;
-    fn web_internals_ingest_hsts_header(
-        exception: *mut HookException,
-        window: *mut c_void,
-        url: usize,
-        header_value: usize,
-    ) -> bool;
+    fn web_internals_set_hsts_policy(window: *mut c_void, domain: usize, max_age: u64, include_sub_domains: bool);
+    fn web_internals_ingest_hsts_header(window: *mut c_void, url: usize, header_value: usize);
     fn web_internals_is_known_hsts_host(window: *mut c_void, domain: usize) -> *mut c_void;
     fn web_internals_copy_context_menu_image(window: *mut c_void);
     safe fn web_internals_audio_capture_is_pending() -> bool;
@@ -2962,21 +2934,21 @@ impl Internals {
 
     pub(crate) fn set_clipboard_file(
         &self,
-        cx: &BrandedCallContext<'_>,
+        _: &BrandedCallContext<'_>,
         name: Utf16String,
         mime_type: Utf16String,
         data: Utf16String,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window is live, the slot holds no exception, and the strings are lent for the call.
-        run_internals_steps(cx, |exception| unsafe {
+        // SAFETY: The window is live, and the strings are lent for the call.
+        unsafe {
             web_internals_set_clipboard_file(
-                exception,
                 self.window.as_ptr(),
                 name.raw_identity(),
                 mime_type.raw_identity(),
                 data.raw_identity(),
-            )
-        })
+            );
+        };
+        Ok(())
     }
 
     pub(crate) fn set_clipboard_text(&self, _: &BrandedCallContext<'_>, text: Utf16String) -> WebIdlResult<()> {
@@ -2987,23 +2959,23 @@ impl Internals {
 
     pub(crate) fn simulate_drag_start(
         &self,
-        cx: &BrandedCallContext<'_>,
+        _: &BrandedCallContext<'_>,
         x: f64,
         y: f64,
         mime_type: Utf16String,
         contents: Utf16String,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window is live, the slot holds no exception, and the strings are lent for the call.
-        run_internals_steps(cx, |exception| unsafe {
+        // SAFETY: The window is live, and the strings are lent for the call.
+        unsafe {
             web_internals_simulate_drag_start(
-                exception,
                 self.window.as_ptr(),
                 x,
                 y,
                 mime_type.raw_identity(),
                 contents.raw_identity(),
-            )
-        })
+            );
+        };
+        Ok(())
     }
 
     pub(crate) fn simulate_drag_move(&self, _: &BrandedCallContext<'_>, x: f64, y: f64) -> WebIdlResult<()> {
@@ -3122,13 +3094,18 @@ impl Internals {
 
     pub(crate) fn send_bad_ipc_message_for_testing(
         &self,
-        cx: &BrandedCallContext<'_>,
+        _: &BrandedCallContext<'_>,
         kind: Utf16String,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window is live, the slot holds no exception, and the kind is lent for the call.
-        run_internals_steps(cx, |exception| unsafe {
-            web_internals_send_bad_ipc_message_for_testing(exception, self.window.as_ptr(), kind.raw_identity())
-        })
+        if kind != "cookie-request-unknown-page-id" {
+            return Err(Exception::type_error(&format!(
+                "Unknown bad IPC message kind: '{}'",
+                kind.to_utf8()
+            )));
+        }
+        // SAFETY: The window is live.
+        unsafe { web_internals_send_bad_ipc_message_for_testing(self.window.as_ptr()) };
+        Ok(())
     }
 
     pub(crate) fn set_content_blockers(&self, cx: &BrandedCallContext<'_>, patterns: Utf16String) -> WebIdlResult<()> {
@@ -3167,39 +3144,35 @@ impl Internals {
 
     pub(crate) fn set_hsts_policy(
         &self,
-        cx: &BrandedCallContext<'_>,
+        _: &BrandedCallContext<'_>,
         domain: Utf16String,
         max_age: u64,
         include_sub_domains: bool,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window is live, the slot holds no exception, and the domain is lent for the call.
-        run_internals_steps(cx, |exception| unsafe {
+        // SAFETY: The window is live, and the domain is lent for the call.
+        unsafe {
             web_internals_set_hsts_policy(
-                exception,
                 self.window.as_ptr(),
                 domain.raw_identity(),
                 max_age,
                 include_sub_domains,
-            )
-        })
+            );
+        };
+        Ok(())
     }
 
     pub(crate) fn ingest_hsts_header(
         &self,
-        cx: &BrandedCallContext<'_>,
+        _: &BrandedCallContext<'_>,
         url: UsvString,
         header_value: Utf16String,
     ) -> WebIdlResult<()> {
         let url = Utf16String::from(url);
-        // SAFETY: The window is live, the slot holds no exception, and the strings are lent for the call.
-        run_internals_steps(cx, |exception| unsafe {
-            web_internals_ingest_hsts_header(
-                exception,
-                self.window.as_ptr(),
-                url.raw_identity(),
-                header_value.raw_identity(),
-            )
-        })
+        // SAFETY: The window is live, and the strings are lent for the call.
+        unsafe {
+            web_internals_ingest_hsts_header(self.window.as_ptr(), url.raw_identity(), header_value.raw_identity());
+        };
+        Ok(())
     }
 
     pub(crate) fn is_known_hsts_host<'w>(
