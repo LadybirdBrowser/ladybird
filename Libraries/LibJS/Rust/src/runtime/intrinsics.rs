@@ -105,7 +105,7 @@ use crate::runtime::map_constructor::MapConstructor;
 use crate::runtime::map_iterator_prototype::MapIteratorPrototype;
 use crate::runtime::map_prototype::MapPrototype;
 use crate::runtime::math_object::MathObject;
-use crate::runtime::native_function::{NativeFunction, RawNativeFunction, raw_native};
+use crate::runtime::native_function::{NativeClosure, NativeFunction, RawNativeFunction, raw_native};
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
 use crate::runtime::number_constructor::NumberConstructor;
 use crate::runtime::number_prototype::NumberPrototype;
@@ -1377,14 +1377,12 @@ impl Intrinsics {
         self.object_constructor.set(Some(ObjectConstructor::create(vm, realm)));
 
         // 10.2.4.1 %ThrowTypeError% ( ), https://tc39.es/ecma262/#sec-%throwtypeerror%
-        let throw_type_error_function = NativeFunction::create(
+        let throw_type_error_function = NativeFunction::create_closure(
             vm,
-            (),
-            |vm, _| vm.throw_completion(ErrorKind::TypeError, ErrorType::RestrictedFunctionPropertiesAccess, &[]),
+            ThrowTypeError,
             0,
             &PropertyKey::from(Utf16FlyString::default()),
             Some(realm),
-            None,
             None,
         );
         throw_type_error_function.define_direct_property(vm, &names.length, Value::from_i32(0), attributes(0));
@@ -1699,5 +1697,15 @@ impl Intrinsics {
 
     pub fn realm(&self) -> Gc<Realm> {
         self.realm
+    }
+}
+
+/// 10.2.4.1 %ThrowTypeError% ( ), https://tc39.es/ecma262/#sec-%throwtypeerror%
+#[derive(Trace)]
+struct ThrowTypeError;
+
+impl NativeClosure for ThrowTypeError {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        vm.throw_completion(ErrorKind::TypeError, ErrorType::RestrictedFunctionPropertiesAccess, &[])
     }
 }

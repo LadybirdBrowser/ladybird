@@ -12,12 +12,13 @@ use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::call_function_object;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
-use crate::runtime::native_function::{NativeFunction, raw_native};
+use crate::runtime::native_function::{NativeClosure, NativeFunction, raw_native};
 use crate::runtime::object::define_prototype;
 use crate::runtime::promise::{Promise, promise_resolve};
 use crate::runtime::promise_capability::{new_promise_capability, try_or_reject};
 use crate::runtime::realm::Realm;
 use crate::runtime::static_properties::{method, static_property_table};
+use libgc_api::Trace;
 
 /// %AsyncIteratorPrototype%[@@asyncIterator], which JIT code computes inline: it returns its `this` value.
 pub(crate) static SYMBOL_ASYNC_ITERATOR_FUNCTION: RawNativeFunctionPointer =
@@ -82,15 +83,7 @@ impl AsyncIteratorPrototype {
                 // e. Let unwrap be a new Abstract Closure with no parameters that captures nothing and performs the
                 //    following steps when called:
                 // f. Let onFulfilled be CreateBuiltinFunction(unwrap, 1, "", « »).
-                let on_fulfilled = NativeFunction::create_anonymous(
-                    vm,
-                    (),
-                    |_vm, &()| {
-                        // i. Return undefined.
-                        Ok(Value::UNDEFINED)
-                    },
-                    1,
-                );
+                let on_fulfilled = NativeFunction::create_anonymous_closure(vm, UnwrapDisposed, 1);
 
                 // g. Perform PerformPromiseThen(resultWrapper, onFulfilled, undefined, promiseCapability).
                 result_wrapper
@@ -114,5 +107,16 @@ impl AsyncIteratorPrototype {
     fn symbol_async_iterator(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Return the this value.
         Ok(vm.this_value())
+    }
+}
+
+/// %AsyncIteratorPrototype%[@@asyncDispose]: unwrap
+#[derive(Trace)]
+struct UnwrapDisposed;
+
+impl NativeClosure for UnwrapDisposed {
+    fn call(&self, _: &Vm) -> ThrowCompletionOr<Value> {
+        // i. Return undefined.
+        Ok(Value::UNDEFINED)
     }
 }

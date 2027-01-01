@@ -48,7 +48,7 @@ use crate::runtime::error_data::ErrorData;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::indexed_properties::{IndexedDictionary, ValueAndAttributes};
 use crate::runtime::iterator::BuiltinIteratorNext;
-use crate::runtime::native_function::{NativeFunction, NativeFunctionMethods, RawNativeFunction};
+use crate::runtime::native_function::{NativeFunctionMethods, RawNativeFunction};
 use crate::runtime::object_prototype::ObjectPrototype;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::private_environment::PrivateName;
@@ -4492,35 +4492,6 @@ impl Object {
         builtin: Option<Builtin>,
     ) {
         let function = RawNativeFunction::create(vm, native_function, length, property_key, Some(realm), None, builtin);
-        self.define_direct_property(vm, property_key, Value::from_object(function), attribute);
-    }
-
-    /// define_native_function() with a native function whose behaviour captures state, see NativeFunction::create().
-    #[allow(clippy::too_many_arguments)]
-    pub fn define_capturing_native_function<C, F>(
-        &self,
-        vm: &Vm,
-        realm: Gc<Realm>,
-        property_key: &PropertyKey,
-        captures: C,
-        native_function: F,
-        length: i32,
-        attribute: PropertyAttributes,
-        builtin: Option<Builtin>,
-    ) where
-        C: Trace + 'static,
-        F: Fn(&Vm, &C) -> ThrowCompletionOr<Value> + 'static,
-    {
-        let function = NativeFunction::create(
-            vm,
-            captures,
-            native_function,
-            length,
-            property_key,
-            Some(realm),
-            None,
-            builtin,
-        );
         self.define_direct_property(vm, property_key, Value::from_object(function), attribute);
     }
 

@@ -18,7 +18,7 @@ use crate::runtime::iterator::{
     IteratorRecord, IteratorRecordImpl, create_iterator_result_object, iterator_close, iterator_complete,
     iterator_next, iterator_value,
 };
-use crate::runtime::native_function::{NativeFunction, raw_native};
+use crate::runtime::native_function::{NativeClosure, NativeFunction, raw_native};
 use crate::runtime::object::define_prototype;
 use crate::runtime::promise::{Promise, promise_resolve};
 use crate::runtime::promise_capability::{
@@ -27,6 +27,7 @@ use crate::runtime::promise_capability::{
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 use crate::runtime::static_properties::{method, static_property_table};
+use libgc_api::Trace;
 
 // 27.1.4.2 The %AsyncFromSyncIteratorPrototype% Object, https://tc39.es/ecma262/#sec-%asyncfromsynciteratorprototype%-object
 define_prototype!(AsyncFromSyncIteratorPrototype, prototype: |_, realm| realm.intrinsics().async_iterator_prototype());
@@ -87,21 +88,7 @@ fn async_from_sync_iterator_continuation(
     // 9. Let unwrap be a new Abstract Closure with parameters (value) that captures done and performs the following steps when called:
     // 10. Let onFulfilled be CreateBuiltinFunction(unwrap, 1, "", « »).
     // 11. NOTE: onFulfilled is used when processing the "value" property of an IteratorResult object in order to wait for its value if it is a promise and re-package the result in a new "unwrapped" IteratorResult object.
-    let on_fulfilled = NativeFunction::create_anonymous(
-        vm,
-        done,
-        |vm, &done: &bool| {
-            // a. Return CreateIterResultObject(value, done).
-            let realm = vm.current_realm().expect("there is a current realm");
-            Ok(Value::from_object(create_iterator_result_object(
-                vm,
-                realm,
-                vm.argument(0),
-                done,
-            )))
-        },
-        1,
-    );
+    let on_fulfilled = NativeFunction::create_anonymous_closure(vm, Unwrap { done }, 1);
 
     // 12. If done is true, or if closeOnRejection is false, then
     let on_rejected = if done || close_on_rejection == CloseOnRejection::No {
@@ -114,17 +101,9 @@ fn async_from_sync_iterator_continuation(
         // b. Let onRejected be CreateBuiltinFunction(closeIterator, 1, "", « »).
         // c. NOTE: onRejected is used to close the Iterator when the "value" property of an IteratorResult object it
         //    yields is a rejected promise.
-        Value::from_object(NativeFunction::create_anonymous(
+        Value::from_object(NativeFunction::create_anonymous_closure(
             vm,
-            sync_iterator_record,
-            |vm, &sync_iterator_record: &Gc<IteratorRecord>| {
-                let error = vm.argument(0);
-
-                // i. Return ? IteratorClose(syncIteratorRecord, ThrowCompletion(error)).
-                crate::embedding::completion::log_exception_if_enabled(vm, error);
-                iterator_close(vm, &sync_iterator_record, Completion::new(CompletionType::Throw, error))
-                    .into_throw_completion_or()
-            },
+            CloseIterator { sync_iterator_record },
             1,
         ))
     };
@@ -357,4 +336,42 @@ pub fn create_async_from_sync_iterator(vm: &Vm, sync_iterator_record: Gc<Iterato
     // 4. Let iteratorRecord be the Iterator Record { [[Iterator]]: asyncIterator, [[NextMethod]]: nextMethod, [[Done]]: false }.
     // 5. Return iteratorRecord.
     IteratorRecordImpl::new(Some(async_iterator.upcast()), next_method, false)
+}
+
+/// %AsyncFromSyncIteratorPrototype%: unwrap
+#[derive(Trace)]
+struct Unwrap {
+    done: bool,
+}
+
+impl NativeClosure for Unwrap {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        let Self { done } = *self;
+        // a. Return CreateIterResultObject(value, done).
+        let realm = vm.current_realm().expect("there is a current realm");
+        Ok(Value::from_object(create_iterator_result_object(
+            vm,
+            realm,
+            vm.argument(0),
+            done,
+        )))
+    }
+}
+
+/// %AsyncFromSyncIteratorPrototype%: closeIterator
+#[derive(Trace)]
+struct CloseIterator {
+    sync_iterator_record: Gc<IteratorRecord>,
+}
+
+impl NativeClosure for CloseIterator {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        let Self { sync_iterator_record } = *self;
+        let error = vm.argument(0);
+
+        // i. Return ? IteratorClose(syncIteratorRecord, ThrowCompletion(error)).
+        crate::embedding::completion::log_exception_if_enabled(vm, error);
+        iterator_close(vm, &sync_iterator_record, Completion::new(CompletionType::Throw, error))
+            .into_throw_completion_or()
+    }
 }

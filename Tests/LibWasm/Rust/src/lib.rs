@@ -203,22 +203,20 @@ impl WebAssemblyModule {
                 Some(NonNull::new_unchecked(data.as_ptr().cast())),
             )
         };
-        object.define_capturing_native_function(
+        object.define_native_function(
             vm,
             realm,
             &key("getExport"),
-            (),
-            get_export,
+            raw_native!(get_export),
             1,
             DEFAULT_ATTRIBUTES,
             None,
         );
-        object.define_capturing_native_function(
+        object.define_native_function(
             vm,
             realm,
             &key("invoke"),
-            (),
-            wasm_invoke,
+            raw_native!(wasm_invoke),
             1,
             DEFAULT_ATTRIBUTES,
             None,
@@ -586,7 +584,7 @@ fn function_entity(number: f64) -> FunctionAddress {
     unsafe { Handle::from_cell(number as u64 as usize as *mut c_void) }.expect("the address is a function's")
 }
 
-fn get_export(vm: &Vm, _: &()) -> ThrowCompletionOr<JsValue> {
+fn get_export(vm: &Vm) -> ThrowCompletionOr<JsValue> {
     let name = vm.argument(0).to_utf16_string(vm)?;
     let object = vm.this_value().to_object(vm)?;
     let Some(module) = WebAssemblyModule::from_object(&object) else {
@@ -631,7 +629,7 @@ fn get_export(vm: &Vm, _: &()) -> ThrowCompletionOr<JsValue> {
     }
 }
 
-fn wasm_invoke(vm: &Vm, _: &()) -> ThrowCompletionOr<JsValue> {
+fn wasm_invoke(vm: &Vm) -> ThrowCompletionOr<JsValue> {
     let address = function_entity(vm.argument(0).to_double(vm)?);
     let store = store(vm);
     let ty = store.function(address).ty.clone();

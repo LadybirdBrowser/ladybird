@@ -15,8 +15,8 @@ use std::rc::Rc;
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::NAMES;
 use libjs_rust::api::{
-    Attribute, DeferGc, ErrorKind, ErrorType, FunctionObject, Gc, MarkedVec, Must, NativeFunction, Object,
-    PropertyAttributes, PropertyKey, Realm, Throw, ThrowCompletionOr, Trace, Value, Visitor, Vm, call,
+    Attribute, DeferGc, ErrorKind, ErrorType, FunctionObject, Gc, MarkedVec, Must, NativeClosure, NativeFunction,
+    Object, PropertyAttributes, PropertyKey, Realm, Throw, ThrowCompletionOr, Trace, Value, Visitor, Vm, call,
     get_iterator_from_method_impl, iterator_to_list,
 };
 use libwasm_engine::runtime::heap::Visitor as StoreVisitor;
@@ -45,6 +45,12 @@ const STACK_SLOT_CAPACITY: usize = 8;
 unsafe impl Trace for ExportedFunction {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         self.function.trace(visitor);
+    }
+}
+
+impl NativeClosure for ExportedFunction {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        call_an_exported_function(vm, self)
     }
 }
 
@@ -105,7 +111,6 @@ pub(crate) fn create_exported_function(vm: &Vm, realm: Gc<Realm>, function: Func
             ty,
             use_stack_slots,
         },
-        |vm: &Vm, function: &ExportedFunction| call_an_exported_function(vm, function),
     );
     let configurable = PropertyAttributes::new(Attribute::CONFIGURABLE);
     object.define_direct_property(vm, &NAMES.length, Value::from_i32(arity), configurable);
