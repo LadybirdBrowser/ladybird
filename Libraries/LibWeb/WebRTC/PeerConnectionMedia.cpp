@@ -81,6 +81,7 @@ void web_rtc_peer_connection_media_on_sender_track_ready(PeerConnectionMedia&, u
 void web_rtc_peer_connection_media_on_video_sender_codec(PeerConnectionMedia&, u64 sender_id, ReadonlyBytes codec, u8 payload_type);
 void web_rtc_peer_connection_media_on_key_frame_requested(PeerConnectionMedia&, u64 sender_id);
 void web_rtc_peer_connection_media_on_encoded_video_frame_received(PeerConnectionMedia&, u64 receiver_id, u32 ssrc, ReadonlySpan<u32> csrcs, u32 rtp_timestamp, u8 payload_type, ReadonlyBytes codec, bool is_key_frame, ReadonlyBytes payload);
+void web_rtc_peer_connection_media_decoded_video_frames(PeerConnectionMedia const&, u32 ssrc, u64* frames, u64* key_frames);
 }
 
 GC::Ref<PeerConnectionMedia> PeerConnectionMedia::create(DOM::EventTarget& relevant_global_object, u64 pc_id)
@@ -507,6 +508,7 @@ GC::Ptr<RTCRtpReceiver> PeerConnectionMedia::stop_receiving(u64 receiver_id)
     m_received_video.remove(receiver_id);
     m_receivers_with_undeliverable_video.remove(receiver_id);
     m_script_transforms_writing_to_receiver.remove(receiver_id);
+    m_decoded_video_frames.remove_all_matching([&](u32, DecodedVideoFrames const& decoded) { return decoded.receiver_id == receiver_id; });
     stop_routing_incoming_audio(m_pc_id, receiver_id);
 
     auto receiver = m_receivers_by_id.take(receiver_id);
@@ -577,6 +579,13 @@ void PeerConnectionMedia::deliver_received_video_written_by(RTCRtpScriptTransfor
     });
 }
 
+void PeerConnectionMedia::decoded_video_frames(u32 ssrc, u64& frames, u64& key_frames) const
+{
+    auto decoded = m_decoded_video_frames.get(ssrc).value_or({});
+    frames = decoded.frames;
+    key_frames = decoded.key_frames;
+}
+
 void PeerConnectionMedia::deliver_received_video_frame(u64 receiver_id, EncodedFrame frame)
 {
     static constexpr u32 VIDEO_RTP_CLOCK_RATE = 90'000;
@@ -614,6 +623,14 @@ void PeerConnectionMedia::deliver_received_video_frame(u64 receiver_id, EncodedF
     if (!source)
         return;
     FrameSourceLog::of(**receiver).delivered_frame(frame.ssrc, frame.rtp_timestamp);
+    // Only a frame that a track gets can be shown.
+    if (source->has_tracks()) {
+        auto& decoded = m_decoded_video_frames.ensure(frame.ssrc);
+        decoded.receiver_id = receiver_id;
+        ++decoded.frames;
+        if (video.is_key_frame)
+            ++decoded.key_frames;
+    }
     source->deliver({
         .codec_id = video.codec,
         .is_key_frame = video.is_key_frame,
@@ -681,6 +698,11 @@ void web_rtc_peer_connection_media_on_key_frame_requested(PeerConnectionMedia& m
 void web_rtc_peer_connection_media_on_encoded_video_frame_received(PeerConnectionMedia& media, u64 receiver_id, u32 ssrc, ReadonlySpan<u32> csrcs, u32 rtp_timestamp, u8 payload_type, ReadonlyBytes codec, bool is_key_frame, ReadonlyBytes payload)
 {
     media.on_encoded_video_frame_received(receiver_id, ssrc, csrcs, rtp_timestamp, payload_type, StringView { codec }, is_key_frame, payload);
+}
+
+void web_rtc_peer_connection_media_decoded_video_frames(PeerConnectionMedia const& media, u32 ssrc, u64* frames, u64* key_frames)
+{
+    media.decoded_video_frames(ssrc, *frames, *key_frames);
 }
 
 }

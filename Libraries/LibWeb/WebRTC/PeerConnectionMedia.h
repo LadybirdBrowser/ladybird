@@ -55,6 +55,7 @@ public:
     void on_sender_track_ready(u64 sender_id, u32 ssrc);
     void on_video_sender_codec(u64 sender_id, StringView codec, u8 payload_type);
     void on_key_frame_requested(u64 sender_id);
+    void decoded_video_frames(u32 ssrc, u64& frames, u64& key_frames) const;
     void on_encoded_video_frame_received(u64 receiver_id, u32 ssrc, ReadonlySpan<u32> csrcs, u32 rtp_timestamp, u8 payload_type, StringView codec, bool is_key_frame, ReadonlyBytes payload);
 
 private:
@@ -81,6 +82,14 @@ private:
         Optional<MonotonicTime> last_key_frame_request_time;
     };
     HashMap<u64, ReceivedVideo> m_received_video;
+    // https://w3c.github.io/webrtc-stats/#dom-rtcinboundrtpstreamstats-framesdecoded
+    // The backend doesn't decode video, so the frames that a receiver's track gets are counted as decoded.
+    struct DecodedVideoFrames {
+        u64 receiver_id { 0 };
+        u64 frames { 0 };
+        u64 key_frames { 0 };
+    };
+    HashMap<u32, DecodedVideoFrames> m_decoded_video_frames;
     HashTable<u64> m_receivers_with_undeliverable_video;
     // The transform whose written frames go to each receiver ID. A receiver can be given another source under another
     // ID while its transform keeps going, and the transform's frames then go to that one.
