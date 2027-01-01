@@ -709,7 +709,8 @@ Optional<Web::PageId> WebContentClient::page_id_for_compositor_context_id(Web::C
 
 Messages::WebContentClient::AllocateCompositorContextIdResponse WebContentClient::allocate_compositor_context_id(Web::PageId page_id, Web::PagePresentationRegistration page_presentation_registration)
 {
-    return allocate_compositor_context(page_id, page_presentation_registration);
+    auto id = allocate_compositor_context(page_id, page_presentation_registration);
+    return { id, Application::the().last_compositor_registration() };
 }
 
 Web::CompositorContextId WebContentClient::allocate_compositor_context(Web::PageId page_id, Web::PagePresentationRegistration page_presentation_registration)
@@ -1022,13 +1023,13 @@ void WebContentClient::destroy_all_compositor_contexts()
     m_compositor_contexts.clear();
 }
 
-ErrorOr<void> WebContentClient::reconnect_to_compositor_process(Badge<Application>)
+ErrorOr<void> WebContentClient::reconnect_to_compositor_process(Badge<Application>, u64 registration)
 {
     if (!is_open())
         return {};
 
     m_compositor_connection_id.clear();
-    TRY(Application::the().connect_web_content_to_compositor(*this));
+    TRY(Application::the().connect_web_content_to_compositor(*this, registration));
     return {};
 }
 
@@ -1038,7 +1039,7 @@ ErrorOr<void> WebContentClient::recreate_compositor_contexts(Badge<Application>)
         return {};
 
     for (auto const& [context_id, page_id] : m_compositor_contexts)
-        TRY(Application::the().try_register_compositor_context(*this, context_id, page_id));
+        TRY(Application::the().try_register_compositor_context(*this, context_id, page_id, true));
 
     return {};
 }

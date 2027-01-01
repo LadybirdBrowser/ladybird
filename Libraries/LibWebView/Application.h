@@ -452,7 +452,7 @@ public:
     Compositing::ScreenshotRequestId begin_webdriver_screenshot_command(u64 command_id, String name, WebContentPage&);
 
     Web::CompositorContextId allocate_compositor_context_id();
-    ErrorOr<void> connect_web_content_to_compositor(WebContentClient&);
+    ErrorOr<void> connect_web_content_to_compositor(WebContentClient&, u64 registration = 0);
     // For a process whose connection ended while the Compositor lives on.
     void reconnect_after_compositor_connection_loss(WebContentClient&);
     // Hands the Compositor its end of a video presentation channel for the renderer. False if the renderer has no
@@ -463,8 +463,9 @@ public:
     u64 compositor_generation() const { return m_compositor_generation; }
     size_t compositor_restart_count() const { return m_compositor_restart_count; }
     void set_compositor_stable_uptime_for_testing(AK::Duration uptime) { m_compositor_stable_uptime = uptime; }
+    u64 last_compositor_registration() const { return m_last_compositor_registration; }
     void register_compositor_context(WebContentClient&, Web::CompositorContextId, Optional<Web::PageId> page_id);
-    ErrorOr<void> try_register_compositor_context(WebContentClient&, Web::CompositorContextId, Optional<Web::PageId> page_id);
+    ErrorOr<void> try_register_compositor_context(WebContentClient&, Web::CompositorContextId, Optional<Web::PageId> page_id, bool replay = false);
     void update_compositor_viewport(Web::CompositorContextId, Gfx::IntSize viewport_size, double device_pixel_ratio, Compositing::WindowResizingInProgress = Compositing::WindowResizingInProgress::No);
     void update_compositor_ui_overlays(Web::CompositorContextId, Compositing::UIOverlays const&);
     void update_compositor_high_dynamic_range_surfaces();
@@ -1023,6 +1024,7 @@ private:
     };
     void complete_webdriver_screenshot_command_if_answered(u64 command_id);
     HashMap<u64, WebDriverScreenshotCommand> m_webdriver_screenshot_commands;
+    u64 m_last_compositor_registration { 0 };
     u64 m_compositor_generation { 0 };
     RefPtr<CompositorPresentationClient> m_compositor_presentation_client;
     u64 m_compositor_presentation_id { 0 };

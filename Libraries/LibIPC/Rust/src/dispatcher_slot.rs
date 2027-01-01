@@ -129,6 +129,10 @@ impl<Local: Endpoint, Peer: Endpoint> ArrivedMessages<'_, Local, Peer> {
         self.dispatcher.as_ref()?.header_of_next_taken_message()
     }
 
+    pub fn peer_is_gone(&self) -> bool {
+        self.remaining.is_over
+    }
+
     /// Leaves the messages that remain, without asking for a dispatch that takes them. The caller has one made.
     pub fn leave_messages(&mut self) {
         self.leaves_messages = true;

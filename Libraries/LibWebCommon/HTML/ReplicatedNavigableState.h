@@ -113,6 +113,7 @@ struct ReplicatedNavigableState {
     bool delays_the_load_event_of_its_container { false };
 
     Optional<Web::CompositorContextId> compositor_context_id;
+    u64 compositor_registration { 0 };
 
     CSS::SizeWithAspectRatio natural_size_of_active_document {};
 };

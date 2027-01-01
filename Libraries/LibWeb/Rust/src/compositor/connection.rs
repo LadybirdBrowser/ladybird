@@ -61,7 +61,7 @@ pub struct CompositorConnection {
 }
 
 impl CompositorConnection {
-    pub(super) fn new(end: ClientEnd, host: FfiCompositorConnectionHost) -> io::Result<Rc<Self>> {
+    pub(super) fn new(end: ClientEnd, host: FfiCompositorConnectionHost, registration: u64) -> io::Result<Rc<Self>> {
         static LAST_SERIAL: AtomicU64 = AtomicU64::new(0);
         let transport = end.into_transport()?;
         let this = Rc::new_cyclic(|this: &Weak<Self>| Self {
@@ -84,6 +84,9 @@ impl CompositorConnection {
             image_decoder_generation: Cell::new(None),
             media_server_generation: Cell::new(None),
         });
+        if registration != 0 {
+            this.post(requests::AfterContextRegistration { registration });
+        }
         start_registering(this.unchecked_poster());
         Ok(this)
     }

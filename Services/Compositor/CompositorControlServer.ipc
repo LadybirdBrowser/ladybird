@@ -20,7 +20,6 @@ endpoint CompositorControlServer
     connect_video_presentation(i32 web_content_connection_id, IPC::ChannelEnd<VideoPresentationClientEndpoint> end) =|
     // Synchronous, so that the browser finds out as it launches the Compositor if that one ends before it is up.
     create_presentation_connection(IPC::ChannelEnd<CompositorPresentationServerEndpoint> client, bool synthesizes_scroll_momentum, bool scrolls_elastically) => (u64 presentation_id)
-    bind_presentation(Web::CompositorContextId context_id, u64 presentation_id) => ()
     // The host handle's kind is None where the presentation has no remote layers.
     create_remote_layer(u64 presentation_id, u64 remote_layer_id) => (Compositing::RemoteLayerHostHandle host_handle)
     destroy_remote_layer(u64 remote_layer_id) =|
@@ -33,7 +32,9 @@ endpoint CompositorControlServer
     await_synchronized_resize_frame(u64 remote_layer_id, u64 token, Gfx::IntSize size) => async ()
     commit_synchronized_resize(u64 remote_layer_id, u64 token) => async ()
 
-    create_context(Web::CompositorContextId context_id, Optional<u64> page_id, i32 web_content_connection_id) => ()
+    create_context(Web::CompositorContextId context_id, Optional<u64> page_id, i32 web_content_connection_id, Optional<u64> presentation_id, u64 registration) =|
+    // Contexts recreated together have registration zero. Their registration ends after nesting and view state.
+    finish_reconnecting(u64 registration) =|
     // Without a parent, the context is no longer nested in one.
     nest_context(Web::CompositorContextId context_id, Optional<Web::CompositorContextId> parent_context_id) =|
     parent_context_for_testing(Web::CompositorContextId context_id) => (bool context_exists, Optional<Web::CompositorContextId> parent_context_id)

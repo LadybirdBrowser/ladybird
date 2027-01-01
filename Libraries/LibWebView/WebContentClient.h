@@ -238,7 +238,7 @@ public:
     void process_did_exit(Badge<Application>);
     void wait_for_exit(Function<void(bool exited)>);
     void did_save_crash_report(ByteString const& report_name);
-    ErrorOr<void> reconnect_to_compositor_process(Badge<Application>);
+    ErrorOr<void> reconnect_to_compositor_process(Badge<Application>, u64 registration);
     ErrorOr<void> recreate_compositor_contexts(Badge<Application>);
     // The user let the page at the URL capture audio. The process's AudioServer hears of the permission before this
     // returns, so a page told afterwards finds it in place.

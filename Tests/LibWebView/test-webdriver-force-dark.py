@@ -259,5 +259,6 @@ def run_test(default):
                 server.server_close()
 
 
-for default in (True, False):
-    run_test(default)
+if __name__ == "__main__":
+    for default in (True, False):
+        run_test(default)

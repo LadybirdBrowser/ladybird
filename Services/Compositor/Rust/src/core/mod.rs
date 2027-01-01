@@ -19,6 +19,7 @@ pub mod messages;
 mod messages_tests;
 mod placeholder_canvases;
 pub mod presenting;
+pub(crate) mod registrations;
 mod remote_layers;
 mod screenshots;
 pub mod still_images;
@@ -78,6 +79,7 @@ pub struct CompositorCore {
     on_event_loop: CoreOnEventLoop,
     host: Rc<Host>,
     browser: RefCell<Option<connections::BrowserConnection>>,
+    registrations: registrations::Registrations,
     raster: RasterHost,
     video_sinks: Rc<VideoSinks>,
     still_images: still_images::StillImages,
@@ -230,6 +232,7 @@ impl CompositorCore {
             on_event_loop,
             host,
             browser: RefCell::default(),
+            registrations: registrations::Registrations::default(),
             raster,
             video_sinks,
             still_images: still_images::StillImages::default(),
@@ -295,7 +298,8 @@ impl CompositorCore {
         let _entered = Entered::new(&self.is_entered);
 
         assert!(!self.contexts.contains_key(&context_id));
-        self.display_list_chunk_stores.begin_context(context_id);
+        self.display_list_chunk_stores
+            .begin_context(web_content_client_id, context_id);
         if let Some(page_id) = page_id {
             assert!(page_id > 0);
             assert_eq!(context_id.0, page_id);
@@ -340,6 +344,7 @@ impl CompositorCore {
             .map(|context| context.borrow().web_content_client_id());
         self.presenting.remove(&context_id);
         if let Some(client) = client {
+            self.display_list_chunk_stores.forget_context(client, context_id);
             self.context_no_longer_draws_still_images(client, context_id);
         }
         self.forget_animated_images_in_view_of(context_id);
@@ -347,7 +352,6 @@ impl CompositorCore {
         self.forget_hidden_root_context(context_id);
         self.host
             .destroy_timers(|timer| matches!(timer, Timer::Context(id, _) if *id == context_id));
-        self.display_list_chunk_stores.forget_context(context_id);
         self.update_scroll_capabilities(now);
         self.schedule_update_of_unpainted_video_sinks_if_needed();
         self.finish_entry(now);
@@ -356,6 +360,8 @@ impl CompositorCore {
     }
 
     pub fn forget_web_content_client(&mut self, client: WebContentClientId, now: MonotonicTime) {
+        self.registrations.forget(registrations::Source::WebContent(client));
+        self.registrations.forget(registrations::Source::RenderClock(client));
         self.client_work_queues.forget_client(client);
         self.display_list_chunk_stores.forget_client(client);
         self.canvas_2d_contexts().forget_client(client);
@@ -534,6 +540,8 @@ impl CompositorCore {
             self.unbind_presentation_inner(context_id, now);
         }
         self.presentations.borrow_mut().remove(&presentation_id);
+        self.registrations
+            .forget(registrations::Source::Presentation(presentation_id));
         self.host.forget_presentation(presentation_id);
         self.finish_entry(now);
     }

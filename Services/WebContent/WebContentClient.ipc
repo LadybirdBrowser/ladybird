@@ -97,7 +97,7 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_request_blob_url_entry_origin(Utf16String url) => (Optional<URL::Origin> origin)
     did_retain_blob_url_token(Web::HTML::CrossProcessId navigable_id, URL::BlobURLEntry::Token token) =|
 
-    [NotRouted] allocate_compositor_context_id(Web::PageId page_id, Web::PagePresentationRegistration page_presentation_registration) => (Web::CompositorContextId context_id)
+    [NotRouted] allocate_compositor_context_id(Web::PageId page_id, Web::PagePresentationRegistration page_presentation_registration) => (Web::CompositorContextId context_id, u64 registration)
     did_destroy_compositor_context(Web::CompositorContextId context_id) =|
     did_lose_compositor_connection(i32 connection_id) =|
 

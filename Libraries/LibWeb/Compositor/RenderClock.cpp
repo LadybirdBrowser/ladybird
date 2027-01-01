@@ -10,9 +10,9 @@
 
 namespace Web::Compositor {
 
-void attach_render_clock(IPC::ChannelEnd<RenderClockClientEndpoint> const& end)
+void attach_render_clock(IPC::ChannelEnd<RenderClockClientEndpoint> const& end, u64 registration)
 {
-    if (auto result = end.handle().hand_over_to_rust([](auto handle) { RustFFI::render_clock_attach(handle); }); result.is_error())
+    if (auto result = end.handle().hand_over_to_rust([registration](auto handle) { RustFFI::render_clock_attach(handle, registration); }); result.is_error())
         dbgln("Failed to attach the render clock to the compositor: {}", result.error());
 }
 

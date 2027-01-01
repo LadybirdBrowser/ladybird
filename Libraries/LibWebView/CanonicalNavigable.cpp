@@ -1597,6 +1597,7 @@ Optional<Web::HTML::ReplicatedNavigableState> CanonicalNavigable::replicated_sta
         .container = m_container.has_value() ? m_container->replicated_state() : Web::HTML::ReplicatedContainerState {},
         .delays_the_load_event_of_its_container = hosted_state.delays_the_load_event_of_its_container,
         .compositor_context_id = hosted_state.compositor_context_id,
+        .compositor_registration = hosted_state.compositor_context_id.has_value() && Application::is_initialized() ? Application::the().last_compositor_registration() : 0,
         .natural_size_of_active_document = hosted_state.natural_size_of_active_document,
     };
 }

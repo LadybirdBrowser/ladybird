@@ -98,7 +98,7 @@ static void paint_contexts_for_screenshot(ReadonlySpan<u64> context_ids)
     HTML::main_thread_event_loop().take_committed_frames_in();
 }
 
-ErrorOr<NonnullRefPtr<CompositorConnection>> CompositorConnection::create(IPC::ChannelEnd<CompositorWebContentClientEndpoint> const& end, CompositorConnectionClient& client)
+ErrorOr<NonnullRefPtr<CompositorConnection>> CompositorConnection::create(IPC::ChannelEnd<CompositorWebContentClientEndpoint> const& end, CompositorConnectionClient& client, u64 registration)
 {
     RustFFI::FfiCompositorConnectionHost host {
         .client = &client,
@@ -116,7 +116,7 @@ ErrorOr<NonnullRefPtr<CompositorConnection>> CompositorConnection::create(IPC::C
         .placeholder_canvas_committed = web_html_placeholder_canvas_frame_committed,
     };
     CompositorConnection const* connection = nullptr;
-    TRY(end.handle().hand_over_to_rust([&](auto handle) { connection = RustFFI::compositor_connection_create(handle, host); }));
+    TRY(end.handle().hand_over_to_rust([&](auto handle) { connection = RustFFI::compositor_connection_create(handle, host, registration); }));
     if (!connection)
         return Error::from_string_literal("Could not take up a connection to the compositor");
     return adopt_ref(const_cast<CompositorConnection&>(*connection));
@@ -145,6 +145,12 @@ bool CompositorConnection::can_reach_compositor() const
 void CompositorConnection::stop_telling_client() const
 {
     RustFFI::compositor_connection_stop_telling_host(this);
+}
+
+void CompositorConnection::after_context_registration(u64 registration) const
+{
+    RustFFI::compositor_connection_after_context_registration(this, registration);
+    RustFFI::render_clock_after_context_registration(registration);
 }
 
 void CompositorConnection::present_frames() const
