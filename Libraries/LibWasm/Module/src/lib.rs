@@ -9,6 +9,7 @@
 //! on, and the engine re-exports it.
 
 pub mod abi;
+pub mod encoder;
 pub mod error;
 pub mod instruction_tables;
 pub mod limits;

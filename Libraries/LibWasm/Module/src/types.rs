@@ -409,4 +409,15 @@ impl TypeCanonicalizer {
         });
         (first..first + count).collect()
     }
+
+    /// How many types each recursion group has, in the order of the identities of the types.
+    pub fn group_sizes(&self) -> Vec<u32> {
+        let mut groups: Vec<_> = self
+            .groups
+            .iter()
+            .map(|(group, &first)| (first, group.len() as u32))
+            .collect();
+        groups.sort_unstable();
+        groups.into_iter().map(|(_, size)| size).collect()
+    }
 }

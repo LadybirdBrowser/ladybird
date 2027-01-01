@@ -595,3 +595,41 @@ fn knows_the_types_of_its_own_identities() {
     assert!(store.knows_type(reference_to(0)));
     assert!(!store.knows_type(reference_to(1)));
 }
+
+#[test]
+fn the_types_of_a_store_are_a_module_in_which_each_has_its_identity_as_index() {
+    use libwasm_engine::encoder::module_of_types;
+    use libwasm_engine::types::{CompositeType, FieldType, HeapType, RefType, StorageType, SubType, ValType};
+    let node_before = |next| SubType {
+        is_final: true,
+        supertypes: vec![],
+        composite: CompositeType::Struct(vec![FieldType {
+            storage: StorageType::Val(ValType::Ref(RefType::new(true, HeapType::Concrete(next)))),
+            mutable: true,
+        }]),
+    };
+    let nodes_of_two_types = module_of_types(&[node_before(1), node_before(0)], &[2]);
+    let nodes_of_one_type = module_of_types(&[node_before(0)], &[1]);
+
+    let mut store = Store::new();
+    instantiate(&mut store, "basics.wasm");
+    for module in [&nodes_of_two_types, &nodes_of_one_type, &nodes_of_two_types] {
+        store.module_type_identities(&libwasm_engine::compile(module).unwrap());
+    }
+    instantiate(&mut store, "wide_calls.wasm");
+
+    let module = libwasm_engine::compile(&store.types_as_module().unwrap()).unwrap();
+    let identities = store.module_type_identities(&module);
+    assert!(identities.len() >= 10);
+    assert!(identities.iter().copied().eq(0..module.types.len() as u32));
+    for (identity, ty) in identities.into_iter().zip(&module.types) {
+        assert_eq!(store.type_with_identity(identity), Some(ty));
+    }
+
+    // Host code can give a tag more parameters than a module may.
+    store.allocate_tag(libwasm_engine::types::FuncType {
+        params: vec![ValType::I32; 1001],
+        results: vec![],
+    });
+    assert!(store.types_as_module().is_err());
+}

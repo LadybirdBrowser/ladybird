@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::compile;
+use crate::{Module, compile};
 use std::path::Path;
 
 fn check(name: &str, bytes: &[u8]) {
@@ -48,10 +48,9 @@ fn module(memory: &[u8], code: &[u8]) -> Vec<u8> {
 const MEMORY32: &[u8] = &[0, 1];
 const MEMORY64: &[u8] = &[4, 1];
 
-#[test]
-fn restores_the_fixture_modules() {
+/// Calls `check` with the path, the bytes and the module of each fixture that is valid.
+pub(crate) fn for_each_fixture_module(mut check: impl FnMut(&Path, &[u8], Module)) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let mut quickened_count = 0;
     for directory in [
         "Libraries/LibWasm/Engine/tests/fixtures",
         "Libraries/LibWasm/Tests/Fixtures/Modules",
@@ -65,11 +64,19 @@ fn restores_the_fixture_modules() {
             }
             let bytes = std::fs::read(&path).unwrap();
             if let Ok(module) = compile(&bytes) {
-                quickened_count += usize::from(*module.bytes != *bytes);
-                check(path.to_str().unwrap(), &bytes);
+                check(&path, &bytes, module);
             }
         }
     }
+}
+
+#[test]
+fn restores_the_fixture_modules() {
+    let mut quickened_count = 0;
+    for_each_fixture_module(|path, bytes, module| {
+        quickened_count += usize::from(*module.bytes != *bytes);
+        check(path.to_str().unwrap(), bytes);
+    });
     assert!(quickened_count >= 10);
 }
 
