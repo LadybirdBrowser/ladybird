@@ -87,24 +87,68 @@ TEST_CASE(routing_identity)
     EXPECT_EQ(WebView::Profile::routing_identifier("/profiles/default"sv).length(), 32u);
 }
 
-#if defined(AK_OS_LINUX)
+#if !defined(AK_OS_MACOS)
+static constexpr auto pid_file_name = "Ladybird.pid"sv;
+
+static void write_file(LexicalPath const& path, StringView contents)
+{
+    auto file = MUST(Core::File::open(path.string(), Core::File::OpenMode::Write));
+    MUST(file->write_until_depleted(contents));
+}
+
+static void expect_browser_starts(WebView::BrowserProcess& browser_process, LexicalPath const& runtime)
+{
+    auto disposition = TRY_OR_FAIL(browser_process.connect({}, WebView::NewWindow::No, runtime.string(), "test-profile"sv, {}, {}));
+    EXPECT_EQ(disposition, WebView::BrowserProcess::ProcessDisposition::ContinueMainProcess);
+}
+
 TEST_CASE(startup_recovers_when_stale_pid_matches_current_process)
 {
     Test::TemporaryDirectory runtime { "TestProfile"sv };
-    {
-        // An earlier browser in another PID namespace can leave behind a PID file that matches ours.
-        auto pid_file = TRY_OR_FAIL(Core::File::open(runtime.path().append("Ladybird.pid"sv).string(), Core::File::OpenMode::Write));
-        TRY_OR_FAIL(pid_file->write_until_depleted(ByteString::number(Core::System::getpid())));
-    }
+    // An earlier browser in another PID namespace can leave behind a PID file that matches ours.
+    write_file(runtime.path().append(pid_file_name), ByteString::number(Core::System::getpid()));
 
     Core::EventLoop loop;
     WebView::BrowserProcess browser_process;
-    auto disposition = TRY_OR_FAIL(browser_process.connect({}, WebView::NewWindow::No, runtime.path().string(), "test-profile"sv, {}, {}));
-    EXPECT_EQ(disposition, WebView::BrowserProcess::ProcessDisposition::ContinueMainProcess);
+    expect_browser_starts(browser_process, runtime.path());
 }
-#endif
 
-#if !defined(AK_OS_MACOS)
+#    if defined(AK_OS_WINDOWS)
+static ErrorOr<Core::Process> spawn_program_that_is_not_a_browser()
+{
+    return Core::Process::spawn("C:\\Windows\\System32\\PING.EXE"sv, Array { "-n"sv, "60"sv, "127.0.0.1"sv });
+}
+
+TEST_CASE(startup_recovers_when_the_pid_of_a_browser_that_is_gone_was_reused)
+{
+    auto other_program = TRY_OR_FAIL(spawn_program_that_is_not_a_browser());
+    ScopeGuard end_other_program = [&] { MUST(other_program.terminate(Core::Process::TerminationMode::Forceful)); };
+    Test::TemporaryDirectory runtime { "TestProfile"sv };
+    auto pid_path = runtime.path().append(pid_file_name);
+    write_file(pid_path, ByteString::number(other_program.pid()));
+    TRY_OR_FAIL(FileSystem::set_modification_time(pid_path.string(), UnixDateTime::now() - AK::Duration::from_seconds(60)));
+
+    Core::EventLoop loop;
+    WebView::BrowserProcess browser_process;
+    expect_browser_starts(browser_process, runtime.path());
+}
+
+// An installation at another path can run as the browser of the same profile.
+TEST_CASE(startup_leaves_the_profile_to_a_browser_with_another_executable)
+{
+    auto other_program = TRY_OR_FAIL(spawn_program_that_is_not_a_browser());
+    ScopeGuard end_other_program = [&] { MUST(other_program.terminate(Core::Process::TerminationMode::Forceful)); };
+    Test::TemporaryDirectory runtime { "TestProfile"sv };
+    auto pid_path = runtime.path().append(pid_file_name);
+    write_file(pid_path, ByteString::number(other_program.pid()));
+
+    Core::EventLoop loop;
+    WebView::BrowserProcess browser_process;
+    EXPECT(browser_process.connect({}, WebView::NewWindow::No, runtime.path().string(), "test-profile"sv, {}, {}).is_error());
+    EXPECT(FileSystem::exists(pid_path.string()));
+}
+#    endif
+
 static constexpr auto closing_browser_runtime_variable = "TEST_PROFILE_CLOSING_BROWSER_RUNTIME"sv;
 
 static bool wait_for_file_with_content(ByteString const& path)

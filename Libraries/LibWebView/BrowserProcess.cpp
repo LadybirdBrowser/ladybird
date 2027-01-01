@@ -139,16 +139,26 @@ static bool wait_for_process_to_be_gone(pid_t pid, AK::Duration timeout)
     return true;
 }
 
-#if !defined(AK_OS_WINDOWS)
 // How long another process that is starting on the profile gets to finish. That takes it no longer than a handover to
 // a browser that is still starting and the end of an unresponsive browser do.
 static constexpr auto startup_lock_timeout = AK::Duration::from_seconds(40);
 
-#    if defined(AK_OS_MACOS)
+static ErrorOr<bool> lock_until(Core::File& file, MonotonicTime deadline)
+{
+    while (!TRY(file.try_lock_until_closed())) {
+        if (MonotonicTime::now() >= deadline)
+            return false;
+        (void)Core::System::sleep_ms(10);
+    }
+    return true;
+}
+
+#if defined(AK_OS_MACOS) || defined(AK_OS_WINDOWS)
 // Whether the process with this PID was there when the file was written. A browser writes its PID file after it
 // starts, so a process that started later only got the PID of a browser that is gone. We only say yes when we know.
 static bool process_may_have_written_file(pid_t pid, StringView path)
 {
+#    if defined(AK_OS_MACOS)
     auto file_status = Core::System::stat(path);
     if (file_status.is_error())
         return false;
@@ -160,9 +170,32 @@ static bool process_may_have_written_file(pid_t pid, StringView path)
     auto const& start_time = info.kp_proc.p_starttime;
     auto process_started_at = UnixDateTime::from_microseconds_since_epoch(static_cast<i64>(start_time.tv_sec) * 1'000'000 + start_time.tv_usec);
     return process_started_at <= UnixDateTime::from_unix_timespec(file_status.value().st_mtimespec);
-}
+#    else
+    auto wide_path = to_wide_string(path);
+    WIN32_FILE_ATTRIBUTE_DATA file {};
+    if (wide_path.is_error() || !GetFileAttributesExW(wide_path.value().data(), GetFileExInfoStandard, &file))
+        return false;
+    auto process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (process == nullptr)
+        return false;
+    ScopeGuard close_process = [&] { CloseHandle(process); };
+    FILETIME started_at {};
+    FILETIME exited_at {};
+    FILETIME kernel_time {};
+    FILETIME user_time {};
+    if (!GetProcessTimes(process, &started_at, &exited_at, &kernel_time, &user_time))
+        return false;
+    auto to_milliseconds = [](FILETIME time) {
+        return static_cast<i64>(((static_cast<u64>(time.dwHighDateTime) << 32) | time.dwLowDateTime) / 10'000);
+    };
+    // NB: The time of a file comes from a coarser clock, which can be a little behind.
+    static constexpr i64 tolerance_in_milliseconds = 100;
+    return to_milliseconds(started_at) <= to_milliseconds(file.ftLastWriteTime) + tolerance_in_milliseconds;
 #    endif
+}
+#endif
 
+#if !defined(AK_OS_WINDOWS)
 #    if !defined(AK_OS_MACOS)
 // Whether the process with this PID can be a browser, as far as we can tell. A process that runs another program is
 // not, and only got the PID of a browser that is gone.
@@ -185,19 +218,6 @@ static bool process_may_be_a_browser([[maybe_unused]] pid_t pid)
     return true;
 }
 #    endif
-
-static ErrorOr<bool> lock_until(int fd, MonotonicTime deadline)
-{
-    for (;;) {
-        if (flock(fd, LOCK_EX | LOCK_NB) == 0)
-            return true;
-        if (errno != EWOULDBLOCK && errno != EINTR)
-            return Error::from_syscall("flock"sv, errno);
-        if (MonotonicTime::now() >= deadline)
-            return false;
-        usleep(10'000);
-    }
-}
 
 // Whether the browser is gone after this. One that is not still has the profile.
 static bool end_browser(pid_t pid)
@@ -246,25 +266,15 @@ ErrorOr<BrowserProcess::ProcessDisposition> BrowserProcess::connect(Vector<ByteS
 
     auto startup_lock_path = LexicalPath::join(runtime_directory, "startup.lock"sv).string();
     auto startup_lock = TRY(Core::File::open(startup_lock_path, Core::File::OpenMode::ReadWrite));
-    bool has_startup_lock = true;
-#if defined(AK_OS_WINDOWS)
-    // FIXME: Stop waiting after a while, as on the other platforms.
-    OVERLAPPED overlapped {};
-    if (!LockFileEx(startup_lock->handle().native(), LOCKFILE_EXCLUSIVE_LOCK, 0, MAXDWORD, MAXDWORD, &overlapped))
-        return Error::from_windows_error();
-#else
     // NB: Whoever has the lock is starting on this profile as well. We do not wait for it here, as one that is stuck
     //     would keep every later launch waiting, with nothing to show the user. Without the lock, we can still reach
     //     a browser that is already running. Becoming the browser of the profile takes the lock, or two processes
     //     could both do it, so that is what we wait for the lock for.
-    has_startup_lock = TRY(lock_until(startup_lock->fd(), MonotonicTime::now()));
-#endif
+    bool has_startup_lock = TRY(startup_lock->try_lock_until_closed());
     auto wait_for_startup_lock = [&]() -> ErrorOr<void> {
-#if !defined(AK_OS_WINDOWS)
-        if (!TRY(lock_until(startup_lock->fd(), MonotonicTime::now() + startup_lock_timeout)))
+        if (!TRY(lock_until(*startup_lock, MonotonicTime::now() + startup_lock_timeout)))
             return Error::from_string_literal("Another process has been starting on this profile for too long");
         has_startup_lock = true;
-#endif
         return {};
     };
 
@@ -316,21 +326,18 @@ ErrorOr<BrowserProcess::ProcessDisposition> BrowserProcess::connect(Vector<ByteS
         // NB: A dropped handover connection does not tell us whether the process in the PID file
         //     is gone. That process has to be gone before its files are taken to be left over, unless we know that it
         //     is some other process that got the PID of a browser that is gone.
-#    if !defined(AK_OS_WINDOWS)
-        bool can_wait_for_recorded_pid = true;
-#        if defined(AK_OS_LINUX)
-        // NB: A crash can leave Ladybird.pid behind. If the next Hub gets that PID and finds no handover listener,
-        //     waiting for the recorded process to exit would make the Hub wait for itself.
-        can_wait_for_recorded_pid = *pid != Core::System::getpid();
-#        endif
-        if (result.handover == Handover::NoServer && can_wait_for_recorded_pid)
-            result.handover = Handover::BrowserIsGone;
-        if (result.handover == Handover::BrowserIsGone && !result.browser_pid.has_value() && process_may_be_a_browser(*pid))
-            result.browser_pid = *pid;
+#    if defined(AK_OS_WINDOWS)
+        // NB: A process that answered is the browser. One that nothing listens for may be, unless it started too late.
+        auto recorded_process_may_be_the_browser = result.handover != Handover::NoServer || process_may_have_written_file(*pid, pid_path);
 #    else
-        if (result.handover == Handover::BrowserIsGone)
-            result.browser_pid = *pid;
+        auto recorded_process_may_be_the_browser = process_may_be_a_browser(*pid);
 #    endif
+        // NB: A crash can leave Ladybird.pid behind. If the next browser gets that PID and finds no handover listener,
+        //     waiting for the recorded process to exit would make that browser wait for itself.
+        if (result.handover == Handover::NoServer && *pid != Core::System::getpid())
+            result.handover = Handover::BrowserIsGone;
+        if (result.handover == Handover::BrowserIsGone && !result.browser_pid.has_value() && recorded_process_may_be_the_browser)
+            result.browser_pid = *pid;
 #endif
         if (result.handover == Handover::Done)
             return ProcessDisposition::ExitProcess;
@@ -454,13 +461,23 @@ ErrorOr<BrowserProcess::HandoverResult> BrowserProcess::connect_as_client(pid_t 
     return HandoverResult { hand_over(*client, raw_urls, new_window, handover_timeout), pid };
 }
 #else
+static bool nothing_listens_on_socket(Error const& connect_error)
+{
+#    if defined(AK_OS_WINDOWS)
+    // NB: This is the error for a socket that does not exist, too.
+    return connect_error.is_windows_error() && connect_error.code() == WSAECONNREFUSED;
+#    else
+    return connect_error.is_errno() && (connect_error.code() == ECONNREFUSED || connect_error.code() == ENOENT);
+#    endif
+}
+
 ErrorOr<BrowserProcess::HandoverResult> BrowserProcess::connect_as_client(ByteString const& socket_path, Vector<ByteString> const& raw_urls, NewWindow new_window, AK::Duration handover_timeout)
 {
     auto socket = Core::LocalSocket::connect(socket_path);
     if (socket.is_error()) {
         // Nothing listens on a socket that a browser left behind. A browser makes its socket before its PID file and
         // removes it after, so a PID file without a socket is left behind as well.
-        if (socket.error().is_errno() && (socket.error().code() == ECONNREFUSED || socket.error().code() == ENOENT))
+        if (nothing_listens_on_socket(socket.error()))
             return HandoverResult { Handover::NoServer };
         return socket.release_error();
     }
