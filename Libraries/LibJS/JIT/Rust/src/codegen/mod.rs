@@ -3216,13 +3216,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             1,
             Field::Bits(1),
         ));
-        self.emit_constant_fields_with_vector(
-            NewMemory::Frame(self.pinned.frame),
-            value,
-            &mut fields,
-            Some(vector),
-            &[],
-        )?;
+        self.emit_constant_fields_with_vector(NewMemory::Frame(self.pinned.frame), value, &mut fields, vector, &[])?;
         self.spare_fields = fields;
         Ok(())
     }

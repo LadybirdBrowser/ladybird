@@ -810,7 +810,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             NewMemory::Frame(callee_frame),
             scratch,
             &mut constants,
-            Some(M::ARGUMENT_FPRS[0]),
+            M::ARGUMENT_FPRS[0],
             &[],
         )?;
         self.spare_fields = constants;
@@ -1205,7 +1205,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             NewMemory::Frame(native_frame),
             temp,
             &mut constants,
-            Some(M::ARGUMENT_FPRS[0]),
+            M::ARGUMENT_FPRS[0],
             &[],
         )?;
         self.spare_fields = constants;

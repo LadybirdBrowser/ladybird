@@ -1291,7 +1291,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             NewMemory::Frame(callee_frame),
             temp,
             &mut constants,
-            Some(M::ARGUMENT_FPRS[0]),
+            M::ARGUMENT_FPRS[0],
             &overwritten,
         )?;
         self.spare_fields = constants;
@@ -1619,13 +1619,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 .filter(|(offset, _, _)| !overwritten.contains(&Some(*offset))),
         );
         super::allocation::hold_image_slots(&mut fields, &self.snapshot[template.slots])?;
-        self.emit_constant_fields_with_vector(
-            NewMemory::Cell(new_cell),
-            temp,
-            &mut fields,
-            Some(M::ARGUMENT_FPRS[0]),
-            &[],
-        )?;
+        self.emit_constant_fields_with_vector(NewMemory::Cell(new_cell), temp, &mut fields, M::ARGUMENT_FPRS[0], &[])?;
         self.spare_fields = fields;
         if template.inline_values_offset != 0 {
             self.masm
@@ -2622,7 +2616,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             NewMemory::Frame(new_frame),
             temp,
             &mut constants,
-            Some(Self::lowering_fpr(0)),
+            Self::lowering_fpr(0),
             &[],
         )?;
         self.spare_fields = constants;
@@ -2674,19 +2668,18 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     }
 
     /// Stores the constant `fields` of `memory`, merging adjacent ones
-    /// into wide stores. Clobbers `temp`.
+    /// into wide stores. Clobbers `temp` and the first lowering FPR.
     pub(super) fn emit_constant_fields(
         &mut self,
         memory: NewMemory,
         temp: Gpr,
         fields: &mut [ConstantField],
     ) -> Result<(), CompileFailure> {
-        self.emit_constant_fields_with_vector(memory, temp, fields, None, &[])
+        self.emit_constant_fields_with_vector(memory, temp, fields, Self::lowering_fpr(0), &[])
     }
 
-    /// Like `emit_constant_fields()`, also storing 16 bytes at a time from
-    /// the constant pool through `vector` where that takes fewer
-    /// instructions. The 8-byte fields at the offsets `overwritten`, which
+    /// Like `emit_constant_fields()`, with an explicit vector register.
+    /// The 8-byte fields at the offsets `overwritten`, which
     /// the caller stores afterwards, may get any value. Clobbers `temp` and
     /// `vector`.
     pub(super) fn emit_constant_fields_with_vector(
@@ -2694,7 +2687,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         memory: NewMemory,
         temp: Gpr,
         fields: &mut [ConstantField],
-        vector: Option<Fpr>,
+        vector: Fpr,
         overwritten: &[u32],
     ) -> Result<(), CompileFailure> {
         fields.sort_unstable_by_key(|(offset, _, _)| *offset);
@@ -2745,10 +2738,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 // NB: A 16-byte store takes one instruction and a load from the
                 //     constant pool, which pays off when its words do not all
                 //     fit store immediates.
-                if let Some(vector) = vector
-                    && remaining >= 16
-                    && offset.is_multiple_of(8)
-                {
+                if remaining >= 16 && offset.is_multiple_of(8) {
                     let chunk = u128::from_le_bytes(bytes[index..index + 16].try_into().expect("16 bytes"));
                     // NB: A load pays off sooner if the same 16 bytes follow. Looking at one repeat is enough to tell.
                     let repeats = bytes[index..]
@@ -2784,10 +2774,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                     8 if overwritten.contains(&offset) || stored_as_cell(offset, 8) => {}
                     8 if i32::try_from(bits as i64).is_ok() => self.masm.store_imm64(&address, bits),
                     // NB: The low half of the held vector stores as a double.
-                    8 if held != Some(bits)
-                        && let Some(vector) = vector
-                        && held_vector.is_some_and(|held_vector| held_vector as u64 == bits) =>
-                    {
+                    8 if held != Some(bits) && held_vector.is_some_and(|held_vector| held_vector as u64 == bits) => {
                         self.masm.store_double(&address, vector);
                     }
                     8 => {
