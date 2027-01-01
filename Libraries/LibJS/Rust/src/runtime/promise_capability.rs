@@ -233,10 +233,8 @@ pub fn new_promise_capability(vm: &Vm, constructor: Value) -> ThrowCompletionOr<
 
     // 2. NOTE: C is assumed to be a constructor function that supports the parameter conventions of the Promise constructor (see 27.2.3.1).
 
-    // OPTIMIZATION: Constructing the intrinsic Promise only creates a Promise and its resolving functions before invoking
-    //               the executor below. Create the resulting capability directly to avoid the temporary executor closure.
-    if constructor.as_function() == realm.intrinsics().promise_constructor(vm).upcast() {
-        let promise = Promise::create(vm, realm);
+    // OPTIMIZATION: If only the built-in constructor would see the executor, make the capability directly.
+    if let Some(promise) = Promise::try_create_from_constructor(vm, realm, constructor.as_object()) {
         let resolving_functions = promise.create_resolving_functions(vm);
         return Ok(PromiseCapability::create(
             vm,

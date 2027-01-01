@@ -15,6 +15,7 @@ use crate::gc::defer_gc::DeferGc;
 use crate::gc::heap_function::create_heap_function;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::function_object::EcmascriptFunctionObject;
 use crate::layout::member::{NullableMember, RecordedCell};
 use crate::layout::object::Object;
 use crate::layout::value::Value;
@@ -68,10 +69,8 @@ pub fn promise_resolve(vm: &Vm, constructor: Gc<Object>, value: Value) -> ThrowC
         }
     }
 
-    // OPTIMIZATION: The resolving functions of the capability of an intrinsic Promise do not escape, so the promise is
-    //               created and resolved directly instead of allocating them.
-    if constructor == realm.intrinsics().promise_constructor(vm).upcast() {
-        let promise = Promise::create(vm, realm);
+    // OPTIMIZATION: When the resolving functions cannot escape we can resolve the promise directly.
+    if let Some(promise) = Promise::try_create_from_constructor(vm, realm, constructor) {
         promise.resolve(vm, value);
         return Ok(promise.upcast());
     }
@@ -107,7 +106,7 @@ impl FastPathCaller {
     }
 
     #[inline]
-    pub(crate) fn promise_then_is_unchanged(self, vm: &Vm, realm: Gc<Realm>) -> bool {
+    fn promise_then_is_unchanged(self, vm: &Vm, realm: Gc<Realm>) -> bool {
         match self {
             FastPathCaller::Builtin => realm_watchpoints::promise_then_is_unchanged(vm, realm),
             FastPathCaller::JitHelper => realm_watchpoints::promise_then_is_known_unchanged(realm),
@@ -141,6 +140,12 @@ pub(crate) fn is_plain_promise(vm: &Vm, realm: Gc<Realm>, promise: &Promise, cal
 pub(crate) fn is_plain_promise_to_then(vm: &Vm, realm: Gc<Realm>, promise: &Promise, caller: FastPathCaller) -> bool {
     is_plain_promise(vm, realm, promise, caller)
         && !(caller == FastPathCaller::JitHelper && promise.state() == PromiseState::Rejected && !promise.is_handled())
+}
+
+/// Whether Invoke(promise, "then", ...) can go straight to PerformPromiseThen.
+#[inline]
+pub(super) fn can_invoke_intrinsic_then(vm: &Vm, realm: Gc<Realm>, promise: &Promise, caller: FastPathCaller) -> bool {
+    is_plain_promise_to_then(vm, realm, promise, caller) && caller.promise_then_is_unchanged(vm, realm)
 }
 
 /// The promise `value` is, if it is one.
@@ -382,6 +387,34 @@ impl Promise {
         let shape = realm.intrinsics().new_promise_shape(vm);
         // NB: Promises have nothing to initialize.
         allocate_object(vm, |_| Promise::new_with_shape(shape))
+    }
+
+    /// NewPromiseCapability can create the promise directly when construction cannot run any
+    /// user code and the executor cannot escape.
+    #[inline]
+    pub(crate) fn try_create_from_constructor(
+        vm: &Vm,
+        realm: Gc<Realm>,
+        constructor: Gc<Object>,
+    ) -> Option<Gc<Promise>> {
+        let intrinsic = realm.intrinsics().promise_constructor(vm);
+        if constructor == intrinsic.upcast() {
+            return Some(Self::create(vm, realm));
+        }
+
+        // OPTIMIZATION: The default constructor of a derived class without instance elements
+        //               forwards its arguments to its superclass. The class's "prototype" is
+        //               a non-writable, non-configurable data property holding its home object.
+        let function = constructor.downcast::<EcmascriptFunctionObject>()?;
+        if function.prototype() != Some(intrinsic.upcast())
+            || function.realm() != Some(realm)
+            || vm.debugging_enabled()
+            || !function.shared_data().is_forwarding_constructor()
+        {
+            return None;
+        }
+        let prototype = function.home_object()?;
+        Some(allocate_object(vm, |defer| Self::new(defer, vm, realm, prototype)))
     }
 
     pub fn new(_: &DeferGc<'_>, vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) -> Promise {

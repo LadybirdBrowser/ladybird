@@ -716,6 +716,17 @@ impl SharedFunctionInstanceData {
         self.metadata_bit(asm_call_metadata::IS_CLASS_CONSTRUCTOR)
     }
 
+    /// A default derived constructor with no instance elements just forwards to its superclass.
+    pub(crate) fn is_forwarding_constructor(&self) -> bool {
+        use libjs_parser::columns::function_flag;
+
+        self.constructor_kind() == ConstructorKind::Derived
+            && self.payload().is_some_and(|payload| {
+                payload.script.index.flags[payload.row.0 as usize] & function_flag::DEFAULT_CONSTRUCTOR != 0
+                    && payload.instance_elements.is_none()
+            })
+    }
+
     pub fn constructor_kind(&self) -> ConstructorKind {
         if self.metadata_bit(asm_call_metadata::IS_DERIVED_CONSTRUCTOR) {
             ConstructorKind::Derived

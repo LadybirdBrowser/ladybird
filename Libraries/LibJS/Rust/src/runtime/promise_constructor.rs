@@ -8,7 +8,6 @@ use core::cell::Cell;
 use libgc_api::Trace;
 
 use crate::gc::heap_function::create_heap_function;
-use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -23,6 +22,7 @@ use crate::runtime::completion::{Must, Throw, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
+use crate::runtime::function_prototype::with_arguments_after_the_first;
 use crate::runtime::iterator::{
     IteratorHint, IteratorRecordImpl, get_iterator_impl, iterator_close, iterator_step_value,
 };
@@ -712,6 +712,17 @@ impl PromiseConstructor {
         // 1. Let C be the this value.
         let constructor = vm.this_value().to_object(vm)?;
 
+        Self::reject_with_constructor(vm, constructor, reason)
+    }
+
+    fn reject_with_constructor(vm: &Vm, constructor: Gc<Object>, reason: Value) -> ThrowCompletionOr<Value> {
+        // OPTIMIZATION: When the resolving functions cannot escape we can reject the promise directly.
+        let realm = vm.current_realm().expect("there is a current realm");
+        if let Some(promise) = Promise::try_create_from_constructor(vm, realm, constructor) {
+            promise.reject(vm, reason);
+            return Ok(Value::from_object(promise));
+        }
+
         // 2. Let promiseCapability be ? NewPromiseCapability(C).
         let promise_capability = new_promise_capability(vm, Value::from_object(constructor))?;
 
@@ -741,10 +752,6 @@ impl PromiseConstructor {
     // 27.2.4.8 Promise.try ( callback, ...args ), https://tc39.es/ecma262/#sec-promise.try
     fn try_(vm: &Vm) -> ThrowCompletionOr<Value> {
         let callback = vm.argument(0);
-        let args = MarkedVec::new(vm);
-        for index in 1..vm.argument_count() {
-            args.push(vm.argument(index));
-        }
 
         // 1. Let ctor be the this value.
         let constructor = vm.this_value();
@@ -755,19 +762,15 @@ impl PromiseConstructor {
         }
 
         // 3. Let status be Completion(Call(callback, undefined, args)).
-        let status = call(vm, callback, Value::UNDEFINED, &args.to_vec());
+        let status = with_arguments_after_the_first(vm, |args| call(vm, callback, Value::UNDEFINED, args));
 
         match status {
             // 4. If status is an abrupt completion, then
             Err(throw) => {
                 // a. Let promiseCapability be ? NewPromiseCapability(ctor).
-                let promise_capability = new_promise_capability(vm, constructor)?;
-
                 // b. Perform ? Call(promiseCapability.[[Reject]], undefined, « status.[[Value]] »).
-                call_function_object(vm, promise_capability.reject(), Value::UNDEFINED, &[throw.value()])?;
-
                 // c. Return promiseCapability.[[Promise]].
-                Ok(Value::from_object(promise_capability.promise()))
+                Self::reject_with_constructor(vm, constructor.as_object(), throw.value())
             }
             // 5. Else,
             Ok(value) => {

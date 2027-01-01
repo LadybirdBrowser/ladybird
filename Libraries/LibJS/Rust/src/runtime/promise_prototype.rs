@@ -18,7 +18,9 @@ use crate::runtime::native_function::{
     NativeClosure, NativeFunction, RawNativeFunction, RawNativeFunctionPointer, raw_native,
 };
 use crate::runtime::object::define_prototype;
-use crate::runtime::promise::{FastPathCaller, Promise, as_promise, is_plain_promise_to_then, promise_resolve};
+use crate::runtime::promise::{
+    FastPathCaller, Promise, as_promise, can_invoke_intrinsic_then, is_plain_promise_to_then, promise_resolve,
+};
 use crate::runtime::promise_capability::new_promise_capability;
 use crate::runtime::promise_reaction::ReactionCapability;
 use crate::runtime::prototype_object::typed_this_object;
@@ -37,19 +39,14 @@ pub(crate) static CATCH_FUNCTION: RawNativeFunctionPointer = raw_native!(Promise
 /// Promise.prototype.finally, which JIT code calls through a runtime helper.
 pub(crate) static FINALLY_FUNCTION: RawNativeFunctionPointer = raw_native!(PromisePrototype::finally);
 
-/// PerformPromiseThen(promise, onFulfilled, onRejected, resultCapability) for the capability that
-/// NewPromiseCapability(%Promise%) makes in `realm`, as Promise.prototype.then of `realm` takes it where
-/// SpeciesConstructor gives %Promise%.
-///
-/// OPTIMIZATION: The resolving functions of the capability would never reach any script.
-fn then_with_intrinsic_species(
+/// PerformPromiseThen with a result promise whose resolving functions never escape.
+fn then_with_result(
     vm: &Vm,
-    realm: Gc<Realm>,
+    result: Gc<Promise>,
     promise: Gc<Promise>,
     on_fulfilled: Value,
     on_rejected: Value,
 ) -> Value {
-    let result = Promise::create(vm, realm);
     promise.perform_then_with_callbacks(
         vm,
         on_fulfilled,
@@ -73,9 +70,9 @@ pub(crate) fn try_then(
     if !is_plain_promise_to_then(vm, realm, &promise, caller) {
         return None;
     }
-    Some(then_with_intrinsic_species(
+    Some(then_with_result(
         vm,
-        realm,
+        Promise::create(vm, realm),
         promise,
         on_fulfilled,
         on_rejected,
@@ -93,12 +90,12 @@ pub(crate) fn try_catch(
     on_rejected: Value,
     caller: FastPathCaller,
 ) -> Option<Value> {
-    if !is_plain_promise_to_then(vm, realm, &promise, caller) || !caller.promise_then_is_unchanged(vm, realm) {
+    if !can_invoke_intrinsic_then(vm, realm, &promise, caller) {
         return None;
     }
-    Some(then_with_intrinsic_species(
+    Some(then_with_result(
         vm,
-        realm,
+        Promise::create(vm, realm),
         promise,
         Value::UNDEFINED,
         on_rejected,
@@ -116,14 +113,14 @@ pub(crate) fn try_finally(
     on_finally: Value,
     caller: FastPathCaller,
 ) -> Option<Value> {
-    if !is_plain_promise_to_then(vm, realm, &promise, caller) || !caller.promise_then_is_unchanged(vm, realm) {
+    if !can_invoke_intrinsic_then(vm, realm, &promise, caller) {
         return None;
     }
     let constructor = realm.intrinsics().promise_constructor(vm).upcast();
     let (then_finally, catch_finally) = finally_functions(vm, constructor, on_finally);
-    Some(then_with_intrinsic_species(
+    Some(then_with_result(
         vm,
-        realm,
+        Promise::create(vm, realm),
         promise,
         then_finally,
         catch_finally,
@@ -216,15 +213,9 @@ impl PromisePrototype {
 
         // 4. Let resultCapability be ? NewPromiseCapability(C).
         // 5. Return PerformPromiseThen(promise, onFulfilled, onRejected, resultCapability).
-        // OPTIMIZATION: See then_with_intrinsic_species().
-        if constructor == realm.intrinsics().promise_constructor(vm).upcast() {
-            return Ok(then_with_intrinsic_species(
-                vm,
-                realm,
-                promise,
-                on_fulfilled,
-                on_rejected,
-            ));
+        // OPTIMIZATION: See then_with_result().
+        if let Some(result) = Promise::try_create_from_constructor(vm, realm, constructor.upcast()) {
+            return Ok(then_with_result(vm, result, promise, on_fulfilled, on_rejected));
         }
         let result_capability = new_promise_capability(vm, Value::from_object(constructor))?;
         Ok(promise.perform_then(vm, on_fulfilled, on_rejected, Some(result_capability)))
