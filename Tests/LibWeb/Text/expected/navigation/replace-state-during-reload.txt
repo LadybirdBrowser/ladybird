@@ -2,4 +2,6 @@ navigation.currentEntry is in navigation.entries(): true
 navigation.activation.entry is navigation.currentEntry: true
 navigation.activation.from is navigation.currentEntry: true
 navigation.activation.navigationType: reload
+location.href is the reloaded URL: true
+navigation.currentEntry.url is the reloaded URL: true
 history.state: {"replaced":true}
