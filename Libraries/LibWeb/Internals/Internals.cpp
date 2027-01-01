@@ -332,35 +332,6 @@ static GC::Ref<WebIDL::Promise> apply_snapshot_then_resolve(HTML::Window& window
     return promise;
 }
 
-static StringView display_capture_outcome_description(Page::DisplayCaptureOutcome const& outcome)
-{
-    return outcome.visit(
-        [](ScreenCapture::DisplayCaptureGrant const& grant) {
-            switch (grant.kind) {
-            case ScreenCapture::SurfaceKind::Monitor:
-                return "granted monitor"sv;
-            case ScreenCapture::SurfaceKind::Window:
-                return "granted window"sv;
-            }
-            VERIFY_NOT_REACHED();
-        },
-        [](ScreenCapture::DisplayCaptureDenial denial) {
-            switch (denial) {
-            case ScreenCapture::DisplayCaptureDenial::CancelledByUser:
-                return "denied cancelled-by-user"sv;
-            case ScreenCapture::DisplayCaptureDenial::NotAllowed:
-                return "denied not-allowed"sv;
-            case ScreenCapture::DisplayCaptureDenial::NotAvailable:
-                return "denied not-available"sv;
-            case ScreenCapture::DisplayCaptureDenial::AnotherRequestPending:
-                return "denied another-request-pending"sv;
-            case ScreenCapture::DisplayCaptureDenial::Failed:
-                return "denied failed"sv;
-            }
-            VERIFY_NOT_REACHED();
-        });
-}
-
 static StringView media_session_playback_state_to_string(Bindings::MediaSessionPlaybackState state)
 {
     switch (state) {
@@ -1552,19 +1523,6 @@ WebIDL::Promise* web_internals_set_permission(HTML::Window& window, FlatPtr name
 {
     auto snapshot = window.page().client().page_did_set_permission_for_testing(window.associated_document().id(), Utf16String::from_raw(name).to_utf8(), Utf16String::from_raw(state).to_utf8());
     return apply_snapshot_then_resolve(window, move(snapshot)).ptr();
-}
-
-WebIDL::Promise* web_internals_request_display_capture(HTML::Window& window, bool monitors, bool windows)
-{
-    auto promise = WebIDL::create_promise_for(window);
-    auto& document = window.associated_document();
-    auto& settings = document.relevant_settings_object();
-    auto show_cursor = true;
-    window.page().request_display_capture(document.id(), { .offer_monitors = monitors, .offer_windows = windows }, show_cursor, GC::create_function(GC::Heap::the(), GC::captures(settings, promise), [](auto& settings, auto& promise, Page::DisplayCaptureOutcome outcome) {
-        HTML::TemporaryExecutionContext execution_context { settings };
-        WebIDL::resolve_promise(promise, Utf16String::from_utf8_without_validation(display_capture_outcome_description(outcome)));
-    }));
-    return promise.ptr();
 }
 
 WebIDL::Promise* web_internals_advance_permission_clock(HTML::Window& window, u64 milliseconds)

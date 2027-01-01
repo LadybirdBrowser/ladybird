@@ -9,7 +9,12 @@ use std::error::Error;
 use std::path::PathBuf;
 
 // Each definition, by its name in Libraries/LibScreenCapture.
-const DEFINITIONS: [&str; 3] = ["ScreenCaptureTypes", "ScreenCaptureClient", "ScreenCaptureServer"];
+const DEFINITIONS: [&str; 4] = [
+    "ScreenCaptureTypes",
+    "DisplayCaptureRequest",
+    "ScreenCaptureClient",
+    "ScreenCaptureServer",
+];
 
 fn main() -> Result<(), Box<dyn Error>> {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);

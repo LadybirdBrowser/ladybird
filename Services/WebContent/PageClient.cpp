@@ -1436,20 +1436,6 @@ void PageClient::page_did_request_geolocation_position(u64 request_id, Web::HTML
     }));
 }
 
-void PageClient::page_did_request_permission(Web::HTML::CrossProcessId requesting_document_id, Utf16String const& name, bool names_device, PermissionPromptCallback callback)
-{
-    client().async_did_request_permission(m_id, requesting_document_id, name, names_device, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Web::Permissions::EffectiveState> reply) {
-        callback->function()(reply.value_or(Web::Permissions::EffectiveState::Denied));
-    }));
-}
-
-void PageClient::page_did_request_display_capture(Web::HTML::CrossProcessId requesting_document_id, ScreenCapture::SelectionOptions options, bool show_cursor, Web::Page::DisplayCaptureCallback callback)
-{
-    client().async_did_request_display_capture(m_id, requesting_document_id, options, show_cursor, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Web::Page::DisplayCaptureOutcome> reply) {
-        callback->function()(reply.value_or(ScreenCapture::DisplayCaptureDenial::Failed));
-    }));
-}
-
 void PageClient::page_did_request_show_notification(u64 notification_id, Web::HTML::CrossProcessId document_id, Web::NotificationsAPI::NotificationData const& data, RefPtr<Gfx::Bitmap const> icon, GC::Ref<GC::Function<void(bool)>> callback)
 {
     Optional<Gfx::ShareableBitmap> shareable_icon;

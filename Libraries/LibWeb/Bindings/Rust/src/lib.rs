@@ -223,6 +223,7 @@ mod ipc_types {
     use crate::internals::internals::SpellingMenuItem as Web_SpellingMenuActionForTesting;
     use crate::page::text_services::TextReplacement as Web_TextReplacement;
     use crate::page::translation::TranslationUnit as Web_TranslationUnit;
+    use crate::permissions_api::permission_status::PermissionState as Web_Permissions_EffectiveState;
     use crate::pointer_lock::PointerLockResponse as Web_PointerLockResponse;
     use crate::web_authentication::ceremony::{
         AuthenticatorAttachment as Web_WebAuthentication_AuthenticatorAttachment,
@@ -232,6 +233,7 @@ mod ipc_types {
         MakeCredentialResult as Web_WebAuthentication_MakeCredentialResult,
     };
     use libgfx_rust::IntSize as Gfx_IntSize;
+    use libscreencapture_rust::ipc_types::{ScreenCapture_DisplayCaptureOutcome, ScreenCapture_SelectionOptions};
     use libweb_rust::dom::fullscreen::FullscreenRequestType as Web_Fullscreen_RequestType;
     use libweb_rust::editing::spelling::SpellingError as Web_SpellingError;
     use libweb_rust::editing::writing_suggestions::Suggestion as Web_WritingSuggestion;
