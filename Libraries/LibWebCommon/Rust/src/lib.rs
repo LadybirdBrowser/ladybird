@@ -25,6 +25,7 @@ pub mod high_resolution_time;
 pub mod html;
 pub mod indexed_db;
 pub mod infra;
+pub mod json;
 pub mod loader;
 pub mod mime_sniff;
 pub mod referrer_policy;

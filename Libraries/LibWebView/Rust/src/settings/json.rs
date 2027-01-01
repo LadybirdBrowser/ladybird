@@ -8,6 +8,7 @@
 //! Anything that a setting cannot take leaves it at its default.
 
 use libunicode_rust::idna::{ToAsciiOptions, idna_to_ascii_utf16};
+pub use libwebcommon_rust::json::{Members, Named, integer};
 use serde_json::{Map, Value, json};
 
 use super::{
@@ -19,77 +20,6 @@ use super::{
 use crate::permissions::PermissionName;
 
 pub const CONFIG_VARIABLES_KEY: &str = "configVariables";
-
-/// The number, if it is one that the type has. How it was written makes no difference.
-pub fn integer<T: TryFrom<i128>>(value: &Value) -> Option<T> {
-    let integer = value
-        .as_i64()
-        .map(i128::from)
-        .or_else(|| value.as_u64().map(i128::from));
-    // NB: The conversion saturates to a value that no type here has.
-    let integral_float = || {
-        value
-            .as_f64()
-            .filter(|value| value.fract() == 0.0)
-            .map(|value| value as i128)
-    };
-    T::try_from(integer.or_else(integral_float)?).ok()
-}
-
-/// Typed access to the members of an object. A member of another type is as good as none.
-pub trait Members {
-    fn member(&self, key: &str) -> Option<&Value>;
-
-    fn bool(&self, key: &str) -> Option<bool> {
-        self.member(key)?.as_bool()
-    }
-
-    fn string(&self, key: &str) -> Option<&str> {
-        self.member(key)?.as_str()
-    }
-
-    fn integer<T: TryFrom<i128>>(&self, key: &str) -> Option<T> {
-        integer(self.member(key)?)
-    }
-
-    fn array(&self, key: &str) -> impl Iterator<Item = &Value> {
-        self.member(key).and_then(Value::as_array).into_iter().flatten()
-    }
-
-    fn object(&self, key: &str) -> Option<&Map<String, Value>> {
-        self.member(key)?.as_object()
-    }
-
-    fn named<T: Named>(&self, key: &str) -> Option<T> {
-        T::from_name(self.string(key)?)
-    }
-}
-
-impl Members for Map<String, Value> {
-    fn member(&self, key: &str) -> Option<&Value> {
-        self.get(key)
-    }
-}
-
-impl Members for Value {
-    fn member(&self, key: &str) -> Option<&Value> {
-        self.get(key)
-    }
-}
-
-/// A choice that has a name in the JSON.
-pub trait Named: Copy + PartialEq + 'static {
-    const NAMES: &[(Self, &str)];
-
-    fn name(self) -> &'static str {
-        let entry = Self::NAMES.iter().find(|(value, _)| *value == self);
-        entry.expect("every choice has a name").1
-    }
-
-    fn from_name(name: &str) -> Option<Self> {
-        Some(Self::NAMES.iter().find(|entry| entry.1 == name)?.0)
-    }
-}
 
 macro_rules! names {
     ($type:ident { $($choice:ident: $name:literal),* $(,)? }) => {
