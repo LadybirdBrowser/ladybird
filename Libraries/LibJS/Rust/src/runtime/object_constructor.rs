@@ -144,17 +144,13 @@ impl ObjectConstructor {
             let next_source = vm.argument(index);
 
             // a. If nextSource is neither undefined nor null, then
-            if next_source.is_nullish() {
+            // OPTIMIZATION: Ignore sources with no properties and copy ordinary data in one go.
+            if try_assign_source(vm, &to, next_source) {
                 continue;
             }
 
             // i. Let from be ! ToObject(nextSource).
             let from = next_source.to_object(vm).must();
-
-            // OPTIMIZATION: An ordinary object takes a copy of the properties of an ordinary source in one go.
-            if to.copy_properties_in_one_go(vm, &from, CopyPropertiesWith::Set) {
-                continue;
-            }
 
             // OPTIMIZATION: The properties of an ordinary source are read from its shape and its storage.
             if from.indexed_storage_kind() == IndexedStorageKind::None
@@ -797,6 +793,41 @@ fn fill_index_strings(vm: &Vm, keys: &mut [Value]) {
     }
 }
 
+/// Copy one Object.assign source without running user code. The only primitives with
+/// enumerable own properties are strings, whose wrappers have an index per UTF-16 code unit.
+#[inline(always)]
+pub(crate) fn try_assign_source(vm: &Vm, target: &Object, source: Value) -> bool {
+    if source.is_object() {
+        let from = source.as_object();
+        if from.is_typed_array() {
+            return try_assign_typed_array(vm, target, &from);
+        }
+        return target.copy_properties_in_one_go(vm, &from, CopyPropertiesWith::Set);
+    }
+    !source.is_string() || try_assign_string(vm, target, &source.as_string())
+}
+
+#[inline(never)]
+fn try_assign_string(vm: &Vm, target: &Object, string: &PrimitiveString) -> bool {
+    target.try_assign_all_indices(vm, string.length_in_utf16_code_units(), |_, indices| {
+        copy_string_indices(vm, string, indices, None);
+    })
+}
+
+#[inline(never)]
+fn try_assign_typed_array(vm: &Vm, target: &Object, from: &Object) -> bool {
+    if from.shape().property_count() != 0 {
+        return false;
+    }
+    let Some(view) = from.typed_array_for_value_enumeration() else {
+        return false;
+    };
+    target.try_assign_all_indices(vm, view.enumeration_length(), |defer_gc, indices| {
+        view.copy_elements_to_values(vm, defer_gc, indices);
+    })
+}
+
+/// Collection stays deferred while the UTF-16 view is live and the result is being built.
 fn copy_string_indices(vm: &Vm, string: &PrimitiveString, indices: &mut [Value], pair_realm: Option<Gc<Realm>>) {
     let units = string.utf16_string_view();
     debug_assert_eq!(units.length_in_code_units(), indices.len());

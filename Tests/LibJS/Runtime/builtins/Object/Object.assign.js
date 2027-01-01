@@ -1015,3 +1015,48 @@ test("dictionary copies are independent after adding, reconfiguring and deleting
     copy.name115 = 13;
     expect(last.name115).toBe(115);
 });
+
+test("assigning primitive and typed array sources uses their current indices", () => {
+    const target = { x: 1 };
+    const string = "a😀\ud802";
+    Object.assign(target, string, null, 2n, Symbol(), false, undefined);
+    expect(Object.keys(target)).toEqual(["0", "1", "2", "3", "x"]);
+    for (let i = 0; i < string.length; ++i) expect(target[i]).toBe(string[i]);
+    const buffer = new ArrayBuffer(16, { maxByteLength: 32 });
+    const view = new Uint16Array(buffer, 2);
+    view.set([1, 2, 3, 4, 5, 6, 7]);
+    expect(Object.assign([], view)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    buffer.resize(10);
+    expect(Object.assign([], view)).toEqual([1, 2, 3, 4]);
+    view[0] = 4;
+    expect(Object.assign([0, 0, 0, 0, 1], view)).toEqual([4, 2, 3, 4, 1]);
+    expect(Object.assign([0, 0, 0, 0], view)).toEqual([4, 2, 3, 4]);
+    buffer.resize(0);
+    expect(Object.assign([], view)).toHaveLength(0);
+    view.a = 1;
+    expect(Object.assign({}, view)).toEqual({ a: 1 });
+    const big = new BigInt64Array([0n, -2n, 4261324n]);
+    expect(Object.assign([], big)).toEqual([...big]);
+});
+
+test("indexed assignment observes changes to the view in target setters", () => {
+    const view = new Uint8Array([1, 2, 3]);
+    const target = Object.create({
+        set 0(value) {
+            view[1] = value + 40;
+        },
+    });
+    Object.assign(target, view);
+    expect(target[1]).toBe(41);
+    expect(target[2]).toBe(3);
+    const proxy = new Proxy(
+        {},
+        {
+            set(obj, key, value) {
+                obj[key] = value + "!";
+                return true;
+            },
+        }
+    );
+    expect(Object.assign(proxy, "ab")).toEqual({ 0: "a!", 1: "b!" });
+});
