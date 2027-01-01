@@ -1188,10 +1188,12 @@ pub(crate) enum TimelineUpdate<'a> {
 }
 
 impl TimelineCell {
+    #[track_caller]
     pub(crate) fn borrow(&self) -> Ref<'_, TimelineRecord> {
         self.record.borrow()
     }
 
+    #[track_caller]
     pub(crate) fn borrow_mut(&self) -> RefMut<'_, TimelineRecord> {
         self.record.borrow_mut()
     }
