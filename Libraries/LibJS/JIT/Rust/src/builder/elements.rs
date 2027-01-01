@@ -296,7 +296,7 @@ impl GraphBuilder<'_, '_> {
             let (found, hole) =
                 self.branch_with_cold_side(BranchCondition::TaggedEquals { equal: true }, &[element, empty], false);
             self.block = hole;
-            self.branch_unless_plain_array_prototype_chain(&mut slow_paths, address);
+            self.branch_if_elements_may_be_inherited(&mut slow_paths, address);
             let absent = self.constant(value::FALSE);
             self.end_hot_path(&mut slow_paths, &[absent]);
             self.block = found;

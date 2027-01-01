@@ -56,7 +56,7 @@ jit.compile(readPresent);
 // CHECK-PASS: graph building
 // CHECK: CheckElements Holey
 // CHECK: LoadElementAt Holey
-// CHECK: BranchPlainArrayPrototypeChain
+// CHECK: BranchNoInheritedElements
 
 function enumerable(o, k) {
     return o.propertyIsEnumerable(k);

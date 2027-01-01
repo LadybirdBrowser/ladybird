@@ -207,7 +207,7 @@ impl<'a> GraphBuilder<'a, '_> {
     /// prototype chain has no indexed properties. Takes the slow path
     /// otherwise.
     fn read_missing_element(&mut self, slow_paths: &mut SlowPaths<'a>, address: NodeId) {
-        self.branch_unless_plain_array_prototype_chain(slow_paths, address);
+        self.branch_if_elements_may_be_inherited(slow_paths, address);
         let undefined = self.constant(value::UNDEFINED);
         self.end_hot_path(slow_paths, &[undefined]);
     }
@@ -291,8 +291,8 @@ impl<'a> GraphBuilder<'a, '_> {
         let indexed = !kinds.is_empty() || strings || host_objects;
         let named = bits & (STRING_KEY | SYMBOL_KEY) != 0;
         // NB: Holes and indices past the end read undefined where the
-        //     prototype chain is the realm's default one, without indexed
-        //     properties, and so do indices past the end of host objects
+        //     prototype is null or the chain is the realm's default one
+        //     without indexed properties, and so do indices past the end of host objects
         //     whose prototype's prototype is the realm's %Object.prototype%.
         //     Sites that saw any are built to read them.
         let reads_missing_elements = bits & OUT_OF_BOUNDS != 0;

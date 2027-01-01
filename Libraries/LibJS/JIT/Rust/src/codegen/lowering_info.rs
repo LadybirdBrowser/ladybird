@@ -731,7 +731,7 @@ fn branch_lowering_info(condition: BranchCondition, plain: LoweringInfo) -> Lowe
         BranchCondition::Date => plain.with_temps(1),
         BranchCondition::HoleFillableArray => plain,
         // The object's prototypes.
-        BranchCondition::PlainArrayPrototypeChain => plain.with_temps(1),
+        BranchCondition::NoInheritedElements => plain.with_temps(1),
         // The object's shape.
         BranchCondition::ArrayWithRealmArrayPrototypeAndNoNamedProperties => plain.with_temps(1),
         // The function object.

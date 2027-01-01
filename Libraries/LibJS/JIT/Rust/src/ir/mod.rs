@@ -189,12 +189,10 @@ pub enum BranchCondition {
     /// The input is the `Repr::Pointer` of an object: is it a typed array, of
     /// any kind, like `Op::CheckTypedArray` checks?
     TypedArray,
-    /// The input is the `Repr::Pointer` of an object: is it an array whose
-    /// prototype is the realm's `%Array.prototype%`, and do that and
-    /// `%Object.prototype%` have no indexed properties and nothing that may
-    /// interfere with indexed property access, so that indices it has no
-    /// element at read undefined?
-    PlainArrayPrototypeChain,
+    /// The input is the pointer to an object with ordinary elements.
+    /// Does it have a null prototype, or the realm's default prototype
+    /// chain with no indexed properties, so missing indices read undefined?
+    NoInheritedElements,
     /// The input is the `Repr::Pointer` of an object: is it an array whose
     /// shape has the realm's `%Array.prototype%` as its prototype and no
     /// named properties, so that it has no own `@@iterator`?
