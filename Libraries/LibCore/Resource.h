@@ -34,7 +34,6 @@ public:
 
     [[nodiscard]] ByteBuffer clone_data() const;
     [[nodiscard]] ReadonlyBytes data() const;
-    [[nodiscard]] FixedMemoryStream stream() const;
 
     [[nodiscard]] Vector<ByteString> children() const;
     // Depth-first

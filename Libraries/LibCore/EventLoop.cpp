@@ -197,12 +197,6 @@ StrongEventLoopReference::operator bool() const
     return is_alive();
 }
 
-EventLoop* StrongEventLoopReference::operator*() const
-{
-    VERIFY(is_alive());
-    return m_event_loop_weak->m_event_loop;
-}
-
 EventLoop* StrongEventLoopReference::operator->() const
 {
     VERIFY(is_alive());

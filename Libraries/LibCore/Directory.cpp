@@ -29,16 +29,6 @@ Directory::Directory(Directory&& other)
 Directory::~Directory() = default;
 
 #ifndef AK_OS_WINDOWS
-ErrorOr<void> Directory::chown(uid_t uid, gid_t gid)
-{
-    if (!m_handle.is_valid())
-        return Error::from_syscall("fchown"sv, EBADF);
-    TRY(Core::System::fchown(fd(), uid, gid));
-    return {};
-}
-#endif
-
-#ifndef AK_OS_WINDOWS
 ErrorOr<bool> Directory::is_valid_directory(int fd)
 {
     auto stat = TRY(File::fstat(fd));

@@ -90,11 +90,6 @@ public:
         return *extract_pointer<Cell>();
     }
 
-    bool is_nan() const
-    {
-        return m_value.encoded == CANON_NAN_BITS;
-    }
-
 protected:
     union {
         double as_double;

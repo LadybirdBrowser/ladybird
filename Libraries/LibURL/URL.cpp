@@ -434,11 +434,6 @@ void set_file_scheme_urls_have_tuple_origins()
     s_file_scheme_urls_have_tuple_origins = true;
 }
 
-bool file_scheme_urls_have_tuple_origins()
-{
-    return s_file_scheme_urls_have_tuple_origins;
-}
-
 extern "C" bool url_rust_file_scheme_urls_have_tuple_origins();
 
 extern "C" bool url_rust_file_scheme_urls_have_tuple_origins()

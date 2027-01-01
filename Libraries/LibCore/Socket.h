@@ -293,10 +293,6 @@ class CORE_API LocalSocket final : public Socket {
 public:
     static ErrorOr<NonnullOwnPtr<LocalSocket>> connect(ByteString const& path, PreventSIGPIPE = PreventSIGPIPE::Yes);
     static ErrorOr<NonnullOwnPtr<LocalSocket>> adopt(SocketHandle, PreventSIGPIPE = PreventSIGPIPE::Yes);
-#if !defined(AK_OS_WINDOWS)
-    static ErrorOr<NonnullOwnPtr<LocalSocket>> adopt_fd(int fd, PreventSIGPIPE = PreventSIGPIPE::Yes);
-#endif
-
     LocalSocket(LocalSocket&& other)
         : Socket(static_cast<Socket&&>(other))
         , m_helper(move(other.m_helper))
@@ -455,7 +451,5 @@ private:
 };
 
 using BufferedTCPSocket = BufferedSocket<TCPSocket>;
-using BufferedUDPSocket = BufferedSocket<UDPSocket>;
-using BufferedLocalSocket = BufferedSocket<LocalSocket>;
 
 }

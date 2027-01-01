@@ -31,41 +31,6 @@ struct CORE_API Entry {
     static Entry from_string(StringView input);
 };
 
-class EntryIterator {
-public:
-    constexpr bool operator==(EntryIterator other) const { return m_index == other.m_index; }
-    constexpr bool operator!=(EntryIterator other) const { return m_index != other.m_index; }
-
-    constexpr EntryIterator operator++()
-    {
-        ++m_index;
-        return *this;
-    }
-    constexpr EntryIterator operator++(int)
-    {
-        auto result = *this;
-        ++m_index;
-        return result;
-    }
-
-    Entry operator*() { return Entry::from_chars(raw_environ()[m_index]); }
-
-    static EntryIterator begin();
-    static EntryIterator end();
-
-private:
-    explicit constexpr EntryIterator(size_t index)
-        : m_index(index)
-    {
-    }
-
-    size_t m_index { 0 };
-};
-
-EntryIterator entries();
-
-size_t size();
-
 CORE_API bool has(StringView name);
 enum class SecureOnly {
     No,
@@ -79,8 +44,5 @@ enum class Overwrite {
 };
 CORE_API ErrorOr<void> set(StringView name, StringView value, Overwrite);
 CORE_API ErrorOr<void> unset(StringView name);
-ErrorOr<void> put(StringView env);
-
-ErrorOr<void> clear();
 
 }
