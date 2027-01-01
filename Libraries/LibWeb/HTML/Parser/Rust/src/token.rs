@@ -5,7 +5,6 @@
  */
 
 use crate::code_units::CodeUnits;
-#[cfg(not(test))]
 use ak::Utf16StringUnits;
 use ak::Utf16View;
 use std::cell::RefCell;
@@ -104,18 +103,9 @@ pub(crate) use tag_set;
 
 /// Whether an `HtmlName` is one of the known tag names it is given, as in `tag_name_is_one_of!(name, "td", "th")`.
 /// NB: Every known tag name is a constant fly string, so this is a `match` on the raw word of the name.
-#[cfg(not(test))]
 macro_rules! tag_name_is_one_of {
     ($name:expr, $($tag:tt),+ $(,)?) => {
         matches!($name.raw_identity(), $($crate::known_names::tag_name_raw!($tag))|+)
-    };
-}
-
-// NB: Standalone Rust test binaries hold names as strings, which are compared by content.
-#[cfg(test)]
-macro_rules! tag_name_is_one_of {
-    ($name:expr, $($tag:tt),+ $(,)?) => {
-        $name.is_one_of(&[$($crate::known_names::tag_name!($tag)),+])
     };
 }
 pub(crate) use tag_name_is_one_of;
@@ -241,45 +231,18 @@ impl Drop for AttributeList {
     }
 }
 
-#[cfg(not(test))]
 #[derive(Clone, Default, Eq)]
 pub struct HtmlName(ak::Utf16FlyString);
 
-// Standalone Rust test binaries have no C++ fly-string table to own these names.
-#[cfg(test)]
-#[derive(Clone, Default, Eq)]
-pub struct HtmlName(String);
-
-#[cfg(not(test))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct KnownName(usize);
 
-#[cfg(test)]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum KnownName {
-    Raw(usize),
-    Literal(&'static str),
-}
-
 impl KnownName {
     pub const fn from_raw(raw: usize) -> Self {
-        #[cfg(not(test))]
-        {
-            Self(raw)
-        }
-        #[cfg(test)]
-        {
-            Self::Raw(raw)
-        }
-    }
-
-    #[cfg(test)]
-    pub const fn from_literal(name: &'static str) -> Self {
-        Self::Literal(name)
+        Self(raw)
     }
 
     /// The identity of the C++ `Utf16FlyString` that holds this name.
-    #[cfg(not(test))]
     pub const fn raw_identity(self) -> usize {
         self.0
     }
@@ -287,116 +250,65 @@ impl KnownName {
 
 impl HtmlName {
     pub fn from_code_units(name: Utf16View<'_>) -> Self {
-        #[cfg(not(test))]
-        {
-            Self(name.into())
-        }
-        #[cfg(test)]
-        {
-            Self(String::from_utf16_lossy(&name.to_utf16()))
-        }
+        Self(name.into())
     }
 
     pub fn from_utf8(name: &str) -> Self {
-        #[cfg(not(test))]
-        {
-            Self(ak::Utf16FlyString::from_utf8(name))
-        }
-        #[cfg(test)]
-        {
-            Self(name.to_string())
-        }
+        Self(ak::Utf16FlyString::from_utf8(name))
     }
 
-    #[cfg(not(test))]
     pub fn as_fly_string(&self) -> &ak::Utf16FlyString {
         &self.0
     }
 
     pub fn raw_identity(&self) -> usize {
-        #[cfg(not(test))]
-        {
-            self.0.raw_identity()
-        }
-        #[cfg(test)]
-        {
-            0
-        }
+        self.0.raw_identity()
     }
 
     pub fn equals(&self, other: &str) -> bool {
-        #[cfg(test)]
-        return self.0 == other;
-
-        #[cfg(not(test))]
-        {
-            if let Some(raw) = ak::utf16_short_string_raw(other) {
-                return self.raw_identity() == raw;
-            }
-            match self.0.as_units() {
-                Utf16StringUnits::Ascii(units) => units == other.as_bytes(),
-                Utf16StringUnits::Latin1(units) => units.iter().map(|&unit| u16::from(unit)).eq(other.encode_utf16()),
-                Utf16StringUnits::Utf16(units) => units.iter().copied().eq(other.encode_utf16()),
-            }
+        if let Some(raw) = ak::utf16_short_string_raw(other) {
+            return self.raw_identity() == raw;
+        }
+        match self.0.as_units() {
+            Utf16StringUnits::Ascii(units) => units == other.as_bytes(),
+            Utf16StringUnits::Latin1(units) => units.iter().map(|&unit| u16::from(unit)).eq(other.encode_utf16()),
+            Utf16StringUnits::Utf16(units) => units.iter().copied().eq(other.encode_utf16()),
         }
     }
 
     /// The code units of the name.
     pub fn to_utf16(&self) -> Vec<u16> {
-        #[cfg(not(test))]
-        {
-            self.0.to_utf16().into_owned()
-        }
-        #[cfg(test)]
-        {
-            self.0.encode_utf16().collect()
-        }
+        self.0.to_utf16().into_owned()
     }
 
     pub fn is_one_of(&self, names: &[KnownName]) -> bool {
-        #[cfg(not(test))]
-        {
-            names.contains(&KnownName::from_raw(self.raw_identity()))
-        }
-        #[cfg(test)]
-        {
-            names.iter().any(|name| self == name)
-        }
+        names.contains(&KnownName::from_raw(self.raw_identity()))
     }
 
     pub fn eq_ignore_ascii_case(&self, other: &Self) -> bool {
-        #[cfg(test)]
-        return self.0.eq_ignore_ascii_case(&other.0);
-
-        #[cfg(not(test))]
-        {
-            match (self.0.as_units(), other.0.as_units()) {
-                (
-                    Utf16StringUnits::Ascii(left) | Utf16StringUnits::Latin1(left),
-                    Utf16StringUnits::Ascii(right) | Utf16StringUnits::Latin1(right),
-                ) => left.eq_ignore_ascii_case(right),
-                (Utf16StringUnits::Utf16(left), Utf16StringUnits::Utf16(right)) => {
-                    left.len() == right.len()
-                        && left.iter().zip(right).all(|(left, right)| {
-                            left == right
-                                || (*left <= 0x7f
-                                    && *right <= 0x7f
-                                    && (*left as u8).eq_ignore_ascii_case(&(*right as u8)))
-                        })
-                }
-                (Utf16StringUnits::Ascii(left) | Utf16StringUnits::Latin1(left), Utf16StringUnits::Utf16(right))
-                | (Utf16StringUnits::Utf16(right), Utf16StringUnits::Ascii(left) | Utf16StringUnits::Latin1(left)) => {
-                    left.len() == right.len()
-                        && left.iter().zip(right).all(|(left, right)| {
-                            u16::from(*left) == *right || (*right <= 0x7f && left.eq_ignore_ascii_case(&(*right as u8)))
-                        })
-                }
+        match (self.0.as_units(), other.0.as_units()) {
+            (
+                Utf16StringUnits::Ascii(left) | Utf16StringUnits::Latin1(left),
+                Utf16StringUnits::Ascii(right) | Utf16StringUnits::Latin1(right),
+            ) => left.eq_ignore_ascii_case(right),
+            (Utf16StringUnits::Utf16(left), Utf16StringUnits::Utf16(right)) => {
+                left.len() == right.len()
+                    && left.iter().zip(right).all(|(left, right)| {
+                        left == right
+                            || (*left <= 0x7f && *right <= 0x7f && (*left as u8).eq_ignore_ascii_case(&(*right as u8)))
+                    })
+            }
+            (Utf16StringUnits::Ascii(left) | Utf16StringUnits::Latin1(left), Utf16StringUnits::Utf16(right))
+            | (Utf16StringUnits::Utf16(right), Utf16StringUnits::Ascii(left) | Utf16StringUnits::Latin1(left)) => {
+                left.len() == right.len()
+                    && left.iter().zip(right).all(|(left, right)| {
+                        u16::from(*left) == *right || (*right <= 0x7f && left.eq_ignore_ascii_case(&(*right as u8)))
+                    })
             }
         }
     }
 }
 
-#[cfg(not(test))]
 impl From<ak::Utf16FlyString> for HtmlName {
     fn from(name: ak::Utf16FlyString) -> Self {
         Self(name)
@@ -405,17 +317,7 @@ impl From<ak::Utf16FlyString> for HtmlName {
 
 impl PartialEq<KnownName> for HtmlName {
     fn eq(&self, other: &KnownName) -> bool {
-        #[cfg(not(test))]
-        {
-            self.raw_identity() == other.0
-        }
-        #[cfg(test)]
-        {
-            match other {
-                KnownName::Raw(raw) => self.raw_identity() == *raw,
-                KnownName::Literal(name) => self.0 == *name,
-            }
-        }
+        self.raw_identity() == other.0
     }
 }
 
@@ -451,14 +353,7 @@ impl PartialEq<&HtmlName> for HtmlName {
 
 impl std::fmt::Debug for HtmlName {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        #[cfg(not(test))]
-        {
-            formatter.debug_tuple("HtmlName").field(&self.0.raw_identity()).finish()
-        }
-        #[cfg(test)]
-        {
-            formatter.debug_tuple("HtmlName").field(&self.0).finish()
-        }
+        formatter.debug_tuple("HtmlName").field(&self.0.raw_identity()).finish()
     }
 }
 
