@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 2 tests
+
+1 Pass
+1 Fail
+Fail	getComputedStyle() with fragmented containing block in multicolumn layout
+Pass	getComputedStyle() with fragmented containing block in inline layout
