@@ -1,0 +1,4 @@
+Both sheets loaded: color rgb(0, 128, 0), opacity 0.5, load events: 1
+One rule deleted: color rgb(0, 128, 0), opacity 1, load events: 1
+Both rules deleted: color rgb(0, 0, 0), opacity 1, load events: 1
+Both rules deleted while their sheets were loading: color rgb(0, 0, 0), opacity 1, load events: 1

@@ -232,7 +232,10 @@ impl StyleSheetImport {
             for_each_owner(parent, |owner| sheet_input::remove_owner(main_thread, &sheet, owner));
         }
         self.0.parent.take();
-        report_loading_if_over(main_thread, parent);
+        // NB: Once the import is over, it no longer keeps its parent waiting, which can have reported that it loaded.
+        if !self.0.loading_state.get().is_over() {
+            report_loading_if_over(main_thread, parent);
+        }
     }
 }
 
