@@ -25,7 +25,6 @@ use super::element_factory::ElementRegistry;
 use super::element_factory::create_an_element;
 use super::element_factory::create_an_uncustomized_element;
 use super::element_steps;
-use super::hooks;
 use super::hooks::HookException;
 use super::inline_style::clone_inline_style;
 use super::node_class::NodeClassId;
@@ -515,7 +514,7 @@ fn clone_children_and_shadow_roots(
                     registry: shadow_root_registry,
                 };
                 if let Err(error) = attach_a_shadow_root(main_thread, parent_copy, &options) {
-                    hooks::throw_not_supported_error(main_thread, cloning.exception, error.message());
+                    *cloning.exception = HookException::NotSupportedError(error.message());
                     return Err(CloneError::Threw);
                 }
                 let shadow_root_copy = parent_copy.shadow_root().expect("a shadow root was attached");

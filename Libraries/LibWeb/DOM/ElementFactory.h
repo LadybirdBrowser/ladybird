@@ -9,6 +9,7 @@
 #include <AK/Utf16View.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/Export.h>
+#include <LibWeb/WebIDL/ExceptionOr.h>
 
 namespace Web::DOM {
 

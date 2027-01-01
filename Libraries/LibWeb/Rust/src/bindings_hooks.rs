@@ -20,12 +20,13 @@ use crate::css::style::sheet_imports::StyleSheetImport;
 use crate::css::style_sheet::NativeStyleSheet;
 use crate::dom::dispatch::EventHooks;
 use crate::dom::document_highlights::HighlightRegistryOps;
-use crate::dom::hooks::InlineType;
+use crate::dom::hooks::{HookException, InlineType};
 use crate::dom::intersection_observation::IntersectionObserverHooks;
 use crate::dom::mutation_observers::MutationObserverHooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_object_hooks::NodeObjectHooks;
 use crate::dom::promise::PromiseHooks;
+use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::range::RangeCell;
 use crate::dom::scroll_hooks::ScrollHooks;
 use crate::html::close_watcher::CloseWatcherScriptOps;
@@ -46,6 +47,10 @@ use crate::page::PageHooks;
 use crate::stage::{MainThread, ScriptHook};
 use crate::svg::use_element::ResourceDocumentHooks;
 
+/// See [`SecurityHooks::trusted_types_compliant_attribute_value`].
+pub type CompliantAttributeValue =
+    fn(element: &NodeCell, name: &QualifiedNameImpl, value: Utf16String) -> Result<Utf16String, HookException>;
+
 /// What the bindings do to keep content from running script that its policies do not allow.
 ///
 /// Only a ScriptHook can run script, or update style or layout.
@@ -60,6 +65,11 @@ pub struct SecurityHooks {
     /// https://w3c.github.io/trusted-types/dist/spec/#prepare-script-text
     pub trusted_type_compliant_script_text:
         fn(element: &NodeCell, script_text: &Utf16String, sink_is_html: bool) -> Option<Utf16String>,
+    /// The Trusted Types-compliant value of the attribute with the name of the element, given the value. Can run script.
+    /// https://w3c.github.io/trusted-types/dist/spec/#validate-attribute-mutation
+    pub trusted_types_compliant_attribute_value: ScriptHook<CompliantAttributeValue>,
+    /// Discards the pending exception, which there must be. Runs no script.
+    pub discard_pending_exception: fn(),
 }
 
 /// What the bindings do for the security of content. One of the hooks can run script, so nothing borrowed from the tree

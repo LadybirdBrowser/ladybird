@@ -24,7 +24,6 @@
 #include <LibWeb/HTML/AttributeNames.h>
 #include <LibWeb/HTML/EventLoop/Task.h>
 #include <LibWeb/HTML/TagNames.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWebCommon/HTML/UserNavigationInvolvement.h>
 #include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
@@ -132,15 +131,8 @@ private:
         RustFFI::ElementCore m_element_core;
     };
 
-    friend struct RustAttributeHooks;
     friend struct RustNodeObjectHooks;
     friend class RustDOMHooks;
-};
-
-// The callbacks of the attribute algorithms in libweb_rust (see Rust/src/dom/attributes.rs), which DOM::Node registers
-// with the other DOM hooks.
-struct RustAttributeHooks {
-    static bool trusted_types_compliant_attribute_value(RustFFI::HookException*, Node*, QualifiedName::Impl*, size_t value, size_t* verified_value);
 };
 
 }

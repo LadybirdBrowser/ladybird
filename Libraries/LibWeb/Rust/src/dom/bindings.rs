@@ -3944,12 +3944,8 @@ pub fn text_content(cx: impl OnMainThread, this: &NodeCell) -> Option<ak::Utf16S
 /// https://dom.spec.whatwg.org/#dom-node-textcontent
 ///
 /// Answers false where setting the value of an Attr node threw, whose exception `exception` then holds.
-///
-/// # Safety
-///
-/// The node must be live, `exception` must hold no exception.
 #[inline(always)]
-pub unsafe fn set_text_content(
+pub fn set_text_content(
     cx: impl OnMainThread,
     this: &NodeCell,
     value: Option<&ak::Utf16String>,
@@ -3975,12 +3971,8 @@ pub fn node_value(cx: impl OnMainThread, this: &NodeCell) -> Option<ak::Utf16Str
 /// https://dom.spec.whatwg.org/#dom-node-nodevalue
 ///
 /// Answers false where setting the value of an Attr node threw, whose exception `exception` then holds.
-///
-/// # Safety
-///
-/// The node must be live, `exception` must hold no exception.
 #[inline(always)]
-pub unsafe fn set_node_value(
+pub fn set_node_value(
     cx: impl OnMainThread,
     this: &NodeCell,
     value: Option<&ak::Utf16String>,
@@ -4238,17 +4230,13 @@ pub enum CloneNodeError {
     IsAShadowRoot,
     /// Appending a copy to its parent threw this DOMException.
     Append(PreInsertValidity),
-    /// A step that C++ runs threw, whose exception the slot of the clone holds.
+    /// A step threw, whose exception the slot of the clone holds.
     Threw,
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-clonenode
-///
-/// # Safety
-///
-/// The node must be live, `exception` must hold no exception.
 #[inline(always)]
-pub unsafe fn clone_node(
+pub fn clone_node(
     cx: impl OnMainThread,
     this: &NodeCell,
     subtree: bool,
@@ -4991,7 +4979,7 @@ pub use super::attr::SetAnAttributeResult;
 
 /// https://dom.spec.whatwg.org/#dom-element-setattributenode
 ///
-/// Answers the old attribute, or why it threw, where a step that C++ runs threw the exception that `exception` then
+/// Answers the old attribute, or why it threw, where a step threw the exception that `exception` then
 /// holds.
 #[inline(always)]
 pub fn set_attribute_node(
@@ -5978,8 +5966,8 @@ pub fn create_element_ns(
 ///
 /// # Safety
 ///
-/// `exception` must hold no exception. The returned node is only
-/// guaranteed to stay alive until the caller next calls into C++, so the caller must root it before then.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, so the caller must root it
+/// before then.
 pub unsafe fn import_node(
     cx: impl OnMainThread,
     this: &NodeCell,

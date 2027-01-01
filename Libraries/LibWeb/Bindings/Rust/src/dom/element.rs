@@ -559,14 +559,14 @@ pub(crate) fn set_attribute_node(
     // The setAttributeNode(attr) and setAttributeNodeNS(attr) methods steps are to return the result of setting an
     // attribute given attr and this.
     attribute_map(this, cx);
-    let mut exception = HookException::new();
+    let mut exception = HookException::None;
     match dom_bindings::set_attribute_node(cx, this.cell(), attr.cell(), &mut exception) {
         Ok(old_attr) => Ok(old_attr.map(node_of)),
         Err(SetAnAttributeResult::InUseAttribute) => Err(Exception::dom(
             "InUseAttributeError",
             "Attribute must not already be in use",
         )),
-        Err(SetAnAttributeResult::Thrown) => Err(hook_exception(cx.vm(), &mut exception)),
+        Err(SetAnAttributeResult::Thrown) => Err(hook_exception(exception)),
         Err(SetAnAttributeResult::Done) => unreachable!("setting an attribute that ends returns the old attribute"),
     }
 }

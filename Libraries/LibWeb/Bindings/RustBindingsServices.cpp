@@ -87,7 +87,6 @@ void web_bindings_policy_container_unref(void*);
 bool web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(FlatPtr host_suffix_string, URL::FFI::FfiUrlHost const* original_host);
 bool web_bindings_a_require_trusted_types_for_directive_was_made();
 void* web_bindings_relevant_settings_object_of_node_document(void* node);
-u8 web_bindings_take_hook_exception(DOM::RustFFI::HookException* exception, u8* simple_exception_type, FlatPtr* message, WebIDL::DOMException** dom_exception);
 
 bool web_bindings_a_require_trusted_types_for_directive_was_made()
 {
@@ -202,18 +201,6 @@ void web_bindings_policy_container_unref(void* policy_container)
 bool web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(FlatPtr host_suffix_string, URL::FFI::FfiUrlHost const* original_host)
 {
     return DOM::is_a_registrable_domain_suffix_of_or_is_equal_to(Utf16String::from_raw(host_suffix_string), URL::RustIntegration::host_from_ffi(*original_host).value());
-}
-
-// Takes the exception that the slot holds: 0 for a simple exception, whose type and message it writes, 1 for a
-// DOMException, which it writes, and 2 for the pending JavaScript exception, which the Rust bindings then take.
-u8 web_bindings_take_hook_exception(DOM::RustFFI::HookException* exception, u8* simple_exception_type, FlatPtr* message, WebIDL::DOMException** dom_exception)
-{
-    return DOM::take_hook_exception(*exception).visit([&](WebIDL::SimpleException& simple_exception) -> u8 {
-            *simple_exception_type = to_underlying(simple_exception.type);
-            *message = move(simple_exception.message).into_raw();
-            return 0; }, [&](GC::Ref<WebIDL::DOMException> const& exception) -> u8 {
-            *dom_exception = exception.ptr();
-            return 1; }, [](WebIDL::PendingJavaScriptException const&) -> u8 { return 2; });
 }
 
 void web_bindings_deferred_invoke(void* cell, void (*steps)(void*))

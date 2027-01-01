@@ -1547,7 +1547,7 @@ pub(crate) fn clone_node(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> N
     let _proxy_scope = ProxyMutationScope::new(&document);
     with_rooted_nodes(main_thread, |main_thread, copies| {
         // NB: Cloning a single node runs no constructors of custom elements, so it cannot throw.
-        let mut exception = HookException::new();
+        let mut exception = HookException::None;
         let mut cloning = Cloning::new(&mut exception, document);
         let copy = clone_a_node(main_thread, &mut cloning, node, false, None, false, copies);
         copy.ok().expect("cloning a single node does not throw")

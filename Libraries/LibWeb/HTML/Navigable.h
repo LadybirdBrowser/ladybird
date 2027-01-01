@@ -17,7 +17,6 @@
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/NavigateParams.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Directive.h>
 #include <LibWebCommon/HTML/CrossOrigin/OpenerPolicy.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
@@ -98,7 +97,8 @@ public:
 
     virtual bool delays_the_load_event_of_its_container() const = 0;
 
-    WebIDL::ExceptionOr<void> navigate(NavigateParams);
+    // Returns false where the algorithm throws, which is a "SecurityError" DOMException.
+    bool navigate(NavigateParams);
 
     bool allowed_by_sandboxing_to_navigate(Navigable const& target, SourceSnapshotParams const&) const;
 

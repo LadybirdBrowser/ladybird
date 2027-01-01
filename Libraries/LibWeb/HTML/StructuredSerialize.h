@@ -24,13 +24,10 @@
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/StructuredSerializeTypes.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 
 namespace Web::HTML {
 
 using TransferAttachment = IPC::RawAttachment;
-
-WEB_API WebIDL::Exception data_clone_error_from_serialization_error(AK::Error const&);
 
 // Pairs each serializable interface with its storage identifier.
 struct SerializableRegistryEntry {

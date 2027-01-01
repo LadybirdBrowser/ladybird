@@ -530,13 +530,13 @@ void navigate_window_client(HTML::EnvironmentId const& client_id, URL::URL const
 
         // 3. HandleNavigate: Navigate browsingContext to url, using browsingContext's associated document, with
         //    exceptionsEnabled true.
-        auto result = navigable->navigate({ .url = url, .source_document = document.ptr(), .exceptions_enabled = true });
+        auto navigated = navigable->navigate({ .url = url, .source_document = document.ptr(), .exceptions_enabled = true });
 
         // 4. If the algorithm steps invoked in the step labeled HandleNavigate throws an exception, queue a task to
         //    reject promise with the exception, on serviceWorkerEventLoop using the DOM manipulation task source, and
         //    abort these steps.
         // NB: The exceptions that navigating throws are "SecurityError" DOMExceptions.
-        if (result.is_exception()) {
+        if (!navigated) {
             on_complete->function()(ServiceWorkerJobError::SecurityError, {});
             return;
         }

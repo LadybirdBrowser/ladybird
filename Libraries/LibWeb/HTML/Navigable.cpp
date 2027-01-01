@@ -17,7 +17,6 @@
 #include <LibWeb/HTML/SourceSnapshotParams.h>
 #include <LibWeb/HTML/TokenizedFeatures.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/WebIDL/DOMException.h>
 #include <LibWebCommon/HTML/ActivateTab.h>
 #include <LibWebCommon/HTML/UserNavigationInvolvement.h>
 #include <LibWebCommon/HTML/WebViewHints.h>
@@ -148,7 +147,7 @@ GC::Ref<Navigable> Navigable::top_level_traversable()
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
-WebIDL::ExceptionOr<void> Navigable::navigate(NavigateParams params)
+bool Navigable::navigate(NavigateParams params)
 {
     auto url = params.url.to_rust();
     DOM::RustFFI::NavigateParams rust_params {
@@ -165,9 +164,7 @@ WebIDL::ExceptionOr<void> Navigable::navigate(NavigateParams params)
         .has_response = params.response != nullptr,
         .has_form_data_entry_list = params.form_data_entry_list.has_value(),
     };
-    if (!DOM::RustFFI::rust_html_navigate(this, &url, params.source_document.ptr(), &rust_params))
-        return WebIDL::SecurityError::create("Source document's node navigable is not allowed to navigate"_utf16);
-    return {};
+    return DOM::RustFFI::rust_html_navigate(this, &url, params.source_document.ptr(), &rust_params);
 }
 
 static DOM::RustFFI::SourceSnapshotParams source_snapshot_params_to_rust(SourceSnapshotParams const& params)

@@ -55,10 +55,15 @@ pub(crate) fn pending_exception() -> Value {
     with_slot(|_, slot| slot.borrow().last().copied()).expect("a JavaScript exception is pending")
 }
 
-/// Discards the pending exception, for C++ steps that do not hand it up.
+/// Discards the pending exception, for steps that do not hand it up.
+pub(crate) fn discard_pending_exception() {
+    take_pending_exception();
+}
+
+/// The same, for C++.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_bindings_discard_pending_exception() {
-    take_pending_exception();
+    discard_pending_exception();
 }
 
 /// The message of the pending exception, a raw AK::Utf16String that C++ takes over, for logging it: the message

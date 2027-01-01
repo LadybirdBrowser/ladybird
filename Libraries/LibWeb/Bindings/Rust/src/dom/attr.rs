@@ -60,9 +60,9 @@ pub(crate) fn value(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult
 /// https://dom.spec.whatwg.org/#dom-attr-value
 #[inline(always)]
 pub(crate) fn set_value(this: &DomNode, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-    let mut exception = HookException::new();
+    let mut exception = HookException::None;
     if !dom_bindings::set_attr_value(cx, this.cell(), value, &mut exception) {
-        return Err(hook_exception(cx.vm(), &mut exception));
+        return Err(hook_exception(exception));
     }
     Ok(())
 }

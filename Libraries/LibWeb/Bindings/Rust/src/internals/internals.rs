@@ -26,8 +26,8 @@ use libjs_rust::api::{
     compile_function_now as js_compile_function_now, functions_share_code as js_functions_share_code, wrappable_of,
 };
 use liburl_rust::url::ExcludeFragment;
-use liburl_rust::{BasicParseOptions, Url, basic_parse};
-use libweb_rust::dom::bindings::{self as dom_bindings, AccessibilityReport, HookException, MediaFlag};
+use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
+use libweb_rust::dom::bindings::{self as dom_bindings, AccessibilityReport, MediaFlag};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::render_state_testing::{self, FrameHold, StyleRecordsDumpFacts};
 use libweb_rust::html::decoded_image::AnimatedImageFactsForTesting;
@@ -40,7 +40,7 @@ use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{BufferSource, ByteString, CppInterface, UsvString, window_proxy_from_object};
 use crate::bindings::cpp_cell::vm_of_cell;
-use crate::bindings::dom_node::{DomNode, hook_exception, wrap_node_in_realm, wrap_wrappable, wrapped_cpp_object};
+use crate::bindings::dom_node::{DomNode, wrap_node_in_realm, wrap_wrappable, wrapped_cpp_object};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::{
@@ -378,12 +378,9 @@ unsafe extern "C" {
     safe fn web_internals_disconnect_from_request_server();
     fn web_internals_simulate_request_server_connection_loss(window: *mut c_void);
     fn web_internals_send_bad_ipc_message_for_testing(window: *mut c_void);
-    fn web_internals_set_content_blockers(exception: *mut HookException, window: *mut c_void, patterns: usize) -> bool;
-    fn web_internals_set_site_compatibility_data(
-        exception: *mut HookException,
-        window: *mut c_void,
-        source: usize,
-    ) -> bool;
+    // These answer the message of an OperationError, a raw AK::Utf16String, or 0.
+    fn web_internals_set_content_blockers(window: *mut c_void, patterns: usize) -> usize;
+    fn web_internals_set_site_compatibility_data(window: *mut c_void, source: usize) -> usize;
     fn web_internals_set_content_blocking_enabled(window: *mut c_void, enabled: bool);
     fn web_internals_get_echo_server_port() -> u16;
     fn web_internals_get_https_echo_server_port() -> u16;
@@ -467,31 +464,16 @@ unsafe extern "C" {
     safe fn web_internals_worker_agent_count() -> u32;
     safe fn web_internals_network_body_pump_count() -> u32;
     safe fn web_internals_speculative_request_count() -> u64;
-    fn web_internals_set_time_zone(
-        exception: *mut HookException,
-        time_zone: usize,
-        previous_time_zone: &mut usize,
-    ) -> bool;
+    // Answers the message of an OperationError, a raw AK::Utf16String, or 0.
+    fn web_internals_set_time_zone(time_zone: usize, previous_time_zone: &mut usize) -> usize;
     fn web_internals_current_caret_rect(window: *mut c_void) -> *mut c_void;
     fn web_internals_set_blocks_pop_ups(window: *mut c_void, blocks: bool);
     fn web_internals_spoof_current_url(window: *mut c_void, url: usize);
     safe fn web_internals_set_navigator_compatibility_mode(mode: InternalsNavigatorCompatibilityMode);
     fn web_internals_load_url(window: *mut c_void, url: usize);
-    fn web_internals_has_cookie_for_url(
-        exception: *mut HookException,
-        window: *mut c_void,
-        url: usize,
-        name: usize,
-        value: usize,
-        has_cookie: &mut bool,
-    ) -> bool;
+    fn web_internals_has_cookie_for_url(window: *mut c_void, url: *const RustUrl, name: usize, value: usize) -> bool;
     fn web_internals_set_permission(window: *mut c_void, name: usize, state: usize) -> *mut c_void;
-    fn web_internals_request_display_capture(
-        exception: *mut HookException,
-        window: *mut c_void,
-        monitors: bool,
-        windows: bool,
-    ) -> *mut c_void;
+    fn web_internals_request_display_capture(window: *mut c_void, monitors: bool, windows: bool) -> *mut c_void;
     fn web_internals_advance_permission_clock(window: *mut c_void, milliseconds: u64) -> *mut c_void;
     fn web_internals_decoded_image_frame_size(image: *mut c_void) -> usize;
     fn web_internals_dump_display_list(
@@ -525,8 +507,8 @@ unsafe extern "C" {
         samples: ak::Span<'_, f32>,
         channels: u32,
     );
+    // Answers null where the media has no video track that can be read.
     fn web_internals_create_encoded_video_track(
-        exception: *mut HookException,
         media: ak::Span<'_, u8>,
         answers_key_frame_requests: bool,
     ) -> *mut c_void;
@@ -965,16 +947,19 @@ fn ask_text_service<'w>(
     promise.load_as_operation_result(cx)
 }
 
-/// Runs steps of the Internals object that can throw, which put what they threw into the slot.
-fn run_internals_steps(
-    cx: &BrandedCallContext<'_>,
-    steps: impl FnOnce(*mut HookException) -> bool,
-) -> WebIdlResult<()> {
-    let mut exception = HookException::new();
-    if steps(&raw mut exception) {
+/// The result of steps of the Internals object that answer the message of an OperationError, or 0.
+///
+/// # Safety
+///
+/// `error_message` must be 0 or the raw word of a string, whose reference passes to this function.
+unsafe fn operation_result(error_message: usize) -> WebIdlResult<()> {
+    if error_message == 0 {
         return Ok(());
     }
-    Err(hook_exception(cx.vm(), &mut exception))
+    // SAFETY: Guaranteed by the caller.
+    Err(Exception::Dom("OperationError", unsafe {
+        Utf16String::from_raw_owned(error_message)
+    }))
 }
 
 /// The string of the raw word, whose reference passes to the caller, or null for 0.
@@ -3108,22 +3093,28 @@ impl Internals {
         Ok(())
     }
 
-    pub(crate) fn set_content_blockers(&self, cx: &BrandedCallContext<'_>, patterns: Utf16String) -> WebIdlResult<()> {
-        // SAFETY: The window is live, the slot holds no exception, and the patterns are lent for the call.
-        run_internals_steps(cx, |exception| unsafe {
-            web_internals_set_content_blockers(exception, self.window.as_ptr(), patterns.raw_identity())
-        })
+    pub(crate) fn set_content_blockers(&self, _: &BrandedCallContext<'_>, patterns: Utf16String) -> WebIdlResult<()> {
+        // SAFETY: The window is live, and the patterns are lent for the call.
+        unsafe {
+            operation_result(web_internals_set_content_blockers(
+                self.window.as_ptr(),
+                patterns.raw_identity(),
+            ))
+        }
     }
 
     pub(crate) fn set_site_compatibility_data(
         &self,
-        cx: &BrandedCallContext<'_>,
+        _: &BrandedCallContext<'_>,
         source: Utf16String,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window is live, the slot holds no exception, and the source is lent for the call.
-        run_internals_steps(cx, |exception| unsafe {
-            web_internals_set_site_compatibility_data(exception, self.window.as_ptr(), source.raw_identity())
-        })
+        // SAFETY: The window is live, and the source is lent for the call.
+        unsafe {
+            operation_result(web_internals_set_site_compatibility_data(
+                self.window.as_ptr(),
+                source.raw_identity(),
+            ))
+        }
     }
 
     pub(crate) fn set_content_blocking_enabled(&self, _: &BrandedCallContext<'_>, enabled: bool) -> WebIdlResult<()> {
@@ -4335,14 +4326,17 @@ impl Internals {
 
     pub(crate) fn set_time_zone(
         &self,
-        cx: &BrandedCallContext<'_>,
+        _: &BrandedCallContext<'_>,
         time_zone: Utf16String,
     ) -> WebIdlResult<Utf16String> {
         let mut previous_time_zone = 0;
-        // SAFETY: The slot holds no exception, and the time zone is lent for the call.
-        run_internals_steps(cx, |exception| unsafe {
-            web_internals_set_time_zone(exception, time_zone.raw_identity(), &mut previous_time_zone)
-        })?;
+        // SAFETY: The time zone is lent for the call.
+        unsafe {
+            operation_result(web_internals_set_time_zone(
+                time_zone.raw_identity(),
+                &mut previous_time_zone,
+            ))
+        }?;
         // SAFETY: The callee gives up the string when it succeeds.
         Ok(unsafe { Utf16String::from_raw_owned(previous_time_zone) })
     }
@@ -4461,26 +4455,26 @@ impl Internals {
 
     pub(crate) fn has_cookie_for_url(
         &self,
-        cx: &BrandedCallContext<'_>,
+        _: &BrandedCallContext<'_>,
         url: Utf16String,
         name: ByteString,
         value: ByteString,
     ) -> WebIdlResult<bool> {
         let name = Utf16String::from_latin1(name.as_bytes());
         let value = Utf16String::from_latin1(value.as_bytes());
-        let mut has_cookie = false;
-        // SAFETY: The window is live, the slot holds no exception, and the strings are lent for the call.
-        run_internals_steps(cx, |exception| unsafe {
+        let Some(parsed_url) = basic_parse(url.as_units(), BasicParseOptions::new()) else {
+            return Err(Exception::type_error(&format!("Invalid URL: '{}'", url.to_utf8())));
+        };
+        let parsed_url = RustUrl::from_url(&parsed_url);
+        // SAFETY: The window is live, and the URL and the strings are lent for the call.
+        Ok(unsafe {
             web_internals_has_cookie_for_url(
-                exception,
                 self.window.as_ptr(),
-                url.raw_identity(),
+                &raw const parsed_url,
                 name.raw_identity(),
                 value.raw_identity(),
-                &mut has_cookie,
             )
-        })?;
-        Ok(has_cookie)
+        })
     }
 
     pub(crate) fn set_environments_top_level_url(
@@ -4577,14 +4571,13 @@ impl Internals {
         monitors: bool,
         windows: bool,
     ) -> WebIdlResult<world::Promise<'w>> {
-        let mut exception = HookException::new();
-        // SAFETY: The window is live, and the slot holds no exception.
-        let promise = unsafe {
-            web_internals_request_display_capture(&raw mut exception, self.window.as_ptr(), monitors, windows)
-        };
-        if promise.is_null() {
-            return Err(hook_exception(cx.vm(), &mut exception));
+        if !monitors && !windows {
+            return Err(Exception::type_error(
+                "A display capture request offers monitors, windows, or both",
+            ));
         }
+        // SAFETY: The window is live.
+        let promise = unsafe { web_internals_request_display_capture(self.window.as_ptr(), monitors, windows) };
         Ok(cpp_promise(cx, promise))
     }
 
@@ -4921,23 +4914,17 @@ impl Internals {
 
     pub(crate) fn create_encoded_video_track(
         &self,
-        cx: &BrandedCallContext<'_>,
+        _: &BrandedCallContext<'_>,
         media: BufferSource,
         answers_key_frame_requests: bool,
     ) -> WebIdlResult<AnyMediaStreamTrack> {
         // SAFETY: Copying the bytes neither runs script nor allocates a cell.
         let media = unsafe { media.with_bytes(<[u8]>::to_vec) };
-        let mut exception = HookException::new();
-        // SAFETY: The slot holds no exception, and the media is lent for the call.
-        let track = unsafe {
-            web_internals_create_encoded_video_track(
-                &raw mut exception,
-                ak::Span::new(&media),
-                answers_key_frame_requests,
-            )
-        };
+        // SAFETY: The media is lent for the call.
+        let track =
+            unsafe { web_internals_create_encoded_video_track(ak::Span::new(&media), answers_key_frame_requests) };
         if track.is_null() {
-            return Err(hook_exception(cx.vm(), &mut exception));
+            return Err(Exception::type_error("The media has no video track that can be read"));
         }
         // SAFETY: C++ returns a live track.
         Ok(AnyMediaStreamTrack::from_abi(unsafe { InterfaceCell::from_raw(track) }))

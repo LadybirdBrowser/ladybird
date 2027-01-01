@@ -202,8 +202,7 @@ pub extern "C" fn web_dom_inspector_move(id: i64, parent: i64, sibling: i64) -> 
 pub extern "C" fn web_dom_inspector_duplicate(id: i64) -> i64 {
     edit(id, |cx, node| {
         let parent = link(cx, &node, TreeLink::Parent)?;
-        // SAFETY: The node is live, and the slot holds no exception.
-        let copy = unsafe { dom_bindings::clone_node(cx, node.cell(), true, &mut HookException::new()) }.ok()?;
+        let copy = dom_bindings::clone_node(cx, node.cell(), true, &mut HookException::None).ok()?;
         insert(cx, &parent, node_of(copy), link(cx, &node, TreeLink::NextSibling))
     })
 }

@@ -314,22 +314,17 @@ impl Range {
         method: RangeContentsMethod,
         node: Option<DomNode>,
     ) -> WebIdlResult<Option<DomNode>> {
-        let mut exception = HookException::new();
-        // SAFETY: The slot holds no exception.
-        let changed = unsafe {
-            dom_bindings::range_change_contents(
-                cx,
-                cell_of_range(this),
-                method,
-                node.as_ref().map(DomNode::cell),
-                &mut exception,
-            )
-        };
+        let mut exception = HookException::None;
+        let changed = dom_bindings::range_change_contents(
+            cx,
+            cell_of_range(this),
+            method,
+            node.as_ref().map(DomNode::cell),
+            &mut exception,
+        );
         match changed {
             Ok(fragment) => Ok(fragment.map(node_of)),
-            Err(outcome) if outcome.exception == RangeException::CloneThrew => {
-                Err(hook_exception(cx.vm(), &mut exception))
-            }
+            Err(outcome) if outcome.exception == RangeException::CloneThrew => Err(hook_exception(exception)),
             Err(outcome) => Err(range_outcome_exception(outcome)),
         }
     }

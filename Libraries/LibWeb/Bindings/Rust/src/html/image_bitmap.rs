@@ -14,10 +14,8 @@ use std::borrow::Cow;
 use ak::Utf16String;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
-use libweb_rust::dom::bindings::HookException;
 
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::dom_node::hook_exception_in_realm;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::structured_data::{
     Serializable, SerializationReader, SerializationWriter, TransferDataReader, TransferDataWriter, Transferable,
@@ -28,6 +26,7 @@ use crate::file_api::blob::AnyBlob;
 use crate::html::image_data::ImageData;
 use crate::html::offscreen_canvas::OffscreenCanvas;
 use crate::html::predefined_color_space::PredefinedColorSpace;
+use crate::html::structured_serialize::cpp::data_clone_error;
 use crate::web_codecs::video_frame::VideoFrame;
 
 /// The Gfx::ColorSpace of a frame as Libraries/LibWeb/HTML/ImageBitmap.cpp hands it over and reads it, with the bytes
@@ -72,11 +71,8 @@ unsafe extern "C" {
     // Defined in Libraries/LibWeb/HTML/ImageBitmap.cpp, which encodes and decodes the pixels of a transferred
     // frame. A frame that it hands over is a Gfx::DecodedImageFrame allocated with new, or null for none.
     fn web_image_bitmap_frame_color_space(frame: *const c_void, color_space: &mut FrameColorSpace);
-    fn web_image_bitmap_create_frame(
-        exception: *mut HookException,
-        pixels: &FramePixels,
-        out_frame: &mut *mut c_void,
-    ) -> bool;
+    // Answers null where the pixels make no frame, and why in `error`.
+    fn web_image_bitmap_create_frame(pixels: &FramePixels, error: &mut ak::Span<'static, u8>) -> *mut c_void;
     fn web_image_bitmap_copy_to_shared_pixels(
         image_bitmap_pixels: *mut c_void,
         frame: *const c_void,
@@ -84,23 +80,31 @@ unsafe extern "C" {
         offset: &mut u64,
     ) -> bool;
     fn web_image_bitmap_create_frame_from_shared_pixels(
-        exception: *mut HookException,
         data_holder: *mut c_void,
         buffer_index: u32,
         offset: u64,
         pixels: &FramePixels,
-        out_frame: &mut *mut c_void,
-    ) -> bool;
+        error: &mut ak::Span<'static, u8>,
+    ) -> *mut c_void;
 }
 
-/// Runs steps of LibWeb that create a frame, which store what they throw in a hook exception slot, and throws what they
-/// stored in the realm.
-fn run_frame_steps(realm: Gc<Realm>, steps: impl FnOnce(*mut HookException) -> bool) -> WebIdlResult<()> {
-    let mut exception = HookException::new();
-    if steps(&raw mut exception) {
-        return Ok(());
+/// The frame that the steps of LibWeb create, or the "DataCloneError" DOMException that they answer the message of, in
+/// the realm.
+///
+/// # Safety
+///
+/// `steps` must answer a Gfx::DecodedImageFrame that C++ allocated with new for this, or null.
+unsafe fn create_frame(
+    realm: Gc<Realm>,
+    steps: impl FnOnce(&mut ak::Span<'static, u8>) -> *mut c_void,
+) -> WebIdlResult<ImageFrameHandle> {
+    let mut error = ak::Span::new(&[]);
+    let frame = steps(&mut error);
+    if frame.is_null() {
+        return Err(data_clone_error(realm, error.as_slice()));
     }
-    Err(hook_exception_in_realm(realm, &mut exception))
+    // SAFETY: The caller hands over a frame that C++ allocated with new, which nothing uses after this.
+    Ok(unsafe { ImageFrameHandle::adopt(frame) })
 }
 
 /// The bitmap data of an ImageBitmap: an image frame, which has the bitmap and keeps its id, so that each drawing of
@@ -112,16 +116,6 @@ struct BitmapData {
 impl BitmapData {
     fn new(frame: ImageFrameHandle) -> Self {
         Self { frame }
-    }
-
-    /// The bitmap data that C++ hands over, if any.
-    ///
-    /// # Safety
-    ///
-    /// `frame` must be a Gfx::DecodedImageFrame that C++ allocated with new for this, or null.
-    unsafe fn from_handed_over_frame(frame: *mut c_void) -> Option<Self> {
-        // SAFETY: The caller hands over a frame that C++ allocated with new, which nothing uses after this.
-        (!frame.is_null()).then(|| Self::new(unsafe { ImageFrameHandle::adopt(frame) }))
     }
 }
 
@@ -357,8 +351,7 @@ fn read_transferred_bitmap_data(data_holder: &mut TransferDataReader) -> WebIdlR
         data_size: 0,
         color_space: FrameColorSpace::SRGB,
     };
-    let mut frame = core::ptr::null_mut();
-    if in_shared_pixels {
+    let frame = if in_shared_pixels {
         let buffer_index = data_holder.read::<u32>()?;
         let offset = data_holder.read::<u64>()?;
         pixels.width = data_holder.read()?;
@@ -367,17 +360,12 @@ fn read_transferred_bitmap_data(data_holder: &mut TransferDataReader) -> WebIdlR
         pixels.alpha_type = data_holder.read()?;
         read_transferred_color_space(data_holder, &mut pixels.color_space)?;
         let shared_pixels = data_holder.shared_pixels_as_raw()?;
-        // SAFETY: The data holder is lent for the steps, and the call borrows the bytes.
-        run_frame_steps(realm, |exception| unsafe {
-            web_image_bitmap_create_frame_from_shared_pixels(
-                exception,
-                shared_pixels,
-                buffer_index,
-                offset,
-                &pixels,
-                &mut frame,
-            )
-        })?;
+        // SAFETY: C++ hands over the frame, the data holder is lent for the steps, and the call borrows the bytes.
+        unsafe {
+            create_frame(realm, |error| {
+                web_image_bitmap_create_frame_from_shared_pixels(shared_pixels, buffer_index, offset, &pixels, error)
+            })
+        }?
     } else {
         let kind = data_holder.read::<u8>()?;
         if kind == BITMAP_KIND_NONE {
@@ -397,13 +385,10 @@ fn read_transferred_bitmap_data(data_holder: &mut TransferDataReader) -> WebIdlR
         if kind == BITMAP_KIND_WITH_COLOR_SPACE {
             read_transferred_color_space(data_holder, &mut pixels.color_space)?;
         }
-        // SAFETY: The call borrows the bytes.
-        run_frame_steps(realm, |exception| unsafe {
-            web_image_bitmap_create_frame(exception, &pixels, &mut frame)
-        })?;
-    }
-    // SAFETY: C++ hands over the frame it created.
-    Ok(unsafe { BitmapData::from_handed_over_frame(frame) })
+        // SAFETY: C++ hands over the frame, and the call borrows the bytes.
+        unsafe { create_frame(realm, |error| web_image_bitmap_create_frame(&pixels, error)) }?
+    };
+    Ok(Some(BitmapData::new(frame)))
 }
 
 /// Reads what serialize_bitmap_data() writes, and creates the bitmap data in the realm of the call context.
@@ -468,14 +453,9 @@ fn deserialize_bitmap_data(
         data_size: data.len(),
         color_space,
     };
-    let mut frame = core::ptr::null_mut();
-    let realm = cx.realm();
-    // SAFETY: The call borrows the bytes.
-    run_frame_steps(realm, |exception| unsafe {
-        web_image_bitmap_create_frame(exception, &pixels, &mut frame)
-    })?;
-    // SAFETY: C++ hands over the frame it created.
-    Ok(unsafe { BitmapData::from_handed_over_frame(frame) })
+    // SAFETY: C++ hands over the frame, and the call borrows the bytes.
+    let frame = unsafe { create_frame(cx.realm(), |error| web_image_bitmap_create_frame(&pixels, error)) }?;
+    Ok(Some(BitmapData::new(frame)))
 }
 
 /// Borrowed pixels to copy a rectangle of, with how to interpret them.
@@ -623,14 +603,9 @@ pub(crate) fn copy_of_pixels(
             source.color_space
         },
     };
-    let mut copy = core::ptr::null_mut();
-    // SAFETY: The call borrows the bytes, and the color space borrows from the source, which outlives it.
-    run_frame_steps(realm, |exception| unsafe {
-        web_image_bitmap_create_frame(exception, &pixels, &mut copy)
-    })
-    .ok()?;
-    // SAFETY: C++ hands over the frame it created.
-    (!copy.is_null()).then(|| unsafe { ImageFrameHandle::adopt(copy) })
+    // SAFETY: C++ hands over the frame, the call borrows the bytes, and the color space borrows from the source, which
+    //         outlives it.
+    unsafe { create_frame(realm, |error| web_image_bitmap_create_frame(&pixels, error)) }.ok()
 }
 
 const BYTES_PER_PIXEL: usize = 4;

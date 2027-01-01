@@ -20,14 +20,4 @@ unsafe extern "C" {
 
     /// The relevant settings object of the node document of the node, an HTML::EnvironmentSettingsObject.
     pub(crate) fn web_bindings_relevant_settings_object_of_node_document(node: *mut c_void) -> *mut c_void;
-
-    /// Takes the exception that a step of a DOM algorithm threw, which `exception` holds and gives up: 0 for a simple
-    /// exception, whose type and message, a raw AK::Utf16String, it writes, 1 for a DOMException, which it writes, and
-    /// 2 for the pending JavaScript exception.
-    pub(crate) fn web_bindings_take_hook_exception(
-        exception: *mut libweb_rust::dom::bindings::HookException,
-        simple_exception_type: &mut u8,
-        message: &mut usize,
-        dom_exception: &mut *mut c_void,
-    ) -> u8;
 }

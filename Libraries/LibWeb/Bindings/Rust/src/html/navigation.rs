@@ -22,7 +22,7 @@ use libjs_rust::api::{
 };
 use liburl_rust::url::ExcludeFragment;
 use liburl_rust::{RustUrl, Url};
-use libweb_rust::dom::bindings::{self as dom_bindings, HookException, OnMainThreadByContract};
+use libweb_rust::dom::bindings::{self as dom_bindings, OnMainThreadByContract};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_directory::unique_id_of;
 use libweb_rust::html::navigable::is_document_too_deeply_nested_to_load;
@@ -35,7 +35,6 @@ use libwebcommon_rust::html::url_length::is_url_too_long_to_navigate_to;
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::dom_node::hook_exception_in_realm;
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
@@ -75,7 +74,6 @@ use crate::xhr::form_data::FormData;
 unsafe extern "C" {
     fn web_html_navigation_can_have_its_url_rewritten(document: *mut c_void, url: *const RustUrl) -> bool;
     fn web_html_navigation_navigate(
-        exception: *mut HookException,
         document: *mut c_void,
         url: *const RustUrl,
         history_handling: NavigationHistoryBehavior,
@@ -640,12 +638,9 @@ impl Navigation {
         //       of the navigation, and we don't need to deal with the allowed by sandboxing to navigate check and its
         //       acccompanying exceptionsEnabled flag. We just treat all navigations as if they come from the Document
         //       corresponding to this Navigation object itself (i.e., document).
-        let mut exception = HookException::new();
-        // SAFETY: The slot holds no exception, the Document and the tracker are live, and the URL and the state are
-        //         lent for the call.
+        // SAFETY: The Document and the tracker are live, and the URL and the state are lent for the call.
         let completed = unsafe {
             web_html_navigation_navigate(
-                &raw mut exception,
                 document.as_ptr(),
                 &raw const rust_url,
                 options.history,
@@ -654,7 +649,10 @@ impl Navigation {
             )
         };
         if !completed {
-            return Err(hook_exception_in_realm(cx.realm(), &mut exception));
+            return Err(Exception::dom(
+                "SecurityError",
+                "Source document's node navigable is not allowed to navigate",
+            ));
         }
 
         // 13. Return a navigation API method tracker-derived result for apiMethodTracker.

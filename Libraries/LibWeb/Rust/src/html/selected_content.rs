@@ -270,7 +270,7 @@ fn clone_an_option_into_a_selectedcontent(
             //    2. Append childClone to documentFragment.
             // NB: Cloning a node with documentFragment as its parent appends the clone to it. Neither can throw:
             //     cloning runs no constructors of custom elements, and a DocumentFragment takes any child of an option.
-            let mut exception = HookException::new();
+            let mut exception = HookException::None;
             let mut child = option.first_child();
             while let Some(current) = child {
                 let mut cloning = Cloning::new(&mut exception, document);

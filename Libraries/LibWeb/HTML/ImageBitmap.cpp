@@ -5,15 +5,12 @@
  */
 
 #include <AK/Checked.h>
+#include <AK/Debug.h>
 #include <AK/NonnullOwnPtr.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ColorSpace.h>
 #include <LibGfx/DecodedImageFrame.h>
-#include <LibWeb/DOM/Node.h>
 #include <LibWeb/HTML/ImageBitmap.h>
-#include <LibWeb/HTML/StructuredSerialize.h>
-#include <LibWeb/WebIDL/DOMException.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 
 #if defined(AK_OS_LINUX)
 #    include <fcntl.h>
@@ -23,23 +20,23 @@ namespace Web::HTML {
 
 static constexpr size_t shared_pixels_alignment = 64;
 
-[[nodiscard]] static WebIDL::ExceptionOr<void> validate_bitmap_layout(Gfx::BitmapFormat const format, Gfx::AlphaType const alpha_type, int const width, int const height)
+[[nodiscard]] static ErrorOr<void, StringView> validate_bitmap_layout(Gfx::BitmapFormat const format, Gfx::AlphaType const alpha_type, int const width, int const height)
 {
     if (!Gfx::is_valid_bitmap_format(to_underlying(format)) || !Gfx::is_valid_alpha_type(to_underlying(alpha_type)))
-        return WebIDL::DataCloneError::create("Invalid ImageBitmap pixel format"_utf16);
+        return "Invalid ImageBitmap pixel format"sv;
     Gfx::IntSize const size { width, height };
     if (size.is_empty() || Gfx::Bitmap::size_would_overflow(format, size))
-        return WebIDL::DataCloneError::create("Invalid ImageBitmap dimensions"_utf16);
+        return "Invalid ImageBitmap dimensions"sv;
     return {};
 }
 
-[[nodiscard]] static WebIDL::ExceptionOr<NonnullRefPtr<Gfx::Bitmap const>> bitmap_borrowing_bitmap_data(Gfx::BitmapFormat const format, Gfx::AlphaType const alpha_type, int const width, int const height, size_t const pitch, ReadonlyBytes data)
+[[nodiscard]] static ErrorOr<NonnullRefPtr<Gfx::Bitmap const>, StringView> bitmap_borrowing_bitmap_data(Gfx::BitmapFormat const format, Gfx::AlphaType const alpha_type, int const width, int const height, size_t const pitch, ReadonlyBytes data)
 {
     TRY(validate_bitmap_layout(format, alpha_type, width, height));
     auto required_size = Checked<size_t> { pitch };
     required_size *= static_cast<size_t>(height);
     if (pitch < Gfx::Bitmap::minimum_pitch(width, format) || required_size.has_overflow() || required_size.value() > data.size())
-        return WebIDL::DataCloneError::create("Invalid ImageBitmap pixel buffer"_utf16);
+        return "Invalid ImageBitmap pixel buffer"sv;
 
     // NB: The layout is validated above, so the wrapper is created.
     NonnullRefPtr<Gfx::Bitmap const> bitmap = MUST(Gfx::Bitmap::create_wrapper(format, alpha_type, Gfx::IntSize(width, height), pitch, const_cast<u8*>(data.data())));
@@ -57,12 +54,12 @@ struct SharedPixelsOfFrame {
     size_t offset_of_pixels { 0 };
 };
 
-[[nodiscard]] static WebIDL::ExceptionOr<SharedPixelsOfFrame> shared_pixels_of_frame(ReceivedImageBitmapSharedPixels* received_shared_pixels, u32 const buffer_index, u64 const offset, Gfx::BitmapFormat const format, Gfx::AlphaType const alpha_type, int const width, int const height)
+[[nodiscard]] static ErrorOr<SharedPixelsOfFrame, StringView> shared_pixels_of_frame(ReceivedImageBitmapSharedPixels* received_shared_pixels, u32 const buffer_index, u64 const offset, Gfx::BitmapFormat const format, Gfx::AlphaType const alpha_type, int const width, int const height)
 {
     TRY(validate_bitmap_layout(format, alpha_type, width, height));
 
     if (!received_shared_pixels || buffer_index >= received_shared_pixels->buffers.size())
-        return WebIDL::DataCloneError::create("Invalid ImageBitmap shared pixels"_utf16);
+        return "Invalid ImageBitmap shared pixels"sv;
     auto buffer = received_shared_pixels->buffers[buffer_index];
 
     auto const pitch = Gfx::Bitmap::minimum_pitch(width, format);
@@ -70,16 +67,16 @@ struct SharedPixelsOfFrame {
     Checked<u64> end = offset;
     end += pixel_size;
     if (offset % alignof(u32) != 0 || end.has_overflow() || end.value() > buffer.size())
-        return WebIDL::DataCloneError::create("Invalid ImageBitmap shared pixels"_utf16);
+        return "Invalid ImageBitmap shared pixels"sv;
 
     // NB: Validate resize protection before checking the backing size. A native sender can retain its descriptor
     //     and truncate an unsealed buffer after the size check, faulting any process that accesses its pixels.
 #if defined(AK_OS_LINUX)
     auto const seals = fcntl(buffer.fd(), F_GET_SEALS);
     if (seals < 0 || (seals & (F_SEAL_SHRINK | F_SEAL_GROW)) != (F_SEAL_SHRINK | F_SEAL_GROW))
-        return WebIDL::DataCloneError::create("Unsealed ImageBitmap shared pixels"_utf16);
+        return "Unsealed ImageBitmap shared pixels"sv;
     if (buffer.validate_backing_size().is_error())
-        return WebIDL::DataCloneError::create("Invalid ImageBitmap shared pixels"_utf16);
+        return "Invalid ImageBitmap shared pixels"sv;
     return SharedPixelsOfFrame { move(buffer), static_cast<size_t>(offset) };
 #else
     // NB: Without resize seals, snapshot the buffer through an operation that reports truncation instead of faulting.
@@ -89,7 +86,7 @@ struct SharedPixelsOfFrame {
     if (!snapshot.has_value()) {
         auto snapshot_or_error = buffer.snapshot();
         if (snapshot_or_error.is_error())
-            return WebIDL::DataCloneError::create("Failed to snapshot ImageBitmap shared pixels"_utf16);
+            return "Failed to snapshot ImageBitmap shared pixels"sv;
         snapshot = snapshot_or_error.release_value();
     }
     return SharedPixelsOfFrame { *snapshot, static_cast<size_t>(offset) };
@@ -102,12 +99,21 @@ size_t ImageBitmap::shared_pixels_size(Gfx::DecodedImageFrame const& frame)
     return round_up_to_power_of_two(tightly_packed_size, shared_pixels_alignment);
 }
 
-// Hands a decoded frame over to the Rust implementation, which takes it over, or null for none.
-static Gfx::DecodedImageFrame* frame_to_hand_over(Optional<Gfx::DecodedImageFrame> frame)
+// Hands a decoded frame over to the Rust implementation, which takes it over, or null and the message of the
+// "DataCloneError" DOMException to throw.
+static Gfx::DecodedImageFrame* frame_to_hand_over(ErrorOr<Gfx::DecodedImageFrame, StringView> frame, ReadonlyBytes& error)
 {
-    if (!frame.has_value())
+    if (frame.is_error()) {
+        error = frame.error().bytes();
         return nullptr;
+    }
     return new Gfx::DecodedImageFrame(frame.release_value());
+}
+
+static StringView message_for_serialization_error(AK::Error const& error)
+{
+    dbgln_if(STRUCTURED_SERIALIZE_DEBUG, "Rejecting structured serialized data: {}", error);
+    return "Unable to process structured serialized data"sv;
 }
 
 extern "C" {
@@ -147,9 +153,9 @@ struct FramePixels {
 // What Bindings/Rust/src/html/image_bitmap.rs asks of C++, which owns the encoding of the pixels of a transferred
 // frame: a frame that it is handed over is a Gfx::DecodedImageFrame allocated with new, or null for none.
 void web_image_bitmap_frame_color_space(Gfx::DecodedImageFrame const*, FrameColorSpace*);
-bool web_image_bitmap_create_frame(DOM::RustFFI::HookException*, FramePixels const*, Gfx::DecodedImageFrame** out_frame);
+Gfx::DecodedImageFrame* web_image_bitmap_create_frame(FramePixels const*, ReadonlyBytes* error);
 bool web_image_bitmap_copy_to_shared_pixels(ImageBitmapSharedPixels*, Gfx::DecodedImageFrame const*, u32* buffer_index, u64* offset);
-bool web_image_bitmap_create_frame_from_shared_pixels(DOM::RustFFI::HookException*, ReceivedImageBitmapSharedPixels*, u32 buffer_index, u64 offset, FramePixels const*, Gfx::DecodedImageFrame** out_frame);
+Gfx::DecodedImageFrame* web_image_bitmap_create_frame_from_shared_pixels(ReceivedImageBitmapSharedPixels*, u32 buffer_index, u64 offset, FramePixels const*, ReadonlyBytes* error);
 
 // NB: The Rust side names these values by their underlying values.
 static_assert(to_underlying(Gfx::BitmapFormat::BGRx8888) == 1);
@@ -199,22 +205,19 @@ void web_image_bitmap_frame_color_space(Gfx::DecodedImageFrame const* frame, Fra
     return Error::from_string_literal("Invalid ImageBitmap color space");
 }
 
-bool web_image_bitmap_create_frame(DOM::RustFFI::HookException* exception, FramePixels const* pixels, Gfx::DecodedImageFrame** out_frame)
+Gfx::DecodedImageFrame* web_image_bitmap_create_frame(FramePixels const* pixels, ReadonlyBytes* error)
 {
-    auto frame = [&]() -> WebIDL::ExceptionOr<Gfx::DecodedImageFrame> {
+    auto frame = [&]() -> ErrorOr<Gfx::DecodedImageFrame, StringView> {
         auto bitmap = TRY(bitmap_borrowing_bitmap_data(static_cast<Gfx::BitmapFormat>(pixels->format), static_cast<Gfx::AlphaType>(pixels->alpha_type), pixels->width, pixels->height, pixels->pitch, { pixels->data, pixels->data_size }));
         auto color_space = color_space_from(pixels->color_space);
         if (color_space.is_error())
-            return data_clone_error_from_serialization_error(color_space.release_error());
+            return message_for_serialization_error(color_space.release_error());
         auto frame = Gfx::DecodedImageFrame::create(*bitmap, color_space.release_value());
         if (frame.is_error())
-            return data_clone_error_from_serialization_error(frame.release_error());
+            return message_for_serialization_error(frame.release_error());
         return frame.release_value();
     }();
-    if (!DOM::completed_normally(*exception, frame))
-        return false;
-    *out_frame = frame_to_hand_over(frame.release_value());
-    return true;
+    return frame_to_hand_over(move(frame), *error);
 }
 
 // AD-HOC: Copies the pixels of the frame to the shared memory of a transfer, if there is room for them there, and
@@ -238,24 +241,21 @@ bool web_image_bitmap_copy_to_shared_pixels(ImageBitmapSharedPixels* shared_pixe
 // AD-HOC: A frame over the pixels at the offset of the shared memory of a transfer, as the transfer steps of
 //         Bindings/Rust/src/html/image_bitmap.rs place them there. The values of the bitmap and the color space are in
 //         the pixels, whose bytes are unused.
-bool web_image_bitmap_create_frame_from_shared_pixels(DOM::RustFFI::HookException* exception, ReceivedImageBitmapSharedPixels* received_shared_pixels, u32 buffer_index, u64 offset, FramePixels const* pixels, Gfx::DecodedImageFrame** out_frame)
+Gfx::DecodedImageFrame* web_image_bitmap_create_frame_from_shared_pixels(ReceivedImageBitmapSharedPixels* received_shared_pixels, u32 buffer_index, u64 offset, FramePixels const* pixels, ReadonlyBytes* error)
 {
-    auto frame = [&]() -> WebIDL::ExceptionOr<Gfx::DecodedImageFrame> {
+    auto frame = [&]() -> ErrorOr<Gfx::DecodedImageFrame, StringView> {
         auto format = static_cast<Gfx::BitmapFormat>(pixels->format);
         auto alpha_type = static_cast<Gfx::AlphaType>(pixels->alpha_type);
         auto shared_pixels = TRY(shared_pixels_of_frame(received_shared_pixels, buffer_index, offset, format, alpha_type, pixels->width, pixels->height));
         auto color_space = color_space_from(pixels->color_space);
         if (color_space.is_error())
-            return data_clone_error_from_serialization_error(color_space.release_error());
+            return message_for_serialization_error(color_space.release_error());
         auto frame = Gfx::DecodedImageFrame::create_over_shared_memory(move(shared_pixels.shared_memory), shared_pixels.offset_of_pixels, { pixels->width, pixels->height }, format, alpha_type, color_space.release_value());
         if (frame.is_error())
-            return data_clone_error_from_serialization_error(frame.release_error());
+            return message_for_serialization_error(frame.release_error());
         return frame.release_value();
     }();
-    if (!DOM::completed_normally(*exception, frame))
-        return false;
-    *out_frame = frame_to_hand_over(frame.release_value());
-    return true;
+    return frame_to_hand_over(move(frame), *error);
 }
 }
 

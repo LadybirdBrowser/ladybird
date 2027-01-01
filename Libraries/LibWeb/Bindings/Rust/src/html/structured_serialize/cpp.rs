@@ -210,10 +210,15 @@ pub(crate) fn gather_image_bitmap_pixels(
 /// NB: `_reason` tells readers of the caller what is wrong with the record. Scripts see the same message for every
 ///     record that is rejected.
 pub(crate) fn data_clone_error_from_serialization_error(realm: Gc<Realm>, _reason: &str) -> Exception {
+    data_clone_error(realm, b"Unable to process structured serialized data")
+}
+
+/// A "DataCloneError" DOMException in the realm, with the message, an ASCII string.
+pub(crate) fn data_clone_error(realm: Gc<Realm>, message: &[u8]) -> Exception {
     Exception::Thrown(Throw::new(Value::from_object(dom_exception::create(
         realm,
         ak::Utf16String::from_ascii(b"DataCloneError"),
-        ak::Utf16String::from_ascii(b"Unable to process structured serialized data"),
+        ak::Utf16String::from_ascii(message),
     ))))
 }
 
