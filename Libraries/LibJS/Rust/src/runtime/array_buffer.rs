@@ -30,6 +30,7 @@ use crate::layout::member::RecordedCell;
 use crate::layout::object::{Object, TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID, ViewWindow};
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::ordinary_create_from_constructor_of;
+use crate::runtime::array::ArraySearch;
 use crate::runtime::big_int::BigInt;
 use crate::runtime::byte_length::ByteLength;
 use crate::runtime::common_property_names::NAMES;
@@ -1095,6 +1096,94 @@ impl ArrayBuffer {
     pub fn move_data(&self, destination_offset: usize, source_offset: usize, count: usize) {
         let block = self.data_block.borrow();
         block.copy_to_block(&block, source_offset, destination_offset, count);
+    }
+
+    /// Search a validated range without converting each element to a JS value.
+    pub(super) fn find_element(
+        &self,
+        search: ArraySearch,
+        offset: usize,
+        element_type: ElementType,
+        count: usize,
+        needle: Value,
+    ) -> Option<usize> {
+        use ElementType::*;
+        use wide::{u8x64, u16x32, u32x16, u64x8};
+
+        // NB: Neither equality operation coerces the needle. Rounding, truncating or
+        //     wrapping a value to fit would produce a false match.
+        let size = element_type.size();
+        let mut mask = u64::MAX;
+        let bits = match element_type {
+            BigInt64 if needle.is_bigint() => i64::try_from(needle.as_bigint().big_integer()).ok()? as u64,
+            BigUint64 if needle.is_bigint() => needle.as_bigint().to_u64_if_exact()?,
+            BigInt64 | BigUint64 => return None,
+            _ if !needle.is_number() => return None,
+            Float16 | Float32 | Float64 if needle.is_nan() || needle.as_f64() == 0.0 => {
+                // NB: Both signs of zero compare equal. NaNs have a magnitude greater
+                //     than infinity, and only SameValueZero can match them.
+                mask = (1 << (size * 8 - 1)) - 1;
+                if needle.is_nan() {
+                    if search != ArraySearch::Includes {
+                        return None;
+                    }
+                    number_to_element_bits(element_type, f64::INFINITY)
+                } else {
+                    0
+                }
+            }
+            _ => {
+                let number = needle.as_f64();
+                let bits = number_to_element_bits(element_type, number);
+                if number_from_element_bits(element_type, bits) != number {
+                    return None;
+                }
+                bits
+            }
+        };
+
+        let matches = |element: u64| {
+            if needle.is_nan() {
+                element & mask > bits
+            } else {
+                element & mask == bits
+            }
+        };
+        let block = self.data_block.borrow();
+        if block.is_shared == Shared::Yes {
+            return with_atomic_word!(size, |Word| {
+                let elements = block.atomic_slice::<Word>(offset, count);
+                search.position(elements, |element| matches(u64::from(element.load(Ordering::Relaxed))))
+            });
+        }
+
+        // SAFETY: The block has these bytes, is not shared and cannot change during the search.
+        let bytes = unsafe { &*block.unshared_bytes(offset, size, count) };
+        macro_rules! find {
+            ($word:ty, $vector:ty) => {{
+                let elements = bytemuck::cast_slice::<u8, $word>(bytes);
+                let scalar = |&element: &$word| matches(u64::from(element));
+                let mask = <$vector>::splat(mask as $word);
+                let target = <$vector>::splat(bits as $word);
+                let words = |chunk: &[$word; <$vector>::LANES as usize]| <$vector>::from_array(*chunk) & mask;
+                if needle.is_nan() {
+                    search.find_in_chunks(elements, scalar, |chunk| {
+                        words(chunk).simd_gt(target).to_bitmask()
+                    })
+                } else {
+                    search.find_in_chunks(elements, scalar, |chunk| {
+                        words(chunk).simd_eq(target).to_bitmask()
+                    })
+                }
+            }};
+        }
+        match size {
+            1 => find!(u8, u8x64),
+            2 => find!(u16, u16x32),
+            4 => find!(u32, u32x16),
+            8 => find!(u64, u64x8),
+            _ => unreachable!("elements have 1, 2, 4 or 8 bytes"),
+        }
     }
 
     /// GetValueFromBuffer for consecutive elements of a view. Borrow and

@@ -1778,7 +1778,7 @@ impl Object {
             if key.is_number()
                 && let Some(view) = self.typed_array_for_enumeration()
             {
-                return Some((key.as_number() as usize) < view.enumeration_length());
+                return Some((key.as_number() as usize) < view.length_or_zero());
             }
             return None;
         }
@@ -6341,7 +6341,7 @@ impl Object {
             } else {
                 self.typed_array_for_enumeration()?
             };
-            return Some((view.enumeration_length(), Some(view)));
+            return Some((view.length_or_zero(), Some(view)));
         }
         if READ_VALUES && !self.can_read_named_values_directly() {
             return None;

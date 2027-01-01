@@ -650,8 +650,8 @@ impl TypedArrayBase {
         object.ordinary_delete(vm, property_key)
     }
 
-    /// The integer indices contributed by [[OwnPropertyKeys]] are exactly 0..length.
-    pub(crate) fn enumeration_length(&self) -> usize {
+    /// The current number of valid integer indices, zero for an out-of-bounds or detached view.
+    pub(crate) fn length_or_zero(&self) -> usize {
         // As in IsValidIntegerIndex, a cached offset implies a fixed, attached and in-bounds view.
         if self.cached_data_offset() != TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID {
             return self.array_length().length();
@@ -665,7 +665,7 @@ impl TypedArrayBase {
     }
 
     /// Read all the current elements of a view into new storage. Nothing can resize the buffer between
-    /// checking its bounds in enumeration_length() and finishing these reads.
+    /// checking its bounds in length_or_zero() and finishing these reads.
     pub(crate) fn copy_elements_to_values(&self, vm: &Vm, defer_gc: &DeferGc<'_>, values: &mut [Value]) {
         self.viewed_array_buffer()
             .read_elements(vm, defer_gc, self.byte_offset(), self.kind().element_type(), values);
@@ -680,7 +680,7 @@ impl TypedArrayBase {
         let typed_array = as_typed_array(object);
 
         // 1. Let taRecord be MakeTypedArrayWithBufferWitnessRecord(O, seq-cst).
-        let length = typed_array.enumeration_length();
+        let length = typed_array.length_or_zero();
 
         // 2. Let keys be a new empty List.
         let keys = MarkedVec::with_capacity(vm, length);
