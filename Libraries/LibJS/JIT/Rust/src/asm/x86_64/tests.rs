@@ -630,6 +630,18 @@ mod macro_assembler {
             };
             "movapd xmm15, xmm1; subsd xmm15, xmm0; movapd xmm0, xmm15" => |m| m.sub_double(XMM0, XMM1, XMM0);
             "movsd xmm15, qword ptr [0x18]; movapd xmm2, xmm3; xorpd xmm2, xmm15" => |m| m.neg_double(XMM2, XMM3);
+            "movss xmm9, dword ptr [rdi]; cvtss2sd xmm9, xmm9; xorpd xmm0, xmm0; cvtsi2sd xmm0, ecx; xorpd xmm1, xmm1; cvtsi2sd xmm1, r8" => |m| {
+                m.assembler.cpu_features = Some(CpuFeatures::X86_64_V2);
+                m.load_float_as_double(XMM9, &Address::new(RDI, 0));
+                m.convert_int32_to_double(XMM0, RCX);
+                m.convert_int64_to_double(XMM1, R8);
+            };
+            "vcvtss2sd xmm9, xmm2, dword ptr [rdi]; vcvtsi2sd xmm0, xmm2, ecx; vcvtsi2sd xmm1, xmm2, r8" => |m| {
+                m.assembler.cpu_features = Some(CpuFeatures::X86_64_V3);
+                m.load_float_as_double(XMM9, &Address::new(RDI, 0));
+                m.convert_int32_to_double(XMM0, RCX);
+                m.convert_int64_to_double(XMM1, R8);
+            };
             "cvttsd2si eax, xmm0; movapd xmm15, xmm0; cvtsi2sd xmm15, eax; ucomisd xmm15, xmm0; jne short 0; jp short 0; test eax, eax; jne 0x2d; movmskpd r11d, xmm0; test r11d, 1; jne short 0" => |m| {
                 m.assembler.pad_branches = false;
                 m.assembler.cpu_features = Some(CpuFeatures::X86_64_V2);
