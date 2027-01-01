@@ -79,7 +79,7 @@
         {
           "type": "git",
           "url": "https://chromium.googlesource.com/angle/angle",
-          "commit": "f55978a48d1c79fb70bea6c60cdf6f20d06ebb8a",
+          "commit": "a7c669049dfa4981aa817c3132148d7e765645e2",
           "x-branch": "chromium/8154",
           "dest": "angle",
           "disable-submodules": true
