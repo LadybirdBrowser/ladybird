@@ -1,0 +1,2 @@
+second popup: loaded
+new window of the iframe: navigated by the link

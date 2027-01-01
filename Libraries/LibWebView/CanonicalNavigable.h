@@ -305,6 +305,7 @@ public:
     void clear_active_document_load() { m_active_document_load = {}; }
 
 private:
+    bool is_directly_familiar_with(CanonicalNavigable const&) const;
     void send_completely_finished_loading_to_container() const;
 
     Web::HTML::CrossProcessId m_id;

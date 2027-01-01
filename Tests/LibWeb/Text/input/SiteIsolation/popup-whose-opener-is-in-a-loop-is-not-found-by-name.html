@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A popup makes itself its opener, or opens a popup that makes itself the opener of the first. This page is then not
+    // familiar with the popup, so it neither finds it by name nor closes it.
+    promiseTest(async () => {
+        const httpServer = httpTestServer();
+        const runId = crypto.randomUUID();
+        const hostname = uniqueLocalhostHostname("opener-loop");
+        const nextMessage = () => new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+
+        const crossSiteUrl = async (name, body) => {
+            const url = new URL(await httpServer.createEcho("GET", `/${name}-${runId}`, {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: `<!DOCTYPE html><script>${body}<\/script>`,
+            }));
+            url.hostname = hostname;
+            return url.href;
+        };
+
+        const secondPopupUrl = await crossSiteUrl("second-popup", `
+            window.open("", opener.name);
+            opener.postMessage("opened the first popup", "*");
+        `);
+        const popupUrl = await crossSiteUrl("popup", `
+            const page = opener;
+            let secondPopup;
+            addEventListener("message", event => {
+                if (event.data === "open self") {
+                    window.open("", "_self");
+                    page.postMessage(\`opener is itself: \${opener === window}\`, "*");
+                } else if (event.data === "open second popup") {
+                    secondPopup = window.open(${JSON.stringify(secondPopupUrl)});
+                } else if (event.data === "opened the first popup") {
+                    page.postMessage(\`opener is the second popup: \${opener === secondPopup}\`, "*");
+                } else if (event.data === "close") {
+                    secondPopup?.close();
+                    window.close();
+                }
+            });
+            page.postMessage("loaded", "*");
+        `);
+
+        for (const step of ["open self", "open second popup"]) {
+            const name = `${step}-${runId}`;
+            println(step);
+            const loaded = nextMessage();
+            const popup = window.open(popupUrl, name);
+            await loaded;
+
+            const openerChanged = nextMessage();
+            popup.postMessage(step, "*");
+            println(await openerChanged);
+
+            const found = window.open("", name);
+            println(`found by name: ${found === popup}`);
+            found.close();
+
+            popup.close();
+            println(`closed by this page: ${popup.closed}`);
+            popup.postMessage("close", "*");
+        }
+    });
+</script>
