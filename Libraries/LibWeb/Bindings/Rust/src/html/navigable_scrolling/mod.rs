@@ -16,6 +16,7 @@ mod exports;
 pub(crate) mod for_pointers;
 mod gestures;
 mod perform;
+pub(crate) mod persisted_state;
 mod requests;
 pub(crate) mod scroll_into_view;
 mod user_input;
@@ -521,6 +522,7 @@ struct State {
     /// How many times the compositor reported having scrolled each box for its own user input.
     compositor_user_input_scroll_counts: HashMap<StableId, u64>,
     compositor_context_user_input_scroll_count: u64,
+    pending_restoration: Option<persisted_state::PendingRestoration>,
 }
 
 /// The main thread allocates the ids of the scrolls it requests from here up, so that they never meet the ids the

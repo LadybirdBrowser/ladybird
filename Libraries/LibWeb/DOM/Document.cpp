@@ -1896,22 +1896,8 @@ namespace Web::DOM {
 extern "C" {
 
 // Called by Bindings/Rust/src/html/history_step_application.rs.
-void web_dom_document_restore_persisted_state(Document*, HTML::SessionHistoryEntry*, bool suppress_scrolling);
-void web_dom_document_schedule_persisted_state_restoration_retry(Document*, HTML::SessionHistoryEntry*);
 void web_dom_document_invoke_webdriver_bidi_navigation_committed(Document*);
 void web_dom_document_is_ready_for_webdriver_bidi_scripts(Document*);
-
-void web_dom_document_restore_persisted_state(Document* document, HTML::SessionHistoryEntry* entry, bool suppress_scrolling)
-{
-    if (auto navigable = document->navigable())
-        navigable->restore_persisted_state_from_session_history_entry(*entry, suppress_scrolling);
-}
-
-void web_dom_document_schedule_persisted_state_restoration_retry(Document* document, HTML::SessionHistoryEntry* entry)
-{
-    if (auto navigable = document->navigable())
-        navigable->schedule_persisted_state_restoration_retry(*entry);
-}
 
 void web_dom_document_invoke_webdriver_bidi_navigation_committed(Document* document)
 {

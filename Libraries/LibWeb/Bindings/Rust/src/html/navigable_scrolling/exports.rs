@@ -106,6 +106,13 @@ pub extern "C" fn web_navigable_scrolling_did_store_viewport_scroll_offset(
     }
 }
 
+/// Called as `document`, a document of the navigable, has loaded.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_navigable_scrolling_restore_pending_persisted_state(scrolling: &Scrolling, document: &NodeCell) {
+    let _call_in = scrolling.call_in();
+    scrolling.restore_pending_persisted_state(document);
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn web_navigable_scrolling_extend_user_scroll_gesture_of(scrolling: &Scrolling, id: StableId) {
     let _call_in = scrolling.call_in();

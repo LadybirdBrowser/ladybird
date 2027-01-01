@@ -5646,11 +5646,24 @@ pub fn run_the_end_without_an_html_parser(_cx: impl OnMainThread, document: &Nod
     the_end::run_the_end_without_an_html_parser(document);
 }
 
-/// Runs the focusing steps for `new_focus_target`, without a fallback target, focus trigger or options.
+/// Runs the focusing steps for `new_focus_target`, without a focus trigger or options.
 /// https://html.spec.whatwg.org/multipage/interaction.html#focusing-steps
-pub fn run_focusing_steps(cx: impl OnMainThread, new_focus_target: &NodeCell) {
-    let (mut main_thread, new_focus_target) = main_thread_and_node(cx, new_focus_target);
-    html_focus::run_focusing_steps_for(&mut main_thread, new_focus_target);
+pub fn run_focusing_steps(
+    cx: impl OnMainThread,
+    new_focus_target: Option<&NodeCell>,
+    fallback_target: Option<&NodeCell>,
+) {
+    let mut main_thread = main_thread(cx);
+    let new_focus_target = new_focus_target.map(|target| NodeRef::from_cell(target, &main_thread));
+    let fallback_target = fallback_target.map(|target| NodeRef::from_cell(target, &main_thread));
+    html_focus::run_focusing_steps(
+        &mut main_thread,
+        new_focus_target,
+        fallback_target,
+        html_focus::FocusTrigger::Other,
+        html_focus::ScrollIntoViewOnFocus::Yes,
+        html_focus::RequestedFocusVisibility::Unspecified,
+    );
 }
 
 pub fn set_custom_element_registry_of_document(

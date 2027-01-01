@@ -96,7 +96,6 @@ unsafe extern "C" {
         namespace_id: &mut u64,
         local_id: &mut u64,
     );
-    fn web_html_navigation_navigable_is_top_level_traversable(window: *mut c_void) -> bool;
     #[expect(improper_ctypes, reason = "C++ reads the entry through its own declaration")]
     fn web_html_navigation_report_navigation_api_state_update(
         document: *mut c_void,
@@ -368,6 +367,10 @@ impl Navigation {
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#navigation-activation
     pub(crate) fn set_activation(&self, activation: Ref<NavigationActivation>) {
         self.activation.set(Some(activation));
+    }
+
+    pub(crate) fn suppress_normal_scroll_restoration_during_ongoing_navigation(&self) -> bool {
+        self.suppress_normal_scroll_restoration_during_ongoing_navigation.get()
     }
 
     pub(crate) fn focus_changed_during_ongoing_navigation(&self) -> bool {
@@ -1464,12 +1467,12 @@ impl Navigation {
         //      - destination's is same document is true; and
         //      - either userInvolvement is not "browser UI", or navigation's relevant global object has history-action activation.
         //     Otherwise, let it be false.
-        // SAFETY: The Window is live.
-        let traverse_can_be_canceled =
-            unsafe { web_html_navigation_navigable_is_top_level_traversable(window.as_ptr()) }
-                && destination.is_same_document()
-                && (user_involvement != UserNavigationInvolvement::BrowserUI
-                    || window.state().has_history_action_activation());
+        let traverse_can_be_canceled = document
+            .navigable()
+            .is_some_and(|navigable| navigable.is_top_level_traversable())
+            && destination.is_same_document()
+            && (user_involvement != UserNavigationInvolvement::BrowserUI
+                || window.state().has_history_action_activation());
 
         // 9. If either:
         //      - navigationType is not "traverse"; or
@@ -2230,16 +2233,6 @@ pub extern "C" fn web_rust_navigation_clear_ongoing_navigation(navigation: &Inte
     let navigation = navigation.object::<Navigation>();
     navigation.ongoing_navigate_event.set(None);
     navigation.ongoing_api_method_tracker.set(None);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_navigation_suppress_normal_scroll_restoration_during_ongoing_navigation(
-    navigation: &InterfaceCell,
-) -> bool {
-    navigation
-        .object::<Navigation>()
-        .suppress_normal_scroll_restoration_during_ongoing_navigation
-        .get()
 }
 
 #[unsafe(no_mangle)]

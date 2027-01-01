@@ -179,10 +179,7 @@ public:
     HostedNavigableState hosted_state() const;
 
     void save_persisted_state_to_active_session_history_entry();
-    void restore_persisted_state_from_session_history_entry(SessionHistoryEntry const&, bool suppress_scrolling);
-    void schedule_persisted_state_restoration_retry(SessionHistoryEntry const&);
-    void restore_pending_persisted_state_for_completed_document(GC::Ref<DOM::Document>);
-    void restore_scroll_position_data(SessionHistoryEntry const&);
+    void restore_pending_persisted_state_for_completed_document(DOM::Document&);
 
     virtual Utf16String const& target_name() const override;
 
@@ -456,12 +453,6 @@ private:
     Optional<CSSPixelSize> m_held_viewport_size;
     Optional<CSSPixelRect> m_viewport_intersection;
     CSSPixelPoint m_viewport_scroll_offset;
-    struct PendingPersistedStateRestoration {
-        GC::Weak<DOM::Document> document;
-        CrossProcessId document_state_id;
-        Utf16String navigation_api_key;
-    };
-    Optional<PendingPersistedStateRestoration> m_pending_persisted_state_restoration;
 
     Web::EventHandler m_event_handler;
 
@@ -494,6 +485,7 @@ extern "C" {
 GC::ForeignCell* web_navigable_scrolling_create(LocalNavigable&, DOM::Document* active_document, ScrollingWork const** work);
 void web_navigable_scrolling_set_active_document(GC::ForeignCell&, DOM::Document*);
 bool web_navigable_scrolling_store_scroll_offset(GC::ForeignCell&, Web::AsyncScrollNodeStableID, CSSPixelPoint, CompositorScrollRequest);
+void web_navigable_scrolling_restore_pending_persisted_state(GC::ForeignCell&, DOM::Document&);
 void web_navigable_scrolling_did_store_viewport_scroll_offset(GC::ForeignCell&, Web::AsyncScrollNodeStableID, CompositorScrollRequest, bool moved);
 void web_navigable_scrolling_extend_user_scroll_gesture_of(GC::ForeignCell&, Web::AsyncScrollNodeStableID);
 enum class ScrollingTeardown : u8 {
