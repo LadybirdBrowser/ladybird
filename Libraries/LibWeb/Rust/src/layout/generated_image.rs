@@ -19,7 +19,7 @@ use core::ptr::NonNull;
 
 use super::layout_changes::render_state_set_needs_layout_update;
 use super::node_data::NodeSlotId;
-use super::style_images::{ImageClientSet, request_document_repaint, resolution_and_resource};
+use super::style_images::{ImageClientSet, PaintTimingElement, request_document_repaint, resolution_and_resource};
 use crate::css::css_pixels::CssPixels;
 use crate::dom::weak_node::WeakNode;
 use crate::html::decoded_image::{DecodedImageDataRef, WeakDecodedImageData};
@@ -44,6 +44,8 @@ pub(crate) struct GeneratedImage {
     /// The resolution of the option of an image-set() that the image is, which divides the natural size of its image
     /// data, or 0 for an image that is not one.
     resolution: f64,
+    /// The element that paint timing attributes the image to, if any.
+    paint_timing_element: Option<PaintTimingElement>,
 }
 
 impl GeneratedImage {
@@ -107,19 +109,27 @@ impl ImageClient for GeneratedImage {
         crate::painting::paint_changes::queue_generated_image_paint_facts(host, self.slot, self);
         // SAFETY: The client set calls its client on the main thread.
         let mut main_thread = unsafe { main_thread(host) };
+        // INTEROP: The image of the content property counts for paint timing like a background image, as in other engines.
+        if let Some(url) = update.url_for_paint_timing
+            && let Some(element) = &self.paint_timing_element
+        {
+            element.process_an_image_that_finished_loading(&mut main_thread, url, update.image_data);
+        }
         request_document_repaint(&mut main_thread, &self.document);
         render_state_set_needs_layout_update(host, self.slot);
     }
 }
 
 /// Gives the image box `slot` the image of generated content that it shows, the `<image>` `image`: the CSS image
-/// resource of `document` that it names, if any. Answers whether the image is already there.
+/// resource of `document` that it names, if any. Paint timing attributes the image to `paint_timing_element`, if any.
+/// Answers whether the image is already there.
 pub(crate) fn attach_generated_image(
     main_thread: &mut MainThread<'_>,
     host: &DocumentHost,
     slot: NodeSlotId,
     document: NodeRef,
     image: &StyleValueData,
+    paint_timing_element: Option<PaintTimingElement>,
 ) -> bool {
     let (resolution, image) = resolution_and_resource(image, device_pixels_per_css_pixel_for_style(document));
     let generated = Box::new(GeneratedImage {
@@ -129,6 +139,7 @@ pub(crate) fn attach_generated_image(
         client_set: Cell::new(None),
         image_data: RefCell::new(None),
         resolution,
+        paint_timing_element,
     });
     if image.is_some() {
         let mut image_data = [None];
@@ -140,7 +151,7 @@ pub(crate) fn attach_generated_image(
                 &*generated,
                 None,
                 &[image],
-                0,
+                usize::from(generated.paint_timing_element.is_some()),
                 &mut image_data,
             )
         };

@@ -122,6 +122,45 @@ impl StyleImage {
     }
 }
 
+/// The element that paint timing attributes the images of a box to.
+pub(crate) struct PaintTimingElement {
+    element: WeakNode,
+    /// The kind of pseudo-element of the element that the box is of, or 0 for the box of the element itself.
+    generated_for: u8,
+}
+
+impl PaintTimingElement {
+    /// The element of the box that stands for `node`, if any, or that `generator` generated for the kind of
+    /// pseudo-element `generated_for`.
+    pub(super) fn of_box(node: Option<NodeRef>, generator: Option<NodeRef>, generated_for: u8) -> Option<Self> {
+        let of = |element, generated_for| Self {
+            element: WeakNode::new(element),
+            generated_for,
+        };
+        match node.filter(|node| node.is_element()) {
+            Some(element) => Some(of(element, 0)),
+            None => generator.map(|generator| of(generator, generated_for)),
+        }
+    }
+
+    /// Tells paint timing that the image of `url` that the box shows became completely available.
+    pub(super) fn process_an_image_that_finished_loading(
+        &self,
+        main_thread: &mut MainThread<'_>,
+        url: &str,
+        image_data: Option<DecodedImageDataRef>,
+    ) {
+        if let Some(element) = self.element.get() {
+            (image_hooks::hooks(main_thread).process_an_image_that_finished_loading)(
+                element.cell(),
+                self.generated_for,
+                ak::Utf16String::from_utf8(url),
+                image_data,
+            );
+        }
+    }
+}
+
 /// The images the style of a box asks for.
 pub(crate) struct StyleImages {
     /// The host of the box's document, which outlives the box's row.
@@ -132,7 +171,7 @@ pub(crate) struct StyleImages {
     images: SmallVec<[StyleImage; 1]>,
     /// https://w3c.github.io/paint-timing/#associated-background-image-requests
     /// NB: The element whose associated background image requests have the background images.
-    background_image_element: Option<WeakNode>,
+    background_image_element: Option<PaintTimingElement>,
     /// The client set of the images, or none for images that name no resource.
     client_set: OnceCell<ImageClientSet>,
 }
@@ -312,19 +351,16 @@ impl ImageClient for StyleImages {
         // available, run the algorithm to process an image that finished loading with element and image request as
         // inputs.
         if let Some(url) = update.url_for_paint_timing
-            && let Some(element) = self.background_image_element.as_ref().and_then(WeakNode::get)
+            && let Some(element) = &self.background_image_element
         {
-            (image_hooks::hooks(&mut main_thread).process_an_image_that_finished_loading)(
-                element.cell(),
-                ak::Utf16String::from_utf8(url),
-                update.image_data,
-            );
+            element.process_an_image_that_finished_loading(&mut main_thread, url, update.image_data);
         }
     }
 }
 
 /// Attaches the image resources that `style`, the style of the box `slot` of `kind`, asks for, and has the box paint
-/// what `node`, the node it stands for, if any, shows. `generator` is the element that generated the box, if one did.
+/// what `node`, the node it stands for, if any, shows. Paint timing hears of its background images as those of
+/// `background_image_element`, if any.
 pub(crate) fn attach_style_resources(
     main_thread: &mut MainThread<'_>,
     host: &DocumentHost,
@@ -332,10 +368,9 @@ pub(crate) fn attach_style_resources(
     kind: NodeKind,
     style: Option<ComputedValuesView<'_>>,
     node: Option<NodeRef>,
-    generator: Option<NodeRef>,
+    background_image_element: Option<PaintTimingElement>,
 ) {
     let style = style.filter(|style| style.holds_image_values());
-    let background_image_element = node.filter(|node| node.is_element()).or(generator);
     attach_style_images(main_thread, host, slot, style, background_image_element);
     queue_paint_facts_of_node(main_thread, host, slot, kind, node);
 }
@@ -349,7 +384,7 @@ fn attach_style_images(
     host: &DocumentHost,
     slot: NodeSlotId,
     style: Option<ComputedValuesView<'_>>,
-    background_image_element: Option<NodeRef>,
+    background_image_element: Option<PaintTimingElement>,
 ) {
     let host_tables = host.host_tables();
     let Some(style) = style else {
@@ -407,7 +442,6 @@ fn attach_style_images(
     }
     // TODO: Observe other <image> accepting properties once we support them.
 
-    let background_image_element = background_image_element.map(WeakNode::new);
     // OPTIMIZATION: A style whose images name no image resources, as gradients do not, needs no client set.
     let names_resources = urls.iter().any(Option::is_some);
     let style_images = Box::new(StyleImages {

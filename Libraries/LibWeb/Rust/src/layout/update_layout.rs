@@ -20,7 +20,7 @@ use super::node_facts;
 use super::node_style::NodesOfBox;
 use super::partial_relayout::FfiPartialRelayoutHostFacts;
 use super::row_reads::RowIdentities;
-use super::style_images::attach_style_resources;
+use super::style_images::{PaintTimingElement, attach_style_resources};
 use super::tree_builder::{TreeBuildAnswer, TreeBuildJob};
 use super::tree_mutation::{HostWorkDue, OwedHostWork};
 use super::tree_plan::GeneratedImage;
@@ -334,6 +334,7 @@ fn attach_owed_image_resources(main_thread: &mut MainThread, host: &DocumentHost
             is_anonymous,
             node,
             generator,
+            generated_for,
         } = NodesOfBox::of(host, &identities, facts);
         // A box is no longer owed them where the node it stands for left the tree since, nor where the generator of a
         // generated image box went away. The box goes with the next build.
@@ -350,14 +351,49 @@ fn attach_owed_image_resources(main_thread: &mut MainThread, host: &DocumentHost
         // image is named by the same style record the box was stamped from, and it loads before the resources the
         // rest of that style asks for.
         if let Some(image) = owned_image(host, read, &identities, row, owed)
-            && attach_generated_image(main_thread, host, row, document, image)
+            && attach_generated_image(
+                main_thread,
+                host,
+                row,
+                document,
+                image,
+                paint_timing_element_of_generated_image(host, owed, node, generator, generated_for),
+            )
         {
             document.document_core().owed_image_arrived.set(true);
         }
         let styles = host.row_styles_of(row, read);
         // SAFETY: The box's style outlives the host's reads of the update.
         let style = styles.style(row).map(|style| unsafe { style.view() });
-        attach_style_resources(main_thread, host, row, facts.kind, style, node, generator);
+        attach_style_resources(
+            main_thread,
+            host,
+            row,
+            facts.kind,
+            style,
+            node,
+            PaintTimingElement::of_box(node, generator, generated_for),
+        );
+    }
+}
+
+/// The element that paint timing attributes the image of generated content to that a box shows which is owed `owed`, if it
+/// is from the content of an element or pseudo-element.
+fn paint_timing_element_of_generated_image(
+    host: &DocumentHost,
+    owed: OwedImageResources,
+    node: Option<NodeRef>,
+    generator: Option<NodeRef>,
+    generated_for: u8,
+) -> Option<PaintTimingElement> {
+    match owed {
+        OwedImageResources::StyleResources { .. } => PaintTimingElement::of_box(node, generator, generated_for),
+        OwedImageResources::GeneratedImage {
+            generator,
+            image: GeneratedImage::Content(_),
+            ..
+        } => PaintTimingElement::of_box(None, host.engine_memo().style_nodes.node(generator), generated_for),
+        OwedImageResources::GeneratedImage { .. } => None,
     }
 }
 
