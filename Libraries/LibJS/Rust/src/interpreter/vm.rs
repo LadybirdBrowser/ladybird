@@ -387,6 +387,7 @@ define_cell!(LoadedModules, Other);
 /// An exception, and where in its source code the instruction that threw it is.
 struct ThrowSite {
     value: Value,
+    realm: Option<Gc<Realm>>,
     source_range: Option<SourceRange>,
 }
 
@@ -1546,6 +1547,7 @@ impl Vm {
         }
         if let Some(throw_site) = last_throw {
             throw_site.value.trace(visitor);
+            throw_site.realm.trace(visitor);
         }
     }
 
@@ -1874,20 +1876,31 @@ impl Vm {
         let runs_builtin = self
             .active_function_object()
             .is_some_and(|function| function.is::<NativeJavaScriptBackedFunction>());
+        let realm = self.current_realm();
         let source_range = if runs_builtin {
-            self.innermost_source_range()
+            self.innermost_source_range_visible_to(realm)
         } else {
             self.current_executable().source_range_at(program_counter)
         };
-        *self.last_throw.borrow_mut() = Some(ThrowSite { value, source_range });
+        *self.last_throw.borrow_mut() = Some(ThrowSite {
+            value,
+            realm,
+            source_range,
+        });
     }
 
-    /// Whether `value` is the last exception thrown.
+    /// Whether `value` is the last exception thrown, by code that script of the current realm may see.
     pub fn is_last_throw(&self, value: Value) -> bool {
-        self.last_throw
-            .borrow()
-            .as_ref()
-            .is_some_and(|throw_site| throw_site.value == value)
+        self.last_throw.borrow().as_ref().is_some_and(|throw_site| {
+            throw_site.value == value && self.realm_may_see_throw_site(self.current_realm(), throw_site)
+        })
+    }
+
+    fn realm_may_see_throw_site(&self, observer: Option<Gc<Realm>>, throw_site: &ThrowSite) -> bool {
+        match (observer, throw_site.realm) {
+            (Some(observer), Some(realm)) => self.realm_may_see_frames_of_realm(observer, realm),
+            _ => true,
+        }
     }
 
     /// Forgets where `value` was thrown once a catch clause catches it or a report takes its location, so that reporting
@@ -1899,12 +1912,12 @@ impl Vm {
         }
     }
 
-    /// Where `value` was thrown, if it is the last exception thrown.
-    pub fn throw_site_of(&self, value: Value) -> Option<SourceRange> {
+    /// Where `value` was thrown, if it is the last exception thrown, and script of the realm may see that code.
+    pub fn throw_site_of(&self, observer: Option<Gc<Realm>>, value: Value) -> Option<SourceRange> {
         self.last_throw
             .borrow()
             .as_ref()
-            .filter(|throw_site| throw_site.value == value)
+            .filter(|throw_site| throw_site.value == value && self.realm_may_see_throw_site(observer, throw_site))
             .and_then(|throw_site| throw_site.source_range.clone())
     }
 
