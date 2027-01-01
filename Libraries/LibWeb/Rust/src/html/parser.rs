@@ -80,6 +80,7 @@ use crate::dom::attributes::reserve_attributes;
 use crate::dom::attributes::synchronize_attribute;
 use crate::dom::attributes::{append_initial_attributes, drop_shared_element_data, shared_element_data};
 use crate::dom::character_data::replace_data;
+use crate::dom::document::parser_is_no_longer_before_body;
 use crate::dom::element_core::ELEMENT_STATE_OPEN_IN_PARSER;
 use crate::dom::element_factory::ElementRegistry;
 use crate::dom::element_factory::create_an_element;
@@ -1550,6 +1551,11 @@ impl HtmlParser {
         self.stop_parsing.get()
     }
 
+    /// Whether the parser has yet to get past the head element.
+    pub(crate) fn is_before_body(&self) -> bool {
+        self.with_tree_construction(|tree_construction| tree_construction.is_before_body())
+    }
+
     /// https://html.spec.whatwg.org/multipage/parsing.html#parser-pause-flag
     pub(crate) fn is_paused(&self) -> bool {
         self.parser_pause_flag.get()
@@ -1621,6 +1627,7 @@ impl HtmlParser {
 
     pub(crate) fn run(&self, main_thread: &mut MayRunScript<'_>, mut stop_at_insertion_point: bool) {
         self.stop_parsing.set(false);
+        let was_before_body = self.is_before_body();
         let mut run = self.new_run(main_thread);
 
         // NB: document.close() leaves the explicit "EOF" character to us when a script that we are executing has
@@ -1684,6 +1691,13 @@ impl HtmlParser {
         }
 
         self.with_tokenizer(HtmlTokenizer::parser_did_run);
+
+        if was_before_body
+            && !self.is_before_body()
+            && self.document().document_core().parser() == Some(NonNull::from(self))
+        {
+            parser_is_no_longer_before_body(&mut run.main_thread, self.document());
+        }
 
         if finish_script_created_parser && !self.parser_pause_flag.get() {
             self.invoke_post_parse_action(&mut run.main_thread);
@@ -2190,6 +2204,10 @@ impl HtmlParser {
         // NB: Run Job delays the service worker jobs of a document until it has dispatched DOMContentLoaded, which the
         //     document of an aborted parser does not do.
         the_end::release_service_worker_jobs(main_thread, self.document().cell());
+
+        if self.is_before_body() && self.document().document_core().parser() == Some(NonNull::from(self)) {
+            parser_is_no_longer_before_body(main_thread, self.document());
+        }
     }
 }
 

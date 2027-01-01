@@ -6048,6 +6048,24 @@ impl Default for TreeConstruction {
 }
 
 impl TreeConstruction {
+    /// Whether the parser has yet to get past the head element, to where it inserts a body or frameset element.
+    pub fn is_before_body(&self) -> bool {
+        let state = &self.state;
+        matches!(
+            if state.insertion_mode == InsertionMode::Text {
+                state.original_insertion_mode
+            } else {
+                state.insertion_mode
+            },
+            InsertionMode::Initial
+                | InsertionMode::BeforeHtml
+                | InsertionMode::BeforeHead
+                | InsertionMode::InHead
+                | InsertionMode::InHeadNoscript
+                | InsertionMode::AfterHead
+        )
+    }
+
     /// Initializes the tree construction stage for the HTML fragment parsing algorithm.
     pub fn begin_fragment(
         &mut self,

@@ -1144,7 +1144,13 @@ fn is_render_blocked(document: NodeRef) -> bool {
 
     // AD-HOC: HTML blocks a bodyless document even after parsing. Removing the body while deferred scripts are
     //         pending shouldn't stop rendering once the parser has stopped.
-    if !allows_adding_render_blocking_elements(document) {
+    // INTEROP: A body that script inserted does not start rendering either while the parser is still in the head, where
+    //          it may be waiting for a script. Other engines start rendering once the parser gets to the body.
+    let parser_is_before_body = || {
+        // SAFETY: The document keeps its parser alive.
+        active_parser(document).is_some_and(|parser| unsafe { parser.as_ref() }.is_before_body())
+    };
+    if !allows_adding_render_blocking_elements(document) && !parser_is_before_body() {
         return false;
     }
     if core.has_loading_flag(DocumentLoadingFlag::NavigationParserIsPending) {
@@ -1182,6 +1188,15 @@ pub(crate) fn body_element_may_have_changed(main_thread: &mut MainThread<'_>, do
     // NB: A document without a body allows adding render-blocking elements, which has it render-blocked while it is parsed.
     if core.render_blocking_elements().is_empty() {
         repaint_container(main_thread, document);
+    }
+}
+
+/// The parser of `document` got past the head element, or was aborted before it did, which may end the render-blocking of
+/// a document whose body a script inserted before.
+pub(crate) fn parser_is_no_longer_before_body(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    if document.document_core().render_blocking_elements().is_empty() {
+        repaint_container(main_thread, document);
+        request_rendering_update(document);
     }
 }
 
