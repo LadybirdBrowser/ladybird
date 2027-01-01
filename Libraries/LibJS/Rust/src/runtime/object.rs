@@ -1550,7 +1550,10 @@ impl Object {
 
     /// Whether own keys and their descriptors can be read from indexed storage and the shape.
     fn has_ordinary_own_properties(&self) -> bool {
-        let methods = self.methods();
+        self.own_properties_are_in_storage(self.methods())
+    }
+
+    fn own_properties_are_in_storage(&self, methods: &ObjectMethods) -> bool {
         !self.has_unimplemented_properties()
             && methods.internal_own_property_keys.is_none()
             && methods.internal_get_own_property.is_none()
@@ -1577,7 +1580,8 @@ impl Object {
     /// Whether storage lists all enumerable keys with their attributes.
     pub(crate) fn enumerable_own_properties_are_in_storage(&self) -> bool {
         // NB: The only additional own key of an array is "length", which is not enumerable.
-        self.has_ordinary_own_properties() || core::ptr::eq(self.methods(), &raw const ARRAY_OBJECT_METHODS)
+        let methods = self.methods();
+        self.own_properties_are_in_storage(methods) || core::ptr::eq(methods, &raw const ARRAY_OBJECT_METHODS)
     }
 
     fn can_read_named_values_directly(&self) -> bool {
@@ -1771,19 +1775,25 @@ impl Object {
         let shape = self.shape();
         let methods = self.methods();
         let is_array = core::ptr::eq(methods, &raw const ARRAY_OBJECT_METHODS);
-        if shape.is_dictionary()
-            || shape.is_prototype_shape()
+        if shape.is_prototype_shape()
             || self.has_static_placeholders()
             || (!is_array
-                && (!self.has_ordinary_own_properties()
+                && (!self.own_properties_are_in_storage(methods)
                     || methods.internal_prevent_extensions.is_some()
                     || methods.internal_define_own_property.is_some()))
         {
             return false;
         }
 
-        self.shape.set(shape.integrity_level_transition(vm, level));
-        self.set_non_extensible(vm);
+        if shape.is_dictionary() {
+            self.dictionary_shape_to_change_in_place(vm)
+                .set_integrity_level_without_transition(vm, level);
+        } else {
+            self.shape.set(shape.integrity_level_transition(vm, level));
+        }
+        // The shape already records that the object is no longer extensible.
+        debug_assert!(self.shape().is_non_extensible());
+        self.clear_flag(object_flag::IS_EXTENSIBLE);
         if self.indexed_storage_kind() != IndexedStorageKind::None {
             self.set_indexed_integrity_level(level);
         }
@@ -1849,20 +1859,25 @@ impl Object {
     /// TestIntegrityLevel without running code where extensibility and the attributes
     /// in storage determine the result. Arrays have an additional non-configurable length.
     pub fn test_integrity_level_without_running_code(&self, level: IntegrityLevel) -> Option<bool> {
-        if self.ordinary_extensibility()? {
-            return Some(false);
-        }
-        if !self.enumerable_own_properties_are_in_storage() || self.has_static_placeholders() {
+        let methods = self.methods();
+        if methods.internal_is_extensible.is_some() {
             return None;
         }
-        if level == IntegrityLevel::Frozen && self.has_magical_length_property() && self.has_writable_array_length() {
+        if self.extensible() {
+            return Some(false);
+        }
+        let is_array = core::ptr::eq(methods, &raw const ARRAY_OBJECT_METHODS);
+        if (!is_array && !self.own_properties_are_in_storage(methods)) || self.has_static_placeholders() {
+            return None;
+        }
+        if level == IntegrityLevel::Frozen && is_array && self.has_writable_array_length() {
             return Some(false);
         }
         if self.indexed_array_like_size() != 0 && !self.indices_have_integrity_level(level) {
             return Some(false);
         }
         let shape = self.shape();
-        if shape.property_count() == 0 || shape.has_integrity_level(level) {
+        if shape.has_integrity_level(level) {
             return Some(true);
         }
         Some(shape.all_properties(|key, metadata| key.is_private() || level.allows(metadata.attributes)))

@@ -129,3 +129,18 @@ test("sealed and frozen elements remain live across a collection", () => {
         expect(arrays[1][2].b).toBe(4);
     });
 });
+
+test("keeping shared dictionary descriptors through moving collection", () => {
+    const source = {};
+    for (let i = 0; i < 200; ++i) source["key" + i] = { i };
+    Object.seal({ ...source });
+    Object.freeze({ ...source });
+    runAfterMovingCollection(() => {
+        const sealed = Object.seal({ ...source });
+        const frozen = Object.freeze({ ...source });
+        expect(Reflect.set(sealed, "key2", 0)).toBeTrue();
+        expect(Reflect.set(frozen, "key2", 0)).toBeFalse();
+        expect(frozen.key2.i).toBe(2);
+        expect(Object.keys(sealed)).toEqual(Object.keys(source));
+    });
+});

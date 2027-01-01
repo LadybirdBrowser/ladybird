@@ -16,7 +16,8 @@ use crate::gc::class::{GcCell, define_cell};
 use crate::gc::defer_gc::DeferGc;
 use crate::gc::gc_ref_cell::GcRefCell;
 use crate::interpreter::vm::Vm;
-use crate::layout::cell::{CellHeader, Gc};
+use crate::layout::cell::{CellHeaderTail, Gc};
+use crate::layout::member::NullableMember;
 use crate::layout::shape::MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY;
 use crate::runtime::object::IntegrityLevel;
 use crate::runtime::property_attributes::PropertyAttributes;
@@ -36,10 +37,20 @@ pub struct PropertyMetadata {
 #[repr(C)]
 #[derive(libgc_api::Trace)]
 pub struct DescriptorArray {
-    header: CellHeader,
+    // Shared dictionaries can share their sealed and frozen tables as well.
+    // These two compressed pointers fit in the first word of the cell header.
+    sealed: NullableMember<DescriptorArray>,
+    frozen: NullableMember<DescriptorArray>,
+    #[gc(untraced)]
+    header: CellHeaderTail,
     shared_by_dictionaries: Cell<bool>,
+    /// A lower bound on the integrity level of every public property in this table.
+    #[gc(untraced)]
+    integrity_level: Cell<Option<IntegrityLevel>>,
     entries: GcRefCell<PropertyTable>,
 }
+
+const _: () = assert!(core::mem::offset_of!(DescriptorArray, header) == 8);
 
 define_cell!(DescriptorArray, Other);
 
@@ -326,8 +337,11 @@ impl PropertyTable {
 impl DescriptorArray {
     pub(super) fn create(vm: &Vm, build: impl FnOnce(&DeferGc<'_>) -> PropertyTable) -> Gc<Self> {
         vm.heap().allocate(|defer_gc| Self {
-            header: CellHeader::for_class(Self::CLASS),
+            sealed: NullableMember::null(),
+            frozen: NullableMember::null(),
+            header: CellHeaderTail::for_class(Self::CLASS),
             shared_by_dictionaries: Cell::new(false),
+            integrity_level: Cell::new(None),
             entries: GcRefCell::new(build(defer_gc)),
         })
     }
@@ -418,6 +432,7 @@ impl DescriptorArray {
 
     pub fn append(&self, vm: &Vm, key: &PropertyKey, attributes: PropertyAttributes) {
         debug_assert!(!self.is_shared_by_dictionaries());
+        self.integrity_level.set(None);
         self.entries.borrow_mut(vm).append(key.clone(), attributes);
     }
 
@@ -425,11 +440,36 @@ impl DescriptorArray {
         debug_assert!(!self.is_shared_by_dictionaries());
         let mut entries = self.entries.borrow_mut(vm);
         let offset = entries.find(key).expect("the property has a descriptor");
+        self.integrity_level.set(None);
         if offset < entries.static_count {
             entries.take_over_static_properties(vm);
         }
         let index = entries.index_of(offset);
         entries.attributes[index] = attributes;
+    }
+
+    pub(super) fn has_integrity_level(&self, level: IntegrityLevel) -> bool {
+        self.integrity_level
+            .get()
+            .is_some_and(|known| known == level || known == IntegrityLevel::Frozen)
+    }
+
+    /// Once the table is shared, it never changes again. Keep one copy per
+    /// integrity level and apply the same copy-on-write rule to those copies.
+    pub(super) fn shared_with_integrity_level(&self, vm: &Vm, level: IntegrityLevel) -> Gc<Self> {
+        debug_assert!(self.is_shared_by_dictionaries());
+        let target = match level {
+            IntegrityLevel::Sealed => &self.sealed,
+            IntegrityLevel::Frozen => &self.frozen,
+        };
+        if let Some(descriptors) = target.get() {
+            return descriptors;
+        }
+        let descriptors = self.copy(vm, self.size());
+        descriptors.set_integrity_level(vm, level);
+        descriptors.share_between_dictionaries();
+        target.set(Some(descriptors));
+        descriptors
     }
 
     /// Seal or freeze a private copy of the descriptors. Accessors already have the
@@ -445,6 +485,7 @@ impl DescriptorArray {
             }
             level.apply_to(attributes);
         }
+        self.integrity_level.set(Some(level));
     }
 
     pub fn swap_remove(&self, vm: &Vm, offset: u32) {

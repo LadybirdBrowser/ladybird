@@ -1508,10 +1508,37 @@ impl Shape {
         Some(self.descriptors.get()?.attributes_at_offset(offset))
     }
 
-    /// The named properties of this shape already have `level` if applying it again keeps the shape.
+    /// A dictionary owns its shape. Change every descriptor together,
+    /// switching tables first if another dictionary shares it.
+    pub(crate) fn set_integrity_level_without_transition(&self, vm: &Vm, level: IntegrityLevel) {
+        debug_assert!(self.is_dictionary() && !self.is_prototype_shape());
+        if self.is_non_extensible() && self.has_integrity_level(level) {
+            return;
+        }
+        let descriptors = self.descriptors.get().expect("a dictionary has descriptors");
+        if descriptors.is_shared_by_dictionaries() {
+            self.descriptors
+                .set(Some(descriptors.shared_with_integrity_level(vm, level)));
+        } else {
+            descriptors.set_integrity_level(vm, level);
+        }
+        self.flags.set(
+            self.flags.get()
+                | shape_flag::NON_EXTENSIBLE
+                | shape_flag::HAS_NON_CONFIGURABLE_PROPERTIES
+                | shape_flag::NEEDS_PROPERTY_FILTER,
+        );
+        self.increment_dictionary_generation();
+    }
+
+    /// Reapplying a known integrity level does not change any descriptors.
     #[inline]
     pub(crate) fn has_integrity_level(&self, level: IntegrityLevel) -> bool {
-        self.cached_integrity_level_shape(level) == Some(self.as_gc())
+        self.property_count() == 0
+            || self
+                .descriptors
+                .get()
+                .is_some_and(|descriptors| descriptors.has_integrity_level(level))
     }
 
     fn cached_integrity_level_shape(&self, level: IntegrityLevel) -> Option<Gc<Shape>> {
@@ -1523,13 +1550,13 @@ impl Shape {
     /// No intermediate shape is observable, and all objects with the same shape can use it.
     pub(crate) fn integrity_level_transition(&self, vm: &Vm, level: IntegrityLevel) -> Gc<Shape> {
         debug_assert!(!self.is_dictionary() && !self.is_prototype_shape());
+        if self.is_non_extensible() && self.has_integrity_level(level) {
+            return self.as_gc();
+        }
         if let Some(target) = self.cached_integrity_level_shape(level) {
             return target;
         }
         let target = if self.property_count() == 0 {
-            if self.is_non_extensible() {
-                return self.as_gc();
-            }
             self.create_non_extensible_transition(vm)
         } else {
             self.mark_unstable(vm);
@@ -1548,14 +1575,6 @@ impl Shape {
             shape
         };
         self.with_rare_data(vm, |data| data.integrity_level_shapes[level as usize] = Some(target));
-        // Freezing also seals. Keep these transitions so both setting and testing the same
-        // integrity level again take constant time.
-        target.with_rare_data(vm, |data| {
-            data.integrity_level_shapes[IntegrityLevel::Sealed as usize] = Some(target);
-            if level == IntegrityLevel::Frozen || target.property_count() == 0 {
-                data.integrity_level_shapes[IntegrityLevel::Frozen as usize] = Some(target);
-            }
-        });
         target
     }
 
