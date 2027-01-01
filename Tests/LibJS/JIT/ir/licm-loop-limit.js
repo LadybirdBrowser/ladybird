@@ -191,3 +191,61 @@ for (const f of [everyOther, everyOtherWrap, everyOtherFixed]) {
 // CHECK: CheckLoopLimit (#i32:4,
 // CHECK: loop:
 // CHECK-COUNT-0: CheckBounds
+
+// Even if the first index is past the limit, a do-while loop runs
+// once. The limit check must include that index.
+function postTest(a, start, end) {
+    let n = 0;
+    do {
+        n = (n + a[start]) | 0;
+    } while (++start < end);
+    return n;
+}
+
+jit.prepare(postTest);
+for (let i = 0; i < 16; ++i) postTest(values, 1, 4);
+jit.compile(postTest);
+
+// CHECK-FUNCTION: postTest
+// CHECK-PASS: refinement removal
+// CHECK: [[AFTER:v[0-9]+]]:int32 = Int32Add ([[START:v[0-9]+]], #i32:1)
+// CHECK: [[LIMIT:v[0-9]+]]:int32 = Int32Max ([[AFTER]], [[END:v[0-9]+]])
+// CHECK: CheckLoopLimit ([[LIMIT]],
+// CHECK: CheckNonNegativeInt32 ([[START]])
+// CHECK: loop:
+// CHECK: LoadElementAt Packed
+// CHECK: [[NEXT:v[0-9]+]]:int32 = Int32WrappingAdd ({{v[0-9]+}}, #i32:1)
+// CHECK: BranchInt32LessThan ([[NEXT]], [[END]])
+// CHECK-COUNT-0: CheckBounds
+
+if (postTest(values, 1, 4) !== 9 || postTest(values, 2, 1) !== 3 || postTest(values, 0, -1) !== 1)
+    throw new Error("first iteration");
+if (jit.exitSites(postTest).length) throw new Error("unexpected exit");
+if (postTest([42], 1, 1) !== 0 || !jit.exitSites(postTest)[0].startsWith("Hoisted@"))
+    throw new Error("missing bounds check");
+
+// The load after a conditional runs on every iteration.
+function afterBranch(a, mask, n) {
+    let sum = 0;
+    for (let i = 0; i < n; ++i) {
+        if (mask[i]) sum = (sum + 7) | 0;
+        sum = (sum + a[i]) | 0;
+    }
+    return sum;
+}
+
+const mask = new Uint8Array([0, 1, 0, 1]);
+jit.prepare(afterBranch);
+for (let i = 0; i < 16; ++i) afterBranch(values, mask, 4);
+jit.compile(afterBranch);
+if (afterBranch(values, mask, 4) !== 24 || afterBranch([], mask, 0) !== 0) throw new Error("after branch");
+if (jit.exitSites(afterBranch).length) throw new Error("unexpected exit after a branch");
+
+// CHECK-FUNCTION: afterBranch
+// CHECK-PASS: refinement removal
+// CHECK-COUNT-2: CheckLoopLimit
+// CHECK: loop:
+// CHECK: BranchInt32LessThan
+// CHECK: LoadElementAt TypedArray(Uint8)
+// CHECK: LoadElementAt Packed
+// CHECK-COUNT-0: CheckBounds
