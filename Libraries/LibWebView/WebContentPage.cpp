@@ -962,8 +962,17 @@ void WebContentPage::did_request_set_opener_of_navigable(Web::HTML::CrossProcess
     // window.open() on a navigable another process hosts sets the opener of its active browsing context there, to that
     // of a navigable the requesting process hosts. The request comes through the page holding the target's tab, which
     // is not the opener's when the two are different tabs.
-    if (!client().hosted_navigable(opener_navigable_id).has_value())
+    auto source = client().hosted_navigable(opener_navigable_id);
+    auto target = traversable().find(navigable_id);
+    if (!source.has_value() || !target.has_value())
         return;
+
+    // The rules for choosing a navigable choose one in another tab only if these are true.
+    Web::InitiatorSourceSnapshot source_snapshot_params { .sandboxing_flags = source->active_document().active_sandboxing_flag_set() };
+    if (&source->top_level_traversable() != &traversable()
+        && (!source->is_familiar_with(*target) || !source->allowed_by_sandboxing_to_navigate(*target, source_snapshot_params))) {
+        return;
+    }
 
     auto endpoint = endpoint_hosting_navigable_represented_by(navigable_id);
     if (!endpoint)
