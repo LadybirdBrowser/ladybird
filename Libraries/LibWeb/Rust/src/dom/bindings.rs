@@ -7033,7 +7033,7 @@ pub fn media_is_current_fetch_generation(
 /// for the MediaError.
 pub fn media_resource_fetch_failed(cx: impl OnMainThread, this: &NodeCell, message: ak::Utf16String) {
     let (mut main_thread, element) = main_thread_and_node(cx, this);
-    crate::html::media_data::resource_fetch_failed(&mut main_thread, element, message);
+    crate::html::media_data::media_data_cannot_be_used(&mut main_thread, element, message);
 }
 
 /// Queues the steps for where the fetch of the media resource of `this`, a media element, was interrupted.

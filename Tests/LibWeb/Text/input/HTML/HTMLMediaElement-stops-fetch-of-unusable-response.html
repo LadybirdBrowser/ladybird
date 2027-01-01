@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const url = httpTestServer().getStaticURL("Text/input/HTML/resources/endless-error-response.py");
+        const token = crypto.randomUUID();
+        const audio = new Audio(`${url}?token=${token}`);
+        await new Promise(resolve => audio.addEventListener("error", resolve));
+        println(`Response with an error status: ${await (await fetch(`${url}?token=${token}&wait`)).text()}`);
+        audio.remove();
+    });
+</script>

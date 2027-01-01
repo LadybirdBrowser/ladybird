@@ -1269,7 +1269,7 @@ fn plays_through_playback_manager(element: &NodeRef, generation: Option<u64>) ->
 /// The steps of the media data processing steps list for where the media data cannot be fetched at all, or is found by
 /// inspection to be in an unsupported format, or can otherwise not be rendered at all.
 /// https://html.spec.whatwg.org/multipage/media.html#media-data-processing-steps-list
-fn media_data_cannot_be_used(main_thread: &mut MainThread<'_>, element: NodeRef, message: Utf16String) {
+pub(crate) fn media_data_cannot_be_used(main_thread: &mut MainThread<'_>, element: NodeRef, message: Utf16String) {
     // NB: The first failure takes the failure steps. Later failures find the dedicated media source failure steps
     //     already queued, and those set the error.
     let state = media_core(&element).state.ensure();
