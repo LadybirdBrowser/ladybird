@@ -19,7 +19,7 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
-use crate::runtime::native_function::NativeFunction;
+use crate::runtime::native_function::{NativeClosure, NativeFunction};
 use crate::runtime::promise::Promise;
 use crate::runtime::realm::Realm;
 use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
@@ -248,43 +248,7 @@ pub fn new_promise_capability(vm: &Vm, constructor: Value) -> ThrowCompletionOr<
 
     // 4. Let executorClosure be a new Abstract Closure with parameters (resolve, reject) that captures resolvingFunctions and performs the following steps when called:
     // 5. Let executor be CreateBuiltinFunction(executorClosure, 2, "", « »).
-    let executor = NativeFunction::create_anonymous(
-        vm,
-        resolving_functions,
-        |vm, resolving_functions| {
-            let resolve = vm.argument(0);
-            let reject = vm.argument(1);
-
-            // No idea what other engines say here.
-            // a. If promiseCapability.[[Resolve]] is not undefined, throw a TypeError exception.
-            if !resolving_functions.resolve.get().is_undefined() {
-                return vm.throw_completion(
-                    ErrorKind::TypeError,
-                    ErrorType::GetCapabilitiesExecutorCalledMultipleTimes,
-                    &[],
-                );
-            }
-
-            // b. If promiseCapability.[[Reject]] is not undefined, throw a TypeError exception.
-            if !resolving_functions.reject.get().is_undefined() {
-                return vm.throw_completion(
-                    ErrorKind::TypeError,
-                    ErrorType::GetCapabilitiesExecutorCalledMultipleTimes,
-                    &[],
-                );
-            }
-
-            // c. Set promiseCapability.[[Resolve]] to resolve.
-            resolving_functions.resolve.set(resolve);
-
-            // d. Set promiseCapability.[[Reject]] to reject.
-            resolving_functions.reject.set(reject);
-
-            // e. Return undefined.
-            Ok(Value::UNDEFINED)
-        },
-        2,
-    );
+    let executor = NativeFunction::create_anonymous_closure(vm, CapabilitiesExecutor { resolving_functions }, 2);
 
     // 6. Let promise be ? Construct(C, « executor »).
     let promise = construct(vm, constructor.as_function(), &[Value::from_object(executor)], None)?;
@@ -316,4 +280,46 @@ pub fn new_promise_capability(vm: &Vm, constructor: Value) -> ThrowCompletionOr<
         resolve.as_function(),
         reject.as_function(),
     ))
+}
+
+/// NewPromiseCapability: executorClosure
+#[derive(Trace)]
+struct CapabilitiesExecutor {
+    resolving_functions: Gc<ResolvingFunctions>,
+}
+
+impl NativeClosure for CapabilitiesExecutor {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        let Self { resolving_functions } = *self;
+        let resolve = vm.argument(0);
+        let reject = vm.argument(1);
+
+        // No idea what other engines say here.
+        // a. If promiseCapability.[[Resolve]] is not undefined, throw a TypeError exception.
+        if !resolving_functions.resolve.get().is_undefined() {
+            return vm.throw_completion(
+                ErrorKind::TypeError,
+                ErrorType::GetCapabilitiesExecutorCalledMultipleTimes,
+                &[],
+            );
+        }
+
+        // b. If promiseCapability.[[Reject]] is not undefined, throw a TypeError exception.
+        if !resolving_functions.reject.get().is_undefined() {
+            return vm.throw_completion(
+                ErrorKind::TypeError,
+                ErrorType::GetCapabilitiesExecutorCalledMultipleTimes,
+                &[],
+            );
+        }
+
+        // c. Set promiseCapability.[[Resolve]] to resolve.
+        resolving_functions.resolve.set(resolve);
+
+        // d. Set promiseCapability.[[Reject]] to reject.
+        resolving_functions.reject.set(reject);
+
+        // e. Return undefined.
+        Ok(Value::UNDEFINED)
+    }
 }

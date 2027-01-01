@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use ak::Utf16FlyString;
-
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -18,12 +16,12 @@ use crate::runtime::environment::InitializeBindingHint;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
-use crate::runtime::native_function::{NativeFunction, raw_native};
+use crate::runtime::native_function::{NativeClosure, NativeFunction, raw_native};
 use crate::runtime::object::define_prototype;
-use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 use crate::runtime::static_properties::{alias, getter, intrinsic, method, static_property_table, string};
+use libgc_api::Trace;
 
 define_prototype!(DisposableStackPrototype);
 
@@ -80,21 +78,14 @@ impl DisposableStackPrototype {
         }
 
         // 5. Let closure be a new Abstract Closure with no parameters that captures value and onDispose and performs the following steps when called:
-        let closure = |vm: &Vm, &(value, on_dispose): &(Value, Gc<FunctionObject>)| {
-            // a. Return ? Call(onDispose, undefined, « value »).
-            call_function_object(vm, on_dispose, Value::UNDEFINED, &[value])
-        };
-
         // 6. Let func be CreateBuiltinFunction(closure, 0, "", « »).
-        let func = NativeFunction::create(
+        let func = NativeFunction::create_anonymous_closure(
             vm,
-            (value, on_dispose.as_function()),
-            closure,
+            DisposeAdopted {
+                value,
+                on_dispose: on_dispose.as_function(),
+            },
             0,
-            &PropertyKey::from(Utf16FlyString::default()),
-            None,
-            None,
-            None,
         );
 
         // 7. Perform ! AddDisposableResource(disposableStack.[[DisposableResourceStack]], undefined, sync-dispose, func).
@@ -254,5 +245,20 @@ impl DisposableStackPrototype {
 
         // 5. Return value.
         Ok(value)
+    }
+}
+
+/// DisposableStack.prototype.adopt: closure
+#[derive(Trace)]
+struct DisposeAdopted {
+    value: Value,
+    on_dispose: Gc<FunctionObject>,
+}
+
+impl NativeClosure for DisposeAdopted {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        let Self { value, on_dispose } = *self;
+        // a. Return ? Call(onDispose, undefined, « value »).
+        call_function_object(vm, on_dispose, Value::UNDEFINED, &[value])
     }
 }

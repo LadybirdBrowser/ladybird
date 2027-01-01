@@ -31,7 +31,7 @@ use crate::layout::host_class::{JSCompletion, JSObject, JSPropertyKey, JSVM};
 use crate::layout::value::Value;
 use crate::layout_forward::{RawNativeFunctionPointer, RawNativeFunctionResult};
 use crate::runtime::completion::ThrowCompletionOr;
-use crate::runtime::native_function::{NativeFunction, RawNativeFunction};
+use crate::runtime::native_function::{NativeClosure, NativeFunction, RawNativeFunction};
 
 /// A raw native function: LibJS's NativeFunctionPointer, ThrowCompletionOr<Value> (*)(VM&). It reads its arguments,
 /// this value and callee from the running execution context. C++ returns the 16-byte ThrowCompletionOr in two
@@ -88,11 +88,13 @@ unsafe fn host_closure_from_abi(call: JSClosureCall, context: *mut c_void) -> Ho
     closure
 }
 
-fn call_host_closure(vm: &Vm, closure: &HostClosure) -> ThrowCompletionOr<Value> {
-    // SAFETY: The embedder created the closure with a call that takes this context and the VM. Nothing of the
-    //         runtime's state is borrowed while the call runs, as it may call back into the VM.
-    let completion = unsafe { (closure.call)(closure.context.as_ptr(), vm_into_abi(vm)) };
-    completion_from_abi(completion)
+impl NativeClosure for HostClosure {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        // SAFETY: The embedder created the closure with a call that takes this context and the VM. Nothing of the
+        //         runtime's state is borrowed while the call runs, as it may call back into the VM.
+        let completion = unsafe { (self.call)(self.context.as_ptr(), vm_into_abi(vm)) };
+        completion_from_abi(completion)
+    }
 }
 
 /// # Safety
@@ -167,16 +169,7 @@ pub unsafe extern "C" fn js_function_create_closure(
             prefix_from_abi(prefix, prefix_length),
         )
     };
-    object_into_abi(NativeFunction::create(
-        vm,
-        closure,
-        call_host_closure,
-        length,
-        name,
-        realm,
-        prefix,
-        None,
-    ))
+    object_into_abi(NativeFunction::create_closure(vm, closure, length, name, realm, prefix))
 }
 
 /// Compiles an ECMAScript function right away from the feedback it has, unless it has code, as `jit.compile()` of

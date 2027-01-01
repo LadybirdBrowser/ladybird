@@ -14,13 +14,16 @@ use crate::runtime::completion::{Throw, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
-use crate::runtime::native_function::{NativeFunction, RawNativeFunction, RawNativeFunctionPointer, raw_native};
+use crate::runtime::native_function::{
+    NativeClosure, NativeFunction, RawNativeFunction, RawNativeFunctionPointer, raw_native,
+};
 use crate::runtime::object::define_prototype;
 use crate::runtime::promise::{FastPathCaller, Promise, as_promise, is_plain_promise_to_then, promise_resolve};
 use crate::runtime::promise_capability::{PromiseCapability, new_promise_capability};
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 use crate::runtime::static_properties::{intrinsic, method, static_property_table, string};
+use libgc_api::Trace;
 
 define_prototype!(PromisePrototype);
 
@@ -133,65 +136,22 @@ fn finally_functions(vm: &Vm, constructor: Gc<FunctionObject>, on_finally: Value
     // 6. Else,
     // a. Let thenFinallyClosure be a new Abstract Closure with parameters (value) that captures onFinally and C and performs the following steps when called:
     // b. Let thenFinally be CreateBuiltinFunction(thenFinallyClosure, 1, "", « »).
-    let then_finally = NativeFunction::create_anonymous(
+    let then_finally = NativeFunction::create_anonymous_closure(
         vm,
-        (constructor, on_finally),
-        |vm, &(constructor, on_finally): &(Gc<FunctionObject>, Value)| {
-            let value = vm.argument(0);
-
-            // i. Let result be ? Call(onFinally, undefined).
-            let result = call(vm, on_finally, Value::UNDEFINED, &[])?;
-
-            // ii. Let promise be ? PromiseResolve(C, result).
-            let promise = promise_resolve(vm, constructor.upcast(), result)?;
-
-            // iii. Let returnValue be a new Abstract Closure with no parameters that captures value and performs the following steps when called:
-            // iv. Let valueThunk be CreateBuiltinFunction(returnValue, 0, "", « »).
-            let value_thunk = NativeFunction::create_anonymous(
-                vm,
-                value,
-                |_, &value: &Value| {
-                    // 1. Return value.
-                    Ok(value)
-                },
-                0,
-            );
-
-            // v. Return ? Invoke(promise, "then", « valueThunk »).
-            Value::from_object(promise).invoke(vm, &NAMES.then, &[Value::from_object(value_thunk)])
+        ThenFinally {
+            constructor,
+            on_finally,
         },
         1,
     );
 
     // c. Let catchFinallyClosure be a new Abstract Closure with parameters (reason) that captures onFinally and C and performs the following steps when called:
     // d. Let catchFinally be CreateBuiltinFunction(catchFinallyClosure, 1, "", « »).
-    let catch_finally = NativeFunction::create_anonymous(
+    let catch_finally = NativeFunction::create_anonymous_closure(
         vm,
-        (constructor, on_finally),
-        |vm, &(constructor, on_finally): &(Gc<FunctionObject>, Value)| {
-            let reason = vm.argument(0);
-
-            // i. Let result be ? Call(onFinally, undefined).
-            let result = call(vm, on_finally, Value::UNDEFINED, &[])?;
-
-            // ii. Let promise be ? PromiseResolve(C, result).
-            let promise = promise_resolve(vm, constructor.upcast(), result)?;
-
-            // iii. Let throwReason be a new Abstract Closure with no parameters that captures reason and performs the following steps when called:
-            // iv. Let thrower be CreateBuiltinFunction(throwReason, 0, "", « »).
-            let thrower = NativeFunction::create_anonymous(
-                vm,
-                reason,
-                |vm, &reason: &Value| {
-                    // 1. Return ThrowCompletion(reason).
-                    crate::embedding::completion::log_exception_if_enabled(vm, reason);
-                    Err(Throw::new(reason))
-                },
-                0,
-            );
-
-            // v. Return ? Invoke(promise, "then", « thrower »).
-            Value::from_object(promise).invoke(vm, &NAMES.then, &[Value::from_object(thrower)])
+        CatchFinally {
+            constructor,
+            on_finally,
         },
         1,
     );
@@ -319,5 +279,94 @@ impl PromisePrototype {
 
         // 7. Return ? Invoke(promise, "then", « thenFinally, catchFinally »).
         promise.invoke(vm, &NAMES.then, &[then_finally, catch_finally])
+    }
+}
+
+/// Promise.prototype.finally: thenFinallyClosure
+#[derive(Trace)]
+struct ThenFinally {
+    constructor: Gc<FunctionObject>,
+    on_finally: Value,
+}
+
+impl NativeClosure for ThenFinally {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        let Self {
+            constructor,
+            on_finally,
+        } = *self;
+        let value = vm.argument(0);
+
+        // i. Let result be ? Call(onFinally, undefined).
+        let result = call(vm, on_finally, Value::UNDEFINED, &[])?;
+
+        // ii. Let promise be ? PromiseResolve(C, result).
+        let promise = promise_resolve(vm, constructor.upcast(), result)?;
+
+        // iii. Let returnValue be a new Abstract Closure with no parameters that captures value and performs the following steps when called:
+        // iv. Let valueThunk be CreateBuiltinFunction(returnValue, 0, "", « »).
+        let value_thunk = NativeFunction::create_anonymous_closure(vm, ValueThunk { value }, 0);
+
+        // v. Return ? Invoke(promise, "then", « valueThunk »).
+        Value::from_object(promise).invoke(vm, &NAMES.then, &[Value::from_object(value_thunk)])
+    }
+}
+
+/// Promise.prototype.finally: catchFinallyClosure
+#[derive(Trace)]
+struct CatchFinally {
+    constructor: Gc<FunctionObject>,
+    on_finally: Value,
+}
+
+impl NativeClosure for CatchFinally {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        let Self {
+            constructor,
+            on_finally,
+        } = *self;
+        let reason = vm.argument(0);
+
+        // i. Let result be ? Call(onFinally, undefined).
+        let result = call(vm, on_finally, Value::UNDEFINED, &[])?;
+
+        // ii. Let promise be ? PromiseResolve(C, result).
+        let promise = promise_resolve(vm, constructor.upcast(), result)?;
+
+        // iii. Let throwReason be a new Abstract Closure with no parameters that captures reason and performs the following steps when called:
+        // iv. Let thrower be CreateBuiltinFunction(throwReason, 0, "", « »).
+        let thrower = NativeFunction::create_anonymous_closure(vm, Thrower { reason }, 0);
+
+        // v. Return ? Invoke(promise, "then", « thrower »).
+        Value::from_object(promise).invoke(vm, &NAMES.then, &[Value::from_object(thrower)])
+    }
+}
+
+/// Promise.prototype.finally: returnValue
+#[derive(Trace)]
+struct ValueThunk {
+    value: Value,
+}
+
+impl NativeClosure for ValueThunk {
+    fn call(&self, _: &Vm) -> ThrowCompletionOr<Value> {
+        let Self { value } = *self;
+        // 1. Return value.
+        Ok(value)
+    }
+}
+
+/// Promise.prototype.finally: throwReason
+#[derive(Trace)]
+struct Thrower {
+    reason: Value,
+}
+
+impl NativeClosure for Thrower {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        let Self { reason } = *self;
+        // 1. Return ThrowCompletion(reason).
+        crate::embedding::completion::log_exception_if_enabled(vm, reason);
+        Err(Throw::new(reason))
     }
 }

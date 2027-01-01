@@ -42,9 +42,10 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    Array, BoundFunction, EcmascriptFunctionObject, ErrorKind, FunctionObject, Gc, MarkedVec, NativeFunction, Object,
-    Promise, PropertyDescriptor, PropertyKey, PropertyLookupPhase, ProxyObject, Realm, Throw, ThrowCompletionOr, Trace,
-    Value, Vm, WeakMap, call, construct, create_list_from_array_like, from_property_descriptor, to_property_descriptor,
+    Array, BoundFunction, EcmascriptFunctionObject, ErrorKind, FunctionObject, Gc, MarkedVec, NativeClosure,
+    NativeFunction, Object, Promise, PropertyDescriptor, PropertyKey, PropertyLookupPhase, ProxyObject, Realm, Throw,
+    ThrowCompletionOr, Trace, Value, Vm, WeakMap, call, construct, create_list_from_array_like,
+    from_property_descriptor, to_property_descriptor,
 };
 
 use crate::bindings::callback::CallbackFunction;
@@ -389,19 +390,7 @@ impl Membrane {
                 const { &PropertyKey::from_constant_string("") },
             ),
         };
-        let function = NativeFunction::create_with_constructor(
-            vm,
-            page,
-            function,
-            |vm, f| f.invoke(vm, false),
-            if target.has_constructor() {
-                Some(|vm, f, _| f.invoke(vm, true).map(Value::as_object))
-            } else {
-                None
-            },
-            length,
-            name,
-        );
+        let function = NativeFunction::create_with_constructor(vm, page, function, length, name);
         Value::from_object(function.upcast::<Object>())
     }
 
@@ -553,6 +542,21 @@ impl PageFunction {
             Self::Export(f) => super::page_access::invoke_export(vm, f.membrane, f.target, constructing),
             Self::Clone(f) => super::page_access::invoke_clone(vm, f.membrane, f.target, constructing),
         }
+    }
+}
+
+impl NativeClosure for PageFunction {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        self.invoke(vm, false)
+    }
+
+    fn has_constructor(&self) -> bool {
+        let (Self::Export(f) | Self::Clone(f)) = self;
+        f.target.has_constructor()
+    }
+
+    fn construct(&self, vm: &Vm, _: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>> {
+        self.invoke(vm, true).map(Value::as_object)
     }
 }
 

@@ -7,7 +7,10 @@
 //! The intersection observers that a document creates for itself.
 
 use ak::Utf16String;
-use libjs_rust::api::{GcRefCell, Must, NativeFunction, PropertyKey, Value, Vm, length_of_array_like};
+use libjs_rust::api::{
+    GcRefCell, Must, NativeClosure, NativeFunction, PropertyKey, ThrowCompletionOr, Trace, Value, Vm,
+    length_of_array_like,
+};
 use libweb_rust::dom::bindings::ScriptHook;
 use libweb_rust::dom::intersection_observation::IntersectionObserverHooks;
 use libweb_rust::dom::node::NodeCell;
@@ -123,44 +126,63 @@ fn create_lazy_load_callback(vm: &Vm, document: &CppDocument) -> CallbackFunctio
         vm,
         settings_object.realm(),
         &Default::default(),
-        document.clone(),
-        |vm, document| {
-            let entries = vm.argument(0).as_object();
-            let length = u32::try_from(length_of_array_like(vm, &entries).must()).expect("the entries fit an array");
-
-            // 1. For each entry in entries:
-            for index in 0..length {
-                let entry = entries
-                    .get_without_side_effects(vm, &PropertyKey::from(index))
-                    .as_object();
-                let entry = implementation_if_wrapper::<IntersectionObserverEntry>(entry)
-                    .expect("the callback is invoked with IntersectionObserverEntry objects");
-                // SAFETY: The function keeps the document alive, and the entry keeps its target alive.
-                unsafe {
-                    process_lazy_load_intersection_observer_entry(
-                        on_main_thread(vm),
-                        document.cell(),
-                        element_node_cell(&entry.target),
-                        entry.is_intersecting,
-                    );
-                }
-            }
-            Ok(Value::UNDEFINED)
+        LazyLoadObserver {
+            document: document.clone(),
         },
     );
     CallbackFunction::create(vm, function.upcast(), &settings_object)
+}
+
+/// Run the lazy load resumption steps for intersecting targets, https://html.spec.whatwg.org/multipage/urls-and-fetching.html#lazy-load-intersection-observer
+#[derive(Trace)]
+struct LazyLoadObserver {
+    document: CppDocument,
+}
+
+impl NativeClosure for LazyLoadObserver {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        let entries = vm.argument(0).as_object();
+        let length = u32::try_from(length_of_array_like(vm, &entries).must()).expect("the entries fit an array");
+
+        // 1. For each entry in entries:
+        for index in 0..length {
+            let entry = entries
+                .get_without_side_effects(vm, &PropertyKey::from(index))
+                .as_object();
+            let entry = implementation_if_wrapper::<IntersectionObserverEntry>(entry)
+                .expect("the callback is invoked with IntersectionObserverEntry objects");
+            // SAFETY: The function keeps the document alive, and the entry keeps its target alive.
+            unsafe {
+                process_lazy_load_intersection_observer_entry(
+                    on_main_thread(vm),
+                    self.document.cell(),
+                    element_node_cell(&entry.target),
+                    entry.is_intersecting,
+                );
+            }
+        }
+        Ok(Value::UNDEFINED)
+    }
+}
+
+/// The callback of the observer of videos. Their sinks read the observations themselves, in the rendering update that
+/// made them.
+#[derive(Trace)]
+struct VideoObserver;
+
+impl NativeClosure for VideoObserver {
+    fn call(&self, _: &Vm) -> ThrowCompletionOr<Value> {
+        Ok(Value::UNDEFINED)
+    }
 }
 
 fn observe_a_video(document: &NodeCell, video: &NodeCell) {
     let vm = Vm::of_this_thread();
     let document = document_of(vm, document);
     let observer = own_observer(&document, |observers| &observers.video_intersection_observer).unwrap_or_else(|| {
-        // The sinks of the videos read the observations themselves, in the rendering update that made them.
         let settings_object = document.relevant_settings_object();
         let callback =
-            NativeFunction::create_with_name(vm, settings_object.realm(), &Default::default(), (), |_, ()| {
-                Ok(Value::UNDEFINED)
-            });
+            NativeFunction::create_with_name(vm, settings_object.realm(), &Default::default(), VideoObserver);
         // Videos start decoding a little before they scroll into view, so that their frames are ready when they do.
         let observer = IntersectionObserver::create_internal(
             vm,

@@ -25,7 +25,7 @@ use crate::runtime::async_generator_request::AsyncGeneratorRequest;
 use crate::runtime::completion::{Completion, CompletionType, Must, ThrowCompletionOr};
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::iterator::create_iterator_result_object;
-use crate::runtime::native_function::NativeFunction;
+use crate::runtime::native_function::{NativeClosure, NativeFunction};
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
 use crate::runtime::promise::{Promise, promise_resolve};
 use crate::runtime::promise_capability::IntrinsicPromiseCapability;
@@ -449,24 +449,10 @@ impl AsyncGenerator {
         // 11. Let fulfilledClosure be a new Abstract Closure with parameters (value) that captures gen and performs
         //    the following steps when called:
         // 12. Let onFulfilled be CreateBuiltinFunction(fulfilledClosure, 1, "", « »).
-        let on_fulfilled = NativeFunction::create_anonymous(
+        let on_fulfilled = NativeFunction::create_anonymous_closure(
             vm,
-            self.as_gc(),
-            |vm, &generator: &Gc<AsyncGenerator>| {
-                // a. Assert: gen.[[AsyncGeneratorState]] is draining-queue.
-                assert!(generator.async_generator_state.get() == AsyncGeneratorState::DrainingQueue);
-
-                // b. Let result be NormalCompletion(value).
-                let result = Completion::normal(vm.argument(0));
-
-                // c. Perform AsyncGeneratorCompleteStep(gen, result, true).
-                generator.complete_step(vm, result, true, None);
-
-                // d. Perform AsyncGeneratorDrainQueue(gen).
-                generator.drain_queue(vm);
-
-                // e. Return NormalCompletion(undefined).
-                Ok(Value::UNDEFINED)
+            ReturnAwaited {
+                generator: self.as_gc(),
             },
             1,
         );
@@ -474,25 +460,10 @@ impl AsyncGenerator {
         // 13. Let rejectedClosure be a new Abstract Closure with parameters (reason) that captures gen and performs
         //    the following steps when called:
         // 14. Let onRejected be CreateBuiltinFunction(rejectedClosure, 1, "", « »).
-        let on_rejected = NativeFunction::create_anonymous(
+        let on_rejected = NativeFunction::create_anonymous_closure(
             vm,
-            self.as_gc(),
-            |vm, &generator: &Gc<AsyncGenerator>| {
-                // a. Assert: gen.[[AsyncGeneratorState]] is draining-queue.
-                assert!(generator.async_generator_state.get() == AsyncGeneratorState::DrainingQueue);
-
-                // b. Let result be ThrowCompletion(reason).
-                crate::embedding::completion::log_exception_if_enabled(vm, vm.argument(0));
-                let result = Completion::new(CompletionType::Throw, vm.argument(0));
-
-                // c. Perform AsyncGeneratorCompleteStep(gen, result, true).
-                generator.complete_step(vm, result, true, None);
-
-                // d. Perform AsyncGeneratorDrainQueue(gen).
-                generator.drain_queue(vm);
-
-                // e. Return NormalCompletion(undefined).
-                Ok(Value::UNDEFINED)
+            ReturnRejected {
+                generator: self.as_gc(),
             },
             1,
         );
@@ -594,5 +565,58 @@ impl AsyncGenerator {
         self.async_generator_state.set(AsyncGeneratorState::Completed);
 
         // 5. Return unused.
+    }
+}
+
+/// AsyncGeneratorAwaitReturn: fulfilledClosure
+#[derive(Trace)]
+struct ReturnAwaited {
+    generator: Gc<AsyncGenerator>,
+}
+
+impl NativeClosure for ReturnAwaited {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        let Self { generator } = *self;
+        // a. Assert: gen.[[AsyncGeneratorState]] is draining-queue.
+        assert!(generator.async_generator_state.get() == AsyncGeneratorState::DrainingQueue);
+
+        // b. Let result be NormalCompletion(value).
+        let result = Completion::normal(vm.argument(0));
+
+        // c. Perform AsyncGeneratorCompleteStep(gen, result, true).
+        generator.complete_step(vm, result, true, None);
+
+        // d. Perform AsyncGeneratorDrainQueue(gen).
+        generator.drain_queue(vm);
+
+        // e. Return NormalCompletion(undefined).
+        Ok(Value::UNDEFINED)
+    }
+}
+
+/// AsyncGeneratorAwaitReturn: rejectedClosure
+#[derive(Trace)]
+struct ReturnRejected {
+    generator: Gc<AsyncGenerator>,
+}
+
+impl NativeClosure for ReturnRejected {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        let Self { generator } = *self;
+        // a. Assert: gen.[[AsyncGeneratorState]] is draining-queue.
+        assert!(generator.async_generator_state.get() == AsyncGeneratorState::DrainingQueue);
+
+        // b. Let result be ThrowCompletion(reason).
+        crate::embedding::completion::log_exception_if_enabled(vm, vm.argument(0));
+        let result = Completion::new(CompletionType::Throw, vm.argument(0));
+
+        // c. Perform AsyncGeneratorCompleteStep(gen, result, true).
+        generator.complete_step(vm, result, true, None);
+
+        // d. Perform AsyncGeneratorDrainQueue(gen).
+        generator.drain_queue(vm);
+
+        // e. Return NormalCompletion(undefined).
+        Ok(Value::UNDEFINED)
     }
 }
