@@ -35,7 +35,7 @@ pub use crate::css::computed_value_types::{
     ComputedOverflowClipMarginSide, ComputedPositionTryFallback, ComputedResolvedTransform, ComputedSize,
     ComputedSizeKind, ComputedStyleValueHandle, ComputedSvgDash, ComputedTextBoxEdge, ComputedTextIndent,
     ComputedTextUnderlineOffset, ComputedTextUnderlinePosition, ComputedVerticalAlign, ContentValues, EffectsValues,
-    FfiFontOfStyle, FontValues, GRID_NO_INDEX, GridValues, InheritedBits, InheritedListTableValues, InheritedSVGValues,
+    FontValues, GRID_NO_INDEX, GridValues, InheritedBits, InheritedListTableValues, InheritedSVGValues,
     InheritedSetValues, InheritedTextValues, InheritedUIValues, MaskValues, MiscInteractionValues, MiscLayoutValues,
     ResetBits, RetainedComputedCursorList, RetainedComputedFilterOperationList, RetainedComputedResolvedTransformList,
     RetainedComputedShadowList, RetainedComputedSvgDashList, RetainedGridAreaList, RetainedGridNameIndexList,
@@ -6309,14 +6309,6 @@ impl ContentValues {
             matches!(item.data(), StyleValueData::Counter(counter) if counter.counter_name.units() == crate::layout::counters::LIST_ITEM_COUNTER_NAME)
         })
     }
-}
-
-/// https://drafts.csswg.org/css-fonts/#first-available-font
-/// The first available font as the document sees the cascade now. Asking for it loads no face.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_font_group_first_available_font(font: &FontValues) -> FfiFontOfStyle {
-    let fonts = font.frozen_font_list.list().expect("the style of a document has fonts");
-    FfiFontOfStyle::new(fonts.live_first_available_font())
 }
 
 impl InheritedListTableValues {

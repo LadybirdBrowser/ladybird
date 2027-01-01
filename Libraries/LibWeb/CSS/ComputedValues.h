@@ -66,19 +66,6 @@ inline Overflow overflow_x_from_reset_bits(ComputedValuesFFI::ResetBits bits) { 
 
 // The style groups that C++ reads, each with its place among the groups of a style.
 struct ComputedValues {
-    struct InheritedUIValues : ComputedValuesFFI::InheritedUIValues {
-        static constexpr size_t style_group_index = ComputedValuesFFI::STYLE_GROUP_INDEX_INHERITED_UI;
-
-        PreferredColorScheme color_scheme_value() const { return static_cast<PreferredColorScheme>(color_scheme); }
-    };
-
-    struct FontValues : ComputedValuesFFI::FontValues {
-        static constexpr size_t style_group_index = ComputedValuesFFI::STYLE_GROUP_INDEX_FONT;
-
-        // https://drafts.csswg.org/css-fonts/#first-available-font
-        ComputedValuesFFI::FfiFontOfStyle first_available_font() const { return ComputedValuesFFI::rust_font_group_first_available_font(this); }
-    };
-
     struct BoxValues : ComputedValuesFFI::BoxValues {
         static constexpr size_t style_group_index = ComputedValuesFFI::STYLE_GROUP_INDEX_BOX;
     };

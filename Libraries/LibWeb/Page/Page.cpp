@@ -710,31 +710,7 @@ EventResult Page::handle_mousecancel()
     return handle_mousecancel(local_traversable());
 }
 
-static WebView::DictionaryLookupTextStyle dictionary_lookup_text_style_from_layout_node(Layout::Node const& layout_node, double scale)
-{
-    auto font = layout_node.first_available_font();
-    return {
-        .font_family = MUST(font.family->view().to_utf8()),
-        .ui_point_size = font.pixel_size * static_cast<float>(scale),
-        .optical_size = isnan(font.optical_size) ? Optional<float> {} : font.optical_size,
-        .weight = font.weight,
-        .slope = font.slope,
-    };
-}
-
-static Layout::Node const* layout_node_for_dictionary_lookup(DOM::Node const& node)
-{
-    Layout::ForcedReadScope read { node.document() };
-    for (auto const* current = &node; current; current = current->parent_or_shadow_host_node()) {
-        auto const* layout_node = current->layout_node(read);
-        if (layout_node && layout_node->has_style_or_parent_with_style())
-            return layout_node;
-    }
-
-    return nullptr;
-}
-
-static Optional<Gfx::IntPoint> dictionary_lookup_baseline_origin(DOM::Range const& range, Gfx::DoubleRect const& rect, Page& page, Layout::Node const& layout_node)
+static Optional<Gfx::IntPoint> dictionary_lookup_baseline_origin(DOM::Range const& range, Gfx::DoubleRect const& rect, Page& page, float font_ascent)
 {
     auto navigable = range.start_container()->document().navigable();
     if (!navigable || rect.width() <= 0 || rect.height() <= 0)
@@ -742,7 +718,7 @@ static Optional<Gfx::IntPoint> dictionary_lookup_baseline_origin(DOM::Range cons
 
     CSSPixelPoint baseline_origin {
         CSSPixels::nearest_value_for(rect.x()),
-        CSSPixels::nearest_value_for(rect.y() + layout_node.first_available_font().ascent),
+        CSSPixels::nearest_value_for(rect.y() + font_ascent),
     };
     return page.css_to_device_point(navigable->to_page_position(baseline_origin)).to_type<int>();
 }
@@ -768,28 +744,36 @@ Optional<WebView::DictionaryLookup> Page::dictionary_lookup(Optional<DevicePixel
     if (text.is_empty())
         return {};
 
-    // Computing the range's rect can update layout, which can replace the layout node found below.
+    // Computing the range's rect can update the style that the font is read from below.
     Optional<Gfx::DoubleRect> range_rect;
     if (range)
         range_rect = range->bounding_client_rect();
 
-    auto const* layout_node = range ? layout_node_for_dictionary_lookup(range->start_container()) : nullptr;
-    if (!layout_node) {
-        auto document = navigable->active_document();
-        if (auto* active_element = document ? DOM::RustFFI::rust_html_active_element(document.ptr()) : nullptr)
-            layout_node = layout_node_for_dictionary_lookup(*active_element);
+    DOM::Node const* shown_node = range ? range->start_container().ptr() : nullptr;
+    if (!shown_node) {
+        if (auto document = navigable->active_document())
+            shown_node = DOM::RustFFI::rust_html_active_element(document.ptr());
     }
 
     WebView::DictionaryLookup lookup;
     lookup.text = text.to_utf8();
-    if (layout_node) {
+    if (!shown_node)
+        return lookup;
+    auto font = CSS::StyleEngineFFI::rust_dom_node_shown_font(shown_node);
+    if (font.family) {
         // The word is drawn over the page as the user sees it, which the local root's visual viewport may magnify.
         auto scale = client().zoom_level();
         if (auto local_root_document = navigable->local_root()->active_document())
             scale *= local_root_document->visual_viewport_scale();
-        lookup.style = dictionary_lookup_text_style_from_layout_node(*layout_node, scale);
+        lookup.style = WebView::DictionaryLookupTextStyle {
+            .font_family = Utf16String::adopt_raw(font.family).to_utf8(),
+            .ui_point_size = font.pixel_size * static_cast<float>(scale),
+            .optical_size = isnan(font.optical_size) ? Optional<float> {} : font.optical_size,
+            .weight = font.weight,
+            .slope = font.slope,
+        };
         if (range)
-            lookup.baseline_origin = dictionary_lookup_baseline_origin(*range, *range_rect, *this, *layout_node);
+            lookup.baseline_origin = dictionary_lookup_baseline_origin(*range, *range_rect, *this, font.ascent);
     }
     return lookup;
 }
