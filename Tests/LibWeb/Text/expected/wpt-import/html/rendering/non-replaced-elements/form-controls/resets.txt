@@ -1,0 +1,419 @@
+Harness status: OK
+
+Found 413 tests
+
+412 Pass
+1 Fail
+Pass	<input type="hidden"> - letter-spacing
+Pass	<input type="hidden"> - word-spacing
+Pass	<input type="hidden"> - line-height
+Pass	<input type="hidden"> - text-transform
+Pass	<input type="hidden"> - text-indent
+Pass	<input type="hidden"> - text-shadow
+Pass	<input type="hidden"> - text-align
+Pass	<input type="hidden"> - display
+Pass	<input type="hidden"> - overflow
+Pass	<input type="hidden"> - overflow-clip-margin
+Pass	<input type="hidden"> - align-content
+Pass	<input type="hidden"> - box-sizing
+Pass	<input type="text"> - letter-spacing
+Pass	<input type="text"> - word-spacing
+Pass	<input type="text"> - line-height
+Pass	<input type="text"> - text-transform
+Pass	<input type="text"> - text-indent
+Pass	<input type="text"> - text-shadow
+Pass	<input type="text"> - text-align
+Pass	<input type="text"> - display
+Pass	<input type="text"> - overflow
+Pass	<input type="text"> - overflow-clip-margin
+Pass	<input type="text"> - align-content
+Pass	<input type="text"> - box-sizing
+Pass	<input type="search"> - letter-spacing
+Pass	<input type="search"> - word-spacing
+Pass	<input type="search"> - line-height
+Pass	<input type="search"> - text-transform
+Pass	<input type="search"> - text-indent
+Pass	<input type="search"> - text-shadow
+Pass	<input type="search"> - text-align
+Pass	<input type="search"> - display
+Pass	<input type="search"> - overflow
+Pass	<input type="search"> - overflow-clip-margin
+Pass	<input type="search"> - align-content
+Pass	<input type="search"> - box-sizing
+Pass	<input type="tel"> - letter-spacing
+Pass	<input type="tel"> - word-spacing
+Pass	<input type="tel"> - line-height
+Pass	<input type="tel"> - text-transform
+Pass	<input type="tel"> - text-indent
+Pass	<input type="tel"> - text-shadow
+Pass	<input type="tel"> - text-align
+Pass	<input type="tel"> - display
+Pass	<input type="tel"> - overflow
+Pass	<input type="tel"> - overflow-clip-margin
+Pass	<input type="tel"> - align-content
+Pass	<input type="tel"> - box-sizing
+Pass	<input type="url"> - letter-spacing
+Pass	<input type="url"> - word-spacing
+Pass	<input type="url"> - line-height
+Pass	<input type="url"> - text-transform
+Pass	<input type="url"> - text-indent
+Pass	<input type="url"> - text-shadow
+Pass	<input type="url"> - text-align
+Pass	<input type="url"> - display
+Pass	<input type="url"> - overflow
+Pass	<input type="url"> - overflow-clip-margin
+Pass	<input type="url"> - align-content
+Pass	<input type="url"> - box-sizing
+Pass	<input type="email"> - letter-spacing
+Pass	<input type="email"> - word-spacing
+Pass	<input type="email"> - line-height
+Pass	<input type="email"> - text-transform
+Pass	<input type="email"> - text-indent
+Pass	<input type="email"> - text-shadow
+Pass	<input type="email"> - text-align
+Pass	<input type="email"> - display
+Pass	<input type="email"> - overflow
+Pass	<input type="email"> - overflow-clip-margin
+Pass	<input type="email"> - align-content
+Pass	<input type="email"> - box-sizing
+Pass	<input type="password"> - letter-spacing
+Pass	<input type="password"> - word-spacing
+Pass	<input type="password"> - line-height
+Pass	<input type="password"> - text-transform
+Pass	<input type="password"> - text-indent
+Pass	<input type="password"> - text-shadow
+Pass	<input type="password"> - text-align
+Pass	<input type="password"> - display
+Pass	<input type="password"> - overflow
+Pass	<input type="password"> - overflow-clip-margin
+Pass	<input type="password"> - align-content
+Pass	<input type="password"> - box-sizing
+Pass	<input type="date"> - letter-spacing
+Pass	<input type="date"> - word-spacing
+Pass	<input type="date"> - line-height
+Pass	<input type="date"> - text-transform
+Pass	<input type="date"> - text-indent
+Pass	<input type="date"> - text-shadow
+Pass	<input type="date"> - text-align
+Pass	<input type="date"> - display
+Pass	<input type="date"> - overflow
+Pass	<input type="date"> - overflow-clip-margin
+Pass	<input type="date"> - align-content
+Pass	<input type="date"> - box-sizing
+Pass	<input type="month"> - letter-spacing
+Pass	<input type="month"> - word-spacing
+Pass	<input type="month"> - line-height
+Pass	<input type="month"> - text-transform
+Pass	<input type="month"> - text-indent
+Pass	<input type="month"> - text-shadow
+Pass	<input type="month"> - text-align
+Pass	<input type="month"> - display
+Pass	<input type="month"> - overflow
+Pass	<input type="month"> - overflow-clip-margin
+Pass	<input type="month"> - align-content
+Pass	<input type="month"> - box-sizing
+Pass	<input type="week"> - letter-spacing
+Pass	<input type="week"> - word-spacing
+Pass	<input type="week"> - line-height
+Pass	<input type="week"> - text-transform
+Pass	<input type="week"> - text-indent
+Pass	<input type="week"> - text-shadow
+Pass	<input type="week"> - text-align
+Pass	<input type="week"> - display
+Pass	<input type="week"> - overflow
+Pass	<input type="week"> - overflow-clip-margin
+Pass	<input type="week"> - align-content
+Pass	<input type="week"> - box-sizing
+Pass	<input type="time"> - letter-spacing
+Pass	<input type="time"> - word-spacing
+Pass	<input type="time"> - line-height
+Pass	<input type="time"> - text-transform
+Pass	<input type="time"> - text-indent
+Pass	<input type="time"> - text-shadow
+Pass	<input type="time"> - text-align
+Pass	<input type="time"> - display
+Pass	<input type="time"> - overflow
+Pass	<input type="time"> - overflow-clip-margin
+Pass	<input type="time"> - align-content
+Pass	<input type="time"> - box-sizing
+Pass	<input type="datetime-local"> - letter-spacing
+Pass	<input type="datetime-local"> - word-spacing
+Pass	<input type="datetime-local"> - line-height
+Pass	<input type="datetime-local"> - text-transform
+Pass	<input type="datetime-local"> - text-indent
+Pass	<input type="datetime-local"> - text-shadow
+Pass	<input type="datetime-local"> - text-align
+Pass	<input type="datetime-local"> - display
+Pass	<input type="datetime-local"> - overflow
+Pass	<input type="datetime-local"> - overflow-clip-margin
+Pass	<input type="datetime-local"> - align-content
+Pass	<input type="datetime-local"> - box-sizing
+Pass	<input type="number"> - letter-spacing
+Pass	<input type="number"> - word-spacing
+Pass	<input type="number"> - line-height
+Pass	<input type="number"> - text-transform
+Pass	<input type="number"> - text-indent
+Pass	<input type="number"> - text-shadow
+Pass	<input type="number"> - text-align
+Pass	<input type="number"> - display
+Pass	<input type="number"> - overflow
+Pass	<input type="number"> - overflow-clip-margin
+Pass	<input type="number"> - align-content
+Pass	<input type="number"> - box-sizing
+Pass	<input type="range"> - letter-spacing
+Pass	<input type="range"> - word-spacing
+Pass	<input type="range"> - line-height
+Pass	<input type="range"> - text-transform
+Pass	<input type="range"> - text-indent
+Pass	<input type="range"> - text-shadow
+Pass	<input type="range"> - text-align
+Pass	<input type="range"> - display
+Pass	<input type="range"> - overflow
+Pass	<input type="range"> - overflow-clip-margin
+Pass	<input type="range"> - align-content
+Pass	<input type="range"> - box-sizing
+Pass	<input type="color"> - letter-spacing
+Pass	<input type="color"> - word-spacing
+Pass	<input type="color"> - line-height
+Pass	<input type="color"> - text-transform
+Pass	<input type="color"> - text-indent
+Pass	<input type="color"> - text-shadow
+Pass	<input type="color"> - text-align
+Pass	<input type="color"> - display
+Pass	<input type="color"> - overflow
+Pass	<input type="color"> - overflow-clip-margin
+Pass	<input type="color"> - align-content
+Pass	<input type="color"> - box-sizing
+Pass	<input type="checkbox"> - letter-spacing
+Pass	<input type="checkbox"> - word-spacing
+Pass	<input type="checkbox"> - line-height
+Pass	<input type="checkbox"> - text-transform
+Pass	<input type="checkbox"> - text-indent
+Pass	<input type="checkbox"> - text-shadow
+Pass	<input type="checkbox"> - text-align
+Pass	<input type="checkbox"> - display
+Pass	<input type="checkbox"> - overflow
+Pass	<input type="checkbox"> - overflow-clip-margin
+Pass	<input type="checkbox"> - align-content
+Pass	<input type="checkbox"> - box-sizing
+Pass	<input type="radio"> - letter-spacing
+Pass	<input type="radio"> - word-spacing
+Pass	<input type="radio"> - line-height
+Pass	<input type="radio"> - text-transform
+Pass	<input type="radio"> - text-indent
+Pass	<input type="radio"> - text-shadow
+Pass	<input type="radio"> - text-align
+Pass	<input type="radio"> - display
+Pass	<input type="radio"> - overflow
+Pass	<input type="radio"> - overflow-clip-margin
+Pass	<input type="radio"> - align-content
+Pass	<input type="radio"> - box-sizing
+Pass	<input type="file"> - letter-spacing
+Pass	<input type="file"> - word-spacing
+Pass	<input type="file"> - line-height
+Pass	<input type="file"> - text-transform
+Pass	<input type="file"> - text-indent
+Pass	<input type="file"> - text-shadow
+Pass	<input type="file"> - text-align
+Pass	<input type="file"> - display
+Pass	<input type="file"> - overflow
+Pass	<input type="file"> - overflow-clip-margin
+Pass	<input type="file"> - align-content
+Pass	<input type="file"> - box-sizing
+Pass	<input type="submit"> - letter-spacing
+Pass	<input type="submit"> - word-spacing
+Pass	<input type="submit"> - line-height
+Pass	<input type="submit"> - text-transform
+Pass	<input type="submit"> - text-indent
+Pass	<input type="submit"> - text-shadow
+Pass	<input type="submit"> - text-align
+Pass	<input type="submit"> - display
+Pass	<input type="submit"> - overflow
+Pass	<input type="submit"> - overflow-clip-margin
+Pass	<input type="submit"> - align-content
+Pass	<input type="submit"> - box-sizing
+Pass	<input type="image"> - letter-spacing
+Pass	<input type="image"> - word-spacing
+Pass	<input type="image"> - line-height
+Pass	<input type="image"> - text-transform
+Pass	<input type="image"> - text-indent
+Pass	<input type="image"> - text-shadow
+Pass	<input type="image"> - text-align
+Pass	<input type="image"> - display
+Pass	<input type="image"> - overflow
+Pass	<input type="image"> - overflow-clip-margin
+Pass	<input type="image"> - align-content
+Pass	<input type="image"> - box-sizing
+Pass	<input type="reset"> - letter-spacing
+Pass	<input type="reset"> - word-spacing
+Pass	<input type="reset"> - line-height
+Pass	<input type="reset"> - text-transform
+Pass	<input type="reset"> - text-indent
+Pass	<input type="reset"> - text-shadow
+Pass	<input type="reset"> - text-align
+Pass	<input type="reset"> - display
+Pass	<input type="reset"> - overflow
+Pass	<input type="reset"> - overflow-clip-margin
+Pass	<input type="reset"> - align-content
+Pass	<input type="reset"> - box-sizing
+Pass	<input type="button"> - letter-spacing
+Pass	<input type="button"> - word-spacing
+Pass	<input type="button"> - line-height
+Pass	<input type="button"> - text-transform
+Pass	<input type="button"> - text-indent
+Pass	<input type="button"> - text-shadow
+Pass	<input type="button"> - text-align
+Pass	<input type="button"> - display
+Pass	<input type="button"> - overflow
+Pass	<input type="button"> - overflow-clip-margin
+Pass	<input type="button"> - align-content
+Pass	<input type="button"> - box-sizing
+Pass	<select><optgroup><option> - letter-spacing
+Pass	<select><optgroup><option> - word-spacing
+Pass	<select><optgroup><option> - line-height
+Pass	<select><optgroup><option> - text-transform
+Pass	<select><optgroup><option> - text-indent
+Pass	<select><optgroup><option> - text-shadow
+Pass	<select><optgroup><option> - text-align
+Pass	<select><optgroup><option> - display
+Pass	<select><optgroup><option> - overflow-clip-margin
+Pass	<select><optgroup><option> - align-content
+Pass	<select><optgroup><option> - box-sizing
+Pass	<optgroup><option> (in <select>) - letter-spacing
+Pass	<optgroup><option> (in <select>) - word-spacing
+Pass	<optgroup><option> (in <select>) - line-height
+Pass	<optgroup><option> (in <select>) - text-transform
+Pass	<optgroup><option> (in <select>) - text-indent
+Pass	<optgroup><option> (in <select>) - text-shadow
+Pass	<optgroup><option> (in <select>) - text-align
+Pass	<optgroup><option> (in <select>) - overflow
+Pass	<optgroup><option> (in <select>) - overflow-clip-margin
+Pass	<optgroup><option> (in <select>) - align-content
+Pass	<optgroup><option> (in <select>) - box-sizing
+Pass	<option> (in <select><optgroup>) - letter-spacing
+Pass	<option> (in <select><optgroup>) - word-spacing
+Pass	<option> (in <select><optgroup>) - line-height
+Pass	<option> (in <select><optgroup>) - text-transform
+Pass	<option> (in <select><optgroup>) - text-indent
+Pass	<option> (in <select><optgroup>) - text-shadow
+Pass	<option> (in <select><optgroup>) - text-align
+Pass	<option> (in <select><optgroup>) - overflow
+Pass	<option> (in <select><optgroup>) - overflow-clip-margin
+Pass	<option> (in <select><optgroup>) - align-content
+Pass	<option> (in <select><optgroup>) - box-sizing
+Pass	<select multiple=""> - letter-spacing
+Pass	<select multiple=""> - word-spacing
+Pass	<select multiple=""> - line-height
+Pass	<select multiple=""> - text-transform
+Pass	<select multiple=""> - text-indent
+Pass	<select multiple=""> - text-shadow
+Pass	<select multiple=""> - text-align
+Pass	<select multiple=""> - display
+Pass	<select multiple=""> - overflow-clip-margin
+Pass	<select multiple=""> - align-content
+Pass	<select multiple=""> - box-sizing
+Pass	<optgroup> - letter-spacing
+Pass	<optgroup> - word-spacing
+Pass	<optgroup> - line-height
+Pass	<optgroup> - text-transform
+Pass	<optgroup> - text-indent
+Pass	<optgroup> - text-shadow
+Pass	<optgroup> - text-align
+Pass	<optgroup> - overflow
+Pass	<optgroup> - overflow-clip-margin
+Pass	<optgroup> - align-content
+Pass	<optgroup> - box-sizing
+Pass	<option> - letter-spacing
+Pass	<option> - word-spacing
+Pass	<option> - line-height
+Pass	<option> - text-transform
+Pass	<option> - text-indent
+Pass	<option> - text-shadow
+Pass	<option> - text-align
+Pass	<option> - overflow
+Pass	<option> - overflow-clip-margin
+Pass	<option> - align-content
+Pass	<option> - box-sizing
+Pass	<button> - letter-spacing
+Pass	<button> - word-spacing
+Pass	<button> - line-height
+Pass	<button> - text-transform
+Pass	<button> - text-indent
+Pass	<button> - text-shadow
+Pass	<button> - text-align
+Pass	<button> - display
+Pass	<button> - overflow
+Pass	<button> - overflow-clip-margin
+Pass	<button> - align-content
+Pass	<button> - box-sizing
+Pass	<textarea> - letter-spacing
+Pass	<textarea> - word-spacing
+Pass	<textarea> - line-height
+Pass	<textarea> - text-transform
+Pass	<textarea> - text-indent
+Pass	<textarea> - text-shadow
+Pass	<textarea> - text-align
+Pass	<textarea> - display
+Fail	<textarea> - overflow
+Pass	<textarea> - overflow-clip-margin
+Pass	<textarea> - align-content
+Pass	<textarea> - box-sizing
+Pass	<table><tbody><tr><td> - letter-spacing
+Pass	<table><tbody><tr><td> - word-spacing
+Pass	<table><tbody><tr><td> - line-height
+Pass	<table><tbody><tr><td> - text-transform
+Pass	<table><tbody><tr><td> - text-indent
+Pass	<table><tbody><tr><td> - text-shadow
+Pass	<table><tbody><tr><td> - text-align
+Pass	<table><tbody><tr><td> - display
+Pass	<table><tbody><tr><td> - overflow
+Pass	<table><tbody><tr><td> - overflow-clip-margin
+Pass	<table><tbody><tr><td> - align-content
+Pass	<table><tbody><tr><td> - box-sizing
+Pass	<tbody><tr><td> (in <table>) - letter-spacing
+Pass	<tbody><tr><td> (in <table>) - word-spacing
+Pass	<tbody><tr><td> (in <table>) - line-height
+Pass	<tbody><tr><td> (in <table>) - text-transform
+Pass	<tbody><tr><td> (in <table>) - text-indent
+Pass	<tbody><tr><td> (in <table>) - text-shadow
+Pass	<tbody><tr><td> (in <table>) - text-align
+Pass	<tbody><tr><td> (in <table>) - display
+Pass	<tbody><tr><td> (in <table>) - overflow
+Pass	<tbody><tr><td> (in <table>) - overflow-clip-margin
+Pass	<tbody><tr><td> (in <table>) - align-content
+Pass	<tbody><tr><td> (in <table>) - box-sizing
+Pass	<tr><td> (in <table><tbody>) - letter-spacing
+Pass	<tr><td> (in <table><tbody>) - word-spacing
+Pass	<tr><td> (in <table><tbody>) - line-height
+Pass	<tr><td> (in <table><tbody>) - text-transform
+Pass	<tr><td> (in <table><tbody>) - text-indent
+Pass	<tr><td> (in <table><tbody>) - text-shadow
+Pass	<tr><td> (in <table><tbody>) - text-align
+Pass	<tr><td> (in <table><tbody>) - display
+Pass	<tr><td> (in <table><tbody>) - overflow
+Pass	<tr><td> (in <table><tbody>) - overflow-clip-margin
+Pass	<tr><td> (in <table><tbody>) - align-content
+Pass	<tr><td> (in <table><tbody>) - box-sizing
+Pass	<td> (in <table><tbody><tr>) - letter-spacing
+Pass	<td> (in <table><tbody><tr>) - word-spacing
+Pass	<td> (in <table><tbody><tr>) - line-height
+Pass	<td> (in <table><tbody><tr>) - text-transform
+Pass	<td> (in <table><tbody><tr>) - text-indent
+Pass	<td> (in <table><tbody><tr>) - text-shadow
+Pass	<td> (in <table><tbody><tr>) - text-align
+Pass	<td> (in <table><tbody><tr>) - display
+Pass	<td> (in <table><tbody><tr>) - overflow
+Pass	<td> (in <table><tbody><tr>) - overflow-clip-margin
+Pass	<td> (in <table><tbody><tr>) - align-content
+Pass	<td> (in <table><tbody><tr>) - box-sizing
+Pass	<marquee> - letter-spacing
+Pass	<marquee> - word-spacing
+Pass	<marquee> - line-height
+Pass	<marquee> - text-transform
+Pass	<marquee> - text-indent
+Pass	<marquee> - text-shadow
+Pass	<marquee> - text-align
+Pass	<marquee> - overflow
+Pass	<marquee> - overflow-clip-margin
+Pass	<marquee> - align-content
+Pass	<marquee> - box-sizing
