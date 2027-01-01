@@ -58,6 +58,19 @@ unsafe extern "C" {
     /// Holds back scripts and microtasks until the epoch ends.
     fn web_css_enter_style_stabilization_epoch(document: &NodeCell);
     fn web_css_leave_style_stabilization_epoch(document: &NodeCell);
+    /// Has a script or a callback that starts assert, until as many calls allow script again.
+    fn web_html_forbid_script();
+    fn web_html_allow_script();
+}
+
+/// Runs `steps`, which must run no script.
+pub(super) fn without_script<R>(main_thread: &mut MainThread<'_>, steps: impl FnOnce(&mut MainThread<'_>) -> R) -> R {
+    // SAFETY: The call is made on the main thread, and the other one below follows it.
+    unsafe { web_html_forbid_script() };
+    let result = steps(main_thread);
+    // SAFETY: As above.
+    unsafe { web_html_allow_script() };
+    result
 }
 
 /// Elements by their unique IDs, which do not keep them alive.

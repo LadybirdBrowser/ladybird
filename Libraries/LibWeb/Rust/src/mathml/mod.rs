@@ -18,7 +18,7 @@ use crate::dom::cssom_view::host_of;
 use crate::dom::element::Element;
 use crate::dom::event_handlers::global_event_handler_attribute_change_steps;
 use crate::dom::layout_invalidation::{LayoutUpdateReason, set_needs_layout_update};
-use crate::dom::node::{Node, NodeCell};
+use crate::dom::node::Node;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
@@ -141,22 +141,8 @@ fn layout_reads_attribute(name: usize) -> bool {
     .contains(&name)
 }
 
-/// Publishes the MathML attributes of `element`, for C++.
-///
-/// # Safety
-///
-/// `host` must be the host of the element's document, the element must be live, and the call must be made on the main
-/// thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_mathml_publish_attribute_facts(host: &DocumentHost, element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    let node = NodeRef::from_cell(element, &main_thread).read(&main_thread);
-    publish_attribute_facts(host, node);
-}
-
 /// Publishes the MathML attributes of `node` that the layout of its box reads.
-fn publish_attribute_facts(host: &DocumentHost, node: Node<'_>) {
+pub(crate) fn publish_attribute_facts(host: &DocumentHost, node: Node<'_>) {
     let Some(style_node) = node.core().style_node_id() else {
         return;
     };

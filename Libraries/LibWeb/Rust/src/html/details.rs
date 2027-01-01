@@ -11,7 +11,6 @@
 
 use crate::css::selector::PseudoElementType;
 use crate::css::style::arrival_walk::note_awaiting_preparation_for_style_computation;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::layout_invalidation::{LayoutTreeUpdateReason, set_needs_layout_tree_update};
 use crate::dom::pseudo_element::set_associated_shadow_host_pseudo_element;
 use crate::dom::shadow_root::create_user_agent_shadow_root;
@@ -269,7 +268,7 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
         // OPTIMIZATION: Nearly every details element has a summary element child, which takes the place of the
         //               default summary. So the default summary and the style element that styles it are made
         //               only for an element that has no summary element child as it is prepared for style
-        //               computation, see rust_html_details_create_default_summary_if_needed().
+        //               computation, see create_default_summary_if_needed().
         let summary_slot = element_factory::create_html_element(main_thread, document, CreatedElementName::Slot);
         append(main_thread, shadow_root, summary_slot);
 
@@ -367,18 +366,11 @@ fn needs_default_summary(details: NodeRef) -> bool {
 }
 
 /// Gives the internal shadow tree of `details`, a details element, its default summary, where it needs one and has
-/// none yet. C++ calls this as it prepares the element for style computation.
-///
-/// # Safety
-///
-/// The element must be a live details element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_details_create_default_summary_if_needed(details: EntryNode<'_>) {
-    let (mut main_thread, details) = details.enter();
+/// none yet, as the element is prepared for its style computation.
+pub(crate) fn create_default_summary_if_needed(main_thread: &mut MainThread<'_>, details: NodeRef) {
     if !needs_default_summary(details) {
         return;
     }
-    let main_thread = &mut main_thread;
     let document = details.document();
     let shadow_root = details
         .shadow_root()

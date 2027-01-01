@@ -1229,6 +1229,10 @@ mod ffi_test_stubs {
     #[unsafe(no_mangle)]
     extern "C" fn web_css_leave_style_stabilization_epoch(_: &NodeCell) {}
     #[unsafe(no_mangle)]
+    extern "C" fn web_html_forbid_script() {}
+    #[unsafe(no_mangle)]
+    extern "C" fn web_html_allow_script() {}
+    #[unsafe(no_mangle)]
     extern "C" fn web_css_prepare_to_take_frame_in(_: &NodeCell) {}
     #[unsafe(no_mangle)]
     extern "C" fn web_css_update_view_transition_pseudo_element_styles(_: &NodeCell) {}

@@ -10,7 +10,6 @@
 //! https://svgwg.org/svg2-draft/shapes.html
 
 use crate::dom::element::Element;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::html::presentational_hints::attribute_in_no_namespace;
@@ -102,22 +101,7 @@ pub(crate) fn shape_of(main_thread: &MainThread<'_>, element: NodeRef) -> (SvgAt
     (facts, shape_points(element))
 }
 
-/// Publishes what the attributes of the SVG element `element` parse to: what the natural size of an `<svg>` is
-/// negotiated from, with what kind of graphics element it is, the resources its style names, the geometry of a shape,
-/// the areas and coordinate systems of a mask, clip path or pattern, the view box and ‘preserveAspectRatio’ of an
-/// element that fits its content into a viewport, and what positions, fits and references text written into it.
-///
-/// # Safety
-///
-/// `host` must be the host of the element's document, the element must be live and have a style node, and the call
-/// must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_svg_publish_attribute_facts(host: &DocumentHost, element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    publish_attribute_facts(&mut main_thread, host, element);
-}
-
-/// Republishes what the attributes of the SVG element `element` parse to, see rust_svg_publish_attribute_facts().
+/// Republishes what the attributes of the SVG element `element` parse to, see [`publish_attribute_facts`].
 pub(crate) fn republish_attribute_facts(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // NB: An element that has not been named by the style tree yet publishes when it is: its style node is what the
     //     publication is keyed by.
@@ -128,7 +112,12 @@ pub(crate) fn republish_attribute_facts(main_thread: &mut MainThread<'_>, elemen
     }
 }
 
-/// See rust_svg_publish_attribute_facts().
+/// Publishes what the attributes of the SVG element `element` parse to: what the natural size of an `<svg>` is
+/// negotiated from, with what kind of graphics element it is, the resources its style names, the geometry of a shape,
+/// the areas and coordinate systems of a mask, clip path or pattern, the view box and ‘preserveAspectRatio’ of an
+/// element that fits its content into a viewport, and what positions, fits and references text written into it.
+///
+/// `host` is the host of the document of the element, which has a style node.
 pub(crate) fn publish_attribute_facts(main_thread: &mut MainThread<'_>, host: &DocumentHost, element: NodeRef) {
     let mut facts = SvgAttributeFacts::default();
     let class_id = element.class_id();

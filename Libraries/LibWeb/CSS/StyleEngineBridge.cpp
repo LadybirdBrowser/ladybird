@@ -48,15 +48,6 @@ void StyleEngineFFI::web_css_trim_style_scratch(DOM::Node const* document_node)
         style_engine_trim_scratch(host, Layout::ForcedReadScope { document });
 }
 
-Vector<StyleNodeID> StyleEngine::take_elements_awaiting_preparation_for_style_computation()
-{
-    Vector<StyleNodeID> nodes;
-    StyleEngineFFI::style_engine_take_elements_awaiting_preparation(host(), &nodes, [](void* context, u32 node) {
-        static_cast<Vector<StyleNodeID>*>(context)->append(StyleNodeID { node });
-    });
-    return nodes;
-}
-
 bool StyleEngine::has_starting_style_rules()
 {
     return StyleEngineFFI::style_engine_document_has_starting_style_rules(&m_style_computer->document());

@@ -7,7 +7,7 @@
 
 //! Bringing the style of a document, or of one element of it, up to date.
 
-use super::arrival_walk::has_elements_awaiting_initial_style_work;
+use super::arrival_walk::{has_elements_awaiting_initial_style_work, prepare_elements_for_style_computation};
 use super::arrivals::{
     HiddenChildArrivals, note_waiting_arrivals_if_keys_moved, pending_arrivals_cannot_affect_chain,
     subtree_arrivals_may_be_due, take_in_pending_style_arrivals, track_document_tree,
@@ -272,6 +272,7 @@ pub extern "C" fn rust_css_document_has_style_work(document: EntryNode<'_>, read
 /// answers whether there may be a transaction to take.
 fn begin_inputs(main_thread: &mut MainThread<'_>, document: NodeRef, read: &BegunRead) -> bool {
     let core = document.document_core();
+    let host = host_of(document);
     let submission_started_at = Instant::now();
     synchronize_dirty_style_attributes(main_thread, document);
 
@@ -280,11 +281,7 @@ fn begin_inputs(main_thread: &mut MainThread<'_>, document: NodeRef, read: &Begu
 
     // An element may have rendering-only descendants that must join the transaction which first styles it. Prepare
     // those descendants before selector inputs cross the transaction boundary.
-    layout_step(
-        main_thread,
-        document,
-        DocumentLayoutStep::PrepareElementsForStyleComputation,
-    );
+    prepare_elements_for_style_computation(main_thread, host);
 
     // Media rules are evaluated before the transaction boundary, because evaluating them is itself a source of inputs:
     // a rule that starts or stops applying publishes its activation. A transaction taken ahead of that would leave
@@ -297,7 +294,6 @@ fn begin_inputs(main_thread: &mut MainThread<'_>, document: NodeRef, read: &Begu
     // animation ticks do not themselves change selector or cascade inputs. Apply an animation-only update first, then
     // take a transaction only if the resulting inherited-style feedback requires one.
     record_non_author_sheets(document);
-    let host = host_of(document);
     if document.cpp_flags().has(CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING)
         && host.non_author_sheets().has_text_selectors.get()
     {

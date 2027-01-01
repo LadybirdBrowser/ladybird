@@ -16,13 +16,13 @@ use crate::fast_hash::{FastMap, FastSet};
 use crate::html::body::has_link_color_hints;
 use crate::html::navigable_container::container_of_node_navigable;
 use crate::html::presentational_hints::has_attribute;
-use core::ffi::c_void;
 use std::cell::{Cell, RefCell};
 use std::collections::hash_map::Entry;
 
 use super::arrivals;
 use super::boundary::StyleChange;
 use super::bridge::FfiElementArrival;
+use super::document_style::without_script;
 use super::dom_inputs::{self, ElementArrivals};
 use super::element_facts;
 use super::engine_calls::EngineWrite;
@@ -63,10 +63,13 @@ use crate::html::focus::publish_is_in_focused_text_control;
 use crate::html::style_element::is_style_element_class;
 use crate::html::text_control::is_text_control;
 use crate::html::{
-    directionality, frameset, html_element, html_image_element, input_shadow_tree, select, select_rendering, table,
+    details, directionality, frameset, html_element, html_image_element, input_shadow_tree, select, select_rendering,
+    table,
 };
+use crate::mathml;
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use crate::stage::MainThread;
+use crate::svg::{geometry, use_element};
 
 const BESIDE_ROW_REPLACED_CONTENT: u8 = 1 << 0;
 const BESIDE_ROW_PARTS: u8 = 1 << 1;
@@ -1099,6 +1102,11 @@ fn record_subtree_arrivals_with(
                             set_element_style_node_id(main_thread, node, Some(style_node));
                             register(host, style_node, node);
                             let class = node.class_id();
+                            if class.is_a(NodeClassId::SVGElement) {
+                                geometry::publish_attribute_facts(main_thread, host, node);
+                            } else if class.is_a(NodeClassId::MathMLElement) {
+                                mathml::publish_attribute_facts(host, node.read(main_thread));
+                            }
                             if class.is_a(NodeClassId::HTMLTableCellElement)
                                 || class.is_a(NodeClassId::HTMLTableColElement)
                             {
@@ -1272,39 +1280,37 @@ pub(crate) fn note_awaiting_preparation_for_style_computation(main_thread: &Main
     }
 }
 
-/// Prepares input placeholders and the rows of list boxes, and hands `append` each other identity awaiting preparation.
-///
-/// # Safety
-///
-/// The call must be on the document's thread with script forbidden. `append` must be callable with `context`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_take_elements_awaiting_preparation(
-    host: &DocumentHost,
-    context: *mut c_void,
-    append: unsafe extern "C" fn(context: *mut c_void, style_node: u32),
-) {
+/// Prepares each element of the document of `host` that waits for it for its style computation, which makes its
+/// rendering-only descendants. Preparing one may have others wait.
+pub(super) fn prepare_elements_for_style_computation(main_thread: &mut MainThread<'_>, host: &DocumentHost) {
     let memo = host.engine_memo();
-    memo.initial_features.pending_placeholder_styles.set(false);
-    memo.initial_features.pending_list_box_updates.set(false);
-    for node in memo.initial_features.take_awaiting_preparation() {
-        if let Some(element) = memo.style_nodes.node(node)
-            && (element.class_id().is_a(NodeClassId::HTMLInputElement)
-                || element.class_id().is_a(NodeClassId::HTMLSelectElement))
-        {
-            if element.is_connected() {
-                // SAFETY: Guaranteed by the caller.
-                let mut main_thread = unsafe { main_thread() };
-                if element.class_id().is_a(NodeClassId::HTMLSelectElement) {
-                    select_rendering::update_list_box_if_needed(&mut main_thread, element);
-                } else {
-                    input_shadow_tree::prepare_placeholder_for_style(&mut main_thread, element);
+    without_script(main_thread, |main_thread| {
+        loop {
+            memo.initial_features.pending_placeholder_styles.set(false);
+            memo.initial_features.pending_list_box_updates.set(false);
+            let awaiting = memo.initial_features.take_awaiting_preparation();
+            if awaiting.is_empty() {
+                break;
+            }
+            for style_node in awaiting {
+                let Some(element) = memo.style_nodes.node(style_node).filter(|node| node.is_connected()) else {
+                    continue;
+                };
+                match element.class_id() {
+                    NodeClassId::HTMLInputElement => {
+                        input_shadow_tree::prepare_placeholder_for_style(main_thread, element);
+                    }
+                    NodeClassId::HTMLSelectElement => select_rendering::update_list_box_if_needed(main_thread, element),
+                    NodeClassId::HTMLDetailsElement => details::create_default_summary_if_needed(main_thread, element),
+                    NodeClassId::HTMLImageElement => {
+                        html_image_element::create_alt_text_shadow_tree_if_needed(main_thread, element);
+                    }
+                    NodeClassId::SVGUseElement => use_element::prepare_for_style_computation(main_thread, element),
+                    _ => {}
                 }
             }
-            continue;
         }
-        // SAFETY: Guaranteed by the caller.
-        unsafe { append(context, node.raw()) };
-    }
+    });
 }
 
 /// Forgets that `element` waits for its initial features, as it departs.
