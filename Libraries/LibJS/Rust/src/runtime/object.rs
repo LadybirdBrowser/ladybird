@@ -5741,13 +5741,14 @@ impl Object {
             }
         }
 
-        let new_elements = value_storage::allocate(heap, new_capacity, Value::EMPTY);
-        if !old_elements.is_null() {
-            let copy_count = old_capacity.min(new_capacity);
-            // SAFETY: Both buffers hold at least copy_count elements, and they do not overlap.
-            unsafe { core::ptr::copy_nonoverlapping(old_elements, new_elements, copy_count as usize) };
-        }
-
+        let initial = if old_capacity == 0 {
+            &[][..]
+        } else {
+            // SAFETY: The old storage has old_capacity initialized slots. Allocating
+            // the new storage does not collect or change any of them.
+            unsafe { ak::slice_from_raw_parts(old_elements, old_capacity.min(new_capacity) as usize) }
+        };
+        let new_elements = value_storage::allocate_with_values(heap, new_capacity, initial, Value::EMPTY);
         value_storage::install(&self.indexed_elements, new_elements);
         // SAFETY: The object was the only owner of the previous elements. Borrowers cannot grow the storage.
         unsafe { value_storage::release(heap, old_elements) };
@@ -6066,9 +6067,20 @@ impl Object {
                 self.make_room_for_indexed_storage();
                 self.indexed_storage_kind.set(IndexedStorageKind::Packed);
             }
-            // OPTIMIZATION: Most arrays that start by appending one element get more than two of them.
-            const FIRST_CAPACITY: u32 = 4;
-            self.resize_indexed_elements(if index == 0 { FIRST_CAPACITY } else { new_size });
+            // Start growing an empty array or a one-element literal with room
+            // for four values. No storage this small needs an explicit release.
+            if index <= 1 {
+                let heap = self.vm().heap();
+                let elements = if index == 0 {
+                    value_storage::allocate_with_values(heap, 4, &[value], Value::EMPTY)
+                } else {
+                    value_storage::allocate_with_values(heap, 4, &[self.indexed_element(0), value], Value::EMPTY)
+                };
+                value_storage::install(&self.indexed_elements, elements);
+                self.set_indexed_array_like_size_field(new_size);
+                return;
+            }
+            self.resize_indexed_elements(new_size);
         }
         self.set_indexed_element(index, value);
         self.set_indexed_array_like_size_field(new_size);
