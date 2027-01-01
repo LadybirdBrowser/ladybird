@@ -56,6 +56,11 @@ fn what_would_do_nothing_is_an_error() {
         errors_of_field(init),
         ["every file has the field, so `init` says nothing"]
     );
+    let init = r#"#[snapshot(made_with_cell = "why", init = 1)]"#;
+    assert_eq!(
+        errors_of_field(init),
+        ["the cell has the field, so `init` says nothing"]
+    );
     let twice = r#"#[snapshot(lost = "what", init = 1, init = 2)]"#;
     assert_eq!(errors_of_field(twice), ["this is said twice"]);
     for source in [
@@ -75,6 +80,19 @@ fn what_would_do_nothing_is_an_error() {
             errors_of(&packed),
             ["the fields of a packed type can't be written one by one"]
         );
+    }
+}
+
+#[test]
+fn only_a_kind_has_fields_that_are_made_with_the_cell() {
+    let field = r#"#[snapshot(made_with_cell = "why")] field: u32"#;
+    let kind = format!("#[snapshot(kind)] struct State {{ header: Header, {field} }}");
+    assert!(errors_of(&kind).is_empty());
+    for source in [
+        format!("struct Record {{ {field} }}"),
+        format!("enum Choice {{ Payload {{ {field} }} }}"),
+    ] {
+        assert_eq!(errors_of(&source), ["only the fields of a kind are made with the cell"]);
     }
 }
 

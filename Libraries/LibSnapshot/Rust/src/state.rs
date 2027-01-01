@@ -11,7 +11,8 @@ use crate::{AnyCell, Kind, Loader, Refusal, Writer};
 ///
 /// # Safety
 ///
-/// read_state() has to give every field a value, except for a header that is the same for all cells of the type.
+/// read_state() has to give every field a value but those that a cell has from the start, which it has to leave alone:
+/// the header, and what is `made_with_cell`.
 pub unsafe trait Snapshot: Sized {
     /// What files call the kind.
     const KIND: &'static str;
@@ -23,16 +24,34 @@ pub unsafe trait Snapshot: Sized {
 
     /// # Safety
     ///
-    /// `this` has to point to storage of the type that nothing else uses, in which nothing but the header has a value.
+    /// `this` has to point to storage of the type that nothing else uses, in which the header and each field that is
+    /// `made_with_cell` have their values, and no other field has one.
     unsafe fn read_state(this: *mut Self, loader: &mut Loader<'_>) -> Result<(), Refusal>;
 
     /// Runs when every cell of the page has its state.
     fn after_load(&self, loader: &mut Loader<'_>) -> Result<(), Refusal>;
 }
 
+/// What the function that a type names as its `after` gives back: nothing, if nothing can be wrong with a cell.
+pub trait Outcome {
+    fn into_result(self) -> Result<(), Refusal>;
+}
+
+impl Outcome for () {
+    fn into_result(self) -> Result<(), Refusal> {
+        Ok(())
+    }
+}
+
+impl Outcome for Result<(), Refusal> {
+    fn into_result(self) -> Self {
+        self
+    }
+}
+
 impl Kind {
-    /// The kind of the cells that are values of T. `make` has to give storage of one in which only the header has a
-    /// value.
+    /// The kind of the cells that are values of T. `make` has to give what Snapshot::read_state() takes: storage in which
+    /// the header and each field that is `made_with_cell` have their values, and no other field has one.
     pub const fn of<T: Snapshot>(make: unsafe fn(&mut Loader<'_>) -> Result<AnyCell, Refusal>) -> Self {
         Self {
             name: T::KIND,

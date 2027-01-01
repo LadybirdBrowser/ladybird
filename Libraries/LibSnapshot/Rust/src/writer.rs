@@ -27,9 +27,9 @@ use ak::{FastHasher, Utf16StringUnits};
 use libgc_api::DefersCollections;
 
 use crate::Refusal;
-use crate::body::Reference;
+use crate::body::{MAX_BODY_SIZE, Reference};
 use crate::kind::{AnyCell, Kind, Rule};
-use crate::stream::ByteWriter;
+use crate::stream::{ByteWriter, size_of_text};
 use crate::wire::write_fields;
 
 /// What the crate that defines the cells says about them.
@@ -280,11 +280,24 @@ impl<'a> Writer<'a> {
     }
 
     pub fn write_text(&mut self, text: Utf16StringUnits<'_>) {
-        self.output.text(text);
+        if self.has_space_for(size_of_text(text)) {
+            self.output.text(text);
+        }
     }
 
     pub fn write_bytes(&mut self, bytes: &[u8]) {
-        self.output.length_and_bytes(bytes);
+        if self.has_space_for(bytes.len()) {
+            self.output.length_and_bytes(bytes);
+        }
+    }
+
+    /// Refuses what no file can have before it is copied, as there may be no memory for that.
+    pub fn has_space_for(&mut self, length: usize) -> bool {
+        let has_space = self.output.bytes.len() + length <= MAX_BODY_SIZE;
+        if !has_space {
+            self.refuse("more data than a file can have");
+        }
+        has_space
     }
 
     /// # Safety

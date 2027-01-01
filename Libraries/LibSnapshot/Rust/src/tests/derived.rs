@@ -15,7 +15,7 @@ use crate::{AnyCell, Kind, Loader, Refusal, Rule, Snapshot, SnapshotField};
 
 #[repr(C)]
 #[derive(Snapshot)]
-#[snapshot(kind = "Playlist", after = Playlist::count_songs)]
+#[snapshot(kind, after = Playlist::count_songs)]
 struct Playlist {
     header: Header,
     #[snapshot("title")]
@@ -171,6 +171,51 @@ fn a_cell_has_the_fields_of_the_one_that_it_extends() {
         (loaded.base.volume.get(), loaded.count_of_listeners_and_songs.get()),
         (0.5, 5)
     );
+}
+
+#[test]
+fn what_makes_a_cell_can_give_a_field_its_value() {
+    #[repr(C)]
+    #[derive(Snapshot)]
+    #[snapshot(kind, after = Speaker::turn_on)]
+    struct Speaker {
+        header: Header,
+        #[snapshot("volume")]
+        volume: u32,
+        #[snapshot(made_with_cell = "every computer has its own")]
+        device: &'static str,
+        #[snapshot(made_again = "after_load() turns it on")]
+        is_on: Cell<bool>,
+    }
+    impl Speaker {
+        fn turn_on(&self, _: &mut Loader<'_>) {
+            self.is_on.set(true);
+        }
+    }
+    static SPEAKER: Kind = Kind::of::<Speaker>(|loader| {
+        let cell = heap_of(loader).allocate::<Speaker>();
+        let speaker = Speaker {
+            header: Header(Rule::Written(&SPEAKER)),
+            volume: 0,
+            device: "here",
+            is_on: Default::default(),
+        };
+        // SAFETY: There is room for one.
+        unsafe { cell.write(speaker) };
+        Ok(cell.cast())
+    });
+    impl TestCell for Speaker {
+        const KIND: &'static Kind = &SPEAKER;
+    }
+
+    let speaker = To::new(|header| Speaker {
+        header,
+        volume: 7,
+        device: "elsewhere",
+        is_on: Cell::new(false),
+    });
+    let loaded = load::<Speaker>(&save(speaker).unwrap(), &[&SPEAKER]).unwrap();
+    assert_eq!((loaded.volume, loaded.device, loaded.is_on.get()), (7, "here", true));
 }
 
 #[test]

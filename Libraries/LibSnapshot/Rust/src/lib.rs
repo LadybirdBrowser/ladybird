@@ -23,6 +23,7 @@ extern crate self as libsnapshot_rust;
 use ladybird_test_links as _;
 
 pub mod body;
+#[cfg(feature = "container")]
 pub mod container;
 pub mod field;
 pub mod kind;
@@ -38,7 +39,7 @@ pub use kind::{AnyCell, Kind, Rule};
 pub use libsnapshot_rust_macros::Snapshot;
 pub use loader::Loader;
 pub use refusal::Refusal;
-pub use state::Snapshot;
+pub use state::{Outcome, Snapshot};
 pub use wire::{Field, Wire};
 pub use writer::{Cells, Writer};
 
