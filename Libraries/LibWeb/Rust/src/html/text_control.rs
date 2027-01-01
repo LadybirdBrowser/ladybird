@@ -13,7 +13,6 @@
 //! Both elements keep a TextControlCore right after the prefix of their HTMLElement.
 
 use crate::css::state_invalidation::invalidate_after_validity_change;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::scroll_hooks;
 use core::cell::Cell;
 use core::ptr::NonNull;
@@ -439,19 +438,12 @@ pub(crate) fn reveal_cursor_after_edit(main_thread: &mut MainThread<'_>, text_co
 // NB: Edits that script makes with execCommand() reveal the cursor in the next rendering update instead of right away,
 //     so that a run of them lays out the text control once instead of after each edit. A pending reveal is made right
 //     away if the control loses focus or script moves its selection before that rendering update.
-fn reveal_cursor_if_pending(main_thread: &mut MainThread<'_>, text_control: NodeRef) {
+pub(crate) fn reveal_cursor_if_pending(main_thread: &mut MainThread<'_>, text_control: NodeRef) {
     if !text_control_core(&text_control).has(TEXT_CONTROL_HAS_PENDING_CURSOR_REVEAL) {
         return;
     }
     scroll_cursor_into_view(main_thread, text_control);
     reveal_cursor_in_scrolling_boxes(main_thread, text_control);
-}
-
-/// See [`reveal_cursor_if_pending`], for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_text_control_reveal_cursor_if_pending(text_control: EntryNode<'_>) {
-    let (mut main_thread, text_control) = text_control.enter();
-    reveal_cursor_if_pending(&mut main_thread, text_control);
 }
 
 pub(crate) fn reveal_cursor_in_control_if_pending(main_thread: &mut MainThread<'_>, text_control: NodeRef) {

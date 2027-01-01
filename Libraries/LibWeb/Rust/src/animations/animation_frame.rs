@@ -67,7 +67,7 @@ pub(crate) fn commit_provisional_animation_events(document: NodeRef) {
 }
 
 /// https://www.w3.org/TR/web-animations-1/#update-animations-and-send-events
-fn update_animations_and_send_events(main_thread: &mut MainThread<'_>, document: NodeRef, timestamp: f64) {
+pub(crate) fn update_animations_and_send_events(main_thread: &mut MainThread<'_>, document: NodeRef, timestamp: f64) {
     let animations = animations_of(document);
     // SAFETY: The document is live, and the borrow ends here.
     unsafe { &mut *animations }.last_frame_timestamp = Some(timestamp);

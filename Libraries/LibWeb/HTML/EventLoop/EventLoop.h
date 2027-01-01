@@ -242,6 +242,7 @@ public:
     // rendering update begins.
     void note_hover_may_be_stale(LocalNavigable&);
 
+    void update_animations_of_decoded_svg_documents(double frame_timestamp);
     // Step 22 of updating the rendering, for one doc of docs.
     void paint_in_rendering_update(DOM::Document&, bool lays_out_first);
     // Whether a rendering update has let its frame fly and has not run its steps from its style and layout on yet.

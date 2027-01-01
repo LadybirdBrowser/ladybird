@@ -81,19 +81,21 @@ pub(super) fn add_media_query_list(vm: &Vm, cx: impl OnMainThread, document: &No
 }
 
 // https://drafts.csswg.org/cssom-view/#evaluate-media-queries-and-report-changes
-#[unsafe(no_mangle)]
-pub extern "C" fn web_media_query_lists_evaluate_and_report_changes(document: &LentCppCell<cpp_class::Document>) {
-    let vm = document.vm();
-    let document = CppDocument::from_lent(document);
+pub(crate) fn evaluate_media_queries_and_report_changes(vm: &Vm, document: &CppDocument) {
     let cx = on_main_thread(vm);
     if begin_evaluation_of_media_query_lists(cx, document.cell()) {
-        update_favicon(vm, &document, FaviconChangeCause::MediaQuery);
+        update_favicon(vm, document, FaviconChangeCause::MediaQuery);
         evaluate_media_query_lists(vm, document.cell());
         images_did_evaluate_media_queries(cx, document.cell());
     }
 
     // Also not in the spec, but this is as good a place as any to evaluate @media rules!
     evaluate_media_rules_if_needed(cx, document.cell());
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_media_query_lists_evaluate_and_report_changes(document: &LentCppCell<cpp_class::Document>) {
+    evaluate_media_queries_and_report_changes(document.vm(), &CppDocument::from_lent(document));
 }
 
 fn evaluate_media_query_lists(vm: &Vm, document: &NodeCell) {

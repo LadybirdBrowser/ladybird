@@ -17,6 +17,7 @@ use libweb_rust::html::window_hooks::AnimationFrameSteps;
 
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::global_object::CppWindow;
 use crate::bindings::realm_data::{RealmData, realm_data};
 use crate::bindings::world::on_main_thread;
 use crate::bindings::wrapper::main_world_wrapper;
@@ -27,7 +28,7 @@ use crate::html::dedicated_worker_global_scope::DedicatedWorkerGlobalScope;
 unsafe extern "C" {
     fn web_html_run_animation_frame_steps(steps: *mut c_void, now: f64);
     fn web_html_window_did_request_animation_frame(window: *mut c_void, callback_count: usize);
-    fn web_html_window_did_cancel_animation_frame(window: *mut c_void, callback_count: usize);
+    fn web_html_window_animation_frame_callback_count_changed(window: *mut c_void, callback_count: usize);
 }
 
 /// A callback that runs when the animation frame callbacks run.
@@ -196,7 +197,10 @@ unsafe fn cancel_window_animation_frame(vm: &Vm, window: NonNull<c_void>, handle
         animation_frame_callbacks.remove(vm, handle);
         // SAFETY: Guaranteed by the caller.
         unsafe {
-            web_html_window_did_cancel_animation_frame(window.as_ptr(), animation_frame_callbacks.callback_count());
+            web_html_window_animation_frame_callback_count_changed(
+                window.as_ptr(),
+                animation_frame_callbacks.callback_count(),
+            );
         };
     }
 }
@@ -294,16 +298,17 @@ pub extern "C" fn web_html_global_scope_has_animation_frame_callbacks(
         .is_some_and(|animation_frame_callbacks| animation_frame_callbacks.callback_count() != 0)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_global_scope_run_the_animation_frame_callbacks(
-    global_scope: &LentCppCell<cpp_class::EventTarget>,
-    now: f64,
-) -> usize {
-    let vm = global_scope.vm();
-    // SAFETY: C++ lends a live Window.
-    let Some(target) = (unsafe { animation_frame_callbacks_if_any(NonNull::from(global_scope).cast()) }) else {
-        return 0;
+/// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#run-the-animation-frame-callbacks
+pub(crate) fn run_the_animation_frame_callbacks(vm: &Vm, window: &CppWindow, now: f64) {
+    let window = NonNull::new(window.as_ptr()).expect("a CppWindow is never null");
+    // SAFETY: The window is live.
+    let Some(target) = (unsafe { animation_frame_callbacks_if_any(window) }) else {
+        return;
     };
+
+    // FIXME: Bring this closer to the spec.
+    // SAFETY: The window is live.
+    unsafe { web_html_window_animation_frame_callback_count_changed(window.as_ptr(), 0) };
 
     // NB: WebDriver steps registered during this frame wait for the next rendering update.
     *target.executing_after_callbacks.borrow_mut(vm) = core::mem::take(&mut *target.after_callbacks.borrow_mut(vm));
@@ -312,11 +317,14 @@ pub extern "C" fn web_html_global_scope_run_the_animation_frame_callbacks(
 
     loop {
         let Some(steps) = target.executing_after_callbacks.borrow_mut(vm).take_first() else {
-            return callback_count;
+            break;
         };
         // SAFETY: The callback keeps the steps alive for the call.
         unsafe { web_html_run_animation_frame_steps(steps.as_ptr(), now) };
     }
+
+    // SAFETY: The window is live.
+    unsafe { web_html_window_animation_frame_callback_count_changed(window.as_ptr(), callback_count) };
 }
 
 /// Requests an animation frame of the Window, as requestAnimationFrame() does, for steps of the browser.

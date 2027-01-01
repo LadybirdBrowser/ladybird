@@ -68,7 +68,6 @@ bool web_html_window_has_idle_callbacks(Window&);
 void web_html_window_start_an_idle_period(Window&);
 // Defined in Bindings/Rust/src/html/animation_frame_callbacks.rs.
 bool web_html_global_scope_has_animation_frame_callbacks(DOM::EventTarget&);
-size_t web_html_global_scope_run_the_animation_frame_callbacks(DOM::EventTarget&, double now);
 
 // Called by Bindings/Rust/src/request_idle_callback/idle_callbacks.rs.
 void web_html_event_loop_did_request_idle_callback();
@@ -1186,12 +1185,6 @@ void EventLoop::update_the_rendering()
     // 1. Let frameTimestamp be eventLoop's last render opportunity time.
     auto frame_timestamp = m_last_render_opportunity_time;
 
-    // INTEROP: A compositor timestamp may describe a display tick immediately before a newly created document's
-    //          time origin. Keep document-relative rendering timestamps within the DOMHighResTimeStamp domain.
-    auto relative_frame_timestamp_for = [&](DOM::Document const& document) {
-        return max(0.0, HighResolutionTime::relative_high_resolution_time(frame_timestamp, relevant_settings_object(document)));
-    };
-
     // 2. Let docs be all fully active Document objects whose relevant agent's event loop is
     //    eventLoop, sorted arbitrarily except that the following conditions must be met:
     //    - Any Document B whose container document is A must be listed after A in the list.
@@ -1223,88 +1216,13 @@ void EventLoop::update_the_rendering()
 
     // FIXME: 5. Remove from docs all Document objects for which the user agent believes that it's preferable to skip updating the rendering for other reasons.
 
-    // AD-HOC: A style sheet link only holds the first rendering of its document, see
-    //         stylesheet_linked_resource_fetch_setup_steps() in Rust/src/html/link.rs.
-    for (auto& document : docs)
-        document->set_has_been_rendered();
-
-    // FIXME: 6. For each doc of docs, reveal doc.
-
-    // 7. For each doc of docs, flush autofocus candidates for doc if its node navigable is a top-level traversable.
-    for (auto& document : docs) {
-        auto navigable = document->navigable();
-        if (navigable && navigable->is_top_level_traversable())
-            DOM::RustFFI::rust_html_flush_autofocus_candidates(document.ptr());
+    // Steps 6 to 14.
+    if (!docs.is_empty()) {
+        DOM::RustFFI::rust_html_update_the_rendering_before_style_and_layout(docs.last().ptr(), nodes_of(docs).span(), frame_timestamp);
+    } else {
+        // NB: The images of a document that step 4 removed animate all the same.
+        update_animations_of_decoded_svg_documents(frame_timestamp);
     }
-
-    // 8. For each doc of docs, run the resize steps for doc. [CSSOMVIEW]
-    for (auto& document : docs) {
-        DOM::RustFFI::rust_dom_run_the_resize_steps(document);
-    }
-
-    // 9. For each doc of docs, run the scroll steps for doc. [CSSOMVIEW]
-    for (auto& document : docs) {
-        if (auto navigable = document->navigable())
-            navigable->run_scrolls_for_rendering_update();
-        // AD-HOC: A text control that script edited reveals its cursor now, once for all of the edits. See the note
-        //         at reveal_cursor_if_pending() in Rust/src/html/text_control.rs.
-        if (auto* text_control = as_if<FormAssociatedTextControlElement>(document->focused_area().ptr()))
-            DOM::RustFFI::rust_html_text_control_reveal_cursor_if_pending(text_control);
-        document->run_the_scroll_steps(frame_timestamp);
-    }
-
-    // 10. For each doc of docs, evaluate media queries and report changes for doc. [CSSOMVIEW]
-    for (auto& document : docs) {
-        web_media_query_lists_evaluate_and_report_changes(*document);
-    }
-
-    // 11. For each doc of docs, update animations and send events for doc, passing in relative high resolution time given frameTimestamp and doc's relevant global object as the timestamp [WEBANIMATIONS]
-    for (auto& document : docs) {
-        Animations::RustFFI::animations_document_update_animations_and_send_events(document.ptr(), relative_frame_timestamp_for(*document));
-    };
-
-    // AD-HOC: The documents of SVG images aren't in docs, but their animations run as the rendering updates. Running
-    //         animations keep asking for frames, so only the documents that asked since the last update need it.
-    if (!m_decoded_svg_documents_that_requested_frames.is_empty()) {
-        GC::RootVector<GC::Ref<DOM::Document>> decoded_svg_documents;
-        for (auto* document : m_decoded_svg_documents_that_requested_frames)
-            decoded_svg_documents.append(*document);
-        m_decoded_svg_documents_that_requested_frames.clear();
-        for (auto& document : decoded_svg_documents) {
-            SVG::ScopedSVGImageDocument scope { *document, SVG::ScopedSVGImageDocument::FrameRequests::RouteToCurrentImage };
-            Animations::RustFFI::animations_document_update_animations_and_send_events(document.ptr(), relative_frame_timestamp_for(*document));
-        }
-    }
-
-    // AD-HOC: Marquee elements move their contents in each rendering update, as animations do.
-    for (auto& document : docs)
-        DOM::RustFFI::rust_html_run_marquee_frames(document.ptr(), relative_frame_timestamp_for(*document));
-
-    // 12. For each doc of docs, run the fullscreen steps for doc. [FULLSCREEN]
-    for (auto& document : docs) {
-        document->run_fullscreen_steps();
-    }
-
-    // FIXME: 13. For each doc of docs, if the user agent detects that the backing storage associated with a CanvasRenderingContext2D or an OffscreenCanvasRenderingContext2D, context, has been lost, then it must run the context lost steps for each such context:
-
-    // https://wicg.github.io/video-rvfc/#video-rvfc-rendering-step
-    // For each fully active Document in docs, for each associated video element for that Document, run the video
-    // frame request callbacks passing now as the timestamp.
-    for (auto& document : docs)
-        web_html_document_run_the_video_frame_request_callbacks(*document, relative_frame_timestamp_for(*document));
-
-    // 14. For each doc of docs, run the animation frame callbacks for doc, passing in the relative high resolution time given frameTimestamp and doc's relevant global object as the timestamp.
-    for (auto& document : docs) {
-        // FIXME: Bring this closer to the spec.
-        set_rendering_pending(*document, RenderingPendingReason::ScheduledAnimationFrameCallbacks, 0);
-        auto callback_count = web_html_global_scope_run_the_animation_frame_callbacks(*document->window(), relative_frame_timestamp_for(*document));
-        set_rendering_pending(*document, RenderingPendingReason::ScheduledAnimationFrameCallbacks, callback_count);
-    }
-
-    // AD-HOC: Captures in this update's video frame and animation frame callbacks draw the frame that the video frame
-    //         callbacks' metadata described. Later captures draw whatever frame is presented then.
-    for (auto& document : docs)
-        web_html_document_release_video_frames_held_for_callbacks(*document);
 
     // FIXME: 15. Let unsafeStyleAndLayoutStartTime be the unsafe shared current time.
 
@@ -1417,6 +1335,20 @@ void EventLoop::update_the_rendering_after_style_and_layout(Vector<GC::Root<DOM:
         navigable->arm_clock_lane(LocalNavigable::TickNow::No);
         if (!m_navigables_with_clock_lanes.contains_slow(GC::Ref { *navigable }))
             m_navigables_with_clock_lanes.append(*navigable);
+    }
+}
+
+void EventLoop::update_animations_of_decoded_svg_documents(double frame_timestamp)
+{
+    GC::RootVector<GC::Ref<DOM::Document>> decoded_svg_documents;
+    for (auto* document : m_decoded_svg_documents_that_requested_frames)
+        decoded_svg_documents.append(*document);
+    m_decoded_svg_documents_that_requested_frames.clear();
+    for (auto& document : decoded_svg_documents) {
+        SVG::ScopedSVGImageDocument scope { *document, SVG::ScopedSVGImageDocument::FrameRequests::RouteToCurrentImage };
+        // INTEROP: See relative_frame_timestamp() in Rust/src/html/rendering_update.rs.
+        auto now = max(0.0, HighResolutionTime::relative_high_resolution_time(frame_timestamp, relevant_settings_object(*document)));
+        Animations::RustFFI::animations_document_update_animations_and_send_events(document.ptr(), now);
     }
 }
 
@@ -2223,12 +2155,12 @@ void EventLoop::did_request_idle_callback()
 
 void web_html_event_loop_did_request_idle_callback()
 {
-    main_thread_event_loop().did_request_idle_callback();
+    HTML::main_thread_event_loop().did_request_idle_callback();
 }
 
 void web_html_event_loop_did_run_idle_callback()
 {
-    main_thread_event_loop().did_run_idle_callback();
+    HTML::main_thread_event_loop().did_run_idle_callback();
 }
 
 double web_html_event_loop_compute_deadline()
@@ -2371,6 +2303,11 @@ void DOM::RustFFI::web_html_run_in_decoded_svg_document(void* document, void* co
 {
     SVG::ScopedSVGImageDocument scope { *static_cast<DOM::Document*>(document), SVG::ScopedSVGImageDocument::FrameRequests::RouteToCurrentImage };
     steps(context);
+}
+
+void DOM::RustFFI::web_html_update_animations_of_decoded_svg_documents(double frame_timestamp)
+{
+    HTML::main_thread_event_loop().update_animations_of_decoded_svg_documents(frame_timestamp);
 }
 
 void DOM::RustFFI::web_html_paint_in_rendering_update(DOM::Node* document, bool lays_out_first)

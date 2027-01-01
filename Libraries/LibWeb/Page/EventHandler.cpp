@@ -585,6 +585,12 @@ void EventHandler::handle_gamepad_disconnected(Gamepad::GamepadHandle handle)
         child_navigable->event_handler().handle_gamepad_disconnected(handle);
 }
 
+void DOM::RustFFI::web_page_run_auto_scrolls(DOM::Node* document, double frame_timestamp)
+{
+    if (auto navigable = as<DOM::Document>(*document).navigable())
+        navigable->event_handler().process_auto_scroll(frame_timestamp);
+}
+
 void EventHandler::process_auto_scroll(double frame_timestamp)
 {
     if (!m_navigable->has_scrolling_work(HTML::ScrollingWork::HasAutoScroll) && !m_navigable->has_scrolling_work(HTML::ScrollingWork::HasMiddleButtonScroll))

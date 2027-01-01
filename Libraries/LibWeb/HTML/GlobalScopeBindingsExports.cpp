@@ -46,7 +46,7 @@ RemoteNavigable* web_html_remote_window_navigable(RemoteWindow*);
 void web_html_remote_window_document_tree_child_navigables(RemoteWindow&, void* navigables, void (*on_navigable)(void*, Navigable*));
 void web_html_remote_window_origin(RemoteWindow const&, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 void web_html_window_did_request_animation_frame(DOM::EventTarget*, size_t callback_count);
-void web_html_window_did_cancel_animation_frame(DOM::EventTarget*, size_t callback_count);
+void web_html_window_animation_frame_callback_count_changed(DOM::EventTarget*, size_t callback_count);
 void web_html_run_animation_frame_steps(GC::Function<void(double)>&, double now);
 }
 
@@ -141,7 +141,7 @@ void web_html_window_did_request_animation_frame(DOM::EventTarget* target, size_
     window.page().client().request_frame();
 }
 
-void web_html_window_did_cancel_animation_frame(DOM::EventTarget* target, size_t callback_count)
+void web_html_window_animation_frame_callback_count_changed(DOM::EventTarget* target, size_t callback_count)
 {
     set_rendering_pending(as_window(target).associated_document(), RenderingPendingReason::ScheduledAnimationFrameCallbacks, callback_count);
 }

@@ -2204,14 +2204,6 @@ void LocalNavigable::adopt_pending_async_scroll_offsets(Compositing::AsyncScroll
         web_navigable_scrolling_adopt_async_scroll_updates(scrolling(), compositor_context().connection(), compositor_context().id().value(), freshness);
 }
 
-void LocalNavigable::run_scrolls_for_rendering_update()
-{
-    if (has_compositor_context())
-        web_navigable_scrolling_run_scrolls_for_rendering_update(scrolling(), compositor_context().connection(), compositor_context().id().value());
-    else if (has_scrolling_work(ScrollingWork::RunsScrollsForRenderingUpdate))
-        web_navigable_scrolling_run_scrolls_for_rendering_update(scrolling(), nullptr, 0);
-}
-
 void web_navigable_scrolling_facts(LocalNavigable& navigable, FfiNavigableFacts* facts)
 {
     *facts = scroll_facts(navigable);
@@ -3099,6 +3091,17 @@ void DOM::RustFFI::web_html_set_natural_size_for_remote_container(DOM::Node* doc
     if (natural_size->has_aspect_ratio)
         size.aspect_ratio = CSSPixelFraction(natural_size->aspect_ratio_numerator, natural_size->aspect_ratio_denominator);
     as<DOM::Document>(*document).navigable()->set_natural_size_of_active_document_for_remote_container(size);
+}
+
+void DOM::RustFFI::web_html_run_scrolls_for_rendering_update(DOM::Node* document)
+{
+    auto navigable = as<DOM::Document>(*document).navigable();
+    if (!navigable)
+        return;
+    if (navigable->has_compositor_context())
+        HTML::web_navigable_scrolling_run_scrolls_for_rendering_update(navigable->scrolling(), navigable->compositor_context().connection(), navigable->compositor_context().id().value());
+    else if (navigable->has_scrolling_work(HTML::ScrollingWork::RunsScrollsForRenderingUpdate))
+        HTML::web_navigable_scrolling_run_scrolls_for_rendering_update(navigable->scrolling(), nullptr, 0);
 }
 
 }
