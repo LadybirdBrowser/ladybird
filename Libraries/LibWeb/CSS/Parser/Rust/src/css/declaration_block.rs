@@ -1843,7 +1843,12 @@ mod tests {
 
     fn value_text(block: &DeclarationBlock, index: usize) -> String {
         let value = RetainedStyleValueData::from_arc(block.data().properties().get(index).unwrap().value.clone());
-        String::from_utf16(&value.serialize(0).to_utf16()).unwrap()
+        String::from_utf16(
+            &value
+                .serialize(crate::css::serialize::SerializationMode::Normal)
+                .to_utf16(),
+        )
+        .unwrap()
     }
 
     fn property_ids(block: &DeclarationBlock) -> Vec<u16> {
@@ -1921,7 +1926,12 @@ mod tests {
         let custom_value = |block: &DeclarationBlock| {
             let name = Utf16String::from_utf16(&"--色".encode_utf16().collect::<Vec<_>>());
             let (value, _) = block.cssom_declaration(property_id::CUSTOM, &name).unwrap();
-            String::from_utf16(&value.serialize(0).to_utf16()).unwrap()
+            String::from_utf16(
+                &value
+                    .serialize(crate::css::serialize::SerializationMode::Normal)
+                    .to_utf16(),
+            )
+            .unwrap()
         };
         assert_eq!(custom_value(&block), "blue");
         assert_eq!(custom_value(&shared), "green");

@@ -13,7 +13,7 @@ use libjs_rust::api::{
 };
 use libweb_rust::computed_style_read::computed_style_map::{self, ComputedStyleMapValue};
 use libweb_rust::dom::node::NodeCell;
-use libweb_rust::typed_om::{RetainedStyleValue, property_from_name};
+use libweb_rust::typed_om::{RetainedStyleValue, SerializationMode, property_from_name};
 
 use super::css_rule::on_main_thread;
 use super::css_style_declaration::DeclaredDeclarations;
@@ -27,12 +27,6 @@ use crate::bindings::iterable::{IterationKind, PairIterable};
 use crate::bindings::world::{BrandedCallContext, StoredValue};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::css::style_property_map::StylePropertyMap;
-
-/// The numeric value of SerializationMode::Normal of C++.
-pub(super) const SERIALIZATION_MODE_NORMAL: u8 = 0;
-pub(super) const SERIALIZATION_MODE_NORMAL_FOR_REPARSE: u8 = 3;
-/// The numeric value of SerializationMode::ResolvedValue of C++.
-pub(super) const SERIALIZATION_MODE_RESOLVED_VALUE: u8 = 1;
 
 /// A valid CSS property, https://drafts.css-houdini.org/css-typed-om-1/#valid-css-property
 pub(crate) struct Property {
@@ -189,7 +183,7 @@ impl StylePropertyMapReadOnly {
                 vm,
                 property.name.clone(),
                 value.clone(),
-                SERIALIZATION_MODE_NORMAL,
+                SerializationMode::Normal,
             ));
         }
         reify(vm, value, &property.name)
@@ -228,7 +222,7 @@ impl StylePropertyMapReadOnly {
                     vm,
                     property.requested_name.clone(),
                     value,
-                    SERIALIZATION_MODE_RESOLVED_VALUE,
+                    SerializationMode::ResolvedValue,
                 )));
             }
             Some(ComputedStyleMapValue::Iterations(iterations)) => {

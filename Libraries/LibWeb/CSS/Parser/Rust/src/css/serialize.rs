@@ -55,16 +55,6 @@ pub enum SerializationMode {
 }
 
 impl SerializationMode {
-    pub fn from_ffi(mode: u8) -> Self {
-        match mode {
-            0 => Self::Normal,
-            1 => Self::ResolvedValue,
-            2 => Self::ResolvedValueForReparse,
-            3 => Self::NormalForReparse,
-            _ => unreachable!("unknown serialization mode"),
-        }
-    }
-
     pub(crate) fn is_resolved(self) -> bool {
         !matches!(self, Self::Normal | Self::NormalForReparse)
     }

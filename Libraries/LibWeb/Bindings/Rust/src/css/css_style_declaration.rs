@@ -17,12 +17,11 @@ use libweb_rust::dom::inline_style;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::is_accepted_position_try_property;
 use libweb_rust::sheet_input::{flush_deferred_style_change_events, rule_declarations_changed};
-use libweb_rust::typed_om::{RetainedStyleValue, property_from_name};
+use libweb_rust::typed_om::{RetainedStyleValue, SerializationMode, property_from_name};
 use libweb_rust::{CssomDeclarationContext, NativeDeclarationBlock};
 
 use super::css_font_face_rule::handle_descriptor_change;
 use super::css_rule::{AnyCSSRule, on_main_thread};
-use super::style_property_map_read_only::{SERIALIZATION_MODE_NORMAL, SERIALIZATION_MODE_RESOLVED_VALUE};
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::Wrappable;
 use crate::bindings::world::BrandedCallContext;
@@ -52,7 +51,7 @@ impl ComputedDeclarations {
         self.declarations
             .property_value(on_main_thread(), self.element(), property_id, name)
             .map_or_else(Utf16String::default, |value| {
-                RetainedStyleValue::serialize_for_property(&value, SERIALIZATION_MODE_RESOLVED_VALUE, name)
+                RetainedStyleValue::serialize_for_property(&value, SerializationMode::ResolvedValue, name)
             })
     }
 }
@@ -248,7 +247,7 @@ impl DeclaredDeclarations {
         self.block
             .cssom_value(property_id, name)
             .map_or_else(Utf16String::default, |value| {
-                value.serialize_for_property(SERIALIZATION_MODE_NORMAL, name)
+                value.serialize_for_property(SerializationMode::Normal, name)
             })
     }
 }

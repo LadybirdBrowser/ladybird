@@ -32,6 +32,7 @@ use crate::css::absolutize::{Absolutized, absolutize_with_element_facts};
 use crate::css::animation::FfiCompositeOperation;
 pub use crate::css::animation::IterationCompositeOperation;
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
+use crate::css::serialize::SerializationMode;
 use crate::css::style::effect_descriptions::easing_from_computed_timing_function;
 use crate::css::style::sheet_input::host_of;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData, retain_style_value};
@@ -115,12 +116,15 @@ impl ParsedEasing {
 
     /// The easing the computed value of a timing function `value` describes, with `serialize` serializing the value in
     /// the mode a script reads it in, or none where it describes none.
-    fn of_timing_function_data(value: &StyleValueData, serialize: impl FnOnce(u8) -> ak::Utf16String) -> Option<Self> {
+    fn of_timing_function_data(
+        value: &StyleValueData,
+        serialize: impl FnOnce(SerializationMode) -> ak::Utf16String,
+    ) -> Option<Self> {
         let easing = easing_from_computed_timing_function(value)?;
         let mode = if matches!(value, StyleValueData::Easing(_)) && matches!(easing, Easing::CubicBezier { .. }) {
-            SERIALIZATION_MODE_NORMAL
+            SerializationMode::Normal
         } else {
-            SERIALIZATION_MODE_RESOLVED_VALUE
+            SerializationMode::ResolvedValue
         };
         Some(Self {
             easing,
@@ -128,10 +132,6 @@ impl ParsedEasing {
         })
     }
 }
-
-// NB: The numeric values of the C++ enum SerializationMode.
-const SERIALIZATION_MODE_NORMAL: u8 = 0;
-const SERIALIZATION_MODE_RESOLVED_VALUE: u8 = 1;
 
 /// The easing function the text parses as, as the easing member of EffectTiming is parsed using the
 /// <easing-function> production [CSS-EASING-1].
@@ -238,7 +238,7 @@ pub fn clone_property_value(value: &StyleValue) -> StyleValue {
 
 /// The serialization of a value of a property, as script reads it.
 pub fn serialize_property_value(value: &StyleValue) -> ak::Utf16String {
-    value.serialize(SERIALIZATION_MODE_NORMAL)
+    value.serialize(SerializationMode::Normal)
 }
 
 /// One keyframe a keyframe set is built from: its computed keyframe offset, its composite operation, its easing and

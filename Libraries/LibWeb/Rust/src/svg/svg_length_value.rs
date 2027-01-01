@@ -317,7 +317,7 @@ pub fn animated_length(cx: impl OnMainThread, element: &NodeCell, name: &Utf16Fl
     if smil_effects.is_empty() {
         return None;
     }
-    let serialized = |value: &RetainedStyleValueData| value.serialize(SerializationMode::Normal as u8);
+    let serialized = |value: &RetainedStyleValueData| value.serialize(SerializationMode::Normal);
     if let Some(animated_value) = animated_value
         && smil_effects.len() == animations.len()
     {
