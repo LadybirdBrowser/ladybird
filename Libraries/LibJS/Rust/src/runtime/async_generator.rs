@@ -73,6 +73,13 @@ impl Finalize for AsyncGenerator {
 }
 
 impl AsyncGenerator {
+    /// Calls `with` with the context of the function, if it did not complete yet.
+    pub(crate) fn with_paused_function(&self, with: impl FnOnce(&ExecutionContext)) {
+        if let Some(context) = &*self.async_generator_context.borrow() {
+            with(context);
+        }
+    }
+
     fn check_loaded(&self, loader: &mut Loader<'_>) -> Result<(), Refusal> {
         use AsyncGeneratorState::{Completed, DrainingQueue};
         let is_suspended = !matches!(self.async_generator_state.get(), DrainingQueue | Completed);

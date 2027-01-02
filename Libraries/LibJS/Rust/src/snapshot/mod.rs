@@ -58,7 +58,7 @@ pub use fields::{PropertyValue, read_name, write_name};
 pub use kinds::{KindWithHead, header};
 pub use libsnapshot_rust::Refusal;
 pub use loader::{RealmLoader, load_realm, load_realm_with, next_cell};
-pub use writer::{RealmWriter, write_realm, write_realm_with};
+pub use writer::{RealmWriter, collect_garbage_before_writing, write_realm, write_realm_with};
 
 /// Takes a file for damaged unless `is_as_written` holds.
 pub(crate) fn expect(is_as_written: bool, otherwise: &str) -> Result<(), Refusal> {

@@ -100,6 +100,13 @@ impl Finalize for GeneratorObject {
 }
 
 impl GeneratorObject {
+    /// Calls `with` with the context of the function, if it did not complete yet.
+    pub(crate) fn with_paused_function(&self, with: impl FnOnce(&ExecutionContext)) {
+        if let Some(context) = &*self.execution_context.borrow() {
+            with(context);
+        }
+    }
+
     fn check_loaded(&self, loader: &mut Loader<'_>) -> Result<(), Refusal> {
         let is_iterator_helper = downcast_ref::<Object, IteratorHelper>(self).is_some();
         expect(

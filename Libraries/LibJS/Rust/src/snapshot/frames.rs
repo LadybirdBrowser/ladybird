@@ -22,15 +22,19 @@ use super::paused_code::{Content, PausePoint, PausePoints, Scope};
 use super::{RealmLoader, RealmWriter, expect};
 use crate::bytecode::executable::{Executable, ObjectPropertyIteratorCacheData};
 use crate::bytecode::executable_data::EnvironmentLayout;
+use crate::gc::defer_gc::DeferGc;
 use crate::gc::root::MarkedVec;
 use crate::interpreter::execution_context::OwnedExecutionContext;
-use crate::layout::cell::Gc;
+use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::environment::{Environment, EnvironmentShape, PrivateEnvironment};
 use crate::layout::execution_context::ExecutionContext;
 use crate::layout::function_object::FunctionObject;
 use crate::layout::value::Value;
+use crate::runtime::async_function_driver_wrapper::AsyncFunctionDriverWrapper;
+use crate::runtime::async_generator::AsyncGenerator;
 use crate::runtime::disposable_resource_stack::DisposableResourceStack;
 use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
+use crate::runtime::generator_object::GeneratorObject;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
 use crate::runtime::object_environment::ObjectEnvironment;
 use crate::runtime::property_key::PropertyKey;
@@ -214,6 +218,43 @@ impl SnapshotField for OwnedExecutionContext {
             registers_and_locals[register].set(value.0);
         }
         Ok(context)
+    }
+}
+
+/// Empties the registers that paused functions never read again, as loading them does, so that what only those hold is
+/// garbage.
+pub(super) fn empty_registers_that_paused_functions_never_read_again(
+    defer_gc: &DeferGc<'_>,
+    cells: impl Iterator<Item = Gc<CellHeader>>,
+) {
+    let pause_points = PausePoints::new(defer_gc);
+    let empty = |context: &ExecutionContext| {
+        let Some(executable) = context.executable.get().map(Executable::from_head) else {
+            return;
+        };
+        let is_about_to_throw = !context.register(register::EXCEPTION).get().is_empty();
+        if !context.frame_initialized.get() || !context.is_suspended() || is_about_to_throw {
+            return;
+        }
+        let (offset, paused_by) = (context.yield_continuation.get(), context.suspend_kind.get());
+        let Some(point) = pause_points.find(&executable, offset, paused_by) else {
+            return;
+        };
+        let registers_and_locals = &context.slots()[..executable.registers_and_locals_count() as usize];
+        for (register, slot) in registers_and_locals.iter().enumerate() {
+            if !point.registers.iter().any(|&(needed, _)| needed == register) {
+                slot.set(Value::EMPTY);
+            }
+        }
+    };
+    for cell in cells {
+        if let Some(generator) = cell.downcast::<GeneratorObject>() {
+            generator.with_paused_function(empty);
+        } else if let Some(generator) = cell.downcast::<AsyncGenerator>() {
+            generator.with_paused_function(empty);
+        } else if let Some(function) = cell.downcast::<AsyncFunctionDriverWrapper>() {
+            function.with_paused_function(empty);
+        }
     }
 }
 

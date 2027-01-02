@@ -12,7 +12,7 @@ use crate::gc::gc_ref_cell::GcRefCell;
 use crate::interpreter::execution_context::OwnedExecutionContext;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
-use crate::layout::execution_context::ScriptOrModule;
+use crate::layout::execution_context::{ExecutionContext, ScriptOrModule};
 use crate::layout::member::Member;
 use crate::layout::value::Value;
 use crate::runtime::completion::{Completion, CompletionType, ThrowCompletionOr};
@@ -40,6 +40,13 @@ pub struct AsyncFunctionDriverWrapper {
 define_cell!(AsyncFunctionDriverWrapper, Other);
 
 impl AsyncFunctionDriverWrapper {
+    /// Calls `with` with the context of the function, if it did not complete yet.
+    pub(crate) fn with_paused_function(&self, with: impl FnOnce(&ExecutionContext)) {
+        if let Some(context) = &*self.context.borrow() {
+            with(context);
+        }
+    }
+
     fn finish_loading(&self, loader: &mut Loader<'_>) -> Result<(), Refusal> {
         let context = self.context.borrow();
         check_paused_function(context.as_deref(), false, loader)?;
