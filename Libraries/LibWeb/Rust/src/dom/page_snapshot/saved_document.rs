@@ -16,18 +16,19 @@ use crate::css::style::document_style::{
     script_has_matched_dark_color_scheme, set_script_has_matched_dark_color_scheme,
 };
 use crate::css::style::scope_sheets::{preferred_css_style_sheet_set_name, set_preferred_css_style_sheet_set_name};
-use crate::css::style::sheet_input::host_of;
+use crate::css::style::sheet_input::{host_if_made, host_of};
 use crate::dom::bindings::{may_run_script_and_node, node};
-use crate::dom::cssom_view::{viewport_rect, viewport_scroll_offset};
+use crate::dom::cssom_view::{forced_read, viewport_rect, viewport_scroll_offset};
 use crate::dom::document::{UpdateLayoutReason, update_layout};
 use crate::dom::loaded_page::set_frozen_base_url;
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::*;
+use crate::dom::node_directory::node_from_unique_id;
 use crate::dom::strings::StringField;
 use crate::dom::visual_viewport::{DocumentVisualViewport, ViewportSizes};
 use crate::html::document_lifecycle::set_visibility_state_silently;
 use crate::html::parser::set_document_mode;
-use crate::stage::OnMainThread;
+use crate::stage::{MainThread, OnMainThread};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Snapshot)]
 pub enum DocumentMode {
@@ -238,6 +239,21 @@ pub fn lay_out_loaded_page(cx: impl OnMainThread, document: &NodeCell) {
 /// Whether the page is not where it starts out. No file has how far it is scrolled.
 pub fn is_scrolled(cx: impl OnMainThread, document: &NodeCell) -> bool {
     !viewport_scroll_offset(node(cx, document)).is_zero()
+}
+
+/// Whether an element remembers the size that it had, which it has while it skips its contents. One that left the
+/// document has it again once it comes back, unless it is garbage.
+pub fn has_last_remembered_size(cx: impl OnMainThread, document: &NodeCell) -> bool {
+    host_if_made(node(cx, document)).is_some_and(|host| {
+        let (is_in_document, departed) = host.ask(forced_read(), |state| {
+            state.arena_mut().elements_with_last_remembered_size()
+        });
+        let main_thread = &mut MainThread::of(cx);
+        is_in_document
+            || departed
+                .into_iter()
+                .any(|id| node_from_unique_id(main_thread, id).is_some())
+    })
 }
 
 /// Whether style has values of random(), which it would draw anew.

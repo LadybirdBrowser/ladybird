@@ -16,7 +16,8 @@ use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node_ref::NodeRef;
 use libweb_rust::dom::page_snapshot::refuse_what_files_lack_of_node;
 use libweb_rust::dom::page_snapshot::saved_document::{
-    DocumentHead, DocumentTimes, MonotonicClock, has_random_style, is_scrolled, lay_out_loaded_page,
+    DocumentHead, DocumentTimes, MonotonicClock, has_last_remembered_size, has_random_style, is_scrolled,
+    lay_out_loaded_page,
 };
 use libweb_rust::dom::page_snapshot::saved_style_element::refuse_style_sheets_without_their_text;
 use libweb_rust::html::meta::referrer_policy_follows_from_meta_elements;
@@ -94,6 +95,9 @@ impl SavedCell for SavedDocument {
         }
         if has_random_style(cx, document.cell()) {
             writer.refuse("a value of random() in a style");
+        }
+        if has_last_remembered_size(cx, document.cell()) {
+            writer.refuse("a size that an element remembers for contain-intrinsic-size: auto");
         }
         refuse_style_sheets_without_their_text(cx, document.cell(), writer);
         page.document.font_computer().refuse_what_files_lack(writer);

@@ -29,6 +29,20 @@
             const element = elementWithStyle("opacity: 1");
             return () => (element.style.opacity = 0);
         },
+        "an element that remembers its size": () => {
+            elementWithStyle("contain-intrinsic-size: auto 50px; height: 100px");
+        },
+        "an element that leaves with its size": () => {
+            const element = elementWithStyle("contain-intrinsic-size: auto 50px; height: 100px");
+            return () => element.remove();
+        },
+        "an element that leaves with its size and is garbage": () => {
+            elementWithStyle("contain-intrinsic-size: auto 50px; height: 100px");
+            return () => document.querySelector("div").remove();
+        },
+        "an element with an intrinsic size that it does not remember": () => {
+            elementWithStyle("contain-intrinsic-size: 50px; height: 100px");
+        },
     };
 
     promiseTest(async () => {

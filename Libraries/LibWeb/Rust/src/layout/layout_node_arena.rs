@@ -7685,6 +7685,14 @@ impl LayoutNodeArena {
         !self.rows_remembering_their_size.is_empty() || !self.style_node_tables.last_remembered_sizes.is_empty()
     }
 
+    /// Whether an element of the document has a last remembered size, and the unique IDs of those that left it with one
+    /// since sizes were last recorded.
+    pub(crate) fn elements_with_last_remembered_size(&self) -> (bool, Vec<i64>) {
+        let tables = &self.style_node_tables;
+        let departed = tables.last_remembered_sizes_of_departed_elements.keys().copied();
+        (!tables.last_remembered_sizes.is_empty(), departed.collect())
+    }
+
     /// https://drafts.csswg.org/css-sizing-4/#last-remembered
     pub(crate) fn last_remembered_size(&self, element: StyleNodeID) -> Option<LastRememberedSize> {
         let sizes = &self.style_node_tables.last_remembered_sizes;

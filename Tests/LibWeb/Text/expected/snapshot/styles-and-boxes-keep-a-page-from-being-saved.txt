@@ -1,2 +1,6 @@
 a transition that no frame has shown: an animation
 a new style without a transition: can be saved
+an element that remembers its size: a size that an element remembers for contain-intrinsic-size: auto
+an element that leaves with its size: a size that an element remembers for contain-intrinsic-size: auto
+an element that leaves with its size and is garbage: can be saved
+an element with an intrinsic size that it does not remember: can be saved
