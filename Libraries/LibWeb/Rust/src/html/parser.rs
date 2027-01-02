@@ -89,6 +89,7 @@ use crate::dom::element_factory::with_qualified_name;
 use crate::dom::hooks;
 use crate::dom::insert::insert;
 use crate::dom::insert::parser_insert;
+use crate::dom::insert::push_children;
 use crate::dom::node::Node;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -107,6 +108,7 @@ use crate::dom::pre_insert::ensure_pre_insert_validity_of;
 use crate::dom::pre_insert::pre_insert;
 use crate::dom::qualified_name;
 use crate::dom::remove::remove;
+use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::strings::FlyStringField;
 use crate::dom::strings::units_contain_ascii;
 use crate::dom::strings::units_equal_ascii;
@@ -149,7 +151,6 @@ use crate::html::script::with_parser_changing_children;
 use crate::html::selected_content::maybe_clone_an_option_into_selectedcontent;
 use crate::html::speculative_html_parser::SpeculativeHtmlParser;
 use crate::html::style_element;
-use crate::html::template::set_template_contents;
 use crate::html::template::template_contents;
 use crate::html::the_end;
 use crate::incremental_document_parser::IncrementalDocumentParser;
@@ -643,6 +644,15 @@ pub(crate) fn insert_node_for_parser(
     node: NodeRef,
     child: Option<NodeRef>,
 ) {
+    // AD-HOC: While the parser moves the children of the furthest block into a new element, script can put that block
+    //         into that element, which then can't go into the block.
+    if node.first_child().is_some()
+        && node
+            .read(main_thread)
+            .is_host_including_inclusive_ancestor_of(parent.read(main_thread))
+    {
+        return;
+    }
     with_parser_changing_children(main_thread, parent, |main_thread| {
         // OPTIMIZATION: A tree that the style engine does not track has no style to update as the node joins it.
         if !parent.is_tracked_by_style_engine() {
@@ -832,19 +842,20 @@ fn reinsert_last_node(host: &mut HostParser<'_>, location: AdjustedInsertionLoca
 fn move_all_children(host: &mut HostParser<'_>, from: TreeNode, to: TreeNode) {
     let (_, main_thread) = ParserRun::of_mut(host);
     let (from, to) = (node_of(from), node_of(to));
-    // NB: The children of `from` as the call starts, each of which is its first child as its turn comes.
-    let child_count = from.children().count();
-    for _ in 0..child_count {
-        // AD-HOC: Removing a child can run script that changes the tree. So, fewer children than that can be left. And
-        //         a child stays out of `to` where that script inserted it again, or where it can't go there any longer.
-        let Some(child) = from.first_child() else {
-            return;
-        };
-        remove(main_thread, child, false);
-        if child.parent().is_none() {
-            pre_insert(main_thread, child, to, None, &[child]);
+    with_rooted_nodes(main_thread, |main_thread, children| {
+        push_children(from, children);
+        for &child in children.as_slice() {
+            // AD-HOC: Removing a child can run script that changes the tree. A child stays out of `to` where that
+            //         script moved it, or where it can't go there any longer.
+            if child.parent() != Some(from) {
+                continue;
+            }
+            remove(main_thread, child, false);
+            if child.parent().is_none() {
+                pre_insert(main_thread, child, to, None, &[child]);
+            }
         }
-    }
+    });
 }
 
 fn remove_node(host: &mut HostParser<'_>, node: TreeNode) {
@@ -884,15 +895,6 @@ fn element_cannot_be_inserted(host: &HostParser<'_>, target_parent: TreeNode, el
 
 fn template_content(_: &mut HostParser<'_>, element: TreeNode) -> TreeNode {
     tree_node(template_contents(node_of(element)))
-}
-
-fn set_template_content(_: &mut HostParser<'_>, element: TreeNode, content: TreeNode) {
-    let content = node_of(content);
-    assert!(
-        content.document_fragment_core().is_some(),
-        "template contents are a DocumentFragment"
-    );
-    set_template_contents(node_of(element), content);
 }
 
 fn attach_declarative_shadow_root(host: &mut HostParser<'_>, init: DeclarativeShadowRootInit) -> Option<TreeNode> {
@@ -1159,7 +1161,6 @@ static DOCUMENT_TREE_HOST: TreeHost = TreeHost {
     move_all_children,
     template_content,
     attach_declarative_shadow_root,
-    set_template_content,
     is_shadow_host,
     sanitizer_action,
     sanitizer_allows_processing_instruction_target,

@@ -213,7 +213,6 @@ pub struct TreeHost {
     pub move_all_children: fn(&mut HostParser<'_>, from: TreeNode, to: TreeNode),
     pub template_content: fn(&mut HostParser<'_>, element: TreeNode) -> TreeNode,
     pub attach_declarative_shadow_root: fn(&mut HostParser<'_>, DeclarativeShadowRootInit) -> Option<TreeNode>,
-    pub set_template_content: fn(&mut HostParser<'_>, element: TreeNode, content: TreeNode),
     pub is_shadow_host: fn(&HostParser<'_>, node: TreeNode) -> bool,
     pub sanitizer_action: fn(&HostParser<'_>, element: TreeNode) -> SanitizerAction,
     pub sanitizer_allows_processing_instruction_target: fn(&HostParser<'_>, target: Utf16View<'_>) -> bool,
@@ -3911,10 +3910,6 @@ impl<'run> TreeBuilder<'run> {
         (self.dom.attach_declarative_shadow_root)(&mut self.host, init)
     }
 
-    fn set_template_content(&mut self, element: TreeNode, content: TreeNode) {
-        (self.dom.set_template_content)(&mut self.host, element, content);
-    }
-
     fn is_shadow_host(&self, node: TreeNode) -> bool {
         (self.dom.is_shadow_host)(&self.host, node)
     }
@@ -4081,7 +4076,9 @@ impl<'run> TreeBuilder<'run> {
         // NB: The C++ attachment helper performs steps 3 through 5.
 
         // 6. Set template's template contents to shadow.
-        self.set_template_content(template, shadow_root);
+        // AD-HOC: Only template's entry on the stack of open elements has shadow as its contents. The element keeps the
+        //         contents it was created with, since the constructor of a customized built-in element can hand it to
+        //         script, which could then insert it into shadow, and so into its own contents.
         self.stack_of_open_elements.last_mut().unwrap().template_content = Some(shadow_root);
 
         // 7. If template has a shadowrootcustomelementregistry attribute, then set shadow's keep custom element

@@ -31,8 +31,8 @@ use crate::stage::TreeChange;
 #[derive(Trace)]
 #[repr(C)]
 pub struct TemplateCore {
-    /// https://html.spec.whatwg.org/multipage/scripting.html#template-contents, a DocumentFragment, or the shadow root
-    /// that the parser attached in its place. It is null only until the creation steps of the element ran.
+    /// https://html.spec.whatwg.org/multipage/scripting.html#template-contents, a DocumentFragment whose host is the
+    /// element. It is null only until the creation steps of the element ran.
     contents: NodeMember,
 }
 
@@ -63,11 +63,6 @@ pub(crate) fn template_contents(template: NodeRef) -> NodeRef {
     // SAFETY: The element keeps its template contents alive.
     unsafe { NodeRef::from_member(&template_core(&template).contents) }
         .expect("a template element has template contents once it is created")
-}
-
-/// Sets the template contents of `template` to `contents`.
-pub(crate) fn set_template_contents(template: NodeRef, contents: NodeRef) {
-    template_core(&template).contents.set(Some(contents.pointer()));
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#appropriate-template-contents-owner-document
@@ -121,7 +116,7 @@ pub(crate) fn creation_steps(main_thread: &mut MainThread<'_>, template: NodeRef
         .set_host(Some(template.pointer()));
 
     // 3. Set the template element's template contents to the newly created DocumentFragment object.
-    set_template_contents(template, document_fragment);
+    template_core(&template).contents.set(Some(document_fragment.pointer()));
 }
 
 /// The cloning steps of a template element.
@@ -173,11 +168,7 @@ pub(crate) fn adopting_steps(tree: &mut TreeChange<'_, '_>, node: NodeRef, _old_
 
     // 2. Adopt node's template contents (a DocumentFragment object) into document.
     // NB: The contents have no parent.
-    // AD-HOC: Contents that are a shadow root stay in the document of its host, see adopt().
     let contents = template_contents(node);
-    if contents.is_shadow_root() {
-        return;
-    }
     let old_document = contents.document();
     if document != old_document {
         adopt_from_other_document(tree, contents, old_document, document);

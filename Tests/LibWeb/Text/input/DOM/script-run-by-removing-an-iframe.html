@@ -86,7 +86,7 @@
                     fragment.append(document.createElement("i"));
                 });
                 const printRecords = observeChildren(main);
-                main[method](fragment, child);
+                main[method](...(method === "replaceChild" ? [fragment, child] : [fragment]));
                 printRecords();
                 println(`  ${describe(fragment)}`);
             });
@@ -138,6 +138,27 @@
             const range = new Range();
             range.setStart(main, 0);
             range.insertNode(node);
+        });
+
+        await runCase("insertNode, with a later child of the fragment moved", "<b></b><i></i>", async (main, aside) => {
+            const root = aside.appendChild(document.createElement("div")).attachShadow({ mode: "open" });
+            const [first, later] = [document.createElement("p"), document.createElement("u")];
+            root.append(first, later);
+            startNavigation(await addIframe(first), () => aside.append(later));
+            const range = new Range();
+            range.setStart(main, 1);
+            range.insertNode(root);
+            println(`  the range is from ${range.startOffset} to ${range.endOffset}`);
+        });
+
+        await runCase("insertNode, with an earlier sibling removed", "<b></b><i></i>", async (main, aside) => {
+            const root = aside.appendChild(document.createElement("div")).attachShadow({ mode: "open" });
+            root.append(document.createElement("p"), document.createElement("u"));
+            startNavigation(await addIframe(root.firstChild), () => main.firstChild.remove());
+            const range = new Range();
+            range.setStart(main, 2);
+            range.insertNode(root);
+            println(`  the range is from ${range.startOffset} to ${range.endOffset}`);
         });
 
         await runCase("remove, with the node inserted again", "<p></p>", async (main, aside) => {
@@ -236,6 +257,27 @@
             main.append(option);
         });
 
+        await runCase("a selectedcontent made the first one, while another is cleared", "", async main => {
+            const select = main.appendChild(document.createElement("select"));
+            const button = select.appendChild(document.createElement("button"));
+            const option = select.appendChild(document.createElement("option"));
+            option.append("x");
+            const [first, second, third] = [1, 2, 3].map(() => document.createElement("selectedcontent"));
+            button.append(second, third);
+            startNavigation(await addIframe(second), () => button.prepend(third));
+            button.prepend(first);
+        });
+
+        await runCase("a selectedcontent made the first one, while another is filled", "", async main => {
+            const select = main.appendChild(document.createElement("select"));
+            const button = select.appendChild(document.createElement("button"));
+            for (const text of ["x", "y"]) select.appendChild(document.createElement("option")).append(text);
+            const [first, second] = [1, 2].map(() => document.createElement("selectedcontent"));
+            button.append(first);
+            startNavigation(await addIframe(first), () => button.prepend(second));
+            select.selectedIndex = 1;
+        });
+
         class LaterElement extends HTMLElement {
             connectedCallback() {
                 println("  later element connected");
@@ -274,20 +316,45 @@
         });
 
         for (const [what, change] of [
-            ["removed", (node, aside) => node.remove()],
-            ["inserted elsewhere", (node, aside) => aside.append(node)],
+            ["a later node removed", paragraph => paragraph.querySelector("b").remove()],
+            ["a later node inserted elsewhere", (paragraph, aside) => aside.append(paragraph.querySelector("b"))],
         ]) {
-            await runCase(`misnested tags, with a later node ${what}`, "", async (main, aside) => {
+            await runCase(`misnested tags, with ${what}`, "", async (main, aside) => {
                 const parsed = (await addIframe(document.body)).contentDocument;
                 parsed.open();
                 parsed.write("<!doctype html><a><p>");
                 const paragraph = parsed.querySelector("p");
                 const iframe = await addIframe(paragraph);
                 parsed.write("<b></b><i></i>");
-                startNavigation(iframe, () => change(paragraph.querySelector("b"), aside));
+                startNavigation(iframe, () => change(paragraph, aside, iframe));
                 parsed.write("</a>");
                 parsed.close();
                 println(`  ${describe(parsed.body)}`);
+                parsed.defaultView.frameElement.remove();
+            });
+        }
+
+        for (const [what, sibling, change] of [
+            ["a moved child inserted again", "iframe", (paragraph, later) => paragraph.prepend(later)],
+            ["the block inserted into the new element", "i", (paragraph, later, b) => b.parentNode.append(paragraph)],
+        ]) {
+            await runCase(`misnested tags, with ${what}`, "", async main => {
+                const parsed = (await addIframe(document.body)).contentDocument;
+                parsed.open();
+                parsed.write("<!doctype html><a><p>");
+                const paragraph = parsed.querySelector("p");
+                const iframe = await addIframe(paragraph);
+                const later = await addIframe(parsed.body);
+                parsed.write("<b></b><i></i>");
+                const b = paragraph.querySelector("b");
+                startNavigation(iframe, () => {
+                    parsed.body.append(paragraph);
+                    paragraph.moveBefore(later, paragraph.querySelector(sibling));
+                });
+                startNavigation(later, () => change(paragraph, later, b));
+                parsed.write("</a>");
+                parsed.close();
+                println(`  ${describe(parsed.body)} ${describe(b.parentNode)}`);
                 parsed.defaultView.frameElement.remove();
             });
         }

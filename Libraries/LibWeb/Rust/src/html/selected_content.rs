@@ -212,11 +212,18 @@ fn clear_a_selects_non_primary_selectedcontent_elements(main_thread: &mut MayRun
             node = descendant.next_in_subtree(select);
         }
         for &selectedcontent in others.as_slice() {
-            if selectedcontent.ancestors().any(|ancestor| ancestor == select) {
-                clear_a_selectedcontent(main_thread, selectedcontent);
-            }
+            clear_if_non_primary(main_thread, select, selectedcontent);
         }
     });
+}
+
+/// Clears `selectedcontent` if it's a descendant of `select`, but not the first selectedcontent element among them.
+fn clear_if_non_primary(main_thread: &mut MayRunScript<'_>, select: NodeRef, selectedcontent: NodeRef) {
+    if selectedcontent.ancestors().any(|ancestor| ancestor == select)
+        && first_selectedcontent_descendant(select) != Some(selectedcontent)
+    {
+        clear_a_selectedcontent(main_thread, selectedcontent);
+    }
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#update-a-select%27s-selectedcontent
@@ -244,13 +251,14 @@ pub(crate) fn update_a_selects_selectedcontent(main_thread: &mut MayRunScript<'_
         // 4. If option is null, then run clear a selectedcontent given selectedcontent.
         None => clear_a_selectedcontent(main_thread, selectedcontent),
         // 5. Otherwise, run clone an option into a selectedcontent given option and selectedcontent.
-        Some(option) => clone_an_option_into_a_selectedcontent(main_thread, option, selectedcontent),
+        Some(option) => clone_an_option_into_a_selectedcontent(main_thread, select, option, selectedcontent),
     }
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#clone-an-option-into-a-selectedcontent
 fn clone_an_option_into_a_selectedcontent(
     main_thread: &mut MayRunScript<'_>,
+    select: NodeRef,
     option: NodeRef,
     selectedcontent: NodeRef,
 ) {
@@ -294,6 +302,9 @@ fn clone_an_option_into_a_selectedcontent(
             replace_all_collecting(main_thread, Some(document_fragment), selectedcontent, list);
         });
     }
+
+    // AD-HOC: Removing the old children can run script that puts another selectedcontent element first in select.
+    clear_if_non_primary(main_thread, select, selectedcontent);
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#the-option-element:clone-an-option-into-a-selectedcontent
@@ -317,6 +328,6 @@ pub(crate) fn maybe_clone_an_option_into_selectedcontent(main_thread: &mut MayRu
         return;
     }
     if let Some(selectedcontent) = a_selects_enabled_selectedcontent(main_thread, select) {
-        clone_an_option_into_a_selectedcontent(main_thread, option, selectedcontent);
+        clone_an_option_into_a_selectedcontent(main_thread, select, option, selectedcontent);
     }
 }

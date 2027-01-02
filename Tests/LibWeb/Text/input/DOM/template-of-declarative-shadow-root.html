@@ -1,0 +1,72 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    let lastTemplate;
+    customElements.define(
+        "kept-template",
+        class extends HTMLTemplateElement {
+            constructor() {
+                super();
+                lastTemplate = this;
+            }
+        },
+        { extends: "template" }
+    );
+    const templates = {};
+</script>
+<div id="parsed">
+    <template is="kept-template" shadowrootmode="open"><p>a</p></template>
+</div>
+<script>
+    templates.parsed = lastTemplate;
+</script>
+<div id="parsing">
+    <template is="kept-template" shadowrootmode="open"
+        ><p>a</p>
+        <script>
+            parsing.shadowRoot.append(lastTemplate);
+        </script>
+        <i>b</i></template
+    >
+</div>
+<script>
+    templates.parsing = lastTemplate;
+</script>
+<iframe></iframe>
+<script>
+    function nameOfError(callback) {
+        try {
+            callback();
+            return "none";
+        } catch (error) {
+            return error.name;
+        }
+    }
+
+    test(() => {
+        const frameDocument = document.querySelector("iframe").contentDocument;
+        for (const [name, template] of Object.entries(templates)) {
+            println(name);
+            const host = document.getElementById(name);
+            const root = host.shadowRoot;
+            println(`  children of the shadow root: ${[...root.children].map(child => child.localName)}`);
+            println(`  the template has contents of its own: ${template.content !== root}`);
+            println(`  children of the contents: ${template.content.childNodes.length}`);
+
+            template.innerHTML = "<b>set</b>";
+            root.append(template);
+            println(`  HTML: ${root.innerHTML.endsWith("<b>set</b></template>")}`);
+            println(`  clone: ${template.cloneNode(true).innerHTML}`);
+            println(`  import: ${document.importNode(template, true).innerHTML}`);
+            println(`  XML: ${new XMLSerializer().serializeToString(template).includes("<b>set</b>")}`);
+            println(`  host into the contents: ${nameOfError(() => template.content.append(host))}`);
+
+            const contentsDocument = template.content.ownerDocument;
+            frameDocument.adoptNode(template);
+            println(`  the shadow root moved with the template: ${root.ownerDocument !== document}`);
+            println(`  the contents moved with the template: ${template.content.ownerDocument !== contentsDocument}`);
+            frameDocument.body.append(host);
+            println(`  the shadow root moved with its host: ${root.ownerDocument === frameDocument}`);
+        }
+    });
+</script>

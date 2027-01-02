@@ -249,7 +249,6 @@ pub(super) static TEST_HOST: TreeHost = TreeHost {
     move_all_children: TestHost::move_all_children,
     template_content: TestHost::template_content,
     attach_declarative_shadow_root: TestHost::attach_declarative_shadow_root,
-    set_template_content: TestHost::set_template_content,
     is_shadow_host: TestHost::is_shadow_host,
     sanitizer_action: TestHost::sanitizer_action,
     sanitizer_allows_processing_instruction_target: |_, _| true,
@@ -428,10 +427,6 @@ impl TestHost {
             dom.node_mut(host).shadow_root = shadow_root;
             Some(handle(shadow_root))
         })
-    }
-
-    fn set_template_content(_: &mut HostParser<'_>, element: TreeNode, content: TreeNode) {
-        with_fake_dom(|dom| dom.node_mut(id(element)).template_content = id(content))
     }
 
     fn is_shadow_host(_: &HostParser<'_>, node: TreeNode) -> bool {

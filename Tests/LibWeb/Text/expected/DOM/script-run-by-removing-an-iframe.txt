@@ -14,10 +14,9 @@ replaceChild, with the children of the fragment changed
   main(u() i()) aside(p())
 replaceChildren, with the children of the fragment changed
   script ran
-  added , removed b(iframe()), after undefined
-  added p(),u(),b(iframe()), removed , after undefined
-  fragment(i())
-  main(p() u() b(iframe())) aside("null")
+  added u(),i(), removed b(iframe()), after undefined
+  fragment()
+  main(u() i()) aside(p())
 replaceChildren, with a new child inserted elsewhere
   script ran
   added p(), removed b(iframe()), after undefined
@@ -47,6 +46,14 @@ extractContents, with the end inserted elsewhere
 insertNode, with the node inserted elsewhere
   script ran
   main(b()) aside(p(iframe()))
+insertNode, with a later child of the fragment moved
+  script ran
+  the range is from 1 to 3
+  main(b() p(iframe()) i()) aside(div() u())
+insertNode, with an earlier sibling removed
+  script ran
+  threw IndexSizeError
+  main(i() p(iframe()) u()) aside(div())
 remove, with the node inserted again
   script ran
   the later iframe has a new window: true
@@ -84,6 +91,12 @@ append of an option, with the option inserted elsewhere
   select(button(selectedcontent(iframe())) option(iframe()) option())
   script ran
   main(select(button(selectedcontent()) option())) aside(option(iframe()))
+a selectedcontent made the first one, while another is cleared
+  script ran
+  main(select(button(selectedcontent("x") selectedcontent() selectedcontent()) option("x"))) aside()
+a selectedcontent made the first one, while another is filled
+  script ran
+  main(select(button(selectedcontent("y") selectedcontent()) option("x") option("y"))) aside()
 insertBefore of a selected option, inserted elsewhere
   select(button(selectedcontent(iframe())) option(iframe()) option())
   script ran
@@ -110,3 +123,13 @@ misnested tags, with a later node inserted elsewhere
   script ran
   body(a() p(a(iframe() i())))
   main() aside(b())
+misnested tags, with a moved child inserted again
+  script ran
+  script ran
+  body(a() p(iframe() a(iframe() b() i()))) a(iframe() b() i())
+  main() aside()
+misnested tags, with the block inserted into the new element
+  script ran
+  script ran
+  body(a()) a(iframe() b() p() iframe() i())
+  main() aside()
