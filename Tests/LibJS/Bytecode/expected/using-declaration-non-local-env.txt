@@ -1,10 +1,9 @@
-$81147692 using-declaration-non-local-env.js:1:1
+$30e83781 using-declaration-non-local-env.js:1:1
   Registers: 7
   Blocks:    4
   Locals:    e~0
   Constants:
     [0] = Undefined
-    [1] = <Empty>
 
 block0:
   [   0] Enter
@@ -19,11 +18,10 @@ block1:
 block2:
   [  18] Catch value_feedback:0, dst:reg6
   [  1c] Mov dst:reg5, src:Undefined
-  [  1f] Mov dst:e~0, src:<Empty>
-  [  22] Mov dst:e~0, src:reg6
+  [  1f] Mov dst:e~0, src:reg6
 
 block3:
-  [  25] End value:reg5
+  [  22] End value:reg5
 
 Exception handlers:
   [   7 ..   18] => handler block2

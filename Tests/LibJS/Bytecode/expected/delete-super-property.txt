@@ -1,4 +1,4 @@
-$53bf11be delete-super-property.js:1:1
+$f1539ed0 delete-super-property.js:1:1
   Registers: 8
   Blocks:    7
   Locals:    e~0, e~1
@@ -6,7 +6,6 @@ $53bf11be delete-super-property.js:1:1
     [0] `A` StrictImmutable = <Empty>
   Constants:
     [0] = Undefined
-    [1] = <Empty>
 
 block0:
   [   0] Enter
@@ -29,32 +28,30 @@ block2:
   [  47] Catch value_feedback:1, dst:reg6
   [  4b] SetLexicalEnvironment environment:reg4
   [  4d] Mov dst:reg5, src:Undefined
-  [  50] Mov dst:e~0, src:<Empty>
-  [  53] Mov dst:e~0, src:reg6
+  [  50] Mov dst:e~0, src:reg6
 
 block3:
-  [  56] Mov dst:reg5, src:Undefined
+  [  53] Mov dst:reg5, src:Undefined
 
 block4:
-  [  59] GetGlobal value_feedback:2, dst:reg6, `A`
-  [  61] CallConstruct call_feedback:2, dst:reg6, callee:reg6
-  [  67] GetById dst:reg7, base:reg6, `baz`
-  [  6e] Call call_feedback:3, dst:reg5, callee:reg7, this_value:reg6
-  [  75] Jump target:block6
+  [  56] GetGlobal value_feedback:2, dst:reg6, `A`
+  [  5e] CallConstruct call_feedback:2, dst:reg6, callee:reg6
+  [  64] GetById dst:reg7, base:reg6, `baz`
+  [  6b] Call call_feedback:3, dst:reg5, callee:reg7, this_value:reg6
+  [  72] Jump target:block6
 
 block5:
-  [  7a] Catch value_feedback:3, dst:reg6
-  [  7e] SetLexicalEnvironment environment:reg4
-  [  80] Mov dst:reg5, src:Undefined
-  [  83] Mov dst:e~1, src:<Empty>
-  [  86] Mov dst:e~1, src:reg6
+  [  77] Catch value_feedback:3, dst:reg6
+  [  7b] SetLexicalEnvironment environment:reg4
+  [  7d] Mov dst:reg5, src:Undefined
+  [  80] Mov dst:e~1, src:reg6
 
 block6:
-  [  89] End value:reg5
+  [  83] End value:reg5
 
 Exception handlers:
   [  26 ..   47] => handler block2
-  [  59 ..   7a] => handler block5
+  [  56 ..   77] => handler block5
 
 
 A$5e284e97

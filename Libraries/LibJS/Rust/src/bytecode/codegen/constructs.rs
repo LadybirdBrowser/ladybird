@@ -935,7 +935,7 @@ impl Generator<'_> {
         let held = self.hold_registers();
         let value = self.held_register();
         let value_feedback = self.next_value_feedback();
-        self.put(op::Catch {
+        self.put_with_destination(op::Catch {
             value_feedback,
             dst: value,
         });
@@ -946,13 +946,18 @@ impl Generator<'_> {
         self.push_control(Control::Block { environment });
         let mut row = first_row;
         if let Some(parameter) = parameter {
-            let position = self.current_source_offset;
-            self.declare_target_names(parameter, DeclarationKind::Let);
-            self.current_source_offset = position;
-            if matches!(tree.node_tag(parameter), tag::IDENT) {
-                self.note_catch_parameter(Name(tree.node_a(parameter)));
+            if tree.node_tag(parameter) == tag::IDENT {
+                // NB: Only a pattern can read a catch binding before it is initialized.
+                let name = Name(tree.node_a(parameter));
+                let ident = self.declare_binding(name, DeclarationKind::Let);
+                self.note_catch_parameter(name);
+                self.store_declared(ident, value, DeclarationKind::Let);
+            } else {
+                let position = self.current_source_offset;
+                self.declare_target_names(parameter, DeclarationKind::Let);
+                self.current_source_offset = position;
+                self.bind_target(parameter, first_row, value, PatternMode::Declares(DeclarationKind::Let))?;
             }
-            self.bind_target(parameter, first_row, value, PatternMode::Declares(DeclarationKind::Let))?;
             row = parameter.index() + 1;
         }
         // NB: Nothing reads the caught value once it is bound. The environment of the parameter comes after it in the
