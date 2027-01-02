@@ -28,9 +28,9 @@ use crate::runtime::abstract_operations::{
     call, function_with_frame_as_this_environment, get_this_environment, new_object_environment,
     new_private_environment, perform_import_call,
 };
-use crate::runtime::completion::ThrowCompletionOr;
+use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::declarative_environment::DeclarativeEnvironment;
-use crate::runtime::environment::{Environment, InitializeBindingHint};
+use crate::runtime::environment::{Environment, InitializeBindingHint, ThisBindingStatus};
 use crate::runtime::environment_coordinate::EnvironmentCoordinate;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -920,6 +920,37 @@ pub fn create_lexical_environment(
         .lexical_environment
         .set(Some(environment.upcast()));
     SlowPathControl::continue_at(pc + op::CreateLexicalEnvironment::LENGTH)
+}
+
+pub fn create_function_environment(
+    vm: &Vm,
+    pc: u32,
+    instruction: &op::CreateFunctionEnvironment,
+    values: &mut op::CreateFunctionEnvironmentValues,
+) -> SlowPathControl {
+    let context = vm.running_execution_context_ref();
+    let outer = running_lexical_environment(vm);
+    let shape = vm.current_executable().environment_shape(instruction.layout);
+    let environment: Gc<DeclarativeEnvironment> = if instruction.this_value.get().is_some() {
+        let environment = FunctionEnvironment::create(vm, Some(outer), shape);
+        environment.set_function_object(
+            context
+                .function
+                .get()
+                .expect("the code of a function runs in its frame"),
+        );
+        environment.set_this_binding_status(ThisBindingStatus::Uninitialized);
+        environment.set_new_target(context.new_target.get());
+        environment.bind_this_value(vm, values.this_value).must();
+        environment.upcast()
+    } else {
+        DeclarativeEnvironment::create_with_shape(vm, Some(outer), shape)
+    };
+    values.outer = Value::from_environment(outer);
+    values.dst = Value::from_environment(environment);
+    feedback::record_value(vm, instruction.value_feedback, values.dst);
+    context.lexical_environment.set(Some(environment.upcast()));
+    SlowPathControl::continue_at(pc + op::CreateFunctionEnvironment::LENGTH)
 }
 
 pub fn create_private_environment(vm: &Vm, pc: u32) -> SlowPathControl {

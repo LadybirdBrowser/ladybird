@@ -19,6 +19,7 @@ use libgc_api::Trace;
 
 use crate::breakpoint::{Breakpoint, BreakpointID};
 use crate::bytecode::executable::{Executable, LocalVariableScopeRange};
+use crate::bytecode::operand::Register;
 use crate::bytecode::source_map::SourceMapEntry;
 use crate::gc::root::MarkedVec;
 use crate::gc::sweep::Sweep;
@@ -29,8 +30,10 @@ use crate::layout::cell::Gc;
 use crate::layout::execution_context::ExecutionContext;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{CallerMode, new_declarative_environment, perform_eval};
-use crate::runtime::completion::ThrowCompletionOr;
-use crate::runtime::environment::InitializeBindingHint;
+use crate::runtime::completion::{Must, ThrowCompletionOr};
+use crate::runtime::ecmascript_function_object::EcmascriptFunctionObject;
+use crate::runtime::environment::{Environment, InitializeBindingHint, ThisBindingStatus};
+use crate::runtime::function_environment::FunctionEnvironment;
 use crate::source_code::SourceCode;
 use crate::source_range::{Position, SourceRange};
 use crate::utf16::Utf16View;
@@ -108,6 +111,8 @@ enum BindingStorage {
 
 #[derive(Clone, Copy)]
 struct BindingLocation {
+    /// Whether the binding is one that moves to the environment of the function once that exists.
+    is_captured: bool,
     storage: BindingStorage,
     index: usize,
     is_mutable: bool,
@@ -304,12 +309,12 @@ impl Debugger {
         context.set_realm(execution_context.realm());
         context.set_script_or_module(execution_context.script_or_module());
         context.set_private_environment(execution_context.private_environment());
+        let lexical_environment = self
+            .lexical_environment_for_frame(execution_context)
+            .expect("a paused frame has a lexical environment");
         let local_environment = new_declarative_environment(
             vm,
-            context
-                .lexical_environment
-                .get()
-                .expect("a paused frame has a lexical environment"),
+            environment_with_this_value(vm, execution_context, lexical_environment),
         );
 
         let binding_locations = self.binding_locations_for_frame(execution_context);
@@ -347,24 +352,35 @@ impl Debugger {
             EvalMode::Direct,
         );
 
-        if update_original_bindings == UpdateOriginalBindings::Yes {
-            for (name, location) in &binding_locations {
-                if !location.is_mutable {
-                    continue;
-                }
-                let Ok(value) = local_environment.get_binding_value(vm, name, false) else {
-                    continue;
-                };
-                let slot = match location.storage {
-                    BindingStorage::Local => local_variables(execution_context, &executable).get(location.index),
-                    BindingStorage::Argument => execution_context.arguments().get(location.index),
-                };
-                if let Some(slot) = slot {
-                    slot.set(value);
-                }
+        for (name, location) in &binding_locations {
+            // NB: Evaluated code always changes captured bindings, whether or not they are in an environment yet.
+            if !location.is_mutable || (update_original_bindings == UpdateOriginalBindings::No && !location.is_captured)
+            {
+                continue;
+            }
+            let Ok(value) = local_environment.get_binding_value(vm, name, false) else {
+                continue;
+            };
+            let slot = match location.storage {
+                BindingStorage::Local => local_variables(execution_context, &executable).get(location.index),
+                BindingStorage::Argument => execution_context.arguments().get(location.index),
+            };
+            if let Some(slot) = slot {
+                slot.set(value);
             }
         }
         result
+    }
+
+    /// The environment that the code of the frame sees. It is not always the running one: code that creates the
+    /// environment of its function itself leaves it after the last use.
+    pub fn lexical_environment_for_frame(&self, context: &ExecutionContext) -> Option<Gc<Environment>> {
+        let running = context.lexical_environment.get();
+        let outer = environment_of_closure(context);
+        if outer.is_some() && running == outer {
+            return own_environment(context).or(running);
+        }
+        running
     }
 
     fn binding_locations_for_frame(&self, context: &ExecutionContext) -> IndexMap<Utf16FlyString, BindingLocation> {
@@ -381,6 +397,7 @@ impl Debugger {
                 binding_locations.insert(
                     name.clone(),
                     BindingLocation {
+                        is_captured: false,
                         storage: BindingStorage::Argument,
                         index,
                         is_mutable: true,
@@ -403,8 +420,23 @@ impl Debugger {
             scope_range.start <= position && position < scope_range.end
         };
 
+        let lazy_environment = executable.lazy_environment();
+        let has_own_environment = lazy_environment.is_some() && own_environment(context).is_some();
         for (index, name) in executable.local_variable_names().iter().enumerate() {
             if name.is_empty() {
+                continue;
+            }
+            // NB: Once the function has an environment, that has the captured bindings, and not the locals.
+            if has_own_environment
+                && lazy_environment.is_some_and(|environment| index >= environment.first_local as usize)
+            {
+                continue;
+            }
+            // NB: A variable can have the name of a parameter, and hides it from the start of the body.
+            let variables = lazy_environment
+                .and_then(|environment| environment.variable_environment.as_ref())
+                .filter(|variables| index >= variables.first_local as usize);
+            if variables.is_some_and(|variables| context.program_counter.get() < variables.body_start) {
                 continue;
             }
             let scope_range = executable.local_variable_scope_range(index);
@@ -414,6 +446,7 @@ impl Debugger {
 
             if let Some(existing) = binding_locations.get(name)
                 && existing.storage == BindingStorage::Local
+                && (variables.is_none() || existing.scope_start.is_some())
             {
                 let Some(scope_range) = scope_range else {
                     continue;
@@ -428,6 +461,7 @@ impl Debugger {
             binding_locations.insert(
                 name.clone(),
                 BindingLocation {
+                    is_captured: lazy_environment.is_some_and(|environment| index >= environment.first_local as usize),
                     storage: BindingStorage::Local,
                     index,
                     is_mutable: executable.local_variable_metadata()[index].is_mutable,
@@ -781,6 +815,77 @@ unsafe impl Trace for Debugger {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         self.last_paused_exception.trace(visitor);
     }
+}
+
+/// An environment for code that is evaluated in `environment` of the frame, which has the this value, the new target
+/// and the home object of the frame's function if no environment of that does.
+fn environment_with_this_value(vm: &Vm, context: &ExecutionContext, environment: Gc<Environment>) -> Gc<Environment> {
+    let Some(function) = context.function.get() else {
+        return environment;
+    };
+    if function
+        .downcast::<EcmascriptFunctionObject>()
+        .is_none_or(|function| function.is_arrow_function())
+    {
+        return environment;
+    }
+    let outer = environment_of_closure(context);
+    let mut current = Some(environment);
+    while let Some(inner) = current.filter(|_| current != outer) {
+        if inner.downcast_ref::<FunctionEnvironment>().is_some() {
+            return environment;
+        }
+        current = Environment::outer_environment(&inner);
+    }
+    let function_environment = FunctionEnvironment::create(vm, Some(environment), None);
+    function_environment.set_function_object(function);
+    function_environment.set_this_binding_status(ThisBindingStatus::Uninitialized);
+    function_environment.set_new_target(context.new_target.get());
+    let this_value = context.this_value.get();
+    if !this_value.is_empty() {
+        function_environment.bind_this_value(vm, this_value).must();
+    }
+    function_environment.upcast()
+}
+
+/// The environment around the function of the frame.
+fn environment_of_closure(context: &ExecutionContext) -> Option<Gc<Environment>> {
+    context
+        .function
+        .get()?
+        .downcast::<EcmascriptFunctionObject>()?
+        .environment()
+}
+
+/// The innermost environment that the code of the frame created for its function, if it did so itself and already has.
+fn own_environment(context: &ExecutionContext) -> Option<Gc<Environment>> {
+    let executable = Executable::from_head(context.executable.get()?);
+    let lazy_environment = executable.lazy_environment()?;
+    if !context.frame_initialized.get() {
+        return None;
+    }
+    let outer = environment_of_closure(context);
+    let environment_inside = |register: u32, outer: Option<Gc<Environment>>| {
+        // NB: The register is empty until the code creates the environment, or still has a temporary of the parameters.
+        context
+            .register(register)
+            .get()
+            .to_environment()
+            .filter(|environment| Environment::outer_environment(environment) == outer)
+    };
+    // NB: Code leaves all scopes before it goes back to the environment around the function. The registers of a frame
+    //     in compiled code may not be in memory.
+    let running = context.lexical_environment.get();
+    if running != outer {
+        return running;
+    }
+    let environment = environment_inside(Register::SAVED_LEXICAL_ENVIRONMENT.0, outer)?;
+    lazy_environment
+        .variable_environment
+        .as_ref()
+        .filter(|variables| context.program_counter.get() >= variables.body_start)
+        .and_then(|variables| environment_inside(variables.register, Some(environment)))
+        .or(Some(environment))
 }
 
 /// ExecutionContext::local_variables()

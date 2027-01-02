@@ -1,0 +1,13 @@
+Paused at <ladybird>/Tests/LibJS/Debugger/input/captured-bindings-stepping.js:9:1 (entry)
+1: <ladybird>/Tests/LibJS/Debugger/input/captured-bindings-stepping.js:3 (resolved)
+2: <ladybird>/Tests/LibJS/Debugger/input/captured-bindings-stepping.js:15 (resolved)
+Paused at <ladybird>/Tests/LibJS/Debugger/input/captured-bindings-stepping.js:3:14 (breakpoint)
+5
+5
+Paused at <ladybird>/Tests/LibJS/Debugger/input/captured-bindings-stepping.js:6:12 (step)
+5
+Paused at <ladybird>/Tests/LibJS/Debugger/input/captured-bindings-stepping.js:20:1 (breakpoint)
+Paused at <ladybird>/Tests/LibJS/Debugger/input/captured-bindings-stepping.js:15:18 (breakpoint)
+1
+7
+undefined

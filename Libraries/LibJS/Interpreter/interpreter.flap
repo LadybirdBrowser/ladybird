@@ -4560,6 +4560,16 @@ handler CreateLexicalEnvironment(
     layout: u32
 ) @cold = call_slow_path(create_lexical_environment);
 
+# Creates the environment of the running function, whose calls leave that to the code, inside the running environment,
+# which goes into `outer`. The environment binds `this_value` if functions nested in this one get `this` from it.
+handler CreateFunctionEnvironment(
+    value_feedback: ValueFeedbackIndex,
+    dst: out Operand,
+    outer: out Operand,
+    this_value: Optional<Operand>,
+    layout: u32
+) @cold = call_slow_path(create_function_environment);
+
 handler CreatePrivateEnvironment() @cold = call_slow_path(create_private_environment);
 
 handler CreateVariableEnvironment(

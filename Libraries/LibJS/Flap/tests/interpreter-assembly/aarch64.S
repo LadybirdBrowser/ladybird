@@ -180,6 +180,7 @@ asm_dispatch_table:
     .quad asm_handler_CreateRestParams
     .quad asm_handler_CreateArguments
     .quad asm_handler_CreateLexicalEnvironment
+    .quad asm_handler_CreateFunctionEnvironment
     .quad asm_handler_CreatePrivateEnvironment
     .quad asm_handler_CreateVariableEnvironment
     .quad asm_handler_DeleteById
@@ -234,7 +235,6 @@ asm_dispatch_table:
     .quad asm_handler_JumpGreaterThanEqualsLoopRhsInt32
     .quad asm_handler_JumpStrictlyEqualsLoopRhsInt32
     .quad asm_handler_JumpLooselyEqualsLoopRhsInt32
-    .quad asm_handler_fallback
     .quad asm_handler_fallback
     .quad asm_handler_fallback
     .quad asm_handler_fallback
@@ -1174,6 +1174,10 @@ CSYM(js_interpreter_handler_ranges):
     .quad asm_handler_CreateLexicalEnvironment_hot_end
     .quad asm_handler_CreateLexicalEnvironment_cold
     .quad asm_handler_CreateLexicalEnvironment_cold_end
+    .quad asm_handler_CreateFunctionEnvironment
+    .quad asm_handler_CreateFunctionEnvironment_hot_end
+    .quad asm_handler_CreateFunctionEnvironment_cold
+    .quad asm_handler_CreateFunctionEnvironment_cold_end
     .quad asm_handler_CreatePrivateEnvironment
     .quad asm_handler_CreatePrivateEnvironment_hot_end
     .quad asm_handler_CreatePrivateEnvironment_cold
@@ -1390,10 +1394,6 @@ CSYM(js_interpreter_handler_ranges):
     .quad asm_handler_JumpLooselyEqualsLoopRhsInt32_hot_end
     .quad asm_handler_JumpLooselyEqualsLoopRhsInt32_cold
     .quad asm_handler_JumpLooselyEqualsLoopRhsInt32_cold_end
-    .quad asm_handler_fallback
-    .quad asm_handler_fallback_hot_end
-    .quad asm_handler_fallback_cold
-    .quad asm_handler_fallback_cold_end
     .quad asm_handler_fallback
     .quad asm_handler_fallback_hot_end
     .quad asm_handler_fallback_cold
@@ -13976,6 +13976,53 @@ asm_handler_CreateLexicalEnvironment:
 asm_handler_CreateLexicalEnvironment_hot_end:
 asm_handler_CreateLexicalEnvironment_cold:
 asm_handler_CreateLexicalEnvironment_cold_end:
+
+.p2align 4
+asm_handler_CreateFunctionEnvironment:
+    mov x0, x20
+    sub w1, w21, w26
+    str w1, [x28, #64]
+    sub sp, sp, #32
+    movz x11, #0x7ffb, lsl #48
+    ldrb w12, [x21, #5]
+    mov w13, #255
+    cmp w12, w13
+    b.eq .Lasm_CreateFunctionEnvironment.value_ready_1
+    ldr x11, [x27, x12, lsl #3]
+.Lasm_CreateFunctionEnvironment.value_ready_1:
+    mov x4, x11
+    mov x0, x20
+    sub w1, w21, w26
+    mov x2, x21
+    add x3, sp, #0
+    bl CSYM(asm_slow_path_create_function_environment)
+    tbnz x0, #63, .Lasm_CreateFunctionEnvironment.values_exceptional_outputs_3
+    tbz x0, #32, .Lasm_CreateFunctionEnvironment.values_exceptional_outputs_3
+    ldrb w12, [x21, #3]
+    ldr x11, [sp]
+    str x11, [x27, x12, lsl #3]
+.Lasm_CreateFunctionEnvironment.skip_output_value_4:
+    ldrb w12, [x21, #4]
+    ldr x11, [sp, #8]
+    str x11, [x27, x12, lsl #3]
+.Lasm_CreateFunctionEnvironment.skip_output_value_5:
+    add sp, sp, #32
+    add x21, x26, w0, uxtw
+    ldrb w9, [x21]
+    ldr x10, [x19, x9, lsl #3]
+    br x10
+.Lasm_CreateFunctionEnvironment.values_exceptional_outputs_3:
+.Lasm_CreateFunctionEnvironment.values_restore_stack_2:
+    add sp, sp, #32
+.Lasm_CreateFunctionEnvironment.values_call_done_0:
+    tbz x0, #32, .Lslow_path_transfer
+    add x21, x26, w0, uxtw
+    ldrb w9, [x21]
+    ldr x10, [x19, x9, lsl #3]
+    br x10
+asm_handler_CreateFunctionEnvironment_hot_end:
+asm_handler_CreateFunctionEnvironment_cold:
+asm_handler_CreateFunctionEnvironment_cold_end:
 
 .p2align 4
 asm_handler_CreatePrivateEnvironment:

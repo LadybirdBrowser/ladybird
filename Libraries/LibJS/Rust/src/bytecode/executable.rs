@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::bytecode::codegen::LazyEnvironment;
 use crate::bytecode::instruction::OpCode;
 use core::cell::{Cell, OnceCell, RefCell};
 use core::ptr::NonNull;
@@ -1634,6 +1635,11 @@ impl Executable {
 
     pub fn source_map(&self) -> SourceMapEntries<'_> {
         SourceMapEntries::new(&self.code.source_map)
+    }
+
+    /// Where the environment of the function may exist, if the code creates it itself and its calls do not.
+    pub fn lazy_environment(&self) -> Option<&LazyEnvironment> {
+        self.code.lazy_environment()
     }
 
     pub fn local_variable_metadata(&self) -> &[LocalVariableMetadata] {

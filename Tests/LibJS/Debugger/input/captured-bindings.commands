@@ -1,0 +1,31 @@
+break 3
+break 6
+break 14
+break 24
+break 32
+c
+p value + doubled
+print doubled = 50
+p doubled
+c
+p value + doubled
+c
+p value + doubled
+print doubled = 60
+p closure()
+c
+c
+p value
+print value = 7
+p value
+c
+p value
+print value = 8
+p value
+c
+c
+p local + typeof closure
+c
+c
+p value
+c

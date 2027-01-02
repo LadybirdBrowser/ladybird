@@ -126,9 +126,13 @@ impl GraphBuilder<'_, '_> {
         coordinate: EnvironmentCoordinate,
         read: BindingRead,
     ) -> Result<Flow, CompileFailure> {
+        let pc = self.function.pc;
+        let has_own_environment = self.snapshot[self.function.executable.own_environment_ranges]
+            .iter()
+            .any(|&(start, end)| start <= pc && pc < end);
         let final_binding = self.snapshot[self.function.executable.final_bindings]
             .iter()
-            .find(|binding| binding.coordinate == coordinate)
+            .find(|binding| !has_own_environment && binding.coordinate == coordinate)
             .copied();
         if let Some(binding) = final_binding {
             if !binding.is_immutable {
@@ -151,7 +155,7 @@ impl GraphBuilder<'_, '_> {
         let binding = self.emit(load, &[environment], Some(Repr::Tagged));
         let captured = self.snapshot[self.function.executable.captured_bindings]
             .iter()
-            .find(|(captured, _)| *captured == coordinate)
+            .find(|(captured, _)| !has_own_environment && *captured == coordinate)
             .map(|(_, value)| *value);
         let binding = if let Some(constant) = captured.and_then(|value| self.speculate_binding_value(binding, value)) {
             // NB: An uninitialized binding fails the check for the constant, so it needs no check of its own.

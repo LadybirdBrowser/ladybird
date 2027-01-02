@@ -364,6 +364,7 @@ fn replaces_environments(opcode: OpCode) -> bool {
     matches!(
         opcode,
         OpCode::SetLexicalEnvironment
+            | OpCode::CreateFunctionEnvironment
             | OpCode::CreateLexicalEnvironment
             | OpCode::CreateVariableEnvironment
             | OpCode::CreatePrivateEnvironment
@@ -1154,12 +1155,15 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             // NB: Once an exit told us that this path does run, build the rest of the block too. Otherwise
             //     the next instruction without feedback would just exit again one instruction later. Start
             //     checking again at each successor, which the same execution need not have reached.
-            if !compile_without_feedback
+            // NB: An inlined callee has no frame for an environment of its own (see `can_inline()`).
+            let must_exit = self.function.is_virtual()
+                && matches!(decoded.instruction, Instruction::CreateFunctionEnvironment { .. });
+            if (must_exit || !compile_without_feedback)
                 && !self.instruction_has_run(decoded)
                 && !self.is_builtin_counter_update(&decoded.instruction)
                 && !self.continues_int32_switch(block_index, instruction_index)
             {
-                if self.may_speculate(ExitKind::NoFeedback) {
+                if must_exit || self.may_speculate(ExitKind::NoFeedback) {
                     let frame_state = self.eager_frame_state();
                     let exit = self.set_control(
                         Op::Exit {
@@ -1669,7 +1673,13 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         }
         match self.try_build_natively(instruction)? {
             Some(flow) => Ok(flow),
-            None => self.build_by_handling(instruction),
+            None => {
+                // NB: The attempt may have read the environment that the instruction is about to replace.
+                if replaces_environments(instruction.opcode()) {
+                    self.frame.forget_environments();
+                }
+                self.build_by_handling(instruction)
+            }
         }
     }
 
@@ -1847,6 +1857,20 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 if !self.try_build_new_function(dst, shared_function_data_index.into(), home_object.is_some())? {
                     return Ok(None);
                 }
+            }
+            Instruction::CreateFunctionEnvironment {
+                dst,
+                outer,
+                this_value: None,
+                layout,
+                ..
+            } => {
+                let address = self.frame_field(FrameField::LexicalEnvironment)?;
+                let parent = self.emit(Op::BoxCell, &[address], Some(Repr::Tagged));
+                if !self.try_build_create_environment_in(dst, parent, layout, Op::SetLexicalEnvironment)? {
+                    return Ok(None);
+                }
+                self.write(outer, parent)?;
             }
             Instruction::CreateLexicalEnvironment { dst, parent, layout } => {
                 if !self.try_build_create_environment(dst, Some(parent), layout)? {

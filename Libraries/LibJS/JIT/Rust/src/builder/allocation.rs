@@ -239,6 +239,28 @@ impl GraphBuilder<'_, '_> {
         if self.function.is_virtual() {
             return Ok(false);
         }
+        let (parent, install) = match parent {
+            Some(parent) => (self.read(parent)?, Op::SetLexicalEnvironment),
+            None => {
+                let address = self.frame_field(FrameField::LexicalEnvironment)?;
+                let parent = self.emit(Op::BoxCell, &[address], Some(Repr::Tagged));
+                (parent, Op::SetLexicalAndVariableEnvironment)
+            }
+        };
+        self.try_build_create_environment_in(dst, parent, layout, install)
+    }
+
+    /// Allocates an environment inside `parent`, which `install` makes the running one.
+    pub(super) fn try_build_create_environment_in(
+        &mut self,
+        dst: Operand,
+        parent: NodeId,
+        layout: u32,
+        install: Op<'static>,
+    ) -> Result<bool, CompileFailure> {
+        if self.function.is_virtual() {
+            return Ok(false);
+        }
         let Some(template) = self.snapshot[self.function.executable.lexical_environment_templates]
             .get(layout as usize)
             .and_then(Option::as_ref)
@@ -248,14 +270,6 @@ impl GraphBuilder<'_, '_> {
         if let Some(shape) = template.shape {
             self.embed(shape);
         }
-        let (parent, install) = match parent {
-            Some(parent) => (self.read(parent)?, Op::SetLexicalEnvironment),
-            None => {
-                let address = self.frame_field(FrameField::LexicalEnvironment)?;
-                let parent = self.emit(Op::BoxCell, &[address], Some(Repr::Tagged));
-                (parent, Op::SetLexicalAndVariableEnvironment)
-            }
-        };
         let environment = self.emit(Op::AllocateEnvironment { layout }, &[parent], Some(Repr::Tagged));
         let address = self.emit(install, &[environment], Some(Repr::Pointer));
         self.frame.set_field(FrameField::LexicalEnvironment, address);

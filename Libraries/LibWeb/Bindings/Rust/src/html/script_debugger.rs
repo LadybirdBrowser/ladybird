@@ -559,7 +559,7 @@ pub unsafe extern "C" fn web_html_script_debugger_frame_environments(
             }
         }
 
-        let mut environment = context.lexical_environment.get();
+        let mut environment = debugger(vm).lexical_environment_for_frame(context);
         while let Some(current) = environment {
             if let Some(global_environment) = current.downcast_ref::<GlobalEnvironment>() {
                 append_declarative_environment(&global_environment.declarative_record(), ENVIRONMENT_TYPE_BLOCK, None);
