@@ -1,0 +1,94 @@
+<!doctype html>
+<script>
+    const fired = [];
+    for (const type of ["load", "error"])
+        document.addEventListener(type, ({ target }) => fired.push(`${type} of ${target.id}`), true);
+</script>
+<link id="linked" rel="stylesheet" href="../data/linked-sheet.css" />
+<link id="with-media" rel="stylesheet" media="print" href="data:text/css,.with-media { color: rgb(4, 5, 6) }" />
+<link id="preferred" rel="stylesheet" title="preferred" href="data:text/css,.preferred { color: rgb(7, 8, 9) }" />
+<link id="removed" rel="stylesheet" href="data:text/css,.removed { color: rgb(10, 11, 12) }" />
+<link id="with-stopped-fetch" rel="stylesheet" href="data:text/css,.with-stopped-fetch { color: rgb(22, 23, 24) }" />
+<link id="alternate" rel="alternate stylesheet" title="other" href="data:text/css,.alternate { color: rgb(13, 14, 15) }" />
+<link id="enabled" rel="alternate stylesheet" title="enabled" href="data:text/css,.enabled { color: rgb(16, 17, 18) }" />
+<link id="switched-off" rel="stylesheet" disabled href="data:text/css,.switched-off { color: rgb(19, 20, 21) }" />
+<link id="missing" rel="stylesheet" href="there-is-no-such-sheet.css" />
+<link id="empty" rel="stylesheet" href="data:text/css," />
+<link id="of-another-type" rel="stylesheet" type="text/plain" href="../data/linked-sheet.css" />
+<link id="search" rel="search" href="search.xml" />
+<link id="preloaded" rel="preload" as="style" href="../data/linked-sheet.css" media="print" />
+<style id="style-without-text"></style>
+<div hidden class="linked"></div>
+<script>
+    const linkElements = [...document.querySelectorAll("link")];
+    const colors = () =>
+        linkElements
+            .map(({ id }) => id)
+            .filter(id => id in samples)
+            .map(id => `${id} ${getComputedStyle(samples[id]).color.match(/\d+/g).join()}`);
+    const samples = {};
+    for (const name of ["linked", "with-media", "preferred", "removed", "with-stopped-fetch", "alternate", "enabled", "switched-off"])
+        samples[name] = document.querySelector("div").appendChild(Object.assign(document.createElement("i"), { className: name }));
+    const held = {};
+    const byId = id => document.getElementById(id);
+
+    function beforeSave() {
+        // The sheet keeps the title that the link had as it got it.
+        byId("preferred").title = "changed";
+        // This enables a sheet that was not enabled for its title.
+        byId("enabled").disabled = true;
+        byId("enabled").disabled = false;
+        byId("linked").expando = "of a link";
+        byId("linked").relList.expando = "of relList";
+        // A link that leaves the page loses its sheet.
+        held.removed = byId("removed");
+        held.removed.remove();
+        // This one still has the sheet of its earlier address.
+        byId("with-stopped-fetch").href = "data:text/css,.with-stopped-fetch { color: rgb(25, 26, 27) }";
+        stop();
+        held.colors = colors();
+        held.fired = fired.length;
+    }
+    function afterLoad() {
+        const describe = ({ ownerNode, href, title, disabled, media }) => [
+            ownerNode.id,
+            href && href.slice(href.lastIndexOf("/") + 1).slice(0, 20),
+            title,
+            disabled,
+            media.mediaText,
+        ];
+        const result = {
+            expandos: [byId("linked").expando, byId("linked").relList.expando],
+            "colors are as they were": colors().join() === held.colors.join(),
+            colors: colors(),
+        };
+        // The URLs in the sheet are still relative to the sheet.
+        result.image = getComputedStyle(samples.linked).backgroundImage.match(/\w+\/[\w-]+\.png/)[0];
+        [...document.styleSheets].forEach((sheet, index) => (result[`sheet ${index}`] = describe(sheet)));
+
+        byId("with-media").media = "all";
+        byId("linked").disabled = true;
+        result["colors after a change"] = colors();
+        byId("linked").disabled = false;
+        result["colors with the sheet that the link kept"] = colors();
+        byId("linked").remove();
+        result["colors without the link"] = colors();
+        result["link that was removed"] = [held.removed.sheet, held.removed.isConnected];
+        return result;
+    }
+    function later() {
+        const firedSince = fired.slice(held.fired);
+        // This one was not loaded for its media.
+        byId("preloaded").media = "all";
+        // A link only keeps the sheet of its latest fetch while it is disabled.
+        byId("with-stopped-fetch").disabled = true;
+        byId("with-stopped-fetch").disabled = false;
+        return { "events of links since the page was saved": firedSince, colors: colors() };
+    }
+    function isReadyFor(step) {
+        return step !== "evenLater" || fired.length === held.fired + 2;
+    }
+    function evenLater() {
+        return { "events of links": fired.slice(held.fired).sort(), colors: colors() };
+    }
+</script>

@@ -1,0 +1,6 @@
+a link that keeps its style sheet while it is disabled
+a CSSStyleSheet object
+a style sheet whose rules script has looked at
+an @import rule
+an icon
+a style sheet that loads

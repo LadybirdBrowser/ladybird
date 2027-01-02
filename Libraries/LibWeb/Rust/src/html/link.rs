@@ -22,6 +22,8 @@ use core::ffi::c_void;
 use core::marker::PhantomData;
 use core::ptr::NonNull;
 use libgc_api::Trace;
+use libsnapshot_rust::SnapshotInParts;
+use libsnapshot_rust::field::AtRest;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -63,6 +65,7 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DOCUMENT_OPEN_HAS_EXPECT_LINK;
 use crate::dom::node_core::DocumentReadyState;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::page_snapshot::saved_link_element::{SavedLinkElement, SavedLoadedStyleSheet};
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::queries::is_browsing_context_connected;
 use crate::dom::strings::BorrowedString;
@@ -108,28 +111,40 @@ pub const LINK_TYPE_ICON: u8 = 1 << 5;
 pub const LINK_TYPE_MODULE_PRELOAD: u8 = 1 << 6;
 pub const LINK_TYPE_PREFETCH: u8 = 1 << 7;
 
-#[derive(Default)]
+#[derive(Default, SnapshotInParts)]
 pub(crate) struct LinkCore {
     /// The number of times the link element started to fetch and process its linked resource, which tells what a fetch
     /// continues with whether the element fetched again since.
-    current_fetch_generation: Cell<u64>,
+    #[snapshot(made_again = "tells the fetches of one page from each other")]
+    pub(crate) current_fetch_generation: Cell<u64>,
     /// The LINK_TYPE_* flags of the link types that apply to the link element.
+    #[snapshot(made_again = "from the rel attribute")]
     relationship: Cell<u8>,
     /// The LINK_* flags of the link element.
-    flags: Cell<u8>,
+    #[snapshot(in_part = SavedLinkElement::flags)]
+    pub(crate) flags: Cell<u8>,
     /// The sheet associated with the link, which the list of its document or shadow root holds while the link holds it.
-    loaded_style_sheet: HeldSheet<Rc<NativeStyleSheet>>,
+    #[snapshot(in_part = SavedLinkElement::style_sheet)]
+    pub(crate) loaded_style_sheet: HeldSheet<Rc<NativeStyleSheet>>,
     /// The style sheet the link had when it was disabled, and the fetch generation then: enabling the link again before
     /// it starts another fetch puts the sheet back.
+    #[snapshot(refused = "a link that keeps its style sheet while it is disabled")]
     style_sheet_kept_while_disabled: HeldSheet<ScopeSheet>,
-    loaded_style_sheet_fetch_generation: Cell<u64>,
+    #[snapshot(in_part = SavedLoadedStyleSheet::is_of_earlier_fetch)]
+    pub(crate) loaded_style_sheet_fetch_generation: Cell<u64>,
+    #[snapshot(made_again = "with the sheet that is kept, which refuses the page")]
     style_sheet_kept_while_disabled_fetch_generation: Cell<u64>,
+    #[snapshot(waits_for = "a style sheet that loads")]
     fetch_generation_waiting_for_critical_subresources: Cell<Option<u64>>,
+    #[snapshot(made_again = "the parser of a page that is saved is done")]
     parser_document: Cell<Option<WeakNode>>,
+    #[snapshot(waits_for = "something that the load event waits for")]
     document_load_event_delayer: RefCell<Option<DocumentLoadEventDelayer>>,
     /// A Fetch::Infrastructure::FetchController.
+    #[snapshot(waits_for = "a link that loads")]
     fetch_controller: WrappableMember,
     /// The loaded icon, a cell of the bindings.
+    #[snapshot(refused = "an icon")]
     favicon: WrappableMember,
 }
 
@@ -206,17 +221,23 @@ unsafe impl<T: RawSheet> Trace for HeldSheet<T> {
     }
 }
 
+impl<T: RawSheet> AtRest for HeldSheet<T> {
+    fn is_at_rest(&self) -> bool {
+        !self.is_some()
+    }
+}
+
 /// Whether the preload of the link element was not obtained due to its media attribute not matching the environment.
 /// https://html.spec.whatwg.org/multipage/links.html#link-type-preload:attr-link-media
-const LINK_PRELOAD_NOT_OBTAINED_DUE_TO_MEDIA: u8 = 1 << 0;
+pub(crate) const LINK_PRELOAD_NOT_OBTAINED_DUE_TO_MEDIA: u8 = 1 << 0;
 /// https://html.spec.whatwg.org/multipage/semantics.html#explicitly-enabled
-const LINK_EXPLICITLY_ENABLED: u8 = 1 << 1;
+pub(crate) const LINK_EXPLICITLY_ENABLED: u8 = 1 << 1;
 /// Whether the expect link type applies to the link element, which creates an internal resource link.
 /// https://html.spec.whatwg.org/multipage/links.html#link-type-expect
-const LINK_EXPECT: u8 = 1 << 2;
+pub(crate) const LINK_EXPECT: u8 = 1 << 2;
 
-const LINK_STYLE_SHEET_PROCESSING_PENDING: u8 = 1 << 3;
-const LINK_WAS_ENABLED_WHEN_CREATED_BY_PARSER: u8 = 1 << 4;
+pub(crate) const LINK_STYLE_SHEET_PROCESSING_PENDING: u8 = 1 << 3;
+pub(crate) const LINK_WAS_ENABLED_WHEN_CREATED_BY_PARSER: u8 = 1 << 4;
 
 impl LinkCore {
     fn has(&self, flag: u8) -> bool {
@@ -742,7 +763,12 @@ fn remove_style_sheet_of_disabled_link(main_thread: &mut MainThread<'_>, link: N
     }
 }
 
-fn associate_style_sheet(main_thread: &mut MainThread<'_>, link: NodeRef, entry: ScopeSheet, origin_clean: bool) {
+pub(crate) fn associate_style_sheet(
+    main_thread: &mut MainThread<'_>,
+    link: NodeRef,
+    entry: ScopeSheet,
+    origin_clean: bool,
+) {
     let core = link_core(&link);
     let sheet = entry.retained();
     core.loaded_style_sheet.set(Some(sheet.clone()));

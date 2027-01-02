@@ -28,12 +28,14 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::*;
 use crate::dom::node_objects;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::page_snapshot::saved_link_element::SavedLinkElement;
 use crate::dom::page_snapshot::saved_script_element::SavedScriptElement;
 use crate::dom::page_snapshot::saved_style_element::SavedStyleSheet;
 use crate::dom::prefix::*;
 use crate::dom::rare_extras::rare_extras;
 use crate::html::gauges::{MeterCore, ProgressCore, has_fill_of_earlier_range};
 use crate::html::hyperlink::{AnchorCore, AreaCore, rel_list_if_any};
+use crate::html::link::LinkCore;
 use crate::html::script::ScriptCore;
 use crate::html::style_element::StyleCore;
 use crate::namespace;
@@ -68,6 +70,8 @@ pub enum NodeToMake {
 pub struct SavedElement {
     #[snapshot("attributes")]
     pub attributes: Vec<SavedAttribute>,
+    #[snapshot("link")]
+    pub link: Option<SavedLinkElement>,
     #[snapshot("script")]
     pub script: Option<SavedScriptElement>,
     #[snapshot("style sheet")]
@@ -97,6 +101,7 @@ const CLASSES_OF_SAVED_ELEMENTS: &[NodeClassId] = &[
     NodeClassId::HTMLLIElement,
     NodeClassId::HTMLLabelElement,
     NodeClassId::HTMLLegendElement,
+    NodeClassId::HTMLLinkElement,
     NodeClassId::HTMLMapElement,
     NodeClassId::HTMLMenuElement,
     NodeClassId::HTMLMetaElement,
@@ -156,6 +161,7 @@ pub(super) unsafe fn refuse_elements_that_files_lack(element: NodeRef, writer: &
         match class {
             NodeClassId::HTMLAnchorElement => element.payload::<AnchorCore>().refuse_what_files_lack(writer),
             NodeClassId::HTMLAreaElement => element.payload::<AreaCore>().refuse_what_files_lack(writer),
+            NodeClassId::HTMLLinkElement => element.payload::<LinkCore>().refuse_what_files_lack(writer),
             NodeClassId::HTMLMeterElement => element.payload::<MeterCore>().refuse_what_files_lack(writer),
             NodeClassId::HTMLProgressElement => element.payload::<ProgressCore>().refuse_what_files_lack(writer),
             NodeClassId::HTMLScriptElement => element.payload::<ScriptCore>().refuse_what_files_lack(writer),
@@ -326,6 +332,7 @@ impl SavedElement {
         });
         Some(Self {
             attributes: attributes.collect(),
+            link: SavedLinkElement::of(element),
             script: SavedScriptElement::of(element),
             style_sheet: SavedStyleSheet::of(element),
             svg_timeline: SavedTimeline::of(element),

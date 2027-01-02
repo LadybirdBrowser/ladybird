@@ -7,6 +7,7 @@
 //! The DOM as the file of a saved page has it, see crate::snapshot of the bindings.
 
 pub mod saved_document;
+pub mod saved_link_element;
 pub mod saved_listeners;
 pub mod saved_node;
 pub mod saved_script_element;

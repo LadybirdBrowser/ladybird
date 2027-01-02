@@ -35,6 +35,15 @@ impl ReferrerPolicy {
         ("unsafe-url", Self::UnsafeUrl),
     ];
 
+    /// The keyword of the referrer policy, which is empty for the empty string.
+    #[must_use]
+    pub fn keyword(self) -> &'static str {
+        Self::KEYWORDS
+            .into_iter()
+            .find(|(_, policy)| *policy == self)
+            .map_or("", |(keyword, _)| keyword)
+    }
+
     /// The referrer policy that `value` names in any ASCII case, if it names one that is not the empty string.
     #[must_use]
     pub fn from_keyword(value: Utf16StringUnits<'_>) -> Option<Self> {

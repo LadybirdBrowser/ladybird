@@ -1,0 +1,8 @@
+afterLoad, style of moved: ["rgb(1, 2, 3)","folder/image.png","from the origin of the page"]
+afterLoad, style of opaque: ["rgb(4, 5, 6)","image.png","from another origin"]
+afterLoad, style of shared: ["rgb(7, 8, 9)","image.png","from another origin"]
+afterLoad, rules of redirect.css: 1
+afterLoad, rules of opaque.css: "SecurityError"
+afterLoad, rules of shared.css: 1
+afterLoad, rules of failed.css: "SecurityError"
+later, requests: [1,1,1,1]
