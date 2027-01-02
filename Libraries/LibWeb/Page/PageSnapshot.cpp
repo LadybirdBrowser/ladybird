@@ -321,7 +321,6 @@ public:
         if (!m_document->is_fully_active())
             return;
         m_document->did_load_saved_page();
-        m_document->update_the_visibility_state(page.system_visibility_state());
     }
 
 private:

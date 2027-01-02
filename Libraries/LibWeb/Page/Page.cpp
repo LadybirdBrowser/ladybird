@@ -313,6 +313,17 @@ void Page::system_focus_changed()
     }
 }
 
+void Page::update_visibility_state(DOM::Document& document, HTML::VisibilityState visibility_state)
+{
+    // NB: The documents hear of it as the page goes on.
+    if (is_frozen())
+        return;
+    // NB: A window size that waits for the next rendering update would wait until the document is shown again.
+    if (auto navigable = document.navigable(); navigable && visibility_state == HTML::VisibilityState::Hidden)
+        navigable->take_held_viewport_size();
+    document.update_the_visibility_state(visibility_state);
+}
+
 void Page::set_focused_navigable(HTML::Navigable& navigable)
 {
     if (m_focused_navigable == &navigable)
@@ -1288,6 +1299,10 @@ void Page::resume()
         web_html_page_of_document_resumed(*document);
     if (client().has_focus() != m_had_system_focus_when_frozen)
         system_focus_changed();
+    for (auto const& document : fully_active_hosted_documents()) {
+        if (document->is_fully_active())
+            update_visibility_state(*document, m_system_visibility_state);
+    }
     event_loop.queue_task_to_process_input_events();
     client().request_frame();
 }

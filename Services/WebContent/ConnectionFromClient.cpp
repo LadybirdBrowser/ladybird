@@ -2855,10 +2855,7 @@ void ConnectionFromClient::update_visibility_state(Web::PageId page_id, Web::HTM
     // 2. Queue a global task on the user interaction task source given document's relevant global object
     //    to update the visibility state of document with newState.
     Web::HTML::queue_global_task(Web::HTML::Task::Source::UserInteraction, Web::HTML::relevant_settings_object(*document), GC::create_function(GC::Heap::the(), GC::captures(visibility_state, document), [](auto& visibility_state, auto& document) {
-        // NB: A window size that waits for the next rendering update would wait until the document is shown again.
-        if (auto navigable = document->navigable(); navigable && visibility_state == Web::HTML::VisibilityState::Hidden)
-            navigable->take_held_viewport_size();
-        document->update_the_visibility_state(visibility_state);
+        document->page().update_visibility_state(*document, visibility_state);
     }));
 }
 

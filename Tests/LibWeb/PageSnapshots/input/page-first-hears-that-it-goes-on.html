@@ -2,17 +2,30 @@
 <script>
     internals.setPageFocus(true);
     const whatPageHeard = [];
-    document.addEventListener("resume", () => whatPageHeard.push("resume"));
+    let stateOfFrozenPage;
+    let timeToSettle;
+    // The page is only written once its tasks are done, and by then the browser has hidden the tab.
+    addEventListener("message", event => {
+        if (event.data !== "not settled") return;
+        event.stopImmediatePropagation();
+        if (Date.now() < timeToSettle) postMessage("not settled");
+    });
+    for (const type of ["resume", "visibilitychange"])
+        document.addEventListener(type, () => whatPageHeard.push(type));
     for (const type of ["focus", "blur", "message"]) addEventListener(type, () => whatPageHeard.push(type));
+    document.addEventListener("resume", () => (stateOfFrozenPage = document.visibilityState));
     document.addEventListener("freeze", () => {
         whatPageHeard.length = 0;
         internals.setPageFocus(false);
+        internals.setSystemVisibilityState("hidden");
+        timeToSettle = Date.now() + 100;
+        postMessage("not settled");
     });
 
     function afterLoad() {
         postMessage("");
         setTimeout(() => whatPageHeard.push("timer"), 0);
-        return whatPageHeard;
+        return `Before it went on, the page was ${stateOfFrozenPage}.`;
     }
 
     function isReadyFor(step) {
@@ -21,6 +34,7 @@
 
     function later() {
         const beforeRestoringFocus = whatPageHeard.slice();
+        internals.setSystemVisibilityState("visible");
         internals.setPageFocus(true);
         return beforeRestoringFocus;
     }
