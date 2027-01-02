@@ -17,6 +17,7 @@ use ak::time::MonotonicTime;
 use libfetch_rust::infrastructure::http::request::{CredentialsMode, Destination, Mode};
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libjs_rust::api::{CellRoot, GcRefCell, GcWeak, MarkedVec, Trace, Vm};
+use libsnapshot_rust::field::AtRest;
 use liburl_rust::Url;
 use libweb_rust::dom::bindings::{self as dom_bindings, MediaFlag, MediaNumber, MediaSteps};
 use libweb_rust::dom::node::NodeCell;
@@ -110,6 +111,12 @@ pub(crate) struct ActiveMediaSession {
     #[gc(untraced)]
     report_is_scheduled: Cell<bool>,
     artwork: Artwork,
+}
+
+impl AtRest for ActiveMediaSession {
+    fn is_at_rest(&self) -> bool {
+        self.document.get().is_none() && self.controlled_elements.borrow().is_empty()
+    }
 }
 
 impl ActiveMediaSession {

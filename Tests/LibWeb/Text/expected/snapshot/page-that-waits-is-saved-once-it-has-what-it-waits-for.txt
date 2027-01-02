@@ -1,0 +1,4 @@
+Right away, the request is in the way: true
+The page went on: freeze, resume, timer
+After waiting: can be saved
+The page went on: freeze, response: slow, resume

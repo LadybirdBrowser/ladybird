@@ -12,6 +12,8 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Trace, Vm};
+use libsnapshot_rust::Writer;
+use libsnapshot_rust::field::AtRest;
 
 use super::find_in_page::FindInPage;
 use super::fullscreen::Fullscreen;
@@ -86,6 +88,57 @@ impl PageState {
     pub(crate) fn of_document(document: &CppDocument) -> PageStateRef {
         // SAFETY: The document is live, and its page has its state for as long as it lives.
         unsafe { Gc::from_non_null(web_page_state_of_document(document.as_ptr()).cast()) }
+    }
+
+    /// Refuses to save the page while the user interface does something for it that no file has.
+    pub(super) fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
+        let Self {
+            page: _,
+            active_media_session,
+            client: _,
+            // NB: Who uses gamepads has a Gamepad or listens for them, and either refuses the page.
+            did_start_using_gamepads: _,
+            find_in_page,
+            fullscreen,
+            geolocation,
+            media_context_menu: _,
+            media_elements,
+            notifications,
+            pickers,
+            picture_in_picture,
+            text_services,
+            translation,
+            web_authentication_ceremonies,
+            webdriver_input,
+        } = self;
+        let is_not_searched = find_in_page.borrow().as_ref().is_none_or(|search| search.is_at_rest());
+        for (what, is_at_rest) in [
+            ("a media session", active_media_session.is_at_rest()),
+            ("a search in the page", is_not_searched),
+            ("fullscreen", fullscreen.is_at_rest()),
+            ("a request for the position of the device", geolocation.is_at_rest()),
+            ("a media element", media_elements.is_at_rest()),
+            ("a notification", notifications.is_at_rest()),
+            ("a picker that is open", pickers.is_at_rest()),
+            ("Picture-in-Picture", picture_in_picture.is_at_rest()),
+            (
+                "words that the user added to the spelling",
+                !text_services.has_accepted_spelling_words(),
+            ),
+            ("a translation", translation.is_at_rest()),
+            (
+                "a request for a passkey",
+                web_authentication_ceremonies.borrow().is_empty(),
+            ),
+            ("a command of WebDriver", webdriver_input.is_at_rest()),
+        ] {
+            if !is_at_rest {
+                writer.refuse(what);
+            }
+        }
+        if text_services.has_requests_in_flight() {
+            writer.refuse_for_now("a check of text that is under way");
+        }
     }
 
     pub(crate) fn page(&self) -> *mut c_void {

@@ -169,6 +169,7 @@ set(SOURCES
     Page/EventHandler.cpp
     Page/Page.cpp
     Page/PageCursor.cpp
+    Page/PageSnapshot.cpp
     Page/PointersExports.cpp
     Page/RenderingStats.cpp
     Painting/PaintingRustBridge.cpp

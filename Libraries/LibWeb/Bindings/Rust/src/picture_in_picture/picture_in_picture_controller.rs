@@ -13,6 +13,7 @@ use std::collections::VecDeque;
 use ak::Utf16String;
 use libgfx_rust::IntSize;
 use libjs_rust::api::{GcRefCell, Trace, Vm};
+use libsnapshot_rust::field::AtRest;
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::fullscreen;
 use libweb_rust::dom::node::NodeCell;
@@ -65,6 +66,14 @@ pub(crate) struct PictureInPictureController {
     pending_operations: GcRefCell<VecDeque<Operation>>,
     window_awaiting_open: GcRefCell<Option<WindowAwaitingOpen>>,
     open_window: GcRefCell<Option<Ref<PictureInPictureWindow>>>,
+}
+
+impl AtRest for PictureInPictureController {
+    fn is_at_rest(&self) -> bool {
+        self.pending_operations.borrow().is_empty()
+            && self.window_awaiting_open.borrow().is_none()
+            && self.open_window.borrow().is_none()
+    }
 }
 
 fn resolve_with_window(vm: &Vm, promise: StoredPromise, window: Option<Ref<PictureInPictureWindow>>) {

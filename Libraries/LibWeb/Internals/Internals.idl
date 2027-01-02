@@ -756,6 +756,12 @@ interface Internals {
     // Page::begin_freezing() and Page::has_settled().
     undefined beginFreezingPage();
     boolean hasPageSettled();
+    // Freezes the page, does all that saving it takes but write a file, and lets it go on. What is mostly over a little later
+    // only keeps the page from being saved if it is still there when the time is over.
+    undefined tryToSavePage(optional unsigned long limitInMilliseconds = 30000);
+    // Everything that kept the page from being saved at the last try, one thing per line, or nothing. It is null until the
+    // page goes on.
+    DOMString? whyPageCouldNotBeSaved();
     // Simulates the page being shown or hidden (e.g. switching to another tab). Accepts "visible" or "hidden".
     undefined setSystemVisibilityState(DOMString state);
     // Overrides the interval between the wake-ups a hidden document holds its delayed timers back to (1000 ms by default).

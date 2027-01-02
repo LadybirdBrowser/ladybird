@@ -15,6 +15,7 @@ use ak::{Span, Utf16FlyString, Utf16String};
 use libcompositing_rust::css_pixels::FfiCssPixelRect;
 use libipc_rust::wire::{Decode, Encode};
 use libjs_rust::api::{Trace, Vm};
+use libsnapshot_rust::field::AtRest;
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::cssom_view::element_bounding_client_rect;
 use libweb_rust::dom::node::NodeCell;
@@ -89,6 +90,12 @@ pub(super) struct Pickers {
     select_anchor: Cell<[f64; 4]>,
     select_request_id: Cell<u64>,
     color_picker_request_id: Cell<u64>,
+}
+
+impl AtRest for Pickers {
+    fn is_at_rest(&self) -> bool {
+        self.shown.borrow().is_none()
+    }
 }
 
 impl Pickers {

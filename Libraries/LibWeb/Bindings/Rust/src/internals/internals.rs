@@ -427,6 +427,8 @@ unsafe extern "C" {
     fn web_internals_freeze_page(window: *mut c_void);
     fn web_internals_begin_freezing_page(window: *mut c_void);
     fn web_internals_has_page_settled(window: *mut c_void) -> bool;
+    fn web_internals_try_to_save_page(window: *mut c_void, limit_in_milliseconds: u32);
+    safe fn web_internals_why_page_could_not_be_saved() -> usize;
     fn web_internals_resume_page(window: *mut c_void);
     safe fn web_internals_task_queue_length() -> u64;
     fn web_internals_dictionary_lookup_at(window: *mut c_void, x: f64, y: f64) -> usize;
@@ -4264,6 +4266,17 @@ impl Internals {
     pub(crate) fn has_page_settled(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         // SAFETY: The window is live.
         Ok(unsafe { web_internals_has_page_settled(self.window.as_ptr()) })
+    }
+
+    pub(crate) fn try_to_save_page(&self, _: &BrandedCallContext<'_>, limit_in_milliseconds: u32) -> WebIdlResult<()> {
+        // SAFETY: The window is live.
+        unsafe { web_internals_try_to_save_page(self.window.as_ptr(), limit_in_milliseconds) };
+        Ok(())
+    }
+
+    pub(crate) fn why_page_could_not_be_saved(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
+        // SAFETY: C++ transfers a reference to the string.
+        Ok(unsafe { nullable_string(web_internals_why_page_could_not_be_saved()) })
     }
 
     pub(crate) fn resume_page(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {

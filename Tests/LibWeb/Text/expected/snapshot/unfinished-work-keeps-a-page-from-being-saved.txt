@@ -1,0 +1,23 @@
+a request that is under way: keeps the page from being saved
+a navigation that is under way: keeps the page from being saved
+script or a task that does not come to an end: keeps the page from being saved
+a worker: keeps the page from being saved
+a media element: keeps the page from being saved
+a view transition: keeps the page from being saved
+a rejected promise that script can still handle: keeps the page from being saved
+a request for the position of the device: keeps the page from being saved
+a listener for deviceorientation events: keeps the page from being saved
+a listener for deviceorientationabsolute events: keeps the page from being saved
+a listener for devicemotion events: keeps the page from being saved
+a listener for gamepadconnected events: keeps the page from being saved
+a listener for gamepaddisconnected events: keeps the page from being saved
+a listener for languagechange events: keeps the page from being saved
+a listener for offline events: keeps the page from being saved
+a listener for online events: keeps the page from being saved
+a listener for orientationchange events: keeps the page from being saved
+a listener for storage events: keeps the page from being saved
+an animation frame callback: keeps the page from being saved
+an idle callback: keeps the page from being saved
+input of the user that the page did not handle yet: keeps the page from being saved
+a search in the page: keeps the page from being saved
+a refresh of the page that is still to come: keeps the page from being saved

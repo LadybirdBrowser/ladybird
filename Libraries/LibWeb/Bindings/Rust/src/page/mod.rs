@@ -23,6 +23,7 @@ pub(crate) mod pointers;
 pub(crate) mod state;
 pub(crate) mod text_services;
 pub(crate) mod translation;
+pub(crate) mod unfinished_work;
 
 use libjs_rust::api::Vm;
 use libweb_rust::dom::bindings::ScriptHook;
