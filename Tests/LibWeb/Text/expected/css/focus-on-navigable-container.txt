@@ -1,0 +1,5 @@
+iframe: active=true focus=false/false visible=false/false
+inside iframe: active=true focus=false/false visible=false/false
+fallback: active=true focus=true/true visible=true/true
+embedded document: active=true focus=false/false visible=false/false
+fallback again: active=true focus=true/true visible=true/true

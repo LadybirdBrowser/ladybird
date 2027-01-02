@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	input1 has the focus
+Pass	tabindex attribute makes the element focusable
+Pass	editable elements are focusable
+Pass	':focus' matches focussed body with tabindex
+Pass	':focus' doesn't match focused elements in iframe

@@ -4482,6 +4482,9 @@
     "__comment": "FIXME: We don't yet support `invert`. Until we do, the spec directs us to use `currentColor` as the default instead, and reject `invert`",
     "initial": "currentColor",
     "requires-computation": "cascaded-value",
+    "valid-identifiers": [
+      "-webkit-focus-ring-color"
+    ],
     "valid-types": [
       "color"
     ]

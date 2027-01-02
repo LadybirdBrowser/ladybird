@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @property --registered {
+        syntax: "<color>";
+        inherits: false;
+        initial-value: green;
+    }
+</style>
+<div id="target"><span></span></div>
+<div id="reference"></div>
+<script>
+    test(() => {
+        const keyword = "-WebKit-Focus-Ring-Color";
+        const target = document.getElementById("target");
+        const reference = document.getElementById("reference");
+        const child = target.firstElementChild;
+        const color = element => getComputedStyle(element).outlineColor;
+
+        for (const [property, value] of [
+            ["outline", `5px auto ${keyword}`],
+            ["outline-color", keyword],
+            ["outline", `red solid ${keyword}`],
+            ["color", keyword],
+            ["background-color", keyword],
+            ["border", `solid ${keyword}`],
+            ["box-shadow", `0 0 1px ${keyword}`],
+            ["fill", keyword],
+            ["background-image", `linear-gradient(red, ${keyword})`],
+            ["outline-color", `color-mix(in srgb, ${keyword}, red)`],
+            ["outline", `solid rgb(from ${keyword} r g b)`],
+        ]) {
+            println(`${property}: ${value} supported=${CSS.supports(property, value)}`);
+        }
+
+        target.style.outline = `5px auto ${keyword}`;
+        println(`specified outline: ${target.style.outline}`);
+        println(`specified outline-color: ${target.style.outlineColor}`);
+        reference.style.outline = "5px auto AccentColor";
+        for (const scheme of ["light", "dark"]) {
+            target.style.colorScheme = reference.style.colorScheme = scheme;
+            target.style.accentColor = "red";
+            const accent = color(reference);
+            println(`${scheme} outline: ${getComputedStyle(target).outline === `${accent} auto 5px`}`);
+            println(`${scheme} outline-color: ${color(target) === accent}`);
+        }
+
+        target.style.outline = "2px solid black";
+        target.style.outlineColor = keyword;
+        println(`solid: ${getComputedStyle(target).outline === `${color(reference)} solid 2px`}`);
+        child.style.color = "green";
+        println(`initial: ${color(child) === getComputedStyle(child).color}`);
+        child.style.outlineColor = "inherit";
+        println(`inherited: ${color(child) === color(reference)}`);
+
+        const accent = color(reference);
+        child.style.setProperty("--ring", keyword);
+        child.style.outlineColor = "var(--ring)";
+        child.style.backgroundColor = "var(--ring)";
+        child.style.setProperty("--registered", keyword);
+        const style = getComputedStyle(child);
+        println(`var() in outline-color: ${style.outlineColor === accent}`);
+        println(`var() in background-color: ${style.backgroundColor}`);
+        println(`registered color: ${style.getPropertyValue("--registered")}`);
+
+        const midpoint = (element, animation) => {
+            if (!animation)
+                return null;
+            animation.pause();
+            animation.currentTime = 500;
+            const result = color(element);
+            animation.cancel();
+            return result;
+        };
+        const animate = (element, from) =>
+            midpoint(element, element.animate({ outlineColor: [from, "red"] }, 1000));
+        const transition = (element, to) => {
+            element.style.outlineColor = "red";
+            getComputedStyle(element).outlineColor;
+            element.style.transition = "outline-color 1s linear";
+            element.style.outlineColor = to;
+            return midpoint(element, element.getAnimations()[0]);
+        };
+        const report = (name, sample) => {
+            const actual = sample(target, keyword);
+            const expected = sample(reference, accent);
+            const interpolated = actual !== null && actual !== accent && actual !== "rgb(255, 0, 0)";
+            println(`${name}: ${interpolated && actual === expected}`);
+        };
+        report("animation", animate);
+        report("transition", transition);
+    });
+</script>

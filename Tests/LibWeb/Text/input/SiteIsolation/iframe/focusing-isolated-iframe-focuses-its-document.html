@@ -36,6 +36,7 @@
         let reply = nextMessage();
         iframe.focus();
         println(`iframe.focus(): iframe is the top document's active element: ${document.activeElement === iframe}`);
+        println(`iframe: focus=${iframe.matches(":focus")} visible=${iframe.matches(":focus-visible")}`);
         print(await reply);
         println(`top hasFocus: ${document.hasFocus()}`);
 

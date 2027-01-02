@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    :focus { --focused: yes; }
+    :focus-visible { --visible: yes; }
+</style>
+<button>First</button>
+<iframe srcdoc="<button>Inside</button>"></iframe>
+<object tabindex="0">Fallback</object>
+<script>
+    promiseTest(async () => {
+        await new Promise(resolve => window.addEventListener("load", resolve, { once: true }));
+        const button = document.querySelector("button");
+        const frame = document.querySelector("iframe");
+        const object = document.querySelector("object");
+        function report(name, element) {
+            const style = getComputedStyle(element);
+            const focused = style.getPropertyValue("--focused") === "yes";
+            const visible = style.getPropertyValue("--visible") === "yes";
+            println(`${name}: active=${document.activeElement === element} focus=${element.matches(":focus")}/${focused} visible=${element.matches(":focus-visible")}/${visible}`);
+        }
+
+        button.focus();
+        frame.focus({ focusVisible: true });
+        report("iframe", frame);
+        frame.contentDocument.querySelector("button").focus();
+        report("inside iframe", frame);
+
+        object.focus({ focusVisible: true });
+        report("fallback", object);
+        await new Promise(resolve => {
+            object.onload = resolve;
+            object.data = "about:blank";
+        });
+        report("embedded document", object);
+        await new Promise(resolve => {
+            // An invalid URL fires error just before the object switches back to its fallback content.
+            object.onerror = () => requestAnimationFrame(resolve);
+            object.data = "http://[";
+        });
+        report("fallback again", object);
+    });
+</script>

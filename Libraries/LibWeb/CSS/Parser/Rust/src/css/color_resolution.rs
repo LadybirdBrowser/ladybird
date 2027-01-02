@@ -478,6 +478,13 @@ fn accent_color_text(_dark: bool) -> Rgba {
     rgb(0, 0, 0)
 }
 
+/// The color of automatic outlines.
+// AD-HOC: No spec defines the -webkit-focus-ring-color keyword. Only outline-color accepts it, and resolves it to this
+//         color, since style sheets that many pages use draw their focus outlines with it.
+pub fn focus_ring_color() -> Rgba {
+    accent_color(false)
+}
+
 fn active_text(dark: bool) -> Rgba {
     if dark { rgb(213, 97, 82) } else { rgb(255, 0, 0) }
 }
@@ -1599,12 +1606,11 @@ pub fn to_color(value: &StyleValueData, input: &ColorResolutionInput) -> Option<
     match value {
         // Port of KeywordStyleValue::to_color(); an unset scheme falls back to Light, matching
         // the C++ value_or(PreferredColorScheme::Light).
-        StyleValueData::Keyword { keyword: code } => {
-            if *code == keyword::CURRENTCOLOR {
-                return Some(input.current_color.unwrap_or(Rgba::BLACK));
-            }
-            system_color_for_keyword(*code, input.dark())
-        }
+        StyleValueData::Keyword { keyword: code } => match *code {
+            keyword::CURRENTCOLOR => Some(input.current_color.unwrap_or(Rgba::BLACK)),
+            keyword::_WEBKIT_FOCUS_RING_COLOR => Some(focus_ring_color()),
+            _ => system_color_for_keyword(*code, input.dark()),
+        },
         StyleValueData::ColorFunction { .. } => color_function_to_color(value, input),
         StyleValueData::ColorMix { .. } => color_mix_to_color(value, input),
         // https://drafts.csswg.org/css-color-5/#contrast-color

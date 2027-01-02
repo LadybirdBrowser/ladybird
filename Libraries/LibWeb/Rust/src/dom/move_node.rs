@@ -41,7 +41,8 @@ use super::tree_version::bump_dom_tree_version;
 use crate::css::element_states::element_matches_state;
 use crate::css::state_invalidation::{
     invalidate_after_focused_element_keyboard_input_change, invalidate_after_read_write_state_change,
-    invalidate_after_subtree_holding_a_state_source_left, subtree_holds_focus_within_source,
+    invalidate_after_subtree_holding_a_state_source_left, invalidate_shadow_host_focus_after_move,
+    subtree_holds_focus_within_source,
 };
 use crate::css::style::departure_walk::record_element_moved;
 use crate::css::style::input_types::StateFact;
@@ -375,6 +376,7 @@ fn move_node_in_tree(
     }
     // NB: Refresh lookup caches before moving steps can query the completed tree change.
     document::subtree_was_moved(tree, node.document(), node, old_parent_root);
+    invalidate_shadow_host_focus_after_move(tree, node, old_parent_root);
     if holds_a_propagating_state_source {
         invalidate_after_subtree_holding_a_state_source_left(node, old_assigned_slot.unwrap_or(old_parent));
     }

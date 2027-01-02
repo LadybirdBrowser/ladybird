@@ -1,0 +1,25 @@
+outline: 5px auto -WebKit-Focus-Ring-Color supported=true
+outline-color: -WebKit-Focus-Ring-Color supported=true
+outline: red solid -WebKit-Focus-Ring-Color supported=false
+color: -WebKit-Focus-Ring-Color supported=false
+background-color: -WebKit-Focus-Ring-Color supported=false
+border: solid -WebKit-Focus-Ring-Color supported=false
+box-shadow: 0 0 1px -WebKit-Focus-Ring-Color supported=false
+fill: -WebKit-Focus-Ring-Color supported=false
+background-image: linear-gradient(red, -WebKit-Focus-Ring-Color) supported=false
+outline-color: color-mix(in srgb, -WebKit-Focus-Ring-Color, red) supported=false
+outline: solid rgb(from -WebKit-Focus-Ring-Color r g b) supported=false
+specified outline: -webkit-focus-ring-color auto 5px
+specified outline-color: -webkit-focus-ring-color
+light outline: true
+light outline-color: true
+dark outline: true
+dark outline-color: true
+solid: true
+initial: true
+inherited: true
+var() in outline-color: true
+var() in background-color: rgba(0, 0, 0, 0)
+registered color: rgb(0, 128, 0)
+animation: true
+transition: true
