@@ -8,29 +8,29 @@
 //! InternalGamepad, the virtual gamepad that tests drive.
 
 use core::cell::Cell;
-use core::ffi::c_void;
 
-use ak::Span;
 use libjs_rust::api::Trace;
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::internals::internals::{ask_test_client, tell_test_client};
+use crate::ipc_types::Web_Gamepad_VirtualGamepad as VirtualGamepad;
+use crate::ipc_types::web_content_test_client::messages::{
+    CreateVirtualGamepad, DisconnectVirtualGamepad, GetVirtualGamepadReceivedRumbleEffects,
+    GetVirtualGamepadReceivedRumbleEffectsResponse, SetVirtualGamepadAxis, SetVirtualGamepadButton,
+};
+pub(crate) use crate::ipc_types::{
+    Web_Gamepad_ReceivedDualRumbleEffect as ReceivedDualRumbleEffect,
+    Web_Gamepad_ReceivedTriggerRumbleEffect as ReceivedTriggerRumbleEffect,
+};
 use crate::page::page_client::CppPageClient;
-pub(crate) use crate::page::page_client::{ReceivedDualRumbleEffect, ReceivedTriggerRumbleEffect};
 
 #[derive(Trace)]
 pub(crate) struct InternalGamepad {
     page_client: CppPageClient,
-    #[gc(untraced)]
-    handle: u32,
-    #[gc(untraced)]
-    buttons: Box<[i32]>,
-    #[gc(untraced)]
-    axes: Box<[i32]>,
-    #[gc(untraced)]
-    triggers: Box<[i32]>,
+    #[gc(untraced = "it holds no GC cells")]
+    gamepad: VirtualGamepad,
     #[gc(untraced)]
     disconnected: Cell<bool>,
 }
@@ -44,42 +44,57 @@ impl Wrappable for InternalGamepad {
 }
 
 impl InternalGamepad {
+    pub(super) fn create(cx: &BrandedCallContext<'_>, page_client: CppPageClient) -> WebIdlResult<Ref<Self>> {
+        let response = ask_test_client(cx, |_| CreateVirtualGamepad {})?;
+        Ok(allocate(cx.vm(), |_| Self {
+            page_client,
+            gamepad: response.virtual_gamepad.expect("the Browser makes virtual gamepads"),
+            disconnected: Cell::new(false),
+        }))
+    }
+
     pub(crate) fn buttons(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Vec<i32>> {
-        Ok(self.buttons.to_vec())
+        Ok(self.gamepad.buttons.clone())
     }
 
     pub(crate) fn axes(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Vec<i32>> {
-        Ok(self.axes.to_vec())
+        Ok(self.gamepad.axes.clone())
     }
 
     pub(crate) fn triggers(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Vec<i32>> {
-        Ok(self.triggers.to_vec())
+        Ok(self.gamepad.triggers.clone())
     }
 
-    pub(crate) fn set_button(&self, _: &BrandedCallContext<'_>, button: i32, down: bool) -> WebIdlResult<()> {
-        self.page_client.set_virtual_gamepad_button(self.handle, button, down);
-        Ok(())
+    pub(crate) fn set_button(&self, cx: &BrandedCallContext<'_>, button: i32, down: bool) -> WebIdlResult<()> {
+        let handle = self.gamepad.handle;
+        tell_test_client(cx, |_| SetVirtualGamepadButton { handle, button, down })
     }
 
-    pub(crate) fn set_axis(&self, _: &BrandedCallContext<'_>, axis: i32, value: i16) -> WebIdlResult<()> {
-        self.page_client.set_virtual_gamepad_axis(self.handle, axis, value);
-        Ok(())
+    pub(crate) fn set_axis(&self, cx: &BrandedCallContext<'_>, axis: i32, value: i16) -> WebIdlResult<()> {
+        let handle = self.gamepad.handle;
+        tell_test_client(cx, |_| SetVirtualGamepadAxis { handle, axis, value })
+    }
+
+    fn received_rumble_effects(
+        &self,
+        cx: &BrandedCallContext<'_>,
+    ) -> WebIdlResult<GetVirtualGamepadReceivedRumbleEffectsResponse> {
+        let handle = self.gamepad.handle;
+        ask_test_client(cx, |_| GetVirtualGamepadReceivedRumbleEffects { handle })
     }
 
     pub(crate) fn get_received_rumble_effects(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
     ) -> WebIdlResult<Vec<ReceivedDualRumbleEffect>> {
-        let effects = self.page_client.virtual_gamepad_received_rumble_effects(self.handle);
-        Ok(effects.dual_rumble_effects)
+        Ok(self.received_rumble_effects(cx)?.dual_rumble_effects)
     }
 
     pub(crate) fn get_received_rumble_trigger_effects(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
     ) -> WebIdlResult<Vec<ReceivedTriggerRumbleEffect>> {
-        let effects = self.page_client.virtual_gamepad_received_rumble_effects(self.handle);
-        Ok(effects.trigger_rumble_effects)
+        Ok(self.received_rumble_effects(cx)?.trigger_rumble_effects)
     }
 
     pub(crate) fn disconnect(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
@@ -88,26 +103,12 @@ impl InternalGamepad {
     }
 
     pub(super) fn disconnect_if_connected(&self) {
-        if !self.disconnected.replace(true) {
-            self.page_client.disconnect_virtual_gamepad(self.handle);
+        if self.disconnected.replace(true) {
+            return;
+        }
+        if let Some(connection) = self.page_client.test_connection() {
+            let handle = self.gamepad.handle;
+            connection.post(DisconnectVirtualGamepad { handle });
         }
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_internal_gamepad_create(
-    page_client: &LentCppCell<cpp_class::PageClient>,
-    handle: u32,
-    buttons: Span<'_, i32>,
-    axes: Span<'_, i32>,
-    triggers: Span<'_, i32>,
-) -> *mut c_void {
-    cell_into_abi(allocate(page_client.vm(), |_| InternalGamepad {
-        page_client: CppPageClient::from_lent(page_client),
-        handle,
-        buttons: buttons.as_slice().into(),
-        axes: axes.as_slice().into(),
-        triggers: triggers.as_slice().into(),
-        disconnected: Cell::new(false),
-    }))
 }

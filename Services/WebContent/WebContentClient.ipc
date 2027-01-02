@@ -334,7 +334,7 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_change_screen_wake_lock_state(Web::PageId page_id, Web::ScreenWakeLockState wake_lock_state) =|
 
     [RustSender] did_start_using_gamepads(Web::PageId page_id) =|
-    gamepad_play_effect(Web::Gamepad::GamepadHandle handle, Web::Gamepad::GamepadEffect effect) =|
+    [RustSender] gamepad_play_effect(Web::Gamepad::GamepadHandle handle, Web::Gamepad::GamepadEffect effect) =|
     [RustSender] gamepad_stop_effects(Web::Gamepad::GamepadHandle handle) =|
 
     did_output_js_console_message(Web::PageId page_id, WebView::ConsoleOutput console_output) =|

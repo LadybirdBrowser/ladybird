@@ -311,9 +311,6 @@ static Utf16String dump_string_to_utf16(String const& string)
 extern "C" {
 // Implemented in Bindings/Rust/src/html/script_compilation.rs.
 bool web_html_compiled_script_cache_contains(FlatPtr partition, FlatPtr url_without_fragment, bool is_module, size_t line_number_offset);
-
-// Implemented in Bindings/Rust/src/internals/internal_gamepad.rs.
-GC::ForeignCell* web_internal_gamepad_create(PageClient&, Gamepad::GamepadHandle, ReadonlySpan<i32> buttons, ReadonlySpan<i32> axes, ReadonlySpan<i32> triggers);
 }
 
 // The UI process answers with the snapshot that holds the change; resolving in a task on the permissions task source lets
@@ -1524,14 +1521,6 @@ void web_internals_deliver_audio_frames_while_main_thread_is_blocked(MediaCaptur
 MediaCapture::MediaStreamTrack* web_internals_create_encoded_video_track(ReadonlyBytes media, bool answers_key_frame_requests)
 {
     return create_encoded_video_track(media, answers_key_frame_requests).ptr();
-}
-
-GC::ForeignCell* web_internals_connect_virtual_gamepad(HTML::Window& window)
-{
-    auto virtual_gamepad = window.page().client().create_virtual_gamepad();
-    VERIFY(virtual_gamepad.has_value());
-    GC::Ref gamepad = *web_internal_gamepad_create(window.page().client(), virtual_gamepad->handle, virtual_gamepad->buttons, virtual_gamepad->axes, virtual_gamepad->triggers);
-    return gamepad.ptr();
 }
 
 static Optional<bool> optional_bool(bool const* value)

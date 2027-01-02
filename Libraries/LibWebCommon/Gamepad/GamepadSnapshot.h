@@ -54,8 +54,6 @@ struct WEBCOMMON_API GamepadTriggerRumbleEffect {
     u32 duration { 0 };
 };
 
-using GamepadEffect = Variant<GamepadDualRumbleEffect, GamepadTriggerRumbleEffect>;
-
 struct WEBCOMMON_API GamepadConnectedEvent {
     GamepadDescription description;
 };
@@ -74,11 +72,6 @@ struct WEBCOMMON_API ReceivedDualRumbleEffect {
 struct WEBCOMMON_API ReceivedTriggerRumbleEffect {
     u16 left_rumble { 0 };
     u16 right_rumble { 0 };
-};
-
-struct WEBCOMMON_API ReceivedRumbleEffects {
-    Vector<ReceivedDualRumbleEffect> dual_rumble_effects;
-    Vector<ReceivedTriggerRumbleEffect> trigger_rumble_effects;
 };
 
 struct WEBCOMMON_API VirtualGamepad {

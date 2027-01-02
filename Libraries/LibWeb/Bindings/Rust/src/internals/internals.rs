@@ -490,7 +490,6 @@ unsafe extern "C" {
         media: ak::Span<'_, u8>,
         answers_key_frame_requests: bool,
     ) -> *mut c_void;
-    fn web_internals_connect_virtual_gamepad(window: *mut c_void) -> *mut c_void;
     fn web_internals_trigger_now_playing_action_for_testing(
         window: *mut c_void,
         action: MediaSessionAction,
@@ -834,7 +833,10 @@ fn test_client(cx: &BrandedCallContext<'_>) -> WebIdlResult<CppConnection> {
     connection.ok_or_else(|| Exception::dom("InvalidStateError", "The browser does not run tests"))
 }
 
-fn tell_test_client<Message>(cx: &BrandedCallContext<'_>, message: impl FnOnce(u64) -> Message) -> WebIdlResult<()>
+pub(super) fn tell_test_client<Message>(
+    cx: &BrandedCallContext<'_>,
+    message: impl FnOnce(u64) -> Message,
+) -> WebIdlResult<()>
 where
     Message: EndpointMessage<Endpoint = web_content_test_client::Endpoint>,
 {
@@ -842,7 +844,7 @@ where
     Ok(())
 }
 
-fn ask_test_client<Request>(
+pub(super) fn ask_test_client<Request>(
     cx: &BrandedCallContext<'_>,
     request: impl FnOnce(u64) -> Request,
 ) -> WebIdlResult<Request::Response>
@@ -5103,8 +5105,7 @@ impl Internals {
     }
 
     pub(crate) fn connect_virtual_gamepad(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<InternalGamepad>> {
-        // SAFETY: The window is live, and C++ returns a live InternalGamepad.
-        let gamepad = unsafe { cell_from_abi(web_internals_connect_virtual_gamepad(self.window.as_ptr())) };
+        let gamepad = InternalGamepad::create(cx, self.window.page_client())?;
         self.gamepads.borrow_mut(cx.vm()).push(gamepad);
         Ok(gamepad)
     }
