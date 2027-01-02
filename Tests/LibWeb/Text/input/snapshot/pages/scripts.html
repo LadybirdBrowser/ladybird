@@ -1,0 +1,43 @@
+<!doctype html>
+<html>
+    <head>
+        <meta charset="utf-8" />
+        <title>Scripts</title>
+    </head>
+    <body>
+        <script id="inline">
+            window.runs = (window.runs ?? 0) + 1;
+        </script>
+        <script id="notYet" type="text/plain">
+            window.lateRuns = (window.lateRuns ?? 0) + 1;
+        </script>
+        <script>
+            // A script runs once, also if it is put somewhere else after loading. One that did not run yet still can.
+            const byScript = document.createElement("script"),
+                outside = document.createElement("script"),
+                external = document.createElement("script");
+            byScript.textContent = "window.runsByScript = (window.runsByScript ?? 0) + 1";
+            outside.textContent = "window.runsOfOneOutside = (window.runsOfOneOutside ?? 0) + 1";
+            external.src = "data:text/javascript,window.runsOfFile = (window.runsOfFile ?? 0) + 1";
+            document.head.append(byScript, external);
+            let loads = 0;
+            external.onload = () => ++loads;
+            const runs = () => [window.runs, window.runsByScript, window.runsOfFile, loads];
+            function isReadyFor(step) {
+                return step !== "save" || loads === 1;
+            }
+            function afterLoad() {
+                const before = [...runs(), window.lateRuns ?? 0, window.runsOfOneOutside ?? 0];
+                document.body.append(inline, byScript, external, outside);
+                notYet.type = "";
+                document.body.append(notYet);
+                return { before };
+            }
+            function later() {
+                return { moved: runs(), thatDidNotRunBefore: [window.lateRuns, window.runsOfOneOutside] };
+            }
+        </script>
+        <script src="../../include.js"></script>
+        <script src="saved-page.js"></script>
+    </body>
+</html>

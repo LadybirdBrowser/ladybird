@@ -1,0 +1,114 @@
+<!doctype html>
+<!-- a comment before the document element -->
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <title>A static page</title>
+        <style>
+            body {
+                font: 16px/1.5 sans-serif;
+                margin: 20px;
+                color: #223;
+            }
+            h1 {
+                color: rebeccapurple;
+                border-bottom: 2px solid currentColor;
+            }
+            .box {
+                display: inline-block;
+                width: 120px;
+                padding: 10px;
+                background: linear-gradient(red, gold);
+                border-radius: 8px;
+            }
+            .box:nth-child(2n) {
+                transform: rotate(3deg);
+            }
+            ul li::marker {
+                color: teal;
+            }
+            @media (min-width: 100px) {
+                p {
+                    letter-spacing: 1px;
+                }
+            }
+            :root {
+                --accent: rgb(1, 2, 3);
+            }
+            .accent {
+                color: var(--accent);
+            }
+        </style>
+    </head>
+    <body class="a b">
+        <main>
+            <h1 id="top">Heading é — ünïcode 漢字</h1>
+            <p>
+                Some <b>bold</b>, <i>italic</i> and
+                <span style="color: green; text-decoration: underline">inline styled</span> text.
+            </p>
+            <!-- a comment -->
+            <div class="box">one</div>
+            <div class="box">two</div>
+            <div class="box">three</div>
+            <ul>
+                <li>first</li>
+                <li>second <a href="https://example.org/?a=1&amp;b=2" title='a "quoted" title'>a link</a></li>
+            </ul>
+            <table border="1">
+                <tr>
+                    <td>1</td>
+                    <td>
+                        2
+                        <tr>
+                            <td colspan="2">3</td>
+                        </tr>
+                    </td>
+                </tr>
+            </table>
+            <p class="accent">styled by a variable</p>
+            <pre>
+  kept   spaces
+</pre
+            >
+        </main>
+        <script>
+            const styles = {
+                body: ["font-size", "line-height", "margin-top", "color"],
+                h1: ["color", "border-bottom-width", "border-bottom-style"],
+                ".box": ["display", "width", "height", "background-image", "border-top-left-radius", "transform"],
+                ".box:nth-child(2n)": ["transform"],
+                "ul li::marker": ["color"],
+                p: ["letter-spacing"],
+                span: ["color", "text-decoration-line"],
+                b: ["font-weight"],
+                td: ["border-top-width", "border-top-style"],
+                a: ["color"],
+                ".accent": ["color", "--accent"],
+                pre: ["white-space"],
+            };
+            function afterLoad() {
+                const result = {
+                    nodes: Array.from(document.childNodes, node => `${node.nodeName} ${node.nodeValue ?? ""}`.trim()),
+                    mode: document.compatMode,
+                    language: document.documentElement.lang,
+                    title: document.title,
+                    "class of body": document.body.className,
+                };
+                const lines = document.querySelector("main").innerHTML.split("\n");
+                for (const [index, line] of lines.entries()) result[`line ${index} of markup`] = line;
+                for (const [selector, names] of Object.entries(styles)) {
+                    const [originatingElement, pseudoElement] = selector.split("::");
+                    const style = getComputedStyle(
+                        document.querySelector(originatingElement),
+                        pseudoElement && `::${pseudoElement}`
+                    );
+                    result[`style of ${selector}`] = names.map(name => `${name}: ${style.getPropertyValue(name)}`);
+                }
+                return result;
+            }
+        </script>
+        <script src="../../include.js"></script>
+        <script src="saved-page.js"></script>
+    </body>
+</html>

@@ -1,0 +1,1 @@
+The registry got: first, second, third

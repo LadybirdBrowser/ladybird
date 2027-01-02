@@ -1,0 +1,46 @@
+afterLoad, nodes: ["html","#comment  a comment before the document element","HTML"]
+afterLoad, mode: "CSS1Compat"
+afterLoad, language: "en"
+afterLoad, title: "A static page"
+afterLoad, class of body: "a b"
+afterLoad, line 0 of markup: ""
+afterLoad, line 1 of markup: "            <h1 id=\"top\">Heading é — ünïcode 漢字</h1>"
+afterLoad, line 2 of markup: "            <p>"
+afterLoad, line 3 of markup: "                Some <b>bold</b>, <i>italic</i> and"
+afterLoad, line 4 of markup: "                <span style=\"color: green; text-decoration: underline\">inline styled</span> text."
+afterLoad, line 5 of markup: "            </p>"
+afterLoad, line 6 of markup: "            <!-- a comment -->"
+afterLoad, line 7 of markup: "            <div class=\"box\">one</div>"
+afterLoad, line 8 of markup: "            <div class=\"box\">two</div>"
+afterLoad, line 9 of markup: "            <div class=\"box\">three</div>"
+afterLoad, line 10 of markup: "            <ul>"
+afterLoad, line 11 of markup: "                <li>first</li>"
+afterLoad, line 12 of markup: "                <li>second <a href=\"https://example.org/?a=1&amp;b=2\" title=\"a &quot;quoted&quot; title\">a link</a></li>"
+afterLoad, line 13 of markup: "            </ul>"
+afterLoad, line 14 of markup: "            <table border=\"1\">"
+afterLoad, line 15 of markup: "                <tbody><tr>"
+afterLoad, line 16 of markup: "                    <td>1</td>"
+afterLoad, line 17 of markup: "                    <td>"
+afterLoad, line 18 of markup: "                        2"
+afterLoad, line 19 of markup: "                        </td></tr><tr>"
+afterLoad, line 20 of markup: "                            <td colspan=\"2\">3</td>"
+afterLoad, line 21 of markup: "                        </tr>"
+afterLoad, line 22 of markup: "                    "
+afterLoad, line 23 of markup: "                "
+afterLoad, line 24 of markup: "            </tbody></table>"
+afterLoad, line 25 of markup: "            <p class=\"accent\">styled by a variable</p>"
+afterLoad, line 26 of markup: "            <pre>  kept   spaces"
+afterLoad, line 27 of markup: "</pre>"
+afterLoad, line 28 of markup: "        "
+afterLoad, style of body: ["font-size: 16px","line-height: 24px","margin-top: 20px","color: rgb(34, 34, 51)"]
+afterLoad, style of h1: ["color: rgb(102, 51, 153)","border-bottom-width: 2px","border-bottom-style: solid"]
+afterLoad, style of .box: ["display: inline-block","width: 120px","height: 24px","background-image: linear-gradient(rgb(255, 0, 0), rgb(255, 215, 0))","border-top-left-radius: 8px","transform: none"]
+afterLoad, style of .box:nth-child(2n): ["transform: matrix(0.99863, 0.052336, -0.052336, 0.99863, 0, 0)"]
+afterLoad, style of ul li::marker: ["color: rgb(0, 128, 128)"]
+afterLoad, style of p: ["letter-spacing: 1px"]
+afterLoad, style of span: ["color: rgb(0, 128, 0)","text-decoration-line: underline"]
+afterLoad, style of b: ["font-weight: 700"]
+afterLoad, style of td: ["border-top-width: 1px","border-top-style: inset"]
+afterLoad, style of a: ["color: rgb(0, 0, 238)"]
+afterLoad, style of .accent: ["color: rgb(1, 2, 3)","--accent: rgb(1, 2, 3)"]
+afterLoad, style of pre: ["white-space: pre"]

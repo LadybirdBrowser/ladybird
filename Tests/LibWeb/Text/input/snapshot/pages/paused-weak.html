@@ -1,0 +1,64 @@
+<!doctype html>
+<html>
+    <head>
+        <meta charset="utf-8" />
+        <title>Paused functions with objects that they are done with</title>
+    </head>
+    <body>
+        <script>
+            const cache = new WeakMap(),
+                seen = new WeakSet(),
+                refs = [];
+            let release = [],
+                results = [];
+            const wait = () => new Promise(resolve => release.push(resolve));
+            async function done(name) {
+                const key = { name };
+                cache.set(key, name);
+                seen.add(key);
+                refs.push(new WeakRef(key));
+                const size = [key].length;
+                await wait();
+                return name + size;
+            }
+            async function needs(name) {
+                const key = { name };
+                cache.set(key, name);
+                seen.add(key);
+                refs.push(new WeakRef(key));
+                await wait();
+                return [cache.get(key), seen.has(key), key.name].join();
+            }
+            function* steps() {
+                cache.set({ temporary: true }, 1);
+                const kept = {};
+                cache.set(kept, "kept");
+                yield 1;
+                yield cache.get(kept);
+            }
+            async function* many() {
+                for (const item of [{ n: 1 }, { n: 2 }]) {
+                    cache.set(item, item.n);
+                    refs.push(new WeakRef(item));
+                    yield item.n;
+                }
+            }
+            for (const f of [done, needs]) f(f.name).then(result => results.push(result));
+            const generator = steps();
+            generator.next();
+            const items = many();
+            items.next();
+            window.afterLoad = () => {
+                for (const go of release) go();
+                return [generator.next().value, refs[1].deref()?.name];
+            };
+            window.later = () => {
+                items.next().then(({ value }) => results.push(value));
+                return results.join(" | ");
+            };
+            window.evenLater = () => results.join(" | ");
+        </script>
+        <script src="../../include.js"></script>
+        <script src="saved-page.js"></script>
+    </body>
+</html>

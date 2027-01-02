@@ -1,0 +1,3 @@
+afterLoad, before: [1,1,1,1,0,0]
+later, moved: [1,1,1,1]
+later, thatDidNotRunBefore: [1,1]

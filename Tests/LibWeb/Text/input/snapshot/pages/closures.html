@@ -1,0 +1,223 @@
+<!doctype html>
+<html>
+    <head>
+        <meta charset="utf-8" />
+        <title>Closures</title>
+    </head>
+    <body>
+        <p id="attribute" title="of p" onclick="this.dataset.said = title + ' ' + typeof makeAll">attribute</p>
+        <script>
+            // Variables of the same name in every sort of scope, and functions that only one of them is right for.
+            let x = "global let";
+            var v = "global var";
+            const all = [];
+            function makeAll(p, q = () => p + x) {
+                let x = "body",
+                    unused = "nobody asks for this";
+                var v = "function var";
+                all.push(function body() {
+                    return [x, v, p];
+                }, q);
+                {
+                    let x = "block",
+                        also = 1;
+                    all.push(
+                        () => x,
+                        () => {
+                            let inner = also;
+                            {
+                                let x = "inner";
+                                return x + inner;
+                            }
+                        }
+                    );
+                    {
+                        let x = "block in block";
+                        all.push(() => [x, also++]);
+                    }
+                }
+                for (let i = 0, x = "head"; i < 3; ++i) {
+                    let doubled = i * 2;
+                    all.push(() => [i++, x, doubled]);
+                }
+                for (const x of ["of a", "of b"]) all.push(() => x);
+                for (const x in { "in a": 1 }) all.push(() => x);
+                try {
+                    throw new Error("caught");
+                } catch ({ message: x, stack }) {
+                    all.push(() => x);
+                }
+                try {
+                    throw "simple";
+                } catch (x) {
+                    var x2 = x;
+                    all.push(() => x + x2);
+                }
+                switch (1) {
+                    case 1:
+                        let x = "switch";
+                        all.push(() => x);
+                }
+                all.push(
+                    (function own() {
+                        return () => typeof own;
+                    })(),
+                    function own2(n) {
+                        return n ? own2(n - 1) + 1 : 0;
+                    }
+                );
+                all.push(
+                    () => arguments.length + "/" + this.tag,
+                    () => new.target
+                );
+                label: {
+                    let x = "labelled";
+                    function hoisted() {
+                        return x;
+                    }
+                    all.push(hoisted);
+                }
+                return () => ((x += "!"), (v += "?"), [x, v]);
+            }
+            const touch = makeAll.call({ tag: "this of makeAll" }, "parameter");
+            function withEval(a) {
+                let x = "beside an eval",
+                    b = 2;
+                const run = code => eval(code);
+                eval("var fromEval = 'made by eval'; all.push(() => fromEval + x)");
+                return run;
+            }
+            const run = withEval(1);
+            const object = {
+                x: "of the object",
+                get y() {
+                    return x + this.x;
+                },
+            };
+            let inWith;
+            new Function("object", "all", "with (object) { let z = 'beside with'; all.push(() => x + z); }")(
+                object,
+                all
+            );
+            const dynamic = new Function("a", "b = a + 1", "let x = a * b; return () => [x++, b, typeof makeAll]")(3);
+            class Base {
+                #secret = 1;
+                static #count = 0;
+                static made() {
+                    return Base.#count;
+                }
+                constructor() {
+                    ++Base.#count;
+                }
+                #raise(by) {
+                    this.#secret += by;
+                    return this.#secret;
+                }
+                bump() {
+                    return this.#raise(2);
+                }
+                get secret() {
+                    return this.#secret;
+                }
+                set secret(value) {
+                    this.#secret = value;
+                }
+                static {
+                    this.block = () => [x, Base.#count];
+                }
+                has(o) {
+                    return #secret in o;
+                }
+            }
+            class Derived extends Base {
+                x = "field";
+                ["comp" + "uted"] = () => [this.x, super.bump()];
+                #secret = "of Derived";
+                own() {
+                    return this.#secret + super.secret;
+                }
+                static s = () => this.name;
+            }
+            const base = new Base(),
+                derived = new Derived();
+            const Later = () => {
+                const x = "class in arrow";
+                return class {
+                    #p = x;
+                    read = () => this.#p + x;
+                    again() {
+                        return new this.constructor().read();
+                    }
+                };
+            };
+            const later1 = new (Later())();
+            const bound = function (...rest) {
+                return [this.k, ...rest];
+            }.bind({ k: "bound" }, 1);
+            const tag = strings => strings,
+                site = () => tag`a${1}b`,
+                first = site();
+            const method = {
+                m() {
+                    return super.toString === Object.prototype.toString;
+                },
+                ["n" + 1]: async function () {
+                    return x;
+                },
+            };
+            const counters = Array.from({ length: 5 }, (_, i) => {
+                let n = i;
+                return { up: () => ++n, get: () => n };
+            });
+            counters[2].up();
+            window.afterLoad = () => {
+                attribute.click();
+                const said = all.map(f => {
+                    try {
+                        return JSON.stringify(f()) + "";
+                    } catch (e) {
+                        return String(e);
+                    }
+                });
+                return {
+                    said,
+                    touch: [touch(), touch()],
+                    recursion: all.find(f => f.name === "own2")(5),
+                    run: [
+                        run("x"),
+                        run("a + b"),
+                        run("b++"),
+                        run("b"),
+                        run("typeof fromEval"),
+                        run("var later = x; later"),
+                    ],
+                    x,
+                    v,
+                    y: object.y,
+                    dynamic: [dynamic(), dynamic()],
+                    base: [
+                        base.bump(),
+                        base.secret,
+                        (base.secret = 9),
+                        base.bump(),
+                        base.has(derived),
+                        base.has({}),
+                        Base.made(),
+                        Base.block(),
+                    ],
+                    derived: [derived.computed(), derived.own(), Derived.s(), new Derived().own(), Base.made()],
+                    later: [later1.read(), later1.again()],
+                    bound: bound(2),
+                    site: [site() === first, first.raw.join()],
+                    method: method.m(),
+                    counters: counters.map(c => c.up() + c.get()),
+                    attribute: attribute.dataset.said,
+                    names: [touch.name, dynamic.name, Base.name, makeAll.length, method.n1.name, bound.name],
+                    text: [String(all[2]), String(Base).length],
+                };
+            };
+        </script>
+        <script src="../../include.js"></script>
+        <script src="saved-page.js"></script>
+    </body>
+</html>
