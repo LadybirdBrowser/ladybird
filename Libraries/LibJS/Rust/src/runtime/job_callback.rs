@@ -68,3 +68,14 @@ pub fn call_job_callback(
     // 2. Return ? Call(jobCallback.[[Callback]], V, argumentsList).
     call_function_object(vm, job_callback.callback(), this_value, arguments_list)
 }
+
+#[inline]
+pub(super) fn uses_default_job_callbacks(vm: &Vm) -> bool {
+    core::ptr::fn_addr_eq(
+        vm.host_make_job_callback(),
+        make_job_callback as crate::interpreter::vm::HostMakeJobCallback,
+    ) && core::ptr::fn_addr_eq(
+        vm.host_call_job_callback(),
+        call_job_callback as crate::interpreter::vm::HostCallJobCallback,
+    )
+}

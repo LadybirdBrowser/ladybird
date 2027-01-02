@@ -21,6 +21,7 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::native_function::{NativeClosure, NativeFunction};
 use crate::runtime::promise::Promise;
+use crate::runtime::promise_resolving_function::PromiseResolvingFunction;
 use crate::runtime::realm::Realm;
 use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
 
@@ -34,8 +35,8 @@ pub struct PromiseCapability {
     reject: NullableMember<FunctionObject>,
     /// The realm of the resolving functions, for a capability that has not created them.
     realm: NullableMember<Realm>,
-    #[gc(untraced)]
-    padding: u32,
+    /// [[AlreadyResolved]] until the resolving functions are created.
+    already_resolved: Cell<bool>,
 }
 
 const _: () = assert!(size_of::<PromiseCapability>() == 32);
@@ -55,13 +56,12 @@ impl PromiseCapability {
             resolve: NullableMember::new(Some(resolve)),
             reject: NullableMember::new(Some(reject)),
             realm: NullableMember::new(None),
-            padding: 0,
+            already_resolved: Cell::new(false),
         })
     }
 
     /// OPTIMIZATION: A capability whose [[Resolve]] and [[Reject]] no script can reach does not need them to be functions,
-    ///               which take more time to create than the rest of a reaction together. Whoever uses this capability
-    ///               settles `promise` directly, once, from within `realm`, or creates the functions there.
+    ///               so long as we create them before passing either to script or the host.
     pub fn create_for_promise_without_resolving_functions(
         vm: &Vm,
         realm: Gc<Realm>,
@@ -73,7 +73,7 @@ impl PromiseCapability {
             resolve: NullableMember::new(None),
             reject: NullableMember::new(None),
             realm: NullableMember::new(Some(realm)),
-            padding: 0,
+            already_resolved: Cell::new(false),
         })
     }
 
@@ -86,8 +86,29 @@ impl PromiseCapability {
         Some(IntrinsicPromiseCapability { promise, realm })
     }
 
+    pub(super) fn was_resolved_directly(&self) -> bool {
+        self.already_resolved.get()
+    }
+
+    /// The iterator may have run jobs before exposing the functions to a custom then.
+    /// In that case the pair must start out inactive, even if the promise is still pending.
+    pub(super) fn materialize_resolving_functions(&self, vm: &Vm) {
+        let Some(capability) = self.as_intrinsic() else { return };
+        let pair = if self.was_resolved_directly() {
+            PromiseResolvingFunction::create_pair(vm, capability.realm, None)
+        } else {
+            capability
+                .promise
+                .create_resolving_functions_in_realm(vm, capability.realm)
+        };
+        self.resolve.set(Some(pair.resolve));
+        self.reject.set(Some(pair.reject));
+        self.realm.set(None);
+    }
+
     pub fn call_resolve(&self, vm: &Vm, resolution: Value) -> ThrowCompletionOr<Value> {
         match self.as_intrinsic() {
+            Some(_) if self.already_resolved.replace(true) => Ok(Value::UNDEFINED),
             Some(capability) => capability.call_resolve(vm, resolution),
             None => call_function_object(vm, self.resolve(), Value::UNDEFINED, &[resolution]),
         }
@@ -95,6 +116,7 @@ impl PromiseCapability {
 
     pub fn call_reject(&self, vm: &Vm, reason: Value) -> ThrowCompletionOr<Value> {
         match self.as_intrinsic() {
+            Some(_) if self.already_resolved.replace(true) => Ok(Value::UNDEFINED),
             Some(capability) => capability.call_reject(vm, reason),
             None => call_function_object(vm, self.reject(), Value::UNDEFINED, &[reason]),
         }

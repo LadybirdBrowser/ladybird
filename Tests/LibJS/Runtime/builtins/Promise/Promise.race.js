@@ -8,6 +8,35 @@ describe("normal behavior", () => {
         expect(promise).toBeInstanceOf(Promise);
     });
 
+    test("resolving while iterating wins even if the result is still pending", () => {
+        const value = {};
+        const first = Promise.resolve(value);
+        let finish;
+        value.then = resolve => {
+            finish = resolve;
+        };
+
+        const second = Promise.resolve();
+        second.then = (resolve, reject) => {
+            resolve("second");
+            reject("second");
+        };
+
+        function* inputs() {
+            yield first;
+            runQueuedPromiseJobs();
+            yield second;
+        }
+
+        let result;
+        Promise.race(inputs()).then(value => {
+            result = value;
+        });
+        finish("first");
+        runQueuedPromiseJobs();
+        expect(result).toBe("first");
+    });
+
     test("resolve", () => {
         const promise1 = Promise.resolve(3);
         const promise2 = 42;

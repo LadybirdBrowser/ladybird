@@ -17,6 +17,7 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::job_callback::JobCallback;
 use crate::runtime::promise::Promise;
 use crate::runtime::promise_capability::{IntrinsicPromiseCapability, PromiseCapability};
+use crate::runtime::promise_combinator::PromiseCombinator;
 use crate::runtime::promise_jobs::{PromiseJob, PromiseJobAndRealm, create_promise_reaction_job};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Trace)]
@@ -72,6 +73,10 @@ pub enum PromiseReactionHandlers {
         result: Member<Promise>,
         reaction_type: PromiseReactionType,
         value: Value,
+    },
+    Combinator {
+        state: Member<PromiseCombinator>,
+        index: u32,
     },
     AsyncFunctionAwait(Member<AsyncFunctionDriverWrapper>),
     AsyncGeneratorAwait(Member<AsyncGenerator>),
@@ -129,6 +134,16 @@ impl PromiseReactionHandlers {
                 },
                 realm: fulfilled.then(|| result.get().shape().realm()),
             },
+            PromiseReactionHandlers::Combinator { state, index } => PromiseJobAndRealm {
+                job: PromiseJob::Combinator {
+                    state: state.get(),
+                    index: *index,
+                    reaction_type,
+                    argument,
+                },
+                realm: Some(state.get().realm()),
+            },
+            // NB: The handlers of an Await are functions of the realm that the function or generator awaits in.
             PromiseReactionHandlers::AsyncFunctionAwait(driver) => PromiseJobAndRealm {
                 job: PromiseJob::ResumeAsyncFunction {
                     driver: driver.get(),

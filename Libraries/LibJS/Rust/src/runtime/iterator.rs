@@ -23,7 +23,7 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{call, call_function_object};
 use crate::runtime::array::Array;
-use crate::runtime::array_iterator::{ArrayIterator, iterated_array_like_element, iterated_array_like_length};
+use crate::runtime::array_iterator::{ArrayIterator, iterated_array_like_element};
 use crate::runtime::async_from_sync_iterator_prototype::create_async_from_sync_iterator;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, ThrowCompletionOr};
@@ -824,14 +824,7 @@ fn get_array_values(
     mut callback: impl FnMut(Value) -> Option<Completion>,
 ) -> Completion {
     let mut index = 0;
-    loop {
-        let length = match iterated_array_like_length(vm, &array) {
-            Ok(length) => length,
-            Err(throw) => return throw.into(),
-        };
-        if index >= length {
-            return Completion::normal(Value::UNDEFINED);
-        }
+    while index < u64::from(array.indexed_array_like_size()) {
         let value = match iterated_array_like_element(vm, &array, index) {
             Ok(value) => value,
             Err(throw) => return throw.into(),
@@ -851,6 +844,7 @@ fn get_array_values(
             return iterator_close(vm, &iterator_record, completion);
         }
     }
+    Completion::normal(Value::UNDEFINED)
 }
 
 // Non-standard
