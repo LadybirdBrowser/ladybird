@@ -219,7 +219,7 @@ fn queue_a_microtask(vm: &Vm, microtask: Microtask) {
     // FIXME: 7. Set microtask's script evaluation environment settings object set to an empty set.
 
     // 8. Enqueue microtask on event loop's microtask queue.
-    data.microtask_queue.borrow_mut(vm).push_back(microtask);
+    data.microtask_queue.push_back(microtask);
     let state = event_loop.checkpoint_state();
     state.microtask_queue_size.set(state.microtask_queue_size.get() + 1);
 }
@@ -382,7 +382,7 @@ pub(crate) fn perform_a_microtask_checkpoint(vm: &Vm) {
     // AD-HOC: The script these would run was aborted, and nothing in the agent runs anymore.
     while !vm.interrupt_requested() {
         // 1. Let oldestMicrotask be the result of dequeuing from the event loop's microtask queue.
-        let Some(oldest_microtask) = data.microtask_queue.borrow_mut(vm).pop_front() else {
+        let Some(oldest_microtask) = data.microtask_queue.pop_front() else {
             break;
         };
         state.microtask_queue_size.set(state.microtask_queue_size.get() - 1);
