@@ -23,6 +23,7 @@ use crate::ast::UpdateOp;
 use crate::bytecode::instruction::typed as op;
 use crate::bytecode::operand::DisposableResourceKind;
 use crate::bytecode::operand::IdentifierTableIndex;
+use crate::bytecode::operand::MAX_OPERAND_LIST_LENGTH;
 use crate::bytecode::operand::Operand;
 use crate::bytecode::source_map::SourceOffset;
 use crate::parser::literals::parse_bigint_literal;
@@ -254,8 +255,9 @@ impl Generator<'_> {
                 tag::NEW_ARRAY => self.construct_with_array(),
                 tag::ARRAY_SPREAD => {}
                 tag::MARK_ARRAY_START => {
-                    // `f(...rest)` passes on the arguments of the frame without an array of them, where it can.
-                    if a == 0
+                    // When a single spread of the rest parameter ends the argument list, pass the preceding
+                    // arguments to the call directly. The spread can often take its arguments from the frame.
+                    if a as usize <= MAX_OPERAND_LIST_LENGTH
                         && row + 3 < end_row
                         && tags[row + 1] == tag::IDENT
                         && tags[row + 2] == tag::SPREAD
@@ -263,7 +265,7 @@ impl Generator<'_> {
                         && let Some((rest, rest_index)) = self.rest_parameter_named(Name(a_column[row + 1]))
                     {
                         self.current_source_offset = SourceOffset(positions[row + 3]);
-                        self.call_with_rest_arguments(rest, rest_index);
+                        self.call_with_rest_arguments(rest, rest_index, a as usize);
                         row += 4;
                         continue;
                     }

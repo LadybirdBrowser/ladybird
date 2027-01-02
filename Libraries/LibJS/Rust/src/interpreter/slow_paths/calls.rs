@@ -500,7 +500,7 @@ fn rest_parameter_values(frame: &ExecutionContext, rest_index: u32) -> impl Exac
         .map(core::cell::Cell::get)
 }
 
-/// Calls `call` with the values that a spread of the rest parameter of the running frame gives, for the
+/// Calls `call` with `prefix` followed by the spread of the rest parameter of the running frame, for the
 /// CallWithRestArguments instruction at `pc`: `rest` is the parameter at `rest_index`, unless the code made no array for
 /// it (see `ExecutableData::rest_parameter_is_only_forwarded`).
 pub(crate) fn call_with_spread_of_rest_parameter(
@@ -508,6 +508,7 @@ pub(crate) fn call_with_spread_of_rest_parameter(
     pc: u32,
     rest_index: u32,
     mut rest: Value,
+    prefix: impl ExactSizeIterator<Item = Value>,
     call: impl FnOnce(&[Value]) -> SlowPathControl,
 ) -> SlowPathControl {
     let frame = vm.running_execution_context_ref();
@@ -520,7 +521,11 @@ pub(crate) fn call_with_spread_of_rest_parameter(
             && realm_watchpoints::array_iterators_have_builtin_next(vm, realm)
         {
             let mut arguments = ArgumentStorage::empty();
-            arguments.fill_from(vm, rest_arguments);
+            arguments.fill(vm, prefix.len() + rest_arguments.len(), |slots| {
+                for (slot, value) in slots.iter_mut().zip(prefix.chain(rest_arguments)) {
+                    *slot = value;
+                }
+            });
             return call(&arguments.values());
         }
         // NB: The array that CreateRestParams did not make. This is the one instruction that reads it, and it runs
@@ -530,7 +535,10 @@ pub(crate) fn call_with_spread_of_rest_parameter(
         });
         rest = Value::from_object(array);
     }
-    let arguments = MarkedVec::with_capacity(vm, 0);
+    let arguments = MarkedVec::with_capacity(vm, prefix.len());
+    for value in prefix {
+        arguments.push(value);
+    }
     let completion = get_iterator_values(vm, rest, |value| {
         arguments.push(value);
         None
@@ -541,27 +549,35 @@ pub(crate) fn call_with_spread_of_rest_parameter(
     call(&arguments.values())
 }
 
-/// `f(...rest)`, where `rest` is the rest parameter of the function.
+/// `f(a, b, ...rest)`, where `rest` is the rest parameter of the function.
 pub fn call_with_rest_arguments(
     vm: &Vm,
     pc: u32,
     instruction: &op::CallWithRestArguments,
     values: &mut op::CallWithRestArgumentsValues,
+    prefix: &[Value],
 ) -> SlowPathControl {
     feedback::record_call(vm, instruction.call_feedback, values.callee, call_feedback_flags::NONE);
     let callee = values.callee;
     let this_value = values.this_value;
-    let return_pc = pc + op::CallWithRestArguments::LENGTH;
+    let return_pc = pc + instruction.length();
     let dst = &mut values.dst;
-    call_with_spread_of_rest_parameter(vm, pc, instruction.rest_index, values.rest, |arguments| {
-        *dst = asm_try!(
-            vm,
-            pc,
-            execute_call_with_arguments(CallType::Call, vm, callee, this_value, arguments)
-        );
-        feedback::record_call_value(vm, instruction.call_feedback, *dst);
-        SlowPathControl::continue_at(return_pc)
-    })
+    call_with_spread_of_rest_parameter(
+        vm,
+        pc,
+        instruction.rest_index,
+        values.rest,
+        prefix.iter().copied(),
+        |arguments| {
+            *dst = asm_try!(
+                vm,
+                pc,
+                execute_call_with_arguments(CallType::Call, vm, callee, this_value, arguments)
+            );
+            feedback::record_call_value(vm, instruction.call_feedback, *dst);
+            SlowPathControl::continue_at(return_pc)
+        },
+    )
 }
 
 pub fn call_direct_eval_with_argument_array(

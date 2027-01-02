@@ -821,7 +821,7 @@ pub unsafe extern "C" fn libjs_jit_call(vm: *const Vm, frame: *mut ExecutionCont
         }
         _ if opcode == OpCode::CallWithRestArguments as u8 => {
             let call = instruction!(CallWithRestArguments);
-            let site = site(call.dst, op::CallWithRestArguments::LENGTH);
+            let site = site(call.dst, call.length());
             let callee = load(call.callee);
             let this_value = load(call.this_value);
             slow_paths::feedback::record_call(
@@ -830,7 +830,8 @@ pub unsafe extern "C" fn libjs_jit_call(vm: *const Vm, frame: *mut ExecutionCont
                 callee,
                 crate::bytecode::feedback::call_feedback_flags::NONE,
             );
-            call_with_spread_of_rest_parameter(vm, pc, call.rest_index, load(call.rest), |arguments| {
+            let prefix = call.arguments().iter().copied().map(load);
+            call_with_spread_of_rest_parameter(vm, pc, call.rest_index, load(call.rest), prefix, |arguments| {
                 if let Err(throw) = throw_if_needed_for_call(vm, callee, CallType::Call) {
                     return handle_asm_exception(vm, pc, throw.value());
                 }
@@ -1015,7 +1016,7 @@ pub unsafe extern "C" fn libjs_jit_finish_direct_call(
     let opcode = executable.bytecode()[pc as usize];
     let (length, dst) = if opcode == OpCode::CallWithRestArguments as u8 {
         let call = instruction_at::<op::CallWithRestArguments>(&executable, pc);
-        (op::CallWithRestArguments::LENGTH, call.dst.0.into())
+        (call.length(), call.dst.0.into())
     } else if opcode == OpCode::CallWithArgumentArray as u8 {
         let call = instruction_at::<op::CallWithArgumentArray>(&executable, pc);
         (op::CallWithArgumentArray::LENGTH, call.dst.0.into())

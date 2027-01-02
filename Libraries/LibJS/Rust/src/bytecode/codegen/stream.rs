@@ -2256,22 +2256,24 @@ impl Generator<'_> {
         });
     }
 
-    /// A call of what is on top of the stack with what the rest parameter `rest`, the argument `rest_index`, iterates
-    /// over: `f(...rest)`.
-    pub(super) fn call_with_rest_arguments(&mut self, rest: Operand, rest_index: u32) {
-        let (callee, this_value, first_temporary) = self.pop_callee();
-        let call_feedback = self.next_call_feedback();
-        // NB: Only a call that is emitted counts, as only its operands count as uses of the rest parameter.
-        if !self.is_stream_dead() {
-            self.context.stream.calls_with_rest_arguments += 1;
-        }
-        self.push_result_of(first_temporary, |dst| op::CallWithRestArguments {
-            call_feedback,
-            dst,
-            callee,
-            this_value,
-            rest,
-            rest_index,
+    /// A call that spreads the rest parameter after `count` explicit arguments.
+    pub(super) fn call_with_rest_arguments(&mut self, rest: Operand, rest_index: u32, count: usize) {
+        self.with_operands(count, |generator, arguments| {
+            let (callee, this_value, first_temporary) = generator.pop_callee();
+            let call_feedback = generator.next_call_feedback();
+            // NB: Only a call that is emitted counts, as only its operands count as uses of the rest parameter.
+            if !generator.is_stream_dead() {
+                generator.context.stream.calls_with_rest_arguments += 1;
+            }
+            generator.push_result_of(first_temporary, |dst| op::CallWithRestArguments {
+                call_feedback,
+                dst,
+                callee,
+                this_value,
+                rest,
+                rest_index,
+                arguments,
+            });
         });
     }
 

@@ -13131,31 +13131,80 @@ asm_handler_CallWithRestArguments:
     mov x0, x20
     sub w1, w21, w26
     str w1, [x28, #64]
-    ldrb w9, [x21, #4]
-    ldr x10, [x27, x9, lsl #3]
-.Lasm_CallWithRestArguments.scalar_value_ready_0:
-    mov x3, x10
-    ldrb w9, [x21, #5]
-    ldr x10, [x27, x9, lsl #3]
-.Lasm_CallWithRestArguments.scalar_value_ready_1:
-    mov x4, x10
-    ldrb w9, [x21, #6]
-    ldr x10, [x27, x9, lsl #3]
-.Lasm_CallWithRestArguments.scalar_value_ready_2:
-    mov x5, x10
+    add x9, sp, #0
+    ldrb w10, [x21, #11]
+    lsl x10, x10, #3
+    add x10, x10, #63
+    and x10, x10, #0xfffffffffffffff0
+    sub x14, x9, x10
+    ldr x12, [x20, #40]
+    mov w13, #32768
+    add x12, x12, x13
+    cmp x14, x12
+    b.hs .Lasm_CallWithRestArguments.values_allocate_1
+    mov x0, x20
+    sub w1, w21, w26
+    bl CSYM(asm_slow_path_stack_overflow)
+    b .Lasm_CallWithRestArguments.values_call_done_0
+.Lasm_CallWithRestArguments.values_allocate_1:
+.Lasm_CallWithRestArguments.values_probe_2:
+    sub x10, sp, #1, lsl #12
+    cmp x10, x14
+    b.ls .Lasm_CallWithRestArguments.values_allocated_3
+    add sp, x10, #0
+    str xzr, [sp]
+    b .Lasm_CallWithRestArguments.values_probe_2
+.Lasm_CallWithRestArguments.values_allocated_3:
+    add sp, x14, #0
+    str x9, [sp]
+    ldrb w12, [x21, #4]
+    ldr x11, [x27, x12, lsl #3]
+.Lasm_CallWithRestArguments.value_ready_4:
+    str x11, [sp, #24]
+    ldrb w12, [x21, #5]
+    ldr x11, [x27, x12, lsl #3]
+.Lasm_CallWithRestArguments.value_ready_5:
+    str x11, [sp, #32]
+    ldrb w12, [x21, #6]
+    ldr x11, [x27, x12, lsl #3]
+.Lasm_CallWithRestArguments.value_ready_6:
+    str x11, [sp, #40]
+    mov w9, #0
+    ldrb w10, [x21, #11]
+    add x14, sp, #48
+    add x3, x21, #12
+.Lasm_CallWithRestArguments.array_value_next_7:
+    cmp x9, x10
+    b.hs .Lasm_CallWithRestArguments.array_values_end_9
+    ldrb w12, [x3, x9]
+    ldr x11, [x27, x12, lsl #3]
+.Lasm_CallWithRestArguments.array_value_ready_8:
+    str x11, [x14, x9, lsl #3]
+    add x9, x9, #1
+    b .Lasm_CallWithRestArguments.array_value_next_7
+.Lasm_CallWithRestArguments.array_values_end_9:
     mov x0, x20
     sub w1, w21, w26
     mov x2, x21
+    add x3, sp, #16
     bl CSYM(asm_slow_path_call_with_rest_arguments)
-    tbnz x0, #63, .Lasm_CallWithRestArguments.scalar_result_done_3
-    tbz x0, #32, .Lasm_CallWithRestArguments.scalar_result_done_3
-    ldrb w9, [x21, #3]
-    str x1, [x27, x9, lsl #3]
+    tbnz x0, #63, .Lasm_CallWithRestArguments.values_exceptional_outputs_11
+    tbz x0, #32, .Lasm_CallWithRestArguments.values_exceptional_outputs_11
+    ldrb w12, [x21, #3]
+    ldr x11, [sp, #16]
+    str x11, [x27, x12, lsl #3]
+.Lasm_CallWithRestArguments.skip_output_value_12:
+    ldr x9, [sp]
+    add sp, x9, #0
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_CallWithRestArguments.scalar_result_done_3:
+.Lasm_CallWithRestArguments.values_exceptional_outputs_11:
+.Lasm_CallWithRestArguments.values_restore_stack_10:
+    ldr x9, [sp]
+    add sp, x9, #0
+.Lasm_CallWithRestArguments.values_call_done_0:
     tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
