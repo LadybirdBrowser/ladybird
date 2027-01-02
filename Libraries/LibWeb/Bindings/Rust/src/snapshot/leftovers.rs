@@ -77,6 +77,7 @@ const OF_A_DOCUMENT_OR_A_WINDOW: &[&str] = &[
 
 /// The classes of parts that many others have. What holds one decides about it, so it may not be a root that does.
 const PARTS_OF_OTHERS: &[&str] = &[
+    "Attr",
     "CallbackType",
     "ClassicScript",
     "DOMEventListener",

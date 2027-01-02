@@ -62,6 +62,11 @@
             });
             return () => navigator.geolocation.clearWatch(id);
         },
+        "an Attr node that script has changed": () => {
+            document.body.title = "a title";
+            document.body.getAttributeNode("title").expando = "of an Attr node";
+            return () => document.body.removeAttribute("title");
+        },
     };
     // The page would not hear of these while it is in its file.
     const listeners = Object.fromEntries(

@@ -6,6 +6,7 @@ a media element: keeps the page from being saved
 a view transition: keeps the page from being saved
 a rejected promise that script can still handle: keeps the page from being saved
 a request for the position of the device: keeps the page from being saved
+an Attr node that script has changed: keeps the page from being saved
 a listener for deviceorientation events: keeps the page from being saved
 a listener for deviceorientationabsolute events: keeps the page from being saved
 a listener for devicemotion events: keeps the page from being saved
