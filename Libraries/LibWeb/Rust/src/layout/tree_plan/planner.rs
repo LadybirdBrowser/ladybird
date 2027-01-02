@@ -36,7 +36,8 @@ use crate::layout::node_facts;
 use crate::layout::parallel_layout::run_tree_build_jobs;
 use crate::layout::tree_builder::{
     ComputedContentType, ElementLayoutKind, FfiPseudoElement, PseudoElementDecision, PseudoElementFacts,
-    node_kind_for_display, node_kind_for_element_box_kind, pseudo_element_decision, used_display_of_box,
+    content_image_replaces_element, node_kind_for_display, node_kind_for_element_box_kind, pseudo_element_decision,
+    used_display_of_box,
 };
 use crate::layout::tree_update_marks::layout_tree_update_reuse_reason;
 use libcompositing_rust::node_slot_id::NodeSlotId;
@@ -4401,7 +4402,7 @@ fn prepare_element(
             style: Some(prepared_style),
         };
     }
-    let has_content_replacement = summary.content_is_single_image;
+    let has_content_replacement = content_image_replaces_element(type_facts) && summary.content_is_single_image;
     let construction_facts = inputs.construction_facts;
     let uses_button_layout = construction_facts & element_construction_fact::USES_BUTTON_LAYOUT != 0;
     let layout_kind = crate::layout::tree_builder::element_layout_kind(

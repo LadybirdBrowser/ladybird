@@ -1,2 +1,2 @@
-ImageBox <clipPath#outer>
+SVGClipBox <clipPath#outer>
 SVGClipBox <clipPath#inner>
