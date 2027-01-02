@@ -154,3 +154,17 @@ test("computed keys stay in source order across the class operand limit", () => 
     expect(value[""]).toBe(1);
     expect(value.last()).toBe(42);
 });
+
+test("a throwing static initializer leaves the assignment target unchanged", () => {
+    let C = 42;
+    try {
+        C = class {
+            static {
+                throw new Error("failed");
+            }
+        };
+    } catch (error) {
+        expect(error.message).toBe("failed");
+    }
+    expect(C).toBe(42);
+});

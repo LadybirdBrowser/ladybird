@@ -49,7 +49,7 @@ block0:
   [  45] Return value:reg5
 
 
-with_rest$996db3ad computed-destructuring-key-registers.js:7:5
+with_rest$e999f2be computed-destructuring-key-registers.js:7:5
   Registers: 9
   Blocks:    1
   Locals:    first~0, second~1, rest~2
@@ -67,7 +67,6 @@ block0:
   [  12] GetByValue keyed_feedback:0, dst:first~0, base:reg5, property:reg6
   [  1a] ToPrimitiveWithStringHint dst:reg7, value:arg1
   [  1d] GetByValue keyed_feedback:1, dst:second~1, base:reg5, property:reg7
-  [  25] CopyObjectExcludingProperties dst:reg8, from_object:reg5, excluded_names_are_in_array:false, excluded_names:[reg6, reg7]
-  [  2c] Mov dst:rest~2, src:reg8
-  [  2f] NewArray dst:reg5, elements:[first~0, second~1, rest~2]
-  [  35] Return value:reg5
+  [  25] CopyObjectExcludingProperties dst:rest~2, from_object:reg5, excluded_names_are_in_array:false, excluded_names:[reg6, reg7]
+  [  2c] NewArray dst:reg5, elements:[first~0, second~1, rest~2]
+  [  32] Return value:reg5

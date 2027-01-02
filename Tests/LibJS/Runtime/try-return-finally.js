@@ -174,3 +174,28 @@ describe("every way out of a scope restores the environment for finally", () => 
         }
     }
 });
+
+test("a call result survives nested finalizers unless a finalizer overrides it", () => {
+    const log = [];
+    function run(callback, override) {
+        try {
+            try {
+                return callback();
+            } finally {
+                log.push("inner");
+            }
+        } finally {
+            if (override) return 2;
+        }
+    }
+
+    function fail() {
+        throw new Error("failed");
+    }
+
+    expect(run(() => 1, false)).toBe(1);
+    expect(run(() => 1, true)).toBe(2);
+    expect(() => run(fail, false)).toThrowWithMessage(Error, "failed");
+    expect(run(fail, true)).toBe(2);
+    expect(log).toEqual(["inner", "inner", "inner", "inner"]);
+});

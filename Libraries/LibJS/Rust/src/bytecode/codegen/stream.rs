@@ -1195,7 +1195,7 @@ impl Generator<'_> {
         let (completion_type, completion_value, body) =
             (finally.completion_type, finally.completion_value, finally.body);
         if exit == Exit::Return {
-            self.emit_mov(completion_value, value);
+            self.move_value_to(completion_value, value);
         }
         let kind = self.context.constants.add_i32(finally_exit_kind(position));
         self.emit_mov(completion_type, kind);
@@ -1386,7 +1386,7 @@ impl Generator<'_> {
     /// Calls `callee` with `arguments` and puts the result in `dst`.
     pub(super) fn put_call(&mut self, dst: Operand, callee: Operand, this_value: Operand, arguments: &[Operand]) {
         let call_feedback = self.next_call_feedback();
-        self.put(op::Call {
+        self.put_with_destination(op::Call {
             call_feedback,
             dst,
             callee,
@@ -2207,13 +2207,8 @@ impl Generator<'_> {
         }
         self.with_operands(argument_count, |generator, arguments| {
             let (callee, this_value, first_temporary) = generator.pop_callee();
-            let call_feedback = generator.next_call_feedback();
-            generator.push_result_of(first_temporary, |dst| op::Call {
-                call_feedback,
-                dst,
-                callee,
-                this_value,
-                arguments,
+            generator.push_result(first_temporary, |generator, dst| {
+                generator.put_call(dst, callee, this_value, arguments);
             });
         });
     }
@@ -3321,7 +3316,7 @@ impl Generator<'_> {
         } else {
             (u32::MAX, ValKind::Value(dst))
         };
-        self.put(op::NewObject { dst, cache });
+        self.put_with_destination(op::NewObject { dst, cache });
         self.push(kind, first_temporary);
     }
 

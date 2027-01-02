@@ -12,7 +12,7 @@ block0:
   [  13] End value:reg5
 
 
-fn$d3bebdcc for-in-var-function-name.js:4:14
+fn$c4437aff for-in-var-function-name.js:4:14
   Registers: 10
   Blocks:    5
   Locals:    f~0
@@ -24,21 +24,20 @@ block0:
   [   0] Enter
   [   1] Mov dst:f~0, src:Undefined
   [   4] NewFunction dst:f~0, shared_function_data_index:0 (f)
-  [   9] NewObject dst:reg6
-  [   d] Mov dst:reg5, src:reg6
-  [  10] JumpNullish condition:reg5, true_target:block4, false_target:block1
+  [   9] NewObject dst:reg5
+  [   d] JumpNullish condition:reg5, true_target:block4, false_target:block1
 
 block1:
-  [  1a] GetObjectPropertyIterator dst_keys:reg6, dst_receiver:reg5, object:reg5
-  [  22] Mov dst:reg7, src:Int32(0)
+  [  17] GetObjectPropertyIterator dst_keys:reg6, dst_receiver:reg5, object:reg5
+  [  1f] Mov dst:reg7, src:Int32(0)
 
 block2:
-  [  25] ObjectPropertyIteratorNext dst_value:reg8, dst_done:reg9, receiver:reg5, keys:reg6, cursor:reg7
-  [  2b] JumpTrue condition:reg9, target:block4
+  [  22] ObjectPropertyIteratorNext dst_value:reg8, dst_done:reg9, receiver:reg5, keys:reg6, cursor:reg7
+  [  28] JumpTrue condition:reg9, target:block4
 
 block3:
-  [  31] Mov dst:f~0, src:reg8
-  [  34] JumpLoop target:block2
+  [  2e] Mov dst:f~0, src:reg8
+  [  31] JumpLoop target:block2
 
 block4:
-  [  39] End value:Undefined
+  [  36] End value:Undefined
