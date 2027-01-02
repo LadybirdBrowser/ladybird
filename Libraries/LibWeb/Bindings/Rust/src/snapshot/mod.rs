@@ -11,7 +11,7 @@
 //! - `nodes` has all nodes but the document, and the trees that they are in.
 //! - `wrappers` has the objects that scripts know a node by, and those that attributes of a node return.
 //! - `listeners` has the event listeners of whatever can have some, and `abort_signals` what removes them.
-//! - `document` has the document, and `style_sheets` the style sheets that it has.
+//! - `document` has the document.
 //! - `window` has the window, and `timers` its timers.
 //! - `scripts` has the scripts whose code runs on, and `job_callbacks` what LibWeb keeps with the callbacks of jobs.
 //! - `callbacks` has the functions that scripts have given to the page to call them.
@@ -31,11 +31,10 @@
 mod abort_signals;
 mod callbacks;
 mod document;
-mod job_callbacks;
+pub(crate) mod job_callbacks;
 mod listeners;
 mod nodes;
-mod scripts;
-mod style_sheets;
+pub(crate) mod scripts;
 pub(crate) mod timers;
 mod window;
 mod wrappers;
@@ -171,15 +170,15 @@ static EMBEDDER: Embedder = Embedder {
         nodes::NODE_WITH_HEAD,
         abort_signals::ABORT_SIGNAL_WITH_HEAD,
         wrappers::WRAPPER_WITH_HEAD,
+        scripts::CLASSIC_SCRIPT_WITH_HEAD,
     ],
     kinds_without_heads: &[
         &document::DOCUMENT,
         &window::WINDOW,
-        &scripts::CLASSIC_SCRIPT,
         &job_callbacks::JOB_CALLBACK_HOST_DEFINED,
     ],
     kinds_in_host_defined: KindsInHostDefined {
-        script: &scripts::CLASSIC_SCRIPT,
+        script: scripts::CLASSIC_SCRIPT_WITH_HEAD.kind,
         job_callback: &job_callbacks::JOB_CALLBACK_HOST_DEFINED,
     },
     hidden_objects: HIDDEN_OBJECTS,
@@ -229,11 +228,11 @@ fn rule_of(writer: &RealmWriter<'_>, cell: Gc<CellHeader>) -> Rule {
     if cell == window::cell_of(page.realm) {
         return Rule::Written(&window::WINDOW);
     }
+    if scripts::is_classic_script(cell) {
+        return scripts::rule_of(page, cell);
+    }
     if is_cpp_cell(cell) {
-        return match name_of_cell(cell).as_str() {
-            "ClassicScript" => scripts::rule_of(page, cell),
-            _ => Rule::Written(&UNKNOWN),
-        };
+        return Rule::Written(&UNKNOWN);
     }
     if let Some(object) = cell.downcast::<Object>() {
         return wrappers::rule_of(page, object);

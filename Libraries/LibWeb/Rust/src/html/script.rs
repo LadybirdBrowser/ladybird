@@ -24,7 +24,8 @@ use core::cell::OnceCell;
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
-use libsnapshot_rust::SnapshotInParts;
+use libsnapshot_rust::field::AtRest;
+use libsnapshot_rust::{Snapshot, SnapshotInParts};
 
 use ak::Utf16StringUnits;
 use libgc_api::Trace;
@@ -53,6 +54,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::page_snapshot::saved_script_element::SavedScriptElement;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::queries::child_text_content;
 use crate::dom::rare_extras::ensure_rare_extras;
@@ -88,11 +90,15 @@ script_calls! {
 
 /// The type of a script element, or null.
 /// https://html.spec.whatwg.org/multipage/scripting.html#concept-script-type
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ScriptType {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Snapshot)]
+pub(crate) enum ScriptType {
+    #[snapshot("null")]
     Null,
+    #[snapshot("classic")]
     Classic,
+    #[snapshot("module")]
     Module,
+    #[snapshot("importmap")]
     ImportMap,
 }
 
@@ -131,47 +137,59 @@ enum StepsToRunWhenTheResultIsReady {
 }
 
 /// The state of a script element.
+#[derive(SnapshotInParts)]
 pub(crate) struct ScriptCore {
     /// The SCRIPT_* flags of the element.
-    flags: Cell<u8>,
+    #[snapshot(in_part = SavedScriptElement::flags)]
+    pub(crate) flags: Cell<u8>,
     /// Whether the token that the parser made the element from had a duplicate attribute.
     /// AD-HOC: There is no specified way to know this. See https://github.com/whatwg/html/issues/3257.
-    had_duplicate_attribute_during_tokenization: Cell<bool>,
+    #[snapshot(in_part = SavedScriptElement::had_duplicate_attribute_during_tokenization)]
+    pub(crate) had_duplicate_attribute_during_tokenization: Cell<bool>,
     /// https://html.spec.whatwg.org/multipage/scripting.html#concept-script-type
-    script_type: Cell<ScriptType>,
+    #[snapshot(in_part = SavedScriptElement::script_type)]
+    pub(crate) script_type: Cell<ScriptType>,
     /// https://html.spec.whatwg.org/multipage/scripting.html#steps-to-run-when-the-result-is-ready
+    #[snapshot(waits_for = "a script that is to run")]
     steps_to_run_when_the_result_is_ready: Cell<StepsToRunWhenTheResultIsReady>,
     /// https://html.spec.whatwg.org/multipage/scripting.html#concept-script-result
+    #[snapshot(made_again = "only a script that is to run needs it")]
     result_kind: Cell<ScriptResultKind>,
     /// The cell of the HTML::Script or the import map parse result that is the result, or null.
+    #[snapshot(made_again = "only a script that is to run needs it")]
     result_cell: WrappableMember,
     /// https://html.spec.whatwg.org/multipage/scripting.html#parser-document
+    #[snapshot(made_again = "only a script that is to run needs it")]
     parser_document: NodeMember,
     /// https://html.spec.whatwg.org/multipage/scripting.html#preparation-time-document
+    #[snapshot(made_again = "only a script that is to run needs it")]
     preparation_time_document: NodeMember,
     /// https://html.spec.whatwg.org/multipage/scripting.html#concept-script-delay-load
+    #[snapshot(waits_for = "a script that is to run")]
     document_load_event_delayer: RefCell<Option<DocumentLoadEventDelayer>>,
     /// NB: The line is a u32 so that the element stays small. One past what that holds saturates.
-    source_line_number: Cell<u32>,
+    #[snapshot(in_part = SavedScriptElement::source_line_number)]
+    pub(crate) source_line_number: Cell<u32>,
     /// https://www.w3.org/TR/trusted-types/#htmlscriptelement-script-text
-    script_text: RefCell<ak::Utf16String>,
+    #[snapshot(in_part = SavedScriptElement::script_text)]
+    pub(crate) script_text: RefCell<ak::Utf16String>,
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#script-force-async
-const SCRIPT_FORCE_ASYNC: u8 = 1 << 0;
+pub(crate) const SCRIPT_FORCE_ASYNC: u8 = 1 << 0;
 /// https://html.spec.whatwg.org/multipage/scripting.html#already-started
-const SCRIPT_ALREADY_STARTED: u8 = 1 << 1;
+pub(crate) const SCRIPT_ALREADY_STARTED: u8 = 1 << 1;
 /// https://html.spec.whatwg.org/multipage/scripting.html#concept-script-external
-const SCRIPT_FROM_AN_EXTERNAL_FILE: u8 = 1 << 2;
+pub(crate) const SCRIPT_FROM_AN_EXTERNAL_FILE: u8 = 1 << 2;
 /// https://html.spec.whatwg.org/multipage/scripting.html#ready-to-be-parser-executed
-const SCRIPT_READY_TO_BE_PARSER_EXECUTED: u8 = 1 << 3;
+pub(crate) const SCRIPT_READY_TO_BE_PARSER_EXECUTED: u8 = 1 << 3;
 /// Whether the parser is changing the children of the element.
-const SCRIPT_PARSER_IS_CHANGING_CHILDREN: u8 = 1 << 4;
+pub(crate) const SCRIPT_PARSER_IS_CHANGING_CHILDREN: u8 = 1 << 4;
 /// Whether anything but the parser ever changed the children of the element.
-const SCRIPT_CHILDREN_CHANGED_BY_API: u8 = 1 << 5;
+pub(crate) const SCRIPT_CHILDREN_CHANGED_BY_API: u8 = 1 << 5;
 /// Whether script of the main world ever changed the children of the element.
-const SCRIPT_CHILDREN_CHANGED_BY_MAIN_WORLD: u8 = 1 << 6;
-const SCRIPT_FROM_DOCUMENT_SOURCE: u8 = 1 << 7;
+pub(crate) const SCRIPT_CHILDREN_CHANGED_BY_MAIN_WORLD: u8 = 1 << 6;
+pub(crate) const SCRIPT_FROM_DOCUMENT_SOURCE: u8 = 1 << 7;
 
 impl Default for ScriptCore {
     fn default() -> Self {
@@ -188,6 +206,12 @@ impl Default for ScriptCore {
             source_line_number: Cell::new(1),
             script_text: RefCell::default(),
         }
+    }
+}
+
+impl AtRest for StepsToRunWhenTheResultIsReady {
+    fn is_at_rest(&self) -> bool {
+        *self == Self::Null
     }
 }
 

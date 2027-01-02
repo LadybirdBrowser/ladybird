@@ -11,9 +11,11 @@ use crate::dom::bindings::OnMainThread;
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::page_snapshot::saved_style_element::SavedStyleSheet;
 use crate::dom::slots::NodeListField;
 use crate::dom::strings::StringField;
 use libgc_api::{Trace, Visitor};
+use libsnapshot_rust::SnapshotInParts;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -27,27 +29,37 @@ pub const SHEET_ENGINE_COMPILED_STYLE_SHEET_IS_UNSHAREABLE: u8 = 1 << 1;
 const OWNERS_FOUND_BY_WALKING: usize = 8;
 
 /// What a native sheet keeps of how its documents hold it.
+#[derive(SnapshotInParts)]
 pub struct SheetEngineState {
     /// The documents and shadow roots the sheet is a style sheet of.
+    #[snapshot(made_again = "as the document gets its style sheets")]
     pub(super) owners: NodeListField,
     /// https://drafts.csswg.org/cssom/#concept-css-style-sheet-owner-node
+    #[snapshot(made_again = "as the document gets its style sheets")]
     pub(super) owner_node: NodeMember,
     /// https://drafts.csswg.org/cssom/#concept-css-style-sheet-constructor-document
+    #[snapshot(refused = "a constructed style sheet")]
     pub(super) constructor_document: NodeMember,
     /// The document that the sheet was parsed for.
+    #[snapshot(made_again = "as the document gets its style sheets")]
     pub(super) parsing_document: NodeMember,
     /// The identity the sheet's occurrences in tree scopes are named by, which a style element's new sheet takes over
     /// from the one it replaces.
+    #[snapshot(made_again = "as style runs again")]
     pub(super) occurrence_id: Cell<u64>,
     /// https://drafts.csswg.org/cssom/#concept-css-style-sheet-title
+    #[snapshot(in_part = SavedStyleSheet::title)]
     pub(super) title: StringField,
     /// The sheet number of the sheet's program, or 0 while it has none. A constructed sheet keeps its number per
     /// document instead, see SheetInputs.
+    #[snapshot(made_again = "as style runs again")]
     pub(super) engine_sheet_id: Cell<u32>,
     /// The SHEET_ENGINE_* flags.
+    #[snapshot(made_again = "as style runs again")]
     pub(super) flags: Cell<u8>,
     /// What the rules of a constructed or user agent sheet define, which is collected once for every scope that
     /// takes the sheet in, or null until it is.
+    #[snapshot(made_again = "as style runs again")]
     pub(super) rule_cache: Cell<*mut super::rule_cache::StyleRuleCache>,
 }
 
@@ -75,7 +87,7 @@ impl SheetEngineState {
         self.flags.set(if value { flags | flag } else { flags });
     }
 
-    pub(super) fn owner_node(&self) -> Option<NodeRef> {
+    pub(crate) fn owner_node(&self) -> Option<NodeRef> {
         // SAFETY: The sheet traces its owner node.
         unsafe { NodeRef::from_member(&self.owner_node) }
     }
@@ -268,6 +280,12 @@ impl NativeStyleSheet {
     /// https://drafts.csswg.org/cssom/#concept-css-style-sheet-title
     pub fn title(&self) -> ak::Utf16String {
         self.engine.title.to_utf16_string()
+    }
+
+    /// https://drafts.csswg.org/cssom/#concept-css-style-sheet-title
+    pub(crate) fn set_title(&self, title: ak::Utf16String) {
+        // SAFETY: The field holds a string, whose code units nothing borrows.
+        drop(unsafe { self.engine.title.replace(title) });
     }
 
     /// https://drafts.csswg.org/cssom/#concept-css-style-sheet-owner-node

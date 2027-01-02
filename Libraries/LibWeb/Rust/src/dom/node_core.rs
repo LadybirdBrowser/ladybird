@@ -1231,7 +1231,7 @@ pub struct DocumentCore {
     #[snapshot(made_again = "tells the states of one page from each other")]
     style_environment_version: Cell<u64>,
     /// The style sheets of the document, see css/style/scope_sheets.rs.
-    #[snapshot(made_again = "style and layout run again")]
+    #[snapshot(in_parts)]
     style_scope: StyleScopeField,
     /// What the document keeps for its style, see css/style/document_style.rs.
     #[gc(untraced = "it holds no cells")]

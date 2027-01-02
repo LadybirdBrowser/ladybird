@@ -49,6 +49,12 @@ pub(crate) fn script_filename(script: NonNull<c_void>) -> Utf16String {
     unsafe { Utf16String::from_raw_owned(web_html_script_filename(script.as_ptr())) }
 }
 
+/// The muted errors of the HTML::Script, which is live.
+pub(crate) fn script_has_muted_errors(script: NonNull<c_void>) -> bool {
+    // SAFETY: The script is live.
+    unsafe { web_html_script_has_muted_errors(script.as_ptr()) }
+}
+
 /// The attributes of an ErrorEvent that extracting error information gives,
 /// https://html.spec.whatwg.org/multipage/webappapis.html#extract-error
 pub(crate) struct ErrorInformation {
@@ -410,8 +416,7 @@ pub(crate) fn report_an_exception(
             }
         }
         if muted_errors.is_none() {
-            // SAFETY: The script is live.
-            muted_errors = Some(unsafe { web_html_script_has_muted_errors(script.as_ptr()) });
+            muted_errors = Some(script_has_muted_errors(script));
         }
     }
 

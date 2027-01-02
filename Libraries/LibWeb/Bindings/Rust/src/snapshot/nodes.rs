@@ -113,13 +113,25 @@ impl SavedCell for SavedNode {
     }
 
     fn restore(self, node: NodeRef, page: &PageLoader<'_>) -> Result<(), Refusal> {
-        if let Some(element) = self.element.filter(|element| !element.attributes.is_empty()) {
-            page.in_stage(Stage::Attributes, move |page| {
-                match append_attributes(on_main_thread(page.vm), node.cell(), &element.attributes) {
-                    true => Ok(()),
-                    false => Err(Refusal::damaged("no page has an element with these attributes")),
-                }
-            });
+        if let Some(element) = self.element {
+            if !element.attributes.is_empty() {
+                page.in_stage(Stage::Attributes, move |page| {
+                    match append_attributes(on_main_thread(page.vm), node.cell(), &element.attributes) {
+                        true => Ok(()),
+                        false => Err(Refusal::damaged("no page has an element with these attributes")),
+                    }
+                });
+            }
+            if let Some(script) = element.script {
+                page.in_stage(Stage::Elements, move |page| {
+                    script.restore(on_main_thread(page.vm), node.cell())
+                });
+            }
+            if let Some(style_sheet) = element.style_sheet {
+                page.in_stage(Stage::StyleSheets, move |page| {
+                    style_sheet.restore(on_main_thread(page.vm), node.cell())
+                });
+            }
         }
         self.tree.restore(page, node);
         if let Some(wrapper) = self.wrapper {

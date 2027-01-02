@@ -5,35 +5,44 @@
  */
 
 use ak::Utf16String;
+use libsnapshot_rust::SnapshotInParts;
 
 use crate::fetch::infrastructure::http::requests::ParserMetadata;
 use crate::fetch::request::{ReferrerPolicy, RequestCredentials, RequestPriority};
+use crate::snapshot::scripts::SavedScriptFetchOptions;
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#script-fetch-options
 ///
 /// NB: Laid out as RawScriptFetchOptions in HTML/Scripting/ScriptFetchOptions.h.
-#[derive(Clone)]
+#[derive(Clone, SnapshotInParts)]
 #[repr(C)]
 pub struct ScriptFetchOptions {
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-fetch-options-nonce
+    #[snapshot(in_part = SavedScriptFetchOptions::cryptographic_nonce)]
     pub(crate) cryptographic_nonce: Utf16String,
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-fetch-options-integrity
+    #[snapshot(in_part = SavedScriptFetchOptions::integrity_metadata)]
     pub(crate) integrity_metadata: Utf16String,
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-fetch-options-parser
+    #[snapshot(in_part = SavedScriptFetchOptions::is_parser_inserted)]
     pub(crate) parser_metadata: ParserMetadata,
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-fetch-options-credentials
+    #[snapshot(in_part = SavedScriptFetchOptions::credentials_mode)]
     pub(crate) credentials_mode: RequestCredentials,
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-fetch-options-referrer-policy
+    #[snapshot(in_part = SavedScriptFetchOptions::referrer_policy)]
     pub(crate) referrer_policy: ReferrerPolicy,
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-fetch-options-render-blocking
+    #[snapshot(in_part = SavedScriptFetchOptions::render_blocking)]
     pub(crate) render_blocking: bool,
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-fetch-options-fetch-priority
+    #[snapshot(in_part = SavedScriptFetchOptions::fetch_priority)]
     pub(crate) fetch_priority: RequestPriority,
 }
 

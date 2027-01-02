@@ -16,9 +16,11 @@ use core::ptr::NonNull;
 use libweb_rust::dom::bindings::ScriptHook;
 
 use libjs_rust::api::{
-    AgentRecord, CellHeader, EmbedderClass, EmbedderValue, ForeignCellSlot, FunctionObject, Gc, JobCallback, Object,
-    OwnedExecutionContext, PromiseJob, Realm, ScriptOrModule, ThrowCompletionOr, Trace, Value, Vm, call,
+    AgentRecord, CellHeader, EmbedderCell, EmbedderClass, EmbedderValue, ForeignCellSlot, FunctionObject, Gc,
+    JobCallback, Object, OwnedExecutionContext, PromiseJob, Realm, RecordedCell, ScriptOrModule, ThrowCompletionOr,
+    Trace, Value, Vm, call,
 };
+use libsnapshot_rust::SnapshotInParts;
 use libweb_rust::bindings_hooks::MicrotaskHooks;
 
 use crate::bindings::callback::CallbackFunction;
@@ -43,6 +45,7 @@ use crate::html::import_meta::{host_get_import_meta_properties, host_get_support
 use crate::html::module_loading::host_load_imported_module;
 use crate::html::promise_rejection_tracking::host_promise_rejection_tracker;
 use crate::indexed_db::internal::algorithms::cleanup_indexed_database_transactions;
+use crate::snapshot::job_callbacks::SavedJobCallback;
 use crate::web_assembly::memory::{host_grow_shared_array_buffer, host_resize_array_buffer};
 
 unsafe extern "C" {
@@ -545,14 +548,15 @@ pub(crate) fn timer_nesting_level_of_currently_running_task(vm: &Vm) -> u32 {
 }
 
 /// The [[HostDefined]] field of a JobCallback Record that HostMakeJobCallback makes.
-#[derive(Trace)]
-struct JobCallbackHostDefined {
+#[derive(Trace, SnapshotInParts)]
+pub(crate) struct JobCallbackHostDefined {
     /// [[IncumbentSettings]]
+    #[snapshot(made_again = "the page has only one window")]
     incumbent_settings: CppEnvironmentSettingsObject,
-    /// The realm and script or module of [[ActiveScriptContext]], or no realm if it is null. The execution context
-    /// itself is only made when the callback is called, since most of these callbacks outlive it by far.
-    active_script_realm: Option<Gc<Realm>>,
-    active_script_or_module: ScriptOrModule,
+    /// The script or module of [[ActiveScriptContext]], or Empty if that is null. The execution context itself is only
+    /// made when the callback is called, since most of these callbacks outlive it by far.
+    #[snapshot(in_part = SavedJobCallback::active_script)]
+    active_script_or_module: RecordedCell<ScriptOrModule>,
 }
 
 static JOB_CALLBACK_HOST_DEFINED_CLASS: EmbedderClass<JobCallbackHostDefined> =
@@ -562,9 +566,35 @@ impl EmbedderValue for JobCallbackHostDefined {
     const CLASS: &'static EmbedderClass<Self> = &JOB_CALLBACK_HOST_DEFINED_CLASS;
 }
 
-pub(crate) fn is_host_defined_of_job_callback(cell: Gc<CellHeader>) -> bool {
+impl JobCallbackHostDefined {
+    pub(crate) fn create(
+        vm: &Vm,
+        incumbent_settings: CppEnvironmentSettingsObject,
+        active_script_or_module: ScriptOrModule,
+    ) -> Gc<EmbedderCell<Self>> {
+        JOB_CALLBACK_HOST_DEFINED_CLASS.allocate(vm, |_| Self {
+            incumbent_settings,
+            active_script_or_module: RecordedCell::new(active_script_or_module),
+        })
+    }
+
+    pub(crate) fn incumbent_settings(&self) -> &CppEnvironmentSettingsObject {
+        &self.incumbent_settings
+    }
+
+    pub(crate) fn active_script_or_module(&self) -> ScriptOrModule {
+        self.active_script_or_module.get()
+    }
+
+    /// For the callback of a loaded page, which was made before its script was there.
+    pub(crate) fn restore_active_script_or_module(&self, active_script_or_module: ScriptOrModule) {
+        self.active_script_or_module.set(active_script_or_module);
+    }
+}
+
+pub(crate) fn host_defined_of_job_callback(cell: Gc<CellHeader>) -> Option<Gc<EmbedderCell<JobCallbackHostDefined>>> {
     // SAFETY: The cell is live.
-    unsafe { JOB_CALLBACK_HOST_DEFINED_CLASS.downcast(cell.as_non_null().cast()) }.is_some()
+    unsafe { JOB_CALLBACK_HOST_DEFINED_CLASS.downcast(cell.as_non_null().cast()) }
 }
 
 /// HostMakeJobCallback(callable), https://html.spec.whatwg.org/multipage/webappapis.html#hostmakejobcallback
@@ -574,26 +604,20 @@ fn host_make_job_callback(vm: &Vm, callable: Gc<FunctionObject>) -> Gc<JobCallba
 
     // 2. Let active script be the active script.
     let record = vm.get_active_script_or_module();
-    let script_realm = active_script_realm(record);
 
     // 3. Let script execution context be null.
     // 4. If active script is not null, set script execution context to a new JavaScript execution context, with its
     //    Function field set to null, its Realm field set to active script's settings object's realm, and its
     //    ScriptOrModule set to active script's record.
-    // NB: We keep the Realm and ScriptOrModule fields of the execution context, which host_call_job_callback() makes.
-    let active_script_or_module = if script_realm.is_some() {
-        record
-    } else {
-        ScriptOrModule::Empty
+    // NB: We keep the ScriptOrModule field of the execution context, which host_call_job_callback() makes.
+    let active_script_or_module = match active_script_realm(record) {
+        Some(_) => record,
+        None => ScriptOrModule::Empty,
     };
 
     // 5. Return the JobCallback Record { [[Callback]]: callable, [[HostDefined]]: { [[IncumbentSettings]]: incumbent
     //    settings, [[ActiveScriptContext]]: script execution context } }.
-    let host_defined = JOB_CALLBACK_HOST_DEFINED_CLASS.allocate(vm, |_| JobCallbackHostDefined {
-        incumbent_settings,
-        active_script_realm: script_realm,
-        active_script_or_module,
-    });
+    let host_defined = JobCallbackHostDefined::create(vm, incumbent_settings, active_script_or_module);
     let custom_data = ForeignCellSlot::empty();
     // SAFETY: The host defined data is a live cell of the heap.
     unsafe { custom_data.set(Some(host_defined.as_non_null().cast())) };
@@ -618,10 +642,11 @@ fn host_call_job_callback(
     let incumbent_settings = &host_defined.incumbent_settings;
 
     // 2. Let script execution context be callback.[[HostDefined]].[[ActiveScriptContext]].
-    let script_execution_context = host_defined.active_script_realm.map(|realm| {
+    let active_script_or_module = host_defined.active_script_or_module();
+    let script_execution_context = active_script_realm(active_script_or_module).map(|realm| {
         let context = OwnedExecutionContext::create(0, 0, 0);
         context.set_realm(Some(realm));
-        context.set_script_or_module(host_defined.active_script_or_module);
+        context.set_script_or_module(active_script_or_module);
         context
     });
 

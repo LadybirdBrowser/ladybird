@@ -31,6 +31,7 @@ use crate::dom::document_shadow_roots::{self, ShadowRootList, shadow_roots};
 use crate::dom::element::as_element;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::page_snapshot::saved_document::DocumentHead;
 use crate::dom::queries::{DOCUMENT_POSITION_FOLLOWING, compare_document_position};
 use crate::dom::strings::{StringField, equals_ignoring_ascii_case};
 use crate::dom::trace::WrappableMember;
@@ -40,6 +41,7 @@ use crate::render_state::BegunRead;
 use crate::stage::MainThread;
 use crate::stage::MayRunScript;
 use libgc_api::Trace;
+use libsnapshot_rust::{SnapshotInParts, Writer};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -60,6 +62,12 @@ pub(crate) trait RawSheet: std::ops::Deref<Target = NativeStyleSheet> + Sized {
     ///
     /// `sheet` must come from `into_raw()` of the same type, once.
     unsafe fn from_raw(sheet: *const NativeStyleSheet) -> Self;
+}
+
+impl SnapshotInParts for ScopeSheet {
+    fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
+        self.0.refuse_what_files_lack(writer);
+    }
 }
 
 impl RawSheet for Rc<NativeStyleSheet> {
@@ -213,32 +221,48 @@ pub(crate) const STYLE_SCOPE_INITIAL_FLAGS: u16 =
 pub(super) const STYLE_SCOPE_NEEDS_SVG_SHEET: u16 = 1 << 12;
 pub(super) const STYLE_SCOPE_NEEDS_MATHML_SHEET: u16 = 1 << 13;
 
+#[derive(SnapshotInParts)]
 pub struct StyleScopeData {
+    #[snapshot(made_again = "from the settings of the browser")]
     pub(super) user_sheets: RefCell<UserSheets>,
     /// Changes whenever the injected sheets of the user origin do.
+    #[snapshot(made_again = "tells the states of one page from each other")]
     pub(super) injected_user_sheets_version: Cell<u64>,
     /// What the scope's sheets define that is about the program rather than about any element.
+    #[snapshot(made_again = "as style runs again")]
     rule_cache: Cell<Option<Box<StyleRuleCache>>>,
     /// The `@position-try` rules the style engine holds of the scope.
+    #[snapshot(made_again = "as style runs again")]
     published_position_try_rules: Cell<Option<Box<PublishedPositionTryRules>>>,
     /// The counter styles the scope registers.
+    #[snapshot(made_again = "as style runs again")]
     counter_styles: Cell<Option<Arc<RegisteredCounterStyles>>>,
+    #[snapshot(made_again = "as style runs again")]
     counter_style_environment_identity: Cell<u64>,
     /// What the layout node arena last received from the scope, see PublishedCounterStyles.
+    #[snapshot(made_again = "as style runs again")]
     published_counter_style_environment_identity: Cell<u64>,
+    #[snapshot(made_again = "as style runs again")]
     published_parent_counter_style_scope: Cell<u32>,
     /// https://drafts.csswg.org/cssom/#documentorshadowroot-document-or-shadow-root-css-style-sheets
+    #[snapshot(in_parts)]
     sheets: RefCell<Vec<ScopeSheet>>,
     /// The sheets of the array of adoptedStyleSheets of the main world, as the array held them after it last changed.
+    #[snapshot(refused = "an adopted style sheet")]
     adopted: RefCell<Vec<Rc<NativeStyleSheet>>>,
     /// The sheets added to a document from outside of it, see FfiInjectedOrigin.
+    #[snapshot(refused = "a style sheet of an extension")]
     injected: RefCell<Vec<InjectedSheet>>,
+    #[snapshot(refused = "a view transition")]
     view_transition_sheet: RefCell<Option<ScopeSheet>>,
     /// https://drafts.csswg.org/cssom/#preferred-css-style-sheet-set-name
+    #[snapshot(in_part = DocumentHead::preferred_css_style_sheet_set_name)]
     preferred_css_style_sheet_set_name: RefCell<Option<ak::Utf16String>>,
     /// What the style engine still holds of the scopes of the shadow roots that left a document.
+    #[snapshot(made_again = "as style runs again")]
     departed_scopes: RefCell<Vec<DepartedScope>>,
     /// The generation of the style sheet set of a document when its scopes last published their rule caches.
+    #[snapshot(made_again = "as style runs again")]
     rule_caches_published_generation: Cell<Option<u64>>,
 }
 
@@ -316,6 +340,14 @@ impl StyleScopeField {
         if !data.is_null() {
             // SAFETY: ensure() made the data, which nothing reads after this.
             drop(unsafe { Box::from_raw(data) });
+        }
+    }
+}
+
+impl SnapshotInParts for StyleScopeField {
+    fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
+        if let Some(data) = self.get() {
+            data.refuse_what_files_lack(writer);
         }
     }
 }
@@ -827,6 +859,20 @@ pub fn list_length(cx: impl OnMainThread, scope: &NodeCell) -> usize {
     field_of(crate::dom::bindings::node(cx, scope))
         .get()
         .map_or(0, |data| data.sheets.borrow().len())
+}
+
+/// https://drafts.csswg.org/cssom/#preferred-css-style-sheet-set-name
+pub(crate) fn preferred_css_style_sheet_set_name(scope: NodeRef) -> Option<ak::Utf16String> {
+    field_of(scope)
+        .get()?
+        .preferred_css_style_sheet_set_name
+        .borrow()
+        .clone()
+}
+
+/// https://drafts.csswg.org/cssom/#preferred-css-style-sheet-set-name
+pub(crate) fn set_preferred_css_style_sheet_set_name(scope: NodeRef, name: Option<ak::Utf16String>) {
+    *data_of(scope).preferred_css_style_sheet_set_name.borrow_mut() = name;
 }
 
 /// The number of the CSS style sheets of `document`, without those of its shadow trees.
