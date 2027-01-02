@@ -1,0 +1,12 @@
+afterLoad, click: ["capture","attribute of inner, click","first","once","object","until the signal","removable","handler","after the handler","document","window","handler of the window"]
+afterLoad, second click: ["capture","attribute of inner, click","first","object","until the signal","removable","handler","after the handler","document","window","handler of the window"]
+afterLoad, handlers of attributes: [null,true,"function onclick(event) {\nlog.push(`attribute of ${this.id}, ${event.type}`)\n}",true]
+afterLoad, resize of the window: ["resize of the body"]
+afterLoad, prevented wheel events: [false,true,false]
+afterLoad, signals: ["of a controller","of a signal",false,true,true]
+afterLoad, event for a signal: ["handler of a signal","listener of a signal"]
+afterLoad, click after removing a listener: ["capture","attribute of inner, click","first","object","until the signal","handler","after the handler","document","window","handler of the window"]
+afterLoad, click after aborting: ["capture","attribute of inner, click","first","object","handler","after the handler","window","handler of the window"]
+afterLoad, event for a signal after aborting: ["handler of a signal"]
+afterLoad, reason of the signal: "done"
+afterLoad, click without the handler: ["capture","attribute of inner, click","first","object","after the handler","window","handler of the window"]

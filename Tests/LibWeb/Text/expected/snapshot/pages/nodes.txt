@@ -1,0 +1,12 @@
+afterLoad, mode: "BackCompat"
+afterLoad, width without a unit: "100px"
+afterLoad, expandos: ["of an element","of a text","by an element"]
+afterLoad, expandos of what attributes return: ["of style","of childNodes","of relList","of classList","of attributes","of dataset","of links","of implementation","of rows"]
+afterLoad, what attributes return: [true,true,true]
+afterLoad, link: ["/page","?changed","#fragment",2,true]
+afterLoad, editable: [true,true,false]
+afterLoad, detached tree: ["<section>text<!--comment--><br></section>",null,true]
+afterLoad, of another namespace: ["<prefix:name a:b=\"c\"></prefix:name>","urn:test","Element","c"]
+afterLoad, fragment: ["#document-fragment",1]
+afterLoad, instruction: ["target","data"]
+afterLoad, after a change: [1,3,"color: blue;","a b c","changed"]
