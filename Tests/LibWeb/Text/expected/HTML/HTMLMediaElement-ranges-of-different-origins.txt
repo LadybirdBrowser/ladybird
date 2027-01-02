@@ -1,0 +1,7 @@
+First part from this origin, the rest from another with status 206: error
+First part from this origin, the rest from another with status 200: error
+First part from this origin, the rest from another with status 416: error
+First part from another origin, the rest from this one: error
+All parts from another origin: all loaded
+Each part redirected to the next of two other origins: all loaded
+First part from this origin, the rest from another with CORS: all loaded
