@@ -22,7 +22,8 @@ use ak::ZoneVec;
 
 /// Values to replace by other values, as a pass decides them.
 pub struct Replacements<'w> {
-    map: ZoneVec<'w, Option<NodeId>>,
+    /// Values without a replacement map to themselves.
+    map: ZoneVec<'w, NodeId>,
     initial_node_count: usize,
 }
 
@@ -40,19 +41,29 @@ impl<'w> Replacements<'w> {
         self.map.clear();
     }
 
+    fn grow(&mut self, size: usize) {
+        let start = self.map.len();
+        self.map.resize(size, NodeId(0));
+        for (index, value) in self.map[start..].iter_mut().enumerate() {
+            *value = NodeId::from_index(start + index);
+        }
+    }
+
     /// Makes every use of `value` a use of `replacement` instead.
     pub fn replace(&mut self, value: NodeId, replacement: NodeId) {
         debug_assert_ne!(value, replacement);
         if value.index() >= self.map.len() {
-            self.map.resize((value.index() + 1).max(self.initial_node_count), None);
+            self.grow((value.index() + 1).max(self.initial_node_count));
         }
-        self.map[value.index()] = Some(replacement);
+        self.map[value.index()] = replacement;
     }
 
     /// What a use of `value` uses after the replacements.
     pub fn resolve(&self, mut value: NodeId) -> NodeId {
-        while let Some(Some(replacement)) = self.map.get(value.index()) {
-            value = *replacement;
+        while let Some(&next) = self.map.get(value.index())
+            && next != value
+        {
+            value = next;
         }
         value
     }
@@ -61,21 +72,39 @@ impl<'w> Replacements<'w> {
         self.map.is_empty()
     }
 
-    /// Rewrites every input and frame state value of the graph.
-    pub fn apply(&self, graph: &mut Graph) {
+    /// Applies the replacements to the inputs and frame states, then forgets them.
+    pub fn apply(&mut self, graph: &mut Graph) {
         if self.is_empty() {
             return;
         }
+        // The graph may have grown since the last replacement.
+        if self.map.len() < graph.nodes.len() {
+            self.grow(graph.nodes.len());
+        }
+        // Only now that all replacements are final can we flatten the chains.
+        // Update the whole chain so that even a long one takes linear time.
+        for index in 0..self.map.len() {
+            let next = self.map[index];
+            if next.index() == index {
+                continue;
+            }
+            let replacement = self.resolve(next);
+            let mut current = NodeId::from_index(index);
+            while self.map[current.index()] != replacement {
+                current = core::mem::replace(&mut self.map[current.index()], replacement);
+            }
+        }
         for node in &mut graph.nodes {
             for input in &mut node.inputs {
-                *input = self.resolve(*input);
+                *input = self.map[input.index()];
             }
         }
         for frame_state in &mut graph.frame_states {
             for (_, value) in &mut frame_state.values {
-                *value = self.resolve(*value);
+                *value = self.map[value.index()];
             }
         }
+        self.clear();
     }
 }
 
@@ -448,7 +477,6 @@ pub fn remove_trivial_phis(graph: &mut Graph, work: &Zone) {
     let mut replacements = Replacements::new(graph, work);
     let mut removed = ZoneBitSet::new_in(graph.nodes.len(), work);
     loop {
-        replacements.clear();
         removed.clear();
         for block in &graph.blocks {
             for phi in &block.phis {
@@ -560,5 +588,26 @@ mod tests {
         replacements.replace(added, NodeId(0));
         assert_eq!(replacements.resolve(added), NodeId(3));
         assert!(!replacements.is_empty());
+
+        // Both the last replacement and a value that does not change can be
+        // new to the table when we apply it.
+        let last = graph.add(Op::Constant(1), &[], Some(Repr::Tagged));
+        let unchanged = graph.add(Op::Constant(2), &[], Some(Repr::Tagged));
+        replacements.replace(NodeId(3), last);
+        let phi = graph.add(Op::Phi, &[added, NodeId(1), unchanged], Some(Repr::Tagged));
+        let frame = graph.add_frame_state(FrameState {
+            executable: 0,
+            pc: 0,
+            mode: crate::code::ResumeMode::ResumeAt,
+            values: ZoneVec::from_slice_in(&[(0, NodeId(0)), (1, unchanged)], crate::test_zone()),
+            in_frame: ZoneVec::new_in(crate::test_zone()),
+            parent: None,
+            passed_argument_count: None,
+            legacy_arguments: 0..0,
+        });
+        replacements.apply(&mut graph);
+        assert_eq!(graph.node(phi).inputs, [last, last, unchanged]);
+        assert_eq!(graph.frame_state(frame).values, [(0, last), (1, unchanged)]);
+        assert!(replacements.is_empty());
     }
 }
