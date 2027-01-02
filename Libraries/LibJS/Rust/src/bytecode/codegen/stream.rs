@@ -65,6 +65,7 @@ use super::members::*;
 use super::names::NameClass;
 use super::nodes::Property;
 use super::operators::emit_binary_op;
+use super::scope::CodeScope;
 use super::scope::Identifier;
 
 const UNBOUND: u32 = u32::MAX;
@@ -1519,12 +1520,12 @@ impl Generator<'_> {
     #[inline(always)]
     fn before_write_to_local(&mut self, local: Operand) {
         if !self.context.stream.values.is_empty() {
-            self.copy_from_stack(0, |operand| operand == local);
+            self.copy_from_stack(0, |_, operand| operand == local);
         }
     }
 
     /// Copies each operand that `needs_copy` below the top `exempt_count` values on the stack.
-    fn copy_from_stack(&mut self, exempt_count: usize, needs_copy: impl Fn(Operand) -> bool) {
+    fn copy_from_stack(&mut self, exempt_count: usize, needs_copy: impl Fn(&CodeScope, Operand) -> bool) {
         let mut copies = core::mem::take(&mut self.context.stream.spare_local_copies);
         copies.clear();
         let value_count = self.context.stream.values.len();
@@ -1532,7 +1533,7 @@ impl Generator<'_> {
             let mut value = self.context.stream.values[index];
             if index + exempt_count < value_count {
                 value.for_each_read_operand(|operand| {
-                    if needs_copy(*operand) {
+                    if needs_copy(&self.context.scope, *operand) {
                         *operand = self.copy_once(*operand, &mut copies);
                     }
                 });
@@ -1561,7 +1562,7 @@ impl Generator<'_> {
     }
 
     fn copy_locals_below(&mut self, exempt_count: usize) {
-        self.copy_from_stack(exempt_count, |operand| operand.is_local() || operand.is_argument());
+        self.copy_from_stack(exempt_count, CodeScope::may_be_overwritten);
     }
 
     /// Makes `dst` hold `value`, which is either in a temporary that the last instruction wrote or takes a move.

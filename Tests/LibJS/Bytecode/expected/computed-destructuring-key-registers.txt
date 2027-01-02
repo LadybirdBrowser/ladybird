@@ -22,8 +22,8 @@ block0:
   [  49] End value:reg5
 
 
-without_rest$99ae7356 computed-destructuring-key-registers.js:2:5
-  Registers: 8
+without_rest$49823445 computed-destructuring-key-registers.js:2:5
+  Registers: 7
   Blocks:    1
   Locals:    first~0, second~1, third~2, fourth~3
   Constants:
@@ -36,21 +36,20 @@ block0:
   [   7] Mov dst:third~2, src:<Empty>
   [   a] Mov dst:fourth~3, src:<Empty>
   [   d] ThrowIfNullish src:arg0
-  [   f] Mov dst:reg5, src:arg0
-  [  12] ToPrimitiveWithStringHint dst:reg6, value:arg1
-  [  15] GetByValue keyed_feedback:0, dst:first~0, base:reg5, property:reg6
-  [  1d] ToPrimitiveWithStringHint dst:reg6, value:arg1
-  [  20] GetByValue keyed_feedback:1, dst:second~1, base:reg5, property:reg6
-  [  28] ToPrimitiveWithStringHint dst:reg6, value:arg1
-  [  2b] GetByValue keyed_feedback:2, dst:third~2, base:reg5, property:reg6
-  [  33] ToPrimitiveWithStringHint dst:reg6, value:arg1
-  [  36] GetByValue keyed_feedback:3, dst:fourth~3, base:reg5, property:reg6
-  [  3e] NewArray dst:reg5, elements:[first~0, second~1, third~2, fourth~3]
-  [  45] Return value:reg5
+  [   f] ToPrimitiveWithStringHint dst:reg5, value:arg1
+  [  12] GetByValue keyed_feedback:0, dst:first~0, base:arg0, property:reg5
+  [  1a] ToPrimitiveWithStringHint dst:reg5, value:arg1
+  [  1d] GetByValue keyed_feedback:1, dst:second~1, base:arg0, property:reg5
+  [  25] ToPrimitiveWithStringHint dst:reg5, value:arg1
+  [  28] GetByValue keyed_feedback:2, dst:third~2, base:arg0, property:reg5
+  [  30] ToPrimitiveWithStringHint dst:reg5, value:arg1
+  [  33] GetByValue keyed_feedback:3, dst:fourth~3, base:arg0, property:reg5
+  [  3b] NewArray dst:reg5, elements:[first~0, second~1, third~2, fourth~3]
+  [  42] Return value:reg5
 
 
-with_rest$e999f2be computed-destructuring-key-registers.js:7:5
-  Registers: 9
+with_rest$f915358b computed-destructuring-key-registers.js:7:5
+  Registers: 8
   Blocks:    1
   Locals:    first~0, second~1, rest~2
   Constants:
@@ -62,11 +61,10 @@ block0:
   [   4] Mov dst:second~1, src:<Empty>
   [   7] Mov dst:rest~2, src:<Empty>
   [   a] ThrowIfNullish src:arg0
-  [   c] Mov dst:reg5, src:arg0
-  [   f] ToPrimitiveWithStringHint dst:reg6, value:arg1
-  [  12] GetByValue keyed_feedback:0, dst:first~0, base:reg5, property:reg6
-  [  1a] ToPrimitiveWithStringHint dst:reg7, value:arg1
-  [  1d] GetByValue keyed_feedback:1, dst:second~1, base:reg5, property:reg7
-  [  25] CopyObjectExcludingProperties dst:rest~2, from_object:reg5, excluded_names_are_in_array:false, excluded_names:[reg6, reg7]
-  [  2c] NewArray dst:reg5, elements:[first~0, second~1, rest~2]
-  [  32] Return value:reg5
+  [   c] ToPrimitiveWithStringHint dst:reg5, value:arg1
+  [   f] GetByValue keyed_feedback:0, dst:first~0, base:arg0, property:reg5
+  [  17] ToPrimitiveWithStringHint dst:reg6, value:arg1
+  [  1a] GetByValue keyed_feedback:1, dst:second~1, base:arg0, property:reg6
+  [  22] CopyObjectExcludingProperties dst:rest~2, from_object:arg0, excluded_names_are_in_array:false, excluded_names:[reg5, reg6]
+  [  29] NewArray dst:reg5, elements:[first~0, second~1, rest~2]
+  [  2f] Return value:reg5

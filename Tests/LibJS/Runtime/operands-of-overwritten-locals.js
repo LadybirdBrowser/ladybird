@@ -62,3 +62,9 @@ asyncTest("operands survive suspension", async () => {
     }
     expect(await wait(1)).toEqual([1, 7, 4]);
 });
+
+test("a short-circuit expression can overwrite an arrow function parameter", () => {
+    const run = (x, condition) => [x, condition && (x = 2), x];
+    expect(run(1, true)).toEqual([1, 2, 2]);
+    expect(run(1, false)).toEqual([1, false, 1]);
+});
