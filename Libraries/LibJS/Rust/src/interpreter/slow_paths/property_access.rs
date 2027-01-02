@@ -92,8 +92,7 @@ fn throw_type_error(vm: &Vm, pc: u32, error_type: ErrorType) -> SlowPathControl 
     throw_error(vm, pc, ErrorKind::TypeError, error_type, &[])
 }
 
-/// Remembers the handler of the first proxy with a `get` trap that a GetById saw in its cache, if that is empty, for the
-/// JIT compiler.
+/// Remember the first proxy a GetById saw for the JIT compiler. Only look up its trap when compiling.
 #[cold]
 fn remember_proxy(vm: &Vm, instruction: &op::GetById, proxy: &ProxyObject) {
     let executable = vm.current_executable();
@@ -106,11 +105,11 @@ fn remember_proxy(vm: &Vm, instruction: &op::GetById, proxy: &ProxyObject) {
             .is_some_and(|entry| entry.entry_type == PropertyLookupCacheEntryType::Empty),
         PropertyLookupCacheTier::Polymorphic | PropertyLookupCacheTier::Megamorphic => false,
     };
-    if is_empty && ProxyObject::find_get_trap(proxy.handler()).is_some() {
+    if is_empty {
         cache.update(PropertyLookupCacheEntryData {
             entry_type: PropertyLookupCacheEntryType::GetThroughProxy,
             shape: Some(ShapeKey::of(proxy.shape())),
-            prototype: Some(proxy.handler()),
+            prototype: Some(proxy.as_gc()),
             property_offset: instruction.property.index_in(executable.bytecode()) as u32,
             ..Default::default()
         });

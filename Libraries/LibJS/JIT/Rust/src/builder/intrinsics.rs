@@ -1977,7 +1977,7 @@ impl<'a> GraphBuilder<'a, '_> {
         Ok(())
     }
 
-    fn check_constant(&mut self, value: NodeId, expected: u64, kind: ExitKind) {
+    pub(super) fn check_constant(&mut self, value: NodeId, expected: u64, kind: ExitKind) {
         if self.graph.constant_value(value) != Some(expected) {
             self.embed_value(expected);
             self.emit_checked(Op::CheckValue { expected, kind }, &[value], None);

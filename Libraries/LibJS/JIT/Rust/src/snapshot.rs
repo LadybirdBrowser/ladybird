@@ -892,23 +892,24 @@ pub struct PropertyCacheSnapshot {
     pub proxy_get: OptionalRow<ProxyGetSnapshot>,
 }
 
-/// A property that a `GetById` got from proxies whose handlers have or inherit a `get` trap that JIT code may call.
+/// A `GetById` that saw only proxies can call a `get` trap or read directly from the target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProxyGetSnapshot {
-    /// The shape proxies have.
     pub shape: CellId,
-    /// The shape of the handler of the first proxy, and its dictionary generation if it is a dictionary.
-    pub handler_shape: CellId,
-    pub handler_dictionary_generation: Option<u32>,
-    /// The prototype that handlers of the shape inherit the trap from, with the validity cell of their prototype
-    /// chain, or `None` if they have it as an own property.
-    pub trap_holder: Option<(CellId, CellId)>,
-    /// Where its holder has the trap.
-    pub trap_offset: u32,
-    pub trap: DirectCallTarget,
-    /// The property's key, a string value, and its cell.
-    pub key: u64,
-    pub key_cell: CellId,
+    /// The handler's lookup of `get`.
+    pub handler: PropertyCacheEntrySnapshot,
+    pub kind: ProxyGetKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProxyGetKind {
+    Forward(PropertyCacheEntrySnapshot),
+    Trap {
+        trap: DirectCallTarget,
+        /// The property's key, a string value, and its cell.
+        key: u64,
+        key_cell: CellId,
+    },
 }
 
 /// The primitives for which compiled code can know the result of a named property lookup.

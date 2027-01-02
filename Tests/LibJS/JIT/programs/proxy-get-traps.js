@@ -30,6 +30,41 @@ const makeInlined = () =>
         "const read = o => o.value; let r = 'none'; try { r = 'got ' + read(o); } catch (e) { r = e.name; } return r;"
     );
 
+// The handler and the target can change independently after a forwarded read.
+for (const change of ["handler", "prototype", "receiver", "delete", "revoke"]) {
+    const read = makeCatching();
+    const prototype = {};
+    const handler = Object.create(prototype);
+    const target = { value: 1 };
+    const { proxy, revoke } = Proxy.revocable(target, handler);
+    const other = new Proxy({ value: 2 }, handler);
+    const counts = new Map();
+    for (let i = 0; i < 3000; ++i) tally(counts, read(i % 2 ? proxy : other));
+    if (change === "handler") handler.get = () => "own";
+    if (change === "prototype") prototype.get = () => "inherited";
+    if (change === "receiver") {
+        Object.defineProperty(target, "value", {
+            get() {
+                return this === proxy;
+            },
+        });
+    }
+    if (change === "delete") delete target.value;
+    if (change === "revoke") revoke();
+    log.push(change, outcomes(counts), read(proxy), read(other));
+}
+
+// A read can start missing, or find an inherited property. Both depend on the target's prototype chain.
+for (const prototype of [{}, { value: 1 }]) {
+    const read = makeRead();
+    const proxy = new Proxy(Object.create(prototype), {});
+    for (let i = 0; i < 3000; ++i) read(proxy);
+    prototype.value = 2;
+    log.push(read(proxy));
+    delete prototype.value;
+    log.push(read(proxy));
+}
+
 // What the trap gets.
 {
     const read = makeRead();

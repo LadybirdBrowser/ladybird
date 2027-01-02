@@ -18,7 +18,7 @@ use libjs_jit::snapshot::{HelperCall, HelperOperand, HelperResult, Intrinsic};
 use libjs_jit::snapshot::{RegExpFlag, TemporalField};
 use libjs_runtime_macros::{jit_abi, jit_function_address, jit_function_signature};
 
-use crate::bytecode::property_access::keyed_cache_property_value;
+use crate::bytecode::property_access::keyed_property_slot;
 use crate::gc::class::{Extends, GcCell};
 use crate::interpreter::vm::Vm;
 use crate::layout::accessor::AccessorPart;
@@ -40,7 +40,6 @@ use crate::runtime::big_int::{BigInt, SignedBigInteger, number_to_bigint};
 use crate::runtime::big_int_algorithms;
 use crate::runtime::big_int_constructor::BigIntConstructor;
 use crate::runtime::boolean_constructor::BooleanConstructor;
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::data_view::DataView;
 use crate::runtime::data_view_prototype::{
@@ -993,23 +992,10 @@ fn reflect_get_of_object(vm: &Vm, target: Gc<Object>, key: Value) -> u64 {
     }
     // NB: ToPropertyKey of a string or symbol makes no cell and runs no code.
     let key = key.to_property_key(vm).must();
-    // NB: A string that is an array index names an element, like the int32 of the index.
-    if key.is_number() {
-        return target
-            .try_get_indexed_property(key.as_number())
-            .unwrap_or(Value::EMPTY)
-            .0;
-    }
-    // NB: The "length" of an array is its own data property, which no shape holds.
-    if key == NAMES.length
-        && let Some(array) = target.downcast::<Array>()
-    {
-        return Value::from_f64(f64::from(array.indexed_array_like_size())).0;
-    }
-    match keyed_cache_property_value(vm, target, &key) {
-        Some((value, _)) if !value.is_accessor() => value.0,
-        _ => Value::EMPTY.0,
-    }
+    keyed_property_slot(vm, target, &key)
+        .filter(|value| !value.is_accessor())
+        .unwrap_or(Value::EMPTY)
+        .0
 }
 
 /// Error.isError(argument).

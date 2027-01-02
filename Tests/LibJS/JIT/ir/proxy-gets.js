@@ -1,5 +1,5 @@
-// Gets from proxies call the trap their handlers have or inherit directly, also in inlined functions. Sites that saw
-// other objects do not.
+// Named reads from proxies call the trap directly or load the target's property when there is no trap.
+// Sites that saw other objects do neither.
 
 const padding = "never = never * 2 + 1;".repeat(300);
 const makeHandler = new Function(
@@ -19,6 +19,21 @@ jit.compile(readProxy);
 // CHECK: LoadProxyTarget
 // CHECK: CallDirect
 // CHECK-SAME: for a proxy
+// CHECK-NOT: CallSlowPath GetById
+
+const forwarding = new Proxy({ value: 3 }, {});
+function readForwarded(o) {
+    return o.value;
+}
+jit.prepare(readForwarded);
+for (let i = 0; i < 20; ++i) readForwarded(forwarding);
+jit.compile(readForwarded);
+
+// CHECK-FUNCTION: readForwarded
+// CHECK-PASS: graph building
+// CHECK: LoadProxyHandler
+// CHECK: LoadProxyTarget
+// CHECK: LoadNamed
 // CHECK-NOT: CallSlowPath GetById
 
 const Base = new Function(
