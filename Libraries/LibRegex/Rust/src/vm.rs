@@ -67,6 +67,13 @@ pub trait Input: Copy {
         (start..end).find(|&pos| ranges.contains(u32::from(self.code_unit(pos))) != negated)
     }
 
+    /// The start and mask of a block of up to 16 code units containing the first match.
+    #[inline(always)]
+    fn find_block_in_class(self, start: usize, ranges: &CharRanges) -> Option<(usize, u16)> {
+        let first = self.find_in_class(start, self.len(), ranges, false)?;
+        Some((first, self.matches_in_class(first, ranges, false)))
+    }
+
     /// Which of the 16 code units from `start` on match the class, with the first unit in the lowest bit.
     #[inline(always)]
     fn matches_in_class(self, start: usize, ranges: &CharRanges, negated: bool) -> u16 {
@@ -149,6 +156,13 @@ impl Input for &[u16] {
     }
 
     #[inline(always)]
+    fn find_block_in_class(self, start: usize, ranges: &CharRanges) -> Option<(usize, u16)> {
+        ranges
+            .find_block(self.get(start..)?, false)
+            .map(|(pos, mask)| (start + pos, mask))
+    }
+
+    #[inline(always)]
     fn matches_in_class(self, start: usize, ranges: &CharRanges, negated: bool) -> u16 {
         ranges.matches_at_start(&self[start..], negated)
     }
@@ -198,6 +212,13 @@ impl Input for &[u8] {
     #[inline(always)]
     fn find_in_class(self, start: usize, end: usize, ranges: &CharRanges, negated: bool) -> Option<usize> {
         ranges.find(self.get(start..end)?, negated).map(|pos| start + pos)
+    }
+
+    #[inline(always)]
+    fn find_block_in_class(self, start: usize, ranges: &CharRanges) -> Option<(usize, u16)> {
+        ranges
+            .find_block(self.get(start..)?, false)
+            .map(|(pos, mask)| (start + pos, mask))
     }
 
     #[inline(always)]
