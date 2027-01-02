@@ -40,6 +40,7 @@ public:
         Function<void(u64 id, String name, JsonValue data)> on_message;
         Function<void(u64 id)> on_close;
         Function<void(u64 id, DevToolsDetachReason)> on_devtools_detached;
+        Function<void(u64 id)> on_bring_devtools_to_front;
     };
     static void set_callbacks(Callbacks);
 
@@ -55,6 +56,10 @@ public:
     // Lets about:devtools inspect the tab whose view owns the view that the page is in, and nothing else. The page alone
     // never gets this, as other pages of the browser can open it. Returns whether the page may inspect a tab.
     bool attach_devtools(TakeOver);
+
+    // Shows the user the developer tools that inspect the view, if any do. This comes from what happened in the view, as
+    // the tools alone may not take the focus from what the user is doing.
+    static void bring_devtools_to_front(u64 inspected_view_id);
 
 private:
     virtual void register_interfaces() override;

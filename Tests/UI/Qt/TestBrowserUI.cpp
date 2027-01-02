@@ -51,6 +51,7 @@
 #include <UI/Qt/Theme.h>
 #include <UI/Qt/VerticalTextCursor.h>
 #include <UI/Qt/WebContentView.h>
+#include <UI/Qt/WebUIPage.h>
 #include <UI/Qt/WindowControlButton.h>
 
 #include <QAbstractAnimation>
@@ -5745,6 +5746,159 @@ TEST_CASE(developer_tools_outlive_their_own_crash_and_that_of_the_page)
     VERIFY(QTest::qWaitFor([&] { return view.crash_overlay_active(); }));
     EXPECT(pane.isVisible());
     EXPECT(pane.view());
+}
+
+// The developer tools open in a window of their own until the end of the test.
+struct DeveloperToolsInWindow {
+    DeveloperToolsInWindow() { DevToolsPane::move_all_to_windows(); }
+    ~DeveloperToolsInWindow() { DevToolsPane::set_side_of_all(DockSide::Bottom); }
+};
+
+TEST_CASE(developer_tools_move_to_a_window_and_back_as_they_are)
+{
+    // NB: The offscreen platform plugin of Qt hangs as a window goes that once showed a native widget, if the window that
+    //     showed it last went before. So the window that gets the tab outlives the other one.
+    auto& destination = new_window_with_blank_tabs(1);
+    auto cleanup_destination = delete_after_test(destination);
+    auto& window = new_window_with_blank_tabs(2);
+    auto cleanup = delete_after_test(window);
+    window.resize(1100, 800);
+    window.activate_tab(0);
+    QCoreApplication::processEvents();
+    auto page_size = window.view().size();
+    auto& tab = *window.current_tab();
+    auto& pane = open_developer_tools(window);
+    auto docked_size = pane.size();
+    auto* view = pane.view();
+    auto pid = view->web_content_pid();
+
+    DeveloperToolsInWindow in_window;
+    QPointer tools_window = pane.window();
+    EXPECT(tools_window != &window);
+    EXPECT(tools_window->isVisible());
+    EXPECT(window.view().size() == page_size);
+
+    // The tab can go to the background, and its page take the whole browser window.
+    window.activate_tab(1);
+    EXPECT(pane.isVisible());
+    window.activate_tab(0);
+    window.fullscreen_mode().enter(&tab);
+    EXPECT(pane.isVisible());
+    window.fullscreen_mode().exit(FullscreenMode::ExitInitiatedBy::UI);
+
+    window.move_tab_to_window(0, destination, 1);
+    EXPECT(pane.window() == tools_window);
+    EXPECT(pane.isVisible());
+
+    DevToolsPane::set_side_of_all(DockSide::Bottom);
+    EXPECT(destination.isAncestorOf(&pane));
+    EXPECT(pane.isVisible());
+    EXPECT_EQ(pane.height(), docked_size.height());
+    EXPECT(QTest::qWaitFor([&] { return !tools_window; }));
+    EXPECT_EQ(pane.view(), view);
+    EXPECT_EQ(view->web_content_pid(), pid);
+}
+
+TEST_CASE(developer_tools_window_closes_with_its_tab)
+{
+    DeveloperToolsInWindow in_window;
+    auto& window = new_window_with_blank_tabs(2);
+    auto cleanup = delete_after_test(window);
+    window.activate_tab(0);
+    QPointer pane = &open_developer_tools(window);
+    QPointer tools_window = pane->window();
+    VERIFY(QTest::qWaitFor([&] { return QApplication::activeWindow() == tools_window; }));
+    EXPECT_EQ(Application::the().active_tab(), window.current_tab());
+
+    // The actions no longer find the tab that is about to go.
+    auto* tab = window.current_tab();
+    window.close_tab_without_keeping_it(0);
+    EXPECT(!tools_window->isVisible());
+    EXPECT(Application::the().active_tab() != tab);
+    EXPECT(QTest::qWaitFor([&] { return !pane && !tools_window; }));
+
+    // Closing the window closes the tools alone.
+    pane = &open_developer_tools(window);
+    tools_window = pane->window();
+    tools_window->close();
+    EXPECT(!window.current_tab()->devtools_pane());
+    EXPECT(QTest::qWaitFor([&] { return !pane && !tools_window; }));
+    EXPECT(window.isVisible());
+}
+
+TEST_CASE(developer_tools_window_closes_with_the_browser_window)
+{
+    DeveloperToolsInWindow in_window;
+    auto& other_window = new_window_with_blank_tabs(1);
+    auto cleanup = delete_after_test(other_window);
+    QPointer window = &new_window_with_blank_tabs(1);
+    QPointer pane = &open_developer_tools(*window);
+    QPointer tools_window = pane->window();
+    EXPECT(!tools_window->testAttribute(Qt::WA_QuitOnClose));
+
+    window->close();
+    EXPECT(QTest::qWaitFor([&] { return !window && !pane && !tools_window; }));
+    EXPECT(other_window.isVisible());
+}
+
+TEST_CASE(developer_tools_window_comes_to_the_front_for_a_pause_and_not_for_its_page)
+{
+    DeveloperToolsInWindow in_window;
+    auto& window = new_window_with_blank_tabs(1);
+    auto cleanup = delete_after_test(window);
+    auto& view = window.view();
+    load_html(view, R"~~~(<title>Ready</title><script>
+        addEventListener("keydown", () => { debugger });
+    </script>)~~~"sv);
+    VERIFY(QTest::qWaitFor([&] { return view.title() == "Ready"_utf16 && !view.is_loading(); }));
+    auto& pane = open_developer_tools(window);
+    auto* tools_window = pane.window();
+    VERIFY(QTest::qWaitFor([&] { return QApplication::activeWindow() == tools_window; }));
+
+    u64 web_ui_id = 1;
+    while (DevToolsPane::for_page(web_ui_id) != &pane)
+        ++web_ui_id;
+    window.current_tab()->activate_with_window();
+    VERIFY(QTest::qWaitFor([&] { return QApplication::activeWindow() == &window; }));
+    Application::web_ui_pages().page_received_message(web_ui_id, "bring-to-front"_string, {});
+    QCoreApplication::processEvents();
+    EXPECT_EQ(QApplication::activeWindow(), &window);
+
+    view.setFocus();
+    press_key_in_focused_widget(Qt::Key_A);
+    EXPECT(QTest::qWaitFor([&] { return QApplication::activeWindow() == tools_window; }));
+}
+
+TEST_CASE(developer_tools_of_a_private_window_leave_no_geometry_in_the_settings)
+{
+    auto& window = Application::the().open_new_window(WebView::IsPrivate::Yes);
+    auto cleanup = delete_after_test(window);
+    VERIFY(QTest::qWaitFor([&] { return window.view().url() == URL::about_newtab() && !window.view().is_loading(); }));
+    auto& pane = open_developer_tools(window);
+
+    auto const& settings = Application::settings();
+    auto docked_size = settings.tab_settings().devtools_height;
+    auto* handle = pane.childAt(10, 1);
+    VERIFY(handle);
+    EXPECT_EQ(handle->height(), 4);
+    auto start = handle->mapToGlobal(QPoint { 10, 1 });
+    auto drag = [&](QEvent::Type type, QPoint position, Qt::MouseButton button, Qt::MouseButtons buttons) {
+        QMouseEvent event(type, handle->mapFromGlobal(position), position, button, buttons, Qt::NoModifier);
+        QCoreApplication::sendEvent(handle, &event);
+    };
+    auto height = pane.height();
+    auto end = start - QPoint { 0, 40 };
+    drag(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+    drag(QEvent::MouseMove, end, Qt::NoButton, Qt::LeftButton);
+    drag(QEvent::MouseButtonRelease, end, Qt::LeftButton, Qt::NoButton);
+    EXPECT_EQ(pane.height(), height + 40);
+    EXPECT(settings.tab_settings().devtools_height == docked_size);
+
+    DeveloperToolsInWindow in_window;
+    auto saved_size = settings.devtools_window_settings().size;
+    pane.window()->resize(saved_size.width() + 50, saved_size.height() + 50);
+    pane.window()->close();
+    EXPECT(settings.devtools_window_settings().size == saved_size);
 }
 
 TEST_CASE(extension_icon_keeps_its_pixels_when_its_bitmap_changes)

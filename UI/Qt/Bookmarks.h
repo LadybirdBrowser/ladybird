@@ -55,6 +55,7 @@ public:
     // Moving and deleting the items is up to whoever shows them, which asks the user about it first.
     QMenu& create_context_menu_for_items(QWidget& parent, ReadonlySpan<String> ids, Function<void()> on_move, Function<void()> on_delete);
 
+    QList<QAction*> actions_with_shortcuts() const { return { m_manage_bookmarks_action, m_toggle_bookmark_action, m_bookmark_all_tabs_action, m_toggle_bookmark_bar_action }; }
     QAction* toggle_bookmark_bar_action() { return m_toggle_bookmark_bar_action; }
     void update_toggle_bookmark_action();
     void open_in_new_tab(String const& bookmark_id, Web::HTML::ActivateTab, WebContentView* source_view = nullptr);

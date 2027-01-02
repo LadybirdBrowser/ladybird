@@ -587,6 +587,7 @@ endpoint HubClient
     web_ui_message(u64 web_ui_id, String name, JsonValue data) =|
     web_ui_closed(u64 web_ui_id) =|
     devtools_detached(u64 web_ui_id, WebView::DevToolsDetachReason reason) =|
+    bring_devtools_to_front(u64 web_ui_id) =|
     view_refresh_extension_menu(u64 view_id, u64 request_id, WebView::ExtensionMenu menu) =|
     view_request_context_menu(u64 view_id, WebView::ContextMenuRequest request) =|
     view_session_history_changed(u64 view_id, WebView::SessionHistorySnapshot history, URL::URL url) =|

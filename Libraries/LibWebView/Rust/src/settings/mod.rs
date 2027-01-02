@@ -168,6 +168,8 @@ pub struct TabSettings {
     pub vertical_tabs_expanded_width: DraggedSize,
     pub extension_side_panel_width: DraggedSize,
     pub devtools_side: DevToolsSide,
+    /// The side is then where the developer tools go back to.
+    pub devtools_in_window: bool,
     pub devtools_width: DraggedSize,
     pub devtools_height: DraggedSize,
     pub discard_hidden_tabs_after_minutes: u32,
@@ -187,6 +189,7 @@ impl Default for TabSettings {
             vertical_tabs_expanded_width: DraggedSize::default(),
             extension_side_panel_width: DraggedSize::default(),
             devtools_side: DevToolsSide::Bottom,
+            devtools_in_window: false,
             devtools_width: DraggedSize::default(),
             devtools_height: DraggedSize::default(),
             discard_hidden_tabs_after_minutes: 120,
@@ -295,6 +298,8 @@ pub struct Values {
     /// What the developer tools keep, such as the sizes of their areas. Only they know what it means.
     pub devtools_page_state: String,
     pub window: WindowSettings,
+    /// Has a position once the developer tools were in a window of their own.
+    pub devtools_window: WindowSettings,
     pub new_tab_page_url: String,
     pub restore_previous_session: bool,
     pub languages: Vec<String>,
@@ -347,6 +352,7 @@ impl Values {
             last_open_directory: String::new(),
             devtools_page_state: String::new(),
             window: WindowSettings::default(),
+            devtools_window: WindowSettings::default(),
             new_tab_page_url: DEFAULT_NEW_TAB_PAGE_URL.to_owned(),
             restore_previous_session: false,
             languages: default_languages(),

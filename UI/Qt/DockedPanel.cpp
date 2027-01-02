@@ -113,6 +113,7 @@ DockedPanel::~DockedPanel() = default;
 void DockedPanel::set_side(DockSide side)
 {
     m_side = side;
+    m_resize_handle->show();
     auto& handle = static_cast<ResizeHandle&>(*m_resize_handle);
     switch (side) {
     case DockSide::Right:
@@ -133,6 +134,13 @@ void DockedPanel::set_side(DockSide side)
     setSizePolicy(takes_width() ? QSizePolicy::Fixed : QSizePolicy::Ignored, takes_width() ? QSizePolicy::Ignored : QSizePolicy::Fixed);
     setMinimumSize(takes_width() ? m_width_limits.minimum : 0, takes_width() ? 0 : m_height_limits.minimum);
     set_panel_size(sizes().by_default);
+}
+
+void DockedPanel::fill_window()
+{
+    m_resize_handle->hide();
+    setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+    setMinimumSize(0, 0);
 }
 
 int DockedPanel::panel_size() const

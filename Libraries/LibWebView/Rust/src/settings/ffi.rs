@@ -118,6 +118,7 @@ pub struct SettingsValues {
     pub appearance: Appearance,
     pub tabs: TabSettings,
     pub window: WindowSettings,
+    pub devtools_window: WindowSettings,
     pub default_zoom_level_factor: f64,
     /// By `ConfigVariableId`. A bool is zero or one.
     pub config_variables: [u64; CONFIG_VARIABLE_COUNT],
@@ -166,6 +167,7 @@ pub enum SettingsChange {
     Appearance(Appearance),
     Tabs(TabSettings),
     Window(WindowSettings),
+    DevToolsWindow(WindowSettings),
     TranslationPrefersHigherQuality(bool),
     BackgroundNetworkingEnabled(bool),
     ContentBlockerEnabled(bool),
@@ -365,6 +367,7 @@ pub unsafe extern "C" fn webview_settings_read(
             appearance: values.appearance,
             tabs: values.tabs,
             window: values.window,
+            devtools_window: values.devtools_window,
             default_zoom_level_factor: values.default_zoom_level_factor,
             config_variables: std::array::from_fn(|id| CONFIG_VARIABLES[id].read(&values.config_variables[id])),
             last_open_directory: lend_text(&values.last_open_directory),
@@ -413,6 +416,7 @@ pub unsafe extern "C" fn webview_settings_change(settings: &mut Settings, change
         SettingsChange::Appearance(appearance) => settings.change(|values| values.appearance = appearance),
         SettingsChange::Tabs(tabs) => settings.change(|values| values.set_tabs(tabs)),
         SettingsChange::Window(window) => settings.change(|values| values.window = window),
+        SettingsChange::DevToolsWindow(window) => settings.change(|values| values.devtools_window = window),
         SettingsChange::TranslationPrefersHigherQuality(prefers) => {
             settings.change(|values| values.translation_prefers_higher_quality = prefers)
         }

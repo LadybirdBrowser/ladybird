@@ -184,6 +184,7 @@ private:
     virtual void web_ui_message(u64 web_ui_id, String name, JsonValue data) override;
     virtual void web_ui_closed(u64 web_ui_id) override;
     virtual void devtools_detached(u64 web_ui_id, WebView::DevToolsDetachReason) override;
+    virtual void bring_devtools_to_front(u64 web_ui_id) override;
     virtual void view_refresh_extension_menu(u64 view_id, u64 request_id, WebView::ExtensionMenu menu) override;
     virtual void view_request_context_menu(u64 view_id, WebView::ContextMenuRequest request) override;
     virtual void view_did_make_link_to_highlight(u64 view_id, Optional<URL::URL> url) override;

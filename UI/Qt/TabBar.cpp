@@ -3716,7 +3716,7 @@ void TabWidget::size_hidden_page_of(Tab& page, URL::URL const& destination)
     auto size = m_tab_bar_visible ? page_size_without_new_tab_bookmarks() : m_page_size_before_fullscreen;
     if (!toolbar_is_in_sidebar() && Application::settings().appearance().show_bookmarks_bar == WebView::ShowBookmarksBar::OnNewTabPage && page.is_new_tab_page_url(destination))
         size.rheight() -= m_bookmarks_bar->height();
-    if (auto* pane = page.devtools_pane()) {
+    if (auto* pane = page.devtools_pane(); pane && pane->is_docked()) {
         if (pane->takes_width())
             size.setWidth(max(size.width() - pane->panel_size(), MINIMUM_PAGE_WIDTH_BESIDE_DEVTOOLS));
         else
@@ -5493,6 +5493,8 @@ void TabWidget::show_devtools_pane_of_current_tab()
 {
     auto* tab = qobject_cast<Tab*>(m_stacked_widget->currentWidget());
     auto* pane = tab && m_tab_bar_visible ? tab->devtools_pane() : nullptr;
+    if (pane && !pane->is_docked())
+        pane = nullptr;
     if (m_devtools_pane == pane)
         return;
 

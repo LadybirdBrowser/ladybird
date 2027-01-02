@@ -132,6 +132,8 @@ struct TabSettings {
     Optional<u16> vertical_tabs_expanded_width;
     Optional<u16> extension_side_panel_width;
     DevToolsSide devtools_side { DevToolsSide::Bottom };
+    // The side is then where the developer tools go back to.
+    bool devtools_in_window { false };
     Optional<u16> devtools_width;
     Optional<u16> devtools_height;
     // A tab that was hidden for this many minutes is discarded, unless it does something the user would notice. Zero
@@ -279,6 +281,9 @@ public:
 
     WindowSettings const& window_settings() const { return m_window_settings; }
     void set_window_settings(WindowSettings const&);
+    // The window that the developer tools were last in, if they were in one of their own. It has no position before that.
+    WindowSettings const& devtools_window_settings() const { return m_devtools_window_settings; }
+    void set_devtools_window_settings(WindowSettings const&);
 
     static URL::URL const& default_new_tab_page_url();
     static bool allows_new_tab_page_override(IsPrivate, URL::URL const& configured_url);
@@ -386,6 +391,7 @@ private:
     ByteString m_last_open_directory;
     String m_devtools_page_state;
     WindowSettings m_window_settings;
+    WindowSettings m_devtools_window_settings;
     URL::URL m_new_tab_page_url;
     bool m_restore_previous_session { false };
     Vector<String> m_languages;

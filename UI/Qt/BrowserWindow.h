@@ -314,6 +314,8 @@ public:
 
     // Returns the rect made no larger than the bounds, and moved to be inside them.
     static QRect rect_fitted_into(QRect, QRect const& bounds);
+    // The display that a window was on may be gone, so this moves the rect to a screen that is there.
+    static QRect rect_fitted_into_its_screen(QRect);
     void place_popup_window(Web::HTML::WebViewHints const&, QScreen const& opener_screen);
     bool close_tab_for_extension(int index);
     // Opens the window that a page asked for with window.open(), for the view of the page in it.

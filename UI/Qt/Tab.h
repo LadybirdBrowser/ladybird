@@ -188,6 +188,7 @@ public:
     WebView::TabPerformanceStats const& performance_stats() const { return m_performance_stats; }
     Optional<Compositing::CompositorLayersDescription> const& compositor_layers() const { return m_compositor_layers; }
 
+    // Shows the user the tab, in front of other windows.
     void activate_with_window();
     void set_window(BrowserWindow&);
     BrowserWindow& browser_window() const { return *m_window; }
@@ -201,6 +202,8 @@ public:
     // Opens the developer tools of the tab, or closes them where that is what a toggle comes to.
     void request_devtools(DevToolsRequest);
     void close_devtools();
+    // Closes the developer tools if they are in a window of their own.
+    void close_devtools_window();
     DevToolsPane* devtools_pane() const;
     void set_is_paused_in_debugger(bool);
     void update_hover_label();

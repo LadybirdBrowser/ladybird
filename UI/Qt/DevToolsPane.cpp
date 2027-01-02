@@ -17,6 +17,7 @@
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/DevToolsPage.h>
 #include <UI/Qt/DevToolsPane.h>
+#include <UI/Qt/DevToolsWindow.h>
 #include <UI/Qt/PageCover.h>
 #include <UI/Qt/PageDialogs.h>
 #include <UI/Qt/StringUtils.h>
@@ -70,6 +71,8 @@ DevToolsPane::DevToolsPane(Tab& tab)
 DevToolsPane::~DevToolsPane()
 {
     all_panes().remove_first_matching([&](auto* pane) { return pane == this; });
+    if (m_window)
+        m_window->release_pane();
 }
 
 DevToolsPane* DevToolsPane::for_view(u64 view_id)
@@ -99,6 +102,16 @@ void DevToolsPane::set_side_of_all(DockSide side)
 {
     auto tab_settings = Application::settings().tab_settings();
     tab_settings.devtools_side = side;
+    tab_settings.devtools_in_window = false;
+    Application::settings().set_tab_settings(tab_settings);
+    for (auto* pane : all_panes())
+        pane->follow_settings();
+}
+
+void DevToolsPane::move_all_to_windows()
+{
+    auto tab_settings = Application::settings().tab_settings();
+    tab_settings.devtools_in_window = true;
     Application::settings().set_tab_settings(tab_settings);
     for (auto* pane : all_panes())
         pane->follow_settings();
@@ -109,18 +122,76 @@ void DevToolsPane::follow_settings()
     if (m_is_closing)
         return;
     auto const& tab_settings = Application::settings().tab_settings();
-    set_side(tab_settings.devtools_side);
-    auto size = takes_width() ? tab_settings.devtools_width : tab_settings.devtools_height;
-    if (size.has_value())
-        set_panel_size(*size);
+    if (tab_settings.devtools_in_window) {
+        if (is_docked())
+            move_to_window();
+    } else {
+        if (!is_docked())
+            move_beside_page();
+        set_side(tab_settings.devtools_side);
+        auto size = takes_width() ? tab_settings.devtools_width : tab_settings.devtools_height;
+        if (size.has_value())
+            set_panel_size(*size);
+    }
     update_chrome_style();
     if (m_page)
-        m_page->send_dock_state(side());
+        m_page->send_dock_state();
     m_tab.browser_window().tab_widget().devtools_pane_changed(m_tab);
+}
+
+void DevToolsPane::move_to_window()
+{
+    m_window = new DevToolsWindow(*this, m_tab);
+    // The page takes the room that the tools leave.
+    m_tab.browser_window().tab_widget().devtools_pane_changed(m_tab);
+    m_had_focus_when_hidden = false;
+    fill_window();
+    m_window->show_pane();
+    if (m_view)
+        m_view->finish_window_move();
+    if (m_tab.devtools_pane() == this)
+        show_window_without_activating();
+}
+
+void DevToolsPane::move_beside_page()
+{
+    auto* window = m_window.data();
+    m_window = nullptr;
+    did_change_window();
+    window->release_pane();
+}
+
+void DevToolsPane::show_window_without_activating()
+{
+    m_window->setAttribute(Qt::WA_ShowWithoutActivating);
+    m_window->show();
+    m_window->setAttribute(Qt::WA_ShowWithoutActivating, false);
+}
+
+void DevToolsPane::bring_to_front()
+{
+    if (is_docked()) {
+        m_tab.activate_with_window();
+    } else {
+        m_window->show();
+        bring_window_to_front(*m_window);
+    }
+    take_focus();
+}
+
+void DevToolsPane::give_focus_to_page()
+{
+    if (!is_docked())
+        m_tab.activate_with_window();
+    if (!is_docked() || has_focus())
+        m_tab.view().setFocus(Qt::OtherFocusReason);
 }
 
 void DevToolsPane::user_did_resize_to(int size)
 {
+    // NB: A private window leaves no trace in the settings, as BrowserWindow has it.
+    if (m_tab.browser_window().is_private() == WebView::IsPrivate::Yes)
+        return;
     auto tab_settings = Application::settings().tab_settings();
     auto saved_size = static_cast<u16>(clamp(size, 0, NumericLimits<u16>::max()));
     if (takes_width())
@@ -150,8 +221,7 @@ void DevToolsPane::load_tools()
                                                     .is_tab = false,
                                                 });
     m_view->setObjectName("LadybirdDevToolsView");
-    m_view->set_window_position({ window.x(), window.y() });
-    m_view->set_window_size({ window.width(), window.height() });
+    tell_view_of_window();
     m_view->show_in_page_host_of_its_own();
 #ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
     m_view->page_host()->set_clip_page_window_to_widget(true);
@@ -240,7 +310,7 @@ void DevToolsPane::stop()
 void DevToolsPane::page_did_open(DevToolsPage const& page)
 {
     m_page = &page;
-    m_page->send_dock_state(side(), Application::settings().devtools_page_state(m_tab.browser_window().is_private()));
+    m_page->send_dock_state(Application::settings().devtools_page_state(m_tab.browser_window().is_private()));
     m_page->attach(WebView::TakeOver::No);
     send_waiting_requests();
 
@@ -305,7 +375,7 @@ void DevToolsPane::send_debugger_command(StringView command)
 
 void DevToolsPane::did_show_panel(String const& panel)
 {
-    if (panel.is_one_of("elements"sv, "console"sv, "network"sv, "sources"sv, "storage"sv))
+    if (panel.is_one_of("elements"sv, "console"sv, "network"sv, "sources"sv, "storage"sv, "layers"sv))
         m_shown_panel = panel;
 }
 
@@ -315,7 +385,7 @@ void DevToolsPane::save_page_settings(String const& page_settings)
     Application::settings().set_devtools_page_state(page_settings, is_private);
     for (auto* pane : all_panes()) {
         if (pane != this && pane->m_page && pane->m_tab.browser_window().is_private() == is_private)
-            pane->m_page->send_dock_state(pane->side(), page_settings);
+            pane->m_page->send_dock_state(page_settings);
     }
 }
 
@@ -387,6 +457,10 @@ void DevToolsPane::let_go_of_focus()
 void DevToolsPane::close()
 {
     m_is_closing = true;
+    if (auto* window = m_window.data()) {
+        m_window = nullptr;
+        window->release_pane();
+    }
     remove_tools();
     hide();
     deleteLater();
@@ -394,16 +468,27 @@ void DevToolsPane::close()
 
 void DevToolsPane::did_change_window()
 {
-    auto& window = m_tab.browser_window();
-    setParent(&window.tab_widget().page_column());
-    if (m_view) {
-        m_view->set_window_position({ window.x(), window.y() });
-        m_view->set_window_size({ window.width(), window.height() });
-        m_view->set_device_pixel_ratio(window.devicePixelRatio());
-        m_view->set_display_metadata(window.display_id(), window.refresh_rate(), window.high_dynamic_range_headroom());
-        m_view->finish_window_move();
+    if (is_docked()) {
+        setParent(&m_tab.browser_window().tab_widget().page_column());
+        if (m_view) {
+            tell_view_of_window();
+            m_view->finish_window_move();
+        }
     }
     update_chrome_style();
+}
+
+void DevToolsPane::tell_view_of_window()
+{
+    if (m_window) {
+        m_window->update_view(*m_view);
+        return;
+    }
+    auto& window = m_tab.browser_window();
+    m_view->set_window_position({ window.x(), window.y() });
+    m_view->set_window_size({ window.width(), window.height() });
+    m_view->set_device_pixel_ratio(window.devicePixelRatio());
+    m_view->set_display_metadata(window.display_id(), window.refresh_rate(), window.high_dynamic_range_headroom());
 }
 
 void DevToolsPane::update_chrome_style()
@@ -413,6 +498,8 @@ void DevToolsPane::update_chrome_style()
     palette.setColor(QPalette::Window, colors.page);
     palette.setColor(QPalette::WindowText, colors.text);
     setPalette(palette);
+    if (m_window)
+        m_window->update_chrome_style();
     // At the bottom, the handle continues the bar that heads the tools, which is a shade off their background.
     if (!takes_width())
         palette.setColor(QPalette::Window, ChromeStyle::mix(colors.page, colors.text, 0.04));

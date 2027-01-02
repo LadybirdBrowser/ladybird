@@ -1142,6 +1142,13 @@ void HubConnection::devtools_detached(u64 web_ui_id, WebView::DevToolsDetachReas
         pane->did_detach(reason);
 }
 
+void HubConnection::bring_devtools_to_front(u64 web_ui_id)
+{
+    // NB: Docked tools show as the user comes back to their tab.
+    if (auto* pane = DevToolsPane::for_page(web_ui_id); pane && !pane->is_docked())
+        pane->bring_to_front();
+}
+
 void HubConnection::settings_changed(ByteString settings_json, u64 last_applied_change_id)
 {
     Application::settings().follow_hub(settings_json, last_applied_change_id);
@@ -1215,7 +1222,7 @@ void HubConnection::view_state_changed(u64 view_id, Hub::ViewState state)
         if (url_changed)
             view->update_bookmark_action();
         // NB: The application actions follow the active view only, and background tabs change state often.
-        if (Application::the().active_view() == view)
+        if (Application::the().actions_follow_view(*view))
             Application::the().update_actions_for_active_view();
     }
 }

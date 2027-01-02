@@ -45,6 +45,8 @@ protected:
     DockedPanel(QWidget* parent, DockSide, Sizes width, Sizes height);
 
     void set_side(DockSide);
+    // Takes all of the window that the panel has for itself, until the next set_side().
+    void fill_window();
 
     QWidget& content() const { return *m_content; }
     QWidget& resize_handle() const { return *m_resize_handle; }

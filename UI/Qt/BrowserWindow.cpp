@@ -108,7 +108,7 @@ static QWidget& focus_widget_for_tab(Tab& tab)
 {
     if (auto* location_edit = tab.location_edit_with_parked_editing())
         return *location_edit;
-    if (auto* pane = tab.devtools_pane(); pane && pane->had_focus_when_hidden())
+    if (auto* pane = tab.devtools_pane(); pane && pane->is_docked() && pane->had_focus_when_hidden())
         return pane->focus_target();
     if (auto* tab_focus_widget = tab.focusWidget(); tab_focus_widget && tab.isAncestorOf(tab_focus_widget))
         return *tab_focus_widget;
@@ -632,6 +632,9 @@ BrowserWindow::~BrowserWindow()
     Theme::clear_extension_colors(*this);
     qApp->removeEventFilter(this);
     clear_resize_cursor();
+
+    // NB: A window that hides moves the focus, which makes the application look at this one.
+    for_each_tab([](auto& tab) { tab.close_devtools_window(); });
 
     // NB: A window that goes away without a close event tells the Hub that it closes too, before its tabs do.
     m_closing_for_hub = true;
@@ -1731,6 +1734,7 @@ bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for
             }
         }
     }
+    tab->close_devtools_window();
     if (auto session_tab_id = tab->session_tab_id(); session_tab_id.has_value()) {
         SessionStore::TabClosed closed {
             .tab_id = *session_tab_id,
@@ -2546,6 +2550,8 @@ void BrowserWindow::move_focus_between_chrome_and_page()
     if (!m_current_tab)
         return;
     auto* pane = m_current_tab->devtools_pane();
+    if (pane && !pane->is_docked())
+        pane = nullptr;
     if (m_current_tab->view().hasFocus() && pane)
         pane->take_focus(Qt::ShortcutFocusReason);
     else if (m_current_tab->view().hasFocus() || (pane && pane->has_focus()))
@@ -2590,6 +2596,14 @@ QRect BrowserWindow::rect_fitted_into(QRect rect, QRect const& bounds)
     rect.moveLeft(clamp(rect.left(), bounds.left(), bounds.right() - rect.width() + 1));
     rect.moveTop(clamp(rect.top(), bounds.top(), bounds.bottom() - rect.height() + 1));
     return rect;
+}
+
+QRect BrowserWindow::rect_fitted_into_its_screen(QRect rect)
+{
+    auto* screen = QGuiApplication::screenAt(rect.center());
+    if (!screen)
+        screen = QGuiApplication::primaryScreen();
+    return screen ? rect_fitted_into(rect, screen->availableGeometry()) : rect;
 }
 
 void BrowserWindow::place_popup_window(Web::HTML::WebViewHints const& hints, QScreen const& opener_screen)
@@ -2990,7 +3004,7 @@ void BrowserWindow::for_each_view_beside_a_page(Function<void(WebContentView&)> 
     for (auto const& [_, panel] : m_extension_side_panels)
         callback(panel->view());
     for_each_tab([&](auto& tab) {
-        if (auto* pane = tab.devtools_pane(); pane && pane->view())
+        if (auto* pane = tab.devtools_pane(); pane && pane->is_docked() && pane->view())
             callback(*pane->view());
     });
 }
@@ -3261,6 +3275,8 @@ void BrowserWindow::closeEvent(QCloseEvent* event)
     });
     for (auto& close_request : close_requests)
         close_request();
+
+    for_each_tab([](auto& tab) { tab.close_devtools_window(); });
 
     clear_resize_cursor();
 

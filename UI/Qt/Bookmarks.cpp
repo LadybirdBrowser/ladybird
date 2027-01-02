@@ -120,12 +120,14 @@ void Bookmarks::create_actions()
     m_show_bookmarks_bar_on_new_tab_page_action = add_show_bookmarks_bar_option("Only on the New Tab Page"sv, WebView::ShowBookmarksBar::OnNewTabPage);
 
     m_toggle_bookmark_action = create_action(m_action_owner, "Toggle Bookmark"sv, []() {
+        Application::the().leave_devtools_window();
         Application::the().show_bookmark_popover();
     });
     m_toggle_bookmark_action->setShortcut(toggle_bookmark_shortcut);
     update_toggle_bookmark_action();
 
     m_bookmark_all_tabs_action = create_action(m_action_owner, "Bookmark All Tabs…"sv, [this]() {
+        Application::the().leave_devtools_window();
         auto bookmarks = Application::the().bookmarks_for_all_tabs_in_active_window();
         if (bookmarks.is_empty())
             return;

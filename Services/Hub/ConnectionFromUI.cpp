@@ -76,6 +76,7 @@ ConnectionFromUI::ConnectionFromUI(FFI::Service const& service)
         .on_message = [this](u64 id, String name, JsonValue data) { send<Messages::HubClient::WebUiMessage>(id, move(name), move(data)); },
         .on_close = [this](u64 id) { send<Messages::HubClient::WebUiClosed>(id); },
         .on_devtools_detached = [this](u64 id, WebView::DevToolsDetachReason reason) { send<Messages::HubClient::DevtoolsDetached>(id, reason); },
+        .on_bring_devtools_to_front = [this](u64 id) { send<Messages::HubClient::BringDevtoolsToFront>(id); },
     });
     (void)WebView::TabPerformanceMonitor::the();
 

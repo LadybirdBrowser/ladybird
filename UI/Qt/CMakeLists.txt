@@ -35,6 +35,7 @@ add_library(ladybird_impl STATIC
     DevToolsBanner.cpp
     DevToolsPage.cpp
     DevToolsPane.cpp
+    DevToolsWindow.cpp
     DialogLifetime.cpp
     DisplaySourcePicker.cpp
     DockedPanel.cpp

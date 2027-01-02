@@ -175,6 +175,7 @@ impl TabSettings {
         set(&mut tabs.vertical_tabs_position, json.named("verticalTabsPosition"));
         set(&mut tabs.everything_in_sidebar, json.bool("everythingInSidebar"));
         set(&mut tabs.devtools_side, json.named("devtoolsSide"));
+        set(&mut tabs.devtools_in_window, json.bool("devtoolsInWindow"));
         set(
             &mut tabs.discard_hidden_tabs_after_minutes,
             json.integer("discardHiddenTabsAfterMinutes"),
@@ -196,6 +197,7 @@ impl TabSettings {
             "verticalTabsPosition": self.vertical_tabs_position.name(),
             "everythingInSidebar": self.everything_in_sidebar,
             "devtoolsSide": self.devtools_side.name(),
+            "devtoolsInWindow": self.devtools_in_window,
             "discardHiddenTabsAfterMinutes": self.discard_hidden_tabs_after_minutes,
             "tabProcesses": self.tab_processes.name(),
             "keepSpareWebContentProcess": self.keep_spare_web_content_process,
@@ -337,6 +339,10 @@ impl Values {
             json.string("devtoolsPageState").map(str::to_owned),
         );
         set(&mut self.window, json.get("window").map(WindowSettings::from_json));
+        set(
+            &mut self.devtools_window,
+            json.get("devtoolsWindow").map(WindowSettings::from_json),
+        );
         if let Some(url) = json.string("newTabPageURL").and_then(parse_url) {
             self.new_tab_page_url = url.as_str().to_owned();
         }
@@ -488,6 +494,9 @@ impl Values {
         insert("newTabPageURL", self.new_tab_page_url.as_str().into());
         insert("restorePreviousSession", self.restore_previous_session.into());
         insert("window", self.window.to_json());
+        if self.devtools_window.has_position {
+            insert("devtoolsWindow", self.devtools_window.to_json());
+        }
         insert("languages", json!(self.languages));
         insert(
             "translationPrefersHigherQuality",

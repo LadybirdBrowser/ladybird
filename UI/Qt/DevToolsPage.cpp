@@ -62,10 +62,12 @@ void DevToolsPage::attach(WebView::TakeOver take_over) const
         hub->async_attach_devtools(web_ui_id(), take_over);
 }
 
-void DevToolsPage::send_dock_state(WebView::DevToolsSide side, String const& saved_settings) const
+void DevToolsPage::send_dock_state(String const& saved_settings) const
 {
     JsonObject data;
-    data.set("side"sv, dock_side_to_string(side));
+    data.set("side"sv, dock_side_to_string(m_pane->side()));
+    data.set("isInWindow"sv, !m_pane->is_docked());
+    data.set("isPrivate"sv, m_pane->tab().browser_window().is_private() == WebView::IsPrivate::Yes);
     if (!saved_settings.is_empty())
         data.set("settings"sv, saved_settings);
     send_message("dock-state"_string, move(data));
@@ -98,6 +100,22 @@ void DevToolsPage::open_url(StringView address) const
     if (!url.has_value() || !url->scheme().is_one_of("http"sv, "https"sv) || !consume_user_activation())
         return;
     m_pane->tab().browser_window().new_tab_from_url(*url, Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_current_tab());
+    if (!m_pane->is_docked())
+        m_pane->tab().browser_window().bring_to_front();
+}
+
+// The tools of every tab move to the place, so this happens only as the user clicks it.
+void DevToolsPage::set_dock_side(StringView place) const
+{
+    if (!consume_user_activation())
+        return;
+    auto was_docked = m_pane->is_docked();
+    if (place == "window"sv)
+        DevToolsPane::move_all_to_windows();
+    else if (auto side = dock_side_from_string(place); side.has_value())
+        DevToolsPane::set_side_of_all(*side);
+    if (was_docked != m_pane->is_docked())
+        m_pane->bring_to_front();
 }
 
 void DevToolsPage::received_message(String const& name, JsonValue const& data)
@@ -110,10 +128,8 @@ void DevToolsPage::received_message(String const& name, JsonValue const& data)
     };
 
     if (name == "set-dock-side"sv) {
-        if (auto value = string_member("side"sv); value.has_value()) {
-            if (auto side = dock_side_from_string(*value); side.has_value())
-                DevToolsPane::set_side_of_all(*side);
-        }
+        if (auto side = string_member("side"sv); side.has_value())
+            set_dock_side(*side);
     } else if (name == "close"sv) {
         m_pane->tab().close_devtools();
     } else if (name == "open-url"sv) {
@@ -134,8 +150,8 @@ void DevToolsPage::received_message(String const& name, JsonValue const& data)
         if (data.is_object())
             m_pane->tab().set_is_paused_in_debugger(data.as_object().get_bool("paused"sv).value_or(false));
     } else if (name == "focus-page"sv) {
-        if (m_pane->has_focus())
-            m_pane->tab().view().setFocus(Qt::OtherFocusReason);
+        if (consume_user_activation())
+            m_pane->give_focus_to_page();
     }
 }
 

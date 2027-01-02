@@ -19,6 +19,8 @@
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
+#include <UI/Qt/DevToolsPane.h>
+#include <UI/Qt/DevToolsWindow.h>
 #include <UI/Qt/ExtensionShortcut.h>
 #include <UI/Qt/ExtensionWindow.h>
 #include <UI/Qt/HubConnection.h>
@@ -67,6 +69,36 @@ Optional<Application::ShortcutAfterPage const&> Application::shortcut_after_page
     return *m_shortcut_after_page;
 }
 
+// The page of the developer tools that the user types in, docked or not.
+static WebContentView* focused_devtools_view()
+{
+    Tab* tab = nullptr;
+    if (auto* window = DevToolsWindow::active())
+        tab = &window->tab();
+    else
+        tab = Application::the().active_tab();
+    auto* pane = tab ? tab->devtools_pane() : nullptr;
+    return pane && pane->view() && pane->view()->hasFocus() ? pane->view() : nullptr;
+}
+
+Tab* Application::active_tab() const
+{
+    if (auto* window = DevToolsWindow::active())
+        return &window->tab();
+    return m_active_window ? m_active_window->current_tab() : nullptr;
+}
+
+void Application::leave_devtools_window() const
+{
+    if (auto* window = DevToolsWindow::active())
+        window->tab().activate_with_window();
+}
+
+bool Application::actions_follow_view(RemoteView const& view) const
+{
+    return active_view() == &view || focused_devtools_view() == &view;
+}
+
 WebContentView* Application::active_view() const
 {
     if (auto* window = active_extension_window())
@@ -99,6 +131,18 @@ static Function<void()> on_active_view_for_document(WebView::DocumentCommand com
     });
 }
 
+// The developer tools zoom while the user is in them.
+template<typename Callback>
+static Function<void()> zoom_active_view(WebView::DocumentCommand command, Callback callback)
+{
+    return [callback, zoom_page = on_active_view_for_document(command, callback)]() {
+        if (auto* view = focused_devtools_view())
+            callback(*view);
+        else
+            zoom_page();
+    };
+}
+
 static Function<void()> reload_active_view(WebView::BypassCache bypass_cache)
 {
     auto command = bypass_cache == WebView::BypassCache::Yes ? WebView::DocumentCommand::ReloadBypassingCache : WebView::DocumentCommand::Reload;
@@ -114,7 +158,9 @@ template<typename TextFieldCallback, typename ViewCallback>
 static Function<void()> on_focused_text_field_or_active_view(WebView::DocumentCommand command, TextFieldCallback text_field_callback, ViewCallback view_callback)
 {
     return [command, text_field_callback = move(text_field_callback), view_callback = move(view_callback)]() {
-        auto* view = Application::the().active_view();
+        auto* view = focused_devtools_view();
+        if (!view)
+            view = Application::the().active_view();
         if (view && view->page_cover_color().has_value())
             view = nullptr;
         // NB: A side panel or a popup of an extension gets the editing commands of its own keys.
@@ -291,6 +337,17 @@ void Application::add_extension_window_actions(QWidget& parent)
     parent.addAction(m_quit_action);
 }
 
+// Keys that are about the browser window or its page work on those of the inspected tab.
+void Application::add_devtools_window_actions(QWidget& parent)
+{
+    add_global_application_actions(parent);
+    // The menus have these in a browser window.
+    parent.addActions({ m_undo_action, m_redo_action, m_cut_selection_action, m_copy_selection_action, m_paste_action, m_paste_and_match_style_action, m_select_all_action });
+    parent.addActions({ m_toggle_developer_tools_action, m_select_element_action, m_toggle_console_action, m_view_source_action, m_open_task_manager_action });
+    parent.addActions(m_bookmarks->actions_with_shortcuts());
+    parent.addActions({ m_history_action, m_clear_data_action });
+}
+
 void Application::for_each_application_shortcut(Function<void(QAction*, QList<QKeySequence> const&)> const& visit) const
 {
     visit(m_new_tab_action, { QKeySequence(Qt::CTRL | Qt::Key_T) });
@@ -452,16 +509,28 @@ void Application::create_application_actions(PageOptions const& options)
         return create_action(*m_application_menu_owner, text, move(callback));
     };
 
-    m_new_tab_action = make_action("New &Tab"sv, [this]() { open_new_tab(); });
+    // These are about a browser window, which the user gets to see if they are in a window of developer tools.
+    auto make_browser_window_action = [&](StringView text, Function<void()> callback) {
+        return make_action(text, [this, callback = move(callback)]() {
+            leave_devtools_window();
+            callback();
+        });
+    };
+
+    m_new_tab_action = make_browser_window_action("New &Tab"sv, [this]() { open_new_tab(); });
 
     m_new_window_action = make_action("New &Window"sv, [this]() { open_new_window(WebView::IsPrivate::No); });
 
     m_new_private_window_action = make_action("New Pri&vate Window"sv, [this]() { open_new_window(WebView::IsPrivate::Yes); });
 
-    m_reopen_recently_closed_tab_action = make_action("&Reopen Closed Tab"sv, [this]() { reopen_recently_closed_tab(active_window_if_any()); });
+    m_reopen_recently_closed_tab_action = make_browser_window_action("&Reopen Closed Tab"sv, [this]() { reopen_recently_closed_tab(active_window_if_any()); });
     update_reopen_recently_closed_actions();
 
     m_close_current_tab_action = make_action("&Close Current Tab"sv, [this]() {
+        if (auto* window = DevToolsWindow::active()) {
+            window->close();
+            return;
+        }
         if (auto* window = active_extension_window()) {
             window->close();
             return;
@@ -483,28 +552,30 @@ void Application::create_application_actions(PageOptions const& options)
     });
 
     m_close_current_window_action = make_action("Close Current Win&dow"sv, [this]() {
-        if (auto* window = active_extension_window())
+        if (auto* window = DevToolsWindow::active())
+            window->close();
+        else if (auto* window = active_extension_window())
             window->close();
         else if (auto* window = active_window_if_any())
             window->close();
     });
 
-    m_open_next_tab_action = make_action("Open &Next Tab"sv, [this]() {
+    m_open_next_tab_action = make_browser_window_action("Open &Next Tab"sv, [this]() {
         if (auto* window = active_window_if_any())
             window->open_next_tab();
     });
 
-    m_open_previous_tab_action = make_action("Open &Previous Tab"sv, [this]() {
+    m_open_previous_tab_action = make_browser_window_action("Open &Previous Tab"sv, [this]() {
         if (auto* window = active_window_if_any())
             window->open_previous_tab();
     });
 
-    m_search_tabs_action = make_action("&Search Tabs…"sv, [this]() {
+    m_search_tabs_action = make_browser_window_action("&Search Tabs…"sv, [this]() {
         if (auto* window = active_window_if_any())
             window->show_all_tabs();
     });
 
-    m_open_file_action = make_action("&Open File…"sv, [this]() { open_file(); });
+    m_open_file_action = make_browser_window_action("&Open File…"sv, [this]() { open_file(); });
 
     m_open_settings_action = make_action("Settings"sv, [this]() { activate_or_open_tab_with_url(URL::about_settings()); });
     m_open_settings_action->setMenuRole(QAction::PreferencesRole);
@@ -538,17 +609,23 @@ void Application::create_application_actions(PageOptions const& options)
     });
     m_stop_action->setShortcutContext(Qt::WidgetShortcut);
 
-    m_focus_location_action = make_action("Open &Location…"sv, [this]() {
+    m_focus_location_action = make_browser_window_action("Open &Location…"sv, [this]() {
         if (auto* tab = active_tab())
             tab->focus_location_editor();
     });
 
     m_move_focus_action = make_action("Move &Focus Between Toolbar and Page"sv, [this]() {
+        if (auto* window = DevToolsWindow::active()) {
+            auto& tab = window->tab();
+            tab.activate_with_window();
+            tab.view().setFocus(Qt::ShortcutFocusReason);
+            return;
+        }
         if (auto* window = active_window_if_any())
             window->move_focus_between_chrome_and_page();
     });
 
-    m_toggle_sidebar_action = make_action("Show Sidebar"sv, [this]() {
+    m_toggle_sidebar_action = make_browser_window_action("Show Sidebar"sv, [this]() {
         if (auto* window = active_window_if_any())
             window->toggle_sidebar();
     });
@@ -564,27 +641,30 @@ void Application::create_application_actions(PageOptions const& options)
 
     m_find_in_page_action = make_action("&Find in Page…"sv);
     QObject::connect(m_find_in_page_action, &QAction::triggered, m_application_menu_owner.ptr(), [this]() {
+        leave_devtools_window();
         if (auto* window = active_window_if_any())
             window->show_find_in_page();
     });
 
     m_find_next_action = make_action("Find &Next"sv);
     QObject::connect(m_find_next_action, &QAction::triggered, m_application_menu_owner.ptr(), [this]() {
+        leave_devtools_window();
         if (auto* tab = active_tab())
             tab->find_next();
     });
 
     m_find_previous_action = make_action("Find Pre&vious"sv);
     QObject::connect(m_find_previous_action, &QAction::triggered, m_application_menu_owner.ptr(), [this]() {
+        leave_devtools_window();
         if (auto* tab = active_tab())
             tab->find_previous();
     });
 
-    m_zoom_in_action = make_action("Zoom In"sv, on_active_view_for_document(WebView::DocumentCommand::ZoomIn, [](auto& view) { view.zoom_in(); }));
+    m_zoom_in_action = make_action("Zoom In"sv, zoom_active_view(WebView::DocumentCommand::ZoomIn, [](auto& view) { view.zoom_in(); }));
 
-    m_zoom_out_action = make_action("Zoom Out"sv, on_active_view_for_document(WebView::DocumentCommand::ZoomOut, [](auto& view) { view.zoom_out(); }));
+    m_zoom_out_action = make_action("Zoom Out"sv, zoom_active_view(WebView::DocumentCommand::ZoomOut, [](auto& view) { view.zoom_out(); }));
 
-    m_reset_zoom_action = make_action("Reset Zoom"sv, on_active_view_for_document(WebView::DocumentCommand::ResetZoom, [](auto& view) { view.reset_zoom(); }));
+    m_reset_zoom_action = make_action("Reset Zoom"sv, zoom_active_view(WebView::DocumentCommand::ResetZoom, [](auto& view) { view.reset_zoom(); }));
 
     m_undo_action = make_action("Undo"sv,
         on_focused_text_field_or_active_view(
@@ -672,7 +752,10 @@ void Application::create_application_actions(PageOptions const& options)
     m_toggle_console_action = add_developer_tools_action("JavaScript Console"sv, Tab::DevToolsRequest::ToggleConsole);
     m_inspect_menu->addSeparator();
 
-    m_view_source_action = add_menu_action(*m_inspect_menu, "View Page Source"sv, on_active_view_for_document(WebView::DocumentCommand::ViewSource, [](auto& view) { view.view_source(); }));
+    m_view_source_action = add_menu_action(*m_inspect_menu, "View Page Source"sv, on_active_view_for_document(WebView::DocumentCommand::ViewSource, [](auto& view) {
+        Application::the().leave_devtools_window();
+        view.view_source();
+    }));
 
     m_open_task_manager_action = add_menu_action(*m_inspect_menu, "Open Task Manager"sv, [this]() { show_process_manager(); });
     m_inspect_menu->addSeparator();
@@ -938,6 +1021,7 @@ void Application::create_help_actions()
     };
 
     m_report_website_issue_action = add_menu_action(*send_feedback_menu, "Report Website Issue…"sv, on_active_view([](auto& view) {
+        Application::the().leave_devtools_window();
         view.report_website_issue();
     }));
     add_menu_action(*send_feedback_menu, "Report a Bug…"sv, [this, open_feedback_page]() {
@@ -992,14 +1076,17 @@ void Application::update_actions_for_active_view() const
 
     auto* focused_widget = QApplication::focusWidget();
     auto* view = active_view();
+    auto* edited_view = focused_devtools_view();
+    if (!edited_view)
+        edited_view = view;
 
     // The page's undo state says nothing about a focused text field, where these actions go instead.
     auto text_field_has_focus = is<QLineEdit>(focused_widget) || is<QPlainTextEdit>(focused_widget);
 
     m_navigate_back_action->setEnabled(view && view->can_navigate_back());
     m_navigate_forward_action->setEnabled(view && view->can_navigate_forward());
-    m_undo_action->setEnabled(text_field_has_focus || (view && view->can_undo()));
-    m_redo_action->setEnabled(text_field_has_focus || (view && view->can_redo()));
+    m_undo_action->setEnabled(text_field_has_focus || (edited_view && edited_view->can_undo()));
+    m_redo_action->setEnabled(text_field_has_focus || (edited_view && edited_view->can_redo()));
     m_view_source_action->setEnabled(!view || view->can_view_source());
     m_report_website_issue_action->setEnabled(view && view->can_report_website_issue());
 }

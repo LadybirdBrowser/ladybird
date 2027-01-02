@@ -843,26 +843,33 @@ void Tab::request_devtools(DevToolsRequest request)
 
     auto is_toggle = first_is_one_of(request, DevToolsRequest::Toggle, DevToolsRequest::ToggleConsole);
     if (is_toggle && m_devtools_pane && m_devtools_pane->isVisible()) {
-        if (request == DevToolsRequest::Toggle || (m_devtools_pane->has_focus() && m_devtools_pane->shows_panel(Panel::Console))) {
+        // A window that the user is not in comes to the front first.
+        auto is_in_front = m_devtools_pane->is_docked() || m_devtools_pane->isActiveWindow();
+        if (is_in_front && (request == DevToolsRequest::Toggle || (m_devtools_pane->has_focus() && m_devtools_pane->shows_panel(Panel::Console)))) {
             close_devtools();
             return;
         }
     }
 
     // NB: The page has the whole window to itself in full screen.
-    if (m_window->current_tab() == this && m_window->fullscreen_mode().is_api_fullscreen())
+    auto is_docked = m_devtools_pane ? m_devtools_pane->is_docked() : !Application::settings().tab_settings().devtools_in_window;
+    if (is_docked && m_window->current_tab() == this && m_window->fullscreen_mode().is_api_fullscreen())
         m_window->fullscreen_mode().exit(FullscreenMode::ExitInitiatedBy::UI);
 
     if (!m_devtools_pane) {
         m_devtools_pane = new DevToolsPane(*this);
         m_window->tab_widget().devtools_pane_changed(*this);
+        if (!is_docked)
+            m_devtools_pane->show_window_without_activating();
     }
 
     switch (request) {
     case DevToolsRequest::Toggle:
         break;
     case DevToolsRequest::SelectElement:
-        // The focus stays with the page, where Escape ends the selection.
+        // The focus goes to the page, where Escape ends the selection.
+        if (!m_view->is_node_picker_active())
+            m_devtools_pane->give_focus_to_page();
         m_devtools_pane->toggle_element_picker();
         return;
     case DevToolsRequest::ToggleConsole:
@@ -872,7 +879,9 @@ void Tab::request_devtools(DevToolsRequest request)
         m_devtools_pane->show_panel(Panel::Elements);
         break;
     }
-    if (m_window->current_tab() == this)
+    if (!is_docked)
+        m_devtools_pane->bring_to_front();
+    else if (m_window->current_tab() == this)
         m_devtools_pane->take_focus();
 }
 
@@ -885,11 +894,17 @@ void Tab::close_devtools()
 {
     if (!m_devtools_pane)
         return;
-    if (m_devtools_pane->has_focus())
+    if (m_devtools_pane->is_docked() && m_devtools_pane->has_focus())
         m_view->setFocus(Qt::OtherFocusReason);
     auto pane = exchange(m_devtools_pane, nullptr);
     m_window->tab_widget().devtools_pane_changed(*this);
     pane->close();
+}
+
+void Tab::close_devtools_window()
+{
+    if (m_devtools_pane && !m_devtools_pane->is_docked())
+        close_devtools();
 }
 
 void Tab::set_is_paused_in_debugger(bool is_paused)

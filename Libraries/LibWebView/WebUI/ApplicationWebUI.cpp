@@ -150,6 +150,21 @@ bool ApplicationWebUI::attach_devtools(TakeOver take_over)
     return true;
 }
 
+void ApplicationWebUI::bring_devtools_to_front(u64 inspected_view_id)
+{
+    if (!callbacks().on_bring_devtools_to_front)
+        return;
+    auto session = Application::the().devtools_server().session_inspecting(inspected_view_id);
+    if (!session.has_value())
+        return;
+    for (auto const& [id, web_ui] : web_uis()) {
+        if (web_ui->m_devtools_session == session) {
+            callbacks().on_bring_devtools_to_front(id);
+            return;
+        }
+    }
+}
+
 void ApplicationWebUI::detach_devtools()
 {
     if (auto session = exchange(m_devtools_session, {}); session.has_value())

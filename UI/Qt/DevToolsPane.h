@@ -12,6 +12,8 @@
 #include <LibWebView/Forward.h>
 #include <UI/Qt/DockedPanel.h>
 
+#include <QPointer>
+
 namespace WebView {
 
 enum class DevToolsDetachReason : u8;
@@ -21,12 +23,13 @@ enum class DevToolsDetachReason : u8;
 namespace Ladybird {
 
 class DevToolsPage;
+class DevToolsWindow;
 class PageCover;
 class Tab;
 class WebContentView;
 class WebUIPage;
 
-// Shows the developer tools of a tab beside its page. The tools are a page of their own, in a view that the tab's view
+// Shows the developer tools of a tab, beside its page or in a window of their own. The tools are a page of their own, in a view that the tab's view
 // owns. The pane outlives that page, and offers to load it again if it crashes.
 class DevToolsPane final : public DockedPanel {
 public:
@@ -39,8 +42,9 @@ public:
     static DevToolsPane* for_page(u64 web_ui_id);
     static NonnullOwnPtr<WebUIPage> create_page(u64 web_ui_id, u64 view_id);
 
-    // The side and size are the same for the tools of every tab.
+    // The place, side and size are the same for the tools of every tab.
     static void set_side_of_all(DockSide);
+    static void move_all_to_windows();
 
     Tab& tab() const { return m_tab; }
     // None while the tools are stopped.
@@ -57,6 +61,14 @@ public:
     void show_panel(Panel);
     bool shows_panel(Panel) const;
     void toggle_element_picker();
+
+    // Otherwise, the tools are in a window of their own.
+    bool is_docked() const { return !m_window; }
+    void show_window_without_activating();
+    // Shows the user the tools, wherever they are, and gives them the focus.
+    void bring_to_front();
+    // For the user to do something in the page, if the tools have the focus.
+    void give_focus_to_page();
     void send_debugger_command(StringView);
 
     bool has_focus() const;
@@ -82,6 +94,9 @@ private:
     virtual void user_did_resize_to(int size) override;
 
     void follow_settings();
+    void move_to_window();
+    void move_beside_page();
+    void tell_view_of_window();
     void load_tools();
     void remove_tools();
     void stop();
@@ -89,6 +104,7 @@ private:
     void send_waiting_requests();
 
     Tab& m_tab;
+    QPointer<DevToolsWindow> m_window;
     WebContentView* m_view { nullptr };
     // Keeps the color of a page that is not there yet from flashing up.
     PageCover* m_cover_until_first_frame { nullptr };

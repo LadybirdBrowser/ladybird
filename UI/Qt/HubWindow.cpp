@@ -13,9 +13,32 @@
 
 #include <QApplication>
 #include <QPointer>
+#include <QScreen>
 #include <QWidget>
 
 namespace Ladybird {
+
+void bring_window_to_front(QWidget& window)
+{
+    close_popups_of_other_windows(window);
+    if (window.isMinimized())
+        window.setWindowState(window.windowState() & ~Qt::WindowMinimized);
+    window.raise();
+    window.activateWindow();
+}
+
+void place_beside_browser_window_or_over_its_top_right_corner(QWidget& window, QWidget const& browser_window)
+{
+    auto browser_frame = browser_window.frameGeometry();
+    auto window_size = window.size();
+    auto screen = browser_window.screen()->availableGeometry();
+    auto x = browser_frame.right() + GAP_BESIDE_BROWSER_WINDOW;
+    if (x + window_size.width() > screen.right())
+        x = browser_frame.left() - GAP_BESIDE_BROWSER_WINDOW - window_size.width();
+    if (x < screen.left())
+        x = browser_frame.right() - window_size.width() - GAP_BESIDE_BROWSER_WINDOW;
+    window.move(x, browser_frame.top() + GAP_BESIDE_BROWSER_WINDOW);
+}
 
 HubWindow::HubWindow(QWidget& widget)
     : m_widget(widget)
@@ -42,15 +65,6 @@ void HubWindow::set_window_rect(Optional<Web::DevicePixels> x, Optional<Web::Dev
         height = 600;
 
     m_widget.setGeometry(x.value().value(), y.value().value(), width.value().value(), height.value().value());
-}
-
-void HubWindow::bring_to_front()
-{
-    close_popups_of_other_windows(m_widget);
-    if (m_widget.isMinimized())
-        m_widget.setWindowState(m_widget.windowState() & ~Qt::WindowMinimized);
-    m_widget.raise();
-    m_widget.activateWindow();
 }
 
 bool HubWindow::is_last_window() const

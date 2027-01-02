@@ -109,6 +109,21 @@ static FFI::DraggedSize dragged_size(Optional<u16> size)
     return { .is_set = size.has_value(), .size = size.value_or(0) };
 }
 
+static WindowSettings window_settings_from(FFI::WindowSettings const& window)
+{
+    return {
+        .position = window.has_position ? Gfx::IntPoint { window.x, window.y } : Optional<Gfx::IntPoint> {},
+        .size = { window.width, window.height },
+        .maximized = window.maximized,
+    };
+}
+
+static FFI::WindowSettings window_settings_for_rust(WindowSettings const& settings)
+{
+    auto position = settings.position.value_or({});
+    return { settings.position.has_value(), position.x(), position.y(), settings.size.width(), settings.size.height(), settings.maximized };
+}
+
 static DNSSettings dns_settings_from(FFI::FfiDnsServer const& server)
 {
     if (!server.is_set)
@@ -168,17 +183,15 @@ void Settings::take_values(FFI::SettingsValues const& values, FFI::SettingsChang
         .vertical_tabs_expanded_width = dragged_size(values.tabs.vertical_tabs_expanded_width),
         .extension_side_panel_width = dragged_size(values.tabs.extension_side_panel_width),
         .devtools_side = static_cast<DevToolsSide>(values.tabs.devtools_side),
+        .devtools_in_window = values.tabs.devtools_in_window,
         .devtools_width = dragged_size(values.tabs.devtools_width),
         .devtools_height = dragged_size(values.tabs.devtools_height),
         .discard_hidden_tabs_after_minutes = values.tabs.discard_hidden_tabs_after_minutes,
         .tab_processes = static_cast<TabProcesses>(values.tabs.tab_processes),
         .keep_spare_web_content_process = values.tabs.keep_spare_web_content_process,
     };
-    m_window_settings = {
-        .position = values.window.has_position ? Gfx::IntPoint { values.window.x, values.window.y } : Optional<Gfx::IntPoint> {},
-        .size = { values.window.width, values.window.height },
-        .maximized = values.window.maximized,
-    };
+    m_window_settings = window_settings_from(values.window);
+    m_devtools_window_settings = window_settings_from(values.devtools_window);
 
     // NB: What did not change stays in place for those who hold on to it.
     if (changes.languages)
@@ -305,8 +318,12 @@ void Settings::set_devtools_page_state(StringView state, IsPrivate is_private)
 
 void Settings::set_window_settings(WindowSettings const& settings)
 {
-    auto position = settings.position.value_or({});
-    change({ .tag = Tag::Window, .window = { { settings.position.has_value(), position.x(), position.y(), settings.size.width(), settings.size.height(), settings.maximized } } });
+    change({ .tag = Tag::Window, .window = { window_settings_for_rust(settings) } });
+}
+
+void Settings::set_devtools_window_settings(WindowSettings const& settings)
+{
+    change({ .tag = Tag::DevToolsWindow, .dev_tools_window = { window_settings_for_rust(settings) } });
 }
 
 URL::URL const& Settings::default_new_tab_page_url()
@@ -364,6 +381,7 @@ void Settings::set_tab_settings(TabSettings const& tabs)
                                    .vertical_tabs_expanded_width = dragged_size(tabs.vertical_tabs_expanded_width),
                                    .extension_side_panel_width = dragged_size(tabs.extension_side_panel_width),
                                    .devtools_side = static_cast<FFI::DevToolsSide>(tabs.devtools_side),
+                                   .devtools_in_window = tabs.devtools_in_window,
                                    .devtools_width = dragged_size(tabs.devtools_width),
                                    .devtools_height = dragged_size(tabs.devtools_height),
                                    .discard_hidden_tabs_after_minutes = tabs.discard_hidden_tabs_after_minutes,

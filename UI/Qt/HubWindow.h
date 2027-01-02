@@ -15,6 +15,14 @@ class QWidget;
 
 namespace Ladybird {
 
+// How far a window is from the one that it opens beside, and from one that it would hide.
+inline constexpr int GAP_BESIDE_BROWSER_WINDOW = 12;
+inline constexpr int NEW_WINDOW_CASCADE_OFFSET = 32;
+
+// Unminimizes, raises and activates the window, so the user sees it in front.
+void bring_window_to_front(QWidget&);
+void place_beside_browser_window_or_over_its_top_right_corner(QWidget& window, QWidget const& browser_window);
+
 // A window that reports its tabs to the Hub, from which extensions see it: a browser window, or the window of a page
 // that an extension opened in one of its own.
 class HubWindow {
@@ -28,8 +36,7 @@ public:
     void set_title_preface(String const&);
 
     void set_window_rect(Optional<Web::DevicePixels> x, Optional<Web::DevicePixels> y, Optional<Web::DevicePixels> width, Optional<Web::DevicePixels> height);
-    // Unminimizes, raises and activates the window, so the user sees it in front.
-    void bring_to_front();
+    void bring_to_front() { bring_window_to_front(m_widget); }
 
     // Ask about downloads now and stop them only once the close is certain.
     // An empty function means the user declined.

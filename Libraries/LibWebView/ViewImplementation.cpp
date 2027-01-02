@@ -75,6 +75,7 @@
 #include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebDriverBiDi.h>
+#include <LibWebView/WebUI/ApplicationWebUI.h>
 #include <LibWebView/WebUI/SettingsUI.h>
 #include <math.h>
 
@@ -3474,6 +3475,8 @@ void ViewImplementation::did_receive_node_picker_hit_test(NodePickerRequestType 
         break;
     }
 
+    if (request_type == NodePickerRequestType::Picked)
+        ApplicationWebUI::bring_devtools_to_front(m_view_id);
     m_on_node_picker_event({
         .type = event_type,
         .node_id = node_id,
@@ -3646,6 +3649,9 @@ void ViewImplementation::did_pause_debugger(Badge<WebContentPage>, DebuggerPause
         return;
     }
     set_debugger_paused(true);
+    // A step ends in a pause too, and the user may watch its effect in the page.
+    if (pause.reason != DebuggerPauseReason::ResumeLimit)
+        ApplicationWebUI::bring_devtools_to_front(m_view_id);
     if (on_debugger_paused)
         on_debugger_paused(move(pause));
 }
