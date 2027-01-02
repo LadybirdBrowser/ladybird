@@ -23,6 +23,7 @@ use super::{EMBEDDER, PageWriter, name_of_cell, wrappers};
 const AROUND_THE_PAGE: &[&str] = &[
     "BrowsingContext",
     "EventLoop",
+    "FindInPage",
     "GeolocationCoordinates",
     "HTMLScriptingAgentData",
     "HistoryExecutor",

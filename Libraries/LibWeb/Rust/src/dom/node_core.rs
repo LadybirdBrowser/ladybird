@@ -1279,7 +1279,7 @@ pub struct DocumentCore {
     #[snapshot(made_again = "a cache")]
     selector_queries: SelectorQueryCacheField,
     /// The find-in-page matches and the custom highlights of the document, see document_highlights.rs.
-    #[snapshot(refused = "a custom highlight, or text that find in page found")]
+    #[snapshot(in_parts)]
     highlights: DocumentHighlightsField,
     /// What the document remembers for its accessibility tree, see html/document_accessibility.rs.
     #[gc(untraced = "it holds no cells")]

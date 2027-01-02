@@ -18,6 +18,9 @@
                 observer.disconnect();
 
                 Promise.reject("a reason that nobody handles");
+
+                internals.findInPage("paragraph");
+                internals.findInPage("");
             }
             function afterLoad() {
                 const range = document.createRange();
