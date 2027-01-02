@@ -97,14 +97,36 @@ enum NewControl<'w> {
     },
 }
 
-impl Decisions<'_> {
-    /// Forgets the decisions of the last visit.
-    fn clear(&mut self) {
-        self.replacements.clear();
-        self.removed.clear();
-        self.controls.clear();
-        self.assumptions.clear();
-        self.stable_shapes.clear();
+/// The decisions before the first block a backward edge leads to.
+/// No later block can change the facts reaching these blocks. The
+/// lists only grow, so it suffices to remember their lengths.
+struct Prefix<'w> {
+    end: usize,
+    replacements: Replacements<'w>,
+    removed: ZoneBitSet<'w>,
+    controls: usize,
+    assumptions: usize,
+    stable_shapes: usize,
+}
+
+impl<'w> Decisions<'w> {
+    fn save_prefix(&self, end: usize) -> Prefix<'w> {
+        Prefix {
+            end,
+            replacements: self.replacements.clone(),
+            removed: self.removed.clone(),
+            controls: self.controls.len(),
+            assumptions: self.assumptions.len(),
+            stable_shapes: self.stable_shapes.len(),
+        }
+    }
+
+    fn restore_prefix(&mut self, prefix: &Prefix<'w>) {
+        self.replacements.clone_from(&prefix.replacements);
+        self.removed.clone_from(&prefix.removed);
+        self.controls.truncate(prefix.controls);
+        self.assumptions.truncate(prefix.assumptions);
+        self.stable_shapes.truncate(prefix.stable_shapes);
     }
 
     /// The value the analysis knows `value` as: what it is replaced by, and
@@ -267,7 +289,8 @@ pub fn run(graph: &mut Graph, work: &Zone, steps: &mut [Zone; 2]) {
 struct Round<'a, 'g, 'w> {
     graph: &'a mut Graph<'g>,
     decisions: &'a mut Decisions<'w>,
-    /// Edges out of each block. A successor takes the facts of a forward edge on its visit.
+    /// Edges out of each block. A successor takes the facts of a forward edge on its visit,
+    /// except those leaving the prefix, which it needs again each round.
     /// The facts along a backward edge stay until its source can compare them with this round's.
     edges: ZoneVec<'w, EdgeSlots<'w>>,
     /// The slots of the store that are free.
@@ -275,6 +298,7 @@ struct Round<'a, 'g, 'w> {
     /// The first block to skip once a backward edge brings different facts
     /// into the next round. The block count means we have to visit them all.
     restart_at: Option<usize>,
+    prefix: Option<Prefix<'w>>,
     /// The block to visit next in this round.
     next: usize,
 }
@@ -288,6 +312,7 @@ impl<'a, 'g, 'w> Round<'a, 'g, 'w> {
             edges: ZoneVec::from_iter_in((0..block_count).map(|_| ZoneVec::new_in(work)), work),
             free: ZoneVec::new_in(work),
             restart_at: None,
+            prefix: None,
             next: 0,
         }
     }
@@ -300,11 +325,13 @@ impl<'a, 'g, 'w> Round<'a, 'g, 'w> {
                 let Some(end) = self.restart_at.take() else {
                     return true;
                 };
-                // Every forward edge into a block we visited has been taken. Free
-                // the ones into the blocks that we skipped, leaving the backward
-                // edges alone for the next round.
+                // A backward edge changed, so we must have seen its target.
+                let prefix = self.prefix.as_ref().unwrap();
+                // Outside the prefix every forward edge into a block we visited has
+                // been taken. Free the ones into skipped blocks, leaving the backward
+                // edges and the ones out of the prefix for the next round.
                 if end < self.graph.blocks.len() {
-                    for edges in &mut self.edges[..end] {
+                    for edges in &mut self.edges[prefix.end..end] {
                         edges.retain(|(target, slot)| {
                             if target.index() < end {
                                 return true;
@@ -314,20 +341,28 @@ impl<'a, 'g, 'w> Round<'a, 'g, 'w> {
                         });
                     }
                 }
-                self.decisions.clear();
-                self.next = 0;
+                self.decisions.restore_prefix(prefix);
+                self.next = prefix.end;
                 continue;
             }
             if store.zone.used() > limit {
                 return false;
+            }
+            if self.prefix.is_none()
+                && self.graph.blocks[self.next]
+                    .predecessors
+                    .iter()
+                    .any(|from| from.index() >= self.next)
+            {
+                self.prefix = Some(self.decisions.save_prefix(self.next));
             }
             self.visit(store, self.next);
             self.next += 1;
         }
     }
 
-    /// Only backward edges carry facts to the next round. Once we know it will
-    /// replace this one's decisions, stop after the last block that has one.
+    /// Only backward edges can change the next round's inputs. Once we know
+    /// we need another round, stop after the last block that has one.
     fn note_change(&mut self, block: usize) {
         let mut end = self.graph.blocks.len();
         while end > block + 1 {
@@ -354,6 +389,7 @@ impl<'a, 'g, 'w> Round<'a, 'g, 'w> {
         let facts = facts_at_entry(
             self.graph,
             block_id,
+            self.prefix.as_ref().map_or(0, |prefix| prefix.end),
             (&mut self.edges, store, &mut self.free, &mut incoming),
             self.decisions,
         );
@@ -368,9 +404,9 @@ impl<'a, 'g, 'w> Round<'a, 'g, 'w> {
         };
         let mut outgoing = store.outgoing.take();
         visit_block(self.graph, block_id, facts, self.decisions, &mut outgoing);
-        // Only backward edges carry facts across rounds. If they bring the same facts,
-        // every block would see the same inputs again. The forward edges from our last
-        // visit have all been taken by now.
+        // If the backward edges bring the same facts, every block would see the
+        // same inputs again. We only revisit blocks outside the prefix, so the
+        // forward edges from our last visit have all been taken by now.
         if self.restart_at.is_none() {
             let previous = self.edges[block]
                 .iter()
@@ -402,13 +438,15 @@ impl<'a, 'g, 'w> Round<'a, 'g, 'w> {
 /// A phi of a block that no back edge leads to is of a kind one of its
 /// inputs is, where it comes from.
 ///
-/// Takes the facts of forward edges from `store` and shares those of
-/// backward edges with the source that will check them. `incoming` is a list
+/// Takes the facts of forward edges, except those from blocks before
+/// the first one to revisit. These stay for the next round, as do
+/// backward edges, whose sources check their facts. `incoming` is a list
 /// for the facts along the edges into the block, which is empty and stays
 /// empty.
 fn facts_at_entry<'f>(
     graph: &Graph,
     block: BlockId,
+    first_revisited: usize,
     (edges, store, free, incoming): (&mut [EdgeSlots], &mut Store<'f>, &mut ZoneVec<u32>, &mut Edges<'f>),
     decisions: &Decisions,
 ) -> Option<Facts<'f>> {
@@ -428,14 +466,18 @@ fn facts_at_entry<'f>(
     {
         let edges = &mut edges[predecessor.index()];
         let index = edges.iter().position(|(target, _)| *target == block)?;
+        if predecessor.index() < first_revisited {
+            return Some(store.get_mut(edges[index].1).share());
+        }
         let (_, slot) = edges.remove(index);
         return Some(store.take(slot, free));
     }
     let mut has_back_edge = false;
     for predecessor in predecessors {
         let edges = &mut edges[predecessor.index()];
-        if predecessor.index() >= block.index() {
-            has_back_edge = true;
+        let backward = predecessor.index() >= block.index();
+        if backward || predecessor.index() < first_revisited {
+            has_back_edge |= backward;
             // Each predecessor occurs once per edge. Read all its edges to this block together.
             if graph.successors(*predecessor).len() > 1 && incoming.iter().any(|(from, _)| from == predecessor) {
                 continue;

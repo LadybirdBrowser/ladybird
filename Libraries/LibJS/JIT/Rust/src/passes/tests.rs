@@ -992,6 +992,12 @@ fn check_across_back_edges<const N: usize>(targets: [Option<usize>; N]) {
     let first = node(&mut graph, Op::CheckObject, vec![constant], Some(Repr::Tagged));
     graph.nodes[first.index()].frame_state = Some(frame_state);
     graph.blocks[0].body.push(first);
+    // The duplicate before the first backward edge's target can be
+    // removed. Keep that decision and the replacement on every round.
+    let duplicate = node(&mut graph, Op::CheckObject, vec![constant], Some(Repr::Tagged));
+    graph.nodes[duplicate.index()].frame_state = Some(frame_state);
+    let address = node(&mut graph, Op::CellAddress, vec![duplicate], Some(Repr::Pointer));
+    graph.blocks[0].body.extend([duplicate, address]);
     let second = node(&mut graph, Op::CheckObject, vec![constant], Some(Repr::Tagged));
     graph.nodes[second.index()].frame_state = Some(frame_state);
     let ret = node(&mut graph, Op::Return, vec![second], None);
@@ -1001,6 +1007,8 @@ fn check_across_back_edges<const N: usize>(targets: [Option<usize>; N]) {
 
     super::check_elimination::run(&mut graph, crate::test_zone(), &mut crate::test_steps());
     verify(&graph).unwrap();
+    assert_eq!(graph.blocks[0].body, vec![first, address]);
+    assert_eq!(graph.node(address).inputs[0], first);
     assert_eq!(graph.blocks[exit].body, vec![second]);
 }
 
