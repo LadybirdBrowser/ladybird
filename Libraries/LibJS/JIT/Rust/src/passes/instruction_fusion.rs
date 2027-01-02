@@ -22,10 +22,14 @@
 //!
 //! A branch on the result of a bitwise AND can test the bits directly,
 //! without computing the masked value into a register.
+//!
+//! Also use the counts to move a typeof needed only at an exit to that
+//! exit. This keeps its input live instead of the name it would produce.
 
 use super::branch_fusion::count_uses;
 use super::edit;
 use crate::ir::BinaryOp;
+use crate::ir::BlockId;
 use crate::ir::BranchCondition;
 use crate::ir::ElementsKind;
 use crate::ir::Graph;
@@ -33,6 +37,7 @@ use crate::ir::NodeId;
 use crate::ir::Op;
 use ak::Zone;
 use ak::ZoneBitSet;
+use ak::ZoneVec;
 
 fn fuse_bounds(graph: &mut Graph, bound: NodeId, check: NodeId) -> bool {
     let op = match graph.node(check).op {
@@ -147,7 +152,9 @@ fn fuse_bit_test(graph: &mut Graph, and: NodeId, branch: NodeId) -> bool {
 
 pub fn run(graph: &mut Graph, work: &Zone) {
     // Count uses (including frame states) only for graphs with a candidate.
+    let make_tables = |graph: &Graph| (count_uses(graph, work), ZoneBitSet::new_in(graph.nodes.len(), work));
     let mut tables = None;
+    let mut deferred = ZoneVec::new_in(work);
     for index in 0..graph.blocks.len() {
         // Only fuse adjacent instructions so that no value lives longer than before.
         for position in 0..graph.blocks[index].body.len() {
@@ -165,8 +172,7 @@ pub fn run(graph: &mut Graph, work: &Zone) {
             let Some(user) = next.or(block.control) else {
                 continue;
             };
-            let (uses, removed) =
-                tables.get_or_insert_with(|| (count_uses(graph, work), ZoneBitSet::new_in(graph.nodes.len(), work)));
+            let (uses, removed) = tables.get_or_insert_with(|| make_tables(graph));
             if uses[input.index()] == 1 && fuse(graph, input, user) {
                 removed.insert(input.index());
                 if graph.node(user).op == Op::CheckBothBounds {
@@ -174,8 +180,31 @@ pub fn run(graph: &mut Graph, work: &Zone) {
                 }
             }
         }
+
+        // A switch on typeof can test tags directly and still need the name
+        // to resume at a case it has never reached. Move the pure computation
+        // to the unconditional exit if its frame state is the only use.
+        // The exit has no successors, so this cannot move work into a loop.
+        let control = graph.control(BlockId::from_index(index));
+        if !matches!(control.op, Op::Exit { .. }) {
+            continue;
+        }
+        let frame = control.frame_state.expect("an exit has a frame state");
+        for &(_, value) in &graph.frame_state(frame).values {
+            if graph.node(value).op != Op::Typeof {
+                continue;
+            }
+            let (uses, removed) = tables.get_or_insert_with(|| make_tables(graph));
+            if uses[value.index()] == 1 {
+                removed.insert(value.index());
+                deferred.push((index, value));
+            }
+        }
     }
     if let Some((_, removed)) = tables {
         edit::remove_body_nodes(graph, &removed);
+        for (index, value) in deferred {
+            graph.blocks[index].body.push(value);
+        }
     }
 }
