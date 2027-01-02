@@ -17,8 +17,8 @@ test$58168371 annexb-function-existing-var.js:2:9
   Blocks:    1
   Locals:    f~0, f~1
   Constants:
-    [0] = Undefined
-    [1] = Int32(123)
+    [0] = Int32(123)
+    [1] = Undefined
 
 block0:
   [   0] Enter

@@ -21,8 +21,8 @@ shadow_in_default$52433d30 var-shadow-in-default-param.js:8:28
   Blocks:    3
   Locals:    shadow~0
   Constants:
-    [0] = Undefined
-    [1] = String("inner")
+    [0] = String("inner")
+    [1] = Undefined
 
 block0:
   [   0] Enter
@@ -43,8 +43,8 @@ no_conflict$06d4a8e2 var-shadow-in-default-param.js:15:22
   Locals:    y~0
   Constants:
     [0] = Int32(1)
-    [1] = Undefined
-    [2] = Int32(2)
+    [1] = Int32(2)
+    [2] = Undefined
 
 block0:
   [   0] Enter

@@ -146,6 +146,9 @@ struct LocalSlot {
     name: Name,
     is_mutable: bool,
     is_lexical: bool,
+    starts_undefined: bool,
+    /// Where to emit the initial write of undefined, unless a hoisted function supplies the value.
+    initialize_to_undefined: Option<SourceOffset>,
     /// Where in the source the block that declares it starts and ends, if a block does.
     block_range: Option<(u32, u32)>,
 }
@@ -437,6 +440,8 @@ impl CodeScope {
             name,
             is_mutable: kind != BindingKind::Const,
             is_lexical: kind != BindingKind::Plain,
+            starts_undefined: false,
+            initialize_to_undefined: None,
             block_range: None,
         });
         Operand::local(index)
@@ -913,39 +918,40 @@ impl Generator<'_> {
 
     /// A `var` of the function, which starts out as `undefined` or with the value of `parameter`.
     fn add_var_binding(&mut self, name: Name, is_captured: bool, parameter: Option<Binding>) -> BindingId {
-        let initial_value = |generator: &mut Self| match parameter.map(|parameter| parameter.location) {
-            None => generator.context.constants.add_undefined(),
-            Some(Location::Slot(slot)) => slot,
-            Some(_) => {
-                let value = generator.temporary();
-                let identifier = generator.intern_identifier(name);
-                generator.emit_get_parameter(value, identifier, generator.context.scope.scope_environment_depth);
-                value
-            }
-        };
         let location = if is_captured {
             let identifier = self.intern_identifier(name);
             self.create_variable_binding(identifier);
-            if parameter.is_some() {
-                self.in_head(|generator| {
-                    let first_temporary = generator.next_temporary();
-                    let value = initial_value(generator);
-                    let inner_depth = generator.context.scope.scope_environment_depth;
-                    generator.emit_set_variable(identifier, value, inner_depth);
-                    generator.release_temporaries_from(first_temporary);
-                });
-            }
             Location::Environment
         } else {
-            let slot = self.context.scope.add_local(name, BindingKind::Plain);
+            Location::Slot(self.context.scope.add_local(name, BindingKind::Plain))
+        };
+        if let Some(parameter) = parameter {
             self.in_head(|generator| {
                 let first_temporary = generator.next_temporary();
-                let value = initial_value(generator);
-                generator.emit_mov(slot, value);
+                let depth = generator.context.scope.scope_environment_depth;
+                let value = match parameter.location {
+                    Location::Slot(slot) => slot,
+                    _ => {
+                        let value = generator.temporary();
+                        let identifier = generator.intern_identifier(name);
+                        generator.emit_get_parameter(value, identifier, depth);
+                        value
+                    }
+                };
+                if let Location::Slot(slot) = location {
+                    generator.emit_mov(slot, value);
+                } else {
+                    let identifier = generator.intern_identifier(name);
+                    generator.emit_set_variable(identifier, value, depth);
+                }
                 generator.release_temporaries_from(first_temporary);
             });
-            Location::Slot(slot)
-        };
+        } else if let Location::Slot(slot) = location {
+            // NB: A forward reference can reserve the slot before we see the function declaration.
+            let local = &mut self.context.scope.locals[slot.index() as usize];
+            local.starts_undefined = true;
+            local.initialize_to_undefined = Some(self.current_source_offset);
+        }
         let scope = &mut self.context.scope;
         if let Some(parameter) = parameter
             && let Some(binding) = scope.binding_of(name)
@@ -1537,6 +1543,9 @@ impl Generator<'_> {
         self.context.scope.nested_functions[index as usize].is_hoisted = true;
         self.in_head(|generator| {
             if let Identifier::Local { slot, .. } = ident {
+                if slot.is_local() {
+                    generator.context.scope.locals[slot.index() as usize].initialize_to_undefined = None;
+                }
                 generator.put_new_function(slot, index, None);
             } else {
                 let first_temporary = generator.next_temporary();
@@ -1878,6 +1887,18 @@ impl Generator<'_> {
         self.restore_lexical_environment(parent);
     }
 
+    fn emit_var_initializers(&mut self) {
+        self.in_head(|generator| {
+            for index in 0..generator.context.scope.local_count() {
+                if let Some(offset) = generator.context.scope.locals[index as usize].initialize_to_undefined {
+                    generator.current_source_offset = offset;
+                    let undefined = generator.context.constants.add_undefined();
+                    generator.emit_mov(Operand::local(index), undefined);
+                }
+            }
+        });
+    }
+
     /// Assembles the bytecode and the tables used to link it, including the functions nested in this code.
     pub(super) fn finish_executable(&mut self) -> ExecutableData {
         let tree: &SyntaxTree<'_> = self.tree;
@@ -1902,6 +1923,7 @@ impl Generator<'_> {
         let parent = self.enclosing_code.clone();
         let entries = &mut self.context.scope.scope_resolutions;
         let enclosing_code = (nested_count != 0).then(|| EnclosingCode::new(row, entries, parent, has_direct_eval));
+        self.emit_var_initializers();
         self.seal_stream();
         let scope = &self.context.scope;
         let variable_name_count = scope.locals.len() + scope.parameters.len();
@@ -1970,6 +1992,7 @@ impl Generator<'_> {
                 .unwrap_or((SourceOffset::NONE.0, SourceOffset::NONE.0));
             LocalVariableMetadata {
                 is_mutable: local.is_mutable,
+                starts_undefined: local.starts_undefined,
                 scope_start: SourceOffset(start),
                 scope_end: SourceOffset(end),
             }

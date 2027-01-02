@@ -17,8 +17,8 @@ fn$c4437aff for-in-var-function-name.js:4:14
   Blocks:    5
   Locals:    f~0
   Constants:
-    [0] = Undefined
-    [1] = Int32(0)
+    [0] = Int32(0)
+    [1] = Undefined
 
 block0:
   [   0] Enter

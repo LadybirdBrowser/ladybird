@@ -18,8 +18,8 @@ f$4906e6c0 var-init-in-param-body-scope.js:1:12
   Locals:    x~0
   Constants:
     [0] = Int32(1)
-    [1] = Undefined
-    [2] = String("inside")
+    [1] = String("inside")
+    [2] = Undefined
 
 block0:
   [   0] Enter

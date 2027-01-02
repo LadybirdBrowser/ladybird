@@ -338,6 +338,7 @@ pub struct ExecutableCacheCounts {
 #[derive(Clone, Copy)]
 pub struct LocalVariableMetadata {
     pub is_mutable: bool,
+    pub starts_undefined: bool,
     /// The part of the source code in which the local variable is in scope.
     pub scope_start: SourceOffset,
     pub scope_end: SourceOffset,

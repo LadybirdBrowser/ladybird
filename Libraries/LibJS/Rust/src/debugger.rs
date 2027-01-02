@@ -114,6 +114,20 @@ struct BindingLocation {
     scope_start: Option<Position>,
 }
 
+impl BindingLocation {
+    fn value(&self, context: &ExecutionContext, executable: &Executable) -> Value {
+        if self.storage == BindingStorage::Argument {
+            return context.argument(self.index);
+        }
+        let value = local_variables(context, executable)[self.index].get();
+        // NB: A breakpoint can expose a `var` before the code that initializes its slot runs.
+        if value.is_empty() && executable.local_variable_metadata()[self.index].starts_undefined {
+            return Value::UNDEFINED;
+        }
+        value
+    }
+}
+
 struct StepState {
     mode: ResumeMode,
     frame_id: u64,
@@ -320,10 +334,7 @@ impl Debugger {
             } else {
                 local_environment.create_immutable_binding(vm, name, true)?;
             }
-            let value = match location.storage {
-                BindingStorage::Local => local_variables(&context, &executable)[location.index].get(),
-                BindingStorage::Argument => context.argument(location.index),
-            };
+            let value = location.value(&context, &executable);
             if !value.is_empty() {
                 local_environment.initialize_binding(vm, name, value, InitializeBindingHint::Normal)?;
             }
@@ -445,10 +456,7 @@ impl Debugger {
         crate::jit::translate::resolve_deferred_arguments(vm, context);
         let bindings = MarkedVec::with_capacity(vm, binding_locations.len());
         for (name, location) in binding_locations {
-            let value = match location.storage {
-                BindingStorage::Local => local_variables(context, &executable)[location.index].get(),
-                BindingStorage::Argument => context.argument(location.index),
-            };
+            let value = location.value(context, &executable);
             bindings.push(FrameBinding {
                 name,
                 value,

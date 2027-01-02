@@ -1,0 +1,7 @@
+Paused at <ladybird>/Tests/LibJS/Debugger/input/hoisted-local-function.js:10:1 (entry)
+1: <ladybird>/Tests/LibJS/Debugger/input/hoisted-local-function.js:4 (resolved)
+Paused at <ladybird>/Tests/LibJS/Debugger/input/hoisted-local-function.js:4:5 (breakpoint)
+undefined
+undefined
+undefined
+Evaluation threw: [ReferenceError] Binding y is not initialized
