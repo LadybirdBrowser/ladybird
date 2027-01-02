@@ -1,0 +1,6 @@
+empty: ltr, :dir(rtl) false, rendered true
+Latin: ltr, :dir(rtl) false, rendered true
+Hebrew first: rtl, :dir(rtl) true, rendered true
+Hebrew on the second line: rtl, :dir(rtl) true, rendered true
+value set to Hebrew: rtl, :dir(rtl) true, rendered true
+value set to Latin: ltr, :dir(rtl) false, rendered true

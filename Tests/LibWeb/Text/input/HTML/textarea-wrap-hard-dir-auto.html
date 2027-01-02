@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    textarea {
+        font: 16px monospace;
+        width: 100px;
+    }
+</style>
+<body></body>
+<script>
+    test(() => {
+        function report(name, textarea) {
+            const rendered = textarea.offsetWidth > 0;
+            const { direction } = getComputedStyle(textarea);
+            println(`${name}: ${direction}, :dir(rtl) ${textarea.matches(":dir(rtl)")}, rendered ${rendered}`);
+        }
+        const values = {
+            "empty": "",
+            "Latin": "some text that wraps in the field",
+            "Hebrew first": "\u05d0\u05d1\u05d2 some text that wraps",
+            "Hebrew on the second line": "123\n456 \u05d0\u05d1\u05d2",
+        };
+        for (const [name, value] of Object.entries(values)) {
+            const textarea = document.createElement("textarea");
+            textarea.dir = "auto";
+            textarea.wrap = "hard";
+            textarea.defaultValue = value;
+            document.body.append(textarea);
+            report(name, textarea);
+        }
+        const textarea = document.querySelector("textarea");
+        textarea.value = "\u05d0";
+        report("value set to Hebrew", textarea);
+        textarea.value = "a";
+        report("value set to Latin", textarea);
+        document.querySelectorAll("textarea").forEach(textarea => textarea.remove());
+    });
+</script>
