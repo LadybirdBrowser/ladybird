@@ -148,6 +148,7 @@ pub fn handling(opcode: OpCode) -> Handling {
         | O::NewFunctionWide
         | O::NewReferenceError
         | O::NewTypeError
+        | O::CreateFunctionEnvironment
         | O::CreateLexicalEnvironment
         | O::CreateVariableEnvironment
         | O::CreatePrivateEnvironment

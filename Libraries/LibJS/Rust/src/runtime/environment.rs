@@ -280,6 +280,11 @@ impl Value {
         Self::with_cell_tag(nan_box::IS_CELL_BIT, environment.upcast::<Environment>())
     }
 
+    /// The environment the value holds, if it holds one.
+    pub fn to_environment(self) -> Option<Gc<Environment>> {
+        (self.is_cell() && class_of(self.as_cell()).is_subclass_of(Environment::CLASS)).then(|| self.as_environment())
+    }
+
     /// The environment the value holds, which must be one.
     pub fn as_environment(self) -> Gc<Environment> {
         assert!(self.is_cell());

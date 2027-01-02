@@ -147,8 +147,27 @@ fn can_inline(callee: &Function<'_>, virtual_arguments: bool, derived_construct:
     if !callee.written_constants.is_empty() {
         return false;
     }
+    // NB: An inlined callee has no frame for an environment of its own, so its code must never have got to where it
+    //     creates one. What comes after that, which is all that changes the running environment, is never built.
+    let mut creates_environment = false;
+    for instruction in callee.instructions {
+        if instruction.instruction.opcode() == OpCode::CreateFunctionEnvironment {
+            if super::has_run(callee.snapshot, callee.executable, instruction) {
+                return false;
+            }
+            creates_environment = true;
+        }
+    }
     callee.instructions.iter().all(|instruction| {
         let opcode = instruction.instruction.opcode();
+        if creates_environment
+            && matches!(
+                opcode,
+                OpCode::CreateFunctionEnvironment | OpCode::SetLexicalEnvironment | OpCode::CreateLexicalEnvironment
+            )
+        {
+            return true;
+        }
         // NB: An arguments object the callee never creates reads no frame (see `arguments`).
         if virtual_arguments && arguments::can_create_virtual_arguments(callee, &instruction.instruction) {
             return true;

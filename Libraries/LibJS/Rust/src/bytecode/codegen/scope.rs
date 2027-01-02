@@ -55,6 +55,7 @@ use super::environment::LexicalBindingKind;
 use super::stream::Control;
 use super::stream::HeldRegisters;
 use super::stream::ScopeEnvironment;
+use super::stream::lazy_environment::LazyEnvironment;
 
 #[derive(Clone, Copy)]
 pub(super) enum Identifier {
@@ -313,6 +314,8 @@ pub struct CodeScope {
     arguments_from_frame: Option<ArgumentsKind>,
     /// Whether a call of the function creates an environment of its own, which the environment coordinates count.
     has_function_environment: bool,
+    /// Where the environment of the function may exist, if the code creates it itself.
+    pub(super) lazy_environment: Option<LazyEnvironment>,
     /// Whether the parameters have an environment of their own, for what an `eval` in them declares.
     has_parameter_expressions_with_eval: bool,
     /// The scopes with bindings that exist from their start, by position.
@@ -511,6 +514,53 @@ impl CodeScope {
     /// Whether the function, of simple parameters, has none.
     pub(super) fn has_no_simple_parameters(&self) -> bool {
         self.simple_parameters.is_empty()
+    }
+
+    /// Whether the code may create the environment of the function itself, when something needs it. An `eval` can ask for
+    /// any binding at any time, a mapped arguments object shares the parameters from the start, and a derived
+    /// constructor binds `this` in the environment.
+    pub(super) fn may_create_function_environment_lazily(&self) -> bool {
+        use function_flag::*;
+        self.program.is_none()
+            && self.has_function_environment
+            && !self.has_mapped_parameters
+            && self.flags
+                & (CONTAINS_EVAL
+                    | DIRECT_EVAL
+                    | DERIVED_CONSTRUCTOR
+                    | DEFAULT_CONSTRUCTOR
+                    | FIELD_INITIALIZER
+                    | STATIC_BLOCK)
+                == 0
+    }
+
+    /// Whether the environment of the function has the this value, for the functions nested in it.
+    pub(super) fn function_environment_binds_this(&self) -> bool {
+        self.flags & function_flag::ARROW == 0 && this_comes_from_environment(self.flags)
+    }
+
+    /// The names of the bindings that the environments of the function itself have, and not those of scopes in it.
+    pub(super) fn captured_bindings_of_function(&self) -> Vec<Name> {
+        self.bindings
+            .iter()
+            .filter(|binding| binding.location == Location::Environment && binding.block == BlockId::default())
+            .map(|binding| binding.name)
+            .collect()
+    }
+
+    /// A local for the captured binding `name`, as long as there is no environment for it.
+    pub(super) fn add_local_of_captured_binding(&mut self, name: Name) -> Operand {
+        let is_constant = self.bindings.iter().any(|binding| {
+            binding.name == name && binding.kind == Some(DeclarationKind::Const) && binding.block == BlockId::default()
+        });
+        self.add_local(
+            name,
+            if is_constant {
+                BindingKind::Const
+            } else {
+                BindingKind::Plain
+            },
+        )
     }
 
     #[inline(always)]
@@ -728,6 +778,7 @@ impl Generator<'_> {
         scope.may_read_arguments_from_frame = false;
         scope.arguments_from_frame = None;
         scope.has_function_environment = false;
+        scope.lazy_environment = None;
         scope.has_mapped_parameters = false;
         scope.deferred_early_bindings = None;
         scope.has_parameter_expressions_with_eval = false;
@@ -1960,6 +2011,7 @@ impl Generator<'_> {
         let enclosing_code = (nested_count != 0).then(|| EnclosingCode::new(row, entries, parent, has_direct_eval));
         self.emit_var_initializers();
         self.seal_stream();
+        self.create_function_environment_lazily();
         let scope = &self.context.scope;
         let variable_name_count = scope.locals.len() + scope.parameters.len();
         let other_tables_size = self.context.names.room_for_tables()
@@ -2070,6 +2122,7 @@ impl Generator<'_> {
                 object_property_iterator_cache_count: self.object_property_iterator_cache_count,
                 environment_layouts: link_block.slice(context.environment_layouts.drain(..)),
                 outer_binding_stores: context.outer_binding_stores.drain(..).collect(),
+                lazy_environment: context.scope.lazy_environment.take(),
             }
             .boxed_if_any(),
             property_key_table,
@@ -2084,6 +2137,7 @@ impl Generator<'_> {
 
     pub(super) fn finish_function(&mut self) -> PrecompiledFunction {
         let executable = Arc::new(self.finish_executable());
+        let creates_own_environment = executable.lazy_environment().is_some();
         let context = &mut *self.context;
         let scope = &context.scope;
         let flags = scope.flags;
@@ -2098,6 +2152,9 @@ impl Generator<'_> {
             Box::default()
         };
         let this_from_environment = this_comes_from_environment(flags);
+        // NB: The frame has the this value of a function whose calls get no environment.
+        let this_value_needs_environment_resolution =
+            this_from_environment && !(creates_own_environment && scope.function_environment_binds_this());
         PrecompiledFunction {
             executable,
             metadata: FunctionSfdMetadata {
@@ -2105,8 +2162,8 @@ impl Generator<'_> {
                 uses_this: this_from_environment
                     || self.instance_elements.is_some()
                     || flags & (function_flag::SCOPE_USES_THIS | function_flag::INSIGHT_USES_THIS) != 0,
-                this_value_needs_environment_resolution: this_from_environment,
-                function_environment_needed: scope.has_function_environment,
+                this_value_needs_environment_resolution,
+                function_environment_needed: scope.has_function_environment && !creates_own_environment,
                 function_environment_layout: context.function_environment_layout.take(),
                 contains_eval: flags & function_flag::CONTAINS_EVAL != 0,
             },

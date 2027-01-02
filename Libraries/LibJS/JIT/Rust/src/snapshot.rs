@@ -130,6 +130,9 @@ pub struct ExecutableSnapshot {
     /// in all frames of the executable. None of them is in
     /// `captured_bindings`.
     pub final_bindings: List<FinalBindingSnapshot>,
+    /// The parts of the code, in order, that may run with an environment that the code of the function created inside
+    /// the one of its function object, which the coordinates in `captured_bindings` and `final_bindings` start from.
+    pub own_environment_ranges: List<(u32, u32)>,
     /// What the imports that the `GetImport` instructions read give, as far as it is known.
     pub imports: List<ImportSnapshot>,
     /// What the exports give that `GetById` instructions read from imported module namespace objects.
@@ -2938,6 +2941,7 @@ rows! {
     keyed_feedback: KeyedFeedbackSnapshot,
     captured_bindings: (EnvironmentCoordinate, GlobalValueSnapshot),
     final_bindings: FinalBindingSnapshot,
+    own_environment_ranges: (u32, u32),
     imports: ImportSnapshot,
     namespace_exports: NamespaceExportSnapshot,
     object_shape_caches: Option<ShapeSnapshot>,

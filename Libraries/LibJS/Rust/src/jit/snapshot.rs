@@ -1956,6 +1956,11 @@ impl SnapshotBuilder<'_> {
             },
             captured_bindings,
             final_bindings,
+            own_environment_ranges: self.snapshot.add(
+                executable
+                    .lazy_environment()
+                    .map_or(&[], |environment| &environment.ranges),
+            ),
             imports,
             namespace_exports,
             builtin: match entry.function {
@@ -2220,6 +2225,7 @@ fn captured_binding_loads(executable: &Executable) -> Box<[(EnvironmentCoordinat
     let Ok(end) = u32::try_from(bytecode.len()) else {
         return Box::default();
     };
+    let lazy_environment = executable.lazy_environment();
     let mut loads = Vec::new();
     let mut pc = 0;
     // NB: Read the binding instructions in place. Decoding the other instructions would also copy their
@@ -2231,6 +2237,11 @@ fn captured_binding_loads(executable: &Executable) -> Box<[(EnvironmentCoordinat
             return Box::default();
         };
         match opcode_kind {
+            // NB: Outside of these parts, the code of such a function runs in the environment of its closure.
+            _ if lazy_environment.is_some_and(|environment| environment.may_exist_at(pc)) => {}
+            OpCode::CreateFunctionEnvironment => {}
+            OpCode::CreateLexicalEnvironment if lazy_environment.is_some() => {}
+            OpCode::SetLexicalEnvironment if lazy_environment.is_some() => {}
             OpCode::SetLexicalEnvironment
             | OpCode::CreateLexicalEnvironment
             | OpCode::CreateVariableEnvironment

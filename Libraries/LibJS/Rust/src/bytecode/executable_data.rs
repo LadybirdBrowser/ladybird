@@ -19,6 +19,7 @@ use super::constant::AbstractOperationKind;
 use super::constant::WellKnownSymbolKind;
 use super::operand::{IdentifierTableIndex, StringTableIndex};
 use super::source_map::{SourceMapEntries, SourceOffset};
+use crate::bytecode::codegen::LazyEnvironment;
 use crate::compile::SharedFunctionDescription;
 use crate::compile::utf16_string_memory_size;
 #[cfg(not(test))]
@@ -427,6 +428,7 @@ pub(super) struct RareExecutableData {
     pub(super) environment_layouts: BlockSlice<Option<Arc<EnvironmentLayout>>>,
     /// Without duplicates. Only linking reads them.
     pub(super) outer_binding_stores: Box<[OuterBindingStore]>,
+    pub(super) lazy_environment: Option<LazyEnvironment>,
 }
 
 impl RareExecutableData {
@@ -443,6 +445,7 @@ impl RareExecutableData {
             && self.object_property_iterator_cache_count == 0
             && self.environment_layouts.is_empty()
             && self.outer_binding_stores.is_empty()
+            && self.lazy_environment.is_none()
     }
 }
 
@@ -500,6 +503,11 @@ impl ExecutableData {
         self.rare_data.as_deref().map_or(&[], |data| &data.outer_binding_stores)
     }
 
+    /// Where the environment of the function may exist, if the code creates it itself and its calls do not.
+    pub fn lazy_environment(&self) -> Option<&LazyEnvironment> {
+        self.rare_data.as_deref()?.lazy_environment.as_ref()
+    }
+
     pub fn string_table(&self) -> &[ak::Utf16FlyString] {
         self.rare_data
             .as_deref()
@@ -553,6 +561,10 @@ impl ExecutableData {
                         .sum::<usize>()
                     + size_of_val(&*rare_data.environment_layouts)
                     + size_of_val(&*rare_data.outer_binding_stores)
+                    + rare_data
+                        .lazy_environment
+                        .as_ref()
+                        .map_or(0, |environment| size_of_val(&*environment.ranges))
                     + rare_data
                         .environment_layouts
                         .iter()

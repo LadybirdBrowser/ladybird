@@ -16,6 +16,10 @@
 //! on the stack right before it happens. A copy made in one arm of a branch would not happen in the other arm, so
 //! before a branch inside an expression the locals on the stack that both arms need get copied.
 
+pub(crate) mod lazy_environment;
+
+use lazy_environment::LazyEnvironment;
+
 use crate::ast::BinaryOp;
 use crate::ast::DeclarationKind;
 use crate::ast::LogicalOp;
@@ -289,7 +293,12 @@ impl Stream {
     /// Rewrites a function with more frame slots than operands can name: what reads or writes one of the others
     /// goes through a low temporary and a `MovWide`, and instructions are in their final form afterwards.
     /// The temporaries come right after the reserved registers, and everything else moves up to make room.
-    fn spill_wide_slots(&mut self, frame: FrameLayout, new_constant_indices: &[u32]) -> FrameLayout {
+    fn spill_wide_slots(
+        &mut self,
+        frame: FrameLayout,
+        new_constant_indices: &[u32],
+        lazy_environment: Option<&mut LazyEnvironment>,
+    ) -> FrameLayout {
         let code = &mut self.current;
         let mut bytes = core::mem::take(&mut code.bytes);
         let mut noted = core::mem::take(&mut code.operand_positions);
@@ -404,6 +413,9 @@ impl Stream {
         for range in &mut code.strict_ranges {
             range.start_offset = start_of(range.start_offset);
             range.end_offset = start_of(range.end_offset);
+        }
+        if let Some(lazy_environment) = lazy_environment {
+            lazy_environment.relocate(temporaries, start_of);
         }
         code.bytes = result;
         FrameLayout {
@@ -3887,7 +3899,11 @@ impl Generator<'_> {
             if frame.start_of(OperandType::Constant) < FIRST_WIDE_SLOT {
                 self.order_constants_by_use(&constant_uses, &mut new_constant_indices);
             }
-            frame = self.context.stream.spill_wide_slots(frame, &new_constant_indices);
+            let context = &mut *self.context;
+            let lazy_environment = context.scope.lazy_environment.as_mut();
+            frame = context
+                .stream
+                .spill_wide_slots(frame, &new_constant_indices, lazy_environment);
         }
         let stream = &mut self.context.stream;
         let segment = &stream.current;
