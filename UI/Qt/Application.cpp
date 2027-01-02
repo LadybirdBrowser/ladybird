@@ -73,6 +73,7 @@
 #include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/CompositorLayersWindow.h>
+#include <UI/Qt/DevToolsPane.h>
 #include <UI/Qt/DialogLifetime.h>
 #include <UI/Qt/DownloadsPage.h>
 #include <UI/Qt/EventLoopImplementationQt.h>
@@ -1224,17 +1225,20 @@ void Application::initialize_platform_actions(PageOptions const& options)
     m_bookmarks = make<Bookmarks>(*m_bookmark_store);
 
     m_web_ui_pages = make<WebUIPages>();
-    m_web_ui_pages->register_page("bookmarks"_string, "Bookmarks"_string, [](u64 web_ui_id, WebView::IsPrivate) -> NonnullOwnPtr<WebUIPage> {
+    m_web_ui_pages->register_page("bookmarks"_string, "Bookmarks"_string, [](u64 web_ui_id, u64, WebView::IsPrivate) -> NonnullOwnPtr<WebUIPage> {
         return make<BookmarksPage>(web_ui_id);
     });
-    m_web_ui_pages->register_page("history"_string, "History"_string, [](u64 web_ui_id, WebView::IsPrivate is_private) -> NonnullOwnPtr<WebUIPage> {
+    m_web_ui_pages->register_page("history"_string, "History"_string, [](u64 web_ui_id, u64, WebView::IsPrivate is_private) -> NonnullOwnPtr<WebUIPage> {
         return make<HistoryPage>(web_ui_id, is_private);
     });
-    m_web_ui_pages->register_page("downloads"_string, "Downloads"_string, [](u64 web_ui_id, WebView::IsPrivate is_private) -> NonnullOwnPtr<WebUIPage> {
+    m_web_ui_pages->register_page("downloads"_string, "Downloads"_string, [](u64 web_ui_id, u64, WebView::IsPrivate is_private) -> NonnullOwnPtr<WebUIPage> {
         return make<DownloadsPage>(web_ui_id, is_private);
     });
-    m_web_ui_pages->register_page("version"_string, "Version"_string, [](u64 web_ui_id, WebView::IsPrivate) -> NonnullOwnPtr<WebUIPage> {
+    m_web_ui_pages->register_page("version"_string, "Version"_string, [](u64 web_ui_id, u64, WebView::IsPrivate) -> NonnullOwnPtr<WebUIPage> {
         return make<VersionPage>(web_ui_id);
+    });
+    m_web_ui_pages->register_page("devtools"_string, "Developer Tools"_string, [](u64 web_ui_id, u64 view_id, WebView::IsPrivate) {
+        return DevToolsPane::create_page(web_ui_id, view_id);
     });
 
     if (m_application) {
@@ -3826,7 +3830,7 @@ void Application::report_active_view() const
 void Application::did_enable_devtools(u16 port)
 {
     m_devtools_port = port;
-    update_devtools_action(true);
+    update_allow_remote_debugging_action(true);
     for (auto* widget : QApplication::topLevelWidgets()) {
         if (auto* window = as_if<BrowserWindow>(widget))
             window->on_devtools_enabled();
@@ -3836,7 +3840,7 @@ void Application::did_enable_devtools(u16 port)
 void Application::did_disable_devtools()
 {
     m_devtools_port = {};
-    update_devtools_action(false);
+    update_allow_remote_debugging_action(false);
     for (auto* widget : QApplication::topLevelWidgets()) {
         if (auto* window = as_if<BrowserWindow>(widget))
             window->on_devtools_disabled();

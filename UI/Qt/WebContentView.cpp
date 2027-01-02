@@ -46,6 +46,7 @@
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/ContextMenus.h>
 #include <UI/Qt/CrashReportReviewWidget.h>
+#include <UI/Qt/DevToolsPane.h>
 #include <UI/Qt/FindInPageWidget.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Icon.h>
@@ -166,6 +167,7 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
               .owner_view_id = initial_state.owner_view_id,
               .page_host_id = initial_state.id_of_page_host_in_hub,
               .websites_prefer_dark = websites_prefer_dark(),
+              .web_ui_host = initial_state.web_ui_host,
               .is_tab = initial_state.is_tab,
               .wait_for_window_report = initial_state.wait_for_window_report,
               .restore_extension_values_from = initial_state.restore_extension_values_from,
@@ -994,6 +996,12 @@ void WebContentView::keyPressEvent(QKeyEvent* event)
     // NB: Escape is the default unlock gesture of a locked pointer, which the view takes ahead of the shortcuts below.
     if (pointer_is_locked() && event->key() == Qt::Key_Escape) {
         enqueue_native_event(Web::KeyEvent::Type::KeyDown, *event);
+        event->accept();
+        return;
+    }
+
+    if (on_key_press_while_paused) {
+        on_key_press_while_paused(*event);
         event->accept();
         return;
     }
@@ -3469,7 +3477,8 @@ QPoint WebContentView::map_point_to_global_position(Gfx::IntPoint position) cons
 
 void WebContentView::did_request_context_menu(WebView::ContextMenuRequest const& request)
 {
-    if (request.hide_default_items && request.extension_menus.is_empty()) {
+    auto has_no_items = request.hide_default_items || (!request.is_editable && !request.has_selection && DevToolsPane::for_view(view_id()));
+    if (has_no_items && request.extension_menus.is_empty()) {
         HubConnection::the().async_view_hide_extension_menu(view_id(), request.id);
         return;
     }
@@ -3548,7 +3557,7 @@ bool WebContentView::event(QEvent* event)
 
     if (event->type() == QEvent::ShortcutOverride) {
         auto* key_event = static_cast<QKeyEvent*>(event);
-        if (!hasFocus() || is_browser_reserved_shortcut(*key_event, *window())) {
+        if (!hasFocus() || on_key_press_while_paused || is_browser_reserved_shortcut(*key_event, *window())) {
             event->ignore();
             return false;
         }

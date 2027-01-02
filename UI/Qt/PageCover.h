@@ -18,12 +18,17 @@ namespace Ladybird {
 
 bool is_input_meant_for_the_page(QEvent::Type);
 
-// Covers the page of a view in the color of the panels, and takes the input meant for the page.
+// Covers the page of a view in one color, and takes the input meant for the page.
 class PageCover final : public QWidget {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    explicit PageCover(QWidget* parent);
+    enum class Color : u8 {
+        OfPanels,
+        // That of the browser's own pages.
+        OfPages,
+    };
+    explicit PageCover(QWidget* parent, Color = Color::OfPanels);
 
     void set_covers_page(bool);
     bool covers_page() const { return m_covers_page; }
@@ -37,6 +42,9 @@ protected:
     virtual void paintEvent(QPaintEvent*) override;
 
 private:
+    QColor color() const;
+
+    Color m_color { Color::OfPanels };
     bool m_covers_page { false };
 };
 

@@ -6,6 +6,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/GenericShorthands.h>
 #include <AK/kmalloc.h>
 #include <LibCore/BrowserVersion.h>
 #include <LibCore/EventLoop.h>
@@ -25,6 +26,7 @@
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/ContextMenus.h>
+#include <UI/Qt/DevToolsPane.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/LadybirdButton.h>
@@ -437,6 +439,7 @@ void Tab::initialize(Optional<u64> hub_view_id, InitialTabState state)
     view().on_web_content_crashed = [this](auto) {
         m_page_dialogs->did_crash();
         m_page_prompts->did_crash();
+        set_is_paused_in_debugger(false);
         if (auto on_decision = AK::move(m_on_close_decision))
             on_decision(*this, CloseDecision::Interrupted);
     };
@@ -649,6 +652,7 @@ Tab::~Tab()
             WebContentView::release_held_navigation(navigation->navigation_id);
     }
     delete m_location_edit;
+    delete m_devtools_pane;
 }
 
 void Tab::park_location_editing()
@@ -806,6 +810,99 @@ void Tab::set_window(BrowserWindow& window)
     // The tab's pages hold the geometry of the window that hosted them until now.
     m_view->set_window_position({ window.x(), window.y() });
     m_view->set_window_size({ window.width(), window.height() });
+    if (m_devtools_pane)
+        m_devtools_pane->did_change_window();
+}
+
+// These are the keys that the developer tools take as well.
+static Optional<StringView> debugger_command_for_key(QKeyEvent const& event)
+{
+    auto modifiers = event.modifiers() & ~Qt::KeypadModifier;
+    if (modifiers == Qt::ShiftModifier && event.key() == Qt::Key_F11)
+        return "step-out"sv;
+    if (modifiers != Qt::NoModifier)
+        return {};
+    switch (event.key()) {
+    case Qt::Key_F8:
+        return "resume"sv;
+    case Qt::Key_F10:
+        return "step-over"sv;
+    case Qt::Key_F11:
+        return "step-into"sv;
+    default:
+        return {};
+    }
+}
+
+void Tab::request_devtools(DevToolsRequest request)
+{
+    using Panel = DevToolsPane::Panel;
+
+    if (!is_loaded() || m_view->view_id() == 0)
+        return;
+
+    auto is_toggle = first_is_one_of(request, DevToolsRequest::Toggle, DevToolsRequest::ToggleConsole);
+    if (is_toggle && m_devtools_pane && m_devtools_pane->isVisible()) {
+        if (request == DevToolsRequest::Toggle || (m_devtools_pane->has_focus() && m_devtools_pane->shows_panel(Panel::Console))) {
+            close_devtools();
+            return;
+        }
+    }
+
+    // NB: The page has the whole window to itself in full screen.
+    if (m_window->current_tab() == this && m_window->fullscreen_mode().is_api_fullscreen())
+        m_window->fullscreen_mode().exit(FullscreenMode::ExitInitiatedBy::UI);
+
+    if (!m_devtools_pane) {
+        m_devtools_pane = new DevToolsPane(*this);
+        m_window->tab_widget().devtools_pane_changed(*this);
+    }
+
+    switch (request) {
+    case DevToolsRequest::Toggle:
+        break;
+    case DevToolsRequest::SelectElement:
+        // The focus stays with the page, where Escape ends the selection.
+        m_devtools_pane->toggle_element_picker();
+        return;
+    case DevToolsRequest::ToggleConsole:
+        m_devtools_pane->show_panel(Panel::Console);
+        break;
+    case DevToolsRequest::ShowElements:
+        m_devtools_pane->show_panel(Panel::Elements);
+        break;
+    }
+    if (m_window->current_tab() == this)
+        m_devtools_pane->take_focus();
+}
+
+DevToolsPane* Tab::devtools_pane() const
+{
+    return m_devtools_pane;
+}
+
+void Tab::close_devtools()
+{
+    if (!m_devtools_pane)
+        return;
+    if (m_devtools_pane->has_focus())
+        m_view->setFocus(Qt::OtherFocusReason);
+    auto pane = exchange(m_devtools_pane, nullptr);
+    m_window->tab_widget().devtools_pane_changed(*this);
+    pane->close();
+}
+
+void Tab::set_is_paused_in_debugger(bool is_paused)
+{
+    if (!is_paused) {
+        m_view->on_key_press_while_paused = nullptr;
+        return;
+    }
+    m_view->on_key_press_while_paused = [this](QKeyEvent const& event) {
+        auto command = debugger_command_for_key(event);
+        if (command.has_value() && m_devtools_pane)
+            m_devtools_pane->send_debugger_command(*command);
+    };
 }
 
 bool Tab::can_be_pinned() const

@@ -19,6 +19,7 @@
 #include <LibWebView/NotificationBackend.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/Bookmarks.h>
+#include <UI/Qt/DevToolsPane.h>
 #include <UI/Qt/ExtensionInstall.h>
 #include <UI/Qt/ExtensionPopover.h>
 #include <UI/Qt/ExtensionSidePanel.h>
@@ -1120,9 +1121,9 @@ void HubConnection::app_open_new_window(Vector<URL::URL> urls, WebView::IsPrivat
         application.on_new_window(urls, is_private);
 }
 
-void HubConnection::web_ui_opened(u64 web_ui_id, String host, WebView::IsPrivate is_private)
+void HubConnection::web_ui_opened(u64 web_ui_id, u64 view_id, String host, WebView::IsPrivate is_private)
 {
-    Application::web_ui_pages().page_opened(web_ui_id, host, is_private);
+    Application::web_ui_pages().page_opened(web_ui_id, view_id, host, is_private);
 }
 
 void HubConnection::web_ui_message(u64 web_ui_id, String name, JsonValue data)
@@ -1133,6 +1134,12 @@ void HubConnection::web_ui_message(u64 web_ui_id, String name, JsonValue data)
 void HubConnection::web_ui_closed(u64 web_ui_id)
 {
     Application::web_ui_pages().page_closed(web_ui_id);
+}
+
+void HubConnection::devtools_detached(u64 web_ui_id, WebView::DevToolsDetachReason reason)
+{
+    if (auto* pane = DevToolsPane::for_page(web_ui_id))
+        pane->did_detach(reason);
 }
 
 void HubConnection::settings_changed(ByteString settings_json, u64 last_applied_change_id)

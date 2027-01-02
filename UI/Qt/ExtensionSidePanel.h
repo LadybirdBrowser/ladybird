@@ -15,6 +15,7 @@
 #include <QLabel>
 #include <QToolButton>
 #include <QWidget>
+#include <UI/Qt/DockedPanel.h>
 
 namespace Ladybird {
 
@@ -22,10 +23,10 @@ class BrowserWindow;
 class PagePrompts;
 class WebContentView;
 
-class ExtensionSidePanel final : public QWidget {
+class ExtensionSidePanel final : public DockedPanel {
+public:
     AK_ALLOC_WITH_KMALLOC;
 
-public:
     static constexpr int default_width = 320;
     static constexpr int minimum_width = 200;
 
@@ -37,28 +38,21 @@ public:
 
     WebContentView& view() { return *m_view; }
     void set_header(QString const& title, QIcon const& icon);
-    void set_panel_width(int);
-    void update_width() { apply_width(m_width); }
     void update_chrome_style();
 
 private:
     virtual bool event(QEvent*) override;
-    virtual bool eventFilter(QObject*, QEvent*) override;
-
-    void apply_width(int);
+    virtual int maximum_panel_size() const override;
+    virtual void user_did_resize_to(int width) override;
 
     BrowserWindow& m_window;
     String m_extension_id;
     WebContentView* m_view { nullptr };
     OwnPtr<PagePrompts> m_page_prompts;
     QWidget* m_header { nullptr };
-    QWidget* m_resize_handle { nullptr };
     QToolButton* m_icon { nullptr };
     QLabel* m_title { nullptr };
     QToolButton* m_close_button { nullptr };
-    int m_width { default_width };
-    Optional<int> m_drag_start_x;
-    int m_drag_start_width { 0 };
 };
 
 }

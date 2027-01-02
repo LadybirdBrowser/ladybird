@@ -303,6 +303,9 @@ impl SettingsPage {
                         current.vertical_tabs_expanded || (is_welcome_page && tabs.vertical_tabs_enabled);
                     tabs.vertical_tabs_expanded_width = current.vertical_tabs_expanded_width;
                     tabs.extension_side_panel_width = current.extension_side_panel_width;
+                    tabs.devtools_side = current.devtools_side;
+                    tabs.devtools_width = current.devtools_width;
+                    tabs.devtools_height = current.devtools_height;
                     values.set_tabs(tabs);
                 }));
             }
@@ -761,6 +764,7 @@ fn settings_shown_on_page(settings: &Settings, browser: &Browser) -> Map<String,
     let values = settings.values();
     let mut json = settings.to_json();
     json.shift_remove("lastOpenDirectory");
+    json.shift_remove("devtoolsPageState");
     let mut insert = |key: &str, value: Value| drop(json.insert(key.to_owned(), value));
 
     insert("defaultNewTabPageURL", DEFAULT_NEW_TAB_PAGE_URL.into());

@@ -241,6 +241,8 @@ public:
     // A view that shows a page on behalf of another view, such as a Picture-in-Picture window, is part of that view's
     // tab rather than a tab or window of its own.
     Optional<u64> owner_view_id() const { return m_owner_view_id; }
+    // Whether the view shows the developer tools of the view that owns it.
+    bool shows_developer_tools() const;
     // Whether the view is the hidden page that a WebExtension's background scripts run in, which is no window.
     bool is_extension_background_page() const { return m_is_extension_background_page; }
     // Whether the view is the popup of a WebExtension's toolbar button, which is sized to fit its content.

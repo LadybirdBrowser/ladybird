@@ -313,6 +313,12 @@ void WebContentClient::take_isolation_key(IsolationKey const& key)
     }
 }
 
+void WebContentClient::dedicate_to_web_ui(String host)
+{
+    VERIFY(m_pages.is_empty());
+    take_isolation_key({ IsolationKey::WebUI { move(host) } });
+}
+
 Optional<String> WebContentClient::hosted_web_ui() const
 {
     if (!m_isolation_key.has_value())

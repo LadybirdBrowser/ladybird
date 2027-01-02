@@ -105,7 +105,10 @@ View& Application::create_view(View::InitialState initial_state, WebView::Canoni
 
 View* Application::create_view_for_new_tab(View::InitialState initial_state)
 {
-    return create_view(move(initial_state), nullptr);
+    Optional<WebView::CanonicalTraversable&> traversable;
+    if (initial_state.web_ui_host.has_value())
+        traversable = create_traversable_for_web_ui(*initial_state.web_ui_host, initial_state.is_private);
+    return create_view(move(initial_state), traversable.ptr());
 }
 
 static void destroy_closed_view(View* view)

@@ -48,6 +48,7 @@ namespace Ladybird {
 class BookmarkPopover;
 class BrowserWindow;
 enum class ChromeIcon;
+class DevToolsPane;
 class MessagePopover;
 class PagePrompts;
 
@@ -189,6 +190,19 @@ public:
 
     void activate_with_window();
     void set_window(BrowserWindow&);
+    BrowserWindow& browser_window() const { return *m_window; }
+
+    enum class DevToolsRequest : u8 {
+        Toggle,
+        SelectElement,
+        ToggleConsole,
+        ShowElements,
+    };
+    // Opens the developer tools of the tab, or closes them where that is what a toggle comes to.
+    void request_devtools(DevToolsRequest);
+    void close_devtools();
+    DevToolsPane* devtools_pane() const;
+    void set_is_paused_in_debugger(bool);
     void update_hover_label();
 
     // The tab to return to on close, independent of the page's window.opener.
@@ -203,11 +217,11 @@ public:
     void enter_report_review(Tab* opener, Optional<QString> title = {});
     bool is_in_report_review() const { return m_report_review_navigation_listener.has_value(); }
     // Whether the UI lets the tab be discarded, as a tab that reviews a report would lose the report, which only its page
-    // holds, and one with an unfinished edit of its address would lose the edit.
+    // holds, one with an unfinished edit of its address would lose the edit, and one with developer tools what they show.
     bool may_be_discarded() const
     {
         return is_loaded() && !m_is_pinned && !has_pending_close_request() && !m_page_dialogs->is_asking_user_to_leave()
-            && !is_in_report_review() && !location_edit_with_parked_editing() && m_session_tab_id.has_value();
+            && !is_in_report_review() && !location_edit_with_parked_editing() && !m_devtools_pane && m_session_tab_id.has_value();
     }
     // Another tab stands in for one that was discarded, and takes its place wherever this tab refers to it.
     void did_replace_tab(Tab const& old_tab, Tab& new_tab);
@@ -344,6 +358,8 @@ private:
     QAction* m_pin_tab_action { nullptr };
     WebView::TabPerformanceStats m_performance_stats;
     Optional<Compositing::CompositorLayersDescription> m_compositor_layers;
+
+    QPointer<DevToolsPane> m_devtools_pane;
 
     PageDialogs* m_page_dialogs { nullptr };
     OwnPtr<PagePrompts> m_page_prompts;

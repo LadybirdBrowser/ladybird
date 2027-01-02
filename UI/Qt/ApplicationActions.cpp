@@ -382,11 +382,15 @@ void Application::for_each_application_shortcut(Function<void(QAction*, QList<QK
 #else
     visit(m_view_source_action, { QKeySequence(Qt::CTRL | Qt::Key_U) });
 #endif
-    visit(m_toggle_devtools_action, {
-                                        QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I),
-                                        QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C),
-                                        QKeySequence(Qt::Key_F12),
-                                    });
+#if defined(AK_OS_MACOS)
+    visit(m_toggle_developer_tools_action, { QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_I), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I), QKeySequence(Qt::Key_F12) });
+    visit(m_select_element_action, { QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_C), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C) });
+    visit(m_toggle_console_action, { QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_J) });
+#else
+    visit(m_toggle_developer_tools_action, { QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I), QKeySequence(Qt::Key_F12) });
+    visit(m_select_element_action, { QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C) });
+    visit(m_toggle_console_action, { QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_J) });
+#endif
     visit(m_open_task_manager_action, { QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_M) });
     visit(m_quit_action, QKeySequence::keyBindings(QKeySequence::StandardKey::Quit));
 }
@@ -654,14 +658,31 @@ void Application::create_application_actions(PageOptions const& options)
     for (auto* action : { m_cut_selection_action, m_copy_selection_action, m_paste_action, m_select_all_action })
         action->setMenuRole(QAction::TextHeuristicRole);
 
+    auto add_developer_tools_action = [&](StringView text, Tab::DevToolsRequest request) {
+        auto* action = add_menu_action(*m_inspect_menu, text, [this, request]() {
+            if (auto* tab = active_tab(); tab && !active_extension_window())
+                tab->request_devtools(request);
+        });
+        // A held key opens the tools once, rather than also closing them again.
+        action->setAutoRepeat(false);
+        return action;
+    };
+    m_toggle_developer_tools_action = add_developer_tools_action("Developer Tools"sv, Tab::DevToolsRequest::Toggle);
+    m_select_element_action = add_developer_tools_action("Select an Element"sv, Tab::DevToolsRequest::SelectElement);
+    m_toggle_console_action = add_developer_tools_action("JavaScript Console"sv, Tab::DevToolsRequest::ToggleConsole);
+    m_inspect_menu->addSeparator();
+
     m_view_source_action = add_menu_action(*m_inspect_menu, "View Page Source"sv, on_active_view_for_document(WebView::DocumentCommand::ViewSource, [](auto& view) { view.view_source(); }));
 
-    m_toggle_devtools_action = add_menu_action(*m_inspect_menu, "Enable DevTools"sv, []() {
+    m_open_task_manager_action = add_menu_action(*m_inspect_menu, "Open Task Manager"sv, [this]() { show_process_manager(); });
+    m_inspect_menu->addSeparator();
+
+    m_allow_remote_debugging_action = add_checkable_menu_action(*m_inspect_menu, "Allow Remote Debugging"sv, [this](bool) {
+        // NB: The check mark waits for the Hub, which may not get the port.
+        update_allow_remote_debugging_action(m_devtools_port.has_value());
         HubConnection::the().async_toggle_devtools_enabled();
     });
-    update_devtools_action(options.devtools_enabled);
-
-    m_open_task_manager_action = add_menu_action(*m_inspect_menu, "Open Task Manager"sv, [this]() { show_process_manager(); });
+    update_allow_remote_debugging_action(options.devtools_enabled);
 
     m_quit_action = make_action("&Quit"sv, [this]() { quit(); });
     m_quit_action->setMenuRole(QAction::QuitRole);
@@ -983,9 +1004,9 @@ void Application::update_actions_for_active_view() const
     m_report_website_issue_action->setEnabled(view && view->can_report_website_issue());
 }
 
-void Application::update_devtools_action(bool enabled)
+void Application::update_allow_remote_debugging_action(bool enabled)
 {
-    m_toggle_devtools_action->setText(enabled ? "Disable DevTools" : "Enable DevTools");
+    m_allow_remote_debugging_action->setChecked(enabled);
 }
 
 void Application::update_website_color_scheme_actions()

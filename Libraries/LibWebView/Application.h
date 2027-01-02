@@ -426,6 +426,8 @@ public:
     ErrorOr<NonnullRefPtr<WebContentPage>> open_page_for_new_tab(IsPrivate);
     ErrorOr<NonnullRefPtr<WebContentPage>> open_page_for_navigable_in_new_process(CanonicalNavigable&, Web::HTML::SessionHistoryEntryDescriptor current_entry, IsPrivate);
     Optional<CanonicalTraversable&> create_traversable_for_extension_popup(ViewImplementation const& owner_view, StringView extension_id);
+    // Returns an empty value if the process could not be launched.
+    Optional<CanonicalTraversable&> create_traversable_for_web_ui(String host, IsPrivate);
     // For what may share a process with no page. It ends once nothing keeps it.
     ErrorOr<NonnullRefPtr<WebContentClient>> launch_web_content_process_without_page(BrowsingSession&);
 
@@ -623,6 +625,7 @@ public:
     void refresh_tab_list();
     // For sessions of the tools, whether or not other programs may connect.
     DevTools::DevToolsServer& devtools_server();
+    bool is_inspected_by_another_program(u64 view_id) const;
 
     Optional<Core::TimeZoneWatcher&> time_zone_watcher();
 
@@ -788,6 +791,8 @@ private:
     virtual Vector<HTTP::Cookie::Cookie> cookies(u64 view_id) const override;
     virtual ErrorOr<void> set_cookie(u64 view_id, Optional<HTTP::Cookie::Cookie>, HTTP::Cookie::Cookie) const override;
     virtual void delete_cookies(u64 view_id, Vector<HTTP::Cookie::Cookie>) const override;
+    virtual String saved_site_state(u64 view_id, String const& site) const override;
+    virtual ErrorOr<void> save_site_state(u64 view_id, String const& site, String const& state) const override;
     virtual void listen_for_host_cookie_changes(u64 view_id, OnHostCookieChange) const override;
     virtual void stop_listening_for_host_cookie_changes(u64 view_id) const override;
     virtual void inspect_storage(u64 view_id, Web::StorageAPI::StorageEndpointType, OnStorageItemsReceived) const override;

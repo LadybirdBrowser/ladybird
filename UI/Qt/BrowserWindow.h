@@ -210,6 +210,8 @@ public:
     void update_extension_side_panel_header();
     void set_extension_side_panel_visible(ExtensionSidePanel&, bool);
     void close_extension_side_panel(ExtensionSidePanel&);
+    // The views of the extensions' side panels and of the developer tools of the tabs, which follow the window as well.
+    void for_each_view_beside_a_page(Function<void(WebContentView&)> const&);
     TabWidget& tab_widget() const { return *m_tabs_container; }
     WindowToolbar& toolbar() const { return m_tabs_container->toolbar(); }
     BookmarksBar& bookmarks_bar() const { return m_tabs_container->bookmarks_bar(); }

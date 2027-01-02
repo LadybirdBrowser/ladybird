@@ -19,6 +19,7 @@ using WebView::Settings;
 static constexpr auto EVERY_SETTING = R"({
     "firstRunComplete": true,
     "lastOpenDirectory": "/home/user/Dokumente ü",
+    "devtoolsPageState": "state",
     "newTabPageURL": "https://example.com/start",
     "restorePreviousSession": true,
     "window": {
@@ -68,6 +69,9 @@ static constexpr auto EVERY_SETTING = R"({
         "verticalTabsPosition": "right",
         "verticalTabsExpandedWidth": 236,
         "extensionSidePanelWidth": 417,
+        "devtoolsSide": "left",
+        "devtoolsWidth": 612,
+        "devtoolsHeight": 280,
         "everythingInSidebar": true,
         "discardHiddenTabsAfterMinutes": 0,
         "tabProcesses": "perSite",
@@ -233,6 +237,9 @@ TEST_CASE(every_setting_reaches_its_reader)
     EXPECT(tabs.vertical_tabs_position == WebView::VerticalTabsPosition::Right);
     EXPECT_EQ(tabs.vertical_tabs_expanded_width, 236);
     EXPECT_EQ(tabs.extension_side_panel_width, 417);
+    EXPECT(tabs.devtools_side == WebView::DevToolsSide::Left);
+    EXPECT_EQ(tabs.devtools_width, 612);
+    EXPECT_EQ(tabs.devtools_height, 280);
     EXPECT(tabs.everything_in_sidebar);
     EXPECT_EQ(tabs.discard_hidden_tabs_after_minutes, 0u);
     EXPECT(tabs.tab_processes == WebView::TabProcesses::PerSite);

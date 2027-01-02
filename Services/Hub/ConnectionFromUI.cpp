@@ -72,9 +72,10 @@ ConnectionFromUI::ConnectionFromUI(FFI::Service const& service)
         send<Messages::HubClient::PrivateHostSettingsForgotten>();
     };
     WebView::ApplicationWebUI::set_callbacks({
-        .on_open = [this](u64 id, String const& host, WebView::IsPrivate is_private) { send<Messages::HubClient::WebUiOpened>(id, host, is_private); },
+        .on_open = [this](u64 id, u64 view_id, String const& host, WebView::IsPrivate is_private) { send<Messages::HubClient::WebUiOpened>(id, view_id, host, is_private); },
         .on_message = [this](u64 id, String name, JsonValue data) { send<Messages::HubClient::WebUiMessage>(id, move(name), move(data)); },
         .on_close = [this](u64 id) { send<Messages::HubClient::WebUiClosed>(id); },
+        .on_devtools_detached = [this](u64 id, WebView::DevToolsDetachReason reason) { send<Messages::HubClient::DevtoolsDetached>(id, reason); },
     });
     (void)WebView::TabPerformanceMonitor::the();
 

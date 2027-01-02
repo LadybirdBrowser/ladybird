@@ -154,6 +154,14 @@ void ViewImplementation::set_owner_view(ViewImplementation& owner_view)
     owner_view.did_change_activity();
 }
 
+bool ViewImplementation::shows_developer_tools() const
+{
+    if (!m_owner_view_id.has_value() || !has_traversable())
+        return false;
+    auto page = traversable().display_page();
+    return page && page->client().hosted_web_ui() == "devtools"sv;
+}
+
 void ViewImplementation::stop_counting_as_owned_view()
 {
     if (!exchange(m_counts_as_owned_view, false))
@@ -616,6 +624,7 @@ void ViewImplementation::did_change_active_document(Badge<CanonicalTraversable>)
 {
     m_page_translation->did_change_active_document();
     m_page_keeper->did_change_active_document();
+    forget_inspected_element();
     // A prompt the document that asked has left behind goes unanswered: the user ignored it.
     ignore_pending_permission_prompts();
     cancel_paste_confirmation();
@@ -942,8 +951,13 @@ DiscardBlockers ViewImplementation::discard_blockers_of_activity(MonotonicTime n
         blockers |= DiscardBlockers::SharingDisplay;
 
     // A view that this one owns, such as a Picture-in-Picture window, shows the user what the tab does.
-    if (m_owned_view_count > 0)
-        blockers |= DiscardBlockers::OwnsAView;
+    if (m_owned_view_count > 0) {
+        for_each_view([&](ViewImplementation const& view) {
+            if (view.m_owner_view_id == m_view_id && view.m_counts_as_owned_view)
+                blockers |= view.shows_developer_tools() ? DiscardBlockers::DevToolsConnected : DiscardBlockers::OwnsAView;
+            return IterationDecision::Continue;
+        });
+    }
     return blockers;
 }
 
@@ -3369,6 +3383,7 @@ void ViewImplementation::start_node_picker(DevTools::DevToolsDelegate::OnNodePic
     m_node_picker_hovered_node_id.clear();
     ++m_node_picker_generation;
     m_on_node_picker_event = move(on_node_picker_event);
+    did_change_state();
 }
 
 void ViewImplementation::stop_node_picker()
@@ -3380,6 +3395,7 @@ void ViewImplementation::stop_node_picker()
     m_node_picker_active = false;
     ++m_node_picker_generation;
     m_on_node_picker_event = nullptr;
+    did_change_state();
 }
 
 void ViewImplementation::clear_node_picker()
@@ -7499,6 +7515,7 @@ void ViewImplementation::send_context_menu_request(ContextMenuRequest request, G
 {
     request.widget_position = to_widget_position(content_position);
     request.can_inspect_element = can_inspect_element();
+    request.is_inspected_by_another_program = Application::the().is_inspected_by_another_program(m_view_id);
 
     request.id = m_context_menu_request_id;
     if (m_pending_context_menu) {

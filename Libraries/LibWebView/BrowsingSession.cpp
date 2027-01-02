@@ -10,6 +10,7 @@
 #include <LibWebView/BlobURLStore.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/CookieJar.h>
+#include <LibWebView/DevToolsSiteStore.h>
 #include <LibWebView/FileSystemStore.h>
 #include <LibWebView/HSTSStore.h>
 #include <LibWebView/IndexedDBRegistry.h>
@@ -82,6 +83,7 @@ NonnullRefPtr<BrowsingSession> BrowsingSession::create(IsPrivate is_private)
         else
             session->file_system_store = store.release_value();
         session->hsts_store = HSTSStore::create();
+        session->devtools_site_store = make<DevToolsSiteStore>();
     }
 
     return session;

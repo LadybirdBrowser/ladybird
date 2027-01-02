@@ -12,10 +12,10 @@ pub use libwebcommon_rust::json::{Members, Named, integer};
 use serde_json::{Map, Value, json};
 
 use super::{
-    Appearance, AutoplayPolicy, BrowsingBehavior, CONFIG_VARIABLES, ColorTheme, ContentBlockerList, DnsServer,
-    DnsTransport, DraggedWidth, HorizontalTabMinWidthPreset, SearchEngine, ShowBookmarksBar, TabProcesses, TabSettings,
-    ThemePreference, Values, VerticalTabsPosition, WindowSettings, canonical_content_blocking_host, default_languages,
-    is_locale_available, parse_http_url, parse_url,
+    Appearance, AutoplayPolicy, BrowsingBehavior, CONFIG_VARIABLES, ColorTheme, ContentBlockerList, DevToolsSide,
+    DnsServer, DnsTransport, DraggedSize, HorizontalTabMinWidthPreset, SearchEngine, ShowBookmarksBar, TabProcesses,
+    TabSettings, ThemePreference, Values, VerticalTabsPosition, WindowSettings, canonical_content_blocking_host,
+    default_languages, is_locale_available, parse_http_url, parse_url,
 };
 use crate::permissions::PermissionName;
 
@@ -60,6 +60,11 @@ names!(HorizontalTabMinWidthPreset {
 names!(VerticalTabsPosition {
     Left: "left",
     Right: "right"
+});
+names!(DevToolsSide {
+    Right: "right",
+    Bottom: "bottom",
+    Left: "left"
 });
 names!(TabProcesses {
     PerTab: "perTab",
@@ -146,13 +151,15 @@ impl Appearance {
 
 impl TabSettings {
     pub fn from_json(json: &Value) -> Self {
-        let width = |key| {
+        let dragged_size = |key| {
             json.integer(key)
-                .map_or_else(DraggedWidth::default, |width| DraggedWidth { is_set: true, width })
+                .map_or_else(DraggedSize::default, |size| DraggedSize { is_set: true, size })
         };
         let mut tabs = Self {
-            vertical_tabs_expanded_width: width("verticalTabsExpandedWidth"),
-            extension_side_panel_width: width("extensionSidePanelWidth"),
+            vertical_tabs_expanded_width: dragged_size("verticalTabsExpandedWidth"),
+            extension_side_panel_width: dragged_size("extensionSidePanelWidth"),
+            devtools_width: dragged_size("devtoolsWidth"),
+            devtools_height: dragged_size("devtoolsHeight"),
             ..Self::default()
         };
         set(
@@ -167,6 +174,7 @@ impl TabSettings {
         );
         set(&mut tabs.vertical_tabs_position, json.named("verticalTabsPosition"));
         set(&mut tabs.everything_in_sidebar, json.bool("everythingInSidebar"));
+        set(&mut tabs.devtools_side, json.named("devtoolsSide"));
         set(
             &mut tabs.discard_hidden_tabs_after_minutes,
             json.integer("discardHiddenTabsAfterMinutes"),
@@ -187,16 +195,19 @@ impl TabSettings {
             "verticalTabsExpandOnHover": self.vertical_tabs_expand_on_hover,
             "verticalTabsPosition": self.vertical_tabs_position.name(),
             "everythingInSidebar": self.everything_in_sidebar,
+            "devtoolsSide": self.devtools_side.name(),
             "discardHiddenTabsAfterMinutes": self.discard_hidden_tabs_after_minutes,
             "tabProcesses": self.tab_processes.name(),
             "keepSpareWebContentProcess": self.keep_spare_web_content_process,
         });
-        for (key, width) in [
+        for (key, size) in [
             ("verticalTabsExpandedWidth", self.vertical_tabs_expanded_width),
             ("extensionSidePanelWidth", self.extension_side_panel_width),
+            ("devtoolsWidth", self.devtools_width),
+            ("devtoolsHeight", self.devtools_height),
         ] {
-            if width.is_set {
-                json[key] = width.width.into();
+            if size.is_set {
+                json[key] = size.size.into();
             }
         }
         json
@@ -320,6 +331,10 @@ impl Values {
         set(
             &mut self.last_open_directory,
             json.string("lastOpenDirectory").map(str::to_owned),
+        );
+        set(
+            &mut self.devtools_page_state,
+            json.string("devtoolsPageState").map(str::to_owned),
         );
         set(&mut self.window, json.get("window").map(WindowSettings::from_json));
         if let Some(url) = json.string("newTabPageURL").and_then(parse_url) {
@@ -466,6 +481,9 @@ impl Values {
         insert("firstRunComplete", self.first_run_complete.into());
         if !self.last_open_directory.is_empty() {
             insert("lastOpenDirectory", self.last_open_directory.as_str().into());
+        }
+        if !self.devtools_page_state.is_empty() {
+            insert("devtoolsPageState", self.devtools_page_state.as_str().into());
         }
         insert("newTabPageURL", self.new_tab_page_url.as_str().into());
         insert("restorePreviousSession", self.restore_previous_session.into());

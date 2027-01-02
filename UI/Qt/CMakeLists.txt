@@ -33,8 +33,11 @@ add_library(ladybird_impl STATIC
     ContextMenus.cpp
     CrashReportReviewWidget.cpp
     DevToolsBanner.cpp
+    DevToolsPage.cpp
+    DevToolsPane.cpp
     DialogLifetime.cpp
     DisplaySourcePicker.cpp
+    DockedPanel.cpp
     ElidedLabel.cpp
     EventLoopImplementationQt.cpp
     EventLoopImplementationQtEventTarget.cpp

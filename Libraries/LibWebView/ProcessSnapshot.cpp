@@ -33,8 +33,9 @@ Vector<ProcessSnapshot> process_snapshots(ProcessManager& manager)
     bool did_look_up_active_view = false;
     Optional<ViewImplementation&> active_view;
     ViewImplementation::for_each_view([&](auto& view) {
-        // An owned view's page shares its owner's process, which the owner's tab already lists.
-        if (view.owner_view_id().has_value())
+        // An owned view's page shares its owner's process, which the owner's tab already lists. The developer tools of a
+        // tab have their own process.
+        if (view.owner_view_id().has_value() && !view.shows_developer_tools())
             return IterationDecision::Continue;
         // A tab whose process is gone is listed again once it has another.
         if (!view.page().is_open())

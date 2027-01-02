@@ -106,6 +106,13 @@ enum class VerticalTabsPosition : u8 {
     Right,
 };
 
+// The side of the page that the developer tools are docked to.
+enum class DevToolsSide : u8 {
+    Right,
+    Bottom,
+    Left,
+};
+
 enum class HorizontalTabMinWidthPreset : u8 {
     Small,
     Medium,
@@ -124,6 +131,9 @@ struct TabSettings {
     bool everything_in_sidebar { false };
     Optional<u16> vertical_tabs_expanded_width;
     Optional<u16> extension_side_panel_width;
+    DevToolsSide devtools_side { DevToolsSide::Bottom };
+    Optional<u16> devtools_width;
+    Optional<u16> devtools_height;
     // A tab that was hidden for this many minutes is discarded, unless it does something the user would notice. Zero
     // means that tabs are kept however long they are hidden.
     u32 discard_hidden_tabs_after_minutes { 120 };
@@ -263,6 +273,10 @@ public:
     ByteString last_open_directory(IsPrivate) const;
     void set_last_open_directory(StringView, IsPrivate);
 
+    // What the developer tools keep for the next time that they open. Only they know what it means.
+    String const& devtools_page_state(IsPrivate) const;
+    void set_devtools_page_state(StringView, IsPrivate);
+
     WindowSettings const& window_settings() const { return m_window_settings; }
     void set_window_settings(WindowSettings const&);
 
@@ -370,6 +384,7 @@ private:
 
     bool m_first_run_complete { false };
     ByteString m_last_open_directory;
+    String m_devtools_page_state;
     WindowSettings m_window_settings;
     URL::URL m_new_tab_page_url;
     bool m_restore_previous_session { false };
@@ -399,6 +414,7 @@ private:
     HashMap<String, bool> m_private_force_dark_per_host;
     HashMap<String, double> m_private_zoom_per_host;
     ByteString m_private_last_open_directory;
+    String m_private_devtools_page_state;
 
     Vector<SettingsObserver&> m_observers;
 };

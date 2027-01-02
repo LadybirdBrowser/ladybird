@@ -67,6 +67,7 @@
 #include <LibWebView/CrashReport.h>
 #include <LibWebView/CrashReportOutbox.h>
 #include <LibWebView/CrashReportStore.h>
+#include <LibWebView/DevToolsSiteStore.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionContentScripts.h>
 #include <LibWebView/ExtensionCookies.h>
@@ -2966,6 +2967,19 @@ Optional<CanonicalTraversable&> Application::create_traversable_for_extension_po
     return process->open_page_for_fresh_top_level_traversable().traversable();
 }
 
+// The process of a view's empty document can't host a WebUI, as another page may have run there. So a view that only
+// shows a WebUI starts in a process that hosts nothing else, and does not wait for a second one.
+Optional<CanonicalTraversable&> Application::create_traversable_for_web_ui(String host, IsPrivate is_private)
+{
+    auto process = create_web_content_client(session_for_new_view(is_private), allocate_page_id());
+    if (process.is_error()) {
+        warnln("Unable to launch a process for {}: {}", host, process.error());
+        return {};
+    }
+    process.value()->dedicate_to_web_ui(move(host));
+    return process.value()->open_initial_page_for_new_top_level_traversable().traversable();
+}
+
 ErrorOr<NonnullRefPtr<WebContentClient>> Application::launch_web_content_process_without_page(BrowsingSession& session)
 {
     return create_web_content_client(session, allocate_page_id());
@@ -3090,6 +3104,7 @@ ErrorOr<void> Application::launch_services()
     m_default_session = BrowsingSession::create(IsPrivate::No);
     StorageAreaRegistry::the().on_change_for_devtools = notify_devtools_of_storage_change;
 
+    m_default_session->devtools_site_store = make<DevToolsSiteStore>(LexicalPath::join(profile().paths().config, "DeveloperTools.json"sv).string());
     m_default_session->permission_manager = PermissionManager::create_for_ordinary_session(LexicalPath::join(profile().paths().config, "Permissions.json"sv).string());
     m_permission_manager_observer = make<ApplicationPermissionManagerObserver>();
     m_default_session->permission_manager->register_observer(*m_permission_manager_observer);
@@ -4192,6 +4207,14 @@ DevTools::DevToolsServer& Application::devtools_server()
     return *m_devtools;
 }
 
+bool Application::is_inspected_by_another_program(u64 view_id) const
+{
+    if (!m_devtools)
+        return false;
+    auto session = m_devtools->session_inspecting(view_id);
+    return session.has_value() && session == m_devtools->connected_session();
+}
+
 ErrorOr<void> Application::launch_devtools_server()
 {
     VERIFY(!m_bound_devtools_port.has_value());
@@ -4636,7 +4659,21 @@ NonnullRefPtr<Core::Promise<Empty>> Application::clear_browsing_data(ClearBrowsi
     if (options.delete_cached_files == ClearBrowsingDataOptions::Delete::Yes)
         cache_clear = m_request_server_manager->clear_cache(options.since, { .all_private_sessions = true });
 
+    auto for_each_session = [&](auto const& callback) {
+        callback(*m_default_session);
+        auto private_sessions = m_replaced_private_sessions;
+        private_sessions.append(m_private_session);
+        for (auto const& weak_session : private_sessions) {
+            if (auto session = weak_session.strong_ref())
+                callback(*session);
+        }
+    };
+
     if (options.delete_history == ClearBrowsingDataOptions::Delete::Yes) {
+        for_each_session([&](BrowsingSession& session) {
+            if (!session.devtools_site_store->remove_saved_since(options.since))
+                failed = true;
+        });
         if (auto result = CrashReportStore::the().remove_websites_saved_since(options.since); result.is_error()) {
             dbgln("Unable to remove the websites of crash reports: {}", result.error());
             failed = true;
@@ -4651,7 +4688,7 @@ NonnullRefPtr<Core::Promise<Empty>> Application::clear_browsing_data(ClearBrowsi
 
     if (options.delete_site_data == ClearBrowsingDataOptions::Delete::Yes) {
         // A failure in one store shouldn't prevent clearing the others.
-        auto clear_site_data = [&](BrowsingSession& session) {
+        for_each_session([&](BrowsingSession& session) {
             if (auto result = session.cookie_jar->expire_cookies_accessed_since(options.since); result.is_error()) {
                 dbgln("Unable to clear cookies: {}", result.error());
                 failed = true;
@@ -4669,14 +4706,7 @@ NonnullRefPtr<Core::Promise<Empty>> Application::clear_browsing_data(ClearBrowsi
                 failed = true;
             if (!session.service_worker_registry->clear_site_data_since(options.since))
                 failed = true;
-        };
-        clear_site_data(*m_default_session);
-        auto private_sessions = m_replaced_private_sessions;
-        private_sessions.append(m_private_session);
-        for (auto const& weak_session : private_sessions) {
-            if (auto session = weak_session.strong_ref())
-                clear_site_data(*session);
-        }
+        });
     }
 
     // The UI owns history and closed sessions. Wait for it and any pending cache clear
@@ -5449,7 +5479,7 @@ Vector<HTTP::Cookie::Cookie> Application::cookies(u64 view_id) const
     if (!view.has_value())
         return {};
 
-    return view->session().cookie_jar->get_all_cookies();
+    return view->session().cookie_jar->get_all_cookies_for_host(view->url());
 }
 
 ErrorOr<void> Application::set_cookie(u64 view_id, Optional<HTTP::Cookie::Cookie> old_cookie, HTTP::Cookie::Cookie cookie) const
@@ -5474,6 +5504,20 @@ void Application::delete_cookies(u64 view_id, Vector<HTTP::Cookie::Cookie> cooki
 
     for (auto const& cookie : cookies)
         view->session().cookie_jar->delete_cookie({ cookie.name, cookie.domain, cookie.host_only, cookie.path, cookie.partition_key });
+}
+
+String Application::saved_site_state(u64 view_id, String const& site) const
+{
+    auto view = ViewImplementation::find_view_by_id(view_id);
+    return view.has_value() ? view->session().devtools_site_store->state(site) : String {};
+}
+
+ErrorOr<void> Application::save_site_state(u64 view_id, String const& site, String const& state) const
+{
+    auto view = ViewImplementation::find_view_by_id(view_id);
+    if (!view.has_value())
+        return Error::from_string_literal("Unable to locate tab");
+    return view->session().devtools_site_store->save(site, state);
 }
 
 void Application::listen_for_host_cookie_changes(u64 view_id, OnHostCookieChange on_host_cookie_change) const

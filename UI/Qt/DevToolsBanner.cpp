@@ -66,7 +66,7 @@ DevToolsBanner::DevToolsBanner(QWidget* parent)
 
 void DevToolsBanner::set_port(u16 port)
 {
-    m_label->setText(qformatted("DevTools is enabled on port {}", port));
+    m_label->setText(qformatted("Remote debugging is allowed on port {}", port));
 }
 
 bool DevToolsBanner::event(QEvent* event)

@@ -17,6 +17,7 @@ namespace URL {
     __URL_ENUMERATE(bookmarks)   \
     __URL_ENUMERATE(certificate) \
     __URL_ENUMERATE(crashes)     \
+    __URL_ENUMERATE(devtools)    \
     __URL_ENUMERATE(downloads)   \
     __URL_ENUMERATE(extensions)  \
     __URL_ENUMERATE(history)     \

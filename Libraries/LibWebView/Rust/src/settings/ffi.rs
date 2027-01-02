@@ -123,6 +123,8 @@ pub struct SettingsValues {
     pub config_variables: [u64; CONFIG_VARIABLE_COUNT],
     pub last_open_directory: FfiBytes,
     pub private_last_open_directory: FfiBytes,
+    pub devtools_page_state: FfiBytes,
+    pub private_devtools_page_state: FfiBytes,
     pub new_tab_page_url: FfiBytes,
     pub custom_content_blocker_filters: FfiBytes,
     pub dns_server: FfiDnsServer,
@@ -182,6 +184,10 @@ pub enum SettingsChange {
     },
     LastOpenDirectory {
         directory: FfiBytes,
+        is_private: bool,
+    },
+    DevToolsPageState {
+        state: FfiBytes,
         is_private: bool,
     },
     ZoomForHost {
@@ -363,6 +369,8 @@ pub unsafe extern "C" fn webview_settings_read(
             config_variables: std::array::from_fn(|id| CONFIG_VARIABLES[id].read(&values.config_variables[id])),
             last_open_directory: lend_text(&values.last_open_directory),
             private_last_open_directory: lend_text(&settings.private_last_open_directory),
+            devtools_page_state: lend_text(&values.devtools_page_state),
+            private_devtools_page_state: lend_text(&settings.private_devtools_page_state),
             new_tab_page_url: lend_text(&values.new_tab_page_url),
             custom_content_blocker_filters: lend_text(&values.custom_content_blocker_filters),
             dns_server: FfiDnsServer::lend(values.dns_server.as_ref()),
@@ -425,6 +433,9 @@ pub unsafe extern "C" fn webview_settings_change(settings: &mut Settings, change
         }
         SettingsChange::LastOpenDirectory { directory, is_private } => {
             settings.set_last_open_directory(text(directory), is_private)
+        }
+        SettingsChange::DevToolsPageState { state, is_private } => {
+            settings.set_devtools_page_state(text(state), is_private)
         }
         SettingsChange::ZoomForHost {
             host,

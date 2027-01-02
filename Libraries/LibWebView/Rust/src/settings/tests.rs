@@ -46,7 +46,7 @@ fn config_variable(settings: &Settings, id: ConfigVariableId) -> u64 {
 }
 
 /// Written by the browser before the settings were in Rust, with another value than the default for everything.
-const FILE_WITH_EVERY_KEY: &str = r#"{"firstRunComplete":true,"lastOpenDirectory":"/home/user/Dokumente \u00fc","newTabPageURL":"https://example.com/start","restorePreviousSession":true,"window":{"position":{"x":-20,"y":40},"size":{"width":1600,"height":1000},"maximized":true},"languages":["fr","de-AT"],"translationPrefersHigherQuality":true,"appearance":{"showAllTabsButton":true,"showSidebarButton":false,"showHomeButton":true,"showMenuBar":true,"alwaysShowScrollbars":false,"showBookmarksBar":"onHover","interfaceTheme":"dark","websiteColorScheme":"light","colorTheme":"lagoon"},"content":{"defaultZoomLevelFactor":1.1,"zoomPerHost":{"b.example":2,"a.example":0.67},"enableForceDark":true,"forceDarkPerHost":{"light.example":false,"dark.example":true}},"tabs":{"horizontalTabSize":"large","verticalTabsEnabled":true,"verticalTabsExpanded":false,"verticalTabsExpandOnHover":true,"verticalTabsPosition":"right","verticalTabsExpandedWidth":236,"extensionSidePanelWidth":417,"everythingInSidebar":true,"discardHiddenTabsAfterMinutes":0,"tabProcesses":"perSite","keepSpareWebContentProcess":true},"browsingBehavior":{"enableAutoscroll":false,"enablePrimaryPaste":false},"searchEngine":{"custom":[{"name":"Mine","url":"https://example.com/?q=%s","suggestionsUrl":"https://example.com/suggest?q=%s"},{"name":"Plain","url":"http://example.org/%s"}],"engine":"Mine","suggestions":true},"autoplay":{"policy":"block-audio-and-video","siteFilters":[{"filter":"https://z.example","policy":"allow-audio-and-video"},{"filter":"https://a.example","policy":"block-audio"}]},"camera":{"policy":"block"},"geolocation":{"policy":"block"},"microphone":{"policy":"block"},"notifications":{"policy":"block"},"globalPrivacyControl":true,"crashReportSending":"never","backgroundNetworking":{"enabled":false,"features":{"contentBlockerSubscriptionUpdates":true,"updateChecks":false}},"contentBlockers":{"enabled":true,"disabledSites":["shop.example","[::1]"],"builtInLists":{"easyList":true,"easyPrivacy":true,"ruAdList":true},"customSubscriptions":[{"identifier":"list-00000000000000ff","enabled":false,"url":"https://example.com/filters.txt"}],"localLists":[{"identifier":"list-0000000000000100","enabled":true,"name":"my \"own\" filters.txt"}],"customFilters":"example.com##.ad\n||tracker.example^"},"dnsSettings":{"mode":"custom","server":"dns.example","port":8443,"type":"https","path":"/profile/dns-query","dnssec":true,"forciblyEnabled":false,"auto":true,"exceptions":["corp.example","home.arpa"]},"configVariables":{"debug.process.show_web_content_process_id":true,"debug.ui.show_advanced_debug_menu":true,"debug.ui.show_tab_performance_monitor":true,"ui.toolbar.show_feedback_button":false,"ui.window.use_client_side_decorations":false,"ui.tabs.vertical_tabs_hover_expand_delay_ms":0,"ui.tabs.vertical_tabs_hover_collapse_delay_ms":50,"ui.tabs.vertical_tabs_hover_expand_animation_duration_ms":250,"network.http_cache.maximum_size_mb":1024,"downloads.maximum_connections_per_download":8,"downloads.split_without_validators":true,"downloads.restart_stalled_connections":false,"debug.compositor.disable_high_dynamic_range_surfaces":true,"extensions.allow_unsigned":true,"security.certificates.offer_to_trust_self_signed":true,"security.certificates.offer_to_trust_invalid":true,"updates.check_interval_minutes":60}}"#;
+const FILE_WITH_EVERY_KEY: &str = r#"{"firstRunComplete":true,"lastOpenDirectory":"/home/user/Dokumente \u00fc","devtoolsPageState":"{\"panel\":\"console\"}","newTabPageURL":"https://example.com/start","restorePreviousSession":true,"window":{"position":{"x":-20,"y":40},"size":{"width":1600,"height":1000},"maximized":true},"languages":["fr","de-AT"],"translationPrefersHigherQuality":true,"appearance":{"showAllTabsButton":true,"showSidebarButton":false,"showHomeButton":true,"showMenuBar":true,"alwaysShowScrollbars":false,"showBookmarksBar":"onHover","interfaceTheme":"dark","websiteColorScheme":"light","colorTheme":"lagoon"},"content":{"defaultZoomLevelFactor":1.1,"zoomPerHost":{"b.example":2,"a.example":0.67},"enableForceDark":true,"forceDarkPerHost":{"light.example":false,"dark.example":true}},"tabs":{"horizontalTabSize":"large","verticalTabsEnabled":true,"verticalTabsExpanded":false,"verticalTabsExpandOnHover":true,"verticalTabsPosition":"right","verticalTabsExpandedWidth":236,"extensionSidePanelWidth":417,"devtoolsSide":"left","devtoolsWidth":612,"devtoolsHeight":280,"everythingInSidebar":true,"discardHiddenTabsAfterMinutes":0,"tabProcesses":"perSite","keepSpareWebContentProcess":true},"browsingBehavior":{"enableAutoscroll":false,"enablePrimaryPaste":false},"searchEngine":{"custom":[{"name":"Mine","url":"https://example.com/?q=%s","suggestionsUrl":"https://example.com/suggest?q=%s"},{"name":"Plain","url":"http://example.org/%s"}],"engine":"Mine","suggestions":true},"autoplay":{"policy":"block-audio-and-video","siteFilters":[{"filter":"https://z.example","policy":"allow-audio-and-video"},{"filter":"https://a.example","policy":"block-audio"}]},"camera":{"policy":"block"},"geolocation":{"policy":"block"},"microphone":{"policy":"block"},"notifications":{"policy":"block"},"globalPrivacyControl":true,"crashReportSending":"never","backgroundNetworking":{"enabled":false,"features":{"contentBlockerSubscriptionUpdates":true,"updateChecks":false}},"contentBlockers":{"enabled":true,"disabledSites":["shop.example","[::1]"],"builtInLists":{"easyList":true,"easyPrivacy":true,"ruAdList":true},"customSubscriptions":[{"identifier":"list-00000000000000ff","enabled":false,"url":"https://example.com/filters.txt"}],"localLists":[{"identifier":"list-0000000000000100","enabled":true,"name":"my \"own\" filters.txt"}],"customFilters":"example.com##.ad\n||tracker.example^"},"dnsSettings":{"mode":"custom","server":"dns.example","port":8443,"type":"https","path":"/profile/dns-query","dnssec":true,"forciblyEnabled":false,"auto":true,"exceptions":["corp.example","home.arpa"]},"configVariables":{"debug.process.show_web_content_process_id":true,"debug.ui.show_advanced_debug_menu":true,"debug.ui.show_tab_performance_monitor":true,"ui.toolbar.show_feedback_button":false,"ui.window.use_client_side_decorations":false,"ui.tabs.vertical_tabs_hover_expand_delay_ms":0,"ui.tabs.vertical_tabs_hover_collapse_delay_ms":50,"ui.tabs.vertical_tabs_hover_expand_animation_duration_ms":250,"network.http_cache.maximum_size_mb":1024,"downloads.maximum_connections_per_download":8,"downloads.split_without_validators":true,"downloads.restart_stalled_connections":false,"debug.compositor.disable_high_dynamic_range_surfaces":true,"extensions.allow_unsigned":true,"security.certificates.offer_to_trust_self_signed":true,"security.certificates.offer_to_trust_invalid":true,"updates.check_interval_minutes":60}}"#;
 
 #[test]
 fn a_file_with_every_key_loads_and_is_written_with_every_value_intact() {
@@ -86,11 +86,12 @@ fn the_values_of_a_file_are_read() {
     let settings = load_json(FILE_WITH_EVERY_KEY);
     let values = &settings.values;
     assert_eq!(values.last_open_directory, "/home/user/Dokumente ü");
+    assert_eq!(values.devtools_page_state, r#"{"panel":"console"}"#);
     assert_eq!((values.window.x, values.window.y), (-20, 40));
     assert_eq!(values.languages, ["fr", "de-AT"]);
     assert_eq!(values.appearance.color_theme, ColorTheme::Lagoon);
     assert_eq!(values.zoom_per_host["b.example"], 2.0);
-    assert_eq!(values.tabs.vertical_tabs_expanded_width.width, 236);
+    assert_eq!(values.tabs.vertical_tabs_expanded_width.size, 236);
     assert_eq!(values.search_engine.as_deref(), Some("Mine"));
     assert_eq!(values.custom_search_engines().len(), 2);
     assert_eq!(values.dns_server.as_ref().unwrap().path, "/profile/dns-query");
@@ -323,6 +324,12 @@ fn private_choices_stay_in_memory_until_the_private_session_ends() {
     );
     assert!(settings.values.force_dark_per_host.is_empty());
 
+    assert_eq!(
+        settings.set_devtools_page_state("typed in private".to_owned(), true),
+        SettingsChanges::default()
+    );
+    assert!(settings.values.devtools_page_state.is_empty());
+
     // Settings of the other process leave them alone.
     let hub = object(json!({ "lastOpenDirectory": "/other" }));
     let _ = settings.follow_hub(hub, SettingsChangeId(0));
@@ -332,7 +339,7 @@ fn private_choices_stay_in_memory_until_the_private_session_ends() {
 
     settings.forget_private_choices();
     assert!(settings.private_zoom_per_host.is_empty() && settings.private_force_dark_per_host.is_empty());
-    assert!(settings.private_last_open_directory.is_empty());
+    assert!(settings.private_last_open_directory.is_empty() && settings.private_devtools_page_state.is_empty());
 }
 
 #[test]
@@ -795,19 +802,21 @@ fn a_page_leaves_alone_what_it_does_not_control() {
     let mut page = TestPage::new(false);
     let _ = page.settings.change(|values| {
         values.tabs.vertical_tabs_expanded = false;
-        values.tabs.extension_side_panel_width = DraggedWidth {
+        values.tabs.extension_side_panel_width = DraggedSize {
             is_set: true,
-            width: 417,
+            size: 417,
         };
+        values.tabs.devtools_side = DevToolsSide::Right;
         values.zoom_per_host.insert("example.com".to_owned(), 2.0);
     });
     page.send(
         "setTabSettings",
-        json!({ "verticalTabsEnabled": true, "extensionSidePanelWidth": 1 }),
+        json!({ "verticalTabsEnabled": true, "extensionSidePanelWidth": 1, "devtoolsSide": "left" }),
     );
     let tabs = page.settings.values.tabs;
     assert!(tabs.vertical_tabs_enabled && !tabs.vertical_tabs_expanded);
-    assert_eq!(tabs.extension_side_panel_width.width, 417);
+    assert_eq!(tabs.extension_side_panel_width.size, 417);
+    assert_eq!(tabs.devtools_side, DevToolsSide::Right);
 
     page.send(
         "setContentSettings",

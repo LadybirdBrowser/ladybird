@@ -25,6 +25,7 @@ mod json;
 pub mod page;
 
 pub const DEFAULT_NEW_TAB_PAGE_URL: &str = "about:newtab";
+const MAXIMUM_DEVTOOLS_PAGE_STATE_LENGTH: usize = 1024 * 1024;
 
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -138,12 +139,21 @@ pub enum HorizontalTabMinWidthPreset {
     Large,
 }
 
-/// A width that the user dragged something to, if they did.
+/// The side of the page that the developer tools are docked to.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DevToolsSide {
+    Right,
+    Bottom,
+    Left,
+}
+
+/// A width or a height that the user dragged something to, if they did.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct DraggedWidth {
+pub struct DraggedSize {
     pub is_set: bool,
-    pub width: u16,
+    pub size: u16,
 }
 
 #[repr(C)]
@@ -155,8 +165,11 @@ pub struct TabSettings {
     pub vertical_tabs_expand_on_hover: bool,
     pub vertical_tabs_position: VerticalTabsPosition,
     pub everything_in_sidebar: bool,
-    pub vertical_tabs_expanded_width: DraggedWidth,
-    pub extension_side_panel_width: DraggedWidth,
+    pub vertical_tabs_expanded_width: DraggedSize,
+    pub extension_side_panel_width: DraggedSize,
+    pub devtools_side: DevToolsSide,
+    pub devtools_width: DraggedSize,
+    pub devtools_height: DraggedSize,
     pub discard_hidden_tabs_after_minutes: u32,
     pub tab_processes: TabProcesses,
     pub keep_spare_web_content_process: bool,
@@ -171,8 +184,11 @@ impl Default for TabSettings {
             vertical_tabs_expand_on_hover: false,
             vertical_tabs_position: VerticalTabsPosition::Left,
             everything_in_sidebar: false,
-            vertical_tabs_expanded_width: DraggedWidth::default(),
-            extension_side_panel_width: DraggedWidth::default(),
+            vertical_tabs_expanded_width: DraggedSize::default(),
+            extension_side_panel_width: DraggedSize::default(),
+            devtools_side: DevToolsSide::Bottom,
+            devtools_width: DraggedSize::default(),
+            devtools_height: DraggedSize::default(),
             discard_hidden_tabs_after_minutes: 120,
             tab_processes: TabProcesses::PerOrigin,
             keep_spare_web_content_process: false,
@@ -276,6 +292,8 @@ pub struct Values {
 
     pub first_run_complete: bool,
     pub last_open_directory: String,
+    /// What the developer tools keep, such as the sizes of their areas. Only they know what it means.
+    pub devtools_page_state: String,
     pub window: WindowSettings,
     pub new_tab_page_url: String,
     pub restore_previous_session: bool,
@@ -327,6 +345,7 @@ impl Values {
             environment,
             first_run_complete: false,
             last_open_directory: String::new(),
+            devtools_page_state: String::new(),
             window: WindowSettings::default(),
             new_tab_page_url: DEFAULT_NEW_TAB_PAGE_URL.to_owned(),
             restore_previous_session: false,
@@ -525,6 +544,7 @@ pub struct Settings {
     private_zoom_per_host: BTreeMap<String, f64>,
     private_force_dark_per_host: BTreeMap<String, bool>,
     private_last_open_directory: String,
+    private_devtools_page_state: String,
 }
 
 impl Settings {
@@ -568,6 +588,7 @@ impl Settings {
             private_zoom_per_host: BTreeMap::new(),
             private_force_dark_per_host: BTreeMap::new(),
             private_last_open_directory: String::new(),
+            private_devtools_page_state: String::new(),
         }
     }
 
@@ -700,11 +721,27 @@ impl Settings {
         self.change(|values| values.last_open_directory = directory)
     }
 
+    /// More than the tools would ever keep is refused, as the file with the settings holds it.
+    pub fn set_devtools_page_state(&mut self, state: String, is_private: bool) -> SettingsChanges {
+        if state.len() > MAXIMUM_DEVTOOLS_PAGE_STATE_LENGTH {
+            return SettingsChanges {
+                refused: true,
+                ..SettingsChanges::default()
+            };
+        }
+        if is_private {
+            self.private_devtools_page_state = state;
+            return SettingsChanges::default();
+        }
+        self.change(|values| values.devtools_page_state = state)
+    }
+
     /// The private session has ended, so nothing that shows its choices is left.
     pub fn forget_private_choices(&mut self) {
         self.private_zoom_per_host.clear();
         self.private_force_dark_per_host.clear();
         self.private_last_open_directory.clear();
+        self.private_devtools_page_state.clear();
     }
 
     fn replace(&mut self, json: &Map<String, Value>) {

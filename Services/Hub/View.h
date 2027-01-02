@@ -31,6 +31,8 @@ public:
         // else first.
         Optional<u64> page_host_id;
         bool websites_prefer_dark { false };
+        // The WebUI that the view loads first, whose process it starts in.
+        Optional<String> web_ui_host {};
         // The view of a tab can open others and ask the user about things, unlike that of a Picture-in-Picture window.
         bool is_tab { true };
         bool wait_for_window_report { false };

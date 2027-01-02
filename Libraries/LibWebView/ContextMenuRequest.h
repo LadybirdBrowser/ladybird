@@ -68,6 +68,8 @@ struct ContextMenuRequest {
     // A link to the selected text is being made, and arrives later.
     bool makes_link_to_highlight { false };
     bool can_inspect_element { false };
+    // A program that connected to the DevTools port shows the element, rather than the developer tools of the browser.
+    bool is_inspected_by_another_program { false };
 
     Optional<URL::URL> link_url;
     Optional<URL::URL> resource_url;

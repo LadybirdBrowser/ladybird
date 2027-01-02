@@ -46,6 +46,7 @@ class CaptureAuthorizer;
 class CompositorClient;
 class CompositorPresentationClient;
 class CookieJar;
+class DevToolsSiteStore;
 class DefaultBrowser;
 class DisplayCaptureManager;
 class DownloadStore;

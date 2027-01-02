@@ -217,6 +217,8 @@ public:
 
     // The page that the user looks at, in the current tab of the active window, or in a window of an extension.
     WebContentView* active_view() const;
+    // The window that shows the view in one of its tabs, if any.
+    BrowserWindow* window_of_view(u64 view_id) const;
 
     // Runs the browser's shortcut for a key that the page in a view got first and left to the browser. The document is
     // the one that the view showed as the key was pressed.
@@ -311,7 +313,7 @@ private:
     void update_page_snapshot_menu();
 
     void update_review_crash_reports_action();
-    void update_devtools_action(bool enabled);
+    void update_allow_remote_debugging_action(bool enabled);
     void update_website_color_scheme_actions();
 
     void ask_next_window_to_close_for_private_session_restart();
@@ -348,7 +350,6 @@ private:
     Tab* activate_tab_with_url(URL::URL const&, URL::ExcludeFragment) const;
     void activate_or_open_tab_with_url(URL::URL const&);
 
-    BrowserWindow* window_of_view(u64 view_id) const;
     struct NewTabTarget {
         BrowserWindow* window;
         Tab* opener;
@@ -540,7 +541,10 @@ private:
     QAction* m_select_all_action { nullptr };
 
     QAction* m_view_source_action { nullptr };
-    QAction* m_toggle_devtools_action { nullptr };
+    QAction* m_toggle_developer_tools_action { nullptr };
+    QAction* m_select_element_action { nullptr };
+    QAction* m_toggle_console_action { nullptr };
+    QAction* m_allow_remote_debugging_action { nullptr };
     QAction* m_open_task_manager_action { nullptr };
 
     QAction* m_show_compositor_layers_action { nullptr };

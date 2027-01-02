@@ -64,6 +64,7 @@ public:
     OwnPtr<FileSystemStore> file_system_store;
     OwnPtr<HSTSStore> hsts_store;
     AuthenticationStore authentication_store;
+    OwnPtr<DevToolsSiteStore> devtools_site_store;
     OwnPtr<ServiceWorkerStore> service_worker_store;
     OwnPtr<ServiceWorkerCacheStore> service_worker_cache_store;
     OwnPtr<PermissionManager> permission_manager;

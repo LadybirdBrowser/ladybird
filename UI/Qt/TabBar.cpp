@@ -21,6 +21,7 @@
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
+#include <UI/Qt/DevToolsPane.h>
 #include <UI/Qt/ExtensionSidePanel.h>
 #if defined(USE_DIRECTX)
 #    include <UI/Qt/FloatingSurfaceLayer.h>
@@ -90,6 +91,10 @@
 #include <QtMath>
 
 namespace Ladybird {
+
+// The developer tools leave the page this much, however large the user makes them.
+static constexpr int MINIMUM_PAGE_WIDTH_BESIDE_DEVTOOLS = 120;
+static constexpr int MINIMUM_PAGE_HEIGHT_ABOVE_DEVTOOLS = 80;
 
 static constexpr auto LADYBIRD_TAB_MIME_TYPE = "application/x-ladybird-tab";
 static constexpr int HORIZONTAL_TAB_STRIP_HEIGHT = 35;
@@ -3620,6 +3625,7 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
 
         if (index >= 0 && index < m_stacked_widget->count())
             m_stacked_widget->setCurrentIndex(index);
+        show_devtools_pane_of_current_tab();
 
         m_bookmarks_bar->bind(as_if<Tab>(m_stacked_widget->widget(index)));
         emit current_tab_changed(index);
@@ -3683,6 +3689,14 @@ QSize TabWidget::page_size_without_new_tab_bookmarks() const
     if (Application::settings().appearance().show_bookmarks_bar == WebView::ShowBookmarksBar::OnNewTabPage && !m_bookmarks_bar->isHidden())
         size.rheight() += m_bookmarks_bar->height();
 
+    // Each tab has developer tools of its own.
+    if (m_devtools_pane && !m_devtools_pane->isHidden()) {
+        if (m_devtools_pane->takes_width())
+            size.rwidth() += m_devtools_pane->width();
+        else
+            size.rheight() += m_devtools_pane->height();
+    }
+
     // While the sidebar moves, the page is on its way to another size. Use the space the sidebar will leave it.
     if (m_vertical_tabs_toggling || sidebar_is_moving())
         size.rwidth() += m_vertical_tabs_content->width() - m_page_column->width() - sidebar_width_at(m_sidebar_motion_end.page);
@@ -3702,6 +3716,12 @@ void TabWidget::size_hidden_page_of(Tab& page, URL::URL const& destination)
     auto size = m_tab_bar_visible ? page_size_without_new_tab_bookmarks() : m_page_size_before_fullscreen;
     if (!toolbar_is_in_sidebar() && Application::settings().appearance().show_bookmarks_bar == WebView::ShowBookmarksBar::OnNewTabPage && page.is_new_tab_page_url(destination))
         size.rheight() -= m_bookmarks_bar->height();
+    if (auto* pane = page.devtools_pane()) {
+        if (pane->takes_width())
+            size.setWidth(max(size.width() - pane->panel_size(), MINIMUM_PAGE_WIDTH_BESIDE_DEVTOOLS));
+        else
+            size.setHeight(max(size.height() - pane->panel_size(), MINIMUM_PAGE_HEIGHT_ABOVE_DEVTOOLS));
+    }
 
     size_hidden_page(page, size);
     page.view().push_viewport_size();
@@ -3753,6 +3773,7 @@ Tab* TabWidget::replace_tab(int index, Tab* widget)
     m_stacked_widget->insertWidget(index, widget);
     if (m_tab_bar->currentIndex() >= 0)
         m_stacked_widget->setCurrentIndex(m_tab_bar->currentIndex());
+    show_devtools_pane_of_current_tab();
     if (widget->is_loaded())
         did_get_view_of(*widget);
     else
@@ -3791,6 +3812,7 @@ Tab* TabWidget::take_tab(int index)
 
     if (m_tab_bar->count() > 0 && m_tab_bar->currentIndex() >= 0)
         m_stacked_widget->setCurrentIndex(m_tab_bar->currentIndex());
+    show_devtools_pane_of_current_tab();
 
     update_tab_layout();
     update_tab_button_visibility();
@@ -3884,6 +3906,7 @@ void TabWidget::set_tab_bar_visible(bool visible)
     if (!visible)
         m_page_size_before_fullscreen = page_size_without_new_tab_bookmarks();
     m_tab_bar_visible = visible;
+    show_devtools_pane_of_current_tab();
 
     update_sidebar_reveal();
     move_sidebar(SidebarReveal::Animate::No);
@@ -5435,7 +5458,13 @@ void TabWidget::add_page_to_page_column()
     m_page_row = new QHBoxLayout;
     m_page_row->setSpacing(0);
     m_page_column_layout->addLayout(m_page_row, 1);
-    m_page_row->addWidget(m_stacked_widget, 1);
+    m_page_and_devtools = new QBoxLayout(QBoxLayout::LeftToRight);
+    m_page_and_devtools->setSpacing(0);
+    m_page_row->addLayout(m_page_and_devtools, 1);
+    m_page_and_devtools->addWidget(m_stacked_widget, 1);
+    if (m_devtools_pane)
+        m_page_and_devtools->addWidget(m_devtools_pane);
+    lay_out_devtools_pane();
     if (m_extension_side_panel)
         m_page_row->addWidget(m_extension_side_panel);
     m_page_column_layout->addWidget(&m_toolbar->performance_monitor_row());
@@ -5451,12 +5480,72 @@ void TabWidget::set_extension_side_panel(ExtensionSidePanel* panel)
     }
     m_extension_side_panel = panel;
 #ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
-    m_page_host->set_clip_page_window_to_widget(panel != nullptr);
+    m_page_host->set_clip_page_window_to_widget(panel || m_devtools_pane);
 #endif
     if (panel) {
         m_page_row->addWidget(panel);
         panel->show();
     }
+    m_page_column_layout->activate();
+}
+
+void TabWidget::show_devtools_pane_of_current_tab()
+{
+    auto* tab = qobject_cast<Tab*>(m_stacked_widget->currentWidget());
+    auto* pane = tab && m_tab_bar_visible ? tab->devtools_pane() : nullptr;
+    if (m_devtools_pane == pane)
+        return;
+
+    if (m_devtools_pane) {
+        auto had_focus = m_devtools_pane->has_focus();
+        m_devtools_pane->will_hide();
+        m_page_and_devtools->removeWidget(m_devtools_pane);
+        m_devtools_pane->hide();
+        // The page can also have taken the whole window for itself.
+        if (had_focus && &m_devtools_pane->tab() == tab)
+            tab->view().setFocus(Qt::OtherFocusReason);
+    }
+    m_devtools_pane = pane;
+#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
+    m_page_host->set_clip_page_window_to_widget(pane || m_extension_side_panel);
+#endif
+    if (pane)
+        m_page_and_devtools->addWidget(pane);
+    lay_out_devtools_pane();
+    if (pane)
+        pane->show();
+    m_page_column_layout->activate();
+}
+
+void TabWidget::lay_out_devtools_pane()
+{
+    auto takes_width = m_devtools_pane && m_devtools_pane->takes_width();
+    auto takes_height = m_devtools_pane && !takes_width;
+    m_stacked_widget->setMinimumSize(takes_width ? MINIMUM_PAGE_WIDTH_BESIDE_DEVTOOLS : 0, takes_height ? MINIMUM_PAGE_HEIGHT_ABOVE_DEVTOOLS : 0);
+    if (!m_devtools_pane)
+        return;
+    switch (m_devtools_pane->side()) {
+    case DockSide::Right:
+        m_page_and_devtools->setDirection(QBoxLayout::LeftToRight);
+        break;
+    case DockSide::Left:
+        m_page_and_devtools->setDirection(QBoxLayout::RightToLeft);
+        break;
+    case DockSide::Bottom:
+        m_page_and_devtools->setDirection(QBoxLayout::TopToBottom);
+        break;
+    }
+}
+
+void TabWidget::devtools_pane_changed(Tab& tab)
+{
+    if (m_stacked_widget->currentWidget() != &tab) {
+        if (m_stacked_widget->indexOf(&tab) >= 0)
+            size_hidden_page_of(tab, tab.url());
+        return;
+    }
+    show_devtools_pane_of_current_tab();
+    lay_out_devtools_pane();
     m_page_column_layout->activate();
 }
 

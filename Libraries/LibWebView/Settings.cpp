@@ -99,14 +99,14 @@ void Settings::read(FFI::SettingsChanges const& changes)
     });
 }
 
-static Optional<u16> dragged_width(FFI::DraggedWidth width)
+static Optional<u16> dragged_size(FFI::DraggedSize size)
 {
-    return width.is_set ? width.width : Optional<u16> {};
+    return size.is_set ? size.size : Optional<u16> {};
 }
 
-static FFI::DraggedWidth dragged_width(Optional<u16> width)
+static FFI::DraggedSize dragged_size(Optional<u16> size)
 {
-    return { .is_set = width.has_value(), .width = width.value_or(0) };
+    return { .is_set = size.has_value(), .size = size.value_or(0) };
 }
 
 static DNSSettings dns_settings_from(FFI::FfiDnsServer const& server)
@@ -143,6 +143,8 @@ void Settings::take_values(FFI::SettingsValues const& values, FFI::SettingsChang
         m_config_variables[i] = values.config_variables[i];
     m_last_open_directory = string_view(values.last_open_directory);
     m_private_last_open_directory = string_view(values.private_last_open_directory);
+    m_devtools_page_state = to_string(values.devtools_page_state);
+    m_private_devtools_page_state = to_string(values.private_devtools_page_state);
     m_new_tab_page_url = URL::Parser::basic_parse(string_view(values.new_tab_page_url)).release_value();
 
     m_appearance = {
@@ -163,8 +165,11 @@ void Settings::take_values(FFI::SettingsValues const& values, FFI::SettingsChang
         .vertical_tabs_expand_on_hover = values.tabs.vertical_tabs_expand_on_hover,
         .vertical_tabs_position = static_cast<VerticalTabsPosition>(values.tabs.vertical_tabs_position),
         .everything_in_sidebar = values.tabs.everything_in_sidebar,
-        .vertical_tabs_expanded_width = dragged_width(values.tabs.vertical_tabs_expanded_width),
-        .extension_side_panel_width = dragged_width(values.tabs.extension_side_panel_width),
+        .vertical_tabs_expanded_width = dragged_size(values.tabs.vertical_tabs_expanded_width),
+        .extension_side_panel_width = dragged_size(values.tabs.extension_side_panel_width),
+        .devtools_side = static_cast<DevToolsSide>(values.tabs.devtools_side),
+        .devtools_width = dragged_size(values.tabs.devtools_width),
+        .devtools_height = dragged_size(values.tabs.devtools_height),
         .discard_hidden_tabs_after_minutes = values.tabs.discard_hidden_tabs_after_minutes,
         .tab_processes = static_cast<TabProcesses>(values.tabs.tab_processes),
         .keep_spare_web_content_process = values.tabs.keep_spare_web_content_process,
@@ -288,6 +293,16 @@ void Settings::set_last_open_directory(StringView directory, IsPrivate is_privat
     change({ .tag = Tag::LastOpenDirectory, .last_open_directory = { .directory = ffi_bytes(directory), .is_private = is_private == IsPrivate::Yes } });
 }
 
+String const& Settings::devtools_page_state(IsPrivate is_private) const
+{
+    return is_private == IsPrivate::Yes && !m_private_devtools_page_state.is_empty() ? m_private_devtools_page_state : m_devtools_page_state;
+}
+
+void Settings::set_devtools_page_state(StringView state, IsPrivate is_private)
+{
+    change({ .tag = Tag::DevToolsPageState, .dev_tools_page_state = { .state = ffi_bytes(state), .is_private = is_private == IsPrivate::Yes } });
+}
+
 void Settings::set_window_settings(WindowSettings const& settings)
 {
     auto position = settings.position.value_or({});
@@ -346,8 +361,11 @@ void Settings::set_tab_settings(TabSettings const& tabs)
                                    .vertical_tabs_expand_on_hover = tabs.vertical_tabs_expand_on_hover,
                                    .vertical_tabs_position = static_cast<FFI::VerticalTabsPosition>(tabs.vertical_tabs_position),
                                    .everything_in_sidebar = tabs.everything_in_sidebar,
-                                   .vertical_tabs_expanded_width = dragged_width(tabs.vertical_tabs_expanded_width),
-                                   .extension_side_panel_width = dragged_width(tabs.extension_side_panel_width),
+                                   .vertical_tabs_expanded_width = dragged_size(tabs.vertical_tabs_expanded_width),
+                                   .extension_side_panel_width = dragged_size(tabs.extension_side_panel_width),
+                                   .devtools_side = static_cast<FFI::DevToolsSide>(tabs.devtools_side),
+                                   .devtools_width = dragged_size(tabs.devtools_width),
+                                   .devtools_height = dragged_size(tabs.devtools_height),
                                    .discard_hidden_tabs_after_minutes = tabs.discard_hidden_tabs_after_minutes,
                                    .tab_processes = static_cast<FFI::TabProcesses>(tabs.tab_processes),
                                    .keep_spare_web_content_process = tabs.keep_spare_web_content_process,
