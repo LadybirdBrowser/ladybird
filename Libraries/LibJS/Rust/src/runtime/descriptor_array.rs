@@ -46,6 +46,9 @@ impl Entry {
 #[repr(C)]
 pub struct DescriptorArray {
     header: CellHeader,
+    /// How many transitions on the path to these descriptors changed the attributes of a property or deleted one, up to
+    /// u8::MAX.
+    change_count: Cell<u8>,
     // A clear bit rules out the key for every shape sharing this array. Deletion leaves the bit set
     // since another key may share it.
     key_filter: Cell<u32>,
@@ -161,12 +164,14 @@ fn set_entry(
 impl DescriptorArray {
     fn from_parts(
         _: &DeferGc<'_>,
+        change_count: u8,
         key_filter: u32,
         entries: Vec<Entry>,
         entry_indices_by_enum_index: Vec<u32>,
     ) -> Self {
         Self {
             header: CellHeader::for_class(Self::CLASS),
+            change_count: Cell::new(change_count),
             key_filter: Cell::new(key_filter),
             entries: GcRefCell::new(entries),
             entry_indices_by_enum_index: RefCell::new(entry_indices_by_enum_index),
@@ -175,7 +180,7 @@ impl DescriptorArray {
 
     pub fn create(vm: &Vm) -> Gc<DescriptorArray> {
         vm.heap()
-            .allocate(|defer_gc| Self::from_parts(defer_gc, 0, Vec::new(), Vec::new()))
+            .allocate(|defer_gc| Self::from_parts(defer_gc, 0, 0, Vec::new(), Vec::new()))
     }
 
     /// The first `descriptor_count` properties of `other`, in its insertion order.
@@ -185,13 +190,14 @@ impl DescriptorArray {
             return vm.heap().allocate(|defer_gc| {
                 Self::from_parts(
                     defer_gc,
+                    other.change_count.get(),
                     other.key_filter.get(),
                     other.entries.borrow().clone(),
                     other.entry_indices_by_enum_index.borrow().clone(),
                 )
             });
         }
-        Self::create_from_properties(vm, descriptor_count, |add| {
+        let copy = Self::create_from_properties(vm, descriptor_count, |add| {
             other.for_each_in_insertion_order(
                 |property_key, metadata| {
                     add(property_key, metadata);
@@ -199,7 +205,9 @@ impl DescriptorArray {
                 },
                 descriptor_count,
             );
-        })
+        });
+        copy.change_count.set(other.change_count.get());
+        copy
     }
 
     /// An array of the properties that `for_each_property` calls its argument with, in insertion order, which are at
@@ -232,8 +240,12 @@ impl DescriptorArray {
                 &entry.property_key,
                 entries.len() as u32
             ) == Some(i)));
-            Self::from_parts(defer_gc, key_filter, entries, entry_indices_by_enum_index)
+            Self::from_parts(defer_gc, 0, key_filter, entries, entry_indices_by_enum_index)
         })
+    }
+
+    pub fn change_count(&self) -> u32 {
+        self.change_count.get().into()
     }
 
     pub fn size(&self) -> u32 {
@@ -319,6 +331,7 @@ impl DescriptorArray {
         let mut entries = self.entries.borrow_mut(vm);
         let index = find(&entries, property_key, descriptor_count).expect("the property has a descriptor");
         entries[index].attributes = u16::from(attributes.bits());
+        self.change_count.set(self.change_count.get().saturating_add(1));
     }
 
     pub fn remove(&self, vm: &Vm, property_key: &PropertyKey, descriptor_count: u32) {
@@ -329,6 +342,7 @@ impl DescriptorArray {
         let removed_offset = entries[index].offset;
         let removed_enum_index = entries[index].enum_index;
         entries.remove(index);
+        self.change_count.set(self.change_count.get().saturating_add(1));
         if entries.len() == LINEAR_SEARCH_LIMIT {
             entries.sort_unstable_by_key(|entry| entry.enum_index);
             entry_indices_by_enum_index.clear();

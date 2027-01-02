@@ -83,6 +83,7 @@ use libtest_rust::test_runner::{Case, Suite, TestResult, get_time_in_ms, relativ
 pub const EXPOSED_GLOBAL_FUNCTIONS: &[(&str, RawNativeFunctionPointer)] = &[
     ("canParseSource", raw_native!(can_parse_source)),
     ("haveSameShape", raw_native!(have_same_shape)),
+    ("shapeChainLength", raw_native!(shape_chain_length)),
     (
         "getStringExternalMemorySize",
         raw_native!(get_string_external_memory_size),
@@ -246,6 +247,16 @@ fn have_same_shape(vm: &Vm) -> ThrowCompletionOr<Value> {
         }
     }
     Ok(Value::from_bool(lhs.as_object().shape() == rhs.as_object().shape()))
+}
+
+fn shape_chain_length(vm: &Vm) -> ThrowCompletionOr<Value> {
+    let mut shape = vm.argument(0).to_object(vm)?.shape();
+    let mut length = 1;
+    while let Some(previous) = shape.previous.get() {
+        shape = previous;
+        length += 1;
+    }
+    Ok(Value::from_f64(f64::from(length)))
 }
 
 fn get_string_external_memory_size(vm: &Vm) -> ThrowCompletionOr<Value> {

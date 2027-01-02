@@ -875,6 +875,15 @@ impl Shape {
         callback(rare_data.get_or_insert_with(Box::default))
     }
 
+    /// Whether an object should get a dictionary shape rather than one more transition that changes or deletes a
+    /// property. Each shape keeps the one it came from alive, and these transitions don't add to the property count.
+    pub fn has_too_many_changes_for_a_transition(&self) -> bool {
+        !self.is_dictionary()
+            && self
+                .descriptors()
+                .is_some_and(|table| table.change_count() >= MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY)
+    }
+
     pub fn create_dictionary_transition(&self, vm: &Vm) -> Gc<Shape> {
         self.mark_unstable(vm);
         let new_shape = Self::create(vm, self.realm());
