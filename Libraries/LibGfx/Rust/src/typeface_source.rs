@@ -87,7 +87,7 @@ impl TypefaceSource {
                 let font_data = font_data
                     .map_read_only()
                     .map_err(|_| "Font data is smaller than it claims")?;
-                load_copy(font_data.len(), ttc_index, |copy| font_data.copy_to(0, copy).is_ok())
+                copy_font_data(font_data.len(), |copy| font_data.copy_to(0, copy).is_ok())?.typeface_for_page(ttc_index)
             }
             Self::FontFile { path, ttc_index } => {
                 let mut file = open(&path).map_err(|_| "A font file cannot be opened")?;
@@ -97,7 +97,7 @@ impl TypefaceSource {
                     .seek(SeekFrom::End(0))
                     .and_then(|size| file.rewind().map(|()| size));
                 let size = size.map_err(|_| "A font file has no size")?;
-                load_copy(size as usize, ttc_index, |copy| file.read_exact(copy).is_ok())
+                copy_font_data(size as usize, |copy| file.read_exact(copy).is_ok())?.typeface(ttc_index, None)
             }
             Self::SystemFont { generation, face_id } => provider()
                 .and_then(|provider| provider.typeface_by_id(FfiSystemFontIdentifier { generation, face_id }))
@@ -124,7 +124,7 @@ fn open(path: &ByteString) -> std::io::Result<File> {
     return File::open(str::from_utf8(&path.0).map_err(|_| std::io::ErrorKind::InvalidInput)?);
 }
 
-fn load_copy(size: usize, ttc_index: u32, fill: impl FnOnce(&mut [u8]) -> bool) -> Result<Arc<Typeface>, &'static str> {
+fn copy_font_data(size: usize, fill: impl FnOnce(&mut [u8]) -> bool) -> Result<FontData, &'static str> {
     if size > MAX_FONT_DATA_SIZE {
         return Err("Font data is too large");
     }
@@ -132,5 +132,5 @@ fn load_copy(size: usize, ttc_index: u32, fill: impl FnOnce(&mut [u8]) -> bool) 
     if !fill(font_data.bytes_mut()) {
         return Err("Font data cannot be read");
     }
-    FontData::from(font_data).typeface(ttc_index, None)
+    Ok(font_data.into())
 }

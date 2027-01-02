@@ -1,0 +1,154 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    const u16 = value => [(value >> 8) & 0xff, value & 0xff];
+    const u24 = value => [(value >> 16) & 0xff, ...u16(value)];
+    const u32 = value => [(value >>> 24) & 0xff, ...u24(value)];
+    const fixed = (...values) => values.flatMap(u16);
+
+    // A font that maps A to glyph 1, with the given outlines and, if any, color paints and bitmaps. The table directory
+    // can give a table another length than it has.
+    function makeFont(glyphs, colr, lengths = {}, bitmaps = {}) {
+        const loca = [0];
+        for (const glyph of glyphs) loca.push(loca.at(-1) + glyph.length);
+        const tables = {
+            ...(colr && { COLR: colr, CPAL: [...fixed(0, 1, 1, 1), ...u32(14), ...u16(0), 0, 128, 0, 255] }),
+            "OS/2": [
+                ...fixed(4, 1000, 400, 5, 0, ...Array(11).fill(0)),
+                ...Array(10).fill(0),
+                ...[0, 0, 0, 0, 0].flatMap(u32),
+                ...fixed(64, 0x41, 0x41, 800, -200, 0, 800, 200, 0, 0, 0, 0, 500, 800, 0, 32, 0),
+            ],
+            cmap: [...fixed(0, 1, 3, 10), ...u32(12), ...fixed(12, 0), ...[28, 0, 1, 0x41, 0x41, 1].flatMap(u32)],
+            glyf: glyphs.flat(),
+            head: [
+                ...[0x10000, 0x10000, 0, 0x5f0f3cf5].flatMap(u32),
+                ...fixed(3, 1000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1000, 1000, 0, 8, 2, 1, 0),
+            ],
+            hhea: [...u32(0x10000), ...fixed(800, -200, 0, 1000, 0, 0, 1000, 1, 0, 0, 0, 0, 0, 0, 0, 1)],
+            hmtx: [...fixed(1000, 0), ...glyphs.slice(1).flatMap(() => u16(0))],
+            loca: loca.flatMap(u32),
+            maxp: [...u32(0x10000), ...fixed(glyphs.length, 4, 1, 4, 1, 1, 0, 0, 0, 0, 0, 0, 2, glyphs.length)],
+            name: fixed(0, 0, 6),
+            post: [0x30000, 0, 0, 0, 0, 0, 0, 0].flatMap(u32),
+        };
+        Object.assign(tables, bitmaps);
+        const tags = Object.keys(tables);
+        const data = [...u32(0x10000), ...fixed(tags.length, 128, 3, tags.length * 16 - 128)];
+        const body = [];
+        for (const tag of tags) {
+            const offset = 12 + 16 * tags.length + body.length;
+            data.push(
+                ...new TextEncoder().encode(tag),
+                ...[0, offset, lengths[tag] ?? tables[tag].length].flatMap(u32)
+            );
+            for (const byte of tables[tag]) body.push(byte);
+            while (body.length % 4) body.push(0);
+        }
+        return new Uint8Array([...data, ...body]).buffer;
+    }
+
+    const square = [
+        ...fixed(1, 0, 0, 800, 800, 3, 0),
+        ...[1, 1, 1, 1],
+        ...fixed(0, 800, 0, -800, 0, 0, 800, 0),
+        ...[0, 0],
+    ];
+    const composite = components => [
+        ...fixed(-1, 0, 0, 800, 800),
+        ...components.flatMap((glyph, index) => [...fixed(index + 1 < components.length ? 0x22 : 2, glyph), 0, 0]),
+        ...(components.length % 2 ? [0, 0] : []),
+    ];
+
+    // The paints of glyph 1 are the given ones, and after them a green PaintGlyph. Each layer is the offset of a paint.
+    function makeColorFont(paints, layers = []) {
+        const all = [...paints.flat(), 10, ...u24(6), ...u16(2), 2, ...fixed(0, 0x4000)];
+        const baseGlyphList = 34;
+        const layerList = baseGlyphList + 10;
+        const start = layerList + 4 + 4 * layers.length;
+        const colr = [
+            ...u16(1),
+            ...u16(0),
+            ...[0, 0].flatMap(u32),
+            ...u16(0),
+            ...[baseGlyphList, layerList, 0, 0, 0].flatMap(u32),
+            ...[...u32(1), ...u16(1), ...u32(start - baseGlyphList)],
+            ...[layers.length, ...layers.map(offset => start - layerList + offset)].flatMap(u32),
+            ...all,
+        ];
+        return makeFont([[], square, square], colr);
+    }
+
+    // Strikes of 16 pixels per em, in which each glyph from the second one on is composed of the next one, twice. The
+    // last one is a square.
+    function makeBitmaps(glyphCount, [dataTable, locationTable]) {
+        const metrics = [8, 8, 0, 8, 8];
+        const images = [
+            ...repeat(glyphCount - 2, index => [...metrics, 0, ...fixed(2, index + 2, 0, index + 2, 0)]),
+            [...metrics, ...Array(8).fill(255)],
+        ];
+        const listLength = 8 * images.length;
+        const list = [];
+        const subtables = [];
+        const data = u32(0x20000);
+        images.forEach((image, index) => {
+            list.push(...fixed(index + 1, index + 1), ...u32(listLength + 12 * index));
+            subtables.push(
+                ...fixed(3, index + 1 < images.length ? 8 : 1),
+                ...u32(data.length),
+                ...fixed(0, image.length)
+            );
+            data.push(...image);
+        });
+        const locations = [
+            ...[0x20000, 1, 56, listLength + subtables.length, images.length, 0].flatMap(u32),
+            ...Array(2).fill([8, 0, 8, 1, 0, 0, 0, 0, 8, 0, 0, 0]).flat(),
+            ...fixed(1, images.length),
+            ...[16, 16, 1, 1],
+            ...list,
+            ...subtables,
+        ];
+        return { [dataTable]: data, [locationTable]: locations };
+    }
+
+    const repeat = (count, make) => Array.from({ length: count }, (_, index) => make(index));
+    const translate = () => [14, ...u24(8), ...fixed(0, 0)];
+    const twoLayers = index => [1, 2, ...u32(2 * index)];
+    const fonts = {
+        "paints that are nested 10 deep": () => makeColorFont(repeat(10, translate)),
+        "paints that are nested 1000 deep": () => makeColorFont(repeat(1000, translate)),
+        "a paint that uses its own glyph": () => makeColorFont([[11, ...u16(1)]]),
+        "paints that take 2^5 uses of one paint": () =>
+            makeColorFont(
+                repeat(5, twoLayers),
+                repeat(10, index => 6 * (Math.floor(index / 2) + 1))
+            ),
+        "paints that take 2^40 uses of one paint": () =>
+            makeColorFont(
+                repeat(40, twoLayers),
+                repeat(80, index => 6 * (Math.floor(index / 2) + 1))
+            ),
+        "outlines that are nested 10 deep": () =>
+            makeFont([[], ...repeat(10, index => composite([index + 2])), square]),
+        "outlines that are nested 1000 deep": () =>
+            makeFont([[], ...repeat(1000, index => composite([index + 2])), square]),
+        "outlines that are nested 1000 deep, with a loca table that is too short": () =>
+            makeFont([[], ...repeat(1000, index => composite([index + 2])), square], null, { loca: 8 }),
+        "outlines that take 2^40 uses of one outline": () =>
+            makeFont([[], ...repeat(40, index => composite([index + 2, index + 2])), square]),
+        "outlines and embedded bitmaps": () => makeFont([[], square], null, {}, makeBitmaps(2, ["EBDT", "EBLC"])),
+        "embedded bitmaps without outlines": () =>
+            makeFont([[], []], null, { glyf: 0, loca: 0 }, makeBitmaps(2, ["EBDT", "EBLC"])),
+        "color bitmaps that take 2^40 uses of one bitmap": () =>
+            makeFont([[], ...repeat(41, () => [])], null, { glyf: 0 }, makeBitmaps(42, ["CBDT", "CBLC"])),
+    };
+
+    asyncTest(async done => {
+        for (const [name, make] of Object.entries(fonts)) {
+            const face = new FontFace("test", make());
+            await face.loaded.catch(() => {});
+            println(`${name}: ${face.status}`);
+        }
+        done();
+    });
+</script>
