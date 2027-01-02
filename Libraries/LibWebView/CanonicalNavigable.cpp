@@ -947,6 +947,28 @@ bool CanonicalNavigable::is_familiar_with(CanonicalNavigable const& other) const
     auto const& A = *this;
     auto const& B = other;
 
+    if (A.is_directly_familiar_with(B))
+        return true;
+
+    // 3. If B is an auxiliary browsing context and A is familiar with B's opener browsing context, then return true.
+    // AD-HOC: Only steps 1, 2 and 4 are run for B's opener browsing context, as openers can form a loop.
+    if (B.active_browsing_context().is_auxiliary()) {
+        if (auto opener = B.active_browsing_context().opener_browsing_context()) {
+            if (auto const* opener_navigable = CanonicalTraversable::navigable_with_active_browsing_context(*opener); opener_navigable && A.is_directly_familiar_with(*opener_navigable))
+                return true;
+        }
+    }
+
+    // 5. Return false.
+    return false;
+}
+
+// Steps 1, 2 and 4 of https://html.spec.whatwg.org/multipage/document-sequences.html#familiar-with
+bool CanonicalNavigable::is_directly_familiar_with(CanonicalNavigable const& other) const
+{
+    auto const& A = *this;
+    auto const& B = other;
+
     // 1. If A's active document's origin is same origin with B's active document's origin, then return true.
     if (A.active_document().origin().is_same_origin(B.active_document().origin()))
         return true;
@@ -955,14 +977,6 @@ bool CanonicalNavigable::is_familiar_with(CanonicalNavigable const& other) const
     if (&A.top_level_traversable() == &B)
         return true;
 
-    // 3. If B is an auxiliary browsing context and A is familiar with B's opener browsing context, then return true.
-    if (B.active_browsing_context().is_auxiliary()) {
-        if (auto opener = B.active_browsing_context().opener_browsing_context()) {
-            if (auto const* opener_navigable = CanonicalTraversable::navigable_with_active_browsing_context(*opener); opener_navigable && A.is_familiar_with(*opener_navigable))
-                return true;
-        }
-    }
-
     // 4. If there exists an ancestor browsing context of B whose active document has the same origin as the active document of A, then return true.
     // NOTE: This includes the case where A is an ancestor browsing context of B.
     for (auto const* ancestor = B.parent(); ancestor; ancestor = ancestor->parent()) {
@@ -970,7 +984,6 @@ bool CanonicalNavigable::is_familiar_with(CanonicalNavigable const& other) const
             return true;
     }
 
-    // 5. Return false.
     return false;
 }
 

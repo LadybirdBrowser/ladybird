@@ -828,6 +828,28 @@ impl NavigableRef {
         // A browsing context A is familiar with a second browsing context B if the following algorithm returns true:
         let a = self;
         let b = other;
+
+        if a.is_directly_familiar_with(b) {
+            return true;
+        }
+
+        // 3. If B is an auxiliary browsing context and A is familiar with B's opener browsing context, then return true.
+        // AD-HOC: Only steps 1, 2 and 4 are run for B's opener browsing context, as openers can form a loop.
+        if b.active_browsing_context_is_auxiliary()
+            && b.active_browsing_context_opener_navigable()
+                .is_some_and(|opener_navigable| a.is_directly_familiar_with(opener_navigable))
+        {
+            return true;
+        }
+
+        // 5. Return false.
+        false
+    }
+
+    /// Steps 1, 2 and 4 of https://html.spec.whatwg.org/multipage/document-sequences.html#familiar-with
+    fn is_directly_familiar_with(self, other: NavigableRef) -> bool {
+        let a = self;
+        let b = other;
         let a_origin = a
             .active_document_origin()
             .expect("the navigable has an active document");
@@ -841,14 +863,6 @@ impl NavigableRef {
 
         // 2. If A's top-level browsing context is B, then return true.
         if a.top_level_traversable() == b {
-            return true;
-        }
-
-        // 3. If B is an auxiliary browsing context and A is familiar with B's opener browsing context, then return true.
-        if b.active_browsing_context_is_auxiliary()
-            && b.active_browsing_context_opener_navigable()
-                .is_some_and(|opener_navigable| a.is_familiar_with(opener_navigable))
-        {
             return true;
         }
 
@@ -870,7 +884,6 @@ impl NavigableRef {
             return true;
         }
 
-        // 5. Return false.
         false
     }
 

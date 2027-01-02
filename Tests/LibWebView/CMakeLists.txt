@@ -248,6 +248,7 @@ if (NOT WIN32)
         TestRendererClipboardFormats.cpp
         TestRendererCookieAccess.cpp
         TestRendererExtensionTeardown.cpp
+        TestRendererOpenerRequests.cpp
         TestRendererOriginClaims.cpp
         TestRendererPermissionSnapshots.cpp
         TestRendererPostedMessages.cpp

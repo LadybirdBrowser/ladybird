@@ -1,0 +1,8 @@
+open self
+opener is itself: true
+found by name: false
+closed by this page: false
+open second popup
+opener is the second popup: true
+found by name: false
+closed by this page: false
