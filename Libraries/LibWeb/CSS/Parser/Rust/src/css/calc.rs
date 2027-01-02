@@ -3705,8 +3705,11 @@ impl CalcSerializer<'_> {
     }
 
     /// https://drafts.csswg.org/css-values-4/#sort-a-calculations-children
-    fn sort_children(children: &[Arc<CalcNode>]) -> Vec<Arc<CalcNode>> {
+    fn sort_children(&self, children: &[Arc<CalcNode>]) -> Vec<Arc<CalcNode>> {
         let mut remaining: Vec<Arc<CalcNode>> = children.to_vec();
+        if self.mode.keeps_written_form() {
+            return remaining;
+        }
         let mut result = Vec::with_capacity(remaining.len());
         // 2. If nodes contains a number, remove it and append it.
         if let Some(index) = remaining
@@ -3796,7 +3799,7 @@ impl CalcSerializer<'_> {
                 if emit_outer_parentheses {
                     self.literal("(");
                 }
-                let sorted = Self::sort_children(children);
+                let sorted = self.sort_children(children);
                 // Serialize root's first child, and append it to s.
                 self.serialize_tree(&sorted[0], true);
                 // For each child of root beyond the first:
@@ -3832,7 +3835,7 @@ impl CalcSerializer<'_> {
                 if emit_outer_parentheses {
                     self.literal("(");
                 }
-                let sorted = Self::sort_children(children);
+                let sorted = self.sort_children(children);
                 // Serialize root's first child, and append it to s.
                 self.serialize_tree(&sorted[0], true);
                 // For each child of root beyond the first:

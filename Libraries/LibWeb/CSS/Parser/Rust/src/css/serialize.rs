@@ -50,11 +50,16 @@ pub enum SerializationMode {
     Normal,
     ResolvedValue,
     ResolvedValueForReparse,
-    /// Normal serialization whose numbers keep their exact value, for text parsed back into the value it came from.
+    /// Normal serialization for text that is parsed back into the value it came from: numbers keep their exact value,
+    /// and values that mean the same but were written differently keep different texts.
     NormalForReparse,
 }
 
 impl SerializationMode {
+    pub(crate) fn keeps_written_form(self) -> bool {
+        self == Self::NormalForReparse
+    }
+
     pub(crate) fn is_resolved(self) -> bool {
         !matches!(self, Self::Normal | Self::NormalForReparse)
     }
@@ -590,7 +595,9 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
         }
         StyleValueData::OpacityValue { value } => {
             let value = value.data();
-            if let StyleValueData::Percentage { value } = value {
+            if let StyleValueData::Percentage { value } = value
+                && !mode.keeps_written_form()
+            {
                 serialize_a_number(sink, value * 0.01, mode);
                 return;
             }
@@ -1051,7 +1058,7 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
                 y2,
                 number_of_intervals,
                 step_position,
-                ..
+                is_keyword,
             } = &**easing_payload;
             use crate::css::css_enums::step_position as step_position_enum;
             match kind {
@@ -1074,10 +1081,15 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
                     });
                     sink.push_ascii(")");
                 }
+                _ if *is_keyword && mode.keeps_written_form() => {
+                    sink.push_ascii("step-");
+                    sink.push_ascii(step_position_enum::NAMES[*step_position as usize]);
+                }
                 _ => {
                     sink.push_ascii("steps(");
                     serialize_style_value(sink, number_of_intervals.data(), mode);
-                    if *step_position != step_position_enum::JUMP_END && *step_position != step_position_enum::END {
+                    let is_default = [step_position_enum::JUMP_END, step_position_enum::END].contains(step_position);
+                    if !is_default || mode.keeps_written_form() {
                         sink.push_ascii(", ");
                         sink.push_ascii(step_position_enum::NAMES[*step_position as usize]);
                     }
@@ -1241,9 +1253,9 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
             sink.push_ascii("conic-gradient(");
             // https://drafts.csswg.org/css-images-4/#conic-gradients
             // The entire gradient is rotated by this angle. If omitted, defaults to 0deg.
-            let from_angle = from_angle
-                .optional_data()
-                .filter(|angle| !matches!(angle, StyleValueData::Angle { value, .. } if *value == 0.0));
+            let from_angle = from_angle.optional_data().filter(|angle| {
+                mode.keeps_written_form() || !matches!(angle, StyleValueData::Angle { value, .. } if *value == 0.0)
+            });
             let has_from_angle = from_angle.is_some();
             let position = position.data();
             let has_at_position = !position_is_center(position, mode);
@@ -1621,9 +1633,11 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
                             .map(|percentage| percentage * 0.01)
                     }),
                 };
+                let resolves_percentages = !mode.keeps_written_form();
                 let component = |value: &StyleValueData| {
                     let mut serialized = TextSink::new();
-                    if (mode.is_resolved() || matches!(value, StyleValueData::Percentage { .. }))
+                    if (mode.is_resolved()
+                        || resolves_percentages && matches!(value, StyleValueData::Percentage { .. }))
                         && let Some(number) = resolve(value)
                     {
                         serialize_a_number(&mut serialized, number, mode);
@@ -1702,7 +1716,10 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
                     sink.push_ascii(", ");
                 }
                 let value = value.data();
-                if scale_family && let StyleValueData::Percentage { value } = value {
+                if scale_family
+                    && !mode.keeps_written_form()
+                    && let StyleValueData::Percentage { value } = value
+                {
                     // Preserve the shortest round-trip formatting used for scale() percentages.
                     let number = value * 0.01;
                     if number == 0.0 {
@@ -1823,6 +1840,11 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
                 return;
             }
 
+            if mode.keeps_written_form() {
+                serialize_color_as_written(sink, color_function_payload, descriptor);
+                return;
+            }
+
             if matches!(
                 descriptor.behavior,
                 SerializationBehavior::SrgbLegacy | SerializationBehavior::SrgbModern
@@ -1894,6 +1916,7 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
                 ..
             } = &**color_mix_payload;
             use crate::css::css_enums::rectangular_color_space;
+            let leaves_out_defaults = !mode.keeps_written_form();
             // https://drafts.csswg.org/css-color-5/#serial-color-mix
             sink.push_ascii("color-mix(");
             if let Some(method) = color_interpolation_method.optional_data() {
@@ -1902,7 +1925,7 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
                     StyleValueData::ColorInterpolationMethod { is_polar: false, color_space, .. }
                         if *color_space == rectangular_color_space::OKLAB
                 );
-                if !is_default_oklab {
+                if !is_default_oklab || !leaves_out_defaults {
                     serialize_style_value(sink, method, mode);
                     sink.push_ascii(", ");
                 }
@@ -1953,9 +1976,10 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
             // NB: The examples in the spec and WPT keep equal percentages above 100% / N (such as
             //     "teal 70%, peru 70%"), so they are only omitted when they equal 100% / N.
             let equal_share = 100.0 / item_count as f64;
-            let omit_percentages = percentages
-                .iter()
-                .all(|value| effective_percentage(value) == Some(equal_share));
+            let omit_percentages = leaves_out_defaults
+                && percentages
+                    .iter()
+                    .all(|value| effective_percentage(value) == Some(equal_share));
 
             for (index, (color, percentage)) in colors.iter().zip(percentages).enumerate() {
                 if index > 0 {
@@ -1975,7 +1999,7 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
                     // If a <percentage> was omitted and none of the other specified <percentage>s
                     // are calc() expressions: the value (100% − specified sum) / omitted count is
                     // serialized.
-                    None if !any_calc => {
+                    None if !any_calc && leaves_out_defaults => {
                         sink.push_ascii(" ");
                         serialize_a_number(sink, omitted_percentage, mode);
                         sink.push_ascii("%");
@@ -2171,7 +2195,7 @@ fn interpolation_method_is_default(method: &StyleValueData, color_syntax: u8) ->
     matches!(method, StyleValueData::ColorInterpolationMethod { is_polar: false, color_space, .. } if *color_space == default_space)
 }
 
-/// Serializes a gradient's interpolation method when it differs from the syntax default.
+/// Serializes a gradient's interpolation method when it differs from the syntax default, or for text to parse again.
 /// Returns whether anything was emitted.
 fn serialize_gradient_interpolation_method(
     sink: &mut TextSink,
@@ -2182,7 +2206,7 @@ fn serialize_gradient_interpolation_method(
     let Some(method) = method.optional_data() else {
         return false;
     };
-    if interpolation_method_is_default(method, color_syntax) {
+    if !mode.keeps_written_form() && interpolation_method_is_default(method, color_syntax) {
         return false;
     }
     serialize_style_value(sink, method, mode);
@@ -2379,6 +2403,42 @@ fn serialize_srgb_value_with_missing_components(
         serialize_component(sink, channel.data(), 100.0, range, 1.0, "%");
     }
     serialize_alpha(sink);
+    sink.push_ascii(")");
+}
+
+/// Serializes a color that is relative to no other with the name or the function, and the components, that it has.
+fn serialize_color_as_written(
+    sink: &mut TextSink,
+    color: &ColorFunctionPayload,
+    descriptor: &crate::css::color_resolution::ColorFunctionDescriptor,
+) {
+    use crate::css::color_resolution::SerializationBehavior;
+    if color.has_name {
+        with_fly_string_units(&color.name, |units| push_units_raw(sink, &units));
+        return;
+    }
+    let has_legacy_syntax = color.color_base.color_syntax == crate::css::value_codes::COLOR_SYNTAX_LEGACY;
+    let (separator, alpha_separator) = match descriptor.behavior {
+        SerializationBehavior::ColorFunction => {
+            sink.push_ascii("color(");
+            sink.push_ascii(descriptor.name);
+            sink.push_ascii(" ");
+            (" ", " / ")
+        }
+        _ => {
+            sink.push_ascii(descriptor.name);
+            sink.push_ascii("(");
+            if has_legacy_syntax { (", ", ", ") } else { (" ", " / ") }
+        }
+    };
+    let channels = [&color.channel_0, &color.channel_1, &color.channel_2];
+    sink.push_separated(channels, separator, |sink, channel| {
+        serialize_style_value(sink, channel.data(), SerializationMode::NormalForReparse);
+    });
+    if let Some(alpha) = color.alpha.optional_data() {
+        sink.push_ascii(alpha_separator);
+        serialize_style_value(sink, alpha, SerializationMode::NormalForReparse);
+    }
     sink.push_ascii(")");
 }
 
