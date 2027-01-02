@@ -401,9 +401,13 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
             if node.inputs.is_empty() {
                 info
             } else {
-                // NB: Calls in inlined callees return their result. Constants go straight to the callee's frame.
+                // Native calls copy arguments to the frame one at a time, from wherever the allocator left them.
+                let (constraint, temps) = match node.op {
+                    Op::CallNative { .. } => (InputConstraint::Anywhere, 2),
+                    _ => (InputConstraint::RegisterOrConstant, DIRECT_CALL_TEMPS),
+                };
                 LoweringInfo {
-                    inputs: InputConstraints::all(InputConstraint::RegisterOrConstant, node.inputs.len()),
+                    inputs: InputConstraints::all(constraint, node.inputs.len()),
                     output: if node.repr.is_some() {
                         OutputConstraint::Return
                     } else {
@@ -413,7 +417,7 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
                         Op::CallDirect { is_proxy_get: true, .. } => Record::Bytes(PROXY_GET_RECORD_BYTES),
                         _ => Record::None,
                     },
-                    ..info.with_temps(DIRECT_CALL_TEMPS)
+                    ..info.with_temps(temps)
                 }
             }
         }

@@ -781,7 +781,10 @@ define_ops! {
         /// lightweight frame the interpreter's `Call` fast path builds for raw
         /// native functions. Other callees go through the `Generic` slow path.
         /// `inlined_frame_bytes`, `stores_operands` and the inputs are like
-        /// `CallDirect`'s, but with the `this` value.
+        /// those of a direct call, except that a native call can also take
+        /// the arguments straight from spill slots and the compiled
+        /// function's frame. Calls without inlined frames check the callee
+        /// before this node.
         ///
         /// For a `CallConstruct` instruction, the node constructs its call
         /// feedback's `NativeCallTarget`, whose entry constructs it, in that
