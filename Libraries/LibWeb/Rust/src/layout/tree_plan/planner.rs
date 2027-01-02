@@ -36,8 +36,8 @@ use crate::layout::node_facts;
 use crate::layout::parallel_layout::run_tree_build_jobs;
 use crate::layout::tree_builder::{
     ComputedContentType, ElementLayoutKind, FfiPseudoElement, PseudoElementDecision, PseudoElementFacts,
-    content_image_replaces_element, node_kind_for_display, node_kind_for_element_box_kind, pseudo_element_decision,
-    used_display_of_box,
+    SvgResourceKind, content_image_replaces_element, element_layout_kind, node_kind_for_display,
+    node_kind_for_element_box_kind, pseudo_element_decision, used_display_of_box,
 };
 use crate::layout::tree_update_marks::layout_tree_update_reuse_reason;
 use libcompositing_rust::node_slot_id::NodeSlotId;
@@ -882,10 +882,6 @@ pub(crate) struct Planner<'a> {
     layout_top_layer: bool,
     /// Whether the walk is inside an `<svg>`, and not inside a `<foreignObject>` in it.
     has_svg_root: bool,
-    /// Whether the next element is an SVG resource root planned with `has_svg_root` forced on.
-    layout_svg_resource_with_forced_root: bool,
-    /// Whether the next element the walk plans is the root of a pattern resource.
-    layout_svg_pattern: bool,
     /// The latest box planned for each SVG resource element, which its element is bound to once committed.
     latest_resource_boxes: crate::css::style::fast_hash::FastMap<StyleNodeID, NodeSlotId>,
     element_boxes_above_walk: u32,
@@ -959,7 +955,7 @@ fn child_list_child_may_change_counters(engine: &RetainedState, arena: &LayoutNo
     {
         return false;
     }
-    let prepared = prepare_element(engine, arena, child, false, false, None);
+    let prepared = prepare_element(engine, arena, child, None, None);
     let has = |fact: u32| prepared.type_facts & fact != 0;
     // NB: See plan_element(): a top layer member is skipped at its place, and an SVG element outside an `<svg>` gets no
     //     box.
@@ -1022,8 +1018,6 @@ impl<'a> Planner<'a> {
             places_boxes_of_unbound_nodes: false,
             layout_top_layer: false,
             has_svg_root: false,
-            layout_svg_resource_with_forced_root: false,
-            layout_svg_pattern: false,
             latest_resource_boxes: Default::default(),
             element_boxes_above_walk: 0,
             in_svg_resource_content: false,
@@ -1538,8 +1532,6 @@ impl<'a> Planner<'a> {
             || node_facts::kind_is_svg_content(kind)
             || self.inside_svg_content
             || self.has_svg_root
-            || self.layout_svg_resource_with_forced_root
-            || self.layout_svg_pattern
             || self.layout_top_layer
             || (self.engine.first_dom_child(element).is_none() && self.engine.shadow_root_of(element).is_none())
         {
@@ -1776,11 +1768,7 @@ impl<'a> Planner<'a> {
                 && self.plan_dom_children_in_runs(parent, &children)
             {
                 // NB: The runs after the first are jobs.
-            } else if children.len() >= splits.children_of_a_long_list()
-                && !self.layout_svg_resource_with_forced_root
-                && !self.layout_svg_pattern
-                && !self.in_unit_list
-            {
+            } else if children.len() >= splits.children_of_a_long_list() && !self.in_unit_list {
                 self.plan_prepared_dom_children(&children);
             } else {
                 self.plan_siblings(children.iter().copied());
@@ -1967,7 +1955,7 @@ impl<'a> Planner<'a> {
         if child.text_index().is_some() {
             return false;
         }
-        let prepared = prepare_element(self.engine, self.arena, child, false, false, None);
+        let prepared = prepare_element(self.engine, self.arena, child, None, None);
         if prepared.type_facts
             & (element_adjustment_fact::RENDERED_IN_TOP_LAYER
                 | element_adjustment_fact::IS_SVG_CONTAINER
@@ -2012,7 +2000,7 @@ impl<'a> Planner<'a> {
                 task.iter()
                     .map(|&child| {
                         (child.text_index().is_none())
-                            .then(|| prepare_element(engine, arena, child, false, false, Some(&mut summaries)))
+                            .then(|| prepare_element(engine, arena, child, None, Some(&mut summaries)))
                     })
                     .collect::<Vec<_>>()
             });
@@ -2020,7 +2008,7 @@ impl<'a> Planner<'a> {
             for &child in window {
                 let prepared = prepared.next().expect("every child of the window was read");
                 match prepared {
-                    Some(prepared) => self.plan_element(child, Some(prepared)),
+                    Some(prepared) => self.plan_element(child, Some(prepared), None),
                     None => self.plan_text(child),
                 }
             }
@@ -2042,7 +2030,7 @@ impl<'a> Planner<'a> {
             }
             self.fresh_element_entries.push((self.unit_entry, identity));
         }
-        self.plan_element(identity, None);
+        self.plan_element(identity, None, None);
     }
 
     /// The row of `node`, an entry of the child list the walk plans again, that the walk can keep, and the top row of
@@ -2121,14 +2109,7 @@ impl<'a> Planner<'a> {
             // NB: The wrapper of a table took over the table's outer properties, which its box shows no more, so the
             //     facts of a kept table, as those of a box whose display the builder adjusts, are what a fresh build
             //     decides for it. A restyled box shows its old style until its own list is planned again.
-            let prepared = prepare_element(
-                self.engine,
-                arena,
-                element,
-                self.layout_svg_resource_with_forced_root,
-                self.layout_svg_pattern,
-                None,
-            );
+            let prepared = prepare_element(self.engine, arena, element, None, None);
             let Some(style) = prepared.style else {
                 return false;
             };
@@ -2250,14 +2231,7 @@ impl<'a> Planner<'a> {
                     == Some(self.arena.node_style_record(row)),
             "the kept layout box of {element:?} shows a record its element no longer has"
         );
-        let fresh = prepare_element(
-            self.engine,
-            self.arena,
-            element,
-            self.layout_svg_resource_with_forced_root,
-            self.layout_svg_pattern,
-            None,
-        );
+        let fresh = prepare_element(self.engine, self.arena, element, None, None);
         assert_eq!(
             fresh.style.as_ref().and_then(fresh_box_shape),
             row_box_shape(self.arena, row),
@@ -2309,14 +2283,18 @@ impl<'a> Planner<'a> {
                 .is_invalid()
     }
 
-    fn plan_element(&mut self, element: StyleNodeID, prepared: Option<PreparedElement>) {
+    fn plan_element(
+        &mut self,
+        element: StyleNodeID,
+        prepared: Option<PreparedElement>,
+        svg_resource_root: Option<SvgResourceKind>,
+    ) {
         let prepared = prepared.unwrap_or_else(|| {
             prepare_element(
                 self.engine,
                 self.arena,
                 element,
-                self.layout_svg_resource_with_forced_root,
-                self.layout_svg_pattern,
+                svg_resource_root,
                 Some(&mut self.summaries),
             )
         });
@@ -2396,15 +2374,6 @@ impl<'a> Planner<'a> {
         }
         if display.is_contents() {
             return self.plan_display_contents(element, may_change_counters);
-        }
-        match layout_kind {
-            // Only direct mask, clip-path and marker uses inherit this construction mode.
-            ElementLayoutKind::SvgMask | ElementLayoutKind::SvgClipPath | ElementLayoutKind::SvgMarker => {
-                self.layout_svg_resource_with_forced_root = false;
-            }
-            // Only the directly referenced pattern inherits this construction mode.
-            ElementLayoutKind::SvgPattern => self.layout_svg_pattern = false,
-            ElementLayoutKind::ContentReplacement | ElementLayoutKind::Normal => {}
         }
         let Some(PreparedBox {
             mut kind,
@@ -2752,7 +2721,7 @@ impl<'a> Planner<'a> {
                 // NB: A <clipPath> is clipped by the clipping path its own clip-path references.
                 //     https://drafts.fxtf.org/css-masking/#ClipPathElement
                 let in_unit_list = std::mem::take(&mut self.in_unit_list);
-                self.plan_svg_resource_with_forced_root(element, node, clip_path);
+                self.plan_svg_resource(element, node, clip_path, SvgResourceKind::ClipPath);
                 self.in_unit_list = in_unit_list;
             }
         }
@@ -2802,12 +2771,12 @@ impl<'a> Planner<'a> {
             let mask = references.mask_reference_atom;
             let clip = references.clip_path_reference_atom;
             if mask != 0 {
-                self.plan_css_box_resource(element, node, mask, element_adjustment_fact::IS_SVG_MASK_ELEMENT);
+                self.plan_css_box_resource(element, node, mask, SvgResourceKind::Mask);
             } else {
                 self.plan_css_box_mask_layer_resources(element, node);
             }
             if kind != NodeKind::InlineNode && clip != 0 {
-                self.plan_css_box_resource(element, node, clip, element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT);
+                self.plan_css_box_resource(element, node, clip, SvgResourceKind::ClipPath);
             }
         }
         if has_style_containment {
@@ -2988,15 +2957,17 @@ impl<'a> Planner<'a> {
                 .element_by_svg_reference(referrer, atom)
                 .filter(|&resolved| self.engine.element_adjustment_facts(resolved) & required_fact != 0)
         };
-        let masks = [
+        let masks_and_clip_paths = [
             reference(
                 references.mask_reference_atom,
                 element_adjustment_fact::IS_SVG_MASK_ELEMENT,
-            ),
+            )
+            .map(|mask| (mask, SvgResourceKind::Mask)),
             reference(
                 references.clip_path_reference_atom,
                 element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT,
-            ),
+            )
+            .map(|clip_path| (clip_path, SvgResourceKind::ClipPath)),
         ];
         let patterns = [
             reference(
@@ -3008,8 +2979,8 @@ impl<'a> Planner<'a> {
                 element_adjustment_fact::IS_SVG_PATTERN_ELEMENT,
             ),
         ];
-        for resource in masks.into_iter().flatten() {
-            self.plan_svg_resource_with_forced_root(referrer, node, resource);
+        for (resource, kind) in masks_and_clip_paths.into_iter().flatten() {
+            self.plan_svg_resource(referrer, node, resource, kind);
         }
         // NB: Only an outermost svg element publishes the masks of more than one mask layer.
         self.plan_css_box_mask_layer_resources(referrer, node);
@@ -3027,7 +2998,7 @@ impl<'a> Planner<'a> {
                 && self.engine.element_construction_facts(marker) & element_construction_fact::IS_SVG_MARKER_ELEMENT
                     != 0
             {
-                self.plan_svg_resource_with_forced_root(referrer, node, marker);
+                self.plan_svg_resource(referrer, node, marker, SvgResourceKind::Marker);
             }
         }
         let mut seen_content_elements: smallvec::SmallVec<[StyleNodeID; 2]> = smallvec::SmallVec::new();
@@ -3039,11 +3010,9 @@ impl<'a> Planner<'a> {
                 continue;
             }
             seen_content_elements.push(content_element);
-            let enclosing_mode = self.layout_svg_pattern;
-            self.layout_svg_pattern = true;
             self.tree.open_parent(node);
             if !self.resource_box_is_being_built(content_element) {
-                self.plan_svg_resource_content(content_element);
+                self.plan_svg_resource_content(content_element, SvgResourceKind::Pattern);
                 // The referenced pattern may inherit its content from another pattern via href. Removing either
                 // element invalidates the attached resource box, so the referrer is registered with both.
                 self.report_svg_resource_reference(content_element, referrer);
@@ -3052,25 +3021,27 @@ impl<'a> Planner<'a> {
                 }
             }
             self.tree.close_parent();
-            self.layout_svg_pattern = enclosing_mode;
         }
     }
 
     /// Plans the box of `resource`, the mask, clip path or marker `referrer` references, as a child of the box of
-    /// `referrer`, `node`.
-    fn plan_svg_resource_with_forced_root(&mut self, referrer: StyleNodeID, node: NodeSlotId, resource: StyleNodeID) {
-        let enclosing_mode = self.layout_svg_resource_with_forced_root;
+    /// `referrer`, `node`. The walk takes it for content of an `<svg>` wherever the referrer is.
+    fn plan_svg_resource(
+        &mut self,
+        referrer: StyleNodeID,
+        node: NodeSlotId,
+        resource: StyleNodeID,
+        kind: SvgResourceKind,
+    ) {
         let enclosing_has_svg_root = self.has_svg_root;
-        self.layout_svg_resource_with_forced_root = true;
         self.has_svg_root = true;
         self.tree.open_parent(node);
         if !self.resource_box_is_being_built(resource) {
-            self.plan_svg_resource_content(resource);
+            self.plan_svg_resource_content(resource, kind);
             self.report_svg_resource_reference(resource, referrer);
         }
         self.tree.close_parent();
         self.has_svg_root = enclosing_has_svg_root;
-        self.layout_svg_resource_with_forced_root = enclosing_mode;
     }
 
     /// Plans the box of each mask that the mask layers of `element`, a CSS box with more than one mask layer, name, as a
@@ -3088,13 +3059,18 @@ impl<'a> Planner<'a> {
         for mask in masks {
             let in_unit_list = std::mem::take(&mut self.in_unit_list);
             let preceding_content_length = self.preceding_content.len();
-            self.plan_svg_resource_with_forced_root(element, node, mask);
+            self.plan_svg_resource(element, node, mask, SvgResourceKind::Mask);
             self.preceding_content.truncate(preceding_content_length);
             self.in_unit_list = in_unit_list;
         }
     }
 
-    fn plan_css_box_resource(&mut self, element: StyleNodeID, node: NodeSlotId, atom: u32, required_fact: u32) {
+    fn plan_css_box_resource(&mut self, element: StyleNodeID, node: NodeSlotId, atom: u32, kind: SvgResourceKind) {
+        let required_fact = match kind {
+            SvgResourceKind::Mask => element_adjustment_fact::IS_SVG_MASK_ELEMENT,
+            SvgResourceKind::ClipPath => element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT,
+            SvgResourceKind::Marker | SvgResourceKind::Pattern => unreachable!("a CSS box names no {kind:?}"),
+        };
         let Some(resource) = self
             .arena
             .element_by_svg_reference(element, atom)
@@ -3104,18 +3080,20 @@ impl<'a> Planner<'a> {
         };
         let in_unit_list = std::mem::take(&mut self.in_unit_list);
         let preceding_content_length = self.preceding_content.len();
-        self.plan_svg_resource_with_forced_root(element, node, resource);
+        self.plan_svg_resource(element, node, resource, kind);
         self.preceding_content.truncate(preceding_content_length);
         self.in_unit_list = in_unit_list;
     }
 
     /// Plans `resource`, the root of SVG resource content, below the box of the element that references it, away from its
     /// place in tree order: its counters are resolved after the commit.
-    fn plan_svg_resource_content(&mut self, resource: StyleNodeID) {
+    fn plan_svg_resource_content(&mut self, resource: StyleNodeID, kind: SvgResourceKind) {
         let enclosing = std::mem::replace(&mut self.resolves_counters_after_commit, true);
         let enclosing_in_svg_resource_content = std::mem::replace(&mut self.in_svg_resource_content, true);
         self.restarts_counters_at_next_owner = true;
-        self.plan_node(resource);
+        // NB: Only plan_node() counts an entry of a child list that is planned again, and a resource is never one.
+        debug_assert!(!self.in_unit_list);
+        self.plan_element(resource, None, Some(kind));
         self.restarts_counters_at_next_owner = false;
         self.in_svg_resource_content = enclosing_in_svg_resource_content;
         self.resolves_counters_after_commit = enclosing;
@@ -3362,7 +3340,7 @@ impl<'a> Planner<'a> {
             // The box the pseudo-element's box goes in counts too, unless the walk is in its child list already.
             let element_box_above = u32::from(!self.tree.is_open_parent(parent));
             self.element_boxes_above_walk += element_box_above;
-            self.plan_css_box_resource(element, node, atom, element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT);
+            self.plan_css_box_resource(element, node, atom, SvgResourceKind::ClipPath);
             self.element_boxes_above_walk -= element_box_above;
         }
     }
@@ -4080,7 +4058,7 @@ impl<'a> Planner<'a> {
     fn layout_parent_holds_no_children(&self, element: StyleNodeID) -> bool {
         let mut ancestor = self.arena.flat_tree_parent(element);
         while let Some(current) = ancestor {
-            let prepared = prepare_element(self.engine, self.arena, current, false, false, None);
+            let prepared = prepare_element(self.engine, self.arena, current, None, None);
             let Some(style) = prepared.style else {
                 return false;
             };
@@ -4320,7 +4298,7 @@ pub(crate) fn fresh_box_kind(
     arena: &LayoutNodeArena,
     element: StyleNodeID,
 ) -> Option<NodeKind> {
-    let prepared = prepare_element(engine, arena, element, false, false, None);
+    let prepared = prepare_element(engine, arena, element, None, None);
     Some(prepared.style?.principal_box?.kind)
 }
 
@@ -4346,14 +4324,13 @@ fn row_box_shape(arena: &LayoutNodeArena, row: NodeSlotId) -> Option<BoxShape> {
     })
 }
 
-/// Reads what the walk needs of `element` to plan its box. `layout_svg_resource_with_forced_root` and
-/// `layout_svg_pattern` select the construction mode for the root of an SVG resource.
+/// Reads what the walk needs of `element` to plan its box. `svg_resource_root` is the kind of SVG resource that the walk
+/// plans the element as the root of, if any.
 fn prepare_element(
     engine: &RetainedState,
     arena: &LayoutNodeArena,
     element: StyleNodeID,
-    layout_svg_resource_with_forced_root: bool,
-    layout_svg_pattern: bool,
+    svg_resource_root: Option<SvgResourceKind>,
     summaries: Option<&mut StyleSummaries>,
 ) -> PreparedElement {
     let inputs = engine.element_layout_inputs(element);
@@ -4381,9 +4358,7 @@ fn prepare_element(
     let box_kind = inputs.box_kind;
     let mut published_display = summary.display;
 
-    if layout_svg_resource_with_forced_root
-        && inputs.construction_facts & element_construction_fact::IS_SVG_MARKER_ELEMENT != 0
-    {
+    if svg_resource_root == Some(SvgResourceKind::Marker) {
         published_display = used_display_of_box(NodeKind::SVGMarkerBox, 0, published_display);
     }
 
@@ -4405,13 +4380,7 @@ fn prepare_element(
     let has_content_replacement = content_image_replaces_element(type_facts) && summary.content_is_single_image;
     let construction_facts = inputs.construction_facts;
     let uses_button_layout = construction_facts & element_construction_fact::USES_BUTTON_LAYOUT != 0;
-    let layout_kind = crate::layout::tree_builder::element_layout_kind(
-        has_content_replacement,
-        type_facts,
-        construction_facts,
-        layout_svg_resource_with_forced_root,
-        layout_svg_pattern,
-    );
+    let layout_kind = element_layout_kind(has_content_replacement, svg_resource_root);
     prepared_style.layout_kind = layout_kind;
     // NB: A replaced element whose kind of box follows from its display gets the kind for the display it uses, so a
     //     table display never makes it a table part. And as an atomic inline, an inline one gets a block container.
