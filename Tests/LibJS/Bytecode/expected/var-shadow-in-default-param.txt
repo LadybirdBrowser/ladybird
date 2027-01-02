@@ -16,13 +16,12 @@ block0:
   [  28] End value:reg5
 
 
-shadow_in_default$52433d30 var-shadow-in-default-param.js:8:28
+shadow_in_default$42c7fa63 var-shadow-in-default-param.js:8:28
   Registers: 6
   Blocks:    3
   Locals:    shadow~0
   Constants:
     [0] = String("inner")
-    [1] = Undefined
 
 block0:
   [   0] Enter
@@ -32,9 +31,8 @@ block1:
   [   b] GetGlobal value_feedback:0, dst:arg0, `shadow`
 
 block2:
-  [  13] Mov dst:shadow~0, src:Undefined
-  [  16] Mov dst:shadow~0, src:String("inner")
-  [  19] Return value:arg0
+  [  13] Mov dst:shadow~0, src:String("inner")
+  [  16] Return value:arg0
 
 
 no_conflict$06d4a8e2 var-shadow-in-default-param.js:15:22

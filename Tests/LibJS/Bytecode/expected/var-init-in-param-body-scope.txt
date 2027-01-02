@@ -12,7 +12,7 @@ block0:
   [  13] End value:reg5
 
 
-f$4906e6c0 var-init-in-param-body-scope.js:1:12
+f$d9e42215 var-init-in-param-body-scope.js:1:12
   Registers: 5
   Blocks:    3
   Locals:    x~0
@@ -29,6 +29,5 @@ block1:
   [   b] Mov dst:arg0, src:Int32(1)
 
 block2:
-  [   e] Mov dst:x~0, src:Undefined
-  [  11] Mov dst:x~0, src:String("inside")
-  [  14] End value:Undefined
+  [   e] Mov dst:x~0, src:String("inside")
+  [  11] End value:Undefined

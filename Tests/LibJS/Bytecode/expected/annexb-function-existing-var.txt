@@ -12,18 +12,16 @@ block0:
   [  13] End value:reg5
 
 
-test$58168371 annexb-function-existing-var.js:2:9
+test$6d19a85e annexb-function-existing-var.js:2:9
   Registers: 5
   Blocks:    1
   Locals:    f~0, f~1
   Constants:
     [0] = Int32(123)
-    [1] = Undefined
 
 block0:
   [   0] Enter
-  [   1] Mov dst:f~0, src:Undefined
-  [   4] Mov dst:f~0, src:Int32(123)
-  [   7] NewFunction dst:f~1, shared_function_data_index:0 (f)
-  [   c] Mov dst:f~0, src:f~1
-  [   f] Return value:f~0
+  [   1] Mov dst:f~0, src:Int32(123)
+  [   4] NewFunction dst:f~1, shared_function_data_index:0 (f)
+  [   9] Mov dst:f~0, src:f~1
+  [   c] Return value:f~0
