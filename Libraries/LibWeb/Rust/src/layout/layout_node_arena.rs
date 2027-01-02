@@ -5596,6 +5596,8 @@ impl LayoutNodeArena {
         data.set_kind(kind);
         data.set_flags(super::node_facts::construction_flags(kind, true, 0));
         self.set_node_generated_for(slot, generated_for, Some(generator));
+        let facts = self.with_style_store(|engine| engine.pseudo_element_dom_paint_facts(generator, generated_for));
+        self.write_shape(slot).set_dom_paint_facts(facts);
         let published = self.with_style_engine(|engine| {
             let record = engine
                 .pseudo_published_style_record(generator, pseudo_kind_of(generated_for))

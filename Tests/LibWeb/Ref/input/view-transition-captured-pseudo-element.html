@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/view-transition-captured-pseudo-element-ref.html">
+<style>
+    :root { view-transition-name: none; }
+    body { margin: 0; }
+    #box { position: relative; width: 200px; height: 100px; background: green; }
+    #box::before {
+        content: "";
+        position: absolute;
+        width: 100px;
+        height: 100px;
+        background: blue;
+        view-transition-name: before;
+    }
+    #box.rebuilt::before { content: "x"; color: blue; }
+    ::view-transition-group(before) { animation: none; top: 150px; }
+    ::view-transition-old(before) { display: none; }
+    ::view-transition-new(before) { animation: none; }
+    :root::view-transition { animation: 100s keep; }
+    @keyframes keep { from { visibility: visible; } to { visibility: visible; } }
+</style>
+<div id="box"></div>
+<script>
+    // The view transition shows the image of a captured ::before, and the page leaves it out, also once its box is rebuilt.
+    onload = async () => {
+        const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+        await document.startViewTransition(() => {}).ready;
+        await frame();
+        box.className = "rebuilt";
+        await frame();
+        await frame();
+        document.documentElement.classList.remove("reftest-wait");
+    };
+</script>
+</html>

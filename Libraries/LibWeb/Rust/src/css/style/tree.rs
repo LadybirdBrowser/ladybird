@@ -376,6 +376,9 @@ pub struct HostTree {
     /// Counts the changes to the DOM child sequences, to the parents and shadow roots that place a
     /// node among its siblings, and to which nodes are live. See [`Self::dom_order_version`].
     dom_order_version: u64,
+    /// The pseudo-elements that are captured in a view transition, each as its element and the `generated_for` of its box.
+    /// See [`crate::layout::node_data::DomPaintFact::CapturedInAViewTransition`].
+    captured_pseudo_elements: Vec<(StyleNodeID, u8)>,
     /// Counts the changes to the DOM paint facts. See [`Self::dom_paint_facts_version`].
     dom_paint_facts_version: u64,
 
@@ -497,6 +500,7 @@ impl HostTree {
             frameset_layouts: Default::default(),
             top_layer: Default::default(),
             dom_order_version: 0,
+            captured_pseudo_elements: Vec::new(),
             dom_paint_facts_version: 0,
             #[cfg(test)]
             depth_recompute_visits: 0,
@@ -634,6 +638,7 @@ impl HostTree {
                 ids.set(node, StyleAtomID::NONE);
             }
             self.dom_paint_facts.remove(&node);
+            self.captured_pseudo_elements.retain(|&(element, _)| element != node);
             self.table_spans.remove(&node);
             self.frameset_layouts.remove(&node);
             self.top_layer.retain(|&member| member != node);
@@ -835,6 +840,24 @@ impl HostTree {
     #[must_use]
     pub fn dom_paint_facts(&self, node: StyleNodeID) -> u8 {
         self.dom_paint_facts.get(&node).copied().unwrap_or(0)
+    }
+
+    /// What a row built for the box of the pseudo-element of kind `generated_for` of `element` is painted and hit-tested
+    /// with.
+    pub(crate) fn pseudo_element_dom_paint_facts(&self, element: StyleNodeID, generated_for: u8) -> u8 {
+        if self.captured_pseudo_elements.contains(&(element, generated_for)) {
+            crate::layout::node_data::DomPaintFact::CapturedInAViewTransition as u8
+        } else {
+            0
+        }
+    }
+
+    pub(crate) fn set_pseudo_element_captured(&mut self, element: StyleNodeID, generated_for: u8, value: bool) {
+        self.captured_pseudo_elements
+            .retain(|&captured| captured != (element, generated_for));
+        if value {
+            self.captured_pseudo_elements.push((element, generated_for));
+        }
     }
 
     /// Record what a row built for the node is painted and hit-tested with. Holding none of the

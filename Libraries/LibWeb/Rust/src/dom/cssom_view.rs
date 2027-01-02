@@ -313,6 +313,23 @@ pub(crate) fn layout_node(main_thread: &MainThread<'_>, host: &DocumentHost, ele
     identities.bound_row(style_node)
 }
 
+/// The row of the layout node of an element or a pseudo-element, if it has one.
+pub(crate) fn layout_node_of_abstract_element(
+    main_thread: &MainThread<'_>,
+    host: &DocumentHost,
+    abstract_element: AbstractElement,
+) -> Option<NodeSlotId> {
+    let AbstractElement {
+        element,
+        pseudo_element,
+    } = abstract_element;
+    let Some(pseudo_element) = pseudo_element else {
+        return layout_node(main_thread, host, element);
+    };
+    host.row_identities(forced_read())
+        .bound_pseudo_element_row(element.style_node_id()?, pseudo_element + 1)
+}
+
 /// The row of the principal box of the element whose layout node is in `slot`.
 /// https://drafts.csswg.org/css-tables-3/#table-wrapper-box
 #[inline]
@@ -1329,12 +1346,24 @@ fn query_client_rects<R: Default>(
     maps_svg_transforms_itself: bool,
     query: impl Fn(&crate::painting::paint_read::PaintSource<'_>, NodeSlotId, &ViewportMapping<'_>, CssPixelPoint) -> R,
 ) -> R {
+    let element = AbstractElement::of_element(element);
+    query_client_rects_of_abstract_element(main_thread, element, maps_svg_transforms_itself, query)
+}
+
+/// As [`query_client_rects`], of the boxes of an element or a pseudo-element.
+fn query_client_rects_of_abstract_element<R: Default>(
+    main_thread: &mut MayRunScript<'_>,
+    abstract_element: AbstractElement,
+    maps_svg_transforms_itself: bool,
+    query: impl Fn(&crate::painting::paint_read::PaintSource<'_>, NodeSlotId, &ViewportMapping<'_>, CssPixelPoint) -> R,
+) -> R {
+    let element = abstract_element.element;
     let document = element.document();
     if node_navigable(document).is_none() {
         return R::default();
     }
     // NOTE: Ensure that layout is up-to-date before looking at metrics.
-    let committed = if maps_svg_transforms_itself {
+    let committed = if abstract_element.pseudo_element.is_none() && maps_svg_transforms_itself {
         box_whose_committed_rect_answers_read(main_thread, element)
     } else {
         update_layout_if_needed_for_node(main_thread, element, UpdateLayoutReason::ElementGetClientRects);
@@ -1355,7 +1384,7 @@ fn query_client_rects<R: Default>(
     //    object and stop this algorithm.
     // INTEROP: For a table, the spec lists the table box and its caption boxes separately. Chrome reports the table
     //          wrapper box, which is their union.
-    let Some(element_box) = layout_node(main_thread, host, element) else {
+    let Some(element_box) = layout_node_of_abstract_element(main_thread, host, abstract_element) else {
         return R::default();
     };
     let viewport_scroll_offset_is_zero = viewport_scroll_offset(document).is_zero();
@@ -1433,14 +1462,21 @@ pub(crate) fn bounding_client_rect_as_last_laid_out(main_thread: &MainThread<'_>
     })
 }
 
-/// The matrix that maps the border box of `element` from the origin of the viewport to where the element shows in the
+/// The matrix that maps the border box of `element`, or of its `pseudo_element`, from the origin of the viewport to where the element shows in the
 /// viewport, with the transforms that apply to it and its ancestors, in CSS pixels, row by row, or none where the
 /// element has no box.
-pub fn border_box_transform_to_viewport(cx: impl OnMainThread, element: &NodeCell) -> Option<[[f32; 4]; 4]> {
+pub fn border_box_transform_to_viewport(
+    cx: impl OnMainThread,
+    element: &NodeCell,
+    pseudo_element: Option<u8>,
+) -> Option<[[f32; 4]; 4]> {
     let (mut main_thread, element) = crate::dom::bindings::may_run_script_and_node(cx, element);
-    query_client_rects(
+    query_client_rects_of_abstract_element(
         &mut main_thread,
-        element,
+        AbstractElement {
+            element,
+            pseudo_element,
+        },
         false,
         |rows, slot, viewport_mapping, take_off| {
             let border_box = paintable_geometry::page_border_box_rect(rows, slot).on_page();
@@ -1453,10 +1489,14 @@ pub fn border_box_transform_to_viewport(cx: impl OnMainThread, element: &NodeCel
     )
 }
 
-/// The size of the border box of the principal box of `element`, before its transforms.
-pub fn border_box_size(cx: impl OnMainThread, element: &NodeCell) -> CssPixelSize {
+/// The size of the border box of the principal box of `element`, or of its `pseudo_element`, before its transforms.
+pub fn border_box_size(cx: impl OnMainThread, element: &NodeCell, pseudo_element: Option<u8>) -> CssPixelSize {
     let (mut main_thread, element) = crate::dom::bindings::may_run_script_and_node(cx, element);
-    query_client_rects(&mut main_thread, element, true, |rows, slot, _, _| {
+    let element = AbstractElement {
+        element,
+        pseudo_element,
+    };
+    query_client_rects_of_abstract_element(&mut main_thread, element, true, |rows, slot, _, _| {
         paintable_geometry::page_border_box_rect(rows, slot).on_page().size()
     })
 }

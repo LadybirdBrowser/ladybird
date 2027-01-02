@@ -86,6 +86,8 @@ style_changes! {
     SetElementReplacedContentInput { node: StyleNodeID, input: ReplacedContentInput } =>
         engine.set_element_replaced_content_input(node, input);
     SetNodeDomPaintFacts { node: StyleNodeID, facts: u8 } => engine.set_node_dom_paint_facts(node, facts);
+    SetPseudoElementCaptured { element: StyleNodeID, generated_for: u8, value: bool } =>
+        engine.set_pseudo_element_captured(element, generated_for, value);
     RecordCustomPropertyRegistrationChange => engine.record_custom_property_registration_change();
     BeginStyleRecordViewEpoch => engine.begin_style_record_view_epoch();
     EndStyleRecordViewEpoch => engine.end_style_record_view_epoch();

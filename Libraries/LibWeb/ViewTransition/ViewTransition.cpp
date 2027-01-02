@@ -20,7 +20,7 @@ struct ViewTransitionSize {
 };
 
 void web_view_transition_snapshot_containing_block_size(HTML::LocalNavigable*, ViewTransitionSize*);
-void web_view_transition_element_capture_image(DOM::Element*, bool is_document_element, void* capture);
+void web_view_transition_element_capture_image(DOM::Element*, bool is_document_element, bool may_contain_frames, void* capture);
 }
 
 void web_view_transition_snapshot_containing_block_size(HTML::LocalNavigable* navigable, ViewTransitionSize* size)
@@ -30,9 +30,14 @@ void web_view_transition_snapshot_containing_block_size(HTML::LocalNavigable* na
 }
 
 // `capture` is a ViewTransitionCapture, of LibWeb/Rust/src/painting/view_transition_image.rs.
-void web_view_transition_element_capture_image(DOM::Element* element, bool is_document_element, void* capture)
+void web_view_transition_element_capture_image(DOM::Element* element, bool is_document_element, bool may_contain_frames, void* capture)
 {
     auto& document = element->document();
+    // NB: The image may be of a pseudo-element of the element, which contains no frame.
+    if (!may_contain_frames) {
+        document.capture_view_transition_image(*element, is_document_element, capture);
+        return;
+    }
     // Only a frame of the compositor draws what the compositor contexts of nested frames show, so an image of an
     // element holds an image of each frame inside it.
     // FIXME: This leaves out the frames that other processes show. Only the compositor can draw those, into an image
@@ -52,8 +57,10 @@ void web_view_transition_element_capture_image(DOM::Element* element, bool is_do
         if (!ancestor)
             continue;
         child_document->update_layout(DOM::UpdateLayoutReason::ViewTransitionCapture);
+        if (!child_document_element->is_rendered())
+            continue;
         auto* frame_capture = Layout::RustFFI::view_transition_capture_add_frame(capture, child_navigable->compositor_context().id().value());
-        web_view_transition_element_capture_image(child_document_element, true, frame_capture);
+        web_view_transition_element_capture_image(child_document_element, true, true, frame_capture);
     }
     document.capture_view_transition_image(*element, is_document_element, capture);
 }
