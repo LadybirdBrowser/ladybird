@@ -12,6 +12,7 @@ use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 
 use ak::Utf16String;
+use libipc_rust::cpp_connection::EncodedValue;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Trace, Vm};
 use libweb_rust::dom::event_target::EventTargetCell;
 
@@ -28,7 +29,11 @@ use crate::page::state::PageState;
 use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
 
 unsafe extern "C" {
-    fn web_gamepad_check_for_connected_gamepads(window: *mut c_void);
+    /// Calls back with the encoded description of each gamepad that the Browser told this process about.
+    fn web_gamepad_for_each_connected_gamepad(
+        context: *mut c_void,
+        callback: unsafe extern "C" fn(*mut c_void, EncodedValue<'_>),
+    );
 }
 
 /// https://w3c.github.io/gamepad/#internal-slots
@@ -297,9 +302,19 @@ pub(crate) fn handle_gamepad_updated(vm: &Vm, window: &CppWindow, state: Gamepad
     });
 }
 
-pub(crate) fn check_for_connected_gamepads(window: &CppWindow) {
-    // SAFETY: The Window is live.
-    unsafe { web_gamepad_check_for_connected_gamepads(window.as_ptr()) };
+pub(crate) fn check_for_connected_gamepads(vm: &Vm, window: &CppWindow) {
+    unsafe extern "C" fn append(descriptions: *mut c_void, description: EncodedValue<'_>) {
+        // SAFETY: C++ passes the list below on.
+        let descriptions = unsafe { &mut *descriptions.cast::<Vec<GamepadDescription>>() };
+        descriptions.push(description.decode().expect("C++ encoded a description"));
+    }
+
+    let mut descriptions: Vec<GamepadDescription> = Vec::new();
+    // SAFETY: The list outlives the call.
+    unsafe { web_gamepad_for_each_connected_gamepad((&raw mut descriptions).cast(), append) };
+    for description in descriptions {
+        handle_gamepad_connected(vm, window, description);
+    }
 }
 
 pub(crate) fn handle_gamepad_disconnected(vm: &Vm, window: &CppWindow, handle: u32) {

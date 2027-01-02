@@ -70,7 +70,6 @@
 #include <LibWebCommon/FileAPI/SerializedBlobURLEntry.h>
 #include <LibWebCommon/FileSystem/FileSystemRequest.h>
 #include <LibWebCommon/Fullscreen/FullscreenRequestType.h>
-#include <LibWebCommon/Gamepad/GamepadSnapshot.h>
 #include <LibWebCommon/HTML/ActivateTab.h>
 #include <LibWebCommon/HTML/AutoplayPolicy.h>
 #include <LibWebCommon/HTML/ColorPickerUpdateState.h>
@@ -278,10 +277,6 @@ public:
 
     EventResult handle_keydown(Web::KeyEvent const&);
     EventResult handle_keyup(Web::KeyEvent const&);
-
-    void handle_gamepad_connected(Gamepad::GamepadDescription const&);
-    void handle_gamepad_updated(Gamepad::GamepadState const&);
-    void handle_gamepad_disconnected(Gamepad::GamepadHandle);
 
     Gfx::Palette palette() const;
     CSSPixelRect web_exposed_screen_area() const;

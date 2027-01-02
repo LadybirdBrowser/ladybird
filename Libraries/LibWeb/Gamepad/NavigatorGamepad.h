@@ -7,13 +7,14 @@
 
 #pragma once
 
+#include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/Gamepad/GamepadSnapshot.h>
 
 namespace Web::Gamepad {
 
-void handle_gamepad_connected(HTML::Window&, GamepadDescription const&);
-void handle_gamepad_updated(HTML::Window&, GamepadState const&);
-void handle_gamepad_disconnected(HTML::Window&, GamepadHandle);
+WEB_API void handle_gamepad_connected(Page&, GamepadDescription const&);
+WEB_API void handle_gamepad_updated(Page&, GamepadState const&);
+WEB_API void handle_gamepad_disconnected(Page&, GamepadHandle);
 
 }

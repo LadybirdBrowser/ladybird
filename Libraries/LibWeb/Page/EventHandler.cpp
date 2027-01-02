@@ -15,7 +15,6 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/FileAPI/BlobURLStore.h>
-#include <LibWeb/Gamepad/NavigatorGamepad.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
@@ -450,36 +449,6 @@ EventResult EventHandler::handle_pinch_event(CSSPixelPoint point, PinchEvent con
 extern "C" {
 // Defined in Bindings/Rust/src/html/shared_resource_request.rs.
 void web_rust_lend_current_image_resource(HTML::HTMLImageElement&, void* context, void (*steps)(void*, URL::FFI::RustUrl const&, ReadonlyBytes mime_type));
-}
-
-void EventHandler::handle_gamepad_connected(Gamepad::GamepadDescription const& description)
-{
-    auto active_document = m_navigable->active_document();
-    if (active_document)
-        Gamepad::handle_gamepad_connected(*active_document->window(), description);
-
-    for (auto const& child_navigable : m_navigable->child_navigables())
-        child_navigable->event_handler().handle_gamepad_connected(description);
-}
-
-void EventHandler::handle_gamepad_updated(Gamepad::GamepadState const& state)
-{
-    auto active_document = m_navigable->active_document();
-    if (active_document)
-        Gamepad::handle_gamepad_updated(*active_document->window(), state);
-
-    for (auto const& child_navigable : m_navigable->child_navigables())
-        child_navigable->event_handler().handle_gamepad_updated(state);
-}
-
-void EventHandler::handle_gamepad_disconnected(Gamepad::GamepadHandle handle)
-{
-    auto active_document = m_navigable->active_document();
-    if (active_document)
-        Gamepad::handle_gamepad_disconnected(*active_document->window(), handle);
-
-    for (auto const& child_navigable : m_navigable->child_navigables())
-        child_navigable->event_handler().handle_gamepad_disconnected(handle);
 }
 
 void DOM::RustFFI::web_page_run_auto_scrolls(DOM::Node* document, double frame_timestamp)

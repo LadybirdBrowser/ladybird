@@ -856,24 +856,6 @@ EventResult Page::handle_keyup(Web::KeyEvent const& event)
     return navigable->event_handler().handle_keyup(event);
 }
 
-void Page::handle_gamepad_connected(Gamepad::GamepadDescription const& description)
-{
-    for (auto const& root : local_roots())
-        root->event_handler().handle_gamepad_connected(description);
-}
-
-void Page::handle_gamepad_updated(Gamepad::GamepadState const& state)
-{
-    for (auto const& root : local_roots())
-        root->event_handler().handle_gamepad_updated(state);
-}
-
-void Page::handle_gamepad_disconnected(Gamepad::GamepadHandle handle)
-{
-    for (auto const& root : local_roots())
-        root->event_handler().handle_gamepad_disconnected(handle);
-}
-
 // A document's listeners only see the wheel events over that document, so they only hold back the wheel steps of its own
 // navigable's context.
 void Page::invalidate_compositor_wheel_event_listener_state(DOM::Document& document)

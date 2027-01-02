@@ -141,7 +141,7 @@ impl Navigator {
         });
         // NB: The steps for a connected gamepad look up the Navigator, so it has to be in place before they run.
         objects.navigator.set(Some(navigator));
-        check_for_connected_gamepads(window);
+        check_for_connected_gamepads(vm, window);
         navigator
     }
 

@@ -12,6 +12,7 @@ use core::cell::{Cell, RefCell};
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, MarkedVec, Realm, RecordedCell, Trace, Vm};
+use libwebcommon_rust::gamepad::{GamepadInput, contains_gamepad_user_gesture};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{FrozenArray, WorldArrays};
@@ -21,104 +22,21 @@ use crate::bindings::world::BrandedCallContext;
 use crate::gamepad::gamepad_button::GamepadButton;
 use crate::gamepad::gamepad_haptic_actuator::GamepadHapticActuator;
 use crate::gamepad::navigator_gamepad::{fire_a_gamepad_event, navigator_gamepad, select_an_unused_gamepad_index};
+use crate::ipc_types::Web_Gamepad_GamepadInputDescriptor as GamepadInputDescriptor;
+pub(crate) use crate::ipc_types::{
+    Web_Gamepad_GamepadDescription as GamepadDescription, Web_Gamepad_GamepadState as GamepadState,
+};
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(crate) struct GamepadInputDescriptor {
-    pub(crate) has_canonical_index: bool,
-    pub(crate) canonical_index: u32,
-    pub(crate) logical_minimum: i16,
-    pub(crate) logical_maximum: i16,
-}
-
-#[derive(Clone)]
-pub(crate) struct GamepadDescription {
-    pub(crate) handle: u32,
-    pub(crate) id: String,
-    pub(crate) has_standard_mapping: bool,
-    pub(crate) supports_dual_rumble: bool,
-    pub(crate) supports_trigger_rumble: bool,
-    pub(crate) axes: Vec<GamepadInputDescriptor>,
-    pub(crate) buttons: Vec<GamepadInputDescriptor>,
-}
-
-#[derive(Clone, Default)]
-pub(crate) struct GamepadState {
-    pub(crate) handle: u32,
-    pub(crate) axis_values: Vec<i16>,
-    pub(crate) button_values: Vec<i16>,
-}
-
-#[repr(C)]
-pub struct GamepadDescriptionAbi<'a> {
-    handle: u32,
-    id: ak::Span<'a, u8>,
-    has_standard_mapping: bool,
-    supports_dual_rumble: bool,
-    supports_trigger_rumble: bool,
-    axes: ak::Span<'a, GamepadInputDescriptor>,
-    buttons: ak::Span<'a, GamepadInputDescriptor>,
-}
-
-#[repr(C)]
-pub struct GamepadStateAbi<'a> {
-    handle: u32,
-    axis_values: ak::Span<'a, i16>,
-    button_values: ak::Span<'a, i16>,
-}
-
-impl GamepadDescription {
-    pub(crate) fn from_abi(description: &GamepadDescriptionAbi<'_>) -> Self {
-        Self {
-            handle: description.handle,
-            id: String::from_utf8_lossy(description.id.as_slice()).into_owned(),
-            has_standard_mapping: description.has_standard_mapping,
-            supports_dual_rumble: description.supports_dual_rumble,
-            supports_trigger_rumble: description.supports_trigger_rumble,
-            axes: description.axes.as_slice().to_vec(),
-            buttons: description.buttons.as_slice().to_vec(),
-        }
-    }
-
-    fn to_abi(&self) -> GamepadDescriptionAbi<'_> {
-        GamepadDescriptionAbi {
-            handle: self.handle,
-            id: ak::Span::new(self.id.as_bytes()),
-            has_standard_mapping: self.has_standard_mapping,
-            supports_dual_rumble: self.supports_dual_rumble,
-            supports_trigger_rumble: self.supports_trigger_rumble,
-            axes: ak::Span::new(&self.axes),
-            buttons: ak::Span::new(&self.buttons),
-        }
-    }
-}
-
-impl GamepadState {
-    pub(crate) fn from_abi(state: &GamepadStateAbi<'_>) -> Self {
-        Self {
-            handle: state.handle,
-            axis_values: state.axis_values.as_slice().to_vec(),
-            button_values: state.button_values.as_slice().to_vec(),
-        }
-    }
-
-    fn to_abi(&self) -> GamepadStateAbi<'_> {
-        GamepadStateAbi {
-            handle: self.handle,
-            axis_values: ak::Span::new(&self.axis_values),
-            button_values: ak::Span::new(&self.button_values),
-        }
-    }
-}
-
-unsafe extern "C" {
-    fn web_gamepad_normalize_axis_value(logical_value: i16, logical_minimum: i16, logical_maximum: i16) -> f64;
-    fn web_gamepad_normalize_button_value(logical_value: i16, logical_minimum: i16, logical_maximum: i16) -> f64;
-    fn web_gamepad_is_button_pressed(logical_value: i16, logical_minimum: i16, logical_maximum: i16) -> bool;
-    fn web_gamepad_contains_gamepad_user_gesture(
-        description: *const GamepadDescriptionAbi,
-        state: *const GamepadStateAbi,
-    ) -> bool;
+/// The inputs of the values, as far as the gamepad describes them.
+fn inputs(values: &[i16], descriptors: &[GamepadInputDescriptor]) -> impl Iterator<Item = GamepadInput> {
+    values
+        .iter()
+        .zip(descriptors)
+        .map(|(&logical_value, descriptor)| GamepadInput {
+            logical_value,
+            logical_minimum: descriptor.logical_minimum,
+            logical_maximum: descriptor.logical_maximum,
+        })
 }
 
 /// The enumeration GamepadMappingType of Gamepad/Gamepad.idl.
@@ -265,9 +183,9 @@ fn initialize_axes(description: &GamepadDescription) -> InitializedInputs {
     // 7. For each rawInputIndex of the range from 0 to inputCount − 1:
     for (raw_input_index, input) in inputs.iter().enumerate() {
         // 1. If the gamepad axis at index rawInputIndex represents a Standard Gamepad axis:
-        if input.has_canonical_index {
+        if let Some(canonical_index) = input.canonical_index {
             // 1. Let canonicalIndex be the canonical index for the axis.
-            let canonical_index = input.canonical_index as usize;
+            let canonical_index = canonical_index as usize;
 
             // 2. If mappedIndexList contains canonicalIndex, then append rawInputIndex to unmappedInputList.
             if mapped_index_list.contains(&canonical_index) {
@@ -349,9 +267,9 @@ fn initialize_buttons(description: &GamepadDescription) -> InitializedInputs {
     // 7. For each rawInputIndex of the range from 0 to inputCount − 1:
     for (raw_input_index, input) in inputs.iter().enumerate() {
         // 1. If the gamepad button at index rawInputIndex represents a Standard Gamepad button:
-        if input.has_canonical_index {
+        if let Some(canonical_index) = input.canonical_index {
             // 1. Let canonicalIndex be the canonical index for the button.
-            let canonical_index = input.canonical_index as usize;
+            let canonical_index = canonical_index as usize;
 
             // 2. If mappedIndexList contains canonicalIndex, then append rawInputIndex to unmappedInputList.
             if mapped_index_list.contains(&canonical_index) {
@@ -430,7 +348,7 @@ impl Gamepad {
     pub(crate) fn create(vm: &Vm, window: &CppWindow, description: GamepadDescription) -> Ref<Self> {
         // 1. Let gamepad be a newly created Gamepad instance:
         //    1. Initialize gamepad's id attribute to an identification string for the gamepad.
-        let id = Utf16String::from_utf8(&description.id);
+        let id = Utf16String::from(description.id.clone());
 
         //    2. Initialize gamepad's index attribute to the result of selecting an unused gamepad index for gamepad.
         //    https://w3c.github.io/gamepad/#dfn-selecting-an-unused-gamepad-index
@@ -456,6 +374,11 @@ impl Gamepad {
             button_objects.push(GamepadButton::create(vm));
         }
 
+        let latest_state = GamepadState {
+            handle: description.handle,
+            axis_values: Vec::new(),
+            button_values: Vec::new(),
+        };
         let gamepad = allocate(vm, |_| Self {
             window: window.clone(),
             description,
@@ -476,7 +399,7 @@ impl Gamepad {
             exposed: Cell::new(false),
             vibration_actuator: RecordedCell::new(None),
             mapping,
-            latest_state: RefCell::default(),
+            latest_state: RefCell::new(latest_state),
         });
 
         //    8. Set gamepad.[[vibrationActuator]] to the result of constructing a GamepadHapticActuator for gamepad.
@@ -584,9 +507,12 @@ impl Gamepad {
             let logical_maximum = self.axis_maximums[raw_axis_index];
 
             // 5. Let normalizedValue be 2 (logicalValue − logicalMinimum) / (logicalMaximum − logicalMinimum) − 1.
-            // SAFETY: The function only computes with its arguments.
-            let normalized_value =
-                unsafe { web_gamepad_normalize_axis_value(logical_value, logical_minimum, logical_maximum) };
+            let input = GamepadInput {
+                logical_value,
+                logical_minimum,
+                logical_maximum,
+            };
+            let normalized_value = input.normalized_axis_value();
 
             // 6. Set gamepad.[[axes]][axisIndex] to be normalizedValue.
             // FIXME: axisIndex should be mappedIndex.
@@ -621,8 +547,12 @@ impl Gamepad {
             let logical_maximum = self.button_maximums[raw_button_index];
 
             // 5. Let normalizedValue be (logicalValue − logicalMinimum) / (logicalMaximum − logicalMinimum).
-            // SAFETY: The function only computes with its arguments.
-            let value = unsafe { web_gamepad_normalize_button_value(logical_value, logical_minimum, logical_maximum) };
+            let input = GamepadInput {
+                logical_value,
+                logical_minimum,
+                logical_maximum,
+            };
+            let value = input.normalized_button_value();
 
             // 6. Let button be gamepad.[[buttons]][mappedIndex].
             let button = self.buttons[mapped_index];
@@ -634,9 +564,7 @@ impl Gamepad {
             //    to true if the button is pressed or false if it is not pressed.
             //    Otherwise, set button.[[pressed]] to true if the value is above the button press threshold or false if
             //    it is not above the threshold.
-            // SAFETY: The function only computes with its arguments.
-            button
-                .set_pressed(unsafe { web_gamepad_is_button_pressed(logical_value, logical_minimum, logical_maximum) });
+            button.set_pressed(input.is_pressed_button());
 
             // 9. If the button is capable of detecting touch, set button.[[touched]] to true if the button is currently being touched.
             //    Otherwise, set button.[[touched]] to button.[[pressed]].
@@ -711,9 +639,9 @@ impl Gamepad {
     fn contains_gamepad_user_gesture(&self) -> bool {
         // NB: The UI process uses the same algorithm to decide when to tell this process about its gamepads.
         let latest_state = self.latest_state.borrow();
-        let description = self.description.to_abi();
-        let state = latest_state.to_abi();
-        // SAFETY: The description and the state are lent for the call.
-        unsafe { web_gamepad_contains_gamepad_user_gesture(&raw const description, &raw const state) }
+        contains_gamepad_user_gesture(
+            inputs(&latest_state.button_values, &self.description.buttons),
+            inputs(&latest_state.axis_values, &self.description.axes),
+        )
     }
 }
