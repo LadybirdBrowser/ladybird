@@ -1,0 +1,55 @@
+diff --git a/src/compiler/translator/tree_ops/RewriteStructSamplers.cpp b/src/compiler/translator/tree_ops/RewriteStructSamplers.cpp
+index 7e50ecf..e363fa7 100644
+--- a/src/compiler/translator/tree_ops/RewriteStructSamplers.cpp
++++ b/src/compiler/translator/tree_ops/RewriteStructSamplers.cpp
+@@ -142,19 +142,30 @@ class RewriteExpressionTraverser final : public TIntermTraverser
+     const ExtractedSamplerMap &mExtractedSamplers;
+ };
+ 
+-// Rewrite the index of an EOpIndexIndirect expression.  The root can never need replacing, because
+-// it cannot be a sampler itself or of a struct type.
+-void RewriteIndexExpression(TCompiler *compiler,
+-                            TIntermTyped *expression,
+-                            const StructureMap &structureMap,
+-                            const StructureUniformMap &structureUniformMap,
+-                            const ExtractedSamplerMap &extractedSamplers)
++// Rewrite the index of an EOpIndexIndirect expression.  Returns the new index, as the root itself is
++// replaced if it selects a field of a struct that contains samplers, such as |u[u[0].index].value|.
++TIntermTyped *RewriteIndexExpression(TCompiler *compiler,
++                                     TIntermTyped *expression,
++                                     const StructureMap &structureMap,
++                                     const StructureUniformMap &structureUniformMap,
++                                     const ExtractedSamplerMap &extractedSamplers)
+ {
++    if (TIntermBinary *asBinary = expression->getAsBinaryNode())
++    {
++        TIntermTyped *rewritten = RewriteExpressionVisitBinaryHelper(
++            compiler, asBinary, structureMap, structureUniformMap, extractedSamplers);
++        if (rewritten != nullptr)
++        {
++            return rewritten;
++        }
++    }
++
+     RewriteExpressionTraverser traverser(compiler, structureMap, structureUniformMap,
+                                          extractedSamplers);
+     expression->traverse(&traverser);
+     bool valid = traverser.updateTree(compiler, expression);
+     ASSERT(valid);
++    return expression;
+ }
+ 
+ // Given an expression such as the following:
+@@ -281,9 +292,9 @@ TIntermTyped *RewriteModifiedStructFieldSelectionExpression(
+                 // Run RewriteExpressionTraverser on the right node.  It may itself be an expression
+                 // with a sampler inside that needs to be rewritten, or simply use a field of a
+                 // struct that's remapped.
+-                TIntermTyped *indexExpression = indexNode->getRight();
+-                RewriteIndexExpression(compiler, indexExpression, structureMap, structureUniformMap,
+-                                       extractedSamplers);
++                TIntermTyped *indexExpression =
++                    RewriteIndexExpression(compiler, indexNode->getRight(), structureMap,
++                                           structureUniformMap, extractedSamplers);
+                 rewritten = new TIntermBinary(EOpIndexIndirect, rewritten, indexExpression);
+                 break;
+             }
