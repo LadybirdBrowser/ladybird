@@ -13,6 +13,9 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 use liburl_rust::url::percent_decode_bytes;
+use libwebcommon_rust::loader::download_filename::{
+    MAXIMUM_FILENAME_LENGTH, is_illegal_character, is_reserved_device_name,
+};
 use serde_json::{Map, Value, json};
 
 use super::api::time_of;
@@ -34,9 +37,6 @@ pub const MAX_URL_LENGTH: usize = 8 * 1024 * 1024;
 
 /// The longest part of a data: URL that the Hub keeps of a download.
 const MAX_KEPT_DATA_URL_LENGTH: usize = 1024;
-
-/// The longest name of a file, in bytes, as file systems take them.
-const MAX_FILE_NAME_LENGTH: usize = 255;
 
 /// The longest text that search() matches a URL or a file name with, in bytes.
 const MAX_QUERY_TEXT_LENGTH: usize = 8 * 1024;
@@ -135,7 +135,7 @@ pub fn file_name(filename: &str) -> Result<String, String> {
     if bytes[0] == b'/' || bytes[0] == b'\\' || (bytes.len() > 1 && bytes[1] == b':') {
         return Err("filename must not be an absolute path".to_owned());
     }
-    if filename.len() > MAX_FILE_NAME_LENGTH {
+    if filename.len() > MAXIMUM_FILENAME_LENGTH {
         return Err("filename is too long".to_owned());
     }
     if filename.split(['/', '\\']).any(|component| component == "..") {
@@ -164,44 +164,6 @@ fn is_valid_component(component: &str) -> bool {
     !is_reserved_device_name(component)
 }
 
-fn is_illegal_character(character: char) -> bool {
-    // NB: Format characters, such as those that change the direction of text, can hide the real extension of a name.
-    matches!(character, '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
-        || character.is_control()
-        || matches!(
-            character,
-            '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{FEFF}' | '\u{2028}' | '\u{2029}'
-        )
-        || ('\u{200B}'..='\u{200F}').contains(&character)
-        || ('\u{202A}'..='\u{202E}').contains(&character)
-        || ('\u{2060}'..='\u{206F}').contains(&character)
-        || ('\u{FFF9}'..='\u{FFFB}').contains(&character)
-}
-
-/// Whether the name is one that Windows takes as a device, with any extension, which no system gets from an extension.
-fn is_reserved_device_name(component: &str) -> bool {
-    let stem = component
-        .split('.')
-        .next()
-        .unwrap_or_default()
-        .trim_end()
-        .to_ascii_uppercase();
-    match stem.as_str() {
-        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" => true,
-        _ => {
-            // NB: Windows takes the superscript digits as devices too.
-            let Some(number) = stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT")) else {
-                return false;
-            };
-            let mut characters = number.chars();
-            matches!(
-                (characters.next(), characters.next()),
-                (Some('1'..='9' | '\u{00B9}' | '\u{00B2}' | '\u{00B3}'), None)
-            )
-        }
-    }
-}
-
 /// Without a name from the extension, use the last segment of the URL. Unlike an explicit
 /// filename we can clean up this suggestion. In particular, a percent-encoded slash is part of
 /// the name and must not introduce a directory.
@@ -216,7 +178,7 @@ fn filename_from_url(url: &liburl_rust::Url) -> String {
     if name.is_empty() {
         return "download".to_owned();
     }
-    let mut name = name.replace(|c| matches!(c, '/' | '%') || is_illegal_character(c), "_");
+    let mut name = name.replace(|c| c == '%' || is_illegal_character(c), "_");
     if is_reserved_device_name(&name) {
         name.insert(0, '_');
     }
@@ -959,11 +921,11 @@ mod tests {
         for (filename, error) in rejected {
             assert_eq!(file_name(filename), Err((*error).to_owned()), "{filename:?}");
         }
-        assert!(file_name(&"a".repeat(MAX_FILE_NAME_LENGTH)).is_ok());
+        assert!(file_name(&"a".repeat(MAXIMUM_FILENAME_LENGTH)).is_ok());
         assert!(file_name("com10.txt").is_ok());
         assert!(file_name("COM0.txt").is_ok());
         assert_eq!(
-            file_name(&"a".repeat(MAX_FILE_NAME_LENGTH + 1)),
+            file_name(&"a".repeat(MAXIMUM_FILENAME_LENGTH + 1)),
             Err("filename is too long".to_owned())
         );
     }
