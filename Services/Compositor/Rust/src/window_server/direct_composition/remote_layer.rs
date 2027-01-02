@@ -9,9 +9,9 @@
 
 use super::Shared;
 use super::child_windows::{create_child_window, destroy_child_window};
-use super::surface::CompositionTexture;
+use super::surface::ShownTexture;
 use super::swap_chain::CompositionSwapChain;
-use crate::presenting::{rect_of_size, size_of};
+use crate::presenting::rect_of_size;
 use crate::surfaces::presentable_surface::{PresentableSurface, PresentableSurfaceLease};
 use crate::window_server::shown_sublayers::{NativeSublayers, ShownSublayers, SublayerKind};
 use crate::window_server::{
@@ -31,7 +31,7 @@ use windows::Win32::Graphics::DirectComposition::{
     IDCompositionClip, IDCompositionRectangleClip, IDCompositionTarget, IDCompositionVisual, IDCompositionVisual2,
     IDCompositionVisual3,
 };
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_ALPHA_MODE, DXGI_ALPHA_MODE_IGNORE, DXGI_ALPHA_MODE_PREMULTIPLIED};
+use windows::Win32::Graphics::Dxgi::Common::{DXGI_ALPHA_MODE_IGNORE, DXGI_ALPHA_MODE_PREMULTIPLIED};
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
 use windows::Win32::UI::WindowsAndMessaging::{
     SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOREDRAW, SWP_NOSENDCHANGING,
@@ -55,13 +55,19 @@ fn matrix_of(transform: AffineTransform) -> Matrix3x2 {
 /// A visual shows its content at the content's own size from its origin, so content of another size than the rect is
 /// scaled into it.
 fn matrix_placing_content_of_size_at(content_size: IntSize, rect: IntRect) -> Matrix3x2 {
+    matrix_placing_part_of_content_at(rect_of_size(content_size), rect)
+}
+
+fn matrix_placing_part_of_content_at(part: IntRect, rect: IntRect) -> Matrix3x2 {
+    let scale_x = rect.width as f32 / part.width as f32;
+    let scale_y = rect.height as f32 / part.height as f32;
     Matrix3x2 {
-        M11: rect.width as f32 / content_size.width as f32,
+        M11: scale_x,
         M12: 0.0,
         M21: 0.0,
-        M22: rect.height as f32 / content_size.height as f32,
-        M31: rect.x as f32,
-        M32: rect.y as f32,
+        M22: scale_y,
+        M31: rect.x as f32 - part.x as f32 * scale_x,
+        M32: rect.y as f32 - part.y as f32 * scale_y,
     }
 }
 
@@ -139,10 +145,11 @@ pub(super) struct Visuals {
     swap_chain: Option<CompositionSwapChain>,
     content: Option<PresentableSurfaceLease>,
     /// What the content visual shows `content` by, where it needs no copy of the surface.
-    composition_texture: Option<Rc<CompositionTexture>>,
+    composition_texture: Option<ShownTexture>,
     /// What a group, a tile or a color was last shown with, so that a frame sets only what it changes.
     shown_group: Option<Group>,
     shown_rect: Option<IntRect>,
+    shown_rect_in_surface: Option<IntRect>,
     shown_color: Option<Color>,
 }
 
@@ -151,7 +158,7 @@ enum ShownStore {
     /// The window server reads the store as it is, so a commit that shows another one changes the sublayers above it at
     /// the same time.
     AsItIs {
-        composition_texture: Rc<CompositionTexture>,
+        composition_texture: ShownTexture,
         _store: PresentableSurfaceLease,
     },
     /// The store is copied into a swap chain, which presents in no order with the commits that change the sublayers.
@@ -324,16 +331,12 @@ impl RemoteLayer for DirectCompositionRemoteLayer {
 impl LayerState {
     fn show_store(&mut self, store: PresentableSurfaceLease, painted_size: IntSize) -> windows::core::Result<()> {
         // A store can be larger than the frame painted into it, which the clip of the frame's visual cuts off.
-        let rect_of_store = rect_of_size(store.surface().size());
-        if let Some(composition_texture) =
-            self.natives
-                .composition_texture_of(store.surface(), DXGI_ALPHA_MODE_IGNORE, rect_of_store)
-        {
+        if let Some(composition_texture) = self.natives.composition_texture_of(store.surface(), false) {
             if let Some(ShownStore::AsItIs {
                 composition_texture: shown,
                 ..
             }) = &self.shown_store
-                && Rc::ptr_eq(shown, &composition_texture)
+                && shown.texture() == composition_texture.texture()
             {
                 return Ok(());
             }
@@ -483,16 +486,11 @@ impl LayerState {
 }
 
 impl Natives {
-    fn composition_texture_of(
-        &self,
-        surface: &PresentableSurface,
-        alpha_mode: DXGI_ALPHA_MODE,
-        source_rect: IntRect,
-    ) -> Option<Rc<CompositionTexture>> {
+    fn composition_texture_of(&self, surface: &PresentableSurface, needs_blending: bool) -> Option<ShownTexture> {
         let device = self.shared.device_showing_composition_textures.as_ref()?;
         surface
             .shared_texture()?
-            .composition_texture_showing(source_rect, alpha_mode, self.shared.id, device)
+            .show_in_visual(needs_blending, self.shared.id, device)
     }
 
     fn create_visuals(&mut self, kind: SublayerKind) -> windows::core::Result<Visuals> {
@@ -509,6 +507,7 @@ impl Natives {
             composition_texture: None,
             shown_group: None,
             shown_rect: None,
+            shown_rect_in_surface: None,
             shown_color: None,
         };
         let outermost_visual = &visuals.outermost_visual;
@@ -637,9 +636,7 @@ impl Natives {
         {
             return Ok(());
         }
-        if let Some(composition_texture) =
-            self.composition_texture_of(&surface, DXGI_ALPHA_MODE_PREMULTIPLIED, rect_of_size(surface_size))
-        {
+        if let Some(composition_texture) = self.composition_texture_of(&surface, true) {
             visuals.swap_chain = None;
             surface.did_hand_to_window_server();
             // SAFETY: The visual and the texture are live.
@@ -719,6 +716,15 @@ impl Natives {
         visuals.shown_group = Some(*group);
     }
 
+    fn stop_showing_tile(visuals: &mut Visuals) {
+        visuals.shown_rect = None;
+        // SAFETY: The visual is live.
+        if unsafe { visuals.outermost_visual.SetContent(None) }.is_ok() {
+            visuals.composition_texture = None;
+            visuals.content = None;
+        }
+    }
+
     fn update_shown_tile(
         &mut self,
         visuals: &mut Visuals,
@@ -728,43 +734,48 @@ impl Natives {
         every_pixel_is_opaque: bool,
     ) {
         let tile_visual = visuals.outermost_visual.clone();
-        let shown_rect_in_surface = visuals
-            .composition_texture
-            .as_ref()
-            .map(|composition_texture| composition_texture.source_rect());
-        if visuals.shown_rect != Some(rect) || shown_rect_in_surface.map(size_of) != Some(size_of(rect_in_surface)) {
-            let matrix = matrix_placing_content_of_size_at(size_of(rect_in_surface), rect);
+        if visuals.shown_rect != Some(rect) || visuals.shown_rect_in_surface != Some(rect_in_surface) {
+            let matrix = matrix_placing_part_of_content_at(rect_in_surface, rect);
+            let clip = D2D_RECT_F {
+                left: rect_in_surface.x as f32,
+                top: rect_in_surface.y as f32,
+                right: rect_in_surface.right() as f32,
+                bottom: rect_in_surface.bottom() as f32,
+            };
             // SAFETY: The visual is live.
-            let _ = unsafe { tile_visual.SetTransform2(&raw const matrix) };
-            visuals.shown_rect = Some(rect);
-        }
-        let alpha_mode = if every_pixel_is_opaque {
-            DXGI_ALPHA_MODE_IGNORE
-        } else {
-            DXGI_ALPHA_MODE_PREMULTIPLIED
-        };
-        let composition_texture = self.composition_texture_of(surface.surface(), alpha_mode, rect_in_surface);
-        let Some(composition_texture) = composition_texture else {
-            ak::warnln!("Compositor: The window server cannot show the surface of a tile");
-            if visuals.composition_texture.take().is_some() {
-                // SAFETY: The visual is live.
-                let _ = unsafe { tile_visual.SetContent(None) };
+            let result = unsafe {
+                tile_visual
+                    .SetTransform2(&raw const matrix)
+                    .and_then(|()| tile_visual.SetClip2(&raw const clip))
+            };
+            if let Err(error) = result {
+                ak::warnln!("Compositor: Unable to place a tile: {error}");
+                Self::stop_showing_tile(visuals);
+                return;
             }
-            visuals.content = None;
+            visuals.shown_rect = Some(rect);
+            visuals.shown_rect_in_surface = Some(rect_in_surface);
+        }
+        let Some(composition_texture) = self.composition_texture_of(surface.surface(), !every_pixel_is_opaque) else {
+            ak::warnln!("Compositor: The window server cannot show the surface of a tile");
+            Self::stop_showing_tile(visuals);
             return;
         };
         if visuals
             .composition_texture
             .as_ref()
-            .is_some_and(|shown| Rc::ptr_eq(shown, &composition_texture))
+            .is_none_or(|shown| shown.texture() != composition_texture.texture())
         {
-            return;
+            surface.surface().did_hand_to_window_server();
+            // SAFETY: The visual and the texture are live.
+            if let Err(error) = unsafe { tile_visual.SetContent(composition_texture.texture()) } {
+                ak::warnln!("Compositor: Unable to show the surface of a tile: {error}");
+                Self::stop_showing_tile(visuals);
+                return;
+            }
+            visuals.content = Some(surface);
         }
-        surface.surface().did_hand_to_window_server();
-        // SAFETY: The visual and the texture are live.
-        let _ = unsafe { tile_visual.SetContent(composition_texture.texture()) };
         visuals.composition_texture = Some(composition_texture);
-        visuals.content = Some(surface);
     }
 
     fn update_shown_color(&mut self, visuals: &mut Visuals, color: Color, rect: IntRect) {
