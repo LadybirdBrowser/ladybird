@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="why-page-cannot-be-saved.js"></script>
+<div id="editor" contenteditable="true"></div>
+<canvas></canvas>
+<script>
+    asyncTest(async done => {
+        internals.sendText(editor, "typed");
+        const reasons = await whyPageCannotBeSaved();
+        println(`The user typed: ${reasons.includes("a document that the user has edited")}`);
+        println(`There is something else, too: ${reasons.includes("the element canvas")}`);
+        done();
+    });
+</script>

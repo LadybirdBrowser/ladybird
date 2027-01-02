@@ -1,0 +1,2 @@
+The user typed: true
+There is something else, too: true
