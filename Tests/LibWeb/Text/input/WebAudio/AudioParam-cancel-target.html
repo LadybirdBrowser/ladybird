@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const rate = 32768;
+        const context = new OfflineAudioContext(1, 1024, rate);
+        const source = new ConstantSourceNode(context);
+        source.offset.setTargetAtTime(0, 128 / rate, 256 / rate);
+        source.offset.setValueAtTime(1, 768 / rate);
+        source.offset.cancelScheduledValues(512 / rate);
+        source.connect(context.destination);
+        source.start();
+        const samples = (await context.startRendering()).getChannelData(0);
+        println([128, 384, 640, 896].map(frame => samples[frame].toFixed(4)).join(" "));
+    });
+</script>

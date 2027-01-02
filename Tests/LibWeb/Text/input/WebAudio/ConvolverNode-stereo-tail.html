@@ -1,0 +1,74 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const rate = 32768;
+        const quantum = 128;
+
+        function bufferOf(length, ...channels) {
+            const buffer = new AudioBuffer({ numberOfChannels: channels.length, length, sampleRate: rate });
+            channels.forEach((value, channel) => buffer.getChannelData(channel).fill(value));
+            return buffer;
+        }
+
+        function responseOf(length, channelCount) {
+            const response = new AudioBuffer({ numberOfChannels: channelCount, length, sampleRate: rate });
+            for (let channel = 0; channel < channelCount; ++channel)
+                response.getChannelData(channel)[length - 1] = channel + 1;
+            return response;
+        }
+
+        async function render(
+            interpretation,
+            responseChannels,
+            hasMonoInput,
+            responseLength = 301,
+            replacementLength = 0
+        ) {
+            const context = new OfflineAudioContext(2, 12 * quantum, rate);
+            const convolver = new ConvolverNode(context, {
+                disableNormalization: true,
+                buffer: responseOf(responseLength, responseChannels),
+                channelInterpretation: interpretation,
+            });
+            convolver.connect(context.destination);
+
+            const inputs = [bufferOf(4 * quantum - 1, 10, 100)];
+            if (hasMonoInput) inputs.push(bufferOf(12 * quantum, 1));
+            for (const buffer of inputs) {
+                const source = new AudioBufferSourceNode(context, { buffer });
+                source.connect(convolver);
+                source.start();
+            }
+
+            if (replacementLength) {
+                context.suspend((5 * quantum) / rate).then(() => {
+                    const replacement = responseOf(replacementLength, responseChannels);
+                    replacement.getChannelData(0)[0] = 1;
+                    convolver.buffer = replacement;
+                    context.resume();
+                });
+            }
+
+            const output = await context.startRendering();
+            const quanta = [];
+            for (let frame = quantum / 2; frame < output.length; frame += quantum)
+                quanta.push([0, 1].map(channel => Math.round(output.getChannelData(channel)[frame])).join("/"));
+            const response = `${responseLength} frames${replacementLength ? `, then ${replacementLength}` : ""}`;
+            println(
+                `${interpretation}, ${responseChannels} response channels (${response}), then ${hasMonoInput ? "mono" : "silence"}: ${quanta.join(" ")}`
+            );
+        }
+
+        for (const interpretation of ["speakers", "discrete"]) {
+            for (const responseChannels of [1, 2, 4]) {
+                await render(interpretation, responseChannels, false);
+                await render(interpretation, responseChannels, true);
+            }
+        }
+
+        for (const length of [1, 2, 128, 129, 130]) await render("discrete", 1, true, length);
+        await render("discrete", 1, true, 301, 2);
+        await render("discrete", 1, true, 301, 401);
+    });
+</script>

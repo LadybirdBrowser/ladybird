@@ -94,7 +94,6 @@ pub(super) trait NodeProcessor: Send {
     unsafe fn process(&mut self, data: &RenderNodeData, graph: &RenderGraph, context: &RenderContext);
 
     fn handle_message(&mut self, _message: &NodeMessage) {}
-    fn for_each_param(&self, _callback: &mut dyn FnMut(&RenderAudioParam)) {}
     fn take_ended_notification(&mut self) -> bool {
         false
     }
@@ -121,10 +120,6 @@ impl<T: NodeProcessor> RenderNode for NativeRenderNode<T> {
 
     unsafe fn handle_message(&self, message: &NodeMessage) {
         unsafe { &mut *self.processor.get() }.handle_message(message);
-    }
-
-    fn for_each_param(&self, callback: &mut dyn FnMut(&RenderAudioParam)) {
-        unsafe { &*self.processor.get() }.for_each_param(callback);
     }
 
     unsafe fn take_ended_notification(&self) -> bool {
@@ -201,10 +196,6 @@ impl NodeProcessor for GainRenderNode {
                 }
             }
         }
-    }
-
-    fn for_each_param(&self, callback: &mut dyn FnMut(&RenderAudioParam)) {
-        callback(&self.gain);
     }
 }
 
@@ -328,10 +319,6 @@ impl NodeProcessor for ConstantSourceRenderNode {
 
     fn handle_message(&mut self, message: &NodeMessage) {
         self.source.handle_message(message);
-    }
-
-    fn for_each_param(&self, callback: &mut dyn FnMut(&RenderAudioParam)) {
-        callback(&self.offset);
     }
 
     fn take_ended_notification(&mut self) -> bool {
@@ -495,11 +482,6 @@ impl NodeProcessor for OscillatorRenderNode {
         }
     }
 
-    fn for_each_param(&self, callback: &mut dyn FnMut(&RenderAudioParam)) {
-        callback(&self.frequency);
-        callback(&self.detune);
-    }
-
     fn take_ended_notification(&mut self) -> bool {
         self.source.take_ended_notification()
     }
@@ -521,8 +503,22 @@ struct AudioBufferSourceRenderNode {
 
     // Playback position within the buffer contents, in buffer sample frames.
     playhead: f64,
-    playhead_valid: bool,
+    entered_loop: bool,
+    pending_step: Option<f64>,
     played_time: f64,
+}
+
+fn advance_loop(position: f64, step: f64, start: f64, end: f64) -> f64 {
+    let next = position + step;
+    if next < end && (next >= start || step >= 0.) {
+        return next;
+    }
+
+    // A large step can lose the playhead's entire offset within the loop if we add it before taking the remainder.
+    let length = end - start;
+    let phase = ((position - start) % length + step % length).rem_euclid(length);
+    let wrapped = start + phase;
+    if wrapped < end { wrapped } else { start }
 }
 
 impl AudioBufferSourceRenderNode {
@@ -530,11 +526,7 @@ impl AudioBufferSourceRenderNode {
         let samples = &self.buffer.as_ref().unwrap().channels[channel];
         let index = playhead_frames.floor() as i64;
         let fraction = (playhead_frames - index as f64) as f32;
-        let sample_at = |mut sample_index: i64| -> f32 {
-            // When looping, interpolation across the loop end wraps around to the loop start.
-            if self.r#loop && sample_index >= loop_end_frame as i64 && loop_end_frame > loop_start_frame {
-                sample_index -= (loop_end_frame - loop_start_frame) as i64;
-            }
+        let sample_at = |sample_index: i64| -> f32 {
             if sample_index < 0 || sample_index >= samples.len() as i64 {
                 return 0.;
             }
@@ -544,14 +536,22 @@ impl AudioBufferSourceRenderNode {
             return sample_at(index);
         }
 
+        // A loop of at most one frame has no other frame to interpolate toward.
+        let in_loop = self.r#loop && playhead_frames < loop_end_frame && loop_end_frame - loop_start_frame > 1.;
         // Past the last frame there is nothing to interpolate toward, so the slope leading into it is continued instead.
-        if !self.r#loop && index == samples.len() as i64 - 1 {
+        if !in_loop && index == samples.len() as i64 - 1 {
             if index == 0 {
                 return sample_at(index);
             }
             return sample_at(index) + fraction * (sample_at(index) - sample_at(index - 1));
         }
-        sample_at(index) + fraction * (sample_at(index + 1) - sample_at(index))
+
+        // When looping, interpolation across the loop end wraps around to the loop start.
+        let mut next_index = index + 1;
+        if in_loop && next_index as f64 >= loop_end_frame {
+            next_index = (playhead_frames + 1. - (loop_end_frame - loop_start_frame)).floor() as i64;
+        }
+        sample_at(index) + fraction * (sample_at(next_index) - sample_at(index))
     }
 
     // https://webaudio.github.io/web-audio-api/#playback-AudioBufferSourceNode
@@ -576,33 +576,48 @@ impl AudioBufferSourceRenderNode {
             let buffer = self.buffer.as_ref().unwrap();
             let buffer_sample_rate = f64::from(buffer.sample_rate);
             let playhead_increment = computed_playback_rate * buffer_sample_rate / context.sample_rate;
+            if !playhead_increment.is_finite() {
+                self.source.update_ended_state(context);
+                return;
+            }
             let buffer_length = buffer.length() as f64;
+            let plays_backward = playhead_increment < 0.;
 
             // NB: Determine the effective loop region, in buffer sample frames.
             // https://webaudio.github.io/web-audio-api/#dom-audiobuffersourcenode-loopstart
             let mut actual_loop_start = 0.;
             let mut actual_loop_end = buffer_length;
             if self.r#loop && self.loop_start >= 0. && self.loop_end > 0. && self.loop_start < self.loop_end {
-                actual_loop_start = cpp_min(self.loop_start * buffer_sample_rate, buffer_length);
-                actual_loop_end = cpp_min(self.loop_end * buffer_sample_rate, buffer_length);
+                let start = self.loop_start * buffer_sample_rate;
+                let end = cpp_min(self.loop_end * buffer_sample_rate, buffer_length);
+                if start < end {
+                    actual_loop_start = start;
+                    actual_loop_end = end;
+                }
             }
+            let looping = self.r#loop && actual_loop_end > actual_loop_start;
             for frame in 0..context.quantum_size {
                 let frame_time = context.frame_time(frame);
                 if !self.source.is_active_at(frame_time) {
                     continue;
                 }
-                if !self.playhead_valid {
+                let step = if let Some(step) = self.pending_step {
+                    step
+                } else {
                     // NB: Playback begins at the given offset, corrected for the source starting between two sample frames.
-                    self.playhead = self.offset * buffer_sample_rate;
-                    if self.r#loop {
-                        self.playhead = cpp_min(self.playhead, actual_loop_end);
+                    self.entered_loop = !plays_backward;
+                    self.playhead = if plays_backward {
+                        cpp_min(self.offset * buffer_sample_rate, buffer_length).max(actual_loop_start)
                     } else {
-                        self.playhead = cpp_min(self.playhead, buffer_length);
-                    }
-                    self.playhead +=
+                        cpp_min(self.offset * buffer_sample_rate, actual_loop_end)
+                    };
+                    let correction =
                         (frame_time - self.source.start_time.unwrap()) * computed_playback_rate * buffer_sample_rate;
-                    self.playhead_valid = true;
-                }
+                    if !correction.is_finite() {
+                        break;
+                    }
+                    correction
+                };
 
                 // NB: A half-frame tolerance prevents rounding error in played_time from extending playback by one frame.
                 let frame_consumption = computed_playback_rate.abs() / context.sample_rate;
@@ -613,17 +628,18 @@ impl AudioBufferSourceRenderNode {
                     self.source.content_ended = true;
                     continue;
                 }
-                if self.r#loop {
-                    let loop_duration = actual_loop_end - actual_loop_start;
-                    if loop_duration > 0. {
-                        while self.playhead >= actual_loop_end {
-                            self.playhead -= loop_duration;
-                        }
-                        while self.playhead < actual_loop_start && playhead_increment < 0. {
-                            self.playhead += loop_duration;
-                        }
-                    }
-                } else if self.playhead >= buffer_length || (playhead_increment < 0. && self.playhead < 0.) {
+                // The step belongs to the preceding sample, but the loop boundaries belong to this one.
+                let next_playhead = self.playhead + step;
+                self.entered_loop =
+                    looping && (self.entered_loop || playhead_increment > 0. || next_playhead < actual_loop_end);
+                self.playhead = if self.entered_loop {
+                    advance_loop(self.playhead, step, actual_loop_start, actual_loop_end)
+                } else {
+                    next_playhead
+                };
+                if !looping
+                    && ((plays_backward && self.playhead < 0.) || (!plays_backward && self.playhead >= buffer_length))
+                {
                     self.source.content_ended = true;
                     continue;
                 }
@@ -631,7 +647,7 @@ impl AudioBufferSourceRenderNode {
                     source_output.channel_mut(channel_index)[frame] =
                         self.sample_buffer(channel_index, self.playhead, actual_loop_start, actual_loop_end);
                 }
-                self.playhead += playhead_increment;
+                self.pending_step = Some(playhead_increment);
                 self.played_time += computed_playback_rate.abs() / context.sample_rate;
             }
             self.source.update_ended_state(context);
@@ -672,11 +688,6 @@ impl NodeProcessor for AudioBufferSourceRenderNode {
         }
     }
 
-    fn for_each_param(&self, callback: &mut dyn FnMut(&RenderAudioParam)) {
-        callback(&self.playback_rate);
-        callback(&self.detune);
-    }
-
     fn take_ended_notification(&mut self) -> bool {
         self.source.take_ended_notification()
     }
@@ -688,52 +699,87 @@ struct DelayRenderNode {
     delay_values: Vec<f32>,
     max_delay_time: f64,
     history: Vec<Vec<f32>>,
+    block_channels: Vec<usize>,
     write_index: usize,
+    tail_frames: usize,
+}
+
+impl DelayRenderNode {
+    fn process_delay(&mut self, input: &AudioBus, output: &mut AudioBus, sample_rate: f64, speakers: bool) {
+        let frames = input.frame_count();
+        let max_delay = (self.max_delay_time * sample_rate).ceil() as usize;
+        // Store a whole quantum before reading it, including when the delay is shorter than a quantum.
+        let capacity = max_delay.next_multiple_of(frames) + frames;
+        if self.block_channels.is_empty() {
+            self.block_channels.resize(capacity / frames, 1);
+        }
+        self.block_channels[self.write_index / frames] = input.channel_count();
+        while self.history.len() < input.channel_count() {
+            self.history.push(vec![0.; capacity]);
+        }
+        self.tail_frames = self.tail_frames.saturating_sub(frames);
+        for channel in 0..input.channel_count() {
+            let samples = input.channel(channel);
+            self.history[channel][self.write_index..self.write_index + frames].copy_from_slice(samples);
+            if let Some(last) = samples.iter().rposition(|&sample| sample != 0.) {
+                self.tail_frames = self.tail_frames.max(max_delay.saturating_sub(frames - 1 - last));
+            }
+        }
+
+        // https://webaudio.github.io/web-audio-api/#channels-tail-time
+        // A fractional delay can draw on two different layouts even for a single output frame.
+        let read = |frame: usize| {
+            let delay = clamp(f64::from(self.delay_values[frame]), 0., self.max_delay_time) * sample_rate;
+            let newer = (self.write_index + frame + capacity - delay as usize) % capacity;
+            let older = (newer + capacity - 1) % capacity;
+            (newer, older, delay.fract() as f32)
+        };
+        let mut channels = 1;
+        for frame in 0..frames {
+            let (newer, older, fraction) = read(frame);
+            channels = channels.max(self.block_channels[newer / frames]);
+            if fraction != 0. {
+                channels = channels.max(self.block_channels[older / frames]);
+            }
+        }
+
+        output.set_channel_count(channels);
+        for frame in 0..frames {
+            let (newer, older, fraction) = read(frame);
+            for channel in 0..channels {
+                let sample = |index: usize| {
+                    let count = self.block_channels[index / frames];
+                    AudioBus::upmix_channel(count, channels, channel, speakers)
+                        .map_or(0., |source| self.history[source][index])
+                };
+                let value = sample(newer);
+                output.channel_mut(channel)[frame] = if fraction == 0. {
+                    value
+                } else {
+                    value + fraction * (sample(older) - value)
+                };
+            }
+        }
+        self.write_index = (self.write_index + frames) % capacity;
+    }
 }
 
 impl NodeProcessor for DelayRenderNode {
     unsafe fn process(&mut self, data: &RenderNodeData, graph: &RenderGraph, context: &RenderContext) {
         unsafe {
-            let input = BusRef(data.pull_input(graph, context, 0).cast_mut());
+            let input = data.pull_input(graph, context, 0);
             self.delay_time.compute(graph, context, &mut self.delay_values);
-            let history_length = (self.max_delay_time * context.sample_rate).ceil() as usize + 2;
-            if self.history.len() != input.channel_count()
-                || (!self.history.is_empty() && self.history[0].len() != history_length)
-            {
-                self.history.resize_with(input.channel_count(), Vec::new);
-                for channel_history in &mut self.history {
-                    channel_history.clear();
-                    channel_history.resize(history_length, 0.);
-                }
-                self.write_index = 0;
-            }
-            let delay_output = BusRef(data.output(0));
-            delay_output.set_channel_count(input.channel_count());
-            for frame in 0..context.quantum_size {
-                let delay_seconds = clamp(f64::from(self.delay_values[frame]), 0., self.max_delay_time);
-                let delay_frames = delay_seconds * context.sample_rate;
-                for channel_index in 0..input.channel_count() {
-                    let channel_history = &mut self.history[channel_index];
-                    channel_history[self.write_index] = input.channel(channel_index)[frame];
-
-                    // Read with linear interpolation to support fractional delays.
-                    let mut read_position = self.write_index as f64 - delay_frames;
-                    while read_position < 0. {
-                        read_position += history_length as f64;
-                    }
-                    let read_index = read_position as usize;
-                    let fraction = (read_position - read_index as f64) as f32;
-                    let sample_a = channel_history[read_index % history_length];
-                    let sample_b = channel_history[(read_index + 1) % history_length];
-                    delay_output.channel_mut(channel_index)[frame] = sample_a + fraction * (sample_b - sample_a);
-                }
-                self.write_index = (self.write_index + 1) % history_length;
-            }
+            self.process_delay(
+                &*input,
+                &mut *data.output(0),
+                context.sample_rate,
+                data.channel_interpretation.get() == ChannelInterpretation::Speakers,
+            );
         }
     }
 
-    fn for_each_param(&self, callback: &mut dyn FnMut(&RenderAudioParam)) {
-        callback(&self.delay_time);
+    fn has_tail_remaining(&self) -> bool {
+        self.tail_frames > 0
     }
 }
 
@@ -797,10 +843,6 @@ impl NodeProcessor for StereoPannerRenderNode {
             }
         }
     }
-
-    fn for_each_param(&self, callback: &mut dyn FnMut(&RenderAudioParam)) {
-        callback(&self.pan);
-    }
 }
 
 // https://webaudio.github.io/web-audio-api/#ChannelSplitterNode
@@ -846,6 +888,11 @@ impl NodeProcessor for ChannelMergerRenderNode {
     }
 }
 
+// Recursive filters can ring indefinitely. Keep the history while it still represents a signal on the output bus.
+fn has_signal(sample: f64) -> bool {
+    sample.is_finite() && sample as f32 != 0.
+}
+
 #[derive(Default)]
 struct BiquadFilterState {
     x1: f64,
@@ -869,17 +916,16 @@ struct BiquadFilterRenderNode {
 }
 
 impl NodeProcessor for BiquadFilterRenderNode {
+    fn has_tail_remaining(&self) -> bool {
+        self.filter_states
+            .iter()
+            .any(|state| has_signal(state.x1) || has_signal(state.x2) || has_signal(state.y1) || has_signal(state.y2))
+    }
+
     fn handle_message(&mut self, message: &NodeMessage) {
         if let NodeMessage::SetBiquadFilterType(set_type) = message {
             self.r#type = set_type.r#type;
         }
-    }
-
-    fn for_each_param(&self, callback: &mut dyn FnMut(&RenderAudioParam)) {
-        callback(&self.frequency);
-        callback(&self.detune);
-        callback(&self.q);
-        callback(&self.gain);
     }
 
     unsafe fn process(&mut self, data: &RenderNodeData, graph: &RenderGraph, context: &RenderContext) {
@@ -954,7 +1000,23 @@ struct IIRFilterRenderNode {
     position: usize,
 }
 
+impl IIRFilterRenderNode {
+    const HISTORY_MASK: usize = 31;
+}
+
 impl NodeProcessor for IIRFilterRenderNode {
+    fn has_tail_remaining(&self) -> bool {
+        let order = |coefficients: &[f64]| coefficients.iter().rposition(|&c| c != 0.).unwrap_or(0);
+        let input_order = order(&self.feedforward);
+        let output_order = order(&self.feedback);
+        let has_history = |samples: &[f64; 32], order: usize| {
+            (1..=order).any(|age| has_signal(samples[self.position.wrapping_sub(age) & Self::HISTORY_MASK]))
+        };
+        self.filter_states
+            .iter()
+            .any(|state| has_history(&state.inputs, input_order) || has_history(&state.outputs, output_order))
+    }
+
     unsafe fn process(&mut self, data: &RenderNodeData, graph: &RenderGraph, context: &RenderContext) {
         unsafe {
             let input = BusRef(data.pull_input(graph, context, 0).cast_mut());
@@ -969,7 +1031,6 @@ impl NodeProcessor for IIRFilterRenderNode {
 
             // https://webaudio.github.io/web-audio-api/#IIRFilterNode-filter-definition
             // sum_{k=0}^{N} a_k y(n-k) = sum_{k=0}^{M} b_k x(n-k), where a_0 is 1 as the coefficients are normalized.
-            const HISTORY_MASK: usize = 31;
             for channel_index in 0..input.channel_count() {
                 let state = &mut self.filter_states[channel_index];
                 let input_samples = input.channel(channel_index);
@@ -979,18 +1040,18 @@ impl NodeProcessor for IIRFilterRenderNode {
                     let x = f64::from(input_samples[frame]);
                     let mut y = self.feedforward[0] * x;
                     for k in 1..self.feedforward.len() {
-                        y += self.feedforward[k] * state.inputs[position.wrapping_sub(k) & HISTORY_MASK];
+                        y += self.feedforward[k] * state.inputs[position.wrapping_sub(k) & Self::HISTORY_MASK];
                     }
                     for k in 1..self.feedback.len() {
-                        y -= self.feedback[k] * state.outputs[position.wrapping_sub(k) & HISTORY_MASK];
+                        y -= self.feedback[k] * state.outputs[position.wrapping_sub(k) & Self::HISTORY_MASK];
                     }
 
                     // NB: A decaying output would otherwise settle on subnormal numbers, which are slow to compute with.
                     if y.abs() < f64::MIN_POSITIVE {
                         y = 0.;
                     }
-                    state.inputs[position & HISTORY_MASK] = x;
-                    state.outputs[position & HISTORY_MASK] = y;
+                    state.inputs[position & Self::HISTORY_MASK] = x;
+                    state.outputs[position & Self::HISTORY_MASK] = y;
                     output_samples[frame] = y as f32;
                     position = position.wrapping_add(1);
                 }
@@ -1070,6 +1131,7 @@ impl HalfBandFilter {
 
 #[derive(Default)]
 struct WaveShaperChannelState {
+    tail_frames: usize,
     up_sampling_filters: [HalfBandFilter; 2],
     down_sampling_filters: [HalfBandFilter; 2],
 }
@@ -1127,6 +1189,12 @@ impl WaveShaperRenderNode {
 }
 
 impl NodeProcessor for WaveShaperRenderNode {
+    fn has_tail_remaining(&self) -> bool {
+        self.curve.is_some()
+            && self.oversample != OverSampleType::None
+            && self.channel_states.iter().any(|state| state.tail_frames > 0)
+    }
+
     fn handle_message(&mut self, message: &NodeMessage) {
         if let NodeMessage::SetWaveShaperParameters(parameters) = message {
             self.curve = parameters.curve.clone();
@@ -1145,6 +1213,14 @@ impl NodeProcessor for WaveShaperRenderNode {
                 self.channel_states
                     .resize_with(input.channel_count(), WaveShaperChannelState::default);
             }
+            // Each pair of FIR filters reaches back twice its order at the oversampled rate. Count from the
+            // input since the curve itself can produce a constant signal even with no input.
+            let order = HALF_BAND_FILTER_LENGTH - 1;
+            let tail_length = match self.oversample {
+                OverSampleType::None => 0,
+                OverSampleType::_2x => order,
+                OverSampleType::_4x => order + order / 2,
+            };
             for channel_index in 0..input.channel_count() {
                 let input_samples = &input.channel(channel_index)[..context.quantum_size];
                 let output_samples = &mut shaper_output.channel_mut(channel_index)[..context.quantum_size];
@@ -1154,6 +1230,16 @@ impl NodeProcessor for WaveShaperRenderNode {
                 if self.curve.is_none() {
                     output_samples.copy_from_slice(input_samples);
                     continue;
+                }
+                let state = &mut self.channel_states[channel_index];
+                state.tail_frames = state.tail_frames.saturating_sub(context.quantum_size);
+                if let Some(age) = input_samples
+                    .iter()
+                    .rev()
+                    .take(tail_length)
+                    .position(|&sample| sample != 0.)
+                {
+                    state.tail_frames = tail_length - age;
                 }
                 match self.oversample {
                     OverSampleType::None => {
@@ -1425,7 +1511,10 @@ struct ConvolverRenderNode {
     // The previous and the current quantum's samples for each input channel, which the direct convolution reaches back
     // into and which the transform consumes as a whole.
     window: [Vec<f32>; 2],
-    input_channel_count: usize,
+
+    // How many channels the history has. It stays stereo until the last stereo input no longer affects the output.
+    channel_count: usize,
+    quanta_since_stereo_input: usize,
     transform_real: Vec<f32>,
     transform_imag: Vec<f32>,
 
@@ -1438,19 +1527,17 @@ struct ConvolverRenderNode {
     silent_input_quanta: usize,
 }
 
-// Folds a second channel's history into the first the way down-mixing folds the channels themselves.
-fn average_history(into: &mut [f32], other: &[f32]) {
-    for index in 0..into.len() {
-        into[index] = 0.5 * (into[index] + other[index]);
-    }
-}
-
 impl NodeProcessor for ConvolverRenderNode {
     fn handle_message(&mut self, message: &NodeMessage) {
         if let NodeMessage::SetConvolverKernel(set_kernel) = message {
             self.kernel = set_kernel.kernel.clone();
             self.delay_line = set_kernel.delay_line.clone();
             self.delay_line_index = 0;
+
+            // The new delay line is empty, so only the last quantum of input is left.
+            if self.quanta_since_stereo_input > 0 {
+                self.channel_count = 1;
+            }
         }
     }
 
@@ -1474,37 +1561,58 @@ impl NodeProcessor for ConvolverRenderNode {
                 0
             };
             let convolver_output = BusRef(data.output(0));
-            let input_channel_count = input
-                .channel_count()
-                .min(super::convolver_kernel::ConvolverDelayLine::MAX_CHANNEL_COUNT);
 
-            // Mix the history the same way the input itself is mixed, so that the tail of the impulse response keeps playing
-            // across a change in the number of input channels.
-            // https://webaudio.github.io/web-audio-api/#channel-up-mixing-and-down-mixing
-            if self.input_channel_count == 1 && input_channel_count == 2 {
+            // https://webaudio.github.io/web-audio-api/#channels-tail-time
+            // When there is a decrease in input channel count, the change in output channel count MUST happen when the
+            // input that was received with greater channel count no longer affects the output.
+            // For other AudioNodes that have a tail-time, the number of output channels MUST increase immediately.
+            let input_is_stereo = input.channel_count() > 1;
+            self.quanta_since_stereo_input = if input_is_stereo {
+                0
+            } else {
+                self.quanta_since_stereo_input.saturating_add(1)
+            };
+            let tail_quantum_count = self.kernel.as_ref().map_or(0, |kernel| kernel.tail_quantum_count());
+            let channel_count = if input_is_stereo
+                || (self.channel_count == 2 && self.quanta_since_stereo_input <= tail_quantum_count)
+            {
+                2
+            } else {
+                1
+            };
+
+            // A mono impulse response gives mono output for mono input, which is then up-mixed like any other. The other
+            // impulse responses take both of their input channels from mono input.
+            let mono_input_fills_right_channel = data.channel_interpretation.get() == ChannelInterpretation::Speakers
+                || self.kernel.as_ref().is_some_and(|kernel| kernel.channel_count() > 1);
+            if self.channel_count == 1 && channel_count == 2 {
+                let fill_right = |left: &[f32], right: &mut [f32]| {
+                    if mono_input_fills_right_channel {
+                        right.copy_from_slice(left);
+                    } else {
+                        right.fill(0.);
+                    }
+                };
                 let [left, right] = &mut self.window;
-                right.copy_from_slice(left);
+                fill_right(left, right);
                 if let Some(delay_line) = &self.delay_line {
-                    delay_line.real_shared(1).copy_from_slice(delay_line.real_shared(0));
-                    delay_line.imag_shared(1).copy_from_slice(delay_line.imag_shared(0));
-                }
-            } else if self.input_channel_count == 2 && input_channel_count == 1 {
-                let [left, right] = &mut self.window;
-                average_history(left, right);
-                if let Some(delay_line) = &self.delay_line {
-                    average_history(delay_line.real_shared(0), delay_line.real_shared(1));
-                    average_history(delay_line.imag_shared(0), delay_line.imag_shared(1));
+                    fill_right(delay_line.real_shared(0), delay_line.real_shared(1));
+                    fill_right(delay_line.imag_shared(0), delay_line.imag_shared(1));
                 }
             }
-            self.input_channel_count = input_channel_count;
+            self.channel_count = channel_count;
             let partition_size = context.quantum_size;
-            for channel in 0..input_channel_count {
+            for channel in 0..channel_count {
                 // Slide this quantum's samples into the window, dropping the oldest half.
                 let window = &mut self.window[channel];
-                let input_samples = input.channel(channel);
-                for frame in 0..partition_size {
-                    window[frame] = window[partition_size + frame];
-                    window[partition_size + frame] = input_samples[frame];
+                window.copy_within(partition_size.., 0);
+                let newest = &mut window[partition_size..];
+                if channel == 0 || input_is_stereo {
+                    newest.copy_from_slice(&input.channel(channel)[..partition_size]);
+                } else if mono_input_fills_right_channel {
+                    newest.copy_from_slice(&input.channel(0)[..partition_size]);
+                } else {
+                    newest.fill(0.);
                 }
             }
             let Some(kernel) = &self.kernel else {
@@ -1513,12 +1621,12 @@ impl NodeProcessor for ConvolverRenderNode {
                 return;
             };
             let transform_size = self.fft.size();
-            let partition_count = kernel.partition_count();
             let delay_line = self.delay_line.as_ref().unwrap();
             let delay_line_length = delay_line.length();
+            let partition_count = kernel.partition_count();
             let bin_count = kernel.bin_count();
             if partition_count > 0 {
-                for channel in 0..input_channel_count {
+                for channel in 0..channel_count {
                     let window = &self.window[channel];
                     for frame in 0..transform_size {
                         self.transform_real[frame] = window[frame];
@@ -1540,7 +1648,7 @@ impl NodeProcessor for ConvolverRenderNode {
             }
 
             // https://webaudio.github.io/web-audio-api/#Convolution-channel-configurations
-            let right_channel = if input_channel_count > 1 { 1 } else { 0 };
+            let right_channel = if channel_count > 1 { 1 } else { 0 };
             let mut routes = [Route::default(); 4];
             let mut route_count = 0;
             match kernel.channel_count() {
@@ -1551,7 +1659,7 @@ impl NodeProcessor for ConvolverRenderNode {
                         output_channel: 0,
                     };
                     route_count += 1;
-                    if input_channel_count > 1 {
+                    if channel_count > 1 {
                         routes[route_count] = Route {
                             input_channel: 1,
                             kernel_channel: 0,
@@ -1602,7 +1710,7 @@ impl NodeProcessor for ConvolverRenderNode {
                 }
                 _ => unreachable!(),
             }
-            let output_channel_count = if kernel.channel_count() == 1 && input_channel_count == 1 {
+            let output_channel_count = if kernel.channel_count() == 1 && channel_count == 1 {
                 1
             } else {
                 2
@@ -1717,24 +1825,6 @@ impl NodeProcessor for PannerRenderNode {
         if let NodeMessage::SetPannerParameters(parameters) = message {
             self.config = *parameters;
         }
-    }
-
-    fn for_each_param(&self, callback: &mut dyn FnMut(&RenderAudioParam)) {
-        callback(&self.params.position_x);
-        callback(&self.params.position_y);
-        callback(&self.params.position_z);
-        callback(&self.params.orientation_x);
-        callback(&self.params.orientation_y);
-        callback(&self.params.orientation_z);
-        callback(&self.listener_params.position_x);
-        callback(&self.listener_params.position_y);
-        callback(&self.listener_params.position_z);
-        callback(&self.listener_params.forward_x);
-        callback(&self.listener_params.forward_y);
-        callback(&self.listener_params.forward_z);
-        callback(&self.listener_params.up_x);
-        callback(&self.listener_params.up_y);
-        callback(&self.listener_params.up_z);
     }
 
     // https://webaudio.github.io/web-audio-api/#Spatialization
@@ -1939,7 +2029,8 @@ pub fn create_audio_buffer_source_render_node(
             offset: 0.,
             duration: None,
             playhead: 0.,
-            playhead_valid: false,
+            entered_loop: false,
+            pending_step: None,
             played_time: 0.,
         },
     )
@@ -1960,7 +2051,9 @@ pub fn create_delay_render_node(
             delay_values: vec![0.; quantum_size],
             max_delay_time,
             history: Vec::new(),
+            block_channels: Vec::new(),
             write_index: 0,
+            tail_frames: 0,
         },
     )
 }
@@ -2079,7 +2172,8 @@ pub fn create_convolver_render_node(node_id: u64, quantum_size: usize) -> Box<No
             delay_line: None,
             delay_line_index: 0,
             window: std::array::from_fn(|_| vec![0.; 2 * quantum_size]),
-            input_channel_count: 0,
+            channel_count: 0,
+            quanta_since_stereo_input: 0,
             transform_real: vec![0.; 2 * quantum_size],
             transform_imag: vec![0.; 2 * quantum_size],
             accumulator_real: vec![0.; quantum_size + 1],

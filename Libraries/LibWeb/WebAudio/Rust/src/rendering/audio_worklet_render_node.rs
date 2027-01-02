@@ -22,12 +22,6 @@ struct AudioWorkletRenderNode {
 }
 
 impl NodeProcessor for AudioWorkletRenderNode {
-    fn for_each_param(&self, callback: &mut dyn FnMut(&RenderAudioParam)) {
-        for param in &self.params {
-            callback(param);
-        }
-    }
-
     unsafe fn process(&mut self, data: &RenderNodeData, graph: &RenderGraph, context: &RenderContext) {
         unsafe {
             // A failed (processor threw) or shut-down (node finalized / context closed) worklet renders

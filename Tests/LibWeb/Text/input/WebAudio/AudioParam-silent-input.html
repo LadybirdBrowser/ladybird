@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const rate = 32768;
+        const context = new OfflineAudioContext(2, 1024, rate);
+        const checks = [];
+        function automate(object, names, end = 0.25) {
+            for (const name of names) {
+                const param = object[name];
+                param.setValueAtTime(0.5, 0);
+                param.linearRampToValueAtTime(end, 512 / rate);
+                checks.push([object.constructor.name, name, param, end]);
+            }
+        }
+        const listenerOnly = new OfflineAudioContext(1, 1024, rate);
+        listenerOnly.listener.positionX.setValueAtTime(1, 128 / rate);
+        await listenerOnly.startRendering();
+        println(listenerOnly.listener.positionX.value);
+        const listener = context.listener;
+        automate(listener, ["positionX", "positionY", "positionZ", "forwardX", "forwardY", "forwardZ", "upX", "upY", "upZ"]);
+        const gain = context.createGain();
+        gain.connect(context.destination);
+        automate(gain, ["gain"]);
+        const disconnected = context.createGain();
+        disconnected.gain.automationRate = "k-rate";
+        automate(disconnected, ["gain"]);
+        const silent = new ConstantSourceNode(context, { offset: 0 });
+        const stereo = context.createStereoPanner();
+        silent.connect(stereo).connect(context.destination);
+        silent.start();
+        automate(stereo, ["pan"]);
+        const compressor = context.createDynamicsCompressor();
+        compressor.connect(context.destination);
+        automate(compressor, ["attack", "release", "knee"]);
+        automate(compressor, ["ratio"], 4);
+        automate(compressor, ["threshold"], -12);
+        const ended = new ConstantSourceNode(context);
+        ended.connect(gain);
+        ended.start();
+        ended.stop(128 / rate);
+        automate(ended, ["offset"]);
+        const panner = context.createPanner();
+        panner.connect(context.destination);
+        automate(panner, ["positionX", "positionY", "positionZ", "orientationX", "orientationY", "orientationZ"]);
+        await context.startRendering();
+        for (const [type, name, param, end] of checks) {
+            if (param.value !== end)
+                println(type + "." + name + ": " + param.value);
+        }
+        println("Checked " + checks.length + " parameters");
+    });
+</script>

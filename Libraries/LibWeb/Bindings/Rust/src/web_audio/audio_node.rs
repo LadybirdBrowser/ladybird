@@ -212,6 +212,7 @@ impl AudioNode {
             .iter()
             .map(|connection| OutgoingParamConnection {
                 destination: Arc::clone(connection.destination_param.render_param()),
+                owner: connection.destination_param.owner_node_id(),
                 output_index: connection.output as usize,
             })
             .collect();

@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use std::sync::atomic::{AtomicPtr, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ak::math;
@@ -110,6 +110,7 @@ pub struct AudioParamTimeline {
     writer: Mutex<TimelineWriter>,
     published: AtomicPtr<TimelineState>,
     readers: AtomicUsize,
+    has_events: AtomicBool,
 
     // The high bits identify the snapshot allowed to publish the low bits of [[current value]].
     current_value: AtomicU64,
@@ -139,6 +140,7 @@ impl AudioParamTimeline {
             }),
             published,
             readers: AtomicUsize::new(0),
+            has_events: AtomicBool::new(false),
             current_value: AtomicU64::new(u64::from(default_value.to_bits())),
         }
     }
@@ -149,6 +151,10 @@ impl AudioParamTimeline {
 
     pub fn current_value(&self) -> f32 {
         f32::from_bits(self.current_value.load(Ordering::Relaxed) as u32)
+    }
+
+    pub(crate) fn has_events(&self) -> bool {
+        self.has_events.load(Ordering::Acquire)
     }
 
     fn edit<R>(&self, current_value: Option<f32>, edit: impl FnOnce(&mut TimelineState, f32) -> R) -> R {
@@ -173,6 +179,10 @@ impl AudioParamTimeline {
         writer.state.generation = generation;
         let snapshot = Box::into_raw(Box::new(writer.state.clone()));
         let previous = self.published.swap(snapshot, Ordering::SeqCst);
+        // An empty timeline already has its fallback value in the current value slot.
+        let has_events = !writer.state.automation_events.is_empty();
+        debug_assert!(has_events || self.current_value().to_bits() == writer.state.fallback_value.to_bits());
+        self.has_events.store(has_events, Ordering::Release);
         writer.retired.push(RetiredSnapshot(previous));
         // A reader entering after this check can only load the new publication.
         if self.readers.load(Ordering::SeqCst) == 0 {
@@ -186,8 +196,14 @@ impl AudioParamTimeline {
         // Setting this attribute has the effect of assigning the requested value to the [[current value]] slot, and calling
         // the setValueAtTime() method with the current AudioContext's currentTime and [[current value]].
         self.edit(Some(value), |state, _| {
-            state.fallback_value = value;
             state.remove_events_that_ended_before(current_time);
+            if state
+                .automation_events
+                .first()
+                .is_none_or(|event| event.time >= current_time)
+            {
+                state.fallback_value = value;
+            }
             state.insert_event(AutomationEvent {
                 time: current_time,
                 parameterization: Parameterization::SetValue { value },
@@ -343,18 +359,14 @@ impl AudioParamTimeline {
                 .automation_events
                 .partition_point(|event| event.time < cancel_time);
 
-            // Any active automations whose event time is less than cancelTime are also cancelled. A SetTarget remains active
-            // until the next event, while a SetValueCurve is active through the end of its duration.
-            if first_event_to_remove > 0 {
-                let previous_event = &state.automation_events[first_event_to_remove - 1];
-                let is_active_automation = match &previous_event.parameterization {
-                    Parameterization::SetTarget { .. } => true,
-                    Parameterization::SetValueCurve { duration, .. } => cancel_time <= previous_event.time + duration,
-                    _ => false,
-                };
-                if is_active_automation {
-                    first_event_to_remove -= 1;
-                }
+            // https://webaudio.github.io/web-audio-api/#dom-audioparam-cancelscheduledvalues
+            // AD-HOC: The spec cancels active automations too, but canceling a target that already started would
+            // interrupt fades that pages expect to continue until the next event.
+            if let Some(previous) = state.automation_events[..first_event_to_remove].last()
+                && let Parameterization::SetValueCurve { duration, .. } = &previous.parameterization
+                && cancel_time <= previous.time + duration
+            {
+                first_event_to_remove -= 1;
             }
 
             if first_event_to_remove < state.automation_events.len() {
@@ -667,20 +679,21 @@ impl TimelineState {
             return;
         }
 
-        // NB: A SetTarget starts from the value of the events before it, see event_value_at_time(). Cancellation can also
-        //     remove a SetTarget or a SetValueCurve that is still active, which reveals the events before it.
         let mut first_event_to_keep = first_event_index_at_or_after_current_time - 1;
         while first_event_to_keep > 0 {
             let event = &self.automation_events[first_event_to_keep];
-            let may_reveal_previous_event = match &event.parameterization {
-                Parameterization::SetTarget { .. } => true,
-                Parameterization::SetValueCurve { duration, .. } => current_time <= event.time + duration,
-                _ => false,
-            };
-            if !may_reveal_previous_event {
-                break;
+            match &event.parameterization {
+                Parameterization::SetValueCurve { duration, .. } if current_time <= event.time + duration => {
+                    first_event_to_keep -= 1;
+                }
+                Parameterization::SetTarget { .. } => {
+                    // A past target can't be canceled, so only its starting value can still affect the timeline.
+                    self.fallback_value =
+                        self.event_value_at_time(self.fallback_value, first_event_to_keep - 1, event.time);
+                    break;
+                }
+                _ => break,
             }
-            first_event_to_keep -= 1;
         }
         self.automation_events.drain(..first_event_to_keep);
     }
@@ -753,7 +766,7 @@ mod tests {
             timeline.linear_ramp_to_value_at_time(6., 5., 3., value_of_targets),
             InsertResult::Success
         );
-        assert_eq!(timeline.snapshot().automation_events.len(), 4);
+        assert_eq!(timeline.snapshot().automation_events.len(), 3);
         assert_eq!(timeline.value_at_time(3.), value_of_targets);
 
         for frame in 0..1000 {
@@ -763,6 +776,38 @@ mod tests {
             assert_eq!(timeline.current_value(), frame as f32);
         }
         assert_eq!(timeline.snapshot().automation_events.len(), 2);
+    }
+
+    #[test]
+    fn cancellation_preserves_a_running_target_even_after_a_hold() {
+        let timeline = AudioParamTimeline::new(1.);
+        assert_eq!(timeline.set_target_at_time(0., 1., 1.), InsertResult::Success);
+        let before = timeline.value_at_time(1.5);
+        let at_cancel = timeline.value_at_time(2.);
+        let after = timeline.value_at_time(3.);
+        timeline.cancel_and_hold_at_time(2.);
+        assert_eq!(timeline.value_at_time(1.5), before);
+        assert_eq!(timeline.value_at_time(3.), at_cancel);
+        timeline.cancel_scheduled_values(2.);
+        assert_eq!(timeline.value_at_time(3.), after);
+        timeline.cancel_scheduled_values(1.);
+        assert_eq!(timeline.value_at_time(3.), 1.);
+    }
+
+    #[test]
+    fn cancellation_after_pruning_keeps_the_targets_starting_value() {
+        let timeline = AudioParamTimeline::new(1.);
+        for i in 0..10 {
+            assert_eq!(
+                timeline.set_target_at_time(i as f32, f64::from(i), 1.),
+                InsertResult::Success
+            );
+        }
+        let after = timeline.value_at_time(12.);
+        assert_eq!(timeline.set_value(50., 10.), InsertResult::Success);
+        assert_eq!(timeline.snapshot().automation_events.len(), 2);
+        timeline.cancel_scheduled_values(10.);
+        assert_eq!(timeline.value_at_time(12.), after);
     }
 
     #[test]
