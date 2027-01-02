@@ -254,6 +254,33 @@ def test_crash_recovery(ladybird_binary, profile, server):
         stop(process)
 
 
+def test_breakpoints_in_the_next_page(ladybird_binary, profile, server):
+    source_url = f"http://127.0.0.1:{server.server_port}/before"
+    target_url = f"http://localhost:{server.server_port}/debugged"
+    process, _, client = launch(ladybird_binary, profile, source_url)
+    try:
+        wait_for_page(client, source_url, "/before 1")
+        watcher = client.watch_frame_targets()
+
+        def request(actor, kind, **arguments):
+            client.send({"to": actor, "type": kind, **arguments})
+            return client.receive_matching(lambda packet: packet.get("from") == actor and "type" not in packet)
+
+        request(watcher, "watchResources", resourceTypes=["thread-state"])
+        breakpoints = request(watcher, "getBreakpointListActor")["breakpointList"]
+        reply = request(breakpoints, "setBreakpoint", location={"sourceUrl": target_url, "line": 1})
+        assert "error" not in reply, reply
+
+        client.submit(f"setTimeout(() => location.href = {json.dumps(target_url)}, 0)")
+        states = client.receive_matching(lambda packet: "thread-state" in json.dumps(packet.get("array", [])))
+        assert '"paused"' in json.dumps(states), states
+        assert '"type": "breakpoint"' in json.dumps(states), states
+        print("PASS: A breakpoint holds for the first script of a page in another process")
+    finally:
+        client.close()
+        stop(process)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("ladybird_binary")
@@ -265,6 +292,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix="ladybird-devtools-") as directory:
             test_cross_site_navigation(ladybird_binary, Path(directory) / "navigation", server)
             test_crash_recovery(ladybird_binary, Path(directory) / "crash", server)
+            test_breakpoints_in_the_next_page(ladybird_binary, Path(directory) / "breakpoints", server)
     finally:
         server.shutdown()
         server.server_close()

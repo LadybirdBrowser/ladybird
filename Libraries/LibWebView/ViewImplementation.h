@@ -262,6 +262,8 @@ public:
     // what the UI decides for the tab. A page that displays the tab gets its viewport and focus on top of that.
     virtual void prepare_page_for_navigable(WebContentPage&);
     void prepare_page_for_tab(WebContentPage&);
+    // The page's process has the isolation key of the document by then, and has run none of its scripts.
+    void did_choose_page_to_display_document(Badge<CanonicalNavigable>, WebContentPage&);
     void did_change_display_page(Badge<CanonicalNavigable>, RefPtr<WebContentPage> previous_page);
     void did_cancel_loading(Badge<CanonicalNavigable>, bool canceled_navigation);
     void did_stop_loading(Badge<CanonicalTraversable>, bool stopped_navigation);
@@ -1135,6 +1137,7 @@ protected:
     void send_viewport_to_page(WebContentPage&);
     void cancel_page_requests();
     void end_requests_after_window_close();
+    void send_debugger_state_to_page(WebContentPage&);
     void set_debugger_paused(bool);
     bool handle_picture_in_picture_controls_mouse_event(Web::MouseEvent const&);
     void set_picture_in_picture_controls_shown(bool);
@@ -1399,6 +1402,14 @@ protected:
     Optional<Web::HTML::CrossProcessId> m_history_input_document_id;
     size_t m_history_input_step_index { 0 };
     bool m_debugger_is_attached { false };
+    // What the next page of the tab needs to know before its first script, for as long as the debugger is attached.
+    struct DebuggerBreakpoint {
+        DebuggerBreakpointLocation location;
+        DebuggerBreakpointOptions options;
+    };
+    Optional<DebuggerConfiguration> m_debugger_configuration;
+    Vector<DebuggerBreakpoint> m_debugger_breakpoints;
+    HashMap<Utf16String, DebuggerBlackboxState> m_debugger_blackboxing;
     bool m_debugger_paused { false };
     // The page was paused when the tab was asked to leave it. It must run to do so, and not pause again until then.
     bool m_is_leaving_paused_page { false };

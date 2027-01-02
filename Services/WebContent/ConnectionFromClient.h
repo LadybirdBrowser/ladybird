@@ -90,6 +90,7 @@ public:
 
     Queue<Web::QueuedInputEvent>& input_event_queue() { return m_input_event_queue; }
     void finish_key_events_for_closed_page(Web::PageId);
+    void page_did_close(PageClient&);
 
     void pump_and_dispatch_gamepad_events();
 

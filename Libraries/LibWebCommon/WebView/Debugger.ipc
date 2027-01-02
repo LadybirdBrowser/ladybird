@@ -3,6 +3,35 @@
 #include <LibWebCommon/WebView/Debugger.h>
 
 [ExistingCpp]
+enum WebView::DebuggerPauseReason : u8 {
+    Breakpoint,
+    BreakpointConditionThrown,
+    DebuggerStatement,
+    Entry,
+    Exception,
+    ResumeLimit,
+}
+
+[ExistingCpp]
+enum WebView::DebuggerValueType : u8 {
+    Undefined,
+    Null,
+    Boolean,
+    Number,
+    String,
+    BigInt,
+    Object,
+    Uninitialized,
+}
+
+[ExistingCpp]
+enum WebView::DebuggerEnvironmentType : u8 {
+    Block,
+    Function,
+    Object,
+}
+
+[ExistingCpp]
 struct WebView::DebuggerConfiguration {
     bool ignore_caught_exceptions;
     bool pause_on_exceptions;

@@ -1697,6 +1697,7 @@ void PageClient::page_did_close()
         --s_pages_with_devtools_client;
         update_keeps_long_stack_traces();
     }
+    client().page_did_close(*this);
 
     // NOTE: This only removes the strong reference the PageHost has for this PageClient.
     //       It will be GC'd 'later'.

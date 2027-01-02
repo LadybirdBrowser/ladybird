@@ -1095,6 +1095,13 @@ void ConnectionFromClient::finish_key_events_for_closed_page(Web::PageId page_id
     dispatch_ready_input();
 }
 
+void ConnectionFromClient::page_did_close(PageClient& page)
+{
+    // NB: A page that stayed attached would keep the scripts of every other page here in debug mode.
+    if (m_devtools_debugger)
+        m_devtools_debugger->detach(page);
+}
+
 void ConnectionFromClient::finish_keyboard_scroll(u64 dispatch_id, KeyboardScrollResult result)
 {
     if (dispatch_id < m_next_keyboard_dispatch_id)

@@ -3534,19 +3534,60 @@ void ViewImplementation::attach_debugger(DevTools::DevToolsDelegate::OnDebuggerP
     page().async_attach_debugger();
 }
 
+void ViewImplementation::send_debugger_state_to_page(WebContentPage& page)
+{
+    if (!m_debugger_is_attached)
+        return;
+    // NB: The tools of a website may not follow the tab to such a page, and breakpoints can have code to run in it. A
+    //     client that may follow attaches the debugger again once the tab displays the page.
+    if (auto const& key = page.client().isolation_key(); key.has_value() && key->is_privileged())
+        return;
+
+    page.async_attach_debugger();
+    if (m_debugger_configuration.has_value())
+        page.async_configure_debugger(*m_debugger_configuration);
+    for (auto const& [url, state] : m_debugger_blackboxing) {
+        if (!state.fully_blackboxed) {
+            page.async_update_debugger_blackboxing(url, state.blackboxed_ranges, DebuggerBlackboxingOperation::Blackbox);
+            continue;
+        }
+        page.async_update_debugger_blackboxing(url, {}, DebuggerBlackboxingOperation::Blackbox);
+        if (!state.unblackboxed_ranges.is_empty())
+            page.async_update_debugger_blackboxing(url, state.unblackboxed_ranges, DebuggerBlackboxingOperation::Unblackbox);
+    }
+    for (auto const& breakpoint : m_debugger_breakpoints) {
+        // NB: The same source has another ID in another page, where only its name can find it.
+        if (breakpoint.location.filename.is_empty())
+            continue;
+        auto location = breakpoint.location;
+        location.source_id = {};
+        page.async_set_debugger_breakpoint(move(location), breakpoint.options, m_debugger_requests.track([](IPC::ReplyOr<bool>) { }));
+    }
+}
+
 void ViewImplementation::configure_debugger(DebuggerConfiguration configuration)
 {
+    m_debugger_configuration = configuration;
     page().async_configure_debugger(configuration);
 }
 
 void ViewImplementation::detach_debugger()
 {
-    m_debugger_requests.cancel_all();
     m_debugger_is_attached = false;
+    m_debugger_requests.cancel_all();
+    m_debugger_configuration.clear();
+    m_debugger_breakpoints.clear();
+    m_debugger_blackboxing.clear();
     m_is_leaving_paused_page = false;
     on_debugger_paused = nullptr;
     on_debugger_resumed = nullptr;
-    page().async_detach_debugger();
+
+    // NB: A page that was to host a document of the tab can have the debugger too, even if it never came to display it.
+    WebContentClient::for_each_client([&](WebContentClient& client) {
+        if (auto page = client.page_for_traversable(traversable()))
+            page->async_detach_debugger();
+        return IterationDecision::Continue;
+    });
 }
 
 void ViewImplementation::interrupt_debugger()
@@ -3971,23 +4012,39 @@ void ViewImplementation::tell_of_compositor_layers_with_owners_of_nodes()
 
 void ViewImplementation::update_debugger_blackboxing(Utf16String url, Vector<DebuggerBlackboxRange> ranges, DebuggerBlackboxingOperation operation)
 {
+    auto& state = m_debugger_blackboxing.ensure(url);
+    state.update(ranges, operation);
+    if (state.is_empty())
+        m_debugger_blackboxing.remove(url);
     page().async_update_debugger_blackboxing(move(url), move(ranges), operation);
 }
 
 void ViewImplementation::set_debugger_breakpoint(DebuggerBreakpointLocation location, DebuggerBreakpointOptions options, DevTools::DevToolsDelegate::OnDebuggerBreakpointOperationComplete on_complete)
 {
-    page().async_set_debugger_breakpoint(move(location), move(options), m_debugger_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<bool> reply) {
-        if (reply.is_error())
+    page().async_set_debugger_breakpoint(location, options, m_debugger_requests.track([this, location, options, on_complete = move(on_complete)](IPC::ReplyOr<bool> reply) mutable {
+        // NB: If the page went away meanwhile, the next one still gets a breakpoint that it can find the source of.
+        auto is_for_next_page = reply.is_error() && m_debugger_is_attached && !location.filename.is_empty();
+        if (reply.is_error() && !is_for_next_page) {
             on_complete(IPC::error_from_reply_error(reply.error()));
-        else if (!reply.value())
+            return;
+        }
+        if (!reply.is_error() && !reply.value()) {
             on_complete(Error::from_string_literal("Debugger breakpoint operation failed"));
-        else
-            on_complete({});
+            return;
+        }
+        m_debugger_breakpoints.remove_all_matching([&](auto const& breakpoint) {
+            return breakpoint.location.represents_same_breakpoint_as(location);
+        });
+        m_debugger_breakpoints.append({ move(location), move(options) });
+        on_complete({});
     }));
 }
 
 void ViewImplementation::remove_debugger_breakpoint(DebuggerBreakpointLocation location, DevTools::DevToolsDelegate::OnDebuggerBreakpointOperationComplete on_complete)
 {
+    m_debugger_breakpoints.remove_all_matching([&](auto const& breakpoint) {
+        return breakpoint.location.represents_same_breakpoint_as(location);
+    });
     page().async_remove_debugger_breakpoint(move(location), m_debugger_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<bool> reply) {
         if (reply.is_error())
             on_complete(IPC::error_from_reply_error(reply.error()));
@@ -5596,8 +5653,6 @@ void ViewImplementation::prepare_page_for_navigable(WebContentPage& page)
 {
     send_tab_state(page);
     page.async_set_document_cookie_version_buffer(m_document_cookie_version_buffer);
-    if (m_debugger_is_attached)
-        page.async_attach_debugger();
     // The page's sound plays while it hosts the tab's documents, unless the tab is muted.
     page.client().set_audio_playback_mute_state(page.id(), m_mute_state);
     page.client().authorize_audio_playback(page.id());
@@ -5626,6 +5681,14 @@ void ViewImplementation::prepare_page_for_tab(WebContentPage& page)
         m_page_host->view_prepared_page({}, page);
     send_viewport_to_page(page);
     Application::the().update_compositor_viewport(page.compositor_context_id(), viewport_size().to_type<int>(), m_device_pixel_ratio);
+}
+
+void ViewImplementation::did_choose_page_to_display_document(Badge<CanonicalNavigable>, WebContentPage& page)
+{
+    // NB: The page that displays the tab already has it. Setting the breakpoints again would only double them, as they
+    //     go by the names of their sources here.
+    if (traversable().display_page() != &page)
+        send_debugger_state_to_page(page);
 }
 
 void ViewImplementation::did_change_display_page(Badge<CanonicalNavigable>, RefPtr<WebContentPage> previous_page)
@@ -5658,16 +5721,18 @@ void ViewImplementation::display_page_changed(RefPtr<WebContentPage> previous_pa
     // NB: The nodes of the outgoing page mean nothing to another one.
     forget_inspected_element();
 
+    // NB: There is no previous page after a crash, which ends a pause too.
+    if (m_debugger_paused) {
+        set_debugger_paused(false);
+        if (on_debugger_resumed)
+            on_debugger_resumed();
+    }
+
     auto& page = this->page();
     if (previous_page) {
         // NB: The page has no hovered link and cannot clear the outgoing page's status label.
         if (on_link_unhover)
             on_link_unhover();
-        if (m_debugger_paused) {
-            set_debugger_paused(false);
-            if (on_debugger_resumed)
-                on_debugger_resumed();
-        }
         m_debugger_overlay_pointer_state.reset();
         reset_page_media_state();
 
@@ -5676,6 +5741,8 @@ void ViewImplementation::display_page_changed(RefPtr<WebContentPage> previous_pa
         if (previous_page->is_open()) {
             Application::the().update_compositor_context_visibility(previous_page->compositor_context_id(), Web::HTML::VisibilityState::Hidden);
             previous_page->async_set_has_devtools_client(false);
+            if (m_debugger_is_attached)
+                previous_page->async_detach_debugger();
             if (on_dom_changes_received)
                 previous_page->async_set_listen_for_dom_changes(false);
         }
@@ -6779,6 +6846,7 @@ bool ViewImplementation::create_page_for_lost_document()
         return false;
     }
     traversable().set_page_standing_in_for_lost_document({}, page.release_value());
+    send_debugger_state_to_page(this->page());
     display_page_changed({});
     return true;
 }

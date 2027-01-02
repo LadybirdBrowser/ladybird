@@ -1276,8 +1276,11 @@ void WebContentPage::did_add_devtools_source(Web::HTML::ScriptRegistryDescriptio
 
 void WebContentPage::did_pause_debugger(DebuggerPause pause)
 {
+    // NB: DevTools inspects the page that displays the tab, and no other, so nobody would let this one go on.
     if (displays_tab())
         view().did_pause_debugger({}, move(pause));
+    else
+        async_resume_debugger(DebuggerResumeMode::Continue);
 }
 
 void WebContentPage::did_resume_debugger()
