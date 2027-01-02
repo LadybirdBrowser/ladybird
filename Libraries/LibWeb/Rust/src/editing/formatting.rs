@@ -976,6 +976,11 @@ pub(crate) fn force_the_value(
         });
     }
 
+    // AD-HOC: wrap() can have removed node as an extraneous line break, and the steps below need its parent.
+    if node.parent().is_none() {
+        return;
+    }
+
     // 5. If node is invisible, abort this algorithm.
     if is_invisible_node(main_thread, node) {
         return;

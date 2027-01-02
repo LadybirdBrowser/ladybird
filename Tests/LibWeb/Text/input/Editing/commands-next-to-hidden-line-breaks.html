@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style id="sheet"></style>
+<div id="editor" contenteditable="true"></div>
+<script>
+    test(() => {
+        function run(css, html, command, value) {
+            sheet.textContent = css;
+            editor.innerHTML = html;
+            getSelection().selectAllChildren(editor);
+            document.execCommand(command, false, value);
+            println(`${css} ${html} ${command}: ${editor.innerHTML}`);
+        }
+        run("a { display: block; }", "hello<br hidden>world", "createLink", "x");
+        run("a { display: block; }", "hello<br hidden>", "createLink", "x");
+        run("b { display: block; }", "hello<br hidden>world", "bold");
+        run("span { display: block; }", "hello<br hidden>world", "foreColor", "red");
+        run("font { display: block; }", "a<br hidden>", "fontSize", "5");
+        run("", "<i hidden><blockquote><div>a</div><br><br></blockquote></i>", "outdent");
+        run("a { display: block; }", "hello<br>world", "createLink", "x");
+        run("a { display: block; white-space: pre; }", "hello<!----> <br>world", "createLink", "x");
+        run("b { display: block; white-space: pre; }", "hello<!----> <br>world", "bold");
+
+        sheet.textContent = "";
+        editor.innerHTML = "<p><img><br hidden></p>";
+        getSelection().collapse(editor.firstChild, 1);
+        document.execCommand("insertHTML", false, "z");
+        println(`insertHTML before a hidden br: ${editor.innerHTML}`);
+        editor.remove();
+    });
+</script>
