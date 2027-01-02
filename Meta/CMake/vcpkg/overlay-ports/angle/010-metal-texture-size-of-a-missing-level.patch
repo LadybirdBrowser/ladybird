@@ -1,0 +1,52 @@
+diff --git a/src/compiler/translator/msl/ProgramPrelude.cpp b/src/compiler/translator/msl/ProgramPrelude.cpp
+index 67de7e0..37d9212 100644
+--- a/src/compiler/translator/msl/ProgramPrelude.cpp
++++ b/src/compiler/translator/msl/ProgramPrelude.cpp
+@@ -2856,6 +2856,7 @@ ANGLE_ALWAYS_INLINE auto ANGLE_textureProjOffset(
+ )",
+                         textureEnv())
+ 
++// Metal doesn't define the size of a level that the texture doesn't have.
+ PROGRAM_PRELUDE_DECLARE(textureSize_2D,
+                         R"(
+ template <typename Texture>
+@@ -2863,7 +2864,8 @@ ANGLE_ALWAYS_INLINE auto ANGLE_textureSize(
+     thread ANGLE_TextureEnv<Texture> &env,
+     int const level)
+ {
+-    return int2(env.texture->get_width(uint32_t(level)), env.texture->get_height(uint32_t(level)));
++    uint32_t const mipLevel = metal::min(uint32_t(level), env.texture->get_num_mip_levels() - 1u);
++    return int2(env.texture->get_width(mipLevel), env.texture->get_height(mipLevel));
+ }
+ )",
+                         textureEnv())
+@@ -2875,7 +2877,8 @@ ANGLE_ALWAYS_INLINE auto ANGLE_textureSize(
+     thread ANGLE_TextureEnv<metal::texture3d<T>> &env,
+     int const level)
+ {
+-    return int3(env.texture->get_width(uint32_t(level)), env.texture->get_height(uint32_t(level)), env.texture->get_depth(uint32_t(level)));
++    uint32_t const mipLevel = metal::min(uint32_t(level), env.texture->get_num_mip_levels() - 1u);
++    return int3(env.texture->get_width(mipLevel), env.texture->get_height(mipLevel), env.texture->get_depth(mipLevel));
+ }
+ )",
+                         textureEnv())
+@@ -2887,7 +2890,8 @@ ANGLE_ALWAYS_INLINE auto ANGLE_textureSize(
+     thread ANGLE_TextureEnv<metal::texture2d_array<T>> &env,
+     int const level)
+ {
+-    return int3(env.texture->get_width(uint32_t(level)), env.texture->get_height(uint32_t(level)), env.texture->get_array_size());
++    uint32_t const mipLevel = metal::min(uint32_t(level), env.texture->get_num_mip_levels() - 1u);
++    return int3(env.texture->get_width(mipLevel), env.texture->get_height(mipLevel), env.texture->get_array_size());
+ }
+ )",
+                         textureEnv())
+@@ -2898,7 +2902,8 @@ ANGLE_ALWAYS_INLINE auto ANGLE_textureSize(
+     thread ANGLE_TextureEnv<metal::depth2d_array<float>> &env,
+     int const level)
+ {
+-    return int3(env.texture->get_width(uint32_t(level)), env.texture->get_height(uint32_t(level)), env.texture->get_array_size());
++    uint32_t const mipLevel = metal::min(uint32_t(level), env.texture->get_num_mip_levels() - 1u);
++    return int3(env.texture->get_width(mipLevel), env.texture->get_height(mipLevel), env.texture->get_array_size());
+ }
+ )",
+                         textureEnv())
