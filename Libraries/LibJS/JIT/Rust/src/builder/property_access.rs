@@ -700,7 +700,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let proxy = self.check_object_with_shape(proxy, get.shape);
         let address = self.cell_address(proxy);
         let (handler, method) = self.load_proxy_trap(address, &get.handler);
-        let target = self.emit(Op::LoadProxyTarget, &[address], Some(Repr::Tagged));
+        let target = self.emit_checked(Op::LoadProxyTarget, &[address], Some(Repr::Tagged));
         let result = match get.kind {
             ProxyGetKind::Forward(entry) => {
                 let lookup = CacheEntry::of(&entry).expect("a cached target lookup");

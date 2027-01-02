@@ -56,9 +56,10 @@ impl Locations {
     /// Detaching or resizing a buffer can change these. Growing ordinary
     /// arrays cannot.
     pub const TYPED_ARRAY_STORAGE: Self = Self(1 << 11);
-    /// Fields of wrapped host objects and their cached wrappers. Only code
-    /// outside the JIT can change them.
-    pub const HOST_FIELDS: Self = Self(1 << 12);
+    /// Fields that only code outside the JIT can change. These include the
+    /// target and handler of a proxy and the fields and cached wrappers of
+    /// host objects.
+    pub const RUNTIME_FIELDS: Self = Self(1 << 12);
     /// The system clock of the host, which changes without the code. No node
     /// names it but `Float64Function::DateNow`, which reads and writes it:
     /// every call reads the time when it runs, and stays in its loop. Like
@@ -92,7 +93,7 @@ impl Locations {
     /// not: frames, objects, bindings, iterators, collections and the state of
     /// `Math.random` belong to this thread. The lengths in
     /// `TYPED_ARRAY_STORAGE` that another thread may change are those of
-    /// growable SharedArrayBuffers, whose views compiled code never caches. Host
+    /// growable SharedArrayBuffers, whose views compiled code never caches. Runtime
     /// fields change only outside compiled code. `HOST_TIME` and `INTERRUPT`
     /// are read only by the nodes that also write them.
     pub const SYNCHRONIZED: Self = Self::BUFFER_BYTES.union(Self::DATES);

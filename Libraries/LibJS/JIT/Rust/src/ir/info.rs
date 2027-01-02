@@ -423,11 +423,10 @@ impl Op<'_> {
             Op::CheckArray => OpInfo::check(ExitKind::BadType, I::OBJECT),
             // NB: The class of an object never changes.
             Op::CheckDate => OpInfo::check(ExitKind::BadType, I::TAGGED),
-            // NB: Any code may revoke the proxy.
-            Op::LoadProxyHandler => OpInfo::pure(I::POINTER)
-                .with_properties(P::reading(Locations::ALL))
+            // NB: Only a call into the runtime can revoke a proxy.
+            Op::LoadProxyHandler | Op::LoadProxyTarget => OpInfo::pure(I::POINTER)
+                .with_properties(P::reading(Locations::RUNTIME_FIELDS))
                 .exiting(ExitKind::UnexpectedValue),
-            Op::LoadProxyTarget => OpInfo::pure(I::POINTER),
             Op::LoadDateValue => OpInfo::pure(I::POINTER).with_properties(P::reading(Locations::DATES)),
             Op::CheckPropertyAbsenceCacheable => OpInfo::check(ExitKind::BadShape, I::TAGGED),
             Op::CheckNonNegativeInt32 => OpInfo::check(ExitKind::Overflow, I::INT32),
@@ -595,7 +594,7 @@ impl Op<'_> {
                 .with_properties(if descriptor.field.immutable {
                     P::PURE
                 } else {
-                    P::reading(Locations::HOST_FIELDS)
+                    P::reading(Locations::RUNTIME_FIELDS)
                 })
                 .exiting(ExitKind::SlowPath)
                 .never_empty(),
@@ -784,11 +783,11 @@ impl Op<'_> {
             //     prototypes there are, and whether they have indexed properties.
             Op::ProbeDirectIndexedGetter { reads_past_end } => {
                 let reads = if *reads_past_end {
-                    Locations::HOST_FIELDS
+                    Locations::RUNTIME_FIELDS
                         .union(Locations::SHAPES)
                         .union(Locations::ELEMENT_COUNTS)
                 } else {
-                    Locations::HOST_FIELDS
+                    Locations::RUNTIME_FIELDS
                 };
                 OpInfo::pure(I::Exactly(&[Repr::Tagged, Repr::Int32])).with_properties(P::reading(reads))
             }
@@ -888,7 +887,7 @@ impl Op<'_> {
 /// objects where it reads them for direct getters among `native_getters`.
 fn probe_reads(native_getters: &[(CellId, Option<&DirectGetter>)]) -> Locations {
     if native_getters.iter().any(|(_, descriptor)| descriptor.is_some()) {
-        Locations::NAMED.union(Locations::HOST_FIELDS)
+        Locations::NAMED.union(Locations::RUNTIME_FIELDS)
     } else {
         Locations::NAMED
     }

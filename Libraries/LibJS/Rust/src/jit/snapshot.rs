@@ -740,15 +740,12 @@ impl SnapshotBuilder<'_> {
     /// How GetMethod found the trap, without running any user code while taking the snapshot.
     fn proxy_trap(
         &self,
-        proxy: &ProxyObject,
+        handler: Gc<Object>,
         site: StaticPropertyLookupCacheSite,
         key: &PropertyKey,
     ) -> Option<(Value, PropertyLookupCacheEntryData)> {
-        if proxy.is_revoked() {
-            return None;
-        }
         let cache = self.vm.static_property_lookup_cache(site);
-        named_cache_property_value(self.vm, proxy.handler(), key, cache)
+        named_cache_property_value(self.vm, handler, key, cache)
     }
 
     /// A missing trap forwards the read to the target with the proxy as receiver. Only data properties
@@ -760,9 +757,10 @@ impl SnapshotBuilder<'_> {
         }
         let key = caller.executable.property_key(entry.property_offset as usize);
         let proxy = entry.prototype?.downcast::<ProxyObject>()?;
-        let (trap, handler) = self.proxy_trap(&proxy, StaticPropertyLookupCacheSite::ProxyGet, &NAMES.get)?;
+        let (target, handler) = proxy.target_and_handler()?;
+        let (trap, handler) = self.proxy_trap(handler, StaticPropertyLookupCacheSite::ProxyGet, &NAMES.get)?;
         let kind = if handler.entry_type == PropertyLookupCacheEntryType::GetMissingProperty {
-            let (value, lookup) = keyed_cache_property_value(self.vm, proxy.target(), key)?;
+            let (value, lookup) = keyed_cache_property_value(self.vm, target, key)?;
             if value.is_accessor() {
                 return None;
             }
@@ -1138,14 +1136,15 @@ impl SnapshotBuilder<'_> {
             };
             (forwarding, target)
         } else {
-            // NB: The proxy's target never changes, so the call site need only remember the proxy.
+            // NB: Until revocation the proxy's target never changes, so the call site need only remember the proxy.
             let proxy = call.target()?.downcast::<ProxyObject>()?;
             if !proxy.is_function() || proxy.shape().realm() != caller.realm {
                 return None;
             }
-            let (trap, handler) = self.proxy_trap(&proxy, StaticPropertyLookupCacheSite::ProxyApply, &NAMES.apply)?;
+            let (target, handler) = proxy.target_and_handler()?;
+            let (trap, handler) = self.proxy_trap(handler, StaticPropertyLookupCacheSite::ProxyApply, &NAMES.apply)?;
             let target = if handler.entry_type == PropertyLookupCacheEntryType::GetMissingProperty {
-                Value::from_object(proxy.target())
+                Value::from_object(target)
             } else if trap.is_function() {
                 trap
             } else {

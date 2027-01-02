@@ -1396,7 +1396,6 @@ fn fake_object_layout() -> RuntimeLayout {
         proxy_object_class: 0,
         proxy_target: 0,
         proxy_handler: 0,
-        proxy_is_revoked: 0,
         date_class: DATE_CLASS,
         date_value: 16,
         data_view_class: 0,

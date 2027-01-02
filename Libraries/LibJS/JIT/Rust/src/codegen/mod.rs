@@ -2138,20 +2138,16 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             Op::CheckTypedArray => self.emit_check_typed_array(node_id),
             Op::CheckArray => self.emit_check_array(node_id),
             Op::CheckDate => self.emit_check_date(node_id),
-            Op::LoadProxyHandler => {
+            Op::LoadProxyHandler | Op::LoadProxyTarget => {
                 let exit = self.exit_site(node_id);
                 let (proxy, output) = (self.input(node_id, 0), self.output(node_id));
                 let layout = self.runtime.layout;
-                let revoked = Address::new(proxy, layout.proxy_is_revoked as i32);
-                self.masm
-                    .branch_test8_memory(Condition::NonZero, &revoked, u8::MAX, exit);
-                self.emit_load_compressed_cell(output, &Address::new(proxy, layout.proxy_handler as i32));
-                self.box_object(output);
-            }
-            Op::LoadProxyTarget => {
-                let (proxy, output) = (self.input(node_id, 0), self.output(node_id));
-                let target = Address::new(proxy, self.runtime.layout.proxy_target as i32);
-                self.emit_load_compressed_cell(output, &target);
+                let offset = match node.op {
+                    Op::LoadProxyHandler => layout.proxy_handler,
+                    Op::LoadProxyTarget => layout.proxy_target,
+                    _ => unreachable!(),
+                };
+                self.emit_load_compressed_cell_or_branch(output, &Address::new(proxy, offset as i32), exit);
                 self.box_object(output);
             }
             Op::LoadDateValue => self.emit_load_date_value(node_id),

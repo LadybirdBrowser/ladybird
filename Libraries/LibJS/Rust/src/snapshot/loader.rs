@@ -223,7 +223,7 @@ impl<'a> RealmLoader<'a> {
                 Some(None) => return Err(Refusal::damaged("objects wrap each other")),
                 None => {}
             }
-            let target_of_proxy = || Some(current.downcast::<ProxyObject>()?.target());
+            let target_of_proxy = || current.downcast::<ProxyObject>()?.target();
             let target_of_bound_function =
                 || Some(current.downcast::<BoundFunction>()?.bound_target_function().upcast());
             let Some(target) = target_of_proxy().or_else(target_of_bound_function) else {

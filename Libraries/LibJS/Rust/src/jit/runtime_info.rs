@@ -313,7 +313,6 @@ fn runtime_layout() -> RuntimeLayout {
         proxy_object_class: core::ptr::from_ref(ProxyObject::CLASS) as u64,
         proxy_target: offset(ProxyObject::TARGET_OFFSET),
         proxy_handler: offset(ProxyObject::HANDLER_OFFSET),
-        proxy_is_revoked: offset(ProxyObject::IS_REVOKED_OFFSET),
         date_class: core::ptr::from_ref(Date::CLASS) as u64,
         date_value: offset(offset_of!(Date, date_value)),
         data_view_class: core::ptr::from_ref(DataView::CLASS) as u64,

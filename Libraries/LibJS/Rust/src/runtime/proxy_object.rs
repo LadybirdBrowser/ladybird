@@ -19,7 +19,7 @@ use crate::gc::root::{MarkedVec, Root};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::execution_context::ExecutionContext;
-use crate::layout::member::Member;
+use crate::layout::member::NullableMember;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{
@@ -34,6 +34,7 @@ use crate::runtime::function_object::{FUNCTION_OBJECT_METHODS, FunctionObject};
 use crate::runtime::object::{
     CacheableGetPropertyMetadata, CacheableSetPropertyMetadata, KnownOwnProperty,
     MayInterfereWithIndexedPropertyAccess, NewElements, ObjectMethods, PropertyLookupPhase, SetResult, StackFrameInfo,
+    allocate_object,
 };
 use crate::runtime::property_descriptor::{
     PropertyDescriptor, from_property_descriptor_in_realm, to_property_descriptor,
@@ -43,10 +44,8 @@ use crate::runtime::realm::Realm;
 use crate::runtime::value::same_value;
 use crate::snapshot::RealmLoader;
 
-// NOTE: We can't rely on native stack overflows to catch infinite recursion in Proxy traps,
-//       since the compiler may decide to optimize tail/sibling calls into loops.
-//       So instead we keep track of the recursion depth and throw a TypeError if it exceeds a certain limit.
-
+// NB: A proxy can be on the prototype chain of its target or handler. Looking up even a missing trap
+//     can then recurse forever, even without consuming stack space if calls become tail calls.
 thread_local! {
     static RECURSION_DEPTH: Cell<u32> = const { Cell::new(0) };
 }
@@ -68,7 +67,7 @@ impl Drop for RecursionDepthUpdater {
     }
 }
 
-/// LIMIT_PROXY_RECURSION_DEPTH(): counts the running trap for as long as the returned updater lives.
+/// Count the proxy operation for as long as the returned guard lives.
 fn limit_proxy_recursion_depth(vm: &Vm) -> ThrowCompletionOr<RecursionDepthUpdater> {
     let recursion_depth_updater = RecursionDepthUpdater::new();
     // NB: The stack can run out before the depth reaches its limit: a proxy can be reached with little of it left, and
@@ -110,42 +109,71 @@ fn may_have_any_value(target: Gc<Object>, property_key: &PropertyKey) -> bool {
     target.known_own_property(property_key) != KnownOwnProperty::Unknown
 }
 
+/// A proxy keeps the [[Call]] and [[Construct]] methods of its initial target even after revocation.
+#[derive(Clone, Copy, PartialEq, Eq, Trace, Snapshot)]
+enum TargetKind {
+    Object,
+    Function,
+    Constructor,
+}
+
+impl TargetKind {
+    fn of(target: &Object) -> Self {
+        if !target.is_function() {
+            Self::Object
+        } else if target.has_constructor() {
+            Self::Constructor
+        } else {
+            Self::Function
+        }
+    }
+}
+
 #[repr(C)]
 #[derive(Trace, Snapshot)]
 #[snapshot(kind = "Proxy", after = ProxyObject::mark_loaded_target)]
 pub struct ProxyObject {
     base: FunctionObject,
     #[snapshot("[[ProxyTarget]]")]
-    target: Member<Object>, // [[ProxyTarget]]
+    target: NullableMember<Object>,
     #[snapshot("[[ProxyHandler]]")]
-    handler: Member<Object>, // [[ProxyHandler]]
-    #[snapshot("is revoked")]
-    is_revoked: Cell<bool>,
+    handler: NullableMember<Object>,
+    #[snapshot("target kind")]
+    target_kind: TargetKind,
 }
 
 impl ProxyObject {
     fn mark_loaded_target(&self, loader: &mut Loader<'_>) -> Result<(), Refusal> {
-        if let Some(array) = self.target().downcast::<Array>() {
+        if self.target.is_null() != self.handler.is_null() {
+            return Err(Refusal::damaged("a proxy has only one of its target and handler"));
+        }
+        if self.target_kind == TargetKind::Object {
+            self.clear_is_function();
+        }
+        let Some(target) = self.target() else {
+            return Ok(());
+        };
+        if let Some(array) = target.downcast::<Array>() {
             array.set_is_proxy_target(true);
         }
-        // NB: The target may be a proxy that does not know yet whether it can be called.
-        let target = RealmLoader::of(loader).innermost_object(self.target())?;
-        if target.downcast::<FunctionObject>().is_none() {
-            self.clear_is_function();
+        // NB: The innermost object may be a revoked proxy whose flags have not been restored yet.
+        let inner = RealmLoader::of(loader).innermost_object(target)?;
+        let kind = match inner.downcast::<ProxyObject>() {
+            Some(proxy) => proxy.target_kind,
+            None => TargetKind::of(&inner),
+        };
+        if kind != self.target_kind {
+            return Err(Refusal::damaged("a proxy has the wrong target kind"));
         }
         Ok(())
     }
 
     pub(crate) const TARGET_OFFSET: usize = core::mem::offset_of!(Self, target);
     pub(crate) const HANDLER_OFFSET: usize = core::mem::offset_of!(Self, handler);
-    pub(crate) const IS_REVOKED_OFFSET: usize = core::mem::offset_of!(Self, is_revoked);
 }
 
 const _: () = assert!(size_of::<ProxyObject>() == 48);
 
-/// The internal methods of a Proxy exotic object. Every proxy has [[Call]] and [[Construct]]: IsCallable and
-/// IsConstructor only reach them for a proxy whose target has them, since the proxy keeps the IsFunction flag only if
-/// its target is callable and has_constructor() asks the target.
 pub static PROXY_OBJECT_METHODS: ObjectMethods = ObjectMethods {
     internal_get_prototype_of: Some(ProxyObject::internal_get_prototype_of),
     internal_set_prototype_of: Some(ProxyObject::internal_set_prototype_of),
@@ -160,7 +188,7 @@ pub static PROXY_OBJECT_METHODS: ObjectMethods = ObjectMethods {
     internal_own_property_keys: Some(ProxyObject::internal_own_property_keys),
     internal_call: Some(ProxyObject::internal_call),
     internal_construct: Some(ProxyObject::internal_construct),
-    has_constructor: |object| as_proxy_object(object).has_constructor(),
+    has_constructor: |object| as_proxy_object(object).target_kind == TargetKind::Constructor,
     name_for_call_stack: |_| ProxyObject::name_for_call_stack(),
     eligible_for_own_property_enumeration_fast_path: Some(|_| false),
     get_stack_frame_info: ProxyObject::get_stack_frame_info,
@@ -197,27 +225,21 @@ impl Object {
 
 impl ProxyObject {
     pub fn create(vm: &Vm, realm: Gc<Realm>, target: Gc<Object>, handler: Gc<Object>) -> Gc<ProxyObject> {
-        realm.create_object(vm, |_| Self::new(vm, realm, target, handler))
-    }
-
-    fn new(vm: &Vm, realm: Gc<Realm>, target: Gc<Object>, handler: Gc<Object>) -> ProxyObject {
-        let proxy_object = ProxyObject {
-            // NB: Property lookup caches trust that objects of one shape answer [[Get]] and [[Set]] alike, so a Proxy
-            //     object must not share its shape with an ordinary object.
-            base: FunctionObject::new_with_shape(
-                Self::CLASS,
-                realm.intrinsics().proxy_object_shape(vm),
-                MayInterfereWithIndexedPropertyAccess::Yes,
-            ),
-            target: Member::new(target),
-            handler: Member::new(handler),
-            is_revoked: Cell::new(false),
-        };
+        // NB: Property lookup caches trust that objects of one shape answer [[Get]] and [[Set]] alike, so a Proxy
+        //     object must not share its shape with an ordinary object.
+        let shape = realm.intrinsics().proxy_object_shape(vm);
+        let target_kind = TargetKind::of(&target);
+        let proxy_object = allocate_object(vm, |_| Self {
+            base: FunctionObject::new_with_shape(Self::CLASS, shape, MayInterfereWithIndexedPropertyAccess::Yes),
+            target: NullableMember::new(Some(target)),
+            handler: NullableMember::new(Some(handler)),
+            target_kind,
+        });
 
         proxy_object.set_has_properties_beyond_shape();
 
         // A Proxy is callable iff its target is callable.
-        if !target.is_function() {
+        if target_kind == TargetKind::Object {
             proxy_object.clear_is_function();
         }
 
@@ -228,20 +250,17 @@ impl ProxyObject {
         proxy_object
     }
 
-    pub fn target(&self) -> Gc<Object> {
+    pub(crate) fn target(&self) -> Option<Gc<Object>> {
         self.target.get()
     }
 
-    pub fn handler(&self) -> Gc<Object> {
-        self.handler.get()
+    pub(crate) fn target_and_handler(&self) -> Option<(Gc<Object>, Gc<Object>)> {
+        self.target().zip(self.handler.get())
     }
 
-    pub fn is_revoked(&self) -> bool {
-        self.is_revoked.get()
-    }
-
-    pub fn revoke(&self) {
-        self.is_revoked.set(true);
+    pub(super) fn revoke(&self) {
+        self.target.set(None);
+        self.handler.set(None);
     }
 
     /// Whether steps 8 and 9 of [[Get]] have no effect for `target`, whatever the trap returned.
@@ -287,16 +306,7 @@ impl ProxyObject {
     // 10.5.1 [[GetPrototypeOf]] ( ), https://tc39.es/ecma262/#sec-proxy-object-internal-methods-and-internal-slots-getprototypeof
     fn internal_get_prototype_of(object: &Object, vm: &Vm) -> ThrowCompletionOr<Option<Gc<Object>>> {
         let _recursion_depth_updater = limit_proxy_recursion_depth(vm)?;
-        let proxy = as_proxy_object(object);
-
-        // 1. Perform ? ValidateNonRevokedProxy(O).
-        proxy.validate_non_revoked_proxy(vm)?;
-
-        // 2. Let target be O.[[ProxyTarget]].
-        // 3. Let handler be O.[[ProxyHandler]].
-        // 4. Assert: handler is an Object.
-        let target = proxy.target.get();
-        let handler = proxy.handler.get();
+        let (target, handler) = as_proxy_object(object).validate_non_revoked_proxy(vm)?;
 
         // 5. Let trap be ? GetMethod(handler, "getPrototypeOf").
         let trap = get_trap(vm, handler, &NAMES.getPrototypeOf, Site::ProxyGetPrototypeOf)?;
@@ -339,16 +349,7 @@ impl ProxyObject {
     // 10.5.2 [[SetPrototypeOf]] ( V ), https://tc39.es/ecma262/#sec-proxy-object-internal-methods-and-internal-slots-setprototypeof-v
     fn internal_set_prototype_of(object: &Object, vm: &Vm, prototype: Option<Gc<Object>>) -> ThrowCompletionOr<bool> {
         let _recursion_depth_updater = limit_proxy_recursion_depth(vm)?;
-        let proxy = as_proxy_object(object);
-
-        // 1. Perform ? ValidateNonRevokedProxy(O).
-        proxy.validate_non_revoked_proxy(vm)?;
-
-        // 2. Let target be O.[[ProxyTarget]].
-        // 3. Let handler be O.[[ProxyHandler]].
-        // 4. Assert: handler is an Object.
-        let target = proxy.target.get();
-        let handler = proxy.handler.get();
+        let (target, handler) = as_proxy_object(object).validate_non_revoked_proxy(vm)?;
 
         // 5. Let trap be ? GetMethod(handler, "setPrototypeOf").
         let trap = get_trap(vm, handler, &NAMES.setPrototypeOf, Site::ProxySetPrototypeOf)?;
@@ -398,16 +399,7 @@ impl ProxyObject {
     // 10.5.3 [[IsExtensible]] ( ), https://tc39.es/ecma262/#sec-proxy-object-internal-methods-and-internal-slots-isextensible
     fn internal_is_extensible(object: &Object, vm: &Vm) -> ThrowCompletionOr<bool> {
         let _recursion_depth_updater = limit_proxy_recursion_depth(vm)?;
-        let proxy = as_proxy_object(object);
-
-        // 1. Perform ? ValidateNonRevokedProxy(O).
-        proxy.validate_non_revoked_proxy(vm)?;
-
-        // 2. Let target be O.[[ProxyTarget]].
-        // 3. Let handler be O.[[ProxyHandler]].
-        // 4. Assert: handler is an Object.
-        let target = proxy.target.get();
-        let handler = proxy.handler.get();
+        let (target, handler) = as_proxy_object(object).validate_non_revoked_proxy(vm)?;
 
         // 5. Let trap be ? GetMethod(handler, "isExtensible").
         let trap = get_trap(vm, handler, &NAMES.isExtensible, Site::ProxyIsExtensible)?;
@@ -437,16 +429,7 @@ impl ProxyObject {
     // 10.5.4 [[PreventExtensions]] ( ), https://tc39.es/ecma262/#sec-proxy-object-internal-methods-and-internal-slots-preventextensions
     fn internal_prevent_extensions(object: &Object, vm: &Vm) -> ThrowCompletionOr<bool> {
         let _recursion_depth_updater = limit_proxy_recursion_depth(vm)?;
-        let proxy = as_proxy_object(object);
-
-        // 1. Perform ? ValidateNonRevokedProxy(O).
-        proxy.validate_non_revoked_proxy(vm)?;
-
-        // 2. Let target be O.[[ProxyTarget]].
-        // 3. Let handler be O.[[ProxyHandler]].
-        // 4. Assert: handler is an Object.
-        let target = proxy.target.get();
-        let handler = proxy.handler.get();
+        let (target, handler) = as_proxy_object(object).validate_non_revoked_proxy(vm)?;
 
         // 5. Let trap be ? GetMethod(handler, "preventExtensions").
         let trap = get_trap(vm, handler, &NAMES.preventExtensions, Site::ProxyPreventExtensions)?;
@@ -483,16 +466,7 @@ impl ProxyObject {
         property_key: &PropertyKey,
     ) -> ThrowCompletionOr<Option<PropertyDescriptor>> {
         let _recursion_depth_updater = limit_proxy_recursion_depth(vm)?;
-        let proxy = as_proxy_object(object);
-
-        // 1. Perform ? ValidateNonRevokedProxy(O).
-        proxy.validate_non_revoked_proxy(vm)?;
-
-        // 2. Let target be O.[[ProxyTarget]].
-        // 3. Let handler be O.[[ProxyHandler]].
-        // 4. Assert: handler is an Object.
-        let target = proxy.target.get();
-        let handler = proxy.handler.get();
+        let (target, handler) = as_proxy_object(object).validate_non_revoked_proxy(vm)?;
 
         // 5. Let trap be ? GetMethod(handler, "getOwnPropertyDescriptor").
         let trap = get_trap(
@@ -622,16 +596,7 @@ impl ProxyObject {
         _precomputed_get_own_property: Option<&Option<PropertyDescriptor>>,
     ) -> ThrowCompletionOr<bool> {
         let _recursion_depth_updater = limit_proxy_recursion_depth(vm)?;
-        let proxy = as_proxy_object(object);
-
-        // 1. Perform ? ValidateNonRevokedProxy(O).
-        proxy.validate_non_revoked_proxy(vm)?;
-
-        // 2. Let target be O.[[ProxyTarget]].
-        // 3. Let handler be O.[[ProxyHandler]].
-        // 4. Assert: handler is an Object.
-        let target = proxy.target.get();
-        let handler = proxy.handler.get();
+        let (target, handler) = as_proxy_object(object).validate_non_revoked_proxy(vm)?;
 
         // 5. Let trap be ? GetMethod(handler, "defineProperty").
         let trap = get_trap(vm, handler, &NAMES.defineProperty, Site::ProxyDefineProperty)?;
@@ -732,27 +697,7 @@ impl ProxyObject {
     // 10.5.7 [[HasProperty]] ( P ), https://tc39.es/ecma262/#sec-proxy-object-internal-methods-and-internal-slots-hasproperty-p
     fn internal_has_property(object: &Object, vm: &Vm, property_key: &PropertyKey) -> ThrowCompletionOr<bool> {
         let _recursion_depth_updater = limit_proxy_recursion_depth(vm)?;
-        let proxy = as_proxy_object(object);
-
-        // 1. Perform ? ValidateNonRevokedProxy(O).
-        proxy.validate_non_revoked_proxy(vm)?;
-
-        // 2. Let target be O.[[ProxyTarget]].
-        // 3. Let handler be O.[[ProxyHandler]].
-        // 4. Assert: handler is an Object.
-        let target = proxy.target.get();
-        let handler = proxy.handler.get();
-
-        // NOTE: limit_proxy_recursion_depth() also protects us from a Proxy with the handler's prototype set to the
-        // Proxy itself, which would by default bounce between these functions indefinitely and lead to
-        // a stack overflow when the Proxy's (p) or Proxy handler's (h) Object::get() is called and the
-        // handler doesn't have a `has` trap:
-        //
-        // 1. p -> ProxyObject::internal_has_property()  <- you are here
-        // 2. target -> Object::internal_has_property()
-        // 3. target.[[Prototype]] (which is internal_has_property) -> Object::internal_has_property()
-        //
-        // In JS code: `const proxy = new Proxy({}, {}); proxy.__proto__ = Object.create(proxy); "foo" in proxy;`
+        let (target, handler) = as_proxy_object(object).validate_non_revoked_proxy(vm)?;
 
         // 5. Let trap be ? GetMethod(handler, "has").
         let trap = get_trap(vm, handler, &NAMES.has, Site::ProxyHas)?;
@@ -823,28 +768,7 @@ impl ProxyObject {
 
         assert!(!receiver.is_empty());
 
-        // 1. Perform ? ValidateNonRevokedProxy(O).
-        self.validate_non_revoked_proxy(vm)?;
-
-        // 2. Let target be O.[[ProxyTarget]].
-        // 3. Let handler be O.[[ProxyHandler]].
-        // 4. Assert: handler is an Object.
-        let target = self.target.get();
-        let handler = self.handler.get();
-
-        // NOTE: limit_proxy_recursion_depth() also protects us from a Proxy with its (or handler's) prototype set to the
-        // Proxy itself, which would by default bounce between these functions indefinitely and lead to
-        // a stack overflow when the Proxy's (p) or Proxy handler's (h) Object::get() is called and the
-        // handler doesn't have a `get` trap:
-        //
-        // 1. p -> ProxyObject::get_property()  <- you are here
-        // 2. h -> Value::get_method()
-        // 3. h -> Value::get()
-        // 4. h -> Object::internal_get()
-        // 5. h -> Object::internal_get_prototype_of() (result is p)
-        // 6. goto 1
-        //
-        // In JS code: `h = {}; p = new Proxy({}, h); h.__proto__ = p; p.foo // or h.foo`
+        let (target, handler) = self.validate_non_revoked_proxy(vm)?;
 
         // 5. Let trap be ? GetMethod(handler, "get").
         let trap = get_trap(vm, handler, &NAMES.get, Site::ProxyGet)?;
@@ -883,33 +807,10 @@ impl ProxyObject {
         _phase: PropertyLookupPhase,
     ) -> ThrowCompletionOr<SetResult> {
         let _recursion_depth_updater = limit_proxy_recursion_depth(vm)?;
-        let proxy = as_proxy_object(object);
-
         assert!(!value.is_empty());
         assert!(!receiver.is_empty());
 
-        // 1. Perform ? ValidateNonRevokedProxy(O).
-        proxy.validate_non_revoked_proxy(vm)?;
-
-        // 2. Let target be O.[[ProxyTarget]].
-        // 3. Let handler be O.[[ProxyHandler]].
-        // 4. Assert: handler is an Object.
-        let target = proxy.target.get();
-        let handler = proxy.handler.get();
-
-        // NOTE: limit_proxy_recursion_depth() also protects us from a Proxy with its prototype set to the
-        // Proxy itself, which would by default bounce between these functions indefinitely and lead to
-        // a stack overflow when the Proxy's (p) or Proxy handler's (h) Object::get() is called and the
-        // handler doesn't have a `has` trap:
-        //
-        // 1. p -> ProxyObject::internal_set()  <- you are here
-        // 2. target -> Object::internal_set()
-        // 3. target -> Object::ordinary_set_with_own_descriptor()
-        // 4. target.[[Prototype]] -> Object::internal_set()
-        // 5. target.[[Prototype]] -> Object::ordinary_set_with_own_descriptor()
-        // 6. target.[[Prototype]].[[Prototype]] (which is ProxyObject) -> Object::internal_set()
-        //
-        // In JS code: `const proxy = new Proxy({}, {}); proxy.__proto__ = Object.create(proxy); proxy["foo"] = "bar";`
+        let (target, handler) = as_proxy_object(object).validate_non_revoked_proxy(vm)?;
 
         // 5. Let trap be ? GetMethod(handler, "set").
         let trap = get_trap(vm, handler, &NAMES.set, Site::ProxySet)?;
@@ -976,16 +877,7 @@ impl ProxyObject {
     // 10.5.10 [[Delete]] ( P ), https://tc39.es/ecma262/#sec-proxy-object-internal-methods-and-internal-slots-delete-p
     fn internal_delete(object: &Object, vm: &Vm, property_key: &PropertyKey) -> ThrowCompletionOr<bool> {
         let _recursion_depth_updater = limit_proxy_recursion_depth(vm)?;
-        let proxy = as_proxy_object(object);
-
-        // 1. Perform ? ValidateNonRevokedProxy(O).
-        proxy.validate_non_revoked_proxy(vm)?;
-
-        // 2. Let target be O.[[ProxyTarget]].
-        // 3. Let handler be O.[[ProxyHandler]].
-        // 4. Assert: handler is an Object.
-        let target = proxy.target.get();
-        let handler = proxy.handler.get();
+        let (target, handler) = as_proxy_object(object).validate_non_revoked_proxy(vm)?;
 
         // 5. Let trap be ? GetMethod(handler, "deleteProperty").
         let trap = get_trap(vm, handler, &NAMES.deleteProperty, Site::ProxyDeleteProperty)?;
@@ -1043,16 +935,7 @@ impl ProxyObject {
     // 10.5.11 [[OwnPropertyKeys]] ( ), https://tc39.es/ecma262/#sec-proxy-object-internal-methods-and-internal-slots-ownpropertykeys
     fn internal_own_property_keys<'vm>(object: &Object, vm: &'vm Vm) -> ThrowCompletionOr<MarkedVec<'vm, Value>> {
         let _recursion_depth_updater = limit_proxy_recursion_depth(vm)?;
-        let proxy = as_proxy_object(object);
-
-        // 1. Perform ? ValidateNonRevokedProxy(O).
-        proxy.validate_non_revoked_proxy(vm)?;
-
-        // 2. Let target be O.[[ProxyTarget]].
-        // 3. Let handler be O.[[ProxyHandler]].
-        // 4. Assert: handler is an Object.
-        let target = proxy.target.get();
-        let handler = proxy.handler.get();
+        let (target, handler) = as_proxy_object(object).validate_non_revoked_proxy(vm)?;
 
         // 5. Let trap be ? GetMethod(handler, "ownKeys").
         let trap = get_trap(vm, handler, &NAMES.ownKeys, Site::ProxyOwnKeys)?;
@@ -1216,15 +1099,7 @@ impl ProxyObject {
     ) -> ThrowCompletionOr<Value> {
         let _recursion_depth_updater = limit_proxy_recursion_depth(vm)?;
         let proxy = as_proxy_object(object);
-
-        // 1. Perform ? ValidateNonRevokedProxy(O).
-        proxy.validate_non_revoked_proxy(vm)?;
-
-        // 2. Let target be O.[[ProxyTarget]].
-        // 3. Let handler be O.[[ProxyHandler]].
-        // 4. Assert: handler is an Object.
-        let target = proxy.target.get();
-        let handler = proxy.handler.get();
+        let (target, handler) = proxy.validate_non_revoked_proxy(vm)?;
 
         // NOTE: A Proxy exotic object only has a [[Call]] internal method if the initial value of its [[ProxyTarget]] internal slot is an object that has a [[Call]] internal method.
         assert!(proxy.is_function());
@@ -1258,16 +1133,6 @@ impl ProxyObject {
         )
     }
 
-    fn has_constructor(&self) -> bool {
-        // Note: A Proxy exotic object only has a [[Construct]] internal method if the initial value of
-        //       its [[ProxyTarget]] internal slot is an object that has a [[Construct]] internal method.
-        if !self.is_function() {
-            return false;
-        }
-
-        self.target.get().has_constructor()
-    }
-
     // 10.5.13 [[Construct]] ( argumentsList, newTarget ), https://tc39.es/ecma262/#sec-proxy-object-internal-methods-and-internal-slots-construct-argumentslist-newtarget
     fn internal_construct(
         object: &Object,
@@ -1277,15 +1142,7 @@ impl ProxyObject {
     ) -> ThrowCompletionOr<Gc<Object>> {
         let _recursion_depth_updater = limit_proxy_recursion_depth(vm)?;
         let proxy = as_proxy_object(object);
-
-        // 1. Perform ? ValidateNonRevokedProxy(O).
-        proxy.validate_non_revoked_proxy(vm)?;
-
-        // 2. Let target be O.[[ProxyTarget]].
-        // 3. Let handler be O.[[ProxyHandler]].
-        // 4. Assert: handler is an Object.
-        let target = proxy.target.get();
-        let handler = proxy.handler.get();
+        let (target, handler) = proxy.validate_non_revoked_proxy(vm)?;
 
         // NOTE: A Proxy exotic object only has a [[Construct]] internal method if the initial value of its [[ProxyTarget]] internal slot is an object that has a [[Construct]] internal method.
         assert!(proxy.is_function());
@@ -1327,23 +1184,36 @@ impl ProxyObject {
         Ok(new_object.as_object())
     }
 
-    // 10.5.14 ValidateNonRevokedProxy ( proxy )
-    pub fn validate_non_revoked_proxy(&self, vm: &Vm) -> ThrowCompletionOr<()> {
-        // FIXME: The spec expects us to model a revoked proxy by having ProxyTarget and ProxyHandler be nullable.
+    // NB: All proxy internal methods begin with the same four steps.
+    // 1. Perform ? ValidateNonRevokedProxy(obj).
+    // 2. Let target be obj.[[ProxyTarget]].
+    // 3. Let handler be obj.[[ProxyHandler]].
+    // 4. Assert: handler is an Object.
 
+    // 10.5.14 ValidateNonRevokedProxy ( proxy ), https://tc39.es/ecma262/#sec-validatenonrevokedproxy
+    #[inline]
+    pub(crate) fn validate_non_revoked_proxy(&self, vm: &Vm) -> ThrowCompletionOr<(Gc<Object>, Gc<Object>)> {
         // 1. If proxy.[[ProxyTarget]] is null, throw a TypeError exception.
         // 2. Assert: proxy.[[ProxyHandler]] is not null.
-        if self.is_revoked() {
+        let Some(slots) = self.target_and_handler() else {
             return vm.throw_completion(ErrorKind::TypeError, ErrorType::ProxyRevoked, &[]);
-        }
+        };
 
         // 3. Return unused.
-        Ok(())
+        // OPTIMIZATION: Return both slots to the caller, which needs them before looking up the trap.
+        Ok(slots)
     }
 
     fn get_stack_frame_info(object: &Object, vm: &Vm, stack_frame_info: &mut StackFrameInfo) -> ThrowCompletionOr<()> {
-        let target = as_proxy_object(object).target.get();
+        // NB: An outer proxy can intercept the call. Only throw if we actually call the revoked proxy.
+        let Some(target) = as_proxy_object(object).target() else {
+            return Ok(());
+        };
         assert!(target.is_function());
+        // A chain of callable proxies sizes the frame before [[Call]] checks recursion depth.
+        if vm.did_reach_stack_space_limit() {
+            return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+        }
         target.get_stack_frame_info(vm, stack_frame_info)
     }
 

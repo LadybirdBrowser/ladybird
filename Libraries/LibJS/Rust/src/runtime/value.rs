@@ -332,10 +332,8 @@ impl Value {
         // 3. If argument is a Proxy exotic object, then
         if let Some(proxy) = object.downcast::<ProxyObject>() {
             // a. Perform ? ValidateNonRevokedProxy(argument).
-            proxy.validate_non_revoked_proxy(vm)?;
-
             // b. Let proxyTarget be argument.[[ProxyTarget]].
-            let proxy_target = proxy.target();
+            let (proxy_target, _) = proxy.validate_non_revoked_proxy(vm)?;
 
             // c. Return ? IsArray(proxyTarget).
             return Value::from_object(proxy_target).is_array(vm);

@@ -80,8 +80,8 @@ node against. Every pass decides what it may do with a node from its effects alo
   `ELEMENT_COUNTS` (element storage kind, length and capacity), `TYPED_ARRAY_STORAGE` (typed array
   lengths and cached storage offsets, and the lengths and offsets of views and buffers), `GLOBAL_BINDINGS` and `BINDINGS` (the bindings of
   declarative environments), `ITERATORS` (the state of iterators), `COLLECTIONS` (the
-  entries of Map, Set, WeakMap and WeakSet objects), `HOST_FIELDS` (fields of wrapped host objects
-  and their cached wrappers), `HOST_TIME` (the system clock, which `Date.now()` reads and counts
+  entries of Map, Set, WeakMap and WeakSet objects), `RUNTIME_FIELDS` (proxy targets and handlers,
+  fields of wrapped host objects and their cached wrappers), `HOST_TIME` (the system clock, which `Date.now()` reads and counts
   as writing, so that every call reads the time anew, and which the spin loop hint of
   `Atomics.pause()` writes, so that nothing removes it), `DATES` (the time values of Date
   objects and the system time zone; only native functions and the helper of `setTime` change them, and another thread changes
@@ -226,7 +226,7 @@ names every op.
 | LoadAccessorFunction | The getter or setter of an accessor property. |
 | LoadDirectGetter | Reads a field after checking the getter and receiver class. Exits where the getter needs to run. After an exit at the access, `CallNativeAccessor` tries the same load with a native call as its fallback. |
 | LoadProxyHandler | The handler of a proxy as an object value. Exits if the proxy is revoked, which any code may do to it. |
-| LoadProxyTarget | The target of a proxy as an object value, which never changes. |
+| LoadProxyTarget | The target of a proxy as an object value. Exits if the proxy is revoked. |
 | LoadDefaultPropertyCount | Read the property count from a shape, exiting unless it has only default string properties. |
 | GetPrototypeOf | The prototype of input 0 or its primitive wrapper, or empty for an unsupported value or an exotic `[[GetPrototypeOf]]`. |
 | HasInPrototypeChain | Whether input 1 is on input 0's prototype chain (the loop of OrdinaryHasInstance and of `Object.prototype.isPrototypeOf`). |

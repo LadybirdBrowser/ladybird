@@ -1495,7 +1495,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 } else {
                     // The apply trap receives the target, the original this value and a fresh argument array.
                     self.check_constant(trap, self.boxed_object(forwarded.target), ExitKind::BadCallTarget);
-                    let target = self.emit(Op::LoadProxyTarget, &[address], Some(Repr::Tagged));
+                    let target = self.emit_checked(Op::LoadProxyTarget, &[address], Some(Repr::Tagged));
                     let mut values = self.node_list();
                     for &argument in *arguments {
                         values.push(self.read(argument)?);
