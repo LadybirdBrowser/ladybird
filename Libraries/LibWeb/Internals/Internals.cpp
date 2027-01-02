@@ -642,9 +642,9 @@ void web_internals_set_accessibility_interested(HTML::Window& window)
     window.page().set_accessibility_interested(true);
 }
 
-void web_internals_set_listen_for_dom_mutations(HTML::Window& window)
+void web_internals_set_listen_for_dom_changes(HTML::Window& window)
 {
-    window.page().set_listen_for_dom_mutations(true);
+    window.page().set_listen_for_dom_changes(true);
 }
 
 WebIDL::Promise* web_internals_delete_all_cookies(HTML::Window& window)

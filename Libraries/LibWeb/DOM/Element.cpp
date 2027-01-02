@@ -180,10 +180,9 @@ bool Element::has_attribute(Utf16FlyString const& name) const
     return find_attribute_index(name).has_value();
 }
 
-bool RustFFI::web_dom_page_listens_for_dom_mutations(Node* document)
+bool RustFFI::web_dom_page_listens_for_dom_changes(Node* document)
 {
-    auto const& page = document->document().page();
-    return page.listen_for_dom_mutations() || page.listen_for_dom_changes();
+    return document->document().page().listen_for_dom_changes();
 }
 
 void Element::synchronize_style_attribute() const

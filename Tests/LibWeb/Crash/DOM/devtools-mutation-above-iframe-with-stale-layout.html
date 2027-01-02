@@ -6,7 +6,7 @@
     // DevTools serializes the target of each DOM mutation, and with it the documents of the iframes below the target.
     // A mutation above an iframe whose layout is stale must not read that iframe's stale layout, whether the iframe is
     // rendered or not.
-    internals.setListenForDOMMutations();
+    internals.setListenForDOMChanges();
     const host = document.getElementById("host");
     const frame = document.getElementById("frame");
     const hidden = document.getElementById("hidden");

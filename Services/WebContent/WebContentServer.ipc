@@ -246,7 +246,6 @@ endpoint WebContentServer routed by Web::PageId page_id
     get_debugger_source_positions(Web::PageId page_id, Web::HTML::ScriptRegistryIdentifier source_id) => async (Vector<WebView::DebuggerSourcePosition> positions)
     resolve_dom_node_url(Web::PageId page_id, Optional<Web::UniqueNodeID> node_id, String url) => async (String resolved_url)
 
-    set_listen_for_dom_mutations(Web::PageId page_id, bool listen_for_dom_mutations) =|
     set_listen_for_dom_changes(Web::PageId page_id, bool listen_for_dom_changes) =|
     set_has_devtools_client(Web::PageId page_id, bool has_devtools_client) =|
     save_session_history_entry_states(Web::PageId page_id) => async ()

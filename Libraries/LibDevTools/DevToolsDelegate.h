@@ -63,6 +63,11 @@ public:
     virtual void navigate_tab(ViewID, String const&) const { }
     virtual void reload_tab(ViewID, bool bypass_cache) const { (void)bypass_cache; }
     virtual void traverse_the_history_by_delta(ViewID, int) const { }
+
+    // What the client has the browser keep for a site. Clients decide what is in it.
+    virtual String saved_site_state(ViewID, String const&) const { return {}; }
+    virtual ErrorOr<void> save_site_state(ViewID, String const&, String const&) const { return {}; }
+
     virtual Vector<HTTP::Cookie::Cookie> cookies(ViewID) const { return {}; }
     virtual ErrorOr<void> set_cookie(ViewID, Optional<HTTP::Cookie::Cookie>, HTTP::Cookie::Cookie) const { return {}; }
     virtual void delete_cookies(ViewID, Vector<HTTP::Cookie::Cookie>) const { }
@@ -108,9 +113,6 @@ public:
     using OnIndexedDatabaseChange = Function<void(JsonObject)>;
     virtual u64 add_indexed_database_change_listener(ViewID, OnIndexedDatabaseChange) const { return 0; }
     virtual void remove_indexed_database_change_listener(ViewID, u64) const { }
-
-    using OnTabInspectionComplete = Function<void(ErrorOr<JsonValue>)>;
-    virtual void inspect_tab(ViewID, OnTabInspectionComplete) const { }
 
     using OnAccessibilityTreeInspectionComplete = Function<void(ErrorOr<JsonValue>)>;
     virtual void inspect_accessibility_tree(ViewID, OnAccessibilityTreeInspectionComplete) const { }
@@ -159,10 +161,6 @@ public:
     using OnDOMChangesReceived = Function<void(String)>;
     virtual void listen_for_dom_changes(ViewID, OnDOMChangesReceived) const { }
     virtual void stop_listening_for_dom_changes(ViewID) const { }
-
-    using OnDOMMutationReceived = Function<void(WebView::Mutation)>;
-    virtual void listen_for_dom_mutations(ViewID, OnDOMMutationReceived) const { }
-    virtual void stop_listening_for_dom_mutations(ViewID) const { }
 
     using OnDOMNodeHTMLReceived = Function<void(ErrorOr<String>)>;
     using OnDOMNodeEditComplete = Function<void(ErrorOr<Web::UniqueNodeID>)>;

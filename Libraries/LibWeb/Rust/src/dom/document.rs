@@ -1637,7 +1637,6 @@ pub enum DocumentLayoutStep {
     ObserveIntersectionsInLayoutInFlight,
     NoteStyleReadBetweenRenderingUpdates,
     DidDrainStyleUpdateBesideRenderingUpdate,
-    FlushPendingDomMutations,
 }
 
 /// Can allocate. Can update style and layout.
@@ -2406,7 +2405,6 @@ fn update_style_and_layout_once(
     reason: UpdateLayoutReason,
     animation_sampling_scope: ThrottledAnimationSamplingScope,
 ) {
-    use DocumentLayoutStep as Step;
     if !is_active(document) {
         return;
     }
@@ -2448,7 +2446,6 @@ fn update_style_and_layout_once(
     if document.document_core().needs_scroll_container_resnap.get() && is_active(document) {
         (super::scroll_hooks::hooks().re_snap_scroll_containers.get(main_thread))(document.cell());
     }
-    layout_step(main_thread, document, Step::FlushPendingDomMutations);
     devtools_changes::flush(main_thread, document);
     end_style_stabilization_epoch(main_thread, document);
 }

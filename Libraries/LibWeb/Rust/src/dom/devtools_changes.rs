@@ -15,7 +15,7 @@ use core::cell::RefCell;
 use ak::{Span, Utf16FlyString};
 use libcore_rust::core_event_loop::CoreEventLoop;
 
-use super::devtools_tree::{Json, NodeForm, rendering_lays_out, write_node};
+use super::devtools_tree::{Json, NodeForm, rendering_lays_out, shown_node, write_node};
 use super::document::layout_is_up_to_date;
 use super::mutation_observers::{MutationRecordFacts, MutationRecordType};
 use super::node_directory::{node_from_unique_id, unique_id};
@@ -80,7 +80,7 @@ thread_local! {
 /// Has `change` note a change of `node`, if DevTools shows the tree it is in.
 fn note_change(main_thread: &mut MainThread<'_>, node: NodeRef, change: impl FnOnce(&mut NodeChanges)) {
     let document = node.document();
-    if !document.document_core().reports_changes_to_devtools() || !node.is_connected() {
+    if !document.document_core().reports_changes_to_devtools() || !node.is_connected() || shown_node(node) != node {
         return;
     }
     let document_id = unique_id(main_thread, document);

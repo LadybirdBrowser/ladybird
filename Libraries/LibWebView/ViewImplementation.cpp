@@ -3284,7 +3284,7 @@ void ViewImplementation::report_website_issue()
         on_request_website_issue_report();
 }
 
-void ViewImplementation::inspect_dom_tree(DevTools::DevToolsDelegate::OnTabInspectionComplete on_complete)
+void ViewImplementation::inspect_dom_tree(Function<void(ErrorOr<JsonValue>)> on_complete)
 {
     page().async_inspect_dom_tree(m_page_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<String> reply) {
         if (reply.is_error())
@@ -4087,11 +4087,6 @@ void ViewImplementation::highlight_grid(Web::UniqueNodeID node_id, JsonValue opt
 void ViewImplementation::clear_grid_highlight(Web::UniqueNodeID node_id)
 {
     page().async_clear_grid_highlight(node_id);
-}
-
-void ViewImplementation::set_listen_for_dom_mutations(bool listen_for_dom_mutations)
-{
-    page().async_set_listen_for_dom_mutations(listen_for_dom_mutations);
 }
 
 void ViewImplementation::listen_for_dom_changes(Function<void(String)> on_changes)

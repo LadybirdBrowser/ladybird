@@ -6,11 +6,13 @@
 
 //! The DOM and accessibility trees, layouts, the highlight and the node picker.
 
+use libwebcommon_rust::json::Members;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{HostCall, HostRequest, HostTopic, InspectedTab, NodeId, Subscription};
 use crate::json::Object;
+use crate::reply::error;
 
 /// A node as a client can select it: a DOM node, or a pseudo-element of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -18,6 +20,15 @@ pub struct NodeIdentifier {
     pub id: NodeId,
     /// The number of a `CSS::PseudoElement`, which only the host knows.
     pub pseudo_element: Option<u8>,
+}
+
+impl NodeIdentifier {
+    pub fn of_dom_node(id: NodeId) -> Self {
+        Self {
+            id,
+            pseudo_element: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,31 +54,29 @@ pub struct NodePickerEvent {
     pub node_id: Option<NodeId>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DomMutation {
-    pub target: NodeId,
-    /// The JSON of the target after the change, as in the DOM tree. Read it with `json::parse_tree()`.
-    pub serialized_target: String,
-    pub mutation: DomMutationType,
+/// Why a request about the DOM or the style rules has no answer, with what the client is told.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RequestError {
+    pub code: &'static str,
+    pub message: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
-pub enum DomMutationType {
-    Attribute {
-        attribute_name: String,
-        /// Missing if the attribute was removed.
-        new_value: Option<String>,
-    },
-    CharacterData {
-        new_value: String,
-    },
-    ChildList {
-        added: Vec<NodeId>,
-        removed: Vec<NodeId>,
-        target_child_count: usize,
-    },
+impl RequestError {
+    fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+
+    fn from_page(name: &str) -> Self {
+        match name {
+            "noSuchNode" => Self::new(error::UNKNOWN_ACTOR, "The page does not have this node any more"),
+            "noSuchRule" => Self::new(error::WRONG_STATE, "The page does not have this rule any more"),
+            "invalidSelector" => Self::new("invalidSelector", "Not a valid selector"),
+            _ => Self::new(error::UNKNOWN_ERROR, "The page could not answer the request"),
+        }
+    }
 }
 
 /// What a client edits gives the node to select afterwards.
@@ -75,20 +84,26 @@ pub trait OnNodeEdited: FnOnce(Result<NodeId, String>) + 'static {}
 impl<T: FnOnce(Result<NodeId, String>) + 'static> OnNodeEdited for T {}
 
 impl InspectedTab {
-    /// Lets the page answer a request about its DOM or its style rules, which both are objects. The answer has the
-    /// member "error" alone if the page refused.
-    pub fn answer_request(&self, request: &Value, on_answer: impl FnOnce(Result<Object, String>) + 'static) {
-        self.request(HostRequest::AnswerRequest, request, on_answer);
+    /// Lets the page answer a request about its DOM or its style rules.
+    pub fn answer_request(&self, request: &Value, on_answer: impl FnOnce(Result<Object, RequestError>) + 'static) {
+        self.request(
+            HostRequest::AnswerRequest,
+            request,
+            move |answer: Result<Object, String>| {
+                on_answer(match answer {
+                    Ok(answer) => match answer.string("error") {
+                        Some(name) => Err(RequestError::from_page(name)),
+                        None => Ok(answer),
+                    },
+                    Err(message) => Err(RequestError::new(error::UNKNOWN_ERROR, message)),
+                });
+            },
+        );
     }
 
     /// Tells of the changes to the DOM since the last ones.
     pub fn listen_for_dom_changes(&self, on_changes: impl Fn(Vec<Value>) + 'static) -> Subscription {
         self.subscribe(HostTopic::DomChanges, &json!({}), on_changes)
-    }
-
-    /// Gives the DOM tree.
-    pub fn inspect_dom_tree(&self, on_answer: impl FnOnce(Result<Value, String>) + 'static) {
-        self.request_tree(HostRequest::InspectTab, &json!({}), on_answer);
     }
 
     pub fn inspect_accessibility_tree(&self, on_answer: impl FnOnce(Result<Value, String>) + 'static) {
@@ -158,10 +173,6 @@ impl InspectedTab {
 
     pub fn clear_grid_highlight(&self, node: NodeId) {
         self.tell(HostCall::ClearGridHighlight, &json!({ "nodeId": node }));
-    }
-
-    pub fn listen_for_dom_mutations(&self, on_mutation: impl Fn(DomMutation) + 'static) -> Subscription {
-        self.subscribe(HostTopic::DomMutations, &json!({}), on_mutation)
     }
 
     pub fn get_dom_node_inner_html(&self, node: NodeId, on_answer: impl FnOnce(Result<String, String>) + 'static) {

@@ -52,40 +52,32 @@ impl InspectorActor {
         if let Some(walker) = self.walker() {
             walker.document_unloaded();
         }
+        if let Some(page_style) = self.page_style.get() {
+            page_style.document_unloaded();
+        }
         for highlighter in self.highlighters.borrow().iter().filter_map(Weak::upgrade) {
             highlighter.clear_current_highlight();
         }
         self.tab.reset_selected_node();
     }
 
-    pub fn on_navigation_finished(self: &Rc<Self>) {
-        let Some(walker) = self.walker() else {
-            return;
-        };
-        self.tab.inspect_dom_tree(move |dom_tree| {
-            if let Ok(dom_tree) = dom_tree {
-                walker.replace_dom_tree(dom_tree);
-            }
-        });
+    pub fn on_navigation_finished(&self) {
+        if let Some(walker) = self.walker() {
+            walker.document_loaded();
+        }
     }
 
     fn get_walker(&self, reply: Reply) {
-        // NB: The walker is there before the tree, so that it hears of each change that the tree does not have yet.
+        // NB: The walker is there before the document, so that it hears of each change from then on.
         let walker = self
             .walker
             .get_or_register(|| WalkerActor::register(&self.context, &self.tab));
-        if walker.has_dom_tree() {
+        if walker.has_document() {
             reply.send(serialize_walker(&walker));
             return;
         }
-        self.tab.inspect_dom_tree(move |dom_tree| match dom_tree {
-            Ok(dom_tree) => {
-                if walker.has_dom_tree() || walker.set_dom_tree(dom_tree) {
-                    reply.send(serialize_walker(&walker));
-                } else {
-                    reply.fail(error::UNKNOWN_ERROR, "No page to inspect");
-                }
-            }
+        walker.load_document(|walker, result| match result {
+            Ok(()) => reply.send(serialize_walker(walker)),
             Err(message) => reply.fail(error::UNKNOWN_ERROR, &message),
         });
     }
@@ -158,7 +150,6 @@ impl Actor for InspectorActor {
 pub(crate) mod test_support {
     use super::*;
     use crate::fake_host::{TAB, TestBench, TestClient};
-    use crate::host::HostRequest;
     use crate::scope::Scope;
 
     /// The number that the host has for `::before`. Only the host knows what it means.
@@ -173,17 +164,14 @@ pub(crate) mod test_support {
             "scrollable": true,
             "display": "grid",
             "attributes": { "id": "target", "class": "fixture", "bad": 1 },
+            "shadow-host": true,
             "children": [
-                { "id": 20, "type": "shadow-root", "name": "#shadow-root" },
+                { "id": 20, "type": "shadow-root", "name": "#shadow-root", "mode": "open" },
                 { "type": "pseudo-element", "name": "::before", "parent-id": 4, "pseudo-element": BEFORE },
                 { "id": 5, "type": "text", "name": "#text", "text": "Hello" },
                 { "id": 6, "type": "comment", "name": "#comment", "data": "Note" },
-                { "id": 7, "type": "text", "name": "#text", "text": "  \n " },
                 { "id": 9, "type": "element", "name": "SECTION", "visible": true, "display": "grid" },
                 { "type": "pseudo-element", "name": "::after", "parent-id": 4, "pseudo-element": 0 },
-                { "type": "element", "name": "NO-IDENTIFIER" },
-                { "id": 30, "name": "NO-TYPE" },
-                null,
             ],
         });
         let element = |id: i64, name: &str, children: Value| {
@@ -212,6 +200,95 @@ pub(crate) mod test_support {
         })
     }
 
+    /// The nodes of the tree, each with those above it, from its parent on.
+    fn nodes_of(tree: &Value) -> Vec<Vec<&Value>> {
+        let mut nodes = Vec::new();
+        let mut next_nodes = vec![vec![tree]];
+        while let Some(path) = next_nodes.pop() {
+            for child in path[0].array("children").collect::<Vec<_>>().into_iter().rev() {
+                next_nodes.push([&[child], &path[..]].concat());
+            }
+            nodes.push(path);
+        }
+        nodes
+    }
+
+    /// The node as the page tells of it, without what is below it.
+    pub(crate) fn told(path: &[&Value]) -> Value {
+        let mut node = path[0].as_object().unwrap().clone();
+        let child_count = path[0].array("children").count();
+        node.remove("children");
+        if !node.contains_key("pseudo-element") {
+            node.insert("child-count".to_owned(), child_count.into());
+            if let Some(parent) = path.get(1) {
+                node.insert("parent-id".to_owned(), parent["id"].clone());
+            }
+        }
+        node.into()
+    }
+
+    /// What a page with that tree answers to a request about it. Its selectors are the names of elements.
+    pub(crate) fn answer_from(tree: &Value, request: &Value) -> Value {
+        let nodes = nodes_of(tree);
+        let is_node = |path: &&Vec<&Value>| path[0]["id"] == request["node"] && request["node"].is_i64();
+        let with_ancestors = |path: &[&Value]| {
+            let ancestors: Vec<_> = (1..path.len()).map(|index| told(&path[index..])).collect();
+            json!({ "node": told(path), "ancestors": ancestors })
+        };
+        let kind = request["type"].as_str().unwrap();
+        match kind {
+            "root" => return with_ancestors(&nodes[0]),
+            "search" => {
+                let text = request["text"].as_str().unwrap();
+                let found = nodes.iter().filter(|path| path[0].to_string().contains(text));
+                let found: Vec<_> = found.filter_map(|path| path[0].get("id")).collect();
+                return json!({ "count": found.len(), "nodes": found });
+            }
+            _ => {}
+        }
+        let Some(path) = nodes.iter().find(is_node) else {
+            return json!({ "error": "noSuchNode" });
+        };
+        match kind {
+            "node" => with_ancestors(path),
+            "children" => {
+                let children = path[0].array("children").collect::<Vec<_>>();
+                let maximum_count = request.integer("maximumCount").unwrap_or(children.len());
+                let around = request.get("around");
+                let around = around.and_then(|around| children.iter().position(|child| child["id"] == *around));
+                let start = around.map_or(0, |around| around.saturating_sub(maximum_count / 2));
+                let shown = children.iter().skip(start).take(maximum_count);
+                let shown: Vec<_> = shown.map(|child| told(&[&[*child], &path[..]].concat())).collect();
+                json!({ "count": children.len(), "start": start, "nodes": shown })
+            }
+            "nextSibling" | "previousSibling" => {
+                let Some(parent) = path.get(1) else {
+                    return json!({ "node": null });
+                };
+                let siblings = parent.array("children").collect::<Vec<_>>();
+                let index = siblings.iter().position(|sibling| *sibling == path[0]).unwrap();
+                let index = index.checked_add_signed(if kind == "nextSibling" { 1 } else { -1 });
+                let sibling = index.and_then(|index| siblings.get(index));
+                json!({ "node": sibling.map(|sibling| told(&[sibling, *parent])) })
+            }
+            "querySelector" => {
+                let selector = request["selector"].as_str().unwrap();
+                if selector.contains('!') {
+                    return json!({ "error": "invalidSelector" });
+                }
+                let found = nodes.iter().find(|found| {
+                    let is_below = found[1..].iter().any(|ancestor| *ancestor == path[0]);
+                    is_below
+                        && found[0]
+                            .string("name")
+                            .is_some_and(|name| name.eq_ignore_ascii_case(selector))
+                });
+                found.map_or(json!({ "node": null }), |found| with_ancestors(found))
+            }
+            _ => json!({ "error": "invalidRequest" }),
+        }
+    }
+
     /// A client that has the walker of a page.
     pub(crate) struct InspectedPage {
         pub bench: TestBench,
@@ -229,9 +306,9 @@ pub(crate) mod test_support {
             let tab = client.inspected_tab(TAB);
             let style_sheets = StyleSheetsActor::register(&client.context(), &tab);
             let inspector = InspectorActor::register(&client.context(), &tab, Rc::downgrade(&style_sheets));
-            bench.host.set_answer(HostRequest::InspectTab, Ok(dom_tree()));
+            let tree = dom_tree();
+            bench.host.set_page(move |request| answer_from(&tree, request));
             let walker = client.request(json!({ "to": inspector.context.name(), "type": "getWalker" }));
-            bench.host.take_requests();
             Self {
                 bench,
                 client,
@@ -285,11 +362,15 @@ pub(crate) mod test_support {
 
 #[cfg(test)]
 mod tests {
-    use super::test_support::{InspectedPage, dom_tree};
+    use super::test_support::{InspectedPage, answer_from, dom_tree};
     use super::*;
     use crate::fake_host::{TAB, TestBench};
     use crate::host::{HostCall, HostRequest, HostTopic};
     use crate::scope::Scope;
+
+    fn root_answer() -> Value {
+        answer_from(&dom_tree(), &json!({ "type": "root" }))
+    }
 
     #[test]
     fn there_is_one_walker() {
@@ -300,43 +381,48 @@ mod tests {
     }
 
     #[test]
-    fn a_page_without_a_usable_tree_has_no_walker() {
+    fn a_page_without_a_document_has_no_walker() {
         let bench = TestBench::new();
         let client = bench.open(Scope::AllTabs);
         let inspector = InspectorActor::register(&client.context(), &client.inspected_tab(TAB), Weak::new());
         let request = || client.request(json!({ "to": inspector.context.name(), "type": "getWalker" }));
-        for tree in [
+        for answer in [
             json!(null),
-            json!("text"),
-            json!({ "type": "document", "name": "#document" }),
+            json!({}),
+            json!({ "node": "text" }),
+            json!({ "node": { "type": "document", "name": "#document" } }),
+            json!({ "node": { "id": 1, "type": "document" } }),
+            json!({ "error": "invalidRequest" }),
         ] {
-            bench.host.set_answer(HostRequest::InspectTab, Ok(tree));
+            bench.host.set_answer(HostRequest::AnswerRequest, Ok(answer));
             assert_eq!(request()["error"], error::UNKNOWN_ERROR);
         }
-        bench.host.set_answer(HostRequest::InspectTab, Err("The tab is gone"));
+        bench
+            .host
+            .set_answer(HostRequest::AnswerRequest, Err("The tab is gone"));
         assert_eq!(request()["message"], "The tab is gone");
-        bench.host.set_answer(HostRequest::InspectTab, Ok(dom_tree()));
+        bench.host.set_answer(HostRequest::AnswerRequest, Ok(root_answer()));
         assert!(request()["walker"]["root"].is_object());
     }
 
     #[test]
-    fn changes_are_heard_of_from_before_the_tree_comes() {
+    fn changes_are_heard_of_from_before_the_document_comes() {
         let bench = TestBench::new();
         let client = bench.open(Scope::AllTabs);
         let inspector = InspectorActor::register(&client.context(), &client.inspected_tab(TAB), Weak::new());
         let get_walker = json!({ "to": inspector.context.name(), "type": "getWalker" });
         client.send(&get_walker);
         client.send(&get_walker);
-        assert!(bench.host.is_subscribed(HostTopic::DomMutations));
-        bench.complete(HostRequest::InspectTab, Ok(dom_tree()));
-        bench.complete(HostRequest::InspectTab, Ok(dom_tree()));
+        assert!(bench.host.is_subscribed(HostTopic::DomChanges));
+        bench.complete(HostRequest::AnswerRequest, Ok(root_answer()));
+        bench.complete(HostRequest::AnswerRequest, Ok(root_answer()));
         let walkers = client.take_packets();
         assert_eq!(walkers.len(), 2);
         assert_eq!(walkers[0], walkers[1]);
     }
 
     #[test]
-    fn navigation_replaces_the_tree() {
+    fn navigation_replaces_the_document() {
         let page = InspectedPage::open();
         let div = page.find("div");
         let highlighter = page.inspector(json!({ "type": "getHighlighterByType", "typeName": "CssGridHighlighter" }));
@@ -384,13 +470,13 @@ mod tests {
     }
 
     #[test]
-    fn a_tree_that_comes_after_the_target_switch_is_ignored() {
+    fn a_document_that_comes_after_the_target_switch_is_ignored() {
         let bench = TestBench::new();
         let client = bench.open(Scope::AllTabs);
         let tab = client.inspected_tab(TAB);
         let inspector = InspectorActor::register(&client.context(), &tab, Weak::new());
         client.send(&json!({ "to": inspector.context.name(), "type": "getWalker" }));
-        bench.complete(HostRequest::InspectTab, Ok(dom_tree()));
+        bench.complete(HostRequest::AnswerRequest, Ok(root_answer()));
         client.take_packets();
         inspector.on_navigation_started();
         inspector.on_navigation_finished();
@@ -401,10 +487,10 @@ mod tests {
         let next_inspector = InspectorActor::register(&client.context(), &tab, Weak::new());
         client.send(&json!({ "to": next_inspector.context.name(), "type": "getWalker" }));
         drop(inspector);
-        bench.complete(HostRequest::InspectTab, Ok(dom_tree()));
+        bench.complete(HostRequest::AnswerRequest, Ok(root_answer()));
         assert_eq!(client.take_packets(), Vec::<Value>::new());
-        assert!(bench.host.is_subscribed(HostTopic::DomMutations));
-        bench.complete(HostRequest::InspectTab, Ok(dom_tree()));
+        assert!(bench.host.is_subscribed(HostTopic::DomChanges));
+        bench.complete(HostRequest::AnswerRequest, Ok(root_answer()));
         assert_eq!(client.take_packets().len(), 1);
     }
 

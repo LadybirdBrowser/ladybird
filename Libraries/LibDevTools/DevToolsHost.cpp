@@ -20,7 +20,6 @@
 #include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebCommon/WebView/Attribute.h>
 #include <LibWebCommon/WebView/ConsoleOutput.h>
-#include <LibWebCommon/WebView/Mutation.h>
 #include <math.h>
 
 namespace DevTools {
@@ -73,6 +72,24 @@ template<typename T>
 constexpr bool is_vector = false;
 template<typename T>
 constexpr bool is_vector<Vector<T>> = true;
+
+// What the client of Firefox names these by. It shows any other number as "Blocked", and nothing for 0.
+static u32 blocked_reason(Requests::NetworkError network_error)
+{
+    switch (network_error) {
+    case Requests::NetworkError::BlockedAsMixedContent:
+        return 3001;
+    case Requests::NetworkError::BlockedByContentSecurityPolicy:
+        return 4000;
+    case Requests::NetworkError::BlockedByContentBlocker:
+        return 4003;
+    case Requests::NetworkError::BlockedPort:
+    case Requests::NetworkError::BlockedByIntegrityPolicy:
+        return 1;
+    default:
+        return 0;
+    }
+}
 
 // NB: These are in classes so that each overload can use all others, in whatever order they come.
 struct ToJSON {
@@ -145,15 +162,6 @@ struct ToJSON {
 
     static JsonValue from(DOMNodeProperties it) { return move(it.properties); }
     static JsonValue from(NodePickerEvent const& it) { return object("type"sv, it.type, "nodeId"sv, it.node_id); }
-
-    static JsonValue from(Mutation const& it)
-    {
-        auto mutation = it.mutation.visit(
-            [](AttributeMutation const& it) { return object("type"sv, "attribute"sv, "attributeName"sv, it.attribute_name, "newValue"sv, it.new_value); },
-            [](CharacterDataMutation const& it) { return object("type"sv, "characterData"sv, "newValue"sv, it.new_value); },
-            [](ChildListMutation const& it) { return object("type"sv, "childList"sv, "added"sv, it.added, "removed"sv, it.removed, "targetChildCount"sv, it.target_child_count); });
-        return object("target"sv, it.target, "serializedTarget"sv, it.serialized_target, "mutation"sv, move(mutation));
-    }
 
     static JsonValue from(Web::CSS::StyleSheetIdentifier const& it)
     {
@@ -283,7 +291,7 @@ struct ToJSON {
     static JsonValue from(DevToolsDelegate::NetworkRequestCompleteData const& it)
     {
         return object("type"sv, "requestFinished"sv, "requestId"sv, it.request_id, "bodySize"sv, it.body_size, "timingInfo"sv, it.timing_info,
-            "failureReason"sv, it.network_error.map(Requests::network_error_to_string));
+            "failureReason"sv, it.network_error.map(Requests::network_error_to_string), "blockedReason"sv, it.network_error.map(blocked_reason).value_or(0));
     }
 };
 
@@ -580,6 +588,12 @@ ErrorOr<JsonValue> DevToolsHost::call(FFI::HostCall call, FFI::ViewId view, Argu
         m_delegate.traverse_the_history_by_delta(view, arguments.get<int>("delta"sv));
         break;
 
+    case FFI::HostCall::SavedSiteState:
+        return ToJSON::from(m_delegate.saved_site_state(view, arguments.get<String>("site"sv)));
+    case FFI::HostCall::SaveSiteState:
+        TRY(m_delegate.save_site_state(view, arguments.get<String>("site"sv), arguments.get<String>("state"sv)));
+        break;
+
     case FFI::HostCall::Cookies:
         return ToJSON::from(m_delegate.cookies(view));
     case FFI::HostCall::SetCookie:
@@ -677,9 +691,6 @@ void DevToolsHost::request(FFI::HostRequest request, FFI::ViewId view, FFI::Wait
             else
                 answer.give(true, json.value());
         });
-        break;
-    case FFI::HostRequest::InspectTab:
-        m_delegate.inspect_tab(view, move(answer));
         break;
     case FFI::HostRequest::InspectAccessibilityTree:
         m_delegate.inspect_accessibility_tree(view, move(answer));
@@ -829,9 +840,6 @@ void DevToolsHost::subscribe(FFI::HostTopic topic, FFI::ViewId view, FFI::Subscr
                 host->send_event(id, changes);
         });
         break;
-    case FFI::HostTopic::DomMutations:
-        m_delegate.listen_for_dom_mutations(view, move(send));
-        break;
     case FFI::HostTopic::NodePicker:
         m_delegate.start_node_picker(view, move(send));
         break;
@@ -887,9 +895,6 @@ void DevToolsHost::unsubscribe(FFI::SubscriptionId id)
         break;
     case FFI::HostTopic::DomChanges:
         m_delegate.stop_listening_for_dom_changes(view);
-        break;
-    case FFI::HostTopic::DomMutations:
-        m_delegate.stop_listening_for_dom_mutations(view);
         break;
     case FFI::HostTopic::NodePicker:
         m_delegate.stop_node_picker(view);

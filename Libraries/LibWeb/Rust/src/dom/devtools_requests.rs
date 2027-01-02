@@ -9,13 +9,15 @@
 //! DevTools names a node by its unique ID, which is no secret: one of a node that its tree does not show, such as a node
 //! of another page in this process, is answered as if there were no such node.
 
+use std::collections::HashSet;
+
 use ak::{Utf16String, Utf16StringUnits, Utf16View};
 use serde_json::Value;
 
 use super::bindings::may_run_script_and_node;
 use super::devtools_tree::{
-    InspectedChild, Json, NodeForm, for_each_inspected_child, inspected_parent, update_layout_to_inspect, write_child,
-    write_node,
+    InspectedChild, Json, NodeForm, for_each_inspected_child, inspected_parent, shown_node, update_layout_to_inspect,
+    write_child, write_node,
 };
 use super::element::as_element;
 use super::node::NodeCell;
@@ -35,6 +37,7 @@ pub enum RequestError {
     InvalidRequest,
     NoSuchNode,
     NoSuchRule,
+    NoSuchObject,
     InvalidSelector,
 }
 
@@ -45,6 +48,7 @@ impl RequestError {
             Self::InvalidRequest => "invalidRequest",
             Self::NoSuchNode => "noSuchNode",
             Self::NoSuchRule => "noSuchRule",
+            Self::NoSuchObject => "noSuchObject",
             Self::InvalidSelector => "invalidSelector",
         }
     }
@@ -63,9 +67,10 @@ fn index_member(request: &Value, name: &str) -> Option<usize> {
     usize::try_from(request.get(name)?.as_u64()?).ok()
 }
 
-/// The node with the unique ID `id`, if it is in the tree that DevTools shows of `document`.
+/// The node with the unique ID `id`, or the one that stands for it, if it is in the tree that DevTools shows of
+/// `document`.
 fn inspected_node(main_thread: &mut MainThread<'_>, document: NodeRef, id: i64) -> Option<NodeRef> {
-    let node = node_from_unique_id(main_thread, id)?;
+    let node = shown_node(node_from_unique_id(main_thread, id)?);
     core::iter::successors(Some(node), |&node| inspected_parent(node))
         .last()
         .filter(|&root| root == document)
@@ -86,10 +91,20 @@ pub(crate) fn node_member(
     inspected_node(main_thread, document, id).ok_or(RequestError::NoSuchNode)
 }
 
+/// The node that the member `name` of `request` names, of those that DevTools shows of `document`.
+pub fn requested_node_member(
+    cx: impl OnMainThread,
+    document: &NodeCell,
+    request: &Value,
+    name: &str,
+) -> Result<NodeRef, RequestError> {
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
+    node_member(&mut main_thread, document, request, name)
+}
+
 /// The node that the member "node" of `request` names, of those that DevTools shows of `document`.
 pub fn requested_node(cx: impl OnMainThread, document: &NodeCell, request: &Value) -> Result<NodeRef, RequestError> {
-    let (mut main_thread, document) = may_run_script_and_node(cx, document);
-    node_member(&mut main_thread, document, request, "node")
+    requested_node_member(cx, document, request, "node")
 }
 
 /// Answers a request about the DOM below `document`, the top-level document of a page, or none if `kind` is no such
@@ -104,7 +119,9 @@ pub fn answer(
     let main_thread = &mut main_thread;
     let answer = match kind {
         "root" | "node" => write_requested_node,
+        "nodes" => write_requested_nodes,
         "children" => write_children,
+        "childPlaces" => write_child_places,
         "previousSibling" | "nextSibling" => write_sibling,
         "querySelector" => write_first_match,
         "querySelectorAll" => write_all_matches,
@@ -146,6 +163,35 @@ fn write_requested_node(
         node_member(main_thread, document, request, "node")?
     };
     write_node_and_ancestors(main_thread, json, node);
+    Ok(())
+}
+
+/// The unique IDs that the member `name` of `request` lists.
+fn ids_member(request: &Value, name: &str) -> Result<Vec<i64>, RequestError> {
+    let ids = request
+        .get(name)
+        .and_then(Value::as_array)
+        .ok_or(RequestError::InvalidRequest)?;
+    Ok(ids.iter().filter_map(Value::as_i64).collect())
+}
+
+/// Writes those of the nodes with the unique IDs "nodes" that DevTools shows.
+fn write_requested_nodes(
+    main_thread: &mut MayRunScript<'_>,
+    document: NodeRef,
+    request: &Value,
+    json: &mut Json,
+) -> Result<(), RequestError> {
+    let ids = ids_member(request, "nodes")?;
+    json.key("nodes");
+    json.0.push('[');
+    for id in ids {
+        if let Some(node) = inspected_node(main_thread, document, id) {
+            json.next();
+            write_node(main_thread, json, node, NodeForm::Shallow);
+        }
+    }
+    json.0.push(']');
     Ok(())
 }
 
@@ -200,6 +246,53 @@ fn write_children(
         index += 1;
     });
     json.0.push(']');
+    Ok(())
+}
+
+/// Writes those of the nodes with the unique IDs "ids" that are children of a node, in the order that DevTools shows them,
+/// each with what names the child before it. So DevTools can put a few new children into a long list that it has.
+fn write_child_places(
+    main_thread: &mut MayRunScript<'_>,
+    document: NodeRef,
+    request: &Value,
+    json: &mut Json,
+) -> Result<(), RequestError> {
+    let node = node_member(main_thread, document, request, "node")?;
+    let ids: HashSet<i64> = ids_member(request, "ids")?.into_iter().collect();
+    json.key("places");
+    json.0.push('[');
+    let mut count = 0;
+    let mut previous = None;
+    for_each_inspected_child(main_thread, node, NodeForm::Shallow, &mut |main_thread, child| {
+        if let InspectedChild::Node(child_node) = child
+            && ids.contains(&unique_id(main_thread, child_node))
+        {
+            json.next();
+            json.0.push('{');
+            json.key("node");
+            write_node(main_thread, json, child_node, NodeForm::Shallow);
+            json.key("previous");
+            match previous {
+                Some(InspectedChild::Node(previous)) => {
+                    json.0.push('{');
+                    json.member("id", unique_id(main_thread, previous));
+                    json.0.push('}');
+                }
+                Some(InspectedChild::PseudoElement(pseudo_element)) => {
+                    json.0.push('{');
+                    json.member("parent-id", unique_id(main_thread, node));
+                    json.member("pseudo-element", pseudo_element);
+                    json.0.push('}');
+                }
+                None => json.0.push_str("null"),
+            }
+            json.0.push('}');
+        }
+        previous = Some(child);
+        count += 1;
+    });
+    json.0.push(']');
+    json.member("count", count);
     Ok(())
 }
 
@@ -359,7 +452,7 @@ fn write_search_results(
                 append_inspected_nodes(document, nodes);
                 for index in 0..nodes.len() {
                     let node = nodes.get(index);
-                    if search.finds(main_thread, node) && !is_fallback_content(node) {
+                    if search.finds(main_thread, node) && !is_fallback_content(node) && shown_node(node) == node {
                         found.push(node);
                     }
                 }

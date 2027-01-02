@@ -803,7 +803,6 @@ private:
     virtual void delete_indexed_database_record(u64 view_id, String const&, String const&, OnIndexedDBInspectionComplete) const override;
     virtual u64 add_indexed_database_change_listener(u64 view_id, OnIndexedDatabaseChange) const override;
     virtual void remove_indexed_database_change_listener(u64 view_id, u64) const override;
-    virtual void inspect_tab(u64 view_id, OnTabInspectionComplete) const override;
     virtual void inspect_accessibility_tree(u64 view_id, OnAccessibilityTreeInspectionComplete) const override;
     virtual void inspect_dom_node(u64 view_id, DOMNodeProperties::Type, Web::UniqueNodeID, Optional<Web::CSS::PseudoElement>, JsonObject options, OnDOMNodePropertiesReceived) const override;
     virtual void clear_inspected_dom_node(u64 view_id) const override;
@@ -822,8 +821,6 @@ private:
     virtual void answer_request(u64 view_id, String const&, OnRequestAnswered) const override;
     virtual void listen_for_dom_changes(u64 view_id, OnDOMChangesReceived) const override;
     virtual void stop_listening_for_dom_changes(u64 view_id) const override;
-    virtual void listen_for_dom_mutations(u64 view_id, OnDOMMutationReceived) const override;
-    virtual void stop_listening_for_dom_mutations(u64 view_id) const override;
     virtual void get_dom_node_inner_html(u64 view_id, Web::UniqueNodeID, OnDOMNodeHTMLReceived) const override;
     virtual void get_dom_node_outer_html(u64 view_id, Web::UniqueNodeID, OnDOMNodeHTMLReceived) const override;
     virtual void set_dom_node_outer_html(u64 view_id, Web::UniqueNodeID, String const&, OnDOMNodeEditComplete) const override;

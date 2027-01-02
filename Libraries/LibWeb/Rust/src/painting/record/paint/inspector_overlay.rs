@@ -99,34 +99,89 @@ fn paint_box_model_highlight<O: Observer>(
     let padding_rect = recorder.padding_box_rect(paintable);
 
     let converter = recorder.converter;
-    let paint_inspector_rect = |recorder: &mut PaintRecorder<'_, O>, rect: CssPixelRect, color: Color| {
-        let device_rect = converter.enclosing_device_rect(rect);
-        recorder
-            .recorder
-            .fill_rect(device_rect, color.with_alpha(100), ForceDarkRole::None);
-        recorder.recorder.draw_rect(device_rect, color, ForceDarkRole::None);
+    let mut paint_band = |outer: CssPixelRect, inner: CssPixelRect, color: Color| {
+        let outer = converter.enclosing_device_rect(outer);
+        let inner = converter.enclosing_device_rect(inner);
+        let (right, bottom) = (
+            outer.x.saturating_add(outer.width),
+            outer.y.saturating_add(outer.height),
+        );
+        // NB: A negative margin puts the box that it surrounds partly outside of it.
+        let within_x = |x: i32| x.max(outer.x).min(right);
+        let within_y = |y: i32| y.max(outer.y).min(bottom);
+        let (inner_left, inner_right) = (within_x(inner.x), within_x(inner.x.saturating_add(inner.width)));
+        let (inner_top, inner_bottom) = (within_y(inner.y), within_y(inner.y.saturating_add(inner.height)));
+        let band = |left: i32, top: i32, right: i32, bottom: i32| {
+            IntRect::new(left, top, right.saturating_sub(left), bottom.saturating_sub(top))
+        };
+        let bands = [
+            band(outer.x, outer.y, right, inner_top),
+            band(outer.x, inner_bottom, right, bottom),
+            band(outer.x, inner_top, inner_left, inner_bottom),
+            band(inner_right, inner_top, right, inner_bottom),
+        ];
+        for band in bands {
+            if band.width > 0 && band.height > 0 {
+                recorder.recorder.fill_rect(band, color, ForceDarkRole::None);
+            }
+        }
     };
-    paint_inspector_rect(recorder, margin_rect, Color::from_rgb(255, 255, 0));
-    paint_inspector_rect(recorder, padding_rect, Color::from_rgb(0, 255, 255));
-    paint_inspector_rect(recorder, border_rect, Color::from_rgb(0, 255, 0));
-    paint_inspector_rect(recorder, content_rect, Color::from_rgb(255, 0, 255));
+    paint_band(margin_rect, border_rect, Color::from_rgb(240, 160, 70).with_alpha(110));
+    paint_band(border_rect, padding_rect, Color::from_rgb(90, 96, 120).with_alpha(150));
+    paint_band(
+        padding_rect,
+        content_rect,
+        Color::from_rgb(137, 104, 224).with_alpha(110),
+    );
+    recorder.recorder.fill_rect(
+        converter.enclosing_device_rect(content_rect),
+        Color::from_rgb(74, 127, 232).with_alpha(90),
+        ForceDarkRole::None,
+    );
 
     let text: Vec<u16> = highlight.label.encode_utf16().collect();
     let fonts = OverlayLabelFonts::of_size(12.0, recorder.inputs.device_pixels_per_css_pixel);
     let label = shape_overlay_label(recorder, &text, &fonts);
-    let mut size_text_rect = border_rect;
-    size_text_rect.y = border_rect.y + border_rect.height;
-    size_text_rect.width = CssPixels::nearest_value_for_f32(label.css_width) + CssPixels::from_integer(4);
-    size_text_rect.height = CssPixels::nearest_value_for_f32(label.css_pixel_size) + CssPixels::from_integer(4);
-    let device_rect = converter.enclosing_device_rect(size_text_rect);
+    let viewport_rect = PageRect::new(recorder.inputs.css_viewport_rect).in_space(recorder.space_inside(paintable));
+    let label_rect = place_label(
+        border_rect,
+        viewport_rect,
+        label_width_for(&label) + CssPixels::from_integer(8),
+        CssPixels::nearest_value_for_f32(label.css_pixel_size) + CssPixels::from_integer(10),
+    );
+    let device_rect = converter.enclosing_device_rect(label_rect);
     let inputs = recorder.inputs;
     recorder
         .recorder
         .fill_rect(device_rect, inputs.tooltip_color, ForceDarkRole::None);
-    recorder
-        .recorder
-        .draw_rect(device_rect, inputs.tooltip_border_color, ForceDarkRole::None);
     draw_label(recorder, &label, device_rect, inputs.tooltip_text_color);
+}
+
+/// Places a label of the given size under a box, over it where there is no room under it, or else in the box.
+fn place_label(
+    border_rect: CssPixelRect,
+    viewport_rect: CssPixelRect,
+    width: CssPixels,
+    height: CssPixels,
+) -> CssPixelRect {
+    let gap = CssPixels::from_integer(4);
+    let viewport_bottom = viewport_rect.y + viewport_rect.height;
+    let under_box = border_rect.y + border_rect.height + gap;
+    let over_box = border_rect.y - gap - height;
+    let y = if under_box >= viewport_rect.y && under_box + height <= viewport_bottom {
+        under_box
+    } else if over_box >= viewport_rect.y && over_box + height <= viewport_bottom {
+        over_box
+    } else {
+        border_rect.y.max(viewport_rect.y) + gap
+    };
+    let furthest_x = viewport_rect.x + viewport_rect.width - width;
+    CssPixelRect {
+        x: border_rect.x.min(furthest_x).max(viewport_rect.x),
+        y,
+        width,
+        height,
+    }
 }
 
 fn paint_flex_overlay<O: Observer>(recorder: &mut PaintRecorder<'_, O>, paintable: NodeSlotId, color: Color) {

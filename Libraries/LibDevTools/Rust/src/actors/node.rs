@@ -94,10 +94,14 @@ impl Actor for NodeActor {
         match kind.as_str() {
             "getUniqueSelector" => {
                 let walker = self.walker.upgrade();
-                match walker.and_then(|walker| walker.display_name(self.identifier)) {
-                    Some(name) => reply.send(json!({ "value": name })),
-                    None => reply.unknown_actor(self.context.name()),
-                }
+                let Some(walker) = walker.filter(|walker| walker.node(self.context.name()).is_some()) else {
+                    reply.unknown_actor(self.context.name());
+                    return;
+                };
+                // FIXME: This is the name of the element, which others may have as well.
+                walker.ask_for_node(self.identifier.id, reply, |_, node, _, reply| {
+                    reply.send(json!({ "value": node.display_name() }));
+                });
             }
             "modifyAttributes" => {
                 let Some(modifications) = reply.required::<&Vec<Value>>(&data, "modifications") else {

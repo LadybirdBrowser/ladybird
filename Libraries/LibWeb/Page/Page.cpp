@@ -2220,12 +2220,6 @@ NonnullRefPtr<Audio::RecordStream::CreatePromise> PageClient::create_audio_recor
     VERIFY_NOT_REACHED();
 }
 
-void Page::set_listen_for_dom_mutations(bool listen_for_dom_mutations)
-{
-    m_listen_for_dom_mutations = listen_for_dom_mutations;
-    update_documents_with_mutation_listeners();
-}
-
 void Page::set_listen_for_dom_changes(bool listen_for_dom_changes)
 {
     m_listen_for_dom_changes = listen_for_dom_changes;

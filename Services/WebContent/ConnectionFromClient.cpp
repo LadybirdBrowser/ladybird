@@ -1859,7 +1859,7 @@ void ConnectionFromClient::request_accessibility_tree(Web::PageId page_id)
 {
     // Only an assistive technology asks for the tree (the UIs ask on its behalf once one uses the platform
     // accessibility API), so from here on, focus changes and DOM changes reach it as well: see
-    // report_accessibility_focus() in Rust and the mutation_side_effects hook of LibWeb/DOM/Node.cpp. Users without an
+    // report_accessibility_focus() in Rust and the accessibility_tree_changed hook of LibWeb/DOM/Node.cpp. Users without an
     // assistive technology never reach this path, so they pay for neither.
     if (auto page = this->page(page_id); page.has_value()) {
         page->page().set_accessibility_interested(true);
@@ -2117,17 +2117,6 @@ void ConnectionFromClient::resolve_dom_node_url(Web::PageId page_id, Optional<We
         : url;
 
     reply(move(resolved_url));
-}
-
-void ConnectionFromClient::set_listen_for_dom_mutations(Web::PageId page_id, bool listen_for_dom_mutations)
-{
-    auto page = this->page(page_id);
-    if (!page.has_value())
-        return;
-
-    page->page().set_listen_for_dom_mutations(listen_for_dom_mutations);
-    if (!listen_for_dom_mutations)
-        page->clear_pending_dom_mutations();
 }
 
 void ConnectionFromClient::set_listen_for_dom_changes(Web::PageId page_id, bool listen_for_dom_changes)

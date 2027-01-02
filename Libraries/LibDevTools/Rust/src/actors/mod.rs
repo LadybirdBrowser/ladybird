@@ -26,6 +26,7 @@ pub mod layout_inspector;
 pub mod network_event;
 pub mod network_parent;
 pub mod node;
+pub mod node_list;
 pub mod object;
 pub mod page_style;
 pub mod parent_accessibility;

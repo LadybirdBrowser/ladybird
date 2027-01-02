@@ -1068,7 +1068,7 @@ fn slot_assignment_changed(main_thread: &mut MainThread<'_>, slot: NodeRef) {
     record_element_input_changed(main_thread, slot, ElementInputChange::SlotAssignment);
 
     // AD-HOC: The accessibility tree follows the flat tree, which a slot change can change with no DOM mutation (a
-    //         manual assignment, e.g.). So ask the client to rebuild the tree, as mutation_side_effects() does.
+    //         manual assignment, e.g.). So ask the client to rebuild the tree, as for a mutation.
     hooks::accessibility_tree_changed(main_thread, slot);
 }
 

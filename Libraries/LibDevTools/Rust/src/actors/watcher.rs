@@ -461,7 +461,16 @@ impl Actor for WatcherActor {
             },
             // FIXME: Stop sending what the client does not want any more.
             // NB: The client does not expect a reply to these, and would take one for that of another request.
-            "unwatchTargets" | "unwatchResources" | "clearResources" => reply.none(),
+            "unwatchTargets" | "unwatchResources" => reply.none(),
+            "clearResources" => {
+                reply.none();
+                let types = data.get("resourceTypes").and_then(Value::as_array);
+                if types.is_some_and(|types| types.iter().any(|kind| kind == "network-event"))
+                    && let Some(target) = self.target.get()
+                {
+                    target.clear_network_events();
+                }
+            }
             _ => reply.unrecognized(&kind),
         }
     }
@@ -808,6 +817,13 @@ mod tests {
         let update = fixture.client.take_packets().remove(0);
         assert_eq!(update["from"], new_target["actor"]);
         assert_eq!(update["array"][0][1][0]["resourceId"], 7);
+
+        let clear = json!({ "to": fixture.name, "type": "clearResources", "resourceTypes": ["network-event"] });
+        fixture.client.send(&clear);
+        fixture.bench.pump();
+        assert_eq!(fixture.client.take_packets(), Vec::<Value>::new());
+        let headers = json!({ "to": network_event, "type": "getRequestHeaders" });
+        assert_eq!(fixture.client.request(headers)["error"], error::UNKNOWN_ACTOR);
 
         // The client hears of the page once it asks for its frames, and only then.
         let list_frames = json!({ "to": new_target["actor"], "type": "listFrames" });

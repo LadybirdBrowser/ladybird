@@ -5,7 +5,8 @@
  */
 
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::collections::{HashMap, VecDeque};
+use std::rc::{Rc, Weak};
 
 use ak::base64::{self, Alphabet};
 use ak::time::{UnixDateTime, civil_from_days};
@@ -21,8 +22,14 @@ use crate::host::network::{
 use crate::json::Object;
 use crate::reply::{IntoObject, Request};
 
-/// How much of the body of a response is kept.
-const MAXIMUM_RESPONSE_BODY_SIZE: usize = 10 * 1024 * 1024;
+/// How much of the body of a request or a response is kept.
+const MAXIMUM_BODY_SIZE: usize = 10 * 1024 * 1024;
+
+/// How much of the bodies of all requests is kept. The oldest go first.
+const MAXIMUM_SIZE_OF_BODIES: usize = 100 * 1024 * 1024;
+
+/// How many requests are kept. The frontend keeps no more.
+const MAXIMUM_NETWORK_EVENT_COUNT: usize = 10_000;
 
 /// A request that the page made, and the response to it.
 pub struct NetworkEventActor {
@@ -30,23 +37,155 @@ pub struct NetworkEventActor {
     request: NetworkRequestData,
     browsing_context_id: u64,
     inner_window_id: u64,
+    request_body: RefCell<KeptBody>,
+    /// The size of all of it.
+    request_body_size: usize,
     response_headers: RefCell<Vec<Header>>,
-    response_body: RefCell<Vec<u8>>,
-    is_response_body_truncated: Cell<bool>,
+    response_body: RefCell<KeptBody>,
     body_size: Cell<u64>,
     timing_info: RefCell<RequestTimingInfo>,
 }
 
+/// The start of a body.
+#[derive(Default)]
+struct KeptBody {
+    data: Vec<u8>,
+    is_truncated: bool,
+}
+
+impl KeptBody {
+    fn new(data: Vec<u8>) -> Self {
+        let mut body = Self::default();
+        if data.len() <= MAXIMUM_BODY_SIZE {
+            body.data = data;
+        } else {
+            body.append(&data);
+        }
+        body
+    }
+
+    /// Gives how much was kept.
+    fn append(&mut self, data: &[u8]) -> usize {
+        if self.is_truncated {
+            return 0;
+        }
+        let remaining_size = MAXIMUM_BODY_SIZE.saturating_sub(self.data.len());
+        self.is_truncated = data.len() > remaining_size;
+        let kept = data.get(..remaining_size).unwrap_or(data);
+        self.data.extend_from_slice(kept);
+        kept.len()
+    }
+
+    /// Forgets the body, and all that is still to come of it. Gives how much was kept.
+    fn discard(&mut self) -> usize {
+        self.is_truncated = true;
+        std::mem::take(&mut self.data).len()
+    }
+}
+
+/// The requests of the page, which the client may ask for the details of.
+#[derive(Default)]
+pub struct NetworkLog {
+    /// The requests since the navigation started, by their IDs.
+    current: HashMap<u64, Weak<NetworkEventActor>>,
+    /// All whose actors are registered, in the order they started in.
+    events: VecDeque<Weak<NetworkEventActor>>,
+    /// How many of the first events have lost their bodies.
+    discarded_count: usize,
+    size_of_bodies: usize,
+}
+
+impl NetworkLog {
+    pub fn get(&self, request_id: u64) -> Option<Rc<NetworkEventActor>> {
+        self.current.get(&request_id)?.upgrade()
+    }
+
+    /// Whether the event is the one that has its ID now. Each process of the tab counts its requests on its own.
+    fn is_current(&self, event: &Rc<NetworkEventActor>) -> bool {
+        let current = self.current.get(&event.request.request_id);
+        current.is_some_and(|current| std::ptr::eq(current.as_ptr(), Rc::as_ptr(event)))
+    }
+
+    pub fn add(&mut self, event: &Rc<NetworkEventActor>) {
+        self.current.insert(event.request.request_id, Rc::downgrade(event));
+        self.events.push_back(Rc::downgrade(event));
+        self.size_of_bodies += event.size_of_bodies();
+        while self.events.len() > MAXIMUM_NETWORK_EVENT_COUNT {
+            self.remove_first();
+        }
+        self.discard_bodies_if_needed();
+    }
+
+    pub fn response_body_received(&mut self, request_id: u64, data: &[u8]) {
+        if let Some(event) = self.get(request_id) {
+            self.size_of_bodies += event.response_body.borrow_mut().append(data);
+            self.discard_bodies_if_needed();
+        }
+    }
+
+    /// The page goes away. Its requests stay until another target takes over, for a client that still asks them.
+    pub fn start_navigation(&mut self) {
+        self.current.clear();
+    }
+
+    /// Takes the requests since the navigation started, which `parent` adopts.
+    pub fn take_current(&mut self, parent: &Rc<ActorContext>) -> Self {
+        let previous = std::mem::take(self);
+        let mut log = Self::default();
+        for event in previous.events.iter().filter_map(Weak::upgrade) {
+            if previous.is_current(&event) {
+                parent.adopt(event.context());
+                log.add(&event);
+            }
+        }
+        log
+    }
+
+    /// The client has no use for any of the requests any more.
+    pub fn clear(&mut self) {
+        while !self.events.is_empty() {
+            self.remove_first();
+        }
+        self.current.clear();
+    }
+
+    fn remove_first(&mut self) {
+        let event = self.events.pop_front().and_then(|event| event.upgrade());
+        self.discarded_count = self.discarded_count.saturating_sub(1);
+        if let Some(event) = event {
+            self.size_of_bodies -= event.size_of_bodies();
+            if self.is_current(&event) {
+                self.current.remove(&event.request.request_id);
+            }
+            event.context().unregister();
+        }
+    }
+
+    fn discard_bodies_if_needed(&mut self) {
+        while self.size_of_bodies > MAXIMUM_SIZE_OF_BODIES
+            && let Some(event) = self.events.get(self.discarded_count)
+        {
+            self.discarded_count += 1;
+            if let Some(event) = event.upgrade() {
+                self.size_of_bodies -= event.discard_bodies();
+            }
+        }
+    }
+}
+
 impl NetworkEventActor {
-    pub fn register(parent: &Rc<ActorContext>, tab: &InspectedTab, request: NetworkRequestData) -> Rc<Self> {
+    pub fn register(parent: &Rc<ActorContext>, tab: &InspectedTab, mut request: NetworkRequestData) -> Rc<Self> {
+        let request_body = std::mem::take(&mut request.request_body);
+        let request_body_size = request_body.len();
         parent.register_child("netEvent", |context| Self {
             context,
             request,
             browsing_context_id: tab.id(),
             inner_window_id: tab.inner_window_id(),
+            request_body: RefCell::new(KeptBody::new(request_body)),
+            request_body_size,
             response_headers: RefCell::default(),
             response_body: RefCell::default(),
-            is_response_body_truncated: Cell::new(false),
             body_size: Cell::new(0),
             timing_info: RefCell::default(),
         })
@@ -61,7 +200,8 @@ impl NetworkEventActor {
             Some("css") => "stylesheet",
             Some("img" | "image") => "image",
             Some(initiator_type) => initiator_type,
-            None => "document",
+            None if request.is_navigation_request => "document",
+            None => "other",
         };
         let referrer_policy = match request.referrer_policy.as_str() {
             "" => "strict-origin-when-cross-origin",
@@ -128,13 +268,13 @@ impl NetworkEventActor {
         update
     }
 
-    pub fn response_body_received(&self, data: &[u8]) {
-        let mut body = self.response_body.borrow_mut();
-        let remaining_size = MAXIMUM_RESPONSE_BODY_SIZE.saturating_sub(body.len());
-        if data.len() > remaining_size {
-            self.is_response_body_truncated.set(true);
-        }
-        body.extend(data.iter().take(remaining_size));
+    fn size_of_bodies(&self) -> usize {
+        self.request_body.borrow().data.len() + self.response_body.borrow().data.len()
+    }
+
+    /// Gives the size that they had.
+    fn discard_bodies(&self) -> usize {
+        self.request_body.borrow_mut().discard() + self.response_body.borrow_mut().discard()
     }
 
     /// Takes the end of the request, and gives the update of the resource.
@@ -157,6 +297,9 @@ impl NetworkEventActor {
         }
         if let Some(failure_reason) = data.failure_reason {
             updates["failureReason"] = failure_reason.into();
+        }
+        if data.blocked_reason != 0 {
+            updates["blockedReason"] = data.blocked_reason.into();
         }
         self.serialize_update(updates)
     }
@@ -182,11 +325,11 @@ impl NetworkEventActor {
     fn serialize_post_data(&self) -> Value {
         // The client shows the body as text. A body that isn't valid UTF-8 is sent byte for byte instead, each byte as
         // the code point of the same value.
-        let body = &self.request.request_body;
-        let text = std::str::from_utf8(body).map_or_else(|_| isomorphic_decode(body), str::to_owned);
+        let body = self.request_body.borrow();
+        let text = decode_text(&body).map_or_else(|| isomorphic_decode(&body.data), str::to_owned);
         json!({
-            "postData": { "text": text, "size": body.len() },
-            "postDataDiscarded": false,
+            "postData": { "text": text, "size": self.request_body_size },
+            "postDataDiscarded": body.is_truncated,
         })
     }
 
@@ -205,16 +348,11 @@ impl NetworkEventActor {
             || mime_type.ends_with("+json");
 
         let body = self.response_body.borrow();
-        let is_truncated = self.is_response_body_truncated.get();
-        let text = if is_text {
-            decode_text(&body, is_truncated)
-        } else {
-            None
-        };
+        let text = if is_text { decode_text(&body) } else { None };
         let (text, encoding) = match text {
             Some(text) => (text.to_owned(), Value::Null),
             None => (
-                base64::encode_to_string(&body, Alphabet::Standard, false),
+                base64::encode_to_string(&body.data, Alphabet::Standard, false),
                 json!("base64"),
             ),
         };
@@ -225,7 +363,7 @@ impl NetworkEventActor {
                 "mimeType": mime_type,
                 "size": self.body_size.get(),
             },
-            "contentDiscarded": is_truncated,
+            "contentDiscarded": body.is_truncated,
         })
     }
 
@@ -334,11 +472,11 @@ fn serialize_headers(headers: &[Header]) -> Value {
 }
 
 /// The body as text, if it is valid UTF-8. A truncated one may end within a character, which is left out.
-fn decode_text(body: &[u8], is_truncated: bool) -> Option<&str> {
-    match std::str::from_utf8(body) {
+fn decode_text(body: &KeptBody) -> Option<&str> {
+    match std::str::from_utf8(&body.data) {
         Ok(text) => Some(text),
-        Err(error) if is_truncated && error.error_len().is_none() => {
-            std::str::from_utf8(body.get(..error.valid_up_to())?).ok()
+        Err(error) if body.is_truncated && error.error_len().is_none() => {
+            std::str::from_utf8(body.data.get(..error.valid_up_to())?).ok()
         }
         Err(_) => None,
     }
@@ -364,6 +502,7 @@ fn serialize_date_time(time: UnixDateTime) -> String {
 mod tests {
     use super::*;
     use crate::fake_host::{TAB, TestBench, TestClient};
+    use crate::reply::error;
     use crate::scope::Scope;
 
     fn header(name: &str, value: &str) -> Header {
@@ -413,7 +552,7 @@ mod tests {
         }
 
         fn respond(&self, content_type: &str, body: &[u8]) -> Object {
-            self.actor.response_body_received(body);
+            self.actor.response_body.borrow_mut().append(body);
             self.actor.response_headers_received(NetworkResponseData {
                 request_id: 100,
                 status_code: 200,
@@ -461,6 +600,7 @@ mod tests {
     fn causes_have_the_names_of_the_client() {
         for (initiator_type, cause_type, is_xhr) in [
             (None, "document", false),
+            (None, "other", false),
             (Some("xmlhttprequest"), "xhr", true),
             (Some("css"), "stylesheet", false),
             (Some("img"), "image", false),
@@ -468,6 +608,7 @@ mod tests {
         ] {
             let mut request = request_data();
             request.initiator_type = initiator_type.map(str::to_owned);
+            request.is_navigation_request = cause_type == "document";
             let event = Fixture::new(request).actor.serialize_initial_event();
             assert_eq!(event["cause"]["type"], cause_type);
             assert_eq!(event["isXHR"], is_xhr);
@@ -531,17 +672,74 @@ mod tests {
     #[test]
     fn a_large_body_is_cut_off() {
         let fixture = Fixture::new(request_data());
-        fixture.respond("text/plain", &vec![b'a'; MAXIMUM_RESPONSE_BODY_SIZE - 1]);
+        fixture.respond("text/plain", &vec![b'a'; MAXIMUM_BODY_SIZE - 1]);
         // The character does not fit any more, and only its first byte is kept.
-        fixture.actor.response_body_received("\u{fc}".as_bytes());
-        fixture.actor.response_body_received(b"more");
+        fixture.actor.response_body.borrow_mut().append("\u{fc}".as_bytes());
+        fixture.actor.response_body.borrow_mut().append(b"more");
         let response = fixture.request("getResponseContent");
         assert_eq!(response["contentDiscarded"], true);
         assert_eq!(response["content"]["encoding"], Value::Null);
         assert_eq!(
             response["content"]["text"].as_str().unwrap().len(),
-            MAXIMUM_RESPONSE_BODY_SIZE - 1
+            MAXIMUM_BODY_SIZE - 1
         );
+
+        let mut request = request_data();
+        request.request_body = vec![b'a'; MAXIMUM_BODY_SIZE + 1];
+        let post_data = Fixture::new(request).request("getRequestPostData");
+        assert_eq!(post_data["postDataDiscarded"], true);
+        assert_eq!(post_data["postData"]["size"], MAXIMUM_BODY_SIZE + 1);
+        assert_eq!(post_data["postData"]["text"].as_str().unwrap().len(), MAXIMUM_BODY_SIZE);
+    }
+
+    #[test]
+    fn the_oldest_requests_make_room_for_new_ones() {
+        let bench = TestBench::new();
+        let client = bench.open(Scope::AllTabs);
+        let (context, tab) = (client.context(), client.inspected_tab(TAB));
+        let mut log = NetworkLog::default();
+        let add = |log: &mut NetworkLog, request_id, request_body| {
+            let request = NetworkRequestData {
+                request_id,
+                request_body,
+                ..request_data()
+            };
+            let event = NetworkEventActor::register(&context, &tab, request);
+            log.add(&event);
+            event.context.name().to_owned()
+        };
+        let request = |name: &str, kind: &str| client.request(json!({ "to": name, "type": kind }));
+
+        let first = add(&mut log, 1, b"a".to_vec());
+        let second = add(&mut log, 2, b"b".to_vec());
+        let size = MAXIMUM_BODY_SIZE as u64;
+        for request_id in 3..3 + MAXIMUM_SIZE_OF_BODIES as u64 / size {
+            add(&mut log, request_id, vec![0; MAXIMUM_BODY_SIZE]);
+            assert!(log.size_of_bodies <= MAXIMUM_SIZE_OF_BODIES);
+        }
+        // Nothing more is kept of a response whose start is gone.
+        log.response_body_received(1, b"late");
+        for name in [&first, &second] {
+            let post_data = request(name, "getRequestPostData");
+            assert_eq!(post_data["postData"], json!({ "text": "", "size": 1 }));
+            assert_eq!(post_data["postDataDiscarded"], true);
+        }
+        let content = request(&first, "getResponseContent");
+        assert_eq!(content["content"]["text"], "");
+        assert_eq!(content["contentDiscarded"], true);
+
+        for request_id in log.events.len()..=MAXIMUM_NETWORK_EVENT_COUNT {
+            add(&mut log, request_id as u64 + 1, Vec::new());
+        }
+        assert_eq!(log.events.len(), MAXIMUM_NETWORK_EVENT_COUNT);
+        bench.pump();
+        assert!(log.get(1).is_none() && log.get(2).is_some());
+        assert_eq!(request(&first, "getEventTimings")["error"], error::UNKNOWN_ACTOR);
+
+        log.clear();
+        bench.pump();
+        assert!(log.get(2).is_none() && log.size_of_bodies == 0);
+        assert_eq!(request(&second, "getEventTimings")["error"], error::UNKNOWN_ACTOR);
     }
 
     #[test]
@@ -553,6 +751,7 @@ mod tests {
                 body_size: 3,
                 timing_info,
                 failure_reason: failure_reason.map(str::to_owned),
+                blocked_reason: 0,
             });
             update["resourceUpdates"].take()
         };
@@ -579,6 +778,7 @@ mod tests {
                 body_size: 3,
                 timing_info,
                 failure_reason: None,
+                blocked_reason: 0,
             });
             let reply = fixture.request("getEventTimings");
             assert_eq!(update["resourceUpdates"]["totalTime"], reply["totalTime"]);

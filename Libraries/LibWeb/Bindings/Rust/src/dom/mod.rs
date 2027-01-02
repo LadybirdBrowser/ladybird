@@ -16,6 +16,7 @@ pub(crate) mod character_data;
 pub(crate) mod collection;
 pub(crate) mod comment;
 pub(crate) mod custom_event;
+pub(crate) mod devtools_edits;
 pub(crate) mod document;
 pub(crate) mod document_fragment;
 pub(crate) mod document_loading;

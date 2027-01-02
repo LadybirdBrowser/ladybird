@@ -536,7 +536,7 @@ void Document::update_has_mutation_listener()
     auto& page = this->page();
     m_document_core.listener_flags = (page.accessibility_interested() ? RustFFI::DOCUMENT_LISTENER_ACCESSIBILITY : 0)
         | (page.listen_for_dom_changes() ? RustFFI::DOCUMENT_LISTENER_DEVTOOLS : 0);
-    if (page.accessibility_interested() || page.listen_for_dom_mutations() || page.listen_for_dom_changes() || RustFFI::rust_translation_has_translator(this))
+    if (page.accessibility_interested() || page.listen_for_dom_changes() || RustFFI::rust_translation_has_translator(this))
         m_document_core.flags |= RustFFI::DOCUMENT_HAS_MUTATION_LISTENER;
     else
         m_document_core.flags &= ~RustFFI::DOCUMENT_HAS_MUTATION_LISTENER;
@@ -659,9 +659,6 @@ bool Document::take_layout_step(RustFFI::DocumentLayoutStep step)
         return false;
     case RustFFI::DocumentLayoutStep::DidDrainStyleUpdateBesideRenderingUpdate:
         HTML::main_thread_event_loop().did_drain_style_update_beside_rendering_update(*this);
-        return false;
-    case RustFFI::DocumentLayoutStep::FlushPendingDomMutations:
-        page().client().flush_pending_dom_mutations();
         return false;
     }
     VERIFY_NOT_REACHED();

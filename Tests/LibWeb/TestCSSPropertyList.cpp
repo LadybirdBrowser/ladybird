@@ -19,6 +19,20 @@ TEST_CASE(property_list_matches_property_ids)
         auto property_id = static_cast<Web::CSS::PropertyID>(first + i);
         EXPECT_EQ(Web::CSS::string_from_property_id(property_id).to_utf16_string().to_utf8(), property_list[i].name);
         auto is_inherited = property_id >= Web::CSS::first_inherited_property_id && property_id <= Web::CSS::last_inherited_property_id;
-        EXPECT_EQ(is_inherited, property_list[i].is_inherited);
+        if (property_id >= Web::CSS::first_longhand_property_id)
+            EXPECT_EQ(is_inherited, property_list[i].is_inherited);
     }
+}
+
+TEST_CASE(shorthands_are_inherited_if_any_longhand_is)
+{
+    auto is_inherited = [](StringView name) {
+        for (auto const& property : Web::CSS::property_list()) {
+            if (property.name == name)
+                return property.is_inherited;
+        }
+        VERIFY_NOT_REACHED();
+    };
+    EXPECT(is_inherited("font"sv));
+    EXPECT(!is_inherited("margin"sv));
 }

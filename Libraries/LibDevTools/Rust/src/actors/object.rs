@@ -9,7 +9,7 @@ use std::rc::{Rc, Weak};
 use libwebcommon_rust::json::Members;
 use serde_json::{Value, json};
 
-use super::property_iterator::PropertyIteratorActor;
+use super::property_iterator::{IteratedProperties, PropertyIteratorActor};
 use super::symbol_iterator::SymbolIteratorActor;
 use super::thread::ThreadActor;
 use crate::actor::{Actor, ActorContext};
@@ -91,6 +91,56 @@ impl ObjectActor {
             });
     }
 
+    /// Asks the page for what the object holds if it is a Map or a Set, and calls `on_answer` with how many entries it
+    /// has, and with `maximum_count` of them from `start` on. Replies if there is no answer.
+    pub fn retrieve_entries(
+        self: &Rc<Self>,
+        start: usize,
+        maximum_count: usize,
+        reply: Reply,
+        on_answer: impl FnOnce(&Rc<Self>, usize, Vec<Value>, Reply) + 'static,
+    ) {
+        let Some(thread) = self.holding_thread() else {
+            reply.unknown_actor(self.context.name());
+            return;
+        };
+        let object = self.clone();
+        let request = json!({
+            "type": "objectEntries",
+            "objectId": self.object_id,
+            "scope": self.scope,
+            "start": start,
+            "count": maximum_count,
+        });
+        thread.tab().answer_request(&request, move |answer| {
+            let Some(thread) = object.holding_thread() else {
+                reply.unknown_actor(object.context.name());
+                return;
+            };
+            match answer {
+                Ok(mut answer) => {
+                    let count = answer.integer("count").unwrap_or(0);
+                    let entries = match answer.get_mut("entries").map(Value::take) {
+                        Some(Value::Array(entries)) => entries,
+                        _ => Vec::new(),
+                    };
+                    let entries = entries
+                        .into_iter()
+                        .map(|entry| thread.resolve_object_references(entry, object.scope));
+                    on_answer(&object, count, entries.collect(), reply);
+                }
+                Err(error) => reply.refuse(&error),
+            }
+        });
+    }
+
+    fn enumerate_entries(self: &Rc<Self>, reply: Reply) {
+        self.retrieve_entries(0, 0, reply, |object, count, _, reply| {
+            let iterator = PropertyIteratorActor::register(object, IteratedProperties::Entries { count });
+            reply.send(json!({ "iterator": iterator.form() }));
+        });
+    }
+
     fn serialize_prototype(&self, thread: &Rc<ThreadActor>, properties: &DebuggerObjectProperties) -> Object {
         let prototype = properties
             .prototype
@@ -149,9 +199,10 @@ impl Actor for ObjectActor {
                 let options = data.object("options").cloned().unwrap_or_default();
                 self.retrieve_properties(reply, move |object, _, mut properties| {
                     select_properties(&mut properties.properties, &options);
-                    json!({ "iterator": PropertyIteratorActor::register(object, properties.properties).form() })
+                    json!({ "iterator": PropertyIteratorActor::register(object, IteratedProperties::Listed(properties.properties)).form() })
                 });
             }
+            "enumEntries" => self.enumerate_entries(reply),
             "enumSymbols" => {
                 if self.holding_thread().is_none() {
                     reply.unknown_actor(self.context.name());
@@ -399,6 +450,47 @@ mod tests {
         assert_eq!(
             client.request(json!({ "to": actor, "type": "release" })),
             json!({ "from": actor })
+        );
+    }
+
+    #[test]
+    fn entries_come_in_parts() {
+        let bench = TestBench::new();
+        let (client, _thread, object) = open(&bench);
+        bench.host.set_page(|request| {
+            assert_eq!(request["type"], "objectEntries");
+            assert_eq!(
+                (&request["objectId"], &request["scope"]),
+                (&json!(7), &json!("console"))
+            );
+            let entries = if request["count"] == 0 {
+                json!([])
+            } else {
+                json!([["key", { "type": "object", "objectId": 9, "class": "Point" }], 5])
+            };
+            json!({ "count": 300, "entries": entries })
+        });
+        let iterator = client.request(json!({ "to": object, "type": "enumEntries" }))["iterator"].clone();
+        assert_eq!(
+            (&iterator["type"], &iterator["count"]),
+            (&json!("propertyIterator"), &json!(300))
+        );
+        let request = |mut packet: Value| {
+            packet["to"] = iterator["actor"].clone();
+            client.request(packet)
+        };
+        let part = request(json!({ "type": "slice", "start": 200, "count": 2 }))["ownProperties"].clone();
+        let entry = &part["200"]["value"];
+        assert_eq!(
+            (&entry["type"], &entry["preview"]["key"]),
+            (&json!("mapEntry"), &json!("key"))
+        );
+        assert_eq!(entry["preview"]["value"]["class"], "Point");
+        assert!(entry["preview"]["value"]["actor"].is_string());
+        assert_eq!(part["201"]["value"], 5);
+        assert_eq!(
+            request(json!({ "type": "names", "indexes": [299, 300] }))["names"],
+            json!(["299"])
         );
     }
 

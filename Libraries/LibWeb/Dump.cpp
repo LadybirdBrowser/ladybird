@@ -49,16 +49,6 @@ JsonValue inspect_storage(DOM::Document const& document, StorageAPI::StorageEndp
     });
 }
 
-Utf16String serialize_dom_tree(DOM::Node const& node)
-{
-    return Utf16String::adopt_raw(DOM::RustFFI::rust_devtools_serialize_dom_tree(&node));
-}
-
-bool dom_tree_layout_is_up_to_date(DOM::Node const& node)
-{
-    return DOM::RustFFI::rust_devtools_dom_tree_layout_is_up_to_date(&node);
-}
-
 Utf16String inspect_dom_tree(DOM::Document const& document)
 {
     return Utf16String::adopt_raw(DOM::RustFFI::rust_devtools_inspect_dom_tree(&document));

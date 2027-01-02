@@ -30,10 +30,7 @@ WEB_API String answer_devtools_request(DOM::Document const&, StringView request)
 WEB_API JsonValue inspect_storage(DOM::Document const&, StorageAPI::StorageEndpointType);
 
 // The node and everything below it as JSON, for DevTools.
-WEB_API Utf16String serialize_dom_tree(DOM::Node const&);
-// Whether the layout that serialize_dom_tree() reads is up to date, where a rendering update brings it up to date.
-WEB_API bool dom_tree_layout_is_up_to_date(DOM::Node const&);
-// The document as serialize_dom_tree() has it, with the layout that reads brought up to date.
+// The document and everything below it as JSON, with the layout that this reads brought up to date.
 WEB_API Utf16String inspect_dom_tree(DOM::Document const&);
 
 // The grid and flex containers that the layout inspector of DevTools asks for, with layout brought up to date.

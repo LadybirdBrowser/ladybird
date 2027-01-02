@@ -28,7 +28,6 @@
 #include <LibWebCommon/WebView/Attribute.h>
 #include <LibWebCommon/WebView/ConsoleOutput.h>
 #include <LibWebCommon/WebView/DOMNodeProperties.h>
-#include <LibWebCommon/WebView/Mutation.h>
 
 using namespace AK::TimeLiterals;
 
@@ -75,9 +74,6 @@ static JsonObject make_dom_tree()
     JsonObject comment = make_node(6, "comment"sv, "#comment"sv);
     comment.set("data"sv, "A comment"sv);
 
-    JsonObject whitespace = make_node(7, "text"sv, "#text"sv);
-    whitespace.set("text"sv, "   \n  "sv);
-
     JsonObject before = make_node(40, "pseudo-element"sv, "::before"sv);
     before.set("parent-id"sv, 4);
     before.set("pseudo-element"sv, to_underlying(Web::CSS::PseudoElement::Before));
@@ -89,7 +85,6 @@ static JsonObject make_dom_tree()
     JsonArray target_children;
     target_children.must_append(move(text));
     target_children.must_append(move(comment));
-    target_children.must_append(move(whitespace));
     target_children.must_append(move(before));
     target_children.must_append(move(subgrid));
     target.set("children"sv, move(target_children));
@@ -168,6 +163,96 @@ static JsonObject make_navigation_dom_tree()
     JsonObject document = make_node(101, "document"sv, "#document"sv);
     document.set("children"sv, move(document_children));
     return document;
+}
+
+static String serialized_error(StringView error)
+{
+    JsonObject answer;
+    answer.set("error"sv, error);
+    return answer.serialized();
+}
+
+// The node as a page tells of it, without what is below it.
+static JsonObject told_node(JsonObject const& node, Optional<JsonValue const&> parent_id)
+{
+    auto told = node;
+    told.remove("children"sv);
+    auto children = node.get_array("children"sv);
+    told.set("child-count"sv, children.has_value() ? children->size() : 0);
+    if (parent_id.has_value())
+        told.set("parent-id"sv, *parent_id);
+    return told;
+}
+
+// What a page with that tree answers to a request about its DOM. Its selectors are the names of elements.
+static String answer_from_dom_tree(JsonObject const& tree, JsonObject const& request)
+{
+    Vector<JsonObject const*> path;
+    auto find = [&](auto& self, JsonObject const& node, auto const& is_it) -> bool {
+        path.prepend(&node);
+        if (is_it(node))
+            return true;
+        if (auto children = node.get_array("children"sv); children.has_value()) {
+            for (auto const& child : children->values()) {
+                if (self(self, child.as_object(), is_it))
+                    return true;
+            }
+        }
+        path.take_first();
+        return false;
+    };
+    auto id_of = [](JsonObject const& node) { return node.get_integer<i64>("id"sv); };
+    auto told = [&](size_t index) {
+        return told_node(*path[index], index + 1 < path.size() ? path[index + 1]->get("id"sv) : Optional<JsonValue const&> {});
+    };
+    auto node_with_ancestors = [&] {
+        JsonArray ancestors;
+        for (size_t i = 1; i < path.size(); ++i)
+            ancestors.must_append(told(i));
+        JsonObject answer;
+        answer.set("node"sv, told(0));
+        answer.set("ancestors"sv, move(ancestors));
+        return answer.serialized();
+    };
+
+    auto type = request.get_string("type"sv).value_or({});
+    auto requested_id = type == "root"sv ? id_of(tree) : request.get_integer<i64>("node"sv);
+    if (!find(find, tree, [&](auto const& node) { return id_of(node) == requested_id; }))
+        return serialized_error("noSuchNode"sv);
+    if (type.is_one_of("root"sv, "node"sv))
+        return node_with_ancestors();
+    if (type == "querySelector"sv) {
+        auto selector = request.get_string("selector"sv).value_or({});
+        path.clear();
+        if (find(find, tree, [&](auto const& node) { return node.get_string("name"sv)->equals_ignoring_ascii_case(selector); }))
+            return node_with_ancestors();
+        return "{\"node\":null}"_string;
+    }
+    if (type == "children"sv) {
+        JsonArray nodes;
+        if (auto children = path[0]->get_array("children"sv); children.has_value()) {
+            for (auto const& child : children->values())
+                nodes.must_append(told_node(child.as_object(), path[0]->get("id"sv)));
+        }
+        JsonObject answer;
+        answer.set("count"sv, nodes.size());
+        answer.set("start"sv, 0);
+        answer.set("nodes"sv, move(nodes));
+        return answer.serialized();
+    }
+    if (type == "previousSibling"sv) {
+        Optional<JsonObject> previous;
+        auto siblings = path[1]->get_array("children"sv);
+        for (auto const& sibling : siblings->values()) {
+            if (id_of(sibling.as_object()) == requested_id)
+                break;
+            previous = told_node(sibling.as_object(), path[1]->get("id"sv));
+        }
+        JsonObject answer;
+        answer.set("node"sv, previous.has_value() ? JsonValue { previous.release_value() } : JsonValue {});
+        return answer.serialized();
+    }
+    return serialized_error("invalidRequest"sv);
 }
 
 static JsonObject make_accessibility_tree()
@@ -891,10 +976,12 @@ public:
         ++remove_indexed_database_change_listener_call_count;
     }
 
-    virtual void inspect_tab(DevTools::ViewID, OnTabInspectionComplete callback) const override
+    virtual void answer_request(DevTools::ViewID, String const& request, OnRequestAnswered callback) const override
     {
-        ++inspect_tab_call_count;
-        callback(use_navigation_dom_tree ? make_navigation_dom_tree() : make_dom_tree());
+        auto parsed_request = MUST(JsonValue::from_string(request));
+        if (parsed_request.as_object().get_string("type"sv) == "root"sv)
+            ++dom_root_request_count;
+        callback(answer_from_dom_tree(use_navigation_dom_tree ? make_navigation_dom_tree() : make_dom_tree(), parsed_request.as_object()));
     }
 
     virtual void inspect_accessibility_tree(DevTools::ViewID, OnAccessibilityTreeInspectionComplete callback) const override
@@ -1011,13 +1098,8 @@ public:
         last_cleared_grid_node = node_id;
     }
 
-    virtual void listen_for_dom_mutations(DevTools::ViewID, OnDOMMutationReceived callback) const override
-    {
-        ++listen_for_dom_mutations_call_count;
-        on_dom_mutation = move(callback);
-    }
-
-    virtual void stop_listening_for_dom_mutations(DevTools::ViewID) const override { ++stop_listening_for_dom_mutations_call_count; }
+    virtual void listen_for_dom_changes(DevTools::ViewID, OnDOMChangesReceived callback) const override { on_dom_changes = move(callback); }
+    virtual void stop_listening_for_dom_changes(DevTools::ViewID) const override { ++stop_listening_for_dom_changes_call_count; }
 
     virtual void get_dom_node_inner_html(DevTools::ViewID, Web::UniqueNodeID node_id, OnDOMNodeHTMLReceived callback) const override
     {
@@ -1420,10 +1502,10 @@ public:
     virtual void did_connect_devtools_client(DevTools::ViewID) const override { ++did_connect_devtools_client_call_count; }
     virtual void did_disconnect_devtools_client(DevTools::ViewID) const override { ++did_disconnect_devtools_client_call_count; }
 
-    void emit_mutation(WebView::Mutation mutation) const
+    void emit_dom_changes(JsonArray const& changes) const
     {
-        VERIFY(on_dom_mutation);
-        on_dom_mutation(move(mutation));
+        VERIFY(on_dom_changes);
+        on_dom_changes(changes.serialized());
     }
 
     void emit_console_log(WebView::ConsoleLogLevel level, Vector<JsonValue> arguments) const
@@ -1620,7 +1702,7 @@ public:
             listener.value(update);
     }
 
-    mutable Function<void(WebView::Mutation)> on_dom_mutation;
+    mutable OnDOMChangesReceived on_dom_changes;
     mutable Function<void(WebView::ConsoleOutput)> on_console_message;
     mutable Function<void(DevToolsDelegate::NetworkRequestData)> on_network_request_started;
     mutable Function<void(DevToolsDelegate::NetworkResponseData)> on_network_response_headers_received;
@@ -1669,7 +1751,7 @@ public:
     };
 
     mutable size_t tab_list_call_count { 0 };
-    mutable size_t inspect_tab_call_count { 0 };
+    mutable size_t dom_root_request_count { 0 };
     mutable size_t cookies_call_count { 0 };
     mutable size_t set_cookie_call_count { 0 };
     mutable size_t delete_cookies_call_count { 0 };
@@ -1711,8 +1793,7 @@ public:
     mutable size_t clear_flexbox_highlight_call_count { 0 };
     mutable size_t highlight_grid_call_count { 0 };
     mutable size_t clear_grid_highlight_call_count { 0 };
-    mutable size_t listen_for_dom_mutations_call_count { 0 };
-    mutable size_t stop_listening_for_dom_mutations_call_count { 0 };
+    mutable size_t stop_listening_for_dom_changes_call_count { 0 };
     mutable size_t get_dom_node_inner_html_call_count { 0 };
     mutable size_t get_dom_node_outer_html_call_count { 0 };
     mutable size_t set_dom_node_outer_html_call_count { 0 };
@@ -2737,7 +2818,7 @@ TEST_CASE(target_bootstrap_and_lifetime)
     EXPECT_EQ(client.request(target_actor, "detach"sv).get_string("from"sv).value(), target_actor);
     EXPECT_EQ(session->delegate.stop_listening_for_console_messages_call_count, 1u);
     // There was no walker, and so nobody that listened.
-    EXPECT_EQ(session->delegate.stop_listening_for_dom_mutations_call_count, 0u);
+    EXPECT_EQ(session->delegate.stop_listening_for_dom_changes_call_count, 0u);
     EXPECT_EQ(session->delegate.clear_highlighted_dom_node_call_count, 1u);
     EXPECT_EQ(session->delegate.clear_inspected_dom_node_call_count, 1u);
 }
@@ -5404,7 +5485,7 @@ TEST_CASE(inspector_walker_navigation_reloads_root)
     auto new_root_node_actor = actor_from(new_root_node, "actor"sv);
     old_target_actors.append(new_root_node_actor);
 
-    EXPECT_EQ(session->delegate.inspect_tab_call_count, 2u);
+    EXPECT_EQ(session->delegate.dom_root_request_count, 2u);
 
     auto target_destroyed = read_packet_with_type(client, "target-destroyed-form"sv);
     auto destroyed_target = target_destroyed.get_object("target"sv).release_value();
@@ -5561,7 +5642,7 @@ TEST_CASE(inspector_walker_highlighter_layout_and_editing)
     auto root_node = walker.get_object("root"sv).release_value();
     auto root_node_actor = actor_from(root_node, "actor"sv);
 
-    EXPECT_EQ(session->delegate.inspect_tab_call_count, 1u);
+    EXPECT_EQ(session->delegate.dom_root_request_count, 1u);
     EXPECT(root_node.get_bool("isTopLevelDocument"sv).value());
     EXPECT_EQ(root_node.get_string("displayType"sv).value(), "block"sv);
 
@@ -5926,8 +6007,14 @@ TEST_CASE(inspector_walker_highlighter_layout_and_editing)
     attributes.set("class"sv, "updated"sv);
     mutation_target.set("attributes"sv, move(attributes));
 
-    WebView::Mutation mutation { 4, mutation_target.serialized(), WebView::AttributeMutation { "class"_utf16_fly_string, "updated"_utf16 } };
-    session->delegate.emit_mutation(move(mutation));
+    JsonObject change;
+    change.set("type"sv, "attributes"sv);
+    change.set("target"sv, move(mutation_target));
+    change.set("name"sv, "class"sv);
+    change.set("value"sv, "updated"sv);
+    JsonArray changes;
+    changes.must_append(move(change));
+    session->delegate.emit_dom_changes(changes);
     EXPECT_EQ(client.read_message().get_string("type"sv).value(), "newMutations"sv);
 
     auto mutations = client.request(walker_actor, "getMutations"sv).get_array("mutations"sv).release_value();

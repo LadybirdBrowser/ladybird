@@ -123,6 +123,7 @@ namespace Web::CSS {
 
 struct PropertyListEntry {
     StringView name;
+    // Whether any longhand is, for a shorthand.
     bool is_inherited { false };
 };
 
@@ -146,12 +147,15 @@ namespace Web::CSS {
 static constexpr PropertyListEntry s_property_list[] = {
 """)
 
-    for ids, is_inherited in (
-        (shorthand_property_ids, False),
-        (inherited_longhand_property_ids, True),
-        (noninherited_longhand_property_ids, False),
-    ):
-        out.writelines(f'    {{ "{name}"sv, {"true" if is_inherited else "false"} }},\n' for name in ids)
+    inherited_longhands = set(inherited_longhand_property_ids)
+
+    def is_inherited(name: str) -> bool:
+        return name in inherited_longhands or any(
+            is_inherited(longhand) for longhand in properties[name].get("longhands", [])
+        )
+
+    for ids in (shorthand_property_ids, inherited_longhand_property_ids, noninherited_longhand_property_ids):
+        out.writelines(f'    {{ "{name}"sv, {"true" if is_inherited(name) else "false"} }},\n' for name in ids)
 
     out.write("""};
 

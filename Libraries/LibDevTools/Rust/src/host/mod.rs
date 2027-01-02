@@ -18,6 +18,7 @@ pub mod debugger;
 pub mod dom;
 pub mod navigation;
 pub mod network;
+pub mod saved_state;
 pub mod sources;
 pub mod storage;
 pub mod styles;
@@ -96,8 +97,14 @@ pub enum HostCall {
     /// `{ delta }`.
     TraverseHistory,
 
+    // --- Saved state
+    /// `{ site }` -> what was saved for the site, or an empty string.
+    SavedSiteState,
+    /// `{ site, state }`.
+    SaveSiteState,
+
     // --- Storage
-    /// `{}` -> array of all cookies that the tab could send anywhere, as `Cookie`.
+    /// `{}` -> array of the cookies that are for the host of the page that the tab shows, as `Cookie`.
     Cookies,
     /// `{ oldCookie?, cookie }`: stores the cookie, in place of the old one if there is one.
     SetCookie,
@@ -180,8 +187,6 @@ pub enum HostRequest {
     /// A request about the DOM or the style rules, which the page answers. `dom::devtools_requests` of
     /// LibWeb has the JSON of both.
     AnswerRequest,
-    /// `{}` -> the DOM tree.
-    InspectTab,
     /// `{}` -> the accessibility tree.
     InspectAccessibilityTree,
     /// `{ property, nodeId, pseudoElement?, options }` -> what `DomNodeProperty` says.
@@ -268,8 +273,6 @@ pub enum HostTopic {
     IndexedDatabaseChanges,
     /// Array of the changes to the DOM since the last ones, as the page writes them.
     DomChanges,
-    /// `DomMutation`.
-    DomMutations,
     /// `NodePickerEvent`. The node picker is on for as long as this lasts.
     NodePicker,
     /// The ID of the node that the user asked to inspect.

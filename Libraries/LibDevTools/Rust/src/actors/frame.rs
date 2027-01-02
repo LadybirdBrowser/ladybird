@@ -5,7 +5,6 @@
  */
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::fmt::Write;
 use std::rc::{Rc, Weak};
 
@@ -17,7 +16,7 @@ use super::accessibility::AccessibilityActor;
 use super::console::ConsoleActor;
 use super::css_properties::CssPropertiesActor;
 use super::inspector::InspectorActor;
-use super::network_event::NetworkEventActor;
+use super::network_event::{NetworkEventActor, NetworkLog};
 use super::style_sheets::StyleSheetsActor;
 use super::thread::ThreadActor;
 use super::watcher::{WatcherActor, resources_available, resources_updated};
@@ -57,8 +56,7 @@ pub struct FrameActor {
     finished_navigation: RefCell<Option<FinishedNavigation>>,
     /// The navigation that led to this page, until the client hears of it.
     unreported_navigation: RefCell<Option<FinishedNavigation>>,
-    /// The requests since the navigation started, by their IDs.
-    network_events: RefCell<HashMap<u64, Weak<NetworkEventActor>>>,
+    network_log: RefCell<NetworkLog>,
     console_messages: RefCell<Subscription>,
     subscriptions: RefCell<Vec<Subscription>>,
 }
@@ -96,7 +94,7 @@ impl FrameActor {
             thread: Rc::downgrade(&actors.thread),
             finished_navigation: RefCell::default(),
             unreported_navigation: RefCell::default(),
-            network_events: RefCell::default(),
+            network_log: RefCell::default(),
             console_messages: RefCell::default(),
             subscriptions: RefCell::default(),
         });
@@ -158,11 +156,12 @@ impl FrameActor {
     /// Takes over the requests of the page that this one replaces. Some are still in flight, and the client asks for
     /// the details of finished ones later.
     pub fn take_network_events_from(&self, previous_target: &Self) {
-        let network_events = previous_target.network_events.take();
-        for network_event in network_events.values().filter_map(Weak::upgrade) {
-            self.context.adopt(network_event.context());
-        }
-        self.network_events.borrow_mut().extend(network_events);
+        let network_log = previous_target.network_log.borrow_mut().take_current(&self.context);
+        self.network_log.replace(network_log);
+    }
+
+    pub fn clear_network_events(&self) {
+        self.network_log.borrow_mut().clear();
     }
 
     /// Tells the client of the navigation that led to this page, once it is ready to listen.
@@ -451,9 +450,9 @@ impl FrameActor {
                 }
             }
             NetworkEvent::ResponseBodyReceived(body) => {
-                if let Some(network_event) = self.network_event(body.request_id) {
-                    network_event.response_body_received(&body.data);
-                }
+                self.network_log
+                    .borrow_mut()
+                    .response_body_received(body.request_id, &body.data);
             }
             NetworkEvent::RequestFinished(data) => {
                 if let Some(network_event) = self.network_event(data.request_id) {
@@ -464,15 +463,12 @@ impl FrameActor {
     }
 
     fn network_event(&self, request_id: u64) -> Option<Rc<NetworkEventActor>> {
-        self.network_events.borrow().get(&request_id)?.upgrade()
+        self.network_log.borrow().get(request_id)
     }
 
     fn on_network_request_started(&self, request: NetworkRequestData) {
-        let request_id = request.request_id;
         let network_event = NetworkEventActor::register(&self.context, &self.tab, request);
-        self.network_events
-            .borrow_mut()
-            .insert(request_id, Rc::downgrade(&network_event));
+        self.network_log.borrow_mut().add(&network_event);
         let event = network_event.serialize_initial_event();
         self.context
             .emit(resources_available("network-event", vec![event.into()]));
@@ -493,8 +489,7 @@ impl FrameActor {
         if let Some(inspector) = self.inspector.upgrade() {
             inspector.on_navigation_started();
         }
-        // The actors stay until another target takes the place of this one, for a client that still asks them.
-        self.network_events.take();
+        self.network_log.borrow_mut().start_navigation();
         self.send_document_event("will-navigate", json!({ "newURI": url }));
     }
 
@@ -563,6 +558,23 @@ impl Actor for FrameActor {
             "listFrames" => {
                 reply.send(json!({ "frames": self.serialize_frame_list() }));
                 self.report_navigation();
+            }
+            // NB: These two are not of Firefox.
+            "getSavedState" => {
+                let (site, state) = self.tab.saved_site_state().unzip();
+                reply.send(json!({ "site": site, "state": state }));
+            }
+            "setSavedState" => {
+                let Some(site) = reply.required::<&str>(&data, "site") else {
+                    return;
+                };
+                let Some(state) = reply.required::<&str>(&data, "state") else {
+                    return;
+                };
+                match self.tab.save_site_state(site, state) {
+                    Ok(()) => reply.done(),
+                    Err(message) => reply.wrong_state(&message),
+                }
             }
             // FIXME: Return dedicated, shared, and service worker targets once Ladybird exposes worker targets to
             //        DevTools.
@@ -852,6 +864,48 @@ mod tests {
             })
             .to_string()
         );
+    }
+
+    #[test]
+    fn a_client_only_reaches_the_saved_state_of_the_page() {
+        let fixture = Fixture::new();
+        let host = &fixture.bench.host;
+        host.set_call_result(HostCall::SavedSiteState, Ok(json!("saved")));
+        let request = |members: Value| {
+            let mut packet = members;
+            packet["to"] = json!(fixture.name);
+            fixture.client.request(packet)
+        };
+        let save = |site: &str| request(json!({ "type": "setSavedState", "site": site, "state": "new" }));
+        host.take_calls();
+
+        let saved = request(json!({ "type": "getSavedState" }));
+        assert_eq!([&saved["site"], &saved["state"]], ["https://example.com", "saved"]);
+        assert!(save("https://example.com").get("error").is_none());
+        assert_eq!(save("https://other.example")["error"], error::WRONG_STATE);
+        let site = json!({ "site": "https://example.com" });
+        let new_state = json!({ "site": "https://example.com", "state": "new" });
+        assert_eq!(
+            host.take_calls(),
+            [
+                (HostCall::SavedSiteState, TAB, site),
+                (HostCall::SaveSiteState, TAB, new_state)
+            ]
+        );
+
+        for url in [
+            "about:blank#a",
+            "about:srcdoc",
+            "data:text/html,a",
+            "blob:https://example.com/a",
+        ] {
+            host.set_url(TAB, url);
+            assert_eq!(request(json!({ "type": "getSavedState" }))["site"], Value::Null);
+            for site in [url, "https://example.com"] {
+                assert_eq!(save(site)["error"], error::WRONG_STATE);
+            }
+        }
+        assert!(host.take_calls().is_empty());
     }
 
     #[test]

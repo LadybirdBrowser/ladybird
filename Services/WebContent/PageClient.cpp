@@ -155,9 +155,6 @@ void PageClient::visit_edges(GC::Cell::Visitor& visitor)
     visitor.visit(m_page);
     for (auto& range : m_pending_text_fragment_generation_ranges)
         visitor.visit(range.value);
-    m_pending_dom_mutations.for_each([&](auto& pending_mutation) {
-        visitor.visit(pending_mutation.target);
-    });
 
     if (m_webdriver)
         m_webdriver->visit_edges(visitor);
@@ -1147,7 +1144,6 @@ void PageClient::page_did_middle_click_link(Web::HTML::PreparedNavigationDescrip
 
 void PageClient::page_did_change_active_document_in_top_level_browsing_context(Web::DOM::Document& document)
 {
-    clear_pending_dom_mutations();
     m_has_reported_first_paint = false;
     m_has_reported_first_contentful_paint = false;
 
@@ -2110,46 +2106,6 @@ void PageClient::did_terminate_dedicated_worker(Web::HTML::WorkerAgentOwnerToken
 void PageClient::page_did_change_dom(String changes)
 {
     client().async_did_change_dom(m_id, move(changes));
-}
-
-void PageClient::page_did_mutate_dom(Web::DOM::Node const& target, WebView::Mutation::Type mutation)
-{
-    WebView::Mutation mutation_message { target.unique_id(), {}, move(mutation) };
-    if (m_pending_dom_mutations.is_empty() && Web::dom_tree_layout_is_up_to_date(target)) {
-        send_dom_mutation(target, move(mutation_message));
-        return;
-    }
-
-    m_pending_dom_mutations.enqueue({ const_cast<Web::DOM::Node&>(target), move(mutation_message) });
-}
-
-void PageClient::flush_pending_dom_mutations()
-{
-    if (!page().listen_for_dom_mutations()) {
-        clear_pending_dom_mutations();
-        return;
-    }
-
-    while (!m_pending_dom_mutations.is_empty()) {
-        if (!Web::dom_tree_layout_is_up_to_date(*m_pending_dom_mutations.head().target))
-            break;
-
-        auto pending_mutation = m_pending_dom_mutations.dequeue();
-        send_dom_mutation(*pending_mutation.target, move(pending_mutation.mutation));
-    }
-}
-
-void PageClient::clear_pending_dom_mutations()
-{
-    m_pending_dom_mutations.clear();
-}
-
-void PageClient::send_dom_mutation(Web::DOM::Node const& target, WebView::Mutation mutation)
-{
-    mutation.serialized_target = Web::serialize_dom_tree(target).to_utf8();
-    client().async_did_mutate_dom(m_id, move(mutation));
-
-    schedule_accessibility_tree_update();
 }
 
 WebDriverConnection& PageClient::ensure_webdriver_session()

@@ -250,7 +250,6 @@ private:
     virtual void resolve_dom_node_url(Web::PageId page_id, Optional<Web::UniqueNodeID> node_id, String url, IPC::Reply<String> reply) override;
     virtual void complete_js_console_input(Web::PageId page_id, String input, IPC::Reply<Optional<Vector<String>>, String> reply) override;
 
-    virtual void set_listen_for_dom_mutations(Web::PageId page_id, bool) override;
     virtual void set_listen_for_dom_changes(Web::PageId page_id, bool) override;
     virtual void set_has_devtools_client(Web::PageId page_id, bool has_devtools_client) override;
     virtual void save_session_history_entry_states(Web::PageId page_id, IPC::Reply<> reply) override;

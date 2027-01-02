@@ -164,16 +164,25 @@ pub struct NativeStyleSheet {
     parent: Cell<Weak<NativeStyleSheet>>,
     #[snapshot(flags = NativeStyleSheetFlag)]
     flags: Cell<u8>,
-    /// The text that someone last gave the declarations of a rule in DevTools, by the identity of the rule. It has what
-    /// the rule does not keep of it, such as comments.
+    /// What someone changed in DevTools, by the identity of the rule.
     #[snapshot(refused = "a style sheet that DevTools edited")]
-    edited_texts: RefCell<Option<Box<FastMap<u64, Utf16String>>>>,
+    edited_rules: RefCell<Option<Box<FastMap<u64, EditedRule>>>>,
     #[snapshot(made_again = "as style runs again")]
     media_state: Cell<NativeStyleSheetMediaState>,
     /// What the media queries of the sheet held when they were last evaluated in each document, by the liveness token
     /// of the document's sheet inputs.
     #[snapshot(made_again = "as style runs again")]
     document_media_states: Cell<Vec<(Weak<()>, NativeMediaEvaluationState)>>,
+}
+
+/// What someone changed of a rule in DevTools.
+#[derive(Clone, Default)]
+pub struct EditedRule {
+    /// Where a style rule starts in the text of its sheet, if it was parsed from that.
+    pub(crate) position: Option<(u32, u32)>,
+    pub selector: Option<Utf16String>,
+    /// The text of the declarations. It has what the rule does not keep of it, such as comments.
+    pub text: Option<Utf16String>,
 }
 
 impl NativeStyleSheet {
@@ -213,14 +222,30 @@ impl NativeStyleSheet {
     }
 
     pub(crate) fn edited_text_of_rule(&self, rule: u64) -> Option<Utf16String> {
-        self.edited_texts.borrow().as_ref()?.get(&rule).cloned()
+        self.edited_rules.borrow().as_ref()?.get(&rule)?.text.clone()
     }
 
-    pub fn set_edited_text_of_rule(&self, rule: u64, text: Utf16String) {
-        self.edited_texts
-            .borrow_mut()
+    pub(crate) fn edited_rules(&self) -> Vec<EditedRule> {
+        let edited_rules = self.edited_rules.borrow();
+        edited_rules.iter().flat_map(|rules| rules.values().cloned()).collect()
+    }
+
+    /// Forgets what DevTools changed, as the rules come from another text now.
+    pub fn forget_edited_rules(&self) {
+        self.edited_rules.take();
+    }
+
+    /// Remembers that DevTools changed `rule`, a rule of this sheet.
+    pub fn edit_rule(&self, rule: &NativeRule, edit: impl FnOnce(&mut EditedRule)) {
+        let mut edited_rules = self.edited_rules.borrow_mut();
+        let edited_rule = edited_rules
             .get_or_insert_default()
-            .insert(rule, text);
+            .entry(rule.cssom_identity())
+            .or_default();
+        if rule.cssom_type() == NativeRuleType::Style {
+            edited_rule.position = self.rules.position_in_source_text(rule);
+        }
+        edit(edited_rule);
     }
 
     pub(crate) fn media_state(&self) -> NativeStyleSheetMediaState {
@@ -822,7 +847,7 @@ impl NativeStyleSheet {
             media,
             source,
             flags: Cell::new(NativeStyleSheetFlag::OriginClean as u8),
-            edited_texts: RefCell::new(None),
+            edited_rules: RefCell::new(None),
             media_state: Cell::new(NativeStyleSheetMediaState::Unevaluated),
             imports: RefCell::default(),
             shared_compiled: Cell::new(None),

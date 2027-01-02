@@ -13,6 +13,7 @@ use libwebcommon_rust::json::integer;
 use serde_json::{Value, json};
 
 use crate::actor::ActorContext;
+use crate::host::dom::RequestError;
 use crate::json::Object;
 
 /// The codes of the errors that more than one actor has.
@@ -165,6 +166,11 @@ impl Reply {
     /// Takes the answer of the host, and replies that the request was carried out, or with the host's error.
     pub fn or_done<T>(self) -> impl FnOnce(Result<T, String>) {
         self.with(|_| Object::new())
+    }
+
+    /// As `fail()`, for a request that the page had no answer to.
+    pub fn refuse(self, error: &RequestError) {
+        self.fail(error.code, &error.message);
     }
 
     fn settle(&self, packet: Object) {

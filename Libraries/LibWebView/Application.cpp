@@ -5635,17 +5635,6 @@ void Application::remove_indexed_database_change_listener(u64 view_id, u64 liste
         view->remove_indexed_database_change_listener(listener_id);
 }
 
-void Application::inspect_tab(u64 view_id, OnTabInspectionComplete on_complete) const
-{
-    auto view = ViewImplementation::find_view_by_id(view_id);
-    if (!view.has_value()) {
-        on_complete(Error::from_string_literal("Unable to locate tab"));
-        return;
-    }
-
-    view->inspect_dom_tree(move(on_complete));
-}
-
 void Application::inspect_accessibility_tree(u64 view_id, OnAccessibilityTreeInspectionComplete on_complete) const
 {
     auto view = ViewImplementation::find_view_by_id(view_id);
@@ -5782,26 +5771,6 @@ void Application::stop_listening_for_dom_changes(u64 view_id) const
 {
     if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
         view->stop_listening_for_dom_changes();
-}
-
-void Application::listen_for_dom_mutations(u64 view_id, OnDOMMutationReceived on_dom_mutation_received) const
-{
-    auto view = ViewImplementation::find_view_by_id(view_id);
-    if (!view.has_value())
-        return;
-
-    view->on_dom_mutation_received = move(on_dom_mutation_received);
-    view->set_listen_for_dom_mutations(true);
-}
-
-void Application::stop_listening_for_dom_mutations(u64 view_id) const
-{
-    auto view = ViewImplementation::find_view_by_id(view_id);
-    if (!view.has_value())
-        return;
-
-    view->on_dom_mutation_received = nullptr;
-    view->set_listen_for_dom_mutations(false);
 }
 
 template<typename Edit>

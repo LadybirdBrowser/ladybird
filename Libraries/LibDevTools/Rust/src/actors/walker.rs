@@ -5,176 +5,162 @@
  */
 
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::collections::HashSet;
+use std::mem;
+use std::rc::{Rc, Weak};
 
-use libwebcommon_rust::json::Members;
+use libwebcommon_rust::json::{Members, integer};
 use serde_json::{Value, json};
 
-use crate::actor::{Actor, ActorContext, ActorMap, ActorSlot, weak_callback};
+use crate::actor::{Actor, ActorContext, ActorSlot, weak_callback};
 use crate::actors::accessibility_node::AccessibilityNodeActor;
 use crate::actors::layout_inspector::{FlexItemActor, FlexboxActor, GridActor, LayoutInspectorActor};
 use crate::actors::node::NodeActor;
-use crate::host::dom::{DomMutation, DomMutationType, NodeIdentifier, NodePickerEvent, NodePickerEventType};
+use crate::actors::node_list::NodeListActor;
+use crate::dom_nodes::{DomChanges, DomNode, DomNodeKind, KnownNodes, read_nodes};
+use crate::host::dom::{NodeIdentifier, NodePickerEvent, NodePickerEventType};
 use crate::host::{InspectedTab, NodeId, Subscription};
-use crate::json::{self, Object};
-use crate::node_tree::{NodeData, NodeTree, dom_node_type, is_whitespace, take_string};
+use crate::json::Object;
+use crate::node_tree::identifier_of;
 use crate::reply::{IntoObject, Reply, Request, error};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum DomNodeKind {
-    Element,
-    ShadowRoot,
-    PseudoElement,
-    Other,
-}
+/// More results of a search than anyone goes through.
+const MAXIMUM_LIST_LENGTH: usize = 10_000;
 
-struct DomNode {
-    kind: DomNodeKind,
-    node_type: u16,
-    name: String,
-    /// What a text or a comment says.
-    value: Option<String>,
-    attributes: Vec<(String, String)>,
-    display: Option<String>,
-    is_visible: bool,
-    is_scrollable: bool,
-}
-
-impl NodeData for DomNode {
-    fn read(node: &mut Object) -> Option<Self> {
-        let name = take_string(node, "name")?;
-        let type_name = node.string("type")?;
-        let node_type = dom_node_type(type_name);
-        let (kind, value_name) = match type_name {
-            "element" => (DomNodeKind::Element, None),
-            "shadow-root" => (DomNodeKind::ShadowRoot, None),
-            "pseudo-element" => (DomNodeKind::PseudoElement, None),
-            "text" => (DomNodeKind::Other, Some("text")),
-            "comment" => (DomNodeKind::Other, Some("data")),
-            _ => (DomNodeKind::Other, None),
-        };
-        let attributes = match node.get_mut("attributes").map(Value::take) {
-            Some(Value::Object(attributes)) => attributes
-                .into_iter()
-                .filter_map(|(name, value)| match value {
-                    Value::String(value) => Some((name, value)),
-                    _ => None,
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
-        Some(Self {
-            kind,
-            node_type,
-            name,
-            value: value_name.and_then(|value_name| take_string(node, value_name)),
-            attributes,
-            display: take_string(node, "display"),
-            is_visible: node.bool("visible").unwrap_or(false),
-            is_scrollable: node.bool("scrollable").unwrap_or(false),
-        })
-    }
-
-    fn is_shown(&self) -> bool {
-        !self.value.as_deref().is_some_and(is_whitespace)
-    }
-}
-
-/// The DOM tree of the page. Each node gets its actor once the client is told of the node. So a node without one is of
-/// no interest to the client, and neither is what happens to it.
+/// The DOM tree of the page, which the page tells of as the client asks for it. Each node gets its actor once the client
+/// is told of the node. So a node without one is of no interest to the client, and neither is what happens to it.
 pub struct WalkerActor {
     context: Rc<ActorContext>,
     tab: InspectedTab,
     /// Nothing between two pages.
-    tree: RefCell<Option<NodeTree<DomNode>>>,
-    node_actors: ActorMap<NodeIdentifier, NodeActor>,
+    root: RefCell<Option<DomNode>>,
+    /// Counts the documents, so that an answer of the last one is told from those of this one.
+    document: Cell<u64>,
+    nodes: RefCell<KnownNodes>,
+    /// The nodes that left the page since the client last asked for the changes, and those that it heard of then. It
+    /// may still ask about the latter until it asks for the changes again.
+    gone_nodes: RefCell<HashSet<NodeIdentifier>>,
+    announced_gone_nodes: RefCell<HashSet<NodeIdentifier>>,
+    node_lists: RefCell<Vec<Weak<NodeListActor>>>,
     layout_inspector: ActorSlot<LayoutInspectorActor>,
-    dom_mutations: RefCell<Subscription>,
-    /// The mutations that the client has yet to ask for.
-    mutations: RefCell<Vec<Value>>,
-    has_announced_mutations: Cell<bool>,
+    dom_changes: RefCell<Subscription>,
+    /// The changes that the client has yet to ask for.
+    pending_changes: RefCell<DomChanges>,
+    has_announced_changes: Cell<bool>,
     /// The node picker is on for as long as this is there.
     node_picker: RefCell<Option<Subscription>>,
     picker_hovered_node: Cell<Option<NodeId>>,
 }
 
-fn dom_node(id: NodeId) -> NodeIdentifier {
-    NodeIdentifier {
-        id,
-        pseudo_element: None,
-    }
-}
-
 impl WalkerActor {
-    /// The walker has no tree to begin with.
+    /// The walker has no document to begin with.
     pub fn register(parent: &Rc<ActorContext>, tab: &InspectedTab) -> Rc<Self> {
         let walker = parent.register_child("walker", |context| Self {
             context,
             tab: tab.clone(),
-            tree: RefCell::default(),
-            node_actors: ActorMap::default(),
+            root: RefCell::default(),
+            document: Cell::new(0),
+            nodes: RefCell::default(),
+            gone_nodes: RefCell::default(),
+            announced_gone_nodes: RefCell::default(),
+            node_lists: RefCell::default(),
             layout_inspector: ActorSlot::default(),
-            dom_mutations: RefCell::default(),
-            mutations: RefCell::default(),
-            has_announced_mutations: Cell::new(false),
+            dom_changes: RefCell::default(),
+            pending_changes: RefCell::default(),
+            has_announced_changes: Cell::new(false),
             node_picker: RefCell::default(),
             picker_hovered_node: Cell::new(None),
         });
-        let dom_mutations = tab.listen_for_dom_mutations(weak_callback(&walker, |walker, mutation| {
-            walker.did_mutate_dom(mutation);
+        let dom_changes = tab.listen_for_dom_changes(weak_callback(&walker, |walker, changes| {
+            walker.did_change_dom(changes);
         }));
-        drop(walker.dom_mutations.replace(dom_mutations));
+        drop(walker.dom_changes.replace(dom_changes));
         walker
     }
 
-    // --- The tree
+    // --- The document
 
-    pub fn has_dom_tree(&self) -> bool {
-        self.tree.borrow().is_some()
+    pub fn has_document(&self) -> bool {
+        self.root.borrow().is_some()
     }
 
-    /// Returns whether this is a DOM tree. If not, the walker keeps what it has.
-    pub fn set_dom_tree(&self, dom_tree: Value) -> bool {
-        let Some(tree) = NodeTree::read(dom_tree) else {
-            return false;
-        };
-        self.clear_dom_tree();
-        self.tree.replace(Some(tree));
-        true
+    /// Asks for the document of the page, and calls `on_loaded` with whether there is one or what is wrong.
+    pub fn load_document(self: &Rc<Self>, on_loaded: impl FnOnce(&Rc<Self>, Result<(), String>) + 'static) {
+        let walker = self.clone();
+        self.tab
+            .answer_request(&json!({ "type": "root" }), move |answer| match answer {
+                // NB: Another request may have brought it meanwhile.
+                Ok(_) if walker.has_document() => on_loaded(&walker, Ok(())),
+                Ok(mut answer) => {
+                    let root = answer.get_mut("node").map(Value::take).and_then(DomNode::read);
+                    let result = match root {
+                        Some(root) => {
+                            walker.set_root(root);
+                            Ok(())
+                        }
+                        None => Err("No page to inspect".to_owned()),
+                    };
+                    on_loaded(&walker, result);
+                }
+                Err(error) => on_loaded(&walker, Err(error.message)),
+            });
+    }
+
+    fn set_root(&self, root: DomNode) {
+        self.clear_document();
+        self.root.replace(Some(root));
     }
 
     pub fn document_unloaded(self: &Rc<Self>) {
-        if !self.has_dom_tree() {
+        if !self.has_document() {
             return;
         }
         let root = self.serialize_root();
-        self.clear_dom_tree();
+        self.clear_document();
         self.context.emit(json!({ "type": "root-destroyed", "node": root }));
     }
 
-    pub fn replace_dom_tree(self: &Rc<Self>, dom_tree: Value) {
-        if self.context.is_registered() && self.set_dom_tree(dom_tree) {
-            self.context
-                .emit(json!({ "type": "root-available", "node": self.serialize_root() }));
-        }
+    pub fn document_loaded(self: &Rc<Self>) {
+        // What is there is of the last page, if nobody said that it went away.
+        self.clear_document();
+        self.load_document(|walker, result| {
+            if result.is_ok() && walker.context.is_registered() {
+                walker
+                    .context
+                    .emit(json!({ "type": "root-available", "node": walker.serialize_root() }));
+            }
+        });
     }
 
-    fn clear_dom_tree(&self) {
+    fn clear_document(&self) {
         self.stop_node_picker();
-        self.mutations.take();
-        self.has_announced_mutations.set(false);
-        self.node_actors.unregister_all();
-        self.tree.take();
+        self.document.set(self.document.get() + 1);
+        self.pending_changes.borrow_mut().clear();
+        self.has_announced_changes.set(false);
+        self.gone_nodes.take();
+        self.announced_gone_nodes.take();
+        let nodes = self.nodes.borrow_mut().take_all();
+        for node in nodes {
+            node.context().unregister();
+        }
+        for list in self.node_lists.take().iter().filter_map(Weak::upgrade) {
+            list.context().unregister();
+        }
+        self.root.take();
     }
 
-    /// The node of the actor, whose name may come from the client, if the page still has it.
+    fn is_root(&self, node: NodeIdentifier) -> bool {
+        self.root.borrow().as_ref().is_some_and(|root| root.identifier == node)
+    }
+
+    /// The node of the actor, whose name may come from the client, unless it is one of the last page. Whether this page
+    /// still has it, only the page knows.
     pub fn node(&self, actor: &str) -> Option<NodeIdentifier> {
         let actor = self.context.actor::<NodeActor>(actor)?;
         let identifier = actor.identifier();
         // NB: The actors of the last page are still registered for a moment, and the IDs of its nodes may come back.
-        let is_current = Rc::ptr_eq(&self.node_actors.get(&identifier)?, &actor);
-        let tree = self.tree.borrow();
-        (is_current && tree.as_ref()?.contains(identifier)).then_some(identifier)
+        let is_current = Rc::ptr_eq(&self.nodes.borrow().actor(identifier)?, &actor);
+        is_current.then_some(identifier)
     }
 
     /// The node of the actor. Replies if there is none.
@@ -209,66 +195,90 @@ impl WalkerActor {
         self.find_dom_node(actor, reply)
     }
 
-    /// The name of the actor of the DOM node, if the page has it.
-    pub fn actor_name_for(self: &Rc<Self>, node: NodeId) -> Option<String> {
-        let node = dom_node(node);
-        let tree = self.tree.borrow();
-        tree.as_ref()?.contains(node).then(|| self.actor_name(node))
+    /// The name of the actor of the DOM node, which the page named. The client may not know of the node yet.
+    pub fn actor_name_for(self: &Rc<Self>, node: NodeId) -> String {
+        self.actor_name(NodeIdentifier::of_dom_node(node))
     }
 
     fn actor_name(self: &Rc<Self>, node: NodeIdentifier) -> String {
-        let actor = self.node_actors.get_or_register(node, || {
-            NodeActor::register(&self.context, &self.tab, node, Rc::downgrade(self))
-        });
+        if let Some(actor) = self.nodes.borrow().actor(node) {
+            return actor.context().name().to_owned();
+        }
+        let actor = NodeActor::register(&self.context, &self.tab, node, Rc::downgrade(self));
+        self.nodes.borrow_mut().add(node, &actor);
         actor.context().name().to_owned()
     }
 
-    /// The name of the actor of the DOM node, if the client knows the node.
-    fn known_actor_name(&self, node: NodeId) -> Option<String> {
-        let actor = self.node_actors.get(&dom_node(node))?;
-        Some(actor.context().name().to_owned())
+    // --- Asking the page
+
+    /// Lets the page answer the request, and calls `on_answer` with that. Replies if there is no answer, or if the page
+    /// went away meanwhile.
+    fn ask(self: &Rc<Self>, request: &Value, reply: Reply, on_answer: impl FnOnce(&Rc<Self>, Object, Reply) + 'static) {
+        let walker = self.clone();
+        let document = self.document.get();
+        self.tab.answer_request(request, move |answer| match answer {
+            Ok(answer) if walker.document.get() == document => on_answer(&walker, answer, reply),
+            Ok(_) => reply.fail(error::UNKNOWN_ACTOR, "The page went away"),
+            Err(error) => reply.refuse(&error),
+        });
     }
 
-    /// The name of the node as it is shown.
-    pub fn display_name(&self, node: NodeIdentifier) -> Option<String> {
-        let tree = self.tree.borrow();
-        Some(tree.as_ref()?.data(node)?.name.to_ascii_lowercase())
+    /// Asks for the node as it is now, and for those above it from its parent on.
+    pub fn ask_for_node(
+        self: &Rc<Self>,
+        node: NodeId,
+        reply: Reply,
+        on_answer: impl FnOnce(&Rc<Self>, DomNode, Vec<DomNode>, Reply) + 'static,
+    ) {
+        self.ask(
+            &json!({ "type": "node", "node": node }),
+            reply,
+            |walker, mut answer, reply| match answer.get_mut("node").map(Value::take).and_then(DomNode::read) {
+                Some(node) => on_answer(walker, node, read_nodes(&mut answer, "ancestors"), reply),
+                None => reply.fail(error::UNKNOWN_ERROR, "The page does not have this node any more"),
+            },
+        );
     }
 
     // --- Serialization
 
     /// The root, or null between two pages.
     pub fn serialize_root(self: &Rc<Self>) -> Value {
-        let tree = self.tree.borrow();
-        tree.as_ref()
-            .map_or(Value::Null, |tree| self.serialize_node(tree, tree.root()))
+        let root = self.root.borrow();
+        root.as_ref().map_or(Value::Null, |root| self.serialize_node(root))
     }
 
-    fn serialize_node(self: &Rc<Self>, tree: &NodeTree<DomNode>, identifier: NodeIdentifier) -> Value {
-        let Some(node) = tree.data(identifier) else {
-            return Value::Null;
-        };
-        let parent = tree.parent(identifier);
-        let is_top_level_document = identifier == tree.root();
+    /// The form of the node, which the client knows from now on.
+    fn serialize_node(self: &Rc<Self>, node: &DomNode) -> Value {
+        let identifier = node.identifier;
+        let actor = self.actor_name(identifier);
+        let parent = node.parent.map(|parent| self.actor_name(parent));
         let is_pseudo_element = node.kind == DomNodeKind::PseudoElement;
         let is_named = |name: &str| is_pseudo_element && node.name == name;
-        // NB: The page tells nothing but the name of a pseudo-element.
-        let (node_type, is_visible) = match parent.and_then(|parent| tree.data(parent)) {
-            Some(parent) if is_pseudo_element => (parent.node_type, parent.is_visible),
-            _ => (node.node_type, node.is_visible),
+        let is_visible = {
+            let mut nodes = self.nodes.borrow_mut();
+            nodes.update(node);
+            // NB: The page tells nothing but the name of a pseudo-element.
+            match node.parent {
+                Some(parent) if is_pseudo_element => nodes.is_visible(parent),
+                _ => node.is_visible,
+            }
         };
+        self.gone_nodes.borrow_mut().remove(&identifier);
+        self.announced_gone_nodes.borrow_mut().remove(&identifier);
+        let is_top_level_document = self.is_root(identifier);
         let attributes = node
             .attributes
             .iter()
             .map(|(name, value)| json!({ "name": name, "value": value }));
 
         let mut form = json!({
-            "actor": self.actor_name(identifier),
+            "actor": actor,
             "attrs": attributes.collect::<Vec<_>>(),
             "baseURI": self.tab.url(),
             "causesOverflow": false,
             "containerType": null,
-            "displayName": node.name.to_ascii_lowercase(),
+            "displayName": node.display_name(),
             "displayType": node.display.as_deref().unwrap_or("block"),
             "hasEventListeners": false,
             "isAfterPseudoElement": is_named("::after"),
@@ -281,103 +291,186 @@ impl WalkerActor {
             "isNativeAnonymous": false,
             "isPseudoElement": is_pseudo_element,
             "isScrollable": node.is_scrollable,
-            "isShadowHost": false,
+            "isShadowHost": node.is_shadow_host,
             "isShadowRoot": node.kind == DomNodeKind::ShadowRoot,
             "isTopLevelDocument": is_top_level_document,
             "nodeName": node.name,
-            "nodeType": node_type,
+            "nodeType": if is_pseudo_element { ELEMENT_NODE } else { node.node_type },
             "nodeValue": node.value,
-            "numChildren": tree.children(identifier).len(),
-            "shadowRootMode": null,
+            "numChildren": node.child_count,
+            "shadowRootMode": node.shadow_root_mode,
             "traits": {},
-            "namespaceURI": "http://www.w3.org/1999/xhtml",
+            "namespaceURI": node.namespace(),
         })
         .into_object();
         if let Some(parent) = parent {
-            form.insert("parent".to_owned(), self.actor_name(parent).into());
+            form.insert("parent".to_owned(), parent.into());
         }
         Value::Object(form)
     }
 
-    fn serialize_nodes(
-        self: &Rc<Self>,
-        tree: &NodeTree<DomNode>,
-        nodes: impl Iterator<Item = NodeIdentifier>,
-    ) -> Vec<Value> {
-        nodes.map(|node| self.serialize_node(tree, node)).collect()
+    fn serialize_nodes<'a>(self: &Rc<Self>, nodes: impl IntoIterator<Item = &'a DomNode>) -> Vec<Value> {
+        nodes.into_iter().map(|node| self.serialize_node(node)).collect()
     }
 
     /// The node, and the nodes above it, which the client may not know of yet.
-    fn serialize_disconnected_node(self: &Rc<Self>, tree: &NodeTree<DomNode>, node: NodeIdentifier) -> Value {
-        let parents = tree.ancestors(node).filter(|ancestor| *ancestor != tree.root());
+    pub fn serialize_disconnected_node(self: &Rc<Self>, node: &DomNode, ancestors: &[DomNode]) -> Value {
+        let parents = ancestors.iter().filter(|ancestor| !self.is_root(ancestor.identifier));
         json!({
-            "node": self.serialize_node(tree, node),
-            "newParents": self.serialize_nodes(tree, parents),
+            "node": self.serialize_node(node),
+            "newParents": self.serialize_nodes(parents),
         })
     }
 
     // --- Requests
 
-    /// Replies with what `answer` makes of the tree and the node that the request names, null included.
-    fn reply_with_node(
-        self: &Rc<Self>,
-        data: &Object,
-        reply: Reply,
-        find: impl FnOnce(&NodeTree<DomNode>, NodeIdentifier) -> Option<NodeIdentifier>,
-    ) {
-        let Some((reply, node)) = self.required_node(data, "node", reply) else {
+    /// Replies with the sibling of the node that the request names, or null.
+    fn sibling(self: &Rc<Self>, kind: &str, data: &Object, reply: Reply) {
+        let Some((reply, node)) = self.required_dom_node(data, "node", reply) else {
             return;
         };
-        let tree = self.tree.borrow();
-        let node = tree.as_ref().and_then(|tree| {
-            let found_node = find(tree, node)?;
-            Some(self.serialize_node(tree, found_node))
-        });
-        reply.send(json!({ "node": node }));
+        self.ask(
+            &json!({ "type": kind, "node": node }),
+            reply,
+            |walker, answer, reply| reply.send(json!({ "node": walker.serialize_answered_node(answer) })),
+        );
+    }
+
+    /// The node that an answer has, or null.
+    fn serialize_answered_node(self: &Rc<Self>, mut answer: Object) -> Value {
+        let node = answer.get_mut("node").map(Value::take).and_then(DomNode::read);
+        node.map_or(Value::Null, |node| self.serialize_node(&node))
     }
 
     fn children(self: &Rc<Self>, data: &Object, reply: Reply) {
         let Some((reply, node)) = self.required_node(data, "node", reply) else {
             return;
         };
-        let tree = self.tree.borrow();
-        let nodes = tree.as_ref().map_or_else(Vec::new, |tree| {
-            self.serialize_nodes(tree, tree.children(node).iter().copied())
+        if node.pseudo_element.is_some() {
+            reply.send(json!({ "hasFirst": true, "hasLast": true, "nodes": [] }));
+            return;
+        }
+        let mut request = json!({ "type": "children", "node": node.id });
+        if let Some(maximum_count) = data.integer::<usize>("maxNodes").filter(|count| *count > 0) {
+            request["maximumCount"] = maximum_count.into();
+        }
+        let center = data.string("center").and_then(|center| self.node(center));
+        if let Some(center) = center.filter(|center| center.pseudo_element.is_none()) {
+            request["around"] = center.id.into();
+        }
+        self.ask(&request, reply, |walker, mut answer, reply| {
+            let nodes = read_nodes(&mut answer, "nodes");
+            let start = answer.integer::<usize>("start").unwrap_or(0);
+            let count = answer.integer::<usize>("count").unwrap_or(0);
+            reply.send(json!({
+                "hasFirst": start == 0,
+                "hasLast": start.saturating_add(nodes.len()) >= count,
+                "nodes": walker.serialize_nodes(&nodes),
+            }));
         });
-        reply.send(json!({
-            "hasFirst": !nodes.is_empty(),
-            "hasLast": !nodes.is_empty(),
-            "nodes": nodes,
-        }));
     }
 
-    // FIXME: This only finds elements by their name.
+    /// Replies with those of the nodes with the IDs that are children of a node, each with the one before it. This is no
+    /// request of Firefox. The IDs are those that a change lists as added.
+    fn child_places(self: &Rc<Self>, data: &Object, reply: Reply) {
+        let Some(ids) = reply.required::<&Vec<Value>>(data, "ids") else {
+            return;
+        };
+        let ids: Vec<NodeId> = ids.iter().filter_map(integer).collect();
+        let Some((reply, node)) = self.required_dom_node(data, "node", reply) else {
+            return;
+        };
+        let request = json!({ "type": "childPlaces", "node": node, "ids": ids });
+        self.ask(&request, reply, |walker, mut answer, reply| {
+            let places = match answer.get_mut("places").map(Value::take) {
+                Some(Value::Array(places)) => places,
+                _ => Vec::new(),
+            };
+            let places = places.into_iter().filter_map(|mut place| {
+                let node = DomNode::read(place.get_mut("node")?.take())?;
+                let previous = place.get("previous").and_then(Value::as_object);
+                // NB: A node that the client was not told of gets no actor for this, as it can not be in its list.
+                let previous_actor = previous
+                    .and_then(identifier_of)
+                    .and_then(|previous| walker.nodes.borrow().actor(previous));
+                Some(json!({
+                    "node": walker.serialize_node(&node),
+                    "previous": previous_actor.map(|actor| actor.context().name().to_owned()),
+                    "isFirst": previous.is_none(),
+                }))
+            });
+            let places: Vec<_> = places.collect();
+            reply.send(json!({ "places": places, "count": answer.integer::<usize>("count") }));
+        });
+    }
+
+    /// Inserts nodes into a parent: those of "html", or one with the data "text" or "comment". They come before the
+    /// "sibling" or at the end, or take the place of the "replaced" one. Replies with the new nodes. This is no request of
+    /// Firefox, which only ever replaces nodes and adds empty elements.
+    fn insert_nodes(self: &Rc<Self>, data: &Object, mut reply: Reply) {
+        let mut request = json!({ "type": "insertNodes" });
+        for (parameter, is_required) in [("parent", true), ("sibling", false), ("replaced", false)] {
+            if !is_required && data.string(parameter).is_none() {
+                continue;
+            }
+            let Some((next_reply, node)) = self.required_dom_node(data, parameter, reply) else {
+                return;
+            };
+            reply = next_reply;
+            request[parameter] = node.into();
+        }
+        for content in ["html", "text", "comment"] {
+            if let Some(content_data) = data.string(content) {
+                request[content] = content_data.into();
+            }
+        }
+        self.ask(&request, reply, |walker, mut answer, reply| {
+            let nodes = read_nodes(&mut answer, "nodes");
+            reply.send(json!({ "nodes": walker.serialize_nodes(&nodes) }));
+        });
+    }
+
     fn query_selector(self: &Rc<Self>, data: &Object, reply: Reply) {
         let Some(selector) = reply.required::<&str>(data, "selector") else {
             return;
         };
-        let Some((reply, ancestor)) = self.required_node(data, "node", reply) else {
+        let Some((reply, ancestor)) = self.required_dom_node(data, "node", reply) else {
             return;
         };
-        let mut response = Object::new();
-        if let Some(tree) = &*self.tree.borrow() {
-            let found_node = tree.inclusive_descendants(ancestor).find(|node| {
-                tree.data(*node)
-                    .is_some_and(|node| node.name.eq_ignore_ascii_case(selector))
-            });
-            if let Some(node) = found_node {
-                response.insert("node".to_owned(), self.serialize_node(tree, node));
-                let new_parents = self.serialize_nodes(
-                    tree,
-                    tree.ancestors(node)
-                        .take_while(|parent| *parent != ancestor && *parent != tree.root()),
-                );
+        let request = json!({ "type": "querySelector", "node": ancestor, "selector": selector });
+        self.ask(&request, reply, move |walker, mut answer, reply| {
+            let mut response = Object::new();
+            if let Some(node) = answer.get_mut("node").map(Value::take).and_then(DomNode::read) {
+                response.insert("node".to_owned(), walker.serialize_node(&node));
+                let ancestor = NodeIdentifier::of_dom_node(ancestor);
+                let ancestors = read_nodes(&mut answer, "ancestors");
+                let new_parents = ancestors
+                    .iter()
+                    .take_while(|parent| parent.identifier != ancestor && !walker.is_root(parent.identifier));
+                let new_parents = walker.serialize_nodes(new_parents);
                 if !new_parents.is_empty() {
                     response.insert("newParents".to_owned(), new_parents.into());
                 }
             }
-        }
-        reply.send(response);
+            reply.send(response);
+        });
+    }
+
+    fn search(self: &Rc<Self>, data: &Object, reply: Reply) {
+        let Some(query) = reply.required::<&str>(data, "query") else {
+            return;
+        };
+        let request = json!({ "type": "search", "text": query, "maximumCount": MAXIMUM_LIST_LENGTH });
+        self.ask(&request, reply, |walker, answer, reply| {
+            let nodes: Vec<NodeId> = answer.array("nodes").filter_map(integer).collect();
+            let list = NodeListActor::register(&walker.context, Rc::downgrade(walker), nodes);
+            {
+                let mut lists = walker.node_lists.borrow_mut();
+                lists.retain(|list| list.strong_count() > 0);
+                lists.push(Rc::downgrade(&list));
+            }
+            reply.send(json!({ "list": { "list": list.serialize_list(), "metadata": [] } }));
+        });
     }
 
     fn insert_adjacent_html(self: &Rc<Self>, data: &Object, reply: Reply) {
@@ -388,15 +481,12 @@ impl WalkerActor {
             return;
         };
         let walker = self.clone();
-        let reply = reply.with(move |node| {
-            let tree = walker.tree.borrow();
-            let node = tree
-                .as_ref()
-                .filter(|tree| tree.contains(dom_node(node)))
-                .map(|tree| walker.serialize_node(tree, dom_node(node)));
-            json!({ "newParents": [], "nodes": Vec::from_iter(node) })
+        self.tab.create_child_element(node, move |node| match node {
+            Ok(node) => walker.ask_for_node(node, reply, |walker, node, _, reply| {
+                reply.send(json!({ "newParents": [], "nodes": [walker.serialize_node(&node)] }));
+            }),
+            Err(message) => reply.fail(error::UNKNOWN_ERROR, &message),
         });
-        self.tab.create_child_element(node, reply);
     }
 
     fn insert_before(self: &Rc<Self>, data: &Object, reply: Reply) {
@@ -411,41 +501,72 @@ impl WalkerActor {
                 let Some((reply, sibling)) = self.find_node(sibling, reply) else {
                     return;
                 };
-                (reply, self.dom_node_at_or_after(sibling))
+                (reply, Some(sibling))
             }
             None => (reply, None),
         };
-        self.tab.insert_dom_node_before(node, parent, sibling, reply.or_done());
-    }
-
-    /// The node, or else its next sibling, that is a child of its parent in the DOM. Those among the children that are
-    /// not are pseudo-elements and the shadow root.
-    fn dom_node_at_or_after(&self, node: NodeIdentifier) -> Option<NodeId> {
-        let tree = self.tree.borrow();
-        let tree = tree.as_ref()?;
-        let siblings = tree.children(tree.parent(node)?);
-        let found_node = siblings.iter().skip(tree.index_in_parent(node)?).find(|sibling| {
-            tree.data(**sibling)
-                .is_some_and(|node| !matches!(node.kind, DomNodeKind::PseudoElement | DomNodeKind::ShadowRoot))
-        })?;
-        Some(found_node.id)
+        match sibling {
+            Some(sibling) if is_generated(sibling, self.nodes.borrow().kind(sibling)) => {
+                // NB: Those that the DOM does not count among the children are the first ones, and `::after`.
+                let request = json!({ "type": "children", "node": parent, "maximumCount": 16 });
+                self.ask(&request, reply, move |walker, mut answer, reply| {
+                    let children = read_nodes(&mut answer, "nodes");
+                    let next = children
+                        .iter()
+                        .skip_while(|child| child.identifier != sibling)
+                        .find(|child| !is_generated(child.identifier, child.kind));
+                    let next = next.map(|child| child.identifier.id);
+                    walker.tab.insert_dom_node_before(node, parent, next, reply.or_done());
+                });
+            }
+            sibling => {
+                let sibling = sibling.map(|sibling| sibling.id);
+                self.tab.insert_dom_node_before(node, parent, sibling, reply.or_done());
+            }
+        }
     }
 
     fn remove_node(self: &Rc<Self>, data: &Object, reply: Reply) {
         let Some((reply, node)) = self.required_dom_node(data, "node", reply) else {
             return;
         };
-        let next_sibling = {
-            let tree = self.tree.borrow();
-            let Some(tree) = tree.as_ref().filter(|tree| tree.root() != dom_node(node)) else {
-                reply.wrong_state("Not available for the document");
-                return;
-            };
-            sibling(tree, dom_node(node), 1).map(|sibling| self.serialize_node(tree, sibling))
+        if self.is_root(NodeIdentifier::of_dom_node(node)) {
+            reply.wrong_state("Not available for the document");
+            return;
+        }
+        let request = json!({ "type": "nextSibling", "node": node });
+        self.ask(&request, reply, move |walker, answer, reply| {
+            let next_sibling = walker.serialize_answered_node(answer);
+            walker
+                .tab
+                .remove_dom_node(node, reply.with(move |_| json!({ "nextSibling": next_sibling })));
+        });
+    }
+
+    fn parent_grid(self: &Rc<Self>, data: &Object, reply: Reply) {
+        let Some((reply, node)) = self.required_node(data, "node", reply) else {
+            return;
         };
-        // NB: The node leaves the tree with the mutation that this leads to.
+        let is_pseudo_element = node.pseudo_element.is_some();
+        self.ask_for_node(node.id, reply, move |walker, node, ancestors, reply| {
+            let element = is_pseudo_element.then_some(&node);
+            let grid = nearest_grid(element.into_iter().chain(&ancestors));
+            reply.send(json!({ "node": grid.map(|grid| walker.serialize_node(grid)) }));
+        });
+    }
+
+    fn is_in_dom_tree(self: &Rc<Self>, data: &Object, reply: Reply) {
+        let Some(actor) = reply.required::<&str>(data, "node") else {
+            return;
+        };
+        let Some(node) = self.node(actor) else {
+            reply.send(json!({ "attached": false }));
+            return;
+        };
         self.tab
-            .remove_dom_node(node, reply.with(move |_| json!({ "nextSibling": next_sibling })));
+            .answer_request(&json!({ "type": "node", "node": node.id }), move |answer| {
+                reply.send(json!({ "attached": answer.is_ok() }));
+            });
     }
 
     fn node_from_content_dom_reference(self: &Rc<Self>, data: &Object, reply: Reply) {
@@ -453,8 +574,13 @@ impl WalkerActor {
             return;
         };
         let is_in_tab = reference.integer("browsingContextId") == Some(self.tab.id());
-        let node = reference.integer("id").filter(|_| is_in_tab);
-        reply.send(json!({ "nodeFront": node.and_then(|node| self.serialize_picked_node(node)).map(|node| node.1) }));
+        let Some(node) = reference.integer("id").filter(|_| is_in_tab) else {
+            reply.send(json!({ "nodeFront": null }));
+            return;
+        };
+        self.find_element(node, move |_, element| {
+            reply.send(json!({ "nodeFront": element.map(|element| element.1) }));
+        });
     }
 
     fn node_from_actor(self: &Rc<Self>, data: &Object, reply: Reply) {
@@ -494,69 +620,83 @@ impl WalkerActor {
             reply.unknown_actor(actor);
             return;
         };
-        let tree = self.tree.borrow();
-        match tree.as_ref().filter(|tree| tree.contains(dom_node(node))) {
-            Some(tree) => reply.send(json!({ "node": self.serialize_disconnected_node(tree, dom_node(node)) })),
-            None => reply.fail(error::UNKNOWN_ERROR, "The page does not have this node any more"),
+        self.ask_for_node(node, reply, |walker, node, ancestors, reply| {
+            reply.send(json!({ "node": walker.serialize_disconnected_node(&node, &ancestors) }));
+        });
+    }
+
+    // --- Changes
+
+    fn did_change_dom(self: &Rc<Self>, changes: Vec<Value>) {
+        // NB: Of what comes between two pages, the next document already has what matters.
+        if !self.has_document() {
+            return;
+        }
+        let mut did_change = false;
+        for change in changes {
+            let Value::Object(mut change) = change else {
+                continue;
+            };
+            let Some(target) = change.get_mut("target").map(Value::take).and_then(DomNode::read) else {
+                continue;
+            };
+            if !self.nodes.borrow().contains(target.identifier) {
+                continue;
+            }
+            self.nodes.borrow_mut().update(&target);
+            if change.string("type") == Some("childList") {
+                self.move_nodes(&change, target.identifier);
+            }
+            if let Some(root) = self.root.borrow_mut().as_mut()
+                && root.identifier == target.identifier
+            {
+                root.child_count = target.child_count;
+            }
+            did_change |= self
+                .pending_changes
+                .borrow_mut()
+                .note(change, target, &self.nodes.borrow());
+        }
+        if self.pending_changes.borrow().are_too_many() {
+            self.document_unloaded();
+            self.document_loaded();
+            return;
+        }
+        if did_change && !self.has_announced_changes.replace(true) {
+            self.context.emit(json!({ "type": "newMutations" }));
         }
     }
 
-    // --- Mutations
-
-    fn did_mutate_dom(self: &Rc<Self>, mutation: DomMutation) {
-        let target = dom_node(mutation.target);
-        let child_count = {
-            let mut tree = self.tree.borrow_mut();
-            // NB: Of what comes between two pages, the next tree already has what matters.
-            let Some(tree) = tree.as_mut() else {
-                return;
-            };
-            let Ok(serialized_target) = json::parse_tree(&mutation.serialized_target) else {
-                return;
-            };
-            if !tree.replace(serialized_target, target) {
-                return;
-            }
-            tree.children(target).len()
-        };
-        let Some(actor) = self.known_actor_name(mutation.target) else {
-            return;
-        };
-        let known_actor_names = |nodes: Vec<NodeId>| {
-            let names = nodes.into_iter().filter_map(|node| self.known_actor_name(node));
-            names.collect::<Vec<_>>()
-        };
-        self.mutations.borrow_mut().push(match mutation.mutation {
-            DomMutationType::Attribute {
-                attribute_name,
-                new_value,
-            } => json!({
-                "target": actor,
-                "type": "attributes",
-                "attributeName": attribute_name,
-                "newValue": new_value,
-            }),
-            DomMutationType::CharacterData { new_value } => json!({
-                "target": actor,
-                "type": "characterData",
-                "newValue": new_value,
-            }),
-            // NB: The count of the page includes the children that the tree leaves out.
-            DomMutationType::ChildList {
-                added,
-                removed,
-                target_child_count: _,
-            } => json!({
-                "target": actor,
-                "type": "childList",
-                "added": known_actor_names(added),
-                "removed": known_actor_names(removed),
-                "numChildren": child_count,
-            }),
-        });
-        if !self.has_announced_mutations.replace(true) {
-            self.context.emit(json!({ "type": "newMutations" }));
+    /// Notes where the nodes went that came to the target or left it.
+    fn move_nodes(&self, change: &Object, target: NodeIdentifier) {
+        let mut nodes = self.nodes.borrow_mut();
+        let mut gone_nodes = self.gone_nodes.borrow_mut();
+        // NB: Only a page that lies says that the document moved.
+        let is_movable = |node: &NodeIdentifier| !self.is_root(*node);
+        for node in nodes.listed_in(change, "added").into_iter().filter(is_movable) {
+            nodes.set_parent(node, Some(target));
+            gone_nodes.remove(&node);
+            self.announced_gone_nodes.borrow_mut().remove(&node);
         }
+        for node in nodes.listed_in(change, "removed").into_iter().filter(is_movable) {
+            // NB: It may have come to its next place already.
+            if nodes.parent(node) == Some(target) {
+                gone_nodes.insert(node);
+            }
+        }
+    }
+
+    fn take_changes(&self) -> Vec<Value> {
+        self.has_announced_changes.set(false);
+        for node in self.announced_gone_nodes.take() {
+            let actors = self.nodes.borrow_mut().take(node);
+            for actor in actors {
+                actor.context().unregister();
+            }
+        }
+        self.announced_gone_nodes
+            .replace(mem::take(&mut self.gone_nodes.borrow_mut()));
+        self.pending_changes.borrow_mut().take(&self.nodes.borrow())
     }
 
     // --- The node picker
@@ -582,15 +722,33 @@ impl WalkerActor {
         self.picker_hovered_node.set(None);
     }
 
-    /// The node as it can be picked, and its form.
-    fn serialize_picked_node(self: &Rc<Self>, node: NodeId) -> Option<(NodeIdentifier, Value)> {
-        let tree = self.tree.borrow();
-        let tree = tree.as_ref()?;
-        // To match Firefox, don't make text nodes pickable. Instead, find their nearest ancestor element node.
-        let node = std::iter::once(dom_node(node))
-            .chain(tree.ancestors(dom_node(node)))
-            .find(|node| tree.data(*node).is_some_and(|node| node.kind == DomNodeKind::Element))?;
-        Some((node, self.serialize_disconnected_node(tree, node)))
+    /// Calls `on_found` with the element that the node is or is in, and its form, or nothing if the page has none.
+    // NB: To match Firefox, text nodes cannot be picked, but the nearest element above them.
+    fn find_element(
+        self: &Rc<Self>,
+        node: NodeId,
+        on_found: impl FnOnce(&Rc<Self>, Option<(NodeIdentifier, Value)>) + 'static,
+    ) {
+        let walker = self.clone();
+        let document = self.document.get();
+        self.tab
+            .answer_request(&json!({ "type": "node", "node": node }), move |answer| {
+                let Ok(mut answer) = answer.map_err(|_| ()) else {
+                    return on_found(&walker, None);
+                };
+                if walker.document.get() != document {
+                    return on_found(&walker, None);
+                }
+                let node = answer.get_mut("node").map(Value::take).and_then(DomNode::read);
+                let mut nodes: Vec<_> = node.into_iter().collect();
+                nodes.extend(read_nodes(&mut answer, "ancestors"));
+                let place = nodes.iter().position(|node| node.kind == DomNodeKind::Element);
+                let element = place.map(|place| {
+                    let form = walker.serialize_disconnected_node(&nodes[place], &nodes[place + 1..]);
+                    (nodes[place].identifier, form)
+                });
+                on_found(&walker, element);
+            });
     }
 
     fn did_use_node_picker(self: &Rc<Self>, event: NodePickerEvent) {
@@ -611,31 +769,38 @@ impl WalkerActor {
             }
             return;
         };
-        let Some((node, form)) = self.serialize_picked_node(node) else {
-            return;
-        };
-        if is_hover {
-            if self.picker_hovered_node.replace(Some(node.id)) == Some(node.id) {
+        self.find_element(node, move |walker, element| {
+            let Some((element, form)) = element else {
+                return;
+            };
+            if walker.node_picker.borrow().is_none() {
                 return;
             }
-            self.tab.highlight_dom_node(node);
-        }
-        self.context.emit(json!({ "type": kind, "node": form }));
-        if event.event_type == NodePickerEventType::Picked {
-            self.stop_node_picker();
-        }
+            if is_hover {
+                if walker.picker_hovered_node.replace(Some(element.id)) == Some(element.id) {
+                    return;
+                }
+                walker.tab.highlight_dom_node(element);
+            }
+            walker.context.emit(json!({ "type": kind, "node": form }));
+            if event.event_type == NodePickerEventType::Picked {
+                walker.stop_node_picker();
+            }
+        });
     }
 }
 
-/// The sibling that is that many places after the node.
-fn sibling(tree: &NodeTree<DomNode>, node: NodeIdentifier, offset: isize) -> Option<NodeIdentifier> {
-    let index = tree.index_in_parent(node)?.checked_add_signed(offset)?;
-    tree.children(tree.parent(node)?).get(index).copied()
+const ELEMENT_NODE: u16 = 1;
+
+/// Whether the node is listed among the children of its parent, but is none of them in the DOM.
+fn is_generated(node: NodeIdentifier, kind: DomNodeKind) -> bool {
+    node.pseudo_element.is_some() || kind == DomNodeKind::ShadowRoot
 }
 
-fn parent_grid(tree: &NodeTree<DomNode>, node: NodeIdentifier) -> Option<NodeIdentifier> {
-    for ancestor in tree.ancestors(node) {
-        let display = tree.data(ancestor)?.display.as_deref()?;
+/// The grid that the first of the nodes, which each contain the one before, is the first box in.
+fn nearest_grid<'a>(ancestors: impl Iterator<Item = &'a DomNode>) -> Option<&'a DomNode> {
+    for ancestor in ancestors {
+        let display = ancestor.display.as_deref()?;
         if display.contains("grid") {
             return Some(ancestor);
         }
@@ -674,14 +839,12 @@ impl Actor for WalkerActor {
                     .get_or_register(|| LayoutInspectorActor::register(&self.context, &self.tab, Rc::downgrade(&self)));
                 reply.send(json!({ "actor": { "actor": layout_inspector.context().name() } }));
             }
-            "getMutations" => {
-                self.has_announced_mutations.set(false);
-                reply.send(json!({ "mutations": self.mutations.take() }));
-            }
+            "getMutations" => reply.send(json!({ "mutations": self.take_changes() })),
+            "getChildPlaces" => self.child_places(&data, reply),
             "getNodeActorFromContentDomReference" => self.node_from_content_dom_reference(&data, reply),
             "getNodeFromActor" => self.node_from_actor(&data, reply),
             "getOffsetParent" => reply.send(json!({ "node": null })),
-            "getParentGridNode" => self.reply_with_node(&data, reply, parent_grid),
+            "getParentGridNode" => self.parent_grid(&data, reply),
             "innerHTML" => {
                 if let Some((reply, node)) = self.required_dom_node(&data, "node", reply) {
                     self.tab
@@ -690,19 +853,15 @@ impl Actor for WalkerActor {
             }
             "insertAdjacentHTML" => self.insert_adjacent_html(&data, reply),
             "insertBefore" => self.insert_before(&data, reply),
-            "isInDOMTree" => {
-                let Some(actor) = reply.required::<&str>(&data, "node") else {
-                    return;
-                };
-                reply.send(json!({ "attached": self.node(actor).is_some() }));
-            }
+            "insertNodes" => self.insert_nodes(&data, reply),
+            "isInDOMTree" => self.is_in_dom_tree(&data, reply),
+            "nextSibling" | "previousSibling" => self.sibling(&kind, &data, reply),
             "outerHTML" => {
                 if let Some((reply, node)) = self.required_dom_node(&data, "node", reply) {
                     self.tab
                         .get_dom_node_outer_html(node, reply.with(|html| json!({ "value": html })));
                 }
             }
-            "previousSibling" => self.reply_with_node(&data, reply, |tree, node| sibling(tree, node, -1)),
             "pick" => {
                 self.start_node_picker();
                 reply.done();
@@ -718,6 +877,7 @@ impl Actor for WalkerActor {
             "querySelector" => self.query_selector(&data, reply),
             "removeNode" => self.remove_node(&data, reply),
             "retainNode" => reply.done(),
+            "search" => self.search(&data, reply),
             "setOuterHTML" => {
                 let Some(html) = reply.required::<&str>(&data, "value") else {
                     return;
@@ -736,7 +896,7 @@ impl Actor for WalkerActor {
 
     fn closed(&self) {
         self.stop_node_picker();
-        drop(self.dom_mutations.take());
+        drop(self.dom_changes.take());
     }
 }
 
@@ -744,23 +904,30 @@ impl Actor for WalkerActor {
 mod tests {
     use super::*;
     use crate::actors::accessibility::AccessibilityActor;
-    use crate::actors::inspector::test_support::{InspectedPage, dom_tree};
+    use crate::actors::inspector::test_support::InspectedPage;
     use crate::fake_host::TAB;
     use crate::host::{HostCall, HostRequest, HostTopic};
 
-    fn attribute_mutation(target: NodeId) -> Value {
+    fn attribute_change(target: NodeId) -> Value {
         json!({
-            "target": target,
-            "serializedTarget": json!({
-                "id": target,
-                "type": "element",
-                "name": "DIV",
-                "visible": true,
-                "attributes": { "class": "updated" },
-            })
-            .to_string(),
-            "mutation": { "type": "attribute", "attributeName": "class", "newValue": "updated" },
+            "type": "attributes",
+            "target": { "id": target, "type": "element", "name": "DIV", "parent-id": 3, "visible": true },
+            "name": "class",
+            "value": "updated",
         })
+    }
+
+    fn child_list_change(target: NodeId, added: Value, removed: Value, child_count: usize) -> Value {
+        json!({
+            "type": "childList",
+            "target": { "id": target, "type": "element", "name": "BODY", "child-count": child_count },
+            "added": added,
+            "removed": removed,
+        })
+    }
+
+    fn take_mutations(page: &InspectedPage) -> Value {
+        page.walker(json!({ "type": "getMutations" }))["mutations"].take()
     }
 
     #[test]
@@ -835,6 +1002,8 @@ mod tests {
                 json!(null)
             ]
         );
+        assert_eq!(div["isShadowHost"], true);
+        assert_eq!(children[0]["shadowRootMode"], "open");
         assert_eq!(of_children("isShadowRoot"), [true, false, false, false, false, false]);
         assert_eq!(of_children("isPseudoElement"), [false, true, false, false, false, true]);
         assert_eq!(
@@ -865,6 +1034,8 @@ mod tests {
         assert!(found.get("newParents").is_none());
         let found = page.walker(json!({ "type": "querySelector", "node": div["actor"], "selector": "span" }));
         assert!(found.get("node").is_none());
+        let found = page.walker(json!({ "type": "querySelector", "node": div["actor"], "selector": "!" }));
+        assert_eq!(found["error"], "invalidSelector");
 
         let node_of = |kind: &str, node: &Value| {
             page.walker(json!({ "type": kind, "node": node["actor"] }))["node"]["nodeName"].clone()
@@ -872,6 +1043,7 @@ mod tests {
         assert_eq!(node_of("previousSibling", &div), "SPAN");
         assert_eq!(node_of("previousSibling", &span), Value::Null);
         assert_eq!(node_of("previousSibling", &page.root), Value::Null);
+        assert_eq!(node_of("nextSibling", &span), "DIV");
         assert_eq!(node_of("getParentGridNode", &section), "DIV");
         assert_eq!(node_of("getParentGridNode", &div), Value::Null);
         assert_eq!(node_of("getOffsetParent", &div), Value::Null);
@@ -904,6 +1076,58 @@ mod tests {
     }
 
     #[test]
+    fn a_long_list_of_children_comes_in_part() {
+        let page = InspectedPage::open();
+        let div = page.find("div");
+        let children = |options: Value| {
+            let mut packet = options;
+            packet["type"] = "children".into();
+            packet["node"] = div["actor"].clone();
+            let children = page.walker(packet);
+            let names: Vec<_> = children.array("nodes").map(|node| node["nodeName"].clone()).collect();
+            (names, children["hasFirst"] == true, children["hasLast"] == true)
+        };
+        assert_eq!(children(json!({ "maxNodes": 1 })).0, ["#shadow-root"]);
+        assert!(!children(json!({ "maxNodes": 1 })).2);
+        assert!(children(json!({ "maxNodes": 6 })).2);
+        assert_eq!(children(json!({ "maxNodes": -1 })).0.len(), 6);
+        let section = page.find("section")["actor"].clone();
+        let around_section = children(json!({ "maxNodes": 2, "center": section }));
+        assert_eq!(
+            around_section,
+            (vec![json!("#comment"), json!("SECTION")], false, false)
+        );
+    }
+
+    #[test]
+    fn a_search_gives_a_list() {
+        let page = InspectedPage::open();
+        let search = |query: &str| page.walker(json!({ "type": "search", "query": query }))["list"]["list"].take();
+        let list = search("Hello");
+        let actor = list["actor"].as_str().unwrap();
+        // The text, and all that it is in.
+        assert_eq!(list["length"], 5);
+        let item = page.request(actor, json!({ "type": "item", "item": 4 }));
+        assert_eq!(item["node"]["nodeValue"], "Hello");
+        assert_eq!(item["newParents"][0]["nodeName"], "DIV");
+        assert_eq!(item["newParents"].as_array().unwrap().len(), 3);
+        let error = |packet: Value| page.request(actor, packet)["error"].clone();
+        assert_eq!(error(json!({ "type": "item" })), error::MISSING_PARAMETER);
+        assert_eq!(error(json!({ "type": "item", "item": -1 })), error::MISSING_PARAMETER);
+        assert_eq!(error(json!({ "type": "item", "item": 5 })), error::UNKNOWN_ERROR);
+        page.request(actor, json!({ "type": "release" }));
+        assert_eq!(error(json!({ "type": "item", "item": 0 })), error::UNKNOWN_ACTOR);
+
+        // What is found is of this page alone.
+        let list = search("Hello");
+        page.inspector.on_navigation_started();
+        page.bench.pump();
+        page.client.take_packets();
+        let item = page.request(list["actor"].as_str().unwrap(), json!({ "type": "item", "item": 0 }));
+        assert_eq!(item["error"], error::UNKNOWN_ACTOR);
+    }
+
+    #[test]
     fn bad_requests_get_one_error_each() {
         let page = InspectedPage::open();
         let div = page.find("div");
@@ -915,6 +1139,7 @@ mod tests {
             "insertAdjacentHTML",
             "insertBefore",
             "isInDOMTree",
+            "nextSibling",
             "outerHTML",
             "previousSibling",
             "removeNode",
@@ -1014,7 +1239,7 @@ mod tests {
             HostRequest::CreateChildElement,
             json!(99),
         );
-        assert_eq!(reply["nodes"], json!([]));
+        assert_eq!(reply["error"], error::UNKNOWN_ACTOR);
 
         let (reply, _) = edit(
             json!({ "type": "removeNode", "node": span["actor"] }),
@@ -1089,93 +1314,170 @@ mod tests {
     }
 
     #[test]
-    fn mutations_are_announced_once_until_they_are_asked_for() {
+    fn changes_are_announced_once_until_they_are_asked_for() {
         let page = InspectedPage::open();
         let div = page.find("div")["actor"].clone();
-        page.bench.event(HostTopic::DomMutations, &attribute_mutation(4), &[]);
-        page.bench.event(HostTopic::DomMutations, &attribute_mutation(4), &[]);
+        let class_change = || json!([attribute_change(4)]);
+        page.bench.event(HostTopic::DomChanges, &class_change(), &[]);
+        // Only the last one of the same attribute is of interest.
+        let mut next_change = attribute_change(4);
+        next_change["value"] = json!("last");
+        page.bench.event(HostTopic::DomChanges, &json!([next_change]), &[]);
         let new_mutations = json!({ "type": "newMutations", "from": page.walker });
         assert_eq!(page.client.take_packets(), std::slice::from_ref(&new_mutations));
-
-        let mutations = page.walker(json!({ "type": "getMutations" }));
-        assert_eq!(mutations["mutations"].as_array().unwrap().len(), 2);
         assert_eq!(
-            mutations["mutations"][0].to_string(),
-            json!({ "target": div, "type": "attributes", "attributeName": "class", "newValue": "updated" }).to_string()
+            take_mutations(&page).to_string(),
+            json!([{ "target": div, "type": "attributes", "attributeName": "class", "newValue": "last" }]).to_string()
         );
-        assert_eq!(
-            page.find("div")["attrs"],
-            json!([{ "name": "class", "value": "updated" }])
-        );
-        assert_eq!(page.walker(json!({ "type": "getMutations" }))["mutations"], json!([]));
+        assert_eq!(take_mutations(&page), json!([]));
 
-        page.bench.event(HostTopic::DomMutations, &attribute_mutation(4), &[]);
+        page.bench.event(HostTopic::DomChanges, &class_change(), &[]);
         assert_eq!(page.client.take_packets(), [new_mutations]);
+    }
+
+    #[test]
+    fn the_document_starts_over_after_too_many_changes() {
+        let page = InspectedPage::open();
+        let div = page.find("div")["actor"].clone();
+        let changes: Vec<_> = (0..=10_000)
+            .map(|index| {
+                let mut change = attribute_change(4);
+                change["name"] = json!(format!("data-{index}"));
+                change
+            })
+            .collect();
+        page.bench.event(HostTopic::DomChanges, &json!(changes), &[]);
+        let packets = page.client.take_packets();
+        let kinds: Vec<_> = packets.iter().map(|packet| &packet["type"]).collect();
+        assert_eq!(kinds, ["root-destroyed", "root-available"]);
+        assert_eq!(take_mutations(&page), json!([]));
+        let children = page.walker(json!({ "type": "children", "node": div }));
+        assert_eq!(children["error"], error::UNKNOWN_ACTOR);
     }
 
     #[test]
     fn a_changed_list_of_children_names_the_nodes_that_the_client_knows() {
         let page = InspectedPage::open();
         let (body, div, span) = (page.find("body"), page.find("div"), page.find("span"));
-        // The page counts a child that is nothing but whitespace, which the tree leaves out.
-        let target = json!({
-            "id": 3,
-            "type": "element",
-            "name": "BODY",
-            "children": [
-                { "id": 4, "type": "element", "name": "DIV" },
-                { "id": 50, "type": "element", "name": "NAV" },
-                { "id": 51, "type": "text", "name": "#text", "text": " " },
-            ],
-        });
-        let mutation = json!({
-            "target": 3,
-            "serializedTarget": target.to_string(),
-            "mutation": { "type": "childList", "added": [4, 50], "removed": [8, 10], "targetChildCount": 3 },
-        });
-        page.bench.event(HostTopic::DomMutations, &mutation, &[]);
-        page.client.take_packets();
+        let change = |change: Value| {
+            page.bench.event(HostTopic::DomChanges, &json!([change]), &[]);
+            page.client.take_packets();
+        };
+        change(child_list_change(3, json!([50]), json!([4, 10]), 2));
+        change(child_list_change(3, json!([4]), json!([8]), 2));
         assert_eq!(
-            page.walker(json!({ "type": "getMutations" }))["mutations"][0].to_string(),
-            json!({
+            take_mutations(&page).to_string(),
+            json!([{
                 "target": body["actor"],
                 "type": "childList",
                 "added": [div["actor"]],
                 "removed": [span["actor"]],
+                "addedIds": [50, 4],
                 "numChildren": 2,
-            })
+            }])
             .to_string()
         );
-        let attached = page.walker(json!({ "type": "isInDOMTree", "node": span["actor"] }));
-        assert_eq!(attached["attached"], false);
     }
 
     #[test]
-    fn what_the_page_says_of_a_mutation_need_not_make_sense() {
+    fn nodes_that_left_the_page_are_forgotten() {
+        let page = InspectedPage::open();
+        let (div, section, span) = (page.find("div"), page.find("section"), page.find("span"));
+        let change = |changes: Value| {
+            page.bench.event(HostTopic::DomChanges, &changes, &[]);
+            page.client.take_packets();
+            take_mutations(&page);
+        };
+        let error = |node: &Value| page.walker(json!({ "type": "children", "node": node["actor"] }))["error"].clone();
+        // The DIV moves into the SPAN, which the page may tell of in either order.
+        for changes in [
+            json!([
+                child_list_change(3, json!([]), json!([4]), 2),
+                child_list_change(8, json!([4]), json!([]), 1),
+            ]),
+            json!([
+                child_list_change(3, json!([4]), json!([]), 1),
+                child_list_change(8, json!([]), json!([4]), 1),
+            ]),
+        ] {
+            change(changes);
+            take_mutations(&page);
+            assert_eq!(error(&div), Value::Null);
+        }
+        // It leaves, which the client may not know until it asks.
+        change(json!([child_list_change(3, json!([]), json!([4]), 2)]));
+        assert_eq!(error(&div), Value::Null);
+        assert_eq!(error(&section), Value::Null);
+        let node_count = page.client.context().actors::<NodeActor>().len();
+        page.find("div");
+        take_mutations(&page);
+        assert_eq!(error(&div), Value::Null, "the page still has it");
+        change(json!([child_list_change(3, json!([]), json!([4]), 2)]));
+        take_mutations(&page);
+        assert_eq!(error(&div), error::UNKNOWN_ACTOR);
+        assert_eq!(error(&section), error::UNKNOWN_ACTOR);
+        assert_eq!(error(&span), Value::Null);
+        assert_eq!(page.client.context().actors::<NodeActor>().len(), node_count - 7);
+    }
+
+    #[test]
+    fn what_the_page_says_of_a_change_need_not_make_sense() {
         let page = InspectedPage::open();
         page.find("div");
-        let with_target = |target: Value| {
-            let mut mutation = attribute_mutation(4);
-            mutation["serializedTarget"] = target;
-            mutation
+        let with = |name: &str, value: Value| {
+            let mut change = attribute_change(4);
+            change[name] = value;
+            json!([change])
         };
-        for mutation in [
+        for changes in [
             json!(null),
-            json!({ "target": "4" }),
-            with_target(json!("")),
-            with_target(json!("7")),
-            with_target(json!("{}")),
-            with_target(json!(r#"{"id":5,"type":"text","name":"b"}"#)),
-            with_target(json!(r#"{"id":4,"type":"element"}"#)),
-            with_target(json!("[".repeat(100_000))),
-            attribute_mutation(1000),
-            // The client does not know of this one.
-            attribute_mutation(9),
+            json!({}),
+            json!([null, {}, 5]),
+            with("target", json!(4)),
+            with("target", json!({ "type": "element", "name": "DIV" })),
+            with("target", json!({ "id": 4, "type": "element" })),
+            with("name", json!(null)),
+            with("type", json!("nonsense")),
+            // The client does not know of these.
+            json!([attribute_change(1000)]),
+            json!([attribute_change(9)]),
         ] {
-            page.bench.event(HostTopic::DomMutations, &mutation, &[]);
+            page.bench.event(HostTopic::DomChanges, &changes, &[]);
         }
         assert_eq!(page.client.take_packets(), Vec::<Value>::new());
-        assert_eq!(page.find("div")["displayType"], "grid");
+
+        // A node that is its own ancestor.
+        let changes = json!([
+            child_list_change(4, json!([3, 4, "5"]), json!(7), 2),
+            child_list_change(3, json!([2, 1]), json!([1, 2, 3, 4]), 2),
+        ]);
+        page.bench.event(HostTopic::DomChanges, &changes, &[]);
+        page.bench.event(
+            HostTopic::DomChanges,
+            &json!([child_list_change(3, json!([]), json!([2]), 0)]),
+            &[],
+        );
+        page.client.take_packets();
+        for _ in 0..3 {
+            take_mutations(&page);
+        }
+        page.find("div");
+    }
+
+    #[test]
+    fn an_answer_of_the_last_page_is_not_one_of_this_page() {
+        let page = InspectedPage::open();
+        let div = page.find("div");
+        page.bench.host.clear_page();
+        page.client
+            .send(&json!({ "to": page.walker, "type": "children", "node": div["actor"] }));
+        page.inspector.on_navigation_started();
+        page.client.take_packets();
+        page.bench.complete(
+            HostRequest::AnswerRequest,
+            Ok(json!({ "count": 0, "start": 0, "nodes": [] })),
+        );
+        assert_eq!(page.client.take_packets()[0]["error"], error::UNKNOWN_ACTOR);
     }
 
     #[test]
@@ -1241,19 +1543,21 @@ mod tests {
     fn a_walker_that_goes_away_leaves_the_next_one_alone() {
         let page = InspectedPage::open();
         let old_walker = page.client.context().actor::<WalkerActor>(&page.walker).unwrap();
-        assert!(page.bench.host.is_subscribed(HostTopic::DomMutations));
+        assert!(page.bench.host.is_subscribed(HostTopic::DomChanges));
         let walker = WalkerActor::register(&page.client.context(), &page.client.inspected_tab(TAB));
-        assert!(walker.set_dom_tree(dom_tree()));
+        walker.load_document(|_, _| ());
+        page.bench.pump();
+        assert!(walker.has_document());
         walker.start_node_picker();
         page.bench.host.take_calls();
         old_walker.context().unregister();
         page.bench.pump();
-        assert!(page.bench.host.is_subscribed(HostTopic::DomMutations));
+        assert!(page.bench.host.is_subscribed(HostTopic::DomChanges));
         assert!(page.bench.host.is_subscribed(HostTopic::NodePicker));
         assert_eq!(page.bench.host.take_calls(), []);
 
         page.client.close();
-        assert!(!page.bench.host.is_subscribed(HostTopic::DomMutations));
+        assert!(!page.bench.host.is_subscribed(HostTopic::DomChanges));
         assert!(!page.bench.host.is_subscribed(HostTopic::NodePicker));
         assert!(
             page.bench
@@ -1297,7 +1601,7 @@ mod tests {
         };
         let path = json!(["rawAccessible", "DOMNode"]);
         assert_eq!(from_actor(&root, path.clone())["node"]["node"]["nodeName"], "DIV");
-        assert_eq!(from_actor(&child, path.clone())["error"], error::UNKNOWN_ERROR);
+        assert_eq!(from_actor(&child, path.clone())["error"], error::UNKNOWN_ACTOR);
         assert_eq!(from_actor(&json!("root"), path)["error"], error::UNKNOWN_ACTOR);
         assert_eq!(from_actor(&root, json!(["element"]))["error"], error::UNKNOWN_ACTOR);
         for path in [

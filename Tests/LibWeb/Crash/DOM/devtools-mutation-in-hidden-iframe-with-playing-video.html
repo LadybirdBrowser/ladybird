@@ -6,7 +6,7 @@
     // updates, so its layout goes stale once its DOM changes, while the video in it keeps playing. Serializing a
     // mutation there must not read that stale layout.
     internals.setAutoplayPolicy("allow-audio-and-video");
-    internals.setListenForDOMMutations();
+    internals.setListenForDOMChanges();
     const frame = document.getElementById("frame");
     const animationFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
     frame.onload = async () => {

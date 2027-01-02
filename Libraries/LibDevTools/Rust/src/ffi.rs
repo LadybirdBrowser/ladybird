@@ -433,7 +433,7 @@ mod tests {
         assert_eq!(host.call(HostCall::TabList, 0, "{}"), Ok("[]".to_owned()));
         assert_eq!(host.call(HostCall::SetCookie, 1, "{}"), Err("No".to_owned()));
         assert_eq!(host.call(HostCall::ReloadTab, 1, "{}"), Ok(String::new()));
-        host.request(HostRequest::InspectTab, 1, 7, "{}");
+        host.request(HostRequest::InspectAccessibilityTree, 1, 7, "{}");
         host.subscribe(HostTopic::Sources, 1, 8, "{}");
         host.unsubscribe(HostTopic::Sources, 1, 8);
         assert_eq!(
@@ -442,7 +442,7 @@ mod tests {
                 "TabList 0 {}",
                 "SetCookie 1 {}",
                 "ReloadTab 1 {}",
-                "InspectTab 1 7 {}",
+                "InspectAccessibilityTree 1 7 {}",
                 "Sources 1 8 {}",
                 "not Sources 1 8",
             ]

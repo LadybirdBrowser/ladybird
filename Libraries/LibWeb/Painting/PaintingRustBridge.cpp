@@ -206,7 +206,6 @@ static Layout::RustFFI::FfiRecordingInputs recording_inputs(Layout::BegunRead co
         inputs.palette_is_dark = palette.is_dark();
         inputs.tooltip_color = palette.color(Gfx::ColorRole::Tooltip);
         inputs.tooltip_text_color = palette.color(Gfx::ColorRole::TooltipText);
-        inputs.tooltip_border_color = palette.threed_shadow1();
         auto palette_color_scheme = palette.is_dark() ? CSS::PreferredColorScheme::Dark : CSS::PreferredColorScheme::Light;
         inputs.selection_background_from_palette = CSS::SystemColor::transform_selection_background_color(palette.selection(), palette_color_scheme);
         inputs.selection_background_light = CSS::SystemColor::transform_selection_background_color(palette.light_selection(), CSS::PreferredColorScheme::Light);

@@ -17,10 +17,10 @@ use super::node_directory::unique_id;
 use super::node_interface::node_name;
 use super::node_ref::NodeRef;
 use super::pseudo_element::synthetic_pseudo_elements;
-use super::tree::shadow_including_inclusive_descendants;
 use crate::css::css_enums::visibility;
 use crate::css::selector::pseudo_element_from_ffi;
 use crate::css::serialize::display_to_string;
+use crate::editing::algorithms::is_void_element;
 use crate::html::accessibility_tree::{is_ascii_whitespace, is_text};
 use crate::html::navigable::{LocalNavigableRef, rooted_navigable};
 use crate::html::navigable_container::{active_document_of_content_navigable, node_navigable};
@@ -182,6 +182,23 @@ fn is_listed(main_thread: &MainThread<'_>, child: NodeRef) -> bool {
     }
 }
 
+/// The shadow root of `node`, if DevTools shows it. A void element has no content that a page gave it: Its shadow tree
+/// is what the browser itself draws an input or the alternative text of an image with.
+fn shown_shadow_root(node: NodeRef) -> Option<NodeRef> {
+    node.shadow_root().filter(|_| !is_void_element(node))
+}
+
+/// The node that stands for `node` in the tree that DevTools shows: `node` itself, unless a shadow tree that is not
+/// shown has it.
+pub(super) fn shown_node(node: NodeRef) -> NodeRef {
+    core::iter::successors(Some(node), |node| node.parent_or_shadow_host())
+        .filter(|ancestor| ancestor.is_shadow_root())
+        .filter_map(|shadow_root| shadow_root.parent_or_shadow_host())
+        .filter(|&host| shown_shadow_root(host).is_none())
+        .last()
+        .unwrap_or(node)
+}
+
 /// Calls `visit` with each child of `node` in the tree that DevTools shows, in the order it shows them.
 pub(super) fn for_each_inspected_child(
     main_thread: &mut MainThread<'_>,
@@ -204,7 +221,7 @@ pub(super) fn for_each_inspected_child(
         }
     }
 
-    for child in node.shadow_root().into_iter().chain(node.children()) {
+    for child in shown_shadow_root(node).into_iter().chain(node.children()) {
         let is_shown = match form {
             NodeForm::Subtree => !is_uninteresting_whitespace(main_thread, child),
             NodeForm::Shallow => is_listed(main_thread, child),
@@ -320,7 +337,7 @@ pub(super) fn write_node(main_thread: &mut MainThread<'_>, json: &mut Json, node
             if let Some(parent) = inspected_parent(node) {
                 json.member("parent-id", unique_id(main_thread, parent));
             }
-            if node.shadow_root().is_some() {
+            if shown_shadow_root(node).is_some() {
                 json.member("shadow-host", true);
             }
             let mut child_count = 0_usize;
@@ -329,19 +346,6 @@ pub(super) fn write_node(main_thread: &mut MainThread<'_>, json: &mut Json, node
         }
     }
     json.0.push('}');
-}
-
-fn serialize(main_thread: &mut MainThread<'_>, node: NodeRef) -> usize {
-    let mut json = Json(String::new());
-    write_node(main_thread, &mut json, node, NodeForm::Subtree);
-    ak::Utf16String::from_utf8(&json.0).into_raw()
-}
-
-/// `node` and everything below it as JSON, as the raw word of a reference to a string that passes to the caller.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_devtools_serialize_dom_tree(node: EntryNode<'_>) -> usize {
-    let (mut main_thread, node) = node.enter();
-    serialize(&mut main_thread, node)
 }
 
 /// Brings the layout of `document` up to date, and that of each nested navigable in this process, every parent before its
@@ -360,12 +364,15 @@ pub(super) fn update_layout_to_inspect(main_thread: &mut MayRunScript<'_>, docum
     }
 }
 
-/// As [`rust_devtools_serialize_dom_tree`], with the layout it reads brought up to date.
+/// `document` and everything below it as JSON, as the raw word of a reference to a string that passes to the caller.
+/// Brings the layout that this reads up to date.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_devtools_inspect_dom_tree(document: EntryNode<'_>) -> usize {
     let (mut main_thread, document) = document.enter_to_run_script();
     update_layout_to_inspect(&mut main_thread, document);
-    serialize(&mut main_thread, document)
+    let mut json = Json(String::new());
+    write_node(&mut main_thread, &mut json, document, NodeForm::Subtree);
+    ak::Utf16String::from_utf8(&json.0).into_raw()
 }
 
 /// Whether the rendering update lays `document` out: It lays out every document but one whose navigable container, or
@@ -376,23 +383,4 @@ pub(super) fn rendering_lays_out(document: NodeRef) -> bool {
             .container()
             .is_none_or(|container| container.core().has_layout_box() && rendering_lays_out(container.document()))
     })
-}
-
-/// Whether the layout is up to date that serializing `target` reads of each document it reaches: the target's own, and
-/// the document of every navigable container in the target's shadow-including subtree, nested ones included. A document
-/// no rendering update lays out is never waited for, which would hold back every mutation behind it; the serializer
-/// leaves out its layout instead.
-fn layout_read_by_serialization_is_up_to_date(target: NodeRef) -> bool {
-    let document = target.document();
-    (!rendering_lays_out(document) || layout_is_up_to_date(document))
-        && shadow_including_inclusive_descendants(target)
-            .filter_map(active_document_of_content_navigable)
-            .all(layout_read_by_serialization_is_up_to_date)
-}
-
-/// See [`layout_read_by_serialization_is_up_to_date`].
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_devtools_dom_tree_layout_is_up_to_date(target: EntryNode<'_>) -> bool {
-    let (_, target) = target.enter();
-    layout_read_by_serialization_is_up_to_date(target)
 }

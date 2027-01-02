@@ -12,7 +12,7 @@
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{Utf16View, Vm};
 use libweb_rust::dom::attributes::{element_remove_attribute, element_set_attribute_value};
-use libweb_rust::dom::bindings::{self as dom_bindings, HookException, OnMainThreadByContract, TreeLink};
+use libweb_rust::dom::bindings::{self as dom_bindings, HookException, OnMainThread, OnMainThreadByContract, TreeLink};
 use libweb_rust::dom::element_factory::element_like_with_local_name;
 use libweb_rust::dom::node_class::NodeClassId;
 use libweb_rust::dom::node_directory::{live_node_from_unique_id, unique_id_of};
@@ -21,7 +21,7 @@ use libweb_rust::dom::pre_insert::PreInsertValidity;
 use crate::bindings::dom_node::{DomNode, create_an_html_element};
 use crate::bindings::interface::{realm_of_node_document, with_temporary_execution_context};
 use crate::bindings::world::on_main_thread;
-use crate::dom::element::set_outer_html_to_compliant_input;
+use crate::dom::devtools_edits::replace_with_html;
 use crate::dom::node::node_of;
 use crate::html::html_insertion::fragment_serializing_algorithm_steps;
 
@@ -67,7 +67,7 @@ fn set_data(cx: OnMainThreadByContract, node: DomNode, data: &Utf16String) -> Op
     dom_bindings::replace_data(cx, node.cell(), 0, length, data, true).then_some(node)
 }
 
-fn link(cx: OnMainThreadByContract, node: &DomNode, link: TreeLink) -> Option<DomNode> {
+pub(super) fn link(cx: impl OnMainThread, node: &DomNode, link: TreeLink) -> Option<DomNode> {
     dom_bindings::tree_link(cx, node.cell(), link).map(node_of)
 }
 
@@ -85,9 +85,7 @@ pub(crate) fn markup(id: i64, outer: bool) -> Option<Utf16String> {
 /// Sets the outerHTML of the element, or the data of the text or comment.
 pub(crate) fn set_outer_html(id: i64, html: &Utf16String) -> Option<i64> {
     edit(id, |cx, node| match is_element(cx, &node) {
-        true => set_outer_html_to_compliant_input(&node, cx, html, None)
-            .ok()
-            .map(|()| node),
+        true => replace_with_html(&node, cx, html).ok().map(|()| node),
         false => set_data(cx, node, html),
     })
 }

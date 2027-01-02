@@ -3599,14 +3599,6 @@ void WebContentPage::did_request_close_of_traversable(Web::HTML::CrossProcessId 
     endpoint->async_close_traversable_from_script(navigable_id);
 }
 
-void WebContentPage::did_mutate_dom(Mutation mutation)
-{
-    if (displays_tab()) {
-        if (view().on_dom_mutation_received)
-            view().on_dom_mutation_received(move(mutation));
-    }
-}
-
 void WebContentPage::did_change_dom(String changes)
 {
     if (displays_tab() && view().on_dom_changes_received)

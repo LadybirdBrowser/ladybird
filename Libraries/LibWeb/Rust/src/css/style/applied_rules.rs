@@ -7,7 +7,9 @@
 //! The rules that apply to an element, and the style sheets of a document, as DevTools shows them.
 
 use crate::dom::entry_node::EntryNode;
+use std::borrow::Cow;
 use std::ffi::c_void;
+use std::ops::Range;
 use std::rc::Rc;
 
 use ak::{Utf16FlyString, Utf16String, Utf16StringBuilder, Utf16View};
@@ -28,12 +30,15 @@ use crate::css::parser::syntax_parser::{
     Nested, RuleContext, parse_shared_block, preparsed_user_agent_style_sheet_source_text,
 };
 use crate::css::parser::value_parser::{ParseContext, RandomFunctionIndex};
-use crate::css::property_metadata::{property_id, property_id_from_name, property_is_inherited, property_name};
+use crate::css::property_metadata::{
+    expanded_longhands_for_shorthand, property_id, property_id_from_name, property_is_inherited, property_is_shorthand,
+    property_name,
+};
 use crate::css::rule::{NativeRule, NativeRuleList, NativeRuleType};
 use crate::css::selector_serialization::serialize_selector_ref;
 use crate::css::serialize::{SerializationMode, TextSink, serialize_style_value};
 use crate::css::static_data::UserAgentStyleSheetKind;
-use crate::css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag};
+use crate::css::style_sheet::{EditedRule, NativeStyleSheet, NativeStyleSheetFlag};
 use crate::css::style_value::StyleValueData;
 use crate::css::typed_om::serialize_an_identifier;
 use crate::dom::attributes::synchronize_attribute;
@@ -106,10 +111,91 @@ fn style_sheet_identifier(main_thread: &mut MainThread<'_>, sheet: &NativeStyleS
     })
 }
 
+/// The text that `sheet` was parsed from, with what DevTools changed since, if it has one.
+fn source_text_with_edits(sheet: &NativeStyleSheet) -> Option<Utf16String> {
+    let source = sheet.rules().source_text()?;
+    let edited_rules = sheet.edited_rules();
+    if edited_rules.is_empty() {
+        return Some(source);
+    }
+    let source = source.to_utf16();
+    let mut text = Vec::with_capacity(source.len());
+    let mut end = 0;
+    for (range, replacement) in edits_of_source(&source, &edited_rules) {
+        text.extend_from_slice(&source[end..range.start]);
+        text.extend_from_slice(&replacement);
+        end = range.end;
+    }
+    text.extend_from_slice(&source[end..]);
+    Some(Utf16String::from_utf16(&text))
+}
+
+/// The line and column in source_text_with_edits() that `rule` starts at, if it was parsed from the text of `sheet`.
+fn position_in_source_text_with_edits(sheet: &NativeStyleSheet, rule: &NativeRule) -> Option<(u32, u32)> {
+    let position = sheet.rules().position_in_source_text(rule)?;
+    let edited_rules = sheet.edited_rules();
+    if edited_rules.is_empty() {
+        return Some(position);
+    }
+    let source = sheet.rules().source_text()?;
+    let source = source.to_utf16();
+    let start = source_offset_for_line_and_column(&source, position)?;
+    let mut before = Vec::with_capacity(start);
+    let mut end = 0;
+    for (range, replacement) in edits_of_source(&source, &edited_rules) {
+        if range.end > start {
+            break;
+        }
+        before.extend_from_slice(&source[end..range.start]);
+        before.extend_from_slice(&replacement);
+        end = range.end;
+    }
+    before.extend_from_slice(&source[end..start]);
+    Some(line_and_column_at_end(&before))
+}
+
+/// The ranges of the text of a sheet that the edits of its rules take the place of, in order.
+fn edits_of_source<'a>(source: &[u16], edited_rules: &'a [EditedRule]) -> Vec<(Range<usize>, Cow<'a, [u16]>)> {
+    let mut edits = Vec::new();
+    for EditedRule {
+        position,
+        selector,
+        text,
+    } in edited_rules
+    {
+        let Some(start) = position.and_then(|position| source_offset_for_line_and_column(source, position)) else {
+            continue;
+        };
+        let Some(block) = declaration_block_range(source, start) else {
+            continue;
+        };
+        let is_space = |unit: &u16| u8::try_from(*unit).is_ok_and(|unit| unit.is_ascii_whitespace());
+        if let Some(selector) = selector {
+            let prelude = &source[start..block.start - 1];
+            let length = prelude
+                .iter()
+                .rposition(|unit| !is_space(unit))
+                .map_or(0, |last| last + 1);
+            edits.push((start..start + length, selector.to_utf16()));
+        }
+        if let Some(text) = text {
+            let length = text_before_nested_rules(&source[block.clone()]).len();
+            let mut text = text.to_utf16();
+            let last = text.iter().rfind(|unit| !is_space(unit));
+            if length < block.len() && last.is_some_and(|last| *last != u16::from(b';')) {
+                text.to_mut().push(u16::from(b';'));
+            }
+            edits.push((block.start..block.start + length, text));
+        }
+    }
+    edits.sort_by_key(|(range, _)| range.start);
+    edits
+}
+
 /// The text of the first sheet that is at `url` among `sheet` and the sheets it imports, if that has one.
 fn source_text_of_sheet_at(sheet: &NativeStyleSheet, url: &Utf16String) -> Option<Utf16String> {
     if sheet.source().href().as_ref() == Some(url) {
-        return sheet.rules().source_text();
+        return source_text_with_edits(sheet);
     }
     let mut text = None;
     sheet.for_each_loaded_import(|imported| {
@@ -140,7 +226,7 @@ pub unsafe extern "C" fn rust_css_style_sheet_source(
     let url = (url != 0).then(|| unsafe { Utf16String::from_raw_owned(url) });
     let mut source = None;
     if let Some(element) = element.filter(|element| is_style_element_class(element.class_id())) {
-        source = associated_sheet(element).and_then(|sheet| sheet.rules().source_text());
+        source = associated_sheet(element).and_then(|sheet| source_text_with_edits(&sheet));
     } else if let Some(url) = url {
         for_each_sheet(node(cx, document), FfiScopeSheets::ListAndAdopted, &mut |sheet| {
             if source.is_none() {
@@ -301,6 +387,17 @@ fn serialized_value(value: &StyleValueData) -> Utf16String {
     sink.into_utf16_string()
 }
 
+/// The offset after the code point at `offset` of a style sheet's text, where a line break is one, and whether it is one.
+fn next_source_offset(source: &[u16], offset: usize) -> (usize, bool) {
+    let code_point = ak::unicode_utils::code_point_at(source, offset);
+    let next = offset + if code_point > 0xffff { 2 } else { 1 };
+    match u8::try_from(code_point) {
+        Ok(b'\r') if source.get(next) == Some(&u16::from(b'\n')) => (next + 1, true),
+        Ok(b'\r' | b'\n' | b'\x0c') => (next, true),
+        _ => (next, false),
+    }
+}
+
 fn source_offset_for_line_and_column(source: &[u16], position: (u32, u32)) -> Option<usize> {
     let (mut line, mut column) = (0, 0);
     let mut offset = 0;
@@ -308,24 +405,30 @@ fn source_offset_for_line_and_column(source: &[u16], position: (u32, u32)) -> Op
         if (line, column) == position {
             return Some(offset);
         }
-        let code_point = ak::unicode_utils::code_point_at(source, offset);
-        offset += if code_point > 0xffff { 2 } else { 1 };
-        match u8::try_from(code_point) {
-            Ok(b'\r') => {
-                if source.get(offset) == Some(&u16::from(b'\n')) {
-                    offset += 1;
-                }
-                line += 1;
-                column = 0;
-            }
-            Ok(b'\n' | b'\x0c') => {
-                line += 1;
-                column = 0;
-            }
-            _ => column += 1,
-        }
+        let (next, is_line_break) = next_source_offset(source, offset);
+        (line, column) = if is_line_break {
+            (line + 1, 0)
+        } else {
+            (line, column + 1)
+        };
+        offset = next;
     }
     ((line, column) == position).then_some(source.len())
+}
+
+fn line_and_column_at_end(source: &[u16]) -> (u32, u32) {
+    let (mut line, mut column) = (0, 0);
+    let mut offset = 0;
+    while offset < source.len() {
+        let (next, is_line_break) = next_source_offset(source, offset);
+        (line, column) = if is_line_break {
+            (line + 1, 0)
+        } else {
+            (line, column + 1)
+        };
+        offset = next;
+    }
+    (line, column)
 }
 
 /// The ASCII code units of `source` from `start` on with their offsets, 0 for any other unit, without those inside
@@ -359,8 +462,8 @@ fn structural_units(source: &[u16], start: usize) -> impl Iterator<Item = (usize
     })
 }
 
-/// The text between the braces of the first block at or after `start`.
-fn declaration_block_text(source: &[u16], start: usize) -> Option<&[u16]> {
+/// Where the text between the braces of the first block at or after `start` is.
+fn declaration_block_range(source: &[u16], start: usize) -> Option<Range<usize>> {
     let mut block_start = None;
     let mut block_depth = 0_usize;
     for (offset, unit) in structural_units(source, start) {
@@ -372,7 +475,7 @@ fn declaration_block_text(source: &[u16], start: usize) -> Option<&[u16]> {
         {
             block_depth -= 1;
             if block_depth == 0 {
-                return Some(&source[block_start..offset]);
+                return Some(block_start..offset);
             }
         }
     }
@@ -415,7 +518,8 @@ fn authored_text_of_rule(rules: &NativeRuleList, rule: &NativeRule) -> Option<Ut
     let source = rules.source_text()?;
     let source = source.to_utf16();
     let start = source_offset_for_line_and_column(&source, rules.position_in_source_text(rule)?)?;
-    declaration_block_text(&source, start).map(|text| Utf16String::from_utf16(text_before_nested_rules(text)))
+    let block = declaration_block_range(&source, start)?;
+    Some(Utf16String::from_utf16(text_before_nested_rules(&source[block])))
 }
 
 /// The style sheet of a document or shadow root, among those an element of `scope` can take rules from, that shares the
@@ -442,6 +546,16 @@ fn sheet_that_shares_program(scope: NodeRef, contents: u64) -> Option<Rc<NativeS
 }
 
 /// Collects the rules that apply to one element after another.
+/// A shorthand gives an element's descendants something if any of its longhands does.
+fn declaration_inherits(property_id: u16) -> bool {
+    if property_is_shorthand(property_id) {
+        return expanded_longhands_for_shorthand(property_id)
+            .iter()
+            .any(|&longhand| property_is_inherited(longhand));
+    }
+    property_is_inherited(property_id)
+}
+
 struct RuleCollector {
     document: NodeRef,
     host: &'static DocumentHost,
@@ -476,7 +590,7 @@ impl RuleCollector {
             value: serialized_value(declaration.value),
             important: declaration.important,
             is_custom_property: false,
-            inherits: property_is_inherited(declaration.property_id),
+            inherits: declaration_inherits(declaration.property_id),
             is_name_valid: true,
             is_valid: true,
         });
@@ -520,7 +634,7 @@ impl RuleCollector {
                 self.custom_property_inherits(&declaration.name)
             } else {
                 property_id_from_name(&declaration.name)
-                    .is_some_and(|property| property != property_id::CUSTOM && property_is_inherited(property))
+                    .is_some_and(|property| property != property_id::CUSTOM && declaration_inherits(property))
             },
             is_name_valid: declaration.is_name_valid,
             is_valid: declaration.is_valid,
@@ -669,7 +783,7 @@ impl RuleCollector {
                     sheet: sheet.identity(),
                     rule: rule.cssom_identity(),
                 }),
-                source_position: sheet.rules().position_in_source_text(&rule),
+                source_position: position_in_source_text_with_edits(&sheet, &rule),
                 sheet,
                 path,
                 rule_type: rule.cssom_type(),
@@ -871,7 +985,10 @@ mod tests {
 
     #[test]
     fn a_declaration_block_ends_at_its_own_brace() {
-        let block = |text: &str| declaration_block_text(&utf16(text), 0).map(String::from_utf16_lossy);
+        let block = |text: &str| {
+            let text = utf16(text);
+            declaration_block_range(&text, 0).map(|range| String::from_utf16_lossy(&text[range]))
+        };
         assert_eq!(block("a { b { c: d } } e { }").as_deref(), Some(" b { c: d } "));
         assert_eq!(
             block("[a='{'] /* { */ { content: '}\\'}'; /* } */ }").as_deref(),
@@ -879,6 +996,33 @@ mod tests {
         );
         assert_eq!(block("} a { b: c"), None);
         assert_eq!(block("a\\{ { b: \\} }").as_deref(), Some(" b: \\} "));
+    }
+
+    #[test]
+    fn edits_replace_selectors_and_declarations() {
+        let source = utf16("a { b: c; & d { e: f } }\ng  { h: i }");
+        let edit = |column, line, selector: Option<&str>, text: Option<&str>| EditedRule {
+            position: Some((line, column)),
+            selector: selector.map(Utf16String::from_utf8),
+            text: text.map(Utf16String::from_utf8),
+        };
+        let mut rules = vec![edit(0, 1, Some("j"), Some("k: l")), edit(0, 0, None, Some("m: n"))];
+        rules.push(EditedRule::default());
+        let edits: Vec<_> = edits_of_source(&source, &rules)
+            .into_iter()
+            .map(|(range, text)| {
+                (
+                    String::from_utf16_lossy(&source[range]),
+                    String::from_utf16_lossy(&text),
+                )
+            })
+            .collect();
+        let expected = [(" b: c; ", "m: n;"), ("g", "j"), (" h: i ", "k: l")];
+        assert_eq!(
+            edits,
+            expected.map(|(before, after)| (before.to_owned(), after.to_owned()))
+        );
+        assert_eq!(line_and_column_at_end(&source), (1, 11));
     }
 
     #[test]

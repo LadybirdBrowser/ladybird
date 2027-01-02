@@ -262,6 +262,23 @@ pub(crate) fn compact_text(vm: &Vm, value: Value) -> Vec<u8> {
     text
 }
 
+/// The name and the message of an error, if the object is one.
+pub(crate) fn error_summary(vm: &Vm, object: Gc<Object>) -> Option<Vec<u8>> {
+    object.downcast::<Error>()?;
+    let text_of = |name| {
+        read_named_property_without_running_script(vm, object, name)
+            .filter(|value| value.is_string())
+            .map(|value| preview_text(Utf16View::of_string(&value.as_string().utf16_string())))
+            .filter(|text| !text.is_empty())
+    };
+    let mut summary = text_of("name").unwrap_or_else(|| b"Error".to_vec());
+    if let Some(message) = text_of("message") {
+        summary.extend_from_slice(b": ");
+        summary.extend_from_slice(&message);
+    }
+    Some(summary)
+}
+
 fn length_json(length: usize) -> Json {
     Json::Integer(i64::try_from(length).expect("a length fits in an i64"))
 }
@@ -753,6 +770,54 @@ fn properties_for_object(
     PropertiesError::None
 }
 
+/// What a Map or a Set holds, from the entry at the index `start` on, as `{ count, entries }`: each value of a Set, and the
+/// key and the value of each entry of a Map. Another object has none.
+fn entries_of_object(
+    table: &impl ObjectTable,
+    vm: &Vm,
+    object: Gc<Object>,
+    start: usize,
+    maximum_count: usize,
+) -> Json {
+    let values = MarkedVec::new(vm);
+    let mut index = 0;
+    let mut is_wanted = || {
+        let is_wanted = index >= start && index - start < maximum_count;
+        index += 1;
+        is_wanted
+    };
+    let (count, values_per_entry) = if let Some(set) = object.downcast::<Set>() {
+        set.for_each_value(|value| {
+            if is_wanted() {
+                values.push(value);
+            }
+        });
+        (set.set_size(), 1)
+    } else if let Some(map) = object.downcast::<Map>() {
+        map.for_each_entry(|key, value| {
+            if is_wanted() {
+                values.push(key);
+                values.push(value);
+            }
+        });
+        (map.map_size(), 2)
+    } else {
+        (0, 1)
+    };
+    let mut grips = (0..values.len()).map(|index| table.grip_value_or_undefined(vm, values.get(index), 0));
+    let mut entries = Vec::new();
+    while let Some(first) = grips.next() {
+        entries.push(match values_per_entry {
+            1 => first,
+            _ => Json::Array(vec![first, grips.next().expect("a key has a value")]),
+        });
+    }
+    let mut result = JsonObject::default();
+    result.set("count", length_json(count));
+    result.set("entries", Json::Array(entries));
+    Json::Object(result)
+}
+
 /// A table of the objects that DevTools refers to by ID, which the cell that holds it keeps alive.
 #[derive(Default, Trace)]
 pub(crate) struct OwnedObjectTable {
@@ -826,6 +891,19 @@ impl OwnedObjectTable {
         let object = *self.objects.borrow().get(&object_id)?;
         Some(properties_for_object(self, vm, object, result))
     }
+
+    /// What the object of the ID holds, see [`entries_of_object`].
+    pub(crate) fn entries_of_object(
+        &self,
+        vm: &Vm,
+        object_id: u64,
+        start: usize,
+        maximum_count: usize,
+    ) -> Option<Json> {
+        // NB: Serializing the entries may add objects to the table.
+        let object = *self.objects.borrow().get(&object_id)?;
+        Some(entries_of_object(self, vm, object, start, maximum_count))
+    }
 }
 
 /// How many messages the objects of one table of the logged objects belong to.
@@ -894,6 +972,18 @@ impl LoggedObjects {
             return self.previous_table.properties_for_object(vm, object_id, result);
         }
         self.current_table.properties_for_object(vm, object_id, result)
+    }
+
+    pub(crate) fn entries_of_object(
+        &self,
+        vm: &Vm,
+        object_id: u64,
+        start: usize,
+        maximum_count: usize,
+    ) -> Option<Json> {
+        [&self.previous_table, &self.current_table]
+            .into_iter()
+            .find_map(|table| table.entries_of_object(vm, object_id, start, maximum_count))
     }
 
     pub(crate) fn clear(&self) {

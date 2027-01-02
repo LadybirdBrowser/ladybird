@@ -84,6 +84,9 @@ pub struct NetworkRequestCompleteData {
     pub timing_info: RequestTimingInfo,
     /// Why the request failed, for the user. Missing if it did not.
     pub failure_reason: Option<String>,
+    /// What the client of Firefox names the reason by, if the request was blocked, and 0 otherwise.
+    #[serde(default)]
+    pub blocked_reason: u32,
 }
 
 /// Times are since the start of the request, and 0 for what did not happen.

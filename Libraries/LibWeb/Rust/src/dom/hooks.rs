@@ -20,7 +20,6 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 use libwebcommon_rust::referrer_policy::ReferrerPolicy;
 
-use super::mutation_observers::MutationRecordFacts;
 use super::node_class::NodeClassId;
 use super::node_core::DOCUMENT_HAS_EDITING_HISTORY;
 use super::node_ref::NodeRef;
@@ -71,12 +70,6 @@ pub enum HookException {
 pub struct DomHooks {
     pub tell_pointers_of_removal: extern "C" fn(old_parent: RawNodeRef),
     pub document_element_leaves: ScriptHook<extern "C" fn(document: RawNodeRef)>,
-    pub mutation_side_effects: unsafe extern "C" fn(
-        target: RawNodeRef,
-        facts: &MutationRecordFacts,
-        added_nodes: ak::Span<'_, NodeRef>,
-        removed_nodes: ak::Span<'_, NodeRef>,
-    ),
     /// See [`ElementStepHooks`].
     pub element_steps: ElementStepHooks,
     /// See [`EditingHooks`].
@@ -609,31 +602,6 @@ pub(crate) fn create_range(
     end_offset: u32,
 ) -> NonNull<RangeCell> {
     (bindings_hooks().create_range)(start_node.cell(), start_offset, end_node.cell(), end_offset)
-}
-
-/// Tells what hears of every mutation in the document of `target` but its mutation observers, an assistive
-/// technology, the document's translator and DevTools, of the mutation a mutation record made of `facts`,
-/// `added_nodes` and `removed_nodes` is queued for.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn mutation_side_effects(
-    main_thread: &mut MainThread<'_>,
-    target: NodeRef,
-    facts: &MutationRecordFacts,
-    added_nodes: &[NodeRef],
-    removed_nodes: &[NodeRef],
-) {
-    // SAFETY: The callback is called on the main thread with live nodes, which the caller roots, and the strings of the
-    //         facts, which the caller holds.
-    unsafe {
-        (hooks(main_thread).mutation_side_effects)(
-            target,
-            facts,
-            ak::Span::new(added_nodes),
-            ak::Span::new(removed_nodes),
-        );
-    }
 }
 
 /// What C++ answers of a document for the intersection observations of a rendering update, see

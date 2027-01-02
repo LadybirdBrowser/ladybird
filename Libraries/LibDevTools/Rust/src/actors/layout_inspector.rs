@@ -34,8 +34,8 @@ fn serialize(
         .map(|(name, value)| (name.clone(), value.clone()))
         .collect();
     form.insert("actor".to_owned(), context.name().into());
-    if let Some(actor) = walker.upgrade().and_then(|walker| walker.actor_name_for(node)) {
-        form.insert(node_key.to_owned(), actor.into());
+    if let Some(walker) = walker.upgrade() {
+        form.insert(node_key.to_owned(), walker.actor_name_for(node).into());
     }
     Value::Object(form)
 }
@@ -348,14 +348,13 @@ mod tests {
             items[0].to_string(),
             json!({ "properties": {}, "actor": items[0]["actor"], "nodeActorID": item["actor"] }).to_string()
         );
-        assert!(items[1].get("nodeActorID").is_none());
 
         let node_from = |actor: &Value, path: &str| {
             page.walker(json!({ "type": "getNodeFromActor", "actorID": actor, "path": [path] }))
         };
         assert_eq!(node_from(&json!(actor), "containerEl")["node"]["node"], aside);
         assert_eq!(node_from(&items[0]["actor"], "element")["node"]["node"], item);
-        assert_eq!(node_from(&items[1]["actor"], "element")["error"], error::UNKNOWN_ERROR);
+        assert_eq!(node_from(&items[1]["actor"], "element")["error"], error::UNKNOWN_ACTOR);
         assert_eq!(
             node_from(&items[0]["actor"], "containerEl")["error"],
             error::UNKNOWN_ACTOR

@@ -19,7 +19,8 @@ use crate::css::style::style_computer::{
 use crate::css::style::style_update::{self, drain_flown_style_update, update_style};
 use crate::css::style::transaction::did_queue_style_writes_set_aside;
 use crate::dom::cssom_view::{clamp_viewport_scroll_offset, viewport_rect};
-use crate::dom::document::{DocumentLayoutStep, begin_layout_read, is_active, layout_is_up_to_date, layout_step};
+use crate::dom::devtools_changes;
+use crate::dom::document::{begin_layout_read, is_active, layout_is_up_to_date};
 use crate::dom::document_highlights::update_highlight_states_if_needed;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::intersection_observation::intersection_observer_hooks;
@@ -310,7 +311,6 @@ pub extern "C" fn rust_dom_document_take_flown_layout_in(
     };
     style_engine_end_style_record_view_epoch(host);
     hand_svg_root_natural_size_to_container(main_thread, document);
-    layout_step(main_thread, document, DocumentLayoutStep::FlushPendingDomMutations);
     // As after a layout update's pass, a face the round reached is requested now. A box the round built that was handed
     // an image already there, or a face that was requested, lays out again, as the layout update does: the round did
     // not lay the document out.
@@ -323,7 +323,9 @@ pub extern "C" fn rust_dom_document_take_flown_layout_in(
     clamp_viewport_scroll_offset(main_thread, document);
     if core.needs_scroll_container_resnap.get() {
         (scroll_hooks::hooks().re_snap_scroll_containers.get(main_thread))(document.cell());
-        layout_step(main_thread, document, DocumentLayoutStep::FlushPendingDomMutations);
+    }
+    if layout_is_up_to_date(document) {
+        devtools_changes::flush(main_thread, document);
     }
     match host.host_tables().flown_layout.requested_wanted_font_faces.get() {
         true => FlownLayout::RequestedFontFaces,

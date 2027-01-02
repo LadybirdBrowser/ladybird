@@ -5,7 +5,7 @@
  */
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::rc::Rc;
 
 use ak::time::UnixDateTime;
@@ -34,6 +34,8 @@ pub struct CookiesActor {
     visible_unique_keys: RefCell<HashSet<String>>,
     /// The storage host that they are of.
     visible_host: RefCell<Option<String>>,
+    /// The unique keys of the cookies that changed since the client last heard of changes.
+    changed_unique_keys: RefCell<BTreeSet<String>>,
     changes: RefCell<Subscription>,
 }
 
@@ -44,10 +46,11 @@ impl CookiesActor {
             tab: tab.clone(),
             visible_unique_keys: RefCell::default(),
             visible_host: RefCell::default(),
+            changed_unique_keys: RefCell::default(),
             changes: RefCell::default(),
         });
         let changes = tab.listen_for_host_cookie_changes(weak_callback(&actor, |actor, cookies: Vec<Cookie>| {
-            actor.on_cookies_changed(&cookies);
+            actor.tell_of_changes_later(&cookies);
         }));
         drop(actor.changes.replace(changes));
         actor
@@ -88,7 +91,9 @@ impl CookiesActor {
             .into_iter()
             .map(|cookie| (unique_key(&cookie), cookie))
             .collect();
-        if announced_storage_host(&self.tab).as_deref() == Some(host) {
+        // NB: What is known of the cookies that the client did not ask for stays as it is, so that it hears of changes.
+        let asks_for_all = data.get("names").is_none_or(Value::is_null);
+        if asks_for_all && announced_storage_host(&self.tab).as_deref() == Some(host) {
             self.set_visible(host, cookies.iter().map(|(key, _)| key.clone()).collect());
         }
         cookies.retain(|(key, _)| is_requested_name(data, key));
@@ -213,11 +218,26 @@ impl CookiesActor {
         self.visible_unique_keys.replace(unique_keys);
     }
 
-    /// Cookies of the tab were added, changed or deleted.
-    fn on_cookies_changed(&self, cookies: &[Cookie]) {
+    /// Cookies of the tab were added, changed or deleted. Telling of it takes all cookies of the tab, so that is done
+    /// once for all that a page changes together.
+    fn tell_of_changes_later(self: &Rc<Self>, cookies: &[Cookie]) {
         if cookies.is_empty() {
             return;
         }
+        let mut changed_unique_keys = self.changed_unique_keys.borrow_mut();
+        if changed_unique_keys.is_empty() {
+            let actor = Rc::downgrade(self);
+            self.context.defer(move || {
+                if let Some(actor) = actor.upgrade() {
+                    actor.tell_of_changes();
+                }
+            });
+        }
+        changed_unique_keys.extend(cookies.iter().map(unique_key));
+    }
+
+    fn tell_of_changes(&self) {
+        let changed_unique_keys = self.changed_unique_keys.take();
         // NB: During a navigation, the cookies are those of a page that the client has not heard of yet.
         let Some(host) = announced_storage_host(&self.tab) else {
             return;
@@ -233,7 +253,7 @@ impl CookiesActor {
         let mut added = Vec::new();
         let mut changed = Vec::new();
         let mut deleted = Vec::new();
-        for key in cookies.iter().map(unique_key) {
+        for key in changed_unique_keys {
             match (was_visible(&key), current_keys.contains(&key)) {
                 (true, true) => changed.push(key),
                 (false, true) => added.push(key),
@@ -710,6 +730,24 @@ mod tests {
         assert_eq!(change(&both, &beta), update("added", &beta));
         assert_eq!(change(&both, &alpha), update("changed", &alpha));
         assert_eq!(change(std::slice::from_ref(&beta), &alpha), update("deleted", &alpha));
+        fixture.set_cookies(&both);
+        fixture.bench.host.take_calls();
+        for changed in [&alpha, &beta, &alpha] {
+            fixture.actor.tell_of_changes_later(std::slice::from_ref(changed));
+        }
+        fixture.bench.pump();
+        let packets = fixture.client.take_packets();
+        assert_eq!(packets.len(), 1);
+        assert_eq!(
+            packets[0]["data"]["added"]["cookies"][HOST],
+            json!([unique_key(&alpha)])
+        );
+        assert_eq!(
+            packets[0]["data"]["changed"]["cookies"][HOST],
+            json!([unique_key(&beta)])
+        );
+        assert_eq!(fixture.bench.host.take_calls().len(), 1);
+
         let none: [Value; 0] = [];
         assert_eq!(change(&[beta], &cookie("other", "other.example", "/")), none);
         // The tab already shows another page, which the client has not heard of.

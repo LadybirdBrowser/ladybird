@@ -35,6 +35,17 @@ pub fn storage_host_for_url(url: &str) -> Option<String> {
     }
 }
 
+/// The site that what is kept for pages of the storage host belongs to. A page that another one wrote, as "about:blank",
+/// has none.
+pub fn site_of_storage_host(storage_host: String) -> Option<String> {
+    let url = basic_parse(&storage_host, BasicParseOptions::default())?;
+    let is_written_by_others = match url.scheme() {
+        "about" => matches!(url.serialize_path(), "blank" | "srcdoc"),
+        scheme => scheme == "javascript",
+    };
+    (!is_written_by_others).then_some(storage_host)
+}
+
 /// The name of the host without the scheme and the port, as cookies have it.
 pub fn storage_host_name(storage_host: &str) -> Option<String> {
     let url = basic_parse(storage_host, BasicParseOptions::default())?;

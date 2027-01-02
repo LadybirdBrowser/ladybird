@@ -20,6 +20,7 @@ mod rust_panic;
 
 pub mod actor;
 pub mod actors;
+pub mod dom_nodes;
 #[cfg(test)]
 pub(crate) mod fake_host;
 pub mod ffi;

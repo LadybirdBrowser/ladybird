@@ -40,7 +40,6 @@
 #include <LibWebCommon/WebDriver/UserPrompt.h>
 #include <LibWebCommon/WebView/ConsoleOutputBuffer.h>
 #include <LibWebCommon/WebView/Geolocation.h>
-#include <LibWebCommon/WebView/Mutation.h>
 #include <LibWebCommon/WebView/StorageSetResult.h>
 #include <WebContent/Forward.h>
 
@@ -154,7 +153,6 @@ public:
     void navigation_params_creation_started(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id);
     void clear_pending_resource_timing_start_time_of_container(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id);
     void populate_navigation(Web::HTML::NavigationPopulation);
-    void clear_pending_dom_mutations();
 
     enum class AccessibilityUpdateDelay {
         AdaptToPublishCost,
@@ -165,11 +163,6 @@ public:
     void publish_accessibility_tree(bool whole_tree_requested);
 
 private:
-    struct PendingDOMMutation {
-        GC::Ref<Web::DOM::Node> target;
-        WebView::Mutation mutation;
-    };
-
     PageClient(PageHost&, Web::PageId id, Optional<Web::HTML::CrossProcessId>);
 
     virtual void visit_edges(GC::Cell::Visitor&) override;
@@ -356,8 +349,6 @@ private:
     virtual RefPtr<Web::HTML::DedicatedWorkerThreadLink> start_dedicated_worker(Web::HTML::WorkerAgentStartRequest&&, Optional<Web::CompositorContextId> display_tick_context_id) override;
     virtual void close_worker_agent(Web::HTML::WorkerAgentId, Web::HTML::WorkerAgentOwnerToken) override;
     virtual void did_terminate_dedicated_worker(Web::HTML::WorkerAgentOwnerToken) override;
-    virtual void page_did_mutate_dom(Web::DOM::Node const& target, WebView::Mutation::Type) override;
-    virtual void flush_pending_dom_mutations() override;
     virtual void page_did_change_dom(String changes) override;
     virtual void page_did_change_accessibility_tree() override;
     virtual void received_message_from_web_ui(Utf16String const& name, JsonValue data) override;
@@ -387,7 +378,6 @@ private:
     virtual IPC::ConnectionBase* connection_to_browser() override;
     virtual IPC::ConnectionBase* test_connection() override;
     virtual void request_from_browser(IPC::MessageBuffer&, i32 response_message_id, IPC::ReplyScope*, Function<void(IPC::ReplyOr<IPC::FfiRawMessage>)>) override;
-    void send_dom_mutation(Web::DOM::Node const& target, WebView::Mutation mutation);
     Optional<u64> prepare_text_fragment_generation(GC::Ptr<Web::DOM::Range>);
 
     PageHost& m_owner;
@@ -446,7 +436,6 @@ private:
     bool m_granted_rendering_opportunity_is_display_tick { false };
     Optional<double> m_last_rendered_display_tick;
     Web::HTML::EventLoop::RenderingOpportunitySource m_granted_rendering_opportunity_source { Web::HTML::EventLoop::RenderingOpportunitySource::LocalTimer };
-    Queue<PendingDOMMutation> m_pending_dom_mutations;
     Optional<Web::HTML::CrossProcessId> m_pending_root_navigable_id;
 
     RefPtr<Core::Timer> m_accessibility_update_timer;

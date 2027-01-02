@@ -30,6 +30,9 @@ pub(crate) const TAB: ViewId = 1;
 
 type Answer = Result<Value, String>;
 
+/// A page, which answers requests about its DOM.
+type Page = Box<dyn Fn(&Value) -> Value>;
+
 #[derive(Default)]
 pub(crate) struct FakeHost {
     server: RefCell<Weak<Server>>,
@@ -38,6 +41,7 @@ pub(crate) struct FakeHost {
     pub target_processes: RefCell<HashMap<ViewId, Option<TargetProcess>>>,
     call_results: RefCell<HashMap<HostCall, Answer>>,
     request_answers: RefCell<HashMap<HostRequest, Answer>>,
+    page: RefCell<Option<Page>>,
     calls: RefCell<Vec<(HostCall, ViewId, Value)>>,
     requests: RefCell<Vec<(HostRequest, ViewId, Value)>>,
     pending_requests: RefCell<VecDeque<(HostRequest, WaitId)>>,
@@ -77,6 +81,17 @@ impl FakeHost {
     pub fn set_answer(&self, request: HostRequest, answer: Result<Value, &str>) {
         let answer = answer.map_err(str::to_owned);
         self.request_answers.borrow_mut().insert(request, answer);
+    }
+
+    /// The page that answers `HostRequest::AnswerRequest` from now on, unless `set_answer()` says something else. What it
+    /// answers is not among the requests that `take_requests()` gives.
+    pub fn set_page(&self, page: impl Fn(&Value) -> Value + 'static) {
+        self.page.replace(Some(Box::new(page)));
+    }
+
+    /// Leaves it to `complete()` to answer.
+    pub fn clear_page(&self) {
+        self.page.take();
     }
 
     /// The calls since the last time, but for those that only ask about the browser.
@@ -136,8 +151,16 @@ impl Host for FakeHost {
 
     fn request(&self, request: HostRequest, view: ViewId, wait: WaitId, arguments: &str) {
         let arguments = serde_json::from_str(arguments).unwrap();
-        self.requests.borrow_mut().push((request, view, arguments));
         let answer = self.request_answers.borrow().get(&request).cloned();
+        if answer.is_none()
+            && request == HostRequest::AnswerRequest
+            && let Some(page) = &*self.page.borrow()
+        {
+            let answer = page(&arguments).to_string();
+            self.server.borrow().upgrade().unwrap().complete(wait, Ok(answer));
+            return;
+        }
+        self.requests.borrow_mut().push((request, view, arguments));
         match (answer, self.server.borrow().upgrade()) {
             (Some(answer), Some(server)) => server.complete(wait, answer.map(|answer| answer.to_string())),
             _ => self.pending_requests.borrow_mut().push_back((request, wait)),

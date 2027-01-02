@@ -359,6 +359,7 @@ impl CSSStyleSheet {
         // stylesheet will create a brand new FontFace object which is CSS-connected).
         disconnect_font_faces_in_sheet(vm, self.native());
         self.rule_list(vm).set_rules(vm, &rules);
+        self.native().forget_edited_rules();
 
         libweb_rust::sheet_input::rules_replaced(cx, self.native());
     }

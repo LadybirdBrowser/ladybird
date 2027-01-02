@@ -581,7 +581,7 @@ public:
     bool can_report_website_issue() const;
     void report_website_issue();
 
-    void inspect_dom_tree(DevTools::DevToolsDelegate::OnTabInspectionComplete);
+    void inspect_dom_tree(Function<void(ErrorOr<JsonValue>)>);
     void answer_devtools_request(String const& request, DevTools::DevToolsDelegate::OnRequestAnswered);
     void inspect_storage(Web::StorageAPI::StorageEndpointType, DevTools::DevToolsDelegate::OnStorageItemsReceived);
     void inspect_accessibility_tree(DevTools::DevToolsDelegate::OnAccessibilityTreeInspectionComplete);
@@ -627,7 +627,6 @@ public:
     void highlight_grid(Web::UniqueNodeID node_id, JsonValue options);
     void clear_grid_highlight(Web::UniqueNodeID node_id);
 
-    void set_listen_for_dom_mutations(bool);
     void listen_for_dom_changes(Function<void(String)>);
     void stop_listening_for_dom_changes();
     void did_connect_devtools_client();
@@ -897,7 +896,6 @@ public:
     Function<void(u64 sequence, EncodedAccessibilityTree)> on_accessibility_tree_received;
     Function<void(u64 base_sequence, u64 sequence, EncodedAccessibilityTreeDelta)> on_accessibility_tree_changed;
     Function<void(i64)> on_accessibility_focus_changed;
-    Function<void(Mutation)> on_dom_mutation_received;
     Function<void(String)> on_dom_changes_received;
     Function<void(Web::HTML::ScriptRegistryDescription)> on_devtools_source_available;
     DevTools::DevToolsDelegate::OnDebuggerPaused on_debugger_paused;

@@ -51,7 +51,7 @@ use crate::svg::use_element::svg_element_changed;
 unsafe extern "C" {
     // None of these runs script, or updates style or layout.
     /// Whether the page of `document` tells DevTools of each DOM mutation.
-    fn web_dom_page_listens_for_dom_mutations(document: RawNodeRef) -> bool;
+    fn web_dom_page_listens_for_dom_changes(document: RawNodeRef) -> bool;
 }
 
 const STYLE: BorrowedString<'static> = BorrowedString::constant("style");
@@ -70,7 +70,7 @@ fn style_attribute_is_watched_as_it_changes(element: NodeRef) -> bool {
             && custom_element_definition(element).is_some_and(|definition| definition.observes_attribute(STYLE))
     };
     // SAFETY: The document is live.
-    let page_listens = || unsafe { web_dom_page_listens_for_dom_mutations(document) };
+    let page_listens = || unsafe { web_dom_page_listens_for_dom_changes(document) };
     document.document_core().observes_removals.get() || definition_observes_it() || page_listens()
 }
 

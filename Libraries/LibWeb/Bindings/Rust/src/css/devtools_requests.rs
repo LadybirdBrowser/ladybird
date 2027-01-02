@@ -5,7 +5,7 @@
  */
 
 //! The requests of DevTools about a page that C++ does not read: what it asks about the DOM, see
-//! libweb_rust::dom::devtools_requests, and its edits of style rules.
+//! libweb_rust::dom::devtools_requests, its edits of the DOM and of style rules, and what it asks about objects.
 //!
 //! An edit changes the rule in place, through the objects that script sees, so those that the page holds stay valid. A
 //! page could not make some of the edits itself: a sheet of another origin can be edited as well.
@@ -23,6 +23,8 @@ use serde_json::{Value, json};
 use super::css_rule::{AnyCSSRule, on_main_thread};
 use super::css_style_properties::CSSStyleProperties;
 use super::css_style_sheet::CSSStyleSheet;
+use crate::dom::devtools_edits;
+use crate::html::devtools_console::object_entries;
 
 /// The object of the rule that `path` leads to from `sheet`, by the index of each rule on the way to it.
 pub(super) fn rule_at_path(vm: &Vm, sheet: &NativeStyleSheet, path: &[usize]) -> AnyCSSRule {
@@ -68,17 +70,24 @@ fn set_rule_text(vm: &Vm, document: &NodeCell, request: &Value) -> Result<Value,
     if let Some(sheet) = rule.parent_sheet() {
         sheet
             .native()
-            .set_edited_text_of_rule(rule.native_rule().cssom_identity(), text);
+            .edit_rule(rule.native_rule(), |edited_rule| edited_rule.text = Some(text));
     }
     Ok(json!({}))
 }
 
 fn set_rule_selector(vm: &Vm, document: &NodeCell, request: &Value) -> Result<Value, RequestError> {
-    let AnyCSSRule::CSSStyleRule(rule) = requested_rule(vm, document, request)? else {
+    let any_rule = requested_rule(vm, document, request)?;
+    let AnyCSSRule::CSSStyleRule(rule) = &any_rule else {
         return Err(RequestError::NoSuchRule);
     };
-    if !rule.replace_selectors(&string_member(request, "selector")?) {
+    let selector = string_member(request, "selector")?;
+    if !rule.replace_selectors(&selector) {
         return Err(RequestError::InvalidSelector);
+    }
+    if let Some(sheet) = any_rule.parent_sheet() {
+        sheet.native().edit_rule(any_rule.native_rule(), |edited_rule| {
+            edited_rule.selector = Some(selector);
+        });
     }
     Ok(json!({}))
 }
@@ -133,6 +142,12 @@ fn answer(document: &NodeCell, request: &str) -> String {
             .ok_or(RequestError::InvalidRequest)?;
         let vm = Vm::of_this_thread();
         let answer = match kind {
+            "insertNodes" => {
+                let nodes = devtools_edits::insert_nodes(document, request)?;
+                return devtools_requests::answer(on_main_thread(), document, "nodes", &json!({ "nodes": nodes }))
+                    .expect("the DOM can be asked for nodes");
+            }
+            "objectEntries" => object_entries(vm, document, request),
             "setRuleText" => set_rule_text(vm, document, request),
             "setRuleSelector" => set_rule_selector(vm, document, request),
             "addRule" => add_rule(document, request),
