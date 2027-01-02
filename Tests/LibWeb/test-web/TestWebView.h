@@ -21,6 +21,9 @@ namespace TestWeb {
 class TestWebView final : public WebView::HeadlessWebView {
 public:
     static NonnullOwnPtr<TestWebView> create(Core::AnonymousBuffer theme, Web::DevicePixelSize window_size);
+    static NonnullOwnPtr<TestWebView> create_like(TestWebView const&);
+
+    using ViewImplementation::discard_document;
 
     void clear_content_blockers();
     void reset_force_dark();

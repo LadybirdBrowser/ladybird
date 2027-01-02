@@ -3956,6 +3956,13 @@ impl Internals {
         Ok(())
     }
 
+    pub(crate) fn tell_test_harness(&self, cx: &BrandedCallContext<'_>, text: Utf16String) -> WebIdlResult<()> {
+        tell_test_client(cx, |page_id| DidFinishTest {
+            page_id,
+            text: utf8(&text),
+        })
+    }
+
     fn finish_test(&self, vm: &Vm, text: Utf16String) {
         // NB: A listener may finish a test while the UI still owns input from its action sequence.
         if self.actions_running.get() {

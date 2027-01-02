@@ -193,6 +193,12 @@ void PageKeeper::save(GiveWrongKeyForTesting give_wrong_key, Function<void(Optio
     });
 }
 
+void PageKeeper::let_page_go_on()
+{
+    m_page = nullptr;
+    m_view.page().async_resume_saved_page();
+}
+
 void PageKeeper::add_page_to_snapshot_list(Function<void(Optional<String> why_not_added)> on_done)
 {
     save(GiveWrongKeyForTesting::No, [this, on_done = move(on_done)](Optional<String> why_not_saved) {
