@@ -1,0 +1,55 @@
+<!doctype html>
+<script src="../../Text/input/include.js"></script>
+<script>
+    window.isReadyFor = () => false;
+    addEventListener("DOMContentLoaded", async () => {
+        const server = httpTestServer().withEchoScope(location.hostname);
+        const page = await server.createEcho("GET", "/page", {
+            status: 200,
+            headers: { "Content-Type": "text/html", "Server-Timing": "database;dur=5" },
+            body: `<!doctype html>
+                <script>
+                    // NB: A page whose script has asked for its performance object is not saved.
+                    const timeOfDocument = () => new Event("").timeStamp;
+                    let whenSaved;
+                    document.addEventListener("freeze", () => {
+                        whenSaved = { sinceNavigation: timeOfDocument(), onTheWall: Date.now() };
+                    });
+
+                    function afterLoad() {
+                        const fileName = url => url.split("/").pop();
+                        const entries = performance.getEntriesByType("navigation");
+                        const [entry] = entries;
+                        const { redirectStart, fetchStart, requestStart, responseEnd, loadEventStart } = entry;
+                        const moments = [redirectStart, fetchStart, requestStart, responseEnd, loadEventStart,
+                            whenSaved.sinceNavigation, timeOfDocument()];
+                        const timeOrigin = whenSaved.onTheWall - whenSaved.sinceNavigation;
+                        return {
+                            "referrer": fileName(document.referrer),
+                            "number of navigation entries": entries.length,
+                            "name": fileName(entry.name),
+                            "type": entry.type,
+                            "redirectCount": entry.redirectCount,
+                            "responseStatus": entry.responseStatus,
+                            "nextHopProtocol": entry.nextHopProtocol,
+                            "serverTiming": entry.serverTiming.map(({ name, duration }) => name + " " + duration),
+                            "performance.navigation.type": performance.navigation.type,
+                            "moments are in order":
+                                moments.every((moment, index) => !index || moments[index - 1] <= moment) || moments,
+                            "performance.timeOrigin is as before": Math.abs(performance.timeOrigin - timeOrigin) < 50,
+                        };
+                    }
+                <\/script>`,
+        });
+        const redirect = await server.createEcho("GET", "/redirect", { status: 302, headers: { Location: page } });
+        location = await server.createEcho("GET", "/referrer", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!doctype html>
+                <script>
+                    window.isReadyFor = () => false;
+                    location = ${JSON.stringify(redirect)};
+                <\/script>`,
+        });
+    });
+</script>

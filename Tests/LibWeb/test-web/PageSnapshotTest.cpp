@@ -12,11 +12,13 @@
 #include <AK/LexicalPath.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
+#include <AK/OwnPtr.h>
 #include <AK/RefCounted.h>
 #include <AK/StringBuilder.h>
 #include <AK/StringView.h>
 #include <AK/WeakPtr.h>
 #include <AK/Weakable.h>
+#include <LibCore/EventLoop.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebView/CanonicalDocument.h>
@@ -75,6 +77,7 @@ struct PageSnapshotTestVariant {
     bool save_twice { false };
     bool change_key { false };
     bool stop_first_load { false };
+    bool close_tab_while_saving { false };
 };
 
 static constexpr Array page_snapshot_variants {
@@ -83,6 +86,7 @@ static constexpr Array page_snapshot_variants {
     PageSnapshotTestVariant { .name = "?comes-back-twice"sv, .save_twice = true },
     PageSnapshotTestVariant { .name = "?key-is-wrong"sv, .change_key = true },
     PageSnapshotTestVariant { .name = "?loading-is-stopped-at-first"sv, .stop_first_load = true },
+    PageSnapshotTestVariant { .name = "?tab-is-closed"sv, .close_tab_while_saving = true },
 };
 
 static String page_not_saved_message(StringView why_not_saved)
@@ -108,11 +112,10 @@ class PageSnapshotTest final
     , public Weakable<PageSnapshotTest> {
 public:
     PageSnapshotTest(TestWebView& view, TestRunContext& context, size_t test_index, URL::URL const& url)
-        : m_view(view)
+        : m_runner_view(view)
         , m_context(context)
         , m_test_index(test_index)
         , m_url(url)
-        , m_last_document_id(view.traversable().active_document().id())
     {
     }
 
@@ -129,9 +132,22 @@ public:
             return complete(MUST(String::formatted("Unknown page snapshot test variant: {}", *test.variant)));
         m_variant = *variant;
 
-        m_view.on_load_finish = [self = NonnullRefPtr { *this }](auto const&) { self->did_finish_loading(); };
-        m_view.on_test_finish = [self = NonnullRefPtr { *this }](String const& text) { self->did_hear_from_page(text); };
-        m_view.load_from_browser_ui(m_url);
+        if (m_variant.close_tab_while_saving) {
+            // The runner clears these callbacks at the end of the test, also after a timeout, and the tab goes with them.
+            m_runner_view.on_load_finish = [keep_alive = NonnullRefPtr { *this }](auto const&) { };
+            m_runner_view.on_test_finish = [keep_alive = NonnullRefPtr { *this }](auto const&) { };
+            m_tab_to_close = TestWebView::create_like(m_runner_view);
+            m_tab_to_close->set_echo_server_hostname(m_runner_view.echo_server_hostname());
+            m_tab_to_close->on_load_finish = [this](auto const&) { did_finish_loading(); };
+            m_tab_to_close->on_test_finish = [this](String const& text) { did_hear_from_page(text); };
+            m_tab_to_close->on_web_content_crashed = [this](auto) { complete("The process of the page crashed."_string); };
+            return;
+        }
+
+        m_runner_view.on_load_finish = [self = NonnullRefPtr { *this }](auto const&) { self->did_finish_loading(); };
+        m_runner_view.on_test_finish = [self = NonnullRefPtr { *this }](String const& text) { self->did_hear_from_page(text); };
+        // The view of the runner has loaded about:blank long ago.
+        did_finish_loading();
     }
 
 private:
@@ -142,34 +158,42 @@ private:
         PageWasLoadedAnew,
     };
 
+    TestWebView& page_view() { return m_tab_to_close ? *m_tab_to_close : m_runner_view; }
+
     void did_finish_loading()
     {
-        auto const& document = m_view.traversable().active_document();
+        auto const& document = page_view().traversable().active_document();
         // Stopping a load also finishes it, with the old document still active.
-        if (document.id() == m_last_document_id)
+        if (m_last_document_id == document.id())
             return;
+        bool const finished_initial_load = !m_last_document_id.has_value();
         m_last_document_id = document.id();
 
+        if (finished_initial_load)
+            return page_view().load_from_browser_ui(m_url);
         if (m_step == Step::PageGetsReady)
-            return m_view.run_javascript(page_snapshot_driver);
+            return page_view().run_javascript(page_snapshot_driver);
         if (m_step == Step::PageGoesOn && !document.is_of_saved_page()) {
             m_step = Step::PageWasLoadedAnew;
-            m_view.run_javascript(describe_page_that_was_loaded_anew);
+            page_view().run_javascript(describe_page_that_was_loaded_anew);
         }
     }
 
     void did_hear_from_page(String const& text)
     {
-        if (m_step == Step::PageIsSaved)
+        if (m_step == Step::PageIsSaved) {
+            if (m_tab_to_close)
+                complete("The tab was closed while its page was being saved."_string);
             return;
+        }
 
         if (m_step == Step::PageGetsReady) {
             if (!text.is_empty())
                 return complete(text);
 
-            m_saving_process_id = m_view.web_content_pid();
+            m_saving_process_id = page_view().web_content_pid();
             m_step = Step::PageIsSaved;
-            m_view.page_keeper().save(WebView::GiveWrongKeyForTesting::No, [weak_this = make_weak_ptr()](Optional<String> why_not_saved) {
+            page_view().page_keeper().save(WebView::GiveWrongKeyForTesting::No, [weak_this = make_weak_ptr()](Optional<String> why_not_saved) {
                 if (auto self = weak_this.strong_ref())
                     self->did_try_to_save_page(why_not_saved);
             });
@@ -179,15 +203,15 @@ private:
         if (m_step == Step::PageWasLoadedAnew)
             return complete(text);
 
-        auto const& document = m_view.traversable().active_document();
-        if (m_variant.unload && (!document.is_of_saved_page() || m_view.web_content_pid() == m_saving_process_id))
+        auto const& document = page_view().traversable().active_document();
+        if (m_variant.unload && (!document.is_of_saved_page() || page_view().web_content_pid() == m_saving_process_id))
             return complete("The page went on in the process that saved it."_string);
 
         if (m_variant.save_twice && !m_first_round_text.has_value()) {
             m_first_round_text = MUST(String::formatted("{}\n", text));
             m_last_document_id = document.id();
             m_step = Step::PageGetsReady;
-            m_view.run_javascript(page_snapshot_driver);
+            page_view().run_javascript(page_snapshot_driver);
             return;
         }
         complete(text);
@@ -197,21 +221,23 @@ private:
     {
         if (why_not_saved.has_value())
             return complete(page_not_saved_message(*why_not_saved));
+        if (m_tab_to_close)
+            return complete("The page was saved before its tab was closed."_string);
 
         if (!m_variant.unload) {
             m_step = Step::PageGoesOn;
-            m_view.page_keeper().let_page_go_on();
+            page_view().page_keeper().let_page_go_on();
             return;
         }
         if (m_variant.change_key)
-            ++m_view.page_keeper().saved_page()->key[0];
+            ++page_view().page_keeper().saved_page()->key[0];
 
         m_step = Step::PageGoesOn;
-        m_view.discard_document();
-        m_view.load_if_deferred();
+        page_view().discard_document();
+        page_view().load_if_deferred();
         if (m_variant.stop_first_load) {
-            m_view.stop_loading();
-            m_view.load_if_deferred();
+            page_view().stop_loading();
+            page_view().load_if_deferred();
         }
     }
 
@@ -219,14 +245,25 @@ private:
     {
         auto& test = m_context.tests[m_test_index];
         test.text = MUST(String::formatted("{}{}\n", m_first_round_text.value_or({}), text));
-        compare_and_complete_test(m_view, test, m_url);
+        if (!m_tab_to_close)
+            return compare_and_complete_test(m_runner_view, test, m_url);
+
+        // The callback of the tab that led here is still on the stack.
+        Core::deferred_invoke([weak_this = make_weak_ptr()] {
+            auto self = weak_this.strong_ref();
+            if (!self || !self->m_tab_to_close)
+                return;
+            self->m_tab_to_close.clear();
+            compare_and_complete_test(self->m_runner_view, self->m_context.tests[self->m_test_index], self->m_url);
+        });
     }
 
-    TestWebView& m_view;
+    TestWebView& m_runner_view;
+    OwnPtr<TestWebView> m_tab_to_close;
     TestRunContext& m_context;
     size_t m_test_index;
     URL::URL m_url;
-    Web::HTML::CrossProcessId m_last_document_id;
+    Optional<Web::HTML::CrossProcessId> m_last_document_id;
     PageSnapshotTestVariant m_variant;
     Step m_step { Step::PageGetsReady };
     pid_t m_saving_process_id { 0 };

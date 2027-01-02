@@ -1,6 +1,4 @@
-<!DOCTYPE html>
-<script src="../include.js"></script>
-<script src="unload-and-load.js"></script>
+<!doctype html>
 <script>
     internals.setPageFocus(true);
     const whatPageHeard = [];
@@ -10,12 +8,20 @@
         whatPageHeard.length = 0;
         internals.setPageFocus(false);
     });
-    promiseTest(async () => {
-        await unloadAndLoad();
+
+    function afterLoad() {
         postMessage("");
         setTimeout(() => whatPageHeard.push("timer"), 0);
-        await timeout(100);
-        println(`The page heard: ${whatPageHeard.join(", ")}`);
+        return whatPageHeard;
+    }
+
+    function isReadyFor(step) {
+        return step !== "later" || whatPageHeard.includes("timer");
+    }
+
+    function later() {
+        const beforeRestoringFocus = whatPageHeard.slice();
         internals.setPageFocus(true);
-    });
+        return beforeRestoringFocus;
+    }
 </script>

@@ -1,0 +1,9 @@
+<!doctype html>
+<script>
+    location.hash = "changed-by-the-page";
+    window.name = "given by the page";
+
+    function afterLoad() {
+        return { fragment: location.hash, name: window.name };
+    }
+</script>

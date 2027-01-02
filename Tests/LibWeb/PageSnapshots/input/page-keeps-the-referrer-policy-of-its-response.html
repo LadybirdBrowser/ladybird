@@ -1,0 +1,36 @@
+<!doctype html>
+<script src="../../Text/input/include.js"></script>
+<script>
+    let requestedURL;
+    let referrerBeforeSaving;
+    let referrerAfterSaving;
+
+    async function referrerOfRequest() {
+        const response = await fetch(requestedURL);
+        const headers = await response.json();
+        return headers.Referer ? new URL(headers.Referer[0]).pathname : "none";
+    }
+
+    async function beforeSave() {
+        const server = httpTestServer().withEchoScope(location.hostname);
+        requestedURL = await server.createEcho("GET", "/requested", {
+            status: 200,
+            headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+            reflect_headers_in_body: true,
+        });
+        referrerBeforeSaving = await referrerOfRequest();
+    }
+
+    function afterLoad() {
+        referrerOfRequest().then(referrer => (referrerAfterSaving = referrer));
+        return { "referrer before saving": referrerBeforeSaving };
+    }
+
+    function isReadyFor(step) {
+        return step !== "later" || referrerAfterSaving !== undefined;
+    }
+
+    function later() {
+        return { "referrer after saving": referrerAfterSaving };
+    }
+</script>

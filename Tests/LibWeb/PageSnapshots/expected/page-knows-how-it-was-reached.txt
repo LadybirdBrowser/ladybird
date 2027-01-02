@@ -1,0 +1,11 @@
+afterLoad, referrer: "referrer"
+afterLoad, number of navigation entries: 1
+afterLoad, name: "page"
+afterLoad, type: "navigate"
+afterLoad, redirectCount: 1
+afterLoad, responseStatus: 200
+afterLoad, nextHopProtocol: "http/1.0"
+afterLoad, serverTiming: ["database 5"]
+afterLoad, performance.navigation.type: 0
+afterLoad, moments are in order: true
+afterLoad, performance.timeOrigin is as before: true

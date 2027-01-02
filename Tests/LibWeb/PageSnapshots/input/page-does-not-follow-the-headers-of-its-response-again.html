@@ -1,0 +1,48 @@
+<!doctype html>
+<script src="../../Text/input/include.js"></script>
+<script>
+    window.isReadyFor = () => false;
+    addEventListener("DOMContentLoaded", async () => {
+        const server = httpTestServer().withEchoScope(location.hostname);
+        const preloaded = await server.createEcho("GET", "/preloaded", {
+            status: 200,
+            headers: { "Cache-Control": "no-store" },
+        });
+        const countURL = server.recordedRequestCountURL(preloaded);
+        const body = `<!doctype html>
+            <script>
+                let requestsBeforeSaving;
+                let requestsAfterSaving;
+
+                async function countRequests() {
+                    const response = await fetch("${countURL}", { cache: "no-store" });
+                    return response.json();
+                }
+
+                async function beforeSave() {
+                    // A page with a preloaded resource that nothing has used yet can't be saved.
+                    const response = await fetch("${preloaded}");
+                    await response.text();
+                    requestsBeforeSaving = await countRequests();
+                }
+
+                function afterLoad() {
+                    countRequests().then(count => (requestsAfterSaving = count));
+                    return { "requests before saving": requestsBeforeSaving };
+                }
+
+                function isReadyFor(step) {
+                    return step !== "later" || requestsAfterSaving !== undefined;
+                }
+
+                function later() {
+                    return { "requests after saving": requestsAfterSaving };
+                }
+            <\/script>`;
+        location = await server.createEcho("GET", "/page-with-link", {
+            status: 200,
+            headers: { "Content-Type": "text/html", Link: `<${preloaded}>; rel=preload; as=fetch; crossorigin` },
+            body,
+        });
+    });
+</script>
