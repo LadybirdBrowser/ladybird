@@ -50,6 +50,29 @@ test("a cached lookup follows changes of an own getter", () => {
     for (let i = 0; i < 3; ++i) expect(read(object)).toBeUndefined();
 });
 
+test("objects of the same shape can have different getter closures", () => {
+    function make(offset) {
+        return {
+            n: 1,
+            get value() {
+                return this.n++ + offset;
+            },
+        };
+    }
+    const read = object => object.value;
+    const a = make(10);
+    const b = make(20);
+    const c = make(30);
+    const d = make(40);
+    c.extra = d.extra = true;
+    for (let i = 1; i <= 10; ++i) {
+        expect(read(a)).toBe(i + 10);
+        expect(read(b)).toBe(i + 20);
+        expect(read(c)).toBe(i + 30);
+        expect(read(d)).toBe(i + 40);
+    }
+});
+
 test("a getter that throws unwinds to the handler around the access", () => {
     const object = {
         get value() {

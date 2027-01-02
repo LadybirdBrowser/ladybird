@@ -414,6 +414,11 @@ inline fn normalize_completion_value(initial_value: Value) -> (Value, Value) {
     (value, empty_tag)
 }
 
+# Lets Flap fold away the other build's path in each interpreter.
+inline fn enable_in_profiling_build(enabled: inout i32) @profiling {
+    enabled = 1;
+}
+
 # Switches to the dispatch table of the executable whose frame the interpreter
 # continues in. Only the profiling build switches: the plain build's handlers
 # run every frame while the JIT is off, and while it is on, the plain
@@ -3051,10 +3056,6 @@ handler GetById(
     # Calls of getters that are ECMAScript functions run in an inline frame, like those of a Call without arguments.
     let invoke_ecmascript_getter = |getter: FunctionObject, flags: u16, property_cache: PropertyLookupCache| @cold {
         guard flags has OBJECT_FLAG_IS_ECMASCRIPT_FUNCTION_OBJECT else invoke_accessor_slow;
-        # The JIT learns the getter of an own property from the slow path.
-        if property_cache.prototype == 0 {
-            guard property_cache.getter == getter else invoke_accessor_slow;
-        }
         let function: Object = alias(getter);
         let ecmascript_getter: ECMAScriptFunctionObject = alias(getter);
         let shared_data = ecmascript_getter.shared_data;
@@ -3064,11 +3065,27 @@ handler GetById(
         let getter_realm = function.shape.realm;
         let realm_vm = current_vm();
         guard getter_realm == realm_vm.current_realm else invoke_accessor_slow;
+        let executable = shared_data.executable;
+        # The mixed dispatch tables use the plain GetById handler, which can neither enter JIT code
+        # nor switch to another dispatch table. Let the runtime start the getter in those cases.
+        let mut can_switch_tables: i32 = 0;
+        enable_in_profiling_build(can_switch_tables);
+        if can_switch_tables == 0 {
+            guard executable.jit_compile_state != JIT_COMPILE_STATE_INSTALLED else invoke_accessor_slow;
+            guard executable.dispatch_table_index == exec_ctx.executable.dispatch_table_index else invoke_accessor_slow;
+        }
+        # Like get_by_id_cached_accessor, remember the last getter of an own property for the JIT. Each
+        # object of one shape can have a different getter.
+        if property_cache.prototype == 0 {
+            property_cache.getter = getter;
+        }
         let no_arguments: Sequence<u8> = alias(pb);
-        enter_ecmascript_function_call(function, shared_data.executable, metadata, dst, base, 0, no_arguments, invoke_accessor_slow);
+        enter_ecmascript_function_call(function, executable, metadata, dst, base, 0, no_arguments, invoke_accessor_slow);
     };
 
     let invoke_accessor = |accessor_value: Value, receiver_object: Object, property_cache: PropertyLookupCache| @cold {
+        # A getter on a global object may need a different receiver (see accessor_this_value()).
+        guard receiver_object.flags lacks OBJECT_FLAG_IS_GLOBAL_OBJECT else slow;
         let accessor: Accessor = unbox_object(accessor_value);
         let getter = accessor.getter;
         guard getter != 0 else {
@@ -3241,8 +3258,6 @@ handler GetById(
         let polymorphic_value = properties[entry.property_offset];
         guard polymorphic_value is not Value<Accessor> else @cold {
             let object: Object = unbox_object(load(base));
-            # A getter on a global object may need a different receiver (see accessor_this_value()).
-            guard object.flags lacks OBJECT_FLAG_IS_GLOBAL_OBJECT else slow;
             goto invoke_accessor(polymorphic_value, object, entry);
         };
         record_cache_value_feedback(cache, polymorphic_value);
@@ -4018,11 +4033,6 @@ inline fn call_cache_of_site(slot: CallFeedbackIndex) -> CallCache {
     call_cache
 }
 
-# Fold the cache probe away in the plain interpreter.
-inline fn enable_call_cache(enabled: inout i32) @profiling {
-    enabled = 1;
-}
-
 # Keep the most recent callee even after the site has called other functions.
 # A loop can call the same closure repeatedly, then do it again with a new one.
 inline fn link_call_cache(call_feedback: CallFeedbackIndex, callee: in Operand, target: u64) @profiling {
@@ -4079,7 +4089,7 @@ handler Call(
     };
     let callee_value = load(callee);
     let mut use_cache: i32 = 0;
-    enable_call_cache(use_cache);
+    enable_in_profiling_build(use_cache);
     guard use_cache != 0 else resolve_call;
     let cache = call_cache_of_site(call_feedback);
     let mut callee_bits: u64;
