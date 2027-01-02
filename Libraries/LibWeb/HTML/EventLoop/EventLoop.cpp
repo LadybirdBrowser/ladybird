@@ -1089,9 +1089,9 @@ void EventLoop::update_the_rendering()
     // AD-HOC: Apply the latest window size before input and the resize steps. If the previous
     //         update is still laying out the old viewport, let it paint at that size first.
     //         A page without a rendering opportunity keeps waiting for its own update, which
-    //         runs its resize steps too.
+    //         runs its resize steps too, and so does a frozen page.
     for (auto const& page : pages_of_local_roots()) {
-        if (!page->has_local_traversable() || !page->local_traversable()->has_held_viewport_size()
+        if (page->is_frozen() || !page->has_local_traversable() || !page->local_traversable()->has_held_viewport_size()
             || !page->local_traversable()->has_a_rendering_opportunity())
             continue;
         finish_ended_rendering_update_in_flight();

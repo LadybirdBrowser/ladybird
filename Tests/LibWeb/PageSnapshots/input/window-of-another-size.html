@@ -1,0 +1,26 @@
+<!doctype html>
+<html>
+    <head>
+        <meta charset="utf-8" />
+        <title>A window of another size</title>
+    </head>
+    <body>
+        <script>
+            // The window gets another size while the page is in its file.
+            const heard = [];
+            document.addEventListener("freeze", () => internals.resizeWindow(500, 400));
+            addEventListener("resize", () => heard.push(`window: ${innerWidth}x${innerHeight}`));
+            document.addEventListener("resume", () => {
+                visualViewport.addEventListener("resize", () =>
+                    heard.push(`visual viewport: ${visualViewport.width}x${visualViewport.height}`)
+                );
+            });
+            function isReadyFor(step) {
+                return step !== "later" || heard.length >= 2;
+            }
+            function later() {
+                return heard;
+            }
+        </script>
+    </body>
+</html>

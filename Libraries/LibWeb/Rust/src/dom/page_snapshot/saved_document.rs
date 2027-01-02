@@ -22,6 +22,7 @@ use crate::dom::loaded_page::set_frozen_base_url;
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::*;
 use crate::dom::strings::StringField;
+use crate::dom::visual_viewport::{DocumentVisualViewport, ViewportSizes};
 use crate::html::document_lifecycle::set_visibility_state_silently;
 use crate::html::parser::set_document_mode;
 use crate::stage::OnMainThread;
@@ -64,6 +65,9 @@ pub struct DocumentHead {
     pub frozen_base_url: Option<String>,
     #[snapshot("is hidden")]
     pub is_hidden: bool,
+    /// If the window has another size once the page is back, the page hears of it.
+    #[snapshot("viewport sizes that the page knows")]
+    pub viewport_sizes_that_page_knows: Option<ViewportSizes>,
     #[snapshot("script has matched a dark color scheme")]
     pub script_has_matched_dark_color_scheme: bool,
     /// https://drafts.csswg.org/cssom/#preferred-css-style-sheet-set-name
@@ -91,6 +95,7 @@ impl DocumentHead {
             pragma_set_default_language: core.pragma_set_default_language.get().map(StringField::to_utf16_string),
             frozen_base_url: core.frozen_base_url.get().map(|url| url.as_str().to_owned()),
             is_hidden: core.is_hidden(),
+            viewport_sizes_that_page_knows: DocumentVisualViewport::of(cx, document.cell()).last_sizes(),
             script_has_matched_dark_color_scheme: script_has_matched_dark_color_scheme(document),
             preferred_css_style_sheet_set_name: preferred_css_style_sheet_set_name(document),
         }
@@ -138,6 +143,9 @@ impl DocumentHead {
             false => DOCUMENT_VISIBILITY_STATE_VISIBLE,
         };
         set_visibility_state_silently(main_thread, document, visibility_state);
+        if let Some(sizes) = &self.viewport_sizes_that_page_knows {
+            DocumentVisualViewport::of(cx, document.cell()).set_last_sizes(sizes);
+        }
         set_script_has_matched_dark_color_scheme(document, self.script_has_matched_dark_color_scheme);
         Ok(())
     }
