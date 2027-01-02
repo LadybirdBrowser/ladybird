@@ -11,6 +11,9 @@ test("a cached property read enters the getter's compiled code", () => {
     expect(jit.compile(get)).toBe(jit.enabled);
     const result = read(object);
     if (!jit.forcesExits) expect(result).toBe(jit.enabled);
+    // The getter is now also known to the property cache.
+    const cached = read(object);
+    if (!jit.forcesExits) expect(cached).toBe(jit.enabled);
     jit.neverCompile(get);
     expect(read(object)).toBeFalse();
 });
