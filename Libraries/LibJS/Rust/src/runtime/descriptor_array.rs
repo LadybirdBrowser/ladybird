@@ -73,8 +73,8 @@ pub(super) struct PropertyTable {
     index: Option<Box<PropertyIndex>>,
     #[gc(untraced)]
     order: Option<Box<EnumerationOrder>>,
-    /// Delete transitions along the chain of shapes leading here.
-    delete_transition_count: u32,
+    /// Transitions along the chain of shapes leading here that deleted a property or changed its attributes.
+    change_transition_count: u32,
     /// How many of the first properties are those of the static table: all of them or none.
     static_count: u32,
     /// The table that the object got its first properties from, if any. Slots that hold a static placeholder need it,
@@ -223,7 +223,7 @@ impl PropertyTable {
             keys,
             attributes,
             key_filter: table.key_filter,
-            delete_transition_count: table.delete_transition_count + u32::from(removed.is_some()),
+            change_transition_count: table.change_transition_count + u32::from(removed.is_some()),
             order: None,
             static_count: table.static_count,
             static_table: table.static_table,
@@ -379,11 +379,19 @@ impl DescriptorArray {
         }))
     }
 
-    /// Replacing a property repeatedly can keep arbitrarily many shapes and copies of their
-    /// descriptors alive without ever increasing the property count. Bound the number of delete
-    /// transitions on a path by the same limit as the number of properties.
+    /// Replacing or reconfiguring a property repeatedly can keep arbitrarily many shapes and copies
+    /// of their descriptors alive without ever increasing the property count. Bound the number of
+    /// these transitions on a path by the same limit as the number of properties.
+    pub(super) fn allows_change_transition(&self) -> bool {
+        self.entries.borrow().change_transition_count < MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY
+    }
+
+    pub(super) fn count_change_transition(&self, vm: &Vm) {
+        self.entries.borrow_mut(vm).change_transition_count += 1;
+    }
+
     pub fn try_copy_without(&self, vm: &Vm, count: u32, offset: u32) -> Option<Gc<Self>> {
-        if self.entries.borrow().delete_transition_count >= MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY {
+        if !self.allows_change_transition() {
             return None;
         }
         Some(Self::create(vm, |defer_gc| {

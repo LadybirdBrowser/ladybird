@@ -1109,17 +1109,21 @@ impl Shape {
         self.build_forward_transition(vm, property_key, attributes, PropertyCountChange::Increment)
     }
 
+    /// The shared shape after changing the attributes of a property, or `None` to switch to a dictionary.
     #[inline]
     pub fn create_configure_transition(
         &self,
         vm: &Vm,
         property_key: &PropertyKey,
         attributes: PropertyAttributes,
-    ) -> Gc<Shape> {
+    ) -> Option<Gc<Shape>> {
         if let Some(existing_shape) = self.cached_forward_transition(property_key, attributes) {
-            return existing_shape;
+            return Some(existing_shape);
         }
-        self.build_forward_transition(vm, property_key, attributes, PropertyCountChange::Preserve)
+        if !self.descriptors.get()?.allows_change_transition() {
+            return None;
+        }
+        Some(self.build_forward_transition(vm, property_key, attributes, PropertyCountChange::Preserve))
     }
 
     /// Add a property or reconfigure an existing one after a cache miss.
@@ -1150,6 +1154,7 @@ impl Shape {
             descriptors.append(vm, property_key, attributes);
         } else {
             descriptors.set_attributes(vm, property_key, attributes);
+            descriptors.count_change_transition(vm);
         }
         shape.descriptors.set(Some(descriptors));
         self.invalidate_prototype_if_needed_for_new_prototype(vm, shape);

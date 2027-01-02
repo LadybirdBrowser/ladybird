@@ -4335,18 +4335,25 @@ impl Object {
             cast_ref::<Object, EcmascriptFunctionObject>(self).reify_length_and_name(vm);
         }
 
-        let Some(metadata) = self.shape().lookup(property_key) else {
+        let Some(mut metadata) = self.shape().lookup(property_key) else {
             return self.storage_add(vm, property_key, value_and_attributes);
         };
 
         if attributes != metadata.attributes {
             let shape = self.shape();
-            if shape.is_dictionary() {
+            if !shape.is_dictionary()
+                && let Some(target) = shape.create_configure_transition(vm, property_key, attributes)
+            {
+                self.shape.set(target);
+            } else {
+                if !shape.is_dictionary() {
+                    // NB: Making the lazy properties of a function moves its other properties.
+                    self.reify_lazy_function_properties(vm);
+                    self.shape.set(self.shape().create_dictionary_transition(vm));
+                    metadata = self.shape().lookup(property_key).expect("the object has the property");
+                }
                 self.dictionary_shape_to_change_in_place(vm)
                     .set_property_attributes_without_transition(vm, property_key, attributes);
-            } else {
-                self.shape
-                    .set(shape.create_configure_transition(vm, property_key, attributes));
             }
         }
 
