@@ -127,12 +127,14 @@ pub fn enter_jit_code_at_loop(vm: &Vm, frame: NonNull<ExecutionContext>, pc: u32
 
 /// Resumes the running frame, a generator's frame suspended at the continuation `pc`, in its executable's JIT code if
 /// that has a resume entry there. Returns how the code returned, if it ran.
+#[inline]
 pub fn enter_jit_code_at_continuation(vm: &Vm, frame: NonNull<ExecutionContext>, pc: u32) -> Option<JitResult> {
     enter_jit_code_with_frame_in_memory(vm, frame, pc, "resume-entry")
 }
 
 /// Continues the running frame at `pc`, where its memory holds every value live, in its executable's JIT code if that
 /// has an entry there. Returns how the code returned, if it ran.
+#[inline]
 fn enter_jit_code_with_frame_in_memory(
     vm: &Vm,
     frame: NonNull<ExecutionContext>,

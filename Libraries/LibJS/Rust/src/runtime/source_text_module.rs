@@ -823,7 +823,7 @@ impl SourceTextModule {
                 .executable
                 .get()
                 .expect("a module without top-level await has an executable");
-            let mut result = match vm.run_executable(module_context, executable, 0) {
+            let mut result = match vm.run_executable(executable, 0) {
                 Err(exception) => Completion::new(CompletionType::Throw, exception),
                 Ok(value) if value.is_empty() => Completion::normal(Value::UNDEFINED),
                 Ok(value) => Completion::normal(value),

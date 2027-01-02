@@ -1174,9 +1174,7 @@ pub fn perform_eval(vm: &Vm, x: Value, strict_caller: CallerMode, direct: EvalMo
         stack.deallocate(stack_mark);
     });
 
-    let result = vm
-        .run_executable(eval_context_pointer, executable, 0)
-        .map_err(Throw::new)?;
+    let result = vm.run_executable(executable, 0).map_err(Throw::new)?;
 
     // 32. If result.[[Type]] is normal and result.[[Value]] is empty, then
     //     a. Set result to NormalCompletion(undefined).
