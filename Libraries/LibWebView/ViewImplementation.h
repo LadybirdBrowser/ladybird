@@ -373,6 +373,7 @@ public:
     void defer_first_load(URL::URL const&, String const& title);
     Optional<URL::URL> const& deferred_first_load() const { return m_deferred_first_load; }
     void load_if_deferred();
+    void unload_page_to_disk();
 
     void load_from_browser_ui(URL::URL const&, Web::Bindings::NavigationHistoryBehavior = Web::Bindings::NavigationHistoryBehavior::Auto);
     void load_for_extension(URL::URL const&, Web::Bindings::NavigationHistoryBehavior = Web::Bindings::NavigationHistoryBehavior::Auto);

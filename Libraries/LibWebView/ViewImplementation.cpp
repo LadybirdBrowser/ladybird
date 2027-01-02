@@ -6234,6 +6234,29 @@ void ViewImplementation::discard_document()
     did_change_state();
 }
 
+static void show_why_page_cannot_be_saved(String const& why)
+{
+    dbgln("The page can't be saved:\n{}", why);
+    constexpr size_t most_reasons_to_show = 12;
+    auto reasons = MUST(why.split('\n'));
+    auto text = MUST(String::join('\n', reasons.span().trim(most_reasons_to_show)));
+    if (reasons.size() > most_reasons_to_show)
+        text = MUST(String::formatted("{}\nand {} more", text, reasons.size() - most_reasons_to_show));
+    Application::the().display_error_dialog(MUST(String::formatted("The page can't be saved:\n{}", text)));
+}
+
+void ViewImplementation::unload_page_to_disk()
+{
+    if (is_discarded() || m_page_keeper->is_saving())
+        return;
+    m_page_keeper->save(GiveWrongKeyForTesting::No, [this](Optional<String> why_not_saved) {
+        if (why_not_saved.has_value())
+            show_why_page_cannot_be_saved(*why_not_saved);
+        else
+            discard_document();
+    });
+}
+
 // The UI agrees to discard this tab. An extension discard leaves the view in place.
 Optional<u64> ViewImplementation::keep_state_for_discarding(u64 generation)
 {
