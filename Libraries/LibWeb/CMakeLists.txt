@@ -166,7 +166,6 @@ set(SOURCES
     MediaCapture/VideoTrackEncoder.cpp
     MediaSession/MediaSession.cpp
     MixedContent/SettingsObject.cpp
-    NotificationsAPI/Notification.cpp
     Page/EventHandler.cpp
     Page/Page.cpp
     Page/PageCursor.cpp

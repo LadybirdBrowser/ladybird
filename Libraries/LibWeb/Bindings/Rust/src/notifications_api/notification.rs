@@ -14,7 +14,8 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libfetch_rust::infrastructure::http::request::{CredentialsMode, Destination, Mode};
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libjs_rust::api::{CellRoot, ConsoleLogLevel, Gc, GcRefCell, Realm, Trace, Utf16View, Value, Vm};
+use libipc_rust::wire::{Decode, Encode};
+use libjs_rust::api::{CellRoot, ConsoleLogLevel, Gc, GcRefCell, Realm, Root, Trace, Utf16View, Value, Vm};
 use liburl_rust::origin::Origin;
 use liburl_rust::url::ExcludeFragment;
 use liburl_rust::{BasicParseOptions, Url, basic_parse};
@@ -44,6 +45,7 @@ use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::fetch::infrastructure::http::responses::BodyBytes;
 use crate::html::fetch_client::FetchClient;
 use crate::html::structured_serialize::{structured_deserialize_for_storage, structured_serialize_for_storage};
+use crate::ipc_types::Web_NotificationsAPI_NotificationData as NotificationData;
 use crate::notifications_api::notification_permission::get_the_notifications_permission_state;
 use crate::page::platform_image::{decode_first_frame, scale_down_to_fit};
 use crate::page::state::{PageState, PageStateRef};
@@ -51,15 +53,6 @@ use crate::permissions::permissions::PermissionName;
 use crate::permissions_api::permission_status::PermissionState;
 use crate::permissions_api::permissions::{DeviceIsNamed, request_permission_to_use};
 use crate::platform::timer::CppTimer;
-
-unsafe extern "C" {
-    fn web_notifications_api_show_notification(
-        window: *mut c_void,
-        notification_id: u64,
-        data: &NotificationDataAbi,
-        icon: *const c_void,
-    );
-}
 
 /// The typedef VibratePattern of NotificationsAPI/Notification.idl, whose union (unsigned long or
 /// sequence<unsigned long>) other interfaces also name.
@@ -77,7 +70,7 @@ pub(crate) enum NotificationPermission {
 }
 
 // https://notifications.spec.whatwg.org/#enumdef-notificationdirection
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 #[repr(u8)]
 pub(crate) enum NotificationDirection {
     Auto,
@@ -166,20 +159,6 @@ struct ConceptNotification {
 
     // FIXME: A notification has an associated vibration pattern (a list). It is initially « ».
     actions: Vec<ConceptNotificationAction>,
-}
-
-/// Web::NotificationsAPI::NotificationData.
-#[repr(C)]
-struct NotificationDataAbi {
-    title: usize,
-    body: usize,
-    tag: usize,
-    language: usize,
-    direction: u8,
-    has_silent: bool,
-    silent: bool,
-    require_interaction: bool,
-    renotify: bool,
 }
 
 // Where the notification is on its way to the platform. From Pending on it's in the page's list of notifications,
@@ -659,21 +638,23 @@ impl Notification {
         //     Here, the notification joins this page's part of the list and is sent off for display.
         this.state.set(State::Showing);
         let notification = &this.notification;
-        let data = NotificationDataAbi {
-            title: notification.title.raw_identity(),
-            body: notification.body.raw_identity(),
-            tag: notification.tag.raw_identity(),
-            language: notification.language.raw_identity(),
-            direction: notification.direction as u8,
-            has_silent: notification.silent_preference.is_some(),
-            silent: notification.silent_preference.unwrap_or(false),
+        let data = NotificationData {
+            title: (&notification.title).into(),
+            body: (&notification.body).into(),
+            tag: (&notification.tag).into(),
+            language: (&notification.language).into(),
+            direction: notification.direction,
+            silent: notification.silent_preference,
             require_interaction: notification.require_interaction_preference,
             renotify: notification.renotify_preference,
         };
-        let icon = this.icon.take();
-        let icon = icon.as_ref().map_or(core::ptr::null(), ImageFrameHandle::as_raw);
-        // SAFETY: The window and the icon are live, and the strings are lent for the call.
-        unsafe { web_notifications_api_show_notification(this.window().as_ptr(), this.id.get(), &data, icon) };
+        let (id, page) = (this.id.get(), Root::new(Vm::of_this_thread(), this.page()));
+        let document = this.window().associated_document();
+        this.window()
+            .page_client()
+            .request_show_notification(id, &document, data, this.icon.take(), move |shown| {
+                page.get().did_handle_request_to_show_notification(id, shown);
+            });
 
         // 8. If notification is a non-persistent notification, then queue a task to fire an event named show on the
         //    Notification object representing notification.

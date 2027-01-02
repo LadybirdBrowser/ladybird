@@ -28,6 +28,7 @@ use libweb_rust::translation::Run;
 use libwebcommon_rust::html::cross_process_id::CrossProcessId;
 
 use super::find_in_page::FindInPageResult;
+use super::platform_image::shareable_copy;
 use super::text_services::TextReplacement;
 use super::translation::TranslationUnit;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
@@ -40,8 +41,8 @@ use crate::html::favicon::FaviconChangeCause;
 use crate::html::navigable::CppBrowsingContext;
 use crate::html::window::UserActivationConsumption;
 use crate::internals::internals::SpellingMenuItem;
-use crate::ipc_types::web_content_client;
 use crate::ipc_types::web_content_client::messages::*;
+use crate::ipc_types::{Web_NotificationsAPI_NotificationData as NotificationData, web_content_client};
 use crate::permissions::permissions::PermissionName;
 use crate::permissions_api::permission_status::PermissionState;
 use crate::permissions_api::permissions::DeviceIsNamed;
@@ -561,6 +562,25 @@ impl CppPageClient {
             page_id: self.id(),
             released_by_document,
         });
+    }
+
+    /// Calls `on_reply` with whether the Browser has shown the notification.
+    pub(crate) fn request_show_notification(
+        &self,
+        notification_id: u64,
+        document: &CppDocument,
+        data: NotificationData,
+        icon: Option<ImageFrameHandle>,
+        on_reply: impl FnOnce(bool) + 'static,
+    ) {
+        let request = DidRequestShowNotification {
+            page_id: self.id(),
+            notification_id,
+            document_id: document.cross_process_id(),
+            data,
+            icon: icon.as_ref().map(shareable_copy),
+        };
+        self.request_from_browser(request, |reply| on_reply(reply.is_some_and(|reply| reply.shown)));
     }
 
     pub(crate) fn page_did_request_close_notification(&self, notification_id: u64) {

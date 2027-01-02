@@ -50,9 +50,6 @@ MediaContextMenuABI web_page_open_media_context_menu(DOM::Node&);
 void web_page_register_video_sinks(GC::ForeignCell&);
 void web_page_unregister_video_sinks(GC::ForeignCell&);
 
-// Defined in Bindings/Rust/src/page/notifications.rs.
-void web_page_receive_notification_report(GC::ForeignCell&, u64 id, Page::NotificationReport);
-
 // Defined in Bindings/Rust/src/clipboard/clipboard_actions.rs.
 void web_page_copy_png_image(GC::ForeignCell&, ReadonlyBytes png);
 

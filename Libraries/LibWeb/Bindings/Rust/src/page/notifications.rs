@@ -12,20 +12,10 @@ use std::collections::HashMap;
 
 use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Vm};
 
-use super::state::{PageState, PageStateRef};
+use super::state::PageState;
 use crate::bindings::interface::Ref;
 use crate::dom::document::CppDocument;
 use crate::notifications_api::notification::Notification;
-
-/// What the UI process reports about a notification. Laid out as Page::NotificationReport.
-#[repr(u8)]
-#[allow(dead_code, reason = "C++ passes the variants")]
-pub enum NotificationReport {
-    Shown,
-    FailedToShow,
-    Clicked,
-    Closed,
-}
 
 #[derive(Default, Trace)]
 pub(super) struct Notifications {
@@ -44,19 +34,22 @@ impl PageState {
     pub(crate) fn unregister_notification(&self, vm: &Vm, id: u64) {
         self.notifications.list.borrow_mut(vm).remove(&id);
     }
-}
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_receive_notification_report(page: PageStateRef, id: u64, report: NotificationReport) {
-    let vm = Vm::of_this_thread();
-    let Some(notification) = page.notifications.list.borrow().get(&id).copied() else {
-        return;
-    };
-    match report {
-        NotificationReport::Shown => Notification::did_show(notification, vm),
-        NotificationReport::FailedToShow => Notification::did_fail_to_show(notification, vm),
-        NotificationReport::Clicked => Notification::did_click(notification, vm),
-        NotificationReport::Closed => Notification::did_close(notification, vm),
+    pub(super) fn notification_with_id(&self, id: u64) -> Option<Ref<Notification>> {
+        self.notifications.list.borrow().get(&id).copied()
+    }
+
+    /// The UI process has shown the notification, or could not.
+    pub(crate) fn did_handle_request_to_show_notification(&self, id: u64, shown: bool) {
+        let vm = Vm::of_this_thread();
+        let Some(notification) = self.notification_with_id(id) else {
+            return;
+        };
+        if shown {
+            Notification::did_show(notification, vm);
+        } else {
+            Notification::did_fail_to_show(notification, vm);
+        }
     }
 }
 

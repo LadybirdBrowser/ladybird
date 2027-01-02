@@ -373,12 +373,6 @@ class PerformanceNavigationTiming;
 
 }
 
-namespace Web::NotificationsAPI {
-
-struct NotificationData;
-
-}
-
 namespace Web::PerformanceTimeline {
 
 class PerformanceEntry;

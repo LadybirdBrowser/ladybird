@@ -1566,11 +1566,6 @@ CSSPixelRect Page::request_select_dropdown(HTML::HTMLElement& target, Vector<HTM
     return device_to_css_rect(device_rect);
 }
 
-void Page::receive_notification_report(u64 notification_id, NotificationReport report)
-{
-    web_page_receive_notification_report(m_state, notification_id, report);
-}
-
 void Page::cancel_geolocation_position_request()
 {
     web_page_cancel_geolocation_position_request(m_state);
