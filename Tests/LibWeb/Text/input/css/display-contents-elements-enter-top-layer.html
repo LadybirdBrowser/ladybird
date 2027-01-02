@@ -1,0 +1,65 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    .host {
+        font: 16px/20px monospace;
+    }
+    .contents {
+        display: contents;
+    }
+    dialog,
+    [popover] {
+        border: 0;
+        margin: 0;
+        padding: 0;
+    }
+    .table::before {
+        content: "before";
+        display: table;
+    }
+</style>
+<body></body>
+<script>
+    // An element in the top layer is never "display: contents". So as it enters, its children get a box of their own
+    // around them, and leave the box that they were in.
+    test(() => {
+        const block = "<div>1</div>";
+        const table = `<div class="table">1</div>`;
+        const cases = [
+            ["popover", `<div class="contents" popover>${block}</div>`, e => e.showPopover(), e => e.hidePopover()],
+            [
+                "popover, ::before",
+                `<div class="contents" popover>${table}</div>`,
+                e => e.showPopover(),
+                e => e.hidePopover(),
+            ],
+            ["modal dialog", `<dialog class="contents">${block}</dialog>`, e => e.showModal(), e => e.close()],
+            [
+                "in contents",
+                `<div class="contents"><div class="contents" popover>${block}</div>${block}</div>`,
+                e => e.showPopover(),
+                e => e.hidePopover(),
+            ],
+            ["text", `<div class="contents" popover>text</div>`, e => e.showPopover(), e => e.hidePopover()],
+        ];
+        for (const [name, content, show, hide] of cases) {
+            const host = document.createElement("div");
+            host.className = "host";
+            host.innerHTML = content;
+            document.body.append(host);
+            const element = host.querySelector("dialog, [popover]");
+            const printHeights = label => {
+                host.style.width = host.style.width ? "" : "300px";
+                println(`${name}, ${label}: ${host.offsetHeight} ${element.offsetHeight}`);
+            };
+            printHeights("at first");
+            show(element);
+            host.offsetHeight;
+            printHeights("shown");
+            hide(element);
+            host.offsetHeight;
+            printHeights("hidden");
+            host.remove();
+        }
+    });
+</script>
