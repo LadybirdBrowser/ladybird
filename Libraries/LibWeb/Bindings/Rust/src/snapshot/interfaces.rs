@@ -7,7 +7,8 @@
 //! The objects of interfaces that LibWeb implements in Rust. Those that only show something of a node are not among them,
 //! see `wrappers`.
 //!
-//! For files to have the objects of an interface, its implementation derives Snapshot, and it gets a line in INTERFACES.
+//! For files to have the objects of an interface, its implementation derives Snapshot, and it gets a line in INTERFACES,
+//! which is event() if it inherits from Event.
 //! The record of an object is that of its implementation, and leads to the wrapper that scripts know it by.
 
 use core::cell::RefCell;
@@ -20,15 +21,60 @@ use libsnapshot_rust::{AnyCell, Field, Kind, Loader, Refusal, Rule, SnapshotFiel
 
 use super::wrappers::ReferenceToWrapper;
 use super::{PageLoader, PageWriter};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{
     Interface, InterfaceCell, Ref, Wrapped, fill_object_without_value, wrap_object_without_value,
 };
+use crate::css::media_query_list_event::MediaQueryListEvent;
 use crate::dom::abort_controller::AbortController;
 use crate::dom::abort_signal::AbortSignal;
+use crate::dom::custom_event::CustomEvent;
+use crate::dom::event::{Event, EventInterface, set_interface_of_event};
 use crate::domurl::url::URL;
 use crate::domurl::url_search_params::URLSearchParams;
+use crate::html::before_unload_event::BeforeUnloadEvent;
+use crate::html::close_event::CloseEvent;
+use crate::html::error_event::ErrorEvent;
+use crate::html::hash_change_event::HashChangeEvent;
+use crate::html::message_event::MessageEvent;
+use crate::html::page_transition_event::PageTransitionEvent;
+use crate::html::pop_state_event::PopStateEvent;
+use crate::html::promise_rejection_event::PromiseRejectionEvent;
+use crate::html::submit_event::SubmitEvent;
+use crate::html::toggle_event::ToggleEvent;
+use crate::ui_events::composition_event::CompositionEvent;
+use crate::ui_events::focus_event::FocusEvent;
+use crate::ui_events::input_event::InputEvent;
+use crate::ui_events::keyboard_event::KeyboardEvent;
+use crate::ui_events::mouse_event::MouseEvent;
+use crate::ui_events::pointer_event::PointerEvent;
+use crate::ui_events::ui_event::UIEvent;
+use crate::ui_events::wheel_event::WheelEvent;
+use crate::xhr::progress_event::ProgressEvent;
 
 static INTERFACES: &[SavedInterface] = &[
+    event::<BeforeUnloadEvent>(),
+    event::<CloseEvent>(),
+    event::<CompositionEvent>(),
+    event::<CustomEvent>(),
+    event::<ErrorEvent>(),
+    event::<Event>(),
+    event::<FocusEvent>(),
+    event::<HashChangeEvent>(),
+    event::<InputEvent>(),
+    event::<KeyboardEvent>(),
+    event::<MediaQueryListEvent>(),
+    event::<MessageEvent>(),
+    event::<MouseEvent>(),
+    event::<PageTransitionEvent>(),
+    event::<PointerEvent>(),
+    event::<PopStateEvent>(),
+    event::<ProgressEvent>(),
+    event::<PromiseRejectionEvent>(),
+    event::<SubmitEvent>(),
+    event::<ToggleEvent>(),
+    event::<UIEvent>(),
+    event::<WheelEvent>(),
     interface::<AbortController>(),
     interface::<AbortSignal>(),
     interface::<URL>(),
@@ -42,9 +88,30 @@ pub(super) struct SavedInterface {
     allocate: fn(&RealmLoader<'_>) -> Gc<CellHeader>,
     /// Makes the object that scripts know it by.
     pub(super) wrap: fn(&Vm, Gc<Realm>, Gc<CellHeader>) -> Gc<CellHeader>,
+    /// How many properties that object is made with. They are its first ones, and script can't change them.
+    pub(super) number_of_unforgeable_members: usize,
 }
 
+/// As interface(), for one that inherits from Event.
+const fn event<T: EventInterface + SnapshotField>() -> SavedInterface {
+    let mut interface = interface_with_members::<T>();
+    interface.kind.read = |cell, loader| read_object::<T>(cell, loader, set_interface_of_event);
+    interface.number_of_unforgeable_members = IS_TRUSTED;
+    interface
+}
+
+/// How many members of an event are unforgeable: isTrusted.
+const IS_TRUSTED: usize = 1;
+
 const fn interface<T: Interface + SnapshotField>() -> SavedInterface {
+    assert!(
+        T::UNFORGEABLE_MEMBERS_INTERFACE.is_none(),
+        "files must not have the unforgeable members of an object twice"
+    );
+    interface_with_members::<T>()
+}
+
+const fn interface_with_members<T: Interface + SnapshotField>() -> SavedInterface {
     const STATE: &str = "state";
     const WRAPPER: &str = "wrapper";
     SavedInterface {
@@ -65,21 +132,36 @@ const fn interface<T: Interface + SnapshotField>() -> SavedInterface {
             },
             holds_weakly: false,
             make: |loader| Ok(next_object(loader, T::CELL_CLASS.class())),
-            read: |cell, loader| {
-                PageLoader::of(loader).object_being_read.set(Some(header(cell)));
-                let implementation = T::read(loader)?;
-                // NB: The wrapper comes with a head, from which it was made. This only had the writer come to it.
-                Option::<ReferenceToWrapper>::read(loader)?;
-                // SAFETY: The loader reads the record of each cell once.
-                unsafe { fill_object_without_value(object_at(header(cell)), implementation) };
-                Ok(())
-            },
+            read: |cell, loader| read_object::<T>(cell, loader, |_| ()),
             after_load: |_, _| Ok(()),
         },
         class: T::CELL_CLASS.class(),
         allocate: |loader| loader.allocate_embedder_cell::<Wrapped<T>>().upcast(),
         wrap: |vm, realm, cell| wrap_object_without_value(vm, realm, object_at::<T>(cell)).upcast(),
+        number_of_unforgeable_members: 0,
     }
+}
+
+fn read_object<T: Interface + SnapshotField>(
+    cell: AnyCell,
+    loader: &mut Loader<'_>,
+    complete: fn(&mut T),
+) -> Result<(), Refusal> {
+    PageLoader::of(loader).object_being_read.set(Some(header(cell)));
+    let mut implementation = T::read(loader)?;
+    complete(&mut implementation);
+    if let Some(event_target) = implementation.cpp_parent() {
+        // SAFETY: The implementation has a live event target.
+        let event_target = unsafe { CppEventTarget::from_raw(event_target.as_ptr()) };
+        if !event_target.lacks_owner() {
+            return Err(Refusal::damaged("an object has the event target of something else"));
+        }
+    }
+    // NB: The wrapper comes with a head, from which it was made. This only had the writer come to it.
+    Option::<ReferenceToWrapper>::read(loader)?;
+    // SAFETY: The loader reads the record of each cell once.
+    unsafe { fill_object_without_value(object_at(header(cell)), implementation) };
+    Ok(())
 }
 
 impl PageLoader<'_> {

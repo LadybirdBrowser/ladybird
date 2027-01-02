@@ -14,6 +14,7 @@ use core::mem::offset_of;
 use ak::Utf16String;
 use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixels};
 use libjs_rust::api::{Trace, Vm};
+use libsnapshot_rust::Snapshot;
 use libweb_rust::dom::bindings::{self as dom_bindings, EventCell, EventRef, MouseEventFacts};
 use libweb_rust::dom::cssom_view::{PositionInEventTarget, mouse_event_position_in_target, with_mouse_event_geometry};
 use libweb_rust::dom::direct_getters::{Field, FieldKind, flag16};
@@ -51,26 +52,43 @@ const MODIFIER_SYMBOL: u16 = 1 << 12;
 const MODIFIER_SYMBOL_LOCK: u16 = 1 << 13;
 
 /// The state of a MouseEvent.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, Snapshot)]
 pub(crate) struct MouseEventData {
+    #[snapshot("screenX")]
     pub(super) screen_x: f64,
+    #[snapshot("screenY")]
     pub(super) screen_y: f64,
+    #[snapshot("pageX")]
     pub(super) page_x: f64,
+    #[snapshot("pageY")]
     pub(super) page_y: f64,
+    #[snapshot("clientX")]
     pub(super) client_x: f64,
+    #[snapshot("clientY")]
     pub(super) client_y: f64,
+    #[snapshot("offsetX")]
     pub(super) offset_x: f64,
+    #[snapshot("offsetY")]
     pub(super) offset_y: f64,
+    #[snapshot("movementX")]
     pub(super) movement_x: f64,
+    #[snapshot("movementY")]
     pub(super) movement_y: f64,
+    #[snapshot("layerX")]
     pub(super) layer_x: i32,
+    #[snapshot("layerY")]
     pub(super) layer_y: i32,
+    #[snapshot("button")]
     pub(super) button: i16,
+    #[snapshot("buttons")]
     pub(super) buttons: u16,
+    #[snapshot("modifiers")]
     pub(super) modifiers: u16,
     /// Whether script of a world other than the main one created the event.
+    #[snapshot("created in an isolated world")]
     pub(super) created_in_isolated_world: bool,
     /// Whether the event occurred at a position, unlike one that a click() call makes.
+    #[snapshot("has a position")]
     pub(super) has_position: bool,
 }
 
@@ -156,11 +174,13 @@ impl MouseEventInit {
 }
 
 // https://w3c.github.io/uievents/#interface-mouseevent
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub(crate) struct MouseEvent {
+    #[snapshot("UIEvent")]
     ui_event: UIEvent,
     #[gc(untraced)]
+    #[snapshot("MouseEvent")]
     data: Cell<MouseEventData>,
 }
 
@@ -631,6 +651,7 @@ pub(crate) fn create_click_for_labeled_control(target: &NodeCell, original: &Eve
             pointer,
         )
     };
+    click.event().core().read_creation_time_as_that_of(original.core());
     click.event().core().set_is_trusted(original.core().is_trusted());
     let click = AnyEvent::from(click);
     MouseEvent::of_event(click)

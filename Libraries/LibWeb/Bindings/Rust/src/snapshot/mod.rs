@@ -14,6 +14,7 @@
 //! - `event_targets` has those that are neither nodes nor the window, `listeners` the event listeners of all, and
 //!   `abort_signals` what removes them.
 //! - `document` has the document.
+//! - `fields` has what stands for fields whose types do not say what is in them.
 //! - `window` has the window, `objects_of_window` the objects that it has one of, and `timers` its timers.
 //! - `scripts` has the scripts whose code runs on, and `job_callbacks` what LibWeb keeps with the callbacks of jobs.
 //! - `leftovers` finds what is alive, but that nothing in the file leads to.
@@ -35,6 +36,7 @@ mod abort_signals;
 mod callbacks;
 mod document;
 mod event_targets;
+pub(crate) mod fields;
 mod interfaces;
 pub(crate) mod job_callbacks;
 mod leftovers;
@@ -208,6 +210,7 @@ static EMBEDDER: Embedder = Embedder {
     finish_loading: |loader| {
         let page = PageLoader::of_realm_loader(loader);
         page.objects_of_interfaces.refuse_objects_without_record()?;
+        event_targets::refuse_event_targets_without_owner(page)?;
         page.run_stages()
     },
 };

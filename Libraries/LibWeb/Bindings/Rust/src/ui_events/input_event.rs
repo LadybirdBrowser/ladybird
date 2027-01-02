@@ -10,6 +10,7 @@ use core::mem::offset_of;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{MarkedVec, Trace, Vm};
+use libsnapshot_rust::Snapshot;
 
 use super::ui_event::{UIEvent, UIEventInit};
 use crate::bindings::WebIdlResult;
@@ -38,15 +39,21 @@ pub(crate) struct InputEventInit<'vm> {
 }
 
 // https://w3c.github.io/uievents/#inputevent
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub(crate) struct InputEvent {
+    #[snapshot("UIEvent")]
     ui_event: UIEvent,
+    #[snapshot("data")]
     data: Option<Utf16String>,
     #[gc(untraced)]
+    #[snapshot("isComposing")]
     is_composing: bool,
+    #[snapshot("inputType")]
     input_type: Utf16FlyString,
+    #[snapshot("dataTransfer")]
     data_transfer: Option<Ref<DataTransfer>>,
+    #[snapshot("target ranges")]
     target_ranges: Vec<Ref<StaticRange>>,
 }
 

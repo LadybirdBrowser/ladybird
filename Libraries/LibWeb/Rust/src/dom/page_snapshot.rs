@@ -6,6 +6,7 @@
 
 //! The DOM as the file of a saved page has it, see crate::snapshot of the bindings.
 
+pub mod reference_to_node;
 pub mod saved_document;
 pub mod saved_listeners;
 pub mod saved_node;
@@ -17,8 +18,9 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libsnapshot_rust::field::AtRest;
-use libsnapshot_rust::{SnapshotInParts, Writer};
+use libsnapshot_rust::{Loader, Refusal, SnapshotField, SnapshotInParts, Wire, Writer};
 
+use super::event_target::{EventTargetCell, EventTargetMember};
 use super::node_class::NodeClassId;
 use super::node_core::{ElementMember, NodeMember, OptionalSharedField, ShadowRootMember};
 use super::node_objects::node_objects;
@@ -28,9 +30,10 @@ use super::prefix::{
     prefix_of,
 };
 use super::slots::NodeListField;
-use super::strings::{OptionalStringField, StringField};
+use super::strings::{FlyStringField, OptionalStringField, StringField};
 use super::trace::{ForeignCellMember, InterfaceObjectMember, WrappableMember};
 use super::weak_cells::WeakCoreListField;
+use reference_to_node::{KIND_OF_DOCUMENT, KIND_OF_OTHER_NODES};
 
 /// The node that the cell is, if it is one. `foreign_type` is what its block says about the type of its cells.
 ///
@@ -87,6 +90,7 @@ macro_rules! at_rest_without_value {
 
 at_rest_without_value! {
     ElementMember,
+    EventTargetMember,
     ForeignCellMember,
     InterfaceObjectMember,
     NodeMember,
@@ -116,5 +120,57 @@ impl AtRest for NodeListField {
 impl AtRest for WeakCoreListField {
     fn is_at_rest(&self) -> bool {
         self.is_empty()
+    }
+}
+
+impl SnapshotField for FlyStringField {
+    fn wire() -> Wire {
+        ak::Utf16FlyString::wire()
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        self.to_fly_string().write(writer);
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        ak::Utf16FlyString::read(loader).map(Self::from_owned)
+    }
+}
+
+/// What the bindings call the kinds of cells that are event targets but not nodes.
+pub const KIND_OF_EVENT_TARGETS: &str = "EventTarget";
+pub const KIND_OF_WINDOW: &str = "Window";
+const KINDS_THAT_ARE_EVENT_TARGETS: [&str; 4] = [
+    KIND_OF_DOCUMENT,
+    KIND_OF_EVENT_TARGETS,
+    KIND_OF_OTHER_NODES,
+    KIND_OF_WINDOW,
+];
+
+/// Reads a reference to a cell that is an event target.
+pub fn read_event_target(loader: &mut Loader<'_>) -> Result<NonNull<EventTargetCell>, Refusal> {
+    let (cell, kind) = loader.read_reference()?;
+    match KINDS_THAT_ARE_EVENT_TARGETS.contains(&kind.name) {
+        true => Ok(cell.cast()),
+        false => Err(Refusal::damaged("an event target is of another kind")),
+    }
+}
+
+impl SnapshotField for EventTargetMember {
+    fn wire() -> Wire {
+        Wire::optional(Wire::Reference)
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        writer.write_boolean(self.is_some());
+        if let Some(target) = self.get() {
+            // SAFETY: What has the field keeps the target alive.
+            unsafe { writer.write_reference(target.cast()) };
+        }
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        let target = loader.read_boolean()?.then(|| read_event_target(loader)).transpose()?;
+        Ok(Self::of_cell(target))
     }
 }

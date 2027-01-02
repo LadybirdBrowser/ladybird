@@ -146,6 +146,11 @@ impl CppEventTarget {
         unsafe { RustEventTargetCore::of(self.0.non_null()) }
     }
 
+    /// Whether set_owner() has to be called for it.
+    pub(crate) fn lacks_owner(&self) -> bool {
+        self.has_flag(EVENT_TARGET_IS_RUST_EVENT_TARGET) && !self.rust_event_target_core().has_owner()
+    }
+
     pub(super) fn set_owner<T: Interface>(&self, owner: Ref<T>) {
         let steps: &'static EventTargetOwnerSteps = &OwnerStepsOf::<T>::STEPS;
         let owner = NonNull::new(cell_into_abi(owner)).expect("the owner has a cell");

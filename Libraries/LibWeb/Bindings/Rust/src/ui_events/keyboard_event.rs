@@ -13,6 +13,7 @@ use core::mem::offset_of;
 use ak::{Utf16FlyString, Utf16String};
 use libcompositing_rust::ipc_types::Web_UIEvents_KeyCode as KeyCode;
 use libjs_rust::api::{Trace, Vm};
+use libsnapshot_rust::Snapshot;
 use libweb_rust::dom::bindings::{
     EventCell, PlatformKeyboardEvent, UserInputEventType, event_target_of_node, produces_keypress,
 };
@@ -622,8 +623,8 @@ fn get_event_location(platform_key: KeyCode, modifiers: u32) -> u32 {
 /// answers for, https://w3c.github.io/uievents/#dictdef-eventmodifierinit
 ///
 /// NB: One bit each, as a KeyboardEvent keeps them all and few are ever set.
-#[derive(Clone, Copy, Default)]
-struct OtherModifiers(u16);
+#[derive(Clone, Copy, Default, Snapshot)]
+struct OtherModifiers(#[snapshot("bits")] u16);
 
 impl OtherModifiers {
     const ALT_GRAPH: u16 = 1 << 0;
@@ -670,33 +671,46 @@ impl OtherModifiers {
 }
 
 // https://w3c.github.io/uievents/#interface-keyboardevent
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub(crate) struct KeyboardEvent {
+    #[snapshot("UIEvent")]
     ui_event: UIEvent,
     #[gc(untraced)]
+    #[snapshot("key")]
     key: RefCell<Utf16String>,
     #[gc(untraced)]
+    #[snapshot("code")]
     code: Utf16FlyString,
     #[gc(untraced)]
+    #[snapshot("location")]
     location: Cell<u32>,
     #[gc(untraced)]
+    #[snapshot("ctrlKey")]
     ctrl_key: Cell<bool>,
     #[gc(untraced)]
+    #[snapshot("shiftKey")]
     shift_key: Cell<bool>,
     #[gc(untraced)]
+    #[snapshot("altKey")]
     alt_key: Cell<bool>,
     #[gc(untraced)]
+    #[snapshot("metaKey")]
     meta_key: Cell<bool>,
     #[gc(untraced)]
+    #[snapshot("other modifiers")]
     other_modifiers: OtherModifiers,
     #[gc(untraced)]
+    #[snapshot("repeat")]
     repeat: bool,
     #[gc(untraced)]
+    #[snapshot("isComposing")]
     is_composing: Cell<bool>,
     #[gc(untraced)]
+    #[snapshot("keyCode")]
     key_code: Cell<u32>,
     #[gc(untraced)]
+    #[snapshot("charCode")]
     char_code: u32,
 }
 

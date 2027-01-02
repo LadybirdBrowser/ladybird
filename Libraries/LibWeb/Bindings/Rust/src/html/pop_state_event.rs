@@ -9,6 +9,7 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
+use libsnapshot_rust::Snapshot;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
@@ -24,11 +25,14 @@ pub(crate) struct PopStateEventInit {
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#popstateevent
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub(crate) struct PopStateEvent {
+    #[snapshot("Event")]
     event: Event,
+    #[snapshot("state")]
     state: StoredValue,
+    #[snapshot("hasUAVisualTransition")]
     has_ua_visual_transition: bool,
 }
 

@@ -32,7 +32,7 @@ use super::node_core::NodePointer;
 use super::node_ref::NodeRef;
 use super::prefix::EventTargetPrefix;
 use super::rare_data::free_rare_state;
-use super::trace::ForeignCellMember;
+use super::trace::{ForeignCellMember, member_cell_address};
 use crate::stage::MainThread;
 
 /// A field that holds an event target or null, laid out as C++'s GC::Member<DOM::EventTarget>, which is what C++ sees it
@@ -305,6 +305,10 @@ impl RustEventTargetCore {
         self.owner_steps.0.get().expect("the event target has an owner")
     }
 
+    pub fn has_owner(&self) -> bool {
+        self.owner.get().is_some()
+    }
+
     /// # Safety
     ///
     /// `owner` must be the start of a live cell that the functions of `steps` take.
@@ -478,6 +482,16 @@ impl EventTargetMember {
     #[inline(always)]
     pub(super) fn new(target: Option<EventTargetRef>) -> Self {
         Self(Cell::new(target.map_or(0, EventTargetRef::compressed)))
+    }
+
+    /// As new(), for the cell of an event target.
+    pub(super) fn of_cell(cell: Option<NonNull<EventTargetCell>>) -> Self {
+        Self::new(cell.map(|cell| EventTargetRef { cell }))
+    }
+
+    /// The start of the cell that the field holds.
+    pub(super) fn get(&self) -> Option<NonNull<EventTargetCell>> {
+        member_cell_address(self.0.get()).map(NonNull::cast)
     }
 
     /// Stores `target`, or null, as GC::Member's assignment does, through the write barrier hook.

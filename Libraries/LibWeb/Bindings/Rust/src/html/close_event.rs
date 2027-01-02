@@ -10,6 +10,7 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
+use libsnapshot_rust::Snapshot;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
@@ -27,14 +28,18 @@ pub(crate) struct CloseEventInit {
 }
 
 // https://websockets.spec.whatwg.org/#the-closeevent-interface
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub(crate) struct CloseEvent {
+    #[snapshot("Event")]
     event: Event,
     #[gc(untraced)]
+    #[snapshot("wasClean")]
     was_clean: bool,
     #[gc(untraced)]
+    #[snapshot("code")]
     code: u16,
+    #[snapshot("reason")]
     reason: UsvString,
 }
 

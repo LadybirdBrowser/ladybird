@@ -9,6 +9,7 @@
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{Trace, Vm};
+use libsnapshot_rust::Snapshot;
 use libweb_rust::dom::event::EventRef;
 use libweb_rust::dom::node::NodeCell;
 
@@ -20,6 +21,7 @@ use crate::bindings::world::BrandedCallContext;
 use crate::css::css_rule::wrap_cpp_cell;
 use crate::dom::event::inherits_event;
 use crate::dom::event::{AnyEvent, Event, EventInit};
+use crate::snapshot::fields::SavedElement;
 
 /// The dictionary ToggleEventInit of HTML/ToggleEvent.idl.
 pub(crate) struct ToggleEventInit {
@@ -30,12 +32,16 @@ pub(crate) struct ToggleEventInit {
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#toggleevent
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub(crate) struct ToggleEvent {
+    #[snapshot("Event")]
     event: Event,
+    #[snapshot("oldState")]
     old_state: Utf16String,
+    #[snapshot("newState")]
     new_state: Utf16String,
+    #[snapshot("source", with = Option<SavedElement>)]
     source: Option<CppCell>,
 }
 

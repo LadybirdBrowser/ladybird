@@ -12,6 +12,7 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, MarkedVec, Must, Object, Trace, Value, Vm};
+use libsnapshot_rust::{Loader, Refusal, Snapshot, StandsFor, Writer};
 use liburl_rust::origin::Origin;
 
 use crate::bindings::WebIdlResult;
@@ -23,11 +24,12 @@ use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 use crate::html::message_port::MessagePort;
 use crate::service_worker::service_worker::ServiceWorker;
+use crate::snapshot::fields::SavedWindowProxy;
 
 /// The union MessageEventSource of HTML/MessageEvent.idl, whose members the bindings convert.
-#[derive(Clone, Copy, Trace)]
+#[derive(Clone, Copy, Snapshot, Trace)]
 pub(crate) enum MessageEventSource {
-    WindowProxy(CppInterface),
+    WindowProxy(#[snapshot(with = SavedWindowProxy)] CppInterface),
     MessagePort(Ref<MessagePort>),
     ServiceWorker(Ref<ServiceWorker>),
 }
@@ -58,29 +60,59 @@ impl<'vm> MessageEventInit<'vm> {
 
 // https://html.spec.whatwg.org/multipage/comms.html#concept-messageevent-origin
 // Each MessageEvent has an origin (an origin, a string, or null), initially null.
+#[derive(Snapshot)]
 enum MessageEventOrigin {
-    Origin(Origin),
+    Origin(#[snapshot(with = SerializedOrigin)] Origin),
     String(UsvString),
     Null,
 }
 
-#[derive(Trace)]
+/// An origin that is a tuple.
+#[derive(Snapshot)]
+struct SerializedOrigin(#[snapshot("serialization")] String);
+
+impl StandsFor<Origin> for SerializedOrigin {
+    fn of(origin: &Origin, writer: &mut Writer<'_>) -> Self {
+        if !matches!(origin, Origin::Tuple { domain: None, .. }) {
+            writer.refuse("a message from an opaque origin, or from one with a domain");
+        }
+        Self(origin.serialize())
+    }
+
+    fn into_field(self, _: &mut Loader<'_>) -> Result<Origin, Refusal> {
+        let url = liburl_rust::basic_parse(&self.0, liburl_rust::BasicParseOptions::new());
+        let origin = url
+            .map(|url| url.origin())
+            .filter(|origin| origin.serialize() == self.0);
+        origin.ok_or_else(|| Refusal::damaged("an origin is none"))
+    }
+}
+
+#[derive(Snapshot, Trace)]
 struct MessageEventState {
+    #[snapshot("data")]
     data: StoredValue,
     #[gc(untraced)]
+    #[snapshot("origin")]
     origin: MessageEventOrigin,
     #[gc(untraced)]
+    #[snapshot("lastEventId")]
     last_event_id: Utf16String,
+    #[snapshot("source")]
     source: Option<MessageEventSource>,
+    #[snapshot("ports")]
     ports: Vec<Ref<MessagePort>>,
 }
 
 // https://html.spec.whatwg.org/multipage/comms.html#messageevent
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub(crate) struct MessageEvent {
+    #[snapshot("Event")]
     event: Event,
+    #[snapshot("MessageEvent")]
     state: GcRefCell<MessageEventState>,
+    #[snapshot(refused = "the array that the ports attribute of a MessageEvent has returned")]
     ports_arrays: WorldEntries<Object>,
 }
 

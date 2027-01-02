@@ -10,6 +10,7 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, RecordedCell, Trace, Vm};
+use libsnapshot_rust::Snapshot;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
@@ -25,13 +26,17 @@ pub(crate) struct PromiseRejectionEventInit {
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#promiserejectionevent
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub(crate) struct PromiseRejectionEvent {
+    #[snapshot("Event")]
     event: Event,
+    #[snapshot("promise")]
     promise: StoredValue,
+    #[snapshot("reason")]
     reason: StoredValue,
     /// The realm of the wrapper world whose listeners alone the event is dispatched to, if it is for one world.
+    #[snapshot(refused = "an event for one wrapper world")]
     world_realm: RecordedCell<Option<Gc<Realm>>>,
 }
 

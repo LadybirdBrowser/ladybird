@@ -10,6 +10,7 @@ use core::cell::RefCell;
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
+use libsnapshot_rust::Snapshot;
 use libweb_rust::dom::bindings::{EventRef, UserInputEventType};
 use libweb_rust::dom::event::EventKind;
 use libweb_rust::dom::node::NodeCell;
@@ -28,11 +29,13 @@ pub(crate) struct CompositionEventInit {
 }
 
 // https://w3c.github.io/uievents/#interface-compositionevent
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub(crate) struct CompositionEvent {
+    #[snapshot("UIEvent")]
     ui_event: UIEvent,
     #[gc(untraced)]
+    #[snapshot("data")]
     data: RefCell<Utf16String>,
 }
 

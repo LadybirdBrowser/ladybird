@@ -17,6 +17,8 @@ use core::ptr::NonNull;
 
 use libgc_api::Trace;
 use libgc_api::visitor::EdgeStores;
+use libsnapshot_rust::Snapshot;
+use libsnapshot_rust::field::AtRest;
 
 use super::direct_getters::{Field, FieldKind, member};
 use super::event_target::EventTargetMember;
@@ -149,6 +151,9 @@ pub struct EventPath {
     event_kind: EventKind,
     /// Also in the padding. A synthetic click may carry an input time from before its own document existed.
     use_current_document_timing: Cell<bool>,
+    /// Also in the padding. The event of a page that was saved has its timeStamp in place of the time of its creation,
+    /// which was one of another clock.
+    has_time_stamp_of_loaded_page: Cell<bool>,
 }
 
 // SAFETY: Visits the targets of every item of the path, and every touch target of it, in place.
@@ -177,6 +182,27 @@ unsafe impl Trace for EventPath {
 }
 
 impl EventPath {
+    fn new(event_kind: EventKind) -> Self {
+        Self {
+            items: Cell::new(core::ptr::null_mut()),
+            size: Cell::new(0),
+            capacity: Cell::new(0),
+            touch_targets: Cell::new(core::ptr::null_mut()),
+            touch_target_count: Cell::new(0),
+            event_kind,
+            use_current_document_timing: Cell::new(false),
+            has_time_stamp_of_loaded_page: Cell::new(false),
+        }
+    }
+
+    /// NB: The bindings know the interface of the event, and so its kind, see EventCore::set_kind().
+    fn of_event_of_loaded_page() -> Self {
+        Self {
+            has_time_stamp_of_loaded_page: Cell::new(true),
+            ..Self::new(EventKind::Other)
+        }
+    }
+
     /// The items, as they are when asked, for as long as the path is borrowed, during which nothing may call into C++.
     #[inline(always)]
     pub(super) fn items(&self) -> &[EventPathItem] {
@@ -305,6 +331,12 @@ pub enum EventKind {
 #[repr(transparent)]
 pub struct TouchTargetList(RawBuffer<EventTargetMember>);
 
+impl AtRest for TouchTargetList {
+    fn is_at_rest(&self) -> bool {
+        self.0.len() == 0
+    }
+}
+
 // SAFETY: Visits every touch target in place.
 unsafe impl Trace for TouchTargetList {
     #[inline]
@@ -350,46 +382,64 @@ impl TouchTargetList {
 }
 
 /// https://dom.spec.whatwg.org/#concept-event
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub struct EventCore {
     /// https://dom.spec.whatwg.org/#event-target
+    #[snapshot("target")]
     target: EventTargetMember,
     /// https://dom.spec.whatwg.org/#event-relatedtarget
+    #[snapshot("relatedTarget")]
     related_target: EventTargetMember,
     /// https://dom.spec.whatwg.org/#dom-event-currenttarget
+    #[snapshot(waits_for = "an event that is dispatched", init = EventTargetMember::null())]
     current_target: EventTargetMember,
     /// One of the EVENT_PHASE_* values.
     /// https://dom.spec.whatwg.org/#dom-event-eventphase
+    #[snapshot(waits_for = "an event that is dispatched")]
     event_phase: Cell<u8>,
     /// https://dom.spec.whatwg.org/#dom-event-bubbles
+    #[snapshot("bubbles")]
     bubbles: Cell<bool>,
     /// https://dom.spec.whatwg.org/#dom-event-cancelable
+    #[snapshot("cancelable")]
     cancelable: Cell<bool>,
     /// https://dom.spec.whatwg.org/#stop-propagation-flag
+    #[snapshot("stop propagation flag")]
     stop_propagation: Cell<bool>,
     /// https://dom.spec.whatwg.org/#stop-immediate-propagation-flag
+    #[snapshot("stop immediate propagation flag")]
     stop_immediate_propagation: Cell<bool>,
     /// https://dom.spec.whatwg.org/#canceled-flag
+    #[snapshot("canceled flag")]
     canceled: Cell<bool>,
     /// https://dom.spec.whatwg.org/#in-passive-listener-flag
+    #[snapshot(waits_for = "an event that is dispatched")]
     in_passive_listener: Cell<bool>,
     /// https://dom.spec.whatwg.org/#composed-flag
+    #[snapshot("composed flag")]
     composed: Cell<bool>,
     /// https://dom.spec.whatwg.org/#initialized-flag
+    #[snapshot("initialized flag")]
     initialized: Cell<bool>,
     /// https://dom.spec.whatwg.org/#dispatch-flag
+    #[snapshot(waits_for = "an event that is dispatched")]
     dispatch: Cell<bool>,
     /// https://dom.spec.whatwg.org/#dom-event-istrusted
+    #[snapshot("isTrusted")]
     is_trusted: Cell<bool>,
     /// Whether only the listeners of one wrapper world see the event.
+    #[snapshot(waits_for = "an event for one wrapper world")]
     is_for_one_world: Cell<bool>,
     /// https://dom.spec.whatwg.org/#event-path
+    #[snapshot(made_again = "by a dispatch, during which no page is saved", init = EventPath::of_event_of_loaded_page())]
     path: EventPath,
     /// https://dom.spec.whatwg.org/#dom-event-type
     #[gc(untraced)]
+    #[snapshot("type")]
     r#type: FlyStringField,
     /// https://dom.spec.whatwg.org/#event-touch-target-list
+    #[snapshot(waits_for = "an event of touches", init = TouchTargetList(RawBuffer::new()))]
     touch_target_list: TouchTargetList,
 }
 
@@ -430,15 +480,7 @@ impl EventCore {
             dispatch: Cell::new(false),
             is_trusted: Cell::new(false),
             is_for_one_world: Cell::new(false),
-            path: EventPath {
-                items: Cell::new(core::ptr::null_mut()),
-                size: Cell::new(0),
-                capacity: Cell::new(0),
-                touch_targets: Cell::new(core::ptr::null_mut()),
-                touch_target_count: Cell::new(0),
-                event_kind: kind,
-                use_current_document_timing: Cell::new(false),
-            },
+            path: EventPath::new(kind),
             r#type: FlyStringField::from_owned(r#type),
             touch_target_list: TouchTargetList(RawBuffer::new()),
         }
@@ -467,6 +509,21 @@ impl EventCore {
     #[inline(always)]
     pub fn kind(&self) -> EventKind {
         self.path.event_kind
+    }
+
+    /// For the bindings, which make the event of a page that is loaded without a kind.
+    pub fn set_kind(&mut self, kind: EventKind) {
+        self.path.event_kind = kind;
+    }
+
+    pub fn has_time_stamp_of_loaded_page(&self) -> bool {
+        self.path.has_time_stamp_of_loaded_page.get()
+    }
+
+    /// For an event that was made with the creation time of `original`.
+    pub fn read_creation_time_as_that_of(&self, original: &EventCore) {
+        let has_time_stamp = original.has_time_stamp_of_loaded_page();
+        self.path.has_time_stamp_of_loaded_page.set(has_time_stamp);
     }
 
     pub fn use_current_document_timing(&self) {
@@ -771,6 +828,7 @@ const _: () = assert!(offset_of!(EventPath, touch_targets) == 16);
 const _: () = assert!(offset_of!(EventPath, touch_target_count) == 24);
 const _: () = assert!(offset_of!(EventPath, event_kind) == 28);
 const _: () = assert!(offset_of!(EventPath, use_current_document_timing) == 29);
+const _: () = assert!(offset_of!(EventPath, has_time_stamp_of_loaded_page) == 30);
 const _: () = assert!(size_of::<EventCore>() == 80 && align_of::<EventCore>() == 8);
 const _: () = assert!(offset_of!(EventCore, target) == 0);
 const _: () = assert!(offset_of!(EventCore, related_target) == 4);

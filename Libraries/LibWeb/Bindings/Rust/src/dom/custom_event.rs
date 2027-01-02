@@ -10,6 +10,7 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{RecordedCell, Trace, Value, Vm};
+use libsnapshot_rust::Snapshot;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
@@ -24,11 +25,13 @@ pub(crate) struct CustomEventInit {
 }
 
 // https://dom.spec.whatwg.org/#customevent
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub(crate) struct CustomEvent {
+    #[snapshot("Event")]
     event: Event,
     // https://dom.spec.whatwg.org/#dom-customevent-initcustomevent-type-bubbles-cancelable-detail-detail
+    #[snapshot("detail")]
     detail: RecordedCell<StoredValue>,
 }
 

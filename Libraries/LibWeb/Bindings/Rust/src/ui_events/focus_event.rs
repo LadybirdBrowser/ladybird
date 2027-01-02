@@ -8,6 +8,7 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
+use libsnapshot_rust::Snapshot;
 use libweb_rust::dom::bindings::event_target_of_node;
 use libweb_rust::dom::dispatch::FocusEventType;
 use libweb_rust::dom::event::EventKind;
@@ -32,9 +33,10 @@ pub(crate) struct FocusEventInit {
 }
 
 // https://w3c.github.io/uievents/#interface-focusevent
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub(crate) struct FocusEvent {
+    #[snapshot("UIEvent")]
     ui_event: UIEvent,
 }
 

@@ -13,6 +13,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::collections::HashMap;
 
+use libjs_rust::api::snapshot::object::write_object;
 use libjs_rust::api::snapshot::{KindWithHead, RealmLoader, header, next_cell};
 use libjs_rust::api::{CellHeader, Gc, Object, PropertyKey, Realm, Vm, host_data_of, wrappable_of};
 use libsnapshot_rust::stream::{ByteReader, ByteWriter};
@@ -72,7 +73,7 @@ static WRAPPER: Kind = Kind {
         let subject = Subject::of(PageWriter::of(writer), object).expect("rule_of() refuses any other");
         writer.enter_field(SUBJECT);
         write_reference(subject.cell(), writer);
-        object.write_state(writer);
+        write_object(&object, subject.number_of_unforgeable_members(), writer);
     },
     holds_weakly: false,
     make: |loader| next_cell(loader, &WRAPPER),
@@ -136,6 +137,13 @@ impl Subject {
         match self {
             Self::Node(node) | Self::AttributeOfNode(node, _) => nodes::cell_of(node.cell()),
             Self::ObjectOfInterface(cell) | Self::EventTarget(cell) => *cell,
+        }
+    }
+
+    fn number_of_unforgeable_members(&self) -> usize {
+        match self {
+            Self::ObjectOfInterface(cell) => interface_of(*cell).map_or(0, |own| own.number_of_unforgeable_members),
+            Self::Node(_) | Self::AttributeOfNode(..) | Self::EventTarget(_) => 0,
         }
     }
 
@@ -349,6 +357,10 @@ impl NumberedCells {
         let mut cells = self.cells.borrow_mut();
         self.numbers.borrow_mut().insert(cell, cells.len() as u64);
         cells.push(cell);
+    }
+
+    pub(super) fn any(&self, is: impl FnMut(Gc<CellHeader>) -> bool) -> bool {
+        self.cells.borrow().iter().copied().any(is)
     }
 
     fn write(&self, cell: Gc<CellHeader>, output: &mut ByteWriter) {

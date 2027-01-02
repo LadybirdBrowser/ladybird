@@ -287,26 +287,7 @@ unsafe impl Snapshot for Object {
     }
 
     fn write_state(&self, writer: &mut Writer<'_>) {
-        let context = RealmWriter::of(writer);
-        if self.shape().realm() != context.realm {
-            writer.refuse("an object of another realm");
-        }
-        if !has_marks_that_loading_gives(self) {
-            writer.refuse(format!("loading does not make the flags of this {}", self.class().name));
-        }
-        writer.enter_field("[[Prototype]]");
-        self.prototype().write(writer);
-        writer.write_boolean(self.extensible());
-        writer.write_boolean(self.has_parameter_map());
-        writer.write_boolean(self.shape().is_dictionary());
-        writer.enter_field("properties");
-        let keys = named_keys(context.defer_gc, self);
-        writer.write_unsigned(keys.len() as u64);
-        for key in keys.iter() {
-            write_property(self, key, writer);
-        }
-        writer.enter_field("elements");
-        write_elements(self, writer);
+        write_object(self, 0, writer);
     }
 
     unsafe fn read_state(this: *mut Self, loader: &mut Loader<'_>) -> Result<(), Refusal> {
@@ -347,6 +328,35 @@ unsafe impl Snapshot for Object {
     fn after_load(&self, _: &mut Loader<'_>) -> Result<(), Refusal> {
         Ok(())
     }
+}
+
+/// Object::write_state() for an object that is made with some properties, which are its first ones for as long as it
+/// lives. The loader has to get an object with the same.
+pub fn write_object(object: &Object, number_of_properties_it_is_made_with: usize, writer: &mut Writer<'_>) {
+    let context = RealmWriter::of(writer);
+    if object.shape().realm() != context.realm {
+        writer.refuse("an object of another realm");
+    }
+    if !has_marks_that_loading_gives(object) {
+        writer.refuse(format!(
+            "loading does not make the flags of this {}",
+            object.class().name
+        ));
+    }
+    writer.enter_field("[[Prototype]]");
+    object.prototype().write(writer);
+    writer.write_boolean(object.extensible());
+    writer.write_boolean(object.has_parameter_map());
+    writer.write_boolean(object.shape().is_dictionary());
+    writer.enter_field("properties");
+    let keys = named_keys(context.defer_gc, object);
+    let keys = &keys[number_of_properties_it_is_made_with..];
+    writer.write_unsigned(keys.len() as u64);
+    for key in keys {
+        write_property(object, key, writer);
+    }
+    writer.enter_field("elements");
+    write_elements(object, writer);
 }
 
 /// The "length" of an array is not in the list of its properties. It comes last, as adding an element can make it larger.

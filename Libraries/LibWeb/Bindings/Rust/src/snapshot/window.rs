@@ -9,6 +9,7 @@
 use ak::Utf16String;
 use libjs_rust::api::{CellHeader, Gc, Realm, Value};
 use libsnapshot_rust::{AnyCell, Kind, Loader, Refusal, Snapshot, SnapshotInParts, Writer};
+use libweb_rust::dom::page_snapshot::KIND_OF_WINDOW;
 use libweb_rust::html::environments::refuse_what_files_lack_of_settings_object;
 use libweb_rust::html::window::WindowPrefix;
 
@@ -61,7 +62,7 @@ pub(crate) struct SavedWindow {
 }
 
 impl SavedCell for SavedWindow {
-    const NAME: &'static str = "Window";
+    const NAME: &'static str = KIND_OF_WINDOW;
     /// NB: The page has only one window.
     type Cell = ();
 

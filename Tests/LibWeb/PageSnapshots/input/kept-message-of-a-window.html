@@ -1,0 +1,20 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Message that script holds</title>
+<script>
+    let message;
+    addEventListener("message", event => (message = event), { once: true });
+    function isReadyFor(step) {
+        return step !== "save" || message;
+    }
+    function beforeSave() {
+        postMessage({ sent: [1, 2] }, location.origin);
+    }
+    function afterLoad() {
+        return {
+            message: [message.type, message.isTrusted, message.data.sent, message.lastEventId],
+            "its origin": message.origin === location.origin && message.origin.startsWith("http:"),
+            "its source": [message.source === window, message.target === window, message.ports.length],
+        };
+    }
+</script>

@@ -13,17 +13,18 @@ use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::snapshot::{KindWithHead, header, next_cell};
 use libjs_rust::api::{CellHeader, Gc, block_class_pointer_at};
 use libsnapshot_rust::stream::{ByteReader, ByteWriter};
-use libsnapshot_rust::{AnyCell, Kind, Loader, Refusal, Rule, Snapshot, SnapshotField, Wire, Writer};
+use libsnapshot_rust::{AnyCell, Kind, Loader, Refusal, Rule, Snapshot, Writer};
 use libweb_rust::dom::loaded_page::{append_attributes, append_child, insert_children};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_ref::NodeRef;
+use libweb_rust::dom::page_snapshot::reference_to_node::{KIND_OF_OTHER_NODES, ReferenceToNode};
 use libweb_rust::dom::page_snapshot::saved_node::{NodeToMake, SavedElement};
 use libweb_rust::dom::page_snapshot::{node_of_cell, refuse_what_files_lack_of_node};
 
 use super::document::DOCUMENT;
 use super::listeners::SavedListeners;
 use super::wrappers::ReferenceToWrapper;
-use super::{PageLoader, PageWriter, SavedCell, Stage, kind_of, write_reference};
+use super::{PageLoader, PageWriter, SavedCell, Stage, kind_of};
 use crate::bindings::world::on_main_thread;
 use crate::bindings::wrapper::preserve_wrapper_and_allow_cached_additions;
 
@@ -87,7 +88,7 @@ struct SavedNode {
 }
 
 impl SavedCell for SavedNode {
-    const NAME: &'static str = "Node";
+    const NAME: &'static str = KIND_OF_OTHER_NODES;
     type Cell = NodeRef;
 
     fn cell_from(cell: AnyCell) -> NodeRef {
@@ -230,26 +231,6 @@ fn put_together(page: &PageLoader<'_>, TreeToPutTogether { root, tree }: TreeToP
     }
     let is_complete = ancestors.iter().all(|(_, missing)| *missing == 0);
     is_complete && (children_of_root.is_empty() || insert_children(cx(), root.cell(), &children_of_root))
-}
-
-/// NB: The file refers to the nodes by their cells, so the one that is read may have no state yet.
-#[derive(Clone, Copy)]
-pub(super) struct ReferenceToNode(pub(super) NodeRef);
-
-impl SnapshotField for ReferenceToNode {
-    fn wire() -> Wire {
-        Wire::Reference
-    }
-
-    fn write(&self, writer: &mut Writer<'_>) {
-        write_reference(cell_of(self.0.cell()), writer);
-    }
-
-    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
-        let (cell, _): (AnyCell, _) = loader.read_reference()?;
-        let node = as_node(header(cell)).map(Self);
-        node.ok_or_else(|| Refusal::damaged("a reference to a node leads to something else"))
-    }
 }
 
 mod type_of_node {

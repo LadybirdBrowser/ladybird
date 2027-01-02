@@ -14,13 +14,13 @@ use core::ptr::NonNull;
 use libjs_rust::api::snapshot::{KindWithHead, header, next_cell};
 use libjs_rust::api::{CellHeader, Gc};
 use libsnapshot_rust::{AnyCell, Kind, Loader, Refusal, Rule, Snapshot, SnapshotField, Wire, Writer};
+use libweb_rust::dom::page_snapshot::{KIND_OF_EVENT_TARGETS, read_event_target};
 
 use super::interfaces::interface_of;
 use super::listeners::SavedListeners;
-use super::window::WINDOW;
 use super::wrappers::ReferenceToWrapper;
 use super::{
-    PageLoader, PageWriter, SavedCell, is_cpp_cell, kind_of, name_of_cell, nodes, objects_of_window, write_reference,
+    PageLoader, PageWriter, SavedCell, is_cpp_cell, kind_of, name_of_cell, objects_of_window, write_reference,
 };
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::wrapper::preserve_wrapper_and_allow_cached_additions;
@@ -93,6 +93,15 @@ pub(super) const EVENT_TARGET_WITH_HEAD: KindWithHead = KindWithHead {
     },
 };
 
+/// To be called when every record has been read, and so each object of an interface has its event target.
+pub(super) fn refuse_event_targets_without_owner(page: &PageLoader<'_>) -> Result<(), Refusal> {
+    let lacks_owner = |cell: Gc<CellHeader>| event_target_at(cell.as_non_null().cast()).lacks_owner();
+    match page.event_targets.any(lacks_owner) {
+        true => Err(Refusal::damaged("no object has an event target that one should have")),
+        false => Ok(()),
+    }
+}
+
 /// An event target that has this kind.
 fn event_target_at(cell: NonNull<c_void>) -> CppEventTarget {
     // SAFETY: rule_of() and the loader give the kind to event targets only.
@@ -111,7 +120,7 @@ struct SavedEventTarget {
 }
 
 impl SavedCell for SavedEventTarget {
-    const NAME: &'static str = "EventTarget";
+    const NAME: &'static str = KIND_OF_EVENT_TARGETS;
     type Cell = NonNull<c_void>;
 
     fn cell_from(cell: AnyCell) -> NonNull<c_void> {
@@ -179,11 +188,7 @@ impl SnapshotField for CppEventTarget {
     }
 
     fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
-        let (cell, kind) = loader.read_reference()?;
-        match *kind == EVENT_TARGET || *kind == WINDOW || nodes::as_node(header(cell)).is_some() {
-            // SAFETY: The cells of these kinds are event targets.
-            true => Ok(unsafe { Self::from_raw(cell.as_ptr().cast()) }),
-            false => Err(Refusal::damaged("an event target is of another kind")),
-        }
+        // SAFETY: The loader keeps the event target alive.
+        read_event_target(loader).map(|cell| unsafe { Self::from_raw(cell.as_ptr().cast()) })
     }
 }
