@@ -14,6 +14,9 @@
 //! `element_storage_and_bound()`). The passes before this one see a single
 //! bound, which leaves loops with a single comparison where it is invariant.
 //!
+//! If the length, capacity, check and element load are adjacent and the
+//! counts have no other uses, the load itself can do both checks.
+//!
 //! A check against a typed array length can compare directly with the
 //! length in memory, without loading it into a register first.
 //!
@@ -24,6 +27,7 @@ use super::branch_fusion::count_uses;
 use super::edit;
 use crate::ir::BinaryOp;
 use crate::ir::BranchCondition;
+use crate::ir::ElementsKind;
 use crate::ir::Graph;
 use crate::ir::NodeId;
 use crate::ir::Op;
@@ -57,6 +61,48 @@ fn fuse_bounds(graph: &mut Graph, bound: NodeId, check: NodeId) -> bool {
     data.op = op;
     data.inputs.assign(&[index, first, second]);
     true
+}
+
+/// A load right after a CheckBothBounds can check both counts itself, if they were
+/// loaded for just this check. Use the same storage pointer for the capacity and the load.
+fn fuse_element_load(graph: &mut Graph, block: usize, position: usize, uses: &[u32], removed: &mut ZoneBitSet) {
+    if position < 2 {
+        return;
+    }
+    let Some(&[length, capacity, _, check, load]) = graph.blocks[block].body.get(position - 2..position + 3) else {
+        return;
+    };
+    let bounds = graph.node(check);
+    if bounds.inputs[1..] != [length, capacity]
+        || uses[length.index()] != 1
+        || uses[capacity.index()] != 1
+        || uses[check.index()] != 0
+        || graph.node(length).op != Op::LoadElementsLength
+        || graph.node(capacity).op != Op::LoadElementsCapacity
+    {
+        return;
+    }
+    let object = graph.node(length).inputs[0];
+    let Op::LoadElementAt { kind } = graph.node(load).op else {
+        return;
+    };
+    if matches!(kind, ElementsKind::TypedArray(_))
+        || graph.node(capacity).inputs[0] != object
+        || graph.node(load).inputs[..] != [object, bounds.inputs[0]]
+    {
+        return;
+    }
+    // A speculative check must still report a Hoisted exit at the loop header.
+    if graph.speculatively_hoisted.contains(&check) {
+        return;
+    }
+    let state = bounds.frame_state;
+    let node = &mut graph.nodes[load.index()];
+    node.op = Op::LoadElementChecked;
+    node.frame_state = state;
+    for id in [length, capacity, check] {
+        removed.insert(id.index());
+    }
 }
 
 fn fuse_typed_array_bounds(graph: &mut Graph, length: NodeId, check: NodeId) -> bool {
@@ -123,6 +169,9 @@ pub fn run(graph: &mut Graph, work: &Zone) {
                 tables.get_or_insert_with(|| (count_uses(graph, work), ZoneBitSet::new_in(graph.nodes.len(), work)));
             if uses[input.index()] == 1 && fuse(graph, input, user) {
                 removed.insert(input.index());
+                if graph.node(user).op == Op::CheckBothBounds {
+                    fuse_element_load(graph, index, position, uses, removed);
+                }
             }
         }
     }

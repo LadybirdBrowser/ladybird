@@ -451,6 +451,9 @@ impl Op<'_> {
                 OpInfo::check(ExitKind::OutOfBounds, I::Exactly(&[Repr::Int32, Repr::Pointer]))
                     .with_properties(P::reading(Locations::TYPED_ARRAY_STORAGE))
             }
+            Op::LoadElementChecked => OpInfo::pure(I::POINTER_INT32)
+                .with_properties(P::reading(Locations::ELEMENTS.union(Locations::ELEMENT_COUNTS)))
+                .exiting(ExitKind::OutOfBounds),
             Op::LoadElementOrEmpty => OpInfo::pure(I::POINTER_INT32)
                 .with_properties(P::reading(Locations::ELEMENTS.union(Locations::ELEMENT_COUNTS))),
             // NB: Typed array accesses take the address of the typed array last, which keeps it alive.

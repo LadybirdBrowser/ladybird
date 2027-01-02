@@ -12,9 +12,9 @@ jit.compile(reverseAndRead);
 
 // CHECK-FUNCTION: reverseAndRead
 // CHECK-PASS: frame initialization
-// CHECK: LoadElementAt
+// CHECK: LoadElementChecked
 // CHECK: CallIntrinsic ArrayPrototypeReverse
-// CHECK: LoadElementAt
+// CHECK: LoadElementChecked
 // CHECK-COUNT-0: CallNative
 
 const result = reverseAndRead([1, 2, 3]);
