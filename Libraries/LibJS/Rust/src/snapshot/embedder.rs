@@ -30,7 +30,7 @@ pub struct Embedder {
     /// Finds any other kind by its name.
     pub find_kind_without_heads: fn(&str) -> Option<&'static Kind>,
     pub kinds_in_host_defined: KindsInHostDefined,
-    pub hidden_objects: &'static [HiddenObject],
+    pub hidden_objects: HiddenObjects,
     /// Whether the cell is one that the embedder allocates without a class of this library.
     pub has_no_class: fn(Gc<CellHeader>) -> bool,
     /// What becomes of a cell without a class, of an EmbedderCell, or of a host object that no realm has from the start.
@@ -48,17 +48,17 @@ pub struct KindsInHostDefined {
     pub job_callback: &'static Kind,
 }
 
-/// An object that every realm has, but that no property of another one leads to.
-pub struct HiddenObject {
-    pub name: &'static str,
-    /// Finds the one of the realm. The object of a page that was saved has to be there already.
-    pub find: fn(&Vm, Gc<Realm>, MayBeMade) -> Option<Gc<Object>>,
-}
+/// Takes the name of a hidden object, the realm and the object that a new realm has under that name.
+type FindObjectOfScripts = fn(&'static str, Gc<Realm>, Gc<Object>) -> Option<Gc<Object>>;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum MayBeMade {
-    Yes,
-    No,
+/// The objects that every realm has, but that no property of another one leads to, such as what getters return.
+pub struct HiddenObjects {
+    pub names: &'static [&'static str],
+    /// Finds the one with the name in a realm that no script has run in, and makes it if need be.
+    pub find: fn(&'static str, &Vm, Gc<Realm>) -> Option<Gc<Object>>,
+    /// Finds what scripts of the realm have in place of an object that `find` has found in a new one, unless they never
+    /// had it.
+    pub find_of_scripts: FindObjectOfScripts,
 }
 
 /// An embedder that saves or loads a page.

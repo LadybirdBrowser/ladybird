@@ -64,6 +64,7 @@ use crate::performance_timeline::performance_timeline::PerformanceTimeline;
 use crate::permissions_api::permission_status::PermissionStatus;
 use crate::service_worker::cache_storage::CacheStorage;
 use crate::service_worker::clients::Clients;
+use crate::snapshot::window::SavedWindow;
 use crate::speech::speech_synthesis::SpeechSynthesis;
 use crate::storage_api::storage_manager::StorageManager;
 use crate::trusted_types::trusted_script::TrustedScript;
@@ -105,45 +106,45 @@ pub(crate) fn trusted_types(global_object: Gc<Object>) -> Ref<TrustedTypePolicyF
 #[derive(Default, Trace, SnapshotInParts)]
 pub(crate) struct GlobalScopeObjects {
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location
-    #[snapshot(made_again = "as a hidden object of the realm")]
+    #[snapshot(made_again = "as one of the objects of the window")]
     pub(crate) location: RecordedCell<Option<Ref<Location>>>,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-locationbar
-    #[snapshot(refused = "the locationbar object of the window")]
+    #[snapshot(made_again = "as one of the objects of the window")]
     pub(crate) locationbar: RecordedCell<Option<Ref<BarProp>>>,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-menubar
-    #[snapshot(refused = "the menubar object of the window")]
+    #[snapshot(made_again = "as one of the objects of the window")]
     pub(crate) menubar: RecordedCell<Option<Ref<BarProp>>>,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-personalbar
-    #[snapshot(refused = "the personalbar object of the window")]
+    #[snapshot(made_again = "as one of the objects of the window")]
     pub(crate) personalbar: RecordedCell<Option<Ref<BarProp>>>,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-scrollbars
-    #[snapshot(refused = "the scrollbars object of the window")]
+    #[snapshot(made_again = "as one of the objects of the window")]
     pub(crate) scrollbars: RecordedCell<Option<Ref<BarProp>>>,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-statusbar
-    #[snapshot(refused = "the statusbar object of the window")]
+    #[snapshot(made_again = "as one of the objects of the window")]
     pub(crate) statusbar: RecordedCell<Option<Ref<BarProp>>>,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-toolbar
-    #[snapshot(refused = "the toolbar object of the window")]
+    #[snapshot(made_again = "as one of the objects of the window")]
     pub(crate) toolbar: RecordedCell<Option<Ref<BarProp>>>,
     /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-external
-    #[snapshot(refused = "the external object of the window")]
+    #[snapshot(made_again = "as one of the objects of the window")]
     pub(crate) external: RecordedCell<Option<Ref<External>>>,
     /// https://wicg.github.io/speech-api/#dom-window-speechsynthesis
-    #[snapshot(refused = "the speechSynthesis object of the window")]
+    #[snapshot(in_parts)]
     pub(crate) speech_synthesis: RecordedCell<Option<Ref<SpeechSynthesis>>>,
     /// https://drafts.csswg.org/cssom-view/#dom-window-screen
-    #[snapshot(refused = "the screen object of the window")]
+    #[snapshot(made_again = "as one of the objects of the window")]
     pub(crate) screen: RecordedCell<Option<Ref<Screen>>>,
-    #[snapshot(refused = "the crypto object of the window")]
+    #[snapshot(made_again = "as one of the objects of the window")]
     crypto: RecordedCell<Option<Ref<Crypto>>>,
-    #[snapshot(refused = "the caches object of the window")]
+    #[snapshot(made_again = "as one of the objects of the window")]
     caches: RecordedCell<Option<Ref<CacheStorage>>>,
-    #[snapshot(refused = "the indexedDB object of the window")]
+    #[snapshot(made_again = "as one of the objects of the window")]
     indexed_db: RecordedCell<Option<Ref<IDBFactory>>>,
     #[snapshot(refused = "the trustedTypes object of the window")]
     trusted_types: RecordedCell<Option<Ref<TrustedTypePolicyFactory>>>,
     /// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator
-    #[snapshot(refused = "the navigator object of the window")]
+    #[snapshot(in_parts)]
     pub(crate) navigator: RecordedCell<Option<Ref<Navigator>>>,
     /// https://html.spec.whatwg.org/multipage/workers.html#dom-workerglobalscope-location
     // NOTE: While the WorkerLocation object is created after the WorkerGlobalScope object, this is not problematic as it
@@ -155,15 +156,15 @@ pub(crate) struct GlobalScopeObjects {
     pub(crate) worker_navigator: RecordedCell<Option<Ref<WorkerNavigator>>>,
     // https://storage.spec.whatwg.org/#api
     // Each environment settings object has an associated StorageManager object.
-    #[snapshot(refused = "navigator.storage")]
+    #[snapshot(made_again = "as one of the objects of the window")]
     pub(crate) storage_manager: RecordedCell<Option<Ref<StorageManager>>>,
     // https://w3c.github.io/web-locks/#navigator-mixins
     // Each environment settings object has a LockManager object.
-    #[snapshot(refused = "navigator.locks")]
+    #[snapshot(made_again = "as one of the objects of the window")]
     pub(crate) lock_manager: RecordedCell<Option<Ref<LockManager>>>,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-status
     #[gc(untraced)]
-    #[snapshot(refused = "window.status")]
+    #[snapshot(in_part = SavedWindow::status)]
     pub(crate) status: RefCell<Utf16String>,
     /// https://html.spec.whatwg.org/multipage/webappapis.html#in-error-reporting-mode
     #[snapshot(waits_for = "an error that is reported")]
@@ -180,7 +181,7 @@ pub(crate) struct GlobalScopeObjects {
     #[snapshot(refused = "an object that waits for something")]
     pub(crate) objects_with_pending_activity: GcRefCell<HashMap<usize, CppEventTarget>>,
     /// The associated CookieStore of a Window or a ServiceWorkerGlobalScope, https://cookiestore.spec.whatwg.org/#globals
-    #[snapshot(refused = "the cookieStore object of the window")]
+    #[snapshot(made_again = "as one of the objects of the window")]
     pub(crate) cookie_store: RecordedCell<Option<Ref<CookieStore>>>,
     /// https://w3c.github.io/ServiceWorker/#service-worker-global-scope-clients
     #[snapshot(refused = "a worker")]

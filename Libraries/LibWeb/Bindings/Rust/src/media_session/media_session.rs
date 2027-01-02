@@ -12,6 +12,8 @@ use ak::Utf16String;
 use ak::time::MonotonicTime;
 use libipc_rust::wire::{Decode, Encode};
 use libjs_rust::api::{GcRefCell, Must, PrimitiveString, PropertyKey, Trace, Value, Vm};
+use libsnapshot_rust::SnapshotInParts;
+use libsnapshot_rust::field::AtRest;
 
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::global_object::CppWindow;
@@ -32,6 +34,12 @@ pub(crate) enum MediaSessionPlaybackState {
     None,
     Paused,
     Playing,
+}
+
+impl AtRest for MediaSessionPlaybackState {
+    fn is_at_rest(&self) -> bool {
+        *self == Self::None
+    }
 }
 
 // https://w3c.github.io/mediasession/#enumdef-mediasessionaction
@@ -124,15 +132,20 @@ struct ActionHandler {
 }
 
 // https://w3c.github.io/mediasession/#mediasession
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 pub(crate) struct MediaSession {
+    #[snapshot(made_again = "with the window")]
     window: CppWindow,
+    #[snapshot(refused = "navigator.mediaSession.metadata")]
     metadata: GcRefCell<Option<Ref<MediaMetadata>>>,
     #[gc(untraced)]
+    #[snapshot(refused = "navigator.mediaSession.playbackState")]
     playback_state: Cell<MediaSessionPlaybackState>,
     // https://w3c.github.io/mediasession/#supported-media-session-actions
+    #[snapshot(refused = "a handler of navigator.mediaSession")]
     action_handlers: GcRefCell<Vec<ActionHandler>>,
     #[gc(untraced)]
+    #[snapshot(refused = "a position of navigator.mediaSession")]
     position_state: Cell<Option<PositionState>>,
 }
 

@@ -37,6 +37,7 @@ use crate::request_idle_callback::idle_callbacks::WindowIdleCallbacksRef;
 use crate::service_worker::service_worker::ServiceWorker;
 use crate::service_worker::service_worker_container::{ClientMessageQueue, PendingRequestRef, ServiceWorkerContainer};
 use crate::service_worker::service_worker_registration::ServiceWorkerRegistration;
+use crate::snapshot::window::SavedWindow;
 use crate::web_assembly::tag::Tag;
 use crate::web_extensions::user_scripts::Membrane;
 
@@ -77,7 +78,7 @@ pub(crate) struct RealmData {
     #[snapshot(in_parts)]
     pub(crate) performance_timeline: RecordedCell<Option<PerformanceTimelineRef>>,
     /// https://w3c.github.io/performance-timeline/#supportedentrytypes-attribute
-    #[snapshot(refused = "PerformanceObserver.supportedEntryTypes")]
+    #[snapshot(in_part = SavedWindow::supported_entry_types)]
     pub(crate) performance_observer_supported_entry_types: RecordedCell<Option<Gc<Object>>>,
     /// https://w3c.github.io/event-timing/#sec-modifications-HTML
     #[snapshot(in_parts)]
@@ -105,10 +106,10 @@ pub(crate) struct RealmData {
     #[snapshot(refused = "a Gamepad")]
     pub(crate) navigator_gamepad: RecordedCell<Option<NavigatorGamepadRef>>,
     /// https://html.spec.whatwg.org/multipage/system-state.html#pdf-viewer-plugin-objects
-    #[snapshot(refused = "navigator.plugins")]
+    #[snapshot(made_again = "as one of the objects of the window")]
     pub(crate) pdf_viewer_plugin_objects: GcRefCell<Vec<Ref<Plugin>>>,
     /// https://html.spec.whatwg.org/multipage/system-state.html#pdf-viewer-mime-type-objects
-    #[snapshot(refused = "navigator.mimeTypes")]
+    #[snapshot(made_again = "as one of the objects of the window")]
     pub(crate) pdf_viewer_mime_type_objects: GcRefCell<Vec<Ref<MimeType>>>,
     /// The about-to-be-notified rejected promises list of the global object of the realm's settings object, if this
     /// is the realm of that settings object,

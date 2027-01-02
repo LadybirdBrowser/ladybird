@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The event targets that are neither a node nor the window: those that script made, and those that objects of interfaces
-//! own. So whatever refers to an event target just has a reference
+//! The event targets that are neither a node nor the window: those that script made, those that objects of interfaces
+//! own, and those of the objects that the window has one of. So whatever refers to an event target just has a reference
 //! to it, and an object that owns one has it as a field.
 
 use core::ffi::c_void;
@@ -15,10 +15,13 @@ use libjs_rust::api::snapshot::{KindWithHead, header, next_cell};
 use libjs_rust::api::{CellHeader, Gc};
 use libsnapshot_rust::{AnyCell, Kind, Loader, Refusal, Rule, Snapshot, SnapshotField, Wire, Writer};
 
+use super::interfaces::interface_of;
 use super::listeners::SavedListeners;
 use super::window::WINDOW;
 use super::wrappers::ReferenceToWrapper;
-use super::{PageLoader, PageWriter, SavedCell, is_cpp_cell, kind_of, name_of_cell, nodes, write_reference};
+use super::{
+    PageLoader, PageWriter, SavedCell, is_cpp_cell, kind_of, name_of_cell, nodes, objects_of_window, write_reference,
+};
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::wrapper::preserve_wrapper_and_allow_cached_additions;
 use crate::dom::event_target::create_event_target;
@@ -30,18 +33,25 @@ static EVENT_TARGET: Kind = kind_of::<SavedEventTarget>();
 enum Origin {
     Script,
     ObjectOfInterface(Gc<CellHeader>),
+    ObjectOfWindow(&'static str),
 }
 
 mod choice_of_origin {
     pub(super) const SCRIPT: u8 = 0;
     pub(super) const OBJECT_OF_INTERFACE: u8 = 1;
+    pub(super) const OBJECT_OF_WINDOW: u8 = 2;
 }
 
 impl Origin {
-    fn of(event_target: &CppEventTarget) -> Self {
-        match event_target.owner() {
-            Some(owner) => Self::ObjectOfInterface(header(owner)),
-            None => Self::Script,
+    fn of(event_target: &CppEventTarget, page: &PageWriter<'_>) -> Self {
+        let Some(owner) = event_target.owner() else {
+            return Self::Script;
+        };
+        let owner = header(owner);
+        match interface_of(owner) {
+            Some(_) => Self::ObjectOfInterface(owner),
+            None => objects_of_window::name_of_implementation(page, owner)
+                .map_or(Self::ObjectOfInterface(owner), Self::ObjectOfWindow),
         }
     }
 }
@@ -57,18 +67,24 @@ pub(super) fn rule_of(page: &PageWriter<'_>, cell: Gc<CellHeader>) -> Rule {
 
 pub(super) const EVENT_TARGET_WITH_HEAD: KindWithHead = KindWithHead {
     kind: &EVENT_TARGET,
-    write_head: |cell, _, output| {
+    write_head: |cell, writer, output| {
         let event_target = event_target_at(cell.as_non_null().cast());
-        output.byte(match Origin::of(&event_target) {
-            Origin::Script => choice_of_origin::SCRIPT,
-            Origin::ObjectOfInterface(_) => choice_of_origin::OBJECT_OF_INTERFACE,
-        });
+        match Origin::of(&event_target, PageWriter::of_realm_writer(writer)) {
+            Origin::Script => output.byte(choice_of_origin::SCRIPT),
+            Origin::ObjectOfInterface(_) => output.byte(choice_of_origin::OBJECT_OF_INTERFACE),
+            Origin::ObjectOfWindow(name) => {
+                output.byte(choice_of_origin::OBJECT_OF_WINDOW);
+                output.name(name);
+            }
+        }
     },
     make: |loader, input| {
         let page = PageLoader::of_realm_loader(loader);
         let event_target = match input.byte()? {
             choice_of_origin::SCRIPT => create_event_target(),
             choice_of_origin::OBJECT_OF_INTERFACE => CppEventTarget::new(),
+            choice_of_origin::OBJECT_OF_WINDOW => objects_of_window::find_event_target(page, input.name()?)
+                .ok_or_else(|| Refusal::damaged("the window has no such event target"))?,
             _ => return Err(Refusal::unknown_choice()),
         };
         let cell = header(event_target.non_null());
@@ -107,16 +123,16 @@ impl SavedCell for SavedEventTarget {
     }
 
     fn of(cell: NonNull<c_void>, page: &PageWriter<'_>) -> Self {
-        let origin = Origin::of(&event_target_at(cell));
+        let origin = Origin::of(&event_target_at(cell), page);
         Self {
             owner: match origin {
                 Origin::ObjectOfInterface(owner) => Some(AnyReference(owner)),
-                Origin::Script => None,
+                Origin::Script | Origin::ObjectOfWindow(_) => None,
             },
             wrapper: match origin {
                 Origin::Script => ReferenceToWrapper::of_preserving_wrappable(page, cell),
                 // NB: The record of the owner has the wrapper.
-                Origin::ObjectOfInterface(_) => None,
+                Origin::ObjectOfInterface(_) | Origin::ObjectOfWindow(_) => None,
             },
             listeners: SavedListeners::of(cell),
         }

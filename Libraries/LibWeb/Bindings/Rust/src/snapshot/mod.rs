@@ -14,7 +14,7 @@
 //! - `event_targets` has those that are neither nodes nor the window, `listeners` the event listeners of all, and
 //!   `abort_signals` what removes them.
 //! - `document` has the document.
-//! - `window` has the window, and `timers` its timers.
+//! - `window` has the window, `objects_of_window` the objects that it has one of, and `timers` its timers.
 //! - `scripts` has the scripts whose code runs on, and `job_callbacks` what LibWeb keeps with the callbacks of jobs.
 //! - `leftovers` finds what is alive, but that nothing in the file leads to.
 //! - `callbacks` has the functions that scripts have given to the page to call them.
@@ -40,20 +40,20 @@ pub(crate) mod job_callbacks;
 mod leftovers;
 mod listeners;
 mod nodes;
+mod objects_of_window;
 mod page_file;
 pub(crate) mod scripts;
 pub(crate) mod timers;
-mod window;
+pub(crate) mod window;
 mod wrappers;
 
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
-use core::ptr::NonNull;
 use std::collections::HashSet;
 
 use libgc_api::capi;
 use libjs_rust::api::snapshot::{
-    self, Embedder, EmbedderWithPage, HiddenObject, KindsInHostDefined, MayBeMade, RealmLoader, RealmWriter, header,
+    self, Embedder, EmbedderWithPage, KindsInHostDefined, RealmLoader, RealmWriter, header,
 };
 use libjs_rust::api::{CellHeader, DeferGc, Gc, Object, Realm, Vm, block_class_pointer_at};
 use libsnapshot_rust::{AnyCell, Field, Kind, Loader, Refusal, Rule, SnapshotField, Writer};
@@ -61,9 +61,6 @@ use libsnapshot_rust::{AnyCell, Field, Kind, Loader, Refusal, Rule, SnapshotFiel
 use crate::bindings::interface::with_temporary_execution_context;
 use crate::bindings::intrinsics::let_properties_lead_to_interface_prototype_objects;
 use crate::bindings::world_realms::{forget_realm_of_world, has_realms_of_other_worlds, realm_of_world_for_window};
-use crate::bindings::wrapper::{
-    has_wrapper_in_realm, preserve_wrapper_and_allow_cached_additions, wrap_wrappable_in_realm,
-};
 use crate::bindings::wrapper_world::world_to_compare_with_main_world;
 use crate::dom::document::CppDocument;
 use crate::html::microtask_queue::{number_of_microtasks, while_script_is_forbidden};
@@ -204,7 +201,7 @@ static EMBEDDER: Embedder = Embedder {
         script: scripts::CLASSIC_SCRIPT_WITH_HEAD.kind,
         job_callback: &job_callbacks::JOB_CALLBACK_HOST_DEFINED,
     },
-    hidden_objects: HIDDEN_OBJECTS,
+    hidden_objects: objects_of_window::HIDDEN_OBJECTS,
     has_no_class: |cell| nodes::as_node(cell).is_some() || is_cpp_cell(cell),
     rule_of,
     refuse_what_was_not_met: leftovers::refuse_what_was_not_met,
@@ -214,38 +211,6 @@ static EMBEDDER: Embedder = Embedder {
         page.run_stages()
     },
 };
-
-/// The objects that no property leads to, and those with members of their own that their interface makes, which the file
-/// must not have twice.
-const HIDDEN_OBJECTS: &[HiddenObject] = &[
-    HiddenObject {
-        name: "WindowProxy",
-        find: |_, realm, _| Some(realm.global_environment().global_this_value()),
-    },
-    HiddenObject {
-        name: "document",
-        find: |vm, realm, may_be_made| {
-            let document = window::window_of(realm).associated_document();
-            let wrappable = NonNull::from(document.cell()).cast();
-            // SAFETY: The document is live.
-            unsafe {
-                if may_be_made == MayBeMade::No && !has_wrapper_in_realm(vm, realm, wrappable) {
-                    return None;
-                }
-                let wrapper = wrap_wrappable_in_realm(vm, realm, wrappable);
-                if may_be_made == MayBeMade::Yes {
-                    // NB: It gets properties without the steps of a script that adds one, which do this.
-                    preserve_wrapper_and_allow_cached_additions(vm, wrapper);
-                }
-                Some(wrapper)
-            }
-        },
-    },
-    HiddenObject {
-        name: "location",
-        find: window::find_location,
-    },
-];
 
 /// What becomes of a cell that the language does not know.
 fn rule_of(writer: &RealmWriter<'_>, cell: Gc<CellHeader>) -> Rule {

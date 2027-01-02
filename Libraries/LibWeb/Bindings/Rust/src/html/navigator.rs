@@ -21,6 +21,7 @@ use libjs_rust::api::{
     Gc, MarkedVec, NativeFunctionSourceSyntax, Realm, RecordedCell, RecordedOnceCell, StackFrameSyntax, Trace, Vm,
     utf16_formatted,
 };
+use libsnapshot_rust::SnapshotInParts;
 use liburl_rust::origin::Origin;
 use libwebcommon_rust::fetch::cors::is_cors_safelisted_request_header;
 
@@ -59,6 +60,7 @@ use crate::media_session::media_session::MediaSession;
 use crate::permissions_api::permissions::Permissions;
 use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
 use crate::service_worker::service_worker_container::ServiceWorkerContainer;
+use crate::snapshot::window::SavedWindow;
 use crate::storage_api::storage_manager::StorageManager;
 use crate::web_locks::lock_manager::LockManager;
 use crate::webidl::promise::react_to_promise_with_callbacks;
@@ -68,40 +70,52 @@ unsafe extern "C" {
 }
 
 // https://html.spec.whatwg.org/multipage/system-state.html#navigator
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 pub(crate) struct Navigator {
+    #[snapshot(made_again = "with the window")]
     window: CppWindow,
+    #[snapshot(in_part = SavedWindow::languages)]
     languages: navigator_mixins::Languages,
 
     // https://w3c.github.io/clipboard-apis/#dom-navigator-clipboard
+    #[snapshot(made_again = "as one of the objects of the window")]
     clipboard: RecordedOnceCell<Ref<Clipboard>>,
 
     // https://w3c.github.io/geolocation/#navigator_interface
+    #[snapshot(in_parts)]
     geolocation: RecordedOnceCell<Ref<Geolocation>>,
 
     // https://html.spec.whatwg.org/multipage/interaction.html#dom-navigator-useractivation
+    #[snapshot(made_again = "as one of the objects of the window")]
     user_activation: RecordedOnceCell<Ref<UserActivation>>,
 
     // https://w3c.github.io/media-capabilities/#dom-navigator-mediacapabilities
+    #[snapshot(in_parts)]
     media_capabilities: RecordedOnceCell<Ref<MediaCapabilities>>,
 
     // https://w3c.github.io/mediasession/#dom-navigator-mediasession
+    #[snapshot(in_parts)]
     media_session: RecordedOnceCell<Ref<MediaSession>>,
 
     // https://w3c.github.io/webappsec-credential-management/#framework-credential-management
+    #[snapshot(made_again = "as one of the objects of the window")]
     credentials: RecordedOnceCell<Ref<CredentialsContainer>>,
 
     // https://w3c.github.io/battery/#dom-navigator-getbattery
     // [[BatteryPromise]]
+    #[snapshot(refused = "navigator.getBattery()")]
     battery_promise: RecordedCell<Option<StoredPromise>>,
 
     // https://w3c.github.io/permissions/#navigator-and-workernavigator-extension
+    #[snapshot(made_again = "as one of the objects of the window")]
     permissions: RecordedOnceCell<Ref<Permissions>>,
 
     // https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-plugins
+    #[snapshot(made_again = "as one of the objects of the window")]
     plugins: RecordedOnceCell<Ref<PluginArray>>,
 
     // https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-mimetypes
+    #[snapshot(made_again = "as one of the objects of the window")]
     mime_types: RecordedOnceCell<Ref<MimeTypeArray>>,
 }
 
@@ -312,6 +326,10 @@ impl Navigator {
 
     pub(crate) fn language(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         Ok(navigator_mixins::language())
+    }
+
+    pub(crate) fn languages_for_file(&self) -> &navigator_mixins::Languages {
+        &self.languages
     }
 
     pub(crate) fn languages(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<FrozenArray> {

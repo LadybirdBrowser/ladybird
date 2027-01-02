@@ -18,7 +18,7 @@ use crate::gc::embedder_cell::{EmbedderCell, EmbedderValue};
 use crate::gc::foreign::ForeignCellSlot;
 use crate::gc::gc_ref_cell::GcRefCell;
 use crate::layout::cell::{CellHeader, Gc};
-use crate::layout::member::{Member, NullableMember, RecordedCell};
+use crate::layout::member::{Member, NullableMember, RecordedCell, RecordedOnceCell};
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::regexp_flags::RegExpFlags;
@@ -352,6 +352,14 @@ impl<T: SnapshotInParts + EmbedderValue> SnapshotInParts for Gc<EmbedderCell<T>>
 impl<T: SnapshotInParts + Copy> SnapshotInParts for RecordedCell<T> {
     fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
         self.get().refuse_what_files_lack(writer);
+    }
+}
+
+impl<T: SnapshotInParts> SnapshotInParts for RecordedOnceCell<T> {
+    fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
+        if let Some(value) = self.get() {
+            value.refuse_what_files_lack(writer);
+        }
     }
 }
 

@@ -1192,10 +1192,10 @@ pub struct DocumentCore {
     #[snapshot(made_again = "from the documents around it")]
     ancestor_origins_list: DomStringListMember,
     /// https://html.spec.whatwg.org/multipage/webstorage.html#session-storage-holder
-    #[snapshot(refused = "sessionStorage")]
+    #[snapshot(made_again = "as one of the objects of the window, whose map is in the browser process")]
     session_storage_holder: WrappableMember,
     /// https://html.spec.whatwg.org/multipage/webstorage.html#local-storage-holder
-    #[snapshot(refused = "localStorage")]
+    #[snapshot(made_again = "as one of the objects of the window, whose map is in the browser process")]
     local_storage_holder: WrappableMember,
     /// https://w3c.github.io/navigation-timing/#dfn-navigation-timing-entry
     #[snapshot(made_again = "with the performance entries of the window")]

@@ -33,7 +33,7 @@ use crate::bindings::intrinsics::cpp_wrapper_class;
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::world::StoredPromise;
+use crate::bindings::world::{StoredPromise, StoredValue};
 use crate::bindings::wrapper_world::WrapperWorld;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::window_proxy::{
@@ -1711,7 +1711,7 @@ pub(crate) fn sequence_to_js<T>(
 }
 
 #[derive(Clone, Copy, Trace)]
-pub(crate) struct FrozenArray(crate::bindings::world::StoredValue);
+pub(crate) struct FrozenArray(StoredValue);
 
 impl FrozenArray {
     pub(crate) fn from_values(cx: &BrandedCallContext<'_>, values: impl ToJs) -> WebIdlResult<Self> {
@@ -1751,6 +1751,18 @@ impl WorldArrays {
 
     pub(crate) fn clear(&self, vm: &Vm) {
         self.0.borrow_mut(vm).clear();
+    }
+
+    pub(crate) fn array_of_main_world(&self) -> Option<StoredValue> {
+        let arrays = self.0.borrow();
+        let of_main_world = arrays.iter().find(|entry| entry.world.is_main_world());
+        of_main_world.map(|entry| entry.array.0)
+    }
+
+    pub(crate) fn restore_array_of_realm(&self, vm: &Vm, realm: Gc<Realm>, array: StoredValue) {
+        let world = wrapper_world_of(vm, realm);
+        let array = FrozenArray(array);
+        self.0.borrow_mut(vm).push(WorldArray { world, array });
     }
 }
 

@@ -25,7 +25,7 @@ use libsnapshot_rust::Refusal;
 use libsnapshot_rust::stream::{ByteReader, ByteWriter};
 
 use super::builtin_changes::BUILTIN;
-use super::embedder::{EmbedderWithPage, HiddenObject, MayBeMade};
+use super::embedder::EmbedderWithPage;
 use super::fields::describe_key;
 use super::kinds::KindWithHead;
 use super::object::named_keys;
@@ -147,20 +147,22 @@ impl<'a> Builtins<'a> {
             of_realm: defer_gc.cover(HashMap::default()),
         };
         let mut hidden_objects = defer_gc.cover(Vec::new());
-        for &HiddenObject { name, find } in hidden_objects_of(embedder) {
-            if let Some(object) = find(vm, realm, MayBeMade::No)
-                && let Some(new_object) = find(vm, new_realm, MayBeMade::Yes)
-            {
-                hidden_objects.push((name, object, new_object));
-            }
+        let hidden = embedder.map(|embedder| &embedder.embedder.hidden_objects);
+        if let Some(hidden) = hidden {
+            let found = hidden
+                .names
+                .iter()
+                .filter_map(|name| Some((*name, (hidden.find)(name, vm, new_realm)?)));
+            hidden_objects.extend(found);
         }
         let mut steps = defer_gc.cover(Vec::new());
-        let new_hidden_objects = hidden_objects.iter().map(|&(name, _, object)| (name, object));
-        builtins.walk(new_realm, new_hidden_objects, &mut steps);
+        builtins.walk(new_realm, hidden_objects.iter().copied(), &mut steps);
 
         builtins.pair(0, realm.global_object());
-        for &(_, object, new_object) in hidden_objects.iter() {
-            builtins.pair(builtins.of_new_realm[&new_object], object);
+        for &(name, new_object) in hidden_objects.iter() {
+            if let Some(object) = hidden.and_then(|hidden| (hidden.find_of_scripts)(name, realm, new_object)) {
+                builtins.pair(builtins.of_new_realm[&new_object], object);
+            }
         }
         let mut new_intrinsics = defer_gc.cover(Vec::new());
         new_realm
@@ -404,10 +406,6 @@ fn is_same_sort(object: Gc<Object>, new_object: Gc<Object>) -> bool {
     class_of(object).id != ClassId::Array && Sort::of(object) == Sort::of(new_object)
 }
 
-fn hidden_objects_of(embedder: Option<EmbedderWithPage>) -> &'static [HiddenObject] {
-    embedder.map_or(&[], |embedder| embedder.embedder.hidden_objects)
-}
-
 /// Whether the intrinsic in a slot with the name is only for the engine itself.
 fn is_out_of_reach_of_scripts(name: &str) -> bool {
     name.ends_with("_abstract_operation_function") || name == "default_collator"
@@ -511,11 +509,11 @@ pub const BUILTIN_WITH_HEAD: KindWithHead = KindWithHead {
                 object = intrinsic;
             }
         });
-        if let Some(hidden) = hidden_objects_of(context.embedder)
-            .iter()
-            .find(|hidden| hidden.name == root)
+        let hidden = context.embedder.map(|embedder| &embedder.embedder.hidden_objects);
+        if let Some(hidden) = hidden
+            && let Some(name) = hidden.names.iter().find(|name| **name == root)
         {
-            object = (hidden.find)(vm, realm, MayBeMade::Yes);
+            object = (hidden.find)(name, vm, realm);
         }
         let mut steps = context.defer_gc.cover(Vec::new());
         for _ in 0..input.count()? {

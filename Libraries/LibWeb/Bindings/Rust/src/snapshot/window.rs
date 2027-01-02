@@ -6,21 +6,24 @@
 
 //! The window of a page. The navigation has made the one that the page is loaded into.
 
-use libjs_rust::api::snapshot::MayBeMade;
-use libjs_rust::api::{CellHeader, Gc, Object, Realm, Vm};
+use ak::Utf16String;
+use libjs_rust::api::{CellHeader, Gc, Realm, Value};
 use libsnapshot_rust::{AnyCell, Kind, Loader, Refusal, Snapshot, SnapshotInParts, Writer};
 use libweb_rust::html::environments::refuse_what_files_lack_of_settings_object;
 use libweb_rust::html::window::WindowPrefix;
 
 use super::listeners::SavedListeners;
+use super::objects_of_window::event_targets;
 use super::timers::SavedTimers;
 use super::{PageLoader, PageWriter, SavedCell, kind_of};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
-use crate::bindings::interface::wrap_in_realm;
 use crate::bindings::realm_data::realm_data;
-use crate::html::location::Location;
-use crate::html::window_or_worker_global_scope::global_scope_objects_if_any;
+use crate::bindings::world::StoredValue;
+use crate::html::navigator::Navigator;
+use crate::html::navigator_mixins::SavedLanguages;
+use crate::html::window_or_worker_global_scope::{global_scope_objects, global_scope_objects_if_any};
 use crate::navigation_timing::performance_navigation_timing::{SavedNavigationTiming, restore_navigation_timing_entry};
 use crate::performance_timeline::performance_timeline::PerformanceTimeline;
 use crate::resource_timing::performance_resource_timing::SavedResourceTiming;
@@ -34,17 +37,10 @@ pub(super) fn cell_of(realm: Gc<Realm>) -> Gc<CellHeader> {
     unsafe { Gc::from_non_null(window_of(realm).non_null().cast()) }
 }
 
-pub(super) fn find_location(vm: &Vm, realm: Gc<Realm>, may_be_made: MayBeMade) -> Option<Gc<Object>> {
-    let window = window_of(realm);
-    let objects = global_scope_objects_if_any(vm, window.realm());
-    let is_made = objects.is_some_and(|objects| objects.location.get().is_some());
-    (is_made || may_be_made == MayBeMade::Yes).then(|| wrap_in_realm(vm, realm, Location::of_window(vm, window)))
-}
-
 pub(super) static WINDOW: Kind = kind_of::<SavedWindow>();
 
 #[derive(Snapshot)]
-struct SavedWindow {
+pub(crate) struct SavedWindow {
     #[snapshot("timers")]
     timers: SavedTimers,
     #[snapshot("navigation timing")]
@@ -53,6 +49,15 @@ struct SavedWindow {
     resource_timings: Vec<SavedResourceTiming>,
     #[snapshot("listeners")]
     listeners: SavedListeners,
+    /// Those objects of the window that have listeners.
+    #[snapshot("event targets")]
+    pub(crate) event_targets: Vec<CppEventTarget>,
+    #[snapshot("window.status")]
+    pub(crate) status: Utf16String,
+    #[snapshot("navigator.languages")]
+    pub(crate) languages: Option<SavedLanguages>,
+    #[snapshot("PerformanceObserver.supportedEntryTypes")]
+    pub(crate) supported_entry_types: StoredValue,
 }
 
 impl SavedCell for SavedWindow {
@@ -78,12 +83,23 @@ impl SavedCell for SavedWindow {
     }
 
     fn of((): (), page: &PageWriter<'_>) -> Self {
-        let performance_timeline = realm_data(page.vm, page.realm).performance_timeline.get();
+        let realm_data = realm_data(page.vm, page.realm);
+        let performance_timeline = realm_data.performance_timeline.get();
+        let objects = global_scope_objects_if_any(page.vm, page.realm);
         Self {
             timers: SavedTimers::of(page),
             navigation_timing: page.document.navigation_timing_entry().map(|entry| entry.saved()),
             resource_timings: performance_timeline.map_or_else(Vec::new, |timeline| timeline.saved_resource_timings()),
             listeners: SavedListeners::of(window_of(page.realm).non_null()),
+            event_targets: event_targets(page)
+                .filter(CppEventTarget::has_event_listeners)
+                .collect(),
+            status: objects.map_or_else(Utf16String::default, |objects| objects.status.borrow().clone()),
+            languages: objects.and_then(|objects| objects.navigator.get()?.languages_for_file().saved()),
+            supported_entry_types: realm_data
+                .performance_observer_supported_entry_types
+                .get()
+                .map_or(StoredValue::NULL, |types| Value::from_object(types).into()),
         }
     }
 
@@ -99,7 +115,19 @@ impl SavedCell for SavedWindow {
         if !self.resource_timings.is_empty() {
             PerformanceTimeline::of(page.vm, page.realm).restore_resource_timings(page.vm, self.resource_timings);
         }
-        self.listeners.restore(page, window_of(page.realm).non_null());
+        let window = window_of(page.realm);
+        self.listeners.restore(page, window.non_null());
+        if !self.status.is_empty() {
+            global_scope_objects(page.vm, page.realm).status.replace(self.status);
+        }
+        if let Some(languages) = self.languages {
+            Navigator::of_window(page.vm, &window)
+                .languages_for_file()
+                .restore(page.vm, page.realm, languages);
+        }
+        let supported_entry_types = &realm_data(page.vm, page.realm).performance_observer_supported_entry_types;
+        let value = self.supported_entry_types.raw();
+        supported_entry_types.set(value.is_object().then(|| value.as_object()));
         Ok(())
     }
 }

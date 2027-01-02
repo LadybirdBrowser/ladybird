@@ -22,6 +22,7 @@ use core::ptr::NonNull;
 use ak::Utf16FlyString;
 use libipc_rust::wire::{Decode, Encode};
 use libjs_rust::api::NAMES;
+use libjs_rust::api::snapshot::RealmWriter;
 use libjs_rust::api::{
     Attribute, CellHeader, DeferGc, DirectGetter, DirectGetterClass, EmbedderCell, EmbedderClass, EmbedderValue,
     ErrorKind, ErrorType, ExternalMemorySize, FunctionObject, Gc, HostObject, JS_HOST_OBJECT_HOST_DATA_OFFSET,
@@ -242,10 +243,13 @@ pub(crate) trait Interface: Wrappable + Trace + Sized + 'static {
     fn wrapper_class() -> &'static JSHostClass;
 }
 
-/// For an object that is made again with the page, which no script may have seen.
+/// For an object that is made again with the page, which no script may have seen unless it is one of the objects of the
+/// window.
 impl<T: Interface + SnapshotInParts> SnapshotInParts for Wrapped<T> {
     fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
-        if self.main_world_wrapper.get().is_some() {
+        let writer_of_realm = RealmWriter::of(writer);
+        let wrapper = self.main_world_wrapper.get();
+        if wrapper.is_some_and(|wrapper| !writer_of_realm.is_builtin(wrapper.upcast())) {
             writer.refuse(format!("a {} object", T::NAME));
         }
         self.implementation.refuse_what_files_lack(writer);

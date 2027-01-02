@@ -23,6 +23,7 @@ use libmedia_rust::media_support::{MediaSupport, codec_implied_by_file_container
 use libmedia_rust::track_type::TrackType;
 use libmediaclient_rust::client::Client;
 use libmediaclient_rust::promise::Promise;
+use libsnapshot_rust::SnapshotInParts;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 #[cfg(web_idl_bindings)]
@@ -376,11 +377,14 @@ struct ResolveDecodingInfo {
 }
 
 // https://w3c.github.io/media-capabilities/#media-capabilities-interface
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 pub(crate) struct MediaCapabilities {
+    #[snapshot(made_again = "as the object is")]
     this: RecordedCell<Option<Ref<MediaCapabilities>>>,
+    #[snapshot(waits_for = "navigator.mediaCapabilities.decodingInfo()")]
     pending_decoding_info_promises: GcRefCell<Vec<PendingDecodingInfo>>,
     #[gc(untraced)]
+    #[snapshot(made_again = "as no request waits for its answer")]
     next_request: Cell<u64>,
 }
 
