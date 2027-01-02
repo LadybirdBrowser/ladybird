@@ -43,7 +43,6 @@
 #include <LibWeb/CookieStore/CookieStore.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/DOM/InspectorEdits.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/ShadowRoot.h>
@@ -94,7 +93,6 @@
 #include <LibWebCommon/WebDriver/Error.h>
 #include <LibWebCommon/WebExtensions/MatchPatternSet.h>
 #include <LibWebCommon/WebView/AccessibilityNodeData.h>
-#include <LibWebCommon/WebView/Attribute.h>
 #include <LibWebCommon/WebView/DictionaryLookup.h>
 #include <WebContent/ConnectionFromClient.h>
 #include <WebContent/DevToolsDebugger.h>
@@ -2142,72 +2140,6 @@ void ConnectionFromClient::log_console_warning(Web::PageId page_id, Web::HTML::C
     auto document = page->page().local_traversable()->active_document();
     if (document && document->id() == document_id)
         Web::HTML::log_console_warning(*document, move(message));
-}
-
-void ConnectionFromClient::get_dom_node_inner_html(Web::PageId, Web::UniqueNodeID node_id, IPC::Reply<String> reply)
-{
-    if (auto markup = Web::DOM::InspectorEdits::markup(node_id, Web::DOM::InspectorEdits::Markup::Inner); markup.has_value())
-        reply(markup->to_utf8_but_should_be_ported_to_utf16());
-}
-
-void ConnectionFromClient::get_dom_node_outer_html(Web::PageId, Web::UniqueNodeID node_id, IPC::Reply<String> reply)
-{
-    if (auto markup = Web::DOM::InspectorEdits::markup(node_id, Web::DOM::InspectorEdits::Markup::Outer); markup.has_value())
-        reply(markup->to_utf8_but_should_be_ported_to_utf16());
-}
-
-void ConnectionFromClient::set_dom_node_outer_html(Web::PageId, Web::UniqueNodeID node_id, String html, IPC::Reply<Optional<Web::UniqueNodeID>> reply)
-{
-    reply(Web::DOM::InspectorEdits::set_outer_html(node_id, Utf16String::from_utf8(html)));
-}
-
-void ConnectionFromClient::set_dom_node_text(Web::PageId, Web::UniqueNodeID node_id, String text, IPC::Reply<Optional<Web::UniqueNodeID>> reply)
-{
-    reply(Web::DOM::InspectorEdits::set_text(node_id, Utf16String::from_utf8(text)));
-}
-
-void ConnectionFromClient::set_dom_node_tag(Web::PageId, Web::UniqueNodeID node_id, Utf16FlyString name, IPC::Reply<Optional<Web::UniqueNodeID>> reply)
-{
-    reply(Web::DOM::InspectorEdits::set_tag(node_id, name));
-}
-
-static Optional<Web::UniqueNodeID> set_dom_node_attributes(Web::UniqueNodeID node_id, Vector<WebView::Attribute> const& attributes, Optional<Utf16FlyString> const& replaced)
-{
-    Vector<Web::DOM::InspectorEdits::LentAttribute> lent_attributes;
-    lent_attributes.ensure_capacity(attributes.size());
-    for (auto const& attribute : attributes)
-        lent_attributes.append({ attribute.name.raw_identity(), attribute.value.raw_identity() });
-    return Web::DOM::InspectorEdits::set_attributes(node_id, lent_attributes, replaced);
-}
-
-void ConnectionFromClient::add_dom_node_attributes(Web::PageId, Web::UniqueNodeID node_id, Vector<WebView::Attribute> attributes, IPC::Reply<Optional<Web::UniqueNodeID>> reply)
-{
-    reply(set_dom_node_attributes(node_id, attributes, {}));
-}
-
-void ConnectionFromClient::replace_dom_node_attribute(Web::PageId, Web::UniqueNodeID node_id, Utf16FlyString name, Vector<WebView::Attribute> replacement_attributes, IPC::Reply<Optional<Web::UniqueNodeID>> reply)
-{
-    reply(set_dom_node_attributes(node_id, replacement_attributes, name));
-}
-
-void ConnectionFromClient::create_child_element(Web::PageId, Web::UniqueNodeID node_id, IPC::Reply<Optional<Web::UniqueNodeID>> reply)
-{
-    reply(Web::DOM::InspectorEdits::create_child(node_id));
-}
-
-void ConnectionFromClient::insert_dom_node_before(Web::PageId, Web::UniqueNodeID node_id, Web::UniqueNodeID parent_node_id, Optional<Web::UniqueNodeID> sibling_node_id, IPC::Reply<Optional<Web::UniqueNodeID>> reply)
-{
-    reply(Web::DOM::InspectorEdits::move(node_id, parent_node_id, sibling_node_id));
-}
-
-void ConnectionFromClient::clone_dom_node(Web::PageId, Web::UniqueNodeID node_id, IPC::Reply<Optional<Web::UniqueNodeID>> reply)
-{
-    reply(Web::DOM::InspectorEdits::duplicate(node_id));
-}
-
-void ConnectionFromClient::remove_dom_node(Web::PageId, Web::UniqueNodeID node_id, IPC::Reply<Optional<Web::UniqueNodeID>> reply)
-{
-    reply(Web::DOM::InspectorEdits::remove(node_id));
 }
 
 void ConnectionFromClient::take_document_screenshot(Web::PageId page_id, Compositing::ScreenshotRequestId request_id, bool from_the_viewport)

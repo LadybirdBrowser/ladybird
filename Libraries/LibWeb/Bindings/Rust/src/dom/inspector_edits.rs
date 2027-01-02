@@ -6,10 +6,10 @@
 
 //! The edits of the DOM that DevTools asks for.
 //!
-//! Each names nodes by their unique IDs, and answers with the unique ID of the node it leaves the user at, or 0 where
+//! Each names nodes by their unique IDs, and answers with the unique ID of the node it leaves the user at, or None where
 //! it does not apply, such as to a node that is gone by then.
 
-use ak::{Span, Utf16String};
+use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{Utf16View, Vm};
 use libweb_rust::dom::attributes::{element_remove_attribute, element_set_attribute_value};
 use libweb_rust::dom::bindings::{self as dom_bindings, HookException, OnMainThreadByContract, TreeLink};
@@ -20,7 +20,6 @@ use libweb_rust::dom::pre_insert::PreInsertValidity;
 
 use crate::bindings::dom_node::{DomNode, create_an_html_element};
 use crate::bindings::interface::{realm_of_node_document, with_temporary_execution_context};
-use crate::bindings::lent_string::{LentUtf16FlyString, LentUtf16String};
 use crate::bindings::world::on_main_thread;
 use crate::dom::element::set_outer_html_to_compliant_input;
 use crate::dom::node::node_of;
@@ -31,19 +30,17 @@ fn node_with_id(cx: OnMainThreadByContract, id: i64) -> Option<DomNode> {
 }
 
 /// Runs the steps of an edit of the node whose unique ID is `id`, which give the node to answer with.
-fn edit(id: i64, steps: impl FnOnce(OnMainThreadByContract, DomNode) -> Option<DomNode>) -> i64 {
+fn edit(id: i64, steps: impl FnOnce(OnMainThreadByContract, DomNode) -> Option<DomNode>) -> Option<i64> {
     let cx = on_main_thread(Vm::of_this_thread());
-    let Some(node) = node_with_id(cx, id) else {
-        return 0;
-    };
+    let node = node_with_id(cx, id)?;
     // NB: Without an execution context around it, the removal of a document element that is in a view transition would
     //     perform a microtask checkpoint while it is under way.
     with_temporary_execution_context(realm_of_node_document(node.cell()), || steps(cx, node))
-        .map_or(0, |node| unique_id_of(cx, node.cell()))
+        .map(|node| unique_id_of(cx, node.cell()))
 }
 
 /// As edit(), for an edit that applies to elements alone.
-fn edit_element(id: i64, steps: impl FnOnce(OnMainThreadByContract, DomNode) -> Option<DomNode>) -> i64 {
+fn edit_element(id: i64, steps: impl FnOnce(OnMainThreadByContract, DomNode) -> Option<DomNode>) -> Option<i64> {
     edit(id, |cx, node| is_element(cx, &node).then(|| steps(cx, node)).flatten())
 }
 
@@ -75,34 +72,28 @@ fn link(cx: OnMainThreadByContract, node: &DomNode, link: TreeLink) -> Option<Do
 }
 
 /// The markup of the element with the ID, or of its children alone without `outer`, or the data of the text or comment,
-/// as the raw word of a string that the caller takes, or 0 if it is no such node.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_inspector_markup(id: i64, outer: bool) -> usize {
+/// or None if it is no such node.
+pub(crate) fn markup(id: i64, outer: bool) -> Option<Utf16String> {
     let cx = on_main_thread(Vm::of_this_thread());
-    let markup = node_with_id(cx, id).and_then(|node| match is_element(cx, &node) {
+    let node = node_with_id(cx, id)?;
+    match is_element(cx, &node) {
         true => fragment_serializing_algorithm_steps(&node, cx, false, outer).ok(),
         false => is_text_or_comment(cx, &node).then(|| dom_bindings::character_data_data(cx, node.cell())),
-    });
-    markup.map_or(0, Utf16String::into_raw)
+    }
 }
 
 /// Sets the outerHTML of the element, or the data of the text or comment.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_inspector_set_outer_html(id: i64, html: LentUtf16String<'_>) -> i64 {
-    edit(id, |cx, node| {
-        let html = html.to_utf16_string();
-        match is_element(cx, &node) {
-            true => set_outer_html_to_compliant_input(&node, cx, &html, None)
-                .ok()
-                .map(|()| node),
-            false => set_data(cx, node, &html),
-        }
+pub(crate) fn set_outer_html(id: i64, html: &Utf16String) -> Option<i64> {
+    edit(id, |cx, node| match is_element(cx, &node) {
+        true => set_outer_html_to_compliant_input(&node, cx, html, None)
+            .ok()
+            .map(|()| node),
+        false => set_data(cx, node, html),
     })
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_inspector_set_text(id: i64, text: LentUtf16String<'_>) -> i64 {
-    edit(id, |cx, node| set_data(cx, node, &text.to_utf16_string()))
+pub(crate) fn set_text(id: i64, text: &Utf16String) -> Option<i64> {
+    edit(id, |cx, node| set_data(cx, node, text))
 }
 
 /// Moves the children of `from` to the end of `to`, as far as script that runs meanwhile lets it.
@@ -115,15 +106,10 @@ fn move_children(cx: OnMainThreadByContract, from: &DomNode, to: &DomNode) {
 }
 
 /// Replaces the element with one that is named `name`, which takes its attributes and children.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_inspector_set_tag(id: i64, name: LentUtf16FlyString<'_>) -> i64 {
+pub(crate) fn set_tag(id: i64, name: &Utf16FlyString) -> Option<i64> {
     edit_element(id, |cx, element| {
         link(cx, &element, TreeLink::Parent)?;
-        let new_element = node_of(element_like_with_local_name(
-            cx,
-            element.cell(),
-            &name.to_utf16_fly_string(),
-        ));
+        let new_element = node_of(element_like_with_local_name(cx, element.cell(), name));
         // NB: The new element gets its children before it is in the tree, because a script or a custom element uses
         //     them as soon as it is. Moving them can run script, such as the abort listener of a navigation in a
         //     frame, which can move or remove the element, so its parent is read after that.
@@ -139,29 +125,19 @@ pub extern "C" fn web_dom_inspector_set_tag(id: i64, name: LentUtf16FlyString<'_
     })
 }
 
-/// An attribute that DevTools asks for, as C++ lends it.
-#[repr(C)]
-pub struct LentAttribute<'a> {
-    name: LentUtf16FlyString<'a>,
-    value: LentUtf16String<'a>,
-}
-
 /// Sets the attributes, in place of the one that is named `replaced` if there is one.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_inspector_set_attributes(
+pub(crate) fn set_attributes(
     id: i64,
-    attributes: Span<'_, LentAttribute<'_>>,
-    replaced: Option<LentUtf16FlyString<'_>>,
-) -> i64 {
+    attributes: Vec<(Utf16FlyString, Utf16String)>,
+    mut replaced: Option<Utf16FlyString>,
+) -> Option<i64> {
     edit_element(id, |cx, element| {
-        let mut replaced = replaced.map(|name| name.to_utf16_fly_string());
-        for attribute in attributes.as_slice() {
-            let name = attribute.name.to_utf16_fly_string();
+        for (name, value) in attributes {
             replaced = replaced.filter(|replaced| {
                 !Utf16View::of_fly_string(replaced).equals_ignoring_ascii_case(Utf16View::of_fly_string(&name))
             });
             // NB: Invalid attributes are ignored for now, but we may want to tell the user that this failed.
-            element_set_attribute_value(cx, element.cell(), &name, attribute.value.to_utf16_string());
+            element_set_attribute_value(cx, element.cell(), &name, value);
         }
         if let Some(replaced) = replaced {
             element_remove_attribute(cx, element.cell(), &replaced);
@@ -171,8 +147,7 @@ pub extern "C" fn web_dom_inspector_set_attributes(
 }
 
 /// Appends a new div element to the node.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_inspector_create_child(id: i64) -> i64 {
+pub(crate) fn create_child(id: i64) -> Option<i64> {
     edit(id, |cx, node| {
         let document = node_of(dom_bindings::node_document(cx, node.cell()));
         insert(
@@ -185,21 +160,19 @@ pub extern "C" fn web_dom_inspector_create_child(id: i64) -> i64 {
 }
 
 /// Moves the node into the one whose unique ID is `parent`, before its child whose unique ID is `sibling`, or to its
-/// end if that is 0.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_inspector_move(id: i64, parent: i64, sibling: i64) -> i64 {
+/// end if there is none.
+pub(crate) fn move_node(id: i64, parent: i64, sibling: Option<i64>) -> Option<i64> {
     edit(id, |cx, node| {
         let sibling = match sibling {
-            0 => None,
-            id => Some(node_with_id(cx, id)?),
+            None => None,
+            Some(id) => Some(node_with_id(cx, id)?),
         };
         insert(cx, &node_with_id(cx, parent)?, node, sibling)
     })
 }
 
 /// Inserts a copy of the node and its descendants after it.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_inspector_duplicate(id: i64) -> i64 {
+pub(crate) fn duplicate(id: i64) -> Option<i64> {
     edit(id, |cx, node| {
         let parent = link(cx, &node, TreeLink::Parent)?;
         let copy = dom_bindings::clone_node(cx, node.cell(), true, &mut HookException::None).ok()?;
@@ -208,8 +181,7 @@ pub extern "C" fn web_dom_inspector_duplicate(id: i64) -> i64 {
 }
 
 /// Removes the node, and answers with the one before it, or else with its parent.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_inspector_remove(id: i64) -> i64 {
+pub(crate) fn remove(id: i64) -> Option<i64> {
     edit(id, |cx, node| {
         let previous = link(cx, &node, TreeLink::PreviousSibling).or_else(|| link(cx, &node, TreeLink::Parent))?;
         dom_bindings::remove_from_parent(cx, node.cell());

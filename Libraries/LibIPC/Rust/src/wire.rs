@@ -406,6 +406,18 @@ impl From<String> for Utf8String {
     }
 }
 
+impl From<&ak::Utf16String> for Utf8String {
+    fn from(string: &ak::Utf16String) -> Self {
+        Self(ak::Utf16View::from(string.as_units()).to_wtf8())
+    }
+}
+
+impl From<Utf8String> for ak::Utf16String {
+    fn from(string: Utf8String) -> Self {
+        Self::from_wtf8(&string.0).expect("a Utf8String has valid bytes")
+    }
+}
+
 impl Encode for Utf8String {
     fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
         self.as_bytes().encode(encoder)

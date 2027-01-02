@@ -1844,6 +1844,7 @@ RUST_BUILTIN_TYPES = {
     "double": "f64",
     "String": "::libipc_rust::wire::Utf8String",
     "ByteString": "::libipc_rust::wire::ByteString",
+    "Utf16FlyString": "::libipc_rust::wire::Utf16String",
     "Utf16String": "::libipc_rust::wire::Utf16String",
     "ByteBuffer": "::std::vec::Vec<u8>",
     "Empty": "()",

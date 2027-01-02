@@ -249,17 +249,17 @@ endpoint WebContentServer routed by Web::PageId page_id
     save_session_history_entry_states(Web::PageId page_id) => async ()
     start_sending_console_output(Web::PageId page_id, bool messages, bool errors) =|
     log_console_warning(Web::PageId page_id, Web::HTML::CrossProcessId document_id, String message) =|
-    get_dom_node_inner_html(Web::PageId page_id, Web::UniqueNodeID node_id) => async (String html)
-    get_dom_node_outer_html(Web::PageId page_id, Web::UniqueNodeID node_id) => async (String html)
-    set_dom_node_outer_html(Web::PageId page_id, Web::UniqueNodeID node_id, String html) => async (Optional<Web::UniqueNodeID> node_id)
-    set_dom_node_text(Web::PageId page_id, Web::UniqueNodeID node_id, String text) => async (Optional<Web::UniqueNodeID> node_id)
-    set_dom_node_tag(Web::PageId page_id, Web::UniqueNodeID node_id, Utf16FlyString name) => async (Optional<Web::UniqueNodeID> node_id)
-    add_dom_node_attributes(Web::PageId page_id, Web::UniqueNodeID node_id, Vector<WebView::Attribute> attributes) => async (Optional<Web::UniqueNodeID> node_id)
-    replace_dom_node_attribute(Web::PageId page_id, Web::UniqueNodeID node_id, Utf16FlyString name, Vector<WebView::Attribute> replacement_attributes) => async (Optional<Web::UniqueNodeID> node_id)
-    create_child_element(Web::PageId page_id, Web::UniqueNodeID node_id) => async (Optional<Web::UniqueNodeID> node_id)
-    insert_dom_node_before(Web::PageId page_id, Web::UniqueNodeID node_id, Web::UniqueNodeID parent_node_id, Optional<Web::UniqueNodeID> sibling_node_id) => async (Optional<Web::UniqueNodeID> node_id)
-    clone_dom_node(Web::PageId page_id, Web::UniqueNodeID node_id) => async (Optional<Web::UniqueNodeID> node_id)
-    remove_dom_node(Web::PageId page_id, Web::UniqueNodeID node_id) => async (Optional<Web::UniqueNodeID> node_id)
+    [RustReceiver] get_dom_node_inner_html(Web::PageId page_id, Web::UniqueNodeID node_id) => async (String html)
+    [RustReceiver] get_dom_node_outer_html(Web::PageId page_id, Web::UniqueNodeID node_id) => async (String html)
+    [RustReceiver] set_dom_node_outer_html(Web::PageId page_id, Web::UniqueNodeID node_id, String html) => async (Optional<Web::UniqueNodeID> node_id)
+    [RustReceiver] set_dom_node_text(Web::PageId page_id, Web::UniqueNodeID node_id, String text) => async (Optional<Web::UniqueNodeID> node_id)
+    [RustReceiver] set_dom_node_tag(Web::PageId page_id, Web::UniqueNodeID node_id, Utf16FlyString name) => async (Optional<Web::UniqueNodeID> node_id)
+    [RustReceiver] add_dom_node_attributes(Web::PageId page_id, Web::UniqueNodeID node_id, Vector<WebView::Attribute> attributes) => async (Optional<Web::UniqueNodeID> node_id)
+    [RustReceiver] replace_dom_node_attribute(Web::PageId page_id, Web::UniqueNodeID node_id, Utf16FlyString name, Vector<WebView::Attribute> replacement_attributes) => async (Optional<Web::UniqueNodeID> node_id)
+    [RustReceiver] create_child_element(Web::PageId page_id, Web::UniqueNodeID node_id) => async (Optional<Web::UniqueNodeID> node_id)
+    [RustReceiver] insert_dom_node_before(Web::PageId page_id, Web::UniqueNodeID node_id, Web::UniqueNodeID parent_node_id, Optional<Web::UniqueNodeID> sibling_node_id) => async (Optional<Web::UniqueNodeID> node_id)
+    [RustReceiver] clone_dom_node(Web::PageId page_id, Web::UniqueNodeID node_id) => async (Optional<Web::UniqueNodeID> node_id)
+    [RustReceiver] remove_dom_node(Web::PageId page_id, Web::UniqueNodeID node_id) => async (Optional<Web::UniqueNodeID> node_id)
 
     // Has the compositor take the screenshot the Browser asked it for.
     take_document_screenshot(Web::PageId page_id, Compositing::ScreenshotRequestId request_id, bool from_the_viewport) =|
