@@ -215,6 +215,7 @@ void ViewImplementation::leave_browser()
     // a change in what the tab shows.
     on_url_change = nullptr;
     on_tab_indicator_change = nullptr;
+    on_screen_wake_lock_state_changed = nullptr;
     // Neither must the requests for credentials of the navigations that end with the view.
     on_request_authentication = nullptr;
     on_cancel_authentication_request = nullptr;
@@ -4863,28 +4864,24 @@ void ViewImplementation::reset_display_capture_choice_for_testing()
     m_open_display_capture_choice_for_testing.clear();
 }
 
-void ViewImplementation::did_release_page(Badge<CanonicalTraversable>)
+void ViewImplementation::update_page_media_state()
 {
     update_audibility();
     for (auto device : CAPTURE_DEVICES)
         update_capture(device);
+    update_screen_wake_lock_state();
 }
 
-void ViewImplementation::reset_page_media_state()
+void ViewImplementation::update_screen_wake_lock_state()
 {
-    update_audibility();
-    for (auto device : CAPTURE_DEVICES)
-        update_capture(device);
-
-    if (m_screen_wake_lock_state != Web::ScreenWakeLockState::Released) {
-        m_screen_wake_lock_state = Web::ScreenWakeLockState::Released;
-        if (on_screen_wake_lock_state_changed)
-            on_screen_wake_lock_state_changed(m_screen_wake_lock_state);
-    }
-}
-
-void ViewImplementation::did_change_screen_wake_lock_state(Badge<WebContentPage>, Web::ScreenWakeLockState wake_lock_state)
-{
+    // A page can represent the tab or be waiting to host its next document while still reporting the last one's lock.
+    auto held = traversable().for_each_in_inclusive_subtree([](CanonicalNavigable const& navigable) {
+        auto const& host = navigable.active_document().host();
+        if (host && host->is_open() && host->screen_wake_lock_state() == Web::ScreenWakeLockState::Acquired)
+            return IterationDecision::Break;
+        return IterationDecision::Continue;
+    }) == IterationDecision::Break;
+    auto wake_lock_state = held ? Web::ScreenWakeLockState::Acquired : Web::ScreenWakeLockState::Released;
     if (m_screen_wake_lock_state == wake_lock_state)
         return;
 
@@ -5603,7 +5600,7 @@ void ViewImplementation::display_page_changed(RefPtr<WebContentPage> previous_pa
                 on_debugger_resumed();
         }
         m_debugger_overlay_pointer_state.reset();
-        reset_page_media_state();
+        update_page_media_state();
 
         // Keep showing the outgoing page until the page paints its first frame.
         m_backing_stores->keep_front_as_backup();
@@ -6215,7 +6212,7 @@ void ViewImplementation::discard_document()
     m_document_discarded = true;
     old_page.client().close_page_of_closed_tab(old_page.id());
     cancel_page_requests();
-    reset_page_media_state();
+    update_page_media_state();
     m_backing_stores->clear();
     m_backing_stores->clear_backup();
     ExtensionTabs::view_did_change(*this);
@@ -6569,7 +6566,7 @@ void ViewImplementation::handle_web_content_process_crash(WebContentCrashReason 
     if (traversable().has_waiting_navigation_away_from_lost_document())
         recovery_mode = RecoveryMode::PrepareForNextNavigation;
 
-    reset_page_media_state();
+    update_page_media_state();
 
     constexpr size_t max_reasonable_crash_count = 5U;
     auto crashed_repeatedly = false;

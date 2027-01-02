@@ -724,7 +724,7 @@ public:
 
     // The tab plays audio while the AudioServer has recently heard any page of it.
     void update_audibility(Badge<WebContentPage>) { update_audibility(); }
-    void did_release_page(Badge<CanonicalTraversable>);
+    void did_release_page(Badge<CanonicalTraversable>) { update_page_media_state(); }
     bool is_playing_audio() const { return m_tab_indicators.is_active(TabIndicator::PlayingAudio); }
 
     // The tab captures from a device while the helper that serves it holds a capture stream for any page of it.
@@ -760,7 +760,7 @@ public:
     bool tab_indicator_visible(TabIndicator indicator) const { return m_tab_indicators.is_visible(indicator); }
     Vector<TabIndicator> visible_tab_indicators() const { return m_tab_indicators.visible_indicators(); }
     Vector<bool> const& playing_audio_indicator_transitions() const { return m_playing_audio_indicator_transitions; }
-    void did_change_screen_wake_lock_state(Badge<WebContentPage>, Web::ScreenWakeLockState);
+    void update_screen_wake_lock_state(Badge<WebContentPage>) { update_screen_wake_lock_state(); }
 
     void did_reset_state_for_testing(Badge<WebContentPage>, Web::HTML::SessionHistoryEntryDescriptor);
     bool capture_session_history_snapshot_for_testing(Badge<WebContentPage>);
@@ -1149,9 +1149,10 @@ protected:
     void geolocation_settings_changed();
     void send_geolocation_emulated_position(WebContentPage&);
     WebContentPage& focused_navigable_host() const;
-    void reset_page_media_state();
+    void update_page_media_state();
     void apply_page_mute_state();
     void update_audibility();
+    void update_screen_wake_lock_state();
     void update_capture(CaptureDevice);
 
     void load(Web::HTML::PreparedNavigationDescriptor, WebContentPage::NavigationInitiator, ShowPendingURL);

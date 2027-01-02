@@ -699,10 +699,9 @@ void CanonicalTraversable::remove(CanonicalNavigable& navigable, Optional<Web::H
     if (host)
         release_page_if_unused(*host);
 
-    // Whether a process may capture audio depends on the documents it hosts.
     for (auto const& page : { host, reporting_page }) {
         if (page && page->is_open())
-            page->client().update_capture_permissions();
+            page->did_change_hosted_documents();
     }
 }
 
