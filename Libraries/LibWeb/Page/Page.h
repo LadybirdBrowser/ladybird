@@ -402,15 +402,6 @@ public:
 
     void cancel_geolocation_position_request();
 
-    // What the UI process reports back about a notification that it was asked to show.
-    enum class NotificationReport : u8 {
-        Shown,
-        FailedToShow,
-        Clicked,
-        Closed,
-    };
-    void receive_notification_report(u64 notification_id, NotificationReport);
-
     // Has Rust handle a message of WebContentServer about this page.
     void handle_message_from_browser(IPC::FfiRawMessage);
 
@@ -882,7 +873,6 @@ public:
     // prompt to unload, and calls back with its answer.
     virtual void page_did_request_extension_change_for_testing([[maybe_unused]] String const& action, [[maybe_unused]] String const& argument, GC::Ref<GC::Function<void(String)>> on_answer) { on_answer->function()("Not supported"_string); }
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_advance_permission_clock_for_testing([[maybe_unused]] u64 milliseconds) { return {}; }
-    virtual void page_did_request_show_notification([[maybe_unused]] u64 notification_id, [[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] NotificationsAPI::NotificationData const&, [[maybe_unused]] RefPtr<Gfx::Bitmap const> icon, GC::Ref<GC::Function<void(bool)>>) { }
 
     virtual void page_did_focus_web_authentication_field([[maybe_unused]] HTML::CrossProcessId document_id) { }
     virtual bool page_did_request_is_user_verifying_platform_authenticator_available() { return false; }

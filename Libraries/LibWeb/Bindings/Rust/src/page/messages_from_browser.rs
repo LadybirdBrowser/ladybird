@@ -18,7 +18,6 @@ use libweb_rust::html::media_controls;
 
 use super::editing_commands::{self, web_page_update_input_method_state};
 use super::find_in_page::{self, Query, SearchDirection};
-use super::notifications::{NotificationReport, web_page_receive_notification_report};
 use super::pickers::{self, ColorPickerUpdateState};
 use super::state::{PageState, PageStateRef};
 use super::{fullscreen, geolocation, media_context_menu, text_services, translation};
@@ -30,6 +29,7 @@ use crate::ipc_types::web_content_server::messages::{self, *};
 use crate::ipc_types::{WebView_Attribute as Attribute, web_content_server};
 use crate::media_session::active_media_session;
 use crate::media_session::media_session::MediaSessionActionDetails;
+use crate::notifications_api::notification::Notification;
 use crate::picture_in_picture::picture_in_picture_controller;
 
 type Handled = Result<(), Misbehavior>;
@@ -275,12 +275,16 @@ impl web_content_server::Stub for PageStateRef {
     }
 
     fn notification_clicked(&mut self, message: NotificationClicked) -> Handled {
-        web_page_receive_notification_report(*self, message.notification_id, NotificationReport::Clicked);
+        if let Some(notification) = self.notification_with_id(message.notification_id) {
+            Notification::did_click(notification, Vm::of_this_thread());
+        }
         Ok(())
     }
 
     fn notification_closed(&mut self, message: NotificationClosed) -> Handled {
-        web_page_receive_notification_report(*self, message.notification_id, NotificationReport::Closed);
+        if let Some(notification) = self.notification_with_id(message.notification_id) {
+            Notification::did_close(notification, Vm::of_this_thread());
+        }
         Ok(())
     }
 

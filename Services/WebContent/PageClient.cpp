@@ -1367,16 +1367,6 @@ void PageClient::page_did_request_media_context_menu(Web::HTML::CrossProcessId l
     client().async_did_request_media_context_menu(m_id, local_root_id, navigable_id, page().css_to_device_point(content_position).to_type<int>(), target, modifiers, menu, move(navigation), request_settings, move(extension_options));
 }
 
-void PageClient::page_did_request_show_notification(u64 notification_id, Web::HTML::CrossProcessId document_id, Web::NotificationsAPI::NotificationData const& data, RefPtr<Gfx::Bitmap const> icon, GC::Ref<GC::Function<void(bool)>> callback)
-{
-    Optional<Gfx::ShareableBitmap> shareable_icon;
-    if (icon)
-        shareable_icon = icon->to_shareable_bitmap();
-    client().async_did_request_show_notification(m_id, notification_id, document_id, data, move(shareable_icon), m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<bool> reply) {
-        callback->function()(reply.value_or(false));
-    }));
-}
-
 void PageClient::page_did_focus_web_authentication_field(Web::HTML::CrossProcessId document_id)
 {
     client().async_did_focus_web_authentication_field(m_id, document_id);

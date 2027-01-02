@@ -198,7 +198,7 @@ pub(crate) fn frame_is_srgb(frame: &ImageFrameHandle) -> bool {
 
 /// The pixels of the frame in rows `minimum_pitch()` bytes apart, so that what is written does not depend on how far
 /// apart the memory of this machine places them. They borrow from the frame unless its rows are farther apart.
-fn tightly_packed_frame_bytes(frame: &ImageFrameHandle) -> Cow<'_, [u8]> {
+pub(crate) fn tightly_packed_frame_bytes(frame: &ImageFrameHandle) -> Cow<'_, [u8]> {
     // SAFETY: The handle keeps the pixels mapped, and nothing writes to the pixels of a frame.
     let bytes = unsafe { ak::slice_from_raw_parts(frame.pixels().as_ptr(), frame.size_in_bytes()) };
     let row_size = frame.minimum_pitch();

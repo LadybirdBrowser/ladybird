@@ -214,6 +214,7 @@ pub(crate) mod web_audio;
 /// The protocols that this crate speaks itself.
 #[cfg(not(test))]
 mod ipc_types {
+    include!(concat!(env!("OUT_DIR"), "/NotificationData.rs"));
     include!(concat!(env!("OUT_DIR"), "/AuthenticatorMessages.rs"));
     include!(concat!(env!("OUT_DIR"), "/Attribute.rs"));
     include!(concat!(env!("OUT_DIR"), "/Geolocation.rs"));
@@ -227,6 +228,7 @@ mod ipc_types {
     use crate::html::window::UserActivationConsumption as Web_HTML_UserActivationConsumption;
     use crate::internals::internals::SpellingMenuItem as Web_SpellingMenuActionForTesting;
     use crate::media_session::media_session::MediaSessionAction as Web_Bindings_MediaSessionAction;
+    use crate::notifications_api::notification::NotificationDirection as Web_Bindings_NotificationDirection;
     use crate::page::media_context_menu::MediaContextMenuAction as Web_MediaContextMenuAction;
     use crate::page::pickers::ColorPickerUpdateState as Web_HTML_ColorPickerUpdateState;
     use crate::page::text_services::TextReplacement as Web_TextReplacement;
@@ -242,6 +244,7 @@ mod ipc_types {
         MakeCredentialRequest as Web_WebAuthentication_MakeCredentialRequest,
         MakeCredentialResult as Web_WebAuthentication_MakeCredentialResult,
     };
+    use libcompositing_rust::ipc_types::Gfx_ShareableBitmap;
     use libgfx_rust::{Color as Gfx_Color, IntRect as Web_DevicePixelRect, IntSize as Gfx_IntSize};
     use libscreencapture_rust::ipc_types::{ScreenCapture_DisplayCaptureOutcome, ScreenCapture_SelectionOptions};
     use libweb_rust::dom::fullscreen::FullscreenRequestType as Web_Fullscreen_RequestType;
