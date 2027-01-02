@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<body>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        const selection = getSelection();
+        const describe = (node, offset) => `${node.localName} ${offset}`;
+
+        for (const [from, to] of [["b", "i"], ["i", "b"]]) {
+            for (const removed of ["b", "i"]) {
+                const host = document.createElement("div");
+                host.contentEditable = "true";
+                host.innerHTML = "<b>x</b><i>y</i>";
+                document.body.append(host);
+
+                selection.collapse(host.querySelector(from), 0);
+                host.blur();
+                host.onfocus = () => host.querySelector(removed).remove();
+                selection.extend(host.querySelector(to), 0);
+
+                const anchor = describe(selection.anchorNode, selection.anchorOffset);
+                const focus = describe(selection.focusNode, selection.focusOffset);
+                println(`From ${from} to ${to}, removing ${removed}: anchor ${anchor}, focus ${focus}, ${selection.direction}`);
+                host.onfocus = null;
+                host.remove();
+            }
+        }
+    });
+</script>
