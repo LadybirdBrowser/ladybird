@@ -2353,7 +2353,7 @@ impl Vm {
         self.running_promise_jobs.set(true);
         let job_queues = self.job_queues();
         while !self.interrupt_requested() {
-            let Some(job) = job_queues.promise_jobs.borrow_mut(self).pop_front() else {
+            let Some(job) = job_queues.promise_jobs.pop_front() else {
                 break;
             };
             let _ = job.run(self);
@@ -2372,7 +2372,7 @@ impl Vm {
         // - FIXME: Let scriptOrModule be GetActiveScriptOrModule() at the time HostEnqueuePromiseJob is invoked. If realm is not null, each time job is invoked the implementation must perform implementation-defined steps
         //          such that scriptOrModule is the active script or module at the time of job's invocation.
         // - Jobs must run in the same order as the HostEnqueuePromiseJob invocations that scheduled them.
-        self.job_queues().promise_jobs.borrow_mut(self).push_back(job);
+        self.job_queues().promise_jobs.push_back(job);
     }
 
     pub fn run_queued_finalization_registry_cleanup_jobs(&self) {

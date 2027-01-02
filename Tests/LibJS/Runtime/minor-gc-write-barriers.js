@@ -21,6 +21,19 @@ test("which types record their stores", () => {
     expect(typesWithWrongEdgeStores()).toBe("");
 });
 
+test("jobs appended while draining an old promise queue", () => {
+    const results = [];
+    Promise.resolve().then(() => {
+        for (let i = 0; i < 64; ++i) {
+            Promise.resolve({ i }).then(value => results.push(value.i));
+        }
+        collectYoung();
+    });
+    gc();
+    runQueuedPromiseJobs();
+    expect(results).toEqual(Array.from({ length: 64 }, (_, i) => i));
+});
+
 test("the result and the reactions of an old promise", () => {
     let resolve;
     const promise = new Promise(r => (resolve = r));

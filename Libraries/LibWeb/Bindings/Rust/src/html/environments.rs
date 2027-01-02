@@ -284,7 +284,6 @@ pub(crate) fn prepare_to_run_a_callback(vm: &Vm, settings: &CppEnvironmentSettin
     // 3. If context is not null, increment context's skip-when-determining-incumbent counter.
     agent_data(vm)
         .backup_incumbent_settings_object_stack
-        .borrow_mut(vm)
         .push(BackupIncumbent {
             settings: settings.clone(),
             skipped_context: topmost_script_having_execution_context(vm),
@@ -297,7 +296,6 @@ pub(crate) fn clean_up_after_running_a_callback(vm: &Vm, settings: &CppEnvironme
     //               also decrements that context's skip-when-determining-incumbent counter.
     let top = agent_data(vm)
         .backup_incumbent_settings_object_stack
-        .borrow_mut(vm)
         .pop()
         .expect("running a callback pushed its settings");
     debug_assert_eq!(top.skipped_context, topmost_script_having_execution_context(vm));

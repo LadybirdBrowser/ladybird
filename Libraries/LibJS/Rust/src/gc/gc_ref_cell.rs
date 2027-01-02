@@ -6,6 +6,7 @@
 
 use core::cell::{Ref, RefCell, RefMut};
 use core::ops::{Deref, DerefMut};
+use std::collections::VecDeque;
 
 use super::defer_gc::DeferGc;
 use super::sweep::Sweep;
@@ -62,6 +63,31 @@ impl<T> GcRefCell<T> {
     fn record_store(&self) {
         // SAFETY: A GcRefCell in the heap is in a live cell of the heap of this thread, as it is borrowed.
         unsafe { libgc_api::member::remember(self) };
+    }
+}
+
+// OPTIMIZATION: Like replace(), these operations cannot run user code or allocate GC cells
+//               while the collection is borrowed. There is no need to defer collections.
+impl<T> GcRefCell<VecDeque<T>> {
+    pub fn push_back(&self, value: T) {
+        self.record_store();
+        self.0.borrow_mut().push_back(value);
+    }
+
+    pub fn pop_front(&self) -> Option<T> {
+        // NB: Removing an element cannot add an edge to a young cell.
+        self.0.borrow_mut().pop_front()
+    }
+}
+
+impl<T> GcRefCell<Vec<T>> {
+    pub fn push(&self, value: T) {
+        self.record_store();
+        self.0.borrow_mut().push(value);
+    }
+
+    pub fn pop(&self) -> Option<T> {
+        self.0.borrow_mut().pop()
     }
 }
 
