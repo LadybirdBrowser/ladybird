@@ -1168,7 +1168,7 @@ bool web_internals_still_images_await_pixels(HTML::Window& window)
 
 u64 web_internals_describe_owners_of_visual_context_nodes(HTML::Window& window)
 {
-    return Painting::describe_owners_of_visual_context_nodes(window.associated_document(), {}, {}).structural_epoch;
+    return Painting::describe_owners_of_visual_context_nodes(window.associated_document(), {}).structural_epoch;
 }
 
 void web_internals_begin_input_trace(HTML::Window& window)

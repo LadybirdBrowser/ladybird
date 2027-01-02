@@ -101,6 +101,11 @@
 #include <LibWebView/WebContentPage.h>
 #include <LibWebView/WebDriverSessionConfig.h>
 
+template<>
+struct AK::Traits<Web::CompositorLayerNode> : public DefaultTraits<Web::CompositorLayerNode> {
+    static unsigned hash(Web::CompositorLayerNode const& node) { return pair_int_hash(u64_hash(node.id), to_underlying(node.kind)); }
+};
+
 namespace WebView {
 
 class CaptureAuthorizerForTesting;
@@ -366,6 +371,12 @@ public:
     // Hides every layer the compositor tells of but these.
     void show_only_compositor_layers(Vector<u64> const& layer_ids);
     void show_all_compositor_layers();
+    void tell_of_compositor_layers_with_owners_of_nodes();
+    // What the developer tools ask of the layers, beside the window that shows those of every view.
+    void listen_for_compositor_layers(DevTools::DevToolsDelegate::OnCompositorLayers);
+    void stop_listening_for_compositor_layers();
+    void set_compositor_layers_options(DevTools::DevToolsDelegate::CompositorLayersOptions);
+    void take_compositor_layer_picture(u64 layer_id, u32 maximum_size, DevTools::DevToolsDelegate::OnCompositorLayerPicture);
     void reset_compositor_layer_raster_counts();
     // The view's page host has another remote layer, or started or stopped to show the view.
     virtual void did_change_how_page_host_shows_view() { }
@@ -595,6 +606,8 @@ public:
     void stop_node_picker();
     void clear_node_picker();
     bool is_node_picker_active() const { return m_node_picker_active; }
+    void start_point_picker(DevTools::DevToolsDelegate::OnPointPickerEvent);
+    void stop_point_picker();
     void node_picker_hover(Web::DevicePixelPoint);
     void node_picker_pick(Web::DevicePixelPoint);
     void node_picker_preview(Web::DevicePixelPoint);
@@ -1155,7 +1168,6 @@ protected:
     bool is_ui_overlay_hovered() const { return m_debugger_overlay_pointer_state.hovered_action().has_value() || m_picture_in_picture_controls_pointer_state.hovered_action().has_value(); }
     void apply_cursor();
     void apply_tooltip();
-    void tell_of_compositor_layers_with_owners_of_nodes();
     void set_page_background_color_to_system_canvas(bool dark);
     void set_page_background_color(Gfx::Color);
     Gfx::Color preferred_canvas_background_color() const;
@@ -1427,10 +1439,12 @@ protected:
     // described them for the tree of one structural epoch, by node, and the nodes asked of the page and not described.
     struct OwnersOfVisualContextNodes {
         u64 structural_epoch { 0 };
-        HashMap<u64, String> owner_by_node;
-        HashTable<u64> nodes_asked;
+        HashMap<Web::CompositorLayerNode, Web::CompositorLayerNodeOwner> owner_by_node;
+        HashTable<Web::CompositorLayerNode> nodes_asked;
     };
     OwnersOfVisualContextNodes m_owners_of_visual_context_nodes;
+    DevTools::DevToolsDelegate::OnCompositorLayers m_on_compositor_layers_for_devtools;
+    DevTools::DevToolsDelegate::CompositorLayersOptions m_compositor_layers_options_of_devtools;
     bool m_picture_in_picture_controls_shown { false };
     bool m_picture_in_picture_player_controls_shown { false };
     Compositing::OverlayPointerState<Compositing::PictureInPictureControl> m_picture_in_picture_controls_pointer_state;
@@ -1737,19 +1751,16 @@ protected:
 
     Vector<BlockedResource> m_blocked_resources;
 
-    enum class NodePickerRequestType : u8 {
-        Hovered,
-        Picked,
-        Previewed,
-    };
-    void request_node_picker_hit_test(NodePickerRequestType, Web::DevicePixelPoint);
-    void did_receive_node_picker_hit_test(NodePickerRequestType, Web::UniqueNodeID);
+    using NodePickerEventType = DevTools::DevToolsDelegate::NodePickerEvent::Type;
+    void request_node_picker_hit_test(NodePickerEventType, Web::DevicePixelPoint);
+    void did_receive_node_picker_hit_test(NodePickerEventType, Web::UniqueNodeID);
 
     bool m_node_picker_active { false };
     Optional<Web::UniqueNodeID> m_node_picker_hovered_node_id;
     u64 m_inspect_element_generation { 0 };
     u64 m_node_picker_generation { 0 };
     DevTools::DevToolsDelegate::OnNodePickerEvent m_on_node_picker_event;
+    DevTools::DevToolsDelegate::OnPointPickerEvent m_on_point_picker_event;
 
     bool m_devtools_connected { false };
     bool m_devtools_takes_console_messages { false };

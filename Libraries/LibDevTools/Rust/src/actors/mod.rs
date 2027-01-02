@@ -22,6 +22,7 @@ pub mod frame;
 pub mod highlighter;
 pub mod indexed_db;
 pub mod inspector;
+pub mod layers;
 pub mod layout_inspector;
 pub mod network_event;
 pub mod network_parent;

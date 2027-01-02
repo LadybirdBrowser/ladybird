@@ -14,6 +14,9 @@
 
 namespace Compositing {
 
+// In bytes of UTF-8. A longer one does not go over IPC.
+static constexpr size_t MAXIMUM_COMPOSITOR_LAYER_NAME_SIZE = 1024;
+
 // Which of an overlay's buttons the pointer is over, and which it pressed. A press acts once it is released over that
 // same button.
 template<typename Action>

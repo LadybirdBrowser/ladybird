@@ -13,7 +13,12 @@
 #include <AK/JsonValue.h>
 #include <AK/Time.h>
 #include <AK/Vector.h>
+#include <LibCompositing/Types.h>
+#include <LibCompositing/UIOverlays.h>
 #include <LibDevTools/Forward.h>
+#include <LibGfx/Point.h>
+#include <LibGfx/Rect.h>
+#include <LibGfx/Size.h>
 #include <LibHTTP/Cookie/Cookie.h>
 #include <LibHTTP/Header.h>
 #include <LibRequests/CacheState.h>
@@ -137,6 +142,43 @@ public:
     virtual void start_node_picker(ViewID, OnNodePickerEvent) const { }
     virtual void stop_node_picker(ViewID) const { }
     virtual void clear_node_picker(ViewID) const { }
+
+    struct PointPickerEvent {
+        NodePickerEvent::Type type;
+        // In the device pixels of the viewport, or nothing where the pointer left it.
+        Optional<Gfx::IntPoint> position;
+    };
+
+    // Takes the place of the node picker, and the node picker of it.
+    using OnPointPickerEvent = Function<void(PointPickerEvent)>;
+    virtual void start_point_picker(ViewID, OnPointPickerEvent) const { }
+    virtual void stop_point_picker(ViewID) const { }
+
+    struct CompositorLayersOptions {
+        Vector<u64> hidden_layer_ids;
+        Vector<u64> selected_layer_ids;
+        Optional<u64> hovered_layer_id;
+        bool shows_borders { false };
+        bool shows_tiles { false };
+        bool flashes_rastered_tiles { false };
+        Vector<Compositing::CompositorLayerName> layer_names;
+    };
+    using OnCompositorLayers = Function<void(Compositing::CompositorLayersDescription const&)>;
+    // The options last as long as the listener.
+    virtual void listen_for_compositor_layers(ViewID, OnCompositorLayers) const { }
+    virtual void stop_listening_for_compositor_layers(ViewID) const { }
+    virtual void set_compositor_layers_options(ViewID, CompositorLayersOptions) const { }
+    virtual void reset_compositor_layer_raster_counts(ViewID) const { }
+
+    struct CompositorLayerPicture {
+        // The part of the layer that the picture shows, in the pixels of the layer.
+        Gfx::IntRect rect;
+        Gfx::IntSize size;
+        String png_as_base64;
+    };
+    // Nothing where the layer is gone, or holds nothing.
+    using OnCompositorLayerPicture = Function<void(ErrorOr<Optional<CompositorLayerPicture>>)>;
+    virtual void take_compositor_layer_picture(ViewID, u64, u32, OnCompositorLayerPicture) const { }
 
     using OnGridLayoutsReceived = Function<void(JsonArray)>;
     using OnCurrentGridReceived = Function<void(Optional<JsonObject>)>;

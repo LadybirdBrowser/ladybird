@@ -16,6 +16,7 @@
 pub mod console;
 pub mod debugger;
 pub mod dom;
+pub mod layers;
 pub mod navigation;
 pub mod network;
 pub mod saved_state;
@@ -135,6 +136,12 @@ pub enum HostCall {
     /// `{ nodeId }`.
     ClearGridHighlight,
 
+    // --- Compositor layers
+    /// `LayersOptions`, which last as long as there is a subscriber of `CompositorLayers`.
+    SetCompositorLayersOptions,
+    /// `{}`.
+    ResetCompositorLayerRasterCounts,
+
     // --- Debugger
     /// `DebuggerConfiguration`.
     ConfigureDebugger,
@@ -234,6 +241,10 @@ pub enum HostRequest {
     /// `SourceIdentifier` -> `SourceContent`.
     RetrieveSource,
 
+    // --- Compositor layers
+    /// `{ layerId, maximumSize }` -> `PictureOfLayer`, or null where the layer is gone or holds nothing.
+    TakeCompositorLayerPicture,
+
     // --- Debugger
     /// `{ location, options }`: a `DebuggerBreakpointLocation` and `DebuggerBreakpointOptions`.
     SetDebuggerBreakpoint,
@@ -275,6 +286,10 @@ pub enum HostTopic {
     DomChanges,
     /// `NodePickerEvent`. The node picker is on for as long as this lasts.
     NodePicker,
+    /// `PointPickerEvent`. Takes the place of the node picker for as long as this lasts.
+    PointPicker,
+    /// `LayersDescription`. The compositor describes the layers of the page for as long as this lasts.
+    CompositorLayers,
     /// The ID of the node that the user asked to inspect.
     InspectElementRequests,
     /// `SourceDescription`.

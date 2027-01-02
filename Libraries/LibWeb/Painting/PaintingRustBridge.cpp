@@ -128,12 +128,12 @@ Utf16String serialize_painting_dump(Layout::BegunRead const& read, DOM::Document
     return Utf16String::adopt_raw(Layout::RustFFI::painting_dump(&document, document.render_host(), &read, device_viewport_rect, ffi_options, callbacks));
 }
 
-OwnersOfVisualContextNodes describe_owners_of_visual_context_nodes(DOM::Document const& document, ReadonlySpan<u32> spatial_node_indices, ReadonlySpan<u32> effect_node_indices)
+OwnersOfVisualContextNodes describe_owners_of_visual_context_nodes(DOM::Document const& document, ReadonlySpan<Web::CompositorLayerNode> nodes)
 {
     struct DescribeContext {
-        Vector<String> owners;
+        Vector<Web::CompositorLayerNodeOwner> owners;
     } context;
-    context.owners.resize(spatial_node_indices.size() + effect_node_indices.size());
+    context.owners.resize(nodes.size());
 
     Layout::ForcedReadScope read_scope { document };
     Layout::BegunRead const& read = read_scope;
@@ -146,13 +146,21 @@ OwnersOfVisualContextNodes describe_owners_of_visual_context_nodes(DOM::Document
 
     Layout::RustFFI::FfiVisualContextNodeOwnerCallbacks callbacks {
         .context = &context,
-        .take_owner = [](void* context_pointer, size_t position, u8 const* bytes, size_t byte_count) {
+        .take_owner = [](void* context_pointer, size_t position, Layout::RustFFI::FfiVisualContextNodeOwner owner) {
             auto& context = *static_cast<DescribeContext*>(context_pointer);
             VERIFY(position < context.owners.size());
-            context.owners[position] = String::from_utf8_with_replacement_character(StringView { bytes, byte_count }); },
+            context.owners[position] = {
+                .description = String::from_utf8_with_replacement_character(StringView { owner.description, owner.description_byte_count }),
+                .element = String::from_utf8_with_replacement_character(StringView { owner.element, owner.element_byte_count }),
+                .dom_node_id = UniqueNodeID { owner.dom_node_id },
+            }; },
     };
+    Vector<Layout::RustFFI::FfiCompositorLayerNode> ffi_nodes;
+    ffi_nodes.ensure_capacity(nodes.size());
+    for (auto const& node : nodes)
+        ffi_nodes.unchecked_append({ .kind = to_underlying(node.kind), .id = node.id });
     auto structural_epoch = Layout::RustFFI::painting_describe_owners_of_visual_context_nodes(&document, document.render_host(), &read,
-        spatial_node_indices.data(), spatial_node_indices.size(), effect_node_indices.data(), effect_node_indices.size(), callbacks);
+        ffi_nodes.data(), ffi_nodes.size(), callbacks);
     return { .structural_epoch = structural_epoch, .owners = move(context.owners) };
 }
 

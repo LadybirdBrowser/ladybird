@@ -286,7 +286,7 @@ impl ContextPresenting {
     ) -> bool {
         let raster = env.raster;
         let mut overlays_rect = frame.frame_inputs.overlays.bounds;
-        let draws_overlay_of_layers = self.layer_overlay.latest_frame().is_some();
+        let draws_overlay_of_layers = self.layer_overlay.draws_over_page();
         if draws_overlay_of_layers {
             overlays_rect = overlays_rect.united(self.raster_rect());
         }

@@ -468,6 +468,25 @@ goes away with the browsing history, and that of a private window is never writt
 << {"from":"server0-frame10"}
 ```
 
+### Layers
+
+Firefox has no such request. The watcher answers `getLayersActor` with an actor that describes the layers the compositor
+draws the page from. It does nothing until the client sends `start`, and `stop` or the end of the session shows the page
+as it is again.
+
+```jsonc
+>> {"type":"start","to":"server0-layers9"}
+<< {"from":"server0-layers9"}
+<< {"from":"server0-layers9","type":"layersChanged","order":["12","7"],"layers":[...],"groups":[...],"causes":[...]}
+>> {"type":"getPicture","layer":"7","maximumSize":512,"to":"server0-layers9"}
+<< {"from":"server0-layers9","picture":{"rect":{...},"size":{"width":512,"height":288},"png":"iVBORw0KGgo..."}}
+```
+
+The first `layersChanged` has everything, and the ones after it only the layers that changed. `order`, `groups` and
+`causes` are there when they changed. Rectangles are in device pixels, of which `devicePixelsPerCssPixel` make a CSS
+pixel. `setOptions` hides layers and draws borders and tiles over the page, with the names that the client gives the
+layers, and `startPicker` lets the user point at a layer, which the actor tells of with `layerPicker`.
+
 ### Session termination
 
 When the user disconnects from the DevTools server, the client will send a few cleanup messages. We currently do not

@@ -28,6 +28,7 @@ using namespace WebView;
 
 using StorageChange = DevToolsDelegate::StorageChange;
 using NodePickerEvent = DevToolsDelegate::NodePickerEvent;
+using CompositorLayersOptions = DevToolsDelegate::CompositorLayersOptions;
 
 // The names that the enumerators have in JSON, in their order.
 template<typename T>
@@ -64,6 +65,15 @@ template<>
 constexpr Array names<Web::CSS::StyleSheetIdentifier::Type> = { "StyleElement"sv, "LinkElement"sv, "ImportRule"sv, "UserAgent"sv, "UserStyle"sv };
 template<>
 constexpr Array names<HTTP::Cookie::SameSite> = { "Default"sv, "None"sv, "Strict"sv, "Lax"sv };
+
+template<>
+constexpr Array names<Web::CompositorLayerNodeKind> = { "spatial"sv, "effect"sv, "canvas"sv, "video"sv, "nestedContext"sv };
+template<>
+constexpr Array names<Compositing::CompositorLayerKind> = { "painted"sv, "canvas"sv, "video"sv, "image"sv, "nestedContext"sv, "caret"sv, "scrollBar"sv };
+template<>
+constexpr Array names<Compositing::CompositorRasterSpaceAnchor> = { "viewport"sv, "document"sv, "scroller"sv, "stickyBox"sv, "animatedTransform"sv, "plane"sv };
+template<>
+constexpr Array names<Compositing::CompositorLayerPresenter> = { "frame"sv, "windowServer"sv, "precompositedEffect"sv };
 
 template<typename T>
 concept NamedEnum = IsEnum<T> && names<T>.size() > 0;
@@ -122,6 +132,10 @@ struct ToJSON {
     static JsonValue from(UnixDateTime time) { return time.nanoseconds_since_epoch(); }
     static JsonValue from(Web::UniqueNodeID id) { return id.value(); }
     static JsonValue from(Integral auto value) { return value; }
+    static JsonValue from(float value) { return isfinite(value) ? static_cast<double>(value) : 0.0; }
+    static JsonValue from(Gfx::IntPoint point) { return object("x"sv, point.x(), "y"sv, point.y()); }
+    static JsonValue from(Gfx::IntSize size) { return object("width"sv, size.width(), "height"sv, size.height()); }
+    static JsonValue from(Gfx::IntRect const& rect) { return object("x"sv, rect.x(), "y"sv, rect.y(), "width"sv, rect.width(), "height"sv, rect.height()); }
 
     template<NamedEnum T>
     static JsonValue from(T value)
@@ -162,6 +176,56 @@ struct ToJSON {
 
     static JsonValue from(DOMNodeProperties it) { return move(it.properties); }
     static JsonValue from(NodePickerEvent const& it) { return object("type"sv, it.type, "nodeId"sv, it.node_id); }
+    static JsonValue from(DevToolsDelegate::PointPickerEvent const& it) { return object("type"sv, it.type, "position"sv, it.position); }
+
+    static JsonValue from(Web::CompositorLayerNodeOwner const& it)
+    {
+        return object("description"sv, it.description, "element"sv, it.element, "domNodeId"sv, it.dom_node_id);
+    }
+
+    static JsonValue from(Compositing::CompositorLayerNodeDescription const& it)
+    {
+        return object("kind"sv, it.node.kind, "id"sv, it.node.id, "owner"sv, it.owner);
+    }
+
+    static JsonValue from(Compositing::CompositorRoundedClipDescription const& it) { return object("rect"sv, it.rect, "cornerRadii"sv, it.corner_radii); }
+
+    static JsonValue from(Compositing::CompositorLayerTileDescription const& it)
+    {
+        return object("column"sv, it.column, "row"sv, it.row, "rect"sv, it.held_rect, "isOneColor"sv, it.is_one_color,
+            "rasterCount"sv, it.raster_count, "lastRasterCause"sv, it.last_raster_cause);
+    }
+
+    static JsonValue from(Compositing::CompositorEffectGroupDescription const& it)
+    {
+        return object("id"sv, it.id, "parent"sv, it.parent, "opacity"sv, it.opacity, "blendMode"sv, it.blend_mode, "hasFilter"sv, it.has_filter,
+            "hasBackdropFilter"sv, it.has_backdrop_filter, "hasMask"sv, it.has_mask, "isIsolated"sv, it.is_isolated,
+            "isAnimated"sv, it.is_animated, "isPrecomposited"sv, it.is_precomposited, "clip"sv, it.clip,
+            "roundedClips"sv, it.rounded_clips, "owner"sv, it.owner);
+    }
+
+    static JsonValue from(Compositing::CompositorTileHighlightDescription const& it) { return object("name"sv, it.raster_cause, "color"sv, it.rgb); }
+
+    static JsonValue from(Compositing::CompositorLayerDescription const& it)
+    {
+        return object("id"sv, it.id, "kind"sv, it.kind, "name"sv, it.name, "rasterSpace"sv, it.raster_space,
+            "color"sv, it.rgb_of_outline, "hidden"sv, it.hidden, "nodes"sv, it.nodes,
+            "effectGroup"sv, it.effect_group, "anchor"sv, it.raster_space_anchor, "anchorNode"sv, it.raster_space_anchor_node_index,
+            "presenter"sv, it.presenter, "whyNotWindowServer"sv, it.why_window_server_does_not_show_it, "isBase"sv, it.is_base,
+            "isAnimated"sv, it.is_animated, "reach"sv, it.reach, "bounds"sv, it.bounds, "matrix"sv, it.matrix,
+            "visibleRect"sv, it.visible_rect_in_viewport, "clip"sv, it.composite_clip, "roundedClips"sv, it.rounded_composite_clips,
+            "tileCount"sv, it.tile_count, "oneColorTileCount"sv, it.one_color_tile_count, "memory"sv, it.memory,
+            "rasterCounts"sv, it.raster_counts_since_reset, "tiles"sv, it.tiles);
+    }
+
+    static JsonValue from(Compositing::CompositorLayersDescription const& it)
+    {
+        return object("layers"sv, it.layers, "groups"sv, it.effect_groups, "causes"sv, it.tile_highlights, "whyOneLayer"sv, it.why_list_is_one_layer,
+            "unlistedLayerCount"sv, it.unlisted_layer_count, "viewport"sv, it.viewport_size, "rasterCounts"sv, it.raster_counts_since_reset,
+            "rasteringFrames"sv, it.frames_rastering_since_reset, "devicePixelsPerCssPixel"sv, it.device_pixels_per_css_pixel);
+    }
+
+    static JsonValue from(DevToolsDelegate::CompositorLayerPicture const& it) { return object("rect"sv, it.rect, "size"sv, it.size, "png"sv, it.png_as_base64); }
 
     static JsonValue from(Web::CSS::StyleSheetIdentifier const& it)
     {
@@ -424,6 +488,21 @@ struct FromJSON {
 
     static DebuggerSourcePosition object_to(JsonObject const& it, DebuggerSourcePosition*) { return { get<u32>(it, "line"sv), get<u32>(it, "column"sv) }; }
 
+    static Compositing::CompositorLayerName object_to(JsonObject const& it, Compositing::CompositorLayerName*) { return { get<u64>(it, "layerId"sv), get<String>(it, "name"sv) }; }
+
+    static CompositorLayersOptions object_to(JsonObject const& it, CompositorLayersOptions*)
+    {
+        return {
+            .hidden_layer_ids = get<Vector<u64>>(it, "hidden"sv),
+            .selected_layer_ids = get<Vector<u64>>(it, "selected"sv),
+            .hovered_layer_id = get<Optional<u64>>(it, "hovered"sv),
+            .shows_borders = get<bool>(it, "showsBorders"sv),
+            .shows_tiles = get<bool>(it, "showsTiles"sv),
+            .flashes_rastered_tiles = get<bool>(it, "flashesRasteredTiles"sv),
+            .layer_names = get<Vector<Compositing::CompositorLayerName>>(it, "names"sv),
+        };
+    }
+
     static DebuggerBlackboxRange object_to(JsonObject const& it, DebuggerBlackboxRange*)
     {
         return { get<DebuggerSourcePosition>(it, "start"sv), get<DebuggerSourcePosition>(it, "end"sv) };
@@ -635,6 +714,13 @@ ErrorOr<JsonValue> DevToolsHost::call(FFI::HostCall call, FFI::ViewId view, Argu
         m_delegate.clear_grid_highlight(view, node_id());
         break;
 
+    case FFI::HostCall::SetCompositorLayersOptions:
+        m_delegate.set_compositor_layers_options(view, arguments.as<CompositorLayersOptions>());
+        break;
+    case FFI::HostCall::ResetCompositorLayerRasterCounts:
+        m_delegate.reset_compositor_layer_raster_counts(view);
+        break;
+
     case FFI::HostCall::ConfigureDebugger:
         m_delegate.configure_debugger(view, arguments.as<DebuggerConfiguration>());
         break;
@@ -765,6 +851,10 @@ void DevToolsHost::request(FFI::HostRequest request, FFI::ViewId view, FFI::Wait
         m_delegate.retrieve_source(view, arguments.as<Web::HTML::ScriptRegistryIdentifier>(), move(answer));
         break;
 
+    case FFI::HostRequest::TakeCompositorLayerPicture:
+        m_delegate.take_compositor_layer_picture(view, arguments.get<u64>("layerId"sv), arguments.get<u32>("maximumSize"sv), move(answer));
+        break;
+
     case FFI::HostRequest::SetDebuggerBreakpoint:
         m_delegate.set_debugger_breakpoint(view, arguments.get<DebuggerBreakpointLocation>("location"sv),
             arguments.get<DebuggerBreakpointOptions>("options"sv), move(answer));
@@ -843,6 +933,12 @@ void DevToolsHost::subscribe(FFI::HostTopic topic, FFI::ViewId view, FFI::Subscr
     case FFI::HostTopic::NodePicker:
         m_delegate.start_node_picker(view, move(send));
         break;
+    case FFI::HostTopic::PointPicker:
+        m_delegate.start_point_picker(view, move(send));
+        break;
+    case FFI::HostTopic::CompositorLayers:
+        m_delegate.listen_for_compositor_layers(view, move(send));
+        break;
     case FFI::HostTopic::InspectElementRequests:
         m_delegate.listen_for_inspect_element_requests(view, move(send));
         break;
@@ -898,6 +994,12 @@ void DevToolsHost::unsubscribe(FFI::SubscriptionId id)
         break;
     case FFI::HostTopic::NodePicker:
         m_delegate.stop_node_picker(view);
+        break;
+    case FFI::HostTopic::PointPicker:
+        m_delegate.stop_point_picker(view);
+        break;
+    case FFI::HostTopic::CompositorLayers:
+        m_delegate.stop_listening_for_compositor_layers(view);
         break;
     case FFI::HostTopic::InspectElementRequests:
         m_delegate.stop_listening_for_inspect_element_requests(view);

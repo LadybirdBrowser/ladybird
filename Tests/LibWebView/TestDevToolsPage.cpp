@@ -55,6 +55,7 @@ public:
             .on_message = [this](u64 id, String name, JsonValue data) { m_messages.append({ id, move(name), move(data) }); },
             .on_close = [this](u64 id) { m_web_ui_by_view.remove_all_matching([&](auto, u64 other) { return other == id; }); },
             .on_devtools_detached = [this](u64 id, DevToolsDetachReason reason) { m_detached.append({ id, reason }); },
+            .on_bring_devtools_to_front = [this](u64 id) { m_brought_to_front.append(id); },
         });
     }
 
@@ -98,6 +99,12 @@ public:
         });
     }
 
+    bool was_brought_to_front(u64 view_id) const
+    {
+        auto id = m_web_ui_by_view.get(view_id);
+        return id.has_value() && m_brought_to_front.contains_slow(*id);
+    }
+
 private:
     struct Message {
         u64 web_ui_id { 0 };
@@ -112,6 +119,7 @@ private:
     HashMap<u64, u64> m_web_ui_by_view;
     Vector<Message> m_messages;
     Vector<Detached> m_detached;
+    Vector<u64> m_brought_to_front;
 };
 
 // Sends "shown" once the page shows the text.
@@ -229,6 +237,14 @@ TEST_CASE(developer_tools_inspect_their_tab)
     auto session = app->devtools_server().session_inspecting(tab_id);
     EXPECT(session.has_value());
 
+    // The tools come to the front as the user picks something in the page.
+    tab->start_point_picker([](auto const&) { });
+    tab->node_picker_hover({ 10, 10 });
+    EXPECT(!ui.was_brought_to_front(tools->view_id()));
+    tab->node_picker_pick({ 10, 10 });
+    EXPECT(ui.was_brought_to_front(tools->view_id()));
+    tab->stop_point_picker();
+
     // A second client has to ask for the tab.
     auto other_tools = DevToolsView::create(*tab);
     auto& other_web_ui = ui.open_developer_tools(*other_tools);
@@ -263,6 +279,26 @@ TEST_CASE(developer_tools_inspect_their_tab)
     EXPECT(ui.was_detached(other_tools->view_id(), DevToolsDetachReason::TabClosed));
 }
 
+TEST_CASE(layers_have_names_of_any_length_from_developer_tools)
+{
+    Test::HeadlessTestEnvironment environment { "TestDevToolsPage"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    Test::PageServer server { [](StringView) -> Test::PageResponse {
+        return { .body = "<!DOCTYPE html><title>ready</title><body>text"sv };
+    } };
+    auto tab = Test::create_view();
+    load(*tab, server.url("127.0.0.1"sv, "/"sv));
+
+    size_t descriptions = 0;
+    tab->listen_for_compositor_layers([&](auto const&) { ++descriptions; });
+    EXPECT(Test::spin_until([&] { return descriptions != 0; }));
+    DevTools::DevToolsDelegate::CompositorLayersOptions options;
+    options.layer_names.append({ .layer_id = 1, .name = MUST(String::repeated('a', Compositing::MAXIMUM_COMPOSITOR_LAYER_NAME_SIZE)) });
+    options.layer_names.append({ .layer_id = 2, .name = MUST(String::repeated('a', Compositing::MAXIMUM_COMPOSITOR_LAYER_NAME_SIZE + 1)) });
+    tab->set_compositor_layers_options(move(options));
+    tab->stop_listening_for_compositor_layers();
+}
+
 TEST_CASE(closing_developer_tools_lets_a_paused_page_go_on)
 {
     Test::HeadlessTestEnvironment environment { "TestDevToolsPage"sv };
@@ -280,6 +316,7 @@ TEST_CASE(closing_developer_tools_lets_a_paused_page_go_on)
 
     tab->run_javascript("setTimeout(() => { debugger; document.title = 'went on'; })"_string);
     EXPECT(ui.wait_for_message(*tools, "paused"sv).has_value());
+    EXPECT(ui.was_brought_to_front(tools->view_id()));
     tools = nullptr;
     EXPECT(Test::spin_until([&] { return tab->title() == "went on"sv; }));
     EXPECT(!app->devtools_server().session_inspecting(tab->view_id()).has_value());

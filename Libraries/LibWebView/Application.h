@@ -496,6 +496,7 @@ public:
     void await_synchronized_resize_frame(u64 remote_layer_id, u64 token, Gfx::IntSize, IPC::ReplyCallback<void> on_reply);
     void commit_synchronized_resize(u64 remote_layer_id, u64 token, IPC::ReplyCallback<void> on_reply);
     void take_frame_snapshot(Web::CompositorContextId, Function<void(Optional<Gfx::ShareableBitmap>)>);
+    void take_compositor_layer_picture(Web::CompositorContextId, u64 layer_id, u32 maximum_size, Function<void(Optional<Gfx::ShareableBitmap>, Gfx::IntRect)>);
     // A screenshot of an element can come from a subframe. A tab capture must use the context of the requested page.
     Compositing::ScreenshotRequestId request_screenshot(WebContentPage&, Function<void(Optional<Gfx::ShareableBitmap>)>, Optional<Web::CompositorContextId> required_context_id = {}, Optional<Gfx::IntSize> required_viewport_size = {});
     void cancel_screenshot(Compositing::ScreenshotRequestId);
@@ -814,6 +815,13 @@ private:
     virtual void start_node_picker(u64 view_id, OnNodePickerEvent) const override;
     virtual void stop_node_picker(u64 view_id) const override;
     virtual void clear_node_picker(u64 view_id) const override;
+    virtual void start_point_picker(u64 view_id, OnPointPickerEvent) const override;
+    virtual void stop_point_picker(u64 view_id) const override;
+    virtual void listen_for_compositor_layers(u64 view_id, OnCompositorLayers) const override;
+    virtual void stop_listening_for_compositor_layers(u64 view_id) const override;
+    virtual void set_compositor_layers_options(u64 view_id, CompositorLayersOptions) const override;
+    virtual void reset_compositor_layer_raster_counts(u64 view_id) const override;
+    virtual void take_compositor_layer_picture(u64 view_id, u64 layer_id, u32 maximum_size, OnCompositorLayerPicture) const override;
     virtual void inspect_grid_layouts(u64 view_id, Web::UniqueNodeID, OnGridLayoutsReceived) const override;
     virtual void inspect_current_grid(u64 view_id, Web::UniqueNodeID, OnCurrentGridReceived) const override;
     virtual void inspect_current_flexbox(u64 view_id, Web::UniqueNodeID, bool, OnCurrentFlexboxReceived) const override;

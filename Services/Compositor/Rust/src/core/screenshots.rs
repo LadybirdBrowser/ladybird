@@ -12,6 +12,7 @@ use super::video_sinks::VideoSinkOfClient;
 use super::{CompositorCore, ContextOwnerCheckResult};
 use crate::host::{Timer, WebContentClientId};
 use crate::presenting::rect_of_size;
+use crate::surfaces::painting_surface::PaintingSurface;
 use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::ipc_types::compositor_control_server::messages::TakeScreenshotResponse;
@@ -24,7 +25,7 @@ use libcompositing_rust::ipc_types::{
 };
 use libcompositing_rust::visual_context::world_transforms::translation_on_whole_device_pixels;
 use libcore_rust::anonymous_buffer::AnonymousBuffer;
-use libgfx_rust::{IntPoint, IntSize};
+use libgfx_rust::{IntPoint, IntRect, IntSize};
 use libimagedecoderclient_rust::image::BitmapFormat;
 use libipc_rust::Reply;
 use std::collections::{HashMap, HashSet};
@@ -386,9 +387,25 @@ impl CompositorCore {
         now: MonotonicTime,
     ) -> Option<SharedBitmap> {
         let (surface, size) = self.presented_frame_for_snapshot(context_id, now)?;
+        self.bitmap_read_back_from(&surface, size)
+    }
+
+    /// What a layer of the frame of the context that is on screen holds, and the part of the layer that it shows.
+    pub(super) fn take_picture_of_layer(
+        &self,
+        context_id: CompositorContextId,
+        layer_id: u64,
+        maximum_size: u32,
+        now: MonotonicTime,
+    ) -> Option<(SharedBitmap, IntRect)> {
+        let (surface, rect) = self.picture_of_layer(context_id, layer_id, maximum_size, now)?;
+        Some((self.bitmap_read_back_from(&surface, surface.size())?, rect))
+    }
+
+    fn bitmap_read_back_from(&self, surface: &Rc<PaintingSurface>, size: IntSize) -> Option<SharedBitmap> {
         let pixels = create_pixels(size)?;
         self.raster.read_back_surface(
-            &surface,
+            surface,
             rect_of_size(size),
             Gfx_AlphaType::Premultiplied,
             Web_Bindings_PredefinedColorSpace::Srgb,

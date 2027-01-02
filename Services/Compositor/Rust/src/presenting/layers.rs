@@ -7,15 +7,18 @@
 //! The layers a frame is painted in, each cached as tiles from one frame and one list to the next, and what of them the
 //! window server shows above the frame by itself.
 
+mod described_layers;
+mod picture_of_layer;
 mod precomposited_effects;
 
+use described_layers::{effect_groups_around_layers, facts_of_layer, node_of_media, rounded_clip_in_frame};
 use precomposited_effects::precomposited_effects_of_frame;
 pub(super) use precomposited_effects::{PrecompositedEffect, SurfacesOfPrecompositedEffects};
 
 use super::damage::FrameDamage;
 use super::layer_overlay::{
-    FrameWorkCounts, LayerOverlayModel, MediaPresentation, ModelLayer, ModelLayerContent, NamedVisualContextNode,
-    PaintedLayerPresentation, RasterCountsByCause, layers_whose_names_are_shown,
+    FrameWorkCounts, LayerOverlayModel, MediaPresentation, ModelLayer, ModelLayerContent, PaintedLayerPresentation,
+    RasterCountsByCause, layers_whose_names_are_shown, memory_of_pixels,
 };
 use super::tile_keying::{
     LayerTileKeyingInputs, LiveContentVersionsSnapshot, PendingTileKeying, TileKeyingAttempt, TileKeyingJob,
@@ -57,6 +60,9 @@ use libcompositing_rust::display_list::tile_keys::{
 };
 use libcompositing_rust::display_list::tiles::{TILE_HEIGHT_IN_DEVICE_PIXELS, TILE_WIDTH_IN_DEVICE_PIXELS};
 use libcompositing_rust::host::FfiRasterPainter;
+use libcompositing_rust::ipc_types::{
+    Web_CompositorLayerNode as CompositorLayerNode, Web_CompositorLayerNodeKind as CompositorLayerNodeKind,
+};
 use libcompositing_rust::scrolling::DisplayList;
 use libcompositing_rust::visual_context::{
     EntriesWorkedOutAsRead, SpatialNodeTransforms, VisualContextTree, WorldTransformsWorkedOutAsRead,
@@ -292,17 +298,17 @@ struct NameOfLayerForOverlay {
     name: Rc<str>,
     name_without_index_and_raster_space: Rc<str>,
     raster_space: Rc<str>,
-    nodes_named: Rc<[NamedVisualContextNode]>,
+    nodes_named: Rc<[CompositorLayerNode]>,
 }
 
 /// Names the nodes of the tree by their indices, as the overlay of layers does, noting each node it names once.
 #[derive(Default)]
 struct NodeNamesFromIndicesNotingNodes {
-    nodes_named: RefCell<Vec<NamedVisualContextNode>>,
+    nodes_named: RefCell<Vec<CompositorLayerNode>>,
 }
 
 impl NodeNamesFromIndicesNotingNodes {
-    fn note(&self, node: NamedVisualContextNode) {
+    fn note(&self, node: CompositorLayerNode) {
         let mut nodes_named = self.nodes_named.borrow_mut();
         if !nodes_named.contains(&node) {
             nodes_named.push(node);
@@ -312,12 +318,18 @@ impl NodeNamesFromIndicesNotingNodes {
 
 impl VisualContextNodeNamer for NodeNamesFromIndicesNotingNodes {
     fn name_of_spatial_node(&self, index: SpatialNodeIndex) -> String {
-        self.note(NamedVisualContextNode::Spatial(index.0));
+        self.note(CompositorLayerNode {
+            kind: CompositorLayerNodeKind::Spatial,
+            id: index.0.into(),
+        });
         NodeNamesFromIndices.name_of_spatial_node(index)
     }
 
     fn name_of_effect_node(&self, index: EffectNodeIndex) -> String {
-        self.note(NamedVisualContextNode::Effect(index.0));
+        self.note(CompositorLayerNode {
+            kind: CompositorLayerNodeKind::Effect,
+            id: index.0.into(),
+        });
         NodeNamesFromIndices.name_of_effect_node(index)
     }
 }
@@ -1727,7 +1739,14 @@ impl ContextPresenting {
         some_tiles_were_painted_straight: bool,
         live_content: &LiveContent,
     ) {
-        if self.layer_overlay.overlay().is_none() {
+        let works_out_layers = self.layer_overlay.overlay_mut().is_some_and(|overlay| {
+            overlay.take_in_frame(
+                layer_update.work_counts.tiles_rastered,
+                frame.frame_inputs.painted_at,
+                env.now,
+            )
+        });
+        if !works_out_layers {
             return;
         }
         let live_stack = self
@@ -1751,6 +1770,20 @@ impl ContextPresenting {
             nodes_named: Rc::default(),
         };
         let why_context_shows_no_media = layer_update.layers.window_server_compositing.err();
+        let tree = frame.frame_inputs.visual_context_tree.as_ref();
+        let (effect_groups, position_of_effect_group) = effect_groups_around_layers(
+            &layer_update.layers,
+            layer_update
+                .layers
+                .compositing_of_layers
+                .iter()
+                .zip(&name_is_shown_by_layer)
+                .filter(|(_, name_is_shown)| **name_is_shown)
+                .map(|(compositing, _)| compositing.layer_index),
+            tree,
+            &layer_update.composite_offsets,
+            frame.frame_inputs.raster_to_frame,
+        );
         let layers = layer_update
             .layers
             .compositing_of_layers
@@ -1813,7 +1846,10 @@ impl ContextPresenting {
                                     })
                                     .to_string(),
                             };
-                            MediaPresentation::Replayed { why }
+                            MediaPresentation::Replayed {
+                                why,
+                                in_precomposited_effect: window_server_shows_layers && !compositing.is_held_by_frame(),
+                            }
                         },
                     },
                 };
@@ -1827,6 +1863,9 @@ impl ContextPresenting {
                         .entry(layer_index)
                         .or_insert_with(|| {
                             let node_namer = NodeNamesFromIndicesNotingNodes::default();
+                            if let Some(node) = node_of_media(&layer.identity) {
+                                node_namer.note(node);
+                            }
                             let name = Rc::from(stack.name_of_layer(layer_index, &node_namer));
                             let name_without_index_and_raster_space =
                                 Rc::from(stack.name_of_layer_without_index_and_raster_space(layer_index, &node_namer));
@@ -1862,6 +1901,25 @@ impl ContextPresenting {
                     space_to_frame,
                     composite_clip,
                     content,
+                    facts: facts_of_layer(
+                        stack,
+                        layer_index,
+                        layer
+                            .group
+                            .and_then(|group| position_of_effect_group.get(&group).copied()),
+                        compositing
+                            .rounded_composite_clips
+                            .iter()
+                            .map(|clip| rounded_clip_in_frame(clip, frame.frame_inputs.raster_to_frame))
+                            .collect(),
+                        layer.content.placed_media().and_then(|_| {
+                            self.layers
+                                .tiles
+                                .own_surfaces_of(compositing.identity)
+                                .map(|(_, surface, _)| memory_of_pixels(rect_of_size(surface.size())))
+                                .reduce(|sum, memory| sum + memory)
+                        }),
+                    ),
                     raster_counts_since_reset: RasterCountsByCause::default(),
                 }
             })
@@ -1869,6 +1927,7 @@ impl ContextPresenting {
         let model = LayerOverlayModel {
             viewport_rect: self.raster_rect(),
             layers,
+            effect_groups,
             why_list_is_one_layer: stack.why_list_is_one_layer.map(|why| why.to_string()),
             notes_of_layer_stack: live_stack
                 .layer_plan

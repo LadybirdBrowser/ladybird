@@ -1,0 +1,33 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+//
+// SPDX-License-Identifier: BSD-2-Clause
+
+#include <AK/Optional.h>
+#include <AK/String.h>
+#include <LibWebCommon/Forward.h>
+
+// What a layer can be traced back to the page by: a node of its visual context tree by index, or the id of a canvas, of
+// a video or of the context nested in it.
+enum Web::CompositorLayerNodeKind : u8 {
+    Spatial,
+    Effect,
+    Canvas,
+    Video,
+    NestedContext,
+}
+
+[Equatable, RustDerive=Copy+Eq]
+struct Web::CompositorLayerNode {
+    Web::CompositorLayerNodeKind kind;
+    u64 id;
+}
+
+// The element whose box owns a node, or nothing where the page has no live one.
+[Equatable, RustDerive=Eq+Default]
+struct Web::CompositorLayerNodeOwner {
+    // The kind of the box, and the element.
+    [MaxBytes=1024] String description;
+    // The element as a selector names it, such as "div#menu.open".
+    [MaxBytes=1024] String element;
+    Optional<Web::UniqueNodeID> dom_node_id;
+}

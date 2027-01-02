@@ -47,6 +47,7 @@
 #include <LibWebCommon/HTML/WorkerAgentTypes.h>
 #include <LibWebCommon/HTML/WorkerTypes.h>
 #include <LibWebCommon/IndexedDB/InspectionRequest.h>
+#include <LibWebCommon/Page/CompositorLayerNodeCodecs.h>
 #include <LibWebCommon/Page/ContextMenuForInputEventsTarget.h>
 #include <LibWebCommon/Page/DragEvent.h>
 #include <LibWebCommon/Page/InputEvent.h>
@@ -275,7 +276,7 @@ endpoint WebContentServer routed by Web::PageId page_id
     screenshot_finished(Web::PageId page_id, Compositing::ScreenshotRequestId request_id) =|
 
     request_internal_page_info(Web::PageId page_id, WebView::PageInfoType type) => async (Optional<IPC::BufferCopiedOnReceipt> info)
-    describe_owners_of_visual_context_nodes(Web::PageId page_id, Vector<u32> spatial_node_indices, Vector<u32> effect_node_indices) => async (u64 structural_epoch, Vector<String> owners)
+    describe_owners_of_visual_context_nodes(Web::PageId page_id, Vector<Web::CompositorLayerNode> nodes) => async (u64 structural_epoch, Vector<Web::CompositorLayerNodeOwner> owners)
 
     [RustReceiver] get_selected_text(Web::PageId page_id) => async (ByteString selection)
     generate_text_fragment_url(Web::PageId page_id, u64 generation_id) => async (Optional<URL::URL> url)

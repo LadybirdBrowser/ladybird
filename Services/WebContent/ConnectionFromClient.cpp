@@ -2313,14 +2313,14 @@ static void append_gc_graph(StringBuilder& builder)
     gc_graph.serialize(builder);
 }
 
-void ConnectionFromClient::describe_owners_of_visual_context_nodes(Web::PageId page_id, Vector<u32> spatial_node_indices, Vector<u32> effect_node_indices, IPC::Reply<u64, Vector<String>> reply)
+void ConnectionFromClient::describe_owners_of_visual_context_nodes(Web::PageId page_id, Vector<Web::CompositorLayerNode> nodes, IPC::Reply<u64, Vector<Web::CompositorLayerNodeOwner>> reply)
 {
     Web::Painting::OwnersOfVisualContextNodes owners;
     auto page = this->page(page_id);
     if (auto document = page.has_value() && page->page().has_local_traversable() ? page->page().local_traversable()->active_document() : nullptr)
-        owners = Web::Painting::describe_owners_of_visual_context_nodes(*document, spatial_node_indices, effect_node_indices);
+        owners = Web::Painting::describe_owners_of_visual_context_nodes(*document, nodes);
     else
-        owners.owners.resize(spatial_node_indices.size() + effect_node_indices.size());
+        owners.owners.resize(nodes.size());
     reply(owners.structural_epoch, owners.owners);
 }
 

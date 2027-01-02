@@ -2845,6 +2845,20 @@ void Application::take_frame_snapshot(Web::CompositorContextId context_id, Funct
     });
 }
 
+void Application::take_compositor_layer_picture(Web::CompositorContextId context_id, u64 layer_id, u32 maximum_size, Function<void(Optional<Gfx::ShareableBitmap>, Gfx::IntRect)> callback)
+{
+    if (!m_compositor_presentation_client) {
+        callback({}, {});
+        return;
+    }
+    m_compositor_presentation_client->async_take_compositor_layer_picture(context_id, layer_id, maximum_size, [callback = move(callback)](IPC::ReplyOr<Messages::CompositorPresentationServer::TakeCompositorLayerPictureResponse> reply) {
+        if (reply.is_error())
+            callback({}, {});
+        else
+            callback(reply.value().picture(), reply.value().rect());
+    });
+}
+
 void Application::update_compositor_context_presents_from_cpu_memory(Web::CompositorContextId context_id, bool presents_from_cpu_memory)
 {
     if (!can_send_compositor_process_ipc(m_compositor_client))
@@ -4846,6 +4860,8 @@ void Application::set_shows_compositor_layers(bool shows)
     m_shows_compositor_layers = shows;
     ViewImplementation::for_each_view([](ViewImplementation& view) {
         view.update_ui_overlays();
+        // The compositor says nothing of layers that it has described to the developer tools, until they change.
+        view.tell_of_compositor_layers_with_owners_of_nodes();
         return IterationDecision::Continue;
     });
 }
@@ -5756,6 +5772,48 @@ void Application::clear_node_picker(u64 view_id) const
 {
     if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
         view->clear_node_picker();
+}
+
+void Application::start_point_picker(u64 view_id, OnPointPickerEvent on_point_picker_event) const
+{
+    if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
+        view->start_point_picker(move(on_point_picker_event));
+}
+
+void Application::stop_point_picker(u64 view_id) const
+{
+    if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
+        view->stop_point_picker();
+}
+
+void Application::listen_for_compositor_layers(u64 view_id, OnCompositorLayers on_compositor_layers) const
+{
+    if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
+        view->listen_for_compositor_layers(move(on_compositor_layers));
+}
+
+void Application::stop_listening_for_compositor_layers(u64 view_id) const
+{
+    if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
+        view->stop_listening_for_compositor_layers();
+}
+
+void Application::set_compositor_layers_options(u64 view_id, CompositorLayersOptions options) const
+{
+    if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
+        view->set_compositor_layers_options(move(options));
+}
+
+void Application::reset_compositor_layer_raster_counts(u64 view_id) const
+{
+    if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
+        view->reset_compositor_layer_raster_counts();
+}
+
+void Application::take_compositor_layer_picture(u64 view_id, u64 layer_id, u32 maximum_size, OnCompositorLayerPicture on_picture) const
+{
+    if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
+        view->take_compositor_layer_picture(layer_id, maximum_size, move(on_picture));
 }
 
 void Application::highlight_dom_node(u64 view_id, Web::UniqueNodeID node_id, Optional<Web::CSS::PseudoElement> pseudo_element) const

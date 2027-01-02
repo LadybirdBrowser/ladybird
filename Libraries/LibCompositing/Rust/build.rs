@@ -97,6 +97,10 @@ fn generate_ipc_definitions(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             "Libraries/LibWebCommon/Page/AsyncScrollNodeStableID.ipc",
             "AsyncScrollNodeStableID.rs",
         ),
+        (
+            "Libraries/LibWebCommon/Page/CompositorLayerNode.ipc",
+            "CompositorLayerNode.rs",
+        ),
         ("Libraries/LibWebCommon/Page/InputEvent.ipc", "InputEvent.rs"),
         (
             "Libraries/LibWebCommon/Page/InputRoutingDecision.ipc",

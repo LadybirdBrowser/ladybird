@@ -17,13 +17,19 @@ use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::display_list::layers::{LayerIdentity, LayerIndex, SpaceToFrame};
 use libcompositing_rust::display_list::tiles::TileCoord;
 use libcompositing_rust::ipc_types::{
+    Compositing_CompositorEffectGroupDescription as CompositorEffectGroupDescription,
     Compositing_CompositorLayerDescription as CompositorLayerDescription,
+    Compositing_CompositorLayerKind as CompositorLayerKind,
     Compositing_CompositorLayerNodeDescription as CompositorLayerNodeDescription,
+    Compositing_CompositorLayerPresenter as CompositorLayerPresenter,
+    Compositing_CompositorLayerTileDescription as CompositorLayerTileDescription,
     Compositing_CompositorLayersDescription as CompositorLayersDescription,
+    Compositing_CompositorRasterSpaceAnchor as CompositorRasterSpaceAnchor,
+    Compositing_CompositorRoundedClipDescription as CompositorRoundedClipDescription,
     Compositing_CompositorTileHighlightDescription as CompositorTileHighlightDescription,
-    Compositing_VisualContextNodeKind as VisualContextNodeKind,
+    Web_CompositorLayerNode as CompositorLayerNode,
 };
-use libgfx_rust::{Color, FloatPoint, IntPoint, IntRect, IntSize};
+use libgfx_rust::{Color, CornerRadii, FloatMatrix4x4, FloatPoint, IntPoint, IntRect, IntSize, translation_matrix};
 use libipc_rust::wire::Utf8String;
 use std::collections::{BTreeMap, HashMap, HashSet, btree_map};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -40,7 +46,9 @@ const MAXIMUM_LISTED_LAYER_NAME_LENGTH: usize = 1024;
 // A frame labels at most this many tiles of the selected layers, so that layers of very many tiles shape and place few
 // labels, which the cache of labels holds.
 const MAXIMUM_LABELED_TILE_COUNT: usize = 1024;
-const BYTES_PER_PIXEL: u64 = 4;
+// As many tiles are described as the layers the view asks for hold in a frame at most, by far.
+const MAXIMUM_DESCRIBED_TILE_COUNT: usize = 2048;
+pub const BYTES_PER_PIXEL: u64 = 4;
 const RASTER_HIGHLIGHT_ALPHA_BEFORE_FADING: u8 = 115;
 const ONE_COLOR_TILE_TINT_ALPHA: u8 = 40;
 const TILE_GRID_ALPHA: u8 = 150;
@@ -133,14 +141,14 @@ impl RasterCountsByCause {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MediaPresentation {
     ShownByWindowServer,
-    Replayed { why: String },
+    Replayed { why: String, in_precomposited_effect: bool },
 }
 
 impl std::fmt::Display for MediaPresentation {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             MediaPresentation::ShownByWindowServer => formatter.write_str("shown by the window server"),
-            MediaPresentation::Replayed { why } => write!(formatter, "replayed: {why}"),
+            MediaPresentation::Replayed { why, .. } => write!(formatter, "replayed: {why}"),
         }
     }
 }
@@ -212,11 +220,21 @@ pub enum ModelLayerContent {
     },
 }
 
-/// A node of the visual context tree that the name of a layer mentions, by its index in the tree.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NamedVisualContextNode {
-    Spatial(u32),
-    Effect(u32),
+/// What is told of a layer besides what its name and its details say.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LayerFacts {
+    pub kind: CompositorLayerKind,
+    /// The innermost effect group around the layer, by its position in those of the model.
+    pub effect_group: Option<u32>,
+    pub raster_space_anchor: CompositorRasterSpaceAnchor,
+    pub raster_space_anchor_node_index: Option<u32>,
+    pub is_base: bool,
+    pub is_animated: bool,
+    pub reach: IntRect,
+    /// In the raster coordinates of the frame.
+    pub rounded_composite_clips: Vec<(IntRect, CornerRadii)>,
+    /// Of a layer without tiles: the memory of the surfaces that the compositor keeps for it, if it keeps them.
+    pub memory_of_own_surfaces: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -227,8 +245,9 @@ pub struct ModelLayer {
     pub name: Rc<str>,
     pub name_without_index_and_raster_space: Rc<str>,
     pub raster_space: Rc<str>,
-    /// The nodes of the visual context tree that the name mentions, in the order it does, each once.
-    pub nodes_named: Rc<[NamedVisualContextNode]>,
+    /// The canvas, video or nested context that the layer shows, and the nodes of the visual context tree that the name
+    /// mentions, in the order it does, each once.
+    pub nodes_named: Rc<[CompositorLayerNode]>,
     /// Whether the frames leave the layer out, as the compositor layers window hides it.
     pub hidden: bool,
     /// From the raster coordinates of the layer's space into those of the frame.
@@ -236,6 +255,7 @@ pub struct ModelLayer {
     /// In the raster coordinates of the frame.
     pub composite_clip: Option<IntRect>,
     pub content: ModelLayerContent,
+    pub facts: LayerFacts,
     /// The tiles of the layer rastered since the counts were last zeroed.
     pub raster_counts_since_reset: RasterCountsByCause,
 }
@@ -276,9 +296,81 @@ impl ModelLayer {
             },
             ModelLayerContent::Media { presentation, .. } => match presentation {
                 MediaPresentation::ShownByWindowServer => None,
-                MediaPresentation::Replayed { why } => Some(why.clone()),
+                MediaPresentation::Replayed { why, .. } => Some(why.clone()),
             },
         }
+    }
+
+    fn presenter(&self) -> CompositorLayerPresenter {
+        match &self.content {
+            ModelLayerContent::Painted {
+                presentation: PaintedLayerPresentation::ShownByWindowServer,
+                ..
+            }
+            | ModelLayerContent::Media {
+                presentation: MediaPresentation::ShownByWindowServer,
+                ..
+            } => CompositorLayerPresenter::WindowServer,
+            ModelLayerContent::Painted {
+                presentation: PaintedLayerPresentation::InPrecompositedEffect,
+                ..
+            }
+            | ModelLayerContent::Media {
+                presentation:
+                    MediaPresentation::Replayed {
+                        in_precomposited_effect: true,
+                        ..
+                    },
+                ..
+            } => CompositorLayerPresenter::PrecompositedEffect,
+            ModelLayerContent::Painted { .. } | ModelLayerContent::Media { .. } => CompositorLayerPresenter::Frame,
+        }
+    }
+
+    fn memory_of_tiles(&self) -> u64 {
+        let ModelLayerContent::Painted { tiles, .. } = &self.content else {
+            return 0;
+        };
+        tiles
+            .iter()
+            .filter(|tile| !tile.is_one_color)
+            .filter_map(|tile| tile.held_part_of_cell)
+            .map(memory_of_pixels)
+            .sum()
+    }
+
+    /// From the raster coordinates of the layer's space into those of the frame, column by column.
+    fn matrix_by_columns(&self) -> Vec<f32> {
+        let matrix = match self.space_to_frame {
+            SpaceToFrame::Offset(offset) => translation_matrix(offset.x as f32, offset.y as f32, 0.0),
+            SpaceToFrame::Transform(_) | SpaceToFrame::Projective(_) => {
+                self.space_to_frame.matrix().unwrap_or_else(FloatMatrix4x4::identity)
+            }
+        };
+        (0..16)
+            .map(|index| matrix.elements[index % 4][index / 4])
+            .map(|element| if element.is_finite() { element } else { 0.0 })
+            .collect()
+    }
+
+    fn described_tiles(&self) -> Vec<CompositorLayerTileDescription> {
+        let ModelLayerContent::Painted { tiles, .. } = &self.content else {
+            return Vec::new();
+        };
+        tiles
+            .iter()
+            .filter_map(|tile| {
+                Some(CompositorLayerTileDescription {
+                    column: tile.coord.column,
+                    row: tile.coord.row,
+                    held_rect: tile.held_part_of_cell?,
+                    is_one_color: tile.is_one_color,
+                    raster_count: tile.raster_count,
+                    last_raster_cause: tile.last_raster.map(|last_raster| last_raster.cause as u8),
+                })
+            })
+            .take(MAXIMUM_DESCRIBED_TILE_COUNT)
+            .collect()
     }
 
     /// What of the layer's outline the frame shows.
@@ -289,11 +381,13 @@ impl ModelLayer {
 }
 
 /// What the overlay shows over a frame.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct LayerOverlayModel {
     pub viewport_rect: IntRect,
     /// From the base layer up.
     pub layers: Vec<ModelLayer>,
+    /// Those around the layers that are listed, each after the one around it.
+    pub effect_groups: Vec<CompositorEffectGroupDescription>,
     pub why_list_is_one_layer: Option<String>,
     /// The layer stack's lines of composited effects, media without layers and effects reading only their own layer.
     pub notes_of_layer_stack: Arc<[String]>,
@@ -321,6 +415,8 @@ pub fn layers_whose_names_are_shown(hidden_by_layer: &[bool]) -> Vec<bool> {
 struct MarkedLayers {
     selected_layer_ids: Vec<u64>,
     hovered_layer_id: Option<u64>,
+    /// What the layers are called in place of the names the compositor gives them.
+    names: Vec<(u64, String)>,
 }
 
 impl MarkedLayers {
@@ -328,6 +424,28 @@ impl MarkedLayers {
         Self {
             selected_layer_ids: state_from_ui.selected_layer_ids.clone(),
             hovered_layer_id: state_from_ui.hovered_layer_id,
+            names: state_from_ui
+                .layer_names
+                .iter()
+                .map(|name| {
+                    (
+                        name.layer_id,
+                        String::from_utf8_lossy(name.name.as_bytes()).into_owned(),
+                    )
+                })
+                .collect(),
+        }
+    }
+
+    fn label_text_of_layer(&self, layer: &ModelLayer) -> String {
+        let id = id_of_layer(&layer.identity);
+        match self
+            .names
+            .iter()
+            .find(|(id_of_named_layer, _)| *id_of_named_layer == id)
+        {
+            Some((_, name)) => name.clone(),
+            None => layer_label_text(layer),
         }
     }
 
@@ -413,6 +531,20 @@ fn count_with_noun(count: u64, singular_noun: &str, plural_noun: &str) -> String
     }
 }
 
+pub fn memory_of_pixels(rect: IntRect) -> u64 {
+    rect.width.max(0) as u64 * rect.height.max(0) as u64 * BYTES_PER_PIXEL
+}
+
+pub fn rounded_clip_description(&(rect, radii): &(IntRect, CornerRadii)) -> CompositorRoundedClipDescription {
+    CompositorRoundedClipDescription {
+        rect,
+        corner_radii: [radii.top_left, radii.top_right, radii.bottom_right, radii.bottom_left]
+            .iter()
+            .flat_map(|radius| [radius.horizontal_radius, radius.vertical_radius])
+            .collect(),
+    }
+}
+
 fn memory_size_text(bytes: u64) -> String {
     const MEBIBYTE: u64 = 1024 * 1024;
     if bytes < MEBIBYTE {
@@ -425,14 +557,8 @@ impl LayerOverlayModel {
     fn details_of_layer(layer: &ModelLayer) -> String {
         match &layer.content {
             ModelLayerContent::Painted { tiles, .. } => {
-                let held_tile_count = tiles.iter().filter(|tile| tile.held_part_of_cell.is_some()).count() as u64;
+                let held_tile_count = Self::held_tiles_of(layer).count() as u64;
                 let one_color_tile_count = tiles.iter().filter(|tile| tile.is_one_color).count();
-                let bytes_held_by_tile_surfaces: u64 = tiles
-                    .iter()
-                    .filter(|tile| !tile.is_one_color)
-                    .filter_map(|tile| tile.held_part_of_cell)
-                    .map(|held_part| held_part.width.max(0) as u64 * held_part.height.max(0) as u64 * BYTES_PER_PIXEL)
-                    .sum();
                 let of_which_one_color = match one_color_tile_count {
                     0 => String::new(),
                     count => format!(" ({count} of one color)"),
@@ -440,7 +566,7 @@ impl LayerOverlayModel {
                 format!(
                     "{}{of_which_one_color}, {}",
                     count_with_noun(held_tile_count, "tile", "tiles"),
-                    memory_size_text(bytes_held_by_tile_surfaces)
+                    memory_size_text(layer.memory_of_tiles())
                 )
             }
             ModelLayerContent::Media { .. } => "no tiles".into(),
@@ -478,7 +604,8 @@ impl LayerOverlayModel {
         )
     }
 
-    pub fn description_for_layers_window(&self) -> CompositorLayersDescription {
+    /// Describes the tiles too of the layers of the ids given.
+    pub fn description(&self, ids_of_layers_with_tiles: &[u64]) -> CompositorLayersDescription {
         let rgb_of_color =
             |color: Color| u32::from(color.red()) << 16 | u32::from(color.green()) << 8 | u32::from(color.blue());
         let listed_name =
@@ -504,6 +631,8 @@ impl LayerOverlayModel {
         }
         notes.extend(self.notes_of_layer_stack.iter().cloned());
         CompositorLayersDescription {
+            // The view fills this in.
+            device_pixels_per_css_pixel: 1.0,
             layers: listed_layers
                 .into_iter()
                 .map(|layer| CompositorLayerDescription {
@@ -519,22 +648,45 @@ impl LayerOverlayModel {
                     nodes: layer
                         .nodes_named
                         .iter()
-                        .map(|node| {
-                            let (kind, index) = match *node {
-                                NamedVisualContextNode::Spatial(index) => (VisualContextNodeKind::Spatial, index),
-                                NamedVisualContextNode::Effect(index) => (VisualContextNodeKind::Effect, index),
-                            };
-                            CompositorLayerNodeDescription {
-                                kind,
-                                index,
-                                element: Default::default(),
-                            }
+                        .map(|&node| CompositorLayerNodeDescription {
+                            node,
+                            owner: Default::default(),
                         })
                         .collect(),
                     tiles_rastered_since_reset: layer.raster_counts_since_reset.total(),
                     raster_causes_since_reset: layer.raster_counts_since_reset.text().into(),
+                    kind: layer.facts.kind,
+                    effect_group: layer.facts.effect_group,
+                    raster_space_anchor: layer.facts.raster_space_anchor,
+                    raster_space_anchor_node_index: layer.facts.raster_space_anchor_node_index,
+                    presenter: layer.presenter(),
+                    is_base: layer.facts.is_base,
+                    is_animated: layer.facts.is_animated,
+                    reach: layer.facts.reach,
+                    bounds: layer.bounds_in_layer_space(),
+                    matrix: layer.matrix_by_columns(),
+                    composite_clip: layer.composite_clip,
+                    rounded_composite_clips: layer
+                        .facts
+                        .rounded_composite_clips
+                        .iter()
+                        .map(rounded_clip_description)
+                        .collect(),
+                    tile_count: Self::held_tiles_of(layer).count() as u32,
+                    one_color_tile_count: Self::held_tiles_of(layer).filter(|tile| tile.is_one_color).count() as u32,
+                    memory: match layer.content {
+                        ModelLayerContent::Painted { .. } => Some(layer.memory_of_tiles()),
+                        ModelLayerContent::Media { .. } => layer.facts.memory_of_own_surfaces,
+                    },
+                    raster_counts_since_reset: layer.raster_counts_since_reset.0.to_vec(),
+                    tiles: if ids_of_layers_with_tiles.contains(&id_of_layer(&layer.identity)) {
+                        layer.described_tiles()
+                    } else {
+                        Vec::new()
+                    },
                 })
                 .collect(),
+            effect_groups: self.effect_groups.clone(),
             notes: notes.into_iter().map(Into::into).collect(),
             summary_of_last_frame: self.summary_of_last_frame().into(),
             tile_highlights: RasterCause::ALL
@@ -546,7 +698,23 @@ impl LayerOverlayModel {
                 .collect(),
             summary_since_reset: self.summary_since_reset().into(),
             visual_context_tree_structural_epoch: self.visual_context_tree_structural_epoch,
+            why_list_is_one_layer: self.why_list_is_one_layer.as_deref().map(|why| why.to_owned().into()),
+            unlisted_layer_count: unlisted_layer_count as u32,
+            viewport_size: IntSize {
+                width: self.viewport_rect.width,
+                height: self.viewport_rect.height,
+            },
+            raster_counts_since_reset: self.raster_counts_since_reset.0.to_vec(),
+            frames_rastering_since_reset: self.frames_rastering_since_reset,
         }
+    }
+
+    fn held_tiles_of(layer: &ModelLayer) -> impl Iterator<Item = &ModelTile> {
+        let tiles = match &layer.content {
+            ModelLayerContent::Painted { tiles, .. } => tiles.as_slice(),
+            ModelLayerContent::Media { .. } => &[],
+        };
+        tiles.iter().filter(|tile| tile.held_part_of_cell.is_some())
     }
 }
 
@@ -562,7 +730,7 @@ fn layer_label_text(layer: &ModelLayer) -> String {
 }
 
 /// Names the layer in the descriptions the compositor publishes, for as long as its identity stays.
-fn id_of_layer(identity: &LayerIdentity) -> u64 {
+pub fn id_of_layer(identity: &LayerIdentity) -> u64 {
     let mut hasher = DefaultHasher::new();
     identity.hash(&mut hasher);
     hasher.finish()
@@ -657,7 +825,8 @@ impl ShapedLabelCache {
 /// The overlay as of the frame painted last, and how it is drawn over that frame.
 pub struct LayerOverlayFrame {
     pub model: LayerOverlayModel,
-    pub records: OverlayRecords,
+    /// None where the layers are only described.
+    pub records: Option<OverlayRecords>,
     /// Until when some tile stays highlighted.
     pub highlights_fade_until: Option<MonotonicTime>,
 }
@@ -677,6 +846,9 @@ pub struct LayerOverlay {
     shaped_labels: ShapedLabelCache,
     latest_frame: Option<LayerOverlayFrame>,
     publish_time_and_description_published_last: Option<(MonotonicTime, CompositorLayersDescription)>,
+    /// When the layers of a frame were last worked out, and whether a later frame went without.
+    latest_frame_worked_out_at: Option<MonotonicTime>,
+    a_later_frame_was_not_worked_out: bool,
     unpublished_description_waits_until: Option<MonotonicTime>,
 }
 
@@ -723,6 +895,13 @@ impl LayerOverlay {
             self.reset_raster_counts();
         }
         self.state_from_ui = state_from_ui.clone();
+        // The frame that erases the overlay may be one whose layers are not worked out.
+        if !self.draws_over_page()
+            && let Some(latest_frame) = &mut self.latest_frame
+        {
+            latest_frame.records = None;
+            latest_frame.highlights_fade_until = None;
+        }
     }
 
     fn reset_raster_counts(&mut self) {
@@ -738,6 +917,40 @@ impl LayerOverlay {
         }
     }
 
+    /// Whether the overlay draws over the page, rather than only describing its layers.
+    pub fn draws_over_page(&self) -> bool {
+        let state = &self.state_from_ui;
+        state.shows_borders
+            || state.shows_tiles
+            || state.flashes_rastered_tiles
+            || state.hovered_layer_id.is_some()
+            || !state.selected_layer_ids.is_empty()
+    }
+
+    fn hidden_layer_ids(&self) -> &[u64] {
+        &self.state_from_ui.hidden_layer_ids
+    }
+
+    /// Takes in that a frame was painted, and answers whether its layers are to be worked out. Where nothing is drawn
+    /// over the page, only the frames a description can be published of are, so that a page that animates costs little.
+    pub fn take_in_frame(&mut self, tiles_rastered: u64, painted_at: MonotonicTime, now: MonotonicTime) -> bool {
+        // A frame is worked out again where presenting to the window server fails, and counts once.
+        let is_same_frame = self.painted_at_of_latest_frame_counted == Some(painted_at);
+        if tiles_rastered != 0 && !is_same_frame {
+            self.frames_rastering_since_reset += 1;
+            self.painted_at_of_latest_frame_counted = Some(painted_at);
+        }
+        let works_out_layers = self.draws_over_page()
+            || self
+                .latest_frame_worked_out_at
+                .is_none_or(|time| time == now || now >= time + SHORTEST_TIME_BETWEEN_PUBLISHED_DESCRIPTIONS);
+        self.a_later_frame_was_not_worked_out = !works_out_layers;
+        if works_out_layers {
+            self.latest_frame_worked_out_at = Some(now);
+        }
+        works_out_layers
+    }
+
     pub fn latest_frame(&self) -> Option<&LayerOverlayFrame> {
         self.latest_frame.as_ref()
     }
@@ -751,9 +964,13 @@ impl LayerOverlay {
         device_pixel_ratio: f64,
         shaper: &dyn OverlayLabelShaper,
     ) -> &LayerOverlayFrame {
-        let highlights_fade_until = self.merge_raster_history_into(&mut model.layers, painted_at);
-        self.merge_raster_counts_since_reset_into(&mut model, painted_at);
-        let records = self.record_drawing_of_model(&model, device_pixel_ratio, shaper);
+        let highlights_fade_until = self
+            .merge_raster_history_into(&mut model.layers, painted_at)
+            .filter(|_| self.state_from_ui.flashes_rastered_tiles);
+        self.merge_raster_counts_since_reset_into(&mut model);
+        let records = self
+            .draws_over_page()
+            .then(|| self.record_drawing_of_model(&model, device_pixel_ratio, shaper));
         self.latest_frame.insert(LayerOverlayFrame {
             model,
             records,
@@ -768,7 +985,17 @@ impl LayerOverlay {
     /// What the compositor layers window is to show of the frame painted last, unless it shows that already or was
     /// told what changed too short a time ago, when a later frame tells it.
     pub fn take_description_to_publish(&mut self, now: MonotonicTime) -> Option<CompositorLayersDescription> {
-        let description = self.latest_frame.as_ref()?.model.description_for_layers_window();
+        if self.a_later_frame_was_not_worked_out {
+            self.unpublished_description_waits_until = self
+                .latest_frame_worked_out_at
+                .map(|time| time + SHORTEST_TIME_BETWEEN_PUBLISHED_DESCRIPTIONS);
+            return None;
+        }
+        let description = self
+            .latest_frame
+            .as_ref()?
+            .model
+            .description(&self.state_from_ui.ids_of_layers_described_with_tiles);
         self.unpublished_description_waits_until = None;
         if let Some((published_at, published)) = &self.publish_time_and_description_published_last {
             if *published == description {
@@ -849,15 +1076,9 @@ impl LayerOverlay {
         highlights_fade_until
     }
 
-    /// Gives the model of a frame painted at `painted_at` the counts of tiles rastered since the window last zeroed
+    /// Gives the model of a frame the counts of tiles rastered since the window last zeroed
     /// them. The counts of a layer that left the stack stay only in those of all layers.
-    fn merge_raster_counts_since_reset_into(&mut self, model: &mut LayerOverlayModel, painted_at: MonotonicTime) {
-        // A frame is worked out again where presenting to the window server fails, and counts once.
-        if model.work_counts_of_frame.tiles_rastered != 0 && self.painted_at_of_latest_frame_counted != Some(painted_at)
-        {
-            self.frames_rastering_since_reset += 1;
-            self.painted_at_of_latest_frame_counted = Some(painted_at);
-        }
+    fn merge_raster_counts_since_reset_into(&mut self, model: &mut LayerOverlayModel) {
         let identities_of_layers: HashSet<LayerIdentity> = model.layers.iter().map(|layer| layer.identity).collect();
         self.raster_counts_since_reset_by_layer
             .retain(|identity, _| identities_of_layers.contains(identity));
@@ -883,7 +1104,7 @@ impl LayerOverlay {
         let mut label_texts: Vec<String> = labels
             .named_layers
             .iter()
-            .map(|layer| layer_label_text(layer))
+            .map(|layer| marked.label_text_of_layer(layer))
             .collect();
         label_texts.extend(
             labels
@@ -901,6 +1122,9 @@ impl LayerOverlay {
             shaped_labels: &self.shaped_labels,
             scale: device_pixel_ratio.max(1.0) as f32,
             marked,
+            shows_borders: self.state_from_ui.shows_borders,
+            shows_tiles: self.state_from_ui.shows_tiles,
+            flashes_rastered_tiles: self.state_from_ui.flashes_rastered_tiles,
         };
         OverlayRecords::record(|recorder| drawing.draw(recorder, model))
     }
@@ -910,6 +1134,9 @@ struct OverlayDrawing<'a> {
     shaped_labels: &'a ShapedLabelCache,
     scale: f32,
     marked: MarkedLayers,
+    shows_borders: bool,
+    shows_tiles: bool,
+    flashes_rastered_tiles: bool,
 }
 
 impl OverlayDrawing<'_> {
@@ -917,16 +1144,26 @@ impl OverlayDrawing<'_> {
         (logical_pixels * self.scale).round().max(1.0) as i32
     }
 
-    /// Draws the tiles rastered lately and a thin outline of each layer the frames show, then the layer the pointer is
+    /// Draws, as far as each is switched on, the tiles rastered lately, and the tiles and a thin outline of each layer
+    /// the frames show, then the layer the pointer is
     /// over, filled, and the selected layers with the tiles they hold, all outlined boldly over the others and named.
     fn draw(&self, recorder: &mut OverlayRecorder<'_>, model: &LayerOverlayModel) {
         let viewport_rect = model.viewport_rect;
         let shown_layers = || model.layers.iter().filter(|layer| !layer.hidden);
-        for layer in shown_layers() {
-            self.draw_raster_highlights_of_layer(recorder, layer, viewport_rect);
+        if self.flashes_rastered_tiles {
+            for layer in shown_layers() {
+                self.draw_raster_highlights_of_layer(recorder, layer, viewport_rect);
+            }
         }
-        for layer in shown_layers().filter(|layer| !self.marked.marks(layer)) {
-            self.draw_thin_outline_of_layer(recorder, layer, viewport_rect);
+        if self.shows_tiles {
+            for layer in shown_layers().filter(|layer| !self.marked.selects(layer)) {
+                self.draw_tiles_held_by_layer(recorder, layer, viewport_rect);
+            }
+        }
+        if self.shows_borders {
+            for layer in shown_layers().filter(|layer| !self.marked.marks(layer)) {
+                self.draw_thin_outline_of_layer(recorder, layer, viewport_rect);
+            }
         }
         if let Some(layer) = self.marked.hovered_layer(model) {
             Self::fill_within(
@@ -1127,7 +1364,10 @@ impl OverlayDrawing<'_> {
         let visible_bounds = layer
             .rect_in_frame(layer.bounds_in_layer_space())
             .intersected(visible_rect);
-        let Some(label) = self.shaped_labels.label_of_text(&layer_label_text(layer)) else {
+        let Some(label) = self
+            .shaped_labels
+            .label_of_text(&self.marked.label_text_of_layer(layer))
+        else {
             return;
         };
         if visible_bounds.is_empty() {
@@ -1208,12 +1448,12 @@ impl OverlayDrawing<'_> {
     }
 }
 
-/// The overlay while it is switched on, and whether the frame painted last showed it, which the frame after then
-/// erases.
+/// The overlay while it is switched on, and what the frame painted last shows of it, which the frame after then erases.
 #[derive(Default)]
 pub struct LayerOverlaySwitch {
     overlay: Option<LayerOverlay>,
-    shown_by_latest_frame: bool,
+    drawn_over_latest_frame: bool,
+    ids_of_layers_hidden_in_latest_frame: Vec<u64>,
 }
 
 impl LayerOverlaySwitch {
@@ -1226,17 +1466,27 @@ impl LayerOverlaySwitch {
         self.overlay.get_or_insert_default().take_state_from_ui(state_from_ui);
     }
 
-    /// Whether the frame repaints all of the viewport, to draw the overlay over it or to erase it.
+    pub fn draws_over_page(&self) -> bool {
+        self.overlay.as_ref().is_some_and(LayerOverlay::draws_over_page)
+    }
+
+    fn hidden_layer_ids(&self) -> &[u64] {
+        self.overlay.as_ref().map_or(&[], LayerOverlay::hidden_layer_ids)
+    }
+
+    /// Whether the frame repaints all of the viewport, to draw the overlay over it or to erase it, or to leave out
+    /// other layers than the frame before.
     pub fn repaints_everything(&self) -> bool {
-        self.overlay.is_some() || self.shown_by_latest_frame
+        self.draws_over_page()
+            || self.drawn_over_latest_frame
+            || self.hidden_layer_ids() != self.ids_of_layers_hidden_in_latest_frame
     }
 
     pub fn did_paint_frame(&mut self) {
-        self.shown_by_latest_frame = self.overlay.is_some();
-    }
-
-    pub fn overlay(&self) -> Option<&LayerOverlay> {
-        self.overlay.as_ref()
+        self.drawn_over_latest_frame = self.draws_over_page();
+        if self.hidden_layer_ids() != self.ids_of_layers_hidden_in_latest_frame {
+            self.ids_of_layers_hidden_in_latest_frame = self.hidden_layer_ids().to_vec();
+        }
     }
 
     pub fn overlay_mut(&mut self) -> Option<&mut LayerOverlay> {
@@ -1282,6 +1532,17 @@ mod tests {
             space_to_frame: SpaceToFrame::Offset(IntPoint::default()),
             composite_clip: None,
             raster_counts_since_reset: RasterCountsByCause::default(),
+            facts: LayerFacts {
+                kind: CompositorLayerKind::Painted,
+                effect_group: None,
+                raster_space_anchor: CompositorRasterSpaceAnchor::Viewport,
+                raster_space_anchor_node_index: None,
+                is_base: false,
+                is_animated: false,
+                reach: IntRect::default(),
+                rounded_composite_clips: Vec::new(),
+                memory_of_own_surfaces: None,
+            },
             content: ModelLayerContent::Painted {
                 presentation: PaintedLayerPresentation::ShownByWindowServer,
                 tiles: held_coords
@@ -1317,6 +1578,7 @@ mod tests {
         LayerOverlayModel {
             viewport_rect: IntRect::new(0, 0, 800, 600),
             layers,
+            effect_groups: Vec::new(),
             why_list_is_one_layer: None,
             notes_of_layer_stack: Arc::default(),
             work_counts_of_frame: FrameWorkCounts::default(),
@@ -1463,11 +1725,11 @@ mod tests {
                 .collect()
         };
 
-        let all_listed = model_with_layer_count(MAXIMUM_LISTED_LAYER_COUNT).description_for_layers_window();
+        let all_listed = model_with_layer_count(MAXIMUM_LISTED_LAYER_COUNT).description(&[]);
         assert_eq!(all_listed.layers.len(), MAXIMUM_LISTED_LAYER_COUNT);
         assert_eq!(notes_of(&all_listed), ["a note of the plan"]);
 
-        let some_unlisted = model_with_layer_count(MAXIMUM_LISTED_LAYER_COUNT + 3).description_for_layers_window();
+        let some_unlisted = model_with_layer_count(MAXIMUM_LISTED_LAYER_COUNT + 3).description(&[]);
         assert_eq!(some_unlisted.layers.len(), MAXIMUM_LISTED_LAYER_COUNT);
         assert_eq!(
             some_unlisted.layers.last().map(|layer| layer.id),
@@ -1489,7 +1751,7 @@ mod tests {
         // A layer hidden in the window stays listed where layers below it push it past those listed.
         let mut with_hidden_layer_past_those_listed = model_with_layer_count(MAXIMUM_LISTED_LAYER_COUNT + 3);
         with_hidden_layer_past_those_listed.layers[MAXIMUM_LISTED_LAYER_COUNT + 1].hidden = true;
-        let description = with_hidden_layer_past_those_listed.description_for_layers_window();
+        let description = with_hidden_layer_past_those_listed.description(&[]);
         assert_eq!(description.layers.len(), MAXIMUM_LISTED_LAYER_COUNT + 1);
         assert_eq!(
             description.layers.last().map(|layer| (layer.id, layer.hidden)),

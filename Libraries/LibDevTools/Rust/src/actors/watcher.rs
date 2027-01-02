@@ -20,6 +20,7 @@ use super::css_properties::CssPropertiesActor;
 use super::frame::{FinishedNavigation, FrameActor, TargetActors};
 use super::indexed_db::IndexedDbActor;
 use super::inspector::InspectorActor;
+use super::layers::LayersActor;
 use super::network_parent::NetworkParentActor;
 use super::storage::StorageActor;
 use super::style_sheets::StyleSheetsActor;
@@ -84,6 +85,7 @@ pub struct WatcherActor {
     breakpoint_list: ActorSlot<BreakpointListActor>,
     cookies: ActorSlot<CookiesActor>,
     indexed_db: ActorSlot<IndexedDbActor>,
+    layers: ActorSlot<LayersActor>,
     local_storage: ActorSlot<StorageActor>,
     session_storage: ActorSlot<StorageActor>,
     network_parent: ActorSlot<NetworkParentActor>,
@@ -109,6 +111,7 @@ impl WatcherActor {
             breakpoint_list: ActorSlot::default(),
             cookies: ActorSlot::default(),
             indexed_db: ActorSlot::default(),
+            layers: ActorSlot::default(),
             local_storage: ActorSlot::default(),
             session_storage: ActorSlot::default(),
             network_parent: ActorSlot::default(),
@@ -426,6 +429,12 @@ impl Actor for WatcherActor {
                     .get_or_register(|| BreakpointListActor::register(&self.context, &self.tab));
                 reply.send(json!({ "breakpointList": breakpoint_list.context().name() }));
             }
+            "getLayersActor" => {
+                let layers = self
+                    .layers
+                    .get_or_register(|| LayersActor::register(&self.context, &self.tab));
+                reply.send(json!({ "layers": layers.context().name() }));
+            }
             "getNetworkParentActor" => {
                 let network_parent = self
                     .network_parent
@@ -663,6 +672,7 @@ mod tests {
         for (kind, member) in [
             ("getBlackboxingActor", "blackboxing"),
             ("getBreakpointListActor", "breakpointList"),
+            ("getLayersActor", "layers"),
             ("getNetworkParentActor", "network"),
             ("getTargetConfigurationActor", "configuration"),
             ("getThreadConfigurationActor", "configuration"),

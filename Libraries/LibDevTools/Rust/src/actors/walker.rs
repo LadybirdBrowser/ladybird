@@ -49,6 +49,8 @@ pub struct WalkerActor {
     has_announced_changes: Cell<bool>,
     /// The node picker is on for as long as this is there.
     node_picker: RefCell<Option<Subscription>>,
+    /// Counts the times that the picker started.
+    node_picker_generation: Cell<u64>,
     picker_hovered_node: Cell<Option<NodeId>>,
 }
 
@@ -69,6 +71,7 @@ impl WalkerActor {
             pending_changes: RefCell::default(),
             has_announced_changes: Cell::new(false),
             node_picker: RefCell::default(),
+            node_picker_generation: Cell::default(),
             picker_hovered_node: Cell::new(None),
         });
         let dom_changes = tab.listen_for_dom_changes(weak_callback(&walker, |walker, changes| {
@@ -583,6 +586,21 @@ impl WalkerActor {
         });
     }
 
+    /// The reverse of `node_from_content_dom_reference`, for the client that shows which layer an element is on.
+    fn content_dom_references(&self, data: &Object, reply: Reply) {
+        let Some(nodes) = reply.required::<&Vec<Value>>(data, "nodes") else {
+            return;
+        };
+        let references: Vec<_> = nodes
+            .iter()
+            .map(|actor| {
+                let node = self.node(actor.as_str()?)?;
+                Some(json!({ "browsingContextId": self.tab.id(), "id": node.id }))
+            })
+            .collect();
+        reply.send(json!({ "references": references }));
+    }
+
     fn node_from_actor(self: &Rc<Self>, data: &Object, reply: Reply) {
         let Some(path) = reply.required::<&Vec<Value>>(data, "path") else {
             return;
@@ -703,6 +721,7 @@ impl WalkerActor {
 
     fn start_node_picker(self: &Rc<Self>) {
         self.picker_hovered_node.set(None);
+        self.node_picker_generation.update(|generation| generation + 1);
         let node_picker = self.tab.start_node_picker(weak_callback(self, |walker, event| {
             walker.did_use_node_picker(event);
         }));
@@ -769,11 +788,12 @@ impl WalkerActor {
             }
             return;
         };
+        let generation = self.node_picker_generation.get();
         self.find_element(node, move |walker, element| {
             let Some((element, form)) = element else {
                 return;
             };
-            if walker.node_picker.borrow().is_none() {
+            if walker.node_picker.borrow().is_none() || walker.node_picker_generation.get() != generation {
                 return;
             }
             if is_hover {
@@ -841,6 +861,7 @@ impl Actor for WalkerActor {
             }
             "getMutations" => reply.send(json!({ "mutations": self.take_changes() })),
             "getChildPlaces" => self.child_places(&data, reply),
+            "getContentDomReferences" => self.content_dom_references(&data, reply),
             "getNodeActorFromContentDomReference" => self.node_from_content_dom_reference(&data, reply),
             "getNodeFromActor" => self.node_from_actor(&data, reply),
             "getOffsetParent" => reply.send(json!({ "node": null })),
@@ -1583,6 +1604,14 @@ mod tests {
         assert_eq!(front(json!({ "browsingContextId": TAB })), Value::Null);
         // Nothing is around the document.
         assert_eq!(front(json!({ "browsingContextId": TAB, "id": 1 })), Value::Null);
+
+        // The client has the element around a text node instead of the node.
+        let references = |nodes: Value| page.walker(json!({ "type": "getContentDomReferences", "nodes": nodes }));
+        assert_eq!(
+            references(json!([found["node"]["actor"], "root", 7]))["references"],
+            json!([{ "browsingContextId": TAB, "id": 4 }, null, null])
+        );
+        assert_eq!(references(json!("root"))["error"], error::MISSING_PARAMETER);
 
         let accessibility = AccessibilityActor::register(&page.client.context(), &page.client.inspected_tab(TAB));
         let node = json!({ "id": 4, "type": "element", "role": "button", "children": [

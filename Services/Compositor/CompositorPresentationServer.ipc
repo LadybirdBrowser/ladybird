@@ -10,6 +10,9 @@ endpoint CompositorPresentationServer
     handle_and_dispatch_mouse_event(Web::CompositorContextId context_id, Web::MouseEvent event) =|
     presented_bitmap_ready_to_paint(Web::CompositorContextId context_id, i32 bitmap_id) =|
     take_frame_snapshot(Web::CompositorContextId context_id) => async (Optional<Gfx::ShareableBitmap> snapshot)
+    // What a layer of the frame on screen holds, scaled down to fit in a square of the size, and the part of the layer
+    // that the picture shows, in the pixels of the layer.
+    take_compositor_layer_picture(Web::CompositorContextId context_id, u64 layer_id, u32 maximum_size) => async (Optional<Gfx::ShareableBitmap> picture, Gfx::IntRect rect)
     set_scrollbar_track_press_jumps(bool jumps) =|
     set_scrollbars_always_shown(bool always_shown) =|
     // Whether the user's scrolls jump to their destinations rather than animating there.
