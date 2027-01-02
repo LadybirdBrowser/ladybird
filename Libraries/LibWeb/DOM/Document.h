@@ -315,7 +315,7 @@ public:
 
     // The steps run once the document, which stays empty, is loaded. Until did_load_saved_page(), it has not reported that.
     void load_saved_page_once_loaded(GC::Ref<GC::Function<void()>>);
-    bool waits_for_saved_page() const { return !!m_steps_that_load_saved_page; }
+    bool waits_for_saved_page() const { return m_waits_for_saved_page; }
     void did_load_saved_page();
 
     void report_finished_loading();
@@ -706,6 +706,7 @@ private:
     GC::Ptr<GC::ForeignCell> m_devtools_console;
 
     GC::Ptr<GC::Function<void()>> m_steps_that_load_saved_page;
+    bool m_waits_for_saved_page { false };
 
     Core::SharedVersion m_cookie_version { Core::INVALID_SHARED_VERSION };
     Optional<Core::SharedVersionIndex> m_cookie_version_index;

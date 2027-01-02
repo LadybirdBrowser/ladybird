@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+    <head>
+        <meta charset="utf-8" />
+        <title>A document that is opened as the page goes on</title>
+    </head>
+    <body>
+        <p>What the page had</p>
+        <script>
+            let isOpenedForLong = false;
+            function beforeSave() {
+                // Opening the document removes all of its listeners, so this one has to be the last.
+                const listenLast = () => document.addEventListener("resume", openAndStop, { once: true });
+                document.addEventListener("freeze", listenLast, { once: true });
+            }
+            function openAndStop() {
+                document.open();
+                document.write("<p>What the page writes</p>");
+                stop();
+                setTimeout(() => (isOpenedForLong = true), 100);
+            }
+            function isReadyFor(step) {
+                return step !== "later" || isOpenedForLong;
+            }
+            function later() {
+                return [document.readyState, document.body.textContent];
+            }
+        </script>
+    </body>
+</html>
