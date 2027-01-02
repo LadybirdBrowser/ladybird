@@ -44,6 +44,22 @@ describe("[[Call]] trap normal behavior", () => {
         expect(new Proxy(p, {})(1)).toEqual([1]);
     });
 
+    test("apply and construct get fresh arrays containing all arguments", () => {
+        const proxy = new Proxy(function () {}, {
+            apply: (target, receiver, args) => args,
+            construct: (target, args) => args,
+        });
+        const args = Array.from({ length: 64 }, (_, i) => ({ i }));
+        const applied = proxy(...args);
+        const constructed = new proxy(...args);
+        expect(applied).toEqual(args);
+        expect(constructed).toEqual(args);
+        expect(applied[63]).toBe(args[63]);
+        applied.length = 0;
+        expect(constructed).toHaveLength(64);
+        expect(args).toHaveLength(64);
+    });
+
     test("only the passed arguments are forwarded to the target", () => {
         function f(a, b, c) {
             return arguments.length;
