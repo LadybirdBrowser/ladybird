@@ -182,6 +182,24 @@ describe("generators in compiled code", () => {
         expect(generator.next()).toEqual({ value: undefined, done: true });
     });
 
+    test("resuming a generator from another realm preserves its receiver and realm", () => {
+        const other = createRealm();
+        const values = other.eval("(function* (callback) { yield [this]; return [this, callback()]; })");
+        const receiver = {};
+        const callback = () => [];
+        jit.prepare(values);
+        compile(values, () => [...values.call(receiver, callback)]);
+
+        const generator = values.call(receiver, callback);
+        const first = generator.next().value;
+        expect(first).toBeInstanceOf(other.Array);
+        expect(first[0]).toBe(receiver);
+        const last = generator.next().value;
+        expect(last).toBeInstanceOf(other.Array);
+        expect(last[0]).toBe(receiver);
+        expect(last[1]).toBeInstanceOf(Array);
+    });
+
     test("generators sharing code resume at their own yield sites", () => {
         const values = prepared("n", "for (let i = 0; i < 2; ++i) yield n + i; yield -n; return n * 2;");
         compile(values, () => [...values(1)]);

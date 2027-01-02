@@ -51,36 +51,18 @@ fn result_of_interpreted_frame(frame: &ExecutionContext) -> Result<Value, Value>
 }
 
 impl Vm {
-    /// Runs `executable` in `context` from `entry_point` until it returns or throws.
-    pub fn run_executable(
-        &self,
-        context: NonNull<ExecutionContext>,
-        executable: Gc<Executable>,
-        entry_point: u32,
-    ) -> Result<Value, Value> {
-        // SAFETY: The caller passes a live context.
-        let context_ref = unsafe { context.as_ref() };
-
-        // NOTE: This is how we "push" a new execution context onto the VM's
-        //       execution context stack.
-        // NB: The context is mostly the running one already, whose realm is current. The realm of a context does not
-        //     change while it runs, so the realm current now is that of the context running now, when this returns.
-        let previous_running_execution_context = self.head.running_execution_context.get();
-        let previous_realm = self.head.current_realm.get();
-        if context.as_ptr() != previous_running_execution_context {
-            self.set_running_execution_context(context.as_ptr());
-        }
-
+    /// Runs `executable` in the current context from `entry_point` until it returns or throws.
+    #[inline]
+    pub(crate) fn run_executable(&self, executable: Gc<Executable>, entry_point: u32) -> Result<Value, Value> {
+        let context_ref = self.running_execution_context_ref();
         let this_register = context_ref.register(register::THIS_VALUE);
         if this_register.get() == Value::EMPTY {
             this_register.set(context_ref.this_value.get());
         }
 
         let result = self.run_in_current_context(context_ref, executable, entry_point);
-        self.head
-            .running_execution_context
-            .set(previous_running_execution_context);
-        self.head.current_realm.set(previous_realm);
+        debug_assert_eq!(self.running_execution_context(), Some(NonNull::from(context_ref)));
+        debug_assert!(self.current_realm() == context_ref.realm());
         result
     }
 
@@ -301,7 +283,7 @@ impl Vm {
     /// Runs a JavaScript function, including a builtin written in JavaScript, in its call's frame.
     pub(crate) fn run_function_body(&self, executable: Gc<Executable>, kind: FunctionKind) -> ThrowCompletionOr<Value> {
         let context = self.running_execution_context_ref();
-        let result = self.run_executable(NonNull::from(context), executable, 0);
+        let result = self.run_executable(executable, 0);
         if kind == FunctionKind::Normal {
             return result.map_err(Throw::new);
         }
@@ -353,7 +335,7 @@ impl Vm {
         frame.register(register::RETURN_VALUE).set(completion.value());
         // NB: A resumed frame continues after its Enter, so the resume counts as entering the executable.
         executable.head.idle_collection_count.set(0);
-        self.run_executable(NonNull::from(frame), executable, entry_point)
+        self.run_executable(executable, entry_point)
             .map(|value| if value.is_empty() { Value::UNDEFINED } else { value })
     }
 
@@ -429,7 +411,7 @@ impl Vm {
         // 13. If result.[[Type]] is normal, then
         if result.is_ok() {
             // a. Set result to Completion(Evaluation of script).
-            result = vm.run_executable(script_context, executable, 0).map_err(Throw::new);
+            result = vm.run_executable(executable, 0).map_err(Throw::new);
             crate::jit::tier_up::finish_top_level_code(vm, &executable);
 
             // b. If result is a normal completion and result.[[Value]] is empty, then
