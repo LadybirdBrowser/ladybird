@@ -10,7 +10,7 @@ use ak::Utf16FlyString;
 
 use crate::dom::bindings::event_target;
 use crate::dom::event_handlers::{self, SavedEventHandlerValue, value_of_event_handler_with_listener};
-use crate::dom::event_listeners::{EventListenerRef, event_listeners};
+use crate::dom::event_listeners::{self, EventListenerRef, event_listeners};
 use crate::dom::event_target::EventTargetCell;
 use crate::stage::{MainThread, OnMainThread};
 
@@ -41,6 +41,23 @@ pub fn event_listener_list(cx: impl OnMainThread, target: &EventTargetCell) -> V
         }
     };
     event_listeners(&target).into_iter().map(in_list).collect()
+}
+
+/// The index of the listener in what event_listener_list() returns.
+pub fn index_of_event_listener(
+    cx: impl OnMainThread,
+    target: &EventTargetCell,
+    listener: EventListenerRef,
+) -> Option<usize> {
+    event_listeners::index_of_event_listener(&event_target(cx, target), listener)
+}
+
+pub fn event_listener_if_any_at(
+    cx: impl OnMainThread,
+    target: &EventTargetCell,
+    index: usize,
+) -> Option<EventListenerRef> {
+    event_listeners::event_listener_if_any_at(&event_target(cx, target), index)
 }
 
 /// See event_handlers::restore_event_handler(). Runs no script.

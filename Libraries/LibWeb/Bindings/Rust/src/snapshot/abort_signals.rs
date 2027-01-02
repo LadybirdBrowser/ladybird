@@ -11,7 +11,7 @@ use core::ptr::NonNull;
 use libjs_rust::api::snapshot::{KindWithHead, header, next_cell};
 use libjs_rust::api::{CellHeader, Gc, GcWeak};
 use libsnapshot_rust::{AnyCell, Kind, Loader, Refusal, Rule, Snapshot, SnapshotField, SnapshotInParts, Wire, Writer};
-use libweb_rust::dom::page_snapshot::saved_listeners::event_listener_list;
+use libweb_rust::dom::page_snapshot::saved_listeners::{event_listener_if_any_at, index_of_event_listener};
 
 use super::listeners::SavedListeners;
 use super::window::WINDOW;
@@ -132,8 +132,7 @@ impl ListenerToRemove {
             return None;
         };
         let (target, listener) = (event_target.get()?, event_listener_ref(listener.get()?));
-        let listeners = event_listener_list(on_main_thread(page.vm), target.cell());
-        let index = listeners.iter().position(|in_list| in_list.listener == listener)?;
+        let index = index_of_event_listener(on_main_thread(page.vm), target.cell(), listener)?;
         Some(Self {
             target: ReferenceToEventTarget(target),
             index: index as u32,
@@ -142,12 +141,11 @@ impl ListenerToRemove {
 
     fn algorithm(&self, page: &PageLoader<'_>) -> Result<AbortAlgorithm, Refusal> {
         let ReferenceToEventTarget(target) = &self.target;
-        let listeners = event_listener_list(on_main_thread(page.vm), target.cell());
-        let listener = listeners.get(self.index as usize);
+        let listener = event_listener_if_any_at(on_main_thread(page.vm), target.cell(), self.index as usize);
         let listener = listener.ok_or_else(|| Refusal::damaged("an event target has no such listener"))?;
         Ok(AbortAlgorithm::RemoveEventListener {
             event_target: WeakCppEventTarget::new(page.vm, target),
-            listener: GcWeak::new(page.vm.heap(), event_listener_of_ref(listener.listener)),
+            listener: GcWeak::new(page.vm.heap(), event_listener_of_ref(listener)),
         })
     }
 }
