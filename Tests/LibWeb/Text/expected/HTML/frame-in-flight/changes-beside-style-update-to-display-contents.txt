@@ -1,0 +1,5 @@
+element removed while in-flight: 20 0 0
+element with ::before removed while in-flight: 40 0 0
+element inserted while in-flight: 20 40 40
+text made visible while in-flight: 20 40 40
+text emptied while in-flight: 40 20 20

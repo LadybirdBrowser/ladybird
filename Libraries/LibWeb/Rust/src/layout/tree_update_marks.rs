@@ -396,7 +396,9 @@ impl LayoutNodeArena {
         let builds_box_again =
             mark.reuse_reason == 0 || mark.reuse_reason & layout_tree_update_reuse_reason::RESTYLE != 0;
         let layout_parent = match node {
-            Some(node) if builds_box_again => self.layout_parent_with_box(node),
+            Some(node) if builds_box_again || self.has_children_in_box_of_ancestor(node) => {
+                self.layout_parent_with_box(node)
+            }
             _ => None,
         };
         // NB: Only the child list of the box a restyled element is laid out in decides whether its box stays, so one that
@@ -406,7 +408,12 @@ impl LayoutNodeArena {
             return;
         }
         if let Some(layout_parent) = layout_parent {
-            self.mark_layout_tree_update(Some(layout_parent), LayoutTreeUpdateMark::NODE_INSERT);
+            let parent_mark = if builds_box_again {
+                LayoutTreeUpdateMark::NODE_INSERT
+            } else {
+                mark
+            };
+            self.mark_layout_tree_update(Some(layout_parent), parent_mark);
         }
         let row = match node {
             Some(node) => self.bound_row(node),
@@ -537,6 +544,17 @@ impl LayoutNodeArena {
             stack.push(data.first_child.get());
         }
         false
+    }
+
+    /// Whether the published style of the element `node` names has `display: contents`, so that the box of an ancestor
+    /// lays out its children. A mark made beside a style update may come before the DOM side has that style.
+    fn has_children_in_box_of_ancestor(&self, node: StyleNodeID) -> bool {
+        node.element_index().is_some()
+            && self.with_style_store(|engine| {
+                engine
+                    .element_published_box_facts(node)
+                    .is_some_and(|facts| facts.display.is_contents())
+            })
     }
 
     /// The element whose box lays out the box of the node `node` names among its children: the node's flat-tree parent,
