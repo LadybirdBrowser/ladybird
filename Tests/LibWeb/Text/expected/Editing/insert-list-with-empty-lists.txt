@@ -1,0 +1,4 @@
+<ul></ul><ul></ul> insertOrderedList: <ol></ol>
+<ol><li>a</li></ol><ul></ul> insertOrderedList: <ol><li>a</li></ol>
+<ul></ul>a insertUnorderedList: <ul><li>a</li></ul>
+<ul></ul><blockquote>a</blockquote> insertUnorderedList: <ul><ul><li>a</li></ul></ul>

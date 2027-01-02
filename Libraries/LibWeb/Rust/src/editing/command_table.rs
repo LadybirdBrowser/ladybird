@@ -37,7 +37,7 @@ use crate::editing::formatting::{
     for_each_visible_editable_leaf_in_the_block_extended_active_range, has_attributes, indent_command_action,
     is_html_element_named_units, justify_command_action, justify_indeterminate, justify_state, justify_value,
     outdent_command_action, push_children, record_the_values_of_nodes, restore_the_values_of_nodes,
-    selections_list_state, toggle_lists, wrap,
+    selections_list_state, toggle_lists, wrap_apart_from,
 };
 use crate::editing::history::{self, HistoryAction, apply_history_action};
 use crate::editing::insertion::{
@@ -372,8 +372,9 @@ fn format_block_action(main_thread: &mut MayRunScript<'_>, document: NodeRef, va
                 let merges_with_siblings = tag_name.raw_identity() != ak::fly_string_raw!("div")
                     && tag_name.raw_identity() != ak::fly_string_raw!("p")
                     && !is_additional_formattable_block_name(tag_name.as_units());
-                let result = wrap(
+                let result = wrap_apart_from(
                     main_thread,
+                    &[&node_list.as_slice()[first..]],
                     sublist.as_slice(),
                     |_, sibling| {
                         merges_with_siblings

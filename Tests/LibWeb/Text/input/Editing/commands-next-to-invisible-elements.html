@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style id="sheet"></style>
+<div id="editor" contenteditable="true"></div>
+<script>
+    test(() => {
+        function run(css, html, command, value) {
+            sheet.textContent = css;
+            editor.innerHTML = html;
+            getSelection().selectAllChildren(editor);
+            document.execCommand(command, false, value);
+            println(`${css} ${html} ${command}: ${editor.innerHTML}`);
+        }
+        run("", "<p hidden></p><br><div></div>", "insertOrderedList");
+        run("", "<p hidden>a</p>b<div>c</div>", "insertOrderedList");
+        run("", "a<p hidden>b</p><div>c</div>", "insertOrderedList");
+        run("p { display: inline; }", "<p></p><br><div></div>", "insertOrderedList");
+        run("p { display: inline; }", "<br><p></p><div>c</div>", "insertOrderedList");
+        run("", "a<p hidden>b</p><div>c</div>", "indent");
+        run("", "a<p hidden>b</p>c", "formatBlock", "h1");
+        run("", "a<p hidden>b</p>c", "justifyCenter");
+        run("i div { display: inline; } i span { display: none; }", "<i><blockquote><div><span>a</span></div><br><br></blockquote></i>", "outdent");
+        run("", "a<span hidden>b</span>c", "bold");
+        run("", "a<!-- b -->c", "bold");
+        editor.remove();
+    });
+</script>

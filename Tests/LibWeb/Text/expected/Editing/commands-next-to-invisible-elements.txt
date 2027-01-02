@@ -1,0 +1,11 @@
+ <p hidden></p><br><div></div> insertOrderedList: <ol><li hidden=""></li><li><br></li><li></li></ol>
+ <p hidden>a</p>b<div>c</div> insertOrderedList: <ol><li hidden="">a</li><li>b</li><li>c</li></ol>
+ a<p hidden>b</p><div>c</div> insertOrderedList: <ol><li>a<p hidden="">b</p></li><li>c</li></ol>
+p { display: inline; } <p></p><br><div></div> insertOrderedList: <ol><li></li><li><br></li><li></li></ol>
+p { display: inline; } <br><p></p><div>c</div> insertOrderedList: <ol><li><br></li><li></li><li>c</li></ol>
+ a<p hidden>b</p><div>c</div> indent: <blockquote>a<p hidden="">b</p><div>c</div></blockquote>
+ a<p hidden>b</p>c formatBlock: <h1>a<br>b<br>c</h1>
+ a<p hidden>b</p>c justifyCenter: <div style="text-align: center;">a<p hidden="">b</p>c</div>
+i div { display: inline; } i span { display: none; } <i><blockquote><div><span>a</span></div><br><br></blockquote></i> outdent: <i><div><span>a</span></div></i><i><br></i>
+ a<span hidden>b</span>c bold: <b>a<span hidden="">b</span>c</b>
+ a<!-- b -->c bold: <b>a<!-- b -->c</b>

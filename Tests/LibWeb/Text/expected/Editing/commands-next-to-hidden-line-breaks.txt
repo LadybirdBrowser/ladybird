@@ -1,0 +1,10 @@
+a { display: block; } hello<br hidden>world createLink: <a href="x">hello<br hidden="">world</a>
+a { display: block; } hello<br hidden> createLink: <a href="x">hello<br hidden=""></a>
+b { display: block; } hello<br hidden>world bold: <b>hello<br hidden="">world</b>
+span { display: block; } hello<br hidden>world foreColor: <font color="#ff0000">hello<br hidden="">world</font>
+font { display: block; } a<br hidden> fontSize: <font size="5">a<br hidden=""></font>
+ <i hidden><blockquote><div>a</div><br><br></blockquote></i> outdent: <i hidden=""><div>a</div></i><i><br></i><br><i><br></i>
+a { display: block; } hello<br>world createLink: <a href="x">hello<br><br>world</a>
+a { display: block; white-space: pre; } hello<!----> <br>world createLink: <a href="x">hello<br><!----> <br>world</a>
+b { display: block; white-space: pre; } hello<!----> <br>world bold: <b>hello<br><!----> <br>world</b>
+insertHTML before a hidden br: <p><img>z<br hidden=""></p>

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="editor" contenteditable="true"></div>
+<script>
+    test(() => {
+        function run(html, command, select) {
+            editor.innerHTML = html;
+            select(getSelection(), editor.firstChild);
+            document.execCommand(command);
+            println(`${html} ${command}: ${editor.innerHTML}`);
+        }
+        const selectAll = selection => selection.selectAllChildren(editor);
+        const selectFromNestedList = (selection, list) =>
+            selection.setBaseAndExtent(list.childNodes[1], 0, list, list.childNodes.length);
+
+        run('<blockquote><div><b contenteditable="false">x</b><br></div><p>c</p></blockquote>', "outdent", selectAll);
+        run("<ul><li>x</li><ul><b>a</b></ul><br></ul>", "insertUnorderedList", selectFromNestedList);
+        run("<ul><li>x</li><ul><b>a</b></ul><br>c</ul>", "insertUnorderedList", selectFromNestedList);
+        editor.remove();
+    });
+</script>

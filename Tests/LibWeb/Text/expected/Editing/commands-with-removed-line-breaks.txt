@@ -1,0 +1,3 @@
+<blockquote><div><b contenteditable="false">x</b><br></div><p>c</p></blockquote> outdent: <div><b contenteditable="false">x</b></div><p>c</p>
+<ul><li>x</li><ul><b>a</b></ul><br></ul> insertUnorderedList: <ul><li>x</li></ul><b>a</b>
+<ul><li>x</li><ul><b>a</b></ul><br>c</ul> insertUnorderedList: <ul><li>x</li></ul><b>a</b><br><br>c

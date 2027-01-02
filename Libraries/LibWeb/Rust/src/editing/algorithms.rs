@@ -468,6 +468,11 @@ pub(crate) fn is_extraneous_line_break(main_thread: &mut MayRunScript<'_>, node:
 
     // ...that has no visual effect, in that removing it from the DOM would not change layout,
 
+    // AD-HOC: That goes for a br that isn't rendered, too. But it doesn't end a line, so leave it where it is.
+    if !is_rendered(main_thread, node) {
+        return false;
+    }
+
     // AD-HOC: If node's parent is a block node, and node either has no next sibling or its next sibling is a block
     //         node, and its previous sibling is a visible inline node but not a <br>, node is extraneous.
     if let Some(parent) = parent
@@ -486,6 +491,16 @@ pub(crate) fn is_extraneous_line_break(main_thread: &mut MayRunScript<'_>, node:
     // FIXME: implement more cases that would cause removing a <br> not to have any effect on the layout.
 
     false
+}
+
+/// Whether `node` and all of its ancestors have a "display" other than "none".
+pub(crate) fn is_rendered(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> bool {
+    node.inclusive_ancestors()
+        .filter(|ancestor| ancestor.is_element())
+        .all(|ancestor| {
+            let display = hooks::resolved_display(main_thread, ancestor);
+            !(display.has_value && display.is_none)
+        })
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#visible
@@ -555,6 +570,9 @@ pub(crate) fn is_collapsed_line_break(main_thread: &mut MayRunScript<'_>, node: 
     }
 
     // that begins a line box which has nothing else in it, and therefore has zero height.
+    if !is_rendered(main_thread, node) {
+        return false;
+    }
     // AD-HOC: We check this on the DOM level by seeing if the next node is neither a non-empty text node nor a <br>.
     //         The line box can continue after the end of the inline ancestors of the br, so look at the nodes that
     //         follow it in tree order within its block.
