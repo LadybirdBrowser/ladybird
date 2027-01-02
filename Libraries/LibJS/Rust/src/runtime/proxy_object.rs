@@ -12,7 +12,7 @@ use libgc_api::Trace;
 use libsnapshot_rust::{Loader, Refusal, Snapshot};
 
 use crate::bytecode::executable::StaticPropertyLookupCacheSite as Site;
-use crate::bytecode::property_access::get_by_value_with_keyed_cache;
+use crate::bytecode::property_access::{cached_named_property_slot, get_by_value_with_keyed_cache};
 use crate::gc::class::{GcCell, cast_ref, define_cell};
 use crate::gc::gc_ref_cell::GcRefCell;
 use crate::gc::root::{MarkedVec, Root};
@@ -261,6 +261,21 @@ impl ProxyObject {
     pub(super) fn revoke(&self) {
         self.target.set(None);
         self.handler.set(None);
+    }
+
+    /// Can OrdinarySetWithOwnDescriptor perform both operations on the receiver directly on its target?
+    pub(super) fn forwards_property_definition_to(&self, vm: &Vm, object: Gc<Object>) -> bool {
+        let Some((target, handler)) = self.target_and_handler() else {
+            return false;
+        };
+        // NB: Only inspect cached data properties or known misses. Even looking up a trap could run a getter.
+        let absent = |key, site| {
+            cached_named_property_slot(vm, handler, key, vm.static_property_lookup_cache(site))
+                .is_some_and(Value::is_nullish)
+        };
+        object == target
+            && absent(&NAMES.getOwnPropertyDescriptor, Site::ProxyGetOwnPropertyDescriptor)
+            && absent(&NAMES.defineProperty, Site::ProxyDefineProperty)
     }
 
     /// Whether steps 8 and 9 of [[Get]] have no effect for `target`, whatever the trap returned.
