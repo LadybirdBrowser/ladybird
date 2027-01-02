@@ -552,3 +552,27 @@ TEST_CASE(expire_cookies_accessed_since_expires_every_cookie)
         EXPECT(jar->get_all_cookies().is_empty());
     }
 }
+
+TEST_CASE(time_offset_expires_only_the_cookies_of_its_host)
+{
+    auto jar = WebView::CookieJar::create();
+    auto set_cookie = [&](StringView url_string, StringView cookie_string) {
+        auto url = parse_url(url_string);
+        auto cookie = HTTP::Cookie::parse_cookie(url, cookie_string).release_value();
+        jar->set_cookie(url, cookie, HTTP::Cookie::Source::Http, {}, HTTP::Cookie::SameSiteContext::same_site());
+    };
+    set_cookie("https://one.example.com/"sv, "host=1; Max-Age=5"sv);
+    set_cookie("https://one.example.com/"sv, "domain=1; Max-Age=5; Domain=example.com"sv);
+    set_cookie("https://one.example.com/"sv, "long=1; Max-Age=3600"sv);
+    set_cookie("https://two.example.com/"sv, "sibling=1; Max-Age=5"sv);
+    set_cookie("https://example.com/"sv, "parent=1; Max-Age=5"sv);
+    set_cookie("https://example.org/"sv, "other=1; Max-Age=5"sv);
+
+    jar->expire_cookies_with_time_offset("one.example.com"sv, AK::Duration::from_seconds(10));
+
+    Vector<String> names;
+    for (auto const& cookie : jar->get_all_cookies())
+        names.append(cookie.name);
+    quick_sort(names);
+    EXPECT_EQ(names, (Vector { "long"_string, "other"_string, "parent"_string, "sibling"_string }));
+}

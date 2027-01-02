@@ -2069,8 +2069,14 @@ impl Internals {
         cx: &BrandedCallContext<'_>,
         seconds: i64,
     ) -> WebIdlResult<()> {
-        let offset = Duration::from_seconds(seconds);
-        ask_test_client(cx, |_| DidExpireCookiesWithTimeOffset { offset })?;
+        let url = document(cx).url();
+        let host = url
+            .serialized_host()
+            .ok_or_else(|| Exception::dom("InvalidStateError", "The URL of the document has no host"))?;
+        ask_test_client(cx, |_| DidExpireCookiesWithTimeOffset {
+            host: host.into(),
+            offset: Duration::from_seconds(seconds),
+        })?;
         // NB: The documents read their cookies again, which the Browser has expired by now.
         // SAFETY: The window is live.
         unsafe { web_internals_reset_cookie_versions(self.window.as_ptr()) };
