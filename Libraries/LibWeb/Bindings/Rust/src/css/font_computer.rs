@@ -18,6 +18,7 @@ use std::rc::Rc;
 
 use ak::Utf16FlyString;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Trace, Visitor, Vm};
+use libsnapshot_rust::SnapshotInParts;
 use libweb_rust::dom::bindings::{self as dom_bindings, OnMainThreadByContract, ScriptHook};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::fonts::{
@@ -50,8 +51,8 @@ enum FontSource {
 }
 
 /// The faces of a font source by the key that matching selects them by, each in order of definition.
-#[derive(Default)]
-struct FontFaces(BTreeMap<FontFaceKey, Vec<Ref<FontFace>>>);
+#[derive(Default, SnapshotInParts)]
+struct FontFaces(#[snapshot(refused = "a web font")] BTreeMap<FontFaceKey, Vec<Ref<FontFace>>>);
 
 // SAFETY: Visits every face.
 unsafe impl Trace for FontFaces {
@@ -61,8 +62,8 @@ unsafe impl Trace for FontFaces {
 }
 
 /// The faces that are connected to an @font-face rule.
-#[derive(Default)]
-struct ConnectedFontFaces(BTreeMap<FontFaceRuleId, Ref<FontFace>>);
+#[derive(Default, SnapshotInParts)]
+struct ConnectedFontFaces(#[snapshot(refused = "a web font")] BTreeMap<FontFaceRuleId, Ref<FontFace>>);
 
 // SAFETY: Visits every face.
 unsafe impl Trace for ConnectedFontFaces {
@@ -71,8 +72,8 @@ unsafe impl Trace for ConnectedFontFaces {
     }
 }
 
-#[derive(Default)]
-struct FontLoaders(BTreeMap<FontLoadKey, FontLoaderRef>);
+#[derive(Default, SnapshotInParts)]
+struct FontLoaders(#[snapshot(refused = "a web font")] BTreeMap<FontLoadKey, FontLoaderRef>);
 
 // SAFETY: Visits every loader.
 unsafe impl Trace for FontLoaders {
@@ -81,16 +82,26 @@ unsafe impl Trace for FontLoaders {
     }
 }
 
-#[derive(Trace)]
+#[derive(SnapshotInParts, Trace)]
 pub(crate) struct FontComputer {
+    #[snapshot(made_again = "with the document")]
     source: FontSource,
+    #[snapshot(made_again = "with the document, and no script has seen it")]
     fonts: Ref<FontFaceSet>,
+    #[snapshot(refused = "document.fonts")]
+    script_has_seen_the_fonts: Cell<bool>,
+    #[snapshot(in_parts)]
     font_faces: GcRefCell<FontFaces>,
+    #[snapshot(in_parts)]
     connected_font_faces: GcRefCell<ConnectedFontFaces>,
+    #[snapshot(in_parts)]
     loaders: GcRefCell<FontLoaders>,
     #[gc(untraced)]
+    #[snapshot(made_again = "as style runs again")]
     state: FontComputerState,
+    #[snapshot(made_again = "as the page is painted")]
     has_completed_initial_paint: Cell<bool>,
+    #[snapshot(made_again = "as the page is painted")]
     initial_paint_had_pending_fonts: Cell<bool>,
 }
 
@@ -118,6 +129,7 @@ impl FontComputer {
         FONT_COMPUTER_CLASS.allocate(vm, |_| Self {
             source,
             fonts,
+            script_has_seen_the_fonts: Cell::new(false),
             font_faces: GcRefCell::default(),
             connected_font_faces: GcRefCell::default(),
             loaders: GcRefCell::default(),
@@ -142,6 +154,11 @@ impl FontComputer {
     }
 
     pub(crate) fn fonts(&self) -> Ref<FontFaceSet> {
+        self.fonts
+    }
+
+    pub(crate) fn fonts_for_script(&self) -> Ref<FontFaceSet> {
+        self.script_has_seen_the_fonts.set(true);
         self.fonts
     }
 

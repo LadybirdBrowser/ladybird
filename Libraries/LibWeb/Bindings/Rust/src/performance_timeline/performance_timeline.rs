@@ -35,6 +35,7 @@ use crate::performance_timeline::performance_entry::{
 use crate::performance_timeline::performance_entry_tuple::PerformanceEntryTuple;
 use crate::performance_timeline::performance_observer::PerformanceObserver;
 use crate::performance_timeline::performance_observer_entry_list::PerformanceObserverEntryList;
+use crate::resource_timing::performance_resource_timing::{PerformanceResourceTiming, SavedResourceTiming};
 
 #[derive(Trace, SnapshotInParts)]
 pub(crate) struct PerformanceTimeline {
@@ -474,6 +475,25 @@ impl PerformanceTimeline {
         self.resource_timing_secondary_buffer
             .borrow_mut(vm)
             .push_back(*new_entry);
+    }
+
+    pub(crate) fn saved_resource_timings(&self) -> Vec<SavedResourceTiming> {
+        let map = self.performance_entry_buffer_map.borrow();
+        let entries = map.iter().flat_map(|tuple| &tuple.performance_entry_buffer);
+        entries
+            .filter_map(|entry| match entry {
+                AnyPerformanceEntry::PerformanceResourceTiming(entry) => Some(entry.saved()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Gives a loaded page the entries, which its observers have heard of.
+    pub(crate) fn restore_resource_timings(&self, vm: &Vm, resource_timings: Vec<SavedResourceTiming>) {
+        for resource_timing in resource_timings {
+            let entry = PerformanceResourceTiming::from_saved(resource_timing).allocate(vm);
+            self.add_performance_entry(vm, &entry, false);
+        }
     }
 
     // https://w3c.github.io/resource-timing/#dfn-can-add-resource-timing-entry

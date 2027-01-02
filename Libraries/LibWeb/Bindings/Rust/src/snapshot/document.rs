@@ -6,6 +6,7 @@
 
 //! The document of a page. The navigation has made the one that the page is loaded into.
 
+use core::ffi::{CStr, c_char, c_void};
 use core::ptr::NonNull;
 
 use libjs_rust::api::snapshot::header;
@@ -13,8 +14,11 @@ use libsnapshot_rust::{AnyCell, Kind, Loader, Refusal, Snapshot, SnapshotInParts
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node_ref::NodeRef;
 use libweb_rust::dom::page_snapshot::refuse_what_files_lack_of_node;
-use libweb_rust::dom::page_snapshot::saved_document::DocumentHead;
+use libweb_rust::dom::page_snapshot::saved_document::{
+    DocumentHead, DocumentTimes, MonotonicClock, has_random_style, is_scrolled,
+};
 use libweb_rust::dom::page_snapshot::saved_style_element::refuse_style_sheets_without_their_text;
+use libweb_rust::html::meta::referrer_policy_follows_from_meta_elements;
 
 use super::listeners::SavedListeners;
 use super::nodes::{self, SavedTree};
@@ -24,6 +28,12 @@ use crate::content_security_policy::policy::document_has_policies;
 use crate::html::custom_element_registry::registry_of;
 use crate::html::preload_entry::refuse_preloaded_resources;
 use crate::html::shared_responses::refuse_responses_that_requests_wait_for;
+use crate::html::timers::unsafe_shared_current_time;
+use crate::navigation_timing::performance_timing::estimated_monotonic_time_of_the_unix_epoch;
+
+unsafe extern "C" {
+    fn web_dom_document_what_no_file_has(document: *mut c_void) -> *const c_char;
+}
 
 pub(super) static DOCUMENT: Kind = kind_of::<SavedDocument>();
 
@@ -31,10 +41,19 @@ pub(super) static DOCUMENT: Kind = kind_of::<SavedDocument>();
 struct SavedDocument {
     #[snapshot("document")]
     head: DocumentHead,
+    #[snapshot("times")]
+    times: DocumentTimes,
     #[snapshot("tree")]
     tree: SavedTree,
     #[snapshot("listeners")]
     listeners: SavedListeners,
+}
+
+fn clock() -> MonotonicClock {
+    MonotonicClock {
+        now: unsafe_shared_current_time(),
+        unix_epoch: estimated_monotonic_time_of_the_unix_epoch(),
+    }
 }
 
 impl SavedCell for SavedDocument {
@@ -45,13 +64,31 @@ impl SavedCell for SavedDocument {
         nodes::as_node(header(cell)).expect("rule_of() gives this kind to the document")
     }
 
-    /// FIXME: The members that a DOM::Document has in C++ say nothing of themselves. Refuse those that script can tell.
     fn refuse_what_files_lack(document: NodeRef, page: &PageWriter<'_>, writer: &mut Writer<'_>) {
+        let cx = on_main_thread(page.vm);
         refuse_what_files_lack_of_node(document, writer);
+        // SAFETY: The document is live, and the answer is a literal.
+        unsafe {
+            let refused = web_dom_document_what_no_file_has(page.document.as_ptr());
+            if !refused.is_null() {
+                writer.refuse(CStr::from_ptr(refused).to_string_lossy());
+            }
+        }
         if document_has_policies(&page.document) {
             writer.refuse("a Content Security Policy");
         }
-        refuse_style_sheets_without_their_text(on_main_thread(page.vm), document.cell(), writer);
+        let referrer_policy = page.document.policy_container().referrer_policy();
+        if !referrer_policy_follows_from_meta_elements(cx, document.cell(), referrer_policy) {
+            writer.refuse("a referrer policy that the meta elements don't give again");
+        }
+        if is_scrolled(cx, document.cell()) {
+            writer.refuse("a page that is scrolled");
+        }
+        if has_random_style(cx, document.cell()) {
+            writer.refuse("a value of random() in a style");
+        }
+        refuse_style_sheets_without_their_text(cx, document.cell(), writer);
+        page.document.font_computer().refuse_what_files_lack(writer);
         page.document.history_if_any().refuse_what_files_lack(writer);
         refuse_preloaded_resources(&page.document, writer);
         refuse_responses_that_requests_wait_for(&page.document, writer);
@@ -64,6 +101,7 @@ impl SavedCell for SavedDocument {
     fn of(document: NodeRef, page: &PageWriter<'_>) -> Self {
         Self {
             head: DocumentHead::of(on_main_thread(page.vm), document.cell()),
+            times: DocumentTimes::of(on_main_thread(page.vm), document.cell(), clock()),
             tree: SavedTree::of(document),
             listeners: SavedListeners::of(NonNull::from(document.cell()).cast()),
         }
@@ -75,10 +113,11 @@ impl SavedCell for SavedDocument {
     }
 
     fn restore(self, document: NodeRef, page: &PageLoader<'_>) -> Result<(), Refusal> {
-        let head = self.head;
+        let Self { head, times, .. } = self;
         page.in_stage(Stage::BeforeInsertion, move |page| {
             let (cx, document) = (on_main_thread(page.vm), page.document.cell());
             head.restore(cx, document)?;
+            times.restore(cx, document, clock())?;
             // NB: The elements give the document its style sheets in the same stage, so this waits until they are done.
             page.in_stage(Stage::StyleSheets, |page| {
                 page.in_stage(Stage::StyleSheets, |page| {

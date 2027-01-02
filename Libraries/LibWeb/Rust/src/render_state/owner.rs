@@ -39,8 +39,8 @@ pub(crate) struct StateSeed {
 /// What a document's render state shares with its host, which the host reads, or mints from, without asking the owner.
 #[derive(Clone, Default)]
 pub(crate) struct SharedWithHost {
-    /// The flag the state's style engine raises once any element has random base values, and never lowers.
-    pub(super) element_random_base_values_exist: Arc<AtomicBool>,
+    /// The flag the state's style engine raises once any random base value has been drawn, and never lowers.
+    pub(super) random_base_values_have_been_drawn: Arc<AtomicBool>,
     /// The flag the state's arena raises while any row has enrolled an SVG paint resource.
     pub(super) svg_paint_resources_enrolled: Arc<AtomicBool>,
     /// The flag the state's arena raises once any `::first-letter` box takes a style derived from the element

@@ -19,6 +19,7 @@ extern "C" {
 // Called by Bindings/Rust/src/html/policy_container.rs.
 PolicyContainer* web_html_create_a_policy_container_from_a_fetch_response(Fetch::Infrastructure::ResponseView const&, EnvironmentSettingsObject&);
 EmbedderPolicyValue web_html_policy_container_embedder_policy_value(PolicyContainer const&);
+ReferrerPolicy::ReferrerPolicy web_html_policy_container_referrer_policy(PolicyContainer const&);
 void web_html_policy_container_inherit_insecure_requests_policy(PolicyContainer&, PolicyContainer const& context);
 }
 
@@ -51,6 +52,11 @@ PolicyContainer* web_html_create_a_policy_container_from_a_fetch_response(Fetch:
 EmbedderPolicyValue web_html_policy_container_embedder_policy_value(PolicyContainer const& policy_container)
 {
     return policy_container.embedder_policy.value;
+}
+
+ReferrerPolicy::ReferrerPolicy web_html_policy_container_referrer_policy(PolicyContainer const& policy_container)
+{
+    return policy_container.referrer_policy;
 }
 
 void web_html_policy_container_inherit_insecure_requests_policy(PolicyContainer& policy_container, PolicyContainer const& context)

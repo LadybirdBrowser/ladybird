@@ -9,16 +9,21 @@
 use libjs_rust::api::snapshot::MayBeMade;
 use libjs_rust::api::{CellHeader, Gc, Object, Realm, Vm};
 use libsnapshot_rust::{AnyCell, Kind, Loader, Refusal, Snapshot, SnapshotInParts, Writer};
+use libweb_rust::html::environments::refuse_what_files_lack_of_settings_object;
 use libweb_rust::html::window::WindowPrefix;
 
 use super::listeners::SavedListeners;
 use super::timers::SavedTimers;
 use super::{PageLoader, PageWriter, SavedCell, kind_of};
+use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::wrap_in_realm;
 use crate::bindings::realm_data::realm_data;
 use crate::html::location::Location;
 use crate::html::window_or_worker_global_scope::global_scope_objects_if_any;
+use crate::navigation_timing::performance_navigation_timing::{SavedNavigationTiming, restore_navigation_timing_entry};
+use crate::performance_timeline::performance_timeline::PerformanceTimeline;
+use crate::resource_timing::performance_resource_timing::SavedResourceTiming;
 
 pub(super) fn window_of(realm: Gc<Realm>) -> CppWindow {
     window_from_global_object(realm.global_object()).expect("the realm of a page has a window")
@@ -42,6 +47,10 @@ pub(super) static WINDOW: Kind = kind_of::<SavedWindow>();
 struct SavedWindow {
     #[snapshot("timers")]
     timers: SavedTimers,
+    #[snapshot("navigation timing")]
+    navigation_timing: Option<SavedNavigationTiming>,
+    #[snapshot("resource timings")]
+    resource_timings: Vec<SavedResourceTiming>,
     #[snapshot("listeners")]
     listeners: SavedListeners,
 }
@@ -53,18 +62,27 @@ impl SavedCell for SavedWindow {
 
     fn cell_from(_: AnyCell) {}
 
-    /// FIXME: The environment settings object of the window says nothing of itself.
     fn refuse_what_files_lack((): (), page: &PageWriter<'_>, writer: &mut Writer<'_>) {
         let window = window_of(page.realm);
         // SAFETY: The window is live.
         unsafe { WindowPrefix::of(window.non_null()) }.refuse_what_files_lack(writer);
         window.state().refuse_what_files_lack(writer);
+        if !window.state().opener().is_null() {
+            writer.refuse("a window with an opener");
+        }
+        if page.document.navigation_timing_entry().is_none() {
+            writer.refuse("a document that no navigation has loaded");
+        }
         realm_data(page.vm, page.realm).refuse_what_files_lack(writer);
+        refuse_what_files_lack_of_settings_object(settings_object_of_realm(page.vm, page.realm).core(), writer);
     }
 
     fn of((): (), page: &PageWriter<'_>) -> Self {
+        let performance_timeline = realm_data(page.vm, page.realm).performance_timeline.get();
         Self {
             timers: SavedTimers::of(page),
+            navigation_timing: page.document.navigation_timing_entry().map(|entry| entry.saved()),
+            resource_timings: performance_timeline.map_or_else(Vec::new, |timeline| timeline.saved_resource_timings()),
             listeners: SavedListeners::of(window_of(page.realm).non_null()),
         }
     }
@@ -75,6 +93,12 @@ impl SavedCell for SavedWindow {
 
     fn restore(self, (): (), page: &PageLoader<'_>) -> Result<(), Refusal> {
         self.timers.restore(page);
+        if let Some(navigation_timing) = self.navigation_timing {
+            restore_navigation_timing_entry(page.vm, &page.document, navigation_timing);
+        }
+        if !self.resource_timings.is_empty() {
+            PerformanceTimeline::of(page.vm, page.realm).restore_resource_timings(page.vm, self.resource_timings);
+        }
         self.listeners.restore(page, window_of(page.realm).non_null());
         Ok(())
     }

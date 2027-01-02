@@ -1537,7 +1537,7 @@ pub(crate) fn root_element(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
 /// https://drafts.csswg.org/css-font-loading/#dom-documentorshadowroot-fonts
 pub(crate) fn fonts(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<FontFaceSet>> {
     // SAFETY: The node is a live document.
-    Ok(unsafe { font_computer(document_ptr(this)) }.fonts())
+    Ok(unsafe { font_computer(document_ptr(this)) }.fonts_for_script())
 }
 
 /// # Safety

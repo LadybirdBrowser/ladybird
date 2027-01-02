@@ -1398,9 +1398,9 @@ impl DocumentHost {
             || self.shared.text_rows_noted_for_first_paint.load(Ordering::Relaxed)
     }
 
-    /// Whether some element may have random base values to keep, which only then is worth asking the render state.
-    pub(crate) fn element_random_base_values_may_exist(&self) -> bool {
-        self.shared.element_random_base_values_exist.load(Ordering::Relaxed)
+    /// Whether random() may have drawn a base value. Only then is it worth asking the render state for those of an element.
+    pub(crate) fn random_base_values_may_have_been_drawn(&self) -> bool {
+        self.shared.random_base_values_have_been_drawn.load(Ordering::Relaxed)
     }
 
     /// Whether a job of the host made the document's render state.

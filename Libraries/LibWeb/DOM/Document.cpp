@@ -1749,6 +1749,26 @@ void web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(Document* do
 
 }
 
+namespace Web::DOM {
+
+// Called by Bindings/Rust/src/snapshot/document.rs.
+extern "C" char const* web_dom_document_what_no_file_has(Document&);
+
+// What no file of a saved page has of the members that the document and its settings object have in C++, or null. The
+// navigation to the loaded page gives its document the others, which have to do with the browser around the page.
+char const* web_dom_document_what_no_file_has(Document& document)
+{
+    if (document.is_pdf_viewer())
+        return "a PDF file";
+    if (!document.web_extension_contexts().is_empty())
+        return "a script of an extension";
+    if (document.relevant_settings_object().active_service_worker.has_value())
+        return "a page that a service worker controls";
+    return nullptr;
+}
+
+}
+
 // NB: What Rust/src/html/document_lifecycle.rs asks of C++.
 namespace Web::DOM {
 

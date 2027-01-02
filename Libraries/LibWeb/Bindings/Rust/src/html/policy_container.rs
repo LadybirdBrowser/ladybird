@@ -12,11 +12,13 @@ use core::ptr::NonNull;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::html::embedder_policy::EmbedderPolicyValue;
+use libwebcommon_rust::referrer_policy::ReferrerPolicy;
 
 unsafe extern "C" {
     fn web_bindings_policy_container_clone(policy_container: *mut c_void) -> *mut c_void;
     fn web_bindings_policy_container_unref(policy_container: *mut c_void);
     fn web_html_policy_container_embedder_policy_value(policy_container: *mut c_void) -> EmbedderPolicyValue;
+    fn web_html_policy_container_referrer_policy(policy_container: *mut c_void) -> ReferrerPolicy;
     fn web_html_policy_container_inherit_insecure_requests_policy(policy_container: *mut c_void, context: *mut c_void);
     fn web_html_create_a_policy_container_from_a_fetch_response(
         response: *mut c_void,
@@ -49,6 +51,12 @@ impl CppPolicyContainer {
     pub(crate) fn embedder_policy_value(&self) -> EmbedderPolicyValue {
         // SAFETY: This holds a reference to the policy container.
         unsafe { web_html_policy_container_embedder_policy_value(self.as_ptr()) }
+    }
+
+    /// https://html.spec.whatwg.org/multipage/browsers.html#policy-container-referrer-policy
+    pub(crate) fn referrer_policy(&self) -> ReferrerPolicy {
+        // SAFETY: This holds a reference to the policy container.
+        unsafe { web_html_policy_container_referrer_policy(self.as_ptr()) }
     }
 
     /// https://w3c.github.io/webappsec-upgrade-insecure-requests/#nesting

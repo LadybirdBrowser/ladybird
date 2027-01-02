@@ -35,6 +35,7 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DocumentReadyState, PageDarkness};
 use crate::dom::node_directory::{node_from_unique_id, unique_id};
 use crate::dom::node_ref::NodeRef;
+use crate::dom::page_snapshot::saved_document::DocumentHead;
 use crate::fast_hash::{FastMap, FastSet};
 use crate::html::body::LinkColors;
 use crate::html::navigable_container::is_top_level_document;
@@ -52,6 +53,7 @@ use crate::stage::MainThreadToken;
 use crate::stage::MayRunScript;
 use ak::Utf16FlyString;
 use libgfx_rust::Color;
+use libsnapshot_rust::{SnapshotInParts, Writer};
 use smallvec::SmallVec;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
@@ -72,51 +74,81 @@ pub(super) fn without_script<R>(
 /// Elements by their unique IDs, which do not keep them alive.
 pub(super) type WeakElementIds = RefCell<FastSet<i64>>;
 
+#[derive(SnapshotInParts)]
 pub(crate) struct DocumentStyle {
     /// https://drafts.css-houdini.org/css-properties-values-api/#dom-window-registeredpropertyset-slot
+    #[snapshot(refused = "CSS.registerProperty()")]
     pub(crate) registered_property_set: RefCell<FastMap<Utf16FlyString, CustomPropertyRegistration>>,
+    #[snapshot(made_again = "from the style sheets")]
     pub(crate) registered_properties_from_css_property_rules:
         RefCell<FastMap<Utf16FlyString, CustomPropertyRegistration>>,
+    #[snapshot(made_again = "tells the states of one page from each other")]
     pub(crate) custom_property_registration_generation: Cell<u64>,
+    #[snapshot(made_again = "from the style sheets")]
     pub(crate) custom_property_registry: RefCell<Arc<CustomPropertyRegistry>>,
+    #[snapshot(made_again = "as style runs again")]
     pub(crate) custom_property_registry_is_current: Cell<bool>,
+    #[snapshot(made_again = "as style runs again")]
     pub(crate) custom_property_environments_need_republishing: Cell<bool>,
 
     /// https://html.spec.whatwg.org/multipage/semantics.html#meta-color-scheme
+    #[snapshot(made_again = "from the meta elements")]
     supported_color_schemes: RefCell<Option<Vec<Utf16FlyString>>>,
+    #[snapshot(made_again = "from the meta elements")]
     supported_color_schemes_are_only: Cell<bool>,
+    #[snapshot(in_part = DocumentHead::script_has_matched_dark_color_scheme)]
     script_matched_dark_color_scheme: Cell<bool>,
+    #[snapshot(made_again = "tells the states of one page from each other")]
     dark_color_scheme_query_generation: Cell<u64>,
+    #[snapshot(made_again = "from the style sheets")]
     style_sheets_match_dark_color_scheme: Cell<Option<bool>>,
 
     /// How far the viewport may move before a media rule of the document answers otherwise.
+    #[snapshot(made_again = "as style runs again")]
     pub(super) steady_viewport_for_media_rules: Cell<SteadyViewport>,
     /// The same for its MediaQueryLists and the media attributes of its elements.
+    #[snapshot(made_again = "as style runs again")]
     pub(super) steady_viewport_for_media_query_lists: Cell<SteadyViewport>,
     /// The elements to restyle as the viewport changes that the engine does not know to read it.
+    #[snapshot(made_again = "as style runs again")]
     pub(super) elements_with_viewport_dependent_style: WeakElementIds,
 
     /// The colors that the link, alink and vlink attributes of the document's body elements give its links.
+    #[snapshot(refused = "a body element that gives the links a color")]
     pub(crate) link_colors: Cell<LinkColors>,
 
+    #[snapshot(made_again = "as style runs again")]
     pub(crate) inline_style_blocks: RefCell<InlineStyleBlocks>,
+    #[snapshot(made_again = "as style runs again")]
     elements_with_dirty_style_attributes: WeakElementIds,
+    #[snapshot(made_again = "as style runs again")]
     elements_with_dirty_svg_presentation_attribute_style: WeakElementIds,
     /// The elements whose style attributes a style update left out, as nothing of the engine read them.
+    #[snapshot(made_again = "as style runs again")]
     elements_with_unreported_style_attributes: WeakElementIds,
 
+    #[snapshot(made_again = "as style runs again")]
     style_stabilization_epoch_depth: Cell<u64>,
+    #[snapshot(made_again = "as style runs again")]
     style_stabilization_pass_count: Cell<u64>,
     /// https://drafts.csswg.org/css-transitions-2/#current-transition-generation
+    #[snapshot(made_again = "tells the states of one page from each other")]
     transition_generation: Cell<u64>,
     /// Moves on whenever the timelines an element declares by name, or the timeline names it scopes, may have changed.
+    #[snapshot(made_again = "tells the states of one page from each other")]
     timeline_declarations_generation: Cell<u64>,
+    #[snapshot(made_again = "as style runs again")]
     style_stabilization_has_style_reactions: Cell<bool>,
+    #[snapshot(made_again = "as style runs again")]
     animated_custom_property_changes_in_stabilization_epoch: RefCell<FastMap<u32, u64>>,
+    #[snapshot(made_again = "as style runs again")]
     animated_custom_property_moves_in_stabilization_epoch: Cell<u64>,
+    #[snapshot(made_again = "as style runs again")]
     size_container_moves_in_stabilization_epoch: RefCell<FastMap<StyleNodeID, u64>>,
 
+    #[snapshot(made_again = "counts for tests and tools")]
     pub(super) style_update_statistics: Cell<StyleUpdateStatistics>,
+    #[snapshot(made_again = "from the lists of the browser")]
     pub(crate) content_blocker: ContentBlockerState,
 }
 
@@ -188,6 +220,14 @@ impl DocumentStyleField {
         if !state.is_null() {
             // SAFETY: The state was allocated as a Box, and nothing reads it anymore.
             drop(unsafe { Box::from_raw(state.cast::<DocumentStyle>()) });
+        }
+    }
+}
+
+impl SnapshotInParts for DocumentStyleField {
+    fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
+        if let Some(style) = self.get() {
+            style.refuse_what_files_lack(writer);
         }
     }
 }
@@ -374,7 +414,7 @@ pub(super) fn supported_color_scheme_codes(document: NodeRef) -> Option<SmallVec
 
 fn has_matching_dark_color_scheme_query(document: NodeRef) -> bool {
     let style = style_of(&document);
-    if style.script_matched_dark_color_scheme.get() {
+    if script_has_matched_dark_color_scheme(document) {
         return true;
     }
     let generation = document.document_core().style_sheet_set_generation();
@@ -401,6 +441,15 @@ fn has_matching_dark_color_scheme_query(document: NodeRef) -> bool {
     style.dark_color_scheme_query_generation.set(generation);
     style.style_sheets_match_dark_color_scheme.set(Some(matched));
     matched
+}
+
+/// Whether script has asked for a dark color scheme that the page matched.
+pub(crate) fn script_has_matched_dark_color_scheme(document: NodeRef) -> bool {
+    style_of(&document).script_matched_dark_color_scheme.get()
+}
+
+pub(crate) fn set_script_has_matched_dark_color_scheme(document: NodeRef, has_matched: bool) {
+    style_of(&document).script_matched_dark_color_scheme.set(has_matched);
 }
 
 /// Forgets whether a style sheet of `document` matched a dark color scheme, and answers whether that was known.

@@ -16,6 +16,7 @@ use crate::dom::element_steps::PresentationalHints;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::tree::shadow_including_inclusive_descendants;
 use ak::Utf16StringUnits;
+use libsnapshot_rust::field::AtRest;
 
 use super::html_html_element::publish_body_construction_facts;
 use super::html_html_element::publish_whether_element_is_body;
@@ -48,6 +49,12 @@ pub(crate) struct LinkColors {
     link: Option<[u8; 4]>,
     visited: Option<[u8; 4]>,
     active: Option<[u8; 4]>,
+}
+
+impl AtRest for LinkColors {
+    fn is_at_rest(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 fn link_colors(document: NodeRef) -> LinkColors {

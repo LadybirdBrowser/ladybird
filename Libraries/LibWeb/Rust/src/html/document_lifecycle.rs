@@ -303,12 +303,7 @@ pub extern "C" fn rust_html_make_document_unsalvageable(document: EntryNode<'_>)
 /// https://html.spec.whatwg.org/multipage/interaction.html#set-the-initial-visibility-state
 fn set_the_initial_visibility_state(main_thread: &mut MayRunScript<'_>, document: NodeRef, visibility_state: u8) {
     // 1. Set document's visibility state to visibilityState.
-    document.document_core().set_visibility_state(visibility_state);
-    run(main_thread, document, Operation::RenderingPendingDocumentChanged);
-    // The Window's timers follow the document's visibility from here on (see Bindings/Rust/src/html/timers.rs).
-    (hooks(main_thread)
-        .run_page_visibility_change_steps_for_timers
-        .get(main_thread))(document.cell());
+    set_visibility_state_silently(main_thread, document, visibility_state);
 
     // 2. Queue a new VisibilityStateEntry whose visibility state is document's visibility state and whose timestamp
     //    is 0.
@@ -317,6 +312,21 @@ fn set_the_initial_visibility_state(main_thread: &mut MayRunScript<'_>, document
     // AD-HOC: Record the initial viewport and visual viewport state so that if the viewport changes before the
     //         first rendering update (e.g. in our fullscreen tests), change events are still fired.
     record_initial_viewport_sizes(main_thread, document);
+}
+
+/// Sets the visibility state of `document` without the event and the entry of a change, which a loaded page got before
+/// it was saved.
+pub(crate) fn set_visibility_state_silently(
+    main_thread: &mut MayRunScript<'_>,
+    document: NodeRef,
+    visibility_state: u8,
+) {
+    document.document_core().set_visibility_state(visibility_state);
+    run(main_thread, document, Operation::RenderingPendingDocumentChanged);
+    // The Window's timers follow the document's visibility from here on (see Bindings/Rust/src/html/timers.rs).
+    (hooks(main_thread)
+        .run_page_visibility_change_steps_for_timers
+        .get(main_thread))(document.cell());
 }
 
 #[unsafe(no_mangle)]

@@ -22,9 +22,9 @@ pub(crate) struct RandomBaseValues {
     /// The keys that name an element. Few elements draw, and those draw few names, so only they
     /// have a row and a row is searched in order. Shared with a fork until either side writes it.
     elements: crate::cow_map::CowMap<StyleNodeID, Vec<NamedBaseValue>>,
-    /// Raised once any element has a row, and never lowered. The host watches it so that an element losing its
+    /// Raised once any key has a value, and never lowered. The host watches it so that an element losing its
     /// identity asks for keys only once some element can have any.
-    element_rows_exist: Arc<AtomicBool>,
+    have_been_drawn: Arc<AtomicBool>,
     source: RandomSource,
 }
 
@@ -74,6 +74,7 @@ impl RandomBaseValues {
             if let Some(&value) = self.document.get(name) {
                 return value;
             }
+            self.have_been_drawn.store(true, Ordering::Relaxed);
             let value = self.source.draw();
             self.document.insert(name.into(), value);
             return value;
@@ -103,7 +104,7 @@ impl RandomBaseValues {
 
     /// An element's row, which may be new.
     fn row_mut(&mut self, node: StyleNodeID) -> &mut Vec<NamedBaseValue> {
-        self.element_rows_exist.store(true, Ordering::Relaxed);
+        self.have_been_drawn.store(true, Ordering::Relaxed);
         self.elements.entry(node).or_default()
     }
 
@@ -156,19 +157,19 @@ impl RetainedState {
     /// Gives a fork of the engine flags of its own in place of those it shares with the host, holding what they hold
     /// now.
     pub(crate) fn detach_host_flags_for_fork(&mut self) {
-        let exist = self.random_base_values.element_rows_exist.load(Ordering::Relaxed);
-        self.random_base_values.element_rows_exist = Arc::new(AtomicBool::new(exist));
+        let have_been_drawn = self.random_base_values.have_been_drawn.load(Ordering::Relaxed);
+        self.random_base_values.have_been_drawn = Arc::new(AtomicBool::new(have_been_drawn));
         self.detach_container_effects_held_for_fork();
         if let Some(font_resolution) = self.font_resolution.as_mut() {
             font_resolution.resolve_for_fork();
         }
     }
 
-    /// Raises `flag`, which the document's host reads, once any element has random base values, rather than a flag
-    /// of the engine's own. The engine has none yet.
-    pub(crate) fn share_element_random_base_values_exist(&mut self, flag: Arc<AtomicBool>) {
-        debug_assert!(!self.random_base_values.element_rows_exist.load(Ordering::Relaxed));
-        self.random_base_values.element_rows_exist = flag;
+    /// Raises `flag`, which the document's host reads, once any random base value has been drawn, rather than a flag of
+    /// the engine's own. The engine has none yet.
+    pub(crate) fn share_random_base_values_have_been_drawn(&mut self, flag: Arc<AtomicBool>) {
+        debug_assert!(!self.random_base_values.have_been_drawn.load(Ordering::Relaxed));
+        self.random_base_values.have_been_drawn = flag;
     }
 
     /// The random base value of the random caching key for a node's style and a sharing name.
