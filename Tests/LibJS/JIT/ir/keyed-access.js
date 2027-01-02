@@ -187,6 +187,31 @@ const appended = [1];
 append(appended, 2);
 if (appended.length !== 2 || appended[1] !== 2) throw new Error("expected an append");
 
+// Starting with an empty array and then appending to its packed storage
+// needs no generic store, even on the first write.
+function write(a, i, v) {
+    a[i] = v;
+}
+jit.prepare(write);
+for (let i = 0; i < 10; ++i) {
+    const a = [];
+    write(a, 0, i);
+    write(a, 1, i + 1);
+}
+jit.compile(write);
+
+// CHECK-FUNCTION: write
+// CHECK-PASS: frame initialization
+// CHECK: BranchElementsKind Packed
+// CHECK: CheckAppendableArray
+// CHECK: CallArrayPush
+// CHECK-COUNT-0: CallSlowPath PutByValue
+
+const fresh = [];
+write(fresh, 0, 7);
+write(fresh, 1, 8);
+if (fresh.length !== 2 || fresh[0] !== 7 || fresh[1] !== 8 || jit.exitCount(write)) throw new Error("first append");
+
 // The path that grows the array need not test a constant index for its sign.
 function writeThird(a, v) {
     a[2] = v;
@@ -257,6 +282,25 @@ empty[-1] = 123;
 if (readMissing(empty, -1) !== 123) throw new Error("negative property key");
 Object.setPrototypeOf(sparse, { 3: 42 });
 if (readMissing(sparse, 3) !== 42) throw new Error("inherited element after truncation");
+
+// A site that has only seen empty arrays can still read packed elements.
+function readFirst(a) {
+    return a[0];
+}
+jit.prepare(readFirst);
+for (let i = 0; i < 10; ++i) readFirst([]);
+jit.compile(readFirst);
+
+// CHECK-FUNCTION: readFirst
+// CHECK-PASS: frame initialization
+// CHECK: BranchElementsKind Packed
+// CHECK: BranchNoInheritedElements
+// CHECK-COUNT-0: CallSlowPath GetByValue
+
+if (readFirst([]) !== undefined || readFirst(fresh) !== 7 || jit.exitCount(readFirst)) throw new Error("first read");
+const inherited = [];
+Object.setPrototypeOf(inherited, { 0: 42 });
+if (readFirst(inherited) !== 42) throw new Error("inherited first element");
 
 // Truncating shared storage leaves the old keys in the buffer.
 function readKey(a, i) {

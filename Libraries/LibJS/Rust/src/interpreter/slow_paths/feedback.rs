@@ -238,6 +238,11 @@ fn keyed_bits(vm: &Vm, keyed: KeyedSite<'_>, base: Value, property: Value) -> u3
             bits |= keyed_feedback_bits::DIRECT_INDEXED_GETTER;
         } else {
             bits |= match object.indexed_storage_kind() {
+                // An empty array can take the packed path for its first element. Writing
+                // a higher index would leave a hole and cannot use the append path.
+                IndexedStorageKind::None if index == 0 && object.has_magical_length_property() => {
+                    keyed_feedback_bits::PACKED
+                }
                 IndexedStorageKind::Packed => keyed_feedback_bits::PACKED,
                 IndexedStorageKind::Shared => keyed_feedback_bits::PACKED | keyed_feedback_bits::SHARED_ELEMENTS,
                 IndexedStorageKind::Holey => keyed_feedback_bits::HOLEY,
