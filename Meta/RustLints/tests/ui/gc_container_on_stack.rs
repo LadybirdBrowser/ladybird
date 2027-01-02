@@ -219,6 +219,16 @@ pub fn takes_defer_gc(cell: Gc<Cell>, cells: Vec<Gc<Cell>>, _: &js::DeferGc<'_>)
     cells
 }
 
+/// What only a deferral can make, as the Loader and the Writer of LibSnapshot are.
+pub struct Loader<'d>(&'d dyn js::gc::lint_markers::DefersCollections);
+
+unsafe impl js::gc::lint_markers::DefersCollections for Loader<'_> {}
+
+pub fn takes_loader(cell: Gc<Cell>, _: &mut Loader<'_>) -> Vec<Gc<Cell>> {
+    let local = vec![cell];
+    make_cells()
+}
+
 pub fn returns_deferred<'d>(cell: Gc<Cell>, defer_gc: &'d js::DeferGc<'_>) -> js::Deferred<'d, Vec<Gc<Cell>>> {
     defer_gc.cover(vec![cell])
 }

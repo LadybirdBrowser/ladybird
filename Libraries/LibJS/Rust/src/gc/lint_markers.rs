@@ -8,6 +8,8 @@
 //! does not hide it from them. The lints stop with an error if one of these traits is missing. A GC pointer needs no
 //! marker: the lints count every type that implements Trace by hand as one, as Gc, Value and PropertyKey do.
 
+use libgc_api::DefersCollections;
+
 use super::defer_gc::{DeferGc, Deferred};
 use super::gc_ref_cell::GcRefCell;
 use super::root::{CellRoot, MarkedVec, Root};
@@ -32,13 +34,6 @@ unsafe impl<T> KeepsAlive for CellRoot<T> {}
 unsafe impl<T> KeepsAlive for Deferred<'_, T> {}
 // SAFETY: The VM is the root set: the heap traces it through gather_roots() wherever it is held.
 unsafe impl KeepsAlive for Vm {}
-
-/// A guard that keeps the heap from collecting garbage while it lives.
-///
-/// # Safety
-///
-/// Nothing may be collected while a value of the type lives.
-pub unsafe trait DefersCollections {}
 
 // SAFETY: The heap defers collections from new() until drop().
 unsafe impl DefersCollections for DeferGc<'_> {}

@@ -34,7 +34,7 @@ pub mod wire;
 pub mod writer;
 
 pub use field::SnapshotField;
-pub use kind::{AnyCell, DefersCollections, Kind, Rule};
+pub use kind::{AnyCell, Kind, Rule};
 pub use libsnapshot_rust_macros::Snapshot;
 pub use loader::Loader;
 pub use refusal::Refusal;

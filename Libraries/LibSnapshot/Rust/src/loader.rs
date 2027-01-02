@@ -18,10 +18,11 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
+use libgc_api::DefersCollections;
 
 use crate::Refusal;
 use crate::body::{Body, Reference};
-use crate::kind::{AnyCell, DefersCollections, Kind};
+use crate::kind::{AnyCell, Kind};
 use crate::stream::ByteReader;
 use crate::wire::{difference_of_fields, fewest_bytes_of_fields};
 
@@ -40,6 +41,9 @@ pub struct Loader<'a> {
     sections: Vec<Section<'a>>,
     roots: Vec<Reference>,
 }
+
+// SAFETY: A loader can't outlive the deferral that it was made with.
+unsafe impl DefersCollections for Loader<'_> {}
 
 impl<'a> Loader<'a> {
     /// Compares the kinds of a page with those of this browser, which `find_kind` finds by their names. Nothing is made

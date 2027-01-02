@@ -14,14 +14,6 @@ use crate::{Loader, Refusal, Writer};
 /// for granted that the cell is there.
 pub type AnyCell = NonNull<c_void>;
 
-/// A guard that keeps the heap from collecting garbage while it lives. Code that is lent one can keep the addresses of
-/// cells where the collector doesn't look for them.
-///
-/// # Safety
-///
-/// Nothing may be collected while a value of the type lives.
-pub unsafe trait DefersCollections {}
-
 /// What becomes of the cells of a type when a page is saved.
 #[derive(Clone, Copy)]
 pub enum Rule {

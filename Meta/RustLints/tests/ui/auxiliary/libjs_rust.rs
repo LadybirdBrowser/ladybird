@@ -112,10 +112,7 @@ pub mod gc {
         unsafe impl<T> KeepsAlive for super::defer_gc::Deferred<'_, T> {}
         unsafe impl KeepsAlive for super::root::Vm {}
 
-        /// # Safety
-        ///
-        /// Stand-in.
-        pub unsafe trait DefersCollections {}
+        pub use libgc_api::DefersCollections;
 
         unsafe impl DefersCollections for super::defer_gc::DeferGc<'_> {}
 
