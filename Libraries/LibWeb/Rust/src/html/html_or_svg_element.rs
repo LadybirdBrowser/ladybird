@@ -12,6 +12,7 @@ use crate::dom::attributes::{changed_attribute_value, literal_name_filter_bit};
 use crate::dom::element::as_element;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
+use crate::dom::page_snapshot::is_none;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::queries::is_browsing_context_connected;
 use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
@@ -32,6 +33,12 @@ unsafe extern "C" {
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#cryptographicnonce
 #[derive(Default)]
 pub(crate) struct NonceField(Cell<Option<ak::Utf16String>>);
+
+impl libsnapshot_rust::field::AtRest for NonceField {
+    fn is_at_rest(&self) -> bool {
+        is_none(&self.0)
+    }
+}
 
 pub(crate) fn nonce(element: NodeRef) -> ak::Utf16String {
     let Some(rarer) = rare_extras(element).and_then(|extras| extras.rarer()) else {

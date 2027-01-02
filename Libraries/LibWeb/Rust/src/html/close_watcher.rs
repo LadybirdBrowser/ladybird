@@ -115,6 +115,14 @@ pub struct CloseWatcherManager {
     next_id: Cell<u64>,
 }
 
+impl libsnapshot_rust::field::AtRest for CloseWatcherManager {
+    fn is_at_rest(&self) -> bool {
+        // SAFETY: Nothing changes the groups meanwhile.
+        let has_no_groups = unsafe { (*self.groups.get()).is_empty() };
+        has_no_groups && self.allowed_number_of_groups.get() == 1 && self.next_user_interaction_allows_a_new_group.get()
+    }
+}
+
 impl Default for CloseWatcherManager {
     fn default() -> Self {
         Self {

@@ -22,6 +22,7 @@ use crate::painting::record::inputs::{InspectorHighlight, InspectorOverlayInputs
 use crate::render_state::BegunRead;
 use crate::stage::MainThread;
 use libgfx_rust::Color;
+use libsnapshot_rust::SnapshotInParts;
 use std::cell::{Cell, OnceCell, RefCell};
 
 #[derive(Default)]
@@ -32,8 +33,10 @@ struct InspectorOverlays {
     flexboxes: RefCell<Vec<(i64, Color)>>,
 }
 
-#[derive(Default)]
-pub(crate) struct InspectorOverlaysField(OnceCell<Box<InspectorOverlays>>);
+#[derive(Default, SnapshotInParts)]
+pub(crate) struct InspectorOverlaysField(
+    #[snapshot(refused = "what the developer tools paint over the page")] OnceCell<Box<InspectorOverlays>>,
+);
 
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]

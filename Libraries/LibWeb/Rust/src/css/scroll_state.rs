@@ -8,6 +8,7 @@
 //! its scroll-state() query containers with the state their queries read.
 
 use core::cell::{Cell, OnceCell, UnsafeCell};
+use libsnapshot_rust::SnapshotInParts;
 use std::collections::HashMap;
 
 use libcompositing_rust::css_pixels::CssPixelPoint;
@@ -63,21 +64,25 @@ struct Container {
 }
 
 /// The scroll state of a document.
-#[derive(Default)]
+#[derive(Default, SnapshotInParts)]
 pub(crate) struct DocumentScrollState {
+    #[snapshot(waits_for = "a scroll event")]
     pub(crate) pending_scroll_events: PendingScrollEvents,
     /// The snap areas each scroll container is snapped to, by what names its scroll node.
+    #[snapshot(made_again = "as style and layout run again")]
     snapped_areas: UnsafeCell<HashMap<(i64, u8, u8), SnappedAreas>>,
     /// The scroll-state query containers, by the unique ID of their element. A query does not read a container's live
     /// scroll state, but the snapshot taken after layout in the last rendering update, so that the style it decides
     /// cannot feed back into the state it read within one style and layout pass.
+    #[snapshot(made_again = "as style and layout run again")]
     containers: UnsafeCell<HashMap<i64, Container>>,
+    #[snapshot(refused = "a page that has scrolled")]
     viewport_last_relative_scroll_direction: Cell<u8>,
 }
 
 /// The field of the rarer extras of a document that holds its DocumentScrollState.
-#[derive(Default)]
-pub(crate) struct DocumentScrollStateField(OnceCell<Box<DocumentScrollState>>);
+#[derive(Default, SnapshotInParts)]
+pub(crate) struct DocumentScrollStateField(#[snapshot(in_parts)] OnceCell<Box<DocumentScrollState>>);
 
 // SAFETY: Visits the targets of the pending scroll events and the elements of the containers in place, in memory that
 //         the document owns, which only the algorithms here grow, write and free while it lives, never a finalizer or

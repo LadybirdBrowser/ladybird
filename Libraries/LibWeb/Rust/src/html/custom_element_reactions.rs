@@ -22,6 +22,7 @@ use core::cell::OnceCell;
 use core::cell::RefCell;
 use core::cell::UnsafeCell;
 use core::ptr::NonNull;
+use libsnapshot_rust::SnapshotInParts;
 use std::collections::VecDeque;
 
 use libgc_api::Trace;
@@ -137,8 +138,10 @@ unsafe impl Trace for CustomElementReaction {
 // All elements have an associated custom element reaction queue, initially empty. Each item in the custom element
 // reaction queue is of one of two types:
 // NOTE: See CustomElementReaction.
-#[derive(Default)]
-pub(crate) struct CustomElementReactionQueueField(OnceCell<Box<UnsafeCell<VecDeque<CustomElementReaction>>>>);
+#[derive(Default, SnapshotInParts)]
+pub(crate) struct CustomElementReactionQueueField(
+    #[snapshot(refused = "a custom element")] OnceCell<Box<UnsafeCell<VecDeque<CustomElementReaction>>>>,
+);
 
 impl CustomElementReactionQueueField {
     fn append(&self, reaction: CustomElementReaction) {

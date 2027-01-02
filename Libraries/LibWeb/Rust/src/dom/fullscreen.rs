@@ -22,6 +22,7 @@ use crate::dom::entry_node::EntryNode;
 use crate::html::media_controls;
 use core::cell::OnceCell;
 use core::cell::UnsafeCell;
+use libsnapshot_rust::SnapshotInParts;
 
 use libgc_api::Trace;
 
@@ -89,8 +90,10 @@ impl Drop for PendingFullscreenEvents {
 }
 
 /// The field of the rarer extras of a document that holds its PendingFullscreenEvents.
-#[derive(Default)]
-pub(crate) struct PendingFullscreenEventsField(OnceCell<Box<PendingFullscreenEvents>>);
+#[derive(Default, SnapshotInParts)]
+pub(crate) struct PendingFullscreenEventsField(
+    #[snapshot(waits_for = "an event about an element that fills the screen")] OnceCell<Box<PendingFullscreenEvents>>,
+);
 
 // SAFETY: Visits the elements of the list in place, in memory that the document owns, which only the algorithms here
 //         grow, write and free while it lives, never a finalizer or sweep callback.

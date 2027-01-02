@@ -16,6 +16,7 @@ use core::cell::OnceCell;
 
 use ak::Utf16StringUnits;
 use libgc_api::Trace;
+use libsnapshot_rust::SnapshotInParts;
 
 use std::collections::{HashMap, HashSet};
 
@@ -120,8 +121,8 @@ struct PopoverExtras {
 
 /// The field of the rarer extras of an HTML element that holds its PopoverExtras, from the first time it is shown as a
 /// popover.
-#[derive(Default)]
-pub(crate) struct PopoverField(OnceCell<Box<PopoverExtras>>);
+#[derive(Default, SnapshotInParts)]
+pub(crate) struct PopoverField(#[snapshot(refused = "a popover")] OnceCell<Box<PopoverExtras>>);
 
 // SAFETY: Visits the nodes in place, in memory that the node owns, which only the popover
 //         algorithms write while it lives, never a finalizer or sweep callback.
@@ -197,8 +198,8 @@ impl Drop for PopoverLists {
 }
 
 /// The field of the rarer extras of a document that holds its PopoverLists.
-#[derive(Default)]
-pub(crate) struct PopoverListsField(OnceCell<Box<PopoverLists>>);
+#[derive(Default, SnapshotInParts)]
+pub(crate) struct PopoverListsField(#[snapshot(refused = "a popover")] OnceCell<Box<PopoverLists>>);
 
 // SAFETY: Visits the elements of the lists in place, in memory that the document owns, which only the popover
 //         algorithms grow, write and free while it lives, never a finalizer or sweep callback.

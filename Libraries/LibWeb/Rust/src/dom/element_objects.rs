@@ -427,11 +427,12 @@ fn type_info_of_class(class_id: NodeClassId, layout: NodeClassId) -> (CellTypeIn
 /// # Safety
 ///
 /// Only rust_dom_register_node_objects() may call it, once.
-pub(super) unsafe fn make_classes(words: CxxWords) -> ElementClasses {
+pub(super) unsafe fn make_classes(words: CxxWords, types: &mut Vec<usize>) -> ElementClasses {
     RUST_OWNED_ELEMENT_CLASSES.map(|(class_id, layout, name)| {
         let (type_info, edge_stores) = type_info_of_class(class_id, layout);
         // NB: Each class has a type info of its own, whose address keeps its blocks apart from those of the others.
         let type_info: &'static CellTypeInfo = Box::leak(Box::new(type_info));
+        types.push(core::ptr::from_ref(type_info).addr());
         // SAFETY: The type info lives for the rest of the process, as the heaps the allocator allocates from may, and
         //         its address is unique to the class. No node exists yet. The fields of an element dirty it as the
         //         memory they hold outside the heap changes.

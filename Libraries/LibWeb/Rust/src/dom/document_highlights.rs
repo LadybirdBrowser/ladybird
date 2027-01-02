@@ -143,6 +143,12 @@ pub struct DocumentHighlightsField {
     highlights: Cell<*mut c_void>,
 }
 
+impl libsnapshot_rust::field::AtRest for DocumentHighlightsField {
+    fn is_at_rest(&self) -> bool {
+        self.get().is_none()
+    }
+}
+
 impl DocumentHighlightsField {
     pub(crate) const fn null() -> Self {
         Self {

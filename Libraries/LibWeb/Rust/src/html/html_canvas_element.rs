@@ -133,6 +133,12 @@ pub(crate) struct CanvasContextField {
     presentation: CanvasPresentation,
 }
 
+impl libsnapshot_rust::field::AtRest for CanvasContextField {
+    fn is_at_rest(&self) -> bool {
+        self.mode.get() == CanvasContextMode::None && self.context.get().is_none()
+    }
+}
+
 /// The canvas context mode of the canvas element, and the cell of its context, if it has one.
 pub(crate) fn context(canvas: NodeRef) -> (CanvasContextMode, Option<NonNull<c_void>>) {
     rare_extras(canvas)

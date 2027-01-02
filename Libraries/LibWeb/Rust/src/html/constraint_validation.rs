@@ -14,6 +14,7 @@ use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::dom::bindings;
 use crate::dom::dispatch::{EVENT_INIT_CANCELABLE, INVALID, fire_an_event};
 use crate::dom::entry_node::EntryNode;
+use crate::dom::page_snapshot::is_none;
 use core::cell::Cell;
 use core::ptr::NonNull;
 
@@ -98,6 +99,15 @@ pub(crate) struct ConstraintValidationState {
     face_validation_message: Cell<Option<ak::Utf16String>>,
     /// https://html.spec.whatwg.org/multipage/custom-elements.html#face-validation-anchor
     face_validation_anchor: Cell<Option<WeakImpl>>,
+}
+
+impl libsnapshot_rust::field::AtRest for ConstraintValidationState {
+    fn is_at_rest(&self) -> bool {
+        is_none(&self.custom_validity_error_message)
+            && self.face_validity_flags.get() == 0
+            && is_none(&self.face_validation_message)
+            && is_none(&self.face_validation_anchor)
+    }
 }
 
 /// A copy of the string in `cell`, which stays there.

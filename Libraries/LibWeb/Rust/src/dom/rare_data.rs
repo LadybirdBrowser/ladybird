@@ -11,6 +11,7 @@ use core::cell::OnceCell;
 
 use libgc_api::Trace;
 use libgc_api::visitor::EdgeStores;
+use libsnapshot_rust::SnapshotInParts;
 
 use super::element_core::ElementRareCore;
 use super::mutation_observers::RegisteredObserverList;
@@ -18,17 +19,22 @@ use super::rare_extras::RareExtrasField;
 use super::trace::WrappableMember;
 use crate::stage::MainThread;
 
-#[derive(Default)]
+#[derive(Default, SnapshotInParts)]
 pub(crate) struct RareData {
     /// https://dom.spec.whatwg.org/#registered-observer-list
+    #[snapshot(refused = "a MutationObserver that observes a node")]
     pub(super) registered_observer_list: RegisteredObserverList,
     /// The state of the node that is in one more allocation, see rare_extras.rs.
+    #[snapshot(in_parts)]
     pub(super) extras: RareExtrasField,
     /// The collection of the childNodes attribute, where it was asked for.
+    #[snapshot(refused = "the childNodes of a node")]
     pub(super) child_nodes: WrappableMember,
     /// The collection of the children attribute, where it was asked for.
+    #[snapshot(refused = "the children of a node, as a collection")]
     pub(super) children: WrappableMember,
     /// What only an element keeps.
+    #[snapshot(in_parts)]
     pub(super) element: ElementRareCore,
 }
 
@@ -36,9 +42,9 @@ pub(crate) struct RareData {
 const _: () = assert!(size_of::<RareData>() == 48);
 
 /// The field of a node that owns its rare data, and is null before the node has any.
-#[derive(Default)]
+#[derive(Default, SnapshotInParts)]
 #[repr(transparent)]
-pub struct RareDataField(OnceCell<Box<RareData>>);
+pub struct RareDataField(#[snapshot(in_parts)] OnceCell<Box<RareData>>);
 
 const _: () = assert!(size_of::<RareDataField>() == 8 && align_of::<RareDataField>() == 8);
 

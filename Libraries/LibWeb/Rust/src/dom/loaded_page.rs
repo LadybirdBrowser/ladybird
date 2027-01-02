@@ -14,6 +14,7 @@
 
 use ak::Utf16FlyString;
 use ak::Utf16String;
+use libsnapshot_rust::Snapshot;
 use liburl_rust::Url;
 use std::rc::Rc;
 
@@ -42,10 +43,15 @@ use crate::stage::MainThread;
 use crate::stage::MayRunScript;
 use crate::stage::OnMainThread;
 
+#[derive(Clone, Debug, PartialEq, Eq, Snapshot)]
 pub struct SavedAttribute {
+    #[snapshot("namespace")]
     pub namespace: Option<Utf16FlyString>,
+    #[snapshot("prefix")]
     pub prefix: Option<Utf16FlyString>,
+    #[snapshot("local name")]
     pub local_name: Utf16FlyString,
+    #[snapshot("value")]
     pub value: Utf16String,
 }
 

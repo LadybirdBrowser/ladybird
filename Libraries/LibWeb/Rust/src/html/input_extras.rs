@@ -12,6 +12,7 @@ use core::cell::OnceCell;
 use core::cell::RefCell;
 
 use libgc_api::Trace;
+use libsnapshot_rust::SnapshotInParts;
 
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rare_extras::ensure_rare_extras;
@@ -40,8 +41,8 @@ pub(crate) struct InputExtras {
 
 /// The state of an input element that only inputs of some types keep, which an input that never needed any keeps none
 /// of.
-#[derive(Default)]
-pub(crate) struct InputExtrasField(OnceCell<Box<InputExtras>>);
+#[derive(Default, SnapshotInParts)]
+pub(crate) struct InputExtrasField(#[snapshot(refused = "the state of an input element")] OnceCell<Box<InputExtras>>);
 
 // SAFETY: Visits the state of an image button, the parts of the shadow tree and the selected files in place, in memory
 //         that the input owns until it is destroyed. The other fields hold no cells.

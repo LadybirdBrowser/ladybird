@@ -20,6 +20,7 @@ use core::ptr::NonNull;
 use libgc_api::Trace;
 use libgc_api::member::store_member;
 use libgc_api::visitor::EdgeStores;
+use libsnapshot_rust::SnapshotInParts;
 
 use super::event_handlers::EventHandlerMaps;
 use super::event_listeners::EventListenerList;
@@ -41,9 +42,9 @@ pub struct EventTargetMember(Cell<u32>);
 
 /// A field that holds the pointer to the target's EventTargetData, which Rust allocates as the target first needs it,
 /// and frees as the target is destroyed.
-#[derive(Default)]
+#[derive(Default, SnapshotInParts)]
 #[repr(transparent)]
-pub struct EventTargetDataField(OnceCell<Box<EventTargetData>>);
+pub struct EventTargetDataField(#[snapshot(in_parts)] OnceCell<Box<EventTargetData>>);
 
 const _: () = assert!(size_of::<EventTargetDataField>() == 8 && align_of::<EventTargetDataField>() == 8);
 
@@ -58,11 +59,13 @@ impl Drop for EventTargetDataField {
 
 /// The data of an event target that ever needed it: its event listener list and its event handler maps, which C++
 /// sees as an opaque type.
-#[derive(Default)]
+#[derive(Default, SnapshotInParts)]
 pub struct EventTargetData {
+    #[snapshot(refused = "an event listener")]
     pub(super) listener_list: EventListenerList,
     // A listener registered with addEventListener() needs neither the main
     // world's event handler map nor those of the other worlds.
+    #[snapshot(refused = "an event handler")]
     pub(super) event_handlers: OnceCell<Box<EventHandlerMaps>>,
 }
 
@@ -188,14 +191,17 @@ pub const WRAPPABLE_MAIN_WORLD_WRAPPER_IS_PRESERVED: u8 = 1 << 0;
 /// Adding a listener sets the bit of its type, and removing one works the summaries out again from the listeners that
 /// are left, see event_listeners.rs. Capturing listeners and the others are summarized apart, as only the ones of one
 /// kind run in each phase.
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 #[repr(C)]
 pub struct EventTargetCore {
     /// The EVENT_TARGET_* flags.
+    #[snapshot(made_again = "as the event target is made")]
     flags: Cell<u8>,
     /// The types of the target's listeners whose capture is true.
+    #[snapshot(made_again = "from its listeners")]
     capture_listener_types: Cell<u16>,
     /// The types of the target's listeners whose capture is false.
+    #[snapshot(made_again = "from its listeners")]
     bubble_listener_types: Cell<u16>,
 }
 

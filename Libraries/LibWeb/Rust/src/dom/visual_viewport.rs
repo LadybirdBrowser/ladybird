@@ -66,6 +66,16 @@ pub struct VisualViewportState {
     scale_is_new_to_compositor: Cell<bool>,
 }
 
+impl libsnapshot_rust::field::AtRest for VisualViewportState {
+    fn is_at_rest(&self) -> bool {
+        let offset = self.offset.get();
+        self.object.get().is_none()
+            && !self.event_target.is_some()
+            && [offset.x, offset.y] == [CssPixels::from_raw(0); 2]
+            && self.scale.get() == 1.0
+    }
+}
+
 impl VisualViewportState {
     pub(super) fn new() -> Self {
         Self {

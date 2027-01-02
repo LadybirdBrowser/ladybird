@@ -107,6 +107,15 @@ pub(super) struct NodeObjects {
     shadow_root: Allocator,
     document: Allocator,
     pub(super) element_classes: ElementClasses,
+    /// The addresses of the types of all of these, in order.
+    types: Box<[usize]>,
+}
+
+impl NodeObjects {
+    /// Whether the cells of blocks with the type are nodes.
+    pub(super) fn is_type_of_nodes(&self, foreign_type: *const c_void) -> bool {
+        self.types.binary_search(&foreign_type.addr()).is_ok()
+    }
 }
 
 /// The registered state, which C++ sets once, before any node exists, and never changes after that.
@@ -134,7 +143,8 @@ pub(super) fn node_objects() -> &'static NodeObjects {
 /// # Safety
 ///
 /// Only rust_dom_register_node_objects() may call it, once for each type.
-unsafe fn allocator_of<T: NodeObject>() -> Allocator {
+unsafe fn allocator_of<T: NodeObject>(types: &mut Vec<usize>) -> Allocator {
+    types.push(core::ptr::from_ref(T::TYPE_INFO).addr());
     // SAFETY: The allocator lives for the rest of the process, as the heaps it allocates from may, and the address of
     //         the type info, which lives as long, is unique to the type.
     unsafe {
@@ -159,24 +169,29 @@ pub unsafe extern "C" fn rust_dom_register_node_objects(hooks: &'static NodeObje
         vtable: vtable.addr() as u64,
         null_weak_impl,
     };
+    let mut types = Vec::new();
     // SAFETY: Guaranteed by the caller.
     unsafe {
-        *NODE_OBJECTS.0.get() = Some(NodeObjects {
+        let mut node_objects = NodeObjects {
             gc_layout: libgc_api::layout::check_layout(),
             hooks,
             null_weak_impl,
             node_words: words(hooks.node_vtable),
-            text: allocator_of::<TextObject>(),
-            cdata_section: allocator_of::<CDATASectionObject>(),
-            comment: allocator_of::<CommentObject>(),
-            processing_instruction: allocator_of::<ProcessingInstructionObject>(),
-            document_type: allocator_of::<DocumentTypeObject>(),
-            attr: allocator_of::<AttrObject>(),
-            document_fragment: allocator_of::<DocumentFragmentObject>(),
-            shadow_root: allocator_of::<ShadowRootObject>(),
-            document: document_allocator(hooks.document_size),
-            element_classes: element_objects::make_classes(words(hooks.element_vtable)),
-        });
+            text: allocator_of::<TextObject>(&mut types),
+            cdata_section: allocator_of::<CDATASectionObject>(&mut types),
+            comment: allocator_of::<CommentObject>(&mut types),
+            processing_instruction: allocator_of::<ProcessingInstructionObject>(&mut types),
+            document_type: allocator_of::<DocumentTypeObject>(&mut types),
+            attr: allocator_of::<AttrObject>(&mut types),
+            document_fragment: allocator_of::<DocumentFragmentObject>(&mut types),
+            shadow_root: allocator_of::<ShadowRootObject>(&mut types),
+            document: document_allocator(hooks.document_size, &mut types),
+            element_classes: element_objects::make_classes(words(hooks.element_vtable), &mut types),
+            types: Box::default(),
+        };
+        types.sort_unstable();
+        node_objects.types = types.into_boxed_slice();
+        *NODE_OBJECTS.0.get() = Some(node_objects);
     }
 }
 
@@ -186,7 +201,7 @@ pub unsafe extern "C" fn rust_dom_register_node_objects(hooks: &'static NodeObje
 /// # Safety
 ///
 /// Only rust_dom_register_node_objects() may call it, once.
-unsafe fn document_allocator(document_size: usize) -> Allocator {
+unsafe fn document_allocator(document_size: usize, types: &mut Vec<usize>) -> Allocator {
     assert!(
         document_size >= size_of::<DocumentObject>() && document_size.is_multiple_of(align_of::<DocumentObject>()),
         "a document is its prefix and a payload"
@@ -196,6 +211,7 @@ unsafe fn document_allocator(document_size: usize) -> Allocator {
         external_memory_size: Some(external_memory_size),
         ..cell::type_info_of::<DocumentObject>(Some(finalize_document))
     }));
+    types.push(core::ptr::from_ref(type_info).addr());
     // SAFETY: The type info lives for the rest of the process, as the heaps the allocator allocates from may, and its
     //         address is unique to documents.
     unsafe {

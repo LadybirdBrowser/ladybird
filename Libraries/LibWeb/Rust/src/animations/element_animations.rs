@@ -53,6 +53,12 @@ impl AnimationOwnerSlot {
 #[repr(transparent)]
 pub struct ElementAnimationsField(Cell<*mut c_void>);
 
+impl libsnapshot_rust::field::AtRest for ElementAnimationsField {
+    fn is_at_rest(&self) -> bool {
+        self.is_null()
+    }
+}
+
 impl ElementAnimationsField {
     #[inline(always)]
     pub(crate) const fn null() -> Self {

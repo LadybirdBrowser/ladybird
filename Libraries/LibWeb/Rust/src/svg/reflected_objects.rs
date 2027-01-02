@@ -19,6 +19,7 @@ use core::ptr::NonNull;
 
 use ak::Utf16StringUnits;
 use libgc_api::Trace;
+use libsnapshot_rust::{SnapshotInParts, Writer};
 
 use crate::dom::element_core::ELEMENT_EXTRA_HAS_SVG_REFLECTED_OBJECTS;
 use crate::dom::node_ref::NodeRef;
@@ -94,6 +95,18 @@ struct ReflectedObject {
 //     each, as no node keeps many.
 #[derive(Default)]
 pub(crate) struct ReflectedObjectsField(OnceCell<Box<UnsafeCell<Vec<ReflectedObject>>>>);
+
+impl SnapshotInParts for ReflectedObjectsField {
+    fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
+        for object in self.objects().unwrap_or_default() {
+            match object.key {
+                // NB: The navigation to the page makes it again, and the bindings know what else it has.
+                ReflectedObjectKey::Kept(KeptObject::History) => {}
+                _ => writer.refuse("an object that a node keeps"),
+            }
+        }
+    }
+}
 
 impl ReflectedObjectsField {
     /// The objects. Only add() adds to them, which holds no reference to them while it adds one.

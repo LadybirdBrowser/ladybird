@@ -16,6 +16,7 @@ use core::cell::OnceCell;
 use core::cell::UnsafeCell;
 
 use libgc_api::Trace;
+use libsnapshot_rust::SnapshotInParts;
 
 use crate::css::style::computed_style_read;
 use crate::css::style::dom_inputs::record_element_state_changed;
@@ -162,8 +163,8 @@ impl Drop for DialogLists {
 }
 
 /// The field of the rarer extras of a document that holds its DialogLists.
-#[derive(Default)]
-pub(crate) struct DialogListsField(OnceCell<Box<DialogLists>>);
+#[derive(Default, SnapshotInParts)]
+pub(crate) struct DialogListsField(#[snapshot(refused = "a dialog")] OnceCell<Box<DialogLists>>);
 
 // SAFETY: Visits the elements of the list and the target in place, in memory that the document owns, which only the
 //         dialog algorithms grow, write and free while it lives, never a finalizer or sweep callback.

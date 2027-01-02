@@ -26,6 +26,7 @@
 use core::cell::OnceCell;
 
 use libgc_api::Trace;
+use libsnapshot_rust::SnapshotInParts;
 
 use super::element_core::ELEMENT_EXTRA_CONTAINED_IN_TOP_LAYER;
 use super::element_core::ELEMENT_EXTRA_IN_TOP_LAYER;
@@ -61,8 +62,8 @@ impl Drop for TopLayerLists {
 }
 
 /// The field of the rarer extras of a document that holds its TopLayerLists.
-#[derive(Default)]
-pub(crate) struct TopLayerField(OnceCell<Box<TopLayerLists>>);
+#[derive(Default, SnapshotInParts)]
+pub(crate) struct TopLayerField(#[snapshot(refused = "an element in the top layer")] OnceCell<Box<TopLayerLists>>);
 
 // SAFETY: Visits the elements of the lists in place, in memory that the document owns, which only the top layer
 //         algorithms grow, write and free while it lives, never a finalizer or sweep callback.
