@@ -329,6 +329,14 @@
           "path": "../vcpkg/overlay-ports/skia/015-dont-merge-dmsaa-and-texture-barrier-ops-tasks.patch"
         },
         {
+          "type": "patch",
+          "path": "../vcpkg/overlay-ports/skia/022-check-mask-filtered-glyph-bounds.patch"
+        },
+        {
+          "type": "patch",
+          "path": "../vcpkg/overlay-ports/skia/023-check-analytic-antialiasing-bounds.patch"
+        },
+        {
           "type": "file",
           "path": "skia/skia-configure.sh"
         },
