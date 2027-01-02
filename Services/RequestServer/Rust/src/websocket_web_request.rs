@@ -93,10 +93,7 @@ impl WebSocketWebRequest {
             web_request_id,
             web_request_chain_id: 0,
             extension_request_id: web_request.map_or(0, |web_request| web_request.extension_request_id),
-            url: URL_URL {
-                serialized: ByteString(url.as_str().as_bytes().to_vec()),
-                blob_url_entry: None,
-            },
+            url: URL_URL::from_serialization(url.as_str()),
             method: ByteString(b"GET".to_vec()),
             resource_type: ByteString(b"websocket".to_vec()),
             document_url: hints.and_then(|hints| hints.document_url.clone()),

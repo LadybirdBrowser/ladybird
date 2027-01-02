@@ -61,6 +61,7 @@ mod transport_mach_port;
 mod transport_socket;
 #[cfg(windows)]
 pub mod transport_windows;
+pub mod url;
 #[cfg(windows)]
 mod windows_descriptor;
 #[cfg(windows)]

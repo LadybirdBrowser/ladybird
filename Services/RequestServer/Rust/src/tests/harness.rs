@@ -783,10 +783,7 @@ pub fn websocket_connect(websocket_id: u64, url: &str) -> request_server::messag
 }
 
 pub fn wire_url(url: &str) -> URL_URL {
-    URL_URL {
-        serialized: ByteString(url.as_bytes().to_vec()),
-        blob_url_entry: None,
-    }
+    URL_URL::from_serialization(url)
 }
 
 pub fn header(name: &str, value: &str) -> HTTP_Header {
