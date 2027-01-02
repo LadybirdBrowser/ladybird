@@ -165,7 +165,15 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.runtime.layout.object_flag_has_magical_length,
             plain,
         );
-        self.branch_unless_plain_prototype(object, self.runtime.array_prototype, prototype, fail);
+        self.branch_unless_prototype(object, self.runtime.array_prototype, fail);
+        if let Some(set) = self.runtime.default_array_prototype_chain_watchpoint_set {
+            // Check the watchpoint only on a miss. Depending on it would discard the code on
+            // unrelated prototype changes even if the array never had a hole.
+            self.move_cell(prototype, set);
+            self.branch_on_prototype_chain_validity(Condition::NonZero, prototype, success);
+        }
+        self.move_cell(prototype, self.runtime.array_prototype);
+        self.branch_unless_plain_indexed_object(prototype, fail);
         self.masm.jump(check_object_prototype);
 
         self.masm.bind(plain);

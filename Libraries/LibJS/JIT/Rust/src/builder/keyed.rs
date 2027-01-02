@@ -797,8 +797,7 @@ impl<'a> GraphBuilder<'a, '_> {
             None => (self.read(key)?, short_name),
         };
         if test == PropertyTest::Any {
-            self.embed(self.runtime.array_prototype);
-            self.embed(self.runtime.object_prototype);
+            self.embed_prototypes_for_indexed_lookup();
         }
         Ok(self.emit(
             Op::ProbeHasProperty { test, short_name },
