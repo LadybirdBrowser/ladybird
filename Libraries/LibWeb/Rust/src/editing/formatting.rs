@@ -521,10 +521,39 @@ pub(crate) fn set_the_tag_name(
 pub(crate) fn wrap(
     main_thread: &mut MayRunScript<'_>,
     node_list: &[NodeRef],
+    sibling_criteria: impl FnMut(&mut MayRunScript<'_>, NodeRef) -> bool,
+    new_parent_instructions: impl FnOnce(&mut MayRunScript<'_>) -> Option<NodeRef>,
+    preserve_preceding_line_break: bool,
+) -> Option<NodeRef> {
+    wrap_apart_from(
+        main_thread,
+        &[],
+        node_list,
+        sibling_criteria,
+        new_parent_instructions,
+        preserve_preceding_line_break,
+    )
+}
+
+/// Like wrap(), for a caller that handles the nodes of `other_lists` on their own, and roots them too.
+pub(crate) fn wrap_apart_from(
+    main_thread: &mut MayRunScript<'_>,
+    other_lists: &[&[NodeRef]],
+    node_list: &[NodeRef],
     mut sibling_criteria: impl FnMut(&mut MayRunScript<'_>, NodeRef) -> bool,
     new_parent_instructions: impl FnOnce(&mut MayRunScript<'_>) -> Option<NodeRef>,
     preserve_preceding_line_break: bool,
 ) -> Option<NodeRef> {
+    // AD-HOC: The spec takes siblings along in steps 3, 4, and 5, even one that its caller is about to move
+    //         somewhere else, or has just made a member of the list that the new parent goes into.
+    let is_handled_by_caller = |sibling: NodeRef| {
+        other_lists
+            .iter()
+            .copied()
+            .flatten()
+            .any(|&other| sibling.is_inclusive_ancestor_of(other))
+    };
+
     // 1. If every member of node list is invisible, and none is a br, return null and abort these steps.
     if !node_list
         .iter()
@@ -548,6 +577,7 @@ pub(crate) fn wrap(
             && !is_br(extended_last)
             && let Some(next_sibling) = extended_last.next_sibling()
             && is_br(next_sibling)
+            && !is_handled_by_caller(next_sibling)
         {
             appended_br = Some(next_sibling);
             extended_last = next_sibling;
@@ -556,6 +586,7 @@ pub(crate) fn wrap(
         let mut first = node_list[0];
         while let Some(previous_sibling) = first.previous_sibling()
             && is_invisible_node(main_thread, previous_sibling)
+            && !is_handled_by_caller(previous_sibling)
         {
             preceding.push(previous_sibling);
             first = previous_sibling;
@@ -569,6 +600,7 @@ pub(crate) fn wrap(
             // 5. While node list's last member's nextSibling is invisible, append it to node list.
             while let Some(next_sibling) = extended_last.next_sibling()
                 && is_invisible_node(main_thread, next_sibling)
+                && !is_handled_by_caller(next_sibling)
             {
                 list.push(next_sibling);
                 extended_last = next_sibling;
@@ -1659,8 +1691,8 @@ pub(crate) fn element_changes_formatting(main_thread: &mut MayRunScript<'_>, ele
 
 /// https://w3c.github.io/editing/docs/execCommand/#indent
 ///
-/// The caller roots the nodes of `node_list`.
-pub(crate) fn indent(main_thread: &mut MayRunScript<'_>, node_list: &[NodeRef]) {
+/// The caller roots the nodes of `node_list`, and those of `others`, which it handles on their own.
+pub(crate) fn indent(main_thread: &mut MayRunScript<'_>, node_list: &[NodeRef], others: &[NodeRef]) {
     // 1. If node list is empty, do nothing and abort these steps.
     let Some(&first_node) = node_list.first() else {
         return;
@@ -1685,8 +1717,9 @@ pub(crate) fn indent(main_thread: &mut MayRunScript<'_>, node_list: &[NodeRef]) 
         // 2. Wrap node list, with sibling criteria returning true for an HTML element with local name tag and false
         //    otherwise, and new parent instructions returning the result of calling createElement(tag) on the
         //    ownerDocument of first node.
-        wrap(
+        wrap_apart_from(
             main_thread,
+            &[others],
             node_list,
             |_, sibling| sibling.is_element() && is_element_named(sibling, tag.as_units()),
             |main_thread| Some(create_element_in_html_namespace(main_thread, document, &tag)),
@@ -1700,8 +1733,9 @@ pub(crate) fn indent(main_thread: &mut MayRunScript<'_>, node_list: &[NodeRef]) 
     // 4. Wrap node list, with sibling criteria returning true for a simple indentation element and false otherwise, and
     //    new parent instructions returning the result of calling createElement("blockquote") on the ownerDocument of
     //    first node. Let new parent be the result.
-    let new_parent = wrap(
+    let new_parent = wrap_apart_from(
         main_thread,
+        &[others],
         node_list,
         is_simple_indentation_element,
         |main_thread| Some(create_html_element(main_thread, document, "blockquote")),
@@ -1884,10 +1918,10 @@ pub(crate) fn outdent(main_thread: &mut MayRunScript<'_>, node: NodeRef) {
                 }
 
                 // 6. Indent preceding siblings.
-                indent(main_thread, &siblings.as_slice()[..preceding_count]);
+                indent(main_thread, &siblings.as_slice()[..preceding_count], &[target]);
 
                 // 7. Indent following siblings.
-                indent(main_thread, &siblings.as_slice()[preceding_count..]);
+                indent(main_thread, &siblings.as_slice()[preceding_count..], &[target]);
             });
         }
 
@@ -2004,8 +2038,9 @@ pub(crate) fn justify_the_selection(
             //    "text-align" to alignment and return the result.
             let keyword = alignment_keyword(alignment);
             let keyword_units = Utf16StringUnits::Ascii(keyword.as_bytes());
-            wrap(
+            wrap_apart_from(
                 main_thread,
+                &[&node_list.as_slice()[end..]],
                 &node_list.as_slice()[first..end],
                 |main_thread, sibling| {
                     if !sibling.class_id().is_a(NodeClassId::HTMLDivElement) {
@@ -2239,8 +2274,9 @@ pub(crate) fn toggle_lists(main_thread: &mut MayRunScript<'_>, document: NodeRef
 
                         // 4. Wrap children, with sibling criteria returning true for an HTML element with local name tag name and
                         //    false otherwise.
-                        wrap(
+                        wrap_apart_from(
                             main_thread,
+                            &[&lists_to_convert.as_slice()[index + 1..]],
                             children.as_slice(),
                             |_, sibling| is_html_element_named_tag_name(sibling),
                             |_| None,
@@ -2378,8 +2414,9 @@ pub(crate) fn toggle_lists(main_thread: &mut MayRunScript<'_>, document: NodeRef
 
                         // 3. Wrap nodes to wrap, with new parent instructions returning the result of calling
                         //    createElement("li") on the context object. Append the result to sublist.
-                        let result = wrap(
+                        let result = wrap_apart_from(
                             main_thread,
+                            &[sublist.as_slice(), &node_list.as_slice()[first..]],
                             &node_list.as_slice()[nodes_to_wrap_start..first],
                             |_, _| false,
                             |main_thread| Some(create_html_element(main_thread, document, "li")),
@@ -2413,8 +2450,9 @@ pub(crate) fn toggle_lists(main_thread: &mut MayRunScript<'_>, document: NodeRef
                     // 3. Wrap sublist, with sibling criteria returning true for an HTML element with local name tag name
                     //    and false otherwise, and new parent instructions returning the result of calling
                     //    createElement(tag name) on the context object.
-                    wrap(
+                    wrap_apart_from(
                         main_thread,
+                        &[&node_list.as_slice()[first..]],
                         sublist.as_slice(),
                         |_, sibling| is_html_element_named_tag_name(sibling),
                         |main_thread| Some(create_tag_name(main_thread)),
@@ -2431,8 +2469,9 @@ pub(crate) fn toggle_lists(main_thread: &mut MayRunScript<'_>, document: NodeRef
                 // 5. Wrap sublist, with sibling criteria returning true for an HTML element with local name tag name and
                 //    false otherwise, and new parent instructions being the following:
                 let first_member = sublist.get(0);
-                let result = wrap(
+                let result = wrap_apart_from(
                     main_thread,
+                    &[&node_list.as_slice()[first..]],
                     sublist.as_slice(),
                     |_, sibling| is_html_element_named_tag_name(sibling),
                     |main_thread| {
@@ -2565,7 +2604,11 @@ pub(crate) fn indent_command_action(main_thread: &mut MayRunScript<'_>, document
             }
 
             // 4. Indent sublist.
-            indent(main_thread, &node_list.as_slice()[first..end]);
+            indent(
+                main_thread,
+                &node_list.as_slice()[first..end],
+                &node_list.as_slice()[end..],
+            );
             first = end;
         }
     });
