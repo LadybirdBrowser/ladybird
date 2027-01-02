@@ -93,7 +93,7 @@ public:
 
     // The agent behind the source connection has delivered the message to its own channels. Every other agent gets it
     // over its own connection, wherever it runs.
-    void post_broadcast_channel_message(Web::HTML::PostedBroadcastChannelMessage, CanonicalEnvironmentSettingsObject const& source_settings, IPC::ConnectionBase const& source_connection, IsPrivate);
+    void post_broadcast_channel_message(Web::HTML::PostedBroadcastChannelMessage, CanonicalEnvironmentSettingsObject const& source_settings, IPC::ConnectionBase const& source_connection, BrowsingSession const&);
     void for_each_request_server_site_bindings(Function<IterationDecision(RequestServerSiteBindings&)> const&);
     WebContentClient* host_of_request_server_client(int client_id) const;
     // The document that the dedicated worker with the RequestServer client belongs to, if the client is of one.
@@ -130,8 +130,8 @@ private:
     };
 
     static bool owner_process_may_host_shared_worker(Owner const&, CanonicalEnvironmentSettingsObject const& outside_settings);
-    bool has_reached_worker_limit(IsPrivate, CanonicalEnvironmentSettingsObject const& outside_settings) const;
-    bool has_reached_worker_limit(IsPrivate, Optional<URL::Origin> const& top_level_origin) const;
+    bool has_reached_worker_limit(BrowsingSession const&, CanonicalEnvironmentSettingsObject const& outside_settings) const;
+    bool has_reached_worker_limit(BrowsingSession const&, Optional<URL::Origin> const& top_level_origin) const;
     ErrorOr<NonnullRefPtr<WebWorkerClient>> create_worker_client(IPC::ChannelEnd<WebWorkerClientEndpoint> const&, Web::HTML::WorkerAgentId, Web::HTML::AgentType, WebContentClient& host, Function<void(RequestServerSiteBindings&)> const& bind_sites);
     static NonnullOwnPtr<CanonicalWorkerEnvironmentSettingsObject> set_up_a_worker_environment_settings_object(Web::HTML::WorkerAgentStartRequest const&, CanonicalEnvironmentSettingsObject const& outside_settings);
     static void set_up_worker(WebWorkerClient&, Web::HTML::WorkerAgentStartRequest&, CanonicalEnvironmentSettingsObject const& outside_settings);

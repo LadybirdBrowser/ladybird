@@ -2922,14 +2922,14 @@ bool Application::tabs_may_share_processes() const
         && m_settings->tab_settings().tab_processes != TabProcesses::PerTab;
 }
 
-ErrorOr<NonnullRefPtr<WebContentPage>> Application::open_page_for_new_tab(IsPrivate is_private)
+ErrorOr<NonnullRefPtr<WebContentPage>> Application::open_page_for_new_tab(BrowsingSession& session)
 {
     if (m_spare_web_content_process && !m_spare_web_content_process->is_open())
         m_spare_web_content_process = nullptr;
 
     RefPtr<WebContentClient> web_content_client;
-    if (is_private == IsPrivate::Yes) {
-        web_content_client = TRY(create_web_content_client(session_for_new_view(IsPrivate::Yes), allocate_page_id()));
+    if (session.is_private() == IsPrivate::Yes) {
+        web_content_client = TRY(create_web_content_client(session, allocate_page_id()));
     } else if (m_spare_web_content_process) {
         web_content_client = m_spare_web_content_process.release_nonnull();
         send_system_time_zone_to(*web_content_client);
@@ -2941,12 +2941,12 @@ ErrorOr<NonnullRefPtr<WebContentPage>> Application::open_page_for_new_tab(IsPriv
     return web_content_client->open_initial_page_for_new_top_level_traversable();
 }
 
-ErrorOr<NonnullRefPtr<WebContentPage>> Application::open_page_for_navigable_in_new_process(CanonicalNavigable& navigable, Web::HTML::SessionHistoryEntryDescriptor current_entry, IsPrivate is_private)
+ErrorOr<NonnullRefPtr<WebContentPage>> Application::open_page_for_navigable_in_new_process(CanonicalNavigable& navigable, Web::HTML::SessionHistoryEntryDescriptor current_entry, BrowsingSession& session)
 {
     auto& traversable = navigable.top_level_traversable();
     auto page_id = allocate_page_id();
     auto document_state_id = current_entry.document_state.id;
-    auto client = TRY(create_web_content_client(session_for_new_view(is_private), page_id, navigable.id(), document_state_id, traversable.remote_navigable_graph(), move(current_entry), traversable.system_visibility_state()));
+    auto client = TRY(create_web_content_client(session, page_id, navigable.id(), document_state_id, traversable.remote_navigable_graph(), move(current_entry), traversable.system_visibility_state()));
     return client->register_embedded_page(page_id, traversable);
 }
 
@@ -2957,7 +2957,7 @@ ErrorOr<NonnullRefPtr<WebContentPage>> Application::open_page_for_navigable_in_n
 Optional<CanonicalTraversable&> Application::create_traversable_for_extension_popup(ViewImplementation const& owner_view, StringView extension_id)
 {
     auto extension = extension_registry().find_by_id(extension_id);
-    auto process = extension ? WebContentClient::process_hosting_extension({ IsolationKey::Extension { extension->uuid() } }, owner_view.is_private()) : nullptr;
+    auto process = extension ? WebContentClient::process_hosting_extension({ IsolationKey::Extension { extension->uuid() } }, owner_view.session()) : nullptr;
     if (!process)
         return {};
     return process->open_page_for_fresh_top_level_traversable().traversable();

@@ -1059,7 +1059,8 @@ protected:
     virtual Optional<ScreenRects> screen_rects() const { return {}; }
     void update_compositor_display_metadata(WebContentPage&);
 
-    explicit ViewImplementation(IsPrivate = IsPrivate::No);
+    // NB: The session is that of the page that the view opens for. Without one, it is the current one.
+    explicit ViewImplementation(IsPrivate = IsPrivate::No, RefPtr<BrowsingSession> = {});
 
     void set_owner_view(ViewImplementation& owner_view);
 

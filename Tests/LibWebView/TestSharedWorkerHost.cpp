@@ -365,6 +365,56 @@ static void same_url_stays_apart_in_private_sessions_either_side_of_a_restart(Br
     browser.wait_for_no_workers();
 }
 
+static void broadcast_channels_stay_apart_in_private_sessions_either_side_of_a_restart(Browser& browser)
+{
+    auto url = browser.server().url("127.0.0.1"sv, "/page?name=broadcast"sv);
+    auto previous_tab = browser.open(url, WebView::IsPrivate::Yes);
+    WebView::Application::the().reset_private_browsing_session();
+    auto listening_tab = browser.open(url, WebView::IsPrivate::Yes);
+    auto posting_tab = browser.open(url, WebView::IsPrivate::Yes);
+
+    auto run_and_wait_for_title = [](auto& tab, StringView script, StringView title) {
+        tab->run_javascript(MUST(String::formatted("clearInterval(pings); worker.port.onmessage = null; window.channel = new BroadcastChannel('channel'); {}", script)));
+        Core::EventLoop::current().spin_until([&] { return tab->title() == title; });
+    };
+    run_and_wait_for_title(listening_tab, "channel.onmessage = event => { channel.onmessage = null; document.title = `heard ${event.data}`; }; document.title = 'listening';"sv, "listening"sv);
+    // The title follows the message to the browser process, so a leaked message is ahead of the next one.
+    run_and_wait_for_title(previous_tab, "channel.postMessage('previous'); document.title = 'posted';"sv, "posted"sv);
+    run_and_wait_for_title(posting_tab, "channel.postMessage('next'); document.title = 'posted';"sv, "posted"sv);
+    Core::EventLoop::current().spin_until([&] { return listening_tab->title() != "listening"sv; });
+    EXPECT_EQ(listening_tab->title(), "heard next"sv);
+
+    browser.close(move(previous_tab));
+    browser.close(move(listening_tab));
+    browser.close(move(posting_tab));
+    browser.wait_for_no_workers();
+}
+
+static void cross_site_frame_has_the_session_of_its_tab(Browser& browser)
+{
+    auto tab = browser.open(browser.server().url("127.0.0.1"sv, "/page?name=frame-parent"sv), WebView::IsPrivate::Yes);
+    auto& session = tab->page().client().session();
+
+    // The page adds the frame once the private session it belongs to has been restarted.
+    WebView::Application::the().reset_private_browsing_session();
+    auto frame_url = browser.server().url("localhost"sv, "/page?name=frame-child"sv);
+    tab->run_javascript(MUST(String::formatted("document.body.appendChild(document.createElement('iframe')).src = '{}';", frame_url)));
+    Core::EventLoop::current().spin_until([] { return worker_count() == 2; });
+
+    size_t host_count = 0;
+    WebView::WebContentClient::for_each_client([&](WebView::WebContentClient& client) {
+        if (WebView::WorkerAgentManager::the().hosts_shared_worker(client)) {
+            EXPECT_EQ(&client.session(), &session);
+            ++host_count;
+        }
+        return IterationDecision::Continue;
+    });
+    EXPECT_EQ(host_count, 2u);
+
+    browser.close(move(tab));
+    browser.wait_for_no_workers();
+}
+
 static void cross_site_pages_never_share_a_process(Browser& browser)
 {
     auto first_tab = browser.open(browser.server().url("127.0.0.1"sv, "/page?name=sites"sv));
@@ -527,6 +577,8 @@ TEST_CASE(shared_worker_host)
     crash_of_the_host_reaches_every_owner(browser);
     same_url_stays_apart_in_private_and_normal_sessions(browser);
     same_url_stays_apart_in_private_sessions_either_side_of_a_restart(browser);
+    broadcast_channels_stay_apart_in_private_sessions_either_side_of_a_restart(browser);
+    cross_site_frame_has_the_session_of_its_tab(browser);
     cross_site_pages_never_share_a_process(browser);
     last_owner_leaves_while_the_script_is_fetched(browser, HeldScript::BeforeHeaders);
     last_owner_leaves_while_the_script_is_fetched(browser, HeldScript::BeforeLastByte);

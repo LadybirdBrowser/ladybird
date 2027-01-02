@@ -356,13 +356,13 @@ RefPtr<Extension> WebContentClient::extension_of_hosted_sandboxed_documents() co
     return m_extension;
 }
 
-RefPtr<WebContentClient> WebContentClient::process_hosting_extension(IsolationKey const& key, IsPrivate is_private)
+RefPtr<WebContentClient> WebContentClient::process_hosting_extension(IsolationKey const& key, BrowsingSession const& session)
 {
     VERIFY(key.owner.has<IsolationKey::Extension>());
     RefPtr<WebContentClient> process;
     for_each_client([&](WebContentClient& client) {
         // NB: A standalone worker with the key hosts no pages.
-        if (client.is_available_for_reuse() && client.is_private() == is_private && client.isolation_key() == key && !client.m_pages.is_empty() && client.hosted_extension()) {
+        if (client.is_available_for_reuse() && &client.session() == &session && client.isolation_key() == key && !client.m_pages.is_empty() && client.hosted_extension()) {
             process = client;
             return IterationDecision::Break;
         }

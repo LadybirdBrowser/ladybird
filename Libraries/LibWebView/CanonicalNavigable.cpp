@@ -1182,11 +1182,11 @@ RefPtr<WebContentClient> CanonicalNavigable::preferred_process_for(CanonicalDocu
     // The pages of an extension with the same key all go to one process.
     auto const& key = document.isolation_key();
     if (key.has_value() && key->owner.has<IsolationKey::Extension>()) {
-        // NB: A top-level navigable has no reporting page, but the view that displays it is as private as its tab.
+        // NB: A top-level navigable has no reporting page, but the view that displays it has the session of its tab.
         if (auto reporting_page = this->reporting_page())
-            return WebContentClient::process_hosting_extension(*key, reporting_page->client().is_private());
+            return WebContentClient::process_hosting_extension(*key, reporting_page->client().session());
         if (auto view = top_level_traversable().view(); view.has_value())
-            return WebContentClient::process_hosting_extension(*key, view->is_private());
+            return WebContentClient::process_hosting_extension(*key, view->session());
         return nullptr;
     }
 
@@ -1282,7 +1282,7 @@ ErrorOr<NonnullRefPtr<WebContentPage>> CanonicalNavigable::obtain_page_to_host_i
     if (host && has_remote_host() && host == &remote_host().client())
         return remote_host();
 
-    auto page = TRY(traversable.obtain_page_for_navigable(*this, move(host), current_entry_descriptor(), reporting_page()->client().is_private()));
+    auto page = TRY(traversable.obtain_page_for_navigable(*this, move(host), current_entry_descriptor(), reporting_page()->client().session()));
     if (auto view = traversable.view(); view.has_value())
         view->prepare_page_for_navigable(page);
     return page;
