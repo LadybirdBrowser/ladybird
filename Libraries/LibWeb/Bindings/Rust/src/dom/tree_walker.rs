@@ -11,6 +11,7 @@
 //! which the walker holds. libweb_rust runs the traversals on it.
 
 use libjs_rust::api::{Gc, Object, Trace};
+use libsnapshot_rust::Snapshot;
 use libweb_rust::dom::traversal::{self, TraverserCore, TreeWalkerCore, TreeWalkerTraversal};
 
 use super::node_iterator::{NodeFilter, filter_to_js, node_of_wrapper, node_to_js, traverse_with_filter};
@@ -21,15 +22,17 @@ use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 
 // https://dom.spec.whatwg.org/#treewalker
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 pub(crate) struct TreeWalker {
     // https://dom.spec.whatwg.org/#concept-traversal-root
     // https://dom.spec.whatwg.org/#concept-traversal-whattoshow
     // https://dom.spec.whatwg.org/#concept-traversal-active
     // https://dom.spec.whatwg.org/#treewalker-current
+    #[snapshot("state")]
     core: TreeWalkerCore,
 
     // https://dom.spec.whatwg.org/#concept-traversal-filter
+    #[snapshot("filter")]
     filter: Option<NodeFilter>,
 }
 

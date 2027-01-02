@@ -1043,7 +1043,7 @@ pub struct DocumentCore {
     /// The live ranges whose start node's node document is the document, see range.rs.
     /// https://dom.spec.whatwg.org/#concept-live-range
     #[gc(untraced = "the document holds its live ranges weakly")]
-    #[snapshot(refused = "a Range or a selection")]
+    #[snapshot(made_again = "by the ranges that script holds, and the range of a selection refuses the page")]
     live_ranges: WeakCoreListField,
     /// The NodeIterator objects whose root's node document is the document, see traversal.rs.
     /// https://dom.spec.whatwg.org/#nodeiterator
@@ -1192,10 +1192,10 @@ pub struct DocumentCore {
     #[snapshot(made_again = "from the documents around it")]
     ancestor_origins_list: DomStringListMember,
     /// https://html.spec.whatwg.org/multipage/webstorage.html#session-storage-holder
-    #[snapshot(refused = "sessionStorage")]
+    #[snapshot(made_again = "as one of the objects of the window, whose map is in the browser process")]
     session_storage_holder: WrappableMember,
     /// https://html.spec.whatwg.org/multipage/webstorage.html#local-storage-holder
-    #[snapshot(refused = "localStorage")]
+    #[snapshot(made_again = "as one of the objects of the window, whose map is in the browser process")]
     local_storage_holder: WrappableMember,
     /// https://w3c.github.io/navigation-timing/#dfn-navigation-timing-entry
     #[snapshot(made_again = "with the performance entries of the window")]

@@ -14,6 +14,7 @@ use libjs_rust::api::{
     ErrorKind, ErrorType, Gc, INLINE_STRING_CAPACITY, PrimitiveString, RecordedCell, Trace, Value, Vm,
     max_js_string_length,
 };
+use libsnapshot_rust::{Loader, Refusal, Snapshot, StandsFor, Writer};
 use liburl_rust::origin::Origin;
 use liburl_rust::url::{State, UrlInput, UrlPart, UrlStorage, basic_parse_cow};
 use liburl_rust::{BasicParseOptions, Url, basic_parse_with_state_override};
@@ -45,7 +46,7 @@ pub(crate) enum BlobOrMediaSource {
     MediaSource(AnyMediaSource),
 }
 
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[expect(
     clippy::upper_case_acronyms,
     reason = "the bindings name the implementation after the interface"
@@ -53,15 +54,29 @@ pub(crate) enum BlobOrMediaSource {
 pub(crate) struct URL {
     // https://url.spec.whatwg.org/#concept-url-url
     #[gc(untraced)]
+    #[snapshot("URL", with = RefCell<UsvString>)]
     url: RefCell<UrlStorage>,
     // The string returned by href, toString and toJSON is immutable and shared
     // until the URL is changed, including changes made through searchParams.
+    #[snapshot(made_again = "a cache")]
     serialized: RecordedCell<Option<Gc<PrimitiveString>>>,
     // https://url.spec.whatwg.org/#concept-url-query-object
+    #[snapshot("query object")]
     query: RecordedCell<Option<Ref<URLSearchParams>>>,
 }
 
 impl Wrappable for URL {}
+
+/// The serialization of a URL, from which it can be parsed.
+impl StandsFor<UrlStorage> for UsvString {
+    fn of(url: &UrlStorage, _: &mut Writer<'_>) -> Self {
+        Self::from_ascii(url.serialize_bytes())
+    }
+
+    fn into_field(self, _: &mut Loader<'_>) -> Result<UrlStorage, Refusal> {
+        parse_api_url(self, None).ok_or_else(|| Refusal::damaged("the serialization of a URL is none"))
+    }
+}
 
 // URL components are ASCII. Create the JS string directly from the slice,
 // so short components fit in the string cell without a separate allocation.

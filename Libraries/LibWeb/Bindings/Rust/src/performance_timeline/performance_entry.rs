@@ -9,6 +9,7 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{MarkedVec, RecordedCell, ThrowCompletionOr, Trace, Value};
+use libsnapshot_rust::{Loader, Refusal, Snapshot, StandsFor, Writer};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::ToJs;
@@ -25,12 +26,17 @@ use crate::user_timing::performance_mark::PerformanceMark;
 use crate::user_timing::performance_measure::PerformanceMeasure;
 
 /// https://w3c.github.io/performance-timeline/#dom-performanceentry
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 pub(crate) struct PerformanceEntry {
+    #[snapshot("name")]
     name: Utf16String,
+    #[snapshot("entry type")]
     entry_type: Utf16String,
+    #[snapshot("start time")]
     start_time: f64,
+    #[snapshot("duration")]
     duration: f64,
+    #[snapshot("object", with = AnyPerformanceEntry)]
     object: RecordedCell<Option<AnyPerformanceEntry>>,
 }
 
@@ -89,7 +95,7 @@ impl PerformanceEntry {
     }
 }
 
-#[derive(Clone, Copy, Trace)]
+#[derive(Clone, Copy, Snapshot, Trace)]
 pub(crate) enum AnyPerformanceEntry {
     LargestContentfulPaint(Ref<LargestContentfulPaint>),
     PerformanceEventTiming(Ref<PerformanceEventTiming>),
@@ -99,6 +105,16 @@ pub(crate) enum AnyPerformanceEntry {
     PerformancePaintTiming(Ref<PerformancePaintTiming>),
     PerformanceResourceTiming(Ref<PerformanceResourceTiming>),
     VisibilityStateEntry(Ref<VisibilityStateEntry>),
+}
+
+impl StandsFor<RecordedCell<Option<AnyPerformanceEntry>>> for AnyPerformanceEntry {
+    fn of(object: &RecordedCell<Option<AnyPerformanceEntry>>, _: &mut Writer<'_>) -> Self {
+        object.get().expect("every entry is part of an object")
+    }
+
+    fn into_field(self, _: &mut Loader<'_>) -> Result<RecordedCell<Option<AnyPerformanceEntry>>, Refusal> {
+        Ok(RecordedCell::new(Some(self)))
+    }
 }
 
 macro_rules! for_each_entry {

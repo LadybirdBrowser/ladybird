@@ -10,6 +10,7 @@ use core::cell::RefCell;
 
 use ak::Utf16String;
 use libjs_rust::api::Trace;
+use libsnapshot_rust::{Loader, Refusal, Snapshot, StandsFor, Writer};
 use libtextcodec_rust::{DecodingFailed, StreamingDecoder, encoding_for_label};
 
 use crate::bindings::conversions::{BufferSource, UsvString};
@@ -29,15 +30,48 @@ pub(crate) struct TextDecodeOptions {
     pub(crate) stream: bool,
 }
 
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 pub(crate) struct TextDecoder {
     /// The encoding, the error mode and the ignore BOM flag of the decoder, with the decoder of the encoding, which
     /// holds the I/O queue of a decode() that asked for more input to follow.
     #[gc(untraced)]
+    #[snapshot("decoder", with = RefCell<SavedDecoder>)]
     decoder: RefCell<StreamingDecoder>,
 }
 
 impl Wrappable for TextDecoder {}
+
+#[derive(Snapshot)]
+struct SavedDecoder {
+    #[snapshot("encoding")]
+    encoding: String,
+    #[snapshot("is fatal")]
+    fatal: bool,
+    #[snapshot("ignore BOM")]
+    ignore_bom: bool,
+    #[snapshot("BOM seen")]
+    bom_seen: bool,
+}
+
+impl StandsFor<StreamingDecoder> for SavedDecoder {
+    fn of(decoder: &StreamingDecoder, writer: &mut Writer<'_>) -> Self {
+        if !decoder.is_between_characters() {
+            writer.refuse("a TextDecoder that may have got a part of a character");
+        }
+        Self {
+            encoding: decoder.encoding().name().to_owned(),
+            fatal: decoder.fatal(),
+            ignore_bom: decoder.ignore_bom(),
+            bom_seen: decoder.bom_seen(),
+        }
+    }
+
+    fn into_field(self, _: &mut Loader<'_>) -> Result<StreamingDecoder, Refusal> {
+        let encoding = encoding_for_label(Utf16String::from_utf8(&self.encoding).as_units());
+        let encoding = encoding.ok_or_else(|| Refusal::damaged("there is no such encoding"))?;
+        Ok(StreamingDecoder::new(encoding, self.fatal, self.ignore_bom).with_bom_seen(self.bom_seen))
+    }
+}
 
 #[expect(
     clippy::unnecessary_wraps,

@@ -1,0 +1,14 @@
+afterLoad, objects: "caches cookieStore crypto document external history indexedDB location localStorage navigation navigator screen sessionStorage speechSynthesis locationbar menubar personalbar scrollbars statusbar crypto.subtle location.ancestorOrigins navigator.clipboard navigator.credentials navigator.geolocation navigator.locks navigator.mediaCapabilities navigator.mediaSession navigator.mimeTypes navigator.permissions navigator.plugins navigator.storage navigator.userActivation navigator.mimeTypes.0 navigator.mimeTypes.1 navigator.plugins.0 navigator.plugins.4 screen.orientation"
+afterLoad, not as before: []
+afterLoad, changes of orientation: ["listener","handler","listener with a signal"]
+afterLoad, navigations: [["navigation"],[]]
+afterLoad, navigator: ["no beacon to here","nobody asks","shared"]
+afterLoad, screen: [27,true,true]
+afterLoad, history: [5,true]
+afterLoad, bars: ["a string","the window",true,true]
+afterLoad, storage: ["by the browser","by the tab"]
+afterLoad, status: "what the page says"
+afterLoad, languages: [true,true]
+afterLoad, types of entries: true
+afterLoad, plugins: "internal-pdf-viewer"
+afterLoad, changes of orientation after aborting: ["listener","handler"]

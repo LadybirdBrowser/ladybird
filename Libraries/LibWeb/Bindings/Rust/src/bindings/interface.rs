@@ -22,6 +22,7 @@ use core::ptr::NonNull;
 use ak::Utf16FlyString;
 use libipc_rust::wire::{Decode, Encode};
 use libjs_rust::api::NAMES;
+use libjs_rust::api::snapshot::RealmWriter;
 use libjs_rust::api::{
     Attribute, CellHeader, DeferGc, DirectGetter, DirectGetterClass, EmbedderCell, EmbedderClass, EmbedderValue,
     ErrorKind, ErrorType, ExternalMemorySize, FunctionObject, Gc, HostObject, JS_HOST_OBJECT_HOST_DATA_OFFSET,
@@ -242,10 +243,13 @@ pub(crate) trait Interface: Wrappable + Trace + Sized + 'static {
     fn wrapper_class() -> &'static JSHostClass;
 }
 
-/// For an object that is made again with the page, which no script may have seen.
+/// For an object that is made again with the page, which no script may have seen unless it is one of the objects of the
+/// window.
 impl<T: Interface + SnapshotInParts> SnapshotInParts for Wrapped<T> {
     fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
-        if self.main_world_wrapper.get().is_some() {
+        let writer_of_realm = RealmWriter::of(writer);
+        let wrapper = self.main_world_wrapper.get();
+        if wrapper.is_some_and(|wrapper| !writer_of_realm.is_builtin(wrapper.upcast())) {
             writer.refuse(format!("a {} object", T::NAME));
         }
         self.implementation.refuse_what_files_lack(writer);
@@ -331,11 +335,35 @@ pub(crate) fn allocate<T: Interface>(vm: &Vm, build: impl FnOnce(&DeferGc<'_>) -
             vm.heap().did_allocate_external_memory(size);
         }
     }
+    let_event_target_know_its_owner(object);
+    object
+}
+
+fn let_event_target_know_its_owner<T: Interface>(object: Ref<T>) {
     if let Some(event_target) = object.cpp_parent() {
         // SAFETY: The object keeps the EventTarget that it owns alive.
         unsafe { CppEventTarget::from_raw(event_target.as_ptr()) }.set_owner(object);
     }
-    object
+}
+
+/// Gives an object its value that had none when wrap_object_without_value() was called.
+///
+/// # Safety
+///
+/// The object must come from RealmLoader::allocate_embedder_cell(), and have no value yet.
+pub(crate) unsafe fn fill_object_without_value<T: Interface>(object: Ref<T>, implementation: T) {
+    let main_world_wrapper = object.main_world_wrapper.get();
+    let value = Wrapped {
+        main_world_wrapper: RecordedCell::new(main_world_wrapper),
+        implementation,
+    };
+    // SAFETY: Guaranteed by the caller.
+    unsafe { EmbedderCell::fill(object, value) };
+    if let Some(wrapper) = main_world_wrapper {
+        // SAFETY: The object keeps the EventTarget that it owns alive, and the wrapper the object.
+        unsafe { wrapper.wrappable.set(object.cpp_parent()) };
+    }
+    let_event_target_know_its_owner(object);
 }
 
 /// What the constructor steps or the transfer-receiving steps of an interface create: the implementation of the new
@@ -595,6 +623,12 @@ pub(crate) fn wrap_in_realm<T: Interface>(vm: &Vm, realm: Gc<Realm>, object: Ref
     find_or_create_wrapper(vm, realm, object.relevant_realm(), &ObjectToWrap::new(&object))
 }
 
+/// As wrap_in_realm(), in the realm of a page that is loaded, for an object that has no value yet. So its wrapper only
+/// gets the EventTarget that it owns when fill_object_without_value() is called.
+pub(crate) fn wrap_object_without_value<T: Interface>(vm: &Vm, realm: Gc<Realm>, object: Ref<T>) -> Gc<Object> {
+    find_or_create_wrapper(vm, realm, None, &ObjectToWrap::with_event_target(&object, None))
+}
+
 /// What creating the wrapper of an object of an interface reads of the object, so that all interfaces share the code
 /// that does so.
 struct ObjectToWrap<'a> {
@@ -610,11 +644,15 @@ struct ObjectToWrap<'a> {
 
 impl<'a> ObjectToWrap<'a> {
     fn new<T: Interface>(object: &'a Ref<T>) -> Self {
+        Self::with_event_target(object, object.cpp_parent())
+    }
+
+    fn with_event_target<T: Interface>(object: &'a Ref<T>, event_target: Option<NonNull<c_void>>) -> Self {
         Self {
             // SAFETY: The object is a live cell.
             cell: unsafe { Gc::from_non_null(object.as_non_null().cast()) },
             main_world_wrapper: &object.main_world_wrapper,
-            cpp_parent: object.cpp_parent(),
+            cpp_parent: event_target,
             interface_name: T::INTERFACE_NAME,
             unforgeable_members_interface: T::UNFORGEABLE_MEMBERS_INTERFACE,
             wrapper_class: T::wrapper_class(),

@@ -1,0 +1,11 @@
+afterLoad, url: ["https://user@example.com:8080/%C3%A4/b?c=1&d=%20#e","user","8080","/%C3%A4/b","#e","of script"]
+afterLoad, its parameters: [true,true,[["c","1"],["d"," "]]]
+afterLoad, parameters of a URL that script does not have: [["added","😀"]]
+afterLoad, frozen parameters: [true,["1","2"]]
+afterLoad, no parameters: []
+afterLoad, classes: ["[object URL]","[object URLSearchParams]","[object AbortSignal]","[object AbortController]"]
+afterLoad, what script knows about them: ["the URL","the signal",null]
+afterLoad, controller of a class of script: [true,true,5]
+afterLoad, changed URL: "https://user@example.com:8080/%C3%A4/b?c=2&d=+"
+afterLoad, changed parameters: "f="
+afterLoad, aborted: [true,"AbortError"]

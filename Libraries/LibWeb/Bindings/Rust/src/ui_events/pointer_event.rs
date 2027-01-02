@@ -12,6 +12,7 @@ use core::mem::offset_of;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{MarkedVec, Trace, Vm};
+use libsnapshot_rust::Snapshot;
 use libweb_rust::dom::bindings::{self as dom_bindings, EventCell};
 use libweb_rust::dom::direct_getters::{Field, FieldKind};
 use libweb_rust::dom::event::EventKind;
@@ -50,41 +51,59 @@ pub(crate) struct PointerEventInit<'vm> {
 }
 
 /// The state of a PointerEvent other than its MouseEvent and its pointerType.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Snapshot)]
 pub(crate) struct PointerEventData {
+    #[snapshot("width")]
     pub(super) width: f64,
+    #[snapshot("height")]
     pub(super) height: f64,
+    #[snapshot("altitudeAngle")]
     pub(super) altitude_angle: f64,
+    #[snapshot("azimuthAngle")]
     pub(super) azimuth_angle: f64,
+    #[snapshot("pointerId")]
     pub(super) pointer_id: i32,
+    #[snapshot("pressure")]
     pub(super) pressure: f32,
+    #[snapshot("tangentialPressure")]
     pub(super) tangential_pressure: f32,
+    #[snapshot("tiltX")]
     pub(super) tilt_x: i32,
+    #[snapshot("tiltY")]
     pub(super) tilt_y: i32,
+    #[snapshot("twist")]
     pub(super) twist: i32,
+    #[snapshot("persistentDeviceId")]
     pub(super) persistent_device_id: i32,
+    #[snapshot("isPrimary")]
     pub(super) is_primary: bool,
 }
 
 // https://w3c.github.io/pointerevents/#pointerevent-interface
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub(crate) struct PointerEvent {
+    #[snapshot("MouseEvent")]
     mouse_event: MouseEvent,
     #[gc(untraced)]
+    #[snapshot("PointerEvent")]
     data: PointerEventData,
     #[gc(untraced)]
+    #[snapshot("pointerType")]
     pointer_type: Utf16FlyString,
     /// Allocated only for events with coalesced or predicted events.
+    #[snapshot("lists of events")]
     lists: Option<Box<PointerEventLists>>,
 }
 
 /// The lists of events of a PointerEvent that has any.
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 struct PointerEventLists {
     // https://w3c.github.io/pointerevents/#dom-pointerevent-getcoalescedevents
+    #[snapshot("coalesced events")]
     coalesced_events: Box<[Ref<PointerEvent>]>,
     // https://w3c.github.io/pointerevents/#dom-pointerevent-getpredictedevents
+    #[snapshot("predicted events")]
     predicted_events: Box<[Ref<PointerEvent>]>,
 }
 

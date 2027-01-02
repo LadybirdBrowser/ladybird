@@ -8,8 +8,8 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Span;
-use libsnapshot_rust::Snapshot;
 use libsnapshot_rust::field::SavedBytes;
+use libsnapshot_rust::{Loader, Refusal, Snapshot, StandsFor, Writer};
 
 unsafe extern "C" {
     /// Returns a reference to a new fetch timing info with the start time, which the caller takes over.
@@ -147,26 +147,32 @@ impl CppFetchTimingInfo {
         };
         headers
     }
+}
 
-    pub(crate) fn saved(&self) -> SavedFetchTimingInfo {
-        SavedFetchTimingInfo {
-            values: self.read(),
-            alpn_negotiated_protocol: SavedBytes(self.alpn_negotiated_protocol()),
-            server_timing_headers: self.server_timing_headers().into_iter().map(SavedBytes).collect(),
+impl StandsFor<CppFetchTimingInfo> for SavedFetchTimingInfo {
+    fn of(timing_info: &CppFetchTimingInfo, _: &mut Writer<'_>) -> Self {
+        Self {
+            values: timing_info.read(),
+            alpn_negotiated_protocol: SavedBytes(timing_info.alpn_negotiated_protocol()),
+            server_timing_headers: timing_info
+                .server_timing_headers()
+                .into_iter()
+                .map(SavedBytes)
+                .collect(),
         }
     }
 
-    pub(crate) fn from_saved(saved: &SavedFetchTimingInfo) -> Self {
-        let timing_info = Self::with_start_time(saved.values.start_time);
-        let protocol = Span::new(&saved.alpn_negotiated_protocol.0);
+    fn into_field(self, _: &mut Loader<'_>) -> Result<CppFetchTimingInfo, Refusal> {
+        let timing_info = CppFetchTimingInfo::with_start_time(self.values.start_time);
+        let protocol = Span::new(&self.alpn_negotiated_protocol.0);
         // SAFETY: This holds the only reference to the timing info, and LibWeb copies what it is given.
         unsafe {
-            web_fetch_timing_info_restore(timing_info.0.as_ptr(), &raw const saved.values, protocol);
-            for SavedBytes(header) in &saved.server_timing_headers {
+            web_fetch_timing_info_restore(timing_info.0.as_ptr(), &raw const self.values, protocol);
+            for SavedBytes(header) in &self.server_timing_headers {
                 web_fetch_timing_info_append_server_timing_header(timing_info.0.as_ptr(), Span::new(header));
             }
         }
-        timing_info
+        Ok(timing_info)
     }
 }
 

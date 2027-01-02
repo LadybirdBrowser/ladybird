@@ -13,6 +13,8 @@ use libjs_rust::api::{
     Trace, Value, Vm, call,
 };
 
+use libsnapshot_rust::field::AtRest;
+
 use crate::bindings::interface::{Interface, SecurityCheckType, this_implementation};
 use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::world::{BrandedCallContext, with_call_context};
@@ -31,6 +33,12 @@ impl<T> Default for WorldEntries<T> {
         Self {
             entries: RefCell::new(Vec::new()),
         }
+    }
+}
+
+impl<T> AtRest for WorldEntries<T> {
+    fn is_at_rest(&self) -> bool {
+        self.entries.borrow().iter().all(|(_, entries)| entries.get().is_none())
     }
 }
 

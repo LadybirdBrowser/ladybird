@@ -9,6 +9,7 @@
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{Trace, Vm};
+use libsnapshot_rust::Snapshot;
 use libweb_rust::dom::event::EventRef;
 
 use crate::bindings::WebIdlResult;
@@ -24,10 +25,12 @@ pub(crate) struct PageTransitionEventInit {
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#pagetransitionevent
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub(crate) struct PageTransitionEvent {
+    #[snapshot("Event")]
     event: Event,
+    #[snapshot("persisted")]
     persisted: bool,
 }
 

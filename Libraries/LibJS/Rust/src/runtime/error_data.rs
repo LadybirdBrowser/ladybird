@@ -9,7 +9,7 @@ use liballocator::Vector;
 
 use ak::Utf16String;
 use libgc_api::Trace;
-use libsnapshot_rust::{Refusal, Snapshot};
+use libsnapshot_rust::{Loader, Refusal, Snapshot, SnapshotField, StandsFor, Wire, Writer};
 
 use crate::gc::class::{ExternalMemorySize, GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -23,7 +23,7 @@ use crate::runtime::ecmascript_function_object::forwards_its_call;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::weak_map::WeakMap;
-use crate::snapshot::expect;
+use crate::snapshot::{RealmLoader, expect};
 use crate::source_range::SourceRange;
 use crate::utf16::{Utf16View, utf16_string_external_memory_size};
 
@@ -493,6 +493,37 @@ pub struct ErrorDataCell {
 }
 
 define_cell!(ErrorDataCell, Other, external_memory_size: external_memory_size);
+
+/// The [[ErrorData]] of a host object, as a part of the record of the object.
+pub struct SavedErrorData(Gc<ErrorDataCell>);
+
+impl SnapshotField for SavedErrorData {
+    fn wire() -> Wire {
+        <(Option<Gc<Realm>>, ErrorData)>::wire()
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        self.0.realm.write(writer);
+        self.0.error_data.write(writer);
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        let (realm, error_data) = <(Option<Gc<Realm>>, ErrorData)>::read(loader)?;
+        error_data.check_loaded()?;
+        let vm = RealmLoader::of(loader).vm;
+        Ok(Self(ErrorDataCell::create(vm, error_data, realm)))
+    }
+}
+
+impl StandsFor<Gc<ErrorDataCell>> for SavedErrorData {
+    fn of(cell: &Gc<ErrorDataCell>, _: &mut Writer<'_>) -> Self {
+        Self(*cell)
+    }
+
+    fn into_field(self, _: &mut Loader<'_>) -> Result<Gc<ErrorDataCell>, Refusal> {
+        Ok(self.0)
+    }
+}
 
 impl ExternalMemorySize for ErrorDataCell {
     fn external_memory_size(&self) -> usize {

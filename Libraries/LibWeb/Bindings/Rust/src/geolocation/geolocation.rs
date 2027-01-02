@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Trace, Vm};
+use libsnapshot_rust::SnapshotInParts;
 use libweb_rust::dom::bindings::{DocumentFollower, DocumentStateChange};
 
 use crate::bindings::WebIdlResult;
@@ -68,24 +69,32 @@ struct WatchPositionData {
 pub(crate) type GeolocationPositionResult = Result<GeolocationCoordinates, GeolocationPositionErrorCode>;
 
 // https://w3c.github.io/geolocation/#geolocation_interface
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 pub(crate) struct Geolocation {
+    #[snapshot(made_again = "with the window")]
     window: CppWindow,
 
     // https://w3c.github.io/geolocation/#dfn-watchids
     #[gc(untraced)]
+    #[snapshot(made_again = "with watch_position_data, which refuses a page that has any")]
     watch_ids: RefCell<HashSet<u32>>,
+    #[snapshot(refused = "navigator.geolocation.watchPosition()")]
     watch_position_data: GcRefCell<HashMap<u32, WatchPositionData>>,
+    #[snapshot(waits_for = "a request for the position of the device")]
     pending_watch_position_requests: GcRefCell<HashMap<u32, PositionRequestRef>>,
 
     // https://w3c.github.io/geolocation/#dfn-cachedposition
+    #[snapshot(refused = "a position of the device")]
     cached_position: GcRefCell<Option<Ref<GeolocationPosition>>>,
 
     // The token, and the watch whose clearing stops the timer.
+    #[snapshot(waits_for = "a request for the position of the device")]
     timeout_timers: GcRefCell<Vec<(u64, Option<u32>, CppTimer)>>,
     // The document doesn't keep its observers alive.
+    #[snapshot(waits_for = "a request for the position of the device")]
     visibility_waits: GcRefCell<Vec<VisibilityWaitRef>>,
     #[gc(untraced)]
+    #[snapshot(made_again = "as no timer runs")]
     next_timeout_timer: Cell<u64>,
 }
 

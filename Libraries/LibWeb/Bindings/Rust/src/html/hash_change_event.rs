@@ -9,6 +9,7 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
+use libsnapshot_rust::Snapshot;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
@@ -25,11 +26,14 @@ pub(crate) struct HashChangeEventInit {
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#hashchangeevent
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub(crate) struct HashChangeEvent {
+    #[snapshot("Event")]
     event: Event,
+    #[snapshot("oldURL")]
     old_url: UsvString,
+    #[snapshot("newURL")]
     new_url: UsvString,
 }
 

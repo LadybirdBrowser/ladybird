@@ -54,6 +54,15 @@
                 await isHandled;
             };
         },
+        "a selection": () => {
+            getSelection().selectAllChildren(document.body);
+            return () => getSelection().removeAllRanges();
+        },
+        "a TextDecoder that may have got a part of a character": () => {
+            let decoder = new TextDecoder();
+            decoder.decode(new Uint8Array([0xd0]), { stream: true });
+            return () => (decoder = null);
+        },
         "a request for the position of the device": async () => {
             await internals.setPermission("geolocation", "granted");
             internals.setGeolocationEmulatedPosition(1, 2);

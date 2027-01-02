@@ -1,0 +1,60 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Event targets</title>
+<script>
+    const heard = [],
+        says = text => event => void heard.push(`${text} (${event.type}, ${event.target.name ?? event.target})`);
+    const plain = new EventTarget();
+    plain.name = "a plain one";
+    plain.addEventListener("ping", says("listener"));
+    plain.addEventListener("ping", says("once"), { once: true });
+    plain.addEventListener("ping", {
+        handleEvent(event) {
+            says(`object of ${this.owner}`)(event);
+        },
+        owner: "script",
+    });
+
+    class Bus extends EventTarget {
+        #sent = 0;
+        name = "a bus";
+        send() {
+            return this.dispatchEvent(new Event(`message ${++this.#sent}`));
+        }
+    }
+    const bus = new Bus();
+    bus.send();
+    bus.addEventListener("message 2", says("listener of a bus"));
+    bus.addEventListener("message 2", event => event.target.addEventListener("message 3", says("added later")));
+
+    const controller = new AbortController(),
+        { signal } = controller;
+    signal.name = "a signal";
+    signal.addEventListener("abort", says("listener"));
+    signal.onabort = says("handler");
+    signal.addEventListener("ping", says("removed by the signal itself"), { signal });
+    plain.addEventListener("ping", says("removed by a signal"), { signal });
+    bus.addEventListener("message 3", says("removed by a signal"), { signal });
+    document.addEventListener("ping", says("removed by a signal"), { signal });
+    const withoutListeners = Object.assign(new EventTarget(), { name: "without listeners" });
+
+    const during = steps => {
+        heard.length = 0;
+        steps();
+        return [...heard];
+    };
+    const ping = target => during(() => target.dispatchEvent(new Event("ping")));
+    function afterLoad() {
+        return {
+            "plain target": ping(plain),
+            "plain target once more": ping(plain),
+            "object of a class of script": [bus instanceof Bus, ...during(() => bus.send())],
+            "signal itself": ping(signal),
+            "target without listeners": [withoutListeners.name, ...ping(withoutListeners)],
+            "before aborting": ping(document),
+            aborting: during(() => controller.abort()),
+            "after aborting": [...ping(document), ...ping(signal), ...ping(plain)],
+            "removed from an object of a class of script": during(() => bus.send()),
+        };
+    }
+</script>

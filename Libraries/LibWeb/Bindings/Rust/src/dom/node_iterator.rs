@@ -39,6 +39,9 @@ pub(crate) fn node_of_wrapper(node: CppInterface) -> DomNode {
 /// https://dom.spec.whatwg.org/#callbackdef-nodefilter
 pub(crate) type NodeFilter = TypedCallbackInterface<u16>;
 
+/// https://dom.spec.whatwg.org/#dom-nodefilter-acceptnode
+pub(crate) const ACCEPT_NODE: &str = "acceptNode";
+
 /// The wrapper of the node, which `_holder` keeps alive.
 pub(super) fn node_to_js<T>(cx: &BrandedCallContext<'_>, _holder: &T, node: &NodeCell) -> CppInterface {
     // SAFETY: The holder keeps the node alive, and the wrapper is a wrapper of a Node.

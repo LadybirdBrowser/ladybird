@@ -11,7 +11,7 @@ use core::cell::{Cell, RefCell};
 use ak::Utf16String;
 use libcompositing_rust::css_pixels::CssPixelRect;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Trace, Vm};
-use libsnapshot_rust::SnapshotInParts;
+use libsnapshot_rust::{Snapshot, SnapshotInParts};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::decoded_image::DecodedImageDataRef;
 use libweb_rust::paint_timing::{
@@ -84,9 +84,9 @@ pub(crate) struct DocumentPaintTimingState {
     /// https://w3c.github.io/paint-timing/#set-of-previously-reported-paints
     /// Each Document has a set of previously reported paints, which is an ordered set of strings, initially empty.
     /// NB: Only "first-paint" and "first-contentful-paint" are ever appended to it.
-    #[snapshot(made_again = "as the loaded page is painted, and the performance object is refused")]
+    #[snapshot(in_part = SavedPaintTiming::reported_first_paint)]
     reported_first_paint: Cell<bool>,
-    #[snapshot(made_again = "as the loaded page is painted, and the performance object is refused")]
+    #[snapshot(in_part = SavedPaintTiming::reported_first_contentful_paint)]
     reported_first_contentful_paint: Cell<bool>,
     /// https://w3c.github.io/paint-timing/#images-pending-rendering
     /// Each Document has an images pending rendering, which is a list of pending image records, initially empty.
@@ -95,8 +95,40 @@ pub(crate) struct DocumentPaintTimingState {
     /// https://w3c.github.io/largest-contentful-paint/#current-largest-contentful-paint-candidate
     /// A current largest contentful paint candidate, a largest contentful paint candidate or null, initially null.
     #[gc(untraced = "the reference to the element is weak")]
-    #[snapshot(made_again = "as the loaded page is painted, and the performance object is refused")]
+    #[snapshot(made_again = "never, as a loaded page reports no more of these")]
     pub(crate) current_largest_contentful_paint_candidate: RefCell<Option<LargestContentfulPaintCandidate>>,
+    /// A file does not say what was painted, so a loaded page reports no largest contentful paint, as after the first
+    /// scroll event.
+    #[snapshot(made_again = "as the page is loaded")]
+    page_was_loaded_from_a_file: Cell<bool>,
+}
+
+/// The set of previously reported paints, which a loaded page does not report again.
+#[derive(Snapshot)]
+pub(crate) struct SavedPaintTiming {
+    #[snapshot("first-paint")]
+    reported_first_paint: bool,
+    #[snapshot("first-contentful-paint")]
+    reported_first_contentful_paint: bool,
+}
+
+impl SavedPaintTiming {
+    pub(crate) fn of(vm: &Vm, window: &CppWindow) -> Self {
+        let state = paint_timing_state(vm, window, &window.associated_document());
+        Self {
+            reported_first_paint: state.reported_first_paint.get(),
+            reported_first_contentful_paint: state.reported_first_contentful_paint.get(),
+        }
+    }
+
+    pub(crate) fn restore(self, vm: &Vm, window: &CppWindow) {
+        let state = paint_timing_state(vm, window, &window.associated_document());
+        state.reported_first_paint.set(self.reported_first_paint);
+        state
+            .reported_first_contentful_paint
+            .set(self.reported_first_contentful_paint);
+        state.page_was_loaded_from_a_file.set(true);
+    }
 }
 
 static DOCUMENT_PAINT_TIMING_STATE_CLASS: EmbedderClass<DocumentPaintTimingState> =
@@ -125,6 +157,7 @@ fn paint_timing_state(vm: &Vm, window: &CppWindow, document: &CppDocument) -> Do
         reported_first_contentful_paint: Cell::new(false),
         images_pending_rendering: GcRefCell::default(),
         current_largest_contentful_paint_candidate: RefCell::default(),
+        page_was_loaded_from_a_file: Cell::new(false),
     });
     data.paint_timing_state.set(Some(state));
     state
@@ -136,10 +169,13 @@ fn window_serves(window: &CppWindow, document: &CppDocument) -> bool {
     window.associated_document().as_ptr() == document.as_ptr()
 }
 
-/// Whether the Window has dispatched a scroll event or an input event, after which largest contentful paint reports
-/// nothing.
-pub(crate) fn has_dispatched_scroll_or_input_event(vm: &Vm, window: &CppWindow) -> bool {
-    window.state().has_dispatched_scroll_event() || window.event_timing_state(vm).has_dispatched_input_event()
+/// Whether the Window has dispatched a scroll event or an input event, or its page came from a file, after which largest
+/// contentful paint reports nothing.
+pub(crate) fn largest_contentful_paint_is_over(vm: &Vm, window: &CppWindow) -> bool {
+    let paint_timing = realm_data(vm, window.realm()).paint_timing_state.get();
+    window.state().has_dispatched_scroll_event()
+        || window.event_timing_state(vm).has_dispatched_input_event()
+        || paint_timing.is_some_and(|state| state.page_was_loaded_from_a_file.get())
 }
 
 // NB: Largest contentful paint is the only user of the images pending rendering and of the text nodes that are
@@ -149,7 +185,7 @@ pub(crate) fn has_dispatched_scroll_or_input_event(vm: &Vm, window: &CppWindow) 
 fn window_tracking_painted_images_and_text(vm: &Vm, document: &CppDocument) -> Option<CppWindow> {
     document
         .window()
-        .filter(|window| !has_dispatched_scroll_or_input_event(vm, window))
+        .filter(|window| !largest_contentful_paint_is_over(vm, window))
 }
 
 /// https://w3c.github.io/paint-timing/#process-an-image-that-finished-loading
@@ -203,7 +239,7 @@ pub(crate) fn mark_paint_timing(vm: &Vm, document: &CppDocument) {
     let state = paint_timing_state(vm, &window, document);
 
     // OPTIMIZATION: Nothing reports the images and text nodes that are painted from now on.
-    let tracks_images_and_text = !has_dispatched_scroll_or_input_event(vm, &window);
+    let tracks_images_and_text = !largest_contentful_paint_is_over(vm, &window);
     if !tracks_images_and_text {
         state.images_pending_rendering.borrow_mut(vm).clear();
         stop_noting_text_for_first_paint(cx, document_cell);

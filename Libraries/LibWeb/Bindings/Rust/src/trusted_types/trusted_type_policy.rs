@@ -9,6 +9,7 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, MarkedVec, Object, PropertyKey, Realm, Trace, Utf16View, Value, Vm, utf16_formatted};
+use libsnapshot_rust::Snapshot;
 use libweb_rust::dom::hooks::HookException;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::qualified_name::QualifiedNameImpl;
@@ -31,6 +32,7 @@ use crate::html::sanitizer_configuration::{
     SanitizerConfiguration, SanitizerInput, get_a_sanitizer_from_sanitizer_input,
 };
 use crate::html::window_or_worker_global_scope::trusted_types;
+use crate::snapshot::PageLoader;
 use crate::trusted_types::require_trusted_types_for_directive::{
     does_sink_require_trusted_types, should_sink_type_mismatch_violation_be_blocked_by_content_security_policy,
 };
@@ -117,13 +119,19 @@ impl TrustedTypeOrString {
 }
 
 /// https://w3c.github.io/trusted-types/dist/spec/#trusted-type-policy
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 pub(crate) struct TrustedTypePolicy {
+    #[snapshot(made_again = "that of the page", init = PageLoader::of(loader).realm)]
     realm: Gc<Realm>,
+    #[snapshot("name")]
     name: Utf16String,
+    #[snapshot("createHTML")]
     create_html: Option<TypedCallbackFunction<Option<Utf16String>>>,
+    #[snapshot("createScript")]
     create_script: Option<TypedCallbackFunction<Option<Utf16String>>>,
+    #[snapshot("createScriptURL")]
     create_script_url: Option<TypedCallbackFunction<Option<UsvString>>>,
+    #[snapshot("createParserOptions")]
     create_parser_options: Option<CallbackFunction>,
 }
 

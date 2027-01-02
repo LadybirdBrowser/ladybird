@@ -1,0 +1,3 @@
+afterLoad, message: ["message",true,[1,2],""]
+afterLoad, its origin: true
+afterLoad, its source: [true,true,0]

@@ -13,6 +13,7 @@ use libjs_rust::api::snapshot::header;
 use libsnapshot_rust::{AnyCell, Kind, Loader, Refusal, Snapshot, SnapshotInParts, Writer};
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node_ref::NodeRef;
+use libweb_rust::dom::page_snapshot::reference_to_node::KIND_OF_DOCUMENT;
 use libweb_rust::dom::page_snapshot::refuse_what_files_lack_of_node;
 use libweb_rust::dom::page_snapshot::saved_document::{
     DocumentHead, DocumentTimes, MonotonicClock, has_random_style, is_scrolled,
@@ -61,7 +62,7 @@ fn clock() -> MonotonicClock {
 }
 
 impl SavedCell for SavedDocument {
-    const NAME: &'static str = "Document";
+    const NAME: &'static str = KIND_OF_DOCUMENT;
     type Cell = NodeRef;
 
     fn cell_from(cell: AnyCell) -> NodeRef {

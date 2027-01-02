@@ -10,10 +10,12 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
+use libsnapshot_rust::{Loader, Refusal, SnapshotField, StandsFor, Wire, Writer};
 use libweb_rust::dom::bindings::{
     self as dom_bindings, COLLECTION_OFFSET, Collection, CollectionCore, CollectionFilter, CollectionNames,
     CollectionScope,
 };
+use libweb_rust::dom::collection::page_snapshot::SavedCollection;
 use libweb_rust::dom::direct_getters::{Field, FieldKind};
 use libweb_rust::dom::node::NodeCell;
 
@@ -21,10 +23,11 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::wrap_node;
 use crate::bindings::interface::{Ref, Wrappable, Wrapped, allocate};
-use crate::bindings::world::BrandedCallContext;
+use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::dom::node::node_of;
 use crate::html::html_form_controls_collection::HTMLFormControlsCollection;
 use crate::html::html_options_collection::HTMLOptionsCollection;
+use crate::snapshot::{PageLoader, PageWriter, Stage};
 
 // https://dom.spec.whatwg.org/#interface-htmlcollection
 #[derive(Trace)]
@@ -36,6 +39,36 @@ pub(crate) struct HTMLCollection {
 const _: () = assert!(Wrapped::<HTMLCollection>::IMPLEMENTATION_OFFSET_IN_CELL == COLLECTION_OFFSET);
 
 impl Wrappable for HTMLCollection {}
+
+impl SnapshotField for HTMLCollection {
+    fn wire() -> Wire {
+        <(SavedCollection, bool)>::wire()
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        let is_returned_again = self
+            .collection
+            .is_returned_again(on_main_thread(PageWriter::of(writer).vm));
+        (SavedCollection::of(&self.collection, writer), is_returned_again).write(writer);
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        let (collection, is_returned_again) = <(SavedCollection, bool)>::read(loader)?;
+        let collection = collection.into_field(loader)?;
+        if collection.is_of_nodes() {
+            return Err(Refusal::damaged("an HTMLCollection is one of all nodes"));
+        }
+        let page = PageLoader::of(loader);
+        let this = page.object_being_read::<Self>();
+        if is_returned_again {
+            page.in_stage(Stage::Elements, move |page| {
+                this.collection.return_again(on_main_thread(page.vm));
+                Ok(())
+            });
+        }
+        Ok(Self { collection })
+    }
+}
 
 impl HTMLCollection {
     pub(crate) fn is_supported_property_name(&self, cx: &BrandedCallContext<'_>, name: &Utf16String) -> bool {

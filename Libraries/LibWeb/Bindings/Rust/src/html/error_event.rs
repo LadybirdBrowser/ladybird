@@ -11,6 +11,7 @@
 use ak::Utf16String;
 
 use libjs_rust::api::{Gc, Realm, RecordedCell, Trace, Vm};
+use libsnapshot_rust::Snapshot;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
@@ -30,16 +31,23 @@ pub(crate) struct ErrorEventInit {
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#errorevent
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub(crate) struct ErrorEvent {
+    #[snapshot("Event")]
     event: Event,
+    #[snapshot("message")]
     message: Utf16String,
+    #[snapshot("filename")]
     filename: UsvString,
+    #[snapshot("lineno")]
     lineno: u32,
+    #[snapshot("colno")]
     colno: u32,
+    #[snapshot("error")]
     error: StoredValue,
     /// The realm of the wrapper world whose listeners alone the event is dispatched to, if it is for one world.
+    #[snapshot(refused = "an event for one wrapper world")]
     world_realm: RecordedCell<Option<Gc<Realm>>>,
 }
 

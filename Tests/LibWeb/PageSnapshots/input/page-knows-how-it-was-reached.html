@@ -9,7 +9,6 @@
             headers: { "Content-Type": "text/html", "Server-Timing": "database;dur=5" },
             body: `<!doctype html>
                 <script>
-                    // NB: A page whose script has asked for its performance object is not saved.
                     const timeOfDocument = () => new Event("").timeStamp;
                     let whenSaved;
                     document.addEventListener("freeze", () => {

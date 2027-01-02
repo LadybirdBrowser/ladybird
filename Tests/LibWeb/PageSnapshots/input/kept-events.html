@@ -1,0 +1,132 @@
+<!doctype html>
+<html>
+    <head>
+        <meta charset="utf-8" />
+        <title>Events that script holds</title>
+    </head>
+    <body>
+        <p id="paragraph">text</p>
+        <script>
+            const { body } = document,
+                detail = { deep: [1, 2] },
+                plain = new EventTarget(),
+                place = { clientX: 30.5, clientY: 4, screenX: 7, button: 2, buttons: 3, ctrlKey: true },
+                touch = { ...place, pointerId: 5, pointerType: "pen", pressure: 0.25, tiltX: 20, isPrimary: true };
+            const events = [
+                new Event("plain", { bubbles: true, cancelable: true, composed: true }),
+                new CustomEvent("own", { detail, bubbles: true, cancelable: true }),
+                new CloseEvent("close", { wasClean: true, code: 1001, reason: "gone" }),
+                new CompositionEvent("compositionupdate", { data: "か", view: window }),
+                new ErrorEvent("error", { message: "broken", filename: "a.js", lineno: 7, colno: 8, error: detail }),
+                new FocusEvent("focus", { relatedTarget: paragraph, detail: -3 }),
+                new HashChangeEvent("hashchange", { oldURL: "a:b", newURL: "a:c" }),
+                new InputEvent("input", { data: "\ud800", inputType: "insertText", isComposing: true }),
+                new KeyboardEvent("keydown", { key: "q", code: "KeyQ", location: 1, shiftKey: true, repeat: true }),
+                new MediaQueryListEvent("change", { media: "print", matches: true }),
+                new MessageEvent("message", { data: detail, origin: "https://a.b", lastEventId: "9", source: window }),
+                new MouseEvent("mousedown", { ...place, relatedTarget: plain, view: window }),
+                new PageTransitionEvent("pageshow", { persisted: true }),
+                new PointerEvent("pointerdown", { ...touch, coalescedEvents: [new PointerEvent("first", touch)] }),
+                new PopStateEvent("popstate", { state: detail, hasUAVisualTransition: true }),
+                new ProgressEvent("progress", { lengthComputable: true, loaded: 1.5, total: 2 ** 60 }),
+                new PromiseRejectionEvent("unhandledrejection", { promise: Promise.resolve(), reason: detail }),
+                new SubmitEvent("submit", { submitter: paragraph }),
+                new ToggleEvent("toggle", { oldState: "closed", newState: "open", source: paragraph }),
+                new UIEvent("resize", { view: window, detail: 6, which: 4 }),
+                new WheelEvent("wheel", { ...place, deltaX: -1.5, deltaY: 2, deltaMode: 1 }),
+                document.createEvent("BeforeUnloadEvent"),
+                document.createEvent("Event"),
+            ];
+            events.at(-2).returnValue = "stay";
+            const clickForLabel = new MouseEvent("click", { bubbles: true });
+            const caused = {},
+                keep = event => (caused[event.type] = event);
+            addEventListener("load", keep);
+            paragraph.onclick = event => keep(event).preventDefault();
+            plain.addEventListener("dispatched", keep);
+            class Message extends CustomEvent {
+                constructor(text) {
+                    super("dispatched", { detail: text, cancelable: true });
+                }
+                get text() {
+                    return this.detail;
+                }
+            }
+
+            const numbersOfObjects = new Map();
+            const describe = value => {
+                if (typeof value === "number" || value === null || typeof value !== "object") return String(value);
+                if (Array.isArray(value)) return value.map(describe).join();
+                if (!numbersOfObjects.has(value)) numbersOfObjects.set(value, numbersOfObjects.size);
+                return `object ${numbersOfObjects.get(value)}`;
+            };
+            function valuesOf(event) {
+                const values = {};
+                for (let object = event; object !== Object.prototype; object = Object.getPrototypeOf(object))
+                    for (const [name, { get }] of Object.entries(Object.getOwnPropertyDescriptors(object)))
+                        if (get && name !== "ports") values[name] ??= describe(get.call(event));
+                values.path = describe(event.composedPath());
+                if (event.getModifierState)
+                    values.modifiers = ["Control", "Shift"].map(key => event.getModifierState(key));
+                if (event.getCoalescedEvents) values.coalesced = event.getCoalescedEvents().map(valuesOf);
+                return values;
+            }
+            const describeAll = () =>
+                [...events, ...Object.values(caused)].map(event => JSON.stringify(valuesOf(event)));
+            let before;
+            function beforeSave() {
+                paragraph.click();
+                plain.dispatchEvent(new Message("hello"));
+                events[0].note = caused.load.note = "of script";
+                before = describeAll();
+            }
+            function afterLoad() {
+                const after = describeAll(),
+                    { click, dispatched, load } = caused,
+                    [event, own] = events,
+                    isOwn = Object.getOwnPropertyDescriptor(event, "isTrusted");
+                const result = {
+                    events: [...events, ...Object.values(caused)].map(event => event.constructor.name).join(" "),
+                    "not as before": after.filter((values, index) => values !== before[index]),
+                    "caused by the browser": [load.type, load.isTrusted, load.target === document, load.note],
+                    "caused by script": [
+                        click.type,
+                        click.isTrusted,
+                        click.target === paragraph,
+                        click.defaultPrevented,
+                    ],
+                    "of a class of script": [
+                        dispatched instanceof Message,
+                        dispatched.text,
+                        dispatched.target === plain,
+                    ],
+                    "properties of its own": [Object.getOwnPropertyNames(event), typeof isOwn.get, isOwn.configurable],
+                    "time stamps": load.timeStamp < click.timeStamp && click.timeStamp < new Event("now").timeStamp,
+                };
+                plain.addEventListener("own", event => {
+                    event.preventDefault();
+                    result["dispatched again"] = [
+                        event === own,
+                        event.currentTarget === plain,
+                        event.detail === detail,
+                    ];
+                });
+                result["was canceled"] = [own.defaultPrevented, plain.dispatchEvent(own), own.defaultPrevented];
+                const label = document.createElement("label"),
+                    checkbox = document.createElement("input");
+                checkbox.type = "checkbox";
+                let forwarded;
+                checkbox.onclick = event => (forwarded = event);
+                label.append(checkbox);
+                document.body.append(label);
+                label.dispatchEvent(clickForLabel);
+                result["forwarded by a label"] = [
+                    checkbox.checked,
+                    forwarded.timeStamp > 0,
+                    forwarded.timeStamp === clickForLabel.timeStamp,
+                ];
+                return result;
+            }
+        </script>
+    </body>
+</html>

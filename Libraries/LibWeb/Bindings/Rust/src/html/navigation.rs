@@ -69,6 +69,7 @@ use crate::html::navigation_precommit_controller::NavigationPrecommitController;
 use crate::html::navigation_transition::NavigationTransition;
 use crate::html::navigation_type::NavigationType;
 use crate::html::structured_serialize::structured_serialize_for_storage;
+use crate::snapshot::window::SavedWindow;
 use crate::webidl::quota_exceeded_error;
 use crate::xhr::form_data::FormData;
 
@@ -210,7 +211,7 @@ pub(crate) unsafe fn tracker_from_abi(tracker: *mut c_void) -> Option<TrackerRef
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#navigation-interface
 #[derive(Trace, SnapshotInParts)]
 pub(crate) struct Navigation {
-    #[snapshot(in_parts)]
+    #[snapshot(in_part = SavedWindow::event_targets)]
     event_target: CppEventTarget,
 
     #[snapshot(made_again = "with the window")]

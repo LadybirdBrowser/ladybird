@@ -8,6 +8,7 @@
 
 use ak::Utf16String;
 use libjs_rust::api::Trace;
+use libsnapshot_rust::Snapshot;
 use libweb_rust::dom::bindings::{self as dom_bindings, XmlSerializationException};
 use libweb_rust::dom::node_class::NodeClassId;
 
@@ -17,7 +18,7 @@ use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 pub(crate) struct XMLSerializer {}
 
 impl Wrappable for XMLSerializer {}

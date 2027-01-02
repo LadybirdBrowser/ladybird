@@ -20,12 +20,14 @@ use core::mem::offset_of;
 use core::ptr::NonNull;
 
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use super::node::Node;
 use super::node::NodeCell;
 use super::node_core::NodeMember;
 use super::node_core::NodePointer;
 use super::node_ref::NodeRef;
+use super::page_snapshot::reference_to_node::ReferenceToNode;
 use super::queries::is_shadow_including_inclusive_descendant_of;
 use crate::stage::MainThread;
 
@@ -49,14 +51,17 @@ pub const FILTER_SKIP: u8 = 3;
 
 /// What NodeIterator and TreeWalker objects share, their traverser state, but for the filter, which the objects keep.
 /// https://dom.spec.whatwg.org/#traversal
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub struct TraverserCore {
     /// https://dom.spec.whatwg.org/#concept-traversal-root
+    #[snapshot("root", with = ReferenceToNode)]
     root: NodeMember,
     /// https://dom.spec.whatwg.org/#concept-traversal-whattoshow
+    #[snapshot("whatToShow")]
     what_to_show: Cell<u32>,
     /// The TRAVERSER_* and NODE_ITERATOR_* flags.
+    #[snapshot(waits_for = "the filter of a TreeWalker")]
     flags: Cell<u8>,
 }
 
@@ -167,11 +172,13 @@ impl NodeIteratorCore {
 
 /// The state of a TreeWalker, but for the filter.
 /// https://dom.spec.whatwg.org/#treewalker
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub struct TreeWalkerCore {
+    #[snapshot("traverser")]
     traverser: TraverserCore,
     /// https://dom.spec.whatwg.org/#treewalker-current
+    #[snapshot("current", with = ReferenceToNode)]
     current: NodeMember,
 }
 

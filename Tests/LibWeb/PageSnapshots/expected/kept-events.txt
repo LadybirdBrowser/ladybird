@@ -1,0 +1,10 @@
+afterLoad, events: "Event CustomEvent CloseEvent CompositionEvent ErrorEvent FocusEvent HashChangeEvent InputEvent KeyboardEvent MediaQueryListEvent MessageEvent MouseEvent PageTransitionEvent PointerEvent PopStateEvent ProgressEvent PromiseRejectionEvent SubmitEvent ToggleEvent UIEvent WheelEvent BeforeUnloadEvent Event Event PointerEvent Message"
+afterLoad, not as before: []
+afterLoad, caused by the browser: ["load",true,true,"of script"]
+afterLoad, caused by script: ["click",false,true,true]
+afterLoad, of a class of script: [true,"hello",true]
+afterLoad, properties of its own: [["isTrusted","note"],"function",false]
+afterLoad, time stamps: true
+afterLoad, dispatched again: [true,true,true]
+afterLoad, was canceled: [false,false,true]
+afterLoad, forwarded by a label: [true,true,true]

@@ -1,0 +1,53 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Objects of interfaces</title>
+<script>
+    const url = new URL("https://user@example.com:8080/ä/b?c=1&d=%20#e"),
+        parameters = url.searchParams;
+    parameters.url = url;
+    Object.setPrototypeOf(url, Object.create(URL.prototype, { kind: { value: "of script" } }));
+    const withoutObjectInScript = new URL("data:text/plain,x").searchParams;
+    withoutObjectInScript.append("added", "\u{1f600}");
+    const frozen = Object.freeze(new URLSearchParams("a=1&a=2"));
+    class Controller extends AbortController {
+        #secret = 5;
+        constructor() {
+            super();
+            this.signal.owner = this;
+        }
+        secret = () => this.#secret;
+    }
+    const signal = new Controller().signal;
+    const known = new WeakMap([
+        [url, "the URL"],
+        [signal, "the signal"],
+    ]);
+    const cleared = new URLSearchParams("gone=1");
+    cleared.delete("gone");
+
+    function afterLoad() {
+        const result = {
+            url: [url.href, url.username, url.port, url.pathname, url.hash, url.kind],
+            "its parameters": [url.searchParams === parameters, parameters.url === url, [...parameters]],
+            "parameters of a URL that script does not have": [...withoutObjectInScript],
+            "frozen parameters": [Object.isFrozen(frozen), frozen.getAll("a")],
+            "no parameters": [...cleared],
+            classes: [url, parameters, signal, signal.owner].map(object => Object.prototype.toString.call(object)),
+            "what script knows about them": [known.get(url), known.get(signal), known.get(parameters)],
+            "controller of a class of script": [
+                signal.owner instanceof Controller,
+                signal.owner.signal === signal,
+                signal.owner.secret(),
+            ],
+        };
+        parameters.set("c", "2");
+        url.hash = "";
+        result["changed URL"] = url.href;
+        url.search = "?f";
+        result["changed parameters"] = parameters.toString();
+        withoutObjectInScript.append("added", "again");
+        signal.owner.abort();
+        result["aborted"] = [signal.aborted, signal.reason.name];
+        return result;
+    }
+</script>

@@ -67,7 +67,7 @@ enum Answer {
     /// The file doesn't have it, and nobody has to look at it.
     LeftOut,
     /// The file doesn't have it, and it refuses a page in which it is set.
-    WaitedFor { name: String },
+    Refused { name: String, is_soon_over: bool },
     /// The file doesn't have it, and a new cell of the kind has its value already.
     MadeWithCell,
 }
@@ -76,23 +76,40 @@ struct FieldInfo {
     member: Member,
     ty: Type,
     answer: Answer,
+    /// What files have in place of a value of the field's type.
+    stand_in: Option<Type>,
     /// What a field that files don't have starts out as, unless that is the default of its type.
     initial: Option<Expr>,
 }
 
 impl FieldInfo {
     fn wire(&self) -> TokenStream {
-        let ty = &self.ty;
+        let ty = self.stand_in.as_ref().unwrap_or(&self.ty);
         quote!(<#ty as ::libsnapshot_rust::SnapshotField>::wire())
+    }
+
+    fn write(&self, place: &TokenStream) -> TokenStream {
+        let Self { ty, stand_in, .. } = self;
+        match stand_in {
+            Some(stand_in) => quote! {
+                let stand_in = <#stand_in as ::libsnapshot_rust::StandsFor<#ty>>::of(#place, writer);
+                ::libsnapshot_rust::SnapshotField::write(&stand_in, writer);
+            },
+            None => quote!(::libsnapshot_rust::SnapshotField::write(#place, writer);),
+        }
     }
 
     /// The value of the field in a loaded page.
     fn value(&self) -> TokenStream {
         let ty = &self.ty;
-        match (&self.answer, &self.initial) {
-            (Answer::Written { .. }, _) => quote!(<#ty as ::libsnapshot_rust::SnapshotField>::read(loader)?),
-            (_, Some(initial)) => quote!(#initial),
-            (_, None) => quote!(<#ty as ::core::default::Default>::default()),
+        match (&self.answer, &self.stand_in, &self.initial) {
+            (Answer::Written { .. }, Some(stand_in), _) => quote! {{
+                let stand_in = <#stand_in as ::libsnapshot_rust::SnapshotField>::read(loader)?;
+                <#stand_in as ::libsnapshot_rust::StandsFor<#ty>>::into_field(stand_in, loader)?
+            }},
+            (Answer::Written { .. }, None, _) => quote!(<#ty as ::libsnapshot_rust::SnapshotField>::read(loader)?),
+            (_, _, Some(initial)) => quote!(#initial),
+            (_, _, None) => quote!(<#ty as ::core::default::Default>::default()),
         }
     }
 }
@@ -120,17 +137,21 @@ fn type_info(input: &DeriveInput) -> syn::Result<TypeInfo> {
 /// What the attributes of a field say. `own_name` is what it goes by if they say nothing.
 fn field_info(index: usize, field: &Field, own_name: Option<Answer>) -> syn::Result<FieldInfo> {
     let mut answers = Vec::new();
-    let mut initial = None;
+    let (mut stand_in, mut initial) = (None, None);
     for_each_item(&field.attrs, |item| {
         answers.push(match item {
             Item::Name(name) => Answer::Written {
                 name: Some(non_empty(&name, "say how files call it")?),
             },
             Item::Word(word, input) => match word.to_string().as_str() {
+                "with" => return set_once(&word, &mut stand_in, value(input)?),
                 "init" => return set_once(&word, &mut initial, value(input)?),
                 "made_again" | "lost" => text(input).map(|_| Answer::LeftOut)?,
                 "made_with_cell" => text(input).map(|_| Answer::MadeWithCell)?,
-                "waits_for" => Answer::WaitedFor { name: text(input)? },
+                "refused" | "waits_for" => Answer::Refused {
+                    name: text(input)?,
+                    is_soon_over: word == "waits_for",
+                },
                 _ => return Err(Error::new_spanned(word, "this is not one of a field's answers")),
             },
         });
@@ -145,21 +166,25 @@ fn field_info(index: usize, field: &Field, own_name: Option<Answer>) -> syn::Res
             "say what becomes of this field when a page is saved: #[snapshot(\"name\")] writes it, \
              #[snapshot(made_again = \"why\")], #[snapshot(made_with_cell = \"why\")] and \
              #[snapshot(lost = \"what\")] leave it out, and \
-             #[snapshot(waits_for = \"name\")] refuses a page in which it is set",
+             #[snapshot(refused = \"name\")] and #[snapshot(waits_for = \"name\")] refuse a page in which it is set",
         );
     };
     if initial.is_some() {
         match answer {
             Answer::Written { .. } => return error("every file has the field, so `init` says nothing"),
             Answer::MadeWithCell => return error("the cell has the field, so `init` says nothing"),
-            Answer::LeftOut | Answer::WaitedFor { .. } => {}
+            Answer::LeftOut | Answer::Refused { .. } => {}
         }
+    }
+    if stand_in.is_some() && !matches!(answer, Answer::Written { .. }) {
+        return error("files don't have the field, so `with` says nothing");
     }
     let member = field.ident.clone().map(Member::Named);
     Ok(FieldInfo {
         member: member.unwrap_or_else(|| Member::Unnamed(Index::from(index))),
         ty: field.ty.clone(),
         answer,
+        stand_in,
         initial,
     })
 }
@@ -327,9 +352,14 @@ fn writes(infos: &[FieldInfo], place: impl Fn(&Member) -> TokenStream) -> Vec<To
         match &field.answer {
             Answer::Written { name } => {
                 let enter = name.as_ref().map(|name| quote!(writer.enter_field(#name);));
-                Some(quote!(#enter ::libsnapshot_rust::SnapshotField::write(#place, writer);))
+                let write = field.write(&place);
+                Some(quote!(#enter #write))
             }
-            Answer::WaitedFor { name } => {
+            Answer::Refused { name, is_soon_over } => {
+                let refuse = match is_soon_over {
+                    true => quote!(refuse_for_now),
+                    false => quote!(refuse),
+                };
                 let field_name = match &field.member {
                     Member::Named(ident) => ident.unraw().to_string(),
                     Member::Unnamed(index) => index.index.to_string(),
@@ -337,7 +367,7 @@ fn writes(infos: &[FieldInfo], place: impl Fn(&Member) -> TokenStream) -> Vec<To
                 Some(quote! {
                     writer.enter_field(#field_name);
                     if !::libsnapshot_rust::field::AtRest::is_at_rest(#place) {
-                        writer.refuse_for_now(#name);
+                        writer.#refuse(#name);
                     }
                 })
             }

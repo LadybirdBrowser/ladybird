@@ -8,6 +8,7 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
+use libsnapshot_rust::Snapshot;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
@@ -23,12 +24,15 @@ pub(crate) struct MediaQueryListEventInit {
 }
 
 // https://drafts.csswg.org/cssom-view/#mediaquerylistevent
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub(crate) struct MediaQueryListEvent {
+    #[snapshot("Event")]
     event: Event,
     #[gc(untraced)]
+    #[snapshot("media")]
     media: Utf16String,
+    #[snapshot("matches")]
     matches: bool,
 }
 

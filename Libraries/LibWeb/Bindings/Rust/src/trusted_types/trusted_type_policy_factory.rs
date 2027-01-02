@@ -11,12 +11,14 @@ use core::cell::RefCell;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Object, Realm, RecordedCell, Trace, Utf16View, Vm, utf16_formatted};
+use libsnapshot_rust::Snapshot;
 
 use crate::bindings::global_object::relevant_global_object;
 use crate::bindings::interface::{Interface, Ref, Wrappable, allocate, implementation_if_wrapper};
 use crate::bindings::world::{self, BrandedCallContext};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::html::global_event_handlers::is_event_handler_content_attribute;
+use crate::snapshot::PageLoader;
 use crate::trusted_types::require_trusted_types_for_directive::should_trusted_type_policy_creation_be_blocked_by_content_security_policy;
 use crate::trusted_types::trusted_html::TrustedHTML;
 use crate::trusted_types::trusted_script::TrustedScript;
@@ -31,21 +33,26 @@ pub(crate) const MATHML_NAMESPACE: &str = "http://www.w3.org/1998/Math/MathML";
 const XLINK_NAMESPACE: &str = "http://www.w3.org/1999/xlink";
 
 /// https://w3c.github.io/trusted-types/dist/spec/#trustedtypepolicyfactory
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 pub(crate) struct TrustedTypePolicyFactory {
+    #[snapshot(made_again = "that of the page", init = PageLoader::of(loader).realm)]
     realm: Gc<Realm>,
 
     // https://w3c.github.io/trusted-types/dist/spec/#trustedtypepolicyfactory-created-policy-names
     #[gc(untraced)]
+    #[snapshot("created policy names")]
     created_policy_names: RefCell<Vec<Utf16String>>,
 
     // https://w3c.github.io/trusted-types/dist/spec/#trustedtypepolicyfactory-default-policy
+    #[snapshot("default policy")]
     default_policy: RecordedCell<Option<Ref<TrustedTypePolicy>>>,
 
     // https://w3c.github.io/trusted-types/dist/spec/#dom-trustedtypepolicyfactory-emptyhtml
+    #[snapshot("emptyHTML")]
     empty_html: RecordedCell<Option<Ref<TrustedHTML>>>,
 
     // https://w3c.github.io/trusted-types/dist/spec/#dom-trustedtypepolicyfactory-emptyscript
+    #[snapshot("emptyScript")]
     empty_script: RecordedCell<Option<Ref<TrustedScript>>>,
 }
 

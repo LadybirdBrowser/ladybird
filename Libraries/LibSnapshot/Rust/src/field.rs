@@ -29,6 +29,39 @@ pub trait SnapshotField: Sized {
     fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal>;
 }
 
+/// What files have in place of a `T`. A field asks for it with `with = TYPE`.
+///
+/// NB: Nothing else asks what becomes of the fields of a `T`, so of() should take it apart without a `..`.
+#[diagnostic::on_unimplemented(
+    message = "a `{Self}` does not stand for a `{T}` in files",
+    label = "this field holds a `{T}`",
+    note = "implement libsnapshot_rust::StandsFor<{T}> for `{Self}`"
+)]
+pub trait StandsFor<T>: SnapshotField {
+    fn of(value: &T, writer: &mut Writer<'_>) -> Self;
+    fn into_field(self, loader: &mut Loader<'_>) -> Result<T, Refusal>;
+}
+
+impl<T, S: StandsFor<T>> StandsFor<Option<T>> for Option<S> {
+    fn of(value: &Option<T>, writer: &mut Writer<'_>) -> Self {
+        value.as_ref().map(|value| S::of(value, writer))
+    }
+
+    fn into_field(self, loader: &mut Loader<'_>) -> Result<Option<T>, Refusal> {
+        self.map(|value| value.into_field(loader)).transpose()
+    }
+}
+
+impl<T, S: StandsFor<T>> StandsFor<RefCell<T>> for RefCell<S> {
+    fn of(value: &RefCell<T>, writer: &mut Writer<'_>) -> Self {
+        Self::new(S::of(&value.borrow(), writer))
+    }
+
+    fn into_field(self, loader: &mut Loader<'_>) -> Result<RefCell<T>, Refusal> {
+        self.into_inner().into_field(loader).map(RefCell::new)
+    }
+}
+
 /// For a field that refuses a page in which it is set.
 #[diagnostic::on_unimplemented(
     message = "nothing says when a `{Self}` is not set",

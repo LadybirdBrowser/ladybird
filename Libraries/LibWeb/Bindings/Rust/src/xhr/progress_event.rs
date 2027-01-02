@@ -10,6 +10,7 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
+use libsnapshot_rust::Snapshot;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
@@ -26,12 +27,16 @@ pub(crate) struct ProgressEventInit {
 }
 
 // https://xhr.spec.whatwg.org/#interface-progressevent
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub(crate) struct ProgressEvent {
+    #[snapshot("Event")]
     event: Event,
+    #[snapshot("lengthComputable")]
     length_computable: bool,
+    #[snapshot("loaded")]
     loaded: f64,
+    #[snapshot("total")]
     total: f64,
 }
 

@@ -19,13 +19,14 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Trace, Vm};
+use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use libsnapshot_rust::Snapshot;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{FrozenArray, WorldArrays};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{NavigatorCompatibilityMode, Ref, navigator_compatibility_mode};
-use crate::bindings::world::BrandedCallContext;
+use crate::bindings::world::{BrandedCallContext, StoredValue};
 use crate::html::window_or_worker_global_scope::global_scope_object_in;
 use crate::storage_api::storage_manager::StorageManager;
 use crate::web_locks::lock_manager::LockManager;
@@ -248,6 +249,27 @@ impl Languages {
         self.arrays
             .get_or_create(cx, || FrozenArray::from_values(cx, languages))
     }
+
+    pub(crate) fn saved(&self) -> Option<SavedLanguages> {
+        self.arrays.array_of_main_world().map(|array| SavedLanguages {
+            values: self.values.borrow().clone(),
+            array,
+        })
+    }
+
+    pub(crate) fn restore(&self, vm: &Vm, realm: Gc<Realm>, languages: SavedLanguages) {
+        self.values.replace(languages.values);
+        self.arrays.restore_array_of_realm(vm, realm, languages.array);
+    }
+}
+
+/// What navigator.languages returns until the languages of the user are others.
+#[derive(Snapshot)]
+pub(crate) struct SavedLanguages {
+    #[snapshot("values")]
+    values: Vec<Utf16String>,
+    #[snapshot("array")]
+    array: StoredValue,
 }
 
 // https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-languages

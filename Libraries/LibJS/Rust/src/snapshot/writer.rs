@@ -104,7 +104,7 @@ impl<'a> RealmWriter<'a> {
     }
 
     /// Whether the realm has the cell from the start, also if a script took it away from its place.
-    fn is_builtin(&self, cell: Gc<CellHeader>) -> bool {
+    pub fn is_builtin(&self, cell: Gc<CellHeader>) -> bool {
         self.builtins.borrow_mut().find(cell).is_some()
     }
 

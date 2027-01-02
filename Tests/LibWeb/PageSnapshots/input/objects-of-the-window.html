@@ -1,0 +1,88 @@
+<!doctype html>
+<html>
+    <head>
+        <meta charset="utf-8" />
+        <title>Objects of the window</title>
+    </head>
+    <body>
+        <script>
+            const attributes = {
+                window: ["caches", "cookieStore", "crypto", "document", "external", "history", "indexedDB", "location"]
+                    .concat(["localStorage", "navigation", "navigator", "screen", "sessionStorage", "speechSynthesis"])
+                    .concat(["locationbar", "menubar", "personalbar", "scrollbars", "statusbar"]),
+                crypto: ["subtle"],
+                location: ["ancestorOrigins"],
+                navigator:
+                    "clipboard credentials geolocation locks mediaCapabilities mediaSession mimeTypes permissions"
+                        .split(" ")
+                        .concat(["plugins", "storage", "userActivation"]),
+                "navigator.mimeTypes": [0, 1],
+                "navigator.plugins": [0, 4],
+                screen: ["orientation"],
+            };
+            const objectAt = path => path.split(".").reduce((object, attribute) => object[attribute], window);
+            const forEachObject = steps => {
+                for (const [path, names] of Object.entries(attributes))
+                    for (const name of names) {
+                        const object = objectAt(path)[name];
+                        if (object) steps(path === "window" ? name : `${path}.${name}`, object);
+                    }
+            };
+            const objects = new Map(),
+                mark = Symbol("mark");
+            forEachObject((name, object) => {
+                objects.set(name, object);
+                object[mark] = name;
+            });
+            const isAsBefore = name => objectAt(name) === objects.get(name) && objectAt(name)[mark] === name;
+
+            const log = [],
+                controller = new AbortController(),
+                { signal } = controller,
+                says = text => () => void log.push(text);
+            screen.orientation.addEventListener("change", says("listener"));
+            screen.orientation.onchange = says("handler");
+            screen.orientation.addEventListener("change", says("listener with a signal"), { signal });
+            navigation.addEventListener("navigatesuccess", says("navigation"), { once: true });
+
+            navigator.sendBeacon = url => `no beacon to ${url}`;
+            Object.defineProperty(navigator, "webdriver", { get: () => "nobody asks", configurable: true });
+            Navigator.prototype.share = () => "shared";
+            Object.setPrototypeOf(screen, Object.create(Screen.prototype, { inches: { value: 27 } }));
+            history.pushed = 5;
+            const bar = toolbar;
+            bar.belongsTo = "the window";
+            toolbar = "a string";
+            localStorage.setItem("kept", "by the browser");
+            sessionStorage.kept = "by the tab";
+            status = "what the page says";
+            const { languages } = navigator,
+                { supportedEntryTypes } = PerformanceObserver;
+
+            const dispatch = (target, type) => {
+                target.dispatchEvent(new Event(type));
+                return log.splice(0);
+            };
+            function afterLoad() {
+                const result = {
+                    objects: [...objects.keys()].join(" "),
+                    "not as before": [...objects.keys()].filter(name => !isAsBefore(name)),
+                    "changes of orientation": dispatch(screen.orientation, "change"),
+                    navigations: [dispatch(navigation, "navigatesuccess"), dispatch(navigation, "navigatesuccess")],
+                    navigator: [navigator.sendBeacon("here"), navigator.webdriver, navigator.share()],
+                    screen: [screen.inches, screen instanceof Screen, screen.width > 0],
+                    history: [history.pushed, history.length > 0],
+                    bars: [toolbar, bar.belongsTo, bar instanceof BarProp, bar.visible],
+                    storage: [localStorage.getItem("kept"), sessionStorage.kept],
+                    status,
+                    languages: [languages === navigator.languages, languages.length > 0],
+                    "types of entries": supportedEntryTypes === PerformanceObserver.supportedEntryTypes,
+                    plugins: navigator.plugins[4]?.filename,
+                };
+                controller.abort();
+                result["changes of orientation after aborting"] = dispatch(screen.orientation, "change");
+                return result;
+            }
+        </script>
+    </body>
+</html>

@@ -14,6 +14,7 @@ use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{ForeignCellSlot, Trace, Vm};
+use libsnapshot_rust::Snapshot;
 use libweb_rust::dom::bindings::UserInputEventType;
 use libweb_rust::dom::direct_getters::{Field, FieldKind};
 use libweb_rust::dom::event::EventKind;
@@ -27,6 +28,7 @@ use crate::bindings::world::BrandedCallContext;
 use crate::dom::document::document_of;
 use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit, EventInterface};
+use crate::snapshot::fields::SavedWindowProxy;
 
 /// The dictionary UIEventInit of UIEvents/UIEvent.idl.
 #[derive(Default)]
@@ -59,13 +61,17 @@ impl UIEventData {
 }
 
 // https://w3c.github.io/uievents/#uievent
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub(crate) struct UIEvent {
+    #[snapshot("Event")]
     event: Event,
+    #[snapshot("detail")]
     detail: Cell<i32>,
+    #[snapshot("which")]
     which: Cell<u32>,
     /// An HTML::WindowProxy.
+    #[snapshot("view", with = SavedWindowProxy)]
     view: ForeignCellSlot,
 }
 

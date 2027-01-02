@@ -9,6 +9,8 @@
 //! live ranges where they were.
 //! https://dom.spec.whatwg.org/#ranges
 
+pub mod page_snapshot;
+
 use crate::stage::OnMainThread;
 use core::cell::Cell;
 use core::cell::UnsafeCell;

@@ -24,6 +24,7 @@ use libjs_rust::api::{
     make_data_view_with_buffer_witness_record, make_typed_array_with_buffer_witness_record,
     packed_array_iteration_is_unobservable, to_well_formed, typed_array_byte_length, wrappable_of,
 };
+use libsnapshot_rust::{Loader, Refusal, SnapshotField, Wire, Writer};
 
 use crate::ak_format::ak_formatted;
 use crate::bindings::cpp_cell::CppCell;
@@ -32,7 +33,7 @@ use crate::bindings::intrinsics::cpp_wrapper_class;
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::world::StoredPromise;
+use crate::bindings::world::{StoredPromise, StoredValue};
 use crate::bindings::wrapper_world::WrapperWorld;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::window_proxy::{
@@ -43,6 +44,20 @@ use crate::html::window_proxy::{
 #[repr(transparent)]
 #[derive(Clone, Eq, Hash, PartialEq, Trace)]
 pub(crate) struct UsvString(Utf16String);
+
+impl SnapshotField for UsvString {
+    fn wire() -> Wire {
+        Wire::Text
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        writer.write_text(self.units());
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        Ok(Self::from_utf16_string(&loader.read_text()?))
+    }
+}
 
 impl UsvString {
     pub(crate) fn from_ascii(string: &[u8]) -> Self {
@@ -1696,7 +1711,7 @@ pub(crate) fn sequence_to_js<T>(
 }
 
 #[derive(Clone, Copy, Trace)]
-pub(crate) struct FrozenArray(crate::bindings::world::StoredValue);
+pub(crate) struct FrozenArray(StoredValue);
 
 impl FrozenArray {
     pub(crate) fn from_values(cx: &BrandedCallContext<'_>, values: impl ToJs) -> WebIdlResult<Self> {
@@ -1736,6 +1751,18 @@ impl WorldArrays {
 
     pub(crate) fn clear(&self, vm: &Vm) {
         self.0.borrow_mut(vm).clear();
+    }
+
+    pub(crate) fn array_of_main_world(&self) -> Option<StoredValue> {
+        let arrays = self.0.borrow();
+        let of_main_world = arrays.iter().find(|entry| entry.world.is_main_world());
+        of_main_world.map(|entry| entry.array.0)
+    }
+
+    pub(crate) fn restore_array_of_realm(&self, vm: &Vm, realm: Gc<Realm>, array: StoredValue) {
+        let world = wrapper_world_of(vm, realm);
+        let array = FrozenArray(array);
+        self.0.borrow_mut(vm).push(WorldArray { world, array });
     }
 }
 

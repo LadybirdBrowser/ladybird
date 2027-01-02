@@ -10,10 +10,13 @@
 //!
 //! - `page_file` is the way of a page to its file and back.
 //! - `nodes` has all nodes but the document, and the trees that they are in.
-//! - `wrappers` has the objects that scripts know a node by, and those that attributes of a node return.
-//! - `listeners` has the event listeners of whatever can have some, and `abort_signals` what removes them.
+//! - `interfaces` has the objects of interfaces, and `wrappers` what scripts know those and the nodes by.
+//! - `event_targets` has those that are neither nodes nor the window, `listeners` the event listeners of all, and
+//!   `abort_signals` what removes them.
 //! - `document` has the document.
-//! - `window` has the window, and `timers` its timers.
+//! - `fields` has what stands for fields whose types do not say what is in them.
+//! - `window` has the window, `objects_of_window` the objects that it has one of, and `timers` its timers.
+//! - `performance_timeline` has the performance entries of the window.
 //! - `scripts` has the scripts whose code runs on, and `job_callbacks` what LibWeb keeps with the callbacks of jobs.
 //! - `leftovers` finds what is alive, but that nothing in the file leads to.
 //! - `callbacks` has the functions that scripts have given to the page to call them.
@@ -33,24 +36,28 @@
 mod abort_signals;
 mod callbacks;
 mod document;
+mod event_targets;
+pub(crate) mod fields;
+mod interfaces;
 pub(crate) mod job_callbacks;
 mod leftovers;
 mod listeners;
 mod nodes;
+mod objects_of_window;
 mod page_file;
+pub(crate) mod performance_timeline;
 pub(crate) mod scripts;
 pub(crate) mod timers;
-mod window;
+pub(crate) mod window;
 mod wrappers;
 
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
-use core::ptr::NonNull;
 use std::collections::HashSet;
 
 use libgc_api::capi;
 use libjs_rust::api::snapshot::{
-    self, Embedder, EmbedderWithPage, HiddenObject, KindsInHostDefined, MayBeMade, RealmLoader, RealmWriter, header,
+    self, Embedder, EmbedderWithPage, KindsInHostDefined, RealmLoader, RealmWriter, header,
 };
 use libjs_rust::api::{CellHeader, DeferGc, Gc, Object, Realm, Vm, block_class_pointer_at};
 use libsnapshot_rust::{AnyCell, Field, Kind, Loader, Refusal, Rule, SnapshotField, Writer};
@@ -58,24 +65,24 @@ use libsnapshot_rust::{AnyCell, Field, Kind, Loader, Refusal, Rule, SnapshotFiel
 use crate::bindings::interface::with_temporary_execution_context;
 use crate::bindings::intrinsics::let_properties_lead_to_interface_prototype_objects;
 use crate::bindings::world_realms::{forget_realm_of_world, has_realms_of_other_worlds, realm_of_world_for_window};
-use crate::bindings::wrapper::{
-    has_wrapper_in_realm, preserve_wrapper_and_allow_cached_additions, wrap_wrappable_in_realm,
-};
 use crate::bindings::wrapper_world::world_to_compare_with_main_world;
 use crate::dom::document::CppDocument;
 use crate::html::microtask_queue::{number_of_microtasks, while_script_is_forbidden};
+use interfaces::ObjectsOfInterfaces;
 use wrappers::{NumberedCells, ReferenceToWrapper};
 
 /// What there is once while a page is written.
-struct PageWriter<'a> {
-    vm: &'a Vm,
+pub(crate) struct PageWriter<'a> {
+    pub(crate) vm: &'a Vm,
     realm: Gc<Realm>,
     /// The realm of the window in a world of its own, in which no script has run.
     new_realm: Gc<Realm>,
     document: CppDocument,
     /// The document, and then those of the NODE kind.
     nodes: NumberedCells,
-    abort_signals: NumberedCells,
+    /// Those of the EVENT_TARGET kind.
+    event_targets: NumberedCells,
+    objects_of_interfaces: ObjectsOfInterfaces,
     /// What attributes of nodes return, and that no script has seen an object of. To find the attribute that an object
     /// comes from, the writer calls others, and the nodes keep what those make until the page is written again.
     kept_by_nodes_without_an_object: RefCell<HashSet<Gc<CellHeader>>>,
@@ -84,7 +91,7 @@ struct PageWriter<'a> {
 }
 
 impl<'a> PageWriter<'a> {
-    fn of(writer: &Writer<'a>) -> &'a Self {
+    pub(crate) fn of(writer: &Writer<'a>) -> &'a Self {
         Self::of_realm_writer(RealmWriter::of(writer))
     }
 
@@ -96,14 +103,17 @@ impl<'a> PageWriter<'a> {
 }
 
 /// What there is once while a page is loaded.
-struct PageLoader<'a> {
-    vm: &'a Vm,
-    realm: Gc<Realm>,
+pub(crate) struct PageLoader<'a> {
+    pub(crate) vm: &'a Vm,
+    pub(crate) realm: Gc<Realm>,
     /// The document that the navigation has made, which has no nodes yet.
-    document: CppDocument,
+    pub(crate) document: CppDocument,
     /// As in PageWriter.
     nodes: NumberedCells,
-    abort_signals: NumberedCells,
+    event_targets: NumberedCells,
+    objects_of_interfaces: ObjectsOfInterfaces,
+    /// The object of an interface whose record is read. It has no value yet.
+    object_being_read: Cell<Option<Gc<CellHeader>>>,
     trees: RefCell<Vec<nodes::TreeToPutTogether>>,
     steps_of_stages: [RefCell<Vec<StepsOfStage>>; Stage::COUNT],
     stage: Cell<Option<Stage>>,
@@ -116,7 +126,7 @@ type StepsOfStage = Box<dyn FnOnce(&PageLoader<'_>) -> Result<(), Refusal>>;
 /// When something of a page is put back once all of its cells have their state. Each stage may rely on the ones before
 /// it, and its steps may ask for more steps of the same stage or a later one.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Stage {
+pub(crate) enum Stage {
     /// What the steps of a node look at that run as it gets its attributes or is inserted.
     BeforeInsertion,
     /// The attributes of elements. The nodes are in no tree yet, and they are in theirs from the next stage on.
@@ -136,7 +146,7 @@ impl Stage {
 }
 
 impl<'a> PageLoader<'a> {
-    fn of(loader: &Loader<'a>) -> &'a Self {
+    pub(crate) fn of(loader: &Loader<'a>) -> &'a Self {
         Self::of_realm_loader(RealmLoader::of(loader))
     }
 
@@ -146,7 +156,7 @@ impl<'a> PageLoader<'a> {
         unsafe { &*page.cast() }
     }
 
-    fn in_stage(&self, stage: Stage, steps: impl FnOnce(&PageLoader<'_>) -> Result<(), Refusal> + 'static) {
+    pub(crate) fn in_stage(&self, stage: Stage, steps: impl FnOnce(&PageLoader<'_>) -> Result<(), Refusal> + 'static) {
         assert!(self.stage.get() <= Some(stage), "the stage is over");
         self.steps_of_stages[stage as usize].borrow_mut().push(Box::new(steps));
     }
@@ -178,57 +188,34 @@ impl<'a> PageLoader<'a> {
 static EMBEDDER: Embedder = Embedder {
     kinds_with_heads: &[
         nodes::NODE_WITH_HEAD,
-        abort_signals::ABORT_SIGNAL_WITH_HEAD,
+        event_targets::EVENT_TARGET_WITH_HEAD,
         wrappers::WRAPPER_WITH_HEAD,
         scripts::CLASSIC_SCRIPT_WITH_HEAD,
     ],
-    kinds_without_heads: &[
-        &document::DOCUMENT,
-        &window::WINDOW,
-        &job_callbacks::JOB_CALLBACK_HOST_DEFINED,
-    ],
+    find_kind_without_heads: |name| {
+        let kinds = [
+            &document::DOCUMENT,
+            &window::WINDOW,
+            &job_callbacks::JOB_CALLBACK_HOST_DEFINED,
+        ];
+        let kind = kinds.into_iter().find(|kind| kind.name == name);
+        kind.or_else(|| interfaces::find_kind(name))
+    },
     kinds_in_host_defined: KindsInHostDefined {
         script: scripts::CLASSIC_SCRIPT_WITH_HEAD.kind,
         job_callback: &job_callbacks::JOB_CALLBACK_HOST_DEFINED,
     },
-    hidden_objects: HIDDEN_OBJECTS,
+    hidden_objects: objects_of_window::HIDDEN_OBJECTS,
     has_no_class: |cell| nodes::as_node(cell).is_some() || is_cpp_cell(cell),
     rule_of,
     refuse_what_was_not_met: leftovers::refuse_what_was_not_met,
-    finish_loading: |loader| PageLoader::of_realm_loader(loader).run_stages(),
+    finish_loading: |loader| {
+        let page = PageLoader::of_realm_loader(loader);
+        page.objects_of_interfaces.refuse_objects_without_record()?;
+        event_targets::refuse_event_targets_without_owner(page)?;
+        page.run_stages()
+    },
 };
-
-/// The objects that no property leads to, and those with members of their own that their interface makes, which the file
-/// must not have twice.
-const HIDDEN_OBJECTS: &[HiddenObject] = &[
-    HiddenObject {
-        name: "WindowProxy",
-        find: |_, realm, _| Some(realm.global_environment().global_this_value()),
-    },
-    HiddenObject {
-        name: "document",
-        find: |vm, realm, may_be_made| {
-            let document = window::window_of(realm).associated_document();
-            let wrappable = NonNull::from(document.cell()).cast();
-            // SAFETY: The document is live.
-            unsafe {
-                if may_be_made == MayBeMade::No && !has_wrapper_in_realm(vm, realm, wrappable) {
-                    return None;
-                }
-                let wrapper = wrap_wrappable_in_realm(vm, realm, wrappable);
-                if may_be_made == MayBeMade::Yes {
-                    // NB: It gets properties without the steps of a script that adds one, which do this.
-                    preserve_wrapper_and_allow_cached_additions(vm, wrapper);
-                }
-                Some(wrapper)
-            }
-        },
-    },
-    HiddenObject {
-        name: "location",
-        find: window::find_location,
-    },
-];
 
 /// What becomes of a cell that the language does not know.
 fn rule_of(writer: &RealmWriter<'_>, cell: Gc<CellHeader>) -> Rule {
@@ -242,14 +229,17 @@ fn rule_of(writer: &RealmWriter<'_>, cell: Gc<CellHeader>) -> Rule {
     if scripts::is_classic_script(cell) {
         return scripts::rule_of(page, cell);
     }
+    if event_targets::is_event_target(cell) {
+        return event_targets::rule_of(page, cell);
+    }
     if is_cpp_cell(cell) {
         return Rule::Written(&UNKNOWN);
     }
     if let Some(object) = cell.downcast::<Object>() {
         return wrappers::rule_of(page, object);
     }
-    if let Some(signal) = abort_signals::as_abort_signal(cell) {
-        return abort_signals::rule_of(page, signal);
+    if let Some(rule) = interfaces::rule_of(page, cell) {
+        return rule;
     }
     match job_callbacks::is_host_defined(cell) {
         true => job_callbacks::rule_of(page, cell),
@@ -429,7 +419,8 @@ fn write_page(vm: &Vm, document: &CppDocument) -> Result<Vec<u8>, Vec<Refusal>> 
             new_realm,
             document: document.clone(),
             nodes: NumberedCells::starting_with(nodes::cell_of(document.cell())),
-            abort_signals: NumberedCells::default(),
+            event_targets: NumberedCells::default(),
+            objects_of_interfaces: ObjectsOfInterfaces::default(),
             kept_by_nodes_without_an_object: RefCell::default(),
             cells_when_writing_began,
         };
@@ -465,7 +456,9 @@ fn load_page(vm: &Vm, document: &CppDocument, file: &[u8]) -> Result<(), Refusal
             realm,
             document: document.clone(),
             nodes: NumberedCells::starting_with(nodes::cell_of(document.cell())),
-            abort_signals: NumberedCells::default(),
+            event_targets: NumberedCells::default(),
+            objects_of_interfaces: ObjectsOfInterfaces::default(),
+            object_being_read: Cell::new(None),
             trees: RefCell::default(),
             steps_of_stages: [const { RefCell::new(Vec::new()) }; Stage::COUNT],
             stage: Cell::new(None),

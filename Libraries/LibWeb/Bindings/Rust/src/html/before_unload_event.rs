@@ -11,6 +11,7 @@ use core::cell::RefCell;
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
+use libsnapshot_rust::Snapshot;
 use libweb_rust::dom::bindings::EventRef;
 use libweb_rust::dom::event::EventCell;
 
@@ -21,11 +22,13 @@ use crate::dom::event::inherits_event;
 use crate::dom::event::{AnyEvent, Event, EventInit};
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#beforeunloadevent
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub(crate) struct BeforeUnloadEvent {
+    #[snapshot("Event")]
     event: Event,
     #[gc(untraced)]
+    #[snapshot("returnValue")]
     return_value: RefCell<Utf16String>,
 }
 

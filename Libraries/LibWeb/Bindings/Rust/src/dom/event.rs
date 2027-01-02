@@ -9,15 +9,18 @@
 
 //! Event, https://dom.spec.whatwg.org/#interface-event
 
+use core::any::TypeId;
 use core::ffi::c_void;
 use core::mem::offset_of;
 use core::ops::Deref;
 use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
+use libjs_rust::api::snapshot::RealmWriter;
 use libjs_rust::api::{
     Array, Gc, MarkedVec, Object, ThrowCompletionOr, Trace, Value, Vm, host_data_of, is_host_instance_of,
 };
+use libsnapshot_rust::{Field as SavedField, Loader, Refusal, SnapshotField, Wire, Writer};
 use libweb_rust::dom::bindings::{self as dom_bindings, EventCell, EventTargetCell, OnMainThreadByContract};
 use libweb_rust::dom::direct_getters::Field;
 use libweb_rust::dom::event::{EVENT_CORE_OFFSET, EventCore, EventKind};
@@ -33,6 +36,8 @@ use crate::bindings::interface::{
 };
 use crate::bindings::world::BrandedCallContext;
 use crate::high_resolution_time::relative_high_resolution_time;
+use crate::ui_events::mouse_event::MouseEvent;
+use crate::ui_events::pointer_event::PointerEvent;
 use libweb_rust::dom::bindings::EventRef;
 use libweb_rust::dom::dispatch::{EVENT_INIT_BUBBLES, EVENT_INIT_CANCELABLE, EVENT_INIT_COMPOSED};
 
@@ -100,7 +105,8 @@ pub(crate) use inherits_event;
 #[repr(C)]
 pub(crate) struct Event {
     core: EventCore,
-    /// The uncoarsened moment on the monotonic clock, in milliseconds.
+    /// The uncoarsened moment on the monotonic clock, in milliseconds. The event of a page that was saved has its
+    /// timeStamp here, see EventCore.
     unsafe_creation_time: f64,
     #[gc(untraced)]
     interface_wrapper: InterfaceWrapper,
@@ -109,6 +115,57 @@ pub(crate) struct Event {
 const _: () = assert!(Wrapped::<Event>::IMPLEMENTATION_OFFSET_IN_CELL + offset_of!(Event, core) == EVENT_CORE_OFFSET);
 
 impl Wrappable for Event {}
+
+impl SnapshotField for Event {
+    fn wire() -> Wire {
+        Wire::Record(vec![
+            SavedField::new(CORE, EventCore::wire()),
+            SavedField::new(TIME_STAMP, f64::wire()),
+        ])
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        let page = RealmWriter::of(writer);
+        let time_stamp = self.time_stamp_for(&settings_object_of_realm(page.vm, page.realm));
+        writer.write_inner_fields(|writer| {
+            writer.enter_field(CORE);
+            self.core.write(writer);
+            writer.enter_field(TIME_STAMP);
+            time_stamp.write(writer);
+        });
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        Ok(Self {
+            core: EventCore::read(loader)?,
+            unsafe_creation_time: f64::read(loader)?,
+            interface_wrapper: InterfaceWrapper::of::<Self>(),
+        })
+    }
+}
+
+const CORE: &str = "event";
+const TIME_STAMP: &str = "timeStamp";
+
+/// Tells an event that was read from a file its interface. The file has that as the kind of the object.
+pub(crate) fn set_interface_of_event<T: EventInterface>(implementation: &mut T) {
+    // SAFETY: InlineParent says that the implementation starts with that of the interface that it inherits from, and so
+    //         with its Event.
+    let event = unsafe { &mut *core::ptr::from_mut(implementation).cast::<Event>() };
+    event.interface_wrapper = InterfaceWrapper::of::<T>();
+    event
+        .core
+        .set_kind(match TypeId::of::<T>() == TypeId::of::<PointerEvent>() {
+            true => EventKind::PointerEvent,
+            false if is_or_inherits_from_mouse_event::<T>() => EventKind::MouseEvent,
+            false => EventKind::Other,
+        });
+}
+
+fn is_or_inherits_from_mouse_event<T: EventInterface>() -> bool {
+    let is = |other| TypeId::of::<T>() == other;
+    is(TypeId::of::<MouseEvent>()) || (!is(TypeId::of::<Event>()) && is_or_inherits_from_mouse_event::<T::BaseEvent>())
+}
 
 /// An event target as the bindings of Event convert it to a JS value in the realm of the call context: a Window
 /// as the WindowProxy of its browsing context, which C++ finds, and every other event target, a Window without a
@@ -397,6 +454,9 @@ impl Event {
     }
 
     pub(crate) fn time_stamp_for(&self, settings: &CppEnvironmentSettingsObject) -> f64 {
+        if self.core.has_time_stamp_of_loaded_page() {
+            return self.unsafe_creation_time;
+        }
         let (time_origin, cross_origin_isolated_capability) = match settings.initial_document_timing() {
             Some(initial)
                 if self.unsafe_creation_time < initial.unsafe_replacement_time

@@ -10,6 +10,7 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
+use libsnapshot_rust::Snapshot;
 use libweb_rust::dom::event::EventRef;
 use libweb_rust::dom::node::NodeCell;
 
@@ -21,6 +22,7 @@ use crate::bindings::world::BrandedCallContext;
 use crate::css::css_rule::wrap_cpp_cell;
 use crate::dom::event::inherits_event;
 use crate::dom::event::{AnyEvent, Event, EventInit};
+use crate::snapshot::fields::SavedElement;
 
 /// The dictionary SubmitEventInit of HTML/SubmitEvent.idl.
 pub(crate) struct SubmitEventInit {
@@ -29,10 +31,12 @@ pub(crate) struct SubmitEventInit {
 }
 
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#submitevent
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub(crate) struct SubmitEvent {
+    #[snapshot("Event")]
     event: Event,
+    #[snapshot("submitter", with = Option<SavedElement>)]
     submitter: Option<CppCell>,
 }
 

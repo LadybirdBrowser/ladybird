@@ -67,6 +67,11 @@ fn what_would_do_nothing_is_an_error() {
         errors_of_field(init),
         ["the cell has the field, so `init` says nothing"]
     );
+    let with = r#"#[snapshot(made_again = "why", with = Other)]"#;
+    assert_eq!(
+        errors_of_field(with),
+        ["files don't have the field, so `with` says nothing"]
+    );
     let twice = r#"#[snapshot(lost = "what", init = 1, init = 2)]"#;
     assert_eq!(errors_of_field(twice), ["this is said twice"]);
     for source in [

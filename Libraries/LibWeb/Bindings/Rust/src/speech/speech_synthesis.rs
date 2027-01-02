@@ -11,19 +11,26 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{MarkedVec, Trace, Vm};
+use libsnapshot_rust::SnapshotInParts;
 
 use super::speech_synthesis_voice::SpeechSynthesisVoice;
 use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::snapshot::window::SavedWindow;
 
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 pub(crate) struct SpeechSynthesis {
+    #[snapshot(in_part = SavedWindow::event_targets)]
     event_target: CppEventTarget,
+    #[snapshot(waits_for = "a text that is to be spoken")]
     pending: bool,
+    #[snapshot(waits_for = "a text that is spoken")]
     speaking: bool,
+    #[snapshot(refused = "speechSynthesis that is paused")]
     paused: bool,
+    #[snapshot(refused = "a voice of speechSynthesis")]
     voices: Vec<Ref<SpeechSynthesisVoice>>,
 }
 

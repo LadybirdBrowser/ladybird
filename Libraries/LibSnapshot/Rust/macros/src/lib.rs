@@ -24,8 +24,14 @@ use syn::{DeriveInput, parse_macro_input};
 /// - `#[snapshot(made_again = "why")]`: it is not in the file, as a loaded page can work it out.
 /// - `#[snapshot(made_with_cell = "why")]`: it is not in the file, and what makes a cell of the kind gives it its value.
 /// - `#[snapshot(lost = "what")]`: it is not in the file, and script or the user can tell.
-/// - `#[snapshot(waits_for = "a download")]`: it is not in the file, as it is only set while something is under way. A page
-///   in which it is set is refused for now, for the reason given.
+/// - `#[snapshot(refused = "a song of the radio")]`: it is not in the file, and a page in which it is set is refused, for the
+///   reason given.
+/// - `#[snapshot(waits_for = "a download")]`: the same for what is only set while something is under way, so that the page is
+///   only refused for now.
+///
+/// `#[snapshot("encoding", with = SavedEncoding)]` writes the value as one of another type, which says with StandsFor how
+/// it gets from one to the other and back. This is for a type of another crate, or for one that keeps its state in a form
+/// of its own.
 ///
 /// Any other field that is not in the file starts out as the default of its type, or as `init = EXPRESSION` says. The
 /// expression can use `loader`, which is the Loader that reads the page.
