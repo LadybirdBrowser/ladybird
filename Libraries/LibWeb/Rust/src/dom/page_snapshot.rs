@@ -26,7 +26,7 @@ use super::node_objects::node_objects;
 use super::node_ref::NodeRef;
 use super::prefix::{
     CharacterDataPrefix, DocumentFragmentPrefix, DocumentPrefix, ElementPrefix, HTMLElementPrefix, NodePrefix,
-    prefix_of,
+    TextPrefix, prefix_of,
 };
 use super::slots::NodeListField;
 use super::strings::{OptionalStringField, StringField};
@@ -58,12 +58,20 @@ pub fn refuse_what_files_lack_of_node(node: NodeRef, writer: &mut Writer<'_>) {
         } else if class.is_a(NodeClassId::Element) {
             prefix_of::<ElementPrefix, _>(node.cell()).refuse_what_files_lack(writer);
             saved_node::refuse_elements_that_files_lack(node, writer);
+        } else if class.is_a(NodeClassId::Text) {
+            prefix_of::<TextPrefix, _>(node.cell()).refuse_what_files_lack(writer);
         } else if class.is_a(NodeClassId::CharacterData) {
             prefix_of::<CharacterDataPrefix, _>(node.cell()).refuse_what_files_lack(writer);
+            if let Some(processing_instruction) = node.processing_instruction_core() {
+                processing_instruction.refuse_what_files_lack(writer);
+            }
         } else if class.is_a(NodeClassId::DocumentFragment) {
             prefix_of::<DocumentFragmentPrefix, _>(node.cell()).refuse_what_files_lack(writer);
         } else {
             prefix_of::<NodePrefix, _>(node.cell()).refuse_what_files_lack(writer);
+            if let Some(document_type) = node.document_type_core() {
+                document_type.refuse_what_files_lack(writer);
+            }
         }
     }
 }

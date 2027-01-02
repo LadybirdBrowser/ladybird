@@ -662,6 +662,7 @@ private:
         RustFFI::DocumentCore m_document_core;
     };
 
+    // NB: The file of a saved page has none of what follows, see web_dom_document_what_no_file_has().
     GC::Ref<Page> m_page;
 
     mutable OwnPtr<RenderingStats> m_rendering_stats;

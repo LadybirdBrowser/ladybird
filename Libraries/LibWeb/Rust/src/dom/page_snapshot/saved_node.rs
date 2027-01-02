@@ -20,6 +20,7 @@ use crate::dom::bindings::{
 use crate::dom::element_core::*;
 use crate::dom::element_factory::{ElementRegistry, create_an_uncustomized_element, with_qualified_name};
 use crate::dom::element_interface::{html_element_interface, mathml_element_interface, svg_element_interface};
+use crate::dom::element_steps::payload_class;
 use crate::dom::inline_style::style_attribute_index;
 use crate::dom::loaded_page::{SavedAttribute, can_have_element};
 use crate::dom::node::NodeCell;
@@ -144,6 +145,7 @@ pub(super) unsafe fn refuse_elements_that_files_lack(element: NodeRef, writer: &
             NodeClassId::HTMLAreaElement => element.payload::<AreaCore>().refuse_what_files_lack(writer),
             NodeClassId::HTMLScriptElement => element.payload::<ScriptCore>().refuse_what_files_lack(writer),
             NodeClassId::HTMLStyleElement => element.payload::<StyleCore>().refuse_what_files_lack(writer),
+            _ if payload_class(class).is_some() => writer.refuse("an element whose state no file has"),
             _ => {}
         }
     }

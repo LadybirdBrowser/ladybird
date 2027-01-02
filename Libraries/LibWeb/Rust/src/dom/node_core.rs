@@ -361,10 +361,11 @@ impl CharacterDataCore {
 /// The state of a ProcessingInstruction node beyond that of every CharacterData node, which Rust lays out at the end of
 /// the node and C++ embeds in DOM::ProcessingInstruction.
 /// https://dom.spec.whatwg.org/#interface-processinginstruction
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 #[repr(C)]
 pub struct ProcessingInstructionCore {
     /// https://dom.spec.whatwg.org/#concept-pi-target
+    #[snapshot(made_again = "as the node is made from its head")]
     target: FlyStringField,
 }
 
@@ -397,14 +398,17 @@ impl ProcessingInstructionCore {
 /// The state of a DocumentType node beyond that of every node, which Rust lays out at the end of the node and C++ embeds
 /// in DOM::DocumentType.
 /// https://dom.spec.whatwg.org/#interface-documenttype
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 #[repr(C)]
 pub struct DocumentTypeCore {
     /// https://dom.spec.whatwg.org/#concept-doctype-name
+    #[snapshot(made_again = "as the node is made from its head")]
     name: FlyStringField,
     /// https://dom.spec.whatwg.org/#concept-doctype-publicid
+    #[snapshot(made_again = "as the node is made from its head")]
     public_id: StringField,
     /// https://dom.spec.whatwg.org/#concept-doctype-systemid
+    #[snapshot(made_again = "as the node is made from its head")]
     system_id: StringField,
 }
 
