@@ -556,6 +556,8 @@ pub enum VirtualObjectKind {
     /// private environments in inputs 0 and 1: cell pointers, the latter null
     /// for none.
     Closure { sample_slot: SampleSlot },
+    /// An array of the frame's realm, whose packed elements are the inputs.
+    Array,
 }
 
 /// Defines `Op` and `Op::name()`, the name of each variant, so that names cannot drift from the variants. Everything

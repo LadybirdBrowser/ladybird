@@ -229,6 +229,7 @@ impl SiteSource<'_> {
                         shape: self.embedded.index_of(shape).ok_or(CompileFailure::CodeGeneration)?,
                     },
                     VirtualObjectKind::Closure { sample_slot } => VirtualObjectDescriptorKind::Closure { sample_slot },
+                    VirtualObjectKind::Array => VirtualObjectDescriptorKind::Array,
                 };
                 let property_count = u32::try_from(graph.node(*object).inputs.len()).expect("inputs fit in u32");
                 descriptors.push((kind, allocation.0, property_count));

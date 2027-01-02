@@ -274,7 +274,7 @@ names every op.
 | AllocateObject, AllocateArray | A new plain object or packed array. An array with a shared storage cell requires a private copy before writing. Nothing can see the result before it is stored. |
 | AllocateFunction, AllocateEnvironment, AllocateFunctionEnvironment | A new closure, lexical environment or function environment with a `this` value from its template. |
 | InitializeNamed, InitializeElement | Initializing stores into an object or array nothing else has seen. Those that directly follow the allocation need no write barrier, as their values were live while it ran. |
-| VirtualObject | An object escape analysis removed, as frame states need it; in no block, no code. Names the `AllocateObject` it stands for, which is the same object at every site of the code. |
+| VirtualObject | An object escape analysis removed, as frame states need it; in no block, no code. Names the allocation it stands for, which is the same object at every site of the code. |
 | **Frames and environments** | |
 | InitializeFrame, EnsureFrameInitialized | The `Enter` bytecode: publishes the frame, empties the registers and locals, copies the constants (the second only if the frame is not initialized yet). |
 | PublishFrame | Makes the frame the running execution context, which direct calls leave to their callee's code. |
@@ -537,7 +537,7 @@ unreachable. Each one keeps the graph valid (`passes/verify.rs`), and IR tests i
 | Interrupt check elimination | Small innermost loops that count towards an end lose their `CheckInterrupt`, if they run under 5000 times or a loop around them keeps its check (section 9, "Interrupts"). |
 | Exit unboxing | Frame states take the unboxed value of an int32, float64 or bool boxing that only frame states use, so that exits can box it. If an int32 increment or decrement overflows, the exit knows the input exactly. Its frame state can use that constant, except when stress testing can force the exit. |
 | Dead code elimination | Removes nodes without uses and without effects; frame states count as uses. Branches whose edges lead to the same place doing the same thing become jumps. |
-| Escape analysis | Allocations that do not escape become their properties' SSA values; frame states refer to `VirtualObject`s. `AssumeLegacyArgumentsUnread` nodes after calls whose frame states have virtual objects among legacy arguments become `AssumeValid` nodes; the others go away. |
+| Escape analysis | Allocations that do not escape become their properties' SSA values; frame states refer to `VirtualObject`s. This includes small array literals that code only reads the length and constant indices of. `AssumeLegacyArgumentsUnread` nodes after calls whose frame states have virtual objects among legacy arguments become `AssumeValid` nodes; the others go away. |
 | Dead code elimination | Again, for what escape analysis left unused. |
 | Branch fusion | A branch on a single-use comparison (int32, float64 or tagged) compares itself, after a block that only branches on a phi of booleans hands the branch to its predecessors. |
 | Key strings | A `ConcatenateStrings` whose value is the key of a `ProbeKeyedCache`, `ProbeKeyedStore` or `ProbeHasProperty`, or one of the strings of such a concatenation, through refinements and phis other than those of loop headers, becomes a `key`: the rope it would make is a new string for every access, which the caches of the access never know. A concatenation that adds to the phi of a loop header stays as it is: it makes a piece of a string that a loop puts together. |
