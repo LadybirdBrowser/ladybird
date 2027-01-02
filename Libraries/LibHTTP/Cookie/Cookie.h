@@ -12,7 +12,6 @@
 #include <AK/Utf16String.h>
 #include <LibCore/SharedVersion.h>
 #include <LibHTTP/Forward.h>
-#include <LibIPC/Forward.h>
 #include <LibURL/Forward.h>
 
 namespace HTTP::Cookie {
@@ -94,33 +93,6 @@ String default_path(URL::URL const&);
 
 bool cookie_matches_url(Cookie const&, URL::URL const&, String const& retrieval_host_canonical, Source, SameSiteContext, LaxAllowingUnsafe);
 SameSiteContext non_http_same_site_context(PartitionContext const&);
-
-}
-
-namespace IPC {
-
-template<>
-ErrorOr<void> encode(Encoder&, HTTP::Cookie::Cookie const&);
-
-template<>
-ErrorOr<HTTP::Cookie::Cookie> decode(Decoder&);
-
-template<>
-ErrorOr<void> encode(Encoder&, HTTP::Cookie::SameSiteContext const&);
-template<>
-ErrorOr<HTTP::Cookie::SameSiteContext> decode(Decoder&);
-
-template<>
-ErrorOr<void> encode(Encoder&, HTTP::Cookie::PartitionContext const&);
-
-template<>
-ErrorOr<HTTP::Cookie::PartitionContext> decode(Decoder&);
-
-template<>
-ErrorOr<void> encode(Encoder&, HTTP::Cookie::VersionedCookie const&);
-
-template<>
-ErrorOr<HTTP::Cookie::VersionedCookie> decode(Decoder&);
 
 }
 

@@ -39,7 +39,7 @@ use crate::debug::{REQUESTSERVER_DEBUG, REQUESTSERVER_WIRE_DEBUG};
 use crate::dns::{self, DnsSettings, Resolver};
 use crate::ipc_types::{
     HTTP_Cookie_IncludeCredentials, HTTP_Cookie_PartitionContext, HTTP_Cookie_SameSiteContext,
-    HTTP_Cookie_SameSiteStatus, HTTP_Header, HTTP_NetworkIsolationKey, HTTP_Proxy, HTTP_ProxyType,
+    HTTP_Cookie_SameSiteStatus, HTTP_Header, HTTP_NetworkIsolationKey, HTTP_Proxy, HTTP_Proxy_Type,
     RequestServer_IsPrivate, RequestServer_SiteBinding, RequestServer_SiteGrant, Requests_CacheAccessBucket,
     Requests_CacheSizes, Requests_ExportedRequest, Requests_NetworkError, Requests_RequestTimingInfo, URL_URL,
     request_client,
@@ -226,13 +226,13 @@ enum ProxiedUrls {
 
 pub fn to_proxy(proxy: HTTP_Proxy) -> Proxy {
     Proxy {
-        kind: match proxy.kind {
-            HTTP_ProxyType::HTTP => ProxyType::Http,
-            HTTP_ProxyType::HTTPS => ProxyType::Https,
-            HTTP_ProxyType::SOCKS4 => ProxyType::Socks4,
-            HTTP_ProxyType::SOCKS4A => ProxyType::Socks4a,
-            HTTP_ProxyType::SOCKS5 => ProxyType::Socks5,
-            HTTP_ProxyType::SOCKS5Hostname => ProxyType::Socks5Hostname,
+        kind: match proxy.r#type {
+            HTTP_Proxy_Type::HTTP => ProxyType::Http,
+            HTTP_Proxy_Type::HTTPS => ProxyType::Https,
+            HTTP_Proxy_Type::SOCKS4 => ProxyType::Socks4,
+            HTTP_Proxy_Type::SOCKS4A => ProxyType::Socks4a,
+            HTTP_Proxy_Type::SOCKS5 => ProxyType::Socks5,
+            HTTP_Proxy_Type::SOCKS5Hostname => ProxyType::Socks5Hostname,
         },
         host: proxy.host.0,
         port: proxy.port,

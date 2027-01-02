@@ -19,7 +19,7 @@ use libhttp_rust::cache::{
     CacheMode, RevalidationAttributes, TEST_CACHE_REVALIDATION_STATUS_HEADER, TEST_CACHE_STATUS_HEADER,
     can_freshen_stored_response, compute_current_time_offset_for_testing,
 };
-use libhttp_rust::cookie::{ParsedCookie, parse_cookie};
+use libhttp_rust::cookie::parse_cookie;
 use libhttp_rust::disk_cache::{
     CacheEntryBodyFile, CacheEntryReader, CacheEntryWriter, CacheHasOpenEntry, CacheRequest, CacheStatus, DiskCache,
     Mode as DiskCacheMode, OpenMode, RevalidationType, SendProgress,
@@ -47,7 +47,7 @@ use crate::curl_sys::*;
 use crate::debug::{CURL_DEBUG, REQUESTSERVER_DEBUG, REQUESTSERVER_WIRE_DEBUG};
 use crate::dns::Resolver;
 use crate::ipc_types::{
-    HTTP_Cookie_IncludeCredentials, HTTP_Cookie_ParsedCookie, HTTP_Cookie_PartitionContext, HTTP_Cookie_SameSite,
+    HTTP_Cookie_IncludeCredentials, HTTP_Cookie_ParsedCookie, HTTP_Cookie_PartitionContext,
     HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus, HTTP_HSTS_ParsedHSTSPolicy, HTTP_Header,
     HTTP_NetworkIsolationKey, RequestServer_CacheLevel, Requests_ALPNHttpVersion, Requests_CacheState,
     Requests_ExportedRequest, Requests_ExportedRequestBody, Requests_NetworkError, Requests_RequestTimingInfo, URL_URL,
@@ -935,20 +935,6 @@ fn bracket_ipv6_address(host: &str) -> String {
         format!("[{host}]")
     } else {
         host.to_owned()
-    }
-}
-
-pub fn to_wire_cookie(cookie: ParsedCookie) -> HTTP_Cookie_ParsedCookie {
-    HTTP_Cookie_ParsedCookie {
-        name: Utf8String::from(cookie.name),
-        value: Utf8String::from(cookie.value),
-        expiry_time_from_expires_attribute: cookie.expiry_time_from_expires_attribute,
-        expiry_time_from_max_age_attribute: cookie.expiry_time_from_max_age_attribute,
-        domain: cookie.domain.map(Utf8String::from),
-        path: cookie.path.map(Utf8String::from),
-        secure_attribute_present: cookie.secure_attribute_present,
-        http_only_attribute_present: cookie.http_only_attribute_present,
-        same_site_attribute: HTTP_Cookie_SameSite(cookie.same_site_attribute),
     }
 }
 
@@ -2004,7 +1990,7 @@ impl Request {
                     continue;
                 };
                 if let Some(cookie) = parse_cookie(self.url.serialize_path(), cookie_string) {
-                    cookies.push(to_wire_cookie(cookie));
+                    cookies.push(cookie.into());
                 }
             }
         }

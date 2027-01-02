@@ -29,6 +29,8 @@ GENERATED_HEADERS = {
     "LibFetch/ContentBlockerRustFFI.h",
     "LibFetch/RustFFI.h",
     "LibHTTP/Cookie/CookieCodecs.h",
+    "LibHTTP/HeaderCodecs.h",
+    "LibRequests/RequestTimingInfoCodecs.h",
     "LibTextCodec/Export.h",
     "LibURL/RustFFI.h",
     "LibFetch/Export.h",

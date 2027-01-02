@@ -1,0 +1,28 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibRequests/RequestTimingInfo.h>
+
+[ExistingCpp]
+enum Requests::ALPNHttpVersion : i32 {
+    None,
+    Http1_0,
+    Http1_1,
+    Http2_TLS,
+    Http2_TCP,
+    Http3,
+}
+
+[ExistingCpp, RustDerive=Copy+Default]
+struct Requests::RequestTimingInfo {
+    i64 domain_lookup_start_microseconds;
+    i64 domain_lookup_end_microseconds;
+    i64 connect_start_microseconds;
+    i64 connect_end_microseconds;
+    i64 secure_connect_start_microseconds;
+    i64 request_start_microseconds;
+    i64 request_end_microseconds;
+    i64 response_start_microseconds;
+    i64 response_end_microseconds;
+    i64 encoded_body_size;
+    Requests::ALPNHttpVersion http_version_alpn_identifier;
+}

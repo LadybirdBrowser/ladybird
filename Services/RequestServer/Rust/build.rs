@@ -16,11 +16,15 @@ use std::path::{Path, PathBuf};
 
 use ladybird_build_support::{find_build_directory, find_library_directory, link_sanitizer_runtimes};
 
-const ENDPOINTS: [&str; 4] = [
-    "RequestClient",
-    "RequestServer",
-    "RequestServerControl",
-    "RequestServerControlClient",
+/// The definitions of the endpoints, and of the types that they use, from the root of the repository.
+const IPC_DEFINITIONS: [&str; 7] = [
+    "Libraries/LibRequests/CacheSizes",
+    "Libraries/LibRequests/NetworkUsage",
+    "Libraries/LibRequests/RequestTimingInfo",
+    "Services/RequestServer/RequestClient",
+    "Services/RequestServer/RequestServer",
+    "Services/RequestServer/RequestServerControl",
+    "Services/RequestServer/RequestServerControlClient",
 ];
 
 /// The libraries of ours that hold the C++ that the service calls into, by what follows "liblagom-" in their names.
@@ -85,10 +89,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         link_libraries_for_unit_tests();
     }
 
-    ladybird_build_support::generate_ipc_rust_modules(ENDPOINTS.map(|endpoint| {
+    ladybird_build_support::generate_ipc_rust_modules(IPC_DEFINITIONS.map(|definition| {
+        let (_, name) = definition.rsplit_once('/').unwrap();
         (
-            manifest_dir.join(format!("../{endpoint}.ipc")),
-            out_dir.join(format!("{endpoint}Endpoint.rs")),
+            manifest_dir.join(format!("../../../{definition}.ipc")),
+            out_dir.join(format!("{name}.rs")),
         )
     }))
 }

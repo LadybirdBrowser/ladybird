@@ -1,0 +1,11 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibRequests/NetworkUsage.h>
+
+[ExistingCpp, RustDerive=Copy]
+struct Requests::NetworkUsage {
+    i32 client_id;
+    u64 page_id;
+    u64 download_bytes;
+    u64 upload_bytes;
+}

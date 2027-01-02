@@ -1,6 +1,7 @@
 // Copyright (c) 2026-present, the Ladybird developers.
 
 #include <LibHTTP/Cookie/Cookie.h>
+#include <LibHTTP/Cookie/IncludeCredentials.h>
 
 [ExistingCpp]
 enum HTTP::Cookie::SameSite : u8 {
@@ -20,4 +21,47 @@ enum HTTP::Cookie::Source : u8 {
 enum HTTP::Cookie::SameSiteStatus : u8 {
     CrossSite,
     SameSite,
+}
+
+[ExistingCpp]
+enum HTTP::Cookie::IncludeCredentials : u8 {
+    No,
+    Yes,
+}
+
+[ExistingCpp, RustDerive=Copy]
+struct HTTP::Cookie::SameSiteContext {
+    HTTP::Cookie::SameSiteStatus status;
+    bool is_top_level_navigation;
+    bool is_safe_method;
+}
+
+[ExistingCpp]
+struct HTTP::Cookie::Cookie {
+    String name;
+    String value;
+    HTTP::Cookie::SameSite same_site;
+    UnixDateTime creation_time;
+    UnixDateTime last_access_time;
+    UnixDateTime expiry_time;
+    String domain;
+    String path;
+    bool secure;
+    bool http_only;
+    bool host_only;
+    bool persistent;
+    Utf16String partition_key;
+}
+
+[ExistingCpp]
+struct HTTP::Cookie::PartitionContext {
+    Utf16String top_level_site;
+    bool has_cross_site_ancestor;
+}
+
+[ExistingCpp]
+struct HTTP::Cookie::VersionedCookie {
+    Optional<Core::SharedVersion> cookie_version;
+    String cookie;
+    Optional<UnixDateTime> earliest_expiry;
 }

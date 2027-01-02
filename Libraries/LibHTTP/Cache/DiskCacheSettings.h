@@ -9,7 +9,6 @@
 #include <AK/Types.h>
 #include <LibHTTP/Cache/Utilities.h>
 #include <LibHTTP/Forward.h>
-#include <LibIPC/Forward.h>
 
 namespace HTTP {
 
@@ -19,12 +18,4 @@ struct DiskCacheSettings {
 
 }
 
-namespace IPC {
-
-template<>
-ErrorOr<void> encode(Encoder&, HTTP::DiskCacheSettings const&);
-
-template<>
-ErrorOr<HTTP::DiskCacheSettings> decode(Decoder&);
-
-}
+#include <LibHTTP/Cache/DiskCacheSettingsCodecs.h>

@@ -1,6 +1,5 @@
 set(SOURCES
     Authentication.cpp
-    Cache/DiskCacheSettings.cpp
     Cache/Utilities.cpp
     ContentDisposition.cpp
     Cookie/Cookie.cpp
@@ -20,7 +19,12 @@ set(SOURCES
 include(hsts_preload)
 list(APPEND SOURCES ${HSTS_PRELOAD_SOURCES})
 
+compile_ipc(Cache/DiskCacheSettings.ipc Cache/DiskCacheSettingsCodecs.h)
 compile_ipc(Cookie/Cookie.ipc Cookie/CookieCodecs.h)
+compile_ipc(Cookie/ParsedCookie.ipc Cookie/ParsedCookieCodecs.h)
+compile_ipc(Header.ipc HeaderCodecs.h)
+compile_ipc(HSTS/ParsedHSTSPolicy.ipc HSTS/ParsedHSTSPolicyCodecs.h)
+compile_ipc(Proxy.ipc ProxyCodecs.h)
 
 # LibHTTP's copy of the crate gives C++ an interface to it.
 import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libhttp_rust FEATURES allocator cpp FFI_HEADER RustFFI.h)

@@ -2114,6 +2114,7 @@ dependencies = [
  "ladybird_test_links",
  "libc",
  "libcrypto_rust",
+ "libipc_rust",
  "liburl_rust",
  "rustc-demangle",
 ]

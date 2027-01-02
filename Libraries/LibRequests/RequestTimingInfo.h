@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <LibIPC/Forward.h>
 #include <LibRequests/ALPNHttpVersion.h>
 
 namespace Requests {
@@ -27,12 +26,4 @@ struct RequestTimingInfo {
 
 }
 
-namespace IPC {
-
-template<>
-ErrorOr<void> encode(Encoder&, Requests::RequestTimingInfo const&);
-
-template<>
-ErrorOr<Requests::RequestTimingInfo> decode(Decoder&);
-
-}
+#include <LibRequests/RequestTimingInfoCodecs.h>

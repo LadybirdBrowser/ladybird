@@ -7,7 +7,6 @@
 #pragma once
 
 #include <AK/Types.h>
-#include <LibIPC/Forward.h>
 
 namespace Requests {
 
@@ -20,11 +19,4 @@ struct NetworkUsage {
 
 }
 
-namespace IPC {
-
-template<>
-ErrorOr<void> encode(Encoder&, Requests::NetworkUsage const&);
-template<>
-ErrorOr<Requests::NetworkUsage> decode(Decoder&);
-
-}
+#include <LibRequests/NetworkUsageCodecs.h>

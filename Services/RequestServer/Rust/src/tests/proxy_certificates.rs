@@ -17,7 +17,7 @@ use super::certificate_exceptions::{
 use super::harness::{TestService, start_request};
 use super::tls_server::{ApplicationProtocol, TlsServer};
 use crate::ipc_types::{
-    HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, HTTP_Proxy, HTTP_ProxyConfiguration, HTTP_ProxyType,
+    HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, HTTP_Proxy, HTTP_Proxy_Type, HTTP_ProxyConfiguration,
     RequestServer_SiteBinding, Requests_NetworkError, request_server, request_server_control,
     request_server_control_client,
 };
@@ -126,7 +126,7 @@ impl TlsProxy {
 pub(super) async fn use_https_proxy(service: &mut TestService, port: u16) {
     let proxy = || {
         Some(HTTP_Proxy {
-            kind: HTTP_ProxyType::HTTPS,
+            r#type: HTTP_Proxy_Type::HTTPS,
             host: ByteString(b"127.0.0.1".to_vec()),
             port,
             userinfo: ByteString(Vec::new()),

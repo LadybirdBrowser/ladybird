@@ -1,0 +1,15 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibRequests/CacheSizes.h>
+
+[ExistingCpp, RustDerive=Copy]
+struct Requests::CacheSizes {
+    u64 since_requested_time;
+    u64 total;
+}
+
+[ExistingCpp, RustDerive=Copy]
+struct Requests::CacheAccessBucket {
+    UnixDateTime last_access_time;
+    u64 size;
+}

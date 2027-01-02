@@ -9,7 +9,7 @@ use libipc_rust::wire::ByteString;
 
 use super::harness::{TestClient, TestHttpServer, TestService, default_options, run_test, start_request};
 use crate::ipc_types::{
-    HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, HTTP_Proxy, HTTP_ProxyConfiguration, HTTP_ProxyType,
+    HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, HTTP_Proxy, HTTP_Proxy_Type, HTTP_ProxyConfiguration,
     RequestServer_SiteBinding, request_server, request_server_control, request_server_control_client,
 };
 
@@ -19,7 +19,7 @@ async fn set_http_proxy(service: &mut TestService, proxy: Option<(&str, u16)>) {
     service.post(request_server_control::messages::SetProxyConfiguration {
         proxy_configuration: HTTP_ProxyConfiguration {
             http_proxy: proxy.map(|(host, port)| HTTP_Proxy {
-                kind: HTTP_ProxyType::HTTP,
+                r#type: HTTP_Proxy_Type::HTTP,
                 host: ByteString(host.as_bytes().to_vec()),
                 port,
                 userinfo: ByteString(Vec::new()),

@@ -33,8 +33,7 @@ use crate::ipc_types::{
     Requests_NetworkError, URL_URL, request_client, request_server_control_client,
 };
 use crate::request::{
-    ProxyCandidate, WebRequestDecision, curl_code_to_network_error, port_or_default, to_wire_cookie,
-    url_without_credentials,
+    ProxyCandidate, WebRequestDecision, curl_code_to_network_error, port_or_default, url_without_credentials,
 };
 use crate::server::{FinishingWebSocketReservation, Server, Transfer, WebSocketSite};
 use crate::socket::{Socket, WatchedSocket};
@@ -587,7 +586,7 @@ impl WebSocket {
                 let value = std::str::from_utf8(value).ok()?;
                 parse_cookie(&context.path, value.trim_matches([' ', '\t']))
             })
-            .map(to_wire_cookie)
+            .map(Into::into)
             .collect();
         if cookies.is_empty() || !self.server.has_control_connection() {
             return None;

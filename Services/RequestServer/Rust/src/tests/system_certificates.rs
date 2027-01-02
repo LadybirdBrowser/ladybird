@@ -12,7 +12,7 @@ use libipc_rust::wire::ByteString;
 use super::harness::{default_options, run_test, start_request, websocket_connect};
 use super::scripted_http_server::ScriptedHttpServer;
 use crate::ipc_types::{
-    HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, HTTP_Proxy, HTTP_ProxyConfiguration, HTTP_ProxyType,
+    HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, HTTP_Proxy, HTTP_Proxy_Type, HTTP_ProxyConfiguration,
     RequestServer_SiteBinding, request_server, request_server_control, request_server_control_client,
 };
 use crate::server::Options;
@@ -117,7 +117,7 @@ fn unavailable_system_certificates_are_asked_for_again() {
         service.post(request_server_control::messages::SetProxyConfiguration {
             proxy_configuration: HTTP_ProxyConfiguration {
                 http_proxy: Some(HTTP_Proxy {
-                    kind: HTTP_ProxyType::HTTP,
+                    r#type: HTTP_Proxy_Type::HTTP,
                     host: ByteString(b"127.0.0.1".to_vec()),
                     port: 8080,
                     userinfo: ByteString(Vec::new()),

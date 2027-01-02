@@ -30,6 +30,8 @@ pub mod header;
 pub mod header_list;
 pub mod hsts;
 pub mod http;
+#[cfg(feature = "ipc")]
+pub mod ipc_types;
 #[cfg(feature = "link-header")]
 pub mod link_header;
 pub mod port;

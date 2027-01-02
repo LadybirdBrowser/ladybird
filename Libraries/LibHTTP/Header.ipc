@@ -1,0 +1,9 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibHTTP/Header.h>
+
+[ExistingCpp]
+struct HTTP::Header {
+    ByteString name;
+    ByteString value;
+}

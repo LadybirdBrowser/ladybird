@@ -13,12 +13,31 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let out_dir = PathBuf::from(env::var("OUT_DIR")?);
 
+    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
+
+    if env::var_os("CARGO_FEATURE_IPC").is_some() {
+        let definitions = [
+            "Cache/DiskCacheSettings",
+            "Cookie/Cookie",
+            "Cookie/ParsedCookie",
+            "HSTS/ParsedHSTSPolicy",
+            "Header",
+            "Proxy",
+        ];
+        ladybird_build_support::generate_ipc_rust_modules(definitions.map(|definition| {
+            let name = definition.rsplit('/').next().unwrap();
+            (
+                manifest_dir.join(format!("../{definition}.ipc")),
+                out_dir.join(format!("{name}.rs")),
+            )
+        }))?;
+    }
+
     // NB: Only LibHTTP's copy of the crate, which C++ calls, has the C++ interface.
     if env::var_os("CARGO_FEATURE_CPP").is_none() {
         return Ok(());
     }
 
-    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
     println!("cargo:rerun-if-changed=cbindgen.toml");
     println!("cargo:rerun-if-changed=src/ffi.rs");
 
