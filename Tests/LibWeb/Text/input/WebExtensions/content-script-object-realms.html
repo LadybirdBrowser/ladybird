@@ -78,9 +78,17 @@
                 }
             }
         );
+        customElements.define(
+            "x-built-in",
+            class extends HTMLElement {
+                static {
+                    this.prototype.connectedCallback = Array.prototype.forEach;
+                }
+            }
+        );
         addEventListener("error", event => {
             if (!event.isTrusted) return;
-            const inExtension = event.filename.includes(location.search.slice(1));
+            const inExtension = event.filename.startsWith("moz-extension:");
             lines.push(`  the event names ${inExtension ? "a" : "no"} file of the extension`);
         });
 
@@ -131,6 +139,8 @@
             }
         });
         document.addEventListener("call-returning", () => returning.f());
+        document.addEventListener("listen-throwing", () => document.addEventListener("run-throwing", throwing));
+        document.addEventListener("report-same", () => reportError("thrown by the script"));
         addEventListener("from-script", event => event.detail);
         document.addEventListener("finish", () => parent.postMessage(lines.join("\n"), "*"));
 

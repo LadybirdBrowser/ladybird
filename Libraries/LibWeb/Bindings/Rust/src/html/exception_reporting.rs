@@ -164,7 +164,7 @@ pub(crate) fn extract_error_information(vm: &Vm, exception: Value) -> ErrorInfor
     //        to the entire source document! Calculate that somehow.
 
     // NB: Take the throw site even when an Error's traceback gives the location, so the VM stops keeping it alive.
-    let throw_site = vm.throw_site_of(exception);
+    let throw_site = vm.throw_site_of(vm.current_realm(), exception);
     vm.forget_throw_site_of(exception);
 
     // NB: If we got an Error object, then try and extract the information from the location the object was made. Only
@@ -331,10 +331,11 @@ pub(crate) fn report_exception_at(
     );
 }
 
-/// Whether the code that the exception comes from has muted errors, or None if nothing tells what code that is. An
-/// exception comes from the code that threw it, or, if nothing threw it (see reportError()), the code that created it.
-fn code_of_exception_has_muted_errors(vm: &Vm, exception: Value) -> Option<bool> {
-    if let Some(throw_site) = vm.throw_site_of(exception) {
+/// Whether the code that the exception comes from has muted errors, or None if script of the realm may not see what code
+/// that is, or nothing tells. An exception comes from the code that threw it, or, if nothing threw it (see
+/// reportError()), the code that created it.
+fn code_of_exception_has_muted_errors(vm: &Vm, realm: Gc<Realm>, exception: Value) -> Option<bool> {
+    if let Some(throw_site) = vm.throw_site_of(Some(realm), exception) {
         return Some(throw_site.code.has_muted_errors());
     }
     if !exception.is_object() {
@@ -376,7 +377,7 @@ pub(crate) fn report_an_exception(
     let mut not_handled = true;
 
     // NB: Extracting the error information forgets where the exception was thrown.
-    let code_has_muted_errors = code_of_exception_has_muted_errors(vm, exception);
+    let code_has_muted_errors = code_of_exception_has_muted_errors(vm, realm, exception);
 
     // 2. Let errorInfo be the result of extracting error information from exception.
     // NB: An exception from a dedicated worker stays in the worker, so its Worker object's relevant global object

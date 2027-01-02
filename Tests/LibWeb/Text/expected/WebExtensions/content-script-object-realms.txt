@@ -87,3 +87,8 @@ result of a function of the script
   the script's function got arguments of its own realm
 upgrade of an element of the page
   the event names no file of the extension
+callback of an element of the page that is a built-in function
+  the event names no file of the extension
+string that the page reports after a listener of the script threw an equal one
+  the event names no file of the extension
+  the event names no file of the extension

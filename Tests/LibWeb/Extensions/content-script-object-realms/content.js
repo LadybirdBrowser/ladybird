@@ -88,5 +88,17 @@
     say("upgrade of an element of the page", () =>
         document.body.insertAdjacentHTML("beforeend", "<x-other></x-other>")
     );
+    say("callback of an element of the page that is a built-in function", () =>
+        document.body.insertAdjacentHTML("beforeend", "<x-built-in></x-built-in>")
+    );
+    const throwString = () => {
+        throw "thrown by the script";
+    };
+    exportFunction(throwString, window, { defineAs: "throwing" });
+    say("string that the page reports after a listener of the script threw an equal one", () => {
+        tell("listen-throwing", "");
+        tell("run-throwing", "");
+        tell("report-same", "");
+    });
     tell("finish", "");
 })();
