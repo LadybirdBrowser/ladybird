@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::cell::{Cell, RefCell};
+use core::cell::Cell;
 use std::collections::HashSet;
 
 use ak::Utf16String;
@@ -13,7 +13,8 @@ use libsnapshot_rust::{Loader, Refusal, Snapshot};
 
 use crate::bytecode::executable::StaticPropertyLookupCacheSite as Site;
 use crate::gc::class::{GcCell, cast_ref, define_cell};
-use crate::gc::root::MarkedVec;
+use crate::gc::gc_ref_cell::GcRefCell;
+use crate::gc::root::{MarkedVec, Root};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::execution_context::ExecutionContext;
@@ -37,7 +38,7 @@ use crate::runtime::object::{
 use crate::runtime::property_descriptor::{
     PropertyDescriptor, from_property_descriptor_in_realm, to_property_descriptor,
 };
-use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
+use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::value::same_value;
 use crate::snapshot::RealmLoader;
@@ -191,60 +192,6 @@ fn as_proxy_object(object: &Object) -> &ProxyObject {
 impl Object {
     pub fn is_proxy_object(&self) -> bool {
         self.is::<ProxyObject>()
-    }
-}
-
-/// The set of the keys an ownKeys trap reported. Symbol keys are told apart by their address, which stays theirs since
-/// the list the trap result is collected into keeps them alive.
-#[derive(Default)]
-struct UniquePropertyKeys {
-    string_and_number_keys: HashSet<NonSymbolPropertyKey>,
-    symbol_addresses: HashSet<usize>,
-}
-
-impl UniquePropertyKeys {
-    fn set(&mut self, property_key: PropertyKey) {
-        if property_key.is_symbol() {
-            self.symbol_addresses.insert(property_key.as_symbol().as_ptr().addr());
-        } else {
-            self.string_and_number_keys
-                .insert(NonSymbolPropertyKey::new(property_key).expect("the key is not a symbol"));
-        }
-    }
-
-    fn size(&self) -> usize {
-        self.string_and_number_keys.len() + self.symbol_addresses.len()
-    }
-}
-
-/// uncheckedResultKeys of [[OwnPropertyKeys]]: the elements of trapResult that have not been removed yet.
-struct UncheckedResultKeys<'list, 'vm> {
-    trap_result: &'list MarkedVec<'vm, Value>,
-    is_unchecked: Vec<bool>,
-}
-
-impl<'list, 'vm> UncheckedResultKeys<'list, 'vm> {
-    fn new(trap_result: &'list MarkedVec<'vm, Value>) -> Self {
-        Self {
-            trap_result,
-            is_unchecked: vec![true; trap_result.len()],
-        }
-    }
-
-    /// Removes the first unchecked element that is `key`, compared with SameValue, and says whether there was one.
-    fn remove_first_matching(&mut self, key: Value) -> bool {
-        for (index, is_unchecked) in self.is_unchecked.iter_mut().enumerate() {
-            if *is_unchecked && same_value(self.trap_result.get(index).expect("the index is in bounds"), key) {
-                *is_unchecked = false;
-                return true;
-            }
-        }
-        false
-    }
-
-    fn first(&self) -> Option<Value> {
-        let index = self.is_unchecked.iter().position(|is_unchecked| *is_unchecked)?;
-        self.trap_result.get(index)
     }
 }
 
@@ -1139,7 +1086,6 @@ impl ProxyObject {
             call_function_object(vm, trap, Value::from_object(handler), &[Value::from_object(target)])?;
 
         // 8. Let trapResult be ? CreateListFromArrayLike(trapResultArray, « String, Symbol »).
-        let unique_keys = RefCell::new(UniquePropertyKeys::default());
         let check_value = |value: Value| -> ThrowCompletionOr<()> {
             if !value.is_string() && !value.is_symbol() {
                 return vm.throw_completion(
@@ -1148,27 +1094,47 @@ impl ProxyObject {
                     &[],
                 );
             }
-            let property_key = value.to_property_key(vm).must();
-            unique_keys.borrow_mut().set(property_key);
             Ok(())
         };
-        let trap_result = create_list_from_array_like(vm, trap_result_array, Some(&check_value))?;
+        // OPTIMIZATION: Reading the length and elements of a packed array cannot run script.
+        let trap_result = if trap_result_array.is_object() && trap_result_array.as_object().is_simple_packed_array() {
+            let keys = trap_result_array.as_object().indexed_packed_elements(vm);
+            for &key in keys.values().iter() {
+                check_value(key)?;
+            }
+            keys
+        } else {
+            create_list_from_array_like(vm, trap_result_array, Some(&check_value))?
+        };
 
         // 9. If trapResult contains any duplicate entries, throw a TypeError exception.
-        if unique_keys.borrow().size() != trap_result.len() {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::ProxyOwnPropertyKeysDuplicates, &[]);
-        }
-
-        // OPTIMIZATION: The steps below return trapResult for an extensible target whose keys are all configurable.
-        if target.is_ordinary_extensible()
-            && target.own_property_keys_are_those_of_its_shape()
-            && !target.shape().has_non_configurable_properties()
+        // OPTIMIZATION: The same set serves as uncheckedResultKeys in step 18.
+        let unchecked_result_keys = Root::new(vm, GcRefCell::new(HashSet::with_capacity(trap_result.len())));
+        let unchecked_result_keys = unchecked_result_keys.get();
         {
-            return Ok(trap_result);
+            let mut keys = unchecked_result_keys.borrow_mut(vm);
+            for &key in trap_result.values().iter() {
+                if !keys.insert(PropertyKey::from_value(vm, key).must()) {
+                    return vm.throw_completion(ErrorKind::TypeError, ErrorType::ProxyOwnPropertyKeysDuplicates, &[]);
+                }
+            }
         }
 
         // 10. Let extensibleTarget be ? IsExtensible(target).
         let extensible_target = target.is_extensible(vm)?;
+
+        // OPTIMIZATION: A target whose shape describes all its keys accepts any list if it is
+        //               extensible and every key is configurable. An exact match always works.
+        if target.own_property_keys_are_those_of_its_shape() {
+            let shape = target.shape();
+            if extensible_target && !shape.has_non_configurable_properties() {
+                return Ok(trap_result);
+            }
+            let keys = unchecked_result_keys.borrow();
+            if shape.property_count() as usize == keys.len() && shape.all_properties(|key, _| keys.contains(key)) {
+                return Ok(trap_result);
+            }
+        }
 
         // 11. Let targetKeys be ? target.[[OwnPropertyKeys]]().
         let target_keys = target.internal_own_property_keys(vm)?;
@@ -1176,54 +1142,38 @@ impl ProxyObject {
         // 12. Assert: targetKeys is a List of property keys.
         // 13. Assert: targetKeys contains no duplicate entries.
 
-        // 14. Let targetConfigurableKeys be a new empty List.
-        let target_configurable_keys = MarkedVec::new(vm);
-
-        // 15. Let targetNonconfigurableKeys be a new empty List.
-        let target_nonconfigurable_keys = MarkedVec::new(vm);
+        // OPTIMIZATION: Instead of making two lists and searching trapResult for each key, remove
+        //               keys from the set as we go. Read every descriptor before reporting a missing
+        //               key, giving non-configurable properties priority as in steps 19 and 21.
+        let mut missing_non_configurable = None;
+        let mut missing_configurable = None;
 
         // 16. For each element key of targetKeys, do
-        for index in 0..target_keys.len() {
-            let key = target_keys.get(index).expect("the index is in bounds");
+        for &key in target_keys.values().iter() {
             let property_key = PropertyKey::from_value(vm, key).must();
 
             // a. Let desc be ? target.[[GetOwnProperty]](key).
             let descriptor = target.internal_get_own_property(vm, &property_key)?;
+            if unchecked_result_keys.borrow_mut(vm).remove(&property_key) {
+                continue;
+            }
 
             // b. If desc is not undefined and desc.[[Configurable]] is false, then
             if descriptor.is_some_and(|descriptor| !fully_populated(descriptor.configurable)) {
-                // i. Append key as an element of targetNonconfigurableKeys.
-                target_nonconfigurable_keys.push(key);
-            }
-            // c. Else,
-            else {
-                // i. Append key as an element of targetConfigurableKeys.
-                target_configurable_keys.push(key);
+                missing_non_configurable.get_or_insert(key);
+            } else {
+                missing_configurable.get_or_insert(key);
             }
         }
-
-        // 17. If extensibleTarget is true and targetNonconfigurableKeys is empty, then
-        if extensible_target && target_nonconfigurable_keys.is_empty() {
-            // a. Return trapResult.
-            return Ok(trap_result);
-        }
-
-        // 18. Let uncheckedResultKeys be a List whose elements are the elements of trapResult.
-        let mut unchecked_result_keys = UncheckedResultKeys::new(&trap_result);
 
         // 19. For each element key of targetNonconfigurableKeys, do
-        for index in 0..target_nonconfigurable_keys.len() {
-            let key = target_nonconfigurable_keys.get(index).expect("the index is in bounds");
-
-            // a. If key is not an element of uncheckedResultKeys, throw a TypeError exception.
-            // b. Remove key from uncheckedResultKeys.
-            if !unchecked_result_keys.remove_first_matching(key) {
-                return vm.throw_completion(
-                    ErrorKind::TypeError,
-                    ErrorType::ProxyOwnPropertyKeysSkippedNonconfigurableProperty,
-                    &[&key],
-                );
-            }
+        // a. If key is not an element of uncheckedResultKeys, throw a TypeError exception.
+        if let Some(key) = missing_non_configurable {
+            return vm.throw_completion(
+                ErrorKind::TypeError,
+                ErrorType::ProxyOwnPropertyKeysSkippedNonconfigurableProperty,
+                &[&key],
+            );
         }
 
         // 20. If extensibleTarget is true, return trapResult.
@@ -1232,26 +1182,29 @@ impl ProxyObject {
         }
 
         // 21. For each element key of targetConfigurableKeys, do
-        for index in 0..target_configurable_keys.len() {
-            let key = target_configurable_keys.get(index).expect("the index is in bounds");
-
-            // a. If key is not an element of uncheckedResultKeys, throw a TypeError exception.
-            // b. Remove key from uncheckedResultKeys.
-            if !unchecked_result_keys.remove_first_matching(key) {
-                return vm.throw_completion(
-                    ErrorKind::TypeError,
-                    ErrorType::ProxyOwnPropertyKeysNonExtensibleSkippedProperty,
-                    &[&key],
-                );
-            }
+        // a. If key is not an element of uncheckedResultKeys, throw a TypeError exception.
+        if let Some(key) = missing_configurable {
+            return vm.throw_completion(
+                ErrorKind::TypeError,
+                ErrorType::ProxyOwnPropertyKeysNonExtensibleSkippedProperty,
+                &[&key],
+            );
         }
 
         // 22. If uncheckedResultKeys is not empty, throw a TypeError exception.
-        if let Some(first_unchecked_result_key) = unchecked_result_keys.first() {
+        let unchecked_result_keys = unchecked_result_keys.borrow();
+        if !unchecked_result_keys.is_empty() {
+            // NB: Report the first extra key in trap order.
+            let key = trap_result
+                .values()
+                .iter()
+                .copied()
+                .find(|&key| unchecked_result_keys.contains(&PropertyKey::from_value(vm, key).must()))
+                .expect("an unchecked key came from the trap result");
             return vm.throw_completion(
                 ErrorKind::TypeError,
                 ErrorType::ProxyOwnPropertyKeysNonExtensibleNewProperty,
-                &[&first_unchecked_result_key],
+                &[&key],
             );
         }
 
