@@ -20,6 +20,14 @@
 
                 Promise.reject("a reason that nobody handles");
 
+                const shadowHost = document.createElement("div");
+                shadowHost.attachShadow({ mode: "open" }).innerHTML = "<slot></slot>";
+                shadowHost.append(" with a text that had a slot");
+                document.body.append(shadowHost);
+                shadowHost.offsetWidth;
+                paragraph.append(shadowHost.firstChild);
+                shadowHost.remove();
+
                 internals.findInPage("paragraph");
                 internals.findInPage("");
 

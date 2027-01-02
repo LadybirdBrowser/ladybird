@@ -1,3 +1,3 @@
-afterLoad, text of a range: "A paragraph"
+afterLoad, text of a range: "A paragraph with a text that had a slot"
 afterLoad, node of an iterator: "paragraph"
 afterLoad, media query matches: true

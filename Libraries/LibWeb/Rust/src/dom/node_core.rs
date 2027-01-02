@@ -558,26 +558,14 @@ impl StyleEngineHostField {
 ///
 /// OPTIMIZATION: Only a Text node assigned to a slot, or the text node of a text control, has any of this state, so it
 ///               lives in the extras of the node, see rare_extras.rs, and every Text node is a smaller cell.
-#[derive(Trace, SnapshotInParts)]
+#[derive(Default, Trace, SnapshotInParts)]
 pub(super) struct TextCore {
     #[snapshot(refused = "a node in a shadow host")]
     assigned_slot: ElementMember,
-    /// The maximum length of the text of the form control whose value the node holds, or TEXT_NO_MAX_LENGTH for none.
+    /// The maximum length of the text of the form control whose value the node holds, if it has one.
     #[snapshot(refused = "the text of a text control")]
-    max_length: Cell<u32>,
+    max_length: Cell<Option<u32>>,
     // NB: Whether the node holds the value of a password input is NODE_IS_PASSWORD_INPUT_TEXT.
-}
-
-/// What a Text node's max_length holds where it has no maximum length.
-const TEXT_NO_MAX_LENGTH: u32 = u32::MAX;
-
-impl Default for TextCore {
-    fn default() -> Self {
-        Self {
-            assigned_slot: ElementMember::new(None),
-            max_length: Cell::new(TEXT_NO_MAX_LENGTH),
-        }
-    }
 }
 
 impl TextCore {
@@ -594,13 +582,12 @@ impl TextCore {
     /// The maximum length of the text of the form control whose value the node holds, if it has one.
     #[inline(always)]
     pub(crate) fn max_length(&self) -> Option<u32> {
-        let max_length = self.max_length.get();
-        (max_length != TEXT_NO_MAX_LENGTH).then_some(max_length)
+        self.max_length.get()
     }
 
     #[inline(always)]
     pub(crate) fn set_max_length(&self, max_length: Option<u32>) {
-        self.max_length.set(max_length.unwrap_or(TEXT_NO_MAX_LENGTH));
+        self.max_length.set(max_length);
     }
 }
 
