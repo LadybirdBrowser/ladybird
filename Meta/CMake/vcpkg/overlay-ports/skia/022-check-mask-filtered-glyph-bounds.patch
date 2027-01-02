@@ -1,0 +1,35 @@
+Backport of https://skia.googlesource.com/skia.git/+/fef85164f8f030f886f411d81bca95b50dbddcdf
+
+diff --git a/src/core/SkScalerContext.cpp b/src/core/SkScalerContext.cpp
+index 85edc26a3f..f9e2819d3d 100644
+--- a/src/core/SkScalerContext.cpp
++++ b/src/core/SkScalerContext.cpp
+@@ -619,6 +619,14 @@ void SkScalerContext::getImage(const SkGlyph& origGlyph) {
+         tmpGlyph = this->makeGlyph(origGlyph.getPackedID(), &tmpGlyphPathDataStorage);
+         fMaskFilter = std::move(mf);
+ 
++        // makeGlyph() may not be deterministic across loads, and imageSize() is 0 for
++        // both empty and too-large glyphs (which would falsely pass the storage check
++        // below). Bail out and clear origGlyph's image if tmpGlyph is empty or too large
++        if (tmpGlyph.isEmpty() || tmpGlyph.imageTooLarge()) {
++            sk_bzero(origGlyph.fImage, origGlyph.imageSize());
++            return;
++        }
++
+         // Use the origGlyph storage for the temporary unfiltered mask if it will fit.
+         if (tmpGlyph.fMaskFormat == origGlyph.fMaskFormat &&
+             tmpGlyph.imageSize() <= origGlyph.imageSize())
+@@ -689,6 +697,13 @@ void SkScalerContext::getImage(const SkGlyph& origGlyph) {
+                                               origGlyph.maskFormat());
+         SkIRect origBounds = dstMask.fBounds;
+ 
++        // If the unfiltered and the filtered bounds diverged so far that they do not
++        // overlap, there is nothing valid to copy; leave origGlyph's image cleared
++        if (!SkIRect::Intersects(srcMask.fBounds, dstMask.fBounds)) {
++            sk_bzero(origGlyph.fImage, origGlyph.imageSize());
++            return;
++        }
++
+         // Find the intersection of src and dst while updating the fImages.
+         if (srcMask.fBounds.fTop < dstMask.fBounds.fTop) {
+             int32_t topDiff = dstMask.fBounds.fTop - srcMask.fBounds.fTop;

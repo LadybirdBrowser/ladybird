@@ -30,6 +30,9 @@ vcpkg_from_github(
         019-metal-dont-keep-sampled-textures-alive.patch
         020-purge-unused-coretext-typefaces.patch
         021-metal-draw-copies-and-mipmaps.patch
+        022-check-mask-filtered-glyph-bounds.patch
+        023-check-analytic-antialiasing-bounds.patch
+        024-backport-memory-safety-fixes.patch
 )
 
 # De-vendor
