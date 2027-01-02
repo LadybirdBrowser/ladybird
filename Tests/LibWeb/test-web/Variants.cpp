@@ -188,7 +188,7 @@ void apply_variant_to_test(Test& test, String variant)
 }
 
 // https://web-platform-tests.org/writing-tests/testharness.html#variants
-ErrorOr<void> expand_tests_with_static_variants(Vector<Test>& tests, Vector<ByteString> const& skipped_tests)
+ErrorOr<void> expand_tests_with_static_variants(Vector<Test>& tests, Vector<ByteString> const& skipped_tests, ReadonlySpan<String> variants_of_tests_that_name_none)
 {
     Vector<size_t> tests_to_read;
     Vector<ErrorOr<Vector<String>>> variants_of_tests;
@@ -206,7 +206,10 @@ ErrorOr<void> expand_tests_with_static_variants(Vector<Test>& tests, Vector<Byte
             if (position >= tests_to_read.size())
                 return;
             auto index = tests_to_read[position];
-            variants_of_tests[index] = read_static_test_variants(tests[index]);
+            auto& variants = variants_of_tests[index];
+            variants = read_static_test_variants(tests[index]);
+            if (!variants_of_tests_that_name_none.is_empty() && !variants.is_error() && variants.value().is_empty())
+                variants.value() = Vector<String>(variants_of_tests_that_name_none);
         }
     };
 

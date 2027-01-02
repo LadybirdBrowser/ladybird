@@ -8,6 +8,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include "TestRunner.h"
 #include "Application.h"
 #include "Collection.h"
 #include "Debug.h"
@@ -67,12 +68,6 @@ static Vector<ByteString> s_frame_rate_capped;
 static Vector<ByteString> s_loaded_from_insecure_origin;
 static Vector<ByteString> s_loaded_under_shared_domain;
 static HashMap<WebView::ViewImplementation const*, size_t> s_current_test_index_by_view;
-
-struct TestRunContext {
-    Vector<Test>& tests;
-    size_t& tests_remaining;
-    size_t& total_tests;
-};
 
 static TestRunContext* s_run_context { nullptr };
 
@@ -542,26 +537,24 @@ pre { margin: 0; padding: 16px; font-family: ui-monospace, monospace; font-size:
     return {};
 }
 
-static void run_dump_test(TestWebView& view, TestRunContext& context, Test& test, URL::URL const& url)
+void read_expected_outcome(Test& test)
 {
-    auto test_index = test.index;
-
-    if (test.mode == TestMode::Text && !test.expectation_path.is_empty()) {
-        auto expectation_file = Core::File::open(test.expectation_path, Core::File::OpenMode::Read);
-        if (!expectation_file.is_error()) {
-            auto expectation = expectation_file.value()->read_until_eof();
-            if (!expectation.is_error()) {
-                auto expectation_view = StringView { expectation.value() }.trim("\n"sv, TrimMode::Right);
-                if (expectation_view == web_content_termination_marker)
-                    test.expected_outcome = ExpectedOutcome::WebContentTermination;
-                else if (expectation_view == web_content_crash_marker)
-                    test.expected_outcome = ExpectedOutcome::WebContentCrash;
-            }
+    auto expectation_file = Core::File::open(test.expectation_path, Core::File::OpenMode::Read);
+    if (!expectation_file.is_error()) {
+        auto expectation = expectation_file.value()->read_until_eof();
+        if (!expectation.is_error()) {
+            auto expectation_view = StringView { expectation.value() }.trim("\n"sv, TrimMode::Right);
+            if (expectation_view == web_content_termination_marker)
+                test.expected_outcome = ExpectedOutcome::WebContentTermination;
+            else if (expectation_view == web_content_crash_marker)
+                test.expected_outcome = ExpectedOutcome::WebContentCrash;
         }
     }
+}
 
-    auto handle_completed_test = [&context, test_index, url]() -> ErrorOr<TestResult> {
-        auto& test = context.tests[test_index];
+void compare_and_complete_test(TestWebView& view, Test& test, URL::URL const& url)
+{
+    auto handle_completed_test = [&test, &url]() -> ErrorOr<TestResult> {
         if (test.expectation_path.is_empty()) {
             if (test.mode != TestMode::Crash)
                 outln("{}", test.text);
@@ -602,11 +595,21 @@ static void run_dump_test(TestWebView& view, TestRunContext& context, Test& test
         return TestResult::Fail;
     };
 
-    auto on_test_complete = [&view, test_index, handle_completed_test]() {
-        if (auto result = handle_completed_test(); result.is_error())
-            view.on_test_complete({ test_index, TestResult::Fail });
-        else
-            view.on_test_complete({ test_index, result.value() });
+    if (auto result = handle_completed_test(); result.is_error())
+        view.on_test_complete({ test.index, TestResult::Fail });
+    else
+        view.on_test_complete({ test.index, result.value() });
+}
+
+static void run_dump_test(TestWebView& view, TestRunContext& context, Test& test, URL::URL const& url)
+{
+    auto test_index = test.index;
+
+    if (test.mode == TestMode::Text && !test.expectation_path.is_empty())
+        read_expected_outcome(test);
+
+    auto on_test_complete = [&view, &context, test_index, url]() {
+        compare_and_complete_test(view, context.tests[test_index], url);
     };
 
     if (test.mode == TestMode::Accessibility) {
@@ -1023,7 +1026,7 @@ static void run_screenshot_test(TestWebView& view, TestRunContext& context, Test
     view.load_from_browser_ui(url);
 }
 
-static void run_test(TestWebView& view, TestRunContext& context, size_t test_index, Application& app, TestRunCapture& test_run_capture)
+static void run_test(TestWebView& view, TestRunContext& context, size_t test_index, Application& app, TestRunCapture& test_run_capture, TestProgram const& program)
 {
     s_current_test_index_by_view.set(&view, test_index);
 
@@ -1061,8 +1064,8 @@ static void run_test(TestWebView& view, TestRunContext& context, size_t test_ind
 
     view.on_test_finish = {};
 
-    promise->when_resolved([&view, test_index, &app, &context](auto) {
-        view.reset_state_for_next_test()->when_resolved([&view, test_index, &app, &context](auto) {
+    promise->when_resolved([&view, test_index, &app, &context, &program](auto) {
+        view.reset_state_for_next_test()->when_resolved([&view, test_index, &app, &context, &program](auto) {
             auto& test = context.tests[test_index];
             test.did_start_test = true;
 
@@ -1101,26 +1104,31 @@ static void run_test(TestWebView& view, TestRunContext& context, size_t test_ind
             if (test.variant.has_value())
                 url = URL::Parser::basic_parse(*test.variant, *url).release_value();
 
-            switch (test.mode) {
-            case TestMode::Crash:
-            case TestMode::Text:
-            case TestMode::Accessibility:
-            case TestMode::Layout:
-                run_dump_test(view, context, test, *url);
-                return;
-            case TestMode::Ref:
-                run_ref_test(view, context, test, *url);
-                return;
-            case TestMode::Screenshot:
-                run_screenshot_test(view, context, test, *url);
-                return;
-            }
-
-            VERIFY_NOT_REACHED();
+            program.start_test(view, context, test, *url);
         });
     });
 
     view.load_from_browser_ui(URL::about_blank());
+}
+
+void start_web_test(TestWebView& view, TestRunContext& context, Test& test, URL::URL const& url)
+{
+    switch (test.mode) {
+    case TestMode::Crash:
+    case TestMode::Text:
+    case TestMode::Accessibility:
+    case TestMode::Layout:
+        run_dump_test(view, context, test, url);
+        return;
+    case TestMode::Ref:
+        run_ref_test(view, context, test, url);
+        return;
+    case TestMode::Screenshot:
+        run_screenshot_test(view, context, test, url);
+        return;
+    }
+
+    VERIFY_NOT_REACHED();
 }
 
 static void set_ui_callbacks_for_tests(TestWebView& view, TestRunContext& context, TestRunCapture& test_run_capture)
@@ -1249,7 +1257,7 @@ static bool ensure_page_for_test(TestWebView& view)
     return false;
 }
 
-static ErrorOr<int> run_tests(Core::AnonymousBuffer const& theme, Web::DevicePixelSize window_size)
+static ErrorOr<int> run_tests(Core::AnonymousBuffer const& theme, Web::DevicePixelSize window_size, TestProgram const& program)
 {
     auto& app = Application::the();
     auto& display = Display::the();
@@ -1275,12 +1283,7 @@ static ErrorOr<int> run_tests(Core::AnonymousBuffer const& theme, Web::DevicePix
     if (app.test_globs.is_empty())
         app.test_globs.append("*"sv);
 
-    TRY(collect_dump_tests(app, tests, ByteString::formatted("{}/Accessibility", app.test_root_path), "."sv, TestMode::Accessibility));
-    TRY(collect_dump_tests(app, tests, ByteString::formatted("{}/Layout", app.test_root_path), "."sv, TestMode::Layout));
-    TRY(collect_dump_tests(app, tests, ByteString::formatted("{}/Text", app.test_root_path), "."sv, TestMode::Text));
-    TRY(collect_ref_tests(app, tests, ByteString::formatted("{}/Ref", app.test_root_path), "."sv));
-    TRY(collect_crash_tests(app, tests, ByteString::formatted("{}/Crash", app.test_root_path), "."sv));
-    TRY(collect_screenshot_tests(app, tests, ByteString::formatted("{}/Screenshot", app.test_root_path), "."sv));
+    TRY(program.collect_tests(app, tests));
 
     tests.remove_all_matching([&](auto const& test) {
         if (test.relative_path.starts_with("Text/input/WebExtensions/"sv) != app.run_extension_tests)
@@ -1311,7 +1314,7 @@ static ErrorOr<int> run_tests(Core::AnonymousBuffer const& theme, Web::DevicePix
         }
     }
 
-    TRY(expand_tests_with_static_variants(tests, s_skipped_tests));
+    TRY(expand_tests_with_static_variants(tests, s_skipped_tests, program.variants_of_tests_that_name_none(app)));
 
     if (app.shuffle)
         shuffle(tests);
@@ -1577,7 +1580,7 @@ static ErrorOr<int> run_tests(Core::AnonymousBuffer const& theme, Web::DevicePix
                 if (s_skipped_tests.contains_slow(tests[index].input_path))
                     view->on_test_complete({ index, TestResult::Skipped });
                 else if (ensure_page_for_test(*view))
-                    run_test(*view, context, index, app, test_run_capture);
+                    run_test(*view, context, index, app, test_run_capture, program);
             });
         };
 
@@ -1674,14 +1677,12 @@ static void handle_signal(int signal)
         s_all_tests_complete->reject(Error::from_string_literal("Unexpected signal received"));
 }
 
-}
-
-ErrorOr<int> ladybird_main(Main::Arguments arguments)
+ErrorOr<int> run_tests_of_program(Main::Arguments arguments, TestProgram const& program)
 {
 #if defined(LADYBIRD_BINARY_PATH)
-    auto app = TRY(TestWeb::Application::create(arguments, LADYBIRD_BINARY_PATH));
+    auto app = TRY(Application::create(arguments, LADYBIRD_BINARY_PATH));
 #else
-    auto app = TRY(TestWeb::Application::create(arguments, OptionalNone {}));
+    auto app = TRY(Application::create(arguments, OptionalNone {}));
 #endif
     app->invocation_command_line = MUST(String::join(' ', arguments.strings));
 
@@ -1696,13 +1697,13 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         return 1;
     }
 
-    Core::EventLoop::register_signal(SIGINT, TestWeb::handle_signal);
-    Core::EventLoop::register_signal(SIGTERM, TestWeb::handle_signal);
+    Core::EventLoop::register_signal(SIGINT, handle_signal);
+    Core::EventLoop::register_signal(SIGTERM, handle_signal);
 
     auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
     auto theme = TRY(Gfx::load_system_theme(theme_path.string()));
 
-    auto const& browser_options = TestWeb::Application::browser_options();
+    auto const& browser_options = Application::browser_options();
     Web::DevicePixelSize window_size { browser_options.window_width, browser_options.window_height };
 
     app->test_root_path = TRY(FileSystem::real_path(app->test_root_path));
@@ -1715,5 +1716,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         TRY(app->load_test_extensions());
     TRY(app->create_service_worker_store());
 
-    return TestWeb::run_tests(theme, window_size);
+    return run_tests(theme, window_size, program);
+}
+
 }
