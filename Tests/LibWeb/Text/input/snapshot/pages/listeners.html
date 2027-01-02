@@ -1,0 +1,89 @@
+<!doctype html>
+<html>
+    <head>
+        <meta charset="utf-8" />
+        <title>Listeners</title>
+    </head>
+    <body onresize="log.push('resize of the body')">
+        <div id="outer">
+            <div id="inner" onclick="log.push(`attribute of ${this.id}, ${event.type}`)"></div>
+        </div>
+        <p id="without" onclick="log.push('not any more')"></p>
+        <script>
+            const log = [];
+            const says = text => () => void log.push(text);
+            const prevents = event => event.preventDefault();
+            const object = { handleEvent: () => log.push("object") };
+            const removable = says("removable");
+            const ofClicks = new AbortController(),
+                ofAborts = new AbortController(),
+                aborted = new AbortController(),
+                reason = { text: "reason" };
+            const signal = new AbortController().signal;
+            function beforeSave() {
+                inner.addEventListener("click", says("first"));
+                inner.addEventListener("click", says("once"), { once: true });
+                inner.addEventListener("click", object);
+                inner.addEventListener("click", says("until the signal"), { signal: ofClicks.signal });
+                outer.addEventListener("click", says("capture"), true);
+                outer.addEventListener("click", removable);
+                outer.onclick = says("handler that was replaced");
+                outer.addEventListener("click", says("after the handler"));
+                outer.onclick = says("handler");
+                without.onclick = null;
+                document.addEventListener("click", says("document"), { signal: ofClicks.signal });
+                addEventListener("click", says("window"));
+                onclick = says("handler of the window");
+
+                inner.addEventListener("wheel", prevents, { passive: true });
+                outer.addEventListener("wheel", prevents, { passive: false });
+                document.addEventListener("wheel", prevents);
+
+                ofClicks.expando = "of a controller";
+                signal.expando = "of a signal";
+                signal.onabort = says("handler of a signal");
+                signal.addEventListener("abort", says("listener of a signal"), { signal: ofAborts.signal });
+                aborted.abort(reason);
+            }
+            const logOf = (target, type) => {
+                target.dispatchEvent(new Event(type, { bubbles: true }));
+                return log.splice(0);
+            };
+            const isPrevented = target => !target.dispatchEvent(new WheelEvent("wheel", { cancelable: true }));
+            function afterLoad() {
+                const result = {
+                    click: logOf(inner, "click"),
+                    "second click": logOf(inner, "click"),
+                    "handlers of attributes": [
+                        without.onclick,
+                        without.hasAttribute("onclick"),
+                        `${inner.onclick}`,
+                        onresize === document.body.onresize,
+                    ],
+                    "resize of the window": logOf(window, "resize"),
+                    "prevented wheel events": [inner, outer, document].map(isPrevented),
+                    signals: [
+                        ofClicks.expando,
+                        signal.expando,
+                        signal.aborted,
+                        aborted.signal.aborted,
+                        aborted.signal.reason === reason,
+                    ],
+                    "event for a signal": logOf(signal, "abort"),
+                };
+                outer.removeEventListener("click", removable);
+                result["click after removing a listener"] = logOf(inner, "click");
+                ofClicks.abort("done");
+                ofAborts.abort();
+                result["click after aborting"] = logOf(inner, "click");
+                result["event for a signal after aborting"] = logOf(signal, "abort");
+                result["reason of the signal"] = ofClicks.signal.reason;
+                outer.onclick = null;
+                result["click without the handler"] = logOf(inner, "click");
+                return result;
+            }
+        </script>
+        <script src="../../include.js"></script>
+        <script src="saved-page.js"></script>
+    </body>
+</html>

@@ -1,0 +1,104 @@
+<!doctype quirks>
+<html lang="en">
+    <head>
+        <title>Nodes</title>
+    </head>
+    <body class="a b" data-kind="body">
+        <!-- a comment -->
+        <div id="box" style="width: 100; color: green" contenteditable="true"><span>in the box</span></div>
+        <p>A <a id="link" href="http://example.com/page?query#fragment" rel="nofollow noopener">link</a></p>
+        <table>
+            <tr>
+                <td>1</td>
+                <td>2</td>
+            </tr>
+        </table>
+        <script>
+            // A page in quirks mode has a width without a unit, so its mode has to be back before its attributes.
+            const ofWeakMap = new WeakMap();
+            const held = {};
+            function beforeSave() {
+                // What scripts put on the object of a node stays with the node, also if no script holds the object.
+                box.expando = "of an element";
+                box.firstChild.firstChild.expando = "of a text";
+                ofWeakMap.set(box, "by an element");
+
+                // So does what they put on the objects that attributes of a node return.
+                box.style.expando = "of style";
+                box.childNodes.expando = "of childNodes";
+                link.relList.expando = "of relList";
+                document.body.classList.expando = "of classList";
+                document.body.attributes.expando = "of attributes";
+                document.body.dataset.added = "of dataset";
+                document.links.expando = "of links";
+                document.implementation.expando = "of implementation";
+                document.querySelector("table").rows.expando = "of rows";
+
+                held.children = document.body.children;
+                held.cells = document.querySelector("tr").cells;
+                held.style = document.querySelector("p").style;
+
+                held.detached = document.createElement("section");
+                held.detached.append("text", document.createComment("comment"), document.createElement("br"));
+                held.ofOtherNamespace = document.createElementNS("urn:test", "prefix:name");
+                held.ofOtherNamespace.setAttributeNS("urn:attribute", "a:b", "c");
+                held.lastChildOfFragment = document.createDocumentFragment().appendChild(document.createElement("i"));
+                held.instruction = document.createProcessingInstruction("target", "data");
+                link.search = "?changed";
+                Object.freeze(link);
+            }
+            function afterLoad() {
+                const { children, cells, style, detached, ofOtherNamespace, lastChildOfFragment, instruction } = held;
+                const result = {
+                    mode: document.compatMode,
+                    "width without a unit": getComputedStyle(box).width,
+                    expandos: [box.expando, box.firstChild.firstChild.expando, ofWeakMap.get(box)],
+                    "expandos of what attributes return": [
+                        box.style.expando,
+                        box.childNodes.expando,
+                        link.relList.expando,
+                        document.body.classList.expando,
+                        document.body.attributes.expando,
+                        document.body.dataset.added,
+                        document.links.expando,
+                        document.implementation.expando,
+                        document.querySelector("table").rows.expando,
+                    ],
+                    "what attributes return": [
+                        children === document.body.children,
+                        cells === document.querySelector("tr").cells,
+                        style === document.querySelector("p").style,
+                    ],
+                    link: [link.pathname, link.search, link.hash, link.relList.length, Object.isFrozen(link)],
+                    editable: [box.isContentEditable, box.firstChild.isContentEditable, link.isContentEditable],
+                    "detached tree": [detached.outerHTML, detached.parentNode, detached.ownerDocument === document],
+                    "of another namespace": [
+                        ofOtherNamespace.outerHTML,
+                        ofOtherNamespace.namespaceURI,
+                        ofOtherNamespace.constructor.name,
+                        ofOtherNamespace.getAttributeNS("urn:attribute", "b"),
+                    ],
+                    fragment: [lastChildOfFragment.parentNode.nodeName, lastChildOfFragment.parentNode.childNodes.length],
+                    instruction: [instruction.target, instruction.data],
+                };
+                // The objects follow the nodes on.
+                const numberOfChildren = children.length;
+                document.body.append(detached);
+                document.querySelector("tr").append(document.createElement("td"));
+                style.color = "blue";
+                document.body.classList.add("c");
+                document.body.dataset.kind = "changed";
+                result["after a change"] = [
+                    children.length - numberOfChildren,
+                    cells.length,
+                    document.querySelector("p").getAttribute("style"),
+                    document.body.className,
+                    document.body.getAttribute("data-kind"),
+                ];
+                return result;
+            }
+        </script>
+        <script src="../../include.js"></script>
+        <script src="saved-page.js"></script>
+    </body>
+</html>
