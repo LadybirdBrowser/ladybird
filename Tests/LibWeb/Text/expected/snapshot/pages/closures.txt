@@ -1,0 +1,18 @@
+afterLoad, said: ["[\"body\",\"function var\",\"parameter\"]","\"parameterglobal let\"","\"block\"","\"inner1\"","[\"block in block\",1]","[0,\"head\",0]","[1,\"head\",2]","[2,\"head\",4]","\"of a\"","\"of b\"","\"in a\"","\"caught\"","\"simplesimple\"","\"switch\"","\"function\"","0","\"1/this of makeAll\"","undefined","\"labelled\"","\"made by evalbeside an eval\"","\"of the objectbeside with\""]
+afterLoad, touch: [["body!","function var?"],["body!!","function var??"]]
+afterLoad, recursion: 5
+afterLoad, run: ["beside an eval",3,2,3,"string","beside an eval"]
+afterLoad, x: "global let"
+afterLoad, v: "global var"
+afterLoad, y: "global letof the object"
+afterLoad, dynamic: [[12,4,"function"],[13,4,"function"]]
+afterLoad, base: [3,3,9,11,true,false,2,["global let",2]]
+afterLoad, derived: [["field",3],"of Derived3","Derived","of Derived1",3]
+afterLoad, later: ["class in arrowclass in arrow","class in arrowclass in arrow"]
+afterLoad, bound: ["bound",1,2]
+afterLoad, site: [true,"a,b"]
+afterLoad, method: true
+afterLoad, counters: [2,4,8,8,10]
+afterLoad, attribute: "of p function"
+afterLoad, names: ["","","Base",1,"n1","bound "]
+afterLoad, text: ["() => x",849]

@@ -1,0 +1,198 @@
+<!doctype html>
+<html>
+    <head>
+        <meta charset="utf-8" />
+        <title>Paused functions</title>
+    </head>
+    <body>
+        <p id="p">0</p>
+        <script>
+            // Functions that wait in the middle of everything that keeps something in a register.
+            const log = [];
+            let open;
+            const gate = new Promise(resolve => (open = resolve));
+            const say = (name, value) =>
+                log.push(name + ": " + (typeof value === "string" ? value : JSON.stringify(value)));
+            (async () => {
+                let sum = 0;
+                for (const n of [1, 2, 3]) {
+                    const before = sum;
+                    sum += n + (await gate);
+                    say("array", [n, before, sum]);
+                }
+            })();
+            (async () => {
+                for (const [k, v] of new Map([
+                    ["a", 1],
+                    ["b", 2],
+                ])) {
+                    say("map", [k, v, await gate]);
+                }
+            })();
+            (async () => {
+                const from = { one: 1, two: 2, gone: 3 };
+                for (const key in from) {
+                    if (key === "one") delete from.gone;
+                    say("in", [key, await gate]);
+                }
+            })();
+            (async () => {
+                for (let i = 0; i < 3; ++i) {
+                    const f = () => i++;
+                    await gate;
+                    f();
+                    say("closure of a loop", i);
+                }
+            })();
+            (async () => {
+                try {
+                    try {
+                        await gate;
+                        throw new Error("inside");
+                    } finally {
+                        say("finally", await gate);
+                    }
+                } catch (e) {
+                    say("caught", e.message);
+                }
+            })();
+            (async () => {
+                const [a, b = await gate, ...rest] = new Set([1, undefined, 3, 4]);
+                say("destructured", [a, b, rest]);
+            })();
+            (async () => {
+                const o = { a: 1, b: await gate, [await gate]: "computed", ...{ c: 3 } };
+                o.a += await gate;
+                say("literal", o);
+            })();
+            (async () => {
+                const text = `${1}-${await gate}-${2}`;
+                say("template", [text, [0, ...[1, 2], await gate], Math.max(5, await gate, 7)]);
+            })();
+            (async () => {
+                using x = {
+                    [Symbol.dispose]() {
+                        say("disposed", "x");
+                    },
+                };
+                {
+                    await using y = {
+                        async [Symbol.asyncDispose]() {
+                            say("disposed", "y");
+                        },
+                    };
+                    await gate;
+                }
+                say("scope", await gate);
+            })();
+            (async function named(p, q = 2) {
+                arguments[0] = "changed";
+                await gate;
+                say("arguments", [p, q, arguments.length, arguments[0], typeof named, this === window]);
+            })("given");
+            (async function sloppy(p) {
+                p = "assigned";
+                await gate;
+                say("mapped arguments", [arguments[0], p]);
+            })("given", "more");
+            (async (...rest) => {
+                await gate;
+                say("rest", rest);
+            })(1, 2, 3);
+            class K {
+                #n = 5;
+                async wait() {
+                    await gate;
+                    return this.#n++ + (await gate);
+                }
+                static async *each() {
+                    for (const n of [1, 2]) yield n + (await gate);
+                }
+            }
+            const k = new K();
+            k.wait().then(v => say("private", v));
+            K.each()
+                .next()
+                .then(v => say("async generator", v));
+            (async () => {
+                let block = "outer";
+                {
+                    let block = "inner";
+                    {
+                        let other = 1;
+                        const f = () => [block, other++];
+                        await gate;
+                        say("blocks", [f(), f()]);
+                    }
+                }
+                say("after blocks", block);
+            })();
+            (async () => {
+                switch (await gate) {
+                    case 10:
+                        let chosen = "ten";
+                        await gate;
+                        say("switch", chosen);
+                }
+                label: for (const a of [1, 2])
+                    for (const b of [1, 2]) {
+                        await gate;
+                        if (b === 2) continue label;
+                        say("labelled", [a, b]);
+                    }
+            })();
+            function* counter(from) {
+                let n = from;
+                try {
+                    while (true) {
+                        const got = yield n++;
+                        if (got) n = got;
+                    }
+                } finally {
+                    say("closed", n);
+                }
+            }
+            const running = counter(5);
+            running.next();
+            running.next();
+            const inLoop = (function* () {
+                for (const x of [1, 2, 3]) for (let i = 0; i < 2; ++i) yield [x, i];
+            })();
+            inLoop.next();
+            inLoop.next();
+            inLoop.next();
+            const unstarted = counter(100),
+                delegating = (function* () {
+                    yield* counter(1);
+                })();
+            delegating.next();
+            const helper = [1, 2, 3, 4]
+                .values()
+                .filter(n => n % 2)
+                .map(n => n * 10);
+            helper.next();
+            const both = Array.fromAsync(
+                (async function* () {
+                    yield 1;
+                    yield await gate;
+                })()
+            );
+            both.then(v => say("fromAsync", v));
+            window.afterLoad = () => {
+                open(10);
+                return {
+                    running: [running.next(), running.next(50), running.return(7), running.next()],
+                    loop: [...inLoop],
+                    unstarted: [unstarted.next(), unstarted.next()],
+                    delegating: delegating.next(),
+                    helper: [...helper],
+                    log: [...log],
+                };
+            };
+            window.later = () => log;
+            window.evenLater = () => log.length;
+        </script>
+        <script src="../../include.js"></script>
+        <script src="saved-page.js"></script>
+    </body>
+</html>
