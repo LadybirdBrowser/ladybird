@@ -37,6 +37,15 @@ if (WIN32)
     ladybird_windows_bin(test-web CONSOLE)
 endif()
 
+if (NOT BUILD_BROWSER_TESTS_ONLY)
+    add_executable(test-page-snapshots PageSnapshotTest.cpp test-page-snapshots.cpp)
+    target_link_libraries(test-page-snapshots PRIVATE test-web-runner)
+    add_dependencies(test-page-snapshots ladybird_build_resource_files ladybird_python_environment ${ladybird_helper_processes})
+    if (WIN32)
+        ladybird_windows_bin(test-page-snapshots CONSOLE)
+    endif()
+endif()
+
 if (BUILD_TESTING)
     ladybird_python_test(test-history-rate-limit-reset.py
         PYTHON_EXECUTABLE "${LADYBIRD_TEST_PYTHON}" ARGS $<TARGET_FILE:test-web>)
@@ -65,8 +74,22 @@ if (BUILD_TESTING)
         NAME LibWebPageSnapshots
         COMMAND $<TARGET_FILE:test-web> --per-test-timeout 120
             --run-page-snapshot-tests -f "Text/input/snapshot/*"
-            --results-dir test-dumps/page-snapshot-results
+            --results-dir test-dumps/old-page-snapshot-results
     )
+
+    if (NOT BUILD_BROWSER_TESTS_ONLY)
+        add_test(
+            NAME PageSnapshots
+            COMMAND $<TARGET_FILE:test-page-snapshots> --per-test-timeout 120
+                --results-dir test-dumps/page-snapshot-results
+        )
+        set_tests_properties(PageSnapshots PROPERTIES
+            ENVIRONMENT LADYBIRD_SOURCE_DIR=${LADYBIRD_SOURCE_DIR}
+            RUN_SERIAL TRUE)
+        if (NOT WIN32)
+            set_tests_properties(PageSnapshots PROPERTIES TIMEOUT_SIGNAL_NAME SIGTERM)
+        endif()
+    endif()
 
     add_test(
         NAME LibWebUIProcessSessionHistory
