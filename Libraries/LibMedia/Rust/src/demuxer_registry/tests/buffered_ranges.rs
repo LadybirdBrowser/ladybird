@@ -80,6 +80,10 @@ fn expect_valid_ranges(ranges: &TimeRanges) {
     }
 }
 
+fn webm_vorbis_duration(packet_count: i64) -> Duration {
+    Duration::from_nanoseconds(packet_count * Duration::from_time_units(1024, 1, 44100).to_nanoseconds())
+}
+
 fn expect_complete_file_is_fully_buffered(fixture: &Fixture) {
     eprintln!("-- '{}' fully buffered --", fixture.path);
 
@@ -92,7 +96,12 @@ fn expect_complete_file_is_fully_buffered(fixture: &Fixture) {
     expect_valid_ranges(&ranges);
     assert_eq!(ranges.size(), 1);
     assert_eq!(ranges[0].start, Duration::zero());
-    assert!(ranges[0].end >= duration - Duration::from_microseconds(5));
+    if fixture.path == "buffered-ranges/tone_vorbis.webm" {
+        // The container duration is rounded to milliseconds.
+        assert_eq!(ranges[0].end, webm_vorbis_duration(5169));
+    } else {
+        assert!(ranges[0].end >= duration - Duration::from_microseconds(5));
+    }
 }
 
 fn expect_disjoint_byte_ranges_produce_disjoint_time_ranges(fixture: &Fixture) {
@@ -192,12 +201,12 @@ fn fixtures() -> [Fixture; 8] {
             path: "buffered-ranges/tone_vorbis.webm",
             first_split: SplitPoint::new(
                 256 * KIB,
-                Duration::from_milliseconds(71_866) + Duration::from_time_units(1024, 1, 44100),
+                webm_vorbis_duration(3096),
                 Duration::from_milliseconds(74_884),
             ),
             second_split: SplitPoint::new(
                 320 * KIB,
-                Duration::from_milliseconds(90_116) + Duration::from_time_units(1024, 1, 44100),
+                Duration::from_milliseconds(74_884) + webm_vorbis_duration(657),
                 Duration::from_milliseconds(94_853),
             ),
         },

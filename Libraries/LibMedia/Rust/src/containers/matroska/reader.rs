@@ -73,14 +73,14 @@ struct BufferedTrack {
 
 impl BufferedTrack {
     fn extend_to_block_end(&mut self, cursor: &mut dyn MediaStreamCursor, block: &Block) {
-        let duration = self
+        let end = self
             .frame_reader
-            .buffered_duration(&mut Streamer::new(cursor), block)
+            .buffered_block_end(&mut Streamer::new(cursor), block)
             .unwrap_or_else(|_| {
                 self.frame_reader.reset();
-                block.duration().unwrap_or(Duration::zero())
+                block.timestamp().unwrap() + block.duration().unwrap_or(Duration::zero())
             });
-        self.interval.end = self.interval.end.max(block.timestamp().unwrap() + duration);
+        self.interval.end = self.interval.end.max(end);
     }
 }
 
@@ -1710,7 +1710,7 @@ impl Reader {
                             frame_reader: BlockFrameReader::new(entry.clone(), iterator.timestamp_precision()),
                             last_block: None,
                         });
-                    if track.frame_reader.needs_packet_history() {
+                    if entry.track_type() == TrackType::Audio {
                         track.extend_to_block_end(cursor, &block);
                     } else if let Some(duration) = block.duration() {
                         track.interval.end = track.interval.end.max(timestamp + duration);

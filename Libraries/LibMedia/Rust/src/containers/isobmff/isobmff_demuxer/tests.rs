@@ -2299,6 +2299,16 @@ fn an_audio_track_naming_twice_its_timescale_is_described_as_high_efficiency() {
 }
 
 #[test]
+fn a_short_video_edit_does_not_truncate_the_reported_track_duration() {
+    let mut data = read_test_file("./avc.mp4");
+    let edit = data.windows(4).position(|name| name == b"elst").unwrap();
+    patch_u32(&mut data, edit + 12, 1000);
+    let demuxer = create_demuxer(IncrementallyPopulatedStream::create_from_data(&data));
+    let (track, _) = video_track_reader(&demuxer);
+    assert_eq!(demuxer.duration_of_track(&track).unwrap(), Duration::from_seconds(2));
+}
+
+#[test]
 fn avc_mp4_demuxes_to_the_reference_values() {
     let data = read_test_file("./avc.mp4");
     let demuxer = create_demuxer(IncrementallyPopulatedStream::create_from_data(&data));
@@ -2388,6 +2398,25 @@ fn seeking_to_zero_keeps_the_aac_priming_packet() {
     let after_seek = reader.get_next_sample_for_track().unwrap();
     assert_eq!(after_seek.data(), first.data());
     assert_eq!(after_seek.presentation_timestamp().to_time_units(1, 44100), -1024);
+}
+
+#[test]
+fn truncated_roll_group_headers_are_rejected_before_reading_the_next_box() {
+    let mut bytes = read_test_file("aac-priming.m4a");
+    let movie = bytes.windows(4).position(|name| name == b"moov").unwrap() - 4;
+    for name in [b"sbgp", b"sgpd"] {
+        let group = bytes.windows(4).position(|tag| tag == name).unwrap();
+        for (version, size) in [(0, 16), (1, 16), (1, 20)] {
+            patch_u32(&mut bytes, group - 4, size);
+            bytes[group + 4] = version;
+            let mut cursor = ReadonlyBytesCursor::new(&bytes[movie..]);
+            let mut streamer = Streamer::new(&mut cursor);
+            let header = Reader::read_box_header(&mut streamer).unwrap();
+            let error = Reader::parse_movie_box(&mut streamer, &header).err().unwrap();
+            assert_eq!(error.category(), DecoderErrorCategory::Corrupted);
+            assert!(movie + streamer.position() <= group - 4 + size as usize);
+        }
+    }
 }
 
 #[test]

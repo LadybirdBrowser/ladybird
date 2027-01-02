@@ -109,7 +109,7 @@ impl ISOBMFFDemuxer {
             ..Durations::default()
         };
         for (id, track) in movie.tracks.iter() {
-            let duration = track.edit_duration_as_time(movie.timescale).unwrap_or_else(|| {
+            let duration = track.audio_edit_end(movie.timescale).unwrap_or_else(|| {
                 Duration::from_time_units(
                     ak::math::clamp_to::<i64, _>(track.duration.unwrap_or(0)),
                     1,
@@ -180,7 +180,7 @@ impl ISOBMFFDemuxer {
                     }
                     let mut buffered = TimeRanges::default();
                     let mut duration = Duration::zero();
-                    let edit_end = track.edit_duration_as_time(movie.timescale).unwrap_or(Duration::max());
+                    let edit_end = track.audio_edit_end(movie.timescale).unwrap_or(Duration::max());
                     let iterator = SampleIterator::create(&movie, id, movie_end);
                     // Available samples from a sync sample onward in decode order are playable through their latest
                     // end.
@@ -454,15 +454,12 @@ impl Demuxer for ISOBMFFDemuxer {
             cursor,
             iterator,
             pending_sample: None,
-            audio_edit_end: if track.r#type() == TrackType::Audio {
-                self.movie
-                    .tracks
-                    .get(track.identifier() as u32)
-                    .unwrap()
-                    .edit_duration_as_time(self.movie.timescale)
-            } else {
-                None
-            },
+            audio_edit_end: self
+                .movie
+                .tracks
+                .get(track.identifier() as u32)
+                .unwrap()
+                .audio_edit_end(self.movie.timescale),
             last_keyframe_decode_timestamp: None,
             description_index: None,
             control,

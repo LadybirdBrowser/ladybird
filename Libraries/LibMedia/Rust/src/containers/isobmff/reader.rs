@@ -721,6 +721,10 @@ impl Reader {
         if full_box.version > 1 || streamer.read_four_cc()? != FourCC::from_characters(b"roll") {
             return Ok(());
         }
+        let header_size = if full_box.version == 1 { 16 } else { 12 };
+        if header.content_size.unwrap() < header_size {
+            return Err(DecoderError::corrupted("Roll group box is smaller than its header"));
+        }
         if header.r#type == SAMPLE_TO_GROUP_BOX {
             if full_box.version == 1 {
                 streamer.skip(4)?; // grouping_type_parameter

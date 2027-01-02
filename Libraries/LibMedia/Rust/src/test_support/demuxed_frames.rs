@@ -146,6 +146,7 @@ pub fn expect_an_aborted_read_to_resume_with_its_frame(
 
 pub fn expect_a_seek_to_find_the_frame_holding_a_timestamp(demuxer: &dyn Demuxer, target: Duration) {
     let (_, mut reader) = audio_track(demuxer);
+    let first_timestamp = reader.get_next_sample_for_track().unwrap().presentation_timestamp();
     assert_eq!(
         reader
             .seek_to_most_recent_keyframe(target, DemuxerSeekOptions::None)
@@ -164,8 +165,7 @@ pub fn expect_a_seek_to_find_the_frame_holding_a_timestamp(demuxer: &dyn Demuxer
             .unwrap(),
         DemuxerSeekResult::MovedPosition
     );
-    assert_eq!(
-        reader.get_next_sample_for_track().unwrap().presented_start_timestamp(),
-        Duration::zero()
-    );
+    let first = reader.get_next_sample_for_track().unwrap();
+    assert_eq!(first.presentation_timestamp(), first_timestamp);
+    assert_eq!(first.presented_start_timestamp(), Duration::zero());
 }
