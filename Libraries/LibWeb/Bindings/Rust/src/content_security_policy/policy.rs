@@ -76,6 +76,8 @@ pub struct Policy<'a> {
     /// The UTF-8 text that the policy was parsed from, which stands in for its serialization.
     pre_parsed_policy_string: ak::Span<'a, u8>,
     pub(crate) disposition: SecurityPolicyViolationEventDisposition,
+    /// Whether the policy's source is "meta", https://w3c.github.io/webappsec-csp/#policy-source
+    pub(crate) is_of_meta_element: bool,
 }
 
 impl Policy<'_> {
@@ -122,29 +124,31 @@ pub(crate) fn find_map_policy<R>(
 /// Runs the steps with each policy of the CSP list of the global object of the element's node document, in order.
 /// OPTIMIZATION: This asks LibWeb once, where getting the settings object first would ask it twice. Few documents have a
 ///               policy, and those that have none ask for every inline event handler that the parser sets.
-pub(crate) fn for_each_policy_of_node_document(element: &CppElement, mut steps: impl FnMut(&Policy<'_>)) {
+pub(crate) fn for_each_policy_of_node_document(element: &CppElement, steps: impl FnMut(&Policy<'_>)) {
+    // SAFETY: The element is live.
+    unsafe { for_each_policy_of_document_of(element.as_ptr(), steps) };
+}
+
+/// Runs the steps with each policy of the CSP list of the document's global object, in order.
+pub(crate) fn for_each_policy_of_document(document: &CppDocument, steps: impl FnMut(&Policy<'_>)) {
+    // SAFETY: The document is live.
+    unsafe { for_each_policy_of_document_of(document.as_ptr(), steps) };
+}
+
+/// # Safety
+///
+/// `node` must be a live Node.
+unsafe fn for_each_policy_of_document_of(node: *mut c_void, mut steps: impl FnMut(&Policy<'_>)) {
     find_map_lent_policy(
-        // SAFETY: The element is live, and the context and the callback belong together.
+        // SAFETY: The node is live, and the context and the callback belong together.
         |context, on_policy| unsafe {
-            web_content_security_policy_for_each_policy_of_node_document(element.as_ptr(), context, on_policy);
+            web_content_security_policy_for_each_policy_of_node_document(node, context, on_policy);
         },
         |policy| {
             steps(policy);
             None::<()>
         },
     );
-}
-
-/// Whether a Content Security Policy is enforced or monitored for the document.
-pub(crate) fn document_has_policies(document: &CppDocument) -> bool {
-    find_map_lent_policy(
-        // SAFETY: The document is live, and the context and the callback belong together.
-        |context, on_policy| unsafe {
-            web_content_security_policy_for_each_policy_of_node_document(document.as_ptr(), context, on_policy);
-        },
-        |_| Some(()),
-    )
-    .is_some()
 }
 
 /// find_map_policy(), given the call that lends the policies.

@@ -1,0 +1,79 @@
+<!doctype html>
+<script src="../../Text/input/include.js"></script>
+<script>
+    window.isReadyFor = () => false;
+    addEventListener("DOMContentLoaded", async () => {
+        const server = httpTestServer().withEchoScope(location.hostname);
+        const sheet = (path, color, headers = {}) =>
+            server.createEcho("GET", path, {
+                status: 200,
+                headers: { "Content-Type": "text/css", "Cache-Control": "no-store", ...headers },
+                body: `.${path.match(/[\w-]+(?=\.css)/)[0]} { color: ${color}; background-image: url("image.png"); }`,
+            });
+        const otherOrigin = url => {
+            const other = new URL(url);
+            other.hostname = other.hostname === "127.0.0.1" ? "localhost" : "127.0.0.1";
+            return other.href;
+        };
+        const moved = await sheet("/folder/moved.css", "rgb(1, 2, 3)");
+        const redirect = await server.createEcho("GET", "/redirect.css", { status: 302, headers: { Location: moved } });
+        const opaque = otherOrigin(await sheet("/opaque.css", "rgb(4, 5, 6)"));
+        const shared = otherOrigin(await sheet("/shared.css", "rgb(7, 8, 9)", { "Access-Control-Allow-Origin": "*" }));
+        const failed = await server.createEcho("GET", "/failed.css", { status: 404, headers: {} });
+        const countURLs = [moved, opaque, shared, failed].map(url => server.recordedRequestCountURL(url));
+        const body = `<!doctype html>
+            <link rel="stylesheet" href="${redirect}">
+            <link rel="stylesheet" href="${opaque}">
+            <link rel="stylesheet" crossorigin href="${shared}">
+            <link rel="stylesheet" href="${failed}">
+            <div hidden class="moved"></div>
+            <div hidden class="opaque"></div>
+            <div hidden class="shared"></div>
+            <script>
+                let requests;
+
+                async function countRequests(url) {
+                    const response = await fetch(url, { cache: "no-store" });
+                    return response.json();
+                }
+
+                function afterLoad() {
+                    Promise.all(${JSON.stringify(countURLs)}.map(countRequests)).then(counts => (requests = counts));
+                    const result = {};
+                    for (const element of document.querySelectorAll("div")) {
+                        const { color, backgroundImage } = getComputedStyle(element);
+                        const image = new URL(backgroundImage.slice('url("'.length, -'")'.length));
+                        const isOfOtherOrigin = image.origin !== location.origin;
+                        result["style of " + element.className] = [
+                            color,
+                            image.pathname.match(/(folder\\/)?image.png$/)[0],
+                            isOfOtherOrigin ? "from another origin" : "from the origin of the page",
+                        ];
+                    }
+                    for (const sheet of document.styleSheets) {
+                        let rules;
+                        try {
+                            rules = sheet.cssRules.length;
+                        } catch ({ name }) {
+                            rules = name;
+                        }
+                        result["rules of " + sheet.href.match(/[^/]+$/)[0]] = rules;
+                    }
+                    return result;
+                }
+
+                function isReadyFor(step) {
+                    return step !== "later" || requests !== undefined;
+                }
+
+                function later() {
+                    return { requests };
+                }
+            <\/script>`;
+        location = await server.createEcho("GET", "/page-with-sheets", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body,
+        });
+    });
+</script>

@@ -30,6 +30,13 @@
             const worker = new Worker("data:text/javascript,");
             return () => worker.terminate();
         },
+        "a meter that has lost its range": () => {
+            const meter = document.body.appendChild(document.createElement("meter"));
+            meter.value = 0.5;
+            // The bar keeps the width that it had.
+            meter.max = 0;
+            return () => meter.remove();
+        },
         "a media element": () => {
             let audio = new Audio();
             return () => (audio = null);

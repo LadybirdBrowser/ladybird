@@ -22,9 +22,9 @@ use libweb_rust::html::meta::referrer_policy_follows_from_meta_elements;
 
 use super::listeners::SavedListeners;
 use super::nodes::{self, SavedTree};
+use super::policies::{SavedPolicy, expect_policies, policies_of, refuse_policies_of_meta_elements};
 use super::{PageLoader, PageWriter, SavedCell, Stage, kind_of};
 use crate::bindings::world::on_main_thread;
-use crate::content_security_policy::policy::document_has_policies;
 use crate::html::custom_element_registry::registry_of;
 use crate::html::preload_entry::refuse_preloaded_resources;
 use crate::html::shared_responses::refuse_responses_that_requests_wait_for;
@@ -47,6 +47,8 @@ struct SavedDocument {
     /// The page hears if this has changed while it was in its file.
     #[snapshot("had system focus")]
     had_system_focus: bool,
+    #[snapshot("policies")]
+    policies: Vec<SavedPolicy>,
     #[snapshot("tree")]
     tree: SavedTree,
     #[snapshot("listeners")]
@@ -79,9 +81,7 @@ impl SavedCell for SavedDocument {
                 writer.refuse(CStr::from_ptr(refused).to_string_lossy());
             }
         }
-        if document_has_policies(&page.document) {
-            writer.refuse("a Content Security Policy");
-        }
+        refuse_policies_of_meta_elements(&page.document, writer);
         let referrer_policy = page.document.policy_container().referrer_policy();
         if !referrer_policy_follows_from_meta_elements(cx, document.cell(), referrer_policy) {
             writer.refuse("a referrer policy that the meta elements don't give again");
@@ -108,6 +108,7 @@ impl SavedCell for SavedDocument {
             head: DocumentHead::of(on_main_thread(page.vm), document.cell()),
             times: DocumentTimes::of(on_main_thread(page.vm), document.cell(), clock()),
             had_system_focus: page.document.page().had_system_focus_when_frozen(),
+            policies: policies_of(&page.document),
             tree: SavedTree::of(document),
             listeners: SavedListeners::of(NonNull::from(document.cell()).cast()),
         }
@@ -120,6 +121,7 @@ impl SavedCell for SavedDocument {
 
     fn restore(self, document: NodeRef, page: &PageLoader<'_>) -> Result<(), Refusal> {
         let Self { head, times, .. } = self;
+        expect_policies(&self.policies, &page.document)?;
         page.document
             .page()
             .set_had_system_focus_when_frozen(self.had_system_focus);

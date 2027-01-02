@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="why-page-cannot-be-saved.js"></script>
+<script>
+    const element = (name, attributes) => Object.assign(document.createElement(name), attributes);
+    const linkTo = text => element("link", { rel: "stylesheet", href: `data:text/css,${text}` });
+    const icon =
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+
+    // Each has an element in the page and does something with it once its sheet is there.
+    const reasons = {
+        "a link that keeps its style sheet while it is disabled": [linkTo("i {}"), link => (link.disabled = true)],
+        "a CSSStyleSheet object": [linkTo("b {}"), link => void link.sheet],
+        "a style sheet whose rules script has looked at": [
+            element("style", { textContent: "u {}" }),
+            style => style.sheet.cssRules[0].style.setProperty("color", "red"),
+        ],
+        "an @import rule": [linkTo("@import 'data:text/css,s {}';")],
+        "an icon": [element("link", { rel: "icon", href: icon })],
+    };
+
+    async function waitUntilPageCannotBeSavedFor(reason, limit) {
+        while (!(await whyPageCannotBeSaved(limit)).includes(reason)) await timeout(10);
+        println(reason);
+    }
+
+    promiseTest(async () => {
+        for (const [reason, [element, change]] of Object.entries(reasons)) {
+            const isLoaded = new Promise(resolve => (element.onload = resolve));
+            document.head.append(element);
+            if (change) {
+                await isLoaded;
+                change(element);
+            }
+            await waitUntilPageCannotBeSavedFor(reason);
+            element.remove();
+        }
+
+        const server = httpTestServer().withEchoScope(`slow-sheet-${internals.webContentProcessId()}-${Date.now()}`);
+        const href = await server.createEcho("GET", "/slow.css", { status: 200, headers: {}, delay_ms: 60000 });
+        const link = element("link", { rel: "stylesheet", href });
+        document.head.append(link);
+        await waitUntilPageCannotBeSavedFor("a style sheet that loads", 500);
+        link.remove();
+    });
+</script>

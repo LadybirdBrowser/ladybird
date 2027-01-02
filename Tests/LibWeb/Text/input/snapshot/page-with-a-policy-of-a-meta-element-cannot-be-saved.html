@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="why-page-cannot-be-saved.js"></script>
+<p>text</p>
+<script>
+    promiseTest(async () => {
+        // NB: Reasons that are soon over, such as a task, are given, too, if another one stays.
+        const print = async when => {
+            const reasons = await whyPageCannotBeSaved();
+            println(`${when}: ${reasons.filter(reason => reason.includes("Content Security Policy")).sort().join("; ")}`);
+        };
+        const meta = document.createElement("meta");
+        meta.httpEquiv = "Content-Security-Policy";
+        meta.content = "style-src-attr 'none'";
+        document.head.append(meta);
+        await print("Policy of a meta element");
+        meta.remove();
+        await print("Without the element");
+
+        const paragraph = document.querySelector("p");
+        paragraph.setAttribute("style", "color: red");
+        await print("Blocked style attribute");
+        paragraph.removeAttribute("style");
+        await print("Without the attribute");
+        paragraph.setAttributeNS("urn:test", "style", "color: red");
+        await print("Attribute of another namespace");
+        paragraph.style.color = "red";
+        await print("Style of script");
+    });
+</script>

@@ -182,7 +182,7 @@ pub(crate) struct RareExtras {
 #[derive(Default, SnapshotInParts)]
 pub(crate) struct RarerExtras {
     /// The url of an SVG or MathML a element.
-    #[snapshot(made_again = "from the href attribute")]
+    #[snapshot(in_parts)]
     pub(crate) hyperlink_url: HyperlinkUrlField,
     /// The explicitly set attr-elements of an element.
     #[snapshot(refused = "popoverTargetElement or commandForElement that is set to an element")]

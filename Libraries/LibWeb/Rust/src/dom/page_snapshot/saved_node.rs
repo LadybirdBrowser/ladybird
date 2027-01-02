@@ -28,15 +28,19 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::*;
 use crate::dom::node_objects;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::page_snapshot::saved_link_element::SavedLinkElement;
 use crate::dom::page_snapshot::saved_script_element::SavedScriptElement;
 use crate::dom::page_snapshot::saved_style_element::SavedStyleSheet;
 use crate::dom::prefix::*;
 use crate::dom::rare_extras::rare_extras;
+use crate::html::gauges::{MeterCore, ProgressCore, has_fill_of_earlier_range};
 use crate::html::hyperlink::{AnchorCore, AreaCore, rel_list_if_any};
+use crate::html::link::LinkCore;
 use crate::html::script::ScriptCore;
 use crate::html::style_element::StyleCore;
 use crate::namespace;
 use crate::stage::{MainThread, OnMainThread};
+use crate::svg::animation::saved_timeline::SavedTimeline;
 
 /// What a node is from the start, which its head in the file has.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,14 +70,18 @@ pub enum NodeToMake {
 pub struct SavedElement {
     #[snapshot("attributes")]
     pub attributes: Vec<SavedAttribute>,
+    #[snapshot("link")]
+    pub link: Option<SavedLinkElement>,
     #[snapshot("script")]
     pub script: Option<SavedScriptElement>,
     #[snapshot("style sheet")]
     pub style_sheet: Option<SavedStyleSheet>,
+    #[snapshot("SVG timeline")]
+    pub svg_timeline: Option<SavedTimeline>,
 }
 
-/// The classes of elements of which files have everything. Besides what every element has, these have no state, or one
-/// that refuse_elements_that_files_lack() asks.
+/// The classes of elements of which files have everything, besides those of SVG and MathML. Besides what every element
+/// has, these have no state, or one that refuse_elements_that_files_lack() asks.
 const CLASSES_OF_SAVED_ELEMENTS: &[NodeClassId] = &[
     NodeClassId::Element,
     NodeClassId::HTMLElement,
@@ -91,13 +99,18 @@ const CLASSES_OF_SAVED_ELEMENTS: &[NodeClassId] = &[
     NodeClassId::HTMLHeadingElement,
     NodeClassId::HTMLHtmlElement,
     NodeClassId::HTMLLIElement,
+    NodeClassId::HTMLLabelElement,
+    NodeClassId::HTMLLegendElement,
+    NodeClassId::HTMLLinkElement,
     NodeClassId::HTMLMapElement,
     NodeClassId::HTMLMenuElement,
     NodeClassId::HTMLMetaElement,
+    NodeClassId::HTMLMeterElement,
     NodeClassId::HTMLModElement,
     NodeClassId::HTMLOListElement,
     NodeClassId::HTMLParagraphElement,
     NodeClassId::HTMLPreElement,
+    NodeClassId::HTMLProgressElement,
     NodeClassId::HTMLQuoteElement,
     NodeClassId::HTMLScriptElement,
     NodeClassId::HTMLSpanElement,
@@ -114,6 +127,13 @@ const CLASSES_OF_SAVED_ELEMENTS: &[NodeClassId] = &[
     NodeClassId::HTMLUnknownElement,
 ];
 
+// NB: The SVG elements that files lack say so with their steps, see can_have_element().
+fn is_class_of_saved_elements(class: NodeClassId) -> bool {
+    class.is_a(NodeClassId::SVGElement)
+        || class.is_a(NodeClassId::MathMLElement)
+        || CLASSES_OF_SAVED_ELEMENTS.contains(&class)
+}
+
 /// Refuses the page for an element that the file could not make again as it is, for reasons that none of the fields of
 /// its core can tell.
 ///
@@ -126,7 +146,12 @@ pub(super) unsafe fn refuse_elements_that_files_lack(element: NodeRef, writer: &
     let main_thread = &MainThread::of(cx);
     let core = element.element_core().expect("the caller has an element");
     let class = element.class_id();
-    if !CLASSES_OF_SAVED_ELEMENTS.contains(&class) || !can_have_element(cx, element.cell()) {
+    if element
+        .shadow_root()
+        .is_some_and(|root| !root.is_user_agent_internal_shadow_root())
+    {
+        writer.refuse("a shadow root");
+    } else if !is_class_of_saved_elements(class) || !can_have_element(cx, element.cell()) {
         let name = core.qualified_name().parts().local_name().to_fly_string();
         writer.refuse(format!("the element {}", name.to_utf8()));
         return;
@@ -136,10 +161,21 @@ pub(super) unsafe fn refuse_elements_that_files_lack(element: NodeRef, writer: &
         match class {
             NodeClassId::HTMLAnchorElement => element.payload::<AnchorCore>().refuse_what_files_lack(writer),
             NodeClassId::HTMLAreaElement => element.payload::<AreaCore>().refuse_what_files_lack(writer),
+            NodeClassId::HTMLLinkElement => element.payload::<LinkCore>().refuse_what_files_lack(writer),
+            NodeClassId::HTMLMeterElement => element.payload::<MeterCore>().refuse_what_files_lack(writer),
+            NodeClassId::HTMLProgressElement => element.payload::<ProgressCore>().refuse_what_files_lack(writer),
             NodeClassId::HTMLScriptElement => element.payload::<ScriptCore>().refuse_what_files_lack(writer),
             NodeClassId::HTMLStyleElement => element.payload::<StyleCore>().refuse_what_files_lack(writer),
             _ => {}
         }
+    }
+    if class == NodeClassId::HTMLMeterElement && has_fill_of_earlier_range(main_thread, element) {
+        writer.refuse("a meter that has lost its range");
+    }
+    if let Some(svg_element) = element.svg_element_state() {
+        svg_element.refuse_what_files_lack(writer);
+    } else if core.class_state() != 0 {
+        writer.refuse("a state that only some classes of elements have");
     }
     if core.custom_element_state() != CUSTOM_ELEMENT_STATE_UNCUSTOMIZED {
         writer.refuse("an element that awaits its definition as a custom element");
@@ -296,8 +332,10 @@ impl SavedElement {
         });
         Some(Self {
             attributes: attributes.collect(),
+            link: SavedLinkElement::of(element),
             script: SavedScriptElement::of(element),
             style_sheet: SavedStyleSheet::of(element),
+            svg_timeline: SavedTimeline::of(element),
         })
     }
 }
@@ -376,7 +414,7 @@ pub(in crate::dom) enum ElementStateFlags {
     MarkedOnFocusWithinChain = ELEMENT_STATE_MARKED_ON_FOCUS_WITHIN_CHAIN,
     #[snapshot(waits_for = "a parser that runs")]
     OpenInParser = ELEMENT_STATE_OPEN_IN_PARSER,
-    #[snapshot(made_again = "as the attributes are appended, and a policy refuses its document")]
+    #[snapshot(made_again = "as the attributes are appended, and the bindings refuse what fails the check")]
     StyleAttributeAwaitsContentSecurityPolicyCheck = ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK,
     #[snapshot(made_again = "as the page is laid out")]
     ProximityToTheViewportIsDetermined = ELEMENT_STATE_PROXIMITY_TO_THE_VIEWPORT_IS_DETERMINED,

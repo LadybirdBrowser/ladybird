@@ -14,6 +14,7 @@ use crate::dom::shadow_root::create_user_agent_shadow_root;
 use core::cell::Cell;
 
 use libgc_api::Trace;
+use libsnapshot_rust::SnapshotInParts;
 
 use crate::css::css_enums;
 use crate::css::style::dom_inputs::record_element_state_changed;
@@ -92,15 +93,18 @@ pub enum MeterValueState {
 }
 
 /// The state of a meter element.
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 #[repr(C)]
 pub struct MeterCore {
     /// The element of the shadow tree that draws the gauge, from the first time the element is inserted.
+    #[snapshot(made_again = "with the shadow tree of the element")]
     bar: NodeMember,
     /// The element of the shadow tree, a child of the bar, that draws the actual value.
+    #[snapshot(made_again = "with the shadow tree of the element")]
     fill: NodeMember,
     /// The region of the gauge the actual value was in when the element last worked it out.
     #[gc(untraced = "a state holds no cells")]
+    #[snapshot(made_again = "from the attributes of the element")]
     value_state: Cell<MeterValueState>,
 }
 
@@ -323,7 +327,6 @@ fn update_meter_value_element(main_thread: &mut MayRunScript<'_>, meter: NodeRef
     // UA requirements for regions of the gauge:
     let element = as_element(main_thread, meter);
     let value = actual_value(element);
-    let minimum = minimum_value(element);
     let maximum = maximum_value(element);
     let low = low_boundary(element);
     let high = high_boundary(element);
@@ -383,8 +386,23 @@ fn update_meter_value_element(main_thread: &mut MayRunScript<'_>, meter: NodeRef
     let Some(fill) = (unsafe { NodeRef::from_member(&meter_core(&meter).fill) }) else {
         return;
     };
-    let position = (value - minimum) / (maximum - minimum) * 100.0;
-    set_fill_width(main_thread, fill, Some(position));
+    set_fill_width(main_thread, fill, Some(meter_position_in_percent(element)));
+}
+
+/// Where the actual value of `meter` is in its range, which is not a number for a range without a length.
+fn meter_position_in_percent(meter: Element<'_>) -> f64 {
+    let minimum = minimum_value(meter);
+    (actual_value(meter) - minimum) / (maximum_value(meter) - minimum) * 100.0
+}
+
+/// Whether the fill of `meter` still has the width of an earlier range, as its range has no length any more, see
+/// set_fill_width(). The attributes of the element don't say what that width is.
+pub(crate) fn has_fill_of_earlier_range(main_thread: &MainThread<'_>, meter: NodeRef) -> bool {
+    let element = as_element(main_thread, meter);
+    // SAFETY: The element keeps the elements of its shadow tree alive.
+    let fill = unsafe { NodeRef::from_member(&meter_core(&meter).fill) };
+    !meter_position_in_percent(element).is_finite()
+        && fill.is_some_and(|fill| attribute(as_element(main_thread, fill), ak::fly_string_raw!("style")).is_some())
 }
 
 /// The values of a meter element, which match the pseudo-classes of its gauge and describe it to assistive technology.
@@ -419,12 +437,14 @@ pub(crate) fn meter_values(main_thread: &MainThread<'_>, meter: NodeRef) -> Mete
 // https://html.spec.whatwg.org/multipage/form-elements.html#the-progress-element
 
 /// The state of a progress element.
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 #[repr(C)]
 pub struct ProgressCore {
     /// The element of the shadow tree that draws the progress bar, from the first time the element is inserted.
+    #[snapshot(made_again = "with the shadow tree of the element")]
     bar: NodeMember,
     /// The element of the shadow tree, a child of the bar, that draws the current value.
+    #[snapshot(made_again = "with the shadow tree of the element")]
     fill: NodeMember,
 }
 

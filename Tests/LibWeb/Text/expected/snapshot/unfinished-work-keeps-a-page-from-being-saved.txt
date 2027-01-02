@@ -2,6 +2,7 @@ a request that is under way: keeps the page from being saved
 a navigation that is under way: keeps the page from being saved
 script or a task that does not come to an end: keeps the page from being saved
 a worker: keeps the page from being saved
+a meter that has lost its range: keeps the page from being saved
 a media element: keeps the page from being saved
 a view transition: keeps the page from being saved
 a rejected promise that script can still handle: keeps the page from being saved

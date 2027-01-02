@@ -16,6 +16,7 @@ use crate::css::style::scope_sheets::ScopeSheet;
 use crate::css::style::shared_sheets::SharedCompiledSheet;
 use crate::css::style::sheet_imports::{CssomObject, ImportState, StyleSheetImport};
 use crate::css::style::sheet_owners::SheetEngineState;
+use crate::dom::page_snapshot::saved_link_element::SavedLoadedStyleSheet;
 use crate::dom::page_snapshot::saved_style_element::SavedStyleSheet;
 use crate::dom::trace::InterfaceObjectRef;
 use crate::fast_hash::FastMap;
@@ -39,9 +40,9 @@ static NEXT_SHEET_IDENTITY: AtomicU64 = AtomicU64::new(1);
 pub enum NativeStyleSheetFlag {
     #[snapshot(in_part = SavedStyleSheet::is_disabled)]
     Disabled = 1,
-    #[snapshot(refused = "an alternative style sheet")]
+    #[snapshot(in_part = SavedLoadedStyleSheet::is_alternate)]
     Alternate = 2,
-    #[snapshot(made_again = "as the document gets its style sheets")]
+    #[snapshot(in_part = SavedLoadedStyleSheet::is_origin_clean)]
     OriginClean = 4,
     #[snapshot(refused = "a constructed style sheet")]
     Constructed = 8,
@@ -56,17 +57,17 @@ pub enum NativeStyleSheetFlag {
 #[derive(Default, SnapshotInParts)]
 pub struct StyleSheetSource {
     /// https://drafts.csswg.org/cssom/#concept-css-style-sheet-location
-    #[snapshot(refused = "a style sheet that was loaded")]
+    #[snapshot(in_part = SavedLoadedStyleSheet::location)]
     pub location: Option<Url>,
     /// https://drafts.csswg.org/cssom/#concept-css-style-sheet-stylesheet-base-url
-    #[snapshot(refused = "a style sheet that was loaded")]
+    #[snapshot(in_part = SavedLoadedStyleSheet::base_url)]
     pub base_url: Option<Url>,
     /// The URL the import that loaded this sheet requested, before any redirect.
-    #[snapshot(refused = "a style sheet that was loaded")]
+    #[snapshot(refused = "a style sheet that an @import rule loaded")]
     pub requested_url: Option<Url>,
     /// AD-HOC: The referrer policy of the response that this style sheet was fetched from, or none if it was not
     ///         fetched.
-    #[snapshot(refused = "a style sheet that was loaded")]
+    #[snapshot(in_part = SavedLoadedStyleSheet::fetched_referrer_policy)]
     pub fetched_referrer_policy: Option<ReferrerPolicy>,
 }
 
@@ -133,7 +134,7 @@ pub struct NativeStyleSheet {
     pub(crate) engine: SheetEngineState,
     #[snapshot(made_again = "tells the sheets of one process from each other")]
     identity: u64,
-    #[snapshot(made_again = "from the text of its element, see saved_style_element.rs")]
+    #[snapshot(made_again = "from their text, see refuse_style_sheets_without_their_text()")]
     rules: Rc<NativeRuleList>,
     #[snapshot(made_again = "from the media attribute of its element, which only an object of CSSOM can depart from")]
     media: MediaList,

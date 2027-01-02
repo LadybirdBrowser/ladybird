@@ -448,8 +448,7 @@ pub(crate) fn restore_associated_css_style_sheet(
     let core = style_core(main_thread, element);
     let text = child_text_content(main_thread, element);
     let sheet = create_a_css_style_sheet(main_thread, element, core, &text, None);
-    sheet.set_title(saved.title.clone());
-    sheet_input::change_disabled_flag(main_thread, &sheet, saved.is_disabled);
+    saved.put_into(main_thread, &sheet);
 }
 
 // https://html.spec.whatwg.org/multipage/semantics.html#the-style-element:critical-subresources

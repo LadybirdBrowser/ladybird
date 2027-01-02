@@ -1,0 +1,104 @@
+<!doctype html>
+<style>
+    svg {
+        width: 200px;
+        height: 100px;
+    }
+    meter:even-less-good-value {
+        margin-left: 7px;
+    }
+</style>
+<p>
+    <label id="label" for="meter">Meter</label>
+    <meter id="meter" min="0" max="10" low="3" high="6" optimum="1" value="8"></meter>
+    <progress id="progress" max="4" value="1"></progress>
+</p>
+<div>
+    <legend id="legend">Legend</legend>
+</div>
+<svg id="svg" viewBox="0 0 100 50">
+    <title>Title</title>
+    <desc>Description</desc>
+    <defs>
+        <linearGradient id="gradient"><stop offset="0.5" stop-color="green" /></linearGradient>
+        <pattern id="pattern" width="5" height="5" patternUnits="userSpaceOnUse"><rect width="2" height="2" /></pattern>
+        <pattern id="inheriting-pattern" href="#pattern"></pattern>
+        <clipPath id="clip"><circle r="40" /></clipPath>
+        <mask id="mask"><rect width="100" height="50" fill="white" /></mask>
+        <marker id="marker" markerWidth="4" markerHeight="4"><path d="M0 0H4V4Z" /></marker>
+        <filter id="filter"><feGaussianBlur stdDeviation="1" /><feOffset dx="1" /></filter>
+        <symbol id="symbol" viewBox="0 0 1 1"><line x2="1" /></symbol>
+    </defs>
+    <g id="group" transform="translate(10 5)" clip-path="url(#clip)" mask="url(#mask)" filter="url(#filter)">
+        <rect id="rect" x="1" width="20" height="10" fill="url(#inheriting-pattern)" />
+        <ellipse cx="5" cy="5" rx="2" ry="3" fill="url(#gradient)" />
+        <path id="path" d="M0 20H30" stroke="red" marker-end="url(#marker)" />
+        <polyline points="0,0 1,1" /><polygon points="0,0 1,1 2,0" />
+    </g>
+    <text id="text" x="5" y="40">a<tspan dx="3">b</tspan><textPath href="#path">c</textPath></text>
+    <a id="svg-link" href="other.html"><circle id="circle" r="3" /></a>
+    <switch><foreignObject width="10" height="10"><div id="in-foreign-object">text</div></foreignObject></switch>
+    <unknown></unknown>
+</svg>
+<math id="math">
+    <mfrac><mi id="mi">x</mi><mn>2</mn></mfrac><mspace width="10px"></mspace><a id="math-link" href="other.html"></a>
+</math>
+<script>
+    const held = {};
+    const byId = id => document.getElementById(id);
+    const sizeOf = element => {
+        const { width, height } = element.getBoundingClientRect();
+        return [width, height];
+    };
+    const sizes = () =>
+        ["meter", "progress", "legend", "svg", "rect", "path", "text", "in-foreign-object", "math"].map(
+            id => sizeOf(byId(id))
+        );
+    const fillOf = gauge => internals.getShadowRoot(gauge).firstChild.firstChild.getAttribute("style");
+
+    function beforeSave() {
+        byId("svg").expando = "of svg";
+        byId("mi").expando = "of mi";
+        byId("svg-link").addEventListener("click", event => {
+            event.preventDefault();
+            held.clicked = true;
+        });
+        byId("progress").value = 3;
+
+        held.sizes = sizes();
+        held.time = byId("svg").getCurrentTime();
+        held.paused = document.body.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "svg"));
+        held.paused.pauseAnimations();
+        held.paused.setCurrentTime(12.5);
+        held.detached = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        held.detachedMeter = document.createElement("meter");
+        held.detachedMeter.value = 1;
+    }
+    function afterLoad() {
+        const svg = byId("svg");
+        byId("svg-link").dispatchEvent(new MouseEvent("click", { cancelable: true }));
+        document.body.append(held.detachedMeter);
+        const result = {
+            expandos: [svg.expando, byId("mi").expando],
+            classes: [svg, byId("circle"), held.detached, byId("math"), byId("mi")].map(({ constructor }) => constructor.name),
+            "sizes are as they were": JSON.stringify(sizes()) === JSON.stringify(held.sizes),
+            "the timeline goes on": svg.getCurrentTime() > held.time,
+            "paused timeline": [held.paused.animationsPaused(), held.paused.getCurrentTime()],
+            "paint of rect": getComputedStyle(byId("rect")).fill,
+            links: [byId("svg-link"), byId("math-link")].map(link => link.matches(":any-link")),
+            "the listener of the link ran": held.clicked,
+            "control of the label": byId("label").control.id,
+            progress: [byId("progress").value, byId("progress").position],
+            fills: [byId("meter"), byId("progress"), held.detachedMeter].map(fillOf),
+            "style of the meter": getComputedStyle(byId("meter")).marginLeft,
+        };
+        byId("meter").value = 2;
+        byId("rect").setAttribute("width", "30");
+        result["after a change"] = [
+            getComputedStyle(byId("meter")).marginLeft,
+            fillOf(byId("meter")),
+            byId("rect").getBBox().width,
+        ];
+        return result;
+    }
+</script>

@@ -39,6 +39,7 @@ use crate::svg::use_element::{decode_fragment_identifier, ensure_svg_svg_state, 
 use crate::svg::view_box::{specified_preserve_aspect_ratio, view_box_attribute, view_box_from};
 use ak::Utf16StringUnits;
 use core::cell::Cell;
+use libsnapshot_rust::{SnapshotInParts, Writer};
 
 /// The active SVG view of an svg element, its fallback view box for when it is used as an image, and its current
 /// translate and scale, which the SVG extras of the element hold once it has had any of them.
@@ -62,6 +63,19 @@ impl Default for ActiveSvgView {
             fallback_view_box_for_svg_as_image: Cell::new(None),
             current_translate: Cell::new((0.0, 0.0)),
             current_scale: Cell::new(1.0),
+        }
+    }
+}
+
+impl SnapshotInParts for ActiveSvgView {
+    fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
+        // SAFETY: The member is a field of the rare data of a live node, which keeps the node it names alive.
+        let has_view_element = unsafe { NodeRef::from_member(&self.view_element) }.is_some();
+        if has_view_element || self.view_specification.get() != ViewSpecification::default() {
+            writer.refuse("a view of an svg element that the fragment of the URL names");
+        }
+        if self.current_translate.get() != (0.0, 0.0) || self.current_scale.get() != 1.0 {
+            writer.refuse("an svg element that script has moved or zoomed");
         }
     }
 }
