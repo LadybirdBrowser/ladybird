@@ -18,8 +18,8 @@ foo$6c8afc5d for-in-block-order.js:2:14
   Blocks:    5
   Locals:    k~0
   Constants:
-    [0] = Undefined
-    [1] = Int32(0)
+    [0] = Int32(0)
+    [1] = Undefined
 
 block0:
   [   0] Enter

@@ -18,9 +18,9 @@ f$4b37ec3c delete-expression-register.js:2:9
   Blocks:    3
   Locals:    arguments~0, x~1
   Constants:
-    [0] = Undefined
-    [1] = Bool(false)
-    [2] = Int32(0)
+    [0] = Bool(false)
+    [1] = Int32(0)
+    [2] = Undefined
 
 block0:
   [   0] Enter

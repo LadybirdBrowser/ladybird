@@ -17,8 +17,8 @@ isect$c4a436d2 var-hoisting-tdz.js:5:12
   Blocks:    7
   Locals:    i~0
   Constants:
-    [0] = Undefined
-    [1] = Int32(0)
+    [0] = Int32(0)
+    [1] = Undefined
 
 block0:
   [   0] Enter

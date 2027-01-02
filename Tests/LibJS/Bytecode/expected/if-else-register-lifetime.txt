@@ -18,9 +18,9 @@ test$7db14ebe if-else-register-lifetime.js:2:9
   Blocks:    10
   Locals:    a~0, i~1, j~2
   Constants:
-    [0] = Undefined
-    [1] = Int32(1)
-    [2] = Int32(0)
+    [0] = Int32(1)
+    [1] = Int32(0)
+    [2] = Undefined
 
 block0:
   [   0] Enter

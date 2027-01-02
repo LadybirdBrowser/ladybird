@@ -22,8 +22,8 @@ f$47ce66a0 annexb-var-coordinate-with-default-param.js:3:12
     [0] `y` Mutable = <Empty>
   Constants:
     [0] = Int32(1)
-    [1] = Undefined
-    [2] = Int32(2)
+    [1] = Int32(2)
+    [2] = Undefined
 
 block0:
   [   0] EnterWithOwnEnvironments

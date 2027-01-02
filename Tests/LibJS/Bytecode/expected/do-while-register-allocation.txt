@@ -17,8 +17,8 @@ test$f6894a9a do-while-register-allocation.js:8:9
   Blocks:    3
   Locals:    i~0
   Constants:
-    [0] = Undefined
-    [1] = Int32(0)
+    [0] = Int32(0)
+    [1] = Undefined
 
 block0:
   [   0] Enter
