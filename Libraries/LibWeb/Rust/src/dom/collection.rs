@@ -27,6 +27,7 @@
 use core::cell::Cell;
 use core::cell::RefCell;
 use core::cell::UnsafeCell;
+use core::ffi::c_void;
 use core::hash::Hash;
 use core::marker::PhantomData;
 use core::marker::PhantomPinned;
@@ -466,6 +467,11 @@ impl Collection {
     #[inline(always)]
     pub(crate) fn root(&self) -> NodeRef {
         self.core.root()
+    }
+
+    /// None for a static list, which is of no node.
+    pub fn root_unless_static(&self) -> Option<NodeRef> {
+        (!self.core.is_static()).then(|| self.root())
     }
 }
 
@@ -1358,12 +1364,6 @@ pub(crate) struct CachedCollections {
     entries: Cell<*mut CachedCollection>,
 }
 
-impl libsnapshot_rust::field::AtRest for CachedCollections {
-    fn is_at_rest(&self) -> bool {
-        self.entries.get().is_null()
-    }
-}
-
 const _: () = assert!(size_of::<CachedCollection>() == 8);
 
 impl Default for CachedCollections {
@@ -1412,6 +1412,12 @@ impl CachedCollections {
         }
         // SAFETY: See above.
         unsafe { ak::slice_from_raw_parts(entries, count) }
+    }
+
+    /// The cells of the collections.
+    pub(super) fn cells(&self) -> impl Iterator<Item = NonNull<c_void>> {
+        let members = self.entries().iter().map(|entry| &entry.collection);
+        members.filter_map(|member| super::trace::member_cell_address(member.0.get()))
     }
 
     /// The collection with the filter `filter`, if the node keeps one.

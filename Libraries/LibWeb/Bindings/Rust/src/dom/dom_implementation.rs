@@ -43,6 +43,10 @@ impl DOMImplementation {
         allocate(vm, |_| DOMImplementation { associated_document })
     }
 
+    pub(crate) fn document(&self) -> &CppDocument {
+        &self.associated_document
+    }
+
     /// https://dom.spec.whatwg.org/#dom-domimplementation-createdocumenttype
     pub(crate) fn create_document_type(
         &self,

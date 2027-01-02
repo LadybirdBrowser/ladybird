@@ -450,6 +450,11 @@ pub(super) struct CxxWords {
 }
 
 impl NodePrefix {
+    /// Whether the node has listeners, or anything else that few nodes have.
+    pub(super) fn has_data_of_few_nodes(&self) -> bool {
+        self.event_target.data.get().is_some() || !self.rare_data.is_null()
+    }
+
     /// The prefix of `node`, a new node of the class `class_id` and of `node_type`, that is no document, and whose node
     /// document is `document`, as the constructors of DOM::Node and the classes it derives from make it.
     #[inline(always)]

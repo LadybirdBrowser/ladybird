@@ -32,6 +32,10 @@ impl AbortController {
         let signal = AbortSignal::create(vm);
 
         // 2. Set this’s signal to signal.
+        Self::of_signal(vm, signal)
+    }
+
+    pub(crate) fn of_signal(vm: &Vm, signal: Ref<AbortSignal>) -> Ref<Self> {
         allocate(vm, |_| Self { signal })
     }
 

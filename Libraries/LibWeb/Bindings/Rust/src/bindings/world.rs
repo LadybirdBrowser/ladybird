@@ -46,6 +46,7 @@ use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{
     self as raw, Array, Gc, MarkedVec, PropertyKey, ThrowCompletionOr, Trace, Vm, create_iterator_result_object,
 };
+use libsnapshot_rust::{Loader, Refusal, SnapshotField, Wire, Writer};
 use libweb_rust::dom::bindings::OnMainThreadByContract;
 use libweb_rust::dom::promise::PromiseRef;
 
@@ -400,6 +401,20 @@ pub(crate) struct StoredValue(raw::Value);
 impl libsnapshot_rust::field::AtRest for StoredValue {
     fn is_at_rest(&self) -> bool {
         self.0.is_nullish()
+    }
+}
+
+impl SnapshotField for StoredValue {
+    fn wire() -> Wire {
+        raw::Value::wire()
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        self.0.write(writer);
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        raw::Value::read(loader).map(Self)
     }
 }
 

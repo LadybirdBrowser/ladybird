@@ -93,7 +93,7 @@ impl DeclaredDeclarations {
         self.is_updating.get()
     }
 
-    fn owner_node(&self) -> Option<&NodeCell> {
+    pub(crate) fn owner_node(&self) -> Option<&NodeCell> {
         match &self.owner {
             // SAFETY: The cell is that of an element, which this keeps alive.
             DeclarationsOwner::Element(element) => Some(unsafe { element.non_null().cast().as_ref() }),

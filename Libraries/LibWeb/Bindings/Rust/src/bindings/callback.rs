@@ -503,6 +503,10 @@ impl CallbackFunction {
         Self(unsafe { CallbackType::from_raw(callback) })
     }
 
+    pub(crate) fn data(&self) -> &CallbackTypeData {
+        &self.0
+    }
+
     /// The callback function value that libweb_rust holds.
     pub(crate) fn of_handle(callback: custom_element_registry::CallbackType) -> Self {
         // SAFETY: The handle is that of a live callback, which libweb_rust has from handle().

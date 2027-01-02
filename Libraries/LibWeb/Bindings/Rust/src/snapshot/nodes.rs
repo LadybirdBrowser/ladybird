@@ -22,9 +22,10 @@ use libweb_rust::dom::page_snapshot::{node_of_cell, refuse_what_files_lack_of_no
 
 use super::document::DOCUMENT;
 use super::listeners::SavedListeners;
-use super::wrappers::PreservedWrapper;
-use super::{PageLoader, PageWriter, SavedCell, kind_of, write_reference};
+use super::wrappers::ReferenceToWrapper;
+use super::{PageLoader, PageWriter, SavedCell, Stage, kind_of, write_reference};
 use crate::bindings::world::on_main_thread;
+use crate::bindings::wrapper::preserve_wrapper_and_allow_cached_additions;
 
 pub(super) fn cell_of(node: &NodeCell) -> Gc<CellHeader> {
     // SAFETY: The node is a live cell.
@@ -45,7 +46,10 @@ pub(super) fn rule_of(page: &PageWriter<'_>, node: NodeRef) -> Rule {
         return Rule::Refused("a node of another document, or that document");
     }
     match NodeToMake::of(on_main_thread(page.vm), node.cell()) {
-        Some(_) => Rule::Written(&NODE),
+        Some(_) => {
+            page.nodes.add(cell_of(node.cell()));
+            Rule::Written(&NODE)
+        }
         None => Rule::Refused("a shadow root, or an Attr node"),
     }
 }
@@ -62,7 +66,9 @@ pub(super) const NODE_WITH_HEAD: KindWithHead = KindWithHead {
     make: |loader, input| {
         let page = PageLoader::of_realm_loader(loader);
         let node = read_head(input)?.make(on_main_thread(page.vm), page.document.cell());
-        Ok(cell_of(node.cell()))
+        let node = cell_of(node.cell());
+        page.nodes.add(node);
+        Ok(node)
     },
 };
 
@@ -73,7 +79,9 @@ struct SavedNode {
     #[snapshot("tree")]
     tree: PlaceInTree,
     #[snapshot("wrapper")]
-    wrapper: PreservedWrapper,
+    wrapper: Option<ReferenceToWrapper>,
+    #[snapshot("wrappers of what attributes return")]
+    wrappers_of_attributes: Vec<ReferenceToWrapper>,
     #[snapshot("listeners")]
     listeners: SavedListeners,
 }
@@ -94,7 +102,8 @@ impl SavedCell for SavedNode {
         Self {
             element: SavedElement::of(on_main_thread(page.vm), node.cell()),
             tree: PlaceInTree::of(node),
-            wrapper: PreservedWrapper::of(page, node),
+            wrapper: ReferenceToWrapper::of_preserving_node(page, node),
+            wrappers_of_attributes: ReferenceToWrapper::of_attributes_of_node(page, node),
             listeners: SavedListeners::of(NonNull::from(node.cell()).cast()),
         }
     }
@@ -104,13 +113,18 @@ impl SavedCell for SavedNode {
     }
 
     fn restore(self, node: NodeRef, page: &PageLoader<'_>) -> Result<(), Refusal> {
-        if let Some(element) = &self.element
-            && !append_attributes(on_main_thread(page.vm), node.cell(), &element.attributes)
-        {
-            return Err(Refusal::damaged("no page has an element with these attributes"));
+        if let Some(element) = self.element.filter(|element| !element.attributes.is_empty()) {
+            page.in_stage(Stage::Attributes, move |page| {
+                match append_attributes(on_main_thread(page.vm), node.cell(), &element.attributes) {
+                    true => Ok(()),
+                    false => Err(Refusal::damaged("no page has an element with these attributes")),
+                }
+            });
         }
         self.tree.restore(page, node);
-        self.wrapper.restore(page, node);
+        if let Some(wrapper) = self.wrapper {
+            preserve_wrapper_and_allow_cached_additions(page.vm, wrapper.object());
+        }
         self.listeners.restore(page, NonNull::from(node.cell()).cast());
         Ok(())
     }
@@ -133,8 +147,12 @@ impl PlaceInTree {
     }
 
     fn restore(self, page: &PageLoader<'_>, node: NodeRef) {
-        if let Self::Root(tree) = self {
-            tree.restore(page, node);
+        match self {
+            Self::Root(tree) => tree.restore(page, node),
+            Self::Inside(ReferenceToNode(root)) => page.in_stage(Stage::Elements, move |_| match node.root() == root {
+                true => Ok(()),
+                false => Err(Refusal::damaged("a node is not in the tree that it says")),
+            }),
         }
     }
 }

@@ -46,6 +46,16 @@ pub(crate) enum ReflectedObjectKey {
     Kept(KeptObject),
 }
 
+impl ReflectedObjectKey {
+    /// Whether an attribute makes the object again, which has no state but the node that it is of.
+    fn is_of_attribute_that_only_shows_node(self) -> bool {
+        matches!(
+            self,
+            Self::TokenList(_) | Self::Kept(KeptObject::Dataset | KeptObject::Implementation)
+        )
+    }
+}
+
 /// An object that a node makes the first time it is asked for and keeps from then on, such as the one that a
 /// [SameObject] attribute of the node returns, which the bindings make.
 #[derive(Clone, Copy, PartialEq)]
@@ -102,6 +112,7 @@ impl SnapshotInParts for ReflectedObjectsField {
             match object.key {
                 // NB: The navigation to the page makes it again, and the bindings know what else it has.
                 ReflectedObjectKey::Kept(KeptObject::History) => {}
+                key if key.is_of_attribute_that_only_shows_node() => {}
                 _ => writer.refuse("an object that a node keeps"),
             }
         }
@@ -113,6 +124,13 @@ impl ReflectedObjectsField {
     fn objects(&self) -> Option<&[ReflectedObject]> {
         // SAFETY: Nothing changes the objects while a reference to them lives, see add().
         self.0.get().map(|objects| unsafe { (*objects.get()).as_slice() })
+    }
+
+    /// The objects that saved pages have by the attribute that returns them.
+    pub(crate) fn objects_of_attributes(&self) -> impl Iterator<Item = NonNull<c_void>> {
+        let objects = self.objects().unwrap_or_default().iter();
+        let objects = objects.filter(|object| object.key.is_of_attribute_that_only_shows_node());
+        objects.filter_map(|object| object.object.get())
     }
 
     /// The object kept under `key`, if any.

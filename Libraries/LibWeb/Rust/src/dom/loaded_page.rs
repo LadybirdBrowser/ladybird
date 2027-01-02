@@ -100,11 +100,14 @@ fn can_have_node(node: NodeRef) -> bool {
 pub fn append_attributes(cx: impl OnMainThread, element: &NodeCell, attributes: &[SavedAttribute]) -> bool {
     let (mut main_thread, element) = may_run_script_and_node(cx, element);
     let main_thread = &mut main_thread;
+    let Some(core) = element.element_core() else {
+        return false;
+    };
     let is_new = element.parent().is_none()
         && element.first_child().is_none()
         && element.style_node_id().is_none()
         && !is_custom(element)
-        && element.element_core().is_some_and(|core| !core.data().has_allocation());
+        && core.attributes().is_empty();
     if !is_new || !can_have_node(element) {
         return false;
     }
@@ -116,9 +119,12 @@ pub fn append_attributes(cx: impl OnMainThread, element: &NodeCell, attributes: 
         .iter()
         .map(|attribute| attribute.with_interned_name(main_thread))
         .collect();
-    if attributes
-        .iter()
-        .any(SavedAttribute::is_named_as_event_handler_content_attribute)
+    // NB: Script of the page can have had the NamedNodeMap of the element, which the loader has made by now.
+    let has_attribute_map = core.data().has_allocation();
+    if has_attribute_map
+        || attributes
+            .iter()
+            .any(SavedAttribute::is_named_as_event_handler_content_attribute)
     {
         for (saved, attribute) in attributes.iter().zip(&with_interned_names) {
             let skip_change_steps = saved.is_named_as_event_handler_content_attribute();

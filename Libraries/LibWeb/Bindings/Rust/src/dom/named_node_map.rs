@@ -56,7 +56,7 @@ impl NamedNodeMap {
 
     // https://dom.spec.whatwg.org/#concept-namednodemap-element
     #[inline(always)]
-    fn element(&self) -> &NodeCell {
+    pub(crate) fn element(&self) -> &NodeCell {
         dom_bindings::named_node_map_element(&self.core)
     }
 

@@ -7,6 +7,7 @@
 //! The DOM as the file of a saved page has it, see crate::snapshot of the bindings.
 
 pub mod saved_document;
+pub mod saved_listeners;
 pub mod saved_node;
 
 use core::cell::Cell;
@@ -50,10 +51,10 @@ pub fn refuse_what_files_lack_of_node(node: NodeRef, writer: &mut Writer<'_>) {
             prefix_of::<DocumentPrefix, _>(node.cell()).refuse_what_files_lack(writer);
         } else if class.is_a(NodeClassId::HTMLElement) {
             prefix_of::<HTMLElementPrefix, _>(node.cell()).refuse_what_files_lack(writer);
-            saved_node::refuse_elements_of_other_classes(node, writer);
+            saved_node::refuse_elements_that_files_lack(node, writer);
         } else if class.is_a(NodeClassId::Element) {
             prefix_of::<ElementPrefix, _>(node.cell()).refuse_what_files_lack(writer);
-            saved_node::refuse_elements_of_other_classes(node, writer);
+            saved_node::refuse_elements_that_files_lack(node, writer);
         } else if class.is_a(NodeClassId::CharacterData) {
             prefix_of::<CharacterDataPrefix, _>(node.cell()).refuse_what_files_lack(writer);
         } else if class.is_a(NodeClassId::DocumentFragment) {

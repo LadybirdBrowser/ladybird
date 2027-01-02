@@ -50,6 +50,10 @@ impl Wrappable for DOMTokenList {
 }
 
 impl DOMTokenList {
+    pub(crate) fn element(&self) -> &NodeCell {
+        self.associated_element.cell()
+    }
+
     /// The token set, to change it. Every change goes through this, as the size of the set is external memory of the
     /// list, see Wrappable::RECORDS_EXTERNAL_MEMORY_SIZE.
     fn token_set_mut(&self) -> RefMut<'_, Vec<Utf16String>> {
