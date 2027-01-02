@@ -1,0 +1,6 @@
+overflow="auto": true false true 40
+overflow="var(--unset, auto)": true false true 40
+text-decoration="underline": true false true 40
+white-space="pre": true false true 40
+font-variant="small-caps": true false true 40
+mask="none": true false true 40

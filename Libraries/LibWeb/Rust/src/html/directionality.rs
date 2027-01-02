@@ -26,7 +26,8 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::slots;
-use crate::html::form_submission::value_of;
+use crate::html::html_text_area_element;
+use crate::html::input_state;
 use crate::html::input_state::type_state;
 use crate::html::option::next_in_subtree_skipping_children;
 use crate::html::presentational_hints::attribute_in_no_namespace;
@@ -183,7 +184,13 @@ pub(crate) fn text_node_directionality(main_thread: &MainThread<'_>, text: NodeR
 fn auto_directionality(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Directionality> {
     // 1. If element is an auto-directionality form-associated element:
     if is_auto_directionality_form_associated_element(element) {
-        let value = value_of(main_thread, element);
+        // NB: The wrapping of a textarea only adds line feeds to its API value, and a line feed has no direction. It
+        //     comes from layout, which asks for the directionality itself.
+        let value = if element.class_id().is_a(NodeClassId::HTMLTextAreaElement) {
+            html_text_area_element::api_value(element)
+        } else {
+            input_state::value(main_thread, element)
+        };
 
         // 1. If element's value contains a character of bidirectional character type AL or R, and there is no character
         //    of bidirectional character type L anywhere before it in the element's value, then return 'rtl'.
