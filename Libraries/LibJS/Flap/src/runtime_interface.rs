@@ -63,8 +63,9 @@ pub enum RuntimeFunctionKind {
     /// `i64 asm_fallback_handler(VM*, u32 pc, u8 const* instruction)`, which
     /// runs opcodes that have no handler.
     FallbackHandler,
-    /// `void asm_debugger_check_breakpoint(VM*, u32 pc)`, which runs before
-    /// each instruction while a debugger is attached.
+    /// `void* asm_debugger_check_breakpoint(VM*, u32 pc)`, which runs before
+    /// each instruction of the frames a debugger checks, and returns the
+    /// handler that runs the instruction.
     BreakpointCheck,
     /// `i64 asm_slow_path_stack_overflow(VM*, u32 pc)`, which throws when the
     /// record of a variable-length operation does not fit on the stack.

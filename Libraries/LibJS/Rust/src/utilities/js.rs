@@ -616,12 +616,7 @@ fn pause_on_exceptions_name(mode: PauseOnExceptions) -> &'static [u8] {
 
 fn print_backtrace(pause_info: &PauseInfo) {
     for (index, frame) in pause_info.stack_trace.iter().enumerate() {
-        let context = pause_info.execution_context(index);
-        let executable = context
-            .executable
-            .get()
-            .map(crate::bytecode::executable::Executable::from_head);
-        let function_name = executable.as_ref().map(|executable| executable.name());
+        let function_name = frame.executable.map(|executable| executable.name());
         let mut line = format!("#{index} ").into_bytes();
         match function_name {
             None => line.extend_from_slice(b"<native>"),
@@ -644,9 +639,12 @@ fn print_debugger_help() {
     standard_output::outln(b"    breakpoints");
     standard_output::outln(b"    continue (c)");
     standard_output::outln(b"    delete <id>");
+    standard_output::outln(b"    frame (f) <index>");
     standard_output::outln(b"    help");
+    standard_output::outln(b"    locals");
     standard_output::outln(b"    print (p) <expression>");
     standard_output::outln(b"    set pause-on-exceptions <none|unhandled|all>");
+    standard_output::outln(b"    set variable <assignment>");
     standard_output::outln(b"    show pause-on-exceptions");
     standard_output::outln(b"    step-into (step, s)");
     standard_output::outln(b"    step-out (finish, fin)");
@@ -757,6 +755,7 @@ fn run_debugger_prompt(
         );
     }
 
+    let mut selected_frame = 0;
     loop {
         let raw_line = match line_editor {
             Some(line_editor) => line_editor.read_line(c"(debug) "),
@@ -812,6 +811,34 @@ fn run_debugger_prompt(
             continue;
         }
 
+        if command_name == b"frame" || command_name == b"f" {
+            let index = core::str::from_utf8(trim_whitespace(command.consume_remaining()))
+                .ok()
+                .and_then(|index| index.parse::<usize>().ok())
+                .filter(|index| *index < pause_info.stack_trace.len());
+            match index {
+                Some(index) if pause_info.stack_trace[index].executable.is_some() => selected_frame = index,
+                _ => eprintln!("Usage: frame <index of a frame of the backtrace that runs JavaScript>"),
+            }
+            continue;
+        }
+
+        if command_name == b"locals" && command.is_eof() {
+            let context = pause_info.execution_context(selected_frame);
+            for binding in debugger.bindings_for_frame(vm, context).values().iter() {
+                let mut line = Utf16View::of_fly_string(&binding.name).to_wtf8();
+                if binding.value.is_empty() {
+                    line.extend_from_slice(b": <uninitialized>");
+                    standard_output::outln(&line);
+                    continue;
+                }
+                line.extend_from_slice(b": ");
+                standard_output::out(&line);
+                let _ = print_value(vm, binding.value, PrintTarget::StandardOutput, PrintEnd::Newline);
+            }
+            continue;
+        }
+
         if command_name == b"print" || command_name == b"p" {
             let expression = trim_whitespace(command.consume_remaining());
             if expression.is_empty() {
@@ -822,7 +849,7 @@ fn run_debugger_prompt(
                 eprintln!("Expression is not valid UTF-8.");
                 continue;
             };
-            let context = pause_info.execution_context(0);
+            let context = pause_info.execution_context(selected_frame);
             match debugger.evaluate_in_frame(
                 vm,
                 context,
@@ -843,9 +870,20 @@ fn run_debugger_prompt(
         if command_name == b"set" {
             let setting = command.consume_command_name();
             command.skip_whitespace();
+            if setting == b"variable"
+                && let Some(assignment) = Utf16String::from_wtf8(trim_whitespace(command.consume_remaining()))
+            {
+                let context = pause_info.execution_context(selected_frame);
+                let assignment = Utf16View::of_string(&assignment);
+                if let Err(throw) = debugger.evaluate_in_frame(vm, context, assignment, UpdateOriginalBindings::Yes) {
+                    eprint!("Evaluation threw: ");
+                    let _ = print_value(vm, throw.value(), PrintTarget::StandardError, PrintEnd::Newline);
+                }
+                continue;
+            }
             let mode = parse_pause_on_exceptions(trim_whitespace(command.consume_remaining()));
             if setting != b"pause-on-exceptions" || mode.is_none() {
-                eprintln!("Usage: set pause-on-exceptions <none|unhandled|all>");
+                eprintln!("Usage: set pause-on-exceptions <none|unhandled|all> or set variable <assignment>");
                 continue;
             }
             let mode = mode.expect("mode was checked");

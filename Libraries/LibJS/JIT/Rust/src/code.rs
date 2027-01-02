@@ -36,6 +36,11 @@ pub struct CompiledCode {
     /// `ValueLocation::Register`) that exits, leaves and publications fill,
     /// which holds the values of a publication while its slow path runs.
     pub register_dump_frame_offset: i32,
+    /// See `CompileOptions::is_debuggable`.
+    pub is_debuggable: bool,
+    /// The offset from the frame pointer of the 32-bit word where the code keeps the index of the
+    /// `SiteKind::Suspended` site it is suspended at while it runs other code, or `NO_SITE`, if it has such sites.
+    pub debug_site_index_frame_offset: Option<i32>,
     /// The tables of the code (see `artifact()`), which have `layout`.
     pub words: Column<u32>,
     pub layout: Layout,
@@ -62,6 +67,8 @@ impl CompiledCode {
             data_offset: 0,
             site_index_frame_offset: 0,
             register_dump_frame_offset: 0,
+            is_debuggable: false,
+            debug_site_index_frame_offset: None,
             words: Column::new(MAX_WORDS, c"JIT compiled tables"),
             layout: Layout::default(),
             dump: None,
@@ -295,11 +302,13 @@ pub enum ExitKind {
     /// The bounds of a slice did not cover a loop. Retry without the
     /// slice guards, keeping the guards for the loop counter itself.
     SliceBounds,
+    /// A `debugger` statement in code compiled for a debugger, which pauses in the interpreter.
+    DebuggerStatement,
 }
 
 impl ExitKind {
     /// Every kind, each at the index that is its discriminant.
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::NoFeedback,
         Self::NotObject,
         Self::BadShape,
@@ -320,6 +329,7 @@ impl ExitKind {
         Self::LegacyArgumentsRead,
         Self::UnstableShape,
         Self::SliceBounds,
+        Self::DebuggerStatement,
     ];
 }
 
@@ -396,7 +406,13 @@ pub enum SiteKind {
     /// stack slots of the JIT frame. Stack walks show those frames from it,
     /// and the call's slow paths materialize them.
     Call,
+    /// Code compiled for a debugger runs other code here, in which execution may pause: the debugger shows the frames
+    /// of the compiled function and the inlined calls with these values.
+    Suspended,
 }
+
+/// In place of the index of a site: none.
+pub const NO_SITE: u32 = u32::MAX;
 
 pub use crate::asm::relocation::EmbeddedCell;
 

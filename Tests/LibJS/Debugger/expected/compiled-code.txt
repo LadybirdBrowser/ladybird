@@ -1,0 +1,123 @@
+Paused at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:7:1 (entry)
+true
+Paused at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:5:20 (debugger statement)
+#0 pauseIf at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:5:20
+#1 double at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:18:12
+#2 loop at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:28:25
+#3 <global> at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:35:17
+#4 <native>
+condition: true
+value: 50
+pauseAt: 50
+pair: Object{ "value": 50, "twice": 100 }
+count: 100
+pauseAt: 50
+sum: 2450
+scale: 12.5
+doubled: 98
+unread: "unread"
+i: 50
+2462.5
+Paused at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:19:16 (step)
+value: 50
+pauseAt: 50
+pair: Object{ "value": 50, "twice": 100 }
+Paused at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:29:13 (step)
+count: 100
+pauseAt: 50
+sum: 2450
+scale: 12.5
+doubled: 100
+unread: "unread"
+i: 50
+123750
+Paused at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:5:20 (debugger statement)
+1: <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:28 (resolved)
+Paused at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:28:19 (breakpoint)
+count: 100
+pauseAt: 50
+sum: 1000.5
+scale: 12.5
+doubled: 1000
+unread: "unread"
+i: 98
+Paused at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:29:13 (step)
+count: 100
+pauseAt: 50
+sum: 1000.5
+scale: 12.5
+doubled: 196
+unread: "unread"
+i: 98
+Deleted breakpoint 1.
+17431.25
+true
+Paused at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:41:28 (debugger statement)
+count: 100
+pauseAt: 50
+sum: 1225
+i: 50
+Paused at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:42:13 (step)
+Paused at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:40:32 (step)
+count: 100
+pauseAt: 50
+sum: 1275
+i: 50
+4950
+true
+Paused at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:5:20 (debugger statement)
+#0 pauseIf at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:5:20
+#1 catching at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:58:20
+#2 <global> at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:69:21
+#3 <native>
+count: 100
+pauseAt: 50
+throwAt: 60
+caught: 0
+i: 50
+Paused at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:51:20 (exception)
+#0 throwIf at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:51:20
+#1 catching at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:59:20
+#2 <global> at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:69:21
+#3 <native>
+condition: true
+count: 100
+pauseAt: 50
+throwAt: 60
+caught: 0
+i: 60
+Paused at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:5:20 (debugger statement)
+#0 pauseIf at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:5:20
+#1 catching at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:62:20
+#2 <global> at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:69:21
+#3 <native>
+count: 100
+pauseAt: 50
+throwAt: 60
+caught: 6
+i: 60
+error: [Error] thrown
+6
+true
+Paused at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:84:13 (debugger statement)
+object: Object{ "valueOf": [Function] valueOf }
+value: Object{ "valueOf": [Function] valueOf }
+other: 0
+Array ["number", 200]
+Paused at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:84:13 (debugger statement)
+object: Object{ "valueOf": [Function] valueOf }
+value: Object{ "valueOf": [Function] valueOf }
+other: 0
+Array ["object", 200]
+true
+Paused at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:84:13 (debugger statement)
+Paused at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:84:13 (debugger statement)
+5
+6
+true
+Paused at <ladybird>/Tests/LibJS/Debugger/input/compiled-code.js:5:20 (debugger statement)
+count: 4
+pauseAt: 2
+total: 1
+i: 2
+Array [0, 1, 12, 15]

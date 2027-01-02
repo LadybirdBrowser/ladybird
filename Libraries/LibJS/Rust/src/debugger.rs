@@ -8,8 +8,8 @@
 //! the paused frames and evaluate code in them.
 
 use core::cell::{Cell, RefCell};
-use core::marker::PhantomData;
 use core::ops::ControlFlow;
+use core::ptr::NonNull;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::{Arc, Weak};
@@ -23,11 +23,14 @@ use crate::breakpoint_positions::{BreakpointPosition, breakpoint_positions_of_pr
 use crate::bytecode::executable::{Executable, LocalVariableScopeRange};
 use crate::bytecode::operand::Register;
 use crate::compile::parse_with_options;
+use crate::gc::defer_gc::DeferGc;
+use crate::gc::gc_ref_cell::ref_cell_for_trace;
 use crate::gc::root::MarkedVec;
 use crate::gc::sweep::Sweep;
 use crate::gc::visitor::Visitor;
 use crate::gc::weak::SweptAfterCollection;
 use crate::interpreter::vm::{EvalMode, StackTraceElement, Vm};
+use crate::jit::translate::{SuspendedFrame, copy_suspended_frames, suspended_frame_count};
 use crate::layout::cell::Gc;
 use crate::layout::execution_context::ExecutionContext;
 use crate::layout::value::Value;
@@ -84,11 +87,18 @@ pub struct PauseInfo<'a> {
     pub exception_will_be_caught: bool,
     pub reason: PauseReason,
     /// Only the debugger makes these, while execution is paused and the frames are on the stack.
-    _frames: PhantomData<&'a ExecutionContext>,
+    vm: &'a Vm,
+    debugger: &'a Debugger,
 }
 
 impl<'a> PauseInfo<'a> {
+    /// The frame at `index` of the stack trace, or a copy of it if compiled code runs it, which has its values.
+    ///
+    /// NB: Copying a frame may make its code continue in the interpreter. The stack trace says what each frame runs.
     pub fn execution_context(&self, index: usize) -> &'a ExecutionContext {
+        if let Some(copy) = self.debugger.copy_of_compiled_frame(self.vm, self.stack_trace, index) {
+            return copy;
+        }
         // SAFETY: The frames of the stack trace stay on the stack while execution is paused, which it is while the
         //         debugger lends this.
         unsafe { self.stack_trace[index].execution_context.as_ref() }
@@ -143,6 +153,7 @@ struct StepState {
 }
 
 pub struct Debugger {
+    vm: NonNull<Vm>,
     pause_callback: RefCell<Option<PauseCallback>>,
     /// GC::WeakHashSet<Executable>, by the identity of each executable, which moves do not change. The VM forgets the
     /// ones that die after each collection, and a collection that moves an executable rewrites its entry.
@@ -156,11 +167,19 @@ pub struct Debugger {
     last_paused_exception: Cell<Option<Value>>,
     paused_execution_context: Cell<*const ExecutionContext>,
     paused_source_range: RefCell<Option<SourceRange>>,
+    /// Copies of the frames of the stack trace of the pause that compiled code runs, by their index there, as far as
+    /// something looked into them.
+    copies_of_compiled_frames: RefCell<Vec<Option<SuspendedFrame>>>,
     is_paused: Cell<bool>,
     pause_on_next_bytecode_execution: Cell<bool>,
-    /// Set before each instruction is executed, so that a `debugger` statement doesn't pause a second time when we've
-    /// already paused at a breakpoint on that same instruction.
-    did_pause_before_current_instruction: Cell<bool>,
+    /// Set when execution paused before a `debugger` statement, such as at a breakpoint, so that the statement doesn't
+    /// pause a second time.
+    did_pause_before_debugger_statement: Cell<bool>,
+    /// Whether a frame that runs in the interpreter may have got its first breakpoint since. Such a frame keeps the
+    /// dispatch table it runs with, so every table checks for breakpoints until no frame is left.
+    has_breakpoints_in_running_frames: Cell<bool>,
+    /// What the VM's dispatch tables do now (see checks_every_instruction()).
+    dispatch_tables_check_every_instruction: Cell<bool>,
 }
 
 /// The executables the debugger knows of, by identity, which does not keep them alive.
@@ -205,6 +224,10 @@ impl BreakpointPositionCache {
         }
         let parsed = parse_with_options(&source.source.get(), source.options);
         let positions: Rc<[BreakpointPosition]> = breakpoint_positions_of_program(parsed).into();
+        // NB: A source that runs has no syntax errors, but near the end of the stack there may be no room to parse it.
+        if positions.is_empty() {
+            return positions;
+        }
         self.sources.borrow_mut().insert(
             Arc::as_ptr(source),
             CachedPositions {
@@ -222,15 +245,15 @@ impl BreakpointPositionCache {
     }
 }
 
-impl Default for Debugger {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Debugger {
-    pub fn new() -> Self {
+    /// The debugger of `vm`, which owns it.
+    #[cfg_attr(
+        ladybird_gc_lints,
+        expect(gc_container_on_stack, reason = "a new debugger holds no copies of frames")
+    )]
+    pub(crate) fn new(vm: &Vm) -> Self {
         Self {
+            vm: NonNull::from(vm),
             pause_callback: RefCell::new(None),
             executables: RefCell::new(ExecutableSet::default()),
             breakpoints: RefCell::new(Vec::new()),
@@ -241,10 +264,18 @@ impl Debugger {
             last_paused_exception: Cell::new(None),
             paused_execution_context: Cell::new(core::ptr::null()),
             paused_source_range: RefCell::new(None),
+            copies_of_compiled_frames: RefCell::new(Vec::new()),
             is_paused: Cell::new(false),
             pause_on_next_bytecode_execution: Cell::new(false),
-            did_pause_before_current_instruction: Cell::new(false),
+            did_pause_before_debugger_statement: Cell::new(false),
+            has_breakpoints_in_running_frames: Cell::new(false),
+            dispatch_tables_check_every_instruction: Cell::new(false),
         }
+    }
+
+    fn vm(&self) -> &Vm {
+        // SAFETY: The VM owns the debugger, and does not move.
+        unsafe { self.vm.as_ref() }
     }
 
     pub fn set_pause_callback(&self, callback: impl Fn(&Vm, &PauseInfo<'_>) + 'static) {
@@ -303,13 +334,54 @@ impl Debugger {
                 exception,
                 exception_will_be_caught,
                 reason,
-                _frames: PhantomData,
+                vm,
+                debugger: self,
             },
         );
         assert!(!self.is_paused.get(), "the pause callback continues execution");
         self.paused_execution_context.set(core::ptr::null());
         *self.paused_source_range.borrow_mut() = None;
+        drop(self.copies_of_compiled_frames.take());
+        // NB: The pause may have ended or started a step.
+        self.did_change_checks();
         true
+    }
+
+    /// Whether code must run in the interpreter, and not in JIT code: the debugger has to see every instruction or every
+    /// exception. Being attached alone is no reason, and neither are breakpoints: those only keep the executables that
+    /// have them, and code that inlined these, from running in JIT code.
+    pub fn must_interpret(&self) -> bool {
+        self.must_check_every_frame() || self.pause_on_exceptions.get() != PauseOnExceptions::None
+    }
+
+    /// Whether the next instruction of any frame may be where execution pauses.
+    fn must_check_every_frame(&self) -> bool {
+        self.pause_on_next_bytecode_execution.get() || self.step_state.borrow().is_some()
+    }
+
+    /// Whether the interpreter checks before each instruction of every frame whether execution pauses there. Otherwise,
+    /// it only does in frames of executables with breakpoints.
+    pub fn checks_every_instruction(&self, vm: &Vm) -> bool {
+        // NB: Without the JIT, calls and returns keep the dispatch table, whatever executable they continue in.
+        self.must_check_every_frame()
+            || self.has_breakpoints_in_running_frames.get()
+            || (!vm.jit.collects_feedback() && !self.breakpoints.borrow().is_empty())
+    }
+
+    /// Has the code that runs already follow a change of must_interpret() or checks_every_instruction().
+    fn did_change_checks(&self) {
+        let vm = self.vm();
+        let checks_every_instruction = self.checks_every_instruction(vm);
+        if self
+            .dispatch_tables_check_every_instruction
+            .replace(checks_every_instruction)
+            != checks_every_instruction
+        {
+            vm.update_dispatch_tables();
+        }
+        if self.must_interpret() {
+            crate::jit::debugging::leave_running_code(vm);
+        }
     }
 
     /// Continue after the host filters out a pause without cancelling an active step operation.
@@ -338,6 +410,69 @@ impl Debugger {
 
     pub fn is_paused(&self) -> bool {
         self.is_paused.get()
+    }
+
+    /// The copy of the frame at `index` of the paused stack trace, if compiled code runs the frame.
+    fn copy_of_compiled_frame<'a>(
+        &'a self,
+        vm: &Vm,
+        stack_trace: &[StackTraceElement],
+        index: usize,
+    ) -> Option<&'a ExecutionContext> {
+        let is_copied = self
+            .copies_of_compiled_frames
+            .borrow()
+            .get(index)
+            .is_some_and(Option::is_some);
+        if !is_copied {
+            self.copy_compiled_frame(vm, stack_trace, index);
+        }
+        let copies = self.copies_of_compiled_frames.borrow();
+        let context: *const ExecutionContext = &raw const *copies.get(index)?.as_ref()?.context;
+        // SAFETY: The contexts stay where they are until the pause is over, which drops them, and the debugger lends
+        //         them only until then.
+        Some(unsafe { &*context })
+    }
+
+    /// Copies the frame at `index` of the paused stack trace if compiled code runs it, with the other frames that the
+    /// same activation of the code runs.
+    fn copy_compiled_frame(&self, vm: &Vm, stack_trace: &[StackTraceElement], index: usize) {
+        // NB: The frames of calls that compiled code inlined come before the compiled function's, whether or not they
+        //     have execution contexts of their own.
+        let runs_jit_code = |element: &StackTraceElement| {
+            // SAFETY: The frames of the stack trace stay on the stack while execution is paused.
+            unsafe { element.execution_context.as_ref() }.runs_jit_code.get()
+        };
+        let Some(first) = (index..stack_trace.len()).find(|index| runs_jit_code(&stack_trace[*index])) else {
+            return;
+        };
+        let context = stack_trace[first].execution_context;
+        let inlined_count = stack_trace[first + 1..]
+            .iter()
+            .take_while(|element| element.execution_context == context)
+            .count();
+        let root = first + inlined_count;
+        let defer_gc = DeferGc::new(vm);
+        let Some(frame_count) = suspended_frame_count(vm, &stack_trace[..=root]) else {
+            // NB: Such as for code that was compiled before the debugger was attached. Nothing says where the values are.
+            if index == first {
+                let frame = SuspendedFrame::without_values(&stack_trace[index], index != root);
+                let mut copies = self.copies_of_compiled_frames.borrow_mut();
+                copies.resize_with(stack_trace.len(), || None);
+                copies[index] = Some(frame);
+            }
+            return;
+        };
+        let first = root + 1 - frame_count;
+        if index < first {
+            return;
+        }
+        let mut frames = copy_suspended_frames(vm, context, &defer_gc).expect("the code is suspended at a site");
+        let mut copies = self.copies_of_compiled_frames.borrow_mut();
+        copies.resize_with(stack_trace.len(), || None);
+        for copy in copies[first..=root].iter_mut().rev() {
+            *copy = frames.pop();
+        }
     }
 
     pub fn evaluate_in_frame(
@@ -418,8 +553,11 @@ impl Debugger {
                 BindingStorage::Local => local_variables(execution_context, &executable).get(location.index),
                 BindingStorage::Argument => execution_context.arguments().get(location.index),
             };
-            if let Some(slot) = slot {
+            if let Some(slot) = slot
+                && slot.get() != value
+            {
                 slot.set(value);
+                self.did_assign_slot(vm, execution_context, slot);
             }
         }
         result
@@ -434,6 +572,24 @@ impl Debugger {
             return own_environment(context).or(running);
         }
         running
+    }
+
+    /// Has compiled code follow an assignment to `slot` of `context`, if that is a copy of a frame that it runs.
+    fn did_assign_slot(&self, vm: &Vm, context: &ExecutionContext, slot: &Cell<Value>) {
+        let copies = self.copies_of_compiled_frames.borrow();
+        let Some(frame) = copies
+            .iter()
+            .flatten()
+            .find(|frame| core::ptr::eq(&raw const *frame.context, context))
+        else {
+            return;
+        };
+        let index = context
+            .slots()
+            .iter()
+            .position(|candidate| core::ptr::eq(candidate, slot))
+            .expect("the slot is one of the frame");
+        crate::jit::translate::assign_in_suspended_frame(vm, frame, index as u32, slot.get());
     }
 
     fn binding_locations_for_frame(&self, context: &ExecutionContext) -> IndexMap<Utf16FlyString, BindingLocation> {
@@ -542,18 +698,18 @@ impl Debugger {
         bindings
     }
 
-    /// Set before each instruction is executed, so that a `debugger` statement doesn't pause a second time when we've
-    /// already paused at a breakpoint on that same instruction.
-    pub fn set_did_pause_before_current_instruction(&self, value: bool) {
-        self.did_pause_before_current_instruction.set(value);
+    pub fn set_did_pause_before_debugger_statement(&self, value: bool) {
+        self.did_pause_before_debugger_statement.set(value);
     }
 
-    pub fn did_pause_before_current_instruction(&self) -> bool {
-        self.did_pause_before_current_instruction.get()
+    /// Whether execution paused before the `debugger` statement that is about to run.
+    pub fn take_did_pause_before_debugger_statement(&self) -> bool {
+        self.did_pause_before_debugger_statement.take()
     }
 
     pub fn request_pause_on_next_bytecode_execution(&self) {
         self.pause_on_next_bytecode_execution.set(true);
+        self.did_change_checks();
     }
 
     pub fn should_pause_for_step(&self, vm: &Vm, executable: &Executable, bytecode_offset: u32) -> bool {
@@ -643,10 +799,13 @@ impl Debugger {
     pub fn did_finish_bytecode_execution(&self) {
         *self.step_state.borrow_mut() = None;
         self.last_paused_exception.set(None);
+        self.has_breakpoints_in_running_frames.set(false);
+        self.did_change_checks();
     }
 
     pub fn set_pause_on_exceptions(&self, mode: PauseOnExceptions) {
         self.pause_on_exceptions.set(mode);
+        self.did_change_checks();
     }
 
     pub fn add_breakpoint(
@@ -717,6 +876,7 @@ impl Debugger {
         for executable in self.executables.borrow().iter() {
             executable.remove_debugger_breakpoint(breakpoint_id);
         }
+        self.did_change_checks();
         true
     }
 
@@ -774,8 +934,30 @@ impl Debugger {
             .source_positions()
             .find(|entry| entry.line == position.line && entry.column == position.column)
         {
+            let had_breakpoints = executable.has_debugger_breakpoints();
             executable.add_debugger_breakpoint(entry.bytecode_offset, breakpoint.id);
+            if !had_breakpoints {
+                self.did_add_first_breakpoint(executable);
+            }
         }
+    }
+
+    /// Has the frames of `executable` that run already check for its breakpoints.
+    fn did_add_first_breakpoint(&self, executable: &Executable) {
+        let vm = self.vm();
+        crate::jit::debugging::did_add_first_breakpoint(vm, executable);
+        vm.for_each_live_execution_context(|context| {
+            if context
+                .executable
+                .get()
+                .is_some_and(|running| core::ptr::eq(running.as_ptr(), &raw const executable.head))
+            {
+                self.has_breakpoints_in_running_frames.set(true);
+                return ControlFlow::Break(());
+            }
+            ControlFlow::Continue(())
+        });
+        self.did_change_checks();
     }
 
     /// The place of the breakpoint in the source code of the executable, which may be in another executable of it: the
@@ -842,10 +1024,12 @@ impl Drop for Debugger {
     }
 }
 
-// SAFETY: The debugger only keeps the last exception it paused at alive.
+// SAFETY: The debugger only keeps the last exception it paused at and its copies of frames alive.
 unsafe impl Trace for Debugger {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         self.last_paused_exception.trace(visitor);
+        // SAFETY: Nothing writes the list while a collection traces it.
+        unsafe { ref_cell_for_trace(&self.copies_of_compiled_frames) }.trace(visitor);
     }
 }
 

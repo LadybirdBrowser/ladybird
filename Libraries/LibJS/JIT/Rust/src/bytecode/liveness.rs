@@ -32,12 +32,22 @@ const CHECKPOINT_INTERVAL: usize = 64;
 #[derive(Debug, Clone)]
 pub struct Liveness<'w> {
     transfers: Transfers<'w>,
+    variables: Option<Variables<'w>>,
     /// The block of each instruction.
     block_of_instruction: ZoneVec<'w, u32>,
     /// For each instruction, the index into `checkpoints` of the nearest one at or after it in its block, which holds
     /// the instruction index and the slots live out of it.
     checkpoint_of_instruction: ZoneVec<'w, u32>,
     checkpoints: ZoneVec<'w, (usize, ZoneBitSet<'w>)>,
+}
+
+/// The slots that are live where a debugger reads them.
+#[derive(Debug, Clone)]
+struct Variables<'w> {
+    ranges: &'w [(u32, u32, u32)],
+    instruction_offsets: ZoneVec<'w, u32>,
+    /// The first instruction of each block.
+    block_starts: ZoneVec<'w, usize>,
 }
 
 /// What turns the slots live out of an instruction into those live into it.
@@ -54,18 +64,21 @@ struct Transfers<'w> {
 }
 
 impl<'w> Liveness<'w> {
-    /// The liveness of the slots of `instructions`, with its data in `work`.
+    /// The liveness of the slots of `instructions`, with its data in `work`. For code compiled for a debugger,
+    /// `variable_ranges` has slots with the offsets of the bytecode where it reads them: they are live there, and
+    /// arguments everywhere, whether or not anything reads them anymore.
     pub fn compute(
         instructions: &[DecodedInstruction],
         cfg: &Cfg<'_>,
         layout: &FrameLayout,
         has_legacy_arguments: bool,
+        variable_ranges: Option<&'w [(u32, u32, u32)]>,
         work: &'w Zone,
     ) -> Self {
         let slot_count = layout.tracked_slot_count();
         let mut always_live = ZoneBitSet::new_in(slot_count, work);
         always_live.insert_range(0..(RESERVED_REGISTER_COUNT.min(layout.registers_and_locals_count) as usize));
-        if has_legacy_arguments {
+        if has_legacy_arguments || variable_ranges.is_some() {
             always_live.insert_range(layout.registers_and_locals_count as usize..slot_count);
         }
 
@@ -161,8 +174,14 @@ impl<'w> Liveness<'w> {
                 end = start;
             }
         }
+        let variables = variable_ranges.map(|ranges| Variables {
+            ranges,
+            instruction_offsets: ZoneVec::from_iter_in(instructions.iter().map(|instruction| instruction.pc), work),
+            block_starts: ZoneVec::from_iter_in(cfg.blocks.iter().map(|block| block.instructions.start), work),
+        });
         Self {
             transfers,
+            variables,
             block_of_instruction,
             checkpoint_of_instruction,
             checkpoints,
@@ -175,16 +194,46 @@ impl<'w> Liveness<'w> {
         let block = self.block_of_instruction[instruction_index];
         if instruction_index != 0 && self.block_of_instruction[instruction_index - 1] == block {
             // Within a block one instruction's live inputs are the previous instruction's live outputs.
-            self.live_out(instruction_index - 1, live);
+            self.read_slots_live_out(instruction_index - 1, live);
         } else {
             // We already computed the live set at the start of the block.
             live.clone_from(&self.transfers.block_live_in[block as usize]);
         }
+        self.add_variables_in_scope(instruction_index, live);
     }
 
     /// Makes `live` the slots live after the instruction with the given index executes, including slots live into its
     /// exception handler. `live` keeps its memory where they fit.
     pub fn live_out(&self, instruction_index: usize, live: &mut ZoneBitSet<'w>) {
+        self.read_slots_live_out(instruction_index, live);
+        self.add_variables_in_scope(instruction_index, live);
+    }
+
+    /// Adds the variables that a debugger shows at the instruction, and at the start of the exception handlers that it
+    /// may continue at.
+    fn add_variables_in_scope(&self, instruction_index: usize, live: &mut ZoneBitSet<'w>) {
+        let Some(variables) = &self.variables else {
+            return;
+        };
+        let mut instruction_index = instruction_index;
+        // NB: Handlers are in the ranges of the handlers around them only, so this ends.
+        for _ in 0..variables.block_starts.len() {
+            let offset = variables.instruction_offsets[instruction_index];
+            for (slot, start, end) in variables.ranges {
+                if (*start..*end).contains(&offset) {
+                    live.insert(*slot as usize);
+                }
+            }
+            let block = self.block_of_instruction[instruction_index] as usize;
+            let Some(handler) = self.transfers.exception_handlers[block] else {
+                return;
+            };
+            instruction_index = variables.block_starts[handler];
+        }
+    }
+
+    /// Like `live_out()`, without the variables that only a debugger reads.
+    fn read_slots_live_out(&self, instruction_index: usize, live: &mut ZoneBitSet<'w>) {
         let block = self.block_of_instruction[instruction_index];
         let (checkpoint_index, checkpoint) =
             &self.checkpoints[self.checkpoint_of_instruction[instruction_index] as usize];
@@ -284,7 +333,7 @@ mod tests {
             let instructions = program.instructions();
             let cfg = program.cfg();
             Self {
-                liveness: Liveness::compute(&instructions, &cfg, &layout, false, crate::test_zone()),
+                liveness: Liveness::compute(&instructions, &cfg, &layout, false, None, crate::test_zone()),
                 layout,
             }
         }

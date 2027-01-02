@@ -25,9 +25,9 @@ use crate::layout::value::Value;
 
 /// Whether the interpreter should run a new frame of this executable in its JIT code instead of interpreting it.
 ///
-/// NB: Debuggers step through bytecode, so frames run in the interpreter while one is attached.
+/// NB: A debugger that is attached is no reason to interpret it, unless it has to see every instruction or exception.
 pub fn can_enter_jit_code(vm: &Vm, executable: &Executable) -> bool {
-    executable.jit_compile_state() == CompileState::Installed && !vm.debugging_enabled()
+    executable.jit_compile_state() == CompileState::Installed && !vm.must_interpret_for_debugger()
 }
 
 /// The JIT entry table's entry of executables without JIT code, which JIT code that calls their functions directly
@@ -205,7 +205,7 @@ pub fn control_after_entry(vm: &Vm, result: JitResult) -> i64 {
 /// it to the caller), and otherwise 0, to continue interpreting the running execution context.
 #[inline(always)]
 pub fn helper_enter_jit_code(vm: &Vm) -> i64 {
-    if vm.debugging_enabled() {
+    if vm.must_interpret_for_debugger() {
         return 0;
     }
     let frame = vm.running_execution_context().expect("a frame is running");
@@ -249,7 +249,7 @@ pub unsafe extern "C" fn libjs_jit_exit(
         SiteKind::Exit(_) => translate::exit(vm, root, code, site, dump),
         SiteKind::Leave => translate::leave(vm, root, code, site, dump),
         SiteKind::Publish => translate::publish(vm, root, code, site, dump),
-        SiteKind::Call => unreachable!("call sites are no exits"),
+        SiteKind::Call | SiteKind::Suspended => unreachable!("sites of code that runs other code are no exits"),
     }
 }
 
@@ -302,21 +302,18 @@ pub unsafe extern "C" fn libjs_jit_finish_inlined_direct_call(
     let vm_ref = unsafe { &*vm };
     let root = NonNull::new(frame).expect("JIT code passes its frame");
     let callee = call_site_callee_frame(vm_ref, root);
-    let mut status = status;
     // OPTIMIZATION: Stack walks find the inlined calls through the callee's frame, as while compiled callees run, so
-    //               only an exception needs their frames. A debugger looks into them, too.
-    if !vm_ref.debugging_enabled() {
-        super::calls::run_direct_call_frames(vm_ref, root, status);
-        assert_eq!(vm_ref.running_execution_context(), Some(callee));
-        let callee_ref = frame_of(callee);
-        if callee_ref.register(register::EXCEPTION).get() == Value::EMPTY {
-            return JitResult {
-                value: callee_ref.register(register::RETURN_VALUE).get().to_raw(),
-                status: EntryStatus::Returned,
-            };
-        }
-        status = EntryStatus::ExitInterpreter as u64;
+    //               only an exception needs their frames.
+    super::calls::run_direct_call_frames(vm_ref, root, status);
+    assert_eq!(vm_ref.running_execution_context(), Some(callee));
+    let callee_ref = frame_of(callee);
+    if callee_ref.register(register::EXCEPTION).get() == Value::EMPTY {
+        return JitResult {
+            value: callee_ref.register(register::RETURN_VALUE).get().to_raw(),
+            status: EntryStatus::Returned,
+        };
     }
+    let status = EntryStatus::ExitInterpreter as u64;
     let innermost = translate::materialize_call_site_frames(vm_ref, root, site, frame_pointer, Some(callee));
     let pc = executable_of(frame_of(root))
         .jit_code(vm_ref)

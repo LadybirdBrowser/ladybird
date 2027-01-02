@@ -1,0 +1,64 @@
+continue
+backtrace
+locals
+frame 1
+locals
+frame 2
+locals
+print sum + scale
+step-out
+locals
+step-out
+locals
+continue
+frame 2
+set variable sum = 0.5
+set variable i = 97
+frame 1
+set variable pair = { twice: 1000 }
+break 28
+continue
+locals
+step-over
+locals
+delete 1
+continue
+locals
+step-over
+step-over
+locals
+continue
+backtrace
+frame 1
+locals
+set pause-on-exceptions all
+continue
+backtrace
+locals
+frame 1
+locals
+set pause-on-exceptions none
+continue
+backtrace
+frame 1
+locals
+continue
+frame 1
+locals
+set variable value = 100, other = 200
+continue
+frame 1
+locals
+set variable value = 100, other = 200
+continue
+frame 1
+set variable list[0] = 5
+continue
+frame 1
+print list[0]
+set variable list[0] = list[0] + 1
+continue
+frame 1
+locals
+set variable total = 10
+continue

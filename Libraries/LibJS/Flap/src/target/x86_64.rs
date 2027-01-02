@@ -859,7 +859,10 @@ fn generate_fallback_handler(out: &mut String, program: &Program, abi: X86_64Abi
     emit_sync_pc_to_execution_context(out, program);
     emit_vm_pc_args(out, abi);
     w!(out, "    call CSYM({BREAKPOINT_CHECK})");
+    // The check returned the handler to run.
+    w!(out, "    mov rdx, rax");
     emit_state_reload(out, program, abi);
+    emit_dispatch_table_reload(out, program, abi);
     // The reload may have picked up a different execution context, so reload its program counter
     // instead of dispatching from the value that r13 held across the C++ call.
     let program_counter = runtime(program)[KnownLayoutConstant::ExecutionContextProgramCounter];
@@ -869,8 +872,7 @@ fn generate_fallback_handler(out: &mut String, program: &Program, abi: X86_64Abi
         program_counter - values_offset(program)
     );
     w!(out, "    movzx eax, BYTE PTR [r14 + r13]");
-    w!(out, "    lea rcx, [rip + asm_dispatch_table]");
-    w!(out, "    jmp [rcx + rax * 8]");
+    w!(out, "    jmp rdx");
     w!(out);
 
     // The fallback handler calls into C++ for any unhandled instruction.
@@ -898,17 +900,7 @@ fn generate_slow_path_transfer(out: &mut String, program: &Program, abi: X86_64A
     w!(out, "    test rax, rax");
     w!(out, "    js .Lexit");
     emit_state_reload(out, program, abi);
-    if program.profiling {
-        // Every executable names the VM's dispatch table its frames run with. The state reload left it in rcx.
-        let runtime = runtime(program);
-        let dispatch_table_index = runtime[KnownLayoutConstant::ExecutableDispatchTableIndex];
-        let dispatch_table_index_mask = runtime[KnownLayoutConstant::DispatchTableIndexMask];
-        let vm_dispatch_tables = runtime[KnownLayoutConstant::VmDispatchTables];
-        w!(out, "    movzx ecx, BYTE PTR [rcx + {dispatch_table_index}]");
-        w!(out, "    and ecx, {dispatch_table_index_mask}");
-        emit_load_vm(out, "r12", abi);
-        w!(out, "    mov r12, QWORD PTR [r12 + {vm_dispatch_tables} + rcx * 8]");
-    }
+    emit_dispatch_table_reload(out, program, abi);
     w!(out, "    mov r13d, eax");
     emit_dispatch(out);
     w!(out);
@@ -929,6 +921,19 @@ fn emit_state_reload(out: &mut String, program: &Program, abi: X86_64Abi) {
         exec_executable - values_offset(program)
     );
     w!(out, "    mov r14, QWORD PTR [rcx + {exec_bytecode}]");
+}
+
+/// Emit instructions to reload the dispatch table (r12): every executable names the one of the VM's that its frames run
+/// with. Comes right after the state reload, which left the executable in rcx. Uses rcx as scratch.
+fn emit_dispatch_table_reload(out: &mut String, program: &Program, abi: X86_64Abi) {
+    let runtime = runtime(program);
+    let dispatch_table_index = runtime[KnownLayoutConstant::ExecutableDispatchTableIndex];
+    let dispatch_table_index_mask = runtime[KnownLayoutConstant::DispatchTableIndexMask];
+    let vm_dispatch_tables = runtime[KnownLayoutConstant::VmDispatchTables];
+    w!(out, "    movzx ecx, BYTE PTR [rcx + {dispatch_table_index}]");
+    w!(out, "    and ecx, {dispatch_table_index_mask}");
+    emit_load_vm(out, "r12", abi);
+    w!(out, "    mov r12, QWORD PTR [r12 + {vm_dispatch_tables} + rcx * 8]");
 }
 
 fn vm_slot(abi: X86_64Abi) -> String {

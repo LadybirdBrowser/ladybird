@@ -33,6 +33,7 @@ use crate::gc::root::MarkedVec;
 use crate::gc::sweep::Sweep;
 use crate::gc::visitor::{EdgeStores, Visitor};
 use crate::gc::weak::SweptAfterCollection;
+use crate::interpreter::dispatch_tables::HAS_BREAKPOINTS_BIT;
 use crate::interpreter::vm::Vm;
 use crate::jit::InterpreterTier;
 use crate::jit::code::ExecutableJitState;
@@ -1657,6 +1658,31 @@ impl Executable {
         &self.code.local_variable_metadata
     }
 
+    /// The offsets of the bytecode from and up to which a debugger shows the local variable (see
+    /// `local_variable_scope_range()`): of some instructions in between, it may not.
+    pub fn local_variable_range(&self, index: usize) -> (u32, u32) {
+        if self.local_variable_names()[index].is_empty() {
+            return (0, 0);
+        }
+        let metadata = self.local_variable_metadata()[index];
+        if metadata.scope_start == SourceOffset::NONE {
+            return (0, u32::MAX);
+        }
+        let scope = metadata.scope_start.0..metadata.scope_end.0;
+        let mut range = (u32::MAX, 0);
+        let mut previous_is_in_scope = false;
+        for entry in self.source_map() {
+            let is_in_scope = entry.source_offset != SourceOffset::NONE && scope.contains(&entry.source_offset.0);
+            if is_in_scope {
+                range = (range.0.min(entry.bytecode_offset), u32::MAX);
+            } else if previous_is_in_scope {
+                range.1 = entry.bytecode_offset;
+            }
+            previous_is_in_scope = is_in_scope;
+        }
+        range
+    }
+
     pub fn local_variable_scope_range(&self, index: usize) -> Option<LocalVariableScopeRange> {
         let metadata = self.local_variable_metadata()[index];
         if metadata.scope_start == SourceOffset::NONE {
@@ -1770,6 +1796,8 @@ impl Executable {
         if !site.breakpoint_ids.contains(&breakpoint_id) {
             site.breakpoint_ids.push(breakpoint_id);
         }
+        drop(sites);
+        self.update_dispatch_table_index();
     }
 
     pub fn remove_debugger_breakpoint(&self, breakpoint_id: BreakpointID) {
@@ -1786,12 +1814,20 @@ impl Executable {
         if sites.is_empty() {
             sites.shrink_to_fit();
         }
+        drop(sites);
+        self.update_dispatch_table_index();
     }
 
     pub fn clear_debugger_breakpoints(&self) {
         if let Some(rare_data) = self.rare_data.get() {
             *rare_data.debugger_breakpoint_sites.borrow_mut() = HashMap::default();
         }
+        self.update_dispatch_table_index();
+    }
+
+    /// Whether the debugger has breakpoints in the executable, so that its frames run in the interpreter.
+    pub fn has_debugger_breakpoints(&self) -> bool {
+        self.head.dispatch_table_index.get() & HAS_BREAKPOINTS_BIT != 0
     }
 
     pub fn has_debugger_breakpoint_at(&self, bytecode_offset: u32) -> bool {
@@ -1892,7 +1928,19 @@ impl Executable {
             }
         }
         self.interpreter_tier.set(tier);
-        self.head.dispatch_table_index.set(tier as u8);
+        self.update_dispatch_table_index();
+    }
+
+    /// Points the interpreter at the handlers of the executable's tier, or at those that check for its breakpoints.
+    fn update_dispatch_table_index(&self) {
+        let has_breakpoints = self
+            .rare_data
+            .get()
+            .is_some_and(|rare_data| !rare_data.debugger_breakpoint_sites.borrow().is_empty());
+        let breakpoints_bit = if has_breakpoints { HAS_BREAKPOINTS_BIT } else { 0 };
+        self.head
+            .dispatch_table_index
+            .set(self.interpreter_tier.get() as u8 | breakpoints_bit);
     }
 
     /// Gives the executable its feedback without the value buckets, which only the profiling tier writes, if it has

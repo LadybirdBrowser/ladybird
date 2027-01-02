@@ -35,6 +35,7 @@ const HTMLDDA_FLAG: u16 = 1 << 13;
 fn offsets() -> RuntimeOffsets {
     RuntimeOffsets {
         execution_context_program_counter: 0,
+        execution_context_jit_frame_pointer_low_half: 92,
         execution_context_lexical_environment: 8,
         execution_context_private_environment: 16,
         execution_context_frame_initialized: 24,
@@ -1097,7 +1098,7 @@ mod execution {
         let instructions = program.instructions();
         let work = crate::test_work();
         let cfg = crate::bytecode::cfg::Cfg::new(instructions, &[], layout, &work).unwrap();
-        let liveness = crate::bytecode::liveness::Liveness::compute(instructions, &cfg, layout, false, &work);
+        let liveness = crate::bytecode::liveness::Liveness::compute(instructions, &cfg, layout, false, None, &work);
         let index = instructions
             .iter()
             .position(|instruction| instruction.pc == pc)

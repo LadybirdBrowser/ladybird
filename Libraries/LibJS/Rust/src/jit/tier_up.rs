@@ -350,9 +350,9 @@ fn tier_up(vm: &Vm, executable: Gc<Executable>, pc: u32, is_loop: bool) {
             return;
         }
     }
-    // NB: A debugger keeps code from being compiled while it is attached, which says nothing about the code: it compiles
-    //     at a later check, once the debugger detached.
-    if vm.debugging_enabled() {
+    // NB: A debugger may keep code from being compiled for a while, which says nothing about the code: it compiles at a
+    //     later check, once the debugger no longer does.
+    if super::debugging::must_interpret(vm, &executable) {
         super::hints::replace_profiling_budget(&executable, initial_tier_up_budget(&vm.jit));
         return;
     }
@@ -400,13 +400,16 @@ pub fn tier_up_check(vm: &Vm, encoded_pc: u64) -> i64 {
 
 /// Whether the code of a finished compile goes into executable memory. Code whose dependencies stopped holding since
 /// the snapshot was taken is not installed; the executable may be compiled again with what it learned.
-fn should_install(vm: &Vm, result: &CompileResult) -> bool {
+fn should_install(vm: &Vm, result: &CompileResult, snapshot_executables: &[SnapshotExecutable]) -> bool {
     result.as_ref().is_ok_and(|compiled| {
         compiled
             .artifact()
             .dependencies()
             .all(|dependency| super::dependencies::holds(vm, &dependency))
-    }) && !vm.debugging_enabled()
+            && compiled.is_debuggable == vm.debugging_enabled()
+    }) && !snapshot_executables
+        .iter()
+        .any(|snapshot| snapshot.executable.has_debugger_breakpoints())
 }
 
 fn install(
@@ -440,6 +443,9 @@ fn install(
     code.set_sample_slots(sample_slots, defer_gc);
     code.set_id(id);
     code.set_frame_offsets(compiled.site_index_frame_offset, compiled.register_dump_frame_offset);
+    if compiled.is_debuggable {
+        code.set_debuggable(compiled.debug_site_index_frame_offset);
+    }
     let dependencies = artifact.dependencies().collect::<Vec<_>>();
     vm.jit.dependents.register(vm, executable, id, &dependencies);
     // NB: A callee's tier-up check may install the code while its caller still runs in the interpreter, possibly
@@ -569,7 +575,7 @@ fn compile(vm: &Vm, executable: Gc<Executable>, target: CompileTarget, osr_pc: O
         // NB: Nothing collects garbage while compiling on this thread, so the snapshot's cells stay alive.
         let result = super::compile_queue::compile(&snapshot);
         super::compile_queue::give_back_snapshot(snapshot);
-        let memory = should_install(vm, &result).then(|| {
+        let memory = should_install(vm, &result, &snapshot_executables).then(|| {
             let code = &result.as_ref().expect("the compile succeeded").code;
             let name = super::describe_executable(&executable);
             ExecutableMemory::allocate(
@@ -637,13 +643,13 @@ pub(super) fn compile_replacement(vm: &Vm, executable: Gc<Executable>, frame: &E
 
 /// Whether the JIT compiles functions in this VM.
 pub fn compiles(vm: &Vm) -> bool {
-    vm.jit.options.enabled && !vm.debugging_enabled()
+    vm.jit.options.enabled && !vm.must_interpret_for_debugger()
 }
 
 /// Compiles the executable of `function` right away, from the feedback it has, unless it has code, is being compiled or
 /// is never compiled. Returns whether it has code afterwards. For tests (see `jit::testing`).
 pub fn compile_now(vm: &Vm, function: Gc<EcmascriptFunctionObject>) -> bool {
-    if !vm.jit.options.enabled || vm.debugging_enabled() {
+    if !compiles(vm) {
         return false;
     }
     if vm.did_reach_jit_native_stack_limit() {
@@ -659,7 +665,7 @@ pub fn compile_now(vm: &Vm, function: Gc<EcmascriptFunctionObject>) -> bool {
         executable.detach_discarded_jit_code_if_unused(vm);
     }
     wait_for_compile_job(vm, &executable);
-    if executable.jit_compile_state() == CompileState::None {
+    if executable.jit_compile_state() == CompileState::None && !executable.has_debugger_breakpoints() {
         executable.ensure_feedback().update_value_feedback();
         function.shared_data().note_jit_compile(vm);
         compile(vm, executable, CompileTarget::Function(function), None, true);
@@ -725,7 +731,10 @@ fn install_compile_results(vm: &Vm, results: Vec<(u64, CompileResult)>, defer_gc
 
     // NB: Code goes into executable memory for all compiles at once, which changes page protections less often. The
     //     verdicts are taken once, so that each compile that gets memory is one the memory was allocated for.
-    let verdicts: Vec<bool> = finished.iter().map(|(_, result)| should_install(vm, result)).collect();
+    let verdicts: Vec<bool> = finished
+        .iter()
+        .map(|(job, result)| should_install(vm, result, &job.snapshot_executables))
+        .collect();
     let installed = || {
         finished
             .iter()

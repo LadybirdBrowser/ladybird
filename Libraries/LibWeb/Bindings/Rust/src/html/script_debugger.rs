@@ -120,22 +120,25 @@ fn pause_reason_into_abi(reason: PauseReason) -> u8 {
 }
 
 fn did_pause(vm: &Vm, pause: &DebuggerPauseInfo<'_>) {
-    let function_names: Vec<Utf16String> = (0..pause.stack_trace.len())
-        .map(|index| pause.execution_context(index).function_name().into())
+    // NB: C++ may ignore the pause, so this looks into no frame: the debugger copies the frames that compiled code runs
+    //     for that, and may have their code continue in the interpreter.
+    let function_names: Vec<Utf16String> = pause
+        .stack_trace
+        .iter()
+        .map(|frame| frame.function_name().into())
         .collect();
     let frames: Vec<FrameAbi> = pause
         .stack_trace
         .iter()
         .zip(&function_names)
-        .enumerate()
-        .map(|(index, (frame, function_name))| {
+        .map(|(frame, function_name)| {
             let position = frame.source_range.as_ref().map(|source_range| source_range.start);
             FrameAbi {
                 function_name: function_name.raw_identity(),
                 line: position.map_or(0, |position| position.line),
                 column: position.map_or(0, |position| position.column),
                 has_position: position.is_some(),
-                has_source_code: pause.execution_context(index).source_code().is_some(),
+                has_source_code: frame.source_code().is_some(),
             }
         })
         .collect();
@@ -171,9 +174,11 @@ pub(crate) fn paused_frame_source_code(frame: usize) -> Option<std::rc::Rc<libjs
         return None;
     }
     with_paused(|_, paused| {
-        (frame < paused.pause.stack_trace.len())
-            .then(|| paused.frame(frame).source_code())
-            .flatten()
+        paused
+            .pause
+            .stack_trace
+            .get(frame)
+            .and_then(|frame| frame.source_code())
     })
 }
 
@@ -613,6 +618,11 @@ pub unsafe extern "C" fn web_html_script_debugger_evaluate_in_frame(
             }
         },
     )
+}
+
+/// Runs the steps with the objects of the pause, if the debugger is paused.
+pub(crate) fn with_objects_of_pause<R>(steps: impl FnOnce(&Vm, &OwnedObjectTable) -> R) -> Option<R> {
+    (!PAUSED.with(Cell::get).is_null()).then(|| with_paused(|vm, paused| steps(vm, paused.objects.get())))
 }
 
 /// Lists the prototype and the own properties of the object of the ID, of the pause, into the result.

@@ -208,6 +208,7 @@ impl ExecutionContext {
                 frame_id: Cell::new(0),
                 program_counter: Cell::new(0),
                 yield_continuation: Cell::new(ExecutionContext::NO_YIELD_CONTINUATION),
+                jit_frame_pointer_low_half: Cell::new(0),
                 caller_is_construct: Cell::new(false),
                 frame_initialized: Cell::new(false),
                 suspend_kind: Cell::new(SuspendKind::Yield),

@@ -152,6 +152,7 @@ fn runtime_offsets() -> RuntimeOffsets {
         execution_context_variable_environment: offset(offset_of!(ExecutionContext, variable_environment_in_frame)),
         execution_context_frame_id: offset(offset_of!(ExecutionContext, frame_id)),
         execution_context_yield_continuation: offset(offset_of!(ExecutionContext, yield_continuation)),
+        execution_context_jit_frame_pointer_low_half: offset(offset_of!(ExecutionContext, jit_frame_pointer_low_half)),
         execution_context_suspend_kind: offset(offset_of!(ExecutionContext, suspend_kind)),
         execution_context_caller_is_construct: offset(offset_of!(ExecutionContext, caller_is_construct)),
         execution_context_this_value: offset(offset_of!(ExecutionContext, this_value)),

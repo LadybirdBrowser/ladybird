@@ -344,6 +344,8 @@ fn run_stages<M: asm::PortableMacroAssembler>(
     compiled.data_offset = generated.data_offset;
     compiled.site_index_frame_offset = generated.site_index_frame_offset;
     compiled.register_dump_frame_offset = generated.register_dump_frame_offset;
+    compiled.is_debuggable = snapshot.options.is_debuggable;
+    compiled.debug_site_index_frame_offset = generated.debug_site_index_frame_offset;
     compiled.layout = layout;
     Ok(())
 }

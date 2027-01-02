@@ -189,7 +189,11 @@ impl EntryPointSignature {
                 parameters(&[("vm", "*const Vm"), ("pc", "u32"), ("instruction", "*const u8")]),
                 Some("i64"),
             ),
-            RuntimeFunctionKind::BreakpointCheck => (true, parameters(&[("vm", "*const Vm"), ("pc", "u32")]), None),
+            RuntimeFunctionKind::BreakpointCheck => (
+                true,
+                parameters(&[("vm", "*const Vm"), ("pc", "u32")]),
+                Some("*const core::ffi::c_void"),
+            ),
             RuntimeFunctionKind::StackOverflowSlowPath => {
                 (true, parameters(&[("vm", "*const Vm"), ("pc", "u32")]), Some("i64"))
             }
@@ -284,7 +288,7 @@ pub fn generate(functions: &[RuntimeFunction], ops: &[InstructionDefinition]) ->
             RuntimeFunctionKind::BreakpointCheck => {
                 let _ = writeln!(
                     entry_points,
-                    "    // SAFETY: The interpreter passes its VM.\n    let vm = unsafe {{ &*vm }};\n    slow_paths::{name}(vm, pc);\n}}"
+                    "    // SAFETY: The interpreter passes its VM.\n    let vm = unsafe {{ &*vm }};\n    slow_paths::{name}(vm, pc)\n}}"
                 );
             }
             RuntimeFunctionKind::StackOverflowSlowPath => {

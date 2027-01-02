@@ -13,7 +13,7 @@ use ak::Zone;
 use libgc_api::Trace;
 pub use libjs_abi::INLINED_CALL_SITE_BIT;
 use libjs_jit::artifact::{Artifact, FrameView, Layout, Patch, SiteView};
-use libjs_jit::bytecode::{EnvironmentCoordinate, decode_instruction};
+use libjs_jit::bytecode::{EnvironmentCoordinate, OperandRole, decode_instruction};
 pub use libjs_jit::code::JitStatus as EntryStatus;
 use libjs_jit::code::{EmbeddedCell, ExitKind};
 use libjs_jit::relocation::{self, CellEncoding};
@@ -22,6 +22,7 @@ use super::allocation::SampleSlots;
 use super::data_memory::DataMemory;
 use super::entry_table::{JIT_ENTRY_SLOT_MASK, JitEntryTable, NO_JIT_ENTRY_SLOT};
 use super::executable_memory::ExecutableMemory;
+use super::translate::Destination;
 use crate::bytecode::executable::{Executable, PropertyLookupCache, PropertyLookupCacheTier};
 use crate::fast_hash::HashMap;
 use crate::gc::defer_gc::DeferGc;
@@ -38,6 +39,7 @@ use crate::layout::object::Object;
 use crate::layout::property_lookup_cache::PropertyLookupCacheEntryType;
 use crate::layout::realm::Realm;
 use crate::layout::shape::Shape;
+use crate::layout::value::Value;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
 
 /// What JIT code returns, in two registers by the SysV and AAPCS64 ABIs.
@@ -136,6 +138,19 @@ fn speculated_property_lookup_cache_index(bytecode: &[u8], pc: u32) -> Option<u3
         .property_lookup_cache()
 }
 
+/// The role of `slot` in the instruction at `pc` of `bytecode`, if the instruction writes it.
+fn role_of_written_slot(bytecode: &[u8], pc: u32, slot: u32) -> Option<OperandRole> {
+    let zone = Zone::new(DECODED_ARRAY_LIMIT, c"LibJS decoded instruction");
+    let decoded = decode_instruction(bytecode, pc, &zone).expect("frames are at valid instructions");
+    let mut written = None;
+    decoded.instruction.for_each_operand(|operand, role| {
+        if role.is_written() && operand.raw() == slot && written != Some(OperandRole::InOut) {
+            written = Some(role);
+        }
+    });
+    written
+}
+
 /// The most memory the array of one decoded instruction takes.
 const DECODED_ARRAY_LIMIT: usize = 1 << 30;
 
@@ -209,13 +224,22 @@ pub struct JitCode {
     site_index_frame_offset: i32,
     /// See `libjs_jit::code::CompiledCode::register_dump_frame_offset`.
     register_dump_frame_offset: i32,
+    /// See `libjs_jit::code::CompiledCode::is_debuggable`.
+    is_debuggable: bool,
+    /// See `libjs_jit::code::CompiledCode::debug_site_index_frame_offset`.
+    debug_site_index_frame_offset: Option<i32>,
     /// The objects the code never allocated that the runtime created for frames running the code while they were
-    /// suspended in a call, because code the call ran read them through the legacy `arguments` of a frame of an
-    /// inlined call (see `translate::resolve_deferred_arguments()`). Those frames continue in the interpreter with
-    /// these objects, which only they use. Exits and leaves forget a frame's objects; a frame an exception unwinds
-    /// past its compiled code leaves its objects here until the code detaches. Invalidated code is entered no more,
-    /// so no other frame that runs it can come to have the address of one of them.
+    /// suspended in a call, because code the call ran read them through the legacy `arguments` of a frame of an inlined
+    /// call (see `translate::resolve_deferred_arguments()`), or a debugger looked into the frames (see
+    /// `translate::copy_suspended_frames()`). Those frames continue in the interpreter with these objects, which only
+    /// they use. Exits and leaves forget a frame's objects; a frame an exception unwinds past its compiled code leaves
+    /// its objects here until the code detaches. Invalidated code is entered no more, so no other frame that runs it
+    /// can come to have the address of one of them.
     materialized_objects: RefCell<Vec<MaterializedObject>>,
+    /// What a debugger assigned to variables of frames running the code while it was suspended in a call (see
+    /// `translate::assign_in_suspended_frame()`). Those frames continue in the interpreter with these values, and are
+    /// forgotten like `materialized_objects`.
+    assigned_slots: RefCell<Vec<AssignedSlot>>,
 }
 
 /// A cell that JIT code holds (see `JitCode::relocated_cells`).
@@ -234,12 +258,33 @@ enum CellSlot {
     Function(u32),
 }
 
-/// An object created for a frame running JIT code, standing for the object its code never allocated at `allocation`
-/// (see `libjs_jit::artifact::ObjectView`).
+/// An object created for a frame running JIT code, standing for one that its code never allocated.
 struct MaterializedObject {
     frame: *const ExecutionContext,
-    allocation: u32,
+    origin: ObjectOrigin,
     object: Gc<Object>,
+}
+
+/// Which object that code never allocated an object stands for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ObjectOrigin {
+    /// The one at this allocation (see `libjs_jit::artifact::ObjectView`).
+    Allocation(u32),
+    /// The arguments object of the frame that is inside of `depth` inlined calls.
+    Arguments { depth: usize },
+}
+
+/// A value a debugger assigned to a slot of a suspended frame (see `JitCode::assigned_slots`).
+struct AssignedSlot {
+    /// The compiled function's frame.
+    root: *const ExecutionContext,
+    /// How many inlined calls the frame with the slot is inside of, and the index of its executable.
+    depth: usize,
+    executable: u32,
+    slot: u32,
+    value: Value,
+    /// The role of the slot in the instruction the frame is suspended in, if the instruction writes it.
+    written_as: Option<OperandRole>,
 }
 
 /// The entry point at `offset` of the code in `memory`.
@@ -290,7 +335,10 @@ impl JitCode {
             invalidated: Cell::new(false),
             site_index_frame_offset: 0,
             register_dump_frame_offset: 0,
+            is_debuggable: false,
+            debug_site_index_frame_offset: None,
             materialized_objects: RefCell::new(Vec::new()),
+            assigned_slots: RefCell::new(Vec::new()),
         }
     }
 
@@ -310,6 +358,28 @@ impl JitCode {
     pub fn set_frame_offsets(&mut self, site_index_frame_offset: i32, register_dump_frame_offset: i32) {
         self.site_index_frame_offset = site_index_frame_offset;
         self.register_dump_frame_offset = register_dump_frame_offset;
+    }
+
+    /// Says that the code was compiled for a debugger, and where its frames keep the index of the site they are
+    /// suspended at, if they can be.
+    pub fn set_debuggable(&mut self, debug_site_index_frame_offset: Option<i32>) {
+        self.is_debuggable = true;
+        self.debug_site_index_frame_offset = debug_site_index_frame_offset;
+    }
+
+    /// Whether the code was compiled while a debugger was attached, which can then look into its frames and have them
+    /// continue in the interpreter.
+    pub fn is_debuggable(&self) -> bool {
+        self.is_debuggable
+    }
+
+    /// The index of the site that the JIT frame at `frame_pointer` is suspended at, if the code has one there.
+    pub fn debug_site_index_of_frame(&self, frame_pointer: u64) -> Option<u32> {
+        let offset = self.debug_site_index_frame_offset?;
+        let address = frame_pointer.wrapping_add_signed(i64::from(offset)) as *const u32;
+        // SAFETY: The JIT frame is on the stack, and the code stored the word when it entered the frame.
+        let index = unsafe { address.read() };
+        (index != libjs_jit::code::NO_SITE).then_some(index)
     }
 
     pub fn register_dump_frame_offset(&self) -> i32 {
@@ -332,27 +402,100 @@ impl JitCode {
         unsafe { address.write(index) }
     }
 
-    /// The object created for `frame` that stands for the object its code never allocated at `allocation`, if any.
-    pub fn materialized_object(&self, frame: *const ExecutionContext, allocation: u32) -> Option<Gc<Object>> {
+    /// The object created for `frame` that stands for the one of `origin`, if any.
+    pub fn materialized_object(&self, frame: *const ExecutionContext, origin: ObjectOrigin) -> Option<Gc<Object>> {
         self.materialized_objects
             .borrow()
             .iter()
-            .find(|materialized| materialized.frame == frame && materialized.allocation == allocation)
+            .find(|materialized| materialized.frame == frame && materialized.origin == origin)
             .map(|materialized| materialized.object)
     }
 
-    pub fn remember_materialized_object(&self, frame: *const ExecutionContext, allocation: u32, object: Gc<Object>) {
-        self.materialized_objects.borrow_mut().push(MaterializedObject {
-            frame,
-            allocation,
-            object,
-        });
+    /// Whether objects were created for `frame` that the code knows nothing of.
+    pub fn has_materialized_objects(&self, frame: *const ExecutionContext) -> bool {
+        self.materialized_objects
+            .borrow()
+            .iter()
+            .any(|materialized| materialized.frame == frame)
+    }
+
+    pub fn remember_materialized_object(
+        &self,
+        frame: *const ExecutionContext,
+        origin: ObjectOrigin,
+        object: Gc<Object>,
+    ) {
+        self.materialized_objects
+            .borrow_mut()
+            .push(MaterializedObject { frame, origin, object });
         // NB: The first executable is the one the code is attached to.
         self.snapshot_executable(0).executable.record_jit_code_change();
     }
 
-    /// Forgets the objects created for `frame`, which no longer runs the code.
-    pub fn forget_materialized_objects(&self, frame: *const ExecutionContext) {
+    /// Forgets what was kept for `frame` while it was suspended, once it continues in the interpreter with it.
+    pub fn forget_suspended_frame(&self, frame: *const ExecutionContext) {
+        self.assigned_slots
+            .borrow_mut()
+            .retain(|assigned| assigned.root != frame);
+        self.forget_materialized_objects(frame);
+    }
+
+    /// Has the frame at `depth` of the compiled function's frame `root`, whose frame state at the site it is suspended
+    /// at is `frame_state`, continue with `value` in `slot`.
+    pub fn assign_slot(
+        &self,
+        root: *const ExecutionContext,
+        depth: usize,
+        frame_state: FrameState<'_>,
+        slot: u32,
+        value: Value,
+    ) {
+        let executable = self.snapshot_executable(frame_state.executable()).executable;
+        let written_as = role_of_written_slot(executable.bytecode(), frame_state.pc(), slot);
+        let mut assigned_slots = self.assigned_slots.borrow_mut();
+        assigned_slots.retain(|assigned| (assigned.root, assigned.depth, assigned.slot) != (root, depth, slot));
+        assigned_slots.push(AssignedSlot {
+            root,
+            depth,
+            executable: frame_state.executable(),
+            slot,
+            value,
+            written_as,
+        });
+        drop(assigned_slots);
+        // NB: The first executable is the one the code is attached to.
+        self.snapshot_executable(0).executable.record_jit_code_change();
+    }
+
+    /// Writes the slots that a debugger assigned in the frame at `depth` of the compiled function's frame `root` into
+    /// `frame`, which holds what `frame_state` says, unless the instruction that the frame was suspended in wrote them
+    /// since, which `destination` says.
+    pub(super) fn write_assigned_slots(
+        &self,
+        root: *const ExecutionContext,
+        depth: usize,
+        frame_state: FrameState<'_>,
+        frame: &ExecutionContext,
+        destination: Destination,
+    ) {
+        for assigned in self.assigned_slots.borrow().iter() {
+            let is_overwritten = match destination {
+                Destination::Keep => assigned.written_as.is_some(),
+                // NB: An instruction that throws writes back the operands that it reads and writes.
+                Destination::WriteOldValue => assigned.written_as == Some(OperandRole::InOut),
+                Destination::NotWrittenYet => false,
+            };
+            if assigned.root == root
+                && assigned.depth == depth
+                && assigned.executable == frame_state.executable()
+                && !is_overwritten
+            {
+                frame.slots()[assigned.slot as usize].set(assigned.value);
+            }
+        }
+    }
+
+    fn forget_materialized_objects(&self, frame: *const ExecutionContext) {
         self.materialized_objects
             .borrow_mut()
             .retain(|materialized| materialized.frame != frame);
@@ -541,6 +684,10 @@ impl JitCode {
         &self.snapshot_executables[index as usize]
     }
 
+    pub fn snapshot_executables(&self) -> &[SnapshotExecutable] {
+        &self.snapshot_executables
+    }
+
     /// How often the code exited.
     pub fn exit_count(&self) -> u32 {
         self.exit_count.get()
@@ -717,6 +864,11 @@ unsafe impl Trace for JitCode {
             //         the code frees it, which a sweep callback defers until the collection is over if it moves cells.
             unsafe { visitor.visit_owned(&materialized.object) };
         }
+        // SAFETY: Nothing writes the list while a collection traces it.
+        for assigned in unsafe { ref_cell_for_trace(&self.assigned_slots) } {
+            // SAFETY: As for the materialized objects.
+            unsafe { visitor.visit_owned_values(core::slice::from_ref(&assigned.value)) };
+        }
         // NB: The executables of inlined calls are held like the cells of their functions, and the slots of the ones
         //     that survived are handed to the collection (see `record_cell_slots()`). Code reads the executables
         //     through these slots, or through embedded cells that `relocate()` patches.
@@ -743,19 +895,31 @@ unsafe impl Trace for JitCode {
 }
 
 /// A reason to discard JIT code that says nothing about the code.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum UncountedDiscard {
     /// The executable idled (see `Executable::flush_idle_jit_code()`).
     IdleFlush,
     /// A cell the code embeds died (see `Executable::drop_jit_code_that_lost_embedded_cells()`).
     LostEmbeddedCell,
+    /// A debugger has to see code that the code runs (see `super::debugging`).
+    Debugger,
 }
 
 impl UncountedDiscard {
+    /// What the executable has to run before it is compiled again.
+    fn tier_up_budget(self, vm: &Vm) -> i32 {
+        match self {
+            Self::IdleFlush | Self::LostEmbeddedCell => super::tier_up::initial_tier_up_budget(&vm.jit),
+            // NB: The code is as hot as it was.
+            Self::Debugger => super::tier_up::recompile_budget(&vm.jit),
+        }
+    }
+
     fn coverage_key(self) -> &'static str {
         match self {
             Self::IdleFlush => "flush",
             Self::LostEmbeddedCell => "lost-embedded-cell",
+            Self::Debugger => "discard-for-debugger",
         }
     }
 }
@@ -1172,15 +1336,19 @@ impl Executable {
         self.discard_jit_code_without_counting(vm, UncountedDiscard::IdleFlush);
     }
 
+    /// Discards the executable's JIT code like discard_jit_code(), without counting a discard, because a debugger has to
+    /// see code that it runs.
+    pub(super) fn discard_jit_code_for_debugger(&self, vm: &Vm) {
+        self.discard_jit_code_without_counting(vm, UncountedDiscard::Debugger);
+    }
+
     /// Discards the executable's JIT code like discard_jit_code(), without counting a discard. The executable has to
-    /// get hot again to be compiled again.
+    /// get hot again to be compiled again, unless the reason is the debugger.
     fn discard_jit_code_without_counting(&self, vm: &Vm, reason: UncountedDiscard) {
         self.jit_state().uncounted_discard.set(Some(reason));
         self.discard_jit_code(vm);
         if self.jit_compile_state() == CompileState::Discarding {
-            self.head
-                .tier_up_budget
-                .set(super::tier_up::initial_tier_up_budget(&vm.jit));
+            self.head.tier_up_budget.set(reason.tier_up_budget(vm));
         }
     }
 
@@ -1262,7 +1430,7 @@ impl Executable {
             && !state.refused_once_detached.get()
         {
             vm.jit.count_coverage(reason.coverage_key());
-            self.set_state_without_jit_code(vm, super::tier_up::initial_tier_up_budget(&vm.jit));
+            self.set_state_without_jit_code(vm, reason.tier_up_budget(vm));
             return;
         }
         vm.jit.count_coverage("discard");

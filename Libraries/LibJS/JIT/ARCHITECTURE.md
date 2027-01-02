@@ -370,11 +370,13 @@ object or a virtual object to create), and the virtual objects.
 | `Leave` | a slow path or call that did not continue in compiled code (a throw, a return through the interpreter) | Writes the frames that are still on the stack; nothing is counted. |
 | `Publish` | a slow path or call in an inlined callee that runs in the inlined frames, where compiled code cannot write a header value itself | Pushes the inlined frames with their headers only (Header mode: function, `this`, arguments, pc), uninitialized; the slow path runs in the innermost one, and compiled code pops them if it continues. Compiled code publishes the same headers inline everywhere else. |
 | `Call` | a call in an inlined callee, which runs without the inlined frames | Describes the inlined frames for stack walks (View mode), also while the interpreter runs the callee; materializes them for the call's slow paths, and once the callee threw (Full mode). |
+| `Suspended` | every node that runs other code, in code compiled for a debugger | Copies the compiled function's frame and the inlined frames for the debugger, which shows them while the code is suspended there (Copy mode, see 5.1). |
 
 The **translator** (`jit/translate.rs`) is the only code that turns compiled state into
 interpreter state. Full mode writes interpreter frames; Header mode pushes the frames of inlined
 calls with their headers for slow paths and calls that take their operands as values; View mode
-describes inlined frames without writing them.
+describes inlined frames without writing them; Copy mode writes frames that are not on the
+interpreter stack.
 
 **Publication.** A direct call builds its callee's frame without making it the running execution
 context. Until the callee's code publishes it (`PublishFrame`, or `InitializeFrame` on the first
@@ -512,6 +514,49 @@ a realm for the iterator protocol (`runtime/realm_watchpoints.rs`) or the one of
   `ViewWindow::set_cached_data_offset()`, the only writer of the cached offset. Code that knows a
   typed array of a fixed length then uses the address of its data as a constant, which all views of
   the start of a buffer share, and checks only the index.
+
+### 5.1 Debuggers
+
+Attaching a debugger does not turn the JIT off. Three things decide where code runs:
+
+- **Every frame must run in the interpreter** while the debugger steps, was asked to pause at the
+  next instruction, or pauses on exceptions (`Debugger::must_interpret()`).
+- **An executable with a breakpoint** runs in the interpreter, and no code inlines it
+  (`jit/debugging.rs`). Its frames use a dispatch table that checks for a breakpoint before every
+  instruction; those of other executables run at full speed.
+- **Everything else** is compiled as usual, but for a debugger (`CompileOptions::is_debuggable`).
+
+The debugger runs on the thread of the code, so execution only pauses, and breakpoints only change,
+while compiled code is suspended in other code. Compiled code therefore checks nothing. Code
+compiled for a debugger has an `AssumeValid` before the first instruction after one that ran other
+code, on every path and before the next iteration of a loop, and the runtime invalidates the code
+whose frames have to leave: all running code when the debugger steps, and the code that runs or
+inlined an executable that gets its first breakpoint. Nothing depends on how often the code runs,
+so these discards do not count towards giving up on a function.
+
+Code compiled for a debugger differs in three more ways:
+
+- `debugger` statements are exits (`ExitKind::DebuggerStatement`), and the interpreter pauses there.
+- Locals stay live wherever they are in scope, and arguments everywhere, so that the debugger can
+  show those that nothing reads anymore. Before something writes a local that came into scope, it
+  shows as uninitialized. Frame states list an operand that an instruction reads and writes, such as
+  that of `x++`, both as held by the frame, for a throw, and with its value, for the debugger.
+- Each node that runs other code has a `Suspended` site. The JIT frame holds the index of the
+  current one (`CompiledCode::debug_site_index_frame_offset`), and values that are only in registers
+  that the other code may save somewhere go to the JIT frame's register dump.
+
+When the debugger looks into a frame of a pause that compiled code runs, the translator copies it
+from its site, with the other frames of the same activation. Nothing is copied before, as the host
+may ignore a pause. Objects the code never allocated, and arguments objects it never created, are
+created for the copy and remembered for the frame, like those that `f.arguments` shows, and the code
+is invalidated, so that it leaves with the same objects. Variables that the debugger assigns are
+remembered for the frame as well (`JitCode::assigned_slots`), and it leaves with their new values,
+except for the operands that the instruction it was suspended in wrote since.
+
+Code compiled without a debugger is discarded when one attaches, and the other way around. A frame
+that runs code from before stays in it until it exits or returns, and shows no variables until then.
+Large executables with very many variables are not compiled for a debugger
+(`MAX_VARIABLES_TIMES_BYTECODE_SIZE`), as every site lists all variables in scope.
 
 ## 6. Passes
 

@@ -447,7 +447,7 @@ pub(crate) fn note_installed(vm: &Vm, executable: &Executable) {
 fn portable_exit_kind(kind: ExitKind) -> Option<u8> {
     // NB: Every kind is listed, so that a new one gets decided on here.
     match kind {
-        ExitKind::Invalidated | ExitKind::Interrupted | ExitKind::NoFeedback => None,
+        ExitKind::Invalidated | ExitKind::Interrupted | ExitKind::DebuggerStatement | ExitKind::NoFeedback => None,
         ExitKind::NotObject
         | ExitKind::BadShape
         | ExitKind::BadCallTarget
@@ -646,7 +646,8 @@ fn seen_slot<'f>(feedback: &'f ExecutableFeedback, bytecode: &[u8], pc: u32, kin
         | ExitKind::Invalidated
         | ExitKind::Interrupted
         | ExitKind::LegacyArgumentsRead
-        | ExitKind::UnstableShape => None,
+        | ExitKind::UnstableShape
+        | ExitKind::DebuggerStatement => None,
     }
 }
 
