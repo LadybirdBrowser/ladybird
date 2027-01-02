@@ -11,7 +11,7 @@ use crate::css::selector::PseudoElementType;
 use crate::css::style::RecordDemand;
 use crate::css::style::RetainedState;
 use crate::css::style::bridge::{
-    ElementBoxKind, PseudoElementRecordDemand, answer_record_demand, element_adjustment_fact, element_construction_fact,
+    ElementBoxKind, PseudoElementRecordDemand, answer_record_demand, element_adjustment_fact,
 };
 use crate::css::style::index::StyleAtomID;
 use crate::css::style::layout_style::{AnonymousStyleKind, AnonymousStyleOverrides, DerivedStyleRecord, LayoutStyle};
@@ -101,6 +101,15 @@ pub enum ElementLayoutKind {
     SvgPattern,
     SvgMarker,
     Normal,
+}
+
+/// The kinds of SVG resources whose boxes are built on behalf of an element that references them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SvgResourceKind {
+    Mask,
+    ClipPath,
+    Marker,
+    Pattern,
 }
 
 pub(crate) fn used_display_of_node(data: &NodeData, display: FfiDisplay) -> FfiDisplay {
@@ -286,30 +295,18 @@ pub(crate) fn content_image_replaces_element(element_type_facts: u32) -> bool {
     !has(element_adjustment_fact::IS_SVG_ELEMENT)
 }
 
+/// The kind of box an element gets. The root of an SVG resource gets the resource's box, whatever its content is.
 pub(crate) fn element_layout_kind(
     has_content_replacement: bool,
-    element_type_facts: u32,
-    construction_facts: u32,
-    layout_svg_resource_with_forced_root: bool,
-    layout_svg_pattern: bool,
+    svg_resource_root: Option<SvgResourceKind>,
 ) -> ElementLayoutKind {
-    let has = |fact: u32| element_type_facts & fact != 0;
-    if has_content_replacement {
-        ElementLayoutKind::ContentReplacement
-    } else if layout_svg_resource_with_forced_root {
-        if construction_facts & element_construction_fact::IS_SVG_MARKER_ELEMENT != 0 {
-            ElementLayoutKind::SvgMarker
-        } else if has(element_adjustment_fact::IS_SVG_MASK_ELEMENT) {
-            ElementLayoutKind::SvgMask
-        } else {
-            assert!(has(element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT));
-            ElementLayoutKind::SvgClipPath
-        }
-    } else if layout_svg_pattern {
-        assert!(has(element_adjustment_fact::IS_SVG_PATTERN_ELEMENT));
-        ElementLayoutKind::SvgPattern
-    } else {
-        ElementLayoutKind::Normal
+    match svg_resource_root {
+        Some(SvgResourceKind::Mask) => ElementLayoutKind::SvgMask,
+        Some(SvgResourceKind::ClipPath) => ElementLayoutKind::SvgClipPath,
+        Some(SvgResourceKind::Marker) => ElementLayoutKind::SvgMarker,
+        Some(SvgResourceKind::Pattern) => ElementLayoutKind::SvgPattern,
+        None if has_content_replacement => ElementLayoutKind::ContentReplacement,
+        None => ElementLayoutKind::Normal,
     }
 }
 
@@ -2232,11 +2229,10 @@ fn fixup_tables_in_child_lists(
 
 #[cfg(test)]
 mod tests {
-    use crate::css::style::bridge::{element_adjustment_fact, element_construction_fact};
     use crate::layout::node_data::NodeSlotId;
     use crate::layout::tree_builder::{
         CodePointCategoryFacts, ComputedContentType, ElementLayoutKind, FfiPseudoElement, PseudoElementDecision,
-        PseudoElementFacts, content_image_replaces_element, display_contents_text_needs_style_wrapper,
+        PseudoElementFacts, SvgResourceKind, content_image_replaces_element, display_contents_text_needs_style_wrapper,
         element_layout_kind, find_first_letter_in_text, pseudo_element_decision,
     };
     #[test]
@@ -2523,26 +2519,17 @@ mod tests {
 
     #[test]
     fn specialized_element_layout_kinds() {
-        assert_eq!(
-            element_layout_kind(false, 0, 0, false, false),
-            ElementLayoutKind::Normal
-        );
-        assert_eq!(
-            element_layout_kind(true, 0, 0, false, false),
-            ElementLayoutKind::ContentReplacement
-        );
-        assert_eq!(
-            element_layout_kind(false, element_adjustment_fact::IS_SVG_MASK_ELEMENT, 0, true, false),
-            ElementLayoutKind::SvgMask
-        );
-        assert_eq!(
-            element_layout_kind(false, element_adjustment_fact::IS_SVG_PATTERN_ELEMENT, 0, false, true),
-            ElementLayoutKind::SvgPattern
-        );
-        assert_eq!(
-            element_layout_kind(false, 0, element_construction_fact::IS_SVG_MARKER_ELEMENT, true, false),
-            ElementLayoutKind::SvgMarker
-        );
+        for (has_content_replacement, svg_resource_root, kind) in [
+            (false, None, ElementLayoutKind::Normal),
+            (true, None, ElementLayoutKind::ContentReplacement),
+            (false, Some(SvgResourceKind::Mask), ElementLayoutKind::SvgMask),
+            (true, Some(SvgResourceKind::Mask), ElementLayoutKind::SvgMask),
+            (false, Some(SvgResourceKind::ClipPath), ElementLayoutKind::SvgClipPath),
+            (false, Some(SvgResourceKind::Marker), ElementLayoutKind::SvgMarker),
+            (false, Some(SvgResourceKind::Pattern), ElementLayoutKind::SvgPattern),
+        ] {
+            assert_eq!(element_layout_kind(has_content_replacement, svg_resource_root), kind);
+        }
     }
 
     #[test]
