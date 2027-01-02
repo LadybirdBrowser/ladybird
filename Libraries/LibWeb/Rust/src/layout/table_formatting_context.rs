@@ -656,6 +656,8 @@ pub(crate) struct Row {
     pub(crate) base_block_size: CssPixels,
     pub(crate) reference_block_size: CssPixels,
     pub(crate) final_block_size: CssPixels,
+    max_row_span: u32,
+    relative_offset: FfiCssPixelPoint,
     /// The baseline established by the row's baseline-aligned cells, if it has any (see row_baseline).
     pub(crate) baseline: Option<CssPixels>,
     /// The mirror shift of that baseline, from the cell that gives it (see formatting_context::DerivedBaselines).
@@ -679,6 +681,8 @@ impl Row {
             base_block_size: CssPixels::default(),
             reference_block_size: CssPixels::default(),
             final_block_size: CssPixels::default(),
+            max_row_span: 1,
+            relative_offset: FfiCssPixelPoint::default(),
             baseline: None,
             baseline_mirror_shift: CssPixels::default(),
             max_cell_descent: CssPixels::default(),
@@ -1121,6 +1125,7 @@ pub(super) struct TableFormattingContext<'pass> {
     /// The inline offset of each column from the first, and past the last, each followed by the border spacing after
     /// it, once the columns are sized.
     column_offsets: Vec<CssPixels>,
+    row_offsets: Vec<CssPixels>,
     rows: Vec<Row>,
     /// The box of each row as this table lays it out, by row index, once the table prepared its participants.
     row_boxes: Vec<TableParticipantBox>,
@@ -1183,12 +1188,6 @@ impl TableFormattingContext<'_> {
     fn visible_spanned_columns(&self, cell: TableCell) -> usize {
         (cell.column_index..cell.column_index + cell.column_span)
             .filter(|&index| !self.columns[index].is_collapsed)
-            .count()
-    }
-
-    fn visible_spanned_rows(&self, cell: TableCell) -> usize {
-        (cell.row_index..cell.row_index + cell.row_span)
-            .filter(|&index| !self.rows[index].is_collapsed)
             .count()
     }
 
@@ -1288,6 +1287,7 @@ impl<'pass> TableFormattingContext<'pass> {
             columns: Vec::new(),
             column_track_ranges: Vec::new(),
             column_offsets: Vec::new(),
+            row_offsets: Vec::new(),
             rows: Vec::new(),
             row_boxes: Vec::new(),
             row_group_boxes: Vec::new(),
@@ -1469,11 +1469,6 @@ impl<'pass> TableFormattingContext<'pass> {
         self.table_box_cells.get()
     }
 
-    /// The box of each row as this table lays it out, in the order of the rows.
-    fn row_boxes_by_row_index(&self) -> impl Iterator<Item = &TableParticipantBox> {
-        (0..self.rows.len()).map(|row_index| &self.row_boxes[row_index])
-    }
-
     /// The row groups that contain rows, in layout order, each with the range of the indices of its rows. The rows
     /// of a row group are contiguous in layout order.
     fn row_ranges_of_row_groups(&self) -> Vec<(Node, Range<usize>)> {
@@ -1498,20 +1493,42 @@ impl<'pass> TableFormattingContext<'pass> {
         node: Node,
         participant_box: &TableParticipantBox,
         fragment_facts: run_state::FragmentFactsDecidedByParent,
-        x: CssPixels,
-        y: CssPixels,
-    ) {
-        let content_offset = FfiCssPixelPoint { x, y };
+        ancestor_offset: FfiCssPixelPoint,
+        content_offset: FfiCssPixelPoint,
+    ) -> FfiCssPixelPoint {
+        let facts = self.node_facts(node);
+        let insets = if facts.is_relatively_positioned() && (facts.is_table_row() || facts.is_table_row_group_kind()) {
+            abspos_engine::compute_inset_native(
+                &self.run,
+                node,
+                &self.table_box_cells,
+                geometry::LogicalSize {
+                    inline_size: self.table_box_cells.content_inline_size(),
+                    block_size: self.table_block_size,
+                },
+                self.run
+                    .percentage_block_insets_of_root_children_have_definite_basis(&self.table_box_cells),
+            )
+        } else {
+            Default::default()
+        };
         formatting_context::place_child(
             &self.run,
             node,
             formatting_context::PlacedChild::laid_out_here(participant_box.cells.get(), Default::default(), &self.run)
-                .with_fragment_facts(fragment_facts),
+                .with_fragment_facts(fragment_facts)
+                .with_in_flow_box_insets(insets)
+                .with_relative_ancestor_offset(ancestor_offset),
             content_offset,
             None,
             None,
         );
         participant_box.content_offset.set(content_offset);
+        formatting_context::committed_offset_delta_at_placement(
+            &facts,
+            insets.used_insets.unwrap_or_default(),
+            ancestor_offset,
+        )
     }
 
     fn total_border_spacing_inline(&self) -> CssPixels {
@@ -1734,13 +1751,7 @@ impl<'pass> TableFormattingContext<'pass> {
         }
         // NB: The collapsing border model has no border spacing, so the columns are next to each other.
         let column_offsets = std::mem::take(&mut self.column_offsets);
-        let row_offsets = grid_line_offsets(self.rows.iter().map(|row| {
-            if row.is_collapsed {
-                CssPixels::default()
-            } else {
-                row.final_block_size
-            }
-        }));
+        let row_offsets = std::mem::take(&mut self.row_offsets);
         let (horizontal_edges, vertical_edges) = grid.take_edges();
         self.collapsed_table_borders = Some(std::sync::Arc::new(OwnedCollapsedTableBorders {
             row_offsets,
@@ -3363,15 +3374,15 @@ impl<'pass> TableFormattingContext<'pass> {
             if !self.node_facts(cell.box_).document_in_quirks_mode() || style.height().contains_percentage() {
                 cell_box.has_definite_block_size = false;
             }
-            // A cell whose columns all have 'visibility: collapse' is removed from the display along with them, as in
-            // other engines: "This value causes the entire row or column to be removed from the display". It is laid
-            // out like any other cell (with no inline size, see remove_collapsed_columns), and painting skips it.
             // https://www.w3.org/TR/CSS22/tables.html#dynamic-effects
-            let hidden_by_collapsed_columns = self.visible_spanned_columns(cell) == 0;
+            // This value causes the entire row or column to be removed from the display, and the space normally taken
+            // up by the row or column to be made available for other content.
+            let hidden_by_collapsed_tracks =
+                self.rows[cell.row_index].is_collapsed || self.visible_spanned_columns(cell) == 0;
             self.cell_layouts[cell_index]
                 .fragment_facts
                 .show
-                .hidden_by_collapsed_columns = hidden_by_collapsed_columns;
+                .hidden_by_collapsed_tracks = hidden_by_collapsed_tracks;
             let height = style.height();
             let mut specified_outer_block_size = None;
             if !self.rows[cell.row_index].is_collapsed && height.is_length() {
@@ -3444,6 +3455,9 @@ impl<'pass> TableFormattingContext<'pass> {
                 if cell.row_span == 1 {
                     let size = cell_box.border_box_block_size(collapsed);
                     this.rows[cell.row_index].base_block_size = this.rows[cell.row_index].base_block_size.max(size);
+                } else {
+                    let row = &mut this.rows[cell.row_index];
+                    row.max_row_span = row.max_row_span.max(cell.row_span as u32);
                 }
                 if !this.needs_row_measurement {
                     this.rows[cell.row_index].base_block_size = this.rows[cell.row_index]
@@ -3871,6 +3885,17 @@ impl<'pass> TableFormattingContext<'pass> {
         self.table_block_size += (visible + 1) * spacing;
     }
 
+    fn set_background_overflow(&self, node: Node, overflow: geometry::Sides) {
+        if let Some(fragments) = self.run.fragments
+            && overflow != geometry::Sides::default()
+        {
+            let physical = overflow.in_frame(self.run.pass.frame, geometry::Frame::PHYSICAL);
+            fragments.update_fragment_payload_of(node, |payload| {
+                payload.set(fragment_tree::FcPayload::TableBackgroundOverflow(physical));
+            });
+        }
+    }
+
     fn position_row_boxes(&mut self) {
         // NB: Only a table with visible rows has border spacing in the block axis, see compute_table_block_size().
         let block_spacing = if self.rows.iter().all(|row| row.is_collapsed) {
@@ -3881,73 +3906,86 @@ impl<'pass> TableFormattingContext<'pass> {
         let inline_spacing = self.border_spacing_inline();
         let table_used = &self.table_box_cells;
         let inline_offset = table_used.border_box_left(table_used.uses_collapsing_borders_model()) + inline_spacing;
-        let mut row_block_offset = self.table_box_content_block_offset_in_wrapper + block_spacing;
+        let first_row_offset = self.table_box_content_block_offset_in_wrapper + block_spacing;
+        self.row_offsets = grid_line_offsets(self.rows.iter().map(|row| {
+            if row.is_collapsed {
+                CssPixels::default()
+            } else {
+                row.final_block_size + block_spacing
+            }
+        }));
         let row_inline_size = self
             .columns
             .iter()
             .fold(CssPixels::default(), |sum, column| sum + column.used_inline_size)
             + inline_spacing * self.visible_column_count().saturating_sub(1);
-        for (row, row_box) in self.rows.iter().zip(self.row_boxes_by_row_index()) {
-            let used = &row_box.cells;
-            used.set_content_block_size(row.final_block_size);
-            used.set_content_inline_size(row_inline_size);
-            self.place_participant(
-                row.box_,
-                row_box,
-                run_state::FragmentFactsDecidedByParent::default(),
-                inline_offset,
-                row_block_offset,
-            );
-            if !row.is_collapsed {
-                row_block_offset += row.final_block_size + block_spacing;
-            }
-        }
 
-        // A row group spans the rows it contains, which were positioned above in layout order together with the rows
-        // that are direct children of the table box. Rows outside any group can lie between two groups, so a group
-        // starts at its first row rather than where the previous group ended; a group without rows is empty at the
-        // position that the rows placed so far reached.
-        let mut group_block_offset = self.table_box_content_block_offset_in_wrapper + block_spacing;
+        let mut next_group_start = 0;
         let mut row_ranges_of_row_groups = self.row_ranges_of_row_groups().into_iter().peekable();
         for (group, group_box) in &self.row_group_boxes {
             let group = *group;
             let rows_of_group = row_ranges_of_row_groups
                 .next_if(|(group_of_rows, _)| *group_of_rows == group)
-                .map_or(0..0, |(_, rows)| rows);
-            let block_start = self.row_boxes[rows_of_group.clone()]
-                .first()
-                .map_or(group_block_offset, |row| row.content_offset.get().y);
-            let mut block_end = block_start;
-            let mut inline_size = CssPixels::default();
-            group_block_offset = block_start;
-            for row_index in rows_of_group {
-                let row_box = &self.row_boxes[row_index];
-                let used = &row_box.cells;
-                inline_size = inline_size.max(used.border_box_inline_size(false));
-                if self.rows[row_index].is_collapsed {
-                    continue;
-                }
-                block_end = row_box.content_offset.get().y + used.border_box_block_size(false);
-                group_block_offset = block_end + block_spacing;
-            }
-            let used = &group_box.cells;
-            used.set_content_block_size(block_end - block_start);
-            used.set_content_inline_size(inline_size);
-            self.place_participant(
+                .map_or(next_group_start..next_group_start, |(_, rows)| rows);
+            next_group_start = rows_of_group.end;
+            let group_block_offset = first_row_offset + self.row_offsets[rows_of_group.start];
+            let inline_size = if rows_of_group.is_empty() {
+                CssPixels::default()
+            } else {
+                row_inline_size
+            };
+            group_box
+                .cells
+                .set_content_block_size(self.spanned_row_size(rows_of_group.clone()));
+            group_box.cells.set_content_inline_size(inline_size);
+            let offset = self.place_participant(
                 group,
                 group_box,
-                run_state::FragmentFactsDecidedByParent::default(),
-                inline_offset,
-                block_start,
+                Default::default(),
+                Default::default(),
+                FfiCssPixelPoint {
+                    x: inline_offset,
+                    y: group_block_offset,
+                },
             );
+            if offset != FfiCssPixelPoint::default() {
+                for row in &mut self.rows[rows_of_group] {
+                    row.relative_offset = offset;
+                }
+            }
         }
         debug_assert!(
             row_ranges_of_row_groups.next().is_none(),
             "the row groups lay out their rows in the order of the groups"
         );
-        let padding_top = table_used.padding_top();
-        let total =
-            row_block_offset.max(group_block_offset) - self.table_box_content_block_offset_in_wrapper - padding_top;
+        for index in 0..self.rows.len() {
+            let row = &self.rows[index];
+            if row.max_row_span > 1 {
+                let bottom = self.row_offsets[index + row.max_row_span as usize] - self.row_offsets[index + 1];
+                self.set_background_overflow(
+                    row.box_,
+                    geometry::Sides {
+                        bottom,
+                        ..Default::default()
+                    },
+                );
+            }
+            let row_box = &self.row_boxes[index];
+            row_box.cells.set_content_block_size(row.final_block_size);
+            row_box.cells.set_content_inline_size(row_inline_size);
+            let offset = self.place_participant(
+                row.box_,
+                row_box,
+                Default::default(),
+                row.relative_offset,
+                FfiCssPixelPoint {
+                    x: inline_offset,
+                    y: first_row_offset + self.row_offsets[index],
+                },
+            );
+            self.rows[index].relative_offset = offset;
+        }
+        let total = block_spacing + self.row_offsets[self.rows.len()] - table_used.padding_top();
         self.table_block_size = self.table_block_size.max(total);
     }
 
@@ -4070,33 +4108,19 @@ impl<'pass> TableFormattingContext<'pass> {
         }
     }
 
+    // https://drafts.csswg.org/css-tables-3/#bounding-box-assignment
+    fn spanned_row_size(&self, rows: Range<usize>) -> CssPixels {
+        // Each visible row contributes its trailing spacing to the grid offsets. Only the spacing inside the span
+        // belongs to the cell or row group, and a span of collapsed rows has no spacing at all.
+        (self.row_offsets[rows.end] - self.row_offsets[rows.start] - self.border_spacing_block())
+            .max(CssPixels::default())
+    }
+
     fn compute_row_content_block_size(&self, cell: TableCell) -> CssPixels {
-        // The block size of a cell is the sum of all spanned rows, as described in
-        // https://www.w3.org/TR/css-tables-3/#bounding-box-assignment
-        let first = &self.row_boxes[cell.row_index].cells;
         if cell.row_span == 1 {
-            return first.content_block_size();
+            return self.row_boxes[cell.row_index].cells.content_block_size();
         }
-        // When the row span is greater than 1, the borders of inner rows within the span have to be
-        // included in the content block size of the spanning cell. First top and final bottom borders are
-        // excluded to be consistent with the handling of row span 1 case above, which uses the content
-        // block size (no top and bottom borders) of the row.
-        let mut span = CssPixels::default();
-        for index in 0..cell.row_span {
-            let used = &self.row_boxes[cell.row_index + index].cells;
-            if index == 0 {
-                span += used.content_block_size() + used.border_box_bottom(false);
-            } else if index == cell.row_span - 1 {
-                span += used.border_box_top(false) + used.content_block_size();
-            } else {
-                span += used.border_box_block_size(false);
-            }
-        }
-        // Compute cell block size as specified by https://www.w3.org/TR/css-tables-3/#bounding-box-assignment:
-        // The logical size is the sum of:
-        // - the inline/block sizes of all spanned visible columns/rows
-        // - the inline/block border spacing times the amount of spanned visible columns/rows minus one
-        span + self.border_spacing_block() * self.visible_spanned_rows(cell).saturating_sub(1)
+        self.spanned_row_size(cell.row_index..cell.row_index + cell.row_span)
     }
 
     fn anonymous_cell_wraps_flex_or_grid(&self, cell: TableCell) -> bool {
@@ -4111,7 +4135,8 @@ impl<'pass> TableFormattingContext<'pass> {
         facts.is_box() && (facts.display().is_flex_inside() || facts.display().is_grid_inside())
     }
 
-    fn position_cell_boxes(&mut self) {
+    fn position_cell_boxes(&mut self) -> BTreeMap<usize, usize> {
+        let mut column_span_ends = BTreeMap::new();
         let collapsed = self.style(self.run.box_).border_collapse() != BORDER_COLLAPSE_SEPARATE;
         let table_box = self.table_box_cells();
         let inset_percentage_basis = geometry::LogicalSize {
@@ -4124,6 +4149,10 @@ impl<'pass> TableFormattingContext<'pass> {
         for cell_index in 0..self.cells.len() {
             let cell = self.cells[cell_index];
             let cell_box = self.cell_layouts[cell_index].box_cells;
+            if cell.column_span > 1 && !self.column_track_ranges.is_empty() {
+                let end = column_span_ends.entry(cell.column_index).or_insert(0);
+                *end = (*end).max(cell.column_index + cell.column_span);
+            }
             let row_content_offset = self.row_boxes[cell.row_index].content_offset.get();
             // Compute cell position as specified by https://www.w3.org/TR/css-tables-3/#bounding-box-assignment:
             // left/top location is the sum of:
@@ -4147,7 +4176,12 @@ impl<'pass> TableFormattingContext<'pass> {
             let layout = &mut self.cell_layouts[cell_index];
             let mut placed_cell = layout.placed.take().expect("a cell is laid out before it is placed");
             placed_cell.geometry.cells = cell_box;
+            // https://drafts.csswg.org/css-position-3/#relative-position
+            // If specified on a table-row-group, table-header-group, table-footer-group, or table-row box the shift
+            // affects all the contents of the box, including all table cells that originate in the affected row,
+            // but not those that don't.
             let placed_cell = placed_cell
+                .with_relative_ancestor_offset(self.rows[cell.row_index].relative_offset)
                 .with_fragment_facts(layout.fragment_facts)
                 .with_in_flow_box_insets(insets)
                 .with_contents_shift(FfiCssPixelPoint {
@@ -4163,6 +4197,7 @@ impl<'pass> TableFormattingContext<'pass> {
                 layout.fragment_arrival.take(),
             );
         }
+        column_span_ends
     }
 
     /// Positions the table-column-group and table-column boxes over the cells of their columns. Their backgrounds
@@ -4171,7 +4206,7 @@ impl<'pass> TableFormattingContext<'pass> {
     /// row and from the left edge of its leftmost column to the right edge of its rightmost column. [...] Each
     /// column is as tall as the column groups and as wide as a normal (single-column-spanning) cell in the column."
     /// https://www.w3.org/TR/CSS22/tables.html#table-layers
-    fn position_column_boxes(&mut self) {
+    fn position_column_boxes(&mut self, column_span_ends: &BTreeMap<usize, usize>) {
         let inline_spacing = self.border_spacing_inline();
         let block_spacing = self.border_spacing_block();
         let table_used = &self.table_box_cells;
@@ -4179,19 +4214,11 @@ impl<'pass> TableFormattingContext<'pass> {
 
         // The rows were positioned by position_row_boxes(): the columns extend from the first row to the end of
         // the last one.
-        let block_start = self.row_boxes_by_row_index().next().map_or(
+        let block_start = self.row_boxes.first().map_or(
             self.table_box_content_block_offset_in_wrapper + block_spacing,
             |row_box| row_box.content_offset.get().y,
         );
-        let mut block_end = block_start;
-        for (row, row_box) in self.rows.iter().zip(self.row_boxes_by_row_index()) {
-            if row.is_collapsed {
-                continue;
-            }
-            let used = &row_box.cells;
-            block_end = block_end.max(row_box.content_offset.get().y + used.border_box_block_size(false));
-        }
-        let block_size = block_end - block_start;
+        let block_size = self.spanned_row_size(0..self.rows.len());
 
         // A range of columns spans the border spacing between them but not the spacing around them.
         let column_offsets = &self.column_offsets;
@@ -4218,6 +4245,20 @@ impl<'pass> TableFormattingContext<'pass> {
         }
         debug_assert_eq!(placements.len(), self.column_group_and_column_boxes.len());
         for (placement_index, (node, group_placement, start, end)) in placements.into_iter().enumerate() {
+            let mut overflow = geometry::Sides::default();
+            if !column_span_ends.is_empty()
+                && let Some(&span_end) = column_span_ends.range(start..end).map(|(_, end)| end).max()
+                && span_end > end
+            {
+                let extra = self.physical_columns(end..span_end);
+                let width = column_offsets[extra.end] - column_offsets[extra.start];
+                if self.is_right_to_left() {
+                    overflow.left = width;
+                } else {
+                    overflow.right = width;
+                }
+                self.set_background_overflow(node, overflow);
+            }
             let inline_size = if (start..end).any(|index| !self.columns[index].is_collapsed) {
                 let columns = self.physical_columns(start..end);
                 column_offsets[columns.end] - column_offsets[columns.start] - inline_spacing
@@ -4250,7 +4291,13 @@ impl<'pass> TableFormattingContext<'pass> {
                 x -= group_offset.x;
                 y -= group_offset.y;
             }
-            self.place_participant(node, column_box, fragment_facts, x, y);
+            self.place_participant(
+                node,
+                column_box,
+                fragment_facts,
+                Default::default(),
+                FfiCssPixelPoint { x, y },
+            );
         }
     }
 
@@ -4363,8 +4410,8 @@ impl<'pass> TableFormattingContext<'pass> {
         self.distribute_block_size_to_rows();
         self.position_row_boxes();
         self.stretch_cells_to_their_rows(run);
-        self.position_cell_boxes();
-        self.position_column_boxes();
+        let column_span_ends = self.position_cell_boxes();
+        self.position_column_boxes(&column_span_ends);
         self.materialize_collapsed_table_borders();
         self.table_box_cells.set_content_block_size(self.table_block_size);
         self.derive_table_box_baselines();

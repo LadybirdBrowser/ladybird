@@ -1,0 +1,46 @@
+<!doctype html>
+<style>
+    main {
+        float: left;
+        margin: 12px;
+        width: 80px;
+        height: 96px;
+        position: relative;
+        background: silver;
+    }
+    section {
+        position: absolute;
+        left: 7px;
+        top: 6px;
+        width: 80px;
+        height: 96px;
+        background: blue;
+    }
+    article {
+        position: absolute;
+        left: 107px;
+        top: 40px;
+        width: 80px;
+        height: 24px;
+        background: green;
+    }
+    article + article {
+        top: 64px;
+        width: 40px;
+    }
+    div {
+        position: absolute;
+        width: 12px;
+        height: 12px;
+        background: lime;
+    }
+</style>
+<main>
+    <section>
+        <div></div>
+        <div style="left: 40px; top: 48px"></div>
+        <div style="top: 72px"></div>
+    </section>
+    <article><div></div></article>
+    <article></article>
+</main>

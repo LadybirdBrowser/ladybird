@@ -6416,7 +6416,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         );
 
         let placed_child = child_to_place
-            .with_offset_from_relatively_positioned_inline_ancestors(
+            .with_relative_ancestor_offset(
                 interrupted_inline_content.map_or(FfiCssPixelPoint::default(), |interrupted| {
                     interrupted.offset_from_relatively_positioned_inline_ancestors
                 }),

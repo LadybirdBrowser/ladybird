@@ -1,0 +1,28 @@
+<!doctype html>
+<html class="reftest-wait">
+    <link rel="match" href="../expected/fractional-spaced-background-ref.html" />
+    <style>
+        section { width: 80px; overflow: hidden }
+        div { width: 1024px; height: 2px; background: var(--image) space 0 0 / .5px 1px }
+        div + div { height: 3px }
+        .gaps { width: 34px; height: 1500px; background-size: 10px 1px }
+    </style>
+    <section>
+        <div></div>
+        <div></div>
+    </section>
+    <section style="height:10px">
+        <div class="gaps"></div>
+    </section>
+    <script>
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 1;
+        const context = canvas.getContext("2d");
+        context.fillStyle = "rgba(255, 0, 0, 0.5)";
+        context.fillRect(0, 0, 1, 1);
+        const image = new Image();
+        image.src = canvas.toDataURL();
+        document.body.style.setProperty("--image", `url("${image.src}")`);
+        image.decode().finally(() => document.documentElement.classList.remove("reftest-wait"));
+    </script>
+</html>

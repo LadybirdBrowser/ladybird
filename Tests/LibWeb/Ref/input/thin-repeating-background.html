@@ -1,0 +1,38 @@
+<!doctype html>
+<meta name="fuzzy" content="maxDifference=0-16; totalPixels=0-170" />
+<link rel="match" href="../expected/thin-repeating-background-ref.html" />
+<style>
+    div {
+        width: 40px;
+        height: 20px;
+        background: url("../data/solid-red-4x4.png") 0 4px / 20px 1px space no-repeat;
+        transform-origin: 0 0;
+        transform: translateY(0.375px) scaleY(0.25);
+    }
+    .repeat {
+        background-repeat: repeat-x;
+    }
+    .on-the-edge {
+        background-position-y: 0;
+        background-repeat: repeat-x;
+        transform: translateY(0.5px);
+    }
+    section {
+        width: 1px;
+        height: 10px;
+        overflow: hidden;
+    }
+    section div {
+        transform: translateY(0.875px) skewY(45deg) scaleY(0.25);
+    }
+    section .perspective {
+        background-position-y: 1px;
+        background-repeat: repeat-x;
+        transform: matrix3d(1, 0, 0, 0, 0, 6, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1);
+    }
+</style>
+<div></div>
+<div class="repeat"></div>
+<div class="on-the-edge"></div>
+<section><div></div></section>
+<section><div class="perspective"></div></section>

@@ -8,7 +8,8 @@
 
 use crate::painting::record::trace::Observer;
 
-use crate::css::css_enums::{empty_cells, visibility};
+use crate::css::css_enums::{empty_cells, positioning, visibility};
+use crate::css::css_pixels::CssPixelRect;
 use crate::css::display::FfiDisplay;
 use crate::fast_hash::FastMap;
 use crate::layout::LayoutNodeArena;
@@ -20,10 +21,11 @@ use crate::painting::paint_order;
 use crate::painting::paint_read::{PaintRead, PaintRow};
 use crate::painting::paintable_geometry;
 use crate::painting::record::PaintRecorder;
-use crate::painting::record::paint::background::paint_resolved_background;
+use crate::painting::record::paint::background::{BackgroundBox, background_box_for, paint_resolved_background};
 use crate::painting::record::paint::background_resolution::{
     BackgroundPaintInputs, background_color_animation_effect, resolve_background_layers,
 };
+use crate::painting::space::Space;
 use crate::painting::style_queries;
 
 /// Whether a box with this display is a table part whose background is painted in the cells that originate in it:
@@ -79,6 +81,61 @@ fn has_content_of_cell(arena: &impl PaintRead, node: NodeSlotId) -> bool {
         })
 }
 
+// Positioned table parts paint after the grid, so their backgrounds must leave the cell's share of each collapsed
+// border uncovered. In-flow backgrounds paint underneath the grid, including under transparent borders.
+pub(super) fn collapsed_cell_clip(
+    arena: &impl PaintRead,
+    owner: NodeSlotId,
+    cell: NodeSlotId,
+    space: Space,
+) -> Option<BackgroundBox> {
+    if !paintable_geometry::committed_uses_collapsing_borders_model(arena, cell) {
+        return None;
+    }
+    let mut part = owner;
+    loop {
+        let display = style_queries::display(arena, part);
+        if !(display.is_table_cell() || display.is_table_row() || display.is_table_row_group_kind()) {
+            return None;
+        }
+        if style_queries::is_positioned(arena, part) || style_queries::establishes_stacking_context(arena, part) {
+            return Some(BackgroundBox::square(
+                paintable_geometry::page_padding_box_rect(arena, cell).in_space(space),
+            ));
+        }
+        part = paint_order::paint_parent(arena, part)?;
+    }
+}
+
+pub(super) fn cell_background_rect(
+    arena: &impl PaintRead,
+    part: NodeSlotId,
+    cell: NodeSlotId,
+    space: Space,
+) -> CssPixelRect {
+    let mut rect = collapsed_cell_clip(arena, part, cell, space).map_or_else(
+        || paintable_geometry::page_border_box_rect(arena, cell).in_space(space),
+        |clip| clip.rect,
+    );
+    // Each layer follows its own box. Undo only the relative offsets between the cell and the part painting it.
+    let mut node = cell;
+    while node != part {
+        if style_queries::position(arena, node) == positioning::RELATIVE {
+            let inset = paintable_geometry::committed_inset(arena, node);
+            rect = rect.translated(-inset.left, -inset.top);
+        }
+        let Some(parent) = paint_order::paint_parent(arena, node) else {
+            break;
+        };
+        let display = style_queries::display(arena, parent);
+        if !(display.is_table_row() || display.is_table_row_group_kind()) {
+            break;
+        }
+        node = parent;
+    }
+    rect
+}
+
 /// Paints the background of a table row, row group, column or column group.
 ///
 /// CSS 2.2 §17.5.1 stacks these between the table and the cells, and for each of them "the background covers exactly
@@ -88,8 +145,6 @@ fn has_content_of_cell(arena: &impl PaintRead, node: NodeSlotId) -> bool {
 /// In the separated borders model the spacing between cells is not covered: "In this space, the row, column, row
 /// group, and column group backgrounds are invisible, allowing the table background to show through."
 /// https://www.w3.org/TR/CSS22/tables.html#separated-borders
-/// So the background layers are resolved against the part's own box and painted once per originating cell, clipped
-/// to that cell's border box.
 pub(crate) fn paint_table_part_background<O: Observer>(recorder: &mut PaintRecorder<'_, O>, paintable: NodeSlotId) {
     let layout_arena = recorder.source;
     let Some(style) = layout_arena.node_style_if_live(paintable) else {
@@ -122,7 +177,14 @@ pub(crate) fn paint_table_part_background<O: Observer>(recorder: &mut PaintRecor
         if !cell_shows_backgrounds(layout_arena, cell) {
             continue;
         }
-        let cell_rect = paintable_geometry::page_border_box_rect(layout_arena, cell).in_space(space);
+        let cell_rect = cell_background_rect(layout_arena, paintable, cell, space);
+        inputs.resolved.background_rect = cell_rect;
+        inputs.resolved.color_box = background_box_for(
+            style.background().background_color_clip,
+            BackgroundBox::square(cell_rect),
+            inputs.resolved.padding,
+            inputs.resolved.border,
+        );
         let cell_device_rect = recorder.converter.rounded_device_rect(cell_rect);
         inputs.part = crate::painting::visual_context::BackgroundPart::Cell(cell.index);
         inputs.visible_device_rect = Some(cell_device_rect);

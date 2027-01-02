@@ -1,0 +1,120 @@
+<!doctype html>
+<style>
+    table {
+        float: left;
+        margin: 8px;
+        background: silver;
+        border-spacing: 4px;
+        table-layout: fixed;
+        inline-size: 92px;
+    }
+    td,
+    th {
+        padding: 0;
+        block-size: 32px;
+    }
+    .collapsed {
+        border-collapse: collapse;
+    }
+    .collapsed :is(td, th) {
+        border: 4px solid black;
+    }
+    .rtl {
+        direction: rtl;
+    }
+    .vertical {
+        writing-mode: vertical-rl;
+    }
+    .sideways {
+        writing-mode: vertical-lr;
+    }
+    .hide {
+        visibility: collapse;
+    }
+    .blue :is(th, td) {
+        background: blue;
+    }
+    .green :is(td, th) {
+        background: green;
+    }
+    .orange td {
+        background: orange;
+    }
+</style>
+<table class="collapsed">
+    <thead>
+        <tr class="blue">
+            <th rowspan="2"></th>
+            <th></th>
+        </tr>
+        <tr class="green">
+            <th></th>
+        </tr>
+    </thead>
+</table>
+<table class="rtl">
+    <tbody>
+        <tr class="blue">
+            <td rowspan="0"></td>
+            <td></td>
+        </tr>
+        <tr class="hide">
+            <td></td>
+        </tr>
+        <tr class="green">
+            <td></td>
+        </tr>
+    </tbody>
+    <tbody class="orange">
+        <tr>
+            <td></td>
+            <td></td>
+        </tr>
+    </tbody>
+</table>
+<table class="vertical">
+    <tbody>
+        <tr class="blue">
+            <td rowspan="8"></td>
+            <td></td>
+        </tr>
+        <tr class="green">
+            <td></td>
+        </tr>
+    </tbody>
+    <tbody class="orange">
+        <tr>
+            <td></td>
+            <td></td>
+        </tr>
+    </tbody>
+</table>
+<table class="sideways">
+    <tr class="blue">
+        <td rowspan="2"></td>
+        <td></td>
+    </tr>
+    <tr class="green">
+        <td></td>
+    </tr>
+</table>
+<table>
+    <tbody class="blue">
+        <tr>
+            <td rowspan="2"></td>
+            <td></td>
+        </tr>
+        <tr class="green">
+            <td></td>
+        </tr>
+    </tbody>
+</table>
+<table>
+    <tr class="hide">
+        <td rowspan="2" style="visibility: visible"></td>
+        <td></td>
+    </tr>
+    <tr class="green">
+        <td></td>
+    </tr>
+</table>

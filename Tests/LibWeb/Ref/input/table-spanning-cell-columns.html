@@ -1,0 +1,116 @@
+<!doctype html>
+<link rel="match" href="../expected/table-spanning-cell-columns-ref.html" />
+<style>
+    table {
+        float: left;
+        margin: 8px;
+        border-spacing: 4px;
+        background: silver;
+        table-layout: fixed;
+        inline-size: 132px;
+    }
+    td {
+        padding: 0;
+        block-size: 32px;
+    }
+    .rtl {
+        direction: rtl;
+    }
+    .vertical {
+        writing-mode: vertical-rl;
+    }
+    .collapsed {
+        border-collapse: collapse;
+    }
+    .blue {
+        background: blue;
+    }
+    .green {
+        background: green;
+    }
+    .gradient {
+        inline-size: 80px;
+        border-spacing: 0;
+    }
+    .gradient .striped {
+        background: linear-gradient(to right, blue 50%, yellow 50%);
+    }
+</style>
+<table>
+    <col class="blue" />
+    <col span="2" class="green" />
+    <tr>
+        <td colspan="3"></td>
+    </tr>
+    <tr>
+        <td></td>
+        <td></td>
+        <td></td>
+    </tr>
+</table>
+<table class="rtl">
+    <colgroup class="blue">
+        <col />
+    </colgroup>
+    <colgroup class="green" span="2"></colgroup>
+    <tr>
+        <td colspan="3"></td>
+    </tr>
+    <tr>
+        <td></td>
+        <td></td>
+        <td></td>
+    </tr>
+</table>
+<table class="vertical">
+    <col class="blue" />
+    <col span="2" class="green" />
+    <tr>
+        <td colspan="3"></td>
+    </tr>
+    <tr>
+        <td></td>
+        <td></td>
+        <td></td>
+    </tr>
+</table>
+<table class="collapsed">
+    <colgroup class="blue">
+        <col />
+    </colgroup>
+    <colgroup class="green" span="2"></colgroup>
+    <tr>
+        <td colspan="3"></td>
+    </tr>
+    <tr>
+        <td></td>
+        <td></td>
+        <td></td>
+    </tr>
+</table>
+<table class="gradient">
+    <col class="striped" />
+    <col />
+    <tr>
+        <td colspan="2"></td>
+    </tr>
+    <tr>
+        <td></td>
+        <td></td>
+    </tr>
+</table>
+<table class="gradient">
+    <colgroup class="striped">
+        <col />
+    </colgroup>
+    <colgroup>
+        <col />
+    </colgroup>
+    <tr>
+        <td colspan="2"></td>
+    </tr>
+    <tr>
+        <td></td>
+        <td></td>
+    </tr>
+</table>

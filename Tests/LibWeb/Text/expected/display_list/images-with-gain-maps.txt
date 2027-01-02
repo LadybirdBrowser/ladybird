@@ -16,7 +16,7 @@ Layers (for a window server that shows tiles and filters what is below layers):
   composited e2 space=viewport: it holds a canvas with a layer of its own, precomposited into a surface the window server can show: it masks
 
 DisplayList:
-L0 DrawRepeatedDecodedImageFrame@s1/e0 dst_rect=[0,288 64x36] clip_rect=[0,288 256x72] frame_id=image1 scaling_mode=Bilinear repeat={x=true y=true} inline_clips=[clip=[0,288 256x72]] owner=BlockContainer<DIV>.repeated phase=background
+L0 DrawRepeatedDecodedImageFrame@s1/e0 dst_rect=[0,288 64x36] tile_step=[64x36] clip_rect=[0,288 256x72] frame_id=image1 scaling_mode=Bilinear repeat={x=true y=true} inline_clips=[clip=[0,288 256x72]] owner=BlockContainer<DIV>.repeated phase=background
 L0 DrawScaledDecodedImageFrame@s1/e0 dst_rect=[0,0 128x72] frame_id=image1 scaling_mode=Bilinear gain_map=32x18 owner=ImageBox<IMG> phase=foreground
 L0 DrawScaledDecodedImageFrame@s1/c0/e0 dst_rect=[-24,72 128x72] frame_id=image1 scaling_mode=Bilinear gain_map=32x18 inline_clips=[clip=[0,72 80x72]] owner=ImageBox<IMG> phase=foreground
 L0 DrawScaledDecodedImageFrame@s1/e1 dst_rect=[0,144 128x72] frame_id=image1 scaling_mode=Bilinear gain_map=32x18 owner=ImageBox<IMG> phase=foreground

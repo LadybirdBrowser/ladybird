@@ -60,6 +60,13 @@ impl DrawnResources {
         self.image_frames.borrow().get(&id)?.frame.borrow().clone()
     }
 
+    pub fn image_has_original_pixels(&self, id: u64) -> bool {
+        self.image_frames
+            .borrow()
+            .get(&id)
+            .is_some_and(|image| image.pixel_generation.get().is_none() && image.frame.borrow().is_some())
+    }
+
     pub fn holds_fonts(&self, ids: &[u64]) -> bool {
         let fonts = self.fonts.borrow();
         ids.iter().all(|id| fonts.contains_key(id))

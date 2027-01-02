@@ -1,0 +1,153 @@
+<!doctype html>
+<style>
+    table {
+        float: left;
+        margin: 12px;
+        table-layout: fixed;
+        border-spacing: 0;
+        width: 80px;
+        background: silver;
+    }
+    td {
+        height: 30px;
+        padding: 0;
+        vertical-align: top;
+    }
+
+    .row tr:first-child td,
+    .column td:first-child,
+    .group td,
+    .columns td {
+        background: blue;
+    }
+    div {
+        width: 8px;
+        height: 8px;
+        background: lime;
+        position: relative;
+        top: 10px;
+        left: 12px;
+    }
+</style>
+<table class="row">
+    <colgroup>
+        <col />
+        <col />
+    </colgroup>
+    <tr>
+        <td class="moved"><div></div></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td></td>
+        <td></td>
+    </tr>
+</table>
+<table class="row">
+    <colgroup>
+        <col />
+        <col />
+    </colgroup>
+    <tr>
+        <td class="moved"><div></div></td>
+        <td rowspan="2"></td>
+    </tr>
+    <tr>
+        <td></td>
+    </tr>
+</table>
+<table class="group">
+    <colgroup>
+        <col />
+        <col />
+    </colgroup>
+    <tr>
+        <td class="moved"><div></div></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td></td>
+        <td></td>
+    </tr>
+</table>
+<table class="group">
+    <colgroup>
+        <col />
+        <col />
+    </colgroup>
+    <tr>
+        <td class="moved"><div></div></td>
+        <td rowspan="2"></td>
+    </tr>
+    <tr>
+        <td></td>
+    </tr>
+</table>
+<table class="column">
+    <colgroup>
+        <col />
+        <col />
+    </colgroup>
+    <tr>
+        <td class="moved"><div></div></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td></td>
+        <td></td>
+    </tr>
+</table>
+<table class="column">
+    <colgroup>
+        <col />
+        <col />
+    </colgroup>
+    <tr>
+        <td class="moved"><div></div></td>
+        <td rowspan="2"></td>
+    </tr>
+    <tr>
+        <td></td>
+    </tr>
+</table>
+<table class="columns">
+    <colgroup>
+        <col />
+        <col />
+    </colgroup>
+    <tr>
+        <td class="moved"><div></div></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td></td>
+        <td></td>
+    </tr>
+</table>
+<table class="columns">
+    <colgroup>
+        <col />
+        <col />
+    </colgroup>
+    <tr>
+        <td class="moved"><div></div></td>
+        <td rowspan="2"></td>
+    </tr>
+    <tr>
+        <td></td>
+    </tr>
+</table>
+<table class="row">
+    <tr>
+        <td rowspan="3" class="moved"><div></div></td>
+        <td></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td rowspan="2"></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td></td>
+    </tr>
+</table>

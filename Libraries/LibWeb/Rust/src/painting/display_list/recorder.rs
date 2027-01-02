@@ -910,7 +910,8 @@ impl DisplayListRecorder {
     #[allow(clippy::too_many_arguments)]
     pub fn draw_repeated_decoded_image_frame(
         &mut self,
-        dst_rect: IntRect,
+        dst_rect: FloatRect,
+        tile_step: FloatSize,
         clip_rect: IntRect,
         frame_id: ImageFrameResourceId,
         scaling_mode: ScalingMode,
@@ -927,6 +928,7 @@ impl DisplayListRecorder {
         self.append_command(
             &DrawRepeatedDecodedImageFrame {
                 dst_rect,
+                tile_step,
                 clip_rect,
                 frame_id,
                 scaling_mode,

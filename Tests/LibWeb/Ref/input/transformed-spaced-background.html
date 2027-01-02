@@ -1,0 +1,27 @@
+<!doctype html>
+<link rel="match" href="../expected/transformed-spaced-background-ref.html" />
+<style>
+    div {
+        position: absolute;
+        transform-origin: 0 0;
+        transform: scale(16);
+        width: 4px;
+        height: 2px;
+        background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 2'%3E%3Crect x='.5' width='.25' height='2' fill='red'/%3E%3C/svg%3E")
+            0 0 / 2px 2px space no-repeat;
+    }
+    .rotated {
+        left: 144px;
+        width: 5px;
+        transform: rotate(90deg) scale(16);
+    }
+    .gradient {
+        top: 112px;
+        width: 6px;
+        background-image: linear-gradient(to right, transparent 20%, red 20% 30%, transparent 30%);
+        background-size: 2.5px 2px;
+    }
+</style>
+<div></div>
+<div class="rotated"></div>
+<div class="gradient"></div>

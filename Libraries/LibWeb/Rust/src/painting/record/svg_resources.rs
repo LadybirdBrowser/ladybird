@@ -446,9 +446,17 @@ impl<O: Observer> PaintRecorder<'_, O> {
             consumer_clip_rect,
         };
         let enclosing_walk = self.svg_resource_walk.replace(walk);
-        let enclosing_transform = self.recorder.set_ambient_inline_transform(Some(root_transform));
+        // The edges of the root box of an SVG image are rounded to whole pixels of its raster, which the root transform
+        // fits the rest of the image to.
+        let box_transform = if self.source.node_kind_if_live(root) == Some(NodeKind::SVGSVGBox) {
+            AffineTransform::identity()
+        } else {
+            root_transform
+        };
+        let enclosing_transform = self.recorder.set_ambient_inline_transform(Some(box_transform));
         self.record_box_phase_inside_resource(root, PaintPhase::Background);
         self.record_box_phase_inside_resource(root, PaintPhase::Border);
+        self.recorder.set_ambient_inline_transform(Some(root_transform));
         self.paint_svg_box_inside_resource(root, root_transform, include_root_element_transform);
         self.recorder.set_ambient_inline_transform(enclosing_transform);
         self.svg_resource_walk = enclosing_walk;
@@ -458,7 +466,15 @@ impl<O: Observer> PaintRecorder<'_, O> {
     /// Records the document of an SVG image, whose viewport is `viewport`, as the content of an SVG resource is
     /// recorded: under no visual context, with the transforms, clips and effects of its boxes in the records.
     pub(crate) fn record_svg_image_document(&mut self, viewport: NodeSlotId) {
-        let consumer_clip_rect = self.inputs.bitmap_rect().to_float();
+        let css_size = self.inputs.css_viewport_rect.size();
+        let device_scale = self.inputs.device_pixels_per_css_pixel as f32;
+        let transform = super::vector_images::viewport_to_raster_transform(css_size, device_scale);
+        let consumer_clip_rect = transform.map_rect(FloatRect::new(
+            0.0,
+            0.0,
+            css_size.width.to_float() * device_scale,
+            css_size.height.to_float() * device_scale,
+        ));
         let walk = SvgResourceWalk {
             host: HostOfSvgResource::RecordedSpace,
             enclosing_context: self.recorder.accumulated_visual_context(),
@@ -474,10 +490,6 @@ impl<O: Observer> PaintRecorder<'_, O> {
         self.recorder.set_ambient_inline_transform(enclosing_transform);
         self.svg_resource_walk = enclosing_walk;
         self.recorder.set_accumulated_visual_context(walk.enclosing_context);
-        let transform = super::vector_images::viewport_to_raster_transform(
-            self.inputs.css_viewport_rect.size(),
-            self.inputs.device_pixels_per_css_pixel as f32,
-        );
         let mut child = crate::painting::paint_order::first_paint_child(self.source, viewport);
         while let Some(current) = child {
             child = crate::painting::paint_order::next_paint_sibling(self.source, current);

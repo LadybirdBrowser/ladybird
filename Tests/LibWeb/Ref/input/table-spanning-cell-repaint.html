@@ -1,0 +1,70 @@
+<!doctype html>
+<html class="reftest-wait">
+    <link rel="match" href="../expected/table-spanning-cell-repaint-ref.html" />
+    <style>
+        div {
+            height: 40px;
+            overflow: hidden;
+        }
+        table {
+            border-spacing: 0;
+            table-layout: fixed;
+            width: 120px;
+        }
+        td {
+            padding: 0;
+            height: 40px;
+        }
+        div tr:first-child {
+            background: red;
+        }
+        div td:first-child {
+            visibility: hidden;
+        }
+    </style>
+    <div>
+        <table>
+            <tr>
+                <td></td>
+                <td></td>
+            </tr>
+            <tr>
+                <td></td>
+                <td></td>
+            </tr>
+        </table>
+    </div>
+    <table id="columns">
+        <colgroup style="background: blue">
+            <col />
+        </colgroup>
+        <col style="background: orange" />
+        <tr>
+            <td></td>
+            <td></td>
+        </tr>
+        <tr>
+            <td colspan="2"></td>
+        </tr>
+    </table>
+    <script>
+        requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+                const table = document.querySelector("table");
+                table.rows[1].deleteCell(0);
+                table.rows[0].cells[0].rowSpan = 2;
+                table.rows[0].cells[0].style.visibility = "visible";
+                table.parentNode.scrollTop = 40;
+                const columns = document.getElementById("columns");
+                columns.rows[0].deleteCell(1);
+                columns.rows[0].cells[0].colSpan = 2;
+                columns.rows[1].cells[0].colSpan = 1;
+                columns.rows[1].insertCell();
+                requestAnimationFrame(() => {
+                    table.rows[0].style.background = "green";
+                    document.documentElement.classList.remove("reftest-wait");
+                });
+            })
+        );
+    </script>
+</html>

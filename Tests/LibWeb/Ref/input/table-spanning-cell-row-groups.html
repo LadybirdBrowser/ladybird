@@ -1,0 +1,61 @@
+<!doctype html>
+<link rel="match" href="../expected/table-spanning-cell-row-groups-ref.html" />
+<style>
+    table {
+        float: left;
+        margin: 12px;
+        table-layout: fixed;
+        border-spacing: 0;
+        width: 80px;
+        background: silver;
+    }
+    td {
+        height: 24px;
+        padding: 0;
+        vertical-align: top;
+    }
+
+    div {
+        width: 12px;
+        height: 12px;
+        background: lime;
+    }
+
+    thead,
+    tbody,
+    tfoot {
+        position: relative;
+        left: 7px;
+        top: 6px;
+        background: blue;
+    }
+    tbody tr:first-child {
+        position: relative;
+        left: 100px;
+        top: 10px;
+        background: green;
+    }
+</style>
+<table>
+    <thead>
+        <tr>
+            <td><div></div></td>
+            <td></td>
+        </tr>
+    </thead>
+    <tbody>
+        <tr>
+            <td rowspan="2"><div></div></td>
+            <td></td>
+        </tr>
+        <tr>
+            <td><div></div></td>
+        </tr>
+    </tbody>
+    <tfoot>
+        <tr>
+            <td><div></div></td>
+            <td></td>
+        </tr>
+    </tfoot>
+</table>

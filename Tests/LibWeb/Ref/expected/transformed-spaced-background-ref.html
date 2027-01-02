@@ -1,0 +1,27 @@
+<!doctype html>
+<style>
+    div {
+        position: absolute;
+        width: 64px;
+        height: 32px;
+        --stripe: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 2'%3E%3Crect x='.5' width='.25' height='2' fill='red'/%3E%3C/svg%3E");
+        background:
+            var(--stripe) left / 32px 32px no-repeat,
+            var(--stripe) right / 32px 32px no-repeat;
+    }
+    .rotated {
+        left: 144px;
+        width: 80px;
+        transform-origin: 0 0;
+        transform: rotate(90deg);
+    }
+    .gradient {
+        top: 112px;
+        width: 96px;
+        --stripe: linear-gradient(to right, transparent 20%, red 20% 30%, transparent 30%);
+        background-size: 40px 32px;
+    }
+</style>
+<div></div>
+<div class="rotated"></div>
+<div class="gradient"></div>

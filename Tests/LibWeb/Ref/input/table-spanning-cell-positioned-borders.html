@@ -1,0 +1,59 @@
+<!doctype html>
+<link rel="match" href="../expected/table-spanning-cell-positioned-borders-ref.html" />
+<style>
+    table {
+        float: left;
+        margin: 12px;
+        table-layout: fixed;
+        border-collapse: collapse;
+        width: 100px;
+        background: silver;
+    }
+    td {
+        height: 30px;
+        padding: 0;
+        border: 8px solid black;
+    }
+    .row tr:first-child {
+        background: blue;
+    }
+    .group tbody {
+        border: 8px solid black;
+        background: linear-gradient(blue, blue);
+    }
+    .cell td {
+        background: blue;
+    }
+    .row tr:first-child,
+    .group tbody,
+    .cell td {
+        position: relative;
+    }
+</style>
+<table class="row">
+    <tr>
+        <td rowspan="2"></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td></td>
+    </tr>
+</table>
+<table class="group">
+    <tr>
+        <td rowspan="2"></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td></td>
+    </tr>
+</table>
+<table class="cell">
+    <tr>
+        <td rowspan="2"></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td></td>
+    </tr>
+</table>

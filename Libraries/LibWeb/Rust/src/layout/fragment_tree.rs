@@ -137,6 +137,7 @@ impl LineClampFacts {
 #[derive(Clone)]
 pub(crate) enum FcPayload {
     Table(std::sync::Arc<table_formatting_context::OwnedCollapsedTableBorders>),
+    TableBackgroundOverflow(geometry::Sides),
     Grid(GridPayload),
     Flex(std::sync::Arc<formatting_context::FlexLayoutData>),
     Multicol(std::sync::Arc<fragmentation::MulticolLayoutData>),
@@ -264,6 +265,7 @@ impl PartialEq for FcPayload {
         use std::sync::Arc;
         match (self, other) {
             (Self::Table(left), Self::Table(right)) => Arc::ptr_eq(left, right),
+            (Self::TableBackgroundOverflow(left), Self::TableBackgroundOverflow(right)) => left == right,
             (Self::Grid(left), Self::Grid(right)) => {
                 same_allocation(left.layout_data.as_ref(), right.layout_data.as_ref())
                     && same_allocation(left.used_tracks.as_ref(), right.used_tracks.as_ref())
@@ -292,6 +294,7 @@ impl FcPayload {
     pub(crate) fn same_value(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Table(left), Self::Table(right)) => left == right,
+            (Self::TableBackgroundOverflow(left), Self::TableBackgroundOverflow(right)) => left == right,
             (Self::Grid(left), Self::Grid(right)) => {
                 left.layout_data == right.layout_data && left.used_tracks == right.used_tracks
             }
@@ -321,7 +324,9 @@ impl FcPayload {
                     && svg.text_character_cells.is_none()
                     && svg.text_own_character_cells.is_none()
             }
-            Self::Table(_) | Self::Flex(_) | Self::Multicol(_) | Self::Math(_) => false,
+            Self::Table(_) | Self::TableBackgroundOverflow(_) | Self::Flex(_) | Self::Multicol(_) | Self::Math(_) => {
+                false
+            }
         }
     }
 }
@@ -472,9 +477,8 @@ pub(crate) struct ParentShowFacts {
     /// columns it spans, so painting can find the cells that originate in a column (CSS 2.2 §17.5.1).
     pub(crate) table_column_index: u32,
     pub(crate) table_column_span: u32,
-    /// For table cells: whether every column the cell spans has 'visibility: collapse', which removes the cell from
-    /// the display along with the columns (CSS 2.2 §17.5.5).
-    pub(crate) hidden_by_collapsed_columns: bool,
+    /// A cell disappears with its originating row or when every column it spans collapses (CSS 2.2 §17.5.5).
+    pub(crate) hidden_by_collapsed_tracks: bool,
     /// For an absolutely positioned box: whether its position-visibility hides it, which hides its contents too.
     pub(crate) hidden_by_position_visibility: bool,
     /// Whether the box lies after the clamp point of a line-clamp container, which hides it.
@@ -536,7 +540,7 @@ struct RareLinkPlacement {
     insets: geometry::Sides,
     table_column_index: u32,
     table_column_span: u32,
-    hidden_by_collapsed_columns: bool,
+    hidden_by_collapsed_tracks: bool,
     hidden_by_position_visibility: bool,
     is_invisible_for_line_clamp: bool,
     clip_decided_by_parent: Option<CssPixelRect>,
@@ -585,7 +589,7 @@ impl LinkPlacement {
             insets,
             table_column_index: shown_as.facts.table_column_index,
             table_column_span: shown_as.facts.table_column_span,
-            hidden_by_collapsed_columns: shown_as.facts.hidden_by_collapsed_columns,
+            hidden_by_collapsed_tracks: shown_as.facts.hidden_by_collapsed_tracks,
             hidden_by_position_visibility: shown_as.facts.hidden_by_position_visibility,
             is_invisible_for_line_clamp: shown_as.facts.is_invisible_for_line_clamp,
             clip_decided_by_parent: shown_as.facts.clip_decided_by_parent,
@@ -658,7 +662,7 @@ impl LinkPlacement {
         ParentShowFacts {
             table_column_index: rare.map_or(0, |rare| rare.table_column_index),
             table_column_span: rare.map_or(0, |rare| rare.table_column_span),
-            hidden_by_collapsed_columns: rare.is_some_and(|rare| rare.hidden_by_collapsed_columns),
+            hidden_by_collapsed_tracks: rare.is_some_and(|rare| rare.hidden_by_collapsed_tracks),
             hidden_by_position_visibility: rare.is_some_and(|rare| rare.hidden_by_position_visibility),
             is_invisible_for_line_clamp: rare.is_some_and(|rare| rare.is_invisible_for_line_clamp),
             clip_decided_by_parent: rare.and_then(|rare| rare.clip_decided_by_parent),
@@ -679,8 +683,8 @@ impl LinkPlacement {
         self.rare.as_ref().is_some_and(|rare| rare.is_invisible_for_line_clamp)
     }
 
-    pub(crate) fn hidden_by_collapsed_columns(&self) -> bool {
-        self.rare.as_ref().is_some_and(|rare| rare.hidden_by_collapsed_columns)
+    pub(crate) fn hidden_by_collapsed_tracks(&self) -> bool {
+        self.rare.as_ref().is_some_and(|rare| rare.hidden_by_collapsed_tracks)
     }
 
     pub(crate) fn hidden_by_position_visibility(&self) -> bool {
@@ -1185,7 +1189,7 @@ impl FragmentLink {
             .unwrap_or_default();
         let hidden_from_display_changed = previous.is_some_and(|previous| {
             previous.placement.hidden_by_position_visibility() != self.placement.hidden_by_position_visibility()
-                || previous.placement.hidden_by_collapsed_columns() != self.placement.hidden_by_collapsed_columns()
+                || previous.placement.hidden_by_collapsed_tracks() != self.placement.hidden_by_collapsed_tracks()
         });
         LinkChange {
             fragment_identity_changed,

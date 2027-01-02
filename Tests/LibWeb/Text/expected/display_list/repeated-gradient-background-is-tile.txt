@@ -1,8 +1,8 @@
 FUTO dots: 1 tiles, 1 gradients
- dst_rect=[0,0 4x4] clip_rect=[0,0 258x64] tile_size=[4x4] tile_step=[4.03125x4.265625] scaling_mode=Bilinear repeat={x=true y=true}
+ dst_rect=[0,0 4x4] clip_rect=[0,0 258x64] tile_size=[4x4] tile_step=[4.0272818x4.2712054] scaling_mode=Bilinear repeat={x=true y=true}
 gradient content has no outer clips: true
 moved dots: 1 tiles, 1 gradients
- dst_rect=[17,0 4x4] clip_rect=[17,0 258x64] tile_size=[4x4] tile_step=[4.03125x4.265625] scaling_mode=Bilinear repeat={x=true y=true}
+ dst_rect=[17,0 4x4] clip_rect=[17,0 258x64] tile_size=[4x4] tile_step=[4.0272818x4.2712054] scaling_mode=Bilinear repeat={x=true y=true}
 gradient content has no outer clips: true
 space without gaps: 1 tiles, 1 gradients
  dst_rect=[17,0 4x4] clip_rect=[17,0 256x64] tile_size=[4x4] tile_step=[4x4] scaling_mode=Bilinear repeat={x=true y=true}

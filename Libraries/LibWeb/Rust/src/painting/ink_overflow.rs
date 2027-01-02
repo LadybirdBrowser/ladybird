@@ -19,7 +19,8 @@ use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::published_frame::PublishedPaintState;
 use crate::painting::record::paint::text_emphasis::EmphasisMarkRun;
 use crate::painting::record::paint::{
-    border_image, column_rule, gap_decorations, outline, shadow, table_borders, text, text_decoration,
+    border_image, column_rule, gap_decorations, outline, shadow, table_backgrounds, table_borders, text,
+    text_decoration,
 };
 use crate::painting::replaced_paint_facts::{ImagePaintFacts, ReplacedPaintFacts};
 use crate::painting::space::{PageRect, Space};
@@ -156,8 +157,13 @@ pub(crate) fn own_ink_overflow(
 ) -> InkOverflow {
     let mut ink = InkOverflow::default();
     let owner_style = source.node_style_if_live(owner);
+    let is_table_part = owner_style.is_some_and(|style| table_backgrounds::paints_background_in_cells(style.display()));
     for border_box in paintable_geometry::page_border_box_rects_of_fragments(source, owner) {
-        let fragment_ink = box_decoration_ink(owner_style, border_box.in_space(space));
+        let border_box = border_box.in_space(space);
+        let fragment_ink = box_decoration_ink(owner_style, border_box);
+        if is_table_part && let Some(bounds) = paintable_geometry::table_background_bounds(source, owner, border_box) {
+            ink.rect.unite(bounds);
+        }
         ink.rect.unite(fragment_ink.rect);
         ink.unbounded |= fragment_ink.unbounded;
     }
@@ -179,7 +185,9 @@ pub(crate) fn own_ink_overflow(
             .is_some_and(|style| style.overflow_x() == overflow::VISIBLE || style.overflow_y() == overflow::VISIBLE);
         return ink;
     }
-    if let Some((bounds, _, _)) = table_borders::collapsed_table_borders_bounds_and_grid_lines(source, owner, space) {
+    if !is_table_part
+        && let Some((bounds, _, _)) = table_borders::collapsed_table_borders_bounds_and_grid_lines(source, owner, space)
+    {
         ink.rect.unite(bounds);
     }
     if let Some(style) = owner_style {

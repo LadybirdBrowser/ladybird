@@ -1,0 +1,48 @@
+<!doctype html>
+<style>
+    table {
+        float: left;
+        margin: 12px;
+        table-layout: fixed;
+        border-collapse: collapse;
+        width: 100px;
+        background: silver;
+    }
+    td {
+        height: 30px;
+        padding: 0;
+        border: 8px solid black;
+    }
+    .row tr:first-child td,
+    .group td,
+    .cell td {
+        background: blue;
+    }
+</style>
+<table class="row">
+    <tr>
+        <td rowspan="2"></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td></td>
+    </tr>
+</table>
+<table class="group">
+    <tr>
+        <td rowspan="2"></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td></td>
+    </tr>
+</table>
+<table class="cell">
+    <tr>
+        <td rowspan="2"></td>
+        <td></td>
+    </tr>
+    <tr>
+        <td></td>
+    </tr>
+</table>

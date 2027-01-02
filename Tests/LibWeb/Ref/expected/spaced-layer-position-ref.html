@@ -1,0 +1,41 @@
+<!doctype html>
+<style>
+    body {
+        margin: 0;
+    }
+    div {
+        width: 10px;
+        height: 10px;
+        border-block: 3px solid transparent;
+        background: green content-box;
+    }
+    section {
+        display: flex;
+        gap: 2px;
+    }
+    section:last-child {
+        gap: 4px;
+    }
+    section:last-child div {
+        width: 20px;
+        height: 20px;
+        border-width: 6px;
+    }
+</style>
+<main style="width: 16px; height: 16px; background: green"></main>
+<section>
+    <div></div>
+    <div></div>
+    <div></div>
+    <div></div>
+</section>
+<section>
+    <div></div>
+    <div></div>
+    <div></div>
+</section>
+<section>
+    <div></div>
+    <div></div>
+    <div></div>
+</section>

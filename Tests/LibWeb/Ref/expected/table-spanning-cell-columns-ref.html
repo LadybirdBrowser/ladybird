@@ -1,0 +1,99 @@
+<!doctype html>
+<style>
+    table {
+        float: left;
+        margin: 8px;
+        border-spacing: 4px;
+        background: silver;
+        table-layout: fixed;
+        inline-size: 132px;
+    }
+    td {
+        padding: 0;
+        block-size: 32px;
+    }
+    .rtl {
+        direction: rtl;
+    }
+    .vertical {
+        writing-mode: vertical-rl;
+    }
+    .collapsed {
+        border-collapse: collapse;
+    }
+    tr:first-child td,
+    tr:last-child td:first-child {
+        background: blue;
+    }
+    tr:last-child td:not(:first-child) {
+        background: green;
+    }
+    .gradient {
+        inline-size: 80px;
+        border-spacing: 0;
+    }
+    .gradient tr td:first-child {
+        background: linear-gradient(to right, blue 50%, yellow 50%) 0 0 / 40px 100%;
+    }
+    .gradient tr:last-child td + td {
+        background: transparent;
+    }
+</style>
+<table>
+    <tr>
+        <td colspan="3"></td>
+    </tr>
+    <tr>
+        <td></td>
+        <td></td>
+        <td></td>
+    </tr>
+</table>
+<table class="rtl">
+    <tr>
+        <td colspan="3"></td>
+    </tr>
+    <tr>
+        <td></td>
+        <td></td>
+        <td></td>
+    </tr>
+</table>
+<table class="vertical">
+    <tr>
+        <td colspan="3"></td>
+    </tr>
+    <tr>
+        <td></td>
+        <td></td>
+        <td></td>
+    </tr>
+</table>
+<table class="collapsed">
+    <tr>
+        <td colspan="3"></td>
+    </tr>
+    <tr>
+        <td></td>
+        <td></td>
+        <td></td>
+    </tr>
+</table>
+<table class="gradient">
+    <tr>
+        <td colspan="2"></td>
+    </tr>
+    <tr>
+        <td></td>
+        <td></td>
+    </tr>
+</table>
+<table class="gradient">
+    <tr>
+        <td colspan="2"></td>
+    </tr>
+    <tr>
+        <td></td>
+        <td></td>
+    </tr>
+</table>

@@ -1,0 +1,11 @@
+table: cell 40,0, auto 40,9, both 5,3, left 5,9, top 40,3
+row: cell 52,10, auto 52,19, both 17,13, left 17,19, top 52,13
+cell: cell 56,12, auto 56,21, both 61,15, left 61,21, top 56,15
+group: cell 47,6, auto 47,15, both 12,9, left 12,15, top 47,9
+group and row: cell 59,16, auto 59,25, both 24,19, left 24,25, top 59,19
+nested table: cell 157,13, auto 157,22, both 122,16, left 122,22, top 157,16
+nested row: cell 169,23, auto 169,32, both 134,26, left 134,32, top 169,26
+nested cell: cell 173,25, auto 173,34, both 178,28, left 178,34, top 173,28
+nested group: cell 164,19, auto 164,28, both 129,22, left 129,28, top 164,22
+nested group and row: cell 176,29, auto 176,38, both 141,32, left 141,38, top 176,32
+nested outer row: cell 157,13, auto 157,22, both 22,16, left 22,22, top 157,16

@@ -426,6 +426,19 @@ fn draws_live_content(command_type: DisplayListCommandType) -> bool {
     )
 }
 
+/// Whether `records` draw content that can change while they stay the same, such as the frames of an animated image.
+pub(crate) fn records_draw_live_content(records: &[u8], stable_image: &dyn Fn(ImageFrameResourceId) -> bool) -> bool {
+    let mut draw_live_content = false;
+    for_each_command_including_nested(records, &mut |command_type, _, payload| {
+        draw_live_content |= match live_content_of(command_type, payload) {
+            Some(LiveContent::ImageFrame(id)) => !stable_image(id),
+            Some(_) => true,
+            None => false,
+        };
+    });
+    draw_live_content
+}
+
 /// Whether a destination-reading operation in `records` can see content painted before the records began: a
 /// non-normal blend on a command, or on a group of them. A blend inside a group reads only content of the group.
 pub fn records_blend_with_content_painted_before_them(records: &[u8]) -> bool {

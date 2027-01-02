@@ -1,0 +1,21 @@
+<!doctype html>
+<style>
+    div {
+        width: 40px;
+        height: 40px;
+        background: url("../data/solid-red-4x4.png") 0 10px / 40px 20px no-repeat;
+        transform: translateY(0.5px);
+    }
+    .vertical {
+        background-position: 10px 0;
+        background-size: 20px 40px;
+        transform: translateX(0.5px);
+    }
+    .snapped {
+        background-position: 0 10.25px;
+        transform: none;
+    }
+</style>
+<div></div>
+<div class="vertical"></div>
+<div class="snapped"></div>

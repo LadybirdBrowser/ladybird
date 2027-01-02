@@ -1,0 +1,20 @@
+<!doctype html>
+<link rel="match" href="../expected/spaced-background-edges-ref.html" />
+<style>
+    div {
+        width: 40px;
+        height: 40px;
+        background: url("../data/solid-red-4x4.png") 0 10px / 20px 20px space no-repeat;
+    }
+    div + div {
+        background-position: 10px 0;
+        background-repeat: no-repeat repeat;
+    }
+    .blended {
+        background-color: blue;
+        background-blend-mode: multiply;
+    }
+</style>
+<div></div>
+<div></div>
+<div class="blended"></div>

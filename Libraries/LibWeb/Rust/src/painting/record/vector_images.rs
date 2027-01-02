@@ -194,15 +194,16 @@ pub(crate) struct VectorImageRenderGeometry {
 }
 
 impl VectorImageRenderGeometry {
-    pub(super) fn fit_view_box_to_object(&mut self, size: CssPixelSize) {
-        let width = size.width.to_float();
-        let height = size.height.to_float();
-        if size.is_empty() || width * self.list_size.height as f32 == height * self.list_size.width as f32 {
+    pub(super) fn fit_view_box_to_object(&mut self, object_size: FloatSize) {
+        let (width, height) = (f64::from(object_size.width), f64::from(object_size.height));
+        if object_size.is_empty()
+            || width * f64::from(self.list_size.height) == height * f64::from(self.list_size.width)
+        {
             return;
         }
-        let scale = self.list_size.width.max(self.list_size.height) as f32 / width.max(height);
-        let viewport_dimension = |length: f32| {
-            CssPixels::nearest_value_for_f32(length * scale / self.raster_scale).max(CssPixels::from_raw(1))
+        let scale = f64::from(self.list_size.width.max(self.list_size.height)) / width.max(height);
+        let viewport_dimension = |length: f64| {
+            CssPixels::nearest_value_for(length * scale / f64::from(self.raster_scale)).max(CssPixels::from_raw(1))
         };
         self.css_width = viewport_dimension(width);
         self.css_height = viewport_dimension(height);
@@ -307,5 +308,27 @@ mod tests {
             assert_eq!(list_size(24.0, 12.0, f32::NAN, 2.0, has_active_view_box), (48, 24));
             assert_eq!(list_size(8192.0, 4096.0, 4.0, 4.0, has_active_view_box), (16384, 8192));
         }
+    }
+
+    #[test]
+    fn vector_image_is_laid_out_at_the_proportions_of_its_object() {
+        let viewport = |raster: (f32, f32), object: (f32, f32)| {
+            let unscaled = FloatSize {
+                width: 1.0,
+                height: 1.0,
+            };
+            let mut geometry =
+                vector_image_render_geometry(FloatRect::new(0.0, 0.0, raster.0, raster.1), unscaled, true, 1.0);
+            geometry.fit_view_box_to_object(FloatSize {
+                width: object.0,
+                height: object.1,
+            });
+            (geometry.css_width.to_float(), geometry.css_height.to_float())
+        };
+        assert_eq!(viewport((455.0, 1210.0), (455.0, 1210.0)), (455.0, 1210.0));
+        assert_eq!(viewport((80.0, 60.0), (80.8, 60.6)), (80.0, 60.0));
+        assert_eq!(viewport((100.0, 100.0), (100.0, 50.0)), (100.0, 50.0));
+        assert_eq!(viewport((4000.0, 100.0), (4000.0, 1.0)), (4000.0, 1.0));
+        assert_eq!(viewport((100.0, 20.40625), (100.0, 20.40625)), (100.0, 20.40625));
     }
 }

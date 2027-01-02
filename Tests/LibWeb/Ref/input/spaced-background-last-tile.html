@@ -1,0 +1,17 @@
+<!doctype html>
+<link rel="match" href="../expected/spaced-background-last-tile-ref.html" />
+<meta name="fuzzy" content="maxDifference=0-2; totalPixels=0-100" />
+<style>
+    section {
+        width: 10px;
+        overflow: hidden;
+    }
+    div {
+        width: 2011px;
+        height: 10px;
+        margin-left: -2001px;
+        image-rendering: pixelated;
+        background: linear-gradient(to right, green 50%, blue 50%) 0 0 / 10px 10px space no-repeat;
+    }
+</style>
+<section><div></div></section>

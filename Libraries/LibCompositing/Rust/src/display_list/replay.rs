@@ -33,6 +33,7 @@ use crate::display_list::placement::{
 };
 use crate::display_list::raster_caches::{RasterCaches, byte_size_of_raster};
 use crate::display_list::storage::{ChunkIndexInList, DisplayListStorage, ListSpan};
+use crate::display_list::summary::records_draw_live_content;
 use crate::force_dark::ImageVerdict;
 use crate::host::{
     CanvasAtStart, GlyphRunDraw, Gradient, GradientKind, ImageDraw, ImageFrameSource, ImagePattern, RasterDraw,
@@ -572,6 +573,7 @@ pub struct ReplayFrame<'a> {
     pub scrollbars: &'a [ScrollbarShownByFrame],
     pub time_ns: i64,
     pub composited_contexts: &'a dyn CompositedContexts,
+    pub stable_image: &'a dyn Fn(ImageFrameResourceId) -> bool,
     /// Answers the frame that a video sink shows now, which is none for a sink that shows none.
     pub current_video_frame: &'a dyn Fn(VideoSinkHandle) -> Option<OpaqueVideoFrame>,
     /// Answers the surface that a canvas shows now, which is none for a canvas that shows nothing.
@@ -587,6 +589,7 @@ impl ReplayFrame<'_> {
             scrollbars: &[],
             time_ns,
             composited_contexts: &NoCompositedContexts,
+            stable_image: &|_| false,
             current_video_frame: &|_| None,
             current_canvas_surface: &|_| None,
         }
@@ -809,6 +812,276 @@ fn raster_scale_to_show(
     scale
 }
 
+/// Fills the clip with the tiles of a pattern. On an axis with no repeat, the fill ends at the edges of the tile, which
+/// are anti-aliased like those of any other rect.
+fn fill_with_tiles<Painter: ReplayPainter + ?Sized>(
+    source: PaintSource<'_, Painter::Raster>,
+    pattern: &ImagePattern,
+    clip_rect: IntRect,
+    blend: Blend,
+    canvas: &mut ReplayCanvas<'_, Painter>,
+) {
+    let mut paint = Paint {
+        blend,
+        ..Paint::new(source)
+    };
+    let (tile, repeat) = (pattern.tile_rect, pattern.repeat);
+    if repeat.x && repeat.y {
+        canvas.painter.fill(&Shape::EverythingInsideClip, &paint);
+        return;
+    }
+
+    // NB: Where the clip cuts off the tiles, the edge of the fill stays outside of it. Two anti-aliased edges in one
+    //     place would both lighten the same pixels.
+    let clip = clip_rect.to_float();
+    let span = |repeats: bool, start: f32, end: f32, clip_start: f32, clip_end: f32| {
+        let clip_length = clip_end - clip_start;
+        let start = if !repeats && start > clip_start {
+            start
+        } else {
+            clip_start - clip_length
+        };
+        let end = if !repeats && end < clip_end {
+            end
+        } else {
+            clip_end + clip_length
+        };
+        (start, (end - start).max(0.0))
+    };
+    let (x, width) = span(repeat.x, tile.x, tile.right(), clip.x, clip.right());
+    let (y, height) = span(repeat.y, tile.y, tile.bottom(), clip.y, clip.bottom());
+    let area = FloatRect::new(x, y, width, height);
+
+    let backdrop = blend.isolated_backdrop_color();
+    if let Some(color) = backdrop {
+        canvas.push_layer(&ReplayLayer::default());
+        canvas
+            .painter
+            .fill(&Shape::EverythingInsideClip, &Paint::new(PaintSource::Color(color)));
+        paint.blend = Blend::with_destination(blend.compositing_and_blending_operator);
+    }
+    canvas.painter.fill(&Shape::Rect(area), &paint);
+    if backdrop.is_some() {
+        canvas.pop();
+    }
+}
+
+fn visible_tile_range(start: f32, end: f32, origin: f32, length: f32, step: f32, repeat: bool) -> std::ops::Range<i64> {
+    if !repeat {
+        return 0..1;
+    }
+    let offset = |value: f32| (f64::from(value) - f64::from(origin)) / f64::from(step);
+    let first = (offset(start) - f64::from(length) / f64::from(step)).floor() as i64;
+    first.saturating_add(1)..offset(end).ceil() as i64
+}
+
+// Each edge of the device clip bounds a half-plane on the tile plane. Keeping the inequalities in
+// homogeneous coordinates also works when the clip crosses the horizon of the projection.
+fn projected_tile_clip(matrix: FloatMatrix4x4, bounds: FloatRect, clip: FloatRect) -> FloatRect {
+    let m = matrix.elements;
+    let mut polygon = vec![
+        (clip.x as f64, clip.y as f64),
+        (clip.right() as f64, clip.y as f64),
+        (clip.right() as f64, clip.bottom() as f64),
+        (clip.x as f64, clip.bottom() as f64),
+    ];
+    let mut output = Vec::with_capacity(8);
+    for (axis, edge, sign) in [
+        (0, bounds.x, 1.0),
+        (0, bounds.right(), -1.0),
+        (1, bounds.y, 1.0),
+        (1, bounds.bottom(), -1.0),
+    ] {
+        let [a, b, c] = [0, 1, 3].map(|i| sign * (m[axis][i] as f64 - edge as f64 * m[3][i] as f64));
+        let distance = |(x, y): (f64, f64)| a * x + b * y + c;
+        let Some(mut previous) = polygon.last().copied() else {
+            return FloatRect::default();
+        };
+        for &point in &polygon {
+            let from = distance(previous);
+            let to = distance(point);
+            if (from < 0.0) != (to < 0.0) {
+                let t = from / (from - to);
+                output.push((
+                    previous.0 + t * (point.0 - previous.0),
+                    previous.1 + t * (point.1 - previous.1),
+                ));
+            }
+            if to >= 0.0 {
+                output.push(point);
+            }
+            previous = point;
+        }
+        std::mem::swap(&mut polygon, &mut output);
+        output.clear();
+    }
+    let Some(&(x, y)) = polygon.first() else {
+        return FloatRect::default();
+    };
+    let (mut left, mut right, mut top, mut bottom) = (x, x, y, y);
+    for (x, y) in polygon {
+        left = left.min(x);
+        right = right.max(x);
+        top = top.min(y);
+        bottom = bottom.max(y);
+    }
+    FloatRect::new(left as f32, top as f32, (right - left) as f32, (bottom - top) as f32)
+}
+
+/// Whether the picture of a tile and the gap after it would lose detail, since it's too large to be rastered whole.
+fn picture_of_spaced_tile_loses_detail(matrix: &FloatMatrix4x4, tile: FloatRect, step: FloatSize) -> bool {
+    const LARGEST_DIMENSION: f32 = 8192.0;
+    const LARGEST_AREA: f32 = 2048.0 * 2048.0;
+    if (tile.width == step.width && tile.height == step.height) || !matrix.is_2d_affine() {
+        return false;
+    }
+    let m = &matrix.elements;
+    let width = step.width * ak::math::hypot(m[0][0], m[1][0]);
+    let height = step.height * ak::math::hypot(m[0][1], m[1][1]);
+    width > LARGEST_DIMENSION || height > LARGEST_DIMENSION || width * height > LARGEST_AREA
+}
+
+struct VisibleTiles {
+    columns: std::ops::Range<i64>,
+    rows: std::ops::Range<i64>,
+}
+
+impl VisibleTiles {
+    /// Whether they're few enough to be drawn one at a time. More of them are too small on the canvas to need it.
+    fn are_few(&self) -> bool {
+        const LARGEST_COUNT: f64 = 4096.0;
+        let length = |range: &std::ops::Range<i64>| (range.end as f64 - range.start as f64).max(0.0);
+        length(&self.columns) * length(&self.rows) <= LARGEST_COUNT
+    }
+}
+
+fn visible_tiles<Painter: ReplayPainter + ?Sized>(
+    pattern: &ImagePattern,
+    clip_rect: IntRect,
+    canvas: &ReplayCanvas<'_, Painter>,
+) -> VisibleTiles {
+    let mut clip = clip_rect.to_float();
+    let matrix = canvas.matrix();
+    if let Some(bounds) = canvas.level.clip_bounds {
+        let bounds = bounds.inflated(2.0, 2.0);
+        if matrix.is_2d_affine()
+            && let Some(inverse) = matrix.extract_2d_affine().inverse()
+        {
+            clip = clip.intersected(inverse.map_rect(bounds));
+        } else {
+            clip = projected_tile_clip(matrix, bounds, clip);
+        }
+    }
+    let (tile, step, repeat) = (pattern.tile_rect, pattern.tile_step, pattern.repeat);
+    let tiles = VisibleTiles {
+        columns: visible_tile_range(clip.x, clip.right(), tile.x, tile.width, step.width, repeat.x),
+        rows: visible_tile_range(clip.y, clip.bottom(), tile.y, tile.height, step.height, repeat.y),
+    };
+    if clip.is_empty() || tiles.columns.is_empty() || tiles.rows.is_empty() {
+        return VisibleTiles {
+            columns: 0..0,
+            rows: 0..0,
+        };
+    }
+    tiles
+}
+
+fn draw_tiles_one_by_one<Painter: ReplayPainter + ?Sized>(
+    tiles: &VisibleTiles,
+    pattern: &ImagePattern,
+    clip_rect: IntRect,
+    blend: Blend,
+    canvas: &mut ReplayCanvas<'_, Painter>,
+    draw_tile: &mut dyn FnMut(&mut ReplayCanvas<'_, Painter>, FloatRect),
+) {
+    let (tile, step) = (pattern.tile_rect, pattern.tile_step);
+    let matrix = canvas.matrix();
+    canvas.push_clip(&aliased_clip_to(clip_rect.to_float()));
+    let blend_mode = blend.compositing_and_blending_operator;
+    let backdrop = blend.isolated_backdrop_color();
+    if let Some(color) = backdrop {
+        canvas.push_layer(&ReplayLayer::default());
+        canvas
+            .painter
+            .fill(&Shape::EverythingInsideClip, &Paint::new(PaintSource::Color(color)));
+    }
+    if blend_mode != CompositingAndBlendingOperator::Normal {
+        canvas.push_layer(&ReplayLayer {
+            blend_mode,
+            ..Default::default()
+        });
+    }
+    let position = |origin: f32, index: i64, step: f32| (f64::from(origin) + index as f64 * f64::from(step)) as f32;
+    for row in tiles.rows.clone() {
+        let y = position(tile.y, row, step.height);
+        for column in tiles.columns.clone() {
+            let x = position(tile.x, column, step.width);
+            let rect = FloatRect::new(x, y, tile.width, tile.height);
+            if canvas.hides(&matrix, rect) {
+                continue;
+            }
+            draw_tile(canvas, rect);
+        }
+    }
+    if blend_mode != CompositingAndBlendingOperator::Normal {
+        canvas.pop();
+    }
+    if backdrop.is_some() {
+        canvas.pop();
+    }
+    canvas.pop();
+}
+
+fn replay_large_tiles<'t, Painter: ReplayPainter + ?Sized>(
+    command: &DrawRepeatedTile,
+    tiles: &VisibleTiles,
+    pattern: &ImagePattern,
+    records: &'t [u8],
+    context: &RecordsContext<'_, 't>,
+    canvas: &mut ReplayCanvas<'_, Painter>,
+) {
+    let tile_frame = context.frame.without_scroll_offsets();
+    let tile_context = RecordsContext {
+        tree: context.tree,
+        frame: &tile_frame,
+        scrollbar_part: context.scrollbar_part,
+    };
+    draw_tiles_one_by_one(
+        tiles,
+        pattern,
+        command.clip_rect,
+        command.blend,
+        canvas,
+        &mut |canvas, rect| {
+            canvas.push_clip(&aliased_clip_to(rect));
+            canvas.push_transform(&AffineTransform {
+                values: [
+                    rect.width / command.tile_size.width as f32,
+                    0.0,
+                    0.0,
+                    rect.height / command.tile_size.height as f32,
+                    rect.x,
+                    rect.y,
+                ],
+            });
+            replay_records(records, &tile_context, canvas);
+            canvas.pop();
+            canvas.pop();
+        },
+    );
+}
+
+const LARGEST_TILE_RASTER_DIMENSION: i64 = 16384;
+
+fn tile_raster_fits(tile_size: IntSize, scale: i32) -> bool {
+    const LARGEST_BYTE_SIZE: i64 = 16 * 1024 * 1024;
+    let width = i64::from(tile_size.width) * i64::from(scale);
+    let height = i64::from(tile_size.height) * i64::from(scale);
+    width <= LARGEST_TILE_RASTER_DIMENSION
+        && height <= LARGEST_TILE_RASTER_DIMENSION
+        && width * height * 4 <= LARGEST_BYTE_SIZE
+}
+
 /// The raster scale of a repeated tile, which is rastered whole: that which shows it sharp, lowered until the raster
 /// fits in one surface of at most 16 MiB.
 fn raster_scale_of_repeated_tile(
@@ -816,19 +1089,27 @@ fn raster_scale_of_repeated_tile(
     shown_width: f32,
     shown_height: f32,
     tile_size: IntSize,
-) -> i32 {
-    const LARGEST_DIMENSION: i64 = 16384;
-    const LARGEST_BYTE_SIZE: i64 = 16 * 1024 * 1024;
-    let fits = |scale: i32| {
-        let width = i64::from(tile_size.width) * i64::from(scale);
-        let height = i64::from(tile_size.height) * i64::from(scale);
-        width <= LARGEST_DIMENSION && height <= LARGEST_DIMENSION && width * height * 4 <= LARGEST_BYTE_SIZE
-    };
+) -> Option<i32> {
     let mut scale = raster_scale_to_show(canvas_matrix, shown_width, shown_height, tile_size);
-    while scale > 1 && !fits(scale) {
+    while scale > 1 && !tile_raster_fits(tile_size, scale) {
         scale /= 2;
     }
-    scale
+    tile_raster_fits(tile_size, scale).then_some(scale)
+}
+
+fn reduced_size_of_repeated_tile(tile_size: IntSize) -> IntSize {
+    let mut size = IntSize {
+        width: tile_size.width.min(LARGEST_TILE_RASTER_DIMENSION as i32),
+        height: tile_size.height.min(LARGEST_TILE_RASTER_DIMENSION as i32),
+    };
+    while !tile_raster_fits(size, 1) {
+        if size.width > size.height {
+            size.width /= 2;
+        } else {
+            size.height /= 2;
+        }
+    }
+    size
 }
 
 /// A clip to a rect whose edges cover in part the pixels that they cross.
@@ -1191,13 +1472,15 @@ fn canvas_at_start_of_raster(raster_size: IntSize, scale: i32, translation: IntP
 }
 
 /// A raster of tile records that a command repeats, or that a pattern paints with. A raster with a cache key stays the
-/// same for as long as the key does.
+/// same for as long as the key does, so a tile that draws live content has none.
 struct TileRaster {
     cache_key: Option<u64>,
     size: IntSize,
     /// How many raster pixels the tile has for each pixel of `size`: a power of two, at which the raster has a pixel
     /// for each pixel of the canvas that shows it.
     raster_scale: i32,
+    /// The size that the records were recorded at, where the raster shrinks them to `size`.
+    recorded_size: Option<IntSize>,
 }
 
 /// A raster of `tile`, whose records are replayed where the replay holds no raster of the tile.
@@ -1226,11 +1509,17 @@ fn raster_of_tile<'t, Painter: ReplayPainter + ?Sized>(
             raster_size,
             canvas_at_start_of_raster(raster_size, tile.raster_scale, IntPoint::default()),
             &mut |tile_painter, start| {
-                replay_records(
-                    tile_records,
-                    &tile_context,
-                    &mut ReplayCanvas::new(start, tile_painter, rasters),
-                );
+                let mut canvas = ReplayCanvas::new(start, tile_painter, rasters);
+                if let Some(recorded_size) = tile.recorded_size {
+                    canvas.push_transform(&AffineTransform::identity().scaled(
+                        tile.size.width as f32 / recorded_size.width as f32,
+                        tile.size.height as f32 / recorded_size.height as f32,
+                    ));
+                }
+                replay_records(tile_records, &tile_context, &mut canvas);
+                if tile.recorded_size.is_some() {
+                    canvas.pop();
+                }
             },
         )?);
         if let Some(key) = tile.cache_key {
@@ -1512,6 +1801,7 @@ fn paint_path<'t, Painter: ReplayPainter + ?Sized>(
                 cache_key: None,
                 size: tile_size,
                 raster_scale: 1,
+                recorded_size: None,
             };
             raster = raster_of_tile(&tile, span_bytes(payload, pattern.tile), context, canvas);
             let Some(raster) = raster.as_deref() else {
@@ -1802,20 +2092,6 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 return;
             }
             let tile_records = span_bytes(payload, command.tile);
-            let raster_scale = raster_scale_of_repeated_tile(
-                &canvas.matrix(),
-                command.dst_rect.width,
-                command.dst_rect.height,
-                command.tile_size,
-            );
-            let tile = TileRaster {
-                cache_key: Some(tile_raster_cache_key(tile_records, command.tile_size, raster_scale)),
-                size: command.tile_size,
-                raster_scale,
-            };
-            let Some(raster) = raster_of_tile(&tile, tile_records, context, canvas) else {
-                return;
-            };
             let pattern = ImagePattern {
                 tile_rect: command.dst_rect,
                 tile_step: command.tile_step,
@@ -1823,36 +2099,91 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 scaling_mode: command.scaling_mode,
                 ..Default::default()
             };
-            canvas.painter.fill(
-                &Shape::EverythingInsideClip,
-                &Paint {
-                    blend: command.blend,
-                    ..Paint::new(PaintSource::RasterPattern(&raster, pattern))
-                },
+            if picture_of_spaced_tile_loses_detail(&canvas.matrix(), command.dst_rect, command.tile_step)
+                && let tiles = visible_tiles(&pattern, command.clip_rect, canvas)
+                && tiles.are_few()
+            {
+                replay_large_tiles(&command, &tiles, &pattern, tile_records, context, canvas);
+                return;
+            }
+            let raster_scale = raster_scale_of_repeated_tile(
+                &canvas.matrix(),
+                command.dst_rect.width,
+                command.dst_rect.height,
+                command.tile_size,
             );
+            let (size, recorded_size) = if raster_scale.is_some() {
+                (command.tile_size, None)
+            } else {
+                let tiles = visible_tiles(&pattern, command.clip_rect, canvas);
+                if tiles.are_few() {
+                    replay_large_tiles(&command, &tiles, &pattern, tile_records, context, canvas);
+                    return;
+                }
+                (
+                    reduced_size_of_repeated_tile(command.tile_size),
+                    Some(command.tile_size),
+                )
+            };
+            let raster_scale = raster_scale.unwrap_or(1);
+            let tile = TileRaster {
+                cache_key: (!records_draw_live_content(tile_records, context.frame.stable_image))
+                    .then(|| tile_raster_cache_key(tile_records, command.tile_size, raster_scale)),
+                size,
+                raster_scale,
+                recorded_size,
+            };
+            let Some(raster) = raster_of_tile(&tile, tile_records, context, canvas) else {
+                let tiles = visible_tiles(&pattern, command.clip_rect, canvas);
+                if tiles.are_few() {
+                    replay_large_tiles(&command, &tiles, &pattern, tile_records, context, canvas);
+                }
+                return;
+            };
+            let source = PaintSource::RasterPattern(&*raster, pattern);
+            fill_with_tiles(source, &pattern, command.clip_rect, command.blend, canvas);
         }
         DisplayListCommandType::DrawRepeatedDecodedImageFrame => {
             let command = read_command::<DrawRepeatedDecodedImageFrame>(payload);
-            let tile_rect = command.dst_rect.to_float();
             let pattern = ImagePattern {
-                tile_rect,
-                tile_step: FloatSize {
-                    width: tile_rect.width,
-                    height: tile_rect.height,
-                },
+                tile_rect: command.dst_rect,
+                tile_step: command.tile_step,
                 repeat: command.repeat,
                 scaling_mode: command.scaling_mode,
                 apply_force_dark: command.apply_force_dark,
                 force_dark_as_fill: command.force_dark_as_fill,
                 ..Default::default()
             };
-            canvas.painter.fill(
-                &Shape::EverythingInsideClip,
-                &Paint {
-                    blend: command.blend,
-                    ..Paint::new(PaintSource::ImageFramePattern(command.frame_id, pattern))
-                },
-            );
+            if picture_of_spaced_tile_loses_detail(&canvas.matrix(), command.dst_rect, command.tile_step)
+                && let tiles = visible_tiles(&pattern, command.clip_rect, canvas)
+                && tiles.are_few()
+            {
+                let source = ImageSource::ImageFrame(ImageFrameSource {
+                    id: command.frame_id,
+                    apply_force_dark: command.apply_force_dark,
+                    force_dark_as_fill: command.force_dark_as_fill,
+                });
+                draw_tiles_one_by_one(
+                    &tiles,
+                    &pattern,
+                    command.clip_rect,
+                    command.blend,
+                    canvas,
+                    &mut |canvas, rect| {
+                        let draw = ImageDraw {
+                            dst_rect: rect,
+                            scaling_mode: command.scaling_mode,
+                            ..Default::default()
+                        };
+                        canvas
+                            .painter
+                            .with_image(&source, &mut |painter, image| painter.draw_image(image, &draw));
+                    },
+                );
+                return;
+            }
+            let source = PaintSource::ImageFramePattern(command.frame_id, pattern);
+            fill_with_tiles(source, &pattern, command.clip_rect, command.blend, canvas);
         }
         DisplayListCommandType::DrawTiledDecodedImageFrame => {
             let command = read_command::<DrawTiledDecodedImageFrame>(payload);
@@ -5214,16 +5545,90 @@ mod tests {
     }
 
     #[test]
+    fn perspective_limits_replay_to_visible_columns() {
+        let matrix =
+            perspective_matrix(5000.0).multiplied(libgfx_rust::rotation_matrix([0.0, 1.0, 0.0], 15_f32.to_radians()));
+        let clip = projected_tile_clip(
+            matrix,
+            FloatRect::new(0.0, 0.0, 100.0, 30.0),
+            FloatRect::new(0.0, 0.0, 1000000.0, 30.0),
+        );
+        let columns = visible_tile_range(clip.x, clip.right(), 0.0, 1.0, 1.0, true);
+        assert_eq!(columns.start, 0);
+        assert!((103..106).contains(&columns.end));
+    }
+
+    #[test]
+    fn only_stable_images_allow_reusing_a_tile() {
+        let image = DrawScaledDecodedImageFrame {
+            dst_rect: visible_bounds().to_float(),
+            src_rect: FloatRect::default(),
+            frame_id: ImageFrameResourceId(1),
+            scaling_mode: ScalingMode::NearestNeighbor,
+            blend: Blend::NORMAL,
+            apply_force_dark: false,
+            force_dark_as_fill: false,
+        };
+        let mut records = Vec::new();
+        crate::display_list::builder::append_record(&mut records, &image, &[]);
+        assert!(!records_draw_live_content(&records, &|id| id.0 == 1));
+        assert!(records_draw_live_content(&records, &|_| false));
+    }
+
+    #[test]
+    fn only_tiles_overlapping_the_clip_are_replayed() {
+        assert_eq!(visible_tile_range(0.0, 10.0, 0.0, 1.0, 1.0, true), 0..10);
+        assert_eq!(visible_tile_range(2.0, 4.0, 0.0, 2.0, 4.0, true), 1..1);
+        assert_eq!(visible_tile_range(-5.0, 1.0, 0.0, 2.0, 4.0, true), -1..1);
+        assert_eq!(visible_tile_range(0.0, 5.0, 0.0, 1.0, 1.0, false), 0..1);
+    }
+
+    #[test]
+    fn a_spaced_tile_too_large_for_a_picture_is_drawn_by_itself() {
+        let loses_detail = |scale: f32, tile: (f32, f32), step: (f32, f32)| {
+            let step = FloatSize {
+                width: step.0,
+                height: step.1,
+            };
+            let tile = FloatRect::new(0.0, 0.0, tile.0, tile.1);
+            picture_of_spaced_tile_loses_detail(&scale_matrix(scale, scale, 1.0), tile, step)
+        };
+        assert!(!loses_detail(1.0, (2000.0, 2000.0), (2048.0, 2048.0)));
+        assert!(loses_detail(2.0, (1200.0, 900.0), (1250.0, 900.0)));
+        assert!(loses_detail(1.0, (2.0, 10000.0), (2.5, 10000.0)));
+        assert!(!loses_detail(2.0, (4000.0, 4000.0), (4000.0, 4000.0)));
+    }
+
+    #[test]
+    fn many_oversized_tiles_share_one_smaller_raster() {
+        let tiles = |columns, rows| VisibleTiles {
+            columns: 0..columns,
+            rows: 0..rows,
+        };
+        assert!(tiles(64, 64).are_few());
+        assert!(!tiles(2441, 2441).are_few());
+        assert!(!tiles(i64::MAX, 1).are_few());
+        assert_eq!(reduced_size_of_repeated_tile(size(4097, 4097)), size(2048, 2048));
+        assert_eq!(reduced_size_of_repeated_tile(size(1, 20000)), size(1, 16384));
+    }
+
+    #[test]
     fn a_repeated_tile_is_rastered_at_a_lower_scale_where_it_would_not_fit_in_one_surface() {
         let at_8 = scale_matrix(8.0, 8.0, 1.0);
-        assert_eq!(raster_scale_of_repeated_tile(&at_8, 16.0, 16.0, size(16, 16)), 8);
+        assert_eq!(raster_scale_of_repeated_tile(&at_8, 16.0, 16.0, size(16, 16)), Some(8));
         // 1024 x 512 is 32 MiB at 4 and 8 MiB at 2. 4096 x 1024 is 64 MiB at 2 and 16 MiB at 1.
-        assert_eq!(raster_scale_of_repeated_tile(&at_8, 1024.0, 512.0, size(1024, 512)), 2);
+        assert_eq!(
+            raster_scale_of_repeated_tile(&at_8, 1024.0, 512.0, size(1024, 512)),
+            Some(2)
+        );
         assert_eq!(
             raster_scale_of_repeated_tile(&at_8, 4096.0, 1024.0, size(4096, 1024)),
-            1
+            Some(1)
         );
-        // A tile wider than one surface stays at 1.
-        assert_eq!(raster_scale_of_repeated_tile(&at_8, 20000.0, 1.0, size(20000, 1)), 1);
+        assert_eq!(raster_scale_of_repeated_tile(&at_8, 20000.0, 1.0, size(20000, 1)), None);
+        assert_eq!(
+            raster_scale_of_repeated_tile(&at_8, 4097.0, 4097.0, size(4097, 4097)),
+            None
+        );
     }
 }

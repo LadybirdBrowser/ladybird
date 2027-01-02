@@ -82,7 +82,7 @@ fn scale_in_space_of_draw(
         }
         DisplayListCommandType::DrawRepeatedDecodedImageFrame => {
             let draw = read_command::<DrawRepeatedDecodedImageFrame>(payload);
-            (size_of(draw.dst_rect.to_float()), natural_size, draw.scaling_mode)
+            (size_of(draw.dst_rect), natural_size, draw.scaling_mode)
         }
         DisplayListCommandType::DrawTiledDecodedImageFrame => {
             let draw = read_command::<DrawTiledDecodedImageFrame>(payload);
