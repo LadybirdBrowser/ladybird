@@ -58,6 +58,7 @@ vcpkg_from_github(
         006-metal-obscure-clip-and-cull-distance-indices.patch
         007-struct-samplers-with-index-side-effects.patch
         008-struct-samplers-with-a-field-as-the-index.patch
+        009-struct-samplers-with-a-comma-before-the-index.patch
 )
 
 # Generate angle_commit.h

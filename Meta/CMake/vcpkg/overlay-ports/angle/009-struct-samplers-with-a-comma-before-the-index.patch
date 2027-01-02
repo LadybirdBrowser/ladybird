@@ -1,0 +1,111 @@
+diff --git a/src/compiler/translator/ParseContext.cpp b/src/compiler/translator/ParseContext.cpp
+index 4b21bef..8c18e0f 100644
+--- a/src/compiler/translator/ParseContext.cpp
++++ b/src/compiler/translator/ParseContext.cpp
+@@ -7676,6 +7676,47 @@ void TParseContext::checkIsBelowStructNestingLimit(const TSourceLoc &line, const
+     }
+ }
+ 
++// The AST transformations that rewrite opaque uniforms and structs with samplers expect a chain of
++// indices and fields to start at the uniform. So, (a, b)[i] and (a, b).field are turned into
++// (a, b[i]) and (a, b.field) for these. The IR doesn't need that.
++TIntermTyped *TParseContext::getOpaqueUniformAfterCommas(TIntermTyped *expression) const
++{
++    const TType &type = expression->getType();
++    if (mCompileOptions.useIR ||
++        !(IsOpaqueType(type.getBasicType()) || type.isStructureContainingSamplers()))
++    {
++        return nullptr;
++    }
++
++    TIntermTyped *uniform = RemoveCommaLeftHandSide(expression);
++    return uniform == expression ? nullptr : uniform;
++}
++
++TIntermTyped *TParseContext::replaceOpaqueUniformAfterCommas(TIntermTyped *expression,
++                                                             TIntermTyped *replacement)
++{
++    // Nothing was indexed or selected if that was an error.
++    if (replacement == RemoveCommaLeftHandSide(expression))
++    {
++        return expression;
++    }
++
++    TVector<TIntermBinary *> commas;
++    for (TIntermBinary *comma = expression->getAsBinaryNode();
++         comma != nullptr && comma->getOp() == EOpComma;
++         comma = comma->getRight()->getAsBinaryNode())
++    {
++        commas.push_back(comma);
++    }
++
++    for (TIntermBinary *comma : angle::Reversed(commas))
++    {
++        replacement = TIntermBinary::CreateComma(comma->getLeft(), replacement, mShaderVersion);
++        replacement->setLine(comma->getLine());
++    }
++    return replacement;
++}
++
+ //
+ // Parse an array index expression
+ //
+@@ -7698,6 +7739,12 @@ TIntermTyped *TParseContext::addIndexExpression(TIntermTyped *baseExpression,
+         return CreateZeroNode(TType(EbtFloat, EbpHigh, EvqConst));
+     }
+ 
++    if (TIntermTyped *uniform = getOpaqueUniformAfterCommas(baseExpression))
++    {
++        return replaceOpaqueUniformAfterCommas(
++            baseExpression, addIndexExpression(uniform, location, indexExpression));
++    }
++
+     TIntermTyped *effectivelyIndexedExpression = RemoveCommaLeftHandSide(baseExpression);
+     switch (effectivelyIndexedExpression->getQualifier())
+     {
+@@ -8022,6 +8069,12 @@ TIntermTyped *TParseContext::addFieldSelectionExpression(TIntermTyped *baseExpre
+ 
+         return node->fold(mDiagnostics);
+     }
++    else if (TIntermTyped *uniform = getOpaqueUniformAfterCommas(baseExpression))
++    {
++        return replaceOpaqueUniformAfterCommas(
++            baseExpression,
++            addFieldSelectionExpression(uniform, dotLocation, fieldString, fieldLocation));
++    }
+     else if (baseExpression->getBasicType() == EbtStruct)
+     {
+         const TFieldList &fields = baseExpression->getType().getStruct()->fields();
+@@ -8046,18 +8099,6 @@ TIntermTyped *TParseContext::addFieldSelectionExpression(TIntermTyped *baseExpre
+             {
+                 mIRBuilder.structField(i);
+ 
+-                // The AST RewriteStructSamplers transformation cannot handle (..., struct).sampler.
+-                // Fail compilation until the IR.
+-                if (!mCompileOptions.useIR && baseExpression->getAsBinaryNode() &&
+-                    baseExpression->getAsBinaryNode()->getOp() == EOpComma &&
+-                    baseExpression->getType().isStructureContainingSamplers())
+-                {
+-                    error(dotLocation,
+-                          "accessing fields of the result of a comma expression that is a "
+-                          "structure with samplers is not currently supported",
+-                          "Internal Error");
+-                }
+-
+                 TIntermTyped *index = CreateIndexNode(i);
+                 index->setLine(fieldLocation);
+                 TIntermBinary *node =
+diff --git a/src/compiler/translator/ParseContext.h b/src/compiler/translator/ParseContext.h
+index b118997..0147a11 100644
+--- a/src/compiler/translator/ParseContext.h
++++ b/src/compiler/translator/ParseContext.h
+@@ -447,6 +447,9 @@ class TParseContext : angle::NonCopyable
+                                  TPublicType &type);
+     void addParameter(TFunction *function, TParameter *param);
+ 
++    TIntermTyped *getOpaqueUniformAfterCommas(TIntermTyped *expression) const;
++    TIntermTyped *replaceOpaqueUniformAfterCommas(TIntermTyped *expression,
++                                                  TIntermTyped *replacement);
+     TIntermTyped *addIndexExpression(TIntermTyped *baseExpression,
+                                      const TSourceLoc &location,
+                                      TIntermTyped *indexExpression);
