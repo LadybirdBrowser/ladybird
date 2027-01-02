@@ -6,10 +6,10 @@
 
 //! What the Browser tells a page or asks of it, in the messages of WebContentServer that name Rust as their receiver.
 
-use ak::Utf16String;
+use ak::{Utf16FlyString, Utf16String};
 use libipc_rust::Reply;
 use libipc_rust::cpp_connection::RawMessage;
-use libipc_rust::wire::{Misbehavior, Utf8String};
+use libipc_rust::wire::{self, Misbehavior, Utf8String};
 use libjs_rust::api::Vm;
 use libweb_rust::editing::document_editing::{EDITING_SERVICE_SPELL_CHECKING, EDITING_SERVICE_WRITING_SUGGESTIONS};
 use libweb_rust::editing::history::HistoryAction;
@@ -24,9 +24,10 @@ use super::state::{PageState, PageStateRef};
 use super::{fullscreen, geolocation, media_context_menu, text_services, translation};
 use crate::bindings::world::on_main_thread;
 use crate::clipboard::clipboard_actions::ContentToPaste;
+use crate::dom::inspector_edits;
 use crate::geolocation::geolocation_position_error_code::GeolocationPositionErrorCode;
-use crate::ipc_types::web_content_server;
 use crate::ipc_types::web_content_server::messages::{self, *};
+use crate::ipc_types::{WebView_Attribute as Attribute, web_content_server};
 use crate::media_session::active_media_session;
 use crate::media_session::media_session::MediaSessionActionDetails;
 use crate::picture_in_picture::picture_in_picture_controller;
@@ -37,6 +38,17 @@ fn utf8(string: Utf8String) -> Result<String, Misbehavior> {
     string
         .into_string()
         .map_err(|_| Misbehavior("The Browser sent a string with a lone surrogate"))
+}
+
+fn fly_string(string: wire::Utf16String) -> Utf16FlyString {
+    Utf16FlyString::from_utf16_string(&string.into())
+}
+
+fn attributes(attributes: Vec<Attribute>) -> Vec<(Utf16FlyString, Utf16String)> {
+    attributes
+        .into_iter()
+        .map(|attribute| (fly_string(attribute.name), attribute.value.into()))
+        .collect()
 }
 
 impl web_content_server::Stub for PageStateRef {
@@ -52,6 +64,103 @@ impl web_content_server::Stub for PageStateRef {
 
     fn container_unfullscreen_complete(&mut self, message: ContainerUnfullscreenComplete) -> Handled {
         PageState::did_complete_containers(*self, message.navigable_id, false);
+        Ok(())
+    }
+
+    fn get_dom_node_inner_html(
+        &mut self,
+        message: GetDomNodeInnerHtml,
+        reply: Reply<GetDomNodeInnerHtmlResponse>,
+    ) -> Handled {
+        if let Some(markup) = inspector_edits::markup(message.node_id, false) {
+            reply.send(GetDomNodeInnerHtmlResponse { html: (&markup).into() });
+        }
+        Ok(())
+    }
+
+    fn get_dom_node_outer_html(
+        &mut self,
+        message: GetDomNodeOuterHtml,
+        reply: Reply<GetDomNodeOuterHtmlResponse>,
+    ) -> Handled {
+        if let Some(markup) = inspector_edits::markup(message.node_id, true) {
+            reply.send(GetDomNodeOuterHtmlResponse { html: (&markup).into() });
+        }
+        Ok(())
+    }
+
+    fn set_dom_node_outer_html(
+        &mut self,
+        message: SetDomNodeOuterHtml,
+        reply: Reply<SetDomNodeOuterHtmlResponse>,
+    ) -> Handled {
+        let node_id = inspector_edits::set_outer_html(message.node_id, &message.html.into());
+        reply.send(SetDomNodeOuterHtmlResponse { node_id });
+        Ok(())
+    }
+
+    fn set_dom_node_text(&mut self, message: SetDomNodeText, reply: Reply<SetDomNodeTextResponse>) -> Handled {
+        let node_id = inspector_edits::set_text(message.node_id, &message.text.into());
+        reply.send(SetDomNodeTextResponse { node_id });
+        Ok(())
+    }
+
+    fn set_dom_node_tag(&mut self, message: SetDomNodeTag, reply: Reply<SetDomNodeTagResponse>) -> Handled {
+        let node_id = inspector_edits::set_tag(message.node_id, &fly_string(message.name));
+        reply.send(SetDomNodeTagResponse { node_id });
+        Ok(())
+    }
+
+    fn add_dom_node_attributes(
+        &mut self,
+        message: AddDomNodeAttributes,
+        reply: Reply<AddDomNodeAttributesResponse>,
+    ) -> Handled {
+        let node_id = inspector_edits::set_attributes(message.node_id, attributes(message.attributes), None);
+        reply.send(AddDomNodeAttributesResponse { node_id });
+        Ok(())
+    }
+
+    fn replace_dom_node_attribute(
+        &mut self,
+        message: ReplaceDomNodeAttribute,
+        reply: Reply<ReplaceDomNodeAttributeResponse>,
+    ) -> Handled {
+        let replacement = attributes(message.replacement_attributes);
+        let node_id = inspector_edits::set_attributes(message.node_id, replacement, Some(fly_string(message.name)));
+        reply.send(ReplaceDomNodeAttributeResponse { node_id });
+        Ok(())
+    }
+
+    fn create_child_element(
+        &mut self,
+        message: CreateChildElement,
+        reply: Reply<CreateChildElementResponse>,
+    ) -> Handled {
+        let node_id = inspector_edits::create_child(message.node_id);
+        reply.send(CreateChildElementResponse { node_id });
+        Ok(())
+    }
+
+    fn insert_dom_node_before(
+        &mut self,
+        message: InsertDomNodeBefore,
+        reply: Reply<InsertDomNodeBeforeResponse>,
+    ) -> Handled {
+        let node_id = inspector_edits::move_node(message.node_id, message.parent_node_id, message.sibling_node_id);
+        reply.send(InsertDomNodeBeforeResponse { node_id });
+        Ok(())
+    }
+
+    fn clone_dom_node(&mut self, message: CloneDomNode, reply: Reply<CloneDomNodeResponse>) -> Handled {
+        let node_id = inspector_edits::duplicate(message.node_id);
+        reply.send(CloneDomNodeResponse { node_id });
+        Ok(())
+    }
+
+    fn remove_dom_node(&mut self, message: RemoveDomNode, reply: Reply<RemoveDomNodeResponse>) -> Handled {
+        let node_id = inspector_edits::remove(message.node_id);
+        reply.send(RemoveDomNodeResponse { node_id });
         Ok(())
     }
 

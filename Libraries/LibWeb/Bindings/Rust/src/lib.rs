@@ -215,11 +215,12 @@ pub(crate) mod web_audio;
 #[cfg(not(test))]
 mod ipc_types {
     include!(concat!(env!("OUT_DIR"), "/AuthenticatorMessages.rs"));
+    include!(concat!(env!("OUT_DIR"), "/Attribute.rs"));
     include!(concat!(env!("OUT_DIR"), "/Geolocation.rs"));
     include!(concat!(env!("OUT_DIR"), "/WebContentClient.rs"));
     include!(concat!(env!("OUT_DIR"), "/WebContentServer.rs"));
 
-    use core::primitive::{u32 as Web_Gamepad_GamepadHandle, u64 as Web_PageId};
+    use core::primitive::{i64 as Web_UniqueNodeID, u32 as Web_Gamepad_GamepadHandle, u64 as Web_PageId};
 
     use crate::bindings::interface::NavigatorCompatibilityMode as Web_NavigatorCompatibilityMode;
     use crate::clipboard::system_clipboard::Item as Web_Clipboard_SystemClipboardItem;
