@@ -25,6 +25,7 @@ use crate::bindings::world::on_main_thread;
 use crate::clipboard::clipboard_actions::ContentToPaste;
 use crate::dom::inspector_edits;
 use crate::geolocation::geolocation_position_error_code::GeolocationPositionErrorCode;
+use crate::html::window::Window;
 use crate::ipc_types::web_content_server::messages::{self, *};
 use crate::ipc_types::{WebView_Attribute as Attribute, web_content_server};
 use crate::media_session::active_media_session;
@@ -277,6 +278,16 @@ impl web_content_server::Stub for PageStateRef {
         let result = geolocation::position_result(message.position, message.error_code)
             .unwrap_or(Err(GeolocationPositionErrorCode::PositionUnavailable));
         geolocation::receive_geolocation_position(*self, message.request_id, &result);
+        Ok(())
+    }
+
+    fn consume_user_activation(&mut self, message: ConsumeUserActivation) -> Handled {
+        Window::consume_user_activation_of_windows_hosted_by(Vm::of_this_thread(), *self, message.consumption);
+        Ok(())
+    }
+
+    fn notify_about_user_activation(&mut self, message: NotifyAboutUserActivation) -> Handled {
+        Window::notify_document_about_user_activation(Vm::of_this_thread(), *self, message.document_id);
         Ok(())
     }
 

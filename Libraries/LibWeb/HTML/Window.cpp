@@ -31,7 +31,6 @@ MediaCapture::MediaDevices* web_html_window_media_devices_if_created(GC::Foreign
 Navigation* web_html_window_navigation(GC::ForeignCell&);
 bool web_html_window_has_sticky_activation(GC::ForeignCell&);
 bool web_html_window_has_transient_activation(GC::ForeignCell&);
-void web_html_consume_user_activation_of_windows_hosted_by(Page&, UserActivationConsumption);
 void web_html_window_notify_about_user_activation(GC::ForeignCell&);
 void web_html_run_activation_notification_steps(DOM::Document&, Window::NotifyPageClient);
 void web_html_window_consume_user_activation(GC::ForeignCell&);
@@ -109,11 +108,6 @@ bool Window::has_sticky_activation() const
 bool Window::has_transient_activation() const
 {
     return web_html_window_has_transient_activation(state());
-}
-
-void Window::consume_user_activation_of_windows_hosted_by(Page& page, UserActivationConsumption consumption)
-{
-    web_html_consume_user_activation_of_windows_hosted_by(page, consumption);
 }
 
 void Window::notify_about_user_activation()

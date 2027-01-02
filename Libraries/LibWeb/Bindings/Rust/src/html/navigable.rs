@@ -229,7 +229,7 @@ pub(crate) fn marked_navigables<'vm>(vm: &'vm Vm, roots: &[ForeignCellRoot]) -> 
 /// # Safety
 ///
 /// `navigables` must be a `MarkedVec<CppNavigable>`, and `navigable` a live Navigable.
-pub(crate) unsafe extern "C" fn append_navigable(navigables: *mut c_void, navigable: *mut c_void) {
+unsafe extern "C" fn append_navigable(navigables: *mut c_void, navigable: *mut c_void) {
     // SAFETY: Guaranteed by the caller.
     unsafe { (*navigables.cast::<MarkedVec<'_, CppNavigable>>()).push(CppNavigable::from_raw(navigable)) };
 }

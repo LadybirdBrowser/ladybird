@@ -40,6 +40,7 @@ use libweb_rust::html::tokenized_features::{
 use libweb_rust::html::web_view_hints::web_view_hints_from_tokenized_features;
 use libweb_rust::html::window::WindowCore;
 use libweb_rust::html::window_hooks::WindowHooks;
+use libwebcommon_rust::html::cross_process_id::CrossProcessId;
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 use libwebcommon_rust::html::url_length::is_url_too_long_to_navigate_to;
 use libwebcommon_rust::referrer_policy::ReferrerPolicy as RequestReferrerPolicy;
@@ -104,7 +105,7 @@ use crate::html::window_proxy;
 use crate::html::window_proxy::web_html_global_this_window_proxy_of_window;
 use crate::media_capture::media_devices::MediaDevices;
 use crate::navigation_timing::performance_navigation_timing::queue_navigation_timing_entry;
-use crate::page::page::CppPage;
+use crate::page::state::{PageState, PageStateRef};
 use crate::request_idle_callback::idle_callbacks;
 use crate::request_idle_callback::idle_request::IdleRequestOptions;
 use crate::selection::selection::Selection;
@@ -537,11 +538,15 @@ impl Window {
     // https://html.spec.whatwg.org/multipage/interaction.html#consume-history-action-user-activation
     // Steps 4 and 5 of both consumptions for the windows a page hosts. The Hub runs this in every page of the tab, since
     // the navigables of top's active document span its pages.
-    fn consume_user_activation_of_windows_hosted_by(vm: &Vm, page: &CppPage, consumption: UserActivationConsumption) {
+    pub(crate) fn consume_user_activation_of_windows_hosted_by(
+        vm: &Vm,
+        page: PageStateRef,
+        consumption: UserActivationConsumption,
+    ) {
         // 4. Let windows be the list of Window objects constructed by taking the active window of each item in navigables.
         // NB: Those of the navigables whose documents this page hosts.
-        let navigables = page.hosted_navigables(vm);
-        for window in navigables.values().iter().filter_map(CppNavigable::active_window) {
+        let documents = page.hosted_documents(vm);
+        for window in documents.values().iter().filter_map(CppDocument::window) {
             let window = window.state();
             match consumption {
                 UserActivationConsumption::Transient => {
@@ -569,9 +574,9 @@ impl Window {
         // 3. Let navigables be the inclusive descendant navigables of top's active document.
         // NB: The windows this page hosts are consumed here, and the Hub has every other page of the tab consume those it
         //     hosts.
-        let page = self.window.page();
-        Self::consume_user_activation_of_windows_hosted_by(vm, &page, UserActivationConsumption::Transient);
-        page.client()
+        let page = PageState::of_document(&self.window.associated_document());
+        Self::consume_user_activation_of_windows_hosted_by(vm, page, UserActivationConsumption::Transient);
+        page.client
             .page_did_consume_user_activation(UserActivationConsumption::Transient);
     }
 
@@ -586,10 +591,25 @@ impl Window {
         // 3. Let navigables be the inclusive descendant navigables of top's active document.
         // NB: The windows this page hosts are consumed here, and the Hub has every other page of the tab consume those it
         //     hosts.
-        let page = self.window.page();
-        Self::consume_user_activation_of_windows_hosted_by(vm, &page, UserActivationConsumption::HistoryAction);
-        page.client()
+        let page = PageState::of_document(&self.window.associated_document());
+        Self::consume_user_activation_of_windows_hosted_by(vm, page, UserActivationConsumption::HistoryAction);
+        page.client
             .page_did_consume_user_activation(UserActivationConsumption::HistoryAction);
+    }
+
+    /// Step 5 of https://html.spec.whatwg.org/multipage/interaction.html#activation-notification for the window of the
+    /// document with the ID, if the page hosts it.
+    // NB: The UI process gathers the windows of steps 2 to 4, which documents in other processes can hold, and names each
+    //     one this page hosts.
+    pub(crate) fn notify_document_about_user_activation(vm: &Vm, page: PageStateRef, document_id: CrossProcessId) {
+        let documents = page.hosted_documents(vm);
+        let documents = documents.values();
+        let mut documents = documents.iter();
+        let document =
+            documents.find(|document| document.is_fully_active() && document.cross_process_id() == document_id);
+        if let Some(window) = document.and_then(CppDocument::window) {
+            window.state().notify_about_user_activation();
+        }
     }
 
     // https://html.spec.whatwg.org/multipage/interaction.html#activation-notification
@@ -878,14 +898,6 @@ pub extern "C" fn web_html_window_has_sticky_activation(window: WindowRef) -> bo
 #[unsafe(no_mangle)]
 pub extern "C" fn web_html_window_has_transient_activation(window: WindowRef) -> bool {
     window.has_transient_activation()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_consume_user_activation_of_windows_hosted_by(
-    page: &LentCppCell<cpp_class::Page>,
-    consumption: UserActivationConsumption,
-) {
-    Window::consume_user_activation_of_windows_hosted_by(page.vm(), &CppPage::from_lent(page), consumption);
 }
 
 #[unsafe(no_mangle)]
