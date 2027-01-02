@@ -1403,19 +1403,6 @@ void PageClient::set_device_pixel_ratio_for_testing(double ratio)
     }));
 }
 
-void PageClient::page_did_request_extension_change_for_testing(String const& action, String const& argument, GC::Ref<GC::Function<void(String)>> on_answer)
-{
-    auto callback = m_requests.track([on_answer = GC::Root { on_answer }](IPC::ReplyOr<String> reply) {
-        on_answer->function()(reply.is_error() ? "The page is gone"_string : reply.release_value());
-    });
-    if (action == "open-popup"sv)
-        client().async_did_request_open_extension_popup_for_testing(m_id, argument, move(callback));
-    else if (action == "popup-state-change"sv)
-        client().async_did_request_extension_popup_state_change_for_testing(m_id, argument, move(callback));
-    else
-        client().async_did_request_extension_change_for_testing(m_id, action, argument, move(callback));
-}
-
 Optional<Web::Permissions::PermissionSnapshot> PageClient::page_did_request_permission_snapshot(Web::HTML::EnvironmentId const& requesting_environment_id)
 {
     auto response = client().send_sync_but_allow_failure<Messages::WebContentClient::DidRequestPermissionSnapshot>(m_id, requesting_environment_id);

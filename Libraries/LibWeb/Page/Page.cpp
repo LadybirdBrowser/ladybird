@@ -1860,7 +1860,6 @@ Audio::PlaybackGroupId PageClient::audio_playback_group()
 extern "C" {
 
 // For the Rust bindings of Internals, see Bindings/Rust/src/internals/internals.rs.
-void web_page_client_request_extension_change_for_testing(HTML::Window& window, size_t action, size_t argument, GC::Cell& cell, void (*on_answer)(GC::Cell*, size_t answer));
 
 // Called by Bindings/Rust/src/page/page.rs.
 PageClient* web_page_client(Page&);
@@ -1910,16 +1909,6 @@ void web_page_client_close_select_dropdown(DOM::Node&);
 void web_page_client_withdraw_picker(DOM::Node&);
 void web_page_client_request_color_picker(DOM::Node& input, u64 request_id, u32 color);
 void web_page_client_request_date_picker(DOM::Node& input, FlatPtr input_type, FlatPtr value);
-
-// Has the page client of the window make the request of a test that the browser answers later, with the action and the
-// argument, AK::Utf16Strings that the caller gives up. The answer, an AK::Utf16String that the callee gives up, calls
-// back with the cell, which lives until then.
-void web_page_client_request_extension_change_for_testing(HTML::Window& window, size_t action, size_t argument, GC::Cell& cell, void (*on_answer)(GC::Cell*, size_t answer))
-{
-    window.page().client().page_did_request_extension_change_for_testing(Utf16String::adopt_raw(action).to_utf8(), Utf16String::adopt_raw(argument).to_utf8(), GC::create_function(window.heap(), GC::captures(GC::Ref { cell }, on_answer), [](auto& cell, auto& on_answer, String answer) {
-        on_answer(cell.ptr(), Utf16String::from_utf8(answer).into_raw());
-    }));
-}
 
 // Called by Rust/src/html/hover_link.rs.
 void DOM::RustFFI::web_page_client_did_enter_tooltip_area(void* page_client, size_t text)

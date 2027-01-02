@@ -259,7 +259,7 @@ impl CppPageClient {
 
     /// Sends the request, and calls back with the response, or with None once the page or the Browser is gone. The
     /// callback is dropped without a call if the client is not that of a page of a tab.
-    fn request_from_browser<Request>(
+    pub(crate) fn request_from_browser<Request>(
         &self,
         request: Request,
         on_reply: impl FnOnce(Option<Request::Response>) + 'static,

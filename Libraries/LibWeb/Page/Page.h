@@ -868,10 +868,6 @@ public:
     // These return once the page has what the Browser sent back.
     virtual void set_browser_zoom_for_testing([[maybe_unused]] double factor) { }
     virtual void set_device_pixel_ratio_for_testing([[maybe_unused]] double ratio) { }
-    // Has the browser load a test extension as a new extension, unload an extension, wait for the background page of
-    // one to load, open the popup of one, wait for the state of the popup to change, or tell whether a page asked for a
-    // prompt to unload, and calls back with its answer.
-    virtual void page_did_request_extension_change_for_testing([[maybe_unused]] String const& action, [[maybe_unused]] String const& argument, GC::Ref<GC::Function<void(String)>> on_answer) { on_answer->function()("Not supported"_string); }
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_advance_permission_clock_for_testing([[maybe_unused]] u64 milliseconds) { return {}; }
 
     virtual void page_did_focus_web_authentication_field([[maybe_unused]] HTML::CrossProcessId document_id) { }
