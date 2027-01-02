@@ -76,8 +76,7 @@ fn straight_line_code() {
         b1:
           v14 InitializeFrame temps r1, r2
           v11 CallSlowPath (#10, r0) -> r0
-          v12 EmptyToUndefined (r0) -> r1
-          moves r1 -> r0
+          v12 EmptyToUndefined (r0) -> r0
           v13 Return (r0)
         spill slots: 0
         ",
