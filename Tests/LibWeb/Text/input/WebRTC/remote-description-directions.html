@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+promiseTest(async () => {
+    const offerer = new RTCPeerConnection();
+    try {
+        offerer.addTransceiver("audio", { direction: "sendonly" });
+        offerer.addTransceiver("video", { direction: "sendonly" });
+        const offer = await offerer.createOffer();
+        const withoutDirections = offer.sdp.replace(/^a=sendonly\r?\n/gm, "");
+        for (const direction of ["sendonly", "", "recvonly"]) {
+            const peer = new RTCPeerConnection();
+            try {
+                const sdp = direction ? withoutDirections.replace(/^m=/m, `a=${direction}\r\nm=`) : withoutDirections;
+                const events = [];
+                peer.ontrack = event => events.push(event.track.kind);
+                await peer.setRemoteDescription({ type: "offer", sdp });
+                events.push("resolved");
+                println(`${direction || "default"}: ${peer.getTransceivers().length} transceivers, ${events.join(", ")}, unchanged SDP: ${peer.remoteDescription.sdp === sdp}`);
+            } finally {
+                peer.close();
+            }
+        }
+    } finally {
+        offerer.close();
+    }
+});
+</script>

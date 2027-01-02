@@ -72,6 +72,13 @@ asyncTest(async done => {
 
         println(`packets are forwarded while the main thread is blocked: ${await packetsForwardedWhileBlocked() > 15}`);
 
+        const clone = receiver.track.clone().clone();
+        receiver.track.enabled = false;
+        const before = await packetsReceivedBy(listener);
+        await forwarder.getSenders()[0].replaceTrack(clone);
+        await deliverUntil(async () => await packetsReceivedBy(listener) > before);
+        println(`a clone forwards packets while the main thread is blocked: ${await packetsForwardedWhileBlocked() > 15}`);
+
         receiver.transform = new RTCRtpScriptTransform(worker, { writesFrames: true });
         await deliverUntil(async () => await framesReadByWorker() > 0);
         let framesBefore = await framesReadByWorker();

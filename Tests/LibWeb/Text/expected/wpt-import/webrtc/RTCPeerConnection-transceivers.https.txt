@@ -1,0 +1,50 @@
+Harness status: OK
+
+Found 44 tests
+
+37 Pass
+7 Fail
+Pass	addTrack: creates a transceiver for the sender
+Pass	addTrack: "transceiver == {sender,receiver}"
+Pass	addTrack: transceiver.sender is associated with the track
+Pass	addTrack: transceiver.receiver has its own track
+Pass	addTrack: transceiver.receiver's track is muted
+Pass	addTrack: transceiver is not associated with an m-section
+Fail	addTrack: transceiver is not stopped
+Pass	addTrack: transceiver's direction is sendrecv
+Pass	addTrack: transceiver's currentDirection is null
+Pass	setLocalDescription(offer): transceiver gets associated with an m-section
+Pass	setLocalDescription(offer): transceiver.mid matches the offer SDP
+Pass	setRemoteDescription(offer): ontrack fires with a track
+Pass	setRemoteDescription(offer): ontrack's stream.id is the same as stream.id
+Pass	setRemoteDescription(offer): ontrack fires with a transceiver.
+Pass	setRemoteDescription(offer): transceiver.mid is the same on both ends
+Pass	setRemoteDescription(offer): "transceiver == {sender,receiver}"
+Pass	setRemoteDescription(offer): transceiver.direction is recvonly
+Pass	setRemoteDescription(offer): transceiver.currentDirection is null
+Fail	setRemoteDescription(offer): transceiver.stopped is false
+Pass	setLocalDescription(answer): transceiver.currentDirection is recvonly
+Pass	setLocalDescription(answer): transceiver.currentDirection is sendonly
+Pass	addTransceiver(track): creates a transceiver for the track
+Pass	addTransceiver(track): "transceiver == {sender,receiver}"
+Pass	addTransceiver(track, init): initialize direction to inactive
+Fail	addTransceiver(track, init): initialize sendEncodings[0].active to false
+Pass	addTransceiver(0 streams): ontrack fires with no stream
+Pass	addTransceiver(1 stream): ontrack fires with corresponding stream
+Pass	addTransceiver(2 streams): ontrack fires with corresponding two streams
+Pass	addTrack(0 streams): ontrack fires with no stream
+Pass	addTrack(1 stream): ontrack fires with corresponding stream
+Pass	addTrack(2 streams): ontrack fires with corresponding two streams
+Pass	addTransceiver('audio'): creates a transceiver with direction sendrecv
+Pass	addTransceiver('audio'): transceiver.receiver.track.kind == 'audio'
+Pass	addTransceiver('video'): transceiver.receiver.track.kind == 'video'
+Pass	addTransceiver('audio'): transceiver.sender.track == null
+Pass	addTransceiver('audio'): transceiver.currentDirection is null
+Fail	addTransceiver('audio'): transceiver.stopped is false
+Pass	addTrack reuses reusable transceivers
+Pass	addTransceiver does not reuse reusable transceivers
+Pass	Can setup two-way call using a single transceiver
+Fail	Closing the PC stops the transceivers
+Pass	Changing transceiver direction to 'sendrecv' makes ontrack fire
+Fail	transceiver.sender.track does not revert to an old state
+Fail	transceiver.direction does not revert to an old state

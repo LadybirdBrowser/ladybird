@@ -33,6 +33,7 @@ unsafe extern "C" {
     fn web_track_media_set_track(media: *mut c_void, track: *mut c_void);
     fn web_track_media_set_silenced(media: *mut c_void, silenced: bool);
     fn web_track_media_notify_video_sinks_of_output_change(media: *mut c_void);
+    fn web_track_media_source_muted(media: *const c_void) -> bool;
     fn web_track_media_leave_source(media: *mut c_void);
     fn web_track_media_run_ended_callbacks(media: *mut c_void);
     fn web_track_media_share_source_with_clone(media: *mut c_void, clone: *mut c_void);
@@ -315,7 +316,8 @@ impl MediaStreamTrack {
         // 3. Let trackClone be the result of creating a MediaStreamTrack with source and null.
         let track_clone = match self.this.get().expect("a track knows itself after allocation") {
             AnyMediaStreamTrack::MediaStreamTrack(_) => {
-                AnyMediaStreamTrack::MediaStreamTrack(Self::create(vm, self.kind, self.label.clone(), self.muted.get()))
+                let muted = unsafe { web_track_media_source_muted(self.media.as_ptr()) };
+                AnyMediaStreamTrack::MediaStreamTrack(Self::create(vm, self.kind, self.label.clone(), muted))
             }
             AnyMediaStreamTrack::CanvasCaptureMediaStreamTrack(track) => {
                 AnyMediaStreamTrack::CanvasCaptureMediaStreamTrack(CanvasCaptureMediaStreamTrack::create(

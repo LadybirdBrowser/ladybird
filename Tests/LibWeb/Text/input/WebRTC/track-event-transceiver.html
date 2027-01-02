@@ -22,12 +22,11 @@ asyncTest(async done => {
     try {
         const sending = a.addTransceiver(sentByA.stream.getAudioTracks()[0], { direction: "sendonly" });
         const receiving = a.addTransceiver("audio", { direction: "recvonly" });
-        b.addTransceiver("audio", { direction: "recvonly" });
-        b.addTransceiver(sentByB.stream.getAudioTracks()[0], { direction: "sendonly", streams: [sentByB.stream] });
-        await b.setLocalDescription(await b.createOffer());
-        await a.setRemoteDescription(b.localDescription);
-        await a.setLocalDescription(await a.createAnswer());
+        b.addTrack(sentByB.stream.getAudioTracks()[0], sentByB.stream);
+        await a.setLocalDescription(await a.createOffer());
         await b.setRemoteDescription(a.localDescription);
+        await b.setLocalDescription(await b.createAnswer());
+        await a.setRemoteDescription(b.localDescription);
         const { transceiver } = await event;
         println(`track on sending transceiver: ${transceiver === sending}`);
         println(`track on receiving transceiver: ${transceiver === receiving}`);

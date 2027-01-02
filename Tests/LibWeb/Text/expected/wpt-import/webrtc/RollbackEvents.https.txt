@@ -1,0 +1,13 @@
+Harness status: OK
+
+Found 8 tests
+
+8 Fail
+Fail	[audio] Track with stream: removal due to disassociation in rollback and then add it back again
+Fail	[audio] Track without stream: removal due to disassociation in rollback and then add it back
+Fail	[audio] Track with stream: removal due to direction changing and then add back using rollback
+Fail	[audio] Track without stream: removal due to direction changing and then add back using rollback
+Fail	[video] Track with stream: removal due to disassociation in rollback and then add it back again
+Fail	[video] Track without stream: removal due to disassociation in rollback and then add it back
+Fail	[video] Track with stream: removal due to direction changing and then add back using rollback
+Fail	[video] Track without stream: removal due to direction changing and then add back using rollback

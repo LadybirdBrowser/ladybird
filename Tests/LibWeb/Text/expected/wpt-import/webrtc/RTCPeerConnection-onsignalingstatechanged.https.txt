@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	Negotiation methods fire signalingstatechange events
+Pass	Closing a PeerConnection should not fire signalingstatechange event
+Pass	signalingstatechange is the first event to fire

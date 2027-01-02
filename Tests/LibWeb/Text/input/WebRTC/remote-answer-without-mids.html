@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+asyncTest(async done => {
+    await internals.setPermission("microphone", "granted");
+    internals.grantTransientActivation();
+    const context = new AudioContext();
+    const oscillator = context.createOscillator();
+    const destination = context.createMediaStreamDestination();
+    oscillator.connect(destination);
+    oscillator.start();
+    async function negotiate(kinds, removed) {
+        const a = new RTCPeerConnection();
+        const b = new RTCPeerConnection();
+        a.onicecandidate = ({ candidate }) => candidate && b.addIceCandidate(candidate);
+        b.onicecandidate = ({ candidate }) => candidate && a.addIceCandidate(candidate);
+        try {
+            const tracks = [];
+            a.ontrack = ({ track, transceiver }) => {
+                println(`track: ${track.kind}, transceiver ${a.getTransceivers().indexOf(transceiver)}, muted ${track.muted}`);
+                tracks.push(track);
+            };
+            for (const kind of kinds)
+                a.addTransceiver(kind, { direction: "recvonly" });
+            await a.setLocalDescription();
+            for (const kind of kinds) {
+                if (kind === "audio")
+                    b.addTrack(destination.stream.getAudioTracks()[0], destination.stream);
+            }
+            await b.setRemoteDescription(a.localDescription);
+            await b.setLocalDescription();
+            await a.setRemoteDescription({ type: "answer", sdp: b.localDescription.sdp.replace(removed, "") });
+            println(`transceivers: ${a.getTransceivers().map(({ mid, currentDirection }) => `${mid !== null} ${currentDirection}`).join(", ")}`);
+            println(`audio unmuted: ${await waitForCondition(() => tracks.some(({ kind, muted }) => kind === "audio" && !muted), 300)}`);
+        } finally {
+            a.close();
+            b.close();
+        }
+    }
+    try {
+        println("one media description");
+        await negotiate(["audio"], /^a=(mid|group|extmap).*\r\n/gm);
+        println("one media description, no SSRCs");
+        await negotiate(["audio"], /^a=(mid|group|extmap|ssrc|msid).*\r\n/gm);
+        println("two media descriptions");
+        await negotiate(["video", "audio"], /^a=(mid|group|extmap).*\r\n/gm);
+    } catch (error) {
+        println("FAIL: " + error);
+    } finally {
+        oscillator.stop();
+        await context.close();
+        done();
+    }
+});
+</script>

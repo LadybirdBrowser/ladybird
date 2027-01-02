@@ -1,0 +1,7 @@
+events at remote offer: 2
+events at remote answer: 0,1,2,3,4
+muted tracks on the right receivers and streams: true
+all five tracks unmuted and play their own tones: true
+muted, live and removed: true
+same track and stream on resumption: true
+audio resumed: true

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <script src="../include.js"></script>
 <script>
-    test(() => {
+    asyncTest(async done => {
         const attempt = (label, steps) => {
             try {
                 println(`${label}: ${steps()}`);
@@ -61,7 +61,10 @@
         println(`enabled after stop: ${videoTrack.enabled}`);
 
         audio.sender.replaceTrack(clone);
+        const ended = new Promise(resolve => audioTrack.onended = resolve);
         connection.close();
+        await ended;
         println(`after close: ${describe(audioTrack)}`);
+        done();
     });
 </script>

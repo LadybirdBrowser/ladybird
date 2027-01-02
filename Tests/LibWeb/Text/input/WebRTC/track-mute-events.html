@@ -31,6 +31,8 @@
         const sender = a.addTrack(track);
         await negotiate();
         const remote = (await trackEvent).track;
+        if (remote.muted)
+            await nextEvent(remote, "unmute");
         println(`received: muted ${remote.muted}`);
 
         const mute = nextEvent(remote, "mute");

@@ -1,0 +1,26 @@
+Harness status: OK
+
+Found 20 tests
+
+1 Pass
+19 Fail
+Fail	setRemoteDescription(rollback) in have-remote-offer state should revert to stable state
+Fail	setRemoteDescription(rollback) from stable state should reject with InvalidStateError
+Fail	setRemoteDescription(rollback) after setting a local offer should reject with InvalidStateError
+Fail	setRemoteDescription(rollback) should ignore invalid sdp content and succeed
+Fail	local offer created before setRemoteDescription(remote offer) then rollback should still be usable
+Fail	local offer created before setRemoteDescription(remote offer) with different transceiver level assignments then rollback should still be usable
+Fail	rollback of a remote offer should keep a transceiver
+Fail	rollback of a remote offer should keep a transceiver created by addtrack
+Fail	rollback of a remote offer should keep a transceiver without tracks
+Fail	explicit rollback of local offer should remove transceivers and transport
+Fail	when using addTransceiver, implicit rollback of a local offer should visit stable state, but not fire negotiationneeded until we settle in stable
+Fail	when using addTrack, implicit rollback of a local offer should visit stable state, but not fire negotiationneeded
+Fail	rollback of a remote offer to negotiated stable state should enable applying of a local offer
+Fail	rollback of a local offer to negotiated stable state should enable applying of a remote offer
+Fail	rollback a local offer with audio direction change to negotiated stable state and then add video receiver
+Fail	two transceivers with same mids
+Fail	onremovetrack fires during remote rollback
+Fail	rollback of a remote offer with stream changes
+Pass	removeTrack() with a sender being rolled back does not crash or throw
+Fail	Implicit rollback with only a datachannel works

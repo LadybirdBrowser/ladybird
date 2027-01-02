@@ -54,7 +54,7 @@ pub(crate) struct RTCLocalSessionDescriptionInit {
 pub(crate) struct RTCSessionDescription {
     #[gc(untraced = "an enum holds no cells")]
     r#type: RTCSdpType,
-    sdp: Utf16String,
+    pub(super) sdp: Utf16String,
 }
 
 impl Wrappable for RTCSessionDescription {}

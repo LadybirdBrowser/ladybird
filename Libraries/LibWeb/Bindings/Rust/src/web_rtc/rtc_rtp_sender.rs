@@ -205,6 +205,14 @@ impl RTCRtpSender {
         self.associated_media_stream_ids.replace(ids);
     }
 
+    pub(super) fn stream_ids(&self) -> Vec<String> {
+        self.associated_media_stream_ids
+            .borrow()
+            .iter()
+            .map(|id| String::from_utf16_lossy(&id.to_utf16()))
+            .collect()
+    }
+
     pub(super) fn sender_id(&self) -> u64 {
         self.sender_id
     }

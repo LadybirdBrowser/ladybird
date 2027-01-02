@@ -1,0 +1,12 @@
+one media description
+track: audio, transceiver 0, muted true
+transceivers: true recvonly
+audio unmuted: true
+one media description, no SSRCs
+track: audio, transceiver 0, muted true
+transceivers: true recvonly
+audio unmuted: true
+two media descriptions
+track: audio, transceiver 1, muted true
+transceivers: true inactive, true recvonly
+audio unmuted: true

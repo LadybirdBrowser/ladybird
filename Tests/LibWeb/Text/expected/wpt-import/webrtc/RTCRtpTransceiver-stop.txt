@@ -1,0 +1,15 @@
+Harness status: OK
+
+Found 9 tests
+
+4 Pass
+5 Fail
+Fail	A transceiver added and stopped before the initial offer generation should not trigger an offer m-section generation
+Fail	A transceiver added and stopped should not crash when getting receiver's transport
+Fail	During renegotiation, adding and stopping a transceiver should not trigger a renegotiated offer m-section generation
+Pass	A stopped sendonly transceiver should generate an inactive m-section in the offer
+Pass	A stopped inactive transceiver should generate an inactive m-section in the offer
+Pass	If a transceiver is stopped locally, setting a locally generated answer should still work
+Pass	If a transceiver is stopped remotely, setting a locally generated answer should still work
+Fail	If a transceiver is stopped, transceivers, senders and receivers should disappear after offer/answer
+Fail	If a transceiver is stopped, transceivers should end up in state stopped

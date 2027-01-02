@@ -27,6 +27,7 @@ public:
     void reset_line_box_borders();
     void reset_user_style();
     void reset_geolocation_emulated_position();
+    void grant_microphone(URL::Origin const&);
     void reset_permissions();
     void reset_notifications();
     void reset_extension_test_ui();

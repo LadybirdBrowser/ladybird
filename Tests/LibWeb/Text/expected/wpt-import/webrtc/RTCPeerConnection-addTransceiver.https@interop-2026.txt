@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Fail
+Fail	addTransceiver("video") with rid containing invalid non-alphanumeric characters should throw TypeError
+Fail	addTransceiver("video") with rid longer than 16 characters should throw TypeError
+Fail	addTransceiver("audio") with rid containing invalid non-alphanumeric characters should throw TypeError
+Fail	addTransceiver("audio") with rid longer than 16 characters should throw TypeError

@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	Setup audio call
+Pass	Inactivate the audio transceiver
+Pass	Reactivate the audio transceiver
+Pass	Clean-up

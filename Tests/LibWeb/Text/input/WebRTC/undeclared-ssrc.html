@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+asyncTest(async done => {
+    await internals.setPermission("microphone", "granted");
+    internals.grantTransientActivation();
+    const context = new AudioContext();
+    const oscillator = context.createOscillator();
+    const destination = context.createMediaStreamDestination();
+    oscillator.connect(destination);
+    oscillator.start();
+    const a = new RTCPeerConnection();
+    const b = new RTCPeerConnection();
+    a.onicecandidate = ({ candidate }) => candidate && b.addIceCandidate(candidate);
+    b.onicecandidate = ({ candidate }) => candidate && a.addIceCandidate(candidate);
+    try {
+        const [track] = destination.stream.getTracks();
+        const streams = [destination.stream, new MediaStream([track])];
+        a.addTrack(track, ...streams);
+        let received;
+        b.ontrack = event => received = event;
+        const offer = await a.createOffer();
+        await a.setLocalDescription(offer);
+        await b.setRemoteDescription({ type: "offer", sdp: offer.sdp.replace(/^a=ssrc.*\r\n/gm, "") });
+        println(`both streams: ${received.streams.length === 2 && streams.every((stream, i) => received.streams[i].id === stream.id)}`);
+        await b.setLocalDescription(await b.createAnswer());
+        await a.setRemoteDescription(b.localDescription);
+        println(`receiver unmuted: ${await waitForCondition(() => !received.track.muted, 300)}`);
+        println(`same receiver: ${b.getReceivers().length === 1 && b.getReceivers()[0] === received.receiver}`);
+    } catch (error) {
+        println("FAIL: " + error);
+    } finally {
+        a.close();
+        b.close();
+        oscillator.stop();
+        await context.close();
+        done();
+    }
+});
+</script>

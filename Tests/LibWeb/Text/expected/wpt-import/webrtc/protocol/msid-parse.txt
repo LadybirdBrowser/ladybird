@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	Description with no msid produces a track with a stream
+Pass	Description with msid:- appid produces a track with no stream
+Pass	Description with msid:foo bar produces a stream with id foo
+Pass	Description with two msid produces two streams
+Pass	Description with msid foo but no track id is accepted

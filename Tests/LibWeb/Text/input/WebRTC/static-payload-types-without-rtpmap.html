@@ -31,6 +31,7 @@ promiseTest(async () => {
     await trial("static payload type 13 without rtpmap", sdp => addPayloadType(sdp, 13));
     await trial("static payload types 9 and 0 without rtpmap", sdp => addPayloadType(addPayloadType(sdp, 9), 0));
     await trial("static payload type 13 with rtpmap", sdp => addRtpmap(addPayloadType(sdp, 13), "a=rtpmap:13 CN/8000"));
+    await trial("unmapped dynamic payload type alongside Opus", sdp => addPayloadType(sdp, 125));
     await trial("dynamic payload type 101 with rtpmap", sdp => addRtpmap(addPayloadType(sdp, 101), "a=rtpmap:101 telephone-event/8000"));
 });
 </script>

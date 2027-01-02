@@ -74,18 +74,18 @@ asyncTest(async done => {
     const video = connection.addTransceiver("video");
     await attempt("replaceTrack() with the other kind", () => video.sender.replaceTrack(track));
     await attempt("replaceTrack() with null", () => video.sender.replaceTrack(null));
-    let ended = false;
-    video.receiver.track.onended = () => ended = true;
+    const ended = new Promise(resolve => video.receiver.track.onended = resolve);
     video.stop();
-    println(`ended event on stop(): ${ended}`);
-    println(`senders, receivers and transceivers after stop(): ${connection.getSenders().length} ${connection.getReceivers().length} ${connection.getTransceivers().length}`);
+    const counts = [connection.getSenders().length, connection.getReceivers().length, connection.getTransceivers().length];
 
-    let endedOnClose = false;
-    receiver.track.onended = () => endedOnClose = true;
+    const endedOnClose = new Promise(resolve => receiver.track.onended = resolve);
     connection.close();
-    println(`ended event on close(): ${endedOnClose} ${receiver.track.readyState}`);
+    const encodings = sender.getParameters().encodings;
+    println(`ended event on stop(): ${(await ended).target === video.receiver.track}`);
+    println(`senders, receivers and transceivers after stop(): ${counts.join(" ")}`);
+    println(`ended event on close(): ${(await endedOnClose).target === receiver.track} ${receiver.track.readyState}`);
     println(`after close(): ${connection.getSenders().length} ${connection.getReceivers().length} ${connection.getTransceivers().length}`);
-    println(`encodings after close(): ${sender.getParameters().encodings.length}`);
+    println(`encodings after close(): ${encodings.length}`);
     await attempt("setParameters() after close()", () => sender.setParameters(parameters));
     await attempt("setCodecPreferences() after close()", () => transceiver.setCodecPreferences([]));
 

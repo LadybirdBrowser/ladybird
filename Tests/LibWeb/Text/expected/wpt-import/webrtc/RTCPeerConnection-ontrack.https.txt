@@ -1,0 +1,15 @@
+Harness status: OK
+
+Found 9 tests
+
+7 Pass
+2 Fail
+Pass	setRemoteDescription should trigger ontrack event when the MSID of the stream is is parsed.
+Pass	setRemoteDescription() with m= line of recvonly direction should not trigger track event
+Pass	addTrack() should cause remote connection to fire ontrack when setRemoteDescription()
+Pass	addTransceiver('video') should cause remote connection to fire ontrack when setRemoteDescription()
+Pass	addTransceiver() with inactive direction should not cause remote connection to fire ontrack when setRemoteDescription()
+Fail	Using offerToReceiveAudio and offerToReceiveVideo should only cause a audio track event to fire, if audio was the only type negotiated
+Fail	Using offerToReceiveAudio and offerToReceiveVideo should only cause a video track event to fire, if video was the only type negotiated
+Pass	addTransceiver order of kinds is retained in ontrack at the receiver
+Pass	ontrack should not fire for rejected media sections

@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Pass
+Pass	setRemoteDescription with an SDP without a=msid lines triggers ontrack with a default stream.

@@ -1,0 +1,28 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+promiseTest(async () => {
+    const a = new RTCPeerConnection();
+    const b = new RTCPeerConnection();
+    const context = new AudioContext();
+    const local = context.createMediaStreamDestination().stream;
+    const [track] = local.getTracks();
+    const other = new MediaStream([track]);
+    const ids = description => Array.from(description.sdp.matchAll(/^a=msid:([^\s]+)/gm), match => match[1]);
+    try {
+        a.addTrack(track, local, other, local);
+        a.addTransceiver(track.clone(), { streams: [] });
+        const offer = await a.createOffer();
+        println("offer: " + (ids(offer).join() === [local.id, other.id, "-"].join()));
+        await a.setLocalDescription(offer);
+        b.addTrack(track, other, local);
+        await b.setRemoteDescription(offer);
+        const answer = await b.createAnswer();
+        println("answer: " + (ids(answer).join() === [other.id, local.id].join()));
+    } finally {
+        a.close();
+        b.close();
+        await context.close();
+    }
+});
+</script>
