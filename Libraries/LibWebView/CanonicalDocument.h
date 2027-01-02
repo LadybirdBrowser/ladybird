@@ -14,6 +14,7 @@
 #include <AK/Vector.h>
 #include <AK/WeakPtr.h>
 #include <AK/Weakable.h>
+#include <LibHTTP/HeaderList.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/DOM/AncestorOrigins.h>
@@ -171,6 +172,18 @@ public:
     bool is_the_browsers_own() const { return m_is_the_browsers_own; }
     void set_is_the_browsers_own() { m_is_the_browsers_own = true; }
 
+    // The response that the document was loaded from, if it was.
+    u16 response_status() const { return m_response_status; }
+    RefPtr<HTTP::HeaderList const> const& response_headers() const { return m_response_headers; }
+    void set_response(u16 status, NonnullRefPtr<HTTP::HeaderList const> headers)
+    {
+        m_response_status = status;
+        m_response_headers = move(headers);
+    }
+
+    bool is_of_saved_page() const { return m_is_of_saved_page; }
+    void set_is_of_saved_page() { m_is_of_saved_page = true; }
+
     // The UUID of the WebExtension whose page this is, if its origin is that of an extension: a document created from
     // one of its URLs, or one that inherited the origin of such a document.
     Optional<String> const& extension_uuid() const { return m_extension_uuid; }
@@ -213,6 +226,9 @@ private:
     u32 m_unload_counter { 0 };
     Optional<IsolationKey> m_isolation_key;
     bool m_is_the_browsers_own { false };
+    u16 m_response_status { 0 };
+    RefPtr<HTTP::HeaderList const> m_response_headers;
+    bool m_is_of_saved_page { false };
     Optional<String> m_web_ui_host;
     Optional<String> m_extension_uuid;
     u64 m_extension_load_serial { 0 };

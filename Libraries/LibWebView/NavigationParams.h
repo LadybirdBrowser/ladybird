@@ -13,6 +13,7 @@
 #include <LibWebCommon/HTML/PolicyContainers.h>
 #include <LibWebView/IsolationKey.h>
 #include <LibWebView/NavigationRequest.h>
+#include <LibWebView/SavedPage.h>
 #include <LibWebView/ServiceWorkerNavigationBody.h>
 
 namespace WebView {
@@ -35,6 +36,8 @@ struct NavigationParams {
     Web::ReferrerPolicy::ReferrerPolicy iframe_element_referrer_policy { Web::ReferrerPolicy::ReferrerPolicy::EmptyString };
     Web::HTML::OpenerPolicy opener_policy;
     Optional<URL::URL> about_base_url;
+    // The page that goes on in the document, which then loads nothing of the response.
+    RefPtr<SavedPage> saved_page {};
 };
 
 // The navigation params and changes to the pending entry, before selecting what the response creates.

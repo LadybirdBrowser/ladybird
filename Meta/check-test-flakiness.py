@@ -31,6 +31,11 @@ MAXIMUM_REPORTED_DIFFS = 5
 MAXIMUM_REPORTED_DIFF_LINES = 10
 MAXIMUM_REPORTED_LINE_LENGTH = 200
 UNREADABLE_RESULTS = "No results.js that can be read"
+# test-web runs the tests in these directories only with the option.
+WEB_TEST_OPTIONS = {
+    "Text/input/WebExtensions/": "--run-extension-tests",
+    "Text/input/snapshot/": "--run-page-snapshot-tests",
+}
 MEMORY_POLL_INTERVAL_SECONDS = 0.25
 PROCESS_TERMINATION_TIMEOUT_SECONDS = 5
 SUITE_LIST_TIMEOUT_SECONDS = 60
@@ -195,8 +200,9 @@ def parse_dry_run_output(output):
 
 def dry_run_web_tests(args, test_root, results_dir, deadline):
     tests = list_web_tests(args, test_root, results_dir, deadline)
-    extensions = results_dir.with_name(results_dir.name + "-extensions")
-    return tests | list_web_tests(args, test_root, extensions, deadline, "--run-extension-tests")
+    for option in WEB_TEST_OPTIONS.values():
+        tests |= list_web_tests(args, test_root, results_dir.with_name(results_dir.name + option), deadline, option)
+    return tests
 
 
 def list_web_tests(args, test_root, results_dir, deadline, *options):
@@ -490,8 +496,7 @@ class WebTest:
             "--results-dir",
             str(results_dir),
         ]
-        if self.name.startswith("Text/input/WebExtensions/"):
-            command.append("--run-extension-tests")
+        command += [option for directory, option in WEB_TEST_OPTIONS.items() if self.name.startswith(directory)]
 
         remaining = None if deadline is None else deadline - time.monotonic()
         if remaining is not None and remaining <= 0:

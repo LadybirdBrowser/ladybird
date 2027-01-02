@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="unload-and-load.js"></script>
+<script>
+    const processThatSavedThePage = internals.webContentProcessId();
+    const cookie = `process-that-went-on-${processThatSavedThePage}`;
+    const noteProcess = () => {
+        if (internals.webContentProcessId() === processThatSavedThePage) document.cookie = `${cookie}=1`;
+    };
+    for (const type of ["pagehide", "unload", "visibilitychange"]) addEventListener(type, noteProcess);
+    document.addEventListener("freeze", () => setTimeout(noteProcess, 50));
+    promiseTest(async () => {
+        await unloadAndLoad();
+        // NB: Nothing tells when the other process has ended. Too short a wait only hides that the page went on.
+        await timeout(300);
+        println(`The saved page went on: ${document.cookie.includes(cookie)}`);
+    });
+</script>

@@ -238,17 +238,19 @@ void ApplyHistoryStep::after_document_populated(ChangingNavigable& changing_navi
             updates.clear_classic_history_api_state = true;
         auto const& target_document = *changing_navigable_continuation.populated_document;
         auto const& old_origin = changing_navigable_continuation.target_entry->document_state->origin;
+        // NB: A page that comes back from its file goes on, although it has another opaque origin in its new process.
+        auto const is_of_another_origin = target_document.origin() != old_origin && !target_document.is_of_saved_page();
 
         // 2. If targetEntry's document's origin is not same origin with oldOrigin, then set targetEntry's classic history
         //    API state to StructuredSerializeForStorage(null).
-        if (target_document.origin() != old_origin)
+        if (is_of_another_origin)
             updates.clear_classic_history_api_state = true;
 
         // AD-HOC: Entries that share a document state share its document, so a document of another origin gets a document
         //         state of its own, as one that a redirect led to does.
         // NB: A document with an opaque origin gets a new one each time it loads.
         auto both_origins_are_opaque = old_origin.has_value() && old_origin->is_opaque() && target_document.origin().is_opaque();
-        if (target_document.origin() != old_origin
+        if (is_of_another_origin
             && !both_origins_are_opaque
             && changing_navigable_continuation.population_loader()
             && !updates.replacement_document_state.has_value()) {
@@ -267,7 +269,7 @@ void ApplyHistoryStep::after_document_populated(ChangingNavigable& changing_navi
         //    then set targetEntry's document state's navigable target name to the empty string.
         if (!changing_navigable_continuation.navigable().parent()
             && !(target_document.browsing_context().is_auxiliary() && target_document.browsing_context().opener_browsing_context())
-            && target_document.origin() != old_origin) {
+            && is_of_another_origin) {
             updates.clear_navigable_target_name = true;
         }
     }

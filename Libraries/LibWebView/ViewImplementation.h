@@ -176,6 +176,7 @@ class WEBVIEW_API ViewImplementation
     friend class WebContentClient;
     friend class WebContentPage;
     friend class CanonicalTraversable;
+    friend class PageKeeper;
     friend class PageTranslation;
 
 public:
@@ -825,6 +826,11 @@ public:
     void force_close();
     void prepare_for_immediate_close();
     void close_tab_for_testing();
+    enum class StopAtFirst : u8 {
+        No,
+        Yes,
+    };
+    void unload_and_load_for_testing(GiveWrongKeyForTesting, StopAtFirst);
     bool needs_beforeunload_check() const;
     bool had_user_edits() const;
 
@@ -960,11 +966,13 @@ public:
         ProcessCrash,
         RejectedIPC,
         ExceededMemoryLimit,
+        CouldNotLoadSavedPage,
     };
     Function<void(WebContentCrashReason)> on_web_content_crashed;
     Function<void(bool)> on_crash_overlay_state_change;
     Function<void()> on_crash_report_saved;
     Function<void()> on_web_content_process_change_for_cross_site_navigation;
+    Function<void(String const& why_not_saved)> on_page_not_saved_for_testing;
 
     void did_request_page_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, Web::ContextMenuForInputEventsTarget for_input_events_target, Optional<Utf16String> misspelled_word, Optional<u64> text_fragment_generation_id);
     void activate_spelling_menu_action_for_testing(Badge<WebContentPage>, WebContentPage& requesting_page, Web::SpellingMenuActionForTesting, u32 guess_index);
@@ -1014,6 +1022,7 @@ public:
     void set_context_menu_media_playback_rate(double);
 
     PageTranslation& page_translation() { return *m_page_translation; }
+    PageKeeper& page_keeper() { return *m_page_keeper; }
 
     WebContentPage& page() const;
 
@@ -1071,6 +1080,7 @@ protected:
     bool shows_background_activity() const;
     void save_history_for_discard();
     void did_save_history_for_discard();
+    void run_after_queued_history_steps(Function<void()>);
     void run_after_queued_history_steps_of_discard(Function<void()>);
     void finish_discard_request();
     void end_discard_request();
@@ -1282,6 +1292,7 @@ protected:
     bool m_can_navigate_forward { false };
 
     OwnPtr<PageTranslation> m_page_translation;
+    OwnPtr<PageKeeper> m_page_keeper;
 
     void prepare_inspect_element(Gfx::IntPoint content_position);
     bool m_inspect_element_hit_test_pending { false };

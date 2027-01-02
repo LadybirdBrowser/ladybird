@@ -75,6 +75,7 @@
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/Loader/SourceHighlighter.h>
 #include <LibWeb/Page/EventHandler.h>
+#include <LibWeb/Page/PageSnapshot.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
 #include <LibWeb/PermissionsAPI/Permissions.h>
@@ -2143,6 +2144,22 @@ void ConnectionFromClient::save_session_history_entry_states(Web::PageId page_id
             async_did_save_session_history_entry_state(page_id, navigable->id(), persisted_state.release_value());
     }
     reply();
+}
+
+void ConnectionFromClient::save_page(Web::PageId page_id, IPC::File file, Web::SavedPageKey key, AK::Duration limit, IPC::Reply<Optional<String>> reply)
+{
+    auto page = this->page(page_id);
+    if (!page.has_value())
+        return;
+    Web::save_page(page->page(), move(file), key, limit, [reply = move(reply)](Optional<String> why_not_saved) {
+        reply(why_not_saved);
+    });
+}
+
+void ConnectionFromClient::resume_saved_page(Web::PageId page_id)
+{
+    if (auto page = this->page(page_id); page.has_value())
+        Web::let_saved_page_go_on(page->page());
 }
 
 void ConnectionFromClient::start_sending_console_output(Web::PageId page_id, bool messages, bool errors)

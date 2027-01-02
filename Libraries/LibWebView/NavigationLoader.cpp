@@ -128,7 +128,8 @@ NavigationLoader::DocumentToPlace NavigationLoader::choose_the_document(Web::HTM
     }
 
     auto const& params = m_result->navigation_params.get<NavigationParams>();
-    bool const is_pdf = content.get<Web::HTML::NavigationResponseLoadsADocument>().algorithm == Web::HTML::DocumentLoadingAlgorithm::PDF;
+    auto const* document_type = content.get_pointer<Web::HTML::NavigationResponseLoadsADocument>();
+    bool const is_pdf = document_type && document_type->algorithm == Web::HTML::DocumentLoadingAlgorithm::PDF;
     if (is_pdf) {
         // NB: The viewer displays the PDF's final URL and keeps the target's sandboxing flags.
         m_document_content = Web::HTML::NavigationPDFViewer {};
@@ -396,6 +397,11 @@ void NavigationLoader::process_navigation_response()
         return;
     }
 
+    if (m_result->navigation_params.get<NavigationParams>().saved_page) {
+        populate_document(Web::HTML::NavigationSavedPage {}, IsNavigationFailure::No);
+        return;
+    }
+
     auto const& response = *m_result->navigation_params.get<NavigationParams>().response;
     // 5.5. Otherwise, if navigationParams's response has a `Content-Disposition` header specifying the attachment
     //      disposition type:
@@ -625,7 +631,7 @@ void NavigationLoader::populate_document(Web::HTML::NavigationDocumentContent co
     auto placed_or_error = navigable.place_document(*m_document_state, document_to_place);
     if (!placed_or_error.is_error()) {
         m_populated_document = placed_or_error.value().document;
-        if (!m_document_content->has<Web::HTML::NavigationResponseLoadsADocument>())
+        if (!m_document_content->has<Web::HTML::NavigationResponseLoadsADocument>() && !m_document_content->has<Web::HTML::NavigationSavedPage>())
             m_populated_document->set_is_the_browsers_own();
         m_populated_document->set_page_cover_hold(move(m_page_cover_hold));
     }
@@ -1013,6 +1019,8 @@ Web::HTML::NavigationPopulation NavigationLoader::take_population()
             auto& pdf = result.navigation_params.get<NavigationParams>();
             *viewer = { take_response_for_document(pdf), timing_info_for_document(pdf) };
         }
+        if (auto* saved_page = content->get_pointer<Web::HTML::NavigationSavedPage>())
+            *saved_page = params.saved_page->give_to_renderer(m_request.history_entry.url);
         // NB: The error page for an HTTP error response stands in for the navigation's own document.
         document = Web::HTML::NavigationDocument {
             .navigation_id = m_has_reported_navigation_failed ? Optional<Utf16String> {} : m_request.navigation_id,

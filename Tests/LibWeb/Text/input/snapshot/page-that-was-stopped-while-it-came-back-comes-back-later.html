@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="unload-and-load.js"></script>
+<script>
+    promiseTest(async () => {
+        await unloadAndLoad({ stopAtFirst: true });
+        println("The page came back from its file.");
+    });
+</script>

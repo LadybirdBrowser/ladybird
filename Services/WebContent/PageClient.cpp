@@ -1069,6 +1069,13 @@ void PageClient::page_did_set_text_fragment_indication_visibility(bool visible)
     client().async_did_set_text_fragment_indication_visibility(m_id, visible);
 }
 
+void PageClient::page_could_not_load_saved_page(String why)
+{
+    // NB: The browser process has to hear of it before this process is gone, which would be a crash otherwise.
+    (void)client().send_sync_but_allow_failure<Messages::WebContentClient::CouldNotLoadSavedPage>(m_id, move(why));
+    Core::Process::terminate_immediately(0);
+}
+
 void PageClient::page_did_request_certificate_warning(Web::HTML::CrossProcessId document_state_id)
 {
     client().async_did_request_certificate_warning(m_id, document_state_id);

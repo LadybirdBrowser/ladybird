@@ -1310,7 +1310,15 @@ void Page::discard()
         return;
     m_has_been_discarded = true;
 
-    // The tasks that destroy the documents would wait forever in a frozen page.
+    if (stands_still()) {
+        // NB: What waits in a frozen page must not run anymore, as the page can go on in another process. The task that
+        //     destroys a document would come after it.
+        auto documents = fully_active_hosted_documents();
+        for (auto const& document : documents.in_reverse()) {
+            if (!document->has_been_destroyed())
+                document->destroy();
+        }
+    }
     set_frozenness(Frozenness::Unfrozen);
 
     m_history_executor->abandon_history_operations_of_discarded_page();

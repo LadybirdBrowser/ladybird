@@ -163,6 +163,8 @@ public:
     virtual void did_misbehave(StringView message_name, StringView reason) override;
     // The process is about to be ended for using more memory than the limit.
     void did_exceed_memory_limit() { m_exceeded_memory_limit = true; }
+    // The process ends itself, since it could not load the saved page that it got.
+    void will_end_without_its_saved_page() { m_could_not_load_saved_page = true; }
     // A tab that a page of this process belongs to was shown or hidden.
     void did_change_visibility_of_a_tab();
     // Something the user may notice, or that other processes may wait for, started or stopped in this process.
@@ -386,6 +388,7 @@ private:
     bool m_rejected_ipc { false };
     RefPtr<Web::SharedSiteCompatibilityData const> m_site_compatibility_data_for_testing;
     bool m_exceeded_memory_limit { false };
+    bool m_could_not_load_saved_page { false };
     Optional<u64> m_image_decoder_client_generation;
 
     bool can_host(CanonicalDocument const&, ProcessUse) const;

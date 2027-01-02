@@ -1,0 +1,11 @@
+referrer: referrer
+number of navigation entries: 1
+name: page
+type: navigate
+redirectCount: 1
+responseStatus: 200
+nextHopProtocol: http/1.0
+serverTiming: database 5
+performance.navigation.type: 0
+moments are in order: true
+performance.timeOrigin is as before: true

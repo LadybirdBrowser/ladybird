@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="unload-and-load.js"></script>
+<script>
+    // The name stays with the tab, whatever becomes of the page.
+    const wasSaved = window.name === "has saved its page";
+    window.name = wasSaved ? "" : "has saved its page";
+    promiseTest(async () => {
+        if (wasSaved) return println(`The page was loaded anew: ${performance.getEntriesByType("navigation")[0].type}`);
+        await unloadAndLoad({ giveWrongKey: true });
+        println("FAIL: The file was read with the wrong key.");
+    });
+</script>

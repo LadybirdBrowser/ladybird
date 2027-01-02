@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const name = uniqueID();
+        const messages = [];
+        new BroadcastChannel(name).onmessage = ({ data }) => messages.push(data);
+
+        // The lock tells the test when the tab is gone.
+        const body = `<!DOCTYPE html>
+            <script src="${new URL("../include.js", location)}"><\/script>
+            <script src="${new URL("unload-and-load.js", location)}"><\/script>
+            <script>
+                const say = message => new BroadcastChannel("${name}").postMessage(message);
+                navigator.locks.request("${name}", async () => {
+                    say("is open");
+                    // A page hears that it is frozen before it is written to its file.
+                    document.addEventListener("freeze", () => {
+                        say("is being saved");
+                        internals.closeTabThroughUIProcess();
+                        // The browser process answers this once it has closed the tab.
+                        internals.getEchoServerHostname();
+                    });
+                    await unloadAndLoad();
+                    say("came back");
+                });
+            <\/script>`;
+        // NB: The policies give the tab a process of its own. The pages of tabs that share one can't be saved.
+        const url = await httpTestServer().createEcho("GET", "/tab", {
+            status: 200,
+            headers: {
+                "Content-Type": "text/html",
+                "Cross-Origin-Embedder-Policy": "require-corp",
+                "Cross-Origin-Opener-Policy": "same-origin",
+            },
+            body,
+        });
+        open(url, "_blank", "noopener");
+        await waitForCondition(() => messages.includes("is open"));
+        await navigator.locks.request(name, () => {});
+        println(`The tab said: ${messages.join(", ")}`);
+    });
+</script>
