@@ -749,8 +749,22 @@ pub(crate) fn paint_image_content<O: Observer>(
         }
         ImageContent::Captured(image) => {
             let image = crate::painting::drawn_image::DrawnImage::Frame(image.frame.clone());
+            let frame_id = recorder.register_image(&image);
+            // INTEROP: Like other engines, captures go without mipmaps, which blur one that shows smaller than it is.
+            let scaling_mode = if image_rendering_smooths(image_rendering) {
+                ScalingMode::Bilinear
+            } else {
+                ScalingMode::NearestNeighbor
+            };
             // NB: What was captured is dark already where the page is forced to be.
-            paint_drawn_image(recorder, &image, dest_rect, image_rendering, blend, ForceDarkRole::None);
+            recorder.recorder.draw_scaled_decoded_image_frame(
+                dest_rect,
+                None,
+                frame_id,
+                scaling_mode,
+                blend,
+                ForceDarkRole::None,
+            );
         }
         ImageContent::Vector {
             image,
