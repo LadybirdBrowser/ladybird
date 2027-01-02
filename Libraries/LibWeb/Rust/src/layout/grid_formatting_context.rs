@@ -9,6 +9,7 @@ use crate::css::computed_value_views::{auto_computed_size, none_computed_size};
 use crate::css::style_value::GridTrackSizeListPayload;
 use crate::css::style_value::StyleValueBox;
 use crate::css::style_value::StyleValueData;
+use std::collections::HashMap;
 use std::ops::Range;
 
 mod grid_lanes;
@@ -4703,12 +4704,15 @@ impl<'pass> GridFormattingContext<'pass> {
             // https://drafts.csswg.org/css-grid-2/#alignment
             // The grid items of subgrids participate in alignment, including baseline alignment, together with their
             // parent grid's items.
-            // NB: So the items of a subgrid that shares this grid's rows are shimmed along with this grid's own. Where the subgrid's rows run another way than this
-            //     grid's, its items share their baselines only with one another.
+            // NB: So the items of a subgrid that shares this grid's rows are shimmed along with this grid's own. Where the
+            //     subgrid's rows or columns run another way than this grid's rows, its items share their baselines only
+            //     with one another.
             let shares_row_baselines_with_parent = !parent_axis.is_column()
-                && axis == parent_axis
-                && !context.subgrid_axis_runs_against_parent(axis)
-                && !self.run.pass.frame.is_transposed();
+                && if axis == parent_axis {
+                    !context.subgrid_axis_runs_against_parent(axis) && !self.run.pass.frame.is_transposed()
+                } else {
+                    context.columns_share_baselines_with_parent_rows()
+                };
             if shares_row_baselines_with_parent {
                 for contribution in &mut contributions {
                     if let Some(row_baseline) = contribution.row_baseline.as_mut() {
@@ -4820,6 +4824,8 @@ impl<'pass> GridFormattingContext<'pass> {
         };
         let row_baselines = if self.lanes.is_none() && !axis.is_column() {
             self.row_baselines_for_track_sizing()
+        } else if axis.is_column() {
+            self.column_baselines_shared_with_parent_rows()
         } else {
             Vec::new()
         };
@@ -5032,16 +5038,18 @@ impl<'pass> GridFormattingContext<'pass> {
             - metrics.margin_right
             - metrics.border_box_left(collapsed)
             - metrics.border_box_right(collapsed);
+        let content_block_size = content_block_size.max(CssPixels::default());
         let baseline = sizing
             .orthogonal_flow_baselines(
                 item.box_,
                 self.intrinsic_contribution_constraints(item, Axis::Column),
-                content_block_size.max(CssPixels::default()),
+                content_block_size,
             )
             .and_then(|baselines| match self.item_column_baseline_set(item) {
                 formatting_context::BaselineSet::First => baselines.first,
                 formatting_context::BaselineSet::Last => baselines.last,
             })?;
+        let baseline = self.clamp_scroll_container_column_baseline(item, baseline, content_block_size);
         Some(item.extra_margin_left + metrics.margin_left + metrics.border_box_left(collapsed) + baseline)
     }
 
@@ -5144,6 +5152,24 @@ impl<'pass> GridFormattingContext<'pass> {
             return content_baselines;
         }
         content_baselines.clamped_to_border_edge(metrics)
+    }
+
+    /// Clamps `baseline`, one across the content of an item that establishes an orthogonal flow, from the left edge of its
+    /// content box, in the same way, where the item ends up `content_inline_size` wide.
+    fn clamp_scroll_container_column_baseline(
+        &self,
+        item: GridItem,
+        baseline: CssPixels,
+        content_inline_size: CssPixels,
+    ) -> CssPixels {
+        if !self.facts(item.box_).is_scroll_container() {
+            return baseline;
+        }
+        let metrics = self.cells_of(item);
+        let collapsed = metrics.uses_collapsing_borders_model;
+        baseline
+            .min(content_inline_size + metrics.border_box_right(collapsed))
+            .max(CssPixels::default() - metrics.border_box_left(collapsed))
     }
 
     /// The distance from the start of the item's grid area to its first baseline, or from the end of its area to its
@@ -7052,7 +7078,10 @@ impl<'pass> GridFormattingContext<'pass> {
             })
             .flatten();
         let from_left = match baseline {
-            Some(baseline) => margin_box_left + baseline,
+            Some(baseline) => {
+                margin_box_left
+                    + self.clamp_scroll_container_column_baseline(item, baseline, metrics.content_inline_size())
+            }
             // https://drafts.csswg.org/css-align-3/#synthesize-baseline
             // NB: The alphabetic baseline is synthesized from the line-under edge of the border box, which is the left
             //     edge of an item in vertical-lr or vertical-rl.
@@ -7340,6 +7369,13 @@ impl<'pass> GridFormattingContext<'pass> {
                 *shared = (*shared).max(self.row_baseline_shared_across_grids(set, track));
             }
         }
+        for &(item_index, _, _, _) in &items {
+            let item = self.items[item_index];
+            if let Some(shared_with_parent_row) = self.column_baseline_of_parent_grid_rows(item) {
+                let shared = &mut shared_column_baselines[self.item_column_baseline_group_index(item)];
+                *shared = (*shared).max(Some(shared_with_parent_row));
+            }
+        }
         for (item_index, placed_item, mut offset, fragment_arrival) in items {
             let item = self.items[item_index];
             if self.item_participates_in_row_baseline_alignment(item) {
@@ -7395,6 +7431,93 @@ impl<'pass> GridFormattingContext<'pass> {
             return None;
         }
         parent.row_baselines.get(set, track)
+    }
+
+    /// Whether the columns of this grid lie along the rows of its parent grid in the same direction, as those of a vertical
+    /// subgrid in a horizontal grid do, so that the items of both share their baselines there.
+    // FIXME: Share the baselines of a vertical grid's columns with its horizontal subgrids too, and those of columns that
+    //        run against the rows of the parent grid.
+    fn columns_share_baselines_with_parent_rows(&self) -> bool {
+        self.lanes.is_none()
+            && self
+                .parent_grid()
+                .is_some_and(|parent| !parent.frame.is_transposed() && !parent.row_tracks_are_reversed)
+            && !self.columns_are_reversed
+            && self.container_is_subgridded(Axis::Column)
+            && self.axis_along_parent_axis(Axis::Row) == Axis::Column
+            && !self.subgrid_axis_runs_against_parent(Axis::Column)
+            && self.justify_self_aligns_columns_in_frame()
+    }
+
+    /// Whether `item` aligns in its column by a first baseline that can lie along a row of the parent grid.
+    fn item_can_share_column_baseline_with_parent_row(&self, item: GridItem) -> bool {
+        self.item_participates_in_column_baseline_alignment(item)
+            && self.item_column_baseline_set(item) == formatting_context::BaselineSet::First
+            && !self.item_column_baseline_faces_right(item)
+    }
+
+    /// For each item, by its index, the baseline that its baseline-sharing group in the columns shares with the row of the
+    /// parent grid there, as the parent grid sizes its rows. Only a group with an item that has a baseline along that row in
+    /// its content shares it: one that is in the writing mode of the parent grid. The others synthesize theirs.
+    fn column_baselines_shared_with_parent_rows(&self) -> Vec<Option<RowBaselineContribution>> {
+        if !self.columns_share_baselines_with_parent_rows() {
+            return Vec::new();
+        }
+        let baselines: Vec<Option<CssPixels>> = self
+            .items
+            .iter()
+            .map(|&item| {
+                self.item_can_share_column_baseline_with_parent_row(item)
+                    .then(|| self.column_baseline_for_track_sizing(item).max_content)
+            })
+            .collect();
+        let mut shared_by_group: HashMap<usize, (CssPixels, bool)> = HashMap::new();
+        for (&item, baseline) in self.items.iter().zip(&baselines) {
+            let Some(baseline) = *baseline else {
+                continue;
+            };
+            let (shared, has_content_baseline) = shared_by_group
+                .entry(self.item_column_baseline_group_index(item))
+                .or_insert((baseline, false));
+            *shared = (*shared).max(baseline);
+            *has_content_baseline = *has_content_baseline
+                || self
+                    .measured_column_baseline_from_left_for_track_sizing(
+                        item,
+                        self.max_content_contribution(item, Axis::Column),
+                    )
+                    .is_some();
+        }
+        self.items
+            .iter()
+            .zip(baselines)
+            .map(|(&item, baseline)| {
+                baseline?;
+                let &(shared, has_content_baseline) =
+                    shared_by_group.get(&self.item_column_baseline_group_index(item))?;
+                has_content_baseline.then(|| RowBaselineContribution {
+                    set: formatting_context::BaselineSet::First,
+                    baseline: shared,
+                    takes_shim: self.item_contributes_to_track_sizing(item, Axis::Column),
+                    is_in_subgrid: true,
+                })
+            })
+            .collect()
+    }
+
+    /// The baseline that the parent grid shares in the row that the column of `item` lies along, if the item has a baseline
+    /// in its content that it shares there.
+    fn column_baseline_of_parent_grid_rows(&self, item: GridItem) -> Option<CssPixels> {
+        if !self.columns_share_baselines_with_parent_rows()
+            || !self.item_can_share_column_baseline_with_parent_row(item)
+        {
+            return None;
+        }
+        self.laid_out_item(item).orthogonal_flow_baselines?.first?;
+        let column = usize::try_from(item.column).ok()?;
+        self.parent_grid()?
+            .row_baselines
+            .get(formatting_context::BaselineSet::First, column)
     }
 
     /// The baselines a subgrid at `placement` shares in each of the rows it spans: those this grid shared when it
