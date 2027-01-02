@@ -7,6 +7,7 @@
     <body>
         <p id="paragraph">A paragraph</p>
         <script>
+            let fullscreenHasFailed = false;
             // Each of these leaves something behind in the browser that no script can reach any more.
             function beforeSave() {
                 document.createRange().selectNode(paragraph);
@@ -21,6 +22,15 @@
 
                 internals.findInPage("paragraph");
                 internals.findInPage("");
+
+                document.addEventListener("fullscreenerror", () => (fullscreenHasFailed = true), { once: true });
+                document
+                    .createElement("p")
+                    .requestFullscreen()
+                    .catch(() => {});
+            }
+            function isReadyFor(step) {
+                return step !== "save" || fullscreenHasFailed;
             }
             function afterLoad() {
                 const range = document.createRange();
