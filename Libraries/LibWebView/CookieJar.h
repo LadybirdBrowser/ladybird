@@ -80,6 +80,8 @@ public:
     ErrorOr<void> set_cookie_from_devtools(URL::URL const&, Optional<CookieStorageKey> old_key, HTTP::Cookie::Cookie);
     bool delete_cookie(CookieStorageKey const&);
     Vector<HTTP::Cookie::Cookie> get_all_cookies();
+    // All cookies that could go to the host of the URL, those of other partitions included.
+    Vector<HTTP::Cookie::Cookie> get_all_cookies_for_host(URL::URL const&);
     Vector<HTTP::Cookie::Cookie> get_all_cookies_webdriver(URL::URL const& url, Optional<HTTP::Cookie::PartitionContext> const& = {});
     Vector<HTTP::Cookie::Cookie> get_all_cookies_cookiestore(URL::URL const& url, Optional<HTTP::Cookie::PartitionContext> const&, HTTP::Cookie::SameSiteContext);
     Optional<HTTP::Cookie::Cookie> get_named_cookie(URL::URL const& url, StringView name);
@@ -184,6 +186,8 @@ private:
 
     Vector<HTTP::Cookie::Cookie> get_matching_cookies(URL::URL const& url, HTTP::Cookie::Source source, Utf16String const& partition_key, HTTP::Cookie::SameSiteContext, MatchingCookiesSpecMode mode = MatchingCookiesSpecMode::RFC6265);
 
+    UnixDateTime m_last_clock_tick;
+    i64 m_cookies_since_clock_tick { 0 };
     Optional<PersistedStorage> m_persisted_storage;
     TransientStorage m_transient_storage;
     HTTP::Cookie::LaxAllowingUnsafe m_lax_allowing_unsafe { HTTP::Cookie::LaxAllowingUnsafe::Yes };

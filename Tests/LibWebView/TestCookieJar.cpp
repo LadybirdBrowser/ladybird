@@ -349,6 +349,19 @@ TEST_CASE(http_cookie_prefixes_require_secure_http_provenance)
     structured_cookie.http_only = true;
     EXPECT(!jar->set_cookie_from_devtools(https_url, {}, structured_cookie).is_error());
 
+    // A cookie that the new one cannot replace stays.
+    auto stored_cookies = jar->get_all_cookies();
+    EXPECT_EQ(stored_cookies.size(), 1uz);
+    auto const& stored_cookie = stored_cookies.first();
+    WebView::CookieStorageKey key { stored_cookie.name, stored_cookie.domain, stored_cookie.host_only, stored_cookie.path, stored_cookie.partition_key };
+    structured_cookie.path = "/nested"_string;
+    EXPECT(jar->set_cookie_from_devtools(https_url, key, structured_cookie).is_error());
+    EXPECT_EQ(jar->get_all_cookies().size(), 1uz);
+    structured_cookie.name = "session"_string;
+    EXPECT(!jar->set_cookie_from_devtools(https_url, key, structured_cookie).is_error());
+    EXPECT_EQ(jar->get_all_cookies().size(), 1uz);
+    EXPECT_EQ(jar->get_all_cookies().first().name, "session"sv);
+
     EXPECT(stores_cookie(http_url,
         HTTP::Cookie::ParsedCookie {
             .name = "__Httq-session"_string,
@@ -575,4 +588,18 @@ TEST_CASE(time_offset_expires_only_the_cookies_of_its_host)
         names.append(cookie.name);
     quick_sort(names);
     EXPECT_EQ(names, (Vector { "long"_string, "other"_string, "parent"_string, "sibling"_string }));
+}
+
+TEST_CASE(cookies_are_sent_in_the_order_they_were_set)
+{
+    auto jar = WebView::CookieJar::create();
+    auto url = parse_url("https://example.com/"sv);
+    auto same_site = HTTP::Cookie::SameSiteContext::same_site();
+    StringBuilder expected;
+    for (size_t i = 0; i < 500; ++i) {
+        auto cookie = ByteString::formatted("name{}=1", i);
+        jar->set_cookie(url, HTTP::Cookie::parse_cookie(url, cookie).release_value(), HTTP::Cookie::Source::Http, {}, same_site);
+        expected.appendff("{}{}", i == 0 ? ""sv : "; "sv, cookie);
+    }
+    EXPECT_EQ(jar->get_cookie(url, HTTP::Cookie::Source::Http, {}, same_site), expected.string_view());
 }
