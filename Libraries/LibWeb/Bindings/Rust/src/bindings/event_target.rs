@@ -165,6 +165,10 @@ impl CppEventTarget {
         self.0.as_ptr()
     }
 
+    pub(crate) fn non_null(&self) -> NonNull<c_void> {
+        self.0.non_null()
+    }
+
     pub(crate) fn cell(&self) -> &EventTargetCell {
         // SAFETY: The EventTarget is live.
         unsafe { &*self.as_ptr().cast::<EventTargetCell>() }

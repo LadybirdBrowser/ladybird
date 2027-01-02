@@ -189,15 +189,21 @@ impl AbortSignal {
         &self.abort_algorithms
     }
 
-    /// Gives the signal of a page that is loaded the reason that it was aborted with, which happened before.
-    pub(crate) fn restore_abort_reason(&self, reason: StoredValue) {
-        self.abort_reason.set(reason);
+    pub(crate) fn create(vm: &Vm) -> Ref<Self> {
+        allocate(vm, |_| Self::new(CppEventTarget::new(), StoredValue::UNDEFINED))
     }
 
-    pub(crate) fn create(vm: &Vm) -> Ref<Self> {
-        allocate(vm, |_| Self {
-            event_target: CppEventTarget::new(),
-            abort_reason: RecordedCell::new(StoredValue::UNDEFINED),
+    #[cfg_attr(
+        ladybird_gc_lints,
+        expect(
+            gc_container_on_stack,
+            reason = "a new signal has no algorithms and no other signals"
+        )
+    )]
+    pub(crate) fn new(event_target: CppEventTarget, abort_reason: StoredValue) -> Self {
+        Self {
+            event_target,
+            abort_reason: RecordedCell::new(abort_reason),
             abort_algorithms: GcRefCell::default(),
             live_abort_algorithms_after_pruning: Cell::new(0),
             next_abort_algorithm_id: Cell::new(0),
@@ -207,7 +213,7 @@ impl AbortSignal {
             kept_dependent_signals: GcRefCell::default(),
             kept_by_source_signals: Cell::new(false),
             dependent: Cell::new(false),
-        })
+        }
     }
 
     pub(crate) fn aborted(&self) -> bool {

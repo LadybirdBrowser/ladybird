@@ -5,7 +5,7 @@
  */
 
 //! The objects that scripts know something of a page by: a node, what an attribute of a node returns, such as its
-//! classList, an AbortSignal or an AbortController. The loader makes them as the page did, and the file has what script
+//! classList, or any other object of an interface. The loader makes them as the page did, and the file has what script
 //! has changed about them. The one of the document is an object that every realm has, see HIDDEN_OBJECTS.
 
 use core::cell::RefCell;
@@ -13,7 +13,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::collections::HashMap;
 
-use libjs_rust::api::snapshot::{KindWithHead, header, next_cell};
+use libjs_rust::api::snapshot::{KindWithHead, RealmLoader, header, next_cell};
 use libjs_rust::api::{CellHeader, Gc, Object, PropertyKey, Realm, Vm, host_data_of, wrappable_of};
 use libsnapshot_rust::stream::{ByteReader, ByteWriter};
 use libsnapshot_rust::{Field, Kind, Loader, Refusal, Rule, Snapshot, SnapshotField, Wire, Writer};
@@ -21,14 +21,13 @@ use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_ref::NodeRef;
 use libweb_rust::dom::page_snapshot::saved_node::objects_of_attributes;
 
-use super::abort_signals::as_abort_signal;
-use super::{PageLoader, PageWriter, UNKNOWN, kind_to_be_written, name_of_cell, nodes, write_reference};
-use crate::bindings::interface::{InterfaceCell, Ref, implementation_if_wrapper, wrap_in_realm};
+use super::event_targets::is_event_target;
+use super::interfaces::interface_of;
+use super::{PageLoader, PageWriter, UNKNOWN, is_cpp_cell, kind_to_be_written, name_of_cell, nodes, write_reference};
+use crate::bindings::interface::{InterfaceCell, implementation_if_wrapper};
 use crate::bindings::world::on_main_thread;
 use crate::bindings::wrapper::{main_world_wrapper, wrap_wrappable_in_realm, wrapped_cell, wrapper_is_preserved};
 use crate::css::css_style_properties::CSSStyleProperties;
-use crate::dom::abort_controller::AbortController;
-use crate::dom::abort_signal::AbortSignal;
 use crate::dom::dom_implementation::DOMImplementation;
 use crate::dom::dom_token_list::DOMTokenList;
 use crate::dom::html_collection::HTMLCollection;
@@ -98,7 +97,7 @@ pub(super) const WRAPPER_WITH_HEAD: KindWithHead = KindWithHead {
     },
     make: |loader, input| {
         let page = PageLoader::of_realm_loader(loader);
-        Ok(Subject::read(page, input)?.wrapper(page)?.upcast())
+        Ok(Subject::read(loader, input)?.wrapper(page)?.upcast())
     },
 };
 
@@ -107,9 +106,9 @@ enum Subject {
     Node(NodeRef),
     /// The object that the attribute of the node returns each time. It only shows something of the node.
     AttributeOfNode(NodeRef, &'static str),
-    AbortSignal(Ref<AbortSignal>),
-    /// A controller is nothing but a way to its signal.
-    AbortControllerOf(Ref<AbortSignal>),
+    ObjectOfInterface(Gc<CellHeader>),
+    /// An EventTarget that script made.
+    EventTarget(Gc<CellHeader>),
 }
 
 impl Subject {
@@ -117,13 +116,13 @@ impl Subject {
         if let Some(node) = wrapped_cell(object).and_then(nodes::as_node) {
             return Some(Self::Node(node));
         }
-        if let Some(signal) = implementation_if_wrapper::<AbortSignal>(object) {
-            return Some(Self::AbortSignal(signal));
-        }
-        if let Some(controller) = implementation_if_wrapper::<AbortController>(object) {
-            return Some(Self::AbortControllerOf(controller.signal()));
-        }
-        let (node, attributes) = node_shown_by(object)?;
+        let Some((node, attributes)) = node_shown_by(object) else {
+            let implementation = implementation_of(object)?;
+            if is_cpp_cell(implementation) {
+                return is_event_target(implementation).then_some(Self::EventTarget(implementation));
+            }
+            return interface_of(implementation).map(|_| Self::ObjectOfInterface(implementation));
+        };
         // NB: Script can have changed the getters of the page, but not those of the new realm.
         let returns_it = |attribute: &&&str| {
             let returned = object_of_attribute(page.vm, page.new_realm, node, attribute);
@@ -136,35 +135,42 @@ impl Subject {
     fn cell(&self) -> Gc<CellHeader> {
         match self {
             Self::Node(node) | Self::AttributeOfNode(node, _) => nodes::cell_of(node.cell()),
-            Self::AbortSignal(signal) | Self::AbortControllerOf(signal) => signal.upcast(),
+            Self::ObjectOfInterface(cell) | Self::EventTarget(cell) => *cell,
         }
     }
 
     fn write(&self, page: &PageWriter<'_>, output: &mut ByteWriter) {
-        let (choice, cells) = match self {
-            Self::Node(_) => (choice_of_subject::NODE, &page.nodes),
-            Self::AttributeOfNode(..) => (choice_of_subject::ATTRIBUTE_OF_NODE, &page.nodes),
-            Self::AbortSignal(_) => (choice_of_subject::ABORT_SIGNAL, &page.abort_signals),
-            Self::AbortControllerOf(_) => (choice_of_subject::ABORT_CONTROLLER, &page.abort_signals),
-        };
-        output.byte(choice);
-        cells.write(self.cell(), output);
-        if let Self::AttributeOfNode(_, attribute) = self {
-            output.name(attribute);
+        match self {
+            Self::Node(_) => {
+                output.byte(choice_of_subject::NODE);
+                page.nodes.write(self.cell(), output);
+            }
+            Self::AttributeOfNode(_, attribute) => {
+                output.byte(choice_of_subject::ATTRIBUTE_OF_NODE);
+                page.nodes.write(self.cell(), output);
+                output.name(attribute);
+            }
+            Self::ObjectOfInterface(cell) => {
+                output.byte(choice_of_subject::OBJECT_OF_INTERFACE);
+                page.objects_of_interfaces.write(*cell, output);
+            }
+            Self::EventTarget(cell) => {
+                output.byte(choice_of_subject::EVENT_TARGET);
+                page.event_targets.write(*cell, output);
+            }
         }
     }
 
-    fn read(page: &PageLoader<'_>, input: &mut ByteReader<'_>) -> Result<Self, Refusal> {
+    fn read(loader: &RealmLoader<'_>, input: &mut ByteReader<'_>) -> Result<Self, Refusal> {
+        let page = PageLoader::of_realm_loader(loader);
         let choice = input.byte()?;
-        if matches!(
-            choice,
-            choice_of_subject::ABORT_SIGNAL | choice_of_subject::ABORT_CONTROLLER
-        ) {
-            let signal = as_abort_signal(page.abort_signals.read(input)?).expect("it is a signal");
-            return Ok(match choice {
-                choice_of_subject::ABORT_SIGNAL => Self::AbortSignal(signal),
-                _ => Self::AbortControllerOf(signal),
-            });
+        match choice {
+            choice_of_subject::OBJECT_OF_INTERFACE => {
+                let object = page.objects_of_interfaces.read(loader, input)?;
+                return Ok(Self::ObjectOfInterface(object));
+            }
+            choice_of_subject::EVENT_TARGET => return page.event_targets.read(input).map(Self::EventTarget),
+            _ => {}
         }
         let node = nodes::as_node(page.nodes.read(input)?).expect("it is a node");
         match choice {
@@ -187,8 +193,13 @@ impl Subject {
             Self::AttributeOfNode(node, attribute) => object_of_attribute(vm, realm, node, attribute)
                 .filter(|&object| node_shown_by(object).is_some())
                 .ok_or_else(|| Refusal::damaged("a node has no such attribute")),
-            Self::AbortSignal(signal) => Ok(wrap_in_realm(vm, realm, signal)),
-            Self::AbortControllerOf(signal) => Ok(wrap_in_realm(vm, realm, AbortController::of_signal(vm, signal))),
+            Self::ObjectOfInterface(cell) => {
+                let interface = interface_of(cell).expect("read() has an object of an interface");
+                let wrapper = (interface.wrap)(vm, realm, cell);
+                Ok(wrapper.downcast().expect("it is an object"))
+            }
+            // SAFETY: An event target is a live wrappable.
+            Self::EventTarget(cell) => Ok(unsafe { wrap_wrappable_in_realm(vm, realm, cell.as_non_null().cast()) }),
         }
     }
 }
@@ -196,8 +207,8 @@ impl Subject {
 mod choice_of_subject {
     pub(super) const NODE: u8 = 0;
     pub(super) const ATTRIBUTE_OF_NODE: u8 = 1;
-    pub(super) const ABORT_SIGNAL: u8 = 2;
-    pub(super) const ABORT_CONTROLLER: u8 = 3;
+    pub(super) const OBJECT_OF_INTERFACE: u8 = 2;
+    pub(super) const EVENT_TARGET: u8 = 3;
 }
 
 const ATTRIBUTES_OF_TYPE_DOM_TOKEN_LIST: &[&str] = &["classList", "relList", "part", "blocking"];
@@ -260,8 +271,13 @@ pub(super) struct ReferenceToWrapper(Gc<CellHeader>);
 impl ReferenceToWrapper {
     /// The object of a node, if it stays as long as the node because a script has changed it.
     pub(super) fn of_preserving_node(page: &PageWriter<'_>, node: NodeRef) -> Option<Self> {
-        // SAFETY: A node is a live wrappable.
-        let wrapper = unsafe { main_world_wrapper(NonNull::from(node.cell()).cast()) };
+        Self::of_preserving_wrappable(page, NonNull::from(node.cell()).cast())
+    }
+
+    /// As of_preserving_node(), for any live wrappable.
+    pub(super) fn of_preserving_wrappable(page: &PageWriter<'_>, wrappable: NonNull<c_void>) -> Option<Self> {
+        // SAFETY: The wrappable is live.
+        let wrapper = unsafe { main_world_wrapper(wrappable) };
         let wrapper = wrapper.filter(|&wrapper| wrapper_is_preserved(page.vm, wrapper));
         wrapper.map(|wrapper| Self(wrapper.upcast()))
     }

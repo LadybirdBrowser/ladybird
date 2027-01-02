@@ -24,6 +24,7 @@ use libjs_rust::api::{
     make_data_view_with_buffer_witness_record, make_typed_array_with_buffer_witness_record,
     packed_array_iteration_is_unobservable, to_well_formed, typed_array_byte_length, wrappable_of,
 };
+use libsnapshot_rust::{Loader, Refusal, SnapshotField, Wire, Writer};
 
 use crate::ak_format::ak_formatted;
 use crate::bindings::cpp_cell::CppCell;
@@ -43,6 +44,20 @@ use crate::html::window_proxy::{
 #[repr(transparent)]
 #[derive(Clone, Eq, Hash, PartialEq, Trace)]
 pub(crate) struct UsvString(Utf16String);
+
+impl SnapshotField for UsvString {
+    fn wire() -> Wire {
+        Wire::Text
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        writer.write_text(self.units());
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        Ok(Self::from_utf16_string(&loader.read_text()?))
+    }
+}
 
 impl UsvString {
     pub(crate) fn from_ascii(string: &[u8]) -> Self {

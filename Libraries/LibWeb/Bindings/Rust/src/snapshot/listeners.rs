@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The event listeners and event handlers of nodes, of the document, of the window and of AbortSignals.
+//! The event listeners and event handlers of whatever can have some.
 
 use core::ffi::c_void;
 use core::ptr::NonNull;

@@ -8,6 +8,7 @@
 use core::ffi::c_void;
 
 use libjs_rust::api::{Trace, Value, Vm};
+use libsnapshot_rust::Snapshot;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
@@ -18,8 +19,9 @@ use crate::bindings::world::{self, BrandedCallContext};
 use crate::dom::abort_signal::AbortSignal;
 use crate::fetch::fetch_method::deserialize_a_serialized_abort_reason;
 
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 pub(crate) struct AbortController {
+    #[snapshot("signal")]
     signal: Ref<AbortSignal>,
 }
 
@@ -32,10 +34,6 @@ impl AbortController {
         let signal = AbortSignal::create(vm);
 
         // 2. Set this’s signal to signal.
-        Self::of_signal(vm, signal)
-    }
-
-    pub(crate) fn of_signal(vm: &Vm, signal: Ref<AbortSignal>) -> Ref<Self> {
         allocate(vm, |_| Self { signal })
     }
 

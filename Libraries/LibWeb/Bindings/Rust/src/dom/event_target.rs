@@ -352,11 +352,13 @@ pub(crate) fn dispatch_event(
 /// https://dom.spec.whatwg.org/#dom-eventtarget-eventtarget
 pub(crate) fn construct(_: &BrandedCallContext<'_>) -> WebIdlResult<ConstructedCppCell> {
     // The new EventTarget() constructor steps are to do nothing.
+    Ok(ConstructedCppCell(create_event_target().non_null()))
+}
+
+/// An EventTarget as its constructor makes it.
+pub(crate) fn create_event_target() -> CppEventTarget {
     // SAFETY: LibWeb creates a new EventTarget.
-    let target = unsafe { web_dom_event_target_create_for_constructor() };
-    Ok(ConstructedCppCell(
-        core::ptr::NonNull::new(target).expect("LibWeb creates the event target"),
-    ))
+    unsafe { CppEventTarget::from_raw(web_dom_event_target_create_for_constructor()) }
 }
 
 /// Dispatches the event to the event target, for C++. https://dom.spec.whatwg.org/#concept-event-dispatch

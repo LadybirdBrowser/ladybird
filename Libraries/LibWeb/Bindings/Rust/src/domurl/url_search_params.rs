@@ -12,6 +12,7 @@ use std::borrow::Cow;
 
 use ak::Utf16StringUnits;
 use libjs_rust::api::{Gc, Object, RecordedCell, Trace, Value};
+use libsnapshot_rust::Snapshot;
 use liburl_rust::url::form_urlencoded;
 
 use super::url::URL;
@@ -34,12 +35,14 @@ type Init = USVStringSequenceSequenceOrUSVStringUSVStringRecordOrUSVString;
 /// A name-value tuple.
 pub(crate) type Tuple = (UsvString, UsvString);
 
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 pub(crate) struct URLSearchParams {
     // https://url.spec.whatwg.org/#concept-urlsearchparams-list
     #[gc(untraced)]
+    #[snapshot("list")]
     list: RefCell<Vec<Tuple>>,
     // https://url.spec.whatwg.org/#concept-urlsearchparams-url-object
+    #[snapshot("URL object")]
     url_object: RecordedCell<Option<Ref<URL>>>,
 }
 
