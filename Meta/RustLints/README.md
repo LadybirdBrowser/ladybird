@@ -46,9 +46,10 @@ These pass:
 - Types that implement the unsafe `SweptAfterCollection` marker, whose pointers do not keep cells alive, or the unsafe
   `HoldsNoCells` marker, like `NonSymbolPropertyKey`.
 - The parameters, locals and return values of a function or closure that takes a `&DeferGc` (a type that implements
-  the unsafe `DefersCollections` marker, as the `Sweep` of a collection's sweep callback does too), and of the closures
-  in it, which nothing collects while they live. What such a function returns is checked where its caller holds it. A
-  guard bound in a body covers nothing, as it can be dropped while what it should cover lives on.
+  the unsafe `DefersCollections` marker, as the `Sweep` of a collection's sweep callback does too, and LibSnapshot's
+  `Loader` and `Writer`, which only a deferral can make), and of the closures in it, which nothing collects while they
+  live. What such a function returns is checked where its caller holds it. A guard bound in a body covers nothing, as
+  it can be dropped while what it should cover lives on.
 - A struct with a field of a type that implements `DefersCollections`, a `&DeferGc` or a `Deferred`, which its values
   cannot outlive.
 
@@ -57,8 +58,8 @@ that lasts until the cell is in the heap: C++ constructs cells in place the same
 their storage that hold GC pointers in heap memory take a `&DeferGc`, so that only such a builder can call them.
 
 The lints find the types of the GC through the traits in `libjs_rust::gc::lint_markers` (and `GcCell` and
-`SweptAfterCollection`) and through libgc_api's `Trace`, and stop with an error if one is no longer where they look, so
-that moving a type does not hide it.
+`SweptAfterCollection`) and through libgc_api's `Trace` and `DefersCollections`, and stop with an error if one is no
+longer where they look, so that moving a type does not hide it.
 
 ## Running
 

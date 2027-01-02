@@ -21,5 +21,13 @@ pub mod visitor {
     }
 }
 
+pub mod deferral {
+    /// # Safety
+    ///
+    /// Stand-in.
+    pub unsafe trait DefersCollections {}
+}
+
+pub use deferral::DefersCollections;
 pub use libgc_api_macros::Trace;
 pub use visitor::{Trace, Visitor};

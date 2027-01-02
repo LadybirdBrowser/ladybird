@@ -649,10 +649,7 @@ impl<'tcx> LateLintPass<'tcx> for GcLints<'tcx> {
         collect("libjs_rust::gc::weak::SweptAfterCollection", &mut swept_types);
         collect("libjs_rust::gc::lint_markers::HoldsNoCells", &mut holds_no_cells_types);
         collect("libjs_rust::gc::lint_markers::KeepsAlive", &mut keeps_alive_types);
-        collect(
-            "libjs_rust::gc::lint_markers::DefersCollections",
-            &mut defers_collections_types,
-        );
+        collect("libgc_api::deferral::DefersCollections", &mut defers_collections_types);
         collect("libjs_rust::gc::lint_markers::TracedState", &mut traced_state_types);
         self.traced_types = traced_types;
         self.cell_types = cell_types;

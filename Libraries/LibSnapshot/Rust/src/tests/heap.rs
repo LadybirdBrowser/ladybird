@@ -10,8 +10,10 @@ use core::ops::Deref;
 use core::ptr::NonNull;
 use std::sync::Mutex;
 
+use libgc_api::DefersCollections;
+
 use crate::body::check_descriptions;
-use crate::{AnyCell, Cells, DefersCollections, Kind, Loader, Refusal, Rule, SnapshotField, Wire, Writer};
+use crate::{AnyCell, Cells, Kind, Loader, Refusal, Rule, SnapshotField, Wire, Writer};
 
 /// Its cells stay forever, as those that have no state can't be dropped. It knows them so that a leak checker does.
 pub struct TestHeap(Mutex<Vec<usize>>);

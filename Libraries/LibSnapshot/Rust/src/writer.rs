@@ -19,10 +19,11 @@ use core::hash::BuildHasherDefault;
 use std::collections::HashMap;
 
 use ak::{FastHasher, Utf16StringUnits};
+use libgc_api::DefersCollections;
 
 use crate::Refusal;
 use crate::body::Reference;
-use crate::kind::{AnyCell, DefersCollections, Kind, Rule};
+use crate::kind::{AnyCell, Kind, Rule};
 use crate::stream::ByteWriter;
 use crate::wire::write_fields;
 
@@ -78,6 +79,9 @@ pub struct Writer<'a> {
     search: Option<Search>,
     refusals: Vec<Refusal>,
 }
+
+// SAFETY: A writer can't outlive the deferral that it was made with.
+unsafe impl DefersCollections for Writer<'_> {}
 
 /// More than anybody reads.
 const MOST_REFUSALS: usize = 200;
