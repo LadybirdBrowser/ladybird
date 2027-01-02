@@ -38,6 +38,8 @@ use crate::domurl::url::URL;
 use crate::domurl::url_search_params::URLSearchParams;
 use crate::encoding::text_decoder::TextDecoder;
 use crate::encoding::text_encoder::TextEncoder;
+use crate::event_timing::event_counts::EventCounts;
+use crate::event_timing::performance_event_timing::PerformanceEventTiming;
 use crate::geometry::dom_rect::DOMRect;
 use crate::geometry::dom_rect_list::DOMRectList;
 use crate::geometry::dom_rect_read_only::DOMRectReadOnly;
@@ -52,7 +54,13 @@ use crate::html::pop_state_event::PopStateEvent;
 use crate::html::promise_rejection_event::PromiseRejectionEvent;
 use crate::html::submit_event::SubmitEvent;
 use crate::html::toggle_event::ToggleEvent;
+use crate::html::visibility_state_entry::VisibilityStateEntry;
 use crate::html::xml_serializer::XMLSerializer;
+use crate::largest_contentful_paint::largest_contentful_paint::LargestContentfulPaint;
+use crate::navigation_timing::performance_navigation_timing::PerformanceNavigationTiming;
+use crate::paint_timing::performance_paint_timing::PerformancePaintTiming;
+use crate::resource_timing::performance_resource_timing::PerformanceResourceTiming;
+use crate::server_timing::performance_server_timing::PerformanceServerTiming;
 use crate::trusted_types::trusted_html::TrustedHTML;
 use crate::trusted_types::trusted_script::TrustedScript;
 use crate::trusted_types::trusted_script_url::TrustedScriptURL;
@@ -66,6 +74,8 @@ use crate::ui_events::mouse_event::MouseEvent;
 use crate::ui_events::pointer_event::PointerEvent;
 use crate::ui_events::ui_event::UIEvent;
 use crate::ui_events::wheel_event::WheelEvent;
+use crate::user_timing::performance_mark::PerformanceMark;
+use crate::user_timing::performance_measure::PerformanceMeasure;
 use crate::webidl::dom_exception::DOMException;
 use crate::xhr::progress_event::ProgressEvent;
 
@@ -99,8 +109,17 @@ static INTERFACES: &[SavedInterface] = &[
     interface::<DOMRect>(),
     interface::<DOMRectList>(),
     interface::<DOMRectReadOnly>(),
+    interface::<EventCounts>(),
     interface::<HTMLCollection>(),
+    interface::<LargestContentfulPaint>(),
     interface::<NodeList>(),
+    interface::<PerformanceEventTiming>(),
+    interface::<PerformanceMark>(),
+    interface::<PerformanceMeasure>(),
+    interface::<PerformanceNavigationTiming>(),
+    interface::<PerformancePaintTiming>(),
+    interface::<PerformanceResourceTiming>(),
+    interface::<PerformanceServerTiming>(),
     interface::<Range>(),
     interface::<TextDecoder>(),
     interface::<TextEncoder>(),
@@ -112,6 +131,7 @@ static INTERFACES: &[SavedInterface] = &[
     interface::<TrustedTypePolicyFactory>(),
     interface::<URL>(),
     interface::<URLSearchParams>(),
+    interface::<VisibilityStateEntry>(),
     interface::<XMLSerializer>(),
 ];
 

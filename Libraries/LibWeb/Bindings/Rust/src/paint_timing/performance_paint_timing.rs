@@ -8,6 +8,7 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
+use libsnapshot_rust::Snapshot;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
@@ -16,11 +17,13 @@ use crate::paint_timing::paint_timing_mixin::{PaintTimingInfo, PaintTimingMixin,
 use crate::performance_timeline::performance_entry::{AnyPerformanceEntry, PerformanceEntry};
 
 /// https://w3c.github.io/paint-timing/#sec-PerformancePaintTiming
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub(crate) struct PerformancePaintTiming {
+    #[snapshot("entry")]
     entry: PerformanceEntry,
     #[gc(untraced)]
+    #[snapshot("paint timing")]
     paint_timing_mixin: PaintTimingMixin,
 }
 

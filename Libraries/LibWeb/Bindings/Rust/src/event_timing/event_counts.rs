@@ -10,6 +10,7 @@ use core::cell::RefCell;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Map, Trace, Value, Vm};
+use libsnapshot_rust::{Loader, Refusal, SnapshotField, Wire, Writer};
 use libweb_rust::dom::bindings as dom_bindings;
 
 use crate::bindings::conversions::ToJs;
@@ -26,9 +27,39 @@ pub(crate) struct EventCounts {
 
 impl Wrappable for EventCounts {}
 
+/// The counts, in the order of the event types that are considered for Event Timing.
+impl SnapshotField for EventCounts {
+    fn wire() -> Wire {
+        Vec::<u64>::wire()
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        let counts: Vec<u64> = self.entries.borrow().iter().map(|(_, count)| *count).collect();
+        counts.write(writer);
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        let counts = Vec::<u64>::read(loader)?;
+        let mut this = Self::new();
+        let entries = this.entries.get_mut();
+        if entries.len() != counts.len() {
+            return Err(Refusal::damaged("there are counts of other events"));
+        }
+        entries
+            .iter_mut()
+            .zip(counts)
+            .for_each(|(entry, count)| entry.1 = count);
+        Ok(this)
+    }
+}
+
 impl EventCounts {
     // https://w3c.github.io/event-timing/#sec-modifications-HTML
     pub(crate) fn create(vm: &Vm) -> Ref<Self> {
+        allocate(vm, |_| Self::new())
+    }
+
+    fn new() -> Self {
         // Upon construction of a Performance object whose relevant global object is a Window, its eventCounts must be
         // initialized to a map containing 0s for all event types that the user agent supports from the list described in
         // Events exposed.
@@ -36,9 +67,9 @@ impl EventCounts {
             .iter()
             .map(|event_type| (Utf16String::from_ascii(event_type.as_bytes()), 0))
             .collect();
-        allocate(vm, |_| Self {
+        Self {
             entries: RefCell::new(entries),
-        })
+        }
     }
 
     pub(crate) fn increment(&self, event_type: &Utf16String) {

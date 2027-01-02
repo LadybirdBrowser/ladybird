@@ -12,6 +12,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Trace, Vm};
+use libsnapshot_rust::{Loader, Refusal, Snapshot, StandsFor, Writer};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
@@ -24,20 +25,28 @@ use crate::performance_timeline::performance_entry::{AnyPerformanceEntry, Perfor
 use crate::performance_timeline::performance_observer::PerformanceObserverInit;
 
 /// https://w3c.github.io/event-timing/#sec-performance-event-timing
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub(crate) struct PerformanceEventTiming {
     // NB: An entry is "event", unless it is the copy of an entry that is queued as the first input.
+    #[snapshot("entry")]
     entry: PerformanceEntry,
+    #[snapshot("processing start")]
     processing_start: f64,
+    #[snapshot("processing end")]
     processing_end: Cell<f64>,
+    #[snapshot("cancelable")]
     cancelable: bool,
     /// https://w3c.github.io/event-timing/#eventtarget
+    #[snapshot("target")]
     event_target: GcRefCell<Option<CppCell>>,
     #[gc(untraced)]
+    #[snapshot("target selector")]
     target_selector: RefCell<Utf16String>,
+    #[snapshot("interaction ID")]
     interaction_id: u64,
     /// The order in which the entries were created, which is the order in which their events were dispatched.
+    #[snapshot("dispatch order", with = SavedDispatchOrder)]
     dispatch_order: u64,
 }
 
@@ -49,22 +58,47 @@ pub(crate) struct PerformanceEventTiming {
 ///               and dispatching pending Event Timing entries makes a PerformanceEventTiming only for an entry that can
 ///               be exposed. A task that dispatches many events then keeps a small record for each until the next
 ///               rendering update, instead of an object.
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 pub(crate) struct PendingEventTiming {
     #[gc(untraced)]
+    #[snapshot("name")]
     pub(crate) name: Utf16String,
+    #[snapshot("start time")]
     pub(crate) start_time: f64,
+    #[snapshot("processing start")]
     processing_start: f64,
+    #[snapshot("processing end")]
     processing_end: f64,
     /// The duration that setting the event timing entry duration gave the entry, if it has.
     #[gc(untraced)]
+    #[snapshot("duration")]
     pub(crate) duration: Option<f64>,
+    #[snapshot("cancelable")]
     cancelable: bool,
+    #[snapshot("target")]
     event_target: Option<CppCell>,
     #[gc(untraced)]
+    #[snapshot("target selector")]
     target_selector: Utf16String,
+    #[snapshot("interaction ID")]
     pub(crate) interaction_id: u64,
+    #[snapshot("dispatch order", with = SavedDispatchOrder)]
     pub(crate) dispatch_order: u64,
+}
+
+/// The numbers are only compared within a window, so they can stay as they are if all events to come get higher ones.
+#[derive(Snapshot)]
+struct SavedDispatchOrder(#[snapshot("number")] u64);
+
+impl StandsFor<u64> for SavedDispatchOrder {
+    fn of(dispatch_order: &u64, _: &mut Writer<'_>) -> Self {
+        Self(*dispatch_order)
+    }
+
+    fn into_field(self, _: &mut Loader<'_>) -> Result<u64, Refusal> {
+        NEXT_DISPATCH_ORDER.fetch_max(self.0.saturating_add(1), Ordering::Relaxed);
+        Ok(self.0)
+    }
 }
 
 /// https://w3c.github.io/event-timing/#should-add-performanceeventtiming

@@ -15,6 +15,7 @@ use libweb_rust::html::window::WindowPrefix;
 
 use super::listeners::SavedListeners;
 use super::objects_of_window::event_targets;
+use super::performance_timeline::SavedPerformanceTimeline;
 use super::timers::SavedTimers;
 use super::{PageLoader, PageWriter, SavedCell, kind_of};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
@@ -23,12 +24,12 @@ use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::Ref;
 use crate::bindings::realm_data::realm_data;
 use crate::bindings::world::StoredValue;
+use crate::event_timing::event_timing::SavedEventTiming;
 use crate::html::navigator::Navigator;
 use crate::html::navigator_mixins::SavedLanguages;
 use crate::html::window_or_worker_global_scope::{global_scope_objects, global_scope_objects_if_any};
-use crate::navigation_timing::performance_navigation_timing::{SavedNavigationTiming, restore_navigation_timing_entry};
+use crate::paint_timing::paint_timing::SavedPaintTiming;
 use crate::performance_timeline::performance_timeline::PerformanceTimeline;
-use crate::resource_timing::performance_resource_timing::SavedResourceTiming;
 use crate::trusted_types::trusted_type_policy_factory::TrustedTypePolicyFactory;
 
 pub(super) fn window_of(realm: Gc<Realm>) -> CppWindow {
@@ -46,10 +47,12 @@ pub(super) static WINDOW: Kind = kind_of::<SavedWindow>();
 pub(crate) struct SavedWindow {
     #[snapshot("timers")]
     timers: SavedTimers,
-    #[snapshot("navigation timing")]
-    navigation_timing: Option<SavedNavigationTiming>,
-    #[snapshot("resource timings")]
-    resource_timings: Vec<SavedResourceTiming>,
+    #[snapshot("performance timeline")]
+    performance_timeline: SavedPerformanceTimeline,
+    #[snapshot("event timing")]
+    pub(crate) event_timing: Option<SavedEventTiming>,
+    #[snapshot("paint timing")]
+    paint_timing: SavedPaintTiming,
     #[snapshot("listeners")]
     listeners: SavedListeners,
     /// Those objects of the window that have listeners.
@@ -89,13 +92,14 @@ impl SavedCell for SavedWindow {
 
     fn of((): (), page: &PageWriter<'_>) -> Self {
         let realm_data = realm_data(page.vm, page.realm);
-        let performance_timeline = realm_data.performance_timeline.get();
+        let window = window_of(page.realm);
         let objects = global_scope_objects_if_any(page.vm, page.realm);
         Self {
             timers: SavedTimers::of(page),
-            navigation_timing: page.document.navigation_timing_entry().map(|entry| entry.saved()),
-            resource_timings: performance_timeline.map_or_else(Vec::new, |timeline| timeline.saved_resource_timings()),
-            listeners: SavedListeners::of(window_of(page.realm).non_null()),
+            performance_timeline: SavedPerformanceTimeline::of(&PerformanceTimeline::of(page.vm, page.realm)),
+            event_timing: realm_data.event_timing_state.get().map(SavedEventTiming),
+            paint_timing: SavedPaintTiming::of(page.vm, &window),
+            listeners: SavedListeners::of(window.non_null()),
             event_targets: event_targets(page)
                 .filter(CppEventTarget::has_event_listeners)
                 .collect(),
@@ -115,13 +119,11 @@ impl SavedCell for SavedWindow {
 
     fn restore(self, (): (), page: &PageLoader<'_>) -> Result<(), Refusal> {
         self.timers.restore(page);
-        if let Some(navigation_timing) = self.navigation_timing {
-            restore_navigation_timing_entry(page.vm, &page.document, navigation_timing);
-        }
-        if !self.resource_timings.is_empty() {
-            PerformanceTimeline::of(page.vm, page.realm).restore_resource_timings(page.vm, self.resource_timings);
-        }
         let window = window_of(page.realm);
+        self.performance_timeline.restore(page)?;
+        let event_timing_state = &realm_data(page.vm, page.realm).event_timing_state;
+        event_timing_state.set(self.event_timing.map(|SavedEventTiming(state)| state));
+        self.paint_timing.restore(page.vm, &window);
         self.listeners.restore(page, window.non_null());
         if !self.status.is_empty() {
             global_scope_objects(page.vm, page.realm).status.replace(self.status);

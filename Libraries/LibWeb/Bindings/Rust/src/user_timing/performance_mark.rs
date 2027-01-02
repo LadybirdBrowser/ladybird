@@ -9,6 +9,7 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Object, Realm, Trace, Value, utf16_formatted};
+use libsnapshot_rust::Snapshot;
 
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::global_object::window_from_global_object;
@@ -27,11 +28,13 @@ pub(crate) struct PerformanceMarkOptions {
 }
 
 /// https://w3c.github.io/user-timing/#dom-performancemark
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub(crate) struct PerformanceMark {
+    #[snapshot("entry")]
     entry: PerformanceEntry,
     /// https://w3c.github.io/user-timing/#dom-performancemark-detail
+    #[snapshot("detail")]
     detail: StoredValue,
 }
 

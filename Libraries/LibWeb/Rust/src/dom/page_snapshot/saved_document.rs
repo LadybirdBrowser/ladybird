@@ -206,7 +206,8 @@ impl DocumentTimes {
 /// `start_time` of the clock that said `saved_at`, on the clock that says `now`. The time since then never gets less,
 /// even if the clock on the wall was set back.
 fn start_time_on_clock(start_time: f64, saved_at: MonotonicClock, now: MonotonicClock) -> f64 {
-    let by_the_wall = start_time - saved_at.unix_epoch + now.unix_epoch;
+    // NB: The difference of the epochs is exact. A time since the epoch is not, which performance.timing would show.
+    let by_the_wall = start_time + (now.unix_epoch - saved_at.unix_epoch);
     let as_if_no_time_had_passed = now.now - (saved_at.now - start_time);
     by_the_wall.min(as_if_no_time_had_passed)
 }

@@ -16,6 +16,7 @@
 //! - `document` has the document.
 //! - `fields` has what stands for fields whose types do not say what is in them.
 //! - `window` has the window, `objects_of_window` the objects that it has one of, and `timers` its timers.
+//! - `performance_timeline` has the performance entries of the window.
 //! - `scripts` has the scripts whose code runs on, and `job_callbacks` what LibWeb keeps with the callbacks of jobs.
 //! - `leftovers` finds what is alive, but that nothing in the file leads to.
 //! - `callbacks` has the functions that scripts have given to the page to call them.
@@ -44,6 +45,7 @@ mod listeners;
 mod nodes;
 mod objects_of_window;
 mod page_file;
+pub(crate) mod performance_timeline;
 pub(crate) mod scripts;
 pub(crate) mod timers;
 pub(crate) mod window;

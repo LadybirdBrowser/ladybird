@@ -1,0 +1,12 @@
+afterLoad, not as before: []
+afterLoad, same objects: [true,"mark","measure","navigation","paint","resource","visibility-state"]
+afterLoad, mark: ["own",5,{"of":"the page"},"of script",1]
+afterLoad, measure: [5,10,[1,2]]
+afterLoad, mark that was cleared: ["cleared",false]
+afterLoad, objects of the performance object: [true,true,true,"a property"]
+afterLoad, clock: [true,true]
+afterLoad, events were counted: true
+later, paints: ["first-paint","first-contentful-paint"]
+later, largest paints: [[true,"paragraph"]]
+later, slow events: [true,"pointerover","paragraph"]
+later, no room for another resource: true

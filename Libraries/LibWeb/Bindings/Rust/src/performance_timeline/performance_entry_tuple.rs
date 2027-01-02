@@ -7,34 +7,40 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{DeferGc, Trace};
-use libsnapshot_rust::{SnapshotInParts, Writer};
+use libsnapshot_rust::SnapshotInParts;
 
 use crate::performance_timeline::entry_types::SupportedEntryType;
 use crate::performance_timeline::performance_entry::AnyPerformanceEntry;
+use crate::snapshot::performance_timeline::SavedPerformanceEntries;
 
 // https://w3c.github.io/performance-timeline/#dfn-performance-entry-buffer-map
-#[derive(Trace)]
+#[derive(SnapshotInParts, Trace)]
 pub(crate) struct PerformanceEntryTuple {
     /// The key of the tuple in the map.
     #[gc(untraced)]
+    #[snapshot(in_part = SavedPerformanceEntries::entry_type)]
     pub(crate) entry_type: Utf16String,
 
     // https://w3c.github.io/performance-timeline/#dfn-performance-entry-buffer
     // A performance entry buffer to store PerformanceEntry objects, that is initially empty.
+    #[snapshot(in_part = SavedPerformanceEntries::entries)]
     pub(crate) performance_entry_buffer: Vec<AnyPerformanceEntry>,
 
     // https://w3c.github.io/performance-timeline/#dfn-maxbuffersize
     // An integer maxBufferSize, initialized to the registry value for this entry type.
     // NB: None is an infinite size.
     #[gc(untraced)]
+    #[snapshot(made_again = "with the timeline")]
     pub(crate) max_buffer_size: Option<u64>,
 
     // https://w3c.github.io/performance-timeline/#dfn-availablefromtimeline
     // A boolean availableFromTimeline, initialized to the registry value for this entry type.
+    #[snapshot(made_again = "with the timeline")]
     pub(crate) available_from_timeline: bool,
 
     // https://w3c.github.io/performance-timeline/#dfn-dropped-entries-count
     // An integer dropped entries count that is initially 0.
+    #[snapshot(in_part = SavedPerformanceEntries::dropped_entries_count)]
     pub(crate) dropped_entries_count: u64,
 }
 
@@ -67,23 +73,5 @@ impl PerformanceEntryTuple {
 
         // 4. Return true.
         true
-    }
-}
-
-impl SnapshotInParts for PerformanceEntryTuple {
-    fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
-        // NB: The load of the saved page has entries of these types again, and no script has seen the ones of the page, or
-        //     its performance object would refuse it.
-        let is_made_again = ["largest-contentful-paint", "paint", "visibility-state"]
-            .iter()
-            .any(|name| self.entry_type == *name);
-        for entry in &self.performance_entry_buffer {
-            match entry {
-                AnyPerformanceEntry::PerformanceResourceTiming(entry) => entry.refuse_what_files_lack(writer),
-                AnyPerformanceEntry::PerformanceNavigationTiming(entry) => entry.refuse_what_files_lack(writer),
-                _ if is_made_again => {}
-                _ => writer.refuse(format!("a performance entry of the type {}", self.entry_type.to_utf8())),
-            }
-        }
     }
 }

@@ -9,6 +9,7 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Value, Vm};
+use libsnapshot_rust::Snapshot;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
@@ -31,11 +32,13 @@ pub(crate) enum DOMStringOrDouble {
 }
 
 /// https://w3c.github.io/user-timing/#performancemeasure
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub(crate) struct PerformanceMeasure {
+    #[snapshot("entry")]
     entry: PerformanceEntry,
     /// https://w3c.github.io/user-timing/#dom-performancemeasure-detail
+    #[snapshot("detail")]
     detail: StoredValue,
 }
 

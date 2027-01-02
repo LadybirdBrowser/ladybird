@@ -1,0 +1,109 @@
+<!doctype html>
+<html>
+    <head>
+        <meta charset="utf-8" />
+        <title>Performance entries</title>
+        <script src="../data/count-up.js"></script>
+    </head>
+    <body>
+        <p id="paragraph">What the first paints are about</p>
+        <script>
+            const detail = { of: "the page" },
+                mark = performance.mark("own", { startTime: 5, detail }),
+                measure = performance.measure("measured", { start: "own", duration: 10, detail: [1, 2] }),
+                cleared = performance.mark("cleared");
+            detail.changed = "after the mark";
+            mark.note = "of script";
+            performance.clearMarks("cleared");
+            const { eventCounts, navigation, timing, timeOrigin } = performance;
+            performance.kept = "a property";
+            const heard = {};
+            performance.onresourcetimingbufferfull = event => void (heard.full = event.target === performance);
+
+            const firstEntries = (type, steps) => {
+                const observer = new PerformanceObserver(list => {
+                    observer.disconnect();
+                    steps(list.getEntries());
+                });
+                observer.observe({ type, buffered: true });
+            };
+            let largestPaint, slowEvent;
+            firstEntries("largest-contentful-paint", ([entry]) => (largestPaint = entry));
+            firstEntries("event", ([entry]) => (slowEvent = entry));
+            paragraph.onpointerenter = () => {
+                for (const start = performance.now(); performance.now() < start + 150; );
+            };
+
+            const ofType = type => performance.getEntriesByType(type);
+            const describeAll = () =>
+                [
+                    ...performance.getEntries(),
+                    largestPaint,
+                    slowEvent,
+                    cleared,
+                    timing,
+                    navigation,
+                    [...eventCounts],
+                ].map(value => JSON.stringify(value));
+            let entries, before, now;
+            function beforeSave() {
+                internals.mouseMove(20, 20);
+                internals.mouseLeave();
+            }
+            function isReadyFor(step) {
+                if (step === "save")
+                    return largestPaint && slowEvent && ofType("paint").length === 2 && ofType("resource").length > 0;
+                return step !== "later" || Object.keys(heard).length === 3;
+            }
+            function rightBeforeSave() {
+                performance.setResourceTimingBufferSize(ofType("resource").length);
+                entries = performance.getEntries();
+                before = describeAll();
+                now = performance.now();
+            }
+            function afterLoad() {
+                const after = describeAll(),
+                    kept = performance.getEntries().filter(entry => entries.includes(entry));
+                firstEntries("largest-contentful-paint", found => (heard.largestPaints = found));
+                firstEntries("event", found => (heard.slowEvents = found));
+                requestAnimationFrame(() =>
+                    document.head.append(
+                        Object.assign(document.createElement("script"), { src: "../data/count-up.js?again" })
+                    )
+                );
+                return {
+                    "not as before": before.filter(description => !after.includes(description)),
+                    "same objects": [
+                        kept.length === entries.length,
+                        ...[...new Set(kept.map(({ entryType }) => entryType))].sort(),
+                    ],
+                    mark: [
+                        mark.name,
+                        mark.startTime,
+                        mark.detail,
+                        mark.note,
+                        performance.getEntriesByName("own").length,
+                    ],
+                    measure: [measure.startTime, measure.duration, measure.detail],
+                    "mark that was cleared": [cleared.name, ofType("mark").includes(cleared)],
+                    "objects of the performance object": [
+                        performance.timing === timing,
+                        performance.navigation === navigation,
+                        performance.eventCounts === eventCounts,
+                        performance.kept,
+                    ],
+                    clock: [performance.timeOrigin === timeOrigin, performance.now() > now],
+                    "events were counted": eventCounts.get("pointerenter") > 0,
+                };
+            }
+            function later() {
+                return {
+                    paints: ofType("paint").map(({ name }) => name),
+                    "largest paints": heard.largestPaints.map(entry => [entry === largestPaint, entry.element?.id]),
+                    "slow events": [heard.slowEvents[0] === slowEvent, slowEvent.name, slowEvent.target?.id],
+                    "no room for another resource": heard.full,
+                };
+            }
+        </script>
+    </body>
+</html>

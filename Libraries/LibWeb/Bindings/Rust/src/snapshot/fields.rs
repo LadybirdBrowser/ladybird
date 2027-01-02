@@ -14,9 +14,9 @@ use libsnapshot_rust::{Loader, Refusal, SnapshotField, StandsFor, Wire, Writer};
 use libweb_rust::dom::node_ref::NodeRef;
 use libweb_rust::dom::page_snapshot::reference_to_node::ReferenceToNode;
 
-use super::nodes;
+use super::{PageLoader, nodes};
 use crate::bindings::conversions::{CppInterface, window_proxy_cell, window_proxy_from_object, window_proxy_object};
-use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::cpp_cell::{CppCell, WeakCppCell};
 
 /// An element, in place of its cell.
 pub(crate) struct SavedElement(NodeRef);
@@ -46,6 +46,37 @@ impl StandsFor<CppCell> for SavedElement {
 
     fn into_field(self, _: &mut Loader<'_>) -> Result<CppCell, Refusal> {
         Ok(CppCell::of_node(self.0.cell()))
+    }
+}
+
+/// Any node. No other cell of C++ is in a file by itself.
+impl SnapshotField for CppCell {
+    fn wire() -> Wire {
+        Wire::Reference
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        match nodes::as_node(header(self.non_null())) {
+            Some(node) => ReferenceToNode(node).write(writer),
+            None => writer.refuse("an object that refers to something else than a node"),
+        }
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        let ReferenceToNode(node) = ReferenceToNode::read(loader)?;
+        Ok(Self::of_node(node.cell()))
+    }
+}
+
+/// A node that may be gone.
+impl StandsFor<WeakCppCell> for Option<CppCell> {
+    fn of(cell: &WeakCppCell, _: &mut Writer<'_>) -> Self {
+        cell.get()
+    }
+
+    fn into_field(self, loader: &mut Loader<'_>) -> Result<WeakCppCell, Refusal> {
+        let vm = PageLoader::of(loader).vm;
+        Ok(self.map_or_else(WeakCppCell::of_nothing, |cell| WeakCppCell::new(vm, &cell)))
     }
 }
 

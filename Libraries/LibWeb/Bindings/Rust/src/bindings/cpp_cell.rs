@@ -156,6 +156,10 @@ impl CppCell {
 pub(crate) struct WeakCppCell(GcWeak<c_void>);
 
 impl WeakCppCell {
+    pub(crate) fn of_nothing() -> Self {
+        Self(GcWeak::null())
+    }
+
     pub(crate) fn new(vm: &Vm, cell: &CppCell) -> Self {
         let cell = NonNull::new(cell.as_ptr()).expect("a CppCell holds a cell");
         // SAFETY: The CppCell keeps the cell alive.

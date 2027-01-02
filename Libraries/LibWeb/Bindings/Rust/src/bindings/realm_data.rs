@@ -81,7 +81,7 @@ pub(crate) struct RealmData {
     #[snapshot(in_part = SavedWindow::supported_entry_types)]
     pub(crate) performance_observer_supported_entry_types: RecordedCell<Option<Gc<Object>>>,
     /// https://w3c.github.io/event-timing/#sec-modifications-HTML
-    #[snapshot(in_parts)]
+    #[snapshot(in_part = SavedWindow::event_timing)]
     pub(crate) event_timing_state: RecordedCell<Option<WindowEventTimingStateRef>>,
     /// What the Window of the realm keeps of requestIdleCallback(), if this is its principal realm and it was asked
     /// for an idle callback.

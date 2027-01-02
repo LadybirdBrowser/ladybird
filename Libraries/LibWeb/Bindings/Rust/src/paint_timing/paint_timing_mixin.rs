@@ -6,12 +6,16 @@
 
 //! PaintTimingMixin, https://w3c.github.io/paint-timing/#sec-PaintTimingMixin
 
+use libsnapshot_rust::Snapshot;
+
 /// https://w3c.github.io/paint-timing/#paint-timing-info
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Snapshot)]
 pub(crate) struct PaintTimingInfo {
     /// https://w3c.github.io/paint-timing/#paint-timing-info-rendering-update-end-time
+    #[snapshot("rendering update end time")]
     pub(crate) rendering_update_end_time: f64,
     /// https://w3c.github.io/paint-timing/#paint-timing-info-implementation-defined-presentation-time
+    #[snapshot("presentation time")]
     pub(crate) implementation_defined_presentation_time: Option<f64>,
 }
 
@@ -25,9 +29,11 @@ pub(crate) fn default_paint_timestamp(paint_timing_info: &PaintTimingInfo) -> f6
 }
 
 /// https://w3c.github.io/paint-timing/#sec-PaintTimingMixin
+#[derive(Snapshot)]
 pub(crate) struct PaintTimingMixin {
     // https://w3c.github.io/paint-timing/#painttimingmixin-paint-timing-info
     // NB: Every object that includes this mixin is created with a paint timing info, so it is never null here.
+    #[snapshot("paint timing info")]
     paint_timing_info: PaintTimingInfo,
 }
 

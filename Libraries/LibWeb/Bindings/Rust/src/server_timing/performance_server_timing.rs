@@ -13,6 +13,7 @@ use libhttp_rust::http::{
     collect_an_http_quoted_string_extracting_the_value, is_http_tab_or_space, is_http_token_code_point,
 };
 use libjs_rust::api::Trace;
+use libsnapshot_rust::{Loader, Refusal, Snapshot, StandsFor, Writer};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::Wrappable;
@@ -88,13 +89,31 @@ pub(crate) fn parse_a_server_timing_header_field(field: &[u8]) -> Option<Perform
     Some(metric)
 }
 
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 pub(crate) struct PerformanceServerTiming {
     // https://w3c.github.io/server-timing/#dfn-metric-name
+    #[snapshot("metric name")]
     metric_name: String,
 
     // https://w3c.github.io/server-timing/#dfn-params
+    #[snapshot("params", with = SavedParams)]
     params: HashMap<String, String>,
+}
+
+/// Sorted by name, so that a page always has the same file.
+#[derive(Snapshot)]
+struct SavedParams(#[snapshot("names and values")] Vec<(String, String)>);
+
+impl StandsFor<HashMap<String, String>> for SavedParams {
+    fn of(params: &HashMap<String, String>, _: &mut Writer<'_>) -> Self {
+        let mut params: Vec<_> = params.clone().into_iter().collect();
+        params.sort_unstable();
+        Self(params)
+    }
+
+    fn into_field(self, _: &mut Loader<'_>) -> Result<HashMap<String, String>, Refusal> {
+        Ok(self.0.into_iter().collect())
+    }
 }
 
 impl Wrappable for PerformanceServerTiming {}

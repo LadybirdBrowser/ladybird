@@ -8,6 +8,7 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
+use libsnapshot_rust::Snapshot;
 use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::interface::{Wrappable, allocate, inherits};
@@ -17,9 +18,10 @@ use crate::performance_timeline::performance_entry::{AnyPerformanceEntry, Perfor
 use crate::performance_timeline::performance_timeline::PerformanceTimeline;
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#visibilitystateentry
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub(crate) struct VisibilityStateEntry {
+    #[snapshot("entry")]
     entry: PerformanceEntry,
 }
 

@@ -9,6 +9,7 @@
 use ak::Utf16String;
 use libcompositing_rust::css_pixels::{CssPixelRect, CssPixels};
 use libjs_rust::api::{Trace, Vm};
+use libsnapshot_rust::Snapshot;
 use libweb_rust::paint_timing::{bounding_client_rect_and_content_box, viewport_size};
 
 use crate::bindings::WebIdlResult;
@@ -20,8 +21,8 @@ use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::css::css_rule::wrap_cpp_cell;
 use crate::dom::document::CppDocument;
 use crate::paint_timing::paint_timing::{
-    DocumentPaintTimingState, ImageRequestInfo, PaintedTextNode, PendingImageRecord,
-    has_dispatched_scroll_or_input_event, is_exposed_for_paint_timing,
+    DocumentPaintTimingState, ImageRequestInfo, PaintedTextNode, PendingImageRecord, is_exposed_for_paint_timing,
+    largest_contentful_paint_is_over,
 };
 use crate::paint_timing::paint_timing_mixin::{PaintTimingInfo, PaintTimingMixin, default_paint_timestamp};
 use crate::performance_timeline::performance_entry::{AnyPerformanceEntry, PerformanceEntry};
@@ -29,22 +30,29 @@ use crate::performance_timeline::performance_timeline::PerformanceTimeline;
 use crate::resize_observer::resize_observation::element_node_cell;
 
 /// https://w3c.github.io/largest-contentful-paint/#sec-largest-contentful-paint-interface
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub(crate) struct LargestContentfulPaint {
+    #[snapshot("entry")]
     entry: PerformanceEntry,
     #[gc(untraced)]
+    #[snapshot("paint timing")]
     paint_timing_mixin: PaintTimingMixin,
     /// https://w3c.github.io/largest-contentful-paint/#largestcontentfulpaint-size
+    #[snapshot("size")]
     size: u32,
     /// https://w3c.github.io/largest-contentful-paint/#largestcontentfulpaint-loadtime
+    #[snapshot("load time")]
     load_time: f64,
     /// https://w3c.github.io/largest-contentful-paint/#largestcontentfulpaint-id
+    #[snapshot("id")]
     id: Utf16String,
     /// https://w3c.github.io/largest-contentful-paint/#largestcontentfulpaint-url
+    #[snapshot("URL")]
     url: Utf16String,
     /// https://w3c.github.io/largest-contentful-paint/#largestcontentfulpaint-element
     // NB: Held weakly, as the element getter returns null for an element that is not connected.
+    #[snapshot("element", with = Option<CppCell>)]
     element: WeakCppCell,
 }
 
@@ -436,7 +444,7 @@ pub(crate) fn report_largest_contentful_paint(
 
     // 1. Let window be document’s relevant global object.
     // 2. If either of window's has dispatched scroll event or has dispatched input event is true, return.
-    if has_dispatched_scroll_or_input_event(vm, window) {
+    if largest_contentful_paint_is_over(vm, window) {
         return;
     }
 
