@@ -208,25 +208,6 @@ bool Page::top_level_traversable_has_user_attention() const
     return m_system_visibility_state == HTML::VisibilityState::Visible && client().has_focus();
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#activation-notification
-// NB: The UI process gathers the windows of steps 2 to 4, which documents in other processes can hold, and names each
-//     one this page hosts.
-void Page::notify_document_about_user_activation(HTML::CrossProcessId document_id)
-{
-    for (auto const& navigable : hosted_navigables()) {
-        auto document = navigable->active_document();
-        if (!document || !document->is_fully_active() || document->id() != document_id)
-            continue;
-
-        // 5.1. Set window's last activation timestamp to the current high resolution time.
-        // 5.2. Set window's has history-action activation to true.
-        // 5.3. Set window's has sticky activation to true.
-        // 5.4. Notify the close watcher manager about user activation given window.
-        document->window()->notify_about_user_activation();
-        return;
-    }
-}
-
 // The navigable keyboard input goes to in the tab, which is the top-level traversable until focus moves into another.
 GC::Ptr<HTML::Navigable> Page::focused_navigable() const
 {
@@ -1892,7 +1873,6 @@ bool web_page_holds_microtasks(Page const&);
 void web_page_window_position(Page const&, Gfx::IntPoint&);
 void web_page_window_size(Page const&, Gfx::IntSize&);
 void web_page_prepare_canvas_contexts_for_compositing(Page&);
-void web_page_hosted_navigables(Page const&, void* navigables, void (*on_navigable)(void*, HTML::Navigable*));
 
 // Called by Bindings/Rust/src/page/page_client.rs.
 u64 web_page_client_id(PageClient const&);
@@ -2011,12 +1991,6 @@ void web_page_window_size(Page const& page, Gfx::IntSize& size)
 void web_page_prepare_canvas_contexts_for_compositing(Page& page)
 {
     page.prepare_canvas_contexts_for_compositing();
-}
-
-void web_page_hosted_navigables(Page const& page, void* navigables, void (*on_navigable)(void*, HTML::Navigable*))
-{
-    for (auto const& navigable : page.hosted_navigables())
-        on_navigable(navigables, navigable.ptr());
 }
 
 u64 web_page_client_id(PageClient const& page_client)
