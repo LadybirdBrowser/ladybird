@@ -22,7 +22,6 @@ use crate::dom::editability::is_editable_or_editing_host;
 use crate::dom::element::Element;
 use crate::dom::element_core::{ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER, ELEMENT_STATE_CAPTURED_IN_A_VIEW_TRANSITION};
 use crate::dom::entry_node::EntryNode;
-use crate::dom::language::parent_or_shadow_host_element;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
@@ -31,6 +30,7 @@ use crate::dom::queries::flat_tree_parent;
 use crate::html::focus::is_inert;
 use crate::html::html_element::is_devolvable_widget;
 use crate::html::navigable_container::{content_navigable, node_navigable};
+use crate::html::offset_parent::flat_tree_parent_element;
 use crate::layout::node_data::DomPaintFact;
 use crate::layout::tree_update_marks::{
     FfiBoxMarks, LayoutTreeUpdateMark, layout_tree_update_reuse_reason, render_state_apply_layout_tree_update_mark,
@@ -244,9 +244,10 @@ pub(crate) fn set_needs_layout_tree_update(
         rebuild_resource_boxes(main_thread, node);
     }
 
-    // If this is an element with display: contents, we need to propagate the layout tree update to the parent.
+    // If this is an element with display: contents, we need to propagate the layout tree update to its parent in the
+    // flat tree, which is the slot for a slotted element.
     if has_display_contents(main_thread, node)
-        && let Some(parent) = parent_or_shadow_host_element(node)
+        && let Some(parent) = flat_tree_parent_element(node)
     {
         // NB: The texts of the element render in the parent's box, which is built again for them.
         let reason = match reason {

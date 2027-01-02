@@ -1,0 +1,117 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    @font-face {
+        font-family: LateFont;
+        src: url("../wpt-import/fonts/Ahem.ttf?changes-in-slotted-display-contents");
+    }
+    .host {
+        font: 16px/20px monospace;
+    }
+    .contents {
+        display: contents;
+    }
+    .block-before::before {
+        content: "before";
+        display: block;
+    }
+    .table::before {
+        content: " ";
+        display: table;
+    }
+    .late-font {
+        font-family: LateFont;
+    }
+</style>
+<body></body>
+<script>
+    function makeHost(lightHTML, shadowHTML = "<section><slot></slot></section>") {
+        const host = document.createElement("div");
+        host.className = "host";
+        host.innerHTML = lightHTML;
+        document.body.append(host);
+        const root = host.attachShadow({ mode: "open" });
+        root.innerHTML = shadowHTML;
+        for (const nested of root.querySelectorAll(".nested-host"))
+            nested.attachShadow({ mode: "open" }).innerHTML = "<section><slot></slot></section>";
+        const section = (root.querySelector(".nested-host")?.shadowRoot ?? root).querySelector("section");
+        const printHeight = label => println(`${label}: ${section.getBoundingClientRect().height}`);
+        printHeight("at first");
+        return [host, host.querySelector(".target"), printHeight];
+    }
+    function change(name, lightHTML, shadowHTML) {
+        println(name);
+        const [host, target, printHeight] = makeHost(lightHTML, shadowHTML);
+        target.textContent = "";
+        printHeight("emptied");
+        target.append("text");
+        printHeight("text appended");
+        target.firstChild.data = " ";
+        printHeight("text made white space");
+        target.firstChild.data = "text";
+        printHeight("text made visible");
+        target.innerHTML = "<div>1</div><div>2</div>";
+        printHeight("two blocks");
+        target.firstChild.remove();
+        printHeight("one block");
+        host.remove();
+    }
+
+    asyncTest(async done => {
+        change("slotted element", `<div class="contents target">text</div>`);
+        change("child of slotted element", `<div class="contents"><div class="contents target">text</div></div>`);
+        change(
+            "element slotted twice",
+            `<div class="contents target">text</div>`,
+            `<div class="nested-host"><slot></slot></div>`
+        );
+
+        println("pseudo-elements");
+        {
+            const [host, target, printHeight] = makeHost(`<div class="contents target"></div>`);
+            target.classList.add("block-before");
+            printHeight("::before added");
+            target.classList.remove("block-before");
+            printHeight("::before removed");
+            host.remove();
+        }
+
+        println("moveBefore()");
+        {
+            const [host, target, printHeight] = makeHost(
+                `<div class="contents target"><div>1</div></div><div slot="none"><div>2</div></div>`
+            );
+            const [moved] = target.children;
+            target.moveBefore(host.lastChild.firstChild, null);
+            printHeight("moved in");
+            host.lastChild.moveBefore(moved, null);
+            printHeight("moved out");
+            host.remove();
+        }
+
+        println("details element");
+        {
+            const details = document.createElement("details");
+            details.className = "host";
+            details.open = true;
+            details.innerHTML = `<summary>summary</summary><div class="contents"><div>1</div><div>2</div></div>`;
+            document.body.append(details);
+            const printHeight = label => println(`${label}: ${Math.floor(details.getBoundingClientRect().height)}`);
+            printHeight("at first");
+            details.lastChild.firstChild.remove();
+            printHeight("one block");
+            details.remove();
+        }
+
+        println("removal before a font arrives");
+        const [host, target, printHeight] = makeHost(
+            `<div class="contents target"><div class="table"></div><div class="late-font">text</div></div>`
+        );
+        target.textContent = "";
+        printHeight("emptied");
+        await document.fonts.ready;
+        printHeight("font arrived");
+        host.remove();
+        done();
+    });
+</script>
